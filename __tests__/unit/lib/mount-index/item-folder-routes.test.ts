@@ -42,6 +42,7 @@ import {
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { WardrobeFolderConflictError, WardrobeFolderNotFoundError, WardrobeFolderPathError } from '@/lib/wardrobe/folders';
 import { InventoryFolderNotFoundError, InventoryItemNotInLocationError } from '@/lib/inventory/folders';
+import { ItemMovedElsewhereError } from '@/lib/mount-index/item-refusals';
 
 const { createItemFolder, renameItemFolder, deleteItemFolder } = jest.requireMock(
   '@/lib/mount-index/item-folder-location',
@@ -286,6 +287,19 @@ describe('itemErrorResponse / withItemErrors', () => {
     await expect(wardrobeMissing.json()).resolves.toEqual({ error: 'Wardrobe folder not found' });
     const inventoryMissing = itemErrorResponse(inventory, new InventoryFolderNotFoundError('Hats'));
     await expect(inventoryMissing.json()).resolves.toEqual({ error: 'Inventory folder not found' });
+  });
+
+  // 4.16 bug hunt (item-transfer lost race): a move that lost to another move
+  // of the same item is refused by the kernel for every family; the route
+  // answers 409 with the refusal's code and the item ids, not a 500.
+  it('answers a move that lost a race with 409 MOVED_ELSEWHERE for both kinds', async () => {
+    for (const noun of ['wardrobe', 'inventory'] as const) {
+      const res = itemErrorResponse(errorKind(noun), new ItemMovedElsewhereError(['item-1', 'item-2'], 'item'));
+      expect(res.status).toBe(409);
+      const body = await res.json();
+      expect(body.details).toEqual({ code: 'MOVED_ELSEWHERE', itemIds: ['item-1', 'item-2'] });
+      expect(body.error).toContain('moved somewhere else');
+    }
   });
 
   it("answers an archived character's vault with a 409 naming the kind", async () => {

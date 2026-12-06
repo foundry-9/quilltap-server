@@ -35,6 +35,7 @@ interface RenamePreviewResponse {
   dryRun: boolean
   replacements: ReplacementResult[]
   summary: RenameSummary
+  errors?: string[]
 }
 
 interface RenameReplacementBody {
@@ -174,7 +175,11 @@ export function RenameReplaceTab({ characterId, characterName, onRenameComplete 
       }
 
       const data: RenamePreviewResponse = await res.json()
-      showSuccessToast(`Successfully updated ${data.summary.total} occurrences!`)
+      if (data.errors && data.errors.length > 0) {
+        showErrorToast(`Some replacements could not be made: ${data.errors.join(' ')}`)
+      } else {
+        showSuccessToast(`Successfully updated ${data.summary.total} occurrences!`)
+      }
 
       // Reset form
       setNewName('')

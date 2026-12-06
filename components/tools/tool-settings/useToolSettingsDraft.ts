@@ -4,13 +4,16 @@
  * The draft of a tool-settings dialog: the two disabled lists (tools and
  * groups) a chat or project stores, held in `useDraft` so a refetch that hands
  * in new arrays with the same values never overwrites unsaved toggles, and
- * discarded with `reset()` when the dialog is dismissed.
+ * discarded with `reset()` when the dialog is dismissed. A stored tool list is
+ * read through `currentToolNames`, so a tool switched off before it was
+ * renamed shows as off, and the next save writes its current name.
  *
  * @module components/tools/tool-settings/useToolSettingsDraft
  */
 
 import { useCallback, useMemo } from 'react'
 import { useDraft } from '@/lib/hooks/use-draft'
+import { currentToolNames } from '@/lib/tools/former-names'
 
 /** A list as a stable, comparable value (order and duplicates do not matter). */
 function sortedUnique(values: Iterable<string>): string[] {
@@ -32,7 +35,7 @@ export function useToolSettingsDraft(
   storedDisabledTools: string[],
   storedDisabledGroups: string[],
 ): ToolSettingsDraft {
-  const serverTools = useMemo(() => sortedUnique(storedDisabledTools), [storedDisabledTools])
+  const serverTools = useMemo(() => sortedUnique(currentToolNames(storedDisabledTools)), [storedDisabledTools])
   const serverGroups = useMemo(() => sortedUnique(storedDisabledGroups), [storedDisabledGroups])
   const [draftTools, setDraftTools, toolsDraft] = useDraft(serverTools)
   const [draftGroups, setDraftGroups, groupsDraft] = useDraft(serverGroups)

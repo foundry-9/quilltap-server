@@ -132,6 +132,7 @@ export type InventoryItemBody = Partial<
     | 'title'
     | 'description'
     | 'imageDescription'
+    | 'showInAvatar'
     | 'equippedByDefault'
     | 'maxEquipped'
     | 'canCopy'

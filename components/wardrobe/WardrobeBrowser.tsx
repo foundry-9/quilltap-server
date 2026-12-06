@@ -3,7 +3,8 @@
 /**
  * The wardrobe browser — one container's closet as a small file manager:
  * a breadcrumb, the subfolders of the folder you are in, then its items, with
- * the search, kind, slot, sort, visibility and pronoun-aware filters, row actions, a select
+ * the search, kind, slot, sort, visibility and pronoun-aware filters, row actions (the
+ * pronoun-guidance menu's "and the pieces?" prompt among them), a select
  * mode for filing several items at once, and a "+ New Item" button — plus
  * `WardrobeItemOverlays`, the editor / move-copy / full-screen picture the row
  * actions open.
@@ -58,6 +59,7 @@ import {
   type ComponentMode,
 } from './WardrobeComponentModeFieldset'
 import { PronounAwareToggle } from './PronounAwareToggle'
+import { PronounGuidanceScopeDialog } from './PronounGuidanceScopeDialog'
 import type { PronounGuidanceFilter } from '@/lib/hooks/use-pronoun-guidance-filter'
 
 type SlotFilter = 'all' | WardrobeItemType
@@ -141,6 +143,7 @@ export function WardrobeBrowser({
   // The Move-to-folder picker's state lives in the actions hook, so the
   // dialog's `overlayOpen` counts it (bug 229).
   const picker = actions.folderPicker
+  const guidancePrompt = actions.guidancePrompt
   const searching = titleFilter.trim().length > 0
 
   const { folders: tree } = useWardrobeFolders(container)
@@ -348,6 +351,13 @@ export function WardrobeBrowser({
           onToggleDefault={actions.toggleDefault}
           onToggleArchived={actions.toggleArchived}
           onGenerateImage={actions.generateImage}
+          onChangePronounGuidance={(i, change) =>
+            actions.requestPronounGuidance(i, change, {
+              pool: resolutionPool,
+              // Only a character's list is narrowed by guidance.
+              shows: isCharacterScope && pronounFilter?.applies ? pronounFilter.shows : undefined,
+            })
+          }
           generatingImageIds={actions.generatingImageIds}
           onOpenImage={actions.openImage}
           onEdit={actions.openEditor}
@@ -444,6 +454,17 @@ export function WardrobeBrowser({
           }}
           onFiled={() => setSelectMode(false)}
           onClose={actions.closeFolderPicker}
+        />
+      )}
+      {guidancePrompt && (
+        <PronounGuidanceScopeDialog
+          title={guidancePrompt.item.title}
+          change={guidancePrompt.change}
+          changing={guidancePrompt.changing}
+          elsewhere={guidancePrompt.elsewhere}
+          hidesSome={guidancePrompt.hidesItem || guidancePrompt.hidesPieces}
+          onChoose={actions.answerGuidancePrompt}
+          onCancel={() => actions.answerGuidancePrompt(null)}
         />
       )}
     </FolderBrowserShell>

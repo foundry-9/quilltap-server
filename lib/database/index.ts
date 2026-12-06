@@ -44,6 +44,8 @@ export type {
   DatabaseCollection,
   DatabaseTransaction,
   ConnectionState,
+  DisconnectOptions,
+  DisconnectReport,
   DatabaseCapabilities,
 
   // Entity types
@@ -86,6 +88,7 @@ export {
 } from './config';
 
 // Manager (main entry points)
+export type { DatabaseSuspension } from './manager';
 export {
   initializeDatabase,
   getDatabase,

@@ -39,25 +39,26 @@ The Quilltap version, Node version, operating system and architecture, memory, h
 
 ### The machinery
 
-Every installed plugin, enabled or not, and what each can do. Then the LLM providers and their capabilities, the models each offers, and how recently the model list was refreshed. A model list that has not changed in months can mean the provider's model lookup is silently broken. API keys are counted per provider, with never-used keys called out. Keys themselves are never printed. The section also covers your background-work settings (cheap LLM, image prompt LLM, embedding provider), image and embedding providers, MCP servers by name only, and themes, including how many icon overrides each theme has and how many of those point at an icon that does not exist.
+Every installed plugin, enabled or not, and what each can do. Then the LLM providers and their capabilities, the models each offers, and how recently the model list was refreshed. A model list that has not changed in months can mean the provider's model lookup is silently broken. API keys are counted per provider, with never-used keys called out. Keys themselves are never printed. The section also covers your background-work settings (cheap LLM, image prompt LLM, embedding provider), image and embedding providers, the web search plugins (which are ready to use, and which one a search would run on), MCP servers by name only, and themes, including how many icon overrides each theme has and how many of those point at an icon that does not exist.
 
 ### The ledgers
 
 A count of what is in the main database (characters, chats, memories, tags, projects, groups, profiles and templates), and a breakdown of it:
 
-- Chats by kind (Salon, help, autonomous, Brahma), a histogram of cast sizes, and counts of paused chats, chats in Document Mode, chats with an outfit equipped, and chats with chat state or a story clock.
+- Chats by kind (Salon, help, autonomous, Brahma, Calliope), by Concierge mode (Moderated, Unmoderated, Locked) and by turn order (including Storyteller mode), with a histogram of cast sizes. It also counts paused chats, chats in a project, chats started from a scenario, chats in Document Mode, chats with an outfit or Inventory objects equipped, chats with tools switched off, and chats with chat state or a story clock.
+- Salon records: Storyteller rounds, Informs, annotations, outfit history, how often wardrobe items have been worn, and avatar and disguise changes.
 - Autonomous rooms by run state, how many are scheduled and how many are overdue, and which budgets are set.
-- The Commonplace Book (character memory) by kind, source and context, and how many memories have an event time, extracted entities or an embedding.
-- Characters: vault-linked or not, non-player characters, your own personas, and which characters may answer Carina questions.
-- Every feature setting and its current value.
-- Instance settings, including the stale-chat retention window and how many chats the next maintenance sweep would touch. See [Data Retention](data-retention.md).
+- The Commonplace Book (character memory) by kind, source and context, and how many memories have an event time, extracted entities or an embedding. It also counts memories folded into a digest (the cold tier), the digests themselves, and keystones.
+- Characters: vault-linked or not, archived, non-player characters, your own personas, and which characters may answer Carina questions.
+- Every feature setting and its current value, including how background work picks its model, the composer options and the defaults for autonomous rooms.
+- Instance settings, including the stale-chat retention window and how many chats the next maintenance sweep would touch (see [Data Retention](data-retention.md)), the memory consolidation and maintenance settings, and how many taboo phrases you have set. The phrases themselves are not printed.
 - Background jobs by status and type, with failures and their latest errors.
 - The embedding pipeline: what is indexed, what failed, and whether the stored vectors match the width the current embedding profile expects. A mismatch is flagged because recall against mismatched vectors is wrong.
 - Terminal sessions (Ariel).
 
 ### The Scriptorium
 
-The document stores: how many there are by kind, which are stuck mid-scan or mid-conversion, and the three global stores. Then contents: documents, links, binary files by type (usually the largest consumer of disk), and search chunks with their token totals. It also covers duplicate-file savings, per-document policy counts, character vault health (a vault missing its keystone file is a hard failure for that character), wardrobe items by tier, Pascal's Workbench tools including definitions that failed to parse, the Post Office, photo albums, and scenarios.
+The document stores: how many there are by kind, which are stuck mid-scan or mid-conversion, and the three global stores. Then contents: documents, links, binary files by type (usually the largest consumer of disk), and search chunks with their token totals. It also covers duplicate-file savings, per-document policy counts, character vault health (a vault missing its keystone file is a hard failure for that character), wardrobe items by tier, Inventory objects, Atlas entries and disguises by tier, Pascal's Workbench tools including definitions that failed to parse, the Post Office, photo albums, and scenarios. A short list counts what else the stores hold: character system prompts and subprompts, conversation summaries, group Knowledge files and theme drafts.
 
 ### Dramatis personae
 
@@ -65,7 +66,7 @@ The ten busiest characters, with their chats, memories and vault sizes. Then eve
 
 ### The wire records
 
-Drawn from the LLM logs: requests by type with token totals and measured latency, per-profile usage over its lifetime and within the log retention window, and prompt-cache hit and miss figures by provider and profile.
+Drawn from the LLM logs: requests by type with token totals and measured latency, per-profile usage over its lifetime and within the log retention window, and prompt-cache hit and miss figures by provider and profile. It also counts the lines in the Log, which is kept in the same database.
 
 This section is only as rich as your logging settings. If the numbers look thin, the log retention window is probably short or logging is off. Open the **LLM Logging** card in the same Settings group, turn logging on and lengthen the retention window. The report prints your current setting at the top of the section. See [LLM Logs](system-llm-logs.md).
 
@@ -99,6 +100,8 @@ The Almanack is built to be safe to share, but read it first. It includes counts
 - Your email address
 - Message, document, memory and letter contents
 - Photograph file names, captions and titles
+- Taboo phrases (only how many there are)
+- The names and contents of Inventory objects, Atlas entries and disguises (only how many there are)
 - Connection profile base URLs
 
 **Included:**

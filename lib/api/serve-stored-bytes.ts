@@ -174,6 +174,60 @@ export function storedBytesHeaders(options: StoredBytesHeaderOptions): Record<st
   return headers;
 }
 
+/**
+ * `Cache-Control` for stored bytes served by a stable id (`/api/v1/files/[id]`,
+ * the storage-key proxy, thumbnails). The bytes under one id can change — an
+ * overwrite upload keeps the fileId, and an edit on disk keeps the storage
+ * key — so the browser must revalidate every use. It does so cheaply with
+ * {@link storedBytesETag} and `If-None-Match` (answered 304 by
+ * {@link notModifiedResponse}). Never `immutable` for these routes.
+ */
+export const REVALIDATE_CACHE_CONTROL = 'private, no-cache';
+
+/**
+ * A strong `ETag` for stored bytes, built from what identifies their content:
+ * the row's sha256 plus anything else that changes the representation (the
+ * size, a thumbnail edge). Returns `undefined` when there is no hash to build
+ * it from, in which case the caller sends no `ETag` and never answers 304.
+ */
+export function storedBytesETag(
+  sha256: string | null | undefined,
+  ...qualifiers: Array<string | number | null | undefined>
+): string | undefined {
+  if (!sha256) return undefined;
+  const parts = [sha256, ...qualifiers.filter((q) => q !== null && q !== undefined && q !== '')];
+  return `"${parts.map((p) => String(p).replace(/[^A-Za-z0-9._-]/g, '_')).join('-')}"`;
+}
+
+/**
+ * Whether the request's `If-None-Match` names `etag` (or is `*`). Weak
+ * validators (`W/"..."`) compare by their opaque value, as RFC 9110 requires
+ * for `If-None-Match`.
+ */
+export function ifNoneMatchHits(
+  request: { headers: { get(name: string): string | null } } | null | undefined,
+  etag: string | undefined
+): boolean {
+  if (!etag || !request?.headers) return false;
+  const header = request.headers.get('if-none-match');
+  if (!header) return false;
+  const bare = (tag: string) => tag.trim().replace(/^W\//, '');
+  const wanted = bare(etag);
+  return header.split(',').some((candidate) => {
+    const value = candidate.trim();
+    return value === '*' || bare(value) === wanted;
+  });
+}
+
+/** The 304 answer to a matching `If-None-Match`: no body, same validator and cache rule. */
+export function notModifiedResponse(etag: string, cacheControl: string = REVALIDATE_CACHE_CONTROL): NextResponse {
+  logDebug('Stored bytes not modified; answering 304', { etag });
+  return new NextResponse(null, {
+    status: 304,
+    headers: { ETag: etag, 'Cache-Control': cacheControl },
+  });
+}
+
 /** A `NextResponse` carrying stored bytes under {@link storedBytesHeaders}. */
 export function serveStoredBytes(
   body: Uint8Array,

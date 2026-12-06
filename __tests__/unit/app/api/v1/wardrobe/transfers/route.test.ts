@@ -69,6 +69,7 @@ jest.mock('@/lib/wardrobe/location', () => {
 jest.mock('@/lib/wardrobe/item-images', () => ({
   carryItemImages: jest.fn(),
   commitMovedImages: jest.fn(),
+  discardMovedImages: jest.fn(async () => undefined),
 }))
 
 import { randomUUID } from 'crypto'
@@ -114,9 +115,11 @@ function folder(mountPointId: string): any[] {
   return folders.get(mountPointId) ?? []
 }
 
-/** Mount ids that `deleteInMount` was called against, with the item id. */
+/** Mount ids that `deleteInMount` was called against, with each item id. */
 function deletes(): Array<[string, string]> {
-  return (deleteInMount as jest.Mock).mock.calls.map(([mount, id]: [any, string]) => [mount.mountPointId, id])
+  return (deleteInMount as jest.Mock).mock.calls.flatMap(([mount, ids]: [any, string[]]) =>
+    ids.map((id): [string, string] => [mount.mountPointId, id]),
+  )
 }
 
 /** Items written at a mount, in call order. */
@@ -215,15 +218,19 @@ describe('wardrobe transfer route', () => {
     ;(readMountItems as jest.Mock).mockImplementation(async (mount: any) =>
       folder(mount.mountPointId).map((item) => ({ ...item })),
     )
-    ;(createInMount as jest.Mock).mockImplementation(async (mount: any, item: any) => {
-      folders.set(mount.mountPointId, [...folder(mount.mountPointId), item])
-      return item
+    // As the real store: the guard sees the folder inside its write chain,
+    // and the item is filed under the folder's owner.
+    ;(createInMount as jest.Mock).mockImplementation(async (mount: any, item: any, opts: any = {}) => {
+      opts.guard?.(folder(mount.mountPointId))
+      const stored = { ...item, characterId: mount.characterId }
+      folders.set(mount.mountPointId, [...folder(mount.mountPointId), stored])
+      return stored
     })
-    ;(deleteInMount as jest.Mock).mockImplementation(async (mount: any, id: string) => {
+    ;(deleteInMount as jest.Mock).mockImplementation(async (mount: any, ids: string[]) => {
       const before = folder(mount.mountPointId)
-      const after = before.filter((item) => item.id !== id)
-      folders.set(mount.mountPointId, after)
-      return after.length !== before.length
+      const removed = before.filter((item) => ids.includes(item.id)).map((item) => item.id)
+      folders.set(mount.mountPointId, before.filter((item) => !ids.includes(item.id)))
+      return removed
     })
     ;(carryItemImages as jest.Mock).mockResolvedValue({ fileIdMap: new Map(), pendingMove: { repoints: [] } })
     ;(commitMovedImages as jest.Mock).mockResolvedValue(undefined)
@@ -283,6 +290,29 @@ describe('wardrobe transfer route', () => {
     const byTitle = Object.fromEntries(created(GENERAL_MOUNT).map((i) => [i.title, i]))
     expect(byTitle['Sunday Best'].folder).toBe('Formal/Evening')
     expect(byTitle['Coat'].folder).toBe('Outerwear')
+  })
+
+  it('POST copy of an archived item lands live; a move keeps it archived', async () => {
+    seed(vaultOf('char-src'), [
+      makeItem({ id: 'item-1', title: 'Old spats', archivedAt: '2026-01-03T00:00:00.000Z' }),
+      makeItem({ id: 'item-2', title: 'Older spats', archivedAt: '2026-01-03T00:00:00.000Z' }),
+    ])
+
+    const copy = await (await POST(req({
+      action: 'copy',
+      itemId: 'item-1',
+      sourceCharacterId: 'char-src',
+      destination: { scope: 'general' },
+    }))).json()
+    const move = await (await POST(req({
+      action: 'move',
+      itemId: 'item-2',
+      sourceCharacterId: 'char-src',
+      destination: { scope: 'general' },
+    }))).json()
+
+    expect(copy.wardrobeItem.archivedAt).toBeNull()
+    expect(move.wardrobeItem.archivedAt).toBe('2026-01-03T00:00:00.000Z')
   })
 
   it('POST lands an item whose hand-made folder cannot be a wardrobe folder at the root', async () => {
@@ -347,6 +377,7 @@ describe('wardrobe transfer route', () => {
         createdAt: '2026-01-01T00:00:00.000Z',
         updatedAt: '2026-01-02T00:00:00.000Z',
       }),
+      { guard: expect.any(Function) },
     )
     expect(randomUUID).not.toHaveBeenCalled()
     // The ledger is keyed by item id, so nothing needs rewriting — and the

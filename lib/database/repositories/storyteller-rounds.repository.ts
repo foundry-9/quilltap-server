@@ -21,28 +21,13 @@ import {
   type StorytellerRound,
   type StorytellerSelection,
 } from '@/lib/schemas/storyteller.types';
-import { AbstractBaseRepository, type CreateOptions } from './base.repository';
+import { AbstractBaseRepository } from './base.repository';
 import { logger } from '@/lib/logger';
 import { TypedQueryFilter } from '../interfaces';
 
 export class StorytellerRoundsRepository extends AbstractBaseRepository<StorytellerRound> {
   constructor() {
     super('storyteller_rounds', StorytellerRoundSchema);
-  }
-
-  async create(
-    data: Omit<StorytellerRound, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<StorytellerRound> {
-    return this._create(data, options);
-  }
-
-  async update(id: string, data: Partial<StorytellerRound>): Promise<StorytellerRound | null> {
-    return this._update(id, data);
-  }
-
-  async delete(id: string): Promise<boolean> {
-    return this._delete(id);
   }
 
   /** The chat's latest round that is not closed (open or running), if any. */

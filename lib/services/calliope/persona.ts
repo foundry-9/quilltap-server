@@ -11,7 +11,10 @@
  * General and leave with the conversation.
  *
  * Her engine: the conversation's pinned profile, else her setting
- * (`calliope.connectionProfileId`), else the default profile.
+ * (`calliope.connectionProfileId`), else the default profile. She works only
+ * through her tools, so she `requiresTools`: a setting that names a no-tools
+ * profile is passed over, and the last step is the default profile only if it
+ * allows tools, else the first that does.
  *
  * @module services/calliope/persona
  */
@@ -27,6 +30,7 @@ import { buildCalliopeSystemPrompt } from '@/lib/calliope/system-prompt-builder'
 import { profileCanReceiveAttachment } from '@/lib/llm/image-transport'
 import { readDraft } from '@/lib/themes/drafts'
 import { resolveConsoleConnectionProfile, runConsoleTurn, type ConsoleSendOptions } from '@/lib/services/console-engine/engine'
+import { findToolEnabledProfileOrDefault, profileAllowsTools } from '@/lib/services/console-engine/tool-profile'
 import type { ConsolePersona, ConsoleRepos, ConsoleTurnPlanBase } from '@/lib/services/console-engine/persona'
 import { researchOnlyTextBlockToolOptions } from '@/lib/services/chat-message/text-block-tool-options'
 
@@ -50,7 +54,11 @@ async function settingProfile(repos: ConsoleRepos, userId: string): Promise<Conn
     const { connectionProfileId } = await getCalliopeSettings()
     if (!connectionProfileId) return null
     const profile = await repos.connections.findById(connectionProfileId)
-    if (profile && profile.userId === userId) return profile
+    if (profile && profile.userId === userId) {
+      if (profileAllowsTools(profile)) return profile
+      logger.warn('Calliope\'s configured profile has tool use switched off; falling back to the default', { connectionProfileId })
+      return null
+    }
     logger.debug('Calliope\'s configured profile is gone; falling back to the default', { connectionProfileId })
   } catch (error) {
     logger.warn('Calliope settings unreadable; falling back to the default profile', {
@@ -95,8 +103,11 @@ export const CALLIOPE_PERSONA: ConsolePersona<ConsoleTurnPlanBase> = {
   surface: 'calliope',
   attachmentFolder: CALLIOPE_ATTACHMENT_FOLDER,
 
+  // Reading the draft and proposing a change are both tool calls: no tools, no Calliope.
+  requiresTools: true,
+  // With no tool-enabled profile at all the default is returned, to be refused.
   defaultConnectionProfile: async (repos, userId) =>
-    (await settingProfile(repos, userId)) ?? repos.connections.findDefault(userId),
+    (await settingProfile(repos, userId)) ?? findToolEnabledProfileOrDefault(repos, userId),
   maxAgentTurns: resolveCalliopeMaxAgentTurns,
   planTurn: (chat) => {
     logger.debug('Calliope turn plan', { chatId: chat.id, draftId: chat.themeDraftId ?? null })

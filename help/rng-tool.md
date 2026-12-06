@@ -35,7 +35,7 @@ What it recognizes:
 
 Where the results appear:
 
-- For your messages, the result rows are saved just before your message, so characters see the roll before they read your words.
+- For your messages, the result rows are saved just before your message, so characters see the roll before they read your words. In the chat, the roll appears as its own row with your avatar, directly above your message.
 - For a character's reply, each result is placed right after the notation that caused it.
 - Regenerating (swiping to another version of) a reply does not roll again for that reply.
 

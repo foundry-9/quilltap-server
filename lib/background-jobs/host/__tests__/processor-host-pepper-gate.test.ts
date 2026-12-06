@@ -9,7 +9,7 @@
  */
 
 import { EventEmitter } from 'events';
-import { ensureProcessorRunning, getProcessorStatus, stopProcessor } from '../processor-host';
+import { ensureProcessorRunning, getProcessorStatus } from '../processor-host';
 import { startDispatcher, dispatcherWake } from '../job-dispatcher';
 
 const mockFork = jest.fn();
@@ -22,6 +22,9 @@ jest.mock('../job-dispatcher', () => ({
   dispatcherWake: jest.fn(),
   getDispatcherSnapshot: jest.fn(() => ({ inFlight: 0 })),
   handleChildJobResult: jest.fn(),
+  abandonInFlightJobs: jest.fn(async () => 0),
+  getInFlightJobIds: jest.fn(() => []),
+  settlePostCommitWork: jest.fn(async () => undefined),
 }));
 jest.mock('../host-rpc-dispatcher', () => ({ dispatchHostRpc: jest.fn() }));
 jest.mock('../../activity-registry', () => ({
@@ -55,7 +58,7 @@ describe('processor host: encryption pepper gate', () => {
   });
 
   afterEach(() => {
-    stopProcessor();
+    globalThis.__quilltapJobHost = undefined;
     if (savedPepper === undefined) delete process.env.ENCRYPTION_MASTER_PEPPER;
     else process.env.ENCRYPTION_MASTER_PEPPER = savedPepper;
   });

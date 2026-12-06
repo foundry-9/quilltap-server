@@ -100,3 +100,45 @@ describe('OllamaProvider streaming decoder (Bug 35)', () => {
     expect(finalUsage).toEqual({ promptTokens: 11, completionTokens: 4, totalTokens: 15 })
   })
 })
+
+/**
+ * Leaving the stream early (Stop, or the host's stall watchdog calling the
+ * iterator's `return()`) must hang up on Ollama. `releaseLock()` alone leaves
+ * the socket open and the model generating into it.
+ */
+describe('OllamaProvider stream hang-up', () => {
+  const originalFetch = global.fetch
+  const params = { model: 'llama3', messages: [{ role: 'user', content: 'hi' }] } as unknown as LLMParams
+
+  function trackedFetch(chunks: Uint8Array[]) {
+    const reader = { ...fakeReaderFromChunks(chunks), cancel: jest.fn(async () => {}) }
+    let signal: AbortSignal | undefined
+    global.fetch = jest.fn(async (_url: unknown, init?: { signal?: AbortSignal }) => {
+      signal = init?.signal
+      return { ok: true, status: 200, body: { getReader: () => reader }, text: async () => '' }
+    }) as unknown as typeof fetch
+    return { reader, signal: () => signal }
+  }
+
+  afterEach(() => {
+    global.fetch = originalFetch
+  })
+
+  it('cancels the body and aborts the request when the consumer breaks out early', async () => {
+    const tracked = trackedFetch(chopIntoChunks(BODY, 8))
+    const provider = new OllamaProvider('http://localhost:11434')
+    for await (const chunk of provider.streamMessage(params, '')) {
+      if (chunk.content) break
+    }
+    expect(tracked.reader.cancel).toHaveBeenCalledTimes(1)
+    expect(tracked.signal()?.aborted).toBe(true)
+  })
+
+  it('leaves a stream Ollama finished alone', async () => {
+    const tracked = trackedFetch(chopIntoChunks(BODY, 8))
+    const provider = new OllamaProvider('http://localhost:11434')
+    for await (const chunk of provider.streamMessage(params, '')) void chunk
+    expect(tracked.reader.cancel).not.toHaveBeenCalled()
+    expect(tracked.signal()?.aborted).toBe(false)
+  })
+})

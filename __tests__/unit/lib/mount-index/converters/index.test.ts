@@ -1,15 +1,13 @@
 /**
  * Unit tests for lib/mount-index/converters/index.ts
  *
- * Tests that convertToPlainText correctly routes to the appropriate
- * converter for each supported file type, using actual temp files for
- * txt/markdown and verifying routing logic.
+ * `convertBufferToPlainText` is the one answer to "what text does this file
+ * have" for every indexer, folder-backed or database-backed. Text formats are
+ * their own text, headings and all (#400); PDF and DOCX are routed to their
+ * extractors.
  */
 
 import { describe, it, expect } from '@jest/globals'
-import fs from 'fs/promises'
-import path from 'path'
-import os from 'os'
 
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: jest.fn(() => ({
@@ -24,47 +22,36 @@ jest.mock('@/lib/logging/create-logger', () => ({
 jest.mock(
   'mammoth',
   () => ({
-    extractRawText: jest.fn().mockResolvedValue({ value: 'docx content' }),
+    extractRawText: jest.fn().mockResolvedValue({ value: 'docx content', messages: [] }),
   }),
   { virtual: true }
 )
 
-import { convertToPlainText } from '@/lib/mount-index/converters/index'
+import { convertBufferToPlainText } from '@/lib/mount-index/converters/index'
 
-let tmpDir: string
-
-beforeAll(async () => {
-  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'quilltap-idx-test-'))
-})
-
-afterAll(async () => {
-  await fs.rm(tmpDir, { recursive: true, force: true })
-})
-
-describe('convertToPlainText', () => {
-  it('converts a txt file by reading it verbatim', async () => {
-    const filePath = path.join(tmpDir, 'test.txt')
-    await fs.writeFile(filePath, 'Plain text content.', 'utf-8')
-    const result = await convertToPlainText(filePath, 'txt')
+describe('convertBufferToPlainText', () => {
+  it('returns a txt file verbatim', async () => {
+    const result = await convertBufferToPlainText(Buffer.from('Plain text content.'), 'txt')
     expect(result).toBe('Plain text content.')
   })
 
-  it('converts a markdown file by stripping syntax', async () => {
-    const filePath = path.join(tmpDir, 'test.md')
-    await fs.writeFile(filePath, '# Title\n\nBody text.', 'utf-8')
-    const result = await convertToPlainText(filePath, 'markdown')
-    expect(result).toContain('Title')
-    expect(result).toContain('Body text.')
-    expect(result).not.toContain('#')
+  it('keeps Markdown whole, headings and frontmatter included, for the chunker to read', async () => {
+    const markdown = '---\ntags: [lore]\n---\n# Title\n\n## Section\n\nBody **text**.'
+    const result = await convertBufferToPlainText(Buffer.from(markdown), 'markdown')
+    expect(result).toBe(markdown)
   })
 
-  it('returns empty string for a nonexistent txt file', async () => {
-    const result = await convertToPlainText(path.join(tmpDir, 'nonexistent.txt'), 'txt')
-    expect(result).toBe('')
+  it('returns JSON and JSON Lines as they are', async () => {
+    expect(await convertBufferToPlainText(Buffer.from('{"a":1}'), 'json')).toBe('{"a":1}')
+    expect(await convertBufferToPlainText(Buffer.from('{"a":1}\n{"b":2}'), 'jsonl')).toBe('{"a":1}\n{"b":2}')
   })
 
-  it('returns empty string for a nonexistent markdown file', async () => {
-    const result = await convertToPlainText(path.join(tmpDir, 'nonexistent.md'), 'markdown')
-    expect(result).toBe('')
+  it('routes a DOCX to its extractor', async () => {
+    const result = await convertBufferToPlainText(Buffer.from('PK fake docx'), 'docx')
+    expect(result).toBe('docx content')
+  })
+
+  it('returns empty text for an empty PDF', async () => {
+    expect(await convertBufferToPlainText(Buffer.alloc(0), 'pdf')).toBe('')
   })
 })

@@ -163,6 +163,20 @@ describe('searchDocumentChunks', () => {
     expect(results).toEqual([])
   })
 
+  it('applies no floor when the caller asks for a threshold of 0', async () => {
+    // 0 is a real answer ("everything"), not an absent one; it used to be read
+    // as absent and replaced by the default 0.3.
+    const repos = makeRepos()
+    repos.docMountChunks.findAllWithEmbeddingsByMountPointIds.mockResolvedValue([
+      makeChunk({ id: 'c-faint', embedding: [0.05, 0, 0] }),
+    ])
+    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+
+    const results = await searchDocumentChunks([1, 0, 0] as never, { minScore: 0 })
+
+    expect(results.map(r => r.chunkId)).toEqual(['c-faint'])
+  })
+
   it('returns results sorted by descending score', async () => {
     const high = makeChunk({ id: 'high', embedding: [1, 0, 0] }) // score 1.0
     const mid = makeChunk({ id: 'mid', embedding: [0.5, 0.5, 0] }) // score 0.5

@@ -60,7 +60,7 @@ const RETIRED_UNREAD_TOKENS = [
 
 describe('theme token registry', () => {
   it('holds every variable _variables.css declared when the registry was built (audit CSV)', () => {
-    const csv = readFileSync(path.join(REPO_ROOT, 'docs/developer/features/complete/calliope-live-audit-matrix.csv'), 'utf8').trim().split('\n');
+    const csv = readFileSync(path.join(REPO_ROOT, 'docs/developer/calliope-live-audit-matrix.csv'), 'utf8').trim().split('\n');
     const audited = csv
       .slice(1)
       .map((line) => line.split(','))

@@ -114,6 +114,7 @@ const mockRepos = {
   characters: {
     findByUserId: jest.fn(),
     findById: jest.fn(),
+    findByIds: jest.fn(),
   },
 }
 
@@ -130,6 +131,10 @@ describe('image prompt expansion utilities', () => {
       if (id === mockUserCharacter.id) return Promise.resolve(mockUserCharacter)
       return Promise.resolve(null)
     })
+    // The room cast reads the seats' characters in one batch
+    mockRepos.characters.findByIds.mockImplementation((ids: string[]) =>
+      Promise.resolve([mockCharacter, mockUserCharacter].filter(c => ids.includes(c.id))),
+    )
   })
 
   it('parses placeholder tokens from prompts', () => {
@@ -174,6 +179,54 @@ describe('image prompt expansion utilities', () => {
     expect(resolved[1].descriptions?.length).toBeGreaterThan(0)
     // Unknown placeholder
     expect(resolved[2].descriptions).toEqual([])
+  })
+
+  it('resolves a {{Name}} against the room cast before the workspace', async () => {
+    // A workspace namesake listed first must not take the seat's place.
+    const namesake = { ...mockCharacter, id: 'char-namesake', physicalDescription: { ...mockDescription, shortPrompt: 'namesake' } }
+    mockRepos.characters.findByUserId.mockResolvedValue([namesake, mockCharacter, mockUserCharacter])
+
+    const resolved = await resolvePlaceholders(
+      [{ placeholder: '{{Mirel}}', name: 'Mirel' }],
+      userId,
+      mockChat.id,
+    )
+
+    expect(resolved[0].entityId).toBe(mockCharacter.id)
+    expect(resolved[0].name).toBe('Mirel')
+    expect(resolved[0].descriptions?.[0].shortPrompt).toBe('short desc')
+    expect(resolved[0].outward?.knownCharacterId).toBe(mockCharacter.id)
+    expect(mockRepos.characters.findByUserId).not.toHaveBeenCalled()
+  })
+
+  it('resolves a seat by its alias, as the room knows it', async () => {
+    mockRepos.characters.findByIds.mockResolvedValue([
+      { ...mockCharacter, aliases: ['The Mage'] },
+      mockUserCharacter,
+    ])
+
+    const resolved = await resolvePlaceholders(
+      [{ placeholder: '{{the mage}}', name: 'the mage' }],
+      userId,
+      mockChat.id,
+    )
+
+    expect(resolved[0].entityId).toBe(mockCharacter.id)
+    expect(resolved[0].name).toBe('Mirel')
+  })
+
+  it('falls back to the workspace for a name no seat answers to', async () => {
+    const stranger = { ...mockCharacter, id: 'char-stranger', name: 'Odile' }
+    mockRepos.characters.findByUserId.mockResolvedValue([mockCharacter, mockUserCharacter, stranger])
+
+    const resolved = await resolvePlaceholders(
+      [{ placeholder: '{{Odile}}', name: 'Odile' }],
+      userId,
+      mockChat.id,
+    )
+
+    expect(resolved[0].entityId).toBe('char-stranger')
+    expect(resolved[0].outward?.knownCharacterId).toBe('char-stranger')
   })
 
   it('returns aggregated description tiers from the primary description', () => {

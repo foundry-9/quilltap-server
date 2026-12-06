@@ -7,10 +7,11 @@
  * by the `zip` binary to avoid OOM in memory-constrained VMs.
  */
 
-import { readOwnedCharacters, readOwnedProjects, readOwnedGroups, readAllLlmLogs, unreadableStoreWarning } from './owned-rows';
+import { readOwnedCharacters, readOwnedProjects, readOwnedGroups, readAllLlmLogs, unreadableStoreWarning, unreadableRowsWarning } from './owned-rows';
 import { cleanupDir } from './restore/archive';
 import { loadBundleCursors, withBundleCursorFields } from '@/lib/memory/extraction/cursor-bundle';
 import { execFile } from 'child_process';
+import { childProcessEnv } from '@/lib/process/child-env';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -309,6 +310,22 @@ async function collectUserData(userId: string): Promise<{ data: Omit<BackupData,
   const avatarTimeline = await globalRepos.avatarTimeline.findAll();
   moduleLogger.debug('Collected avatar timeline for backup', { rowCount: avatarTimeline.length });
 
+  // The disguise ledger: every seat's wearings in every chat.
+  // A row that no longer validates cannot be carried; the manifest says so,
+  // since a replace-mode restore clears the table and the row is gone for good.
+  let ledgerSkipped = 0;
+  const disguiseTimeline = await globalRepos.disguiseTimeline.findAll({ onSkipped: (n) => { ledgerSkipped = n; } });
+  moduleLogger.debug('Collected disguise ledger for backup', { rowCount: disguiseTimeline.length, skipped: ledgerSkipped });
+  const ledgerWarning = unreadableRowsWarning('disguise ledger row', ledgerSkipped);
+  if (ledgerWarning) warnings.push(ledgerWarning);
+
+  // Held mail: instance-wide letters waiting for a disguise to be worn.
+  let heldMailSkipped = 0;
+  const heldMail = await globalRepos.heldMail.findAll({ onSkipped: (n) => { heldMailSkipped = n; } });
+  moduleLogger.debug('Collected held mail for backup', { rowCount: heldMail.length, skipped: heldMailSkipped });
+  const heldMailWarning = unreadableRowsWarning('held letter', heldMailSkipped);
+  if (heldMailWarning) warnings.push(heldMailWarning);
+
   // The Log: instance-wide lines in the LLM logs database (no userId), so the
   // whole table is the user's. Empty while the logs DB is degraded.
   const logEntries = await globalRepos.logEntries.findAllEntries();
@@ -433,6 +450,8 @@ async function collectUserData(userId: string): Promise<{ data: Omit<BackupData,
     wardrobeWear,
     wardrobeHistory,
     avatarTimeline,
+    disguiseTimeline,
+    heldMail,
     logEntries,
   };
   return { data, warnings };
@@ -540,6 +559,8 @@ function createManifest(
       wardrobeWear: data.wardrobeWear?.length || 0,
       wardrobeHistory: data.wardrobeHistory?.length || 0,
       avatarTimeline: data.avatarTimeline?.length || 0,
+      disguiseTimeline: data.disguiseTimeline?.length || 0,
+      heldMail: data.heldMail?.length || 0,
       logEntries: data.logEntries?.length || 0,
     },
   };
@@ -738,6 +759,9 @@ export async function createBackup(
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'wardrobe-history.json'), data.wardrobeHistory || []);
     // Salon avatar timeline. Optional on the way back in, like the outfit history.
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'avatar-timeline.json'), data.avatarTimeline || []);
+    // Disguise ledger and held mail. Optional on the way back in, like the avatar timeline.
+    await writeJsonArrayFile(path.join(stagingDir, 'data', 'disguise-timeline.json'), data.disguiseTimeline || []);
+    await writeJsonArrayFile(path.join(stagingDir, 'data', 'held-mail.json'), data.heldMail || []);
     // The Log (4.11). Optional on the way back in, like the wear ledger.
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'log-entries.json'), data.logEntries || []);
 
@@ -850,6 +874,7 @@ export async function createBackup(
 
     await execFileAsync('zip', ['-r', zipFilePath, folderName], {
       cwd: tempDir,
+      env: childProcessEnv(),
       maxBuffer: 10 * 1024 * 1024, // 10MB for zip stdout (progress output)
     });
 

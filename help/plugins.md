@@ -23,7 +23,7 @@ A plugin lists what it provides as capability badges on its card. The common one
 
 - **LLM_PROVIDER**, **IMAGE_PROVIDER** and **EMBEDDING_PROVIDER**: a service that supplies chat models, images or embeddings. These are the providers you see on the **Providers** card.
 - **TOOL_PROVIDER**: a tool that a model can call during a chat. The curl tool (which fetches web pages and API responses) and the MCP Server Connector (which connects to Model Context Protocol servers) are examples.
-- **SEARCH_PROVIDER**: a web search backend for the search tool. Serper is bundled.
+- **SEARCH_PROVIDER**: a web search backend for the search tool. Serper (Google results) and Brave Search are bundled. Each needs its own API key, and you only need one of them. If more than one has a key, choose which one web search uses in **Settings**, under **Games & Tools**, on the **Web Search Provider** card. A project or a chat can choose its own. See [Web Search Provider](web-search-provider.md).
 - **MODERATION_PROVIDER**: content screening, used by the Concierge's pre-screening.
 - **SYSTEM_PROMPT**: ready-made system prompts for characters. The Default System Prompts plugin is bundled.
 - **THEME**: an older way of supplying a look for Quilltap. Themes are now normally installed as theme bundles on the Appearance page. See [Themes](themes.md).
@@ -46,7 +46,7 @@ The source badge tells you where the plugin came from: **Bundled** (shipped with
 1. Click the switch on the plugin's card.
 2. A message confirms "Plugin enabled successfully" or "Plugin disabled successfully".
 
-The change takes effect right away, though some features need a page refresh. Turning a plugin off does not delete it. Your choice is saved and survives a restart. It is also included in backups and exports.
+The change takes effect right away, though some features need a page refresh. Turning a plugin off does not delete it. Your choice is saved and survives a restart, including on an instance protected by a passphrase. It is also included in backups and exports.
 
 To keep a plugin off from startup, an administrator can set the `SITE_PLUGINS_DISABLED` environment variable to a comma-separated list of plugin names (`SITE_PLUGINS_ENABLED` can list the ones to allow).
 
@@ -113,6 +113,8 @@ To write your own plugin, see the developer documents on plugin manifests and in
 
 **A tool plugin is on but the model does not use it.** Tools are also controlled per chat and per project. See [Tools Usage](tools-usage.md).
 
+**The curl tool refuses a DELETE request.** A DELETE removes something on another service, which Quilltap cannot undo, so it counts as a destructive use. It is refused in an autonomous room that does not allow destructive tools, and in Storyteller mode unless the character's bid was Destroy. Other requests are not affected. See [Autonomous Rooms](autonomous-rooms.md).
+
 **The curl tool blocks every request.** **Allowed URL Patterns** is empty. Add the sites you want to allow in the plugin's **Settings**.
 
 **A new provider shows no models.** Add its API key first (see [API Keys](api-keys-settings.md)), then create a connection profile.
@@ -134,4 +136,5 @@ Characters with help tools enabled can navigate directly to this page:
 - [Themes](themes.md) — themes are installed separately from plugins
 - [Tools Usage](tools-usage.md) — turn tools on or off per chat
 - [Tools Settings](tools-settings.md) — tool options, including web search and curl
+- [Web Search Provider](web-search-provider.md) — choosing which search plugin web search uses
 - [System Tools](system-tools.md) — the rest of the Data & Maintenance group

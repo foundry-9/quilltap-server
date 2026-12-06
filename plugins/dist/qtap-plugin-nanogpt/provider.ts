@@ -3,7 +3,7 @@
  *
  * Extends the shared OpenAICompatibleProvider base class from
  * @quilltap/plugin-utils to talk to NanoGPT's OpenAI-compatible
- * Chat Completions API at https://nano-gpt.com/api/v1.
+ * Chat Completions API at https://api.nano-gpt.com/api/v1.
  *
  * NanoGPT is a router: one endpoint fronts hundreds of upstream models
  * (OpenAI, Anthropic, Google, open-weight hosts). The base class already
@@ -27,6 +27,13 @@
  *     `cache_creation_input_tokens`, OpenAI-style
  *     `prompt_tokens_details.cached_tokens` from implicit caching) —
  *     cache reads are excluded from prompt/total per the house rule
+ *   - Ask for NanoGPT's own web search (the body-level `web_search` object)
+ *     when the profile has native web search switched on, with the search
+ *     engine and depth the profile names
+ *
+ * A mid-stream failure arrives as a chunk carrying a top-level `error`
+ * object; the OpenAI SDK's stream reader already throws on that, so the
+ * turn fails with NanoGPT's own message rather than ending quietly.
  */
 
 import OpenAI from 'openai';
@@ -42,6 +49,7 @@ import type {
   FileAttachment,
 } from './types';
 import { NANOGPT_BASE_URL } from './models';
+import { validateNanoGPTApiKey } from './api-key';
 
 /** One part of an OpenAI-style multimodal `content` array. */
 type ChatContentPart =
@@ -63,18 +71,64 @@ export const NANOGPT_SUPPORTED_IMAGE_MIME_TYPES: string[] = [
 
 // NanoGPT-specific profile parameters forwarded verbatim into the request
 // body. Allow-listed so a misconfigured profile cannot override model,
-// messages, stream, etc. NanoGPT passes unknown-to-it parameters through to
-// the upstream provider, so the standard OpenAI sampling extras plus
-// `reasoning_effort` cover the useful surface.
+// messages, stream, etc. These are the sampling controls NanoGPT documents
+// for its chat route, plus `reasoning_effort`; a route that has no use for
+// one ignores it.
 const NANOGPT_PROFILE_PARAM_ALLOWLIST = [
   'frequency_penalty',
   'presence_penalty',
+  'repetition_penalty',
+  'top_k',
+  'min_p',
+  'seed',
   'logprobs',
   'top_logprobs',
   'reasoning_effort',
 ] as const;
 
 type ChatMessage = OpenAI.Chat.Completions.ChatCompletionMessageParam;
+
+/**
+ * The search engines the profile editor offers for NanoGPT's web search.
+ * `native` is the routed model's own search (GPT-5 and later, Claude 4 and
+ * later, Gemini 3 and later, Grok 4.20 and later); the rest are engines
+ * NanoGPT runs on the model's behalf. Blank leaves the choice to NanoGPT.
+ */
+export const NANOGPT_WEB_SEARCH_PROVIDERS = [
+  'native',
+  'linkup',
+  'tavily',
+  'brave',
+  'exa',
+  'kagi',
+  'perplexity',
+] as const;
+
+/** The engines that take `depth: "deep"`; the others have a single depth. */
+const DEEP_SEARCH_PROVIDERS: readonly string[] = ['linkup', 'tavily', 'brave'];
+
+/**
+ * NanoGPT's `web_search` request object for a profile, from its
+ * `webSearchProvider` and `webSearchDepth` options. A deep search is only
+ * asked of an engine that has one (or of NanoGPT's own pick, when no engine
+ * is named); a value the editor does not offer is dropped.
+ */
+export function buildWebSearchOption(
+  profileParameters: Record<string, unknown> | undefined
+): { enabled: true; provider?: string; depth?: 'deep' } {
+  const option: { enabled: true; provider?: string; depth?: 'deep' } = { enabled: true };
+  const provider = profileParameters?.webSearchProvider;
+  if (typeof provider === 'string' && (NANOGPT_WEB_SEARCH_PROVIDERS as readonly string[]).includes(provider)) {
+    option.provider = provider;
+  }
+  if (
+    profileParameters?.webSearchDepth === 'deep' &&
+    (option.provider === undefined || DEEP_SEARCH_PROVIDERS.includes(option.provider))
+  ) {
+    option.depth = 'deep';
+  }
+  return option;
+}
 
 /**
  * Usage as NanoGPT actually reports it. The gateway normalizes most routes
@@ -106,6 +160,8 @@ export function promptCacheCutIndex(messages: ReadonlyArray<{ role?: string }>):
 }
 
 export class NanoGPTProvider extends OpenAICompatibleProvider {
+  override readonly supportsWebSearch = true;
+
   constructor(config?: Partial<OpenAICompatibleProviderConfig>) {
     super({
       baseUrl: config?.baseUrl ?? NANOGPT_BASE_URL,
@@ -115,6 +171,14 @@ export class NanoGPTProvider extends OpenAICompatibleProvider {
         config?.attachmentErrorMessage ??
         'NanoGPT forwards images only for image MIME types NanoGPT accepts.',
     });
+  }
+
+  /**
+   * NanoGPT's model listing answers 200 for any key, so the base class's
+   * list-the-models check would pass a typo. Ask a route that reads the key.
+   */
+  override async validateApiKey(apiKey: string): Promise<boolean> {
+    return validateNanoGPTApiKey(apiKey, this.baseUrl);
   }
 
   /**
@@ -310,6 +374,20 @@ export class NanoGPTProvider extends OpenAICompatibleProvider {
         model: params.model,
         ttl,
         cutAfterMessageIndex,
+      });
+    }
+
+    // NanoGPT's own web search (profile opt-in: "Use provider native web
+    // search"). Billed per search on top of the tokens. Like the caching keys
+    // above, the two option keys are consumed here and never allowlisted.
+    if (params.webSearchEnabled) {
+      const webSearch = buildWebSearchOption(params.profileParameters);
+      body.web_search = webSearch;
+      this.logger.debug('NanoGPT web search requested', {
+        context: 'NanoGPTProvider.buildBody',
+        model: params.model,
+        provider: webSearch.provider ?? '(NanoGPT default)',
+        depth: webSearch.depth ?? 'standard',
       });
     }
 

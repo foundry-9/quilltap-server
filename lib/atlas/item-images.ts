@@ -93,6 +93,9 @@ export const commitMovedAtlasEntryImages: (
   entryId: string,
   pending: PendingImageMove,
 ) => Promise<void> = atlasEntryImages.commitMoved;
+/** Drop a move's carried picture links when the move does not finish. */
+export const discardMovedAtlasEntryImages: (entryId: string, pending: PendingImageMove) => Promise<void> =
+  atlasEntryImages.discardMoved;
 /** Find `entryId` in the named tier, or null. A read: nothing is provisioned. */
 export const resolveAtlasEntryHome = atlasEntryImages.resolveHome;
 /** Generate, store and make current a picture of `home.record`. */

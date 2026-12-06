@@ -21,6 +21,7 @@ import { getPresentCharacterSeats } from './utils'
 import { normalizeContentBlockFormat, stripCharacterNamePrefix } from '@/lib/llm/response-normalizer'
 import { isVisibleConversationalTurn } from '@/lib/chat/context/core-whisper-trigger'
 import { escapeRegex } from '@/lib/utils/regex'
+import { buildNameRoster, hitAt, mayMean, scanNames } from '@/lib/chat/name-roster'
 
 /** The literal sentinel a character emits to pass its turn. */
 export const NOTHING_TO_ADD_SENTINEL = '[NOTHING TO ADD]'
@@ -256,9 +257,13 @@ const VOCATIVE_PRE_BOUNDARY = '[.!?;:…"“”\'()\\[\\]*_~\\n—–-]'
  * "I glance at Amy over the bench") deliberately does NOT match: narrating or
  * citing someone is not speaking *to* them.
  *
+ * Global, and the name is the end of each match (the punctuation after it is
+ * looked at, not consumed), so every address in a text can be read in turn and
+ * the name's offset is `index + match.length - name.length`.
+ *
  * Returns null when the character has no usable name tokens.
  */
-function buildDirectAddressRegex(character: Character): RegExp | null {
+function buildDirectAddressRegex(character: AddressableName): RegExp | null {
   const tokens = [character.name, ...(character.aliases ?? [])]
     .map(t => t?.trim())
     .filter((t): t is string => !!t && t.length > 0)
@@ -272,9 +277,15 @@ function buildDirectAddressRegex(character: Character): RegExp | null {
 
   return new RegExp(
     `(?:^|${VOCATIVE_PRE_BOUNDARY}\\s*|,\\s+|@|\\b${VOCATIVE_LEAD_INS},?\\s+)` +
-      `(?:${names})\\s*(?:[,.!?…—–:;]|$)`,
-    'im'
+      `(${names})(?=\\s*(?:[,.!?…—–:;]|$))`,
+    'gim'
   )
+}
+
+/** The names a seat answers to, as a direct-address scan reads them. */
+export interface AddressableName {
+  name: string
+  aliases?: string[] | null
 }
 
 /**
@@ -285,6 +296,12 @@ function buildDirectAddressRegex(character: Character): RegExp | null {
  * name/alias in a vocative position ({@link buildDirectAddressRegex}), or a
  * whisper targeted at the responder.
  *
+ * With `otherSeats` (the other seats in the room, by the names they answer
+ * to), a vocative counts only where the name is the responder's on the room's
+ * roster (`lib/chat/name-roster.ts`): not where it is part of another seat's
+ * longer name, and not where it is another seat's name and only the
+ * responder's alias. A name two seats are tied for addresses them both.
+ *
  * Direct address, not mere mention, on purpose: in a chorus-prone group scene
  * every turn's roll-call recap names most of the cast, so a mention-based
  * signal marked everyone as addressed forever and the "answer rather than
@@ -293,7 +310,8 @@ function buildDirectAddressRegex(character: Character): RegExp | null {
 export function isRecentlyAddressed(
   events: ReadonlyArray<ChatEvent>,
   respondingParticipantId: string,
-  respondingCharacter: Character,
+  respondingCharacter: AddressableName,
+  otherSeats: ReadonlyArray<AddressableName> = [],
 ): boolean {
   // Find the responder's own last non-whisper ASSISTANT message.
   let lastOwnIdx = -1
@@ -331,7 +349,26 @@ export function isRecentlyAddressed(
   const regex = buildDirectAddressRegex(respondingCharacter)
   if (!regex) return false
   const corpus = window.map(m => m.content ?? '').join('\n')
-  return regex.test(corpus)
+  if (otherSeats.length === 0) return regex.test(corpus)
+
+  // Whose name each stretch of the text is, among the seats in the room. Case
+  // folds, as the vocative scan does.
+  const SELF = 'self'
+  const roster = buildNameRoster(
+    [
+      { id: SELF, name: respondingCharacter.name, aliases: respondingCharacter.aliases, inRoom: true },
+      ...otherSeats.map((seat, i) => ({ id: `seat:${i}`, name: seat.name, aliases: seat.aliases, inRoom: true })),
+    ],
+    { caseInsensitive: true },
+  )
+  const names = scanNames(corpus, roster)
+  let address: RegExpExecArray | null
+  while ((address = regex.exec(corpus)) !== null) {
+    const read = hitAt(names, address.index + address[0].length - address[1].length)
+    // A name the roster did not read there is the responder's as far as anyone can tell.
+    if (!read || mayMean(read.term, SELF)) return true
+  }
+  return false
 }
 
 export type MustSpeakReason =
@@ -347,7 +384,17 @@ export interface ComputeSkipEligibilityOptions {
   events: ReadonlyArray<ChatEvent>
   participants: ReadonlyArray<ChatParticipantBase>
   respondingParticipantId: string
-  respondingCharacter: Character
+  /**
+   * The names the responder answers to — its seat's `termsFor` through the
+   * outward door (worn and true while disguised), first as `name`.
+   */
+  respondingCharacter: AddressableName
+  /**
+   * The other seats in the room, each by the names it answers to
+   * (`SeatNameTerms.others`). With them, a name that is another seat's is not
+   * read as an address to the responder.
+   */
+  otherSeats?: ReadonlyArray<AddressableName>
   /** Nudge / queue-popped turn — the operator explicitly summoned this voice. */
   summoned?: boolean
   /** Per-chat toggle; NULL/true = enabled. Pass `chat.turnSkippingEnabled !== false`. */
@@ -380,11 +427,12 @@ export function computeSkipEligibility(
     participants,
     respondingParticipantId,
     respondingCharacter,
+    otherSeats = [],
     summoned = false,
     turnSkippingEnabled,
   } = options
 
-  const recentlyAddressed = isRecentlyAddressed(events, respondingParticipantId, respondingCharacter)
+  const recentlyAddressed = isRecentlyAddressed(events, respondingParticipantId, respondingCharacter, otherSeats)
 
   let mustSpeakReason: MustSpeakReason = null
 

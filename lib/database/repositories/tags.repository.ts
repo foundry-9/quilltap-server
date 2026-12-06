@@ -8,7 +8,6 @@
 import { logger } from '@/lib/logger';
 import { Tag, TagSchema } from '@/lib/schemas/types';
 import { UserOwnedBaseRepository, CreateOptions } from './base.repository';
-import { TypedQueryFilter } from '../interfaces';
 
 /**
  * Tags Repository
@@ -17,23 +16,6 @@ import { TypedQueryFilter } from '../interfaces';
 export class TagsRepository extends UserOwnedBaseRepository<Tag> {
   constructor() {
     super('tags', TagSchema);
-  }
-
-  /**
-   * Find multiple tags by their IDs in a single query
-   * @param ids Array of tag IDs
-   * @returns Promise<Tag[]> Array of found tags (may be shorter than input if some IDs don't exist)
-   */
-  async findByIds(ids: string[]): Promise<Tag[]> {
-    if (ids.length === 0) {
-      return [];
-    }
-
-    return this.safeQuery(
-      () => this.findByFilter({ id: { $in: ids } } as TypedQueryFilter<Tag>),
-      'Error finding tags by IDs',
-      { idCount: ids.length }
-    );
   }
 
   /**
@@ -109,25 +91,6 @@ export class TagsRepository extends UserOwnedBaseRepository<Tag> {
         return tag;
       },
       'Error updating tag',
-      { tagId: id }
-    );
-  }
-
-  /**
-   * Delete a tag
-   */
-  async delete(id: string): Promise<boolean> {
-    return this.safeQuery(
-      async () => {
-        const result = await this._delete(id);
-
-        if (result) {
-          logger.info('Tag deleted successfully', { tagId: id });
-        }
-
-        return result;
-      },
-      'Error deleting tag',
       { tagId: id }
     );
   }

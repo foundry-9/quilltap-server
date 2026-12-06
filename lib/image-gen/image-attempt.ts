@@ -60,8 +60,8 @@ export interface LoggedImageAttemptOptions {
   /** The per-call shape: overrides, orientation, fallback model, log context. */
   params?: Omit<BuildImageGenParamsOptions, 'profile' | 'prompt'>;
   /**
-   * Params already built for one profile — the avatar job derives its cache
-   * key from them — reused verbatim when that profile is the one asked. Every
+   * Params already built for one profile, reused verbatim when that profile
+   * is the one asked. Every
    * other profile builds its own: its shape mechanism, LoRAs and stored
    * options are its own.
    */

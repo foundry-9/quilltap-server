@@ -30,13 +30,15 @@
 
 import { randomUUID } from 'node:crypto';
 import { rawQuery } from '../manager';
-import { getRawDatabase } from '../backends/sqlite/client';
-import { logger } from '@/lib/logger';
+import { runAtomicallyOnMainDb } from './main-db';
 import { publishRealtime } from '@/lib/realtime/bus';
 import {
+  CHAT_AVATAR_TIMELINE_COLUMNS,
   CHAT_AVATAR_TIMELINE_INSERT_SQL,
   CHAT_AVATAR_TIMELINE_TABLE,
 } from '../backends/sqlite/chat-avatar-timeline-ddl';
+import { upsertLedgerRows } from './ledger-upsert';
+import { ledgerLog } from './ledger-rows';
 import {
   AVATAR_TIMELINE_BASELINE_AT,
   AvatarTimelineSourceSchema,
@@ -44,7 +46,7 @@ import {
   type ChatAvatarTimelineRow,
 } from '@/lib/schemas/chat-avatar-timeline.types';
 
-const log = logger.child({ module: 'avatar-timeline' });
+const log = ledgerLog('avatar-timeline');
 
 interface RawRow {
   id: string;
@@ -112,7 +114,7 @@ export class ChatAvatarTimelineRepository {
     const { chatId, characterId, imageId, source, priorImageId } = input;
     try {
       const at = new Date().toISOString();
-      const outcome = this.runAtomically((db): AvatarTimelineRecordOutcome => {
+      const outcome = runAtomicallyOnMainDb('Avatar timeline', (db): AvatarTimelineRecordOutcome => {
         const latest = db
           .prepare(
             `SELECT * FROM "${CHAT_AVATAR_TIMELINE_TABLE}" WHERE "chatId" = ? AND "characterId" = ?
@@ -123,6 +125,9 @@ export class ChatAvatarTimelineRepository {
 
         let baseline = false;
         let previousImageId: string | null;
+        // A disguise row with no image is the mask placeholder, not "the
+        // character's own avatar": the same null means something else.
+        const previousPlaceholder = latest?.source === 'disguise' && !latest.imageId;
         if (!latest) {
           insert.run(...insertParams({
             id: randomUUID(),
@@ -139,7 +144,8 @@ export class ChatAvatarTimelineRepository {
           previousImageId = latest.imageId ?? null;
         }
 
-        if (previousImageId === (imageId ?? null)) {
+        const placeholder = source === 'disguise' && !imageId;
+        if (previousImageId === (imageId ?? null) && previousPlaceholder === placeholder) {
           return baseline ? { kind: 'appended', baseline: true } : { kind: 'unchanged' };
         }
 
@@ -174,48 +180,23 @@ export class ChatAvatarTimelineRepository {
     }
   }
 
-  /**
-   * Run `work` in one synchronous better-sqlite3 transaction on the main
-   * connection. Nests as a savepoint inside the job applier's own transaction.
-   */
-  private runAtomically<R>(work: (db: NonNullable<ReturnType<typeof getRawDatabase>>) => R): R {
-    const db = getRawDatabase();
-    if (!db) {
-      throw new Error('Avatar timeline: the main database is not initialized');
-    }
-    return db.transaction(() => work(db))();
-  }
-
   // ============================================================================
   // Writes (restore / import / cleanup)
   // ============================================================================
 
   /** Restore and import: write rows as given, ids preserved. A failing row is logged and skipped. */
   async upsertRows(rows: ChatAvatarTimelineRow[]): Promise<number> {
-    let written = 0;
-    for (const row of rows) {
-      try {
-        await rawQuery(
-          `${CHAT_AVATAR_TIMELINE_INSERT_SQL}
-           ON CONFLICT ("id") DO UPDATE SET
-             "imageId" = excluded."imageId",
-             "effectiveAt" = excluded."effectiveAt",
-             "source" = excluded."source",
-             "createdAt" = excluded."createdAt"`,
-          insertParams(row),
-        );
-        written += 1;
-      } catch (error) {
-        log.warn('Skipped an avatar timeline row that could not be written', {
-          id: row.id,
-          chatId: row.chatId,
-          characterId: row.characterId,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    }
-    log.debug('Upserted avatar timeline rows', { requested: rows.length, written });
-    return written;
+    return upsertLedgerRows({
+      insertSql: CHAT_AVATAR_TIMELINE_INSERT_SQL,
+      columns: CHAT_AVATAR_TIMELINE_COLUMNS,
+      // A row's (chat, character) pair is its identity in the timeline.
+      keepOnConflict: ['chatId', 'characterId'],
+      params: insertParams,
+      module: 'avatar-timeline',
+      skippedMessage: 'Skipped an avatar timeline row that could not be written',
+      upsertedMessage: 'Upserted avatar timeline rows',
+      describe: (row) => ({ chatId: row.chatId, characterId: row.characterId }),
+    }, rows);
   }
 
   /** Character deleted: their timelines have no reader. */
@@ -236,6 +217,18 @@ export class ChatAvatarTimelineRepository {
       [chatId],
     );
     return rows.map(normalizeRow);
+  }
+
+  /**
+   * Every image a chat has shown for this character, in any chat (the archive
+   * prune keeps these: old bubbles still draw with them).
+   */
+  async findImageIdsForCharacter(characterId: string): Promise<string[]> {
+    const rows = await rawQuery<Array<{ imageId: string }>>(
+      `SELECT DISTINCT "imageId" FROM "${CHAT_AVATAR_TIMELINE_TABLE}" WHERE "characterId" = ? AND "imageId" IS NOT NULL`,
+      [characterId],
+    );
+    return rows.map((r) => r.imageId);
   }
 
   /** Every row (backup). */

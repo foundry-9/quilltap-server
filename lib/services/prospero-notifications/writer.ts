@@ -224,9 +224,9 @@ async function loadLinkedDocumentStores(
 
 /**
  * Root `qtap://` URI for the household's shared shelf (the Quilltap General
- * mount). It is an ordinary store addressed by name/ID — NOT the `general`
- * scope (`qtap://general/…`, the legacy `_general` storage), which is a
- * different thing entirely.
+ * mount), addressed by name/ID like any store. The `general` scope
+ * (`qtap://general/…`) reaches the same store (#402); the whisper teaches the
+ * store's own address, which every doc tool and the copy tool accept.
  */
 function generalShelfUri(general: ProsperoGeneralContext): string {
   return formatDocStoreUri({

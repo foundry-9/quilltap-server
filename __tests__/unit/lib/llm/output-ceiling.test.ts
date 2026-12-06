@@ -22,7 +22,14 @@ import {
   clearOutputCeilingCache,
   resolveOutputCeiling,
   withOutputCeiling,
+  roomForOutput,
+  estimateInputTokens,
   FAILED_LOOKUP_RETRY_MS,
+  LEARNED_LIMITS_TTL_MS,
+  LOCAL_LEARNED_LIMITS_TTL_MS,
+  CATALOG_LOOKUP_TIMEOUT_MS,
+  CONTEXT_MARGIN_MIN_TOKENS,
+  MIN_OUTPUT_ROOM_TOKENS,
 } from '@/lib/llm/output-ceiling';
 import type { LLMParams, TextProvider } from '@quilltap/plugin-types';
 
@@ -65,7 +72,7 @@ describe('resolveOutputCeiling', () => {
     await expect(resolveOutputCeiling('OPENAI', 'gpt-5', 'key')).resolves.toBeNull();
   });
 
-  it('asks the catalog once per session', async () => {
+  it('asks the catalog once while what it learned is fresh', async () => {
     mockLookupLiveModelEntry.mockResolvedValue({ id: 'm', name: 'm', maxOutputTokens: 8000 });
     await resolveOutputCeiling('NANOGPT', 'm', 'key');
     await resolveOutputCeiling('NANOGPT', 'm', 'key');
@@ -84,6 +91,53 @@ describe('resolveOutputCeiling', () => {
 
     now.mockReturnValue(1_000_000 + FAILED_LOOKUP_RETRY_MS + 1);
     await expect(resolveOutputCeiling('NANOGPT', 'm', 'key')).resolves.toBe(8000);
+    expect(mockLookupLiveModelEntry).toHaveBeenCalledTimes(2);
+    now.mockRestore();
+  });
+
+  // #444: a local server restarted with a bigger -c must not stay clamped to
+  // the old window until Quilltap restarts.
+  it('looks a local server up again after the short local window, with a fresh catalog', async () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(5_000_000);
+    mockLookupLiveModelEntry.mockResolvedValueOnce({ id: 'g', name: 'g', contextWindow: 4096 });
+    mockLookupLiveModelEntry.mockResolvedValueOnce({ id: 'g', name: 'g', contextWindow: 32768 });
+    const { provider, sendMessage } = fakeProvider();
+    const wrapped = withOutputCeiling('LLAMA_CPP', 'http://localhost:8080', provider);
+    const ask = { ...params(16000), model: 'g' } as LLMParams;
+
+    await wrapped.sendMessage(ask, '');
+    expect(sendMessage.mock.calls[0][0].maxTokens).toBeLessThan(4096);
+    expect(mockLookupLiveModelEntry.mock.calls[0][1]).toEqual({
+      timeoutMs: CATALOG_LOOKUP_TIMEOUT_MS,
+      maxAgeMs: LOCAL_LEARNED_LIMITS_TTL_MS,
+    });
+
+    now.mockReturnValue(5_000_000 + LOCAL_LEARNED_LIMITS_TTL_MS - 1);
+    await wrapped.sendMessage(ask, '');
+    expect(mockLookupLiveModelEntry).toHaveBeenCalledTimes(1);
+
+    now.mockReturnValue(5_000_000 + LOCAL_LEARNED_LIMITS_TTL_MS + 1);
+    await wrapped.sendMessage(ask, '');
+    expect(mockLookupLiveModelEntry).toHaveBeenCalledTimes(2);
+    expect(sendMessage.mock.calls[2][0].maxTokens).toBe(16000);
+    now.mockRestore();
+  });
+
+  it('keeps a hosted provider\'s limits for the longer window', async () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(9_000_000);
+    mockLookupLiveModelEntry.mockResolvedValue({ id: 'm', name: 'm', maxOutputTokens: 8000 });
+    await resolveOutputCeiling('NANOGPT', 'm', 'key');
+    expect(mockLookupLiveModelEntry.mock.calls[0][1]).toEqual({
+      timeoutMs: CATALOG_LOOKUP_TIMEOUT_MS,
+      maxAgeMs: LEARNED_LIMITS_TTL_MS,
+    });
+
+    now.mockReturnValue(9_000_000 + LOCAL_LEARNED_LIMITS_TTL_MS + 1);
+    await resolveOutputCeiling('NANOGPT', 'm', 'key');
+    expect(mockLookupLiveModelEntry).toHaveBeenCalledTimes(1);
+
+    now.mockReturnValue(9_000_000 + LEARNED_LIMITS_TTL_MS + 1);
+    await resolveOutputCeiling('NANOGPT', 'm', 'key');
     expect(mockLookupLiveModelEntry).toHaveBeenCalledTimes(2);
     now.mockRestore();
   });
@@ -114,6 +168,42 @@ describe('withOutputCeiling', () => {
 
     expect(chunks).toEqual([{ content: 'a' }]);
     expect(streamMessage.mock.calls[0][0].maxTokens).toBe(131072);
+  });
+
+  it('leaves room in the context window for the input', async () => {
+    // NanoGPT lists an output limit ten tokens short of the whole window.
+    mockLookupLiveModelEntry.mockResolvedValue({
+      id: 'abliterated-model', name: 'x', contextWindow: 262144, maxOutputTokens: 262134,
+    });
+    const { provider, sendMessage } = fakeProvider();
+    const wrapped = withOutputCeiling('NANOGPT', undefined, provider);
+
+    await wrapped.sendMessage(params(262134), 'key');
+    await wrapped.sendMessage(params(4000), 'key');
+
+    const [first, second] = sendMessage.mock.calls.map(([p]) => p.maxTokens as number);
+    expect(first).toBe(roomForOutput(262144, params(262134)));
+    expect(first).toBeLessThanOrEqual(262144 - CONTEXT_MARGIN_MIN_TOKENS);
+    expect(second).toBe(4000);
+  });
+
+  it('counts messages, tools and attachments as input, and keeps a floor', () => {
+    const big = {
+      model: 'm',
+      messages: [{ role: 'user', content: 'x'.repeat(40000), attachments: [{}] }],
+      tools: [{ type: 'function', function: { name: 't', description: 'y'.repeat(4000) } }],
+    } as unknown as LLMParams;
+    const input = estimateInputTokens(big);
+    expect(input).toBeGreaterThan(estimateInputTokens({ model: 'm', messages: big.messages } as LLMParams));
+    expect(roomForOutput(100000, big)).toBe(100000 - input - Math.ceil(input * 0.1));
+    expect(roomForOutput(2000, big)).toBe(MIN_OUTPUT_ROOM_TOKENS);
+  });
+
+  it('does not cap to a window the catalog does not state', async () => {
+    mockLookupLiveModelEntry.mockResolvedValue({ id: 'm', name: 'm', maxOutputTokens: 500000 });
+    const { provider, sendMessage } = fakeProvider();
+    await withOutputCeiling('NANOGPT', undefined, provider).sendMessage(params(400000), 'key');
+    expect(sendMessage.mock.calls[0][0].maxTokens).toBe(400000);
   });
 
   it('passes every other member through', async () => {

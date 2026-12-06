@@ -4,7 +4,7 @@ import { useCallback } from 'react'
 import { useFormState } from '@/hooks/useFormState'
 import { useAsyncOperation } from '@/hooks/useAsyncOperation'
 import { fetchJson } from '@/lib/fetch-helpers'
-import { defaultMultiCharacterPrefill } from '@/lib/llm/multi-character-prefill'
+import { DEFAULT_MULTI_CHARACTER_PREFILL } from '@/lib/llm/multi-character-prefill'
 import { providerAcceptsApiKey, providerRequiresApiKey } from '@/lib/llm/api-key-support'
 import type { ApiKey, ProfileFormData, ConnectionProfile, ProviderConfig } from '../types'
 import { initialFormState } from '../types'
@@ -207,14 +207,8 @@ export function useProfileForm(providers: ProviderConfig[], apiKeys: ApiKey[] = 
         allowToolUse: profile.allowToolUse ?? true,
         pseudoToolMode: profile.pseudoToolMode ?? 'auto',
         // Null means the profile predates the field (or arrived by import);
-        // show the provider default the server would resolve to, so the box
-        // reflects actual behaviour. The provider and model-name rules are all
-        // that is knowable here — the thinking half needs the plugin's rule and the model's
-        // facts, neither of which this hook is given. ProfileModal corrects a
-        // null row once the model list lands (bug 85).
-        multiCharacterPrefill:
-          profile.multiCharacterPrefill ??
-          defaultMultiCharacterPrefill(profile.provider, false, profile.modelName),
+        // it resolves to the default, as the server does.
+        multiCharacterPrefill: profile.multiCharacterPrefill ?? DEFAULT_MULTI_CHARACTER_PREFILL,
         supportsImageUpload: profile.supportsImageUpload ?? false,
         maxImagesPerRequest: String(resolveMaxImagesPerRequest(profile)),
         toolResultVerbatimTurns: String(resolveToolResultVerbatimTurns(profile)),

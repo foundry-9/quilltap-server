@@ -31,7 +31,8 @@ export type GeneratableField =
   | 'wardrobeItems'
 
 export interface GenerationProgress {
-  currentField: GeneratableField | null
+  /** Fields with a call under way. Several run at once. */
+  inFlightFields: GeneratableField[]
   completedFields: GeneratableField[]
   snippets: Record<string, string>
   errors: Record<string, string>

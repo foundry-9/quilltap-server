@@ -24,7 +24,8 @@ import { z } from 'zod';
 import type { ChatEvent, ChatMetadata } from '@/lib/schemas/types';
 import { badRequest, conflict, notFound, serverError, successResponse } from '@/lib/api/responses';
 import { deleteConsoleAttachmentsForChat } from '@/lib/console-engine/attachments';
-import { CALLIOPE_ATTACHMENT_FOLDER } from '@/lib/services/calliope/persona';
+import { CALLIOPE_ATTACHMENT_FOLDER, CALLIOPE_PERSONA } from '@/lib/services/calliope/persona';
+import { resolveConsolePinnedProfile } from '@/lib/services/console-engine/engine';
 import { readStoredProposal, recordProposalDecision, viewProposal, type StoredProposal } from '@/lib/calliope/proposals';
 import { previewProposal } from '@/lib/themes/assist';
 import { readDraft, ThemeDraftNotFoundError } from '@/lib/themes/drafts';
@@ -90,8 +91,11 @@ async function handleSetModel(req: NextRequest, context: RequestContext, id: str
   if (result instanceof NextResponse) return result;
 
   const { connectionProfileId } = setModelSchema.parse(await req.json());
-  const profile = await repos.connections.findById(connectionProfileId);
-  if (!profile || profile.userId !== user.id) return badRequest('Connection profile not found');
+  const pinned = await resolveConsolePinnedProfile(CALLIOPE_PERSONA, repos, user.id, connectionProfileId);
+  if (!pinned.ok) {
+    logger.debug('Calliope model switch refused', { chatId: id, connectionProfileId, reason: pinned.message });
+    return badRequest(pinned.message);
+  }
 
   const updated = await repos.chats.update(id, { consoleConnectionProfileId: connectionProfileId } as Partial<ChatMetadata>);
   if (!updated) return serverError('Failed to switch Calliope\'s model');

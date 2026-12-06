@@ -39,7 +39,7 @@
 import type { NextRequest, NextResponse } from 'next/server';
 import type { ZodType } from 'zod';
 import type { RequestContext } from '@/lib/api/middleware/context';
-import { badRequest, conflict, notFound, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, conflict, errorResponse, notFound, serverError, successResponse } from '@/lib/api/responses';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { logger } from '@/lib/logger';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
@@ -56,6 +56,7 @@ import {
   type ItemFolderKind,
   type ItemFolderLocation,
 } from '@/lib/mount-index/item-folder-location';
+import { ItemRefusal } from '@/lib/mount-index/item-refusals';
 
 type ResolvedLocation<L> = { ok: true; location: L } | { ok: false; response: NextResponse };
 
@@ -189,6 +190,37 @@ export interface ItemErrorKind {
   refusals?: (error: unknown) => NextResponse | null;
 }
 
+/** What a family's own refusals are: its refusal base, its foreign-picture error, and anything else it maps. */
+export interface ItemRefusalErrorsConfig {
+  noun: string;
+  /** The family's refusal base: answered as its `status`, with its `code` and `details`. */
+  refusal: abstract new (...args: never[]) => ItemRefusal;
+  /** A picture id that is not one of the item's own: a 400 with `message`. */
+  foreignImage: { error: abstract new (...args: never[]) => Error; message: string };
+  /** Any further family refusal (the Inventory's SVG check), tried after the refusal base. */
+  extra?: (error: unknown) => NextResponse | null;
+}
+
+/**
+ * An {@link ItemErrorKind} for a family whose refusals are
+ * {@link ItemRefusal}s: a refusal is its `status` with its `code` in
+ * `details`, a foreign picture a `400`.
+ */
+export function itemRefusalErrors(config: ItemRefusalErrorsConfig): ItemErrorKind {
+  return {
+    noun: config.noun,
+    refusals: (error) => {
+      if (error instanceof config.refusal) {
+        return errorResponse(error.message, error.status, { code: error.code, ...error.details });
+      }
+      const extra = config.extra?.(error);
+      if (extra) return extra;
+      if (error instanceof config.foreignImage.error) return badRequest(config.foreignImage.message);
+      return null;
+    },
+  };
+}
+
 function capitalise(word: string): string {
   return word.charAt(0).toUpperCase() + word.slice(1);
 }
@@ -202,6 +234,12 @@ function capitalise(word: string): string {
 export function itemErrorResponse(kind: ItemErrorKind, error: unknown): NextResponse {
   const own = kind.refusals?.(error);
   if (own) return own;
+  // A refusal the kernel says for every family (a move that lost a race,
+  // `ItemMovedElsewhereError`): its own status and code.
+  if (error instanceof ItemRefusal) {
+    logger.debug(`[Item routes] ${kind.noun} refusal`, { code: error.code, status: error.status });
+    return errorResponse(error.message, error.status, { code: error.code, ...error.details });
+  }
   if (error instanceof ItemFolderPathError) return badRequest(error.message);
   if (error instanceof ItemNotInLocationError) return badRequest(error.message);
   if (error instanceof ItemFolderNotFoundError) return notFound(`${capitalise(kind.noun)} folder`);

@@ -24,6 +24,7 @@ jest.mock('@/lib/inventory/item-images', () => ({
   cleanupInventoryItemImages: jest.fn(async () => undefined),
   carryInventoryItemImages: jest.fn(async () => ({ fileIdMap: new Map(), pendingMove: [] })),
   commitMovedInventoryImages: jest.fn(async () => undefined),
+  discardMovedInventoryImages: jest.fn(async () => undefined),
 }))
 jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }))
 jest.mock('@/lib/inventory/transfers', () => {
@@ -71,7 +72,7 @@ beforeEach(() => {
 })
 
 describe('inventory_list', () => {
-  it('reports equipped, carried, reachable and pick-up-able archetypes, shared rows tagged', async () => {
+  it('reports equipped, carried, reachable objects and archetypes, shared rows tagged', async () => {
     const project = await loc('project', 'project-1')
     const viv = await loc('character', 'c-viv')
     await createInventoryItem(repos(), project, body({ name: 'magic bow', isArchetype: true }))
@@ -95,64 +96,6 @@ describe('inventory_list', () => {
   })
 })
 
-describe('inventory_pick_up', () => {
-  it('makes one equipped instance of a project archetype, and the turn posts one Pascal line', async () => {
-    const project = await loc('project', 'project-1')
-    await createInventoryItem(repos(), project, body({ name: 'magic bow', isArchetype: true }))
-    const containers = newWardrobeTurnContainers()
-
-    const r = await run('inventory_pick_up', { ref: 'magic bow' }, { pendingInventoryAnnouncements: containers.pendingInventoryAnnouncements })
-    expect(r.success).toBe(true)
-    expect(objectsIn('mp-c-viv')).toHaveLength(1)
-    expect(carried('chat-1', 'c-viv')).toHaveLength(1)
-    expect(postPascalInventoryChange).not.toHaveBeenCalled()
-
-    // A second gesture in the same turn joins the same line.
-    await createInventoryItem(repos(), await loc('character', 'c-viv'), body({ name: 'compass' }))
-    await run('inventory_equip', { refs: ['compass'] }, { pendingInventoryAnnouncements: containers.pendingInventoryAnnouncements })
-    await flushPendingInventoryAnnouncements(containers, repos())
-    expect(posted()).toEqual(['*Vivienne takes up a compass and picks up a magic bow.*'])
-  })
-
-  it('a pick-up set down again in the same turn announces nothing', async () => {
-    await createInventoryItem(repos(), await loc('project', 'project-1'), body({ name: 'torch', isArchetype: true }))
-    const containers = newWardrobeTurnContainers()
-    const turn = { pendingInventoryAnnouncements: containers.pendingInventoryAnnouncements }
-    expect((await run('inventory_pick_up', { ref: 'torch' }, turn)).success).toBe(true)
-    expect((await run('inventory_unequip', { refs: ['torch'] }, turn)).success).toBe(true)
-    await flushPendingInventoryAnnouncements(containers, repos())
-    expect(posted()).toEqual([])
-  })
-
-  it('checks the cap before writing: a breach creates nothing', async () => {
-    const project = await loc('project', 'project-1')
-    const bow = await createInventoryItem(repos(), project, body({ name: 'bow', isArchetype: true }))
-    const viv = await loc('character', 'c-viv')
-    const pool = await loadInventoryPool(repos(), { characterId: 'c-viv', projectId: 'project-1' })
-    const { record } = await instantiate(repos(), viv, bow.id, { pool })
-    await run('inventory_equip', { refs: [record.id] })
-    expect(objectsIn('mp-c-viv')).toHaveLength(1)
-
-    const r = await run('inventory_pick_up', { ref: 'bow' })
-    expect(r.success).toBe(false)
-    expect(r.error).toContain('at most 1')
-    expect(objectsIn('mp-c-viv')).toHaveLength(1)
-
-    // Without equipping, the cap does not apply.
-    const unequipped = await run('inventory_pick_up', { ref: 'bow', equip: false, title: 'Spare' })
-    expect(unequipped.success).toBe(true)
-    expect(objectsIn('mp-c-viv')).toHaveLength(2)
-    expect(carried('chat-1', 'c-viv')).toHaveLength(1)
-  })
-
-  it('refuses a non-archetype in words', async () => {
-    await createInventoryItem(repos(), await loc('project', 'project-1'), body({ name: 'lantern' }))
-    const r = await run('inventory_pick_up', { ref: 'lantern' })
-    expect(r.success).toBe(false)
-    expect(r.error).toContain('not an archetype')
-  })
-})
-
 describe('inventory_equip', () => {
   it('renders a cap breach as a failure in its own words, nothing changed', async () => {
     const viv = await loc('character', 'c-viv')
@@ -165,11 +108,95 @@ describe('inventory_equip', () => {
     expect(carried('chat-1', 'c-viv')).toHaveLength(1)
   })
 
-  it('points an archetype at pick-up', async () => {
+  it('is no longer joined by a pick-up tool: an archetype is equip\'s to take up', () => {
+    expect(Object.keys(INVENTORY_TOOL_TABLE)).not.toContain('inventory_pick_up')
+  })
+})
+
+describe('inventory_equip of an archetype', () => {
+  it('makes one equipped instance of a project archetype, and the turn posts one Pascal line', async () => {
+    const project = await loc('project', 'project-1')
+    await createInventoryItem(repos(), project, body({ name: 'magic bow', isArchetype: true }))
+    const containers = newWardrobeTurnContainers()
+
+    const r = await run('inventory_equip', { refs: ['magic bow'] }, { pendingInventoryAnnouncements: containers.pendingInventoryAnnouncements })
+    expect(r.success).toBe(true)
+    expect(objectsIn('mp-c-viv')).toHaveLength(1)
+    expect(carried('chat-1', 'c-viv')).toHaveLength(1)
+    const result = r.result as { equipped: Array<{ id: string }>; created: Array<{ id: string }>; formattedText: string }
+    expect(result.equipped.map((s) => s.id)).toEqual(carried('chat-1', 'c-viv'))
+    expect(result.created.map((s) => s.id)).toEqual(carried('chat-1', 'c-viv'))
+    expect(result.formattedText).toContain('a new instance of your own was made')
+    expect(postPascalInventoryChange).not.toHaveBeenCalled()
+
+    // A second gesture in the same turn joins the same line.
+    await createInventoryItem(repos(), await loc('character', 'c-viv'), body({ name: 'compass' }))
+    await run('inventory_equip', { refs: ['compass'] }, { pendingInventoryAnnouncements: containers.pendingInventoryAnnouncements })
+    await flushPendingInventoryAnnouncements(containers, repos())
+    expect(posted()).toEqual(['*Vivienne takes up a compass and picks up a magic bow.*'])
+  })
+
+  it('takes up an object and an archetype named in one call', async () => {
     await createInventoryItem(repos(), await loc('project', 'project-1'), body({ name: 'magic bow', isArchetype: true }))
-    const r = await run('inventory_equip', { refs: ['magic bow'] })
+    const compass = await createInventoryItem(repos(), await loc('character', 'c-viv'), body({ name: 'compass' }))
+
+    const r = await run('inventory_equip', { refs: ['compass', 'magic bow'] })
+    expect(r.success).toBe(true)
+    expect(objectsIn('mp-c-viv')).toHaveLength(2)
+    expect(carried('chat-1', 'c-viv')).toHaveLength(2)
+    expect(carried('chat-1', 'c-viv')).toContain(compass.id)
+    expect((r.result as { created: unknown[] }).created).toHaveLength(1)
+  })
+
+  it('an instance set down again in the same turn announces nothing', async () => {
+    await createInventoryItem(repos(), await loc('project', 'project-1'), body({ name: 'torch', isArchetype: true }))
+    const containers = newWardrobeTurnContainers()
+    const turn = { pendingInventoryAnnouncements: containers.pendingInventoryAnnouncements }
+    expect((await run('inventory_equip', { refs: ['torch'] }, turn)).success).toBe(true)
+    expect((await run('inventory_unequip', { refs: ['torch'] }, turn)).success).toBe(true)
+    await flushPendingInventoryAnnouncements(containers, repos())
+    expect(posted()).toEqual([])
+  })
+
+  it('does not make a second instance when one is already carried; by id, the cap refuses and creates nothing', async () => {
+    const project = await loc('project', 'project-1')
+    const bow = await createInventoryItem(repos(), project, body({ name: 'bow', isArchetype: true }))
+    const viv = await loc('character', 'c-viv')
+    const pool = await loadInventoryPool(repos(), { characterId: 'c-viv', projectId: 'project-1' })
+    const { record } = await instantiate(repos(), viv, bow.id, { pool })
+    await run('inventory_equip', { refs: [record.id] })
+    expect(objectsIn('mp-c-viv')).toHaveLength(1)
+
+    // By name the ref lands on the instance already in hand.
+    const again = await run('inventory_equip', { refs: ['bow'] })
+    expect(again.success).toBe(true)
+    expect((again.result as { already_equipped: unknown[] }).already_equipped).toHaveLength(1)
+    expect(objectsIn('mp-c-viv')).toHaveLength(1)
+
+    // By the archetype's own id a second is asked for: the cap is checked before writing.
+    const r = await run('inventory_equip', { refs: [bow.id] })
     expect(r.success).toBe(false)
-    expect(r.error).toContain('inventory_pick_up')
+    expect(r.error).toContain('at most 1')
+    expect(objectsIn('mp-c-viv')).toHaveLength(1)
+    expect(carried('chat-1', 'c-viv')).toHaveLength(1)
+  })
+
+  it('keeps what was carried when the archetype beside it is refused, and says why', async () => {
+    const project = await loc('project', 'project-1')
+    const bow = await createInventoryItem(repos(), project, body({ name: 'bow', isArchetype: true }))
+    const viv = await loc('character', 'c-viv')
+    const pool = await loadInventoryPool(repos(), { characterId: 'c-viv', projectId: 'project-1' })
+    const { record } = await instantiate(repos(), viv, bow.id, { pool })
+    await run('inventory_equip', { refs: [record.id] })
+    const compass = await createInventoryItem(repos(), viv, body({ name: 'compass' }))
+
+    const r = await run('inventory_equip', { refs: ['compass', bow.id] })
+    expect(r.success).toBe(true)
+    const result = r.result as { equipped: Array<{ id: string }>; skipped: Array<{ ref: string; reason: string }> }
+    expect(result.equipped.map((s) => s.id)).toEqual([compass.id])
+    expect(result.skipped).toEqual([{ ref: bow.id, reason: expect.stringContaining('at most 1') }])
+    expect(objectsIn('mp-c-viv')).toHaveLength(2)
+    expect(carried('chat-1', 'c-viv')).toHaveLength(2)
   })
 })
 
@@ -279,14 +306,16 @@ describe('inventory_give', () => {
 })
 
 describe('the project roster', () => {
-  it("names the closed shelf even when the character's own object shares the archetype's name", async () => {
+  it("takes up the character's own object when the archetype of the same name is on a closed shelf", async () => {
     const { bow } = await shelfWithBowAndLantern()
     // Vivienne already picked up a bow of her own, then was taken off the roster.
     await pickUpItems(repos(), state.chats.get('chat-1') as never, 'c-viv', [bow.id], { userId: 'user-1', provenance: 'operator', announce: false }, { equip: false })
     putOffRoster('project-1', 'c-viv')
-    const pick = await run('inventory_pick_up', { ref: 'magic bow' })
-    expect(pick.error).toContain("not on this project's character roster")
-    expect(pick.error).not.toContain('not an archetype')
+    const equip = await run('inventory_equip', { refs: ['magic bow'] })
+    expect(equip.success).toBe(true)
+    // Her own bow, and no second instance from the shelf she cannot reach.
+    expect(objectsIn('mp-c-viv')).toHaveLength(1)
+    expect(carried('chat-1', 'c-viv')).toHaveLength(1)
   })
 
   // The roster closes the shelf, not the hand (lib/inventory/roster-gate.ts).
@@ -319,7 +348,7 @@ describe('the project roster', () => {
     const { bow, lantern } = await shelfWithBowAndLantern()
     putOffRoster('project-1', 'c-viv')
 
-    const pick = await run('inventory_pick_up', { ref: 'magic bow' })
+    const pick = await run('inventory_equip', { refs: ['magic bow'] })
     expect(pick.success).toBe(false)
     expect(pick.error).toContain("not on this project's character roster")
     expect(objectsIn('mp-c-viv')).toHaveLength(0)
@@ -337,7 +366,7 @@ describe('the project roster', () => {
     expect(carried('chat-1', 'c-viv')).toEqual([])
 
     // Marcus is still on the roster; the operator is never gated.
-    expect((await run('inventory_pick_up', { ref: 'magic bow' }, { characterId: 'c-marcus' })).success).toBe(true)
+    expect((await run('inventory_equip', { refs: ['magic bow'] }, { characterId: 'c-marcus' })).success).toBe(true)
     await equipItems(repos(), chat, 'c-viv', [lantern.id], { userId: 'user-1', provenance: 'operator', announce: false })
     expect(carried('chat-1', 'c-viv')).toEqual([lantern.id])
   })

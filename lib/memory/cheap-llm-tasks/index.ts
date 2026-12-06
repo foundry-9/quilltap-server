@@ -77,6 +77,7 @@ export type {
 export {
   stripToolArtifacts,
   extractVisibleConversation,
+  extractRoomConversation,
   toVisibleConversationMessage,
   titleChat,
   titleHelpChat,

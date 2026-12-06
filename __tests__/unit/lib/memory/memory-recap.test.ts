@@ -20,6 +20,7 @@ jest.mock('@/lib/memory/cheap-llm-tasks', () => ({
 
 jest.mock('@/lib/memory/time', () => ({
   formatMemoryAge: jest.fn(),
+  memoryEventStamp: jest.fn(),
 }))
 
 jest.mock('@/lib/memory/recall/conversations', () => ({
@@ -63,6 +64,7 @@ const cheapLlmMock = jest.requireMock('@/lib/memory/cheap-llm-tasks') as {
 }
 const weightingMock = jest.requireMock('@/lib/memory/time') as {
   formatMemoryAge: jest.Mock
+  memoryEventStamp: jest.Mock
 }
 const conversationSearchMock = jest.requireMock('@/lib/memory/recall/conversations') as {
   searchVaultConversationSummaries: jest.Mock
@@ -71,6 +73,7 @@ const conversationSearchMock = jest.requireMock('@/lib/memory/recall/conversatio
 const mockGetRepositories = repositoriesMock.getRepositories
 const mockSummarizeMemoryRecap = cheapLlmMock.summarizeMemoryRecap
 const mockFormatRelativeAge = weightingMock.formatMemoryAge
+const mockMemoryEventStamp = weightingMock.memoryEventStamp
 const mockSearchVaultConversationSummaries = conversationSearchMock.searchVaultConversationSummaries
 
 // Mock repository
@@ -124,6 +127,7 @@ describe('Memory Recap Service', () => {
     jest.clearAllMocks()
     mockGetRepositories.mockReturnValue(mockRepos)
     mockFormatRelativeAge.mockReturnValue('2 days ago')
+    mockMemoryEventStamp.mockReturnValue('2026-03-01 09:00')
     // Default: no recent summarized chats. Tests that exercise the Recent Conversations
     // block override this.
     mockFindRecentSummarizedByCharacter.mockResolvedValue([])
@@ -221,9 +225,10 @@ describe('Memory Recap Service', () => {
       expect(mockSummarizeMemoryRecap).toHaveBeenCalledWith(
         testCharacterName,
         {
-          high: [{ summary: 'First memory', age: '5 minutes ago' }],
-          medium: [{ summary: 'Second memory', age: '1 week ago' }],
+          high: [{ summary: 'First memory', age: '5 minutes ago', when: '2026-03-01 09:00' }],
+          medium: [{ summary: 'Second memory', age: '1 week ago', when: '2026-03-01 09:00' }],
           low: [],
+          settled: [],
         },
         testSelection,
         testUserId,
@@ -256,9 +261,10 @@ describe('Memory Recap Service', () => {
       expect(mockSummarizeMemoryRecap).toHaveBeenCalledWith(
         testCharacterName,
         {
-          high: [{ summary: 'User loves cats', age: 'recently' }],
-          medium: [{ summary: 'User visited Paris', age: 'recently' }],
+          high: [{ summary: 'User loves cats', age: 'recently', when: '2026-03-01 09:00' }],
+          medium: [{ summary: 'User visited Paris', age: 'recently', when: '2026-03-01 09:00' }],
           low: [],
+          settled: [],
         },
         testSelection,
         testUserId,
@@ -711,6 +717,35 @@ describe('Memory Recap Service', () => {
       const tiers = mockSummarizeMemoryRecap.mock.calls[0][1] as { high: Array<{ summary: string }> }
       expect(tiers.high.map(m => m.summary)).toEqual(['only the recap says this'])
       expect(result.memoryIds).toEqual(['fresh'])
+    })
+
+    it('sends the archive rows as settled facts, dated to the minute, without building the narrative from them', async () => {
+      const told = makeMemory({ id: 'told', summary: 'told tobias about the job offer at dinner', importance: 0.95 })
+      const stale = makeMemory({ id: 'stale', summary: 'tobias does not know about the job offer', importance: 0.85 })
+      mockFindRecentByImportanceTier.mockResolvedValue({ high: [told, stale], medium: [], low: [] })
+      mockSummarizeMemoryRecap.mockResolvedValue({ success: true, result: 'A narrative.' })
+      mockMemoryEventStamp.mockImplementation((m: unknown) =>
+        (m as Memory).id === 'told' ? '2026-12-03 11:43' : '2026-12-04 22:48',
+      )
+
+      const result = await generateMemoryRecap({
+        characterId: testCharacterId,
+        characterName: testCharacterName,
+        selection: testSelection,
+        userId: testUserId,
+        excludeIds: new Set(['told']),
+        settled: [told],
+      })
+
+      const tiers = mockSummarizeMemoryRecap.mock.calls[0][1] as {
+        high: Array<{ summary: string; when: string }>
+        settled: Array<{ summary: string; when: string }>
+      }
+      expect(tiers.high).toEqual([expect.objectContaining({ summary: 'tobias does not know about the job offer', when: '2026-12-04 22:48' })])
+      expect(tiers.settled).toEqual([expect.objectContaining({ summary: 'told tobias about the job offer at dinner', when: '2026-12-03 11:43' })])
+      expect(mockMemoryEventStamp).toHaveBeenCalledWith(stale, { withTime: true })
+      // The settled rows are not the narrative's rows.
+      expect(result.memoryIds).toEqual(['stale'])
     })
 
     it('reports no rows when no narrative came back', async () => {

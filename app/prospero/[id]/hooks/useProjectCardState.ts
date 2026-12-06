@@ -23,6 +23,7 @@ interface CardState {
   wardrobe: boolean
   inventory: boolean
   atlas: boolean
+  disguises: boolean
 }
 
 interface UseProjectCardStateReturn {
@@ -44,6 +45,7 @@ function allCards(expanded: boolean): CardState {
     wardrobe: expanded,
     inventory: expanded,
     atlas: expanded,
+    disguises: expanded,
   }
 }
 

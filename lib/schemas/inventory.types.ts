@@ -60,6 +60,13 @@ export const InventoryItemSchema = z
     description: z.string().max(4000).nullable().optional(),
     /** Rendering hints for the image pipelines, while equipped; the subject of its own picture. */
     imageDescription: z.string().max(2000).nullable().optional(),
+    /**
+     * Whether `imageDescription` joins the character's avatar while carried.
+     * Off by default: most carried things sit below a head-and-shoulders crop,
+     * and each one in the portrait is a new avatar configuration. Every other
+     * picture of the character shows what they carry regardless.
+     */
+    showInAvatar: z.boolean().default(false),
     /** Carried by every character who can reach it, on arrival in a chat. */
     equippedByDefault: z.boolean().default(false),
     /** At most this many kin equipped by one character in one chat. */
@@ -105,6 +112,7 @@ export const INVENTORY_INHERITABLE_FIELDS = [
   'title',
   'description',
   'imageDescription',
+  'showInAvatar',
   'equippedByDefault',
   'maxEquipped',
   'canCopy',
@@ -240,6 +248,7 @@ export const instantiateInventorySchema = z.object({
     title: true,
     description: true,
     imageDescription: true,
+    showInAvatar: true,
     equippedByDefault: true,
     maxEquipped: true,
     canCopy: true,

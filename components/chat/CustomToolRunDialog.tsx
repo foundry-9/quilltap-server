@@ -806,8 +806,10 @@ function ToolPresetsSection({
       apiFetch(buildMountFileItemUrl(store.mountPointId, presetSettingsPath(tool.name, preset)), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
+        // Saving a preset under an existing name replaces it on purpose.
         body: JSON.stringify({
           content: JSON.stringify(coerceParamValues(tool.parameters, values), null, 2),
+          force: true,
         }),
       }),
     onSuccess: (_data, { preset, store }) => {

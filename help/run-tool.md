@@ -51,14 +51,14 @@ Where Quilltap knows the possible values, it shows them instead of asking you to
 | When a tool asks for… | You choose from |
 |---|---|
 | Another character (whisper, gift, letter, question for Carina) | The other characters at the table. For letters and Carina, everyone who may be written to or asked. |
-| An object (`inventory_*`) | What the tool will accept: your own objects to give, update or archive; objects not yet carried, to take up; objects carried, to set down; archetypes within reach, to pick up. |
+| An object (`inventory_*`) | What the tool will accept: your own objects to give, update or archive; objects not yet carried and archetypes within reach, to take up; objects carried, to set down. |
 | A wardrobe item (`wardrobe_*`) | The wardrobe within the character's reach. Only their own items to edit or archive. Only worn items to take off. |
 | An earlier outfit (`wardrobe_rollback`) | The numbered outfits worn in this chat. |
-| A letter (`read_mail`, `discard_mail`, or a reply with `send_mail`) | The letters in the character's postbox. |
+| A letter (`read_mail`, or a reply with `send_mail`) | The letters in the character's postbox. |
 | A memory (`read_memory`, `edit_memory`) | The character's most recent memories. Choosing one for `edit_memory` fills in the rest of the form with the memory as it stands. |
 | A document (`doc_*`) | Every file the character can reach, under **Document address**, grouped by store. Or choose a **Store** and then a path in it. |
-| An open document (`doc_focus`, `doc_close_document`) | The documents open beside the chat. |
-| A picture (`keep_image`, `attach_image`, `describe_image`) | The chat's pictures and the character's album. |
+| An open document (`doc_focus`) | The documents open beside the chat. |
+| A picture (`keep_image`, `show_image`, `describe_image`) | The chat's pictures and the character's album. |
 | A state path (`state`) | The paths stored in the tier you chose. |
 | A custom tool (`run_custom`) | The custom tools this chat can see. |
 | A conversation (`read_conversation`, `log_read`) | The character's conversations, newest first. |

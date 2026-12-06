@@ -237,8 +237,8 @@ export function GenerationStep({
           <div className="flex flex-col items-center gap-4">
             <Spinner className="w-12 h-12 qt-text-brand" />
             <p className="qt-text-secondary">
-              {progress.currentField
-                ? `Generating ${FIELD_LABELS[progress.currentField]}...`
+              {progress.inFlightFields.length > 0
+                ? `Generating ${progress.inFlightFields.map((field) => FIELD_LABELS[field]).join(', ')}...`
                 : 'Starting generation...'}
             </p>
           </div>
@@ -248,7 +248,7 @@ export function GenerationStep({
         <div className="space-y-2">
           {Array.from(selectedFields).map((field) => {
             const isCompleted = progress.completedFields.includes(field)
-            const isCurrent = progress.currentField === field
+            const isCurrent = progress.inFlightFields.includes(field)
             const hasError = !!progress.errors[field]
             const snippet = progress.snippets?.[field]
 

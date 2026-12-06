@@ -165,7 +165,7 @@ beforeEach(() => {
   ;(readMountItems as jest.Mock).mockResolvedValue([storedItem])
   ;(createInMount as jest.Mock).mockImplementation(async (_mount: unknown, item: any) => item)
   ;(updateInMount as jest.Mock).mockResolvedValue({ ...storedItem, title: 'Renamed sash' })
-  ;(deleteInMount as jest.Mock).mockResolvedValue(true)
+  ;(deleteInMount as jest.Mock).mockResolvedValue([ITEM_ID])
 })
 
 it('GET lists the group mount wardrobe without provisioning anything (#135)', async () => {
@@ -231,6 +231,7 @@ it('POST creates a shared item in the group mount', async () => {
   expect(createInMount).toHaveBeenCalledWith(
     GROUP_MOUNT,
     expect.objectContaining({ id: 'new-item-uuid', characterId: null, title: 'Parade gloves' }),
+    undefined,
   )
   expect(res.body).toEqual({
     wardrobeItem: expect.objectContaining({
@@ -274,7 +275,7 @@ it('DELETE scrubs equipped references then deletes from the group mount', async 
   expect(res.status).toBe(200)
   expect(mockCtx.repos.chats.removeEquippedItemFromAllChats).toHaveBeenCalledWith(ITEM_ID)
   expect(mockCtx.repos.wardrobeWear.deleteByItemIds).toHaveBeenCalledWith([ITEM_ID])
-  expect(deleteInMount).toHaveBeenCalledWith(GROUP_MOUNT, ITEM_ID)
+  expect(deleteInMount).toHaveBeenCalledWith(GROUP_MOUNT, [ITEM_ID])
 })
 
 it('DELETE 404s when the item is not in the group mount, before scrubbing anything', async () => {
@@ -285,7 +286,7 @@ it('DELETE 404s when the item is not in the group mount, before scrubbing anythi
 })
 
 it('DELETE 404s when the writer finds nothing to delete', async () => {
-  ;(deleteInMount as jest.Mock).mockResolvedValue(false)
+  ;(deleteInMount as jest.Mock).mockResolvedValue([])
   const res: any = await DELETE({} as any, routeCtx({ id: GROUP_ID, itemId: ITEM_ID }))
   expect(res.status).toBe(404)
 })

@@ -5,6 +5,8 @@
  *
  * Shared by the Scenario Builder and the wardrobe's Import from Instructions,
  * whose dialogs warn (rather than block) when the wider world is out of reach.
+ * `resolveProfileWebReach` adds the connection profile: what a run on it can
+ * actually reach. Each surface applies only its own gate on top.
  *
  * Server-only.
  *
@@ -15,6 +17,8 @@ import { createServiceLogger } from '@/lib/logging/create-logger'
 import { toolRegistry } from '@/lib/plugins/tool-registry'
 import type { getRepositories } from '@/lib/repositories/factory'
 import { isWebSearchConfigured } from '@/lib/tools/handlers/web-search-handler'
+import { profileUsesNativeWebSearch, type NativeWebSearchProfile } from '@/lib/llm/native-web-search'
+import type { ConnectionProfile } from '@/lib/schemas/types'
 
 const logger = createServiceLogger('WebCapabilities')
 
@@ -49,4 +53,39 @@ export async function resolveWebCapabilities(
   }
   logger.debug('Resolved web capabilities', { webSearchConfigured, curlConfigured })
   return { webSearchConfigured, curlConfigured }
+}
+
+/** How the web reaches a run on one connection profile. */
+export interface ProfileWebReach {
+  /** `search_web`: the profile allows it and a search provider has its key. */
+  searchTool: boolean
+  /** The provider's own web search: the profile asks and the provider supports it (`profileUsesNativeWebSearch`). */
+  nativeSearch: boolean
+  /** Fetching pages: the curl plugin is installed with at least one allowed URL pattern. */
+  webFetch: boolean
+}
+
+/**
+ * What a run on this profile can reach on the web, by each route. The one
+ * place `search_web` reach (`allowWebSearch` plus a configured search
+ * provider) and native reach are combined for a profile; a surface applies
+ * only its own gate on top (the Scenario Builder's real mode, the wardrobe's
+ * "search the web" box). Never throws.
+ */
+export async function resolveProfileWebReach(
+  repos: ReturnType<typeof getRepositories>,
+  userId: string,
+  profile: NativeWebSearchProfile & Pick<ConnectionProfile, 'allowWebSearch'>,
+): Promise<ProfileWebReach> {
+  const [capabilities, nativeSearch] = await Promise.all([
+    resolveWebCapabilities(repos, userId),
+    profileUsesNativeWebSearch(profile),
+  ])
+  const reach: ProfileWebReach = {
+    searchTool: !!profile.allowWebSearch && capabilities.webSearchConfigured,
+    nativeSearch,
+    webFetch: capabilities.curlConfigured,
+  }
+  logger.debug('Resolved profile web reach', { provider: profile.provider, ...reach })
+  return reach
 }

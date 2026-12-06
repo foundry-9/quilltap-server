@@ -11,6 +11,7 @@ import { stripToolArtifacts } from '@/lib/memory/cheap-llm-tasks/chat-tasks'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import type { ChatEvent, ChatParticipantBase } from '@/lib/schemas/types'
 import type { InterchangeInfo, RenderedConversation, ConversationMetadata } from '@/lib/schemas/scriptorium.types'
+import { nameInForce } from '@/lib/chat/speaker-names'
 
 const logger = createServiceLogger('ScriptoriumRenderer')
 
@@ -261,10 +262,9 @@ export function renderConversationMarkdown(
   }
 
   // Resolve display name for a message
-  function resolveDisplayName(role: string, participantId: string | null | undefined): string {
-    if (participantId && characterNames.has(participantId)) {
-      return characterNames.get(participantId)!
-    }
+  function resolveDisplayName(role: string, participantId: string | null | undefined, at?: string | null): string {
+    const named = nameInForce(characterNames, participantId, at)
+    if (named) return named
     if (role === 'USER') return 'User'
     // For ASSISTANT without a mapped name, fall back to 'Assistant'
     return 'Assistant'
@@ -297,7 +297,7 @@ export function renderConversationMarkdown(
   }
 
   for (const msg of visibleMessages) {
-    const displayName = resolveDisplayName(msg.role, msg.participantId)
+    const displayName = resolveDisplayName(msg.role, msg.participantId, msg.createdAt)
 
     // Start a new interchange at each USER message, or for the very first message
     if (msg.role === 'USER' || currentInterchange === null) {

@@ -17,9 +17,11 @@ import { profileParams } from '@/lib/llm/cheap-llm';
 import { buildCharacterCacheKey } from '@/lib/llm/cache-key';
 import { initializePlugins, isPluginSystemInitialized } from '@/lib/startup';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
-import { logLLMCall } from '@/lib/services/llm-logging.service';
+import { sendLoggedLLMMessage } from '@/lib/llm/logged-send';
 import { logger } from '@/lib/logger';
 import { sortBySalience } from '@/lib/memory/scoring';
+import { getCharacterGenerationSettings } from '@/lib/instance-settings';
+import { mapLimited } from '@/lib/utils/map-limited';
 import { parseLLMJson, stripCodeFences } from '@/lib/llm/llm-json';
 import {
   FIELD_SEMANTICS_PREAMBLE,
@@ -35,13 +37,14 @@ import {
   kindDriftSignalFor,
 } from '@/lib/services/character-field-semantics';
 import { resolveCharacterKind, type CharacterKind } from '@/lib/characters/kind';
+import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { sanitizeGeneratedWardrobeItems, type GeneratedWardrobeItem } from '@/lib/wardrobe/generated-items';
 import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service';
 import { memoryIndex } from '@/lib/memory/index-store';
 import { isEmbeddingAvailable } from '@/lib/embedding/embedding-service';
 import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
-import type { Character, CharacterScenario, CharacterSystemPrompt, Memory } from '@/lib/schemas/types';
+import type { Character, CharacterScenario, CharacterSystemPrompt, ConnectionProfile, Memory } from '@/lib/schemas/types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 
 // ============================================================================
@@ -105,6 +108,10 @@ export type OptimizerSubStepKind =
   | 'properties'
   | 'newSystemPrompts';
 
+/**
+ * One suggestion pass. `index` is its place in the run's fixed order (1-based),
+ * not the order it started or finished in: several passes run at once.
+ */
 export interface OptimizerSubStep {
   kind: OptimizerSubStepKind;
   label: string;
@@ -731,23 +738,12 @@ Respond with a JSON array of suggestion objects (may be empty).`;
 
 type LLMProvider = Awaited<ReturnType<typeof createLLMProvider>>;
 
-/** What one optimizer call produced, with the figures the LLM log records. */
-interface OptimizerLLMResult {
-  content: string;
-  usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number };
-  cacheUsage?: { cacheCreationInputTokens?: number; cacheReadInputTokens?: number };
-  rawProviderUsage?: Record<string, unknown> | null;
-}
-
-/**
- * The provider-shape `usage` object from a raw response, when it has one —
- * kept beside the normalized figures so the log shows what the provider
- * actually billed (cache writes and reads included).
- */
-function rawUsageOf(raw: unknown): Record<string, unknown> | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const usage = (raw as { usage?: unknown }).usage;
-  return usage && typeof usage === 'object' ? (usage as Record<string, unknown>) : null;
+/** Who an optimizer call is recorded against in the LLM log. */
+interface OptimizerCallLog {
+  userId: string;
+  profile: Pick<ConnectionProfile, 'id' | 'provider'>;
+  /** The pass's name in the logged request: `analysis` or the sub-step label. */
+  instructionLabel: string;
 }
 
 /**
@@ -760,6 +756,9 @@ function rawUsageOf(raw: unknown): Record<string, unknown> | null {
  * Anthropic plugin puts its breakpoint on the message before the final one,
  * and prefix-caching providers match it as a stable prefix. In one message,
  * the instruction at its end made every pass a cache miss.
+ *
+ * The call is recorded in the LLM log (bodies elided, answer capped) as soon
+ * as it returns, with the provider's raw usage beside the normalized figures.
  */
 async function callOptimizerLLM(
   provider: LLMProvider,
@@ -772,18 +771,18 @@ async function callOptimizerLLM(
     temperature: number;
     maxTokens: number;
   },
+  log: OptimizerCallLog,
   characterId?: string,
   profileParameters?: Record<string, unknown>
-): Promise<OptimizerLLMResult> {
+): Promise<string> {
   const messages = [
     { role: 'system' as const, content: SYSTEM_MESSAGE },
     { role: 'user' as const, content: `${characterContext}\n\n---\n\n${sourceContext}` },
     { role: 'user' as const, content: instruction },
   ];
 
-  const startTime = Date.now();
-
-  const response = await provider.sendMessage(
+  const { response, durationMs } = await sendLoggedLLMMessage(
+    provider,
     {
       model: modelName,
       messages,
@@ -792,10 +791,18 @@ async function callOptimizerLLM(
       cacheKey: buildCharacterCacheKey(characterId),
       profileParameters,
     },
-    apiKey
+    apiKey,
+    {
+      userId: log.userId,
+      type: 'CHARACTER_OPTIMIZER',
+      characterId,
+      connectionProfileId: log.profile.id,
+      provider: log.profile.provider,
+      messages: optimizerLogMessages(log.instructionLabel),
+      responseContentLimit: 500,
+      label: `character optimizer ${log.instructionLabel}`,
+    }
   );
-
-  const durationMs = Date.now() - startTime;
 
   if (!response?.content) {
     throw new Error('No response from model');
@@ -803,18 +810,14 @@ async function callOptimizerLLM(
 
   logger.debug('[CharacterOptimizer] LLM call complete', {
     characterId,
+    pass: log.instructionLabel,
     durationMs,
     promptTokens: response.usage?.promptTokens,
     cacheCreationInputTokens: response.cacheUsage?.cacheCreationInputTokens,
     cacheReadInputTokens: response.cacheUsage?.cacheReadInputTokens,
   });
 
-  return {
-    content: response.content.trim(),
-    usage: response.usage,
-    cacheUsage: response.cacheUsage,
-    rawProviderUsage: rawUsageOf(response.raw),
-  };
+  return response.content.trim();
 }
 
 /** The placeholder request the log records for an optimizer call (bodies omitted). */
@@ -877,6 +880,13 @@ export async function runCharacterOptimizer(
     const character = await repos.characters.findById(characterId);
     if (!character || character.userId !== userId) {
       throw new Error('Character not found');
+    }
+    // An archived character is a tombstone: the optimizer would write its
+    // suggestions file into her vault (`writeSuggestionsFileToVault`), which
+    // only the rehydrate may bring back to life.
+    if (character.archivedAt) {
+      logger.info('[CharacterOptimizer] Refused: the character is archived', { characterId });
+      throw new CharacterArchivedError(characterId);
     }
 
     // The system-prompt passes follow the character's kind: stakes and
@@ -1026,8 +1036,7 @@ export async function runCharacterOptimizer(
     );
 
     // Call LLM for analysis
-    const analysisStartedAt = Date.now();
-    const analysisResult = await callOptimizerLLM(
+    const analysisRaw = await callOptimizerLLM(
       provider,
       apiKey,
       profile.modelName,
@@ -1035,11 +1044,10 @@ export async function runCharacterOptimizer(
       sourceContext,
       getAnalysisPrompt(characterKind, sources),
       { temperature: 0.5, maxTokens: 8000 },
+      { userId, profile, instructionLabel: 'analysis' },
       characterId,
       profileParams(profile)
     );
-    const analysisDurationMs = Date.now() - analysisStartedAt;
-    const analysisRaw = analysisResult.content;
 
     let analysis: OptimizerAnalysis;
     try {
@@ -1053,33 +1061,6 @@ export async function runCharacterOptimizer(
       });
       throw parseError;
     }
-
-    // Log the LLM call
-    await logLLMCall({
-      userId,
-      type: 'CHARACTER_OPTIMIZER',
-      characterId,
-      provider: profile.provider,
-      modelName: profile.modelName,
-      connectionProfileId: profile.id,
-      request: {
-        messages: optimizerLogMessages('analysis'),
-        temperature: 0.5,
-        maxTokens: 8000,
-      },
-      response: {
-        content: analysisRaw.substring(0, 500),
-        error: undefined,
-      },
-      usage: analysisResult.usage,
-      cacheUsage: analysisResult.cacheUsage,
-      rawProviderUsage: analysisResult.rawProviderUsage,
-      durationMs: analysisDurationMs,
-    }).catch(err => {
-      logger.warn('[CharacterOptimizer] Failed to log analysis LLM call', {
-        error: err instanceof Error ? err.message : String(err),
-      });
-    });
 
     onProgress({
       type: 'step_complete',
@@ -1097,40 +1078,58 @@ export async function runCharacterOptimizer(
     const existingScenarios: CharacterScenario[] = character.scenarios ?? [];
     const existingPrompts: CharacterSystemPrompt[] = character.systemPrompts ?? [];
 
-    const subSteps: Array<{ kind: OptimizerSubStepKind; label: string }> = [
-      { kind: 'general', label: 'General fields' },
-      ...existingScenarios.map((s) => ({
+    // Every pass in the run's fixed order. The order decides each pass's
+    // `index` and where its suggestions land in the final list; it does not
+    // decide when the pass runs.
+    const passes: Array<{ kind: OptimizerSubStepKind; label: string; instruction: string }> = [
+      {
+        kind: 'general',
+        label: 'General fields',
+        instruction: getGeneralFieldsSuggestionsPrompt(analysis),
+      },
+      ...existingScenarios.map((scenario) => ({
         kind: 'scenario' as OptimizerSubStepKind,
-        label: `Scenario: ${s.title}`,
+        label: `Scenario: ${scenario.title}`,
+        instruction: getScenarioSuggestionPrompt(analysis, scenario),
       })),
-      ...existingPrompts.map((p) => ({
+      ...existingPrompts.map((prompt) => ({
         kind: 'systemPrompt' as OptimizerSubStepKind,
-        label: `System prompt: ${p.name}`,
+        label: `System prompt: ${prompt.name}`,
+        instruction: getSystemPromptSuggestionPrompt(analysis, prompt, characterKind),
       })),
-      { kind: 'physicalDescription', label: 'Physical description' },
-      { kind: 'wardrobe', label: 'Wardrobe' },
-      { kind: 'properties', label: 'Aliases' },
-      { kind: 'newSystemPrompts', label: 'Proposed new system prompts' },
+      {
+        kind: 'physicalDescription',
+        label: 'Physical description',
+        instruction: getPhysicalDescriptionSuggestionPrompt(analysis, character.physicalDescription ?? null),
+      },
+      {
+        kind: 'wardrobe',
+        label: 'Wardrobe',
+        instruction: getWardrobeSuggestionPrompt(analysis, wardrobeItems),
+      },
+      {
+        kind: 'properties',
+        label: 'Aliases',
+        instruction: getPropertiesSuggestionPrompt(analysis, character),
+      },
+      {
+        kind: 'newSystemPrompts',
+        label: 'Proposed new system prompts',
+        instruction: getNewSystemPromptsSuggestionPrompt(analysis, characterKind),
+      },
     ];
-    const totalSubSteps = subSteps.length;
-    let subStepIndex = 0;
-    const allSuggestions: OptimizerSuggestion[] = [];
+    const totalSubSteps = passes.length;
 
     const runSubStepCore = async (
-      kind: OptimizerSubStepKind,
-      label: string,
+      subStep: OptimizerSubStep,
       instruction: string,
-    ): Promise<void> => {
-      const index = ++subStepIndex;
-      const subStep: OptimizerSubStep = { kind, label, index, total: totalSubSteps };
+    ): Promise<OptimizerSuggestion[]> => {
+      const { label } = subStep;
       onProgress({ type: 'substep_start', step: 'generating', subStep });
 
       let raw: string;
-      let subStepResult: OptimizerLLMResult;
-      let subStepDurationMs = 0;
-      const subStepStartedAt = Date.now();
       try {
-        subStepResult = await callOptimizerLLM(
+        raw = await callOptimizerLLM(
           provider,
           apiKey,
           profile.modelName,
@@ -1138,11 +1137,10 @@ export async function runCharacterOptimizer(
           sourceContext,
           instruction,
           { temperature: 0.7, maxTokens: 6000 },
+          { userId, profile, instructionLabel: label },
           characterId,
           profileParams(profile),
         );
-        subStepDurationMs = Date.now() - subStepStartedAt;
-        raw = subStepResult.content;
       } catch (callError) {
         logger.warn('[CharacterOptimizer] Sub-step LLM call failed; continuing', {
           characterId,
@@ -1150,7 +1148,7 @@ export async function runCharacterOptimizer(
           error: callError instanceof Error ? callError.message : String(callError),
         });
         onProgress({ type: 'substep_complete', step: 'generating', subStep, partialSuggestions: [] });
-        return;
+        return [];
       }
 
       let parsed: OptimizerSuggestion[] = [];
@@ -1202,114 +1200,59 @@ export async function runCharacterOptimizer(
         }))
         .filter((s) => !(s.field === 'wardrobeItems' && !s.subId && !s.wardrobeItem));
 
-      allSuggestions.push(...filtered);
-
-      await logLLMCall({
-        userId,
-        type: 'CHARACTER_OPTIMIZER',
-        characterId,
-        provider: profile.provider,
-        modelName: profile.modelName,
-        connectionProfileId: profile.id,
-        request: {
-          messages: optimizerLogMessages(label),
-          temperature: 0.7,
-          maxTokens: 6000,
-        },
-        response: {
-          content: raw.substring(0, 500),
-          error: undefined,
-        },
-        usage: subStepResult.usage,
-        cacheUsage: subStepResult.cacheUsage,
-        rawProviderUsage: subStepResult.rawProviderUsage,
-        durationMs: subStepDurationMs,
-      }).catch((err) => {
-        logger.warn('[CharacterOptimizer] Failed to log sub-step LLM call', {
-          subStep: label,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      });
-
       onProgress({
         type: 'substep_complete',
         step: 'generating',
         subStep,
         partialSuggestions: filtered,
       });
+      return filtered;
     };
 
     /**
      * One misbehaving sub-step must never cost the run. Every sub-step is a
-     * self-contained pass whose only output is appended to `allSuggestions`,
-     * so an unexpected throw is logged and skipped rather than aborting the
-     * whole optimization and discarding the suggestions already gathered
+     * self-contained pass whose only output is its own suggestions, so an
+     * unexpected throw is logged and skipped rather than aborting the whole
+     * optimization and discarding the suggestions the other passes gathered
      * (bug 119).
      */
     const runSubStep = async (
-      kind: OptimizerSubStepKind,
-      label: string,
+      subStep: OptimizerSubStep,
       instruction: string,
-    ): Promise<void> => {
+    ): Promise<OptimizerSuggestion[]> => {
       try {
-        await runSubStepCore(kind, label, instruction);
+        return await runSubStepCore(subStep, instruction);
       } catch (subStepError) {
         logger.error(
           '[CharacterOptimizer] Sub-step failed unexpectedly; continuing',
-          { characterId, subStep: label },
+          { characterId, subStep: subStep.label },
           subStepError instanceof Error ? subStepError : undefined,
         );
-        onProgress({ type: 'substep_complete', step: 'generating', partialSuggestions: [] });
+        onProgress({ type: 'substep_complete', step: 'generating', subStep, partialSuggestions: [] });
+        return [];
       }
     };
 
-    await runSubStep(
-      'general',
-      'General fields',
-      getGeneralFieldsSuggestionsPrompt(analysis),
+    // The passes read the analysis and nothing of one another, so they run
+    // side by side, capped by the instance's character-generation setting.
+    // The analysis call above has already written the shared context to the
+    // provider's prompt cache, so the passes read it rather than racing to
+    // write it. Suggestions are gathered in the fixed pass order, whichever
+    // pass answered first.
+    const { maxParallelCalls } = await getCharacterGenerationSettings();
+    logger.debug('[CharacterOptimizer] Running suggestion passes', {
+      characterId,
+      passCount: totalSubSteps,
+      maxParallelCalls,
+    });
+    const passResults = await mapLimited(passes, maxParallelCalls, (pass, i) =>
+      runSubStep(
+        { kind: pass.kind, label: pass.label, index: i + 1, total: totalSubSteps },
+        pass.instruction,
+      ),
     );
 
-    for (const scenario of existingScenarios) {
-      await runSubStep(
-        'scenario',
-        `Scenario: ${scenario.title}`,
-        getScenarioSuggestionPrompt(analysis, scenario),
-      );
-    }
-
-    for (const prompt of existingPrompts) {
-      await runSubStep(
-        'systemPrompt',
-        `System prompt: ${prompt.name}`,
-        getSystemPromptSuggestionPrompt(analysis, prompt, characterKind),
-      );
-    }
-
-    await runSubStep(
-      'physicalDescription',
-      'Physical description',
-      getPhysicalDescriptionSuggestionPrompt(analysis, character.physicalDescription ?? null),
-    );
-
-    await runSubStep(
-      'wardrobe',
-      'Wardrobe',
-      getWardrobeSuggestionPrompt(analysis, wardrobeItems),
-    );
-
-    await runSubStep(
-      'properties',
-      'Aliases',
-      getPropertiesSuggestionPrompt(analysis, character),
-    );
-
-    await runSubStep(
-      'newSystemPrompts',
-      'Proposed new system prompts',
-      getNewSystemPromptsSuggestionPrompt(analysis, characterKind),
-    );
-
-    const suggestions = allSuggestions;
+    const suggestions = passResults.flat();
 
     onProgress({
       type: 'step_complete',

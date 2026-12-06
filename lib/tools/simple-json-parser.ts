@@ -30,6 +30,7 @@
 import { jsonrepair } from 'jsonrepair'
 
 import { logger } from '@/lib/logger'
+import { FORMER_TOOL_NAMES } from './former-names'
 
 /** Which tier of the parser produced a result. Surfaced for observability. */
 export type SimpleJsonParserTier = 'strict' | 'repaired' | 'brace' | 'fail'
@@ -116,7 +117,8 @@ const TOOL_NAME_ALIASES: Record<string, string> = {
   read_inventory: 'inventory_read',
   equip_item: 'inventory_equip',
   unequip_item: 'inventory_unequip',
-  pick_up: 'inventory_pick_up',
+  pick_up: 'inventory_equip',
+  inventory_pick_up: 'inventory_equip',
   give_item: 'inventory_give',
   // memory / scriptorium
   scriptorium: 'search',
@@ -125,6 +127,8 @@ const TOOL_NAME_ALIASES: Record<string, string> = {
   search_memory: 'search',
   search_memories: 'search',
   search_scriptorium: 'search',
+  // renamed tools, under the names they used to go by
+  ...FORMER_TOOL_NAMES,
 }
 
 /** Map a tool name as emitted by the LLM to its internal canonical name. */

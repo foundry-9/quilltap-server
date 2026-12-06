@@ -39,7 +39,7 @@ jest.mock('@/lib/memory/settings', () => ({ resolveMemorySettings: jest.fn() }))
 jest.mock('@/lib/memory/time/calendar-refresh', () => ({ refreshMemoryTimeZone: jest.fn(async () => 'UTC') }));
 jest.mock('@/lib/chat/speaker-names', () => ({
   ...jest.requireActual('@/lib/chat/speaker-names'),
-  resolveSpeakerNames: jest.fn(async () => new Map()),
+  loadSpeakerNames: jest.fn(async () => new Map()),
 }));
 jest.mock('@/lib/memory/cheap-llm-tasks/canon', () => ({
   loadCanonForSelfWithCommonplace: jest.fn(async () => ({ source: 'none' })),

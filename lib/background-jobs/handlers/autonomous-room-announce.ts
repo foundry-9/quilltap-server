@@ -15,6 +15,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { getRepositories } from '@/lib/repositories/factory';
+import { loadSpeakerNames, nameInForce } from '@/lib/chat/speaker-names';
 import { getActiveCharacterParticipants } from '@/lib/chat/turn-manager';
 import { logger } from '@/lib/logger';
 import type { ChatMetadata, ChatMetadataBase, MessageEvent } from '@/lib/schemas/types';
@@ -128,11 +129,18 @@ export async function postRunStartAnnouncement(
   const capSummary = caps.length > 0 ? `Caps: ${caps.join(', ')}.` : 'No caps configured.';
 
   const startParticipants = getActiveCharacterParticipants(chat.participants ?? []);
+  // Each seat by its name in force (the outward door), the character's own
+  // name when the book has none for it.
+  const names = await loadSpeakerNames({ id: chat.id, participants: chat.participants ?? [] });
+  logger.debug('Autonomous-room: start banner names the seats in force', {
+    context: HANDLER, chatId, seats: startParticipants.length,
+  });
   const startNames: string[] = [];
   for (const p of startParticipants) {
     if (!p.characterId) continue;
     const c = await repos.characters.findById(p.characterId);
-    if (c?.name) startNames.push(c.name);
+    if (!c?.name) continue;
+    startNames.push(nameInForce(names, p.id) ?? c.name);
   }
   const participantsSummary = formatNameList(startNames);
   const prefix = participantsSummary

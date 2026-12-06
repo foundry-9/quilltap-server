@@ -25,34 +25,36 @@ jest.mock('fs/promises', () => ({
   },
 }));
 
-jest.mock('@/lib/file-storage/scanner', () => ({
-  computeSha256: jest.fn(),
-}));
-
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
 }));
 
 jest.mock('@/lib/mount-index/converters', () => ({
-  convertToPlainText: jest.fn(),
+  convertBufferToPlainText: jest.fn(),
 }));
 
 jest.mock('@/lib/files/cloud-placeholder', () => ({
   isEvictedCloudPlaceholder: jest.fn(),
 }));
 
+// The store's folder is reachable here; what a scan does when it is not is
+// scanner-safety.test.ts.
+jest.mock('@/lib/mount-index/base-path-availability', () => ({
+  checkBasePathAvailability: jest.fn(async () => ({ available: true })),
+  assertBasePathAvailable: jest.fn(async () => undefined),
+}));
+
 import fs from 'fs/promises';
 import { processMountFile, scanMountPoint } from '@/lib/mount-index/scanner';
-import { computeSha256 } from '@/lib/file-storage/scanner';
 import { getRepositories } from '@/lib/repositories/factory';
-import { convertToPlainText } from '@/lib/mount-index/converters';
+import { convertBufferToPlainText } from '@/lib/mount-index/converters';
 import { isEvictedCloudPlaceholder } from '@/lib/files/cloud-placeholder';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 
 const mockStat = fs.stat as jest.Mock;
 const mockReaddir = fs.readdir as jest.Mock;
-const mockSha = computeSha256 as jest.Mock;
-const mockConvert = convertToPlainText as jest.Mock;
+const mockReadFile = fs.readFile as jest.Mock;
+const mockConvert = convertBufferToPlainText as jest.Mock;
 const mockIsEvicted = isEvictedCloudPlaceholder as jest.Mock;
 const mockGetRepositories = getRepositories as jest.Mock;
 
@@ -76,6 +78,10 @@ function makeRepos(existing: Array<{ id: string; relativePath: string }> = []) {
     },
     docMountFiles: {
       findByMountPointId: jest.fn().mockResolvedValue(existing),
+      countByMountPointId: jest.fn().mockResolvedValue({ files: existing.length, bytes: 0, linkChunks: 0 }),
+    },
+    docMountFolders: {
+      findByMountPointId: jest.fn().mockResolvedValue([]),
     },
     docMountChunks: {
       deleteByLinkId: jest.fn(),
@@ -105,19 +111,19 @@ describe('processMountFile', () => {
     const outcome = await processMountFile(mountPoint, '/Users/me/Documents/notes.md', 'notes.md');
 
     expect(outcome).toEqual({ status: 'in-cloud' });
-    expect(mockSha).not.toHaveBeenCalled();
+    expect(mockReadFile).not.toHaveBeenCalled();
     expect(mockConvert).not.toHaveBeenCalled();
   });
 
   it('hashes a resident file as before', async () => {
     mockGetRepositories.mockReturnValue(makeRepos());
     mockIsEvicted.mockReturnValue(false);
-    mockSha.mockResolvedValue('abc');
+    mockReadFile.mockResolvedValue(Buffer.from(''));
     mockConvert.mockResolvedValue('');
 
     const outcome = await processMountFile(mountPoint, '/Users/me/Documents/notes.md', 'notes.md');
 
-    expect(mockSha).toHaveBeenCalledWith('/Users/me/Documents/notes.md');
+    expect(mockReadFile).toHaveBeenCalledWith('/Users/me/Documents/notes.md');
     expect(outcome).toEqual({ status: 'empty' });
   });
 
@@ -145,6 +151,6 @@ describe('scanMountPoint', () => {
     expect(result.filesDeleted).toBe(0);
     expect(result.errors).toEqual([]);
     expect(repos.docMountFileLinks.deleteWithGC).not.toHaveBeenCalled();
-    expect(mockSha).not.toHaveBeenCalled();
+    expect(mockReadFile).not.toHaveBeenCalled();
   });
 });

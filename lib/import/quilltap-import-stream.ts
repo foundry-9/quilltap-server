@@ -53,6 +53,8 @@ import type { ChatInform } from '@/lib/schemas/chat-inform.types';
 import type { WardrobeWearStatsRow } from '@/lib/schemas/wardrobe-wear.types';
 import type { ChatWardrobeHistoryRow } from '@/lib/schemas/chat-wardrobe-history.types';
 import type { ChatAvatarTimelineRow } from '@/lib/schemas/chat-avatar-timeline.types';
+import type { ChatDisguiseTimelineRow } from '@/lib/schemas/chat-disguise-timeline.types';
+import type { HeldMailRow } from '@/lib/schemas/held-mail.types';
 
 const logger = baseLogger.child({ module: 'import:quilltap-import-stream' });
 
@@ -154,6 +156,8 @@ export async function assembleExportFromStream(
   const wardrobeWear: WardrobeWearStatsRow[] = [];
   const wardrobeHistory: ChatWardrobeHistoryRow[] = [];
   const avatarTimeline: ChatAvatarTimelineRow[] = [];
+  const disguiseTimeline: ChatDisguiseTimelineRow[] = [];
+  const heldMail: HeldMailRow[] = [];
 
   const folderRecords: ExportedFolder[] = [];
   const filesById = new Map<string, ExportedFileWithBytes>();
@@ -339,6 +343,18 @@ export async function assembleExportFromStream(
       // once every chat, character and vault link has landed.
       case 'avatar_timeline':
         avatarTimeline.push((record as { data: ChatAvatarTimelineRow }).data);
+        break;
+
+      // Disguise-ledger rows. Source-instance ids; the executor remaps them
+      // once every chat, its seats and its messages have landed.
+      case 'disguise_timeline':
+        disguiseTimeline.push((record as { data: ChatDisguiseTimelineRow }).data);
+        break;
+
+      // Held mail for the bundle's disguises. Source-instance ids; the
+      // executor remaps the sender once every character has landed.
+      case 'held_mail':
+        heldMail.push((record as { data: HeldMailRow }).data);
         break;
 
       case 'doc_mount_point':
@@ -546,6 +562,8 @@ export async function assembleExportFromStream(
     wardrobeWear,
     wardrobeHistory,
     avatarTimeline,
+    disguiseTimeline,
+    heldMail,
     fileFolders: folderRecords,
     files: fileOrder.map((id) => filesById.get(id)!),
     promptTemplates,
@@ -588,6 +606,8 @@ interface CollectedArrays {
   wardrobeWear: WardrobeWearStatsRow[];
   wardrobeHistory: ChatWardrobeHistoryRow[];
   avatarTimeline: ChatAvatarTimelineRow[];
+  disguiseTimeline: ChatDisguiseTimelineRow[];
+  heldMail: HeldMailRow[];
   /**
    * General file-library folders. Named `fileFolders` rather than `folders`
    * because `folders` is already taken by the document-store folder rows.
@@ -615,6 +635,7 @@ function buildExportDataForType(
         ...(c.blobs.length > 0 && { blobs: c.blobs }),
         ...(c.projectLinks.length > 0 && { projectLinks: c.projectLinks }),
         ...(c.wardrobeWear.length > 0 && { wardrobeWear: c.wardrobeWear }),
+        ...(c.heldMail.length > 0 && { heldMail: c.heldMail }),
       };
     case 'chats':
       return {
@@ -625,6 +646,7 @@ function buildExportDataForType(
         ...(c.chatInforms.length > 0 && { chatInforms: c.chatInforms }),
         ...(c.wardrobeHistory.length > 0 && { wardrobeHistory: c.wardrobeHistory }),
         ...(c.avatarTimeline.length > 0 && { avatarTimeline: c.avatarTimeline }),
+        ...(c.disguiseTimeline.length > 0 && { disguiseTimeline: c.disguiseTimeline }),
       };
     case 'roleplay-templates':
       return { roleplayTemplates: c.roleplayTemplates };
@@ -648,6 +670,7 @@ function buildExportDataForType(
         blobs: c.blobs,
         projectLinks: c.projectLinks,
         ...(c.wardrobeWear.length > 0 && { wardrobeWear: c.wardrobeWear }),
+        ...(c.heldMail.length > 0 && { heldMail: c.heldMail }),
       };
     case 'files':
       // `folders` is the same field name the document-store branch uses; the

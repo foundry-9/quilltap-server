@@ -93,7 +93,9 @@ async function assertSyncable(mountPoint: DocMountPoint): Promise<void> {
       'NOT_DATABASE_BACKED'
     );
   }
-  if (mountPoint.conversionStatus !== 'idle') {
+  // Only a conversion that is running forbids a sync. `error` is a conversion
+  // that stopped and changed nothing; a store in that state is whole.
+  if (mountPoint.conversionStatus === 'converting' || mountPoint.conversionStatus === 'deconverting') {
     throw new SyncRefusedError(
       `"${mountPoint.name}" is ${mountPoint.conversionStatus}; wait for that to finish`,
       'CONVERSION_IN_PROGRESS'

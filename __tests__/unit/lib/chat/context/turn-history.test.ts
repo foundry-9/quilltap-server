@@ -44,6 +44,7 @@ const cast: HistoryCast = {
   respondingParticipant: fridaySeat,
   allParticipants: [fridaySeat, charlieSeat],
   participantCharacters: new Map([[friday.id, friday], [charlie.id, charlie]]),
+  speakerNames: new Map([[fridaySeat.id, friday.name], [charlieSeat.id, charlie.name]]),
   messagesWithParticipants: existingMessages.map((m, i) => ({
     ...m,
     participantId: i % 2 === 0 ? charlieSeat.id : fridaySeat.id,

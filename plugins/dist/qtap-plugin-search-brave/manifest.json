@@ -1,0 +1,45 @@
+{
+  "name": "qtap-plugin-search-brave",
+  "title": "Brave Web Search",
+  "description": "Web search results from Brave's own index via the Brave Search API. Provides web search capabilities for the search_web tool.",
+  "version": "1.0.2",
+  "author": {
+    "name": "Foundry-9 LLC"
+  },
+  "license": "MIT",
+  "compatibility": {
+    "quilltapVersion": ">=2.10.0"
+  },
+  "capabilities": [
+    "SEARCH_PROVIDER"
+  ],
+  "category": "PROVIDER",
+  "main": "index.js",
+  "typescript": true,
+  "enabledByDefault": true,
+  "status": "STABLE",
+  "searchProviderConfig": {
+    "providerName": "BRAVE",
+    "displayName": "Brave Web Search",
+    "description": "Web search results via the Brave Search API",
+    "abbreviation": "BRV",
+    "colors": {
+      "bg": "bg-sky-100",
+      "text": "text-sky-800",
+      "icon": "text-sky-600"
+    },
+    "requiresApiKey": true,
+    "apiKeyLabel": "Brave Search API Key",
+    "requiresBaseUrl": false
+  },
+  "permissions": {
+    "network": [
+      "api.search.brave.com"
+    ]
+  },
+  "keywords": [
+    "search",
+    "web",
+    "brave"
+  ]
+}

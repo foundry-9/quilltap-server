@@ -15,8 +15,9 @@
  * unbounded KV-cache.
  */
 
-import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
+import { assertFiniteEmbedding, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
 import type { EmbeddingProvider, EmbeddingResult, EmbeddingOptions } from './types';
+import { OLLAMA_METADATA_TIMEOUT_MS } from './profile-options';
 
 const logger = createPluginLogger('qtap-plugin-ollama');
 
@@ -35,26 +36,6 @@ const numCtxCache = new Map<string, number>();
  * that happens when many embedding jobs start at once for the same model.
  */
 const numCtxInflight = new Map<string, Promise<{ numCtx: number; derived: boolean }>>();
-
-/**
- * Validate an embedding vector returned by Ollama. Some models (notably
- * qwen3-embedding) can emit NaN/Inf components for pathological inputs; on
- * newer Ollama these fail server-side with "json: unsupported value: NaN",
- * but on lenient parses a non-finite vector can slip through. A NaN component
- * poisons cosine similarity (every comparison becomes NaN) and breaks JSON
- * serialization downstream, so reject it here with a clear, identifiable error
- * rather than persisting a corrupt vector.
- */
-function assertFiniteEmbedding(embedding: unknown): asserts embedding is number[] {
-  if (!Array.isArray(embedding) || embedding.length === 0) {
-    throw new Error('No embedding returned from Ollama');
-  }
-  for (let i = 0; i < embedding.length; i++) {
-    if (typeof embedding[i] !== 'number' || !Number.isFinite(embedding[i])) {
-      throw new Error('Ollama returned a non-finite (NaN/Inf) embedding');
-    }
-  }
-}
 
 /**
  * Ollama Embedding Provider
@@ -144,7 +125,7 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
     const data = await response.json();
     const embedding = Array.isArray(data.embeddings) ? data.embeddings[0] : undefined;
 
-    assertFiniteEmbedding(embedding);
+    assertFiniteEmbedding(embedding, 'Ollama');
 
     return {
       embedding,
@@ -187,7 +168,7 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
     const data = await response.json();
     const embedding = data.embedding;
 
-    assertFiniteEmbedding(embedding);
+    assertFiniteEmbedding(embedding, 'Ollama');
 
     return {
       embedding,
@@ -243,6 +224,7 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
           'User-Agent': getQuilltapUserAgent(),
         },
         body: JSON.stringify({ model }),
+        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS),
       });
 
       if (!response.ok) {
@@ -335,6 +317,7 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
         headers: {
           'User-Agent': getQuilltapUserAgent(),
         },
+        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS),
       });
 
       if (!response.ok) {
@@ -367,6 +350,7 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
         headers: {
           'User-Agent': getQuilltapUserAgent(),
         },
+        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS),
       });
       return response.ok;
     } catch {

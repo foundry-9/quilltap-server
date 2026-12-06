@@ -5,12 +5,17 @@
  * matches the memory content, and for collapsing it to the holder character
  * (self-reference) when the about-character isn't named in the text.
  *
- * Used at runtime by admission (`admission/prepare.ts`) and
- * at backfill time by the `align-about-character-id` migrations so both paths
- * apply identical rules.
+ * Used at runtime by admission (`admission/prepare.ts`). The
+ * `align-about-character-id` migrations carry their own frozen copies of the
+ * v1 and v2 counting.
+ *
+ * A name counts for a person only where it is theirs on the roster of everyone
+ * the text may name (`lib/chat/name-roster.ts`): "Marie Red Cloud" names Marie
+ * Red Cloud and is not a mention of Marie as well.
  */
 import type { Character } from '@/lib/schemas/types'
 import { escapeRegex } from '@/lib/utils/regex'
+import { buildNameRoster, hitAt, mayMean, scanNames, type RosterPerson } from '@/lib/chat/name-roster'
 
 /**
  * Generic aliases that cheap-LLM extraction prompts use for the human user.
@@ -68,18 +73,51 @@ export function nameAppears(names: readonly string[], haystack: string): boolean
  * Word-boundary, case-insensitive occurrence count summed across the supplied
  * names. Used by the holder-vs-about-character tiebreaker so that — when both
  * are named in the same memory — the side mentioned more often wins. Empty
- * and whitespace-only names are ignored.
+ * and whitespace-only names are ignored. With `counts`, an occurrence is
+ * counted only where it accepts the name's offset.
  */
-export function countNameOccurrences(names: readonly string[], haystack: string): number {
+export function countNameOccurrences(
+  names: readonly string[],
+  haystack: string,
+  counts?: (offset: number) => boolean,
+): number {
   if (!haystack) return 0
   let total = 0
   for (const raw of names) {
     const name = raw?.trim()
     if (!name) continue
-    const matches = haystack.match(buildNameRegex(name, 'giu'))
-    if (matches) total += matches.length
+    for (const match of haystack.matchAll(buildNameRegex(name, 'giu'))) {
+      // Group 1 is the boundary character before the name, or nothing at the start.
+      if (!counts || counts((match.index ?? 0) + match[1].length)) total++
+    }
   }
   return total
+}
+
+const ABOUT_ID = 'about'
+const HOLDER_ID = 'holder'
+
+/**
+ * For each side, a test of whether the name at an offset in `text` is theirs.
+ * The roster holds the about-character, the holder and anyone else the text
+ * may name, so a name that is part of another person's longer name, or that
+ * is another person's name and only this side's alias, is not counted.
+ */
+function namedAs(args: {
+  aboutNames: readonly string[]
+  holderNames: readonly string[] | null
+  others: ReadonlyArray<Pick<Character, 'name' | 'aliases'>>
+  text: string
+}): (id: string) => (offset: number) => boolean {
+  const person = (id: string, names: readonly string[]): RosterPerson => ({ id, name: names[0] ?? '', aliases: names.slice(1) })
+  const people: RosterPerson[] = [person(ABOUT_ID, args.aboutNames)]
+  if (args.holderNames) people.push(person(HOLDER_ID, args.holderNames))
+  args.others.forEach((other, i) => people.push({ id: `other:${i}`, name: other.name, aliases: other.aliases ?? [] }))
+  const read = scanNames(args.text, buildNameRoster(people, { caseInsensitive: true }))
+  return id => offset => {
+    const hit = hitAt(read, offset)
+    return !hit || mayMean(hit.term, id)
+  }
 }
 
 /**
@@ -101,15 +139,21 @@ export function countNameOccurrences(names: readonly string[], haystack: string)
  *     design).
  *  6. Otherwise → keep the about-character attribution.
  *
+ * In rules 4 and 5 a name counts for a side only where it is theirs
+ * ({@link namedAs}): the longest name at each place is read, a name outranks
+ * an alias, and a name two sides are tied for counts for both.
+ *
  * `holderCharacter` is optional: when supplied, the tiebreaker can run.
  * Without it (legacy callers, deleted-holder edge cases), only rules 1–4
- * and 6 apply.
+ * and 6 apply. `others` are further people the text may name (the source
+ * chat's other characters); a name that is theirs is nobody else's.
  */
 export function resolveAboutCharacterId(args: {
   holderCharacterId: string
   holderCharacter?: Pick<Character, 'name' | 'aliases'> | null
   proposedAboutCharacterId: string | null
   proposedAboutCharacter: Pick<Character, 'name' | 'aliases' | 'controlledBy'> | null
+  others?: ReadonlyArray<Pick<Character, 'name' | 'aliases'>> | null
   text: string
 }): { aboutCharacterId: string | null; flipped: boolean; reason?: 'holder-dominates' } {
   const {
@@ -130,14 +174,15 @@ export function resolveAboutCharacterId(args: {
   }
 
   const aboutNames = namesForAboutCharacter(proposedAboutCharacter)
-  const aboutCount = countNameOccurrences(aboutNames, text)
+  const holderNames = holderCharacter ? namesForHolder(holderCharacter) : null
+  const theirs = namedAs({ aboutNames, holderNames, others: args.others ?? [], text })
+  const aboutCount = countNameOccurrences(aboutNames, text, theirs(ABOUT_ID))
   if (aboutCount === 0) {
     return { aboutCharacterId: holderCharacterId, flipped: true }
   }
 
-  if (holderCharacter) {
-    const holderNames = namesForHolder(holderCharacter)
-    const holderCount = countNameOccurrences(holderNames, text)
+  if (holderNames) {
+    const holderCount = countNameOccurrences(holderNames, text, theirs(HOLDER_ID))
     if (holderCount > aboutCount) {
       return { aboutCharacterId: holderCharacterId, flipped: true, reason: 'holder-dominates' }
     }

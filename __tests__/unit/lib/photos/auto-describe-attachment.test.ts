@@ -111,7 +111,7 @@ describe('autoDescribeChatImageAttachment', () => {
     repos.docMountFiles.findBySha256.mockResolvedValue({ id: 'mfile-1', sha256: baseEntry.sha256 });
     repos.docMountFileLinks.findByFileId.mockResolvedValue([
       // Chat upload link — blank extractedText. Should be updated.
-      { id: 'link-chat', mountPointId: 'mp-uploads', extractedText: '' },
+      { id: 'link-chat', mountPointId: 'mp-uploads', relativePath: 'chat/photo.webp', extractedText: '' },
       // Kept-image link — has Markdown extractedText. Should be left alone.
       { id: 'link-kept', mountPointId: 'mp-vault', extractedText: '---\ntags: []\n---\nhello' },
     ]);
@@ -150,6 +150,10 @@ describe('autoDescribeChatImageAttachment', () => {
     );
     expect(repos.docMountFileLinks.update).not.toHaveBeenCalledWith('link-kept', expect.anything());
     expect(mockChunk).toHaveBeenCalledTimes(1);
+    // The chunker locks the link's path, so it is handed the path as well.
+    expect(mockChunk).toHaveBeenCalledWith(expect.objectContaining({
+      linkId: 'link-chat', mountPointId: 'mp-uploads', relativePath: 'chat/photo.webp', extractedText: 'A nice photo.',
+    }));
     expect(mockEnqueueEmbedding).toHaveBeenCalledWith('mp-uploads');
   });
 

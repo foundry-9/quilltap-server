@@ -15,7 +15,14 @@ export interface EmbeddingProviderInfo {
   name: EmbeddingProvider
   displayName: string
   requiresApiKey: boolean
+  /**
+   * The provider may hold a key without demanding one (a llama-server started
+   * with `--api-key`). Absent means "the same answer as `requiresApiKey`".
+   */
+  acceptsApiKey?: boolean
   requiresBaseUrl: boolean
+  /** Where the provider's server listens when Base URL is left empty. */
+  baseUrlDefault?: string
   description?: string
 }
 
@@ -65,7 +72,16 @@ const PROVIDER_METADATA: Record<string, Omit<EmbeddingProviderInfo, 'name'>> = {
     displayName: 'Ollama (Local)',
     requiresApiKey: false,
     requiresBaseUrl: true,
+    baseUrlDefault: 'http://localhost:11434',
     description: 'Local embedding models via Ollama',
+  },
+  LLAMA_CPP: {
+    displayName: 'llama.cpp (Local)',
+    requiresApiKey: false,
+    acceptsApiKey: true,
+    requiresBaseUrl: true,
+    baseUrlDefault: 'http://localhost:9931',
+    description: 'Local embedding models via a llama-server started with --embeddings',
   },
 }
 

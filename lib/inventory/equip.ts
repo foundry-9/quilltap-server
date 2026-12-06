@@ -29,8 +29,8 @@
  * which publishes the chat's realtime topic. Plain async functions, so the tools and Pascal's effects call
  * them.
  *
- * {@link pickUpItems} is the third gesture (a character's `inventory_pick_up`
- * and a Pascal `pick_up` effect): an instance of each named archetype is made
+ * {@link pickUpItems} is the third gesture (a character's `inventory_equip`
+ * naming an archetype, and a Pascal `pick_up` effect): an instance of each named archetype is made
  * in the character's vault root and, by default, equipped — the cap checked
  * over the whole plan *before* any instance is written, so a breach creates
  * nothing.
@@ -281,6 +281,39 @@ export async function dropCarriedEverywhere(
     itemId,
     checked: chatIds.length,
     changed,
+    context: 'inventory',
+  });
+  return changed;
+}
+
+/**
+ * Drop one object from **every** character's carried set in every chat — an
+ * operator's archive of an object in any tier. {@link dropCarriedEverywhere}
+ * covers one character (a give, or a character archiving its own object);
+ * an object on a shared shelf (General, a project, a group) can be carried
+ * by many, and a restore must not quietly re-equip it for any of them. Each
+ * chat is rewritten under its own carried-set lock. Returns how many
+ * (chat, character) entries changed. A caller must not hold a lock.
+ */
+export async function dropCarriedByEveryone(repos: Repos, itemId: string): Promise<number> {
+  const carriers = await repos.chats.findInventoryCarriers(itemId);
+  let changed = 0;
+  const changedChats = new Set<string>();
+  for (const { chatId, characterId } of carriers) {
+    const wrote = await withChatInventoryLock(chatId, () =>
+      repos.chats.removeEquippedInventoryId(chatId, characterId, itemId),
+    );
+    if (wrote) {
+      changed++;
+      changedChats.add(chatId);
+    }
+  }
+  for (const chatId of changedChats) publishRealtime('chats', chatId);
+  logger.debug('[InventoryEquip] Dropped an object from every character\'s carried sets', {
+    itemId,
+    carriers: carriers.length,
+    changed,
+    chats: changedChats.size,
     context: 'inventory',
   });
   return changed;

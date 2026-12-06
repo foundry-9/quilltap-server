@@ -1035,5 +1035,45 @@ module.exports = [
   {
     "id": "add-chat-settings-timezone-v1",
     "description": "Chat settings: the timezone column the instance default time zone never had"
+  },
+  {
+    "id": "collapse-duplicate-provider-models-v1",
+    "description": "Provider models: one row per (provider, modelType, modelId, baseUrl), unique-indexed (#414)"
+  },
+  {
+    "id": "collapse-duplicate-chat-documents-v1",
+    "description": "Chat documents: one row per document per chat, the store compared through COALESCE (#414)"
+  },
+  {
+    "id": "add-files-mount-link-id-v1",
+    "description": "Files: the document-store link a mount-blob row's write created (#401)"
+  },
+  {
+    "id": "move-general-doc-files-to-store-v1",
+    "description": "Document stores: the loose _general/ files moved into the Quilltap General store (#402)"
+  },
+  {
+    "id": "add-chat-disguise-timeline-table-v1",
+    "description": "add-chat-disguise-timeline-table-v1"
+  },
+  {
+    "id": "add-held-mail-table-v1",
+    "description": "add-held-mail-table-v1"
+  },
+  {
+    "id": "add-chat-disguise-timeline-character-index-v1",
+    "description": "Disguises: a characterId index on chat_disguise_timeline (per-character reads and deletes)"
+  },
+  {
+    "id": "rekey-avatar-rolls-prompt-only-v1",
+    "description": "Avatar configuration cache: keys become the prompt alone (no image profile or model)"
+  },
+  {
+    "id": "add-chat-web-search-provider-v1",
+    "description": "add-chat-web-search-provider-v1"
+  },
+  {
+    "id": "reset-default-multi-character-prefill-v1",
+    "description": "reset-default-multi-character-prefill-v1"
   }
 ];

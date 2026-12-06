@@ -55,7 +55,8 @@ export const GET = createContextHandler(async (req, { user, repos }) => {
         const messageIds = chatMessages.map((m: { id: string }) => m.id);
         logs = await repos.llmLogs.findAllForChat(chatId, messageIds);
       } else {
-        logs = await repos.llmLogs.findByChatId(chatId);
+        listScope = { kind: 'chat', chatId };
+        logs = await repos.llmLogs.findPage(user.id, listScope, limit, offset);
       }
     } else if (characterId) {
       // Verify character ownership first
@@ -63,7 +64,8 @@ export const GET = createContextHandler(async (req, { user, repos }) => {
       if (!character) {
         return notFound('Character');
       }
-      logs = await repos.llmLogs.findByCharacterId(characterId);
+      listScope = { kind: 'character', characterId };
+      logs = await repos.llmLogs.findPage(user.id, listScope, limit, offset);
     } else if (standalone) {
       listScope = { kind: 'standalone' };
       logs = await repos.llmLogs.findStandalone(user.id, limit, offset);
@@ -76,10 +78,11 @@ export const GET = createContextHandler(async (req, { user, repos }) => {
       logs = await repos.llmLogs.findRecent(user.id, limit, offset);
     }
 
-    // The user-wide listings page in SQL and count in SQL (#167). The
-    // per-entity paths return the whole set, so page those here.
+    // The scoped listings page in SQL and count in SQL (#167). The message
+    // and include-messages paths return the whole set, so page those here.
     let totalCount: number;
     if (listScope) {
+      logger.debug('[LLM Logs API] Counting scoped listing', { scope: listScope.kind, limit, offset });
       totalCount = await repos.llmLogs.countByScope(user.id, listScope);
     } else {
       totalCount = logs.length;

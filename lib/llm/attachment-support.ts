@@ -81,6 +81,13 @@ export const PROVIDER_ATTACHMENT_CAPABILITIES = {
     description: 'No file attachments supported',
     notes: 'Multimodal models like LLaVA may support images in the future',
   },
+  // plugins/dist/qtap-plugin-llamacpp — LLAMA_CPP_SUPPORTED_MIME_TYPES
+  LLAMA_CPP: {
+    supportsAttachments: true,
+    types: ['image/jpeg', 'image/png', 'image/gif', 'image/webp'],
+    description: 'Images (JPEG, PNG, GIF, WebP)',
+    notes: 'Requires a model loaded with a vision projector (--mmproj)',
+  },
   // plugins/dist/qtap-plugin-openrouter — SUPPORTED_IMAGE_MIME_TYPES
   OPENROUTER: {
     supportsAttachments: true,

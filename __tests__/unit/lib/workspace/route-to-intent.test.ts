@@ -50,6 +50,7 @@ describe('parseHrefToIntent', () => {
     expect(parseHrefToIntent('/photos')).toEqual({ kind: 'photos' })
     expect(parseHrefToIntent('/scenarios')).toEqual({ kind: 'scenarios' })
     expect(parseHrefToIntent('/calliope/specimens')).toEqual({ kind: 'theme-specimens' })
+    expect(parseHrefToIntent('/search-replace')).toEqual({ kind: 'search-replace' })
   })
 
   it('preserves settings deep-link params', () => {

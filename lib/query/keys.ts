@@ -92,6 +92,13 @@ export const queryKeys = {
      */
     avatarTimeline: (id: string) => ['chats', id, 'avatar-timeline'] as const,
     /**
+     * The chat's disguise ledger (`?action=disguise-ledger`): every wearing,
+     * with the disguises' portraits resolved, so the Salon draws each line
+     * under the name it was spoken under. Rides the `chats` realtime topic —
+     * the ledger's writer publishes it.
+     */
+    disguiseLedger: (id: string) => ['chats', id, 'disguise-ledger'] as const,
+    /**
      * Absent workspace characters named in one conversation, from
      * `?action=absent-mentions`: the message that first names each, and their
      * card. Drives the Salon's name chips; rides the `chats` realtime topic,
@@ -220,6 +227,9 @@ export const queryKeys = {
     dataRetention: ['settings', 'data-retention'] as const,
     brahmaConsole: ['settings', 'brahma-console'] as const,
     calliope: ['settings', 'calliope'] as const,
+    characterGeneration: ['settings', 'character-generation'] as const,
+    chatParallelCalls: ['settings', 'chat-parallel-calls'] as const,
+    webSearch: ['settings', 'web-search'] as const,
   },
   connectionProfiles: {
     all: ['connection-profiles'] as const,
@@ -244,6 +254,13 @@ export const queryKeys = {
   },
   providers: {
     all: ['providers'] as const,
+    /**
+     * What one provider server holds in its model cache
+     * (`POST /api/v1/models?action=server-state`): a server is its provider,
+     * its address and the stored key it is reached with.
+     */
+    modelServer: (provider: string, baseUrl: string, apiKeyId: string | null) =>
+      ['providers', 'model-server', provider, baseUrl, apiKeyId] as const,
   },
   projects: {
     all: ['projects'] as const,
@@ -593,6 +610,27 @@ export const queryKeys = {
     images: (entryId: string) => ['atlas', 'images', entryId] as const,
     /** The connection profile Brahma would draft from the lore with, for a tier. */
     loreDefaults: (tierKey: string) => ['atlas', 'lore-defaults', tierKey] as const,
+  },
+  /**
+   * Disguises: false faces kept on four tiers of shelf. `tierKey` is
+   * `encodeWardrobeContainer`'s `scope:id`.
+   */
+  disguises: {
+    all: ['disguises'] as const,
+    /** Prefix of every `list(...)` key. */
+    lists: ['disguises', 'list'] as const,
+    list: (tierKey: string, filters: { includeArchived: boolean }) => ['disguises', 'list', tierKey, filters] as const,
+    /** Prefix of every `folders(...)` key. */
+    folderLists: ['disguises', 'folders'] as const,
+    folders: (tierKey: string) => ['disguises', 'folders', tierKey] as const,
+    /** Prefix of every `reach(...)` key. */
+    reachLists: ['disguises', 'reach'] as const,
+    /** The disguises one character can be given (`GET …/characters/[id]/disguises?action=reach`). */
+    reach: (characterId: string, projectId?: string | null) => ['disguises', 'reach', characterId, projectId ?? null] as const,
+    /** One disguise's portraits. */
+    images: (disguiseId: string) => ['disguises', 'images', disguiseId] as const,
+    /** The letters waiting for one disguise (`GET …/disguises/[disguiseId]?action=held-mail`). */
+    heldMail: (disguiseId: string) => ['disguises', 'held-mail', disguiseId] as const,
   },
   mailbox: {
     all: ['mailbox'] as const,

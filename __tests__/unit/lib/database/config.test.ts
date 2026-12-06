@@ -12,6 +12,8 @@
 
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 import path from 'path';
+import fs from 'fs';
+import os from 'os';
 
 // Mock the logger before importing the module
 jest.mock('@/lib/logger', () => ({
@@ -78,13 +80,23 @@ describe('Database Configuration Module', () => {
   });
 
   describe('loadSQLiteConfig', () => {
-    it('should use SQLITE_PATH if provided', async () => {
+    it('takes the path from QUILLTAP_DATA_DIR: <base>/data/quilltap.db', async () => {
+      const base = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-config-'));
+      process.env.QUILLTAP_DATA_DIR = base;
+      try {
+        const { loadSQLiteConfig } = await import('@/lib/database/config');
+        expect(loadSQLiteConfig().path).toBe(path.join(base, 'data', 'quilltap.db'));
+      } finally {
+        fs.rmSync(base, { recursive: true, force: true });
+      }
+    });
+
+    it('refuses SQLITE_PATH pointing away from the data directory (#405)', async () => {
       process.env.SQLITE_PATH = '/tmp/db.sqlite';
 
-      const { loadSQLiteConfig } = await import('@/lib/database/config');
-      const config = loadSQLiteConfig();
+      const { loadSQLiteConfig, RetiredDatabasePathOverrideError } = await import('@/lib/database/config');
 
-      expect(config.path).toBe('/tmp/db.sqlite');
+      expect(() => loadSQLiteConfig()).toThrow(RetiredDatabasePathOverrideError);
     });
 
     it('should fall back to default path when SQLITE_PATH not provided', async () => {
@@ -254,7 +266,7 @@ describe('Database Configuration Module', () => {
 
     it('should setDatabaseConfig overrides cache', async () => {
       process.env.DATABASE_BACKEND = 'sqlite';
-      process.env.SQLITE_PATH = '/tmp/default.db';
+      delete process.env.SQLITE_PATH;
 
       const { getDatabaseConfig, setDatabaseConfig, resetDatabaseConfig } = await import(
         '@/lib/database/config'

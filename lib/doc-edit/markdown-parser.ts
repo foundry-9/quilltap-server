@@ -149,8 +149,6 @@ export interface HeadingInfo {
   text: string;
   /** Heading level (1-6) */
   level: number;
-  /** Slugified ID (e.g., "character-backstory") */
-  slug: string;
   /** Line number where heading appears (0-based) */
   line: number;
   /** Character offset in full content where heading line starts */
@@ -162,21 +160,6 @@ export interface HeadingInfo {
 }
 
 /**
- * Slugify heading text for stable IDs.
- * "Character Backstory" → "character-backstory"
- * Handles special characters, collapses separators.
- */
-export function slugifyHeading(text: string): string {
-  return text
-    .toLowerCase()
-    .trim()
-    .replace(/[^\w\s-]/g, '') // Remove non-alphanumeric except spaces and hyphens
-    .replace(/\s+/g, '-') // Replace spaces with hyphens
-    .replace(/-+/g, '-') // Collapse multiple hyphens
-    .replace(/^-+|-+$/g, ''); // Trim leading/trailing hyphens
-}
-
-/**
  * Parse all headings from markdown content into a tree with section ranges.
  * Each heading's content range extends to the next heading of same or higher level.
  *
@@ -184,7 +167,7 @@ export function slugifyHeading(text: string): string {
  */
 export function parseHeadingTree(content: string): HeadingInfo[] {
   const lines = content.split('\n');
-  const headings: Array<HeadingInfo & { rawSlug: string }> = [];
+  const headings: HeadingInfo[] = [];
 
   // Track fenced code block state
   let inCodeBlock = false;
@@ -215,13 +198,10 @@ export function parseHeadingTree(content: string): HeadingInfo[] {
       if (match) {
         const level = match[1].length;
         const text = match[2].trim();
-        const rawSlug = slugifyHeading(text);
 
         headings.push({
           text,
           level,
-          rawSlug,
-          slug: rawSlug, // Will be updated after deduplication
           line: i,
           offset: currentOffset,
           contentStart: currentOffset + line.length + 1, // +1 for newline
@@ -250,33 +230,7 @@ export function parseHeadingTree(content: string): HeadingInfo[] {
     heading.contentEnd = nextHeadingOffset;
   }
 
-  // Handle duplicate slugs by appending counters
-  const slugCounts = new Map<string, number>();
-  const slugSuffixes = new Map<string, number>();
-
-  for (const heading of headings) {
-    const count = (slugCounts.get(heading.rawSlug) || 0) + 1;
-    slugCounts.set(heading.rawSlug, count);
-    if (count > 1) {
-      slugSuffixes.set(heading.rawSlug, (slugSuffixes.get(heading.rawSlug) || 1) + 1);
-    }
-  }
-
-  // Apply slug adjustments
-  const firstOccurrence = new Set<string>();
-  for (const heading of headings) {
-    if (!firstOccurrence.has(heading.rawSlug)) {
-      firstOccurrence.add(heading.rawSlug);
-      heading.slug = heading.rawSlug;
-    } else {
-      const suffix = slugSuffixes.get(heading.rawSlug) || 2;
-      heading.slug = `${heading.rawSlug}-${suffix}`;
-      slugSuffixes.set(heading.rawSlug, suffix + 1);
-    }
-  }
-
-  // Remove the temporary rawSlug property
-  return headings.map(({ rawSlug: _, ...rest }) => rest);
+  return headings;
 }
 
 /**
@@ -285,7 +239,6 @@ export function parseHeadingTree(content: string): HeadingInfo[] {
  *
  * Matching is case-insensitive and ignores leading/trailing whitespace.
  * If multiple headings match the text, the level parameter disambiguates.
- * Duplicate headings at the same level get counter suffixes in their slugs.
  */
 export function findHeadingSection(
   content: string,

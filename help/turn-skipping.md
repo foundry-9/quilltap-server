@@ -38,6 +38,8 @@ Sometimes a character writes a real remark and then adds the pass line at the en
 
 If someone spoke to a character directly since it last spoke, its private note adds a caution to answer instead of passing. "Directly" means the character's name or alias used as address ("Marion, what do you think?", "Marion?"), or a whisper sent to it. Quilltap looks at the last 10 visible turns for this. Merely being mentioned in passing ("Marion's point was good") does not count.
 
+When two characters in the chat have names that overlap, the name counts for the one it belongs to. "Marion Hale, what do you think?" addresses Marion Hale and not a character named Marion. If one character is named Doc and another only has "Doc" as an alias, "Doc?" addresses the character named Doc. If two characters share the same alias, it addresses both. [Characters Named but Not Present](salon-host-introductions.md) lists the full rules under "When two characters share a name".
+
 ### The stall guard
 
 If every other active character has already passed since the last real remark, the next character is not offered the pass. It has to say something. This stops a room from going silent because everyone passed.

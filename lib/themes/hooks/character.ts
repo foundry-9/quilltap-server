@@ -24,6 +24,7 @@ export const CHARACTER_SECTION_ANCHORS = [
   'wardrobe',
   'inventory',
   'atlas',
+  'disguises',
   'photos',
   'depiction-guidelines',
   'trust',

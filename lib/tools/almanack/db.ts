@@ -27,6 +27,12 @@ import {
 } from '@/lib/database/backends/sqlite/mount-index-client';
 import { getErrorMessage } from '@/lib/error-utils';
 import { sqlInList } from '@/lib/database/backends/sqlite/in-list';
+import {
+  EMBEDDING_BLOB_MAGIC,
+  EMBEDDING_BLOB_VERSION,
+  EMBEDDING_DTYPE_F16,
+  EMBEDDING_DTYPE_INT8,
+} from '@/lib/embedding/float32-conversion';
 
 const moduleLogger = logger.child({ module: 'almanack:db' });
 
@@ -129,6 +135,33 @@ export async function collect<T>(
     return fallback;
   }
 }
+
+const hexByte = (value: number): string => value.toString(16).toUpperCase().padStart(2, '0');
+
+/**
+ * SQL expression for the vector width of an `"embedding"` BLOB, read from its
+ * header rather than by decoding it. Shared by every embedding table in both
+ * databases, since they share the format.
+ *
+ * Quantized blobs (4.8+) begin with magic, version and dtype bytes; int8 is an
+ * 11-byte header plus one byte per dimension, float16 a 7-byte header plus
+ * two. Anything else is a legacy raw float32 buffer, four bytes per dimension.
+ * Branching on the prefix is mandatory — read every blob as float32 and each
+ * width comes out a quarter of its real value — and so is matching all three
+ * header bytes: about one raw float32 buffer in 256 begins with the magic byte
+ * by chance, and testing that byte alone reported those as a width of their
+ * own. Layout constants come from `lib/embedding/float32-conversion.ts`.
+ */
+export const EMBEDDING_WIDTH_SQL = (() => {
+  const prefix = hexByte(EMBEDDING_BLOB_MAGIC) + hexByte(EMBEDDING_BLOB_VERSION);
+  return `CASE
+            WHEN hex(substr("embedding", 1, 3)) = '${prefix}${hexByte(EMBEDDING_DTYPE_INT8)}'
+              THEN length("embedding") - 11
+            WHEN hex(substr("embedding", 1, 3)) = '${prefix}${hexByte(EMBEDDING_DTYPE_F16)}'
+              THEN (length("embedding") - 7) / 2
+            ELSE length("embedding") / 4
+          END`;
+})();
 
 /** Coerce a SQLite aggregate (which may arrive as null/undefined/string) to a number. */
 export function num(value: unknown): number {

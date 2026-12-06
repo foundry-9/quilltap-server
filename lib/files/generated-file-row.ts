@@ -46,6 +46,11 @@ export interface StoredImageBytes {
    * a row carrying the input hash matches no vault copy by sha256.
    */
   sha256: string;
+  /**
+   * The document-store link the write created, recorded as the row's
+   * `mountLinkId` so deleting the picture takes this path only (#401).
+   */
+  linkId?: string;
 }
 
 export interface GeneratedFileRowInput {
@@ -121,6 +126,7 @@ export async function createGeneratedFileRow(
       description: input.description ?? null,
       tags: input.tags ?? [],
       storageKey: input.stored.storageKey,
+      mountLinkId: input.stored.linkId ?? null,
       projectId: input.projectId ?? null,
       folderPath: input.folderPath ?? null,
     },
@@ -134,6 +140,7 @@ export async function createGeneratedFileRow(
     storedMimeType: input.stored.storedMimeType,
     sizeBytes: input.stored.sizeBytes,
     linkedTo: input.linkedTo,
+    mountLinkId: input.stored.linkId ?? null,
     hasGenerationKey: !!input.generationKey,
     generationModeration: input.generationModeration ?? null,
   });

@@ -44,9 +44,6 @@ import {
   upsertAnnotationToolDefinition,
 } from '@/lib/tools/upsert-annotation-tool';
 import {
-  deleteAnnotationToolDefinition,
-} from '@/lib/tools/delete-annotation-tool';
-import {
   searchScriptoriumToolDefinition,
   searchScriptoriumBrahmaToolDefinition,
   searchScriptoriumScenarioToolDefinition,
@@ -101,11 +98,10 @@ import { docDeleteFileToolDefinition as docDeleteFileTool } from '@/lib/tools/do
 import { docCreateFolderToolDefinition as docCreateFolderTool } from '@/lib/tools/doc-create-folder-tool';
 import { docDeleteFolderToolDefinition as docDeleteFolderTool } from '@/lib/tools/doc-delete-folder-tool';
 import { docOpenDocumentToolDefinition as docOpenDocumentTool } from '@/lib/tools/doc-open-document-tool';
-import { docCloseDocumentToolDefinition as docCloseDocumentTool } from '@/lib/tools/doc-close-document-tool';
 import { docFocusToolDefinition as docFocusTool } from '@/lib/tools/doc-focus-tool';
 import { keepImageToolDefinition as keepImageTool } from '@/lib/tools/keep-image-tool';
 import { listImagesToolDefinition as listImagesTool } from '@/lib/tools/list-images-tool';
-import { attachImageToolDefinition as attachImageTool } from '@/lib/tools/attach-image-tool';
+import { showImageToolDefinition as showImageTool } from '@/lib/tools/show-image-tool';
 import { describeImageToolDefinition as describeImageTool } from '@/lib/tools/describe-image-tool';
 import {
   terminalReadToolDefinition,
@@ -119,7 +115,6 @@ import {
 import { sendMailToolDefinition } from '@/lib/tools/send-mail-tool';
 import { listMailToolDefinition } from '@/lib/tools/list-mail-tool';
 import { readMailToolDefinition } from '@/lib/tools/read-mail-tool';
-import { discardMailToolDefinition } from '@/lib/tools/discard-mail-tool';
 import { readMemoryToolDefinition } from '@/lib/tools/read-memory-tool';
 import { editMemoryToolDefinition } from '@/lib/tools/edit-memory-tool';
 import type { UniversalTool, ImageProviderConstraints } from '@/lib/plugins/interfaces';
@@ -207,7 +202,7 @@ export type DocToolsMode = 'off' | 'read' | 'full';
 export type ResearchKitMode = 'off' | 'documents' | 'full';
 
 /**
- * Options for building tools for a provider ({@link buildToolsForProvider}). The nine `inventory_*` flags
+ * Options for building tools for a provider ({@link buildToolsForProvider}). The eight `inventory_*` flags
  * (`inventoryList` … `inventoryGive`, gated by `canManageInventory`) come from
  * {@link InventoryToolFlags}.
  */
@@ -552,12 +547,10 @@ export async function buildToolsForProvider(
     universalTools.push(sendMailToolDefinition as UniversalTool);
     universalTools.push(listMailToolDefinition as UniversalTool);
     universalTools.push(readMailToolDefinition as UniversalTool);
-    universalTools.push(discardMailToolDefinition as UniversalTool);
 
     // Scriptorium conversation reading + annotations (always enabled for characters)
     universalTools.push(readConversationToolDefinition as UniversalTool);
     universalTools.push(upsertAnnotationToolDefinition as UniversalTool);
-    universalTools.push(deleteAnnotationToolDefinition as UniversalTool);
 
     // The log — always offered to characters; the per-chat tool settings can
     // switch each one off.
@@ -702,13 +695,12 @@ export async function buildToolsForProvider(
     universalTools.push(docCreateFolderTool as UniversalTool);
     universalTools.push(docDeleteFolderTool as UniversalTool);
     universalTools.push(docOpenDocumentTool as UniversalTool);
-    universalTools.push(docCloseDocumentTool as UniversalTool);
     universalTools.push(docFocusTool as UniversalTool);
     // Photo album tools — same gate as the doc-edit family; they write into
     // the calling character's vault under photos/.
     universalTools.push(keepImageTool as UniversalTool);
     universalTools.push(listImagesTool as UniversalTool);
-    universalTools.push(attachImageTool as UniversalTool);
+    universalTools.push(showImageTool as UniversalTool);
     universalTools.push(describeImageTool as UniversalTool);
   }
 

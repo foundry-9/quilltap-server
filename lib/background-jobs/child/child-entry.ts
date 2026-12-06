@@ -21,14 +21,14 @@ import { getHandler } from '../handlers';
 import { runWithJobScope, flushPendingWrites, takeJobResult, getChildRepositoriesProxy } from './child-repositories-proxy';
 import {
   ParentToChildMessage,
-  ChildJobResultMessage,
   ChildShutdownAckMessage,
-  ChildStatusMessage,
   isParentToChildMessage,
 } from '../ipc-types';
 import { handleHostRpcResponse } from './host-rpc-client';
+import { buildJobResultMessage } from './job-result-message';
 import { startPluginInitialization, whenPluginsReady } from './plugin-readiness';
 import { initializeChildRuntime } from './child-startup';
+import { installChildCrashContainment } from './crash-containment';
 import { runAttributedToJob } from '../activity-registry';
 import { activityKindForJobType } from '../activity-kinds';
 import type { BackgroundJob } from '@/lib/schemas/types';
@@ -102,16 +102,12 @@ log.info('Job-runner child ready', {
 
 interface ChildState {
   inFlight: number;
-  completedSinceLastStatus: number;
-  failedSinceLastStatus: number;
   shuttingDown: boolean;
   shutdownAckSent: boolean;
 }
 
 const state: ChildState = {
   inFlight: 0,
-  completedSinceLastStatus: 0,
-  failedSinceLastStatus: 0,
   shuttingDown: false,
   shutdownAckSent: false,
 };
@@ -164,6 +160,16 @@ process.on('disconnect', () => {
   process.exit(0);
 });
 
+// Ctrl-C in a terminal sends SIGINT to the whole process group, this child
+// included. Dying on it would drop the jobs in flight before the parent could
+// ask for them: the parent's shutdown drain sends `shutdown`, waits for the
+// results and applies their writes before it closes the databases. So the
+// child leaves SIGINT to the parent. It still stops on SIGTERM (the parent's
+// kill once the drain runs out of time) and when the IPC channel closes.
+process.on('SIGINT', () => {
+  log.debug('Ignoring SIGINT: the parent process orchestrates shutdown', { inFlight: state.inFlight });
+});
+
 // ============================================================================
 // Job execution
 // ============================================================================
@@ -172,7 +178,7 @@ async function runJob(job: BackgroundJob): Promise<void> {
   if (state.shuttingDown) {
     // Parent should not be sending jobs after a shutdown was requested,
     // but if it does, surface a failure rather than silently dropping.
-    sendJobResult(job.id, false, [], 'Child is shutting down');
+    sendJobResult(job, false, [], 'Child is shutting down');
     return;
   }
 
@@ -190,15 +196,13 @@ async function runJob(job: BackgroundJob): Promise<void> {
       // and mirrors up to the parent.
       await runAttributedToJob(activityKindForJobType(job.type), () => handler(job));
       const writes = flushPendingWrites();
-      sendJobResult(job.id, true, writes, undefined, undefined, takeJobResult());
+      sendJobResult(job, true, writes, undefined, undefined, takeJobResult());
     });
-    state.completedSinceLastStatus++;
   } catch (err) {
     const errorMessage = getErrorMessage(err);
     const stack = err instanceof Error ? err.stack : undefined;
     log.warn('Job handler threw', { jobId: job.id, type: job.type, error: errorMessage });
-    sendJobResult(job.id, false, [], errorMessage, stack);
-    state.failedSinceLastStatus++;
+    sendJobResult(job, false, [], errorMessage, stack);
   } finally {
     state.inFlight--;
     if (state.shuttingDown && state.inFlight === 0 && !state.shutdownAckSent) {
@@ -207,22 +211,26 @@ async function runJob(job: BackgroundJob): Promise<void> {
   }
 }
 
+/**
+ * Send `job`'s result to the parent. The message echoes the attempt the job
+ * was dispatched with, so the parent can tell a stale attempt's result from
+ * the live one's (#412).
+ */
 function sendJobResult(
-  jobId: string,
+  job: BackgroundJob,
   ok: boolean,
   writes: ReturnType<typeof flushPendingWrites>,
   errorMessage?: string,
   stack?: string,
   result?: unknown,
 ): void {
-  const msg: ChildJobResultMessage = {
-    type: 'job-result',
-    jobId,
+  const msg = buildJobResultMessage(job, {
     ok,
     writes,
-    ...(result !== undefined ? { result } : {}),
+    result,
     ...(errorMessage ? { error: { message: errorMessage, stack } } : {}),
-  };
+  });
+  log.debug('Sending job result', { jobId: job.id, attempts: job.attempts, ok, writes: writes.length });
   trySend(msg);
 }
 
@@ -236,8 +244,16 @@ async function handleInvalidate(target: 'vectorStore' | 'mountPoint', key: strin
     const { memoryIndex } = await import('@/lib/memory/index-store');
     memoryIndex.reload(key);
   } else if (target === 'mountPoint') {
+    // The parent's `invalidateMountPoint` / `invalidateAll`, forwarded by its
+    // dispatcher. Nothing is registered to listen here, so the drop stops in
+    // this process.
     const mod = await import('@/lib/mount-index/mount-chunk-cache');
-    mod.invalidateMountPoint(key);
+    if (key === mod.ALL_MOUNT_POINTS) {
+      mod.invalidateAll();
+    } else {
+      mod.invalidateMountPoint(key);
+    }
+    log.debug('Dropped cached mount chunks on the parent\'s word', { mountPointId: key });
   }
 }
 
@@ -283,40 +299,12 @@ function finalizeShutdown(): void {
 }
 
 // ============================================================================
-// Periodic status
-// ============================================================================
-
-const STATUS_INTERVAL_MS = 2_000;
-setInterval(() => {
-  if (state.shuttingDown) return;
-  const msg: ChildStatusMessage = {
-    type: 'status',
-    inFlight: state.inFlight,
-    completedSinceLast: state.completedSinceLastStatus,
-    failedSinceLast: state.failedSinceLastStatus,
-  };
-  trySend(msg);
-  state.completedSinceLastStatus = 0;
-  state.failedSinceLastStatus = 0;
-}, STATUS_INTERVAL_MS).unref();
-
-// ============================================================================
 // Crash containment
 // ============================================================================
 
-process.on('uncaughtException', (err: Error) => {
-  log.error('Uncaught exception in job-runner child', { error: err.message, stack: err.stack });
-  // Let the parent restart us — exit non-zero.
-  process.exit(1);
-});
-
-process.on('unhandledRejection', (reason: unknown) => {
-  log.error('Unhandled rejection in job-runner child', {
-    error: reason instanceof Error ? reason.message : String(reason),
-    stack: reason instanceof Error ? reason.stack : undefined,
-  });
-  process.exit(1);
-});
+// Transient stream failures are logged and outlived, as in the server; any
+// other uncaught error exits non-zero so the parent restarts the child.
+installChildCrashContainment();
 
 // ============================================================================
 // Helpers

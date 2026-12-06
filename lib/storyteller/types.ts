@@ -43,11 +43,21 @@ export type StorytellerBidCallOutcome =
 
 /** The menu a bid prompt offered one character. */
 export interface StorytellerBidOffer {
-  /** Built-in / plugin tool name → highest possible effect. */
+  /**
+   * Built-in / plugin tool name → the effect a bid that names it is counted
+   * at: the tool's highest possible effect, except a tool listed in
+   * {@link destroyByInput}, which counts as a write.
+   */
   tools: Record<string, ToolEffect>;
+  /**
+   * Tools that delete only on some inputs (`state` with `delete`, curl with
+   * DELETE). Naming one is an Act bid; its deleting call runs only under a
+   * Destroy bid's ceiling. Absent on an offer built before the field existed.
+   */
+  destroyByInput?: string[];
   /** Custom tool name → derived effect. */
   customTools: Record<string, ToolEffect>;
-  /** Whether any `destroy` tool was on the menu (the Destroy tier is offered only then). */
+  /** Whether anything on the menu can delete, always or on some inputs (the Destroy tier is offered only then). */
   destroyOffered: boolean;
   silent: boolean;
 }

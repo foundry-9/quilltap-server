@@ -3,7 +3,7 @@ import { getRepositories } from '@/lib/repositories/factory'
 import {
   considerTitleUpdate,
   considerHelpChatTitleUpdate,
-  extractVisibleConversation,
+  extractRoomConversation,
 } from '@/lib/memory/cheap-llm-tasks'
 import { getCheapLLMProvider, resolveUncensoredCheapLLMSelection } from '@/lib/llm/cheap-llm'
 import { createTitleGenerationEvent } from '@/lib/services/system-events.service'
@@ -20,7 +20,7 @@ jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
 jest.mock('@/lib/memory/cheap-llm-tasks', () => ({
   considerTitleUpdate: jest.fn(),
   considerHelpChatTitleUpdate: jest.fn(),
-  extractVisibleConversation: jest.fn(),
+  extractRoomConversation: jest.fn(),
   // The real predicate: the handler must only fail the job for a *timeout*,
   // and these suites' failures are ordinary ones (bug 107).
   throwIfLostToTimeout: jest.requireActual('@/lib/memory/cheap-llm-tasks/core-execution').throwIfLostToTimeout,
@@ -48,7 +48,7 @@ jest.mock('@/lib/image-gen/profile-resolution', () => ({
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>
 const mockConsiderTitleUpdate = considerTitleUpdate as jest.MockedFunction<typeof considerTitleUpdate>
 const mockGetCheapLLMProvider = getCheapLLMProvider as jest.MockedFunction<typeof getCheapLLMProvider>
-const mockExtractVisibleConversation = extractVisibleConversation as jest.MockedFunction<typeof extractVisibleConversation>
+const mockExtractRoomConversation = extractRoomConversation as jest.MockedFunction<typeof extractRoomConversation>
 
 const baseChat = (overrides: Record<string, unknown> = {}) => ({
   id: 'chat-1',
@@ -113,7 +113,7 @@ beforeEach(() => {
   mockGetCheapLLMProvider.mockReturnValue({
     provider: 'OPENAI', modelName: 'gpt-4o-mini', connectionProfileId: 'profile-1', isLocal: false,
   } as never)
-  mockExtractVisibleConversation.mockReturnValue([
+  mockExtractRoomConversation.mockReturnValue([
     { role: 'user', content: 'hi' }, { role: 'assistant', content: 'hello' },
   ] as never)
 })

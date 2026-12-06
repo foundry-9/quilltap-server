@@ -12,7 +12,7 @@
  *  - `read_conversation`, which hands the transcript to a character;
  *  - `upsert_conversation_annotation`, which validates a message index.
  *
- * Speaker names come from `resolveSpeakerNames`, the one place a participantId
+ * Speaker names come from `loadSpeakerNames`, the one place a participantId
  * becomes a display name — raw reads, so a character whose vault is broken
  * costs a label rather than the whole render.
  *
@@ -22,7 +22,7 @@
  */
 
 import { getRepositories } from '@/lib/repositories/factory';
-import { resolveSpeakerNames } from '@/lib/chat/speaker-names';
+import { loadSpeakerNames } from '@/lib/chat/speaker-names';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import type { RenderedConversation } from '@/lib/schemas/scriptorium.types';
@@ -47,7 +47,7 @@ export async function renderChatConversation(
     return null;
   }
 
-  const speakerNames = await resolveSpeakerNames(chat);
+  const speakerNames = await loadSpeakerNames(chat);
 
   const result = renderConversationMarkdown(events, chat.participants, speakerNames, {
     conversationId: chat.id,

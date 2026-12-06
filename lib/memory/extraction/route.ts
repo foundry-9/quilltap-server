@@ -46,7 +46,7 @@ export interface ResolveExtractionRouteInput {
 /** The route, resolved once. Never throws: a Concierge read that fails leaves the fallback off. */
 export function resolveExtractionRoute(input: ResolveExtractionRouteInput): ExtractionRoute {
   const { chat, connectionProfile, chatSettings, availableProfiles } = input
-  const base = getCheapLLMProvider(connectionProfile, buildCheapLLMConfig(chatSettings), availableProfiles, false)
+  const base = getCheapLLMProvider(connectionProfile, buildCheapLLMConfig(chatSettings), availableProfiles)
   const uncensoredRoute = shouldUseUncensoredRoute(chat)
 
   let cheapLLM = base

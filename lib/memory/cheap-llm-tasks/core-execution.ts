@@ -274,6 +274,7 @@ export function mapTaskTypeToLogType(taskType?: string): LLMLogType {
     'batch-memory-extraction': 'MEMORY_EXTRACTION',
     'memory-keyword-extraction': 'MEMORY_EXTRACTION',
     'memory-consolidation': 'MEMORY_EXTRACTION',
+    'memory-staleness-review': 'MEMORY_EXTRACTION',
     'title-chat': 'TITLE_GENERATION',
     'title-from-summary': 'TITLE_GENERATION',
     'consider-title-update': 'TITLE_GENERATION',
@@ -510,6 +511,7 @@ const TASK_TYPE_ACTIVITY: Record<string, ActivityKind> = {
   'fold-episode-extraction': 'memory',
   'memory-keyword-extraction': 'memory',
   'memory-consolidation': 'memory',
+  'memory-staleness-review': 'memory',
   'memory-recap-summarization': 'memory',
 
   // Summarization and post-turn processing

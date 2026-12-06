@@ -63,6 +63,14 @@ export const REALTIME_TOPICS = [
    */
   'atlas',
   /**
+   * Disguises: a file created, edited, archived, moved or deleted, or a folder
+   * made, renamed or removed — published by every write through a disguise
+   * location (`lib/disguises/location.ts`). Collection-wide: the library's
+   * lists, folders and the wearers' pickers. What a chat's seats are
+   * *wearing* is the `chats` topic's.
+   */
+  'disguises',
+  /**
    * Wardrobe items and folders: a file created, edited, archived, deleted or
    * filed, or a folder made, renamed or removed — published by every write
    * through a wardrobe location (`lib/wardrobe/location.ts`). Collection-wide:

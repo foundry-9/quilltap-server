@@ -16,7 +16,6 @@
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
 import { LogEntry, LogEntrySchema } from '@/lib/schemas/log-entry.types';
-import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { requireLLMLogsDb } from '../backends/sqlite/llm-logs-guard';
 import { REGEXP_FUNCTION_NAME } from '../backends/sqlite/regexp-function';
@@ -43,25 +42,6 @@ export class LogEntriesRepository extends AbstractDedicatedDbRepository<LogEntry
   protected override onTableEnsured(db: DatabaseType): void {
     db.exec(`CREATE INDEX IF NOT EXISTS idx_log_entries_chatId ON log_entries ("chatId", "createdAt" DESC)`);
     db.exec(`CREATE INDEX IF NOT EXISTS idx_log_entries_characterId ON log_entries ("characterId", "createdAt" DESC)`);
-  }
-
-  // ============================================================================
-  // Abstract method implementations
-  // ============================================================================
-
-  async create(
-    data: Omit<LogEntry, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<LogEntry> {
-    return this._create(data, options);
-  }
-
-  async update(id: string, data: Partial<LogEntry>): Promise<LogEntry | null> {
-    return this._update(id, data);
-  }
-
-  async delete(id: string): Promise<boolean> {
-    return this._delete(id);
   }
 
   // ============================================================================
@@ -144,6 +124,19 @@ export class LogEntriesRepository extends AbstractDedicatedDbRepository<LogEntry
         return rows;
       },
       'Error reading all log entries'
+    );
+  }
+
+  /** How many entries the Log holds — the Almanack's read. 0 while the logs DB is degraded. */
+  async countEntries(): Promise<number> {
+    return this.withRawDb(
+      0,
+      (db) => {
+        const row = db.prepare(`SELECT COUNT(*) AS n FROM log_entries`).get() as { n: number };
+        logger.debug('Log entries counted', { count: row.n });
+        return row.n;
+      },
+      'Error counting log entries'
     );
   }
 

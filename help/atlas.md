@@ -50,7 +50,7 @@ Writing an entry by hand works when the details are in your head. When they are 
 1. In **Name the thing**, type the thing's name or a short description, for example "the Convertible" or "the brass contraption in the cellar".
 2. **Search the document stores and records** is ticked at first. Brahma then reads your document stores and searches your characters, memories and conversations. It can only read; it changes nothing. Untick it and Brahma uses only what you write here and its general knowledge.
 3. **Further details (optional)** is for facts Brahma should take as given, where to look, what to leave out, or how long the entry should be.
-4. **Model** picks the model. It defaults to the project's Brahma model for a project's Atlas, otherwise the model set in the Console's settings (see [The Brahma Console](brahma-console.md)), otherwise your default profile. While searching is on, profiles with tool use switched off are listed as "(no tools)" and cannot be chosen.
+4. **Model** picks the model. It defaults to the project's Brahma model for a project's Atlas, otherwise the model set in the Console's settings (see [The Brahma Console](brahma-console.md)), otherwise your default profile. Brahma does not work without tools, so profiles with **Allow tool use** unticked are not listed, whether or not searching is on.
 5. Click **Draft the entry**. Brahma's searches appear as it makes them.
 
 Before it starts, Brahma is given what a first search already found: documents that mention your subject, and conversations that discuss it. It then opens the few that matter and stops once it has enough.
@@ -103,7 +103,7 @@ The Atlas browser works like the Inventory browser:
 - **Folders:** make, rename, delete and file into folders.
 - **Select** several entries at once.
 - **Duplicate**, **Move to folder…** and **Copy to folder…**.
-- **Move to another atlas…** and **Copy to another atlas…**. Pictures travel along. A move keeps the entry's identity. A shelf that already has a live entry of that name refuses the entry.
+- **Move to another atlas…** and **Copy to another atlas…**. Pictures travel along. A move keeps the entry's identity. A shelf that already has a live entry of that name refuses the entry. If the same entry is moved somewhere else at the same moment, only one move goes through, and the other is refused with nothing changed.
 - **Archive.** An archived entry is passed to no one and shows no chip. Tick **Show archived** to see archived entries, and use **Restore** to bring one back.
 - **Delete.**
 

@@ -12,10 +12,8 @@
  */
 
 import { askCarinaToolDefinition } from '../ask-carina-tool'
-import { attachImageToolDefinition } from '../attach-image-tool'
-import { deleteAnnotationToolDefinition } from '../delete-annotation-tool'
+import { showImageToolDefinition } from '../show-image-tool'
 import { describeImageToolDefinition } from '../describe-image-tool'
-import { docCloseDocumentToolDefinition } from '../doc-close-document-tool'
 import { docCopyFileToolDefinition } from '../doc-copy-file-tool'
 import { docCreateFolderToolDefinition } from '../doc-create-folder-tool'
 import { docDeleteBlobToolDefinition } from '../doc-delete-blob-tool'
@@ -45,7 +43,6 @@ import { imageGenerationToolDefinition } from '../image-generation-tool'
 import { keepImageToolDefinition } from '../keep-image-tool'
 import { listMailToolDefinition } from '../list-mail-tool'
 import { readMailToolDefinition } from '../read-mail-tool'
-import { discardMailToolDefinition } from '../discard-mail-tool'
 import { listImagesToolDefinition } from '../list-images-tool'
 import { sendMailToolDefinition } from '../send-mail-tool'
 import { projectInfoToolDefinition } from '../project-info-tool'
@@ -99,7 +96,6 @@ import { readMemoryToolDefinition } from '../read-memory-tool'
 import { editMemoryToolDefinition } from '../edit-memory-tool'
 import { inventoryEquipToolDefinition } from '../inventory-equip-tool'
 import { inventoryUnequipToolDefinition } from '../inventory-unequip-tool'
-import { inventoryPickUpToolDefinition } from '../inventory-pick-up-tool'
 import { inventoryCreateToolDefinition } from '../inventory-create-tool'
 import { inventoryUpdateToolDefinition } from '../inventory-update-tool'
 import { inventoryArchiveToolDefinition } from '../inventory-archive-tool'
@@ -111,10 +107,8 @@ import { BUILT_IN_TOOL_PICKER } from '../tool-picker'
 
 const ALL_TOOLS = {
   askCarina: askCarinaToolDefinition,
-  attachImage: attachImageToolDefinition,
-  deleteAnnotation: deleteAnnotationToolDefinition,
+  showImage: showImageToolDefinition,
   describeImage: describeImageToolDefinition,
-  docCloseDocument: docCloseDocumentToolDefinition,
   docCopyFile: docCopyFileToolDefinition,
   docCreateFolder: docCreateFolderToolDefinition,
   docDeleteBlob: docDeleteBlobToolDefinition,
@@ -147,7 +141,6 @@ const ALL_TOOLS = {
   editMemory: editMemoryToolDefinition,
   inventoryEquip: inventoryEquipToolDefinition,
   inventoryUnequip: inventoryUnequipToolDefinition,
-  inventoryPickUp: inventoryPickUpToolDefinition,
   inventoryCreate: inventoryCreateToolDefinition,
   inventoryUpdate: inventoryUpdateToolDefinition,
   inventoryArchive: inventoryArchiveToolDefinition,
@@ -155,7 +148,6 @@ const ALL_TOOLS = {
   keepImage: keepImageToolDefinition,
   listMail: listMailToolDefinition,
   readMail: readMailToolDefinition,
-  discardMail: discardMailToolDefinition,
   listImages: listImagesToolDefinition,
   sendMail: sendMailToolDefinition,
   projectInfo: projectInfoToolDefinition,
@@ -292,7 +284,7 @@ describe('tool definitions: declared effects', () => {
       [{ operation: 'fetch' }, 'read'],
       [{ operation: 'fetch', context: 'project', path: 'a.b' }, 'read'],
       [{ operation: 'set', path: 'a', value: 1 }, 'write'],
-      [{ operation: 'delete', path: 'a' }, 'write'],
+      [{ operation: 'delete', path: 'a' }, 'destroy'],
       [{ operation: 'explode' }, 'write'],
     ],
     edit_custom_tool: [
@@ -304,6 +296,7 @@ describe('tool definitions: declared effects', () => {
     doc_open_document: [
       [{ path: 'Notes/today.md' }, 'read'],
       [{ uri: 'qtap://Some Store/a.md' }, 'read'],
+      [{ path: 'Notes/new.md', create: true }, 'write'],
       [{ title: 'Blank' }, 'write'],
       [{}, 'write'],
     ],

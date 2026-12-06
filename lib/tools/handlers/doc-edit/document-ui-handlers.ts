@@ -1,5 +1,5 @@
 /**
- * Document UI tool handlers: doc_open_document, doc_close_document, doc_focus.
+ * Document UI tool handlers: doc_open_document, doc_focus.
  *
  * These handlers control the split-panel editor pane in the Salon — opening,
  * closing, and focusing documents in Document Mode. They write to the
@@ -14,11 +14,11 @@ import { projectRosterAdmits } from '@/lib/projects/roster-access';
 import {
   resolveDocEditPath,
   resolveMountPointRef,
+  isTextFile,
   PathResolutionError,
   type DocEditScope,
 } from '@/lib/doc-edit';
 import { docOpenDocumentTargetPath, type DocOpenDocumentInput, type DocOpenDocumentOutput } from '../../doc-open-document-tool';
-import type { DocCloseDocumentInput, DocCloseDocumentOutput } from '../../doc-close-document-tool';
 import type { DocFocusInput } from '../../doc-focus-tool';
 import { getRepositories } from '@/lib/repositories/factory';
 import {
@@ -34,8 +34,10 @@ import {
   type DocEditToolContext,
   applyQtapUriToInput,
   buildReadResolutionContext,
+  buildWriteResolutionContext,
   uriForResolvedPath,
   assertCharacterMayRead,
+  assertCharacterMayWrite,
   resolveActorOrigin,
   publishedMountPoint,
 } from './shared';
@@ -44,19 +46,20 @@ import {
  * Resolve which open document a per-document UI tool (doc_focus / doc_close)
  * targets. With several documents open at once, the caller names one by file
  * path (optionally narrowed by scope / mount_point); when no path is given we
- * default to the most recently opened document. Returns null when nothing is
- * open or the named document isn't currently open.
+ * default to the most recently opened document. `target` is null when nothing
+ * is open or the named document isn't currently open; `open` is every document
+ * the chat has open, so a caller can tell those two apart.
  */
 async function resolveOpenDocTarget(
   context: Pick<DocEditToolContext, 'chatId' | 'characterId'>,
   selector: { path?: string; scope?: string; mount_point?: string },
-): Promise<ChatDocument | null> {
+): Promise<{ target: ChatDocument | null; open: ChatDocument[] }> {
   const repos = getRepositories();
   const open = await repos.chatDocuments.findOpenForChat(context.chatId);
-  if (open.length === 0) return null;
+  if (open.length === 0) return { target: null, open };
   if (!selector.path) {
     // findOpenForChat is oldest-first, so the last entry is the newest open.
-    return open[open.length - 1];
+    return { target: open[open.length - 1], open };
   }
   // A row records its store by id; the caller names it however it likes (its
   // name, `self`, a name it used to carry). Compare the stores, not the words.
@@ -70,7 +73,7 @@ async function resolveOpenDocTarget(
       (selector.scope === undefined || d.scope === selector.scope) &&
       (wanted === undefined || sameStoreRef(d.mountPoint, wanted, stores)),
   );
-  return match ?? null;
+  return { target: match ?? null, open };
 }
 
 /**
@@ -99,7 +102,17 @@ export async function handleOpenDocument(
   }
   const input = applyQtapUriToInput(rawInput);
   const repos = getRepositories();
-  const requestedScope = (input.scope || 'project') as 'document_store' | 'project' | 'general';
+  // The same default as every other doc tool (#403): a `mount_point` names a
+  // store, and a path with neither scope nor store is refused by the resolver
+  // as `doc_read_file` would refuse it, never looked for in the project.
+  const requestedScope = (input.scope || 'document_store') as DocEditScope;
+  if (!input.scope) {
+    logger.debug('doc_open_document: no scope given; reading it as document_store', {
+      chatId: context.chatId,
+      mountPoint: input.mount_point,
+      hasPath: !!input.path,
+    });
+  }
   // What the chat_documents row, the result and the announcement name: the
   // scope the file actually lives in. For an existing file that is the one
   // asked for; a new blank document picks its own (#137).
@@ -121,7 +134,64 @@ export async function handleOpenDocument(
   // stays open through a rename of the store.
   let recordedStore = recordedMountPoint(requestedScope, null, input.mount_point);
 
-  if (filePath) {
+  // A new document at a path the caller names (`create: true`): a write,
+  // resolved and guarded as `doc_write_file`'s is, and made through the core's
+  // writer. Nothing is read back afterwards — in the job child the write is
+  // only buffered. A file already at the path is left alone and opened below.
+  let createdAtPath = false;
+  if (filePath && input.create === true) {
+    try {
+      const resolved = await resolveDocEditPath(
+        requestedScope,
+        filePath,
+        await buildWriteResolutionContext({ mount_point: input.mount_point }, context),
+      );
+      // character_write:false, a peer's vault, an owner-managed file → refused.
+      await assertCharacterMayWrite(resolved, context);
+      if (!isTextFile(resolved.relativePath)) {
+        return { success: false, error: `A new document must be a text file, such as a .md file: ${filePath}` };
+      }
+      const ensured = await ensureDocument(resolved);
+      if (ensured.created) {
+        createdAtPath = true;
+        isNew = true;
+        mtime = ensured.mtime;
+        storeName = publishedMountPoint(resolved, input.mount_point);
+        recordedStore = recordedMountPoint(requestedScope, resolved, input.mount_point);
+        docUri = await uriForResolvedPath(resolved);
+        if (!input.title) {
+          displayTitle = path.basename(filePath);
+        }
+        logger.debug('doc_open_document: created a new document at the path given', {
+          chatId: context.chatId,
+          filePath,
+          scope: requestedScope,
+          mountPoint: storeName,
+        });
+      } else {
+        logger.debug('doc_open_document: create asked for a path that is taken; opening what is there', {
+          chatId: context.chatId,
+          filePath,
+          scope: requestedScope,
+        });
+      }
+    } catch (error) {
+      if (error instanceof PathResolutionError) {
+        return { success: false, error: error.message };
+      }
+      const errorMsg = error instanceof Error ? error.message : String(error);
+      logger.debug('doc_open_document: could not create a document at the path given', {
+        chatId: context.chatId,
+        filePath,
+        error: errorMsg,
+      });
+      return { success: false, error: `Failed to create the document: ${errorMsg}` };
+    }
+  }
+
+  if (filePath && createdAtPath) {
+    // Made above; there is nothing more to resolve.
+  } else if (filePath) {
     // Opening an existing file — resolve the path to verify it exists.
     // Treated as a read so peer vaults are reachable when the chat's
     // cross-character read flag is enabled.
@@ -150,7 +220,12 @@ export async function handleOpenDocument(
       if (error instanceof PathResolutionError) {
         return { success: false, error: error.message };
       }
-      return { success: false, error: `File not found: ${filePath}` };
+      return {
+        success: false,
+        error:
+          `File not found: ${filePath}. Check the path and the store with doc_list_files. ` +
+          'To start a new document at this path instead, call again with `create: true`.',
+      };
     }
   } else {
     // Creating a new blank document
@@ -158,9 +233,9 @@ export async function handleOpenDocument(
     const uuid = crypto.randomUUID();
     filePath = `${uuid}.md`;
 
-    // Determine save location based on project context
-    // Lands in the project store only when the roster admits the character;
-    // otherwise it falls back to Quilltap General.
+    // Determine save location based on project context: the project's store
+    // when the roster admits the character, otherwise the `general` scope,
+    // which is the Quilltap General store (#402) — never a loose file on disk.
     const targetScope =
       context.projectId && (await projectRosterAdmits(context.projectId, context.characterId))
         ? 'project'
@@ -264,78 +339,6 @@ export async function handleOpenDocument(
 }
 
 /**
- * Handle doc_close_document: close the document editor pane.
- * Returns to normal chat layout. Document state is cached for the session.
- */
-export async function handleCloseDocument(
-  input: DocCloseDocumentInput,
-  context: DocEditToolContext
-): Promise<{ success: boolean; result?: unknown; error?: string; formattedText?: string }> {
-  const repos = getRepositories();
-
-  try {
-    // Resolve which open document to close (named by path, or the most recently
-    // opened when omitted), then recompute documentMode from what remains so it
-    // only returns to 'normal' once the last document closes.
-    const target = await resolveOpenDocTarget(context, {
-      path: input.path,
-      scope: input.scope,
-      mount_point: input.mount_point,
-    });
-
-    if (!target) {
-      // Nothing open (or nothing matched) — make sure the flag is consistent.
-      await repos.chats.update(context.chatId, {
-        documentMode: 'normal',
-      } as Record<string, unknown>);
-      return {
-        success: true,
-        result: { success: true, message: 'No document was open.' },
-        formattedText: input.path
-          ? `No open document matches "${input.path}".`
-          : 'No document was open to close.',
-      };
-    }
-
-    await repos.chatDocuments.closeDocumentById(context.chatId, target.id);
-
-    const remaining = await repos.chatDocuments.findOpenForChat(context.chatId);
-    if (remaining.length === 0) {
-      await repos.chats.update(context.chatId, {
-        documentMode: 'normal',
-      } as Record<string, unknown>);
-    }
-  } catch (error) {
-    const errorMsg = error instanceof Error ? error.message : String(error);
-    logger.error('Failed to close document', {
-      chatId: context.chatId,
-      error: errorMsg,
-    });
-    return { success: false, error: `Failed to close document: ${errorMsg}` };
-  }
-
-  const message = input.reason
-    ? `Closed the document. ${input.reason}`
-    : 'Closed the document and returned to chat view.';
-
-  const result: DocCloseDocumentOutput = {
-    success: true,
-    message,
-  };
-
-  logger.info('Closed document in Document Mode', {
-    chatId: context.chatId,
-    reason: input.reason,
-  });
-
-  return {
-    success: true,
-    result,
-    formattedText: message,
-  };
-}
-
-/**
  * Handle doc_focus: focus the user's attention on a location in the open document.
  * Scrolls to anchor, highlight, or line number. Can also clear focus.
  */
@@ -345,7 +348,7 @@ export async function handleDocFocus(
 ): Promise<{ success: boolean; result?: unknown; error?: string; formattedText?: string }> {
   // Resolve which open document this focus targets so the client scrolls the
   // correct pane when several are open. Pass the identity through in the result.
-  const target = await resolveOpenDocTarget(context, {
+  const { target } = await resolveOpenDocTarget(context, {
     path: input.path,
     scope: input.scope,
     mount_point: input.mount_point,

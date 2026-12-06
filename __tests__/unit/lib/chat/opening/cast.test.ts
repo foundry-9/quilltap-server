@@ -55,6 +55,7 @@ import { applyConciergeFlip } from '@/lib/services/dangerous-content/manual-flip
 import { applyChatContinuation } from '@/lib/chat/apply-chat-continuation'
 import { resolveScenarioSelection } from '@/lib/chat/scenario-selection'
 import { chooseLLMOutfit } from '@/lib/memory/cheap-llm-tasks/outfit-selection'
+import { getRepositories } from '@/lib/repositories/factory'
 
 const USER = 'user-1'
 const ALICE = '11111111-1111-4111-8111-111111111111'
@@ -275,5 +276,52 @@ describe('continuations and autonomous rooms', () => {
   it('refuses a continuation of a chat that is not the operator\'s', async () => {
     const { result } = await cast({ continuationFromChatId: '99999999-9999-4999-8999-999999999999' })
     expect(result).toEqual({ ok: false, refusal: { status: 404, message: 'Source chat not found' } })
+  })
+})
+
+describe('a continuation whose seat carries its disguise over', () => {
+  const snapshot = {
+    disguiseId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'Captain Ashby Vane', aliases: [], pronouns: null, age: null,
+    identity: null, description: null, physicalDescription: null, physicalPrompts: {}, humanoid: true,
+    wearerNotes: null, outfit: [], portraitImageId: null, source: null, takenAt: '2026-12-02T10:00:00.000Z',
+  }
+
+  function withCarriedDisguise() {
+    const repos = makeRepos()
+    const update = jest.fn(async () => ({}))
+    Object.assign(repos.chats, { update })
+    // The continuation's copy: Alice's seat in the new chat goes on disguised.
+    jest.mocked(getRepositories).mockReturnValue({
+      disguiseTimeline: {
+        findByChatId: jest.fn(async () => {
+          const participants = (repos.chats.create.mock.calls[0]?.[0] as { participants: Array<{ id: string }> }).participants
+          return [{
+            id: 'row-1', chatId: NEW_CHAT, participantId: participants[0].id, characterId: ALICE, entryIndex: 0,
+            effectiveAt: '2026-12-02T10:00:00.000Z', kind: 'on', disguiseId: snapshot.disguiseId, disguiseName: snapshot.name,
+            snapshot, announcement: 'arrival', knownTo: [], outfitEntryBefore: null, sourceMountPointId: null,
+            sourcePath: null, hostMessageId: null, source: 'chat-start', createdAt: '2026-12-02T10:00:00.000Z',
+          }]
+        }),
+      },
+      characters: {
+        findByIds: jest.fn(async () => [
+          { id: ALICE, name: 'Alice', aliases: [], pronouns: null, physicalDescription: null },
+          { id: BOB, name: 'Bob', aliases: [], pronouns: null, physicalDescription: null },
+        ]),
+      },
+    } as never)
+    return { repos, update }
+  }
+
+  it('retitles the chat by the name the room knows', async () => {
+    const { repos, update } = withCarriedDisguise()
+    await cast({ participants: [seat(ALICE), seat(BOB)], continuationFromChatId: SOURCE }, repos)
+    expect(update).toHaveBeenCalledWith(NEW_CHAT, { title: 'Chat with Captain Ashby Vane and Bob' })
+  })
+
+  it('leaves a title the operator supplied', async () => {
+    const { repos, update } = withCarriedDisguise()
+    await cast({ participants: [seat(ALICE), seat(BOB)], continuationFromChatId: SOURCE, title: 'The Customs House' }, repos)
+    expect(update).not.toHaveBeenCalled()
   })
 })

@@ -59,6 +59,9 @@ import type { ChatInform } from '@/lib/schemas/chat-inform.types';
 import type { WardrobeWearStatsRow } from '@/lib/schemas/wardrobe-wear.types';
 import type { ChatWardrobeHistoryRow } from '@/lib/schemas/chat-wardrobe-history.types';
 import type { ChatAvatarTimelineRow } from '@/lib/schemas/chat-avatar-timeline.types';
+import type { ChatDisguiseTimelineRow } from '@/lib/schemas/chat-disguise-timeline.types';
+import type { HeldMailRow } from '@/lib/schemas/held-mail.types';
+import { remapDisguiseKnownTo } from '../disguise-known-to';
 import type { LogEntry } from '@/lib/schemas/log-entry.types';
 import { bySlot } from '@/lib/schemas/wardrobe.types';
 import { hashEquippedSlots } from '@/lib/wardrobe/outfit-hash';
@@ -66,6 +69,7 @@ import { isWardrobeItemDocumentPath, wardrobeItemIdForDocument } from '@/lib/war
 import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser';
 import { isInventoryItemDocumentPath } from '@/lib/inventory/folders';
 import { isAtlasEntryDocumentPath } from '@/lib/atlas/folders';
+import { isDisguiseDocumentPath } from '@/lib/disguises/folders';
 import type {
   DocMountPoint,
   DocMountFolder,
@@ -258,8 +262,18 @@ export const ATLAS_ITEM_FILE_KIND: ItemFileKind = {
   },
 };
 
+export const DISGUISE_ITEM_FILE_KIND: ItemFileKind = {
+  noun: 'disguises',
+  isDocumentPath: isDisguiseDocumentPath,
+  read(content) {
+    const data = parseFrontmatter(content.replace(/\r\n/g, '\n')).data;
+    const id = data?.id;
+    return typeof id === 'string' && id.length > 0 ? { id, imageFileId: data?.imageFileId } : null;
+  },
+};
+
 /** Every kind whose ids travel verbatim. */
-export const ITEM_FILE_KINDS: readonly ItemFileKind[] = [INVENTORY_ITEM_FILE_KIND, ATLAS_ITEM_FILE_KIND];
+export const ITEM_FILE_KINDS: readonly ItemFileKind[] = [INVENTORY_ITEM_FILE_KIND, ATLAS_ITEM_FILE_KIND, DISGUISE_ITEM_FILE_KIND];
 
 /** One kind's item documents in a backup, with what each file says. */
 function itemFileDocuments(
@@ -361,7 +375,7 @@ function issueBackupRowIds(data: BackupData, remapper: UuidRemapper): void {
     data.docMountPoints, data.docMountFolders, data.docMountFiles, data.docMountFileLinks,
     data.docMountChunks, data.docMountDocuments, data.docMountBlobs, data.projectDocMountLinks,
     data.groupDocMountLinks, data.groupCharacterMembers, data.wardrobeWear, data.wardrobeHistory,
-    data.avatarTimeline, data.logEntries,
+    data.avatarTimeline, data.disguiseTimeline, data.heldMail, data.logEntries,
   ];
   for (const rows of collections) {
     for (const row of rows ?? []) {
@@ -629,6 +643,18 @@ export function remapBackupData(
     }).map((row) => ({ ...row, characterId: remapper.lookup(row.characterId) ?? row.characterId })),
   ) as ChatAvatarTimelineRow[];
 
+  // Disguise ledger. The table remaps the chat, seat, wearer, Host post,
+  // source store and portrait; `knownTo` is bespoke ("everyone", or seats).
+  let knownToDropped = 0;
+  const remappedDisguiseTimeline = remapRows('disguiseTimeline', data.disguiseTimeline).map((row) => {
+    const knownTo = remapDisguiseKnownTo(row.knownTo, (id) => remapper.lookup(id));
+    knownToDropped += knownTo.dropped;
+    return { ...row, knownTo: knownTo.knownTo };
+  }) as ChatDisguiseTimelineRow[];
+  if (knownToDropped > 0) {
+    moduleLogger.debug('Dropped disguise-ledger confidants whose seats are not in the backup', { dropped: knownToDropped });
+  }
+
   // Instance settings — only the mount-point keys carry UUIDs we need to
   // remap. Everything else is opaque text (numbers, JSON config blobs).
   const remappedInstanceSettings = (data.instanceSettings || []).map((row) => {
@@ -688,6 +714,10 @@ export function remapBackupData(
     wardrobeWear: remappedWardrobeWear,
     wardrobeHistory: remappedWardrobeHistory,
     avatarTimeline: remappedAvatarTimeline,
+    disguiseTimeline: remappedDisguiseTimeline,
+    // Held mail: `fromPostalId` follows a character the backup carries; a
+    // disguise id (verbatim in its file) or an unknown sender is kept.
+    heldMail: remapRows('heldMail', data.heldMail) as HeldMailRow[],
     logEntries: remapRows('logEntry', data.logEntries) as LogEntry[],
   };
 }

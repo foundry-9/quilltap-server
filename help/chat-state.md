@@ -74,7 +74,7 @@ Characters use state through a tool called **State Manager** (its internal name 
 
 - **fetch** reads a value, or everything.
 - **set** writes a value.
-- **delete** removes a value.
+- **delete** removes a value. This cannot be undone, so it counts as a destructive use: it is refused in an autonomous room that does not allow destructive tools (see [Autonomous Rooms](autonomous-rooms.md)), and in Storyteller mode unless the character's bid was Destroy (see [Storyteller Mode](storyteller-mode.md)). In an ordinary chat it works as before.
 
 Each use appears in the chat as a tool message. Reading or writing state costs nothing by itself, but a character only does it as part of a reply, which is a paid model call.
 

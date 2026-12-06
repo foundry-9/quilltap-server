@@ -10,7 +10,7 @@ import {
   rehypeMentionMarkers,
   splitMentionMarkers,
 } from '@/lib/chat/mention-markers'
-import { buildNameMatcher, firstNameMatch, lastNameMatch } from '@/lib/chat/name-mentions'
+import { buildNameMatcher } from '@/lib/chat/name-mentions'
 
 type Node = { type: string; tagName?: string; value?: string; children?: Node[] }
 
@@ -20,16 +20,20 @@ const mark = (i: number, t: string) => `${MENTION_OPEN}${i}${MENTION_MID}${t}${M
 
 describe('name matcher', () => {
   const m = buildNameMatcher(['Abigail', 'Abby', 'Mrs. Sebold'])!
+  const finds = (s: string) => Array.from(s.matchAll(m), hit => ({ index: hit.index, text: hit[0] }))
 
   it('matches whole names, case-sensitively', () => {
-    expect(firstNameMatch('ask Abby now', m)).toEqual({ index: 4, text: 'Abby' })
-    expect(firstNameMatch('abby', m)).toBeNull()
-    expect(firstNameMatch('Abbyville', m)).toBeNull()
-    expect(firstNameMatch('Ask Mrs. Sebold.', m)?.text).toBe('Mrs. Sebold')
+    expect(finds('ask Abby now')).toEqual([{ index: 4, text: 'Abby' }])
+    expect(finds('abby')).toEqual([])
+    expect(finds('Abbyville')).toEqual([])
+    expect(finds('Ask Mrs. Sebold.').map(f => f.text)).toEqual(['Mrs. Sebold'])
   })
 
-  it('finds the last match', () => {
-    expect(lastNameMatch('Abby, then Abigail', m)).toEqual({ index: 11, text: 'Abigail' })
+  it('finds every match, in order', () => {
+    expect(finds('Abby, then Abigail')).toEqual([
+      { index: 0, text: 'Abby' },
+      { index: 11, text: 'Abigail' },
+    ])
   })
 
   it('is null with no usable names', () => {
@@ -62,6 +66,20 @@ describe('rehypeMentionMarkers', () => {
     rehypeMentionMarkers([{ text: 'Greg' }])(tree)
     expect(tree.children![0].children![0].children![0].value).toBe(`${mark(0, 'Greg')} came`)
   })
+
+  it('passes over an occurrence inside a longer name the mention carries', () => {
+    const tree = el('root', el('p', text('Marie Red Cloud and Grandma Marie sat down; then Marie came in.')))
+    rehypeMentionMarkers([{ text: 'Marie', longer: ['Marie Red Cloud', 'Grandma Marie'] }])(tree)
+    expect(tree.children![0].children![0].value).toBe(
+      `Marie Red Cloud and Grandma Marie sat down; then ${mark(0, 'Marie')} came in.`,
+    )
+  })
+
+  it('marks a longer name and the shorter one beside it, each in its own place', () => {
+    const tree = el('root', el('p', text('Marie Red Cloud looked at Marie.')))
+    rehypeMentionMarkers([{ text: 'Marie', longer: ['Marie Red Cloud'] }, { text: 'Marie Red Cloud' }])(tree)
+    expect(tree.children![0].children![0].value).toBe(`${mark(1, 'Marie Red Cloud')} looked at ${mark(0, 'Marie')}.`)
+  })
 })
 
 describe('splitMentionMarkers', () => {
@@ -85,5 +103,11 @@ describe('assignMentionsToRuns', () => {
       { text: 'Greg' },
     ])
     expect(out).toEqual([undefined, undefined, [{ text: 'Abby' }, { text: 'Greg' }], undefined])
+  })
+
+  it('does not count a run that only has the name inside a longer one', () => {
+    const marie = { text: 'Marie', longer: ['Marie Red Cloud'] }
+    const out = assignMentionsToRuns(['Marie Red Cloud spoke.', null, 'Marie answered.'], [marie])
+    expect(out).toEqual([undefined, undefined, [marie]])
   })
 })

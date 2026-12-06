@@ -2,13 +2,12 @@
  * @jest-environment node
  *
  * Chokepoint invariant: the content-addressed mount store is authoritative
- * about its own hashes. `linkBlobContent` and `upsertByFileId` recompute
- * sha256 from the actual bytes, ignore a wrong caller-supplied sha (warning
- * about it), and dedup on the real content hash.
+ * about its own hashes. `linkBlobContent`, the one writer of blob bytes,
+ * recomputes sha256 from the actual bytes, ignores a wrong caller-supplied
+ * sha (warning about it), and dedups on the real content hash.
  *
  * Guards the fix for the vault blob sha256 mismatch:
  *   - lib/database/repositories/doc-mount-file-links.repository.ts (linkBlobContent)
- *   - lib/database/repositories/doc-mount-blobs.repository.ts (upsertByFileId)
  *
  * Runs the *real* repositories against a real in-memory SQLite DB wired in via
  * the mount-index global handle (getRawMountIndexDatabase reads it), so the
@@ -18,7 +17,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 import path from 'path';
-import { createHash, randomUUID } from 'crypto';
+import { createHash } from 'crypto';
 
 // Load the real native SQLite driver (not the jest mock alias). Mirrors the
 // loadDriver() pattern used by the mount-index migration tests.
@@ -130,36 +129,5 @@ describe('linkBlobContent sha256 chokepoint', () => {
     expect(b.file.id).toBe(a.file.id);
     const count = db.prepare('SELECT COUNT(*) AS n FROM doc_mount_files WHERE sha256 = ?').get(sha(data)) as { n: number };
     expect(count.n).toBe(1);
-  });
-});
-
-describe('upsertByFileId sha256 chokepoint', () => {
-  // upsertByFileId assumes the content row already exists (doc_mount_blobs has
-  // a FK to doc_mount_files); seed it so the blob INSERT satisfies the FK.
-  function seedFileRow(fileId: string, sizeBytes: number) {
-    const now = new Date().toISOString();
-    db.prepare(
-      `INSERT INTO doc_mount_files (id, sha256, fileSizeBytes, fileType, source, createdAt, updatedAt)
-       VALUES (?, ?, ?, 'blob', 'database', ?, ?)`
-    ).run(fileId, 'placeholder-sha-' + '0'.repeat(48), sizeBytes, now, now);
-  }
-
-  it('stores sha256(data) — not the caller sha — and warns on mismatch', async () => {
-    const data = Buffer.from('blob bytes for upsert');
-    const fileId = randomUUID();
-    seedFileRow(fileId, data.length);
-    await blobs.upsertByFileId({ fileId, sha256: WRONG_SHA, storedMimeType: 'image/webp', data });
-
-    const row = db.prepare('SELECT sha256 FROM doc_mount_blobs WHERE fileId = ?').get(fileId) as { sha256: string };
-    expect(row.sha256).toBe(sha(data));
-    expect(warnedAboutMismatch()).toBe(true);
-  });
-
-  it('does not warn when the caller sha already matches the stored bytes', async () => {
-    const data = Buffer.from('already-correct upsert bytes');
-    const fileId = randomUUID();
-    seedFileRow(fileId, data.length);
-    await blobs.upsertByFileId({ fileId, sha256: sha(data), storedMimeType: 'image/webp', data });
-    expect(warnedAboutMismatch()).toBe(false);
   });
 });

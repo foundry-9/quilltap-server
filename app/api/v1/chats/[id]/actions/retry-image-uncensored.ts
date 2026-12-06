@@ -7,8 +7,11 @@
  *     posts as a new TOOL message (attachments, trail via `'concierge'`) beside
  *     the original, and the Concierge announces the reroute when the original
  *     was a refusal.
- *   body `{ kind: 'background' }` — queue a story background that paints on
- *     the uncensored understudy (`payload.forceUncensored`).
+ *   body `{ kind: 'background', refusalMessageId? }` — queue a story
+ *     background that paints on the uncensored understudy
+ *     (`payload.forceUncensored`). `refusalMessageId` names the Lantern's
+ *     refusal bubble; every image profile on its trail is excluded too, so an
+ *     Unmoderated chat whose desk refused is not handed back to that desk.
  *
  * 409 `{ error: 'locked' }` on a Locked chat, `{ error: 'no-understudy' }` when
  * there is nobody to send it to. The chat's Concierge state is never changed.
@@ -23,6 +26,7 @@ import { saveToolMessages } from '@/lib/services/chat-message/tool-execution.ser
 import type { GeneratedImage, ToolMessage } from '@/lib/services/chat-message/types';
 import {
   composeRetryRouteTrail,
+  imageProfileIdsOnTrail,
   resolveImageRetryUnderstudy,
 } from '@/lib/services/dangerous-content/retry-uncensored';
 import { postConciergeRefusalAnnouncement } from '@/lib/services/concierge-notifications/writer';
@@ -34,7 +38,7 @@ import { handleRegenerateBackground } from './story-background';
 
 const retryImageSchema = z.union([
   z.object({ toolMessageId: z.string().min(1) }),
-  z.object({ kind: z.literal('background') }),
+  z.object({ kind: z.literal('background'), refusalMessageId: z.string().min(1).optional() }),
 ]);
 
 interface StoredToolContent {
@@ -43,6 +47,11 @@ interface StoredToolContent {
   /** The image provider and model that answered (absent on a failed call). */
   provider?: string;
   model?: string;
+}
+
+/** Whether a row is the Lantern's report that its painter refused the backdrop. */
+function isLanternBackgroundRefusalRow(message: MessageEvent): boolean {
+  return message.systemSender === 'lantern' && message.systemKind === 'background-refused';
 }
 
 function parseToolContent(content: string): StoredToolContent | null {
@@ -70,11 +79,31 @@ export async function handleRetryImageUncensored(
   // --- The Lantern's backdrop -------------------------------------------------
   if ('kind' in parsed.data) {
     const imageProfileId = await resolveImageProfileForChat(user.id, chat, chatSettings, repos);
+    let refusalTrail: RouteAttempt[] | null = null;
+    if (parsed.data.refusalMessageId) {
+      const { refusalMessageId } = parsed.data;
+      const messages = await repos.chats.getMessages(chatId);
+      const refusal = messages.find(
+        (m): m is MessageEvent => m.type === 'message' && m.id === refusalMessageId
+      );
+      if (!refusal || !isLanternBackgroundRefusalRow(refusal)) {
+        return notFound('Backdrop refusal');
+      }
+      refusalTrail = refusal.routeTrail ?? null;
+    }
+    const excludeImageProfileIds = imageProfileIdsOnTrail(refusalTrail);
+    logger.debug('[DangerousContent] Uncensored background retry exclusions', {
+      chatId,
+      imageProfileId,
+      refusalMessageId: parsed.data.refusalMessageId ?? null,
+      excludeImageProfileIds,
+    });
     const gate = await resolveImageRetryUnderstudy({
       userId: user.id,
       chat,
       chatSettings,
       excludeProfileIds: [imageProfileId],
+      trail: refusalTrail,
     });
     if (!gate.ok) {
       logger.info('[DangerousContent] Uncensored background retry refused', { chatId, reason: gate.reason });
@@ -84,7 +113,10 @@ export async function handleRetryImageUncensored(
       chatId,
       understudyProfileId: gate.understudy.profile.id,
     });
-    return handleRegenerateBackground(chatId, chat, ctx, { forceUncensored: true });
+    return handleRegenerateBackground(chatId, chat, ctx, {
+      forceUncensored: true,
+      ...(excludeImageProfileIds.length > 0 ? { excludeImageProfileIds } : {}),
+    });
   }
 
   // --- A generate_image picture ----------------------------------------------

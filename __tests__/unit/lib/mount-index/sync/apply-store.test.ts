@@ -12,12 +12,14 @@ jest.mock('@/lib/mount-index/folder-paths', () => ({ ensureFolderPath: jest.fn()
 jest.mock('@/lib/mount-index/database-store', () => ({ deleteDatabaseFolder: jest.fn() }));
 jest.mock('@/lib/mount-index/post-write-reindex', () => ({ reindexAfterDatabaseWrite: jest.fn() }));
 jest.mock('@/lib/mount-index/db-store-events', () => ({ emitDocumentWritten: jest.fn() }));
+jest.mock('@/lib/mount-index/store-file', () => ({ extractBlobText: jest.fn() }));
 
 const getRepositoriesMock = jest.requireMock('@/lib/repositories/factory').getRepositories as jest.Mock;
 const ensureFolderPath = jest.requireMock('@/lib/mount-index/folder-paths').ensureFolderPath as jest.Mock;
 const deleteDatabaseFolder = jest.requireMock('@/lib/mount-index/database-store').deleteDatabaseFolder as jest.Mock;
 const reindex = jest.requireMock('@/lib/mount-index/post-write-reindex').reindexAfterDatabaseWrite as jest.Mock;
 const emitWritten = jest.requireMock('@/lib/mount-index/db-store-events').emitDocumentWritten as jest.Mock;
+const extractBlobText = jest.requireMock('@/lib/mount-index/store-file').extractBlobText as jest.Mock;
 
 const MP = 'mp-1';
 
@@ -32,7 +34,7 @@ describe('apply-store', () => {
       findByMountPointAndPath: jest.fn().mockResolvedValue(null),
       findById: jest.fn(),
       linkDocumentContent: jest.fn().mockResolvedValue(undefined),
-      linkBlobContent: jest.fn().mockResolvedValue(undefined),
+      linkBlobContent: jest.fn().mockResolvedValue({ link: { id: 'link-1' }, blobId: 'blob-1' }),
       setLinkTimestamps: jest.fn().mockResolvedValue(undefined),
       deleteWithGC: jest.fn().mockResolvedValue(undefined),
     };
@@ -43,6 +45,7 @@ describe('apply-store', () => {
       updateDescription: jest.fn().mockResolvedValue(undefined),
     };
     ensureFolderPath.mockResolvedValue('folder-id');
+    extractBlobText.mockResolvedValue(true);
     getRepositoriesMock.mockReturnValue({
       docMountFileLinks: links,
       docMountDocuments: docs,
@@ -116,7 +119,12 @@ describe('apply-store', () => {
       });
       expect(arg.originalMimeType).toBe(arg.storedMimeType);
       expect(arg).not.toHaveProperty('description');
+      // The blob writer converts images to WebP, and renames them, unless it is
+      // told not to. A mirror must say so, or `pic.PNG` lands as `pic.webp`
+      // with another sha and every later run pushes `pic.PNG` again.
+      expect(arg.normalizeImages).toBe(false);
       expect(links.linkDocumentContent).not.toHaveBeenCalled();
+      expect(extractBlobText).not.toHaveBeenCalled();
       expect(reindex).not.toHaveBeenCalled();
       expect(emitWritten).toHaveBeenCalledTimes(1);
     });
@@ -124,10 +132,33 @@ describe('apply-store', () => {
     it.each([
       ['doc.pdf', 'pdf'],
       ['doc.docx', 'docx'],
-    ])('treats %s as %s and reindexes it', async (file, type) => {
-      await writeStoreFile(MP, file, Buffer.from('bin'), {});
+    ])('treats %s as %s, extracts its text from the new bytes and reindexes it', async (file, type) => {
+      const bytes = Buffer.from('bin');
+      await writeStoreFile(MP, file, bytes, {});
       expect(links.linkBlobContent).toHaveBeenCalledWith(expect.objectContaining({ fileType: type }));
+      // New bytes retire the text extracted from the old ones; nothing else
+      // extracts it again before the next restart.
+      expect(extractBlobText).toHaveBeenCalledWith({
+        blobId: 'blob-1', linkId: 'link-1', relativePath: file, data: bytes, mountPointId: MP,
+      });
       expect(reindex).toHaveBeenCalledWith(MP, file);
+    });
+
+    it('does not chunk a PDF that yields no text', async () => {
+      extractBlobText.mockResolvedValue(false);
+      await writeStoreFile(MP, 'scan.pdf', Buffer.from('bin'), {});
+      expect(reindex).not.toHaveBeenCalled();
+    });
+
+    it('keeps a text file that is not valid UTF-8 whole, as a blob', async () => {
+      // Latin-1 "café": decoding it as UTF-8 replaces the é, the store would
+      // hold other bytes than the disk, and the two sides would never agree.
+      const latin1 = Buffer.from([0x63, 0x61, 0x66, 0xe9]);
+      await writeStoreFile(MP, 'notes/menu.txt', latin1, {});
+      expect(links.linkDocumentContent).not.toHaveBeenCalled();
+      expect(links.linkBlobContent).toHaveBeenCalledWith(
+        expect.objectContaining({ relativePath: 'notes/menu.txt', data: latin1, normalizeImages: false }),
+      );
     });
 
     it('returns an empty string when the written link cannot be re-read', async () => {

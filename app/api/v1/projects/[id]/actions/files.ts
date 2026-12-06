@@ -12,6 +12,7 @@ import { logger } from '@/lib/logger';
 import { notFound, serverError, successResponse } from '@/lib/api/responses';
 import { resolveEffectiveFolderPath } from '@/lib/files/folder-utils';
 import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge';
+import { resolveProjectStore } from '@/lib/mount-index/reach';
 import { detectMimeType } from '@/lib/file-storage/scanner';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
 import { addFileSchema, removeFileSchema } from '../schemas';
@@ -51,7 +52,17 @@ export async function handleListFiles(
     // in the Browse All Files modal, so the Files card count tracks reality
     // rather than the legacy files-table (which keeps pre-migration rows
     // with stale on-disk storageKeys after Stage 1 archives the directory).
-    const primaryStore = await getProjectDocumentStore(projectId);
+    // The store the project names is listed whatever backs it; a project that
+    // names none falls to the store an upload would go to.
+    const official = await resolveProjectStore(projectId, { requireEnabled: false, context: 'project-files-list' });
+    const primaryStore = official.store
+      ? { mountPointId: official.store.id, mountPointName: official.store.name }
+      : await getProjectDocumentStore(projectId);
+    logger.debug('Listing project files', {
+      projectId,
+      officialStoreStatus: official.status,
+      mountPointId: primaryStore?.mountPointId ?? null,
+    });
     if (primaryStore) {
       const mountFiles = await repos.docMountFiles.findByMountPointId(primaryStore.mountPointId);
       const files = mountFiles.map(f => {

@@ -201,10 +201,11 @@ export function useDocumentStores(): UseDocumentStoresReturn {
 
       await refresh(id)
 
+      // A deconvert that could not write every file is refused outright (the
+      // store stays as it was), so a result here is always a complete one.
       const dr = result.deconvertResult
       const parts = [`${dr.filesWritten} document${dr.filesWritten === 1 ? '' : 's'}`]
       if (dr.blobsWritten > 0) parts.push(`${dr.blobsWritten} blob${dr.blobsWritten === 1 ? '' : 's'}`)
-      if (dr.errors.length > 0) parts.push(`${dr.errors.length} error${dr.errors.length === 1 ? '' : 's'}`)
       showSuccessToast(`Deconverted to filesystem: ${parts.join(', ')} written to ${targetPath}`)
 
       return dr

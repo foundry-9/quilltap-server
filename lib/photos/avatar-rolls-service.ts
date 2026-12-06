@@ -19,17 +19,17 @@
  * newer ones at `images/history/…` in the character's own vault, and a roll
  * that has been copied into the album has a second link under `photos/`.
  *
- * Deleting a roll never takes an album photo with it. `deleteMountBlob` drops
- * *every* link to a blob's file, which is the wrong verb here — a roll the
- * operator has already kept is two links over one set of bytes, and only the
- * roll's own link is ours. See {@link deleteAvatarRoll}.
+ * Deleting a roll never takes an album photo with it. A roll the operator has
+ * already kept is two links over one set of bytes, and only the roll's own
+ * link is ours (`deleteMountBlob` leaves `photos/` alone too). See
+ * {@link deleteAvatarRoll}.
  *
  * @module photos/avatar-rolls-service
  */
 
 import { logger } from '@/lib/logger';
 import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridge';
-import { parseMountBlobStorageKey } from '@/lib/file-storage/project-store-bridge';
+import { parseMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import type { getRepositories } from '@/lib/database/repositories';
 import type { FileEntry } from '@/lib/schemas/types';
@@ -327,9 +327,16 @@ export async function findRollsForCharacter(
   characterId: string,
   repos: ReturnType<typeof getRepositories>
 ): Promise<FileEntry[]> {
-  const tagged = await repos.files.findByTag(characterId);
+  const [tagged, wornDisguiseIds] = await Promise.all([
+    repos.files.findByTag(characterId),
+    repos.disguiseTimeline.findDisguiseIdsWornBy(characterId),
+  ]);
+  // A picture drawn while the character wore a disguise is the disguise's
+  // face, not theirs: the avatar job links it to the disguise's id.
+  const worn = new Set(wornDisguiseIds);
   return tagged
     .filter(isRoll)
+    .filter((file) => !(file.linkedTo ?? []).some((id) => worn.has(id)))
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
 }
 

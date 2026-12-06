@@ -33,6 +33,7 @@ import { buildBrahmaSystemPrompt } from '@/lib/brahma-console/system-prompt-buil
 import { resolveConsoleContext, renderConsoleContextManifest } from '@/lib/brahma-console/writing-context'
 import { normalizeWritingOutput, WRITING_OUTPUT_KIND } from '@/lib/brahma-console/writing-output'
 import { BRAHMA_ATTACHMENT_FOLDER } from '@/lib/brahma-console/attachments'
+import { findToolEnabledProfileOrDefault } from '@/lib/services/console-engine/tool-profile'
 import { resolveConsoleConnectionProfile, runConsoleTurn } from '@/lib/services/console-engine/engine'
 import type { ConsolePersona, ConsoleTurnPlanBase } from '@/lib/services/console-engine/persona'
 import { researchOnlyTextBlockToolOptions } from '@/lib/services/chat-message/text-block-tool-options'
@@ -96,7 +97,11 @@ export const BRAHMA_CONSOLE_PERSONA: ConsolePersona<ConsoleTurnPlan> = {
   surface: 'brahma-console',
   attachmentFolder: BRAHMA_ATTACHMENT_FOLDER,
 
-  defaultConnectionProfile: (repos, userId) => repos.connections.findDefault(userId),
+  // SQL, search and the web are what the Console is for: no tools, no Console.
+  requiresTools: true,
+  // The default if it allows tools, else the first that does; with none at
+  // all the default is returned, to be refused (`consoleProfileRefusal`).
+  defaultConnectionProfile: findToolEnabledProfileOrDefault,
   // The turn budget is operator-set (Settings → Chat → Brahma Console).
   maxAgentTurns: resolveBrahmaMaxAgentTurns,
   planTurn: (chat) => {

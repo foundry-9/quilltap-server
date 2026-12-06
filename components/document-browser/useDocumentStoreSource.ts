@@ -199,6 +199,9 @@ export function useDocumentStoreSource(storeId: string | null) {
       uploadFile: withSettle((path: string, file: File) => {
         const form = new FormData()
         form.set('file', file)
+        // Uploading over an existing file replaces it; the item route only
+        // does that when told to.
+        form.set('force', 'true')
         return apiFetch(buildMountFileItemUrl(id, path), { method: 'PUT', body: form })
       }),
     }

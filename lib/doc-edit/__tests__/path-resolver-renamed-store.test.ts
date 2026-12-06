@@ -15,7 +15,7 @@
 
 import { resolveDocEditPath, getAccessibleMountPoints, PathResolutionError } from '../path-resolver';
 import { assertWriteDoesNotTargetPeerVault } from '@/lib/tools/handlers/doc-edit/shared';
-import { parseQtapUri, qtapUriToResolverInput } from '../qtap-uri';
+import { parseQtapUri } from '../qtap-uri';
 import type { TieredMountPool } from '@/lib/mount-index/tiered-mount-pool';
 
 import { getRepositories } from '@/lib/repositories/factory';
@@ -96,8 +96,8 @@ describe('a store reached by a name it used to carry', () => {
   });
 
   it('keeps a qtap:// address written before the rename working', async () => {
-    const target = qtapUriToResolverInput(parseQtapUri('qtap://Novel%20Drafts/scenes/01-opening.md'));
-    const resolved = await resolveDocEditPath(target.scope, target.path, { ...reach, mountPoint: target.mount_point });
+    const target = parseQtapUri('qtap://Novel%20Drafts/scenes/01-opening.md');
+    const resolved = await resolveDocEditPath(target.scope, target.path, { ...reach, mountPoint: target.mountPoint });
     expect(resolved).toMatchObject({ mountPointId: NOVEL.id, relativePath: 'scenes/01-opening.md' });
   });
 

@@ -103,6 +103,9 @@ export {
   buildSdkRequestOptions,
   buildSdkClientOptions,
   buildRequestAbortSignal,
+  openWithFirstByteTimeout,
+  resolveProfileTimeoutMs,
+  assertFiniteEmbedding,
 } from './providers';
 
 export type {

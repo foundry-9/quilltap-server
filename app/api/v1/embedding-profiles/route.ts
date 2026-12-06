@@ -5,13 +5,13 @@
  * POST /api/v1/embedding-profiles - Create a new embedding profile
  * POST /api/v1/embedding-profiles?action=test - Embed one short text with an unsaved profile's settings
  * GET /api/v1/embedding-profiles?action=list-models - List available embedding models
- * GET /api/v1/embedding-profiles?action=fetch-models&provider=OLLAMA&baseUrl=... - Fetch installed models from provider
+ * GET /api/v1/embedding-profiles?action=fetch-models&provider=OLLAMA&baseUrl=...&apiKeyId=... - Fetch installed models from provider (apiKeyId optional, for a server that asks for a key)
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler, RequestContext, enrichWithApiKey, enrichWithTags } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
-import { successResponse, created, notFound, badRequest, serverError, conflict } from '@/lib/api/responses';
+import { successResponse, created, notFound, badRequest, serverError, conflict, errorResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { EmbeddingProfileCreateSchema, EmbeddingProfileTestSchema } from '@/lib/embedding/embedding-profile-input';
 import { apiKeyExists } from '@/lib/schemas/profile-input';
@@ -21,6 +21,7 @@ import {
   getAllEmbeddingModels,
 } from '@/lib/plugins/provider-validation';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
+import { resolveProviderTarget } from '@/lib/plugins/provider-target';
 import { isLocalEmbeddingProvider } from '@quilltap/plugin-types';
 import type { EmbeddingProfile } from '@/lib/schemas/profile.types';
 
@@ -159,7 +160,22 @@ async function handleFetchModels(req: NextRequest, context: RequestContext) {
       return successResponse({ provider, models: [] });
     }
 
-    const modelIds = await embeddingProvider.getAvailableModels('');
+    // A local server may sit behind a key (a llama-server started with
+    // --api-key). The caller names the stored key by id; the key itself never
+    // travels in the URL.
+    // A blank Base URL means the provider's own default address (the editor
+    // says "Leave empty for default URL"), which the instance above already has.
+    const target = await resolveProviderTarget(
+      context.repos,
+      context.user.id,
+      { provider, apiKeyId: searchParams.get('apiKeyId'), baseUrl },
+      { baseUrlOptional: true },
+    );
+    if (!target.ok) return errorResponse(target.message, target.status);
+    const { apiKey } = target;
+    logger.debug('[Embedding Profiles v1] Fetching models', { provider, hasApiKey: !!apiKey });
+
+    const modelIds = await embeddingProvider.getAvailableModels(apiKey);
 
     // Get static model info for dimension hints
     const staticModels = getEmbeddingModels(provider);

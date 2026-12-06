@@ -26,26 +26,81 @@
  *     the requested target. Callers should fall back to the existing
  *     reindex flow in that case.
  *
+ * Where it runs: in the parent, always, on the parent's own connections
+ * (`getRawDatabase()` and `getRawMountIndexDatabase()`), because the parent is
+ * the only database writer. The `EMBEDDING_REAPPLY_PROFILE` job handler runs
+ * in the forked job child and asks for the pass over host-RPC
+ * (`requestEmbeddingProfileReapply` → `reapplyEmbeddingProfile` →
+ * `runEmbeddingProfileReapply`), the way maintenance's near-duplicate fold
+ * does (#430). The request and the reply are plain JSON: a profile id in,
+ * counts and backup paths out. No vector crosses the IPC channel.
+ *
  * @module lib/embedding/reapply-profile
  */
 
 import fs from 'fs'
 import path from 'path'
-import Database, { Database as DatabaseType } from 'better-sqlite3'
+import type { Database as DatabaseType } from 'better-sqlite3'
 import { logger } from '@/lib/logger'
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client'
-import { applySqlcipherKey } from '@/lib/database/backends/sqlite/sqlcipher-key'
+import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client'
 import { getMountIndexDatabasePath, getSQLiteDatabasePath } from '@/lib/paths'
+import { getRepositories } from '@/lib/repositories/factory'
 import { invalidateAll as invalidateMountChunkCacheAll } from '@/lib/mount-index/mount-chunk-cache'
 import { memoryIndex } from '@/lib/memory/index-store'
 import { blobToFloat32, float32ToBlob, EMBEDDING_DIM_SQL } from '@/lib/embedding/float32-conversion'
 import { tableExists } from '@/lib/database/backends/sqlite/introspection'
 import type { EmbeddingProfile } from '@/lib/schemas/types'
 
-const FLUSH_BATCH = 500
+/** Rows read, rewritten and committed per step; the event loop gets a turn between steps. */
+const PAGE_SIZE = 500
 const ZERO_MAG = 1e-10
+/** How long a step waits for another writer's open transaction on the same connection. */
+const IDLE_WAIT_MS = 60_000
+const IDLE_POLL_MS = 25
 
 const MAIN_DB_TABLES = ['memories', 'conversation_chunks', 'help_docs', 'help_doc_chunks'] as const
+
+function isJobChild(): boolean {
+  return process.env.QUILLTAP_JOB_CHILD === '1'
+}
+
+/** What the job child sends the parent: ids only, never a vector. */
+export interface ReapplyEmbeddingProfileRequest {
+  profileId: string
+}
+
+function pause(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve))
+}
+
+/**
+ * Run a synchronous step on one of the parent's shared connections once no
+ * transaction is open on it. The job dispatcher drives its write partitions by
+ * hand (`BEGIN IMMEDIATE` … `COMMIT`) on these same connections; a step run
+ * inside one would join that job's transaction (and roll back with it), and
+ * `VACUUM` refuses to run inside any. The last check and `step` run with no
+ * `await` between them, so nothing can open a transaction in the gap.
+ */
+async function runWhenIdle<T>(db: DatabaseType, what: string, step: () => T): Promise<T> {
+  const deadline = Date.now() + IDLE_WAIT_MS
+  let waited = false
+  while (db.inTransaction) {
+    if (Date.now() >= deadline) {
+      throw new Error(`Timed out waiting for the connection to be idle before: ${what}`)
+    }
+    waited = true
+    await pause(IDLE_POLL_MS)
+  }
+  if (waited) {
+    logger.debug('[ReapplyProfile] Waited for an open transaction to finish', { what })
+  }
+  return step()
+}
 
 function requireMainDatabase(): DatabaseType {
   const db = getRawDatabase()
@@ -108,25 +163,15 @@ function sliceAndNormalize(
 }
 
 /**
- * Open the mount index DB directly. Mirrors the helper in
- * normalize-embeddings-unit-vectors-v1.
+ * The parent's own mount-index connection, or null when it has none (never
+ * opened, or degraded). This module never opens a connection of its own.
  */
-function openMountIndexDb(): DatabaseType | null {
-  const dbPath = getMountIndexDatabasePath()
-  if (!fs.existsSync(dbPath)) return null
-  const db = new Database(dbPath)
-  try {
-    applySqlcipherKey(db)
-    db.pragma('busy_timeout = 5000')
-    return db
-  } catch (error) {
-    try {
-      db.close()
-    } catch {
-      /* ignore */
-    }
-    throw error
+function parentMountIndexDatabase(): DatabaseType | null {
+  const db = getRawMountIndexDatabase()
+  if (!db) {
+    logger.warn('[ReapplyProfile] The mount index is not open in this process; doc_mount_chunks is left alone')
   }
+  return db
 }
 
 /**
@@ -155,15 +200,17 @@ function vacuumIntoBackup(db: DatabaseType, srcPath: string): string {
 }
 
 /**
- * Walk one table and rewrite any embedding BLOBs longer than `targetDim`.
- * Reads + computes outside the transaction, runs only UPDATEs inside.
+ * Walk one table and rewrite any embedding BLOBs longer than `targetDim`, a
+ * page of rows at a time in id order. Each page is read and computed outside
+ * a transaction and written in one of its own, and the event loop gets a turn
+ * between pages so the parent keeps serving requests.
  */
-function reapplyTable(
+async function reapplyTable(
   db: DatabaseType,
   table: string,
   targetDim: number,
   normalize: boolean,
-): TableReapplyResult {
+): Promise<TableReapplyResult> {
   const result: TableReapplyResult = {
     table,
     truncated: 0,
@@ -172,50 +219,53 @@ function reapplyTable(
     degenerate: 0,
   }
 
-  const rows = db
-    .prepare(`SELECT id, embedding FROM "${table}" WHERE embedding IS NOT NULL`)
-    .all() as { id: string; embedding: Buffer | string | null }[]
-
+  const page = db.prepare(
+    `SELECT id, embedding FROM "${table}" WHERE embedding IS NOT NULL AND id > ? ORDER BY id LIMIT ?`,
+  )
   const update = db.prepare(`UPDATE "${table}" SET embedding = ? WHERE id = ?`)
   const writeMany = db.transaction((items: { id: string; blob: Buffer }[]) => {
     for (const item of items) update.run(item.blob, item.id)
   })
 
-  const batch: { id: string; blob: Buffer }[] = []
+  let afterId = ''
+  for (;;) {
+    const rows = page.all(afterId, PAGE_SIZE) as { id: string; embedding: Buffer | string | null }[]
+    if (rows.length === 0) break
+    afterId = rows[rows.length - 1].id
 
-  for (const row of rows) {
-    if (!row.embedding || typeof row.embedding === 'string') continue
-    const buf = row.embedding
-    // Dimensions must come from the decoded vector, not the byte length —
-    // blobs may be legacy raw Float32 OR the self-describing quantized format
-    // (different bytes-per-dimension).
-    const src = blobToFloat32(buf)
-    if (src.length === targetDim) {
-      result.alreadyAtTarget++
-      continue
+    const batch: { id: string; blob: Buffer }[] = []
+    for (const row of rows) {
+      if (!row.embedding || typeof row.embedding === 'string') continue
+      // Dimensions must come from the decoded vector, not the byte length —
+      // blobs may be legacy raw Float32 OR the self-describing quantized format
+      // (different bytes-per-dimension).
+      const src = blobToFloat32(row.embedding)
+      if (src.length === targetDim) {
+        result.alreadyAtTarget++
+        continue
+      }
+      if (src.length < targetDim) {
+        result.shorterThanTarget++
+        continue
+      }
+
+      const { dst, magnitude } = sliceAndNormalize(src, targetDim, normalize)
+
+      if (magnitude < ZERO_MAG) {
+        result.degenerate++
+        continue
+      }
+
+      batch.push({ id: row.id, blob: float32ToBlob(dst) })
     }
-    if (src.length < targetDim) {
-      result.shorterThanTarget++
-      continue
-    }
 
-    const { dst, magnitude } = sliceAndNormalize(src, targetDim, normalize)
-
-    if (magnitude < ZERO_MAG) {
-      result.degenerate++
-      continue
-    }
-
-    batch.push({ id: row.id, blob: float32ToBlob(dst) })
-    if (batch.length >= FLUSH_BATCH) {
-      writeMany(batch)
+    if (batch.length > 0) {
+      await runWhenIdle(db, `rewrite ${table}`, () => writeMany(batch))
       result.truncated += batch.length
-      batch.length = 0
+      logger.debug('[ReapplyProfile] Page rewritten', { table, rows: batch.length, truncated: result.truncated })
     }
-  }
-  if (batch.length > 0) {
-    writeMany(batch)
-    result.truncated += batch.length
+    if (rows.length < PAGE_SIZE) break
+    await yieldToEventLoop()
   }
 
   return result
@@ -243,25 +293,15 @@ function maxStoredDimension(): number {
     }
   }
 
-  const mount = openMountIndexDb()
-  if (mount) {
-    try {
-      if (tableExists(mount, 'doc_mount_chunks')) {
-        const row = mount
-          .prepare(
-            `SELECT MAX(${EMBEDDING_DIM_SQL}) AS maxDim FROM doc_mount_chunks WHERE embedding IS NOT NULL`,
-          )
-          .get() as { maxDim: number | null }
-        if (row?.maxDim && row.maxDim > max) {
-          max = row.maxDim
-        }
-      }
-    } finally {
-      try {
-        mount.close()
-      } catch {
-        /* ignore */
-      }
+  const mount = parentMountIndexDatabase()
+  if (mount && tableExists(mount, 'doc_mount_chunks')) {
+    const row = mount
+      .prepare(
+        `SELECT MAX(${EMBEDDING_DIM_SQL}) AS maxDim FROM doc_mount_chunks WHERE embedding IS NOT NULL`,
+      )
+      .get() as { maxDim: number | null }
+    if (row?.maxDim && row.maxDim > max) {
+      max = row.maxDim
     }
   }
 
@@ -271,14 +311,42 @@ function maxStoredDimension(): number {
 /**
  * Re-apply the supplied profile's storage policy across every embedding-
  * bearing table. Takes a `VACUUM INTO` backup of each affected DB before any
- * writes, runs the rewrite per table in a single transaction, then VACUUMs
- * the source DBs to reclaim freed space.
+ * writes, rewrites each table a page per transaction, then VACUUMs the source
+ * DBs to reclaim freed space.
+ *
+ * Parent only, on the parent's own connections; it throws in the job child,
+ * which asks through `requestEmbeddingProfileReapply`. Two passes never
+ * overlap: a second waits for the first.
  *
  * Throws if the profile lacks a `truncateToDimensions` setting, or if the
  * corpus contains vectors *shorter* than the target (which would require
  * re-embedding, not slicing).
  */
 export async function reapplyEmbeddingProfile(
+  profile: EmbeddingProfile,
+): Promise<ReapplyEmbeddingProfileResult> {
+  if (isJobChild()) {
+    throw new Error(
+      'reapplyEmbeddingProfile runs in the parent; the job child asks through host-RPC (reapplyEmbeddingProfile)',
+    )
+  }
+  const previous = inFlight
+  let release: () => void = () => {}
+  inFlight = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  try {
+    await previous
+    return await reapplyOnParentConnections(profile)
+  } finally {
+    release()
+  }
+}
+
+/** The pass in flight, if any: the next one waits for it. */
+let inFlight: Promise<void> = Promise.resolve()
+
+async function reapplyOnParentConnections(
   profile: EmbeddingProfile,
 ): Promise<ReapplyEmbeddingProfileResult> {
   const startTime = Date.now()
@@ -329,7 +397,7 @@ export async function reapplyEmbeddingProfile(
 
   let backupPath: string | null = null
   try {
-    backupPath = vacuumIntoBackup(main, mainPath)
+    backupPath = await runWhenIdle(main, 'back up the main database', () => vacuumIntoBackup(main, mainPath))
     logger.info('[ReapplyProfile] Main DB backed up', { backupPath })
   } catch (err) {
     logger.error('[ReapplyProfile] Main DB backup failed — aborting', {
@@ -342,58 +410,52 @@ export async function reapplyEmbeddingProfile(
   const perTable: TableReapplyResult[] = []
   for (const table of MAIN_DB_TABLES) {
     if (!tableExists(main, table)) continue
-    const result = reapplyTable(main, table, targetDim, normalize)
+    const result = await reapplyTable(main, table, targetDim, normalize)
     perTable.push(result)
     logger.info(`[ReapplyProfile] ${table}`, result)
   }
 
   // VACUUM main DB to reclaim space.
   try {
-    main.exec('VACUUM')
+    await runWhenIdle(main, 'vacuum the main database', () => main.exec('VACUUM'))
   } catch (err) {
     logger.warn('[ReapplyProfile] VACUUM on main DB failed (non-fatal)', {
       error: err instanceof Error ? err.message : String(err),
     })
   }
 
-  // Walk mount index DB.
+  // Walk the mount index, on the parent's own connection.
   let mountBackupPath: string | null = null
-  const mount = openMountIndexDb()
-  if (mount) {
+  const mount = parentMountIndexDatabase()
+  if (mount && tableExists(mount, 'doc_mount_chunks')) {
     try {
-      if (tableExists(mount, 'doc_mount_chunks')) {
-        try {
-          mountBackupPath = vacuumIntoBackup(mount, getMountIndexDatabasePath())
-          logger.info('[ReapplyProfile] Mount index DB backed up', { mountBackupPath })
-        } catch (err) {
-          logger.error('[ReapplyProfile] Mount index DB backup failed — aborting', {
-            error: err instanceof Error ? err.message : String(err),
-          })
-          throw err
-        }
+      mountBackupPath = await runWhenIdle(mount, 'back up the mount index', () =>
+        vacuumIntoBackup(mount, getMountIndexDatabasePath()),
+      )
+      logger.info('[ReapplyProfile] Mount index DB backed up', { mountBackupPath })
+    } catch (err) {
+      logger.error('[ReapplyProfile] Mount index DB backup failed — aborting', {
+        error: err instanceof Error ? err.message : String(err),
+      })
+      throw err
+    }
 
-        const result = reapplyTable(mount, 'doc_mount_chunks', targetDim, normalize)
-        perTable.push(result)
-        logger.info('[ReapplyProfile] doc_mount_chunks', result)
+    const result = await reapplyTable(mount, 'doc_mount_chunks', targetDim, normalize)
+    perTable.push(result)
+    logger.info('[ReapplyProfile] doc_mount_chunks', result)
 
-        try {
-          mount.exec('VACUUM')
-        } catch (err) {
-          logger.warn('[ReapplyProfile] VACUUM on mount DB failed (non-fatal)', {
-            error: err instanceof Error ? err.message : String(err),
-          })
-        }
-      }
-    } finally {
-      try {
-        mount.close()
-      } catch {
-        /* ignore */
-      }
+    try {
+      await runWhenIdle(mount, 'vacuum the mount index', () => mount.exec('VACUUM'))
+    } catch (err) {
+      logger.warn('[ReapplyProfile] VACUUM on mount DB failed (non-fatal)', {
+        error: err instanceof Error ? err.message : String(err),
+      })
     }
   }
 
   // Invalidate any in-memory caches that hold stale (now-truncated) vectors.
+  // `invalidateAll` also tells the job child to drop its mount-chunk cache
+  // (the dispatcher's listener forwards it).
   try {
     invalidateMountChunkCacheAll()
   } catch (err) {
@@ -430,4 +492,45 @@ export async function reapplyEmbeddingProfile(
     backupPath,
     mountBackupPath,
   }
+}
+
+/**
+ * Host side of the `reapplyEmbeddingProfile` host-RPC: look the profile up
+ * and run the pass on the parent's connections.
+ */
+export async function runEmbeddingProfileReapply(
+  request: ReapplyEmbeddingProfileRequest,
+): Promise<ReapplyEmbeddingProfileResult> {
+  logger.debug('[ReapplyProfile] Re-apply requested', { profileId: request.profileId })
+  const profile = await getRepositories().embeddingProfiles.findById(request.profileId)
+  if (!profile) {
+    throw new Error(`Embedding profile not found: ${request.profileId}`)
+  }
+  return reapplyEmbeddingProfile(profile)
+}
+
+/**
+ * Run the pass from wherever the caller is: directly in the parent, over
+ * host-RPC from the job child. In the child, the caches this process holds
+ * are dropped once the parent has finished (the parent drops its own).
+ */
+export async function requestEmbeddingProfileReapply(
+  request: ReapplyEmbeddingProfileRequest,
+): Promise<ReapplyEmbeddingProfileResult> {
+  if (!isJobChild()) return runEmbeddingProfileReapply(request)
+
+  logger.debug('[ReapplyProfile] Asking the parent to re-apply the profile', { profileId: request.profileId })
+  const { callHost } = await import('@/lib/background-jobs/child/host-rpc-client')
+  const result = await callHost<ReapplyEmbeddingProfileResult>('reapplyEmbeddingProfile', request)
+
+  // This process's caches still hold the wider vectors.
+  try {
+    invalidateMountChunkCacheAll()
+    memoryIndex.reloadAll()
+  } catch (err) {
+    logger.warn('[ReapplyProfile] Failed to drop the job child caches', {
+      error: err instanceof Error ? err.message : String(err),
+    })
+  }
+  return result
 }

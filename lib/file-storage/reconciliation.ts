@@ -25,6 +25,7 @@ import { deriveFolderPathFromStorageKey } from '@/lib/files/folder-utils';
 import { scanDirectory, computeSha256, detectMimeType } from './scanner';
 import { preservesContentDigest } from './digest-policy';
 import { isMountBlobStorageKey } from './mount-blob-key';
+import { isFileRecordReferenced, loadCharacterFileReferences } from './record-references';
 
 const logger = createLogger('file-storage:reconciliation');
 
@@ -234,41 +235,17 @@ export async function reconcileFilesystem(): Promise<void> {
       }
     }
 
-    // Step 4: Delete DB records not on disk and not matched by cross-matching
-    // First, build a set of file IDs referenced by characters so we don't
-    // delete records that are still actively used as avatars/gallery images.
-    const referencedFileIds = new Set<string>();
+    // Step 4: Delete DB records not on disk and not matched by cross-matching.
+    // A record a character still names, or one linked to an owner, is kept
+    // (`record-references.ts`, shared with the watcher). When the characters
+    // cannot be read there is no telling what is referenced, so nothing is
+    // deleted on this pass; the next startup tries again.
+    let referencedFileIds: Set<string> | null = null;
     let recordsPreserved = 0;
     try {
-      // Raw rows: the overlay's findByUserId drops characters whose vault is
-      // broken, and those are exactly the rows whose file references we can
-      // least afford to lose here.
-      const allCharacters = await repos.characters.findAllRaw();
-      for (const char of allCharacters) {
-        if (char.defaultImageId) {
-          referencedFileIds.add(char.defaultImageId);
-        }
-        if (Array.isArray(char.avatarOverrides)) {
-          for (const override of char.avatarOverrides) {
-            if (override.imageId) {
-              referencedFileIds.add(override.imageId);
-            }
-          }
-        }
-        // Archived-character bundle (and the pre-revision tombstone
-        // thumbnail): the row stores the PLAINTEXT sha256 while the disk
-        // bytes are encrypted, so the sha256 cross-match can never rescue it
-        // — without this it would be deleted whenever the bytes are absent
-        // at boot (e.g. a cloud-sync dataless file), dangling archiveFileId.
-        if (char.archiveFileId) {
-          referencedFileIds.add(char.archiveFileId);
-        }
-        if (char.archivedAvatarFileId) {
-          referencedFileIds.add(char.archivedAvatarFileId);
-        }
-      }
+      referencedFileIds = await loadCharacterFileReferences(repos);
     } catch (err) {
-      logger.warn('Failed to load character references during reconciliation; proceeding cautiously', {
+      logger.warn('Could not read character file references; keeping every record whose file is missing', {
         error: err instanceof Error ? err.message : String(err),
       });
     }
@@ -276,11 +253,12 @@ export async function reconcileFilesystem(): Promise<void> {
     for (const dbRecord of unmatchedDbRecords) {
       if (matchedDbIds.has(dbRecord.id)) continue;
 
-      // Preserve records that are still referenced by characters or have linkedTo
-      const isReferenced = referencedFileIds.has(dbRecord.id) ||
-        (dbRecord.linkedTo && dbRecord.linkedTo.length > 0);
+      if (!referencedFileIds) {
+        recordsPreserved++;
+        continue;
+      }
 
-      if (isReferenced) {
+      if (isFileRecordReferenced(dbRecord, referencedFileIds)) {
         recordsPreserved++;
         logger.info('Preserving referenced DB record despite missing file on disk', {
           fileId: dbRecord.id,

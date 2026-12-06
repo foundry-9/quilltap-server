@@ -136,6 +136,22 @@ export interface EmbeddingProviderInfo {
   models: string[];
 }
 
+/** One installed web-search backend, and whether it could run a search right now. */
+export interface WebSearchProviderRow {
+  displayName: string;
+  requiresApiKey: boolean;
+  /** True when the provider needs no key or an active key is stored for it. */
+  ready: boolean;
+}
+
+export interface WebSearchInfo {
+  providers: WebSearchProviderRow[];
+  /** The provider a search would run on: the first ready one, in registry order. */
+  active: string | null;
+  /** The legacy `SERPER_API_KEY` environment variable is set (used only when no provider is installed). */
+  legacySerperEnv: boolean;
+}
+
 export interface MCPServersInfo {
   configured: number;
   enabled: number;
@@ -180,7 +196,14 @@ export interface EnhancedDatabaseStats {
     total: number;
     webSearchEnabled: number;
     toolUseEnabled: number;
+    /** `isDangerousCompatible` — the UI calls these "Uncensored". */
     dangerousCompatible: number;
+    /** Flagged as cheap (candidates for background work). */
+    cheap: number;
+    /** With a named fallback profile, or tier fallback allowed. */
+    withFallback: number;
+    /** On the Courier (manual / clipboard) transport. */
+    courier: number;
   };
   imageProfiles: number;
   embeddingProfiles: number;
@@ -200,6 +223,31 @@ export interface ChatBreakdownInfo {
   pendingOutfitNotificationChats: number;
   narrativeTimelineChats: number;
   chatsWithNonEmptyState: number;
+  /** The Concierge's per-chat mode; a chat never set reads as `unset`. */
+  byConciergeMode: Array<{ mode: string; count: number }>;
+  /** Chats whose mode the Concierge changed itself (refusals or the classifier). */
+  conciergeSwitchedChats: number;
+  /** How the Salon picks the next speaker; a chat never set reads as `default`. */
+  byTurnMode: Array<{ turnMode: string; count: number }>;
+  inProjects: number;
+  withScenario: number;
+  withEquippedInventory: number;
+  impersonatingChats: number;
+  withDisabledTools: number;
+  crossVaultReadChats: number;
+}
+
+/** Row counts of the per-chat side tables — the Salon's paper trail. */
+export interface SalonRecordsInfo {
+  storytellerRounds: { total: number; open: number };
+  informs: { total: number; pending: number; permanent: number };
+  annotations: number;
+  outfitHistoryEntries: number;
+  wearLedger: { rows: number; totalWears: number };
+  avatarTimelineEntries: number;
+  disguiseTimeline: { entries: number; chats: number };
+  heldMail: number;
+  extractionCursors: number;
 }
 
 export interface AutonomousRoomInfo {
@@ -227,6 +275,15 @@ export interface MemoryBreakdownInfo {
   reinforcedTotal: number;
   maxReinforcementCount: number;
   charactersWithMemories: number;
+  /** Cold tier: rows a digest replaced, kept for provenance and no longer recalled. */
+  cold: number;
+  /** Digests: rows that fold other memories (`consolidatedFrom` non-empty). */
+  digests: number;
+  /** Operator-marked standing facts. */
+  keystones: number;
+  /** Memories one character holds about another. */
+  aboutOthers: number;
+  withRelatedLinks: number;
 }
 
 export interface CharacterBreakdownInfo {
@@ -242,6 +299,8 @@ export interface CharacterBreakdownInfo {
   canManageInventory: number;
   canEditMemories: number;
   coreWhisperOverrides: number;
+  archived: number;
+  withDefaultPartner: number;
 }
 
 /** The feature dials, as configured. */
@@ -270,12 +329,26 @@ export interface FeatureConfigInfo {
     };
     summaryClassification: boolean;
   };
-  contextCompression: { enabled: boolean; windowSize: number; compressionTargetTokens: number };
+  /** How background work picks its model (ids reduced to "is one set?"). */
+  cheapLLM: {
+    strategy: string;
+    defaultProfileSet: boolean;
+    fallbackToLocal: boolean;
+    allowCheapFallback: boolean;
+    outfitSelectionProfileSet: boolean;
+  };
+  contextCompression: {
+    enabled: boolean;
+    windowSize: number;
+    compressionTargetTokens: number;
+    systemPromptTargetTokens: number;
+    projectContextReinjectInterval: number;
+  };
   agentMode: { maxTurns: number; defaultEnabled: boolean };
   storyBackgrounds: { enabled: boolean; hasDefaultImageProfile: boolean };
-  wardrobeImages: { hasDesignatedImageProfile: boolean };
+  wardrobeImages: { hasDesignatedImageProfile: boolean; generateFromTools: boolean };
   dynamicBackgrounds: { enabled: boolean; allowUncensored: boolean; refreshMinutes: number };
-  timestamps: { mode: string; format: string };
+  timestamps: { mode: string; format: string; autoPrepend: boolean; useFictionalTime: boolean };
   autoLock: { enabled: boolean; idleMinutes: number };
   memoryCascade: { onMessageDelete: string; onSwipeRegenerate: string };
   autoDetectRng: boolean;
@@ -292,9 +365,35 @@ export interface FeatureConfigInfo {
   };
   thinkingDisplay: { defaultVisible: boolean; defaultCollapsed: boolean };
   answerConfirmation: { enabled: boolean };
-  autonomousRoomDefaults: Record<string, unknown>;
+  autonomousRoomDefaults: {
+    dailyTokenBudget: number | null;
+    defaultFreshnessWindowMs: number;
+    visibilityDefault: string;
+    destructiveToolPolicy: string;
+  };
   textReplacements: { enabled: boolean; rules: number; enabledRules: number };
   composerSpellcheck: boolean;
+  composer: {
+    compositionModeDefault: boolean;
+    emoji: boolean;
+    unicode: boolean;
+    slashCommands: boolean;
+    docReferences: boolean;
+  };
+  smartTypography: {
+    displayQuotes: boolean;
+    dashes: boolean;
+    ellipsis: boolean;
+    punctuationWarnings: boolean;
+  };
+  tokenDisplay: {
+    perMessageTokens: boolean;
+    perMessageCost: boolean;
+    chatTotals: boolean;
+    systemEvents: boolean;
+  };
+  defaultRoleplayTemplateSet: boolean;
+  timezoneSet: boolean;
   impersonationVoiceMode: 'off' | 'ask' | 'always';
   autoScrollOnResponseComplete: boolean;
   imageDescriptionProfileConfigured: boolean;
@@ -305,7 +404,11 @@ export interface InstanceSettingsInfo {
   staleChatDays: number;
   chatsEligibleForNextSweep: number;
   maxConcurrentJobs: number;
-  memoryRecall: { scopePolicy: string; expandRelated: boolean };
+  memoryRecall: {
+    scopePolicy: string;
+    expandRelated: boolean;
+    perTurnConversationSummaries: boolean;
+  };
   memoryExtractionLimits: {
     enabled: boolean;
     maxPerHour: number;
@@ -316,7 +419,21 @@ export interface InstanceSettingsInfo {
     enabled: boolean;
     perCharacterCap: number;
     capOverrides: number;
+    phases: { foldNearDuplicates: boolean; demote: boolean; retire: boolean };
   };
+  memoryConsolidation: {
+    enabled: boolean;
+    profilePinned: boolean;
+    watermark: number;
+    matureAfterDays: number;
+    /** null = cold rows are kept forever. */
+    coldRetentionDays: number | null;
+  };
+  memoryExtractionMode: { otherPass: string };
+  brahmaConsole: { maxAgentTurns: number; inlineProfileSet: boolean };
+  calliope: { maxAgentTurns: number; profilePinned: boolean };
+  /** A count only — the phrases themselves are never printed. */
+  tabooPhrases: number;
   lastMaintenanceSweepAt: string | null;
 }
 
@@ -338,6 +455,9 @@ export interface EmbeddingPipelineInfo {
   failed: number;
   conversationChunks: { total: number; unembedded: number };
   helpDocs: { total: number; unembedded: number };
+  helpDocChunks: { total: number; unembedded: number };
+  /** Fitted TF-IDF vocabularies (the built-in embedding profile's lexical index). */
+  tfidfVocabularies: { count: number; largestVocabulary: number };
   /** Distinct stored vector widths, decoded from the self-describing BLOB header. */
   storedDimensions: Array<{ table: string; dimensions: number; vectors: number }>;
   activeProfileDimensions: number | null;
@@ -370,6 +490,8 @@ export interface ChatStatsInfo {
   totalPromptTokens: number;
   totalCompletionTokens: number;
   totalMessages: number;
+  totalCacheReadTokens: number;
+  totalCacheWriteTokens: number;
   agentModeChats: number;
   dangerousChats: number;
 }
@@ -419,6 +541,8 @@ export interface ScriptoriumInfo {
     chunkRows: number;
     unembeddedChunks: number;
     chunkTokens: number;
+    /** Distinct stored vector widths of the document chunks. */
+    chunkDimensions: Array<{ dimensions: number; vectors: number }>;
   };
   links: {
     /** links ÷ files — how much the content-addressed store is deduping. */
@@ -443,6 +567,17 @@ export interface ScriptoriumInfo {
     withMetadata: number;
   };
   wardrobe: Array<{ tier: string; items: number; archived: number }>;
+  /** The other item families, one file per entry, by tier. */
+  itemFamilies: Array<{ tier: string; inventory: number; atlas: number; disguises: number }>;
+  /** What else the vaults and official stores hold, by folder. */
+  vaultContents: {
+    systemPrompts: number;
+    subprompts: number;
+    conversationSummaries: number;
+    commonplaceDigests: number;
+    groupKnowledge: number;
+    themeDrafts: number;
+  };
   customTools: {
     total: number;
     byStore: Array<{ store: string; count: number }>;
@@ -563,6 +698,8 @@ export interface CacheRow {
 
 export interface WireRecordsInfo {
   totalEntries: number;
+  /** Lines in The Log (`log_entries`), which shares this database and its retention. */
+  logEntries: number;
   tokenUsage: { promptTokens: number; completionTokens: number; totalTokens: number };
   loggingEnabled: boolean;
   retentionDays: number;
@@ -613,6 +750,7 @@ export interface AlmanackReportData {
   embeddingProvider: DesignatedProfileInfo;
   imageProviders: ImageProviderInfo[];
   embeddingProviders: EmbeddingProviderInfo[];
+  webSearch: WebSearchInfo;
   mcpServers: MCPServersInfo;
   themeInfo: ThemeReportInfo;
 
@@ -620,6 +758,7 @@ export interface AlmanackReportData {
   databaseStats: EnhancedDatabaseStats;
   chatStats: ChatStatsInfo;
   chatBreakdown: ChatBreakdownInfo;
+  salonRecords: SalonRecordsInfo;
   autonomousRooms: AutonomousRoomInfo;
   memoryBreakdown: MemoryBreakdownInfo;
   characterBreakdown: CharacterBreakdownInfo;

@@ -156,7 +156,7 @@ describe('location operations', () => {
     await expect(loc.readItems()).resolves.toHaveLength(1);
     await expect(loc.create({ id: 'n' } as never)).rejects.toBeInstanceOf(CharacterArchivedError);
     await expect(loc.update('a', { title: 'x' })).rejects.toBeInstanceOf(CharacterArchivedError);
-    await expect(loc.delete('a')).rejects.toBeInstanceOf(CharacterArchivedError);
+    await expect(loc.delete(['a'])).rejects.toBeInstanceOf(CharacterArchivedError);
     await expect(loc.writableMountPointId()).rejects.toBeInstanceOf(CharacterArchivedError);
     expect(mockCreateInMount).not.toHaveBeenCalled();
     expect(mockUpdateManyInMount).not.toHaveBeenCalled();
@@ -167,9 +167,10 @@ describe('location operations', () => {
     const mount = { mountPointId: 'vault-1', scope: 'character', characterId: 'char-1' };
     mockResolveWardrobeMount.mockResolvedValue(mount);
     const loc = (await resolveWardrobeLocation('character', 'char-1', makeRepos() as never, USER))!;
-    await loc.delete('a');
+    mockDeleteInMount.mockResolvedValue(['a']);
+    await loc.delete(['a']);
     expect(mockResolveWardrobeMount).toHaveBeenCalledWith('char-1');
-    expect(mockDeleteInMount).toHaveBeenCalledWith(mount, 'a');
+    expect(mockDeleteInMount).toHaveBeenCalledWith(mount, ['a']);
   });
 });
 

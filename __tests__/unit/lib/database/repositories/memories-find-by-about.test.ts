@@ -81,12 +81,12 @@ describe('MemoriesRepository.findByCharacterAboutCharacters', () => {
     expect(mockRawQuery).toHaveBeenCalledTimes(1)
     const [sql, params] = mockRawQuery.mock.calls[0] as [string, unknown[]]
 
-    // Window function over the partition we want, with the sort key the
-    // formatter expects (importance dominant, recent reinforcement breaking
-    // ties — falling back to createdAt when never reinforced).
+    // Window function over the partition we want, with the repository's one
+    // best-first key (reinforced importance dominant, recent reinforcement
+    // breaking ties — falling back to createdAt when never reinforced — then id).
     expect(sql).toMatch(/ROW_NUMBER\(\)\s+OVER\s*\(/)
     expect(sql).toMatch(/PARTITION BY aboutCharacterId/)
-    expect(sql).toMatch(/ORDER BY COALESCE\(reinforcedImportance, importance\) DESC,\s*COALESCE\(lastReinforcedAt, createdAt\) DESC/)
+    expect(sql).toMatch(/ORDER BY reinforcedImportance DESC,\s*COALESCE\(lastReinforcedAt, createdAt\) DESC,\s*id ASC/)
     expect(sql).toMatch(/WHERE rn <= \?/)
 
     // One placeholder per about-id, no IN-list shortcuts that would skip

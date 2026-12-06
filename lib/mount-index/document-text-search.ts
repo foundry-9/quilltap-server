@@ -22,7 +22,7 @@
 
 import { getRepositories } from '@/lib/repositories/factory'
 import { createServiceLogger } from '@/lib/logging/create-logger'
-import { getArchivedCharacterVaultMountPointIds } from './character-vault'
+import { resolveSearchableStores } from './searchable-stores'
 
 const logger = createServiceLogger('DocumentTextSearch')
 
@@ -112,33 +112,15 @@ export async function searchDocumentText(
   }
 
   const repos = getRepositories()
-  const enabled = await repos.docMountPoints.findEnabled()
-
-  const excluded = new Set(opts.excludeMountPointIds ?? [])
-  let archivedVaultsExcluded = 0
-  try {
-    for (const id of await getArchivedCharacterVaultMountPointIds()) {
-      excluded.add(id)
-      archivedVaultsExcluded++
-    }
-  } catch (error) {
-    // Fail CLOSED: if we can't tell which vaults belong to archived
-    // characters, drop every character vault rather than risk surfacing a
-    // tombstone's contents. Ordinary document stores still search.
-    logger.error(
-      'Could not resolve archived character vaults; excluding all character vaults from search',
-      { error: error instanceof Error ? error.message : String(error) }
-    )
-    for (const mp of enabled) {
-      if (mp.storeType === 'character') excluded.add(mp.id)
-    }
-  }
-
-  const stores = enabled.filter((mp) => !excluded.has(mp.id))
+  // Every enabled store but the vaults of archived characters (and the
+  // caller's own exclusions); fails closed.
+  const { stores, enabledCount, excludedCount } = await resolveSearchableStores({
+    exclude: opts.excludeMountPointIds,
+  })
   if (stores.length === 0) {
     logger.debug('Document text search found no stores in scope', {
-      enabled: enabled.length,
-      excluded: excluded.size,
+      enabled: enabledCount,
+      excluded: excludedCount,
     })
     return { results: [], totalCount: 0 }
   }
@@ -214,7 +196,7 @@ export async function searchDocumentText(
   logger.debug('Document text search completed', {
     queryLength: trimmed.length,
     stores: stores.length,
-    archivedVaultsExcluded,
+    storesExcluded: excludedCount,
     nameHits: nameHits.length,
     contentHits: contentHits.length,
     documents: merged.length,

@@ -29,6 +29,7 @@ import type { ConnectionProfile, MessageEvent, ChatMetadataBase, Character, Chat
 import type { ResolvedConciergePolicy } from '@/lib/services/dangerous-content/resolver.service'
 import type { getRepositories } from '@/lib/repositories/factory'
 import { getParticipantName } from '@/lib/chat/context/message-attribution'
+import { loadSpeakerNames, type SpeakerNames } from '@/lib/chat/speaker-names'
 import { isUserDrivenSeat } from '@/lib/chat/turn-manager/utils'
 import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override'
 import type { ToolMessage } from './types'
@@ -199,8 +200,7 @@ export function gatherConfirmationInputs(
  */
 export function buildRecentConversationContext(
   messages: MessageEvent[],
-  participants: ChatParticipantBase[],
-  participantCharacters: Map<string, Character>,
+  names: SpeakerNames,
 ): string | null {
   const dialogue = messages.filter(
     (m) =>
@@ -215,7 +215,7 @@ export function buildRecentConversationContext(
   const recent = dialogue.slice(-RECENT_CONTEXT_MAX_MESSAGES)
   const lines = recent.map((m) => {
     const name =
-      getParticipantName(m.participantId, participantCharacters, participants) ||
+      getParticipantName(m.participantId, names, m.createdAt) ||
       (String(m.role).toUpperCase() === 'USER' ? 'User' : 'Character')
     return `${name}: ${m.content.trim()}`
   })
@@ -544,8 +544,7 @@ export async function maybeConfirmAnswer(opts: MaybeConfirmAnswerOptions): Promi
   // material may quote.
   const conversationContext = buildRecentConversationContext(
     priorEvents,
-    chat.participants ?? [],
-    participantCharacters,
+    await loadSpeakerNames({ id: chatId, participants: chat.participants ?? [] }),
   )
   onConfirming?.()
   const isDangerousChat = shouldUseUncensoredRoute(chat)

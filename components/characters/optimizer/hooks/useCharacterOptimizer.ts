@@ -33,6 +33,13 @@ import type {
   OptimizerSubStep,
 } from '../types';
 
+/** Where the suggestion passes stand: which are in flight, and how many are done. */
+export interface OptimizerPassProgress {
+  active: OptimizerSubStep[];
+  completed: number;
+  total: number;
+}
+
 interface UseCharacterOptimizerReturn {
   // Phase state
   phase: OptimizerPhase;
@@ -46,7 +53,8 @@ interface UseCharacterOptimizerReturn {
   filteredCount: number;
   loading: boolean;
   progressStep: string | null;
-  progressSubStep: OptimizerSubStep | null;
+  /** The suggestion passes under way: several run at once. Null outside the generating step. */
+  progressPasses: OptimizerPassProgress | null;
   noSuggestionsMessage: string | null;
   applying: boolean;
   startedAt: number | null;
@@ -88,7 +96,7 @@ export function useCharacterOptimizer(): UseCharacterOptimizerReturn {
   const [memoryCount, setMemoryCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [progressStep, setProgressStep] = useState<string | null>(null);
-  const [progressSubStep, setProgressSubStep] = useState<OptimizerSubStep | null>(null);
+  const [progressPasses, setProgressPasses] = useState<OptimizerPassProgress | null>(null);
   const [noSuggestionsMessage, setNoSuggestionsMessage] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
   const [filteredCount, setFilteredCount] = useState(0);
@@ -117,7 +125,7 @@ export function useCharacterOptimizer(): UseCharacterOptimizerReturn {
     setDecisions(new Map());
     setEditedValues(new Map());
     setProgressStep(null);
-    setProgressSubStep(null);
+    setProgressPasses(null);
     setNoSuggestionsMessage(null);
     setFilteredCount(0);
     setStartedAt(Date.now());
@@ -174,17 +182,30 @@ export function useCharacterOptimizer(): UseCharacterOptimizerReturn {
             case 'step_start':
               setProgressStep(event.step as string);
               if (event.step !== 'generating') {
-                setProgressSubStep(null);
+                setProgressPasses(null);
               }
               break;
 
             case 'substep_start':
               if (event.subStep) {
-                setProgressSubStep(event.subStep as OptimizerSubStep);
+                const started = event.subStep as OptimizerSubStep;
+                setProgressPasses((prev) => ({
+                  active: [...(prev?.active ?? []), started].sort((a, b) => a.index - b.index),
+                  completed: prev?.completed ?? 0,
+                  total: started.total,
+                }));
               }
               break;
 
             case 'substep_complete':
+              if (event.subStep) {
+                const finished = event.subStep as OptimizerSubStep;
+                setProgressPasses((prev) => ({
+                  active: (prev?.active ?? []).filter((pass) => pass.index !== finished.index),
+                  completed: (prev?.completed ?? 0) + 1,
+                  total: finished.total,
+                }));
+              }
               // Accumulate suggestions incrementally so the user sees the
               // count climb as per-item passes finish.
               if (Array.isArray(event.partialSuggestions)) {
@@ -209,7 +230,7 @@ export function useCharacterOptimizer(): UseCharacterOptimizerReturn {
                 const newSuggestions = event.suggestions as OptimizerSuggestion[];
                 suggestionsRef.current = newSuggestions;
                 setSuggestions(newSuggestions);
-                setProgressSubStep(null);
+                setProgressPasses(null);
               }
               break;
 
@@ -227,7 +248,7 @@ export function useCharacterOptimizer(): UseCharacterOptimizerReturn {
               if (filePath) setSuggestionsFilePath(filePath);
               setLoading(false);
               setProgressStep(null);
-              setProgressSubStep(null);
+              setProgressPasses(null);
               if (outputModeRef.current === 'suggestions-file' && filePath) {
                 setPhase('suggestions-file-written');
               } else if (suggestionsRef.current.length > 0) {
@@ -515,7 +536,7 @@ export function useCharacterOptimizer(): UseCharacterOptimizerReturn {
     setMemoryCount(0);
     setLoading(false);
     setProgressStep(null);
-    setProgressSubStep(null);
+    setProgressPasses(null);
     setNoSuggestionsMessage(null);
     setApplying(false);
     setFilteredCount(0);
@@ -536,7 +557,7 @@ export function useCharacterOptimizer(): UseCharacterOptimizerReturn {
     filteredCount,
     loading,
     progressStep,
-    progressSubStep,
+    progressPasses,
     noSuggestionsMessage,
     applying,
     startedAt,

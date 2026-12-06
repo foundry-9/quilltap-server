@@ -192,6 +192,8 @@ export interface CharacterData {
   }>
   /** How the character's diagrams look in the Salon (absent = hand-drawn). */
   diagramStyle?: DiagramStyle
+  /** Client-only: a disguise with no portrait yet is shown as the mask. */
+  disguisePlaceholder?: boolean
 }
 
 export interface ConnectionProfileData {
@@ -243,6 +245,8 @@ export interface Chat {
   title: string
   /** Discriminates salon chats from autonomous rooms ("enclaves"). Gates the Edit Enclave control. */
   chatType?: 'salon' | 'autonomous' | 'help' | 'brahma' | 'calliope'
+  /** An autonomous room's run state (null on a Salon chat). A change of face waits until it is not `running`. */
+  runState?: 'idle' | 'running' | 'paused' | 'stopped' | 'budgetExhausted' | 'error' | null
   /** How far the chat's opening has got; the Salon opens a chat that is not 'done'. */
   openingState?: 'pending' | 'running' | 'done'
   roleplayTemplateId?: string | null
@@ -319,6 +323,7 @@ export interface Chat {
   showThinking?: boolean | null
   /** Per-chat answer-confirmation override (null = inherit project/global; 'ON'/'OFF' = explicit). */
   answerConfirmationOverride?: 'ON' | 'OFF' | null
+  webSearchProviderName?: string | null
   /** Which clock the chat's story keeps for episodic memory (null = realtime default). */
   timelineMode?: 'realtime' | 'narrative' | null
   /** Image profile ID for generating images in this chat (shared by all participants) */

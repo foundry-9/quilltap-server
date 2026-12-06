@@ -530,7 +530,7 @@ function MessageRowInner({
                 <div className="mt-2">
                   <button
                     type="button"
-                    onClick={() => conciergeRetry.onRetryBackground()}
+                    onClick={() => conciergeRetry.onRetryBackground(message.id)}
                     className="qt-button qt-button-secondary qt-button-sm"
                   >
                     Try uncensored
@@ -677,6 +677,8 @@ export const MessageRow = memo(MessageRowInner, (prev, next) => {
   if (prev.messageAvatar?.name !== next.messageAvatar?.name) return false
   if (prev.messageAvatar?.avatarUrl !== next.messageAvatar?.avatarUrl) return false
   if (prev.messageAvatar?.characterId !== next.messageAvatar?.characterId) return false
+  if (prev.messageAvatar?.placeholder !== next.messageAvatar?.placeholder) return false
+  if (prev.messageAvatar?.disguise?.wearerName !== next.messageAvatar?.disguise?.wearerName) return false
 
   // Rendering patterns (reference equality is fine - they're stable)
   if (prev.renderingPatterns !== next.renderingPatterns) return false

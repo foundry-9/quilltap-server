@@ -76,7 +76,8 @@ Archiving is a middle step between keeping a character active and deleting them.
 - Every character field. You can still read all of it on their page.
 - Their avatar, so old chats keep their face.
 - Their wardrobe.
-- Every chat they took part in.
+- Every chat they took part in. Their seats in those chats are set to absent; a seat they had already left stays left.
+- Every picture an old chat shows them with, including disguise portraits.
 - What other characters remember about them. Archiving silences the character, not other people's memories of them.
 
 ### While a Character Is Archived
@@ -104,7 +105,7 @@ The bundle is saved as a file named `character-archive.qtap` inside the `files/`
 1. Open the archived character's page.
 2. Click **Rehydrate**.
 
-Quilltap unpacks the bundle and puts back every memory, letter and photo in its original place, with the same identifiers. Nothing is duplicated. The character's seats in their chats return, and their memories are indexed again in the background, which can take a little while. A dialog then asks whether to keep the bundle as a spare copy (**Keep It**) or throw it away (**Discard the Bundle**). Keeping it costs only disk space. You can discard it later from the Files page, except while the character is still archived, because then it is the only copy.
+Quilltap unpacks the bundle and puts back every memory, letter and photo in its original place, with the same identifiers. Nothing is duplicated. The character's seats in their chats return as they were before the archive (active, silent or absent), and their memories are indexed again in the background, which can take a little while. A dialog then asks whether to keep the bundle as a spare copy (**Keep It**) or throw it away (**Discard the Bundle**). Keeping it costs only disk space. You can discard it later from the Files page, except while the character is still archived, because then it is the only copy.
 
 If rehydration is interrupted, the character simply stays archived with the bundle intact. Click **Rehydrate** again and it picks up where it left off.
 

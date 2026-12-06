@@ -5,11 +5,13 @@
  * Converts messages to the responding character's perspective for context building.
  */
 
-import type { Character, ChatParticipantBase, ParticipantStatus } from '@/lib/schemas/types'
+import type { ChatParticipantBase, ParticipantStatus } from '@/lib/schemas/types'
+import type { OutwardCast } from '@/lib/characters/outward/cast'
 import type { MultiCharacterMessage } from '@/lib/llm/message-formatter'
 import { logger } from '@/lib/logger'
 import { isParticipantPresent } from '@/lib/schemas/chat.types'
 import { isUserDrivenSeat } from '@/lib/chat/turn-manager/utils'
+import { nameInForce, type SpeakerNames } from '@/lib/chat/speaker-name-book'
 
 /**
  * Extended message format for multi-character context building
@@ -212,31 +214,15 @@ export function filterWhisperMessages<
 }
 
 /**
- * Get participant name for message attribution
- * Supports CHARACTER participants (both LLM and user-controlled)
+ * The name a message carries: the name its seat went by when it was written
+ * (`nameInForce`). Every seat is named, removed and absent ones included.
  */
 export function getParticipantName(
   participantId: string | null | undefined,
-  participantCharacters: Map<string, Character>,
-  allParticipants: ChatParticipantBase[]
+  names: SpeakerNames,
+  at?: string | null,
 ): string | undefined {
-  if (!participantId) {
-    return undefined
-  }
-
-  // Find the participant
-  const participant = allParticipants.find(p => p.id === participantId)
-  if (!participant) {
-    return undefined
-  }
-
-  // CHARACTER participants (both LLM and user-controlled)
-  if (participant.type === 'CHARACTER' && participant.characterId) {
-    const character = participantCharacters.get(participant.characterId)
-    return character?.name
-  }
-
-  return undefined
+  return nameInForce(names, participantId, at)
 }
 
 /**
@@ -249,16 +235,11 @@ export function getParticipantName(
 export function attributeMessagesForCharacter(
   messages: MessageWithParticipant[],
   respondingParticipantId: string,
-  participantCharacters: Map<string, Character>,
-  allParticipants: ChatParticipantBase[]
+  names: SpeakerNames,
 ): MultiCharacterMessage[] {
 
   return messages.map(msg => {
-    const participantName = getParticipantName(
-      msg.participantId,
-      participantCharacters,
-      allParticipants
-    )
+    const participantName = getParticipantName(msg.participantId, names, msg.createdAt)
 
     // Determine role based on who sent the message
     let role: 'user' | 'assistant' = 'user'
@@ -292,11 +273,12 @@ export function attributeMessagesForCharacter(
  * Prefers the participant the human is currently "Speaking As"
  * (`activeTypingParticipantId`) so a freshly typed message is labelled with the
  * chosen character's name; falls back to the first active user-controlled
- * CHARACTER participant when no valid selection exists.
+ * CHARACTER participant when no valid selection exists. The name is the one
+ * the responding seat knows that seat by (the outward cast).
  */
 export function findUserParticipantName(
   allParticipants: ChatParticipantBase[],
-  participantCharacters: Map<string, Character>,
+  cast: Pick<OutwardCast, 'seat'>,
   activeTypingParticipantId?: string | null,
   impersonatingParticipantIds?: readonly string[] | null
 ): string | undefined {
@@ -316,9 +298,9 @@ export function findUserParticipantName(
     p.type === 'CHARACTER' && p.controlledBy === 'user' && isParticipantPresent(p.status) && p.characterId
   )
   if (userCharacterParticipant?.characterId) {
-    const character = participantCharacters.get(userCharacterParticipant.characterId)
-    if (character?.name) {
-      return character.name
+    const name = cast.seat(userCharacterParticipant.id)?.outward.name
+    if (name) {
+      return name
     }
   }
 

@@ -34,6 +34,21 @@ import {
 } from '@/lib/tools/handlers/whisper-handler'
 
 const mockGetRepositories = getRepositories as jest.Mock
+
+/**
+ * The handler reads the room through the outward door, which reads every
+ * seat's character in one batch: answer `findByIds` from the fixture's
+ * `findById`.
+ */
+function withFindByIds<R extends { characters?: { findById?: (id: string) => Promise<unknown>; findByIds?: unknown } }>(repos: R): R {
+  const characters = repos.characters
+  if (characters?.findById && !characters.findByIds) {
+    const findById = characters.findById
+    characters.findByIds = jest.fn(async (ids: string[]) =>
+      (await Promise.all(ids.map(id => findById(id)))).filter(Boolean))
+  }
+  return repos
+}
 const textBlockParser = require('@/lib/tools/legacy/text-block-parser')
 const mockStripTextBlockMarkers = textBlockParser.stripTextBlockMarkers as jest.Mock
 const mockLogger = require('@/lib/logger').logger as { info: jest.Mock; error: jest.Mock; debug: jest.Mock; warn: jest.Mock }
@@ -143,8 +158,8 @@ describe('executeWhisperTool', () => {
       id: 'chat-1',
       userId: 'user-123',
       participants: [
-        { id: 'caller-p', characterId: 'char-caller', isActive: true, status: 'active', controlledBy: 'llm' },
-        { id: 'target-p', characterId: 'char-target', isActive: true, status: 'active', controlledBy: 'llm' },
+        { id: 'caller-p', type: 'CHARACTER', characterId: 'char-caller', isActive: true, status: 'active', controlledBy: 'llm' },
+        { id: 'target-p', type: 'CHARACTER', characterId: 'char-target', isActive: true, status: 'active', controlledBy: 'llm' },
       ],
     }
 
@@ -162,7 +177,7 @@ describe('executeWhisperTool', () => {
         })
       },
     }
-    mockGetRepositories.mockReturnValue(mockRepos as any)
+    mockGetRepositories.mockReturnValue(withFindByIds(mockRepos) as any)
 
     const result = await executeWhisperTool(
       { target: 'Alice', message: 'Secret message' },
@@ -180,8 +195,8 @@ describe('executeWhisperTool', () => {
       id: 'chat-1',
       userId: 'user-123',
       participants: [
-        { id: 'caller-p', characterId: 'char-caller', isActive: true, status: 'active', controlledBy: 'llm' },
-        { id: 'target-p', characterId: 'char-target', isActive: true, status: 'active', controlledBy: 'llm' },
+        { id: 'caller-p', type: 'CHARACTER', characterId: 'char-caller', isActive: true, status: 'active', controlledBy: 'llm' },
+        { id: 'target-p', type: 'CHARACTER', characterId: 'char-target', isActive: true, status: 'active', controlledBy: 'llm' },
       ],
     }
 
@@ -199,7 +214,7 @@ describe('executeWhisperTool', () => {
         })
       },
     }
-    mockGetRepositories.mockReturnValue(mockRepos as any)
+    mockGetRepositories.mockReturnValue(withFindByIds(mockRepos) as any)
 
     const result = await executeWhisperTool(
       { target: 'Charlie', message: 'Secret message' },
@@ -216,8 +231,8 @@ describe('executeWhisperTool', () => {
       id: 'chat-1',
       userId: 'user-123',
       participants: [
-        { id: 'caller-p', characterId: 'char-caller', isActive: true, status: 'active', controlledBy: 'llm' },
-        { id: 'target-p', characterId: 'char-target', isActive: true, status: 'active', controlledBy: 'llm' },
+        { id: 'caller-p', type: 'CHARACTER', characterId: 'char-caller', isActive: true, status: 'active', controlledBy: 'llm' },
+        { id: 'target-p', type: 'CHARACTER', characterId: 'char-target', isActive: true, status: 'active', controlledBy: 'llm' },
       ],
     }
 
@@ -235,7 +250,7 @@ describe('executeWhisperTool', () => {
         })
       },
     }
-    mockGetRepositories.mockReturnValue(mockRepos as any)
+    mockGetRepositories.mockReturnValue(withFindByIds(mockRepos) as any)
 
     const result = await executeWhisperTool(
       { target: 'Alice', message: 'Secret message' },
@@ -251,9 +266,9 @@ describe('executeWhisperTool', () => {
       id: 'chat-1',
       userId: 'user-123',
       participants: [
-        { id: 'caller-p', characterId: 'char-caller', isActive: true, status: 'active', controlledBy: 'llm' },
-        { id: 'target-p1', characterId: 'char-alice1', isActive: true, status: 'active', controlledBy: 'llm' },
-        { id: 'target-p2', characterId: 'char-alice2', isActive: true, status: 'active', controlledBy: 'llm' },
+        { id: 'caller-p', type: 'CHARACTER', characterId: 'char-caller', isActive: true, status: 'active', controlledBy: 'llm' },
+        { id: 'target-p1', type: 'CHARACTER', characterId: 'char-alice1', isActive: true, status: 'active', controlledBy: 'llm' },
+        { id: 'target-p2', type: 'CHARACTER', characterId: 'char-alice2', isActive: true, status: 'active', controlledBy: 'llm' },
       ],
     }
 
@@ -274,7 +289,7 @@ describe('executeWhisperTool', () => {
         })
       },
     }
-    mockGetRepositories.mockReturnValue(mockRepos as any)
+    mockGetRepositories.mockReturnValue(withFindByIds(mockRepos) as any)
 
     const result = await executeWhisperTool(
       { target: 'Alice', message: 'Secret message' },
@@ -290,8 +305,8 @@ describe('executeWhisperTool', () => {
       id: 'chat-1',
       userId: 'user-123',
       participants: [
-        { id: 'caller-p', characterId: 'char-caller', isActive: true, status: 'active', controlledBy: 'llm' },
-        { id: 'target-p', characterId: 'char-target', isActive: true, status: 'active', controlledBy: 'llm' },
+        { id: 'caller-p', type: 'CHARACTER', characterId: 'char-caller', isActive: true, status: 'active', controlledBy: 'llm' },
+        { id: 'target-p', type: 'CHARACTER', characterId: 'char-target', isActive: true, status: 'active', controlledBy: 'llm' },
       ],
     }
 
@@ -309,7 +324,7 @@ describe('executeWhisperTool', () => {
         })
       },
     }
-    mockGetRepositories.mockReturnValue(mockRepos as any)
+    mockGetRepositories.mockReturnValue(withFindByIds(mockRepos) as any)
 
     const result = await executeWhisperTool(
       { target: 'ALICE', message: 'Secret message' },
@@ -325,8 +340,8 @@ describe('executeWhisperTool', () => {
       id: 'chat-1',
       userId: 'user-123',
       participants: [
-        { id: 'caller-p', characterId: 'char-caller', isActive: true, status: 'active', controlledBy: 'llm' },
-        { id: 'target-p', characterId: 'char-target', isActive: true, status: 'active', controlledBy: 'llm' },
+        { id: 'caller-p', type: 'CHARACTER', characterId: 'char-caller', isActive: true, status: 'active', controlledBy: 'llm' },
+        { id: 'target-p', type: 'CHARACTER', characterId: 'char-target', isActive: true, status: 'active', controlledBy: 'llm' },
       ],
     }
 
@@ -344,7 +359,7 @@ describe('executeWhisperTool', () => {
         })
       },
     }
-    mockGetRepositories.mockReturnValue(mockRepos as any)
+    mockGetRepositories.mockReturnValue(withFindByIds(mockRepos) as any)
 
     await executeWhisperTool(
       { target: 'Alice', message: 'Secret message' },
@@ -366,8 +381,8 @@ describe('executeWhisperTool', () => {
       id: 'chat-1',
       userId: 'user-123',
       participants: [
-        { id: 'caller-p', characterId: 'char-caller', isActive: true, status: 'active', controlledBy: 'llm' },
-        { id: 'target-p', characterId: 'char-target', isActive: true, status: 'active', controlledBy: 'llm' },
+        { id: 'caller-p', type: 'CHARACTER', characterId: 'char-caller', isActive: true, status: 'active', controlledBy: 'llm' },
+        { id: 'target-p', type: 'CHARACTER', characterId: 'char-target', isActive: true, status: 'active', controlledBy: 'llm' },
       ],
     }
 
@@ -385,7 +400,7 @@ describe('executeWhisperTool', () => {
         })
       },
     }
-    mockGetRepositories.mockReturnValue(mockRepos as any)
+    mockGetRepositories.mockReturnValue(withFindByIds(mockRepos) as any)
 
     const result = await executeWhisperTool(
       { target: 'Alice', message: 'Secret message' },
@@ -403,8 +418,8 @@ describe('executeWhisperTool', () => {
       id: 'chat-1',
       userId: 'user-123',
       participants: [
-        { id: 'caller-p', characterId: 'char-caller', isActive: true, status: 'active', controlledBy: 'llm' },
-        { id: 'target-p', characterId: 'char-target', isActive: true, status: 'active', controlledBy: 'llm' },
+        { id: 'caller-p', type: 'CHARACTER', characterId: 'char-caller', isActive: true, status: 'active', controlledBy: 'llm' },
+        { id: 'target-p', type: 'CHARACTER', characterId: 'char-target', isActive: true, status: 'active', controlledBy: 'llm' },
       ],
     }
 
@@ -426,7 +441,7 @@ describe('executeWhisperTool', () => {
         })
       },
     }
-    mockGetRepositories.mockReturnValue(mockRepos as any)
+    mockGetRepositories.mockReturnValue(withFindByIds(mockRepos) as any)
 
     const result = await executeWhisperTool(
       { target: 'Ali', message: 'Secret message' },
@@ -445,7 +460,7 @@ describe('executeWhisperTool', () => {
       },
       characters: { findById: jest.fn().mockResolvedValue(null) },
     }
-    mockGetRepositories.mockReturnValue(mockRepos as any)
+    mockGetRepositories.mockReturnValue(withFindByIds(mockRepos) as any)
 
     const result = await executeWhisperTool(
       { target: 'Alice', message: 'Secret message' },
@@ -461,7 +476,7 @@ describe('executeWhisperTool', () => {
       id: 'chat-1',
       userId: 'different-user',
       participants: [
-        { id: 'caller-p', characterId: 'char-caller', isActive: true, status: 'active', controlledBy: 'llm' },
+        { id: 'caller-p', type: 'CHARACTER', characterId: 'char-caller', isActive: true, status: 'active', controlledBy: 'llm' },
       ],
     }
 
@@ -472,7 +487,7 @@ describe('executeWhisperTool', () => {
       },
       characters: { findById: jest.fn().mockResolvedValue(null) },
     }
-    mockGetRepositories.mockReturnValue(mockRepos as any)
+    mockGetRepositories.mockReturnValue(withFindByIds(mockRepos) as any)
 
     const result = await executeWhisperTool(
       { target: 'Alice', message: 'Secret message' },
@@ -488,8 +503,8 @@ describe('executeWhisperTool', () => {
       id: 'chat-1',
       userId: 'user-123',
       participants: [
-        { id: 'caller-p', characterId: 'char-caller', isActive: true, status: 'active', controlledBy: 'llm' },
-        { id: 'target-p', characterId: 'char-target', isActive: true, status: 'active', controlledBy: 'llm' },
+        { id: 'caller-p', type: 'CHARACTER', characterId: 'char-caller', isActive: true, status: 'active', controlledBy: 'llm' },
+        { id: 'target-p', type: 'CHARACTER', characterId: 'char-target', isActive: true, status: 'active', controlledBy: 'llm' },
       ],
     }
 
@@ -507,7 +522,7 @@ describe('executeWhisperTool', () => {
         })
       },
     }
-    mockGetRepositories.mockReturnValue(mockRepos as any)
+    mockGetRepositories.mockReturnValue(withFindByIds(mockRepos) as any)
 
     mockStripTextBlockMarkers.mockImplementation(() => 'Clean message content')
 
@@ -526,8 +541,8 @@ describe('executeWhisperTool', () => {
       id: 'chat-1',
       userId: 'user-123',
       participants: [
-        { id: 'caller-p', characterId: 'char-caller', isActive: true, status: 'active', controlledBy: 'llm' },
-        { id: 'target-p', characterId: 'char-target', isActive: false, status: 'absent', controlledBy: 'llm' },
+        { id: 'caller-p', type: 'CHARACTER', characterId: 'char-caller', isActive: true, status: 'active', controlledBy: 'llm' },
+        { id: 'target-p', type: 'CHARACTER', characterId: 'char-target', isActive: false, status: 'absent', controlledBy: 'llm' },
       ],
     }
 
@@ -545,7 +560,7 @@ describe('executeWhisperTool', () => {
         })
       },
     }
-    mockGetRepositories.mockReturnValue(mockRepos as any)
+    mockGetRepositories.mockReturnValue(withFindByIds(mockRepos) as any)
 
     const result = await executeWhisperTool(
       { target: 'Alice', message: 'Secret message' },
@@ -565,7 +580,7 @@ describe('executeWhisperTool', () => {
       },
       characters: { findById: jest.fn().mockResolvedValue(null) },
     }
-    mockGetRepositories.mockReturnValue(mockRepos as any)
+    mockGetRepositories.mockReturnValue(withFindByIds(mockRepos) as any)
 
     const result = await executeWhisperTool(
       { target: 'Alice', message: 'Secret message' },
@@ -581,8 +596,8 @@ describe('executeWhisperTool', () => {
       id: 'chat-1',
       userId: 'user-123',
       participants: [
-        { id: 'caller-p', characterId: 'char-caller', isActive: true, status: 'active', controlledBy: 'llm' },
-        { id: 'target-p', characterId: 'char-target', isActive: true, status: 'active', controlledBy: 'llm' },
+        { id: 'caller-p', type: 'CHARACTER', characterId: 'char-caller', isActive: true, status: 'active', controlledBy: 'llm' },
+        { id: 'target-p', type: 'CHARACTER', characterId: 'char-target', isActive: true, status: 'active', controlledBy: 'llm' },
       ],
     }
 
@@ -600,7 +615,7 @@ describe('executeWhisperTool', () => {
         })
       },
     }
-    mockGetRepositories.mockReturnValue(mockRepos as any)
+    mockGetRepositories.mockReturnValue(withFindByIds(mockRepos) as any)
 
     await executeWhisperTool(
       { target: 'Alice', message: 'Secret message' },

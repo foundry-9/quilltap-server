@@ -46,6 +46,10 @@ jest.mock('@/lib/database/repositories/base.repository', () => {
     protected async _delete(): Promise<boolean> { return true }
     protected async deleteMany(): Promise<number> { return 0 }
     protected async updateMany(): Promise<number> { return 0 }
+    // The base's own create / update / delete: straight delegation to the helpers.
+    async create(data: unknown): Promise<unknown> { return this._create(data) }
+    async update(): Promise<unknown> { return this._update() }
+    async delete(): Promise<boolean> { return this._delete() }
   }
   return { AbstractBaseRepository }
 })
@@ -190,33 +194,6 @@ describe('HelpDocChunksRepository', () => {
       const result = await repo.findAllWithEmbeddings()
 
       expect(result.map(c => c.id)).toEqual(['a'])
-    })
-  })
-
-  describe('deleteOrphaned', () => {
-    it('removes only the chunks whose owning document is gone', async () => {
-      const { repo, inner } = makeRepo()
-      inner._findAll.mockResolvedValue([
-        chunk({ id: 'keep-1', docId: 'live', chunkIndex: 0 }),
-        chunk({ id: 'drop-1', docId: 'pruned', chunkIndex: 0 }),
-        chunk({ id: 'drop-2', docId: 'pruned', chunkIndex: 1 }),
-      ])
-
-      const removed = await repo.deleteOrphaned(new Set(['live']))
-
-      expect(removed).toBe(2)
-      expect(inner._delete).toHaveBeenCalledTimes(2)
-      expect(inner._delete).toHaveBeenCalledWith('drop-1')
-      expect(inner._delete).toHaveBeenCalledWith('drop-2')
-      expect(inner._delete).not.toHaveBeenCalledWith('keep-1')
-    })
-
-    it('removes nothing when every document is still live', async () => {
-      const { repo, inner } = makeRepo()
-      inner._findAll.mockResolvedValue([chunk({ id: 'keep-1', docId: 'live', chunkIndex: 0 })])
-
-      await expect(repo.deleteOrphaned(new Set(['live']))).resolves.toBe(0)
-      expect(inner._delete).not.toHaveBeenCalled()
     })
   })
 

@@ -43,6 +43,10 @@ jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
 }));
 
+jest.mock('@/lib/services/system-prompt-compiler/character-fanout', () => ({
+  recompileCharacterSeats: jest.fn(async () => ({ chatsTouched: 1, seatsRecompiled: 1 })),
+}));
+
 import {
   assertCharacterMayWrite,
   assertCharacterMayRead,
@@ -63,6 +67,7 @@ import {
 } from '@/lib/services/character-field-semantics';
 import { PathResolutionError } from '@/lib/doc-edit';
 import { getRepositories } from '@/lib/repositories/factory';
+import { recompileCharacterSeats } from '@/lib/services/system-prompt-compiler/character-fanout';
 import type { ResolvedPath } from '@/lib/doc-edit';
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>;
@@ -254,5 +259,38 @@ describe('managedFieldNoteFor', () => {
     expect(await managedFieldNoteFor(at(PEER_VAULT, 'manifesto.md'), me, 'read')).toBe('');
     expect(await managedFieldNoteFor(at(PROJECT_STORE, 'description.md'), me, 'read')).toBe('');
     expect(await managedFieldNoteFor(at(MY_VAULT, 'manifesto.md'), operator, 'write')).toBe('');
+  });
+
+  it('rebuilds her identity stacks after a write to her own core file or prompt, so "live from your next turn" is true', async () => {
+    const recompile = recompileCharacterSeats as jest.MockedFunction<typeof recompileCharacterSeats>;
+
+    const note = await managedFieldNoteFor(at(MY_VAULT, 'personality.md'), me, 'write');
+    expect(note).toContain('live from your next turn');
+    expect(recompile).toHaveBeenCalledWith(ME, expect.objectContaining({ reason: expect.any(String) }));
+
+    recompile.mockClear();
+    await managedFieldNoteFor(at(MY_VAULT, 'Prompts/default.md'), me, 'write');
+    expect(recompile).toHaveBeenCalledTimes(1);
+
+    // A read, a scenario, a peer's file: no rebuild.
+    recompile.mockClear();
+    await managedFieldNoteFor(at(MY_VAULT, 'personality.md'), me, 'read');
+    const scenarioNote = await managedFieldNoteFor(at(MY_VAULT, 'Scenarios/harbour.md'), me, 'write');
+    await managedFieldNoteFor(at(PEER_VAULT, 'personality.md'), me, 'write');
+    expect(recompile).not.toHaveBeenCalled();
+    expect(scenarioNote).not.toContain('live from your next turn');
+  });
+
+  it('does not promise "live from your next turn" in the job child, where it cannot rebuild', async () => {
+    const recompile = recompileCharacterSeats as jest.MockedFunction<typeof recompileCharacterSeats>;
+    process.env.QUILLTAP_JOB_CHILD = '1';
+    try {
+      const note = await managedFieldNoteFor(at(MY_VAULT, 'personality.md'), me, 'write');
+      expect(note).not.toContain('live from your next turn');
+      expect(note).toContain('earlier version');
+      expect(recompile).not.toHaveBeenCalled();
+    } finally {
+      delete process.env.QUILLTAP_JOB_CHILD;
+    }
   });
 });

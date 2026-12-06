@@ -4,47 +4,39 @@
  * One avatar per character *per configuration*. `buildCharacterAvatarPrompt` is
  * a pure function, so the prompt it returns is already the canonical
  * serialization of every deterministic input — the head-and-shoulders physical
- * variant, the expanded leaf outfit, the pronoun subject noun, the bare-top
- * crop branch, the capped art-direction preamble. There is nothing to hash
- * separately; the prompt *is* the digest.
+ * variant, the expanded leaf outfit, the carried objects flagged to show in an
+ * avatar, the pronoun subject noun, the bare-top crop branch, the capped
+ * art-direction preamble. There is nothing to hash separately; the prompt *is*
+ * the digest.
  *
- * What the prompt does not carry is the provider-side shape — model, LoRAs,
- * stored profile options, size — which come from `buildImageGenParams` and
- * change the picture without changing a character of prompt text. So the key
- * covers the whole built params object as well.
+ * **The key is the prompt and nothing else.** Which image profile, model, LoRAs
+ * or size would paint it is deliberately not part of a configuration: a
+ * character who already has a portrait in this outfit keeps it whichever
+ * profile the chat happens to use. A different painter's take is asked for by
+ * hand (the Salon's repaint button, `force`), and the new roll then holds the
+ * key — the lookup prefers the newest.
  *
  * This module is the only place a key is derived or looked up. Never compute
  * one at a call site: a second derivation is a second format, and the two drift.
  *
- * Design of record: `docs/developer/features/complete/avatar-configuration-cache.md`.
+ * Key formats, told apart by the `v` discriminator so they can never collide:
+ *   - v2 (current): the prompt. Written by the avatar job; every older row is
+ *     re-keyed to it by `rekey-avatar-rolls-prompt-only-v1`.
+ *   - v1 (retired): provider + image profile + the whole built params object.
+ *   - v0 (migration only): model + prompt, what
+ *     `collapse-duplicate-avatar-rolls-v1` groups pre-cache rows on.
  *
  * @module image-gen/avatar-cache
  */
 
 import { createHash } from 'crypto';
 import { logger } from '@/lib/logger';
-import { mountBlobExists } from '@/lib/file-storage/project-store-bridge';
+import { mountBlobExists } from '@/lib/file-storage/store-blob';
 import type { FileEntry } from '@/lib/schemas/types';
-import type { ImageGenParams } from '@quilltap/plugin-types';
+import { isUncensoredGeneration } from '@/lib/schemas/file.types';
 import type { getRepositories } from '@/lib/repositories/factory';
 
-/**
- * Inputs for a full-fidelity (v1) key. Taken from the **pre-reroute** profile:
- * the lookup runs before the Concierge classification call so a hit saves that
- * call too, which means a Concierge reroute stores its image under the
- * originally-requested key. That is correct — same inputs, same outcome — but
- * it does mean a cached row's `generationModel` need not match its key's model.
- */
-export interface AvatarCacheKeyInput {
-  /** Image provider id (`profile.provider`). */
-  provider: string;
-  /** Image profile id — two profiles on one model are two configurations. */
-  imageProfileId: string;
-  /** The full `buildImageGenParams` output, prompt included. */
-  params: ImageGenParams;
-}
-
-/** Inputs for the lower-fidelity (v0) key carried by pre-cache rows. */
+/** Inputs for the v0 key the collapse migration groups pre-cache rows on. */
 export interface LegacyAvatarCacheKeyInput {
   /** `files.generationModel` as recorded at generation time. */
   modelName: string | null | undefined;
@@ -77,25 +69,16 @@ function sha256Hex(input: string): string {
 }
 
 /**
- * Full-fidelity key for a configuration. `v: 1` is the format discriminator —
- * it is what keeps a v1 key from ever colliding with a legacy v0 key.
+ * The key for a configuration: its avatar prompt, exactly as
+ * `buildCharacterAvatarPrompt` returned it. `v: 2` is the format discriminator.
  */
-export function deriveAvatarCacheKey(input: AvatarCacheKeyInput): string {
-  return sha256Hex(
-    canonicalJson({
-      v: 1,
-      provider: input.provider,
-      imageProfileId: input.imageProfileId,
-      params: input.params,
-    }),
-  );
+export function deriveAvatarCacheKey(prompt: string): string {
+  return sha256Hex(canonicalJson({ v: 2, prompt }));
 }
 
 /**
- * Lower-fidelity key for rows that predate the cache. Their LoRAs and stored
- * options are not recorded anywhere, so only the prompt and model can be
- * reconstructed — which is exactly what `collapse-duplicate-avatar-rolls-v1`
- * groups on.
+ * The v0 key, for `collapse-duplicate-avatar-rolls-v1` alone: it groups rows
+ * that predate the cache on prompt and model. Never looked up at run time.
  */
 export function deriveLegacyAvatarCacheKey(input: LegacyAvatarCacheKeyInput): string {
   return sha256Hex(
@@ -107,94 +90,85 @@ export function deriveLegacyAvatarCacheKey(input: LegacyAvatarCacheKeyInput): st
   );
 }
 
-/** Both keys for one generation, in lookup order. */
-export interface AvatarCacheKeys {
-  /** Full-fidelity key; what a new row is stored under. */
-  key: string;
-  /** Legacy key, matching rows the migration keyed. */
-  legacyKey: string;
-}
-
-/**
- * Derive both keys for a generation about to happen.
- */
-export function deriveAvatarCacheKeys(input: AvatarCacheKeyInput): AvatarCacheKeys {
-  return {
-    key: deriveAvatarCacheKey(input),
-    legacyKey: deriveLegacyAvatarCacheKey({
-      modelName: input.params.model ?? null,
-      prompt: input.params.prompt,
-    }),
-  };
-}
-
 /**
  * Look up a cached avatar for a configuration.
  *
- * Tries the full-fidelity key first, then the legacy key. A v0 hit is
- * deliberately **not** upgraded to a v1 key: we cannot verify that the LoRAs
- * and options in force back then match the ones in force now, and a second
- * indexed read costs nothing.
+ * A row whose blob has since been deleted counts as a miss. Deleting the row
+ * (`deleteMountBlob`) takes its link, and with the last link the blob, while a
+ * cache means many chats point at one file id, so this check is what keeps
+ * one deletion from wedging every chat that shared the image: the caller
+ * regenerates and rebinds the key.
  *
- * A row whose blob has since been deleted counts as a miss. `deleteMountBlob`
- * drops every link to a blob's file, and a cache means many chats point at one
- * file id, so this check is what keeps one deletion from wedging every chat
- * that shared the image: the caller regenerates and rebinds the key.
+ * The key is the prompt alone, so one portrait is shared across chats in
+ * different Concierge states. A chat that may not use an uncensored painter
+ * (Locked, or a Concierge off duty, with an ordinary profile of its own) never
+ * reuses a portrait whose `generationModeration` says an uncensored profile
+ * drew it; it paints its own instead.
  *
+ * @param options.allowUncensored Whether the asking chat may show a portrait
+ *   an uncensored profile drew. Decided by the caller from the chat's
+ *   Concierge policy and its own profile.
  * @returns the cached file, or null when the configuration has no usable image.
  */
 export async function lookupCachedAvatar(
   repos: ReturnType<typeof getRepositories>,
-  keys: AvatarCacheKeys,
+  key: string,
   characterId: string,
+  options: { allowUncensored: boolean },
 ): Promise<FileEntry | null> {
-  for (const candidateKey of [keys.key, keys.legacyKey]) {
-    let rows: FileEntry[];
-    try {
-      rows = await repos.files.findByGenerationKey(candidateKey);
-    } catch (error) {
-      // A cache lookup must never be the reason an avatar fails to generate.
-      logger.warn('[AvatarCache] Lookup failed, treating as a miss', {
-        context: 'wardrobe.avatar-cache',
-        characterId,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return null;
+  let rows: FileEntry[];
+  try {
+    rows = await repos.files.findByGenerationKey(key);
+  } catch (error) {
+    // A cache lookup must never be the reason an avatar fails to generate.
+    logger.warn('[AvatarCache] Lookup failed, treating as a miss', {
+      context: 'wardrobe.avatar-cache',
+      characterId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+
+  // Newest first — several rolls may hold one key (other painters' takes, a
+  // forced repaint), and the newest holder is the one that won it.
+  const ordered = [...rows].sort((a, b) =>
+    String(b.createdAt).localeCompare(String(a.createdAt)),
+  );
+
+  for (const row of ordered) {
+    // The key is the prompt, and two characters can share a name and a
+    // description. Never hand one character another's face.
+    if (!row.tags?.includes(characterId)) {
+      continue;
     }
-
-    // Newest first — a forced reroll rebinds the key, and the newest holder is
-    // the one that won it.
-    const ordered = [...rows].sort((a, b) =>
-      String(b.createdAt).localeCompare(String(a.createdAt)),
-    );
-
-    for (const row of ordered) {
-      // Belt and braces: a key encodes the character's name and description, so
-      // a cross-character hit should be impossible. Confirm anyway rather than
-      // hand one character another's face.
-      if (!row.tags?.includes(characterId)) {
-        continue;
-      }
-      if (!row.storageKey) {
-        continue;
-      }
-      if (!(await mountBlobExists(row.storageKey))) {
-        logger.info('[AvatarCache] Cached avatar blob is gone, regenerating', {
-          context: 'wardrobe.avatar-cache',
-          characterId,
-          fileId: row.id,
-        });
-        continue;
-      }
-
-      logger.debug('[AvatarCache] Hit', {
+    if (!row.storageKey) {
+      continue;
+    }
+    if (!options.allowUncensored && isUncensoredGeneration(row.generationModeration)) {
+      logger.debug('[AvatarCache] Skipping an uncensored portrait for a chat that may not use one', {
         context: 'wardrobe.avatar-cache',
         characterId,
         fileId: row.id,
-        legacy: candidateKey === keys.legacyKey,
+        generationModeration: row.generationModeration,
       });
-      return row;
+      continue;
     }
+    if (!(await mountBlobExists(row.storageKey))) {
+      logger.info('[AvatarCache] Cached avatar blob is gone, regenerating', {
+        context: 'wardrobe.avatar-cache',
+        characterId,
+        fileId: row.id,
+      });
+      continue;
+    }
+
+    logger.debug('[AvatarCache] Hit', {
+      context: 'wardrobe.avatar-cache',
+      characterId,
+      fileId: row.id,
+      holders: ordered.length,
+    });
+    return row;
   }
 
   logger.debug('[AvatarCache] Miss', {

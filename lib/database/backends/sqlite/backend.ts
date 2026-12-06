@@ -19,10 +19,12 @@ import {
   InsertResult,
   UpdateResult,
   DeleteResult,
+  DisconnectOptions,
+  DisconnectReport,
   SQLITE_CAPABILITIES,
 } from '../../interfaces';
 import { SQLiteConfig, loadSQLiteConfig, loadLLMLogsConfig, loadMountIndexConfig } from '../../config';
-import { getSQLiteClient, closeSQLiteClient, isSQLiteConnected, setupSQLiteShutdownHandlers } from './client';
+import { getSQLiteClient, closeSQLiteClient, isSQLiteConnected } from './client';
 import { runIntegrityCheck, startPeriodicCheckpoints } from './protection';
 import {
   createPhysicalBackup,
@@ -34,8 +36,17 @@ import { getLLMLogsSQLiteClient, closeLLMLogsSQLiteClient } from './llm-logs-cli
 import { runLLMLogsIntegrityCheck, startLLMLogsPeriodicCheckpoints } from './llm-logs-protection';
 import { getMountIndexSQLiteClient, closeMountIndexSQLiteClient } from './mount-index-client';
 import { runMountIndexIntegrityCheck, startMountIndexPeriodicCheckpoints } from './mount-index-protection';
-import { acquireInstanceLock, releaseActiveInstanceLock, InstanceLockError } from './instance-lock';
+import {
+  releaseActiveInstanceLock,
+  registerInstanceLockShutdownHandler,
+} from './instance-lock';
 import { getInstanceLockPath } from '@/lib/paths';
+import { acquireInstanceLockOrReport } from '@/lib/startup/instance-lock-conflict';
+import {
+  installProcessLifecycleHandlers,
+  registerDatabaseTeardown,
+  tearDownAndExit,
+} from '@/lib/process-lifecycle';
 import { generateDDL, classifySchemaColumns } from '../../schema-translator';
 import { buildSelectQuery, buildCountQuery, buildUpdateQuery, buildDeleteQuery } from './query-translator';
 import { documentToRow, fromJsonSafe, blobToEmbedding } from './json-columns';
@@ -517,6 +528,73 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
 // ============================================================================
 
 /**
+ * The lifecycle steps of one sibling database (the LLM logs, the mount
+ * index), as `connect()` and `disconnect()` run them. Each step is the
+ * database's own exported function, named here rather than reached through
+ * the shared sibling modules, because those per-database modules are the
+ * seams callers and tests know.
+ */
+interface SiblingDatabaseLifecycle {
+  loadConfig: () => SQLiteConfig;
+  open: (config: SQLiteConfig) => DatabaseType | null;
+  runIntegrityCheck: (db: DatabaseType) => boolean;
+  startPeriodicCheckpoints: (db: DatabaseType) => void;
+  createPhysicalBackup: (db: DatabaseType) => Promise<string | null>;
+  /** False when the close failed (it logs and never throws). */
+  close: () => boolean;
+  words: {
+    /** The database's name in a {@link DisconnectReport}. */
+    name: string;
+    initFailed: string;
+    backupFailed: string;
+    closeFailed: string;
+  };
+}
+
+/**
+ * The sibling databases, in the order `connect()` opens them and every close
+ * — `disconnect()` and the process teardown alike — closes them: the LLM
+ * logs, then the mount index.
+ *
+ * `connect()` opens all three databases, so a close must close all three —
+ * otherwise a teardown leaves a sibling pointing at a file that a caller may
+ * be about to replace underneath it (bug 64). A database added here is opened
+ * and closed by both.
+ */
+const SIBLING_LIFECYCLES: readonly SiblingDatabaseLifecycle[] = [
+  {
+    loadConfig: loadLLMLogsConfig,
+    open: getLLMLogsSQLiteClient,
+    runIntegrityCheck: runLLMLogsIntegrityCheck,
+    startPeriodicCheckpoints: startLLMLogsPeriodicCheckpoints,
+    createPhysicalBackup: createLLMLogsPhysicalBackup,
+    close: closeLLMLogsSQLiteClient,
+    words: {
+      name: 'LLM logs',
+      initFailed: 'Failed to initialize LLM logs database — logs will be unavailable',
+      backupFailed: 'LLM logs startup physical backup failed',
+      closeFailed: 'Error closing LLM logs database',
+    },
+  },
+  {
+    loadConfig: loadMountIndexConfig,
+    open: getMountIndexSQLiteClient,
+    runIntegrityCheck: runMountIndexIntegrityCheck,
+    startPeriodicCheckpoints: startMountIndexPeriodicCheckpoints,
+    // Database-backed document stores keep all of their bytes here, so this
+    // is user data and must be part of the backup sweep.
+    createPhysicalBackup: createMountIndexPhysicalBackup,
+    close: closeMountIndexSQLiteClient,
+    words: {
+      name: 'mount index',
+      initFailed: 'Failed to initialize mount index database — document mounts will be unavailable',
+      backupFailed: 'Mount index startup physical backup failed',
+      closeFailed: 'Error closing mount index database',
+    },
+  },
+];
+
+/**
  * SQLite Database Backend implementation
  */
 export class SQLiteBackend implements DatabaseBackend {
@@ -554,41 +632,27 @@ export class SQLiteBackend implements DatabaseBackend {
     try {
       // Acquire the instance lock before opening the database.
       // This prevents two processes from writing to the same SQLCipher
-      // database simultaneously, which causes WAL corruption.
-      try {
-        acquireInstanceLock(getInstanceLockPath());
-      } catch (lockError) {
-        this._state = 'error';
-        if (lockError instanceof InstanceLockError) {
-          logger.error('Cannot open database: another instance holds the lock', {
-            conflictPid: lockError.lockInfo.pid,
-            conflictHostname: lockError.lockInfo.hostname,
-            conflictStartedAt: lockError.lockInfo.startedAt,
-            conflictEnvironment: lockError.lockInfo.environment,
-            lockPath: lockError.lockPath,
-          });
-
-          // Surface the conflict in startup state for the UI
-          try {
-            const { startupState } = require('@/lib/startup/startup-state');
-            startupState.setInstanceLockConflict({
-              pid: lockError.lockInfo.pid,
-              hostname: lockError.lockInfo.hostname,
-              environment: lockError.lockInfo.environment,
-              startedAt: lockError.lockInfo.startedAt,
-              lockPath: lockError.lockPath,
-            });
-          } catch {
-            // Startup state may not be available yet — log only
-          }
-        }
-        throw lockError;
-      }
+      // database simultaneously, which causes WAL corruption. A refusal is
+      // logged with the holder only when there is one (kind 'held') and
+      // handed to the startup state for the lock-conflict screen.
+      acquireInstanceLockOrReport(getInstanceLockPath(), 'open the database');
 
       this.db = getSQLiteClient(this.config);
       this._state = 'connected';
 
-      setupSQLiteShutdownHandlers();
+      // The forked job child opens the databases to read and nothing more.
+      // The parent is the only writer and owns all of the upkeep — integrity
+      // checks, checkpoint timers, the startup backups and their retention
+      // pass — and the process's shutdown. Run here, every fork scanned three
+      // databases, started three timers and could write a backup or delete
+      // old ones (#404).
+      if (process.env.QUILLTAP_JOB_CHILD === '1') {
+        this.openSiblings({ upkeep: false });
+        logger.info('SQLite backend connected read-only in the job child', { path: this.config.path });
+        return;
+      }
+
+      this.registerProcessTeardown();
 
       // Run integrity check (synchronous, logs result but doesn't block startup)
       runIntegrityCheck(this.db);
@@ -606,53 +670,9 @@ export class SQLiteBackend implements DatabaseBackend {
           });
         });
 
-      // Initialize the dedicated LLM logs database (failure is non-fatal)
-      try {
-        const llmLogsConfig = loadLLMLogsConfig();
-        const llmLogsDb = getLLMLogsSQLiteClient(llmLogsConfig);
-
-        if (llmLogsDb) {
-          runLLMLogsIntegrityCheck(llmLogsDb);
-          startLLMLogsPeriodicCheckpoints(llmLogsDb);
-
-          // Create a physical backup of the logs DB (async, non-blocking)
-          createLLMLogsPhysicalBackup(llmLogsDb).catch((error) => {
-            logger.error('LLM logs startup physical backup failed', {
-              error: error instanceof Error ? error.message : String(error),
-            });
-          });
-        }
-      } catch (error) {
-        logger.error('Failed to initialize LLM logs database — logs will be unavailable', {
-          error: error instanceof Error ? error.message : String(error),
-        });
-        // Do NOT rethrow — main DB is fine, only logs are affected
-      }
-
-      // Initialize the dedicated mount index database (failure is non-fatal)
-      try {
-        const mountIndexConfig = loadMountIndexConfig();
-        const mountIndexDb = getMountIndexSQLiteClient(mountIndexConfig);
-
-        if (mountIndexDb) {
-          runMountIndexIntegrityCheck(mountIndexDb);
-          startMountIndexPeriodicCheckpoints(mountIndexDb);
-
-          // Create a physical backup of the mount index DB (async,
-          // non-blocking). Database-backed document stores keep all of their
-          // bytes here, so this is user data and must be part of the sweep.
-          createMountIndexPhysicalBackup(mountIndexDb).catch((error) => {
-            logger.error('Mount index startup physical backup failed', {
-              error: error instanceof Error ? error.message : String(error),
-            });
-          });
-        }
-      } catch (error) {
-        logger.error('Failed to initialize mount index database — document mounts will be unavailable', {
-          error: error instanceof Error ? error.message : String(error),
-        });
-        // Do NOT rethrow — main DB is fine, only mount index is affected
-      }
+      // Initialize the dedicated sibling databases, the LLM logs and then the
+      // mount index (failure of either is non-fatal)
+      this.openSiblings({ upkeep: true });
 
       logger.info('SQLite backend connected', { path: this.config.path });
     } catch (error) {
@@ -665,45 +685,135 @@ export class SQLiteBackend implements DatabaseBackend {
   }
 
   /**
-   * Disconnect from the database
+   * Open the sibling databases in `SIBLING_LIFECYCLES` order. With `upkeep`
+   * (the parent), each one that opens is also integrity-checked, given its
+   * checkpoint timer and backed up; without it (the job child, whose
+   * connections are read-only) it is only opened. A sibling's failure is
+   * logged and never thrown: the main database is fine, only that sibling is
+   * affected.
    */
-  async disconnect(): Promise<void> {
+  private openSiblings({ upkeep }: { upkeep: boolean }): void {
+    for (const sibling of SIBLING_LIFECYCLES) {
+      try {
+        const siblingConfig = sibling.loadConfig();
+        const siblingDb = sibling.open(siblingConfig);
+
+        if (siblingDb && upkeep) {
+          sibling.runIntegrityCheck(siblingDb);
+          sibling.startPeriodicCheckpoints(siblingDb);
+
+          // Create a physical backup of the sibling DB (async, non-blocking)
+          sibling.createPhysicalBackup(siblingDb).catch((error) => {
+            logger.error(sibling.words.backupFailed, {
+              error: error instanceof Error ? error.message : String(error),
+            });
+          });
+        }
+      } catch (error) {
+        logger.error(sibling.words.initFailed, {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        // Do NOT rethrow — main DB is fine, only this sibling is affected
+      }
+    }
+  }
+
+  /**
+   * Give the process lifecycle this backend's close as its teardown (replacing
+   * start-up's provisional one), point the instance-lock heartbeat's lock-loss
+   * exit at the lifecycle's tear-down-and-exit, and
+   * install the process's stop and fatal handlers (once per process;
+   * `server.ts` normally has already). Parent only.
+   */
+  private registerProcessTeardown(): void {
+    registerDatabaseTeardown((reason) => this.closeAll(reason));
+    registerInstanceLockShutdownHandler(() => tearDownAndExit('instance lock lost'));
+    installProcessLifecycleHandlers();
+    logger.debug('SQLite backend registered as the process teardown', { path: this.config.path });
+  }
+
+  /**
+   * Close every database in the one order — the LLM logs, the mount index,
+   * then main — and release the instance lock last. Shared by `disconnect()`
+   * and the process teardown, so the two cannot close in different orders.
+   *
+   * `releaseLock: false` is for a pause, not an exit (`suspendDatabase()`: a
+   * locked instance, first-run encryption): the databases close but the lock
+   * and its heartbeat stay, because this process is still running and will
+   * open them again. Released there, a second Quilltap could claim the data
+   * directory while this one sat locked (#422).
+   *
+   * Never throws: a close that fails is logged and the next step still runs,
+   * so the lock is released whatever happened before it (#411). Leaves the
+   * backend disconnected, so `requireDb()` will not reopen behind a teardown.
+   *
+   * @returns the names of the databases whose close failed: their handles are
+   *   let go of but may still be open on the files.
+   */
+  private closeAll(reason: string, { releaseLock = true }: { releaseLock?: boolean } = {}): string[] {
+    logger.debug('Closing the SQLite databases', { reason, releaseLock, path: this.config.path });
+    const closeFailures: string[] = [];
+
+    for (const sibling of SIBLING_LIFECYCLES) {
+      try {
+        if (!sibling.close()) closeFailures.push(sibling.words.name);
+      } catch (error) {
+        closeFailures.push(sibling.words.name);
+        logger.error(sibling.words.closeFailed, {
+          reason,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+
     try {
-      // Close LLM logs DB first (non-fatal)
-      try {
-        closeLLMLogsSQLiteClient();
-      } catch (error) {
-        logger.error('Error closing LLM logs database during disconnect', {
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-
-      // ...then the mount index (also non-fatal). `connect()` opens all three
-      // databases, so `disconnect()` must close all three — otherwise a
-      // teardown leaves the mount index pointing at a file that a caller may
-      // be about to replace underneath it (bug 64).
-      try {
-        closeMountIndexSQLiteClient();
-      } catch (error) {
-        logger.error('Error closing mount index database during disconnect', {
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-
-      closeSQLiteClient();
-      this.db = null;
-      this._state = 'disconnected';
-
-      // Release the instance lock after closing the database
-      releaseActiveInstanceLock();
-
-      logger.info('SQLite backend disconnected');
+      if (!closeSQLiteClient()) closeFailures.push('main');
     } catch (error) {
-      logger.error('Error disconnecting SQLite backend', {
+      // closeSQLiteClient does not throw; this keeps the lock release below
+      // unconditional all the same.
+      closeFailures.push('main');
+      logger.error('Error closing the main database', {
+        reason,
         error: error instanceof Error ? error.message : String(error),
       });
-      throw error;
     }
+    this.db = null;
+    this._state = 'disconnected';
+
+    if (releaseLock) {
+      try {
+        releaseActiveInstanceLock();
+      } catch (error) {
+        logger.error('Error releasing the instance lock', {
+          reason,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    } else {
+      logger.debug('Keeping the instance lock and its heartbeat: the databases are closed, the process is not leaving', {
+        reason,
+      });
+    }
+
+    if (closeFailures.length > 0) {
+      logger.warn('Some SQLite databases did not close cleanly', { reason, closeFailures });
+    }
+    return closeFailures;
+  }
+
+  /**
+   * Disconnect from the database: close all three databases and release the
+   * instance lock (see `closeAll`). With `keepInstanceLock` the lock and its
+   * heartbeat stay — the caller is pausing, and the `connect()` that follows
+   * re-enters this process's own lock record. Never rejects; a close that
+   * failed is named in the report.
+   */
+  async disconnect({ keepInstanceLock = false }: DisconnectOptions = {}): Promise<DisconnectReport> {
+    const closeFailures = this.closeAll(keepInstanceLock ? 'suspend' : 'disconnect', {
+      releaseLock: !keepInstanceLock,
+    });
+    logger.info('SQLite backend disconnected', { closeFailures, keepInstanceLock });
+    return { closeFailures };
   }
 
   /**
@@ -728,7 +838,10 @@ export class SQLiteBackend implements DatabaseBackend {
    * Deliberately does NOT reopen while `_state` is anything other than
    * `'connected'`: a suspended backend (see `suspendDatabase()`) is mid-way
    * through having its database files replaced, and reopening there would
-   * bind to the pre-swap inode.
+   * bind to the pre-swap inode. The process teardown closes through
+   * `closeAll`, which leaves the backend disconnected, so nothing reopens a
+   * database — without the instance lock — once the process is on its way out
+   * (#411).
    */
   private requireDb(): DatabaseType {
     const db = this.db;

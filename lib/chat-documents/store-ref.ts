@@ -35,14 +35,16 @@ const CONTEXT = { context: 'chat-documents:store-ref' } as const;
 /**
  * What a `chat_documents` row records as its store: the resolved store's id
  * for a `document_store` document, never its name. In the other scopes the
- * scope itself is the address, and the caller's value (normally none) is kept.
+ * scope itself is the address and nothing is recorded: a store reference the
+ * caller passed beside `project` or `general` scope (a vault's `self`, say)
+ * named no store the row reaches (#403).
  */
 export function recordedMountPoint(
   scope: string,
   resolved: { mountPointId?: string | null } | null | undefined,
   requested?: string | null,
 ): string | null {
-  if (scope !== 'document_store') return requested ?? null;
+  if (scope !== 'document_store') return null;
   return resolved?.mountPointId ?? requested ?? null;
 }
 

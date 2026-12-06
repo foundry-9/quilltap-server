@@ -11,7 +11,7 @@ jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
 }))
 
-import { resolveSpeakerNames, speakerLabel } from '@/lib/chat/speaker-names'
+import { loadSpeakerNames, nameOfSeatNow, seatIdForCharacter, speakerLabel } from '@/lib/chat/speaker-names'
 import { getRepositories } from '@/lib/repositories/factory'
 
 const mockRepos = getRepositories as jest.Mock
@@ -47,16 +47,16 @@ beforeEach(() => {
   primeRepos()
 })
 
-describe('resolveSpeakerNames', () => {
+describe('loadSpeakerNames', () => {
   it('resolves both seats of a two-seat chat, persona included', async () => {
-    const names = await resolveSpeakerNames(chat(TWO_SEATS))
+    const names = await loadSpeakerNames(chat(TWO_SEATS))
 
     expect(names.get('p-charlie')).toBe('Charlie')
     expect(names.get('p-friday')).toBe('Friday')
   })
 
   it('resolves a seat that has since been removed from the chat', async () => {
-    const names = await resolveSpeakerNames(
+    const names = await loadSpeakerNames(
       chat([
         ...TWO_SEATS,
         { id: 'p-gone', type: 'CHARACTER', status: 'removed', characterId: 'char-gone' },
@@ -67,7 +67,7 @@ describe('resolveSpeakerNames', () => {
   })
 
   it('resolves a silent seat', async () => {
-    const names = await resolveSpeakerNames(
+    const names = await loadSpeakerNames(
       chat([{ id: 'p-quiet', type: 'CHARACTER', status: 'silent', characterId: 'char-friday' }])
     )
 
@@ -77,7 +77,7 @@ describe('resolveSpeakerNames', () => {
   it('skips a seat with no characterId without reading anything', async () => {
     const findByIdRaw = primeRepos()
 
-    const names = await resolveSpeakerNames(
+    const names = await loadSpeakerNames(
       chat([{ id: 'p-bare', type: 'USER', status: 'active', characterId: null }])
     )
 
@@ -86,7 +86,7 @@ describe('resolveSpeakerNames', () => {
   })
 
   it('leaves a seat unnamed when the character row is gone', async () => {
-    const names = await resolveSpeakerNames(
+    const names = await loadSpeakerNames(
       chat([{ id: 'p-orphan', type: 'CHARACTER', status: 'active', characterId: 'char-missing' }])
     )
 
@@ -101,7 +101,7 @@ describe('resolveSpeakerNames', () => {
       })
     )
 
-    const names = await resolveSpeakerNames(chat(TWO_SEATS))
+    const names = await loadSpeakerNames(chat(TWO_SEATS))
 
     expect(names.has('p-friday')).toBe(false)
     // The other seat is unharmed — one bad vault does not cost the whole map.
@@ -111,7 +111,7 @@ describe('resolveSpeakerNames', () => {
   it('reads each seat once', async () => {
     const findByIdRaw = primeRepos()
 
-    await resolveSpeakerNames(chat(TWO_SEATS))
+    await loadSpeakerNames(chat(TWO_SEATS))
 
     expect(findByIdRaw).toHaveBeenCalledTimes(2)
   })
@@ -141,5 +141,36 @@ describe('speakerLabel', () => {
     const label = speakerLabel({ participantId: undefined, role: 'ASSISTANT' } as never, names)
     expect(label).not.toBe('ASSISTANT')
     expect(label).not.toBe('assistant')
+  })
+})
+
+describe('seatIdForCharacter options', () => {
+  const seats = [
+    { id: 'removed', characterId: 'char-tess', status: 'removed' as const },
+    { id: 'away', characterId: 'char-tess', status: 'absent' as const },
+    { id: 'here', characterId: 'char-tess', status: 'active' as const },
+  ]
+
+  it('takes the preferred seat when it holds the character', () => {
+    expect(seatIdForCharacter(seats, 'char-tess', { prefer: 'away' })).toBe('away')
+    expect(seatIdForCharacter(seats, 'char-tess', { prefer: 'someone-else' })).toBe('here')
+  })
+
+  it('leaves removed seats out on request', () => {
+    expect(seatIdForCharacter(seats.slice(0, 2), 'char-tess', { excludeRemoved: true })).toBe('away')
+    expect(seatIdForCharacter(seats.slice(0, 1), 'char-tess', { excludeRemoved: true })).toBeNull()
+  })
+})
+
+describe('nameOfSeatNow', () => {
+  it('names a seat by its name now, and nothing for no seat', async () => {
+    primeRepos()
+    mockRepos.mockReturnValue({
+      characters: { findByIdRaw: jest.fn(async (id: string) => (CHARS[id] ? { id, name: CHARS[id] } : null)) },
+      disguiseTimeline: { findByChatId: jest.fn(async () => []) },
+    })
+    const c = { id: 'chat-1', participants: [{ id: 'p-friday', characterId: 'char-friday', type: 'CHARACTER' }] } as never
+    expect(await nameOfSeatNow(c, 'p-friday')).toBe('Friday')
+    expect(await nameOfSeatNow(c, null)).toBeUndefined()
   })
 })

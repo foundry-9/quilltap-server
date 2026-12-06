@@ -7,7 +7,8 @@
  * Uses qt-collapsible-card CSS classes for theming.
  *
  * Supports deep-linking via `sectionId` (sets the element id) and `forceOpen`
- * (opens the card and scrolls it into view on first render or transition).
+ * (opens the card and scrolls it into view once per transition to true;
+ * the reader can collapse it afterwards).
  *
  * @module components/ui/CollapsibleCard
  */
@@ -22,7 +23,7 @@ interface CollapsibleCardProps {
   defaultOpen?: boolean
   /** Stable, URL-friendly identifier — rendered as the element's id attribute */
   sectionId?: string
-  /** When true, forces the card open and scrolls it into view (one-shot per transition) */
+  /** When it becomes true, opens the card and scrolls it into view (one-shot per transition; the reader can still collapse it) */
   forceOpen?: boolean
   /**
    * Controlled-mode open state. When provided, the card uses this as the source
@@ -132,7 +133,6 @@ export function CollapsibleCard({
 }: CollapsibleCardProps) {
   const { isOpen: uncontrolledIsOpen, setOpen, toggle } = useOpenState(defaultOpen || forceOpen)
   const cardRef = useRef<HTMLDivElement>(null)
-  const hasScrolledRef = useRef(false)
 
   const isControlled = controlledIsOpen !== undefined
   const isOpen = isControlled ? controlledIsOpen : uncontrolledIsOpen
@@ -145,24 +145,29 @@ export function CollapsibleCard({
     }
   }, [isControlled, controlledIsOpen, onOpenChange, toggle])
 
-  // When forceOpen activates, open the card and scroll to it. In controlled
-  // mode the parent owns open state, so we only notify via onOpenChange.
+  // When forceOpen activates, open the card and scroll to it — once per
+  // false→true transition. In controlled mode the parent owns open state, so
+  // we only notify via onOpenChange. The one-shot latch matters there: a parent
+  // that keeps forceOpen true (a `?section=` deep link stays focused until the
+  // reader picks another group) would otherwise re-open the card every time the
+  // reader collapsed it, since collapsing changes `controlledIsOpen` and re-runs
+  // this effect (#462).
+  const forceHandledRef = useRef(false)
   useEffect(() => {
-    if (forceOpen) {
-      if (isControlled) {
-        if (!controlledIsOpen) onOpenChange?.(true)
-      } else {
-        setOpen(true)
-      }
-      if (!hasScrolledRef.current) {
-        hasScrolledRef.current = true
-        requestAnimationFrame(() => {
-          cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-        })
-      }
-    } else {
-      hasScrolledRef.current = false
+    if (!forceOpen) {
+      forceHandledRef.current = false
+      return
     }
+    if (forceHandledRef.current) return
+    forceHandledRef.current = true
+    if (isControlled) {
+      if (!controlledIsOpen) onOpenChange?.(true)
+    } else {
+      setOpen(true)
+    }
+    requestAnimationFrame(() => {
+      cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
   }, [forceOpen, isControlled, controlledIsOpen, onOpenChange, setOpen])
 
   return (

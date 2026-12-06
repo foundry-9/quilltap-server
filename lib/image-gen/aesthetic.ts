@@ -27,6 +27,8 @@ import {
   writeDatabaseDocument,
   deleteDatabaseDocument,
 } from '@/lib/mount-index/database-store';
+import type { OutwardCharacter } from '@/lib/characters/outward';
+import { wearsOwnFace } from '@/lib/image-gen/depicted-figure';
 
 const logger = createServiceLogger('ImageGen:Aesthetic');
 
@@ -264,19 +266,41 @@ interface DepictedCharacter {
 }
 
 /**
+ * One depicted character: the real character (whose vault holds the
+ * guidelines) and the face the picture shows (the outward door's view).
+ */
+export interface DepictedSubject {
+  /** The real character on the seat. */
+  character: DepictedCharacter;
+  /** Who the picture shows. */
+  outward: Pick<OutwardCharacter, 'knownCharacterId' | 'name'>;
+}
+
+/**
  * For each depicted character, read `depiction-guidelines.md` from that
  * character's own vault root. Characters without a vault or without the file
  * are skipped. Each contributing guideline is logged at INFO level — it is a
  * mandatory clause and its application must be auditable.
  *
+ * A guideline is the real character's, so it applies only to a figure drawn
+ * as themself (`wearsOwnFace`): a figure the picture shows as somebody else
+ * (a disguise) is skipped, and its vault is never opened.
+ *
  * Reads only the character's own vault; unaffected by project/global tiers.
  */
 export async function resolveDepictionGuidelines(
-  characters: DepictedCharacter[],
+  subjects: DepictedSubject[],
   maxCharsEach: number = DEFAULT_DEPICTION_MAX_CHARS,
 ): Promise<DepictionGuideline[]> {
   const out: DepictionGuideline[] = [];
-  for (const character of characters) {
+  for (const subject of subjects) {
+    const character = subject.character;
+    if (!wearsOwnFace({ characterId: character.id, outward: subject.outward })) {
+      logger.debug('Character is not drawn as themself; skipping depiction guidelines', {
+        characterId: character.id,
+      });
+      continue;
+    }
     if (!character.characterDocumentMountPointId) {
       logger.debug('Character has no vault; skipping depiction guidelines', {
         characterId: character.id,
@@ -306,7 +330,7 @@ export async function resolveDepictionGuidelines(
     });
     out.push({
       characterId: character.id,
-      characterName: character.name,
+      characterName: subject.outward.name,
       content: hit.content,
     });
   }

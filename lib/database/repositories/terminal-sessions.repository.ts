@@ -11,7 +11,7 @@
 import { promises as fs } from 'fs';
 import path from 'path';
 import { TerminalSession, TerminalSessionSchema } from '@/lib/schemas/terminal.types';
-import { AbstractBaseRepository, CreateOptions } from './base.repository';
+import { AbstractBaseRepository } from './base.repository';
 import { logger } from '@/lib/logger';
 import { getLogsDir } from '@/lib/paths';
 import { TypedQueryFilter } from '../interfaces';
@@ -25,57 +25,14 @@ export class TerminalSessionsRepository extends AbstractBaseRepository<TerminalS
     super('terminal_sessions', TerminalSessionSchema);
   }
 
-  // ============================================================================
-  // Abstract method implementations
-  // ============================================================================
-
-  async create(
-    data: Omit<TerminalSession, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<TerminalSession> {
-    return this.safeQuery(
-      async () => {
-        const session = await this._create(data, options);
-
-        return session;
-      },
-      'Error creating terminal session',
-      { chatId: data.chatId, shell: data.shell }
-    );
-  }
-
-  async update(
-    id: string,
-    data: Partial<TerminalSession>
-  ): Promise<TerminalSession | null> {
-    return this.safeQuery(
-      async () => {
-        // Remove id to prevent accidental overwrites
-        const updateData = { ...data };
-        delete updateData.id;
-
-        const session = await this._update(id, updateData);
-
-        if (session) {
-        }
-
-        return session;
-      },
-      'Error updating terminal session',
-      { sessionId: id }
-    );
-  }
-
+  /**
+   * Delete a session. Unlike the base default this never throws: a failed
+   * delete answers false, which is what the closed-session sweep and the
+   * terminals route both expect.
+   */
   async delete(id: string): Promise<boolean> {
     return this.safeQuery(
-      async () => {
-        const deleted = await this._delete(id);
-
-        if (deleted) {
-        }
-
-        return deleted;
-      },
+      () => this._delete(id),
       'Error deleting terminal session',
       { sessionId: id },
       false
@@ -300,31 +257,6 @@ export class TerminalSessionsRepository extends AbstractBaseRepository<TerminalS
       },
       'Error reading terminal sessions for the transcript sweep',
       {}
-    );
-  }
-
-  /**
-   * Delete all sessions for a chat (cascade cleanup)
-   */
-  async deleteByChatId(chatId: string): Promise<number> {
-    return this.safeQuery(
-      async () => {
-        const sessions = await this.findByChatId(chatId);
-        let count = 0;
-
-        for (const session of sessions) {
-          const deleted = await this.delete(session.id);
-          if (deleted) count++;
-        }
-
-        if (count > 0) {
-        }
-
-        return count;
-      },
-      'Error deleting sessions by chat ID',
-      { chatId },
-      0
     );
   }
 }

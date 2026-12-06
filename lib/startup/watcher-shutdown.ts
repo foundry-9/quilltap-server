@@ -1,52 +1,49 @@
 /**
- * Stop both filesystem watchers when the process is told to stop.
+ * Stop both filesystem watchers when the process stops.
  *
- * Registered beside the watchers' start calls in `instrumentation.ts`. The
- * handler is *prepended* to SIGTERM / SIGINT so it runs before the database
- * shutdown handlers (`setupSQLiteShutdownHandlers`) close the connections: a
- * debounce timer firing after that would reach for a closed database. Both
- * stops close their watches and clear their timers synchronously; the `files/`
- * watcher's deferred deletes are left to the next startup reconciliation,
- * which removes a record whose file is gone, rather than written against a
- * connection that is closing.
+ * Registered beside the watchers' start calls in `instrumentation.ts`, as a
+ * shutdown drain of the process lifecycle (`lib/process-lifecycle.ts`). Every
+ * drain starts synchronously at the stop signal, so the mount watchers close
+ * and their timers clear at once, and the teardown that closes the databases
+ * waits for the drain: a debounce timer firing after that would reach for a
+ * closed database. The `files/` watcher's deferred deletes are left to the
+ * next startup reconciliation, which removes a record whose file is gone,
+ * rather than written against a connection that is closing.
+ *
+ * The ways out that skip the drain (a fatal error, a lost lock) tear down and
+ * exit in one synchronous step, so no watcher timer runs after the close.
  *
  * @module startup/watcher-shutdown
  */
 
 import { logger } from '@/lib/logger';
+import { registerShutdownDrain } from '@/lib/process-lifecycle';
 import { stopWatcher } from '@/lib/file-storage/watcher';
 import { stopMountWatchers } from '@/lib/mount-index/watcher';
 
-declare global {
-  var __quilltapWatcherShutdownHandlersRegistered: boolean | undefined;
+/** The drain's name; registering again under it (a hot reload) replaces it. */
+export const WATCHER_SHUTDOWN_DRAIN = 'filesystem watchers';
+
+async function stopFilesystemWatchers(): Promise<void> {
+  logger.debug('Stopping filesystem watchers for shutdown', { context: 'watcher-shutdown' });
+  try {
+    stopMountWatchers();
+  } catch (err) {
+    logger.warn('Error stopping mount watchers at shutdown', {
+      context: 'watcher-shutdown',
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+  try {
+    await stopWatcher({ flushPendingDeletes: false });
+  } catch (err) {
+    logger.warn('Error stopping the files watcher at shutdown', {
+      context: 'watcher-shutdown',
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
 }
 
-export function registerWatcherShutdownHandlers(): void {
-  // Hot reload re-runs instrumentation; one pair of listeners is enough.
-  if (globalThis.__quilltapWatcherShutdownHandlersRegistered) return;
-  globalThis.__quilltapWatcherShutdownHandlersRegistered = true;
-
-  const handleShutdown = (signal: string): void => {
-    logger.debug('Stopping filesystem watchers for shutdown', {
-      context: 'watcher-shutdown',
-      signal,
-    });
-    try {
-      stopMountWatchers();
-    } catch (err) {
-      logger.warn('Error stopping mount watchers at shutdown', {
-        context: 'watcher-shutdown',
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
-    stopWatcher({ flushPendingDeletes: false }).catch((err) => {
-      logger.warn('Error stopping the files watcher at shutdown', {
-        context: 'watcher-shutdown',
-        error: err instanceof Error ? err.message : String(err),
-      });
-    });
-  };
-
-  process.prependListener('SIGTERM', () => handleShutdown('SIGTERM'));
-  process.prependListener('SIGINT', () => handleShutdown('SIGINT'));
+export function registerWatcherShutdownDrain(): void {
+  registerShutdownDrain(WATCHER_SHUTDOWN_DRAIN, stopFilesystemWatchers);
 }

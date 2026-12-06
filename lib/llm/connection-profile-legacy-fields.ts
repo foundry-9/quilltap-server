@@ -22,7 +22,7 @@
  *   profiles, where 4.6+ rejects an assistant tail outright and every
  *   multi-character turn then fails. Seeded here as an explicit `null` — the
  *   documented "never chosen" state — so `profileUsesNamePrefill()` resolves
- *   the provider default instead of a table default nobody picked.
+ *   the default (off since 4.16) instead of a table default nobody picked.
  *
  * The 4.10 fallback-chain columns — **`fallbackProfileId`** and
  * **`allowTierFallback`** — are named here too, but for a different reason.
@@ -53,7 +53,7 @@ import { DEFAULT_MAX_IMAGES_PER_REQUEST, DEFAULT_TOOL_RESULT_VERBATIM_TURNS } fr
  * Matched case-insensitively. `ProviderEnum` is `z.string().min(1)` — a
  * plugin-supplied id, not a closed enum — so nothing guarantees the stored
  * casing, least of all in an archive old enough to be missing the column.
- * `defaultMultiCharacterPrefill()` normalises for the same reason.
+ * `refusesAssistantPrefill()` normalises for the same reason.
  */
 const LEGACY_IMAGE_CAPABLE_PROVIDERS = new Set(['OPENAI', 'ANTHROPIC', 'GOOGLE', 'GROK']);
 

@@ -2,8 +2,8 @@
   "$schema": "../../../public/schemas/plugin-manifest.schema.json",
   "name": "qtap-plugin-nanogpt",
   "title": "NanoGPT",
-  "description": "NanoGPT pay-as-you-go gateway to hundreds of chat, image, and embedding models",
-  "version": "1.2.24",
+  "description": "NanoGPT pay-as-you-go gateway to hundreds of chat, image, and embedding models, with web search",
+  "version": "1.2.31",
   "author": {
     "name": "Foundry-9 LLC",
     "email": "charles.sebold@foundry-9.com",
@@ -17,7 +17,8 @@
   "capabilities": [
     "LLM_PROVIDER",
     "IMAGE_PROVIDER",
-    "EMBEDDING_PROVIDER"
+    "EMBEDDING_PROVIDER",
+    "MODERATION_PROVIDER"
   ],
   "category": "PROVIDER",
   "main": "index.js",
@@ -52,7 +53,7 @@
       "chat": true,
       "imageGeneration": true,
       "embeddings": true,
-      "webSearch": false
+      "webSearch": true
     },
     "attachmentSupport": {
       "supported": true,
@@ -67,7 +68,8 @@
   },
   "permissions": {
     "network": [
-      "nano-gpt.com"
+      "nano-gpt.com",
+      "api.nano-gpt.com"
     ],
     "userData": false,
     "database": false

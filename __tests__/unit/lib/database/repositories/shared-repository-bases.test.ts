@@ -36,30 +36,32 @@ function stub<T extends object>(repo: T, names: string[]): Stubbed {
   return mocks
 }
 
-const PRIMITIVES = ['findOneByFilter', 'findByFilter', '_create', '_update', '_delete', 'updateMany', 'deleteMany']
+const PRIMITIVES = ['findOneByFilter', 'findOneByFilterOrThrow', 'findByFilter', '_create', '_update', '_delete', 'updateMany', 'deleteMany']
 
 describe('DefaultableProfileRepository', () => {
   beforeEach(() => jest.clearAllMocks())
 
+  // The finder each binding reads through: image profiles rethrow a failed
+  // read, so they read strictly; embedding profiles answer null (#413).
   describe.each([
-    ['image profile', () => new ImageProfilesRepository()],
-    ['embedding profile', () => new EmbeddingProfilesRepository()],
-  ] as const)('%s binding', (noun, make) => {
+    ['image profile', () => new ImageProfilesRepository(), 'findOneByFilterOrThrow'],
+    ['embedding profile', () => new EmbeddingProfilesRepository(), 'findOneByFilter'],
+  ] as const)('%s binding', (noun, make, finder) => {
     it('finds by name and by default with the user in the filter', async () => {
       const repo = make()
       const db = stub(repo, PRIMITIVES)
-      db.findOneByFilter.mockResolvedValue({ id: 'p1' })
+      db[finder].mockResolvedValue({ id: 'p1' })
 
       expect(await repo.findByName('u1', 'Mine')).toEqual({ id: 'p1' })
-      expect(db.findOneByFilter).toHaveBeenLastCalledWith({ userId: 'u1', name: 'Mine' })
+      expect(db[finder]).toHaveBeenLastCalledWith({ userId: 'u1', name: 'Mine' })
 
       expect(await repo.findDefault('u1')).toEqual({ id: 'p1' })
-      expect(db.findOneByFilter).toHaveBeenLastCalledWith({ userId: 'u1', isDefault: true })
+      expect(db[finder]).toHaveBeenLastCalledWith({ userId: 'u1', isDefault: true })
     })
 
     it('answers null when nothing matches', async () => {
       const repo = make()
-      stub(repo, PRIMITIVES).findOneByFilter.mockResolvedValue(undefined)
+      stub(repo, PRIMITIVES)[finder].mockResolvedValue(undefined)
       expect(await repo.findByName('u1', 'Nobody')).toBeNull()
       expect(await repo.findDefault('u1')).toBeNull()
     })
@@ -72,15 +74,26 @@ describe('DefaultableProfileRepository', () => {
       expect(db.updateMany).toHaveBeenCalledWith({ userId: 'u1', isDefault: true }, { isDefault: false })
     })
 
-    it('passes a patch to _update whole and names the kind in its log line', async () => {
+    it('passes a patch to _update whole, through the base update', async () => {
       const repo = make()
       const db = stub(repo, PRIMITIVES)
       db._update.mockResolvedValue({ id: 'p1' })
       const patch = { id: 'other', createdAt: 'then', name: 'Renamed' }
       expect(await repo.update('p1', patch)).toEqual({ id: 'p1' })
       expect(db._update).toHaveBeenCalledWith('p1', patch)
-      const capital = noun.charAt(0).toUpperCase() + noun.slice(1)
-      expect(logger.info).toHaveBeenCalledWith(`${capital} updated successfully`, { profileId: 'p1' })
+      // No wrapper of its own any more, so no second log line for the kind:
+      // the base notes the update once, at debug.
+      expect(logger.info).not.toHaveBeenCalled()
+      expect(logger.debug).toHaveBeenCalledWith('Entity updated', { collection: noun.replace(' ', '_') + 's', id: 'p1' })
+    })
+
+    it('creates through the base create', async () => {
+      const repo = make()
+      const db = stub(repo, PRIMITIVES)
+      db._create.mockResolvedValue({ id: 'p2' })
+      const data = { userId: 'u1', name: 'New', provider: 'OPENAI', isDefault: false, tags: [] }
+      expect(await repo.create(data as never, { id: 'p2' })).toEqual({ id: 'p2' })
+      expect(db._create).toHaveBeenCalledWith(data, { id: 'p2' })
     })
 
     it('reports a delete that removed nothing without a success line', async () => {
@@ -93,7 +106,7 @@ describe('DefaultableProfileRepository', () => {
 
   it('image profile finders rethrow a failed read', async () => {
     const repo = new ImageProfilesRepository()
-    stub(repo, PRIMITIVES).findOneByFilter.mockRejectedValue(new Error('disk'))
+    stub(repo, PRIMITIVES).findOneByFilterOrThrow.mockRejectedValue(new Error('disk'))
     await expect(repo.findByName('u1', 'Mine')).rejects.toThrow()
     await expect(repo.findDefault('u1')).rejects.toThrow()
   })
@@ -161,17 +174,14 @@ describe('OwnerDocMountLinksRepository', () => {
     })
   })
 
-  it('a group\'s links are deleted by group and by store, with 0 on a failed write', async () => {
+  it('a group\'s links are deleted by group, with 0 on a failed write', async () => {
     const repo = new GroupDocMountLinksRepository()
     const db = stub(repo, PRIMITIVES)
-    db.deleteMany.mockResolvedValueOnce(3).mockResolvedValueOnce(2)
+    db.deleteMany.mockResolvedValueOnce(3)
     expect(await repo.deleteByGroupId('g1')).toBe(3)
     expect(db.deleteMany).toHaveBeenLastCalledWith({ groupId: 'g1' })
-    expect(await repo.deleteByMountPointId('m1')).toBe(2)
-    expect(db.deleteMany).toHaveBeenLastCalledWith({ mountPointId: 'm1' })
 
     db.deleteMany.mockRejectedValue(new Error('degraded'))
     expect(await repo.deleteByGroupId('g1')).toBe(0)
-    expect(await repo.deleteByMountPointId('m1')).toBe(0)
   })
 })

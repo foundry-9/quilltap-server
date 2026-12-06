@@ -32,8 +32,12 @@ lib/startup/
 
 lib/database/backends/sqlite/
 ├── client.ts                 # Main DB connection
-├── llm-logs-client.ts        # LLM logs DB connection
-├── mount-index-client.ts     # Mount-index DB connection
+├── sibling-client.ts         # createSiblingClient(): opens the mount-index and LLM logs connections
+├── sibling-database.ts       # The two sibling databases' specs and handle/degraded state
+├── llm-logs-client.ts        # LLM logs DB connection (instance of sibling-client)
+├── mount-index-client.ts     # Mount-index DB connection (instance of sibling-client)
+├── prepare-connection.ts     # prepareConnection(): key, SQL functions, verify probe for sibling and read-only connections
+├── readonly-query-client.ts  # Read-only connections for run_sql
 ├── child-client.ts           # The job child's readonly connection
 └── sqlcipher-key.ts          # applySqlcipherKey() — the one place the pepper becomes a key pragma
 
@@ -62,7 +66,7 @@ The pepper flows from the `.dbkey` file to the database connection:
 
 A raw key (`x'...'`, 64 hex digits) is used as the 256-bit ChaCha20 key directly: SQLite3 Multiple Ciphers skips its own PBKDF2-SHA256 pass (the `kdf_iter` it would otherwise run), since the pepper is already 32 random bytes. The per-database 16-byte salt is still generated and stored in the file header. The key is set as the very first pragma, before any other pragma or query touches the file. No `PRAGMA cipher` is issued, so the driver's default (`chacha20`, `legacy = 0`) applies.
 
-Every connection — main, LLM logs, mount index, the job child's readonly connection, and ad-hoc maintenance connections — keys itself through `applySqlcipherKey()` in `lib/database/backends/sqlite/sqlcipher-key.ts`:
+Every connection — main, LLM logs, mount index, the job child's readonly connection, and ad-hoc maintenance connections — keys itself through `applySqlcipherKey()` in `lib/database/backends/sqlite/sqlcipher-key.ts`. The mount index and LLM logs connections (`sibling-client.ts`) and the read-only `run_sql` connections (`readonly-query-client.ts`) reach it through `prepareConnection()` (`prepare-connection.ts`), which then reads page 1 so a wrong key fails at open; `client.ts` and `child-client.ts` call it directly:
 
 ```typescript
 export function applySqlcipherKey(db: DatabaseType): boolean {
@@ -171,6 +175,8 @@ Implemented in `lib/startup/db-encryption-converter.ts`.
 7. **Verify**: Reopen with key and run `SELECT count(*) FROM sqlite_master`
 8. **Replace**: Remove original WAL/SHM files, rename working copy over original
 
+The `.pre-sqlcipher.bak` copy outlives the start that made it. At each later start, Phase -0.5b first calls `sweepPreEncryptionBackup` for each of the three databases, which deletes the copy only when the database file is encrypted and opens with the key (a database converted by the running process keeps its copy until the next start).
+
 ### Error Recovery
 
 On failure at any step:
@@ -222,7 +228,11 @@ After `?action=setup` generates a pepper and writes the `.dbkey` file:
 After `?action=unlock` successfully decrypts the pepper:
 
 1. `startupState.setPepperState('resolved')` exits locked mode
-2. If the server phase was `locked`, `register()` from `instrumentation.ts` is re-invoked via `setImmediate()` to run deferred startup phases (migrations, seeding, plugins)
+2. `resumeDatabase()` reopens the databases if a lock had suspended them, and the job processor is started again
+3. If the server phase was `locked` and there was no suspended database to reopen (the start stopped at the passphrase prompt), `register()` from `instrumentation.ts` is re-invoked via `setImmediate()` to run deferred startup phases (migrations, seeding, plugins)
+4. If the phase was `locked` and a suspended database was reopened (an auto-lock), start-up has already run: the phase goes back to `complete` and `register()` is not called again
+
+A locked instance keeps its instance lock (`data/quilltap.lock`) and the lock's heartbeat. The process is still running, so no other Quilltap may claim the data directory while it waits for the passphrase.
 
 ## Settings UI
 

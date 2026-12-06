@@ -6,7 +6,7 @@ url: /salon/:id
 
 > **[Open this page in Quilltap](/salon)**
 
-Four tools let a character work with pictures in a chat: `describe_image` reads what a picture shows, `keep_image` files a picture in the character's photo album, `list_images` searches the album, and `attach_image` shows a kept picture to the chat again. (A tool is an action a model can ask Quilltap to run for it. You do not call these yourself.)
+Four tools let a character work with pictures in a chat: `describe_image` reads what a picture shows, `keep_image` files a picture in the character's photo album, `list_images` searches the album, and `show_image` shows a kept picture to everyone in the chat. (`show_image` was called `attach_image` before version 4.16; it does the same thing.) (A tool is an action a model can ask Quilltap to run for it. You do not call these yourself.)
 
 By default, a picture a character generates is temporary. Quilltap tidies up superseded generated pictures in chats that have been idle for a while (30 days by default; see [Data Retention](data-retention.md)). A character who wants to keep a picture, find it later, or bring it up again in conversation uses the album.
 
@@ -19,7 +19,7 @@ Only one of the four lets a character know what a picture contains:
 | `describe_image` | Returns a written description of any picture | Yes, this is the only one |
 | `keep_image` | Files a picture in the character's album | No |
 | `list_images` | Searches or lists the album | No, it lists captions and prompts |
-| `attach_image` | Shows a kept picture to everyone in the chat | No |
+| `show_image` | Shows a kept picture to everyone in the chat | No |
 
 A character who wants to know what a picture shows should use `describe_image` and nothing else.
 
@@ -69,13 +69,15 @@ Lists pictures in the character's album.
 - `saved_by` limits results to pictures saved by one character, by name or ID.
 - `limit` and `offset` page through results. The default is 20 per page, and the most you can ask for is 100.
 
-A character normally sees only their own album. If **Shared Vaults** is on for the chat and the other characters have **System transparency** turned on, those characters' albums are visible too. See [Shared Character Vaults](shared-character-vaults.md).
+A character normally sees only their own album. If **Shared Vaults** is on for the chat and this character has **System transparency** turned on, the other characters' albums are listed too. This is the same rule the document tools follow: it is the reading character's setting that counts, not the other characters'. See [Shared Character Vaults](shared-character-vaults.md).
 
-## attach_image
+## show_image
 
 Shows a picture the character has already kept, attached to their next reply. Pass the album ID from `list_images` or `keep_image`, or the original picture ID.
 
-This does not let the character see the picture. It shows it to the room. A character can attach only pictures in their own album. To show another character's kept picture, they must first keep their own copy.
+This does not let the character see the picture, and it does not save one. It shows it to the room. A character can show only pictures in their own album. To show a picture that is not there yet, including another character's kept picture, they must first keep their own copy with `keep_image`.
+
+A chat or project that had `attach_image` switched off keeps `show_image` switched off.
 
 ## Where the IDs come from
 
@@ -105,7 +107,7 @@ No stored description or prompt exists and the image description profile could n
 **keep_image says the picture is already kept.**
 Delete the old copy with `doc_delete_file` and keep it again with the new caption.
 
-**attach_image says there is no kept picture for that ID.**
+**show_image says there is no kept picture for that ID.**
 The picture is not in this character's album. Call `keep_image` first. If the character only wants to know what it shows, use `describe_image`.
 
 **list_images does not find a picture I know is there.**

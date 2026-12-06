@@ -165,8 +165,22 @@ export async function notifyWardrobeChanged(
   repos: RepositoryContainer,
   context: OutfitChangeContext,
   sourceContext: string,
+  opts: { announce?: 'change' | 'none' } = {},
 ): Promise<void> {
   await refreshAvatarForOutfit(repos, context, sourceContext);
+  if (opts.announce === 'none') {
+    // The history is settled either way; only Aurora's line is withheld — a
+    // disguise's arrival is described by the newcomer's opening-outfit line,
+    // and a change nobody announced is not hers to announce.
+    const intent: WardrobeHistoryIntent = context.historyIntent ?? { kind: 'append', provenance: context.provenance };
+    await settleHistory(repos, context.chatId, context.characterId, intent, sourceContext);
+    logger.debug('Outfit change settled without an announcement', {
+      context: sourceContext,
+      chatId: context.chatId,
+      characterId: context.characterId,
+    });
+    return;
+  }
   await recordPendingWardrobeAnnouncement(repos, context, sourceContext);
 }
 

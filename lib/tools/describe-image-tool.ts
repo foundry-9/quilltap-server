@@ -3,10 +3,10 @@
  * in this picture?" verb.
  *
  * Before this existed, a character's entire image vocabulary was custodial:
- * `keep_image` (file it away), `attach_image` (show it to the room again) and
+ * `keep_image` (file it away), `show_image` (show it to the room again) and
  * `list_images` (what have I filed?). None of them answers the question a
  * character actually has when a picture lands in the chat, so models reached
- * for `attach_image` — the only one whose name sounds like engagement — and
+ * for `show_image` — the only one whose name sounds like engagement — and
  * got told to file the image first, which is filing advice in answer to a
  * looking question (bug 92).
  *
@@ -43,7 +43,7 @@ export const describeImageToolDefinition = {
   function: {
     name: 'describe_image',
     description:
-      "Look at an image and get a detailed description of what it contains. Use this whenever you need to know what is IN a picture — one the user just uploaded, one you generated, or one in an album. This is the only tool that tells you what an image depicts; keep_image and attach_image are filing and display, and neither shows you anything. Most images are already described, so this is usually instant; otherwise it runs a vision model. If the image was attached to a recent message and you can already see it, you don't need this — use it when you can't, or when you want the detail.",
+      "Look at an image and get a detailed description of what it contains. Use this whenever you need to know what is IN a picture — one the user just uploaded, one you generated, or one in an album. This is the only tool that tells you what an image depicts; keep_image and show_image are filing and display, and neither shows you anything. Most images are already described, so this is usually instant; otherwise it runs a vision model. If the image was attached to a recent message and you can already see it, you don't need this — use it when you can't, or when you want the detail.",
     parameters: zodToOpenAISchema(describeImageToolInputSchema),
   },
 };

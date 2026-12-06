@@ -13,6 +13,7 @@
  */
 
 import { useCallback, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query/keys'
 import { useImageProfilesQuery } from '@/lib/hooks/use-profiles'
 import { fetchJson } from '@/lib/fetch-helpers'
@@ -52,6 +53,7 @@ export function AvatarGenerationPane({
   const selectedProfileId =
     pickedProfileId ?? (imageProfiles.find((p) => p.isDefault) ?? imageProfiles[0])?.id ?? null
 
+  const queryClient = useQueryClient()
   const [generating, setGenerating] = useState(false)
   const [preview, setPreview] = useState<{ url: string; filename: string } | null>(null)
 
@@ -86,12 +88,16 @@ export function AvatarGenerationPane({
             url: result.data.url,
             filename: `${characterName.replace(/[^a-zA-Z0-9]/g, '_') || 'avatar'}_preview.webp`,
           })
+          // The preview is now in the album and among the rolls (#465):
+          // refresh the header's photo count and both galleries.
+          void queryClient.invalidateQueries({ queryKey: queryKeys.characters.photos(characterId) })
+          void queryClient.invalidateQueries({ queryKey: queryKeys.characters.avatarRolls(characterId) })
         }
       }
     } finally {
       setGenerating(false)
     }
-  }, [characterId, characterName, chatId, slots, selectedProfileId])
+  }, [characterId, characterName, chatId, slots, selectedProfileId, queryClient])
 
   const handleDownload = useCallback(async () => {
     if (!preview) return

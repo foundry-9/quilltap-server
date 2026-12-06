@@ -69,6 +69,8 @@ Each bid claims a tier, which limits what the character can do if you choose it.
 
 Quilltap checks the character's claim against the tools it names. If a character claims Lookup but names a tool that writes, the card is raised to Act and says "Asked for Lookup, named an Act tool." A character you choose may use any tool at or below its tier, not only the ones it named. Using a tool above its tier is refused, and the character is told why and carries on.
 
+Two tools delete in only one of their uses: State Manager when it deletes a saved value, and the curl tool when it sends a DELETE request. Naming one of them does not make a bid a Destroy bid. A character under an Act bid can read and set state and send other requests, and the deleting use is refused unless the bid was Destroy.
+
 A Destroy bid must be chosen on its own. **Select all** never includes it, and ticking one clears your other ticks. The card warns: "This bid means to delete something, and cannot be undone. It goes ahead alone."
 
 ## What a chosen character is told

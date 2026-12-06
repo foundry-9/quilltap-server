@@ -16,7 +16,7 @@
  */
 
 import { getRepositories } from '@/lib/repositories/factory'
-import { formatMemoryAge } from '@/lib/memory/time'
+import { formatMemoryAge, memoryEventStamp } from '@/lib/memory/time'
 import { summarizeMemoryRecap, type UncensoredFallbackOptions } from '@/lib/memory/cheap-llm-tasks'
 import {
   searchVaultConversationSummaries,
@@ -232,7 +232,17 @@ export interface MemoryRecapRequest {
   embeddingProfileId?: string | null
   /** Rows another pool already delivers (the frozen archive); the narrative is built without them. */
   excludeIds?: ReadonlySet<string>
+  /**
+   * The rows behind `excludeIds` — the archive the character already reads in
+   * their own words. The narrative is not built from them, but the summariser
+   * sees them as settled facts to check against, so a stale row the archive
+   * contradicts ("Tobias does not know yet") never reaches the narrative as true.
+   */
+  settled?: readonly Memory[]
 }
+
+/** Most settled facts sent to the summariser (the archive is budget-sized; this is a ceiling). */
+export const RECAP_SETTLED_MAX = 60
 
 /** The tier sizes the recap reads (the repository's defaults). */
 const RECAP_TIER_LIMITS = { high: 20, medium: 10, low: 5 } as const
@@ -242,7 +252,9 @@ const RECAP_TIER_LIMITS = { high: 20, medium: 10, low: 5 } as const
  *
  * Fetches recent memories across importance tiers, leaves out `excludeIds`
  * (reading that many more per tier so the tiers stay full), sends them to the
- * cheap LLM for a narrative, and returns it with the conversation lists. For
+ * cheap LLM for a narrative — with the `settled` archive rows alongside, as
+ * facts to check against rather than retell — and returns it with the
+ * conversation lists. For
  * dangerous chats or a refusal the uncensored understudy is used.
  */
 export async function generateMemoryRecap(req: MemoryRecapRequest): Promise<MemoryRecapResult> {
@@ -286,6 +298,7 @@ export async function generateMemoryRecap(req: MemoryRecapRequest): Promise<Memo
       medium: tiered.medium.length,
       low: tiered.low.length,
       total: totalCount,
+      settled: req.settled?.length ?? 0,
     })
 
     // Build the two conversation lists (recent + relevant) from vault summaries;
@@ -305,17 +318,22 @@ export async function generateMemoryRecap(req: MemoryRecapRequest): Promise<Memo
 
     if (totalCount > 0) {
       // Format memories with relative age labels for the summarization prompt
+      // Each line carries its age and its date and time, so the summariser can
+      // put two lines from the same day in order.
       const now = new Date()
-      const formatTier = (memories: Memory[]) =>
+      const formatTier = (memories: readonly Memory[]) =>
         memories.map(m => ({
           summary: m.summary,
           age: formatMemoryAge(m, now),
+          when: memoryEventStamp(m, { withTime: true }),
         }))
 
+      const settled = (req.settled ?? []).filter(m => m.summary?.trim()).slice(0, RECAP_SETTLED_MAX)
       const tieredWithAge = {
         high: formatTier(tiered.high),
         medium: formatTier(tiered.medium),
         low: formatTier(tiered.low),
+        settled: formatTier(settled),
       }
 
       // Send to cheap LLM for summarization (with uncensored fallback for dangerous content)

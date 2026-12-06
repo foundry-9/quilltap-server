@@ -200,3 +200,41 @@ it('409 locked for the backdrop on a Locked chat', async () => {
   expect(res.status).toBe(409)
   expect(mockRegenerateBackground).not.toHaveBeenCalled()
 })
+
+it('excludes every painter the refused backdrop\'s trail names, at the gate and in the job', async () => {
+  // An Unmoderated chat routed straight to the desk: the desk itself refused,
+  // so the retry must not be handed back to it.
+  const deskRefusal = {
+    type: 'message',
+    id: 'lantern-1',
+    role: 'ASSISTANT',
+    systemSender: 'lantern',
+    systemKind: 'background-refused',
+    content: 'The Lantern\'s usual painter would not take the scene.',
+    createdAt: '2026-09-25T12:00:00.000Z',
+    routeTrail: [
+      { profileId: 'desk-d', profileName: 'Desk D', provider: 'GROK', modelName: 'grok-img', via: 'concierge', outcome: 'refused', profileKind: 'image' },
+    ],
+  }
+  mockGate.mockResolvedValue({ ok: true, understudy: UNDERSTUDY as never })
+  const c = ctx([deskRefusal])
+
+  await handleRetryImageUncensored(request({ kind: 'background', refusalMessageId: 'lantern-1' }), 'chat-1', CHAT, c)
+
+  expect(mockGate).toHaveBeenCalledWith(expect.objectContaining({
+    excludeProfileIds: ['img-profile-1'],
+    trail: deskRefusal.routeTrail,
+  }))
+  expect(mockRegenerateBackground).toHaveBeenCalledWith('chat-1', CHAT, c, {
+    forceUncensored: true,
+    excludeImageProfileIds: ['desk-d'],
+  })
+})
+
+it('404 when the named backdrop refusal is not a Lantern refusal', async () => {
+  const res = await handleRetryImageUncensored(
+    request({ kind: 'background', refusalMessageId: 'tool-1' }), 'chat-1', CHAT, ctx(),
+  )
+  expect(res.status).toBe(404)
+  expect(mockRegenerateBackground).not.toHaveBeenCalled()
+})

@@ -44,7 +44,6 @@ function makeOps(): ChatMessagesOps {
     }),
     getCollection: jest.fn(async () => messagesCollection as never),
     getMessagesCollection: jest.fn(async () => messagesCollection as never),
-    isSQLiteBackend: () => true,
     generateId: () => '00000000-0000-4000-8000-000000000abc',
     getCurrentTimestamp: () => NOW,
   }
@@ -63,7 +62,7 @@ function msg(overrides: Record<string, unknown> = {}): ChatEvent {
   } as unknown as ChatEvent
 }
 
-/** The single metadata patch `addMessage`/`addMessages` wrote. */
+/** The single metadata patch `addMessage` wrote. */
 function lastPatch(): Partial<ChatMetadata> {
   expect(updates).toHaveLength(1)
   return updates[0]
@@ -102,27 +101,5 @@ describe('addMessage — lastMessageAt gate', () => {
     const ops = makeOps()
     await ops.addMessage(CHAT_ID, msg({ role: 'TOOL', content: '{"toolName":"doc_read"}' }))
     expect(lastPatch()).not.toHaveProperty('lastMessageAt')
-  })
-})
-
-describe('addMessages — lastMessageAt gate', () => {
-  it('bumps lastMessageAt when a batch carries any character-authored message', async () => {
-    const ops = makeOps()
-    await ops.addMessages(CHAT_ID, [
-      msg({ id: '00000000-0000-4000-8000-000000000001', systemSender: 'host' }),
-      msg({ id: '00000000-0000-4000-8000-000000000002', role: 'USER' }),
-    ])
-    expect(lastPatch().lastMessageAt).toBe(NOW)
-  })
-
-  it('does NOT bump lastMessageAt for a batch of Staff announcements alone', async () => {
-    const ops = makeOps()
-    await ops.addMessages(CHAT_ID, [
-      msg({ id: '00000000-0000-4000-8000-000000000001', systemSender: 'host' }),
-      msg({ id: '00000000-0000-4000-8000-000000000002', systemSender: 'commonplaceBook' }),
-    ])
-    const patch = lastPatch()
-    expect(patch).not.toHaveProperty('lastMessageAt')
-    expect(patch.updatedAt).toBe(NOW)
   })
 })

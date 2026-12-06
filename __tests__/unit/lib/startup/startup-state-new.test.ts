@@ -92,6 +92,8 @@ describe('Startup State - Version Guard Block and Instance Lock Conflict', () =>
 
   describe('setInstanceLockConflict / getInstanceLockConflict', () => {
     const testConflict: InstanceLockConflict = {
+      kind: 'held',
+      message: 'Another Quilltap instance (Docker container, PID 12345 on mycomputer.local) is already using this database.',
       pid: 12345,
       hostname: 'mycomputer.local',
       environment: 'docker',
@@ -120,6 +122,21 @@ describe('Startup State - Version Guard Block and Instance Lock Conflict', () =>
       expect(stats.error).toBe(
         'Database locked by another instance (PID 12345, docker)'
       );
+    });
+
+    // #410: an unreadable lock file has no holder; the PID is a placeholder 0.
+    it('should report the server\'s own account when there is no holder to name', () => {
+      startupState.setInstanceLockConflict({
+        ...testConflict,
+        kind: 'unreadable',
+        message: 'The instance lock file at /data/quilltap.lock could not be read (EACCES: permission denied)',
+        pid: 0,
+        hostname: 'unknown (lock file could not be read)',
+      });
+
+      const stats = startupState.getStats();
+      expect(stats.error).toBe('The instance lock file at /data/quilltap.lock could not be read (EACCES: permission denied)');
+      expect(stats.error).not.toContain('PID 0');
     });
 
     it('should be cleared by reset()', () => {
@@ -154,6 +171,8 @@ describe('Startup State - Version Guard Block and Instance Lock Conflict', () =>
         highestVersion: '2.6.0',
       });
       startupState.setInstanceLockConflict({
+        kind: 'held',
+        message: 'held',
         pid: 12345,
         hostname: 'test',
         environment: 'docker',

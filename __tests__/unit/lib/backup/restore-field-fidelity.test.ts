@@ -107,9 +107,11 @@ function makeBackupData(overrides: Record<string, unknown>) {
   return { ...base, ...overrides }
 }
 
-/** Every column added to chats/chat_messages/chat_settings/memories in 4.8. */
+/** Every column added to chats/chat_messages/chat_settings/memories in 4.8, plus later chat columns. */
 const NEW_CHAT_FIELDS = {
   answerConfirmationOverride: 'ON',
+  // 4.16: the chat's own web search provider (#433)
+  webSearchProviderName: 'BRAVE',
   commonplaceRecallHistory: { turns: [['mem-1']] },
   timelineMode: 'narrative',
   turnSkippingEnabled: true,
@@ -293,6 +295,9 @@ function primeArchive(data: Record<string, unknown>) {
   })
 }
 
+/** The timestamps the fixtures below were archived with. */
+const ARCHIVED_AT = { createdAt: '2026-07-01T00:00:00.000Z', updatedAt: '2026-07-01T00:00:00.000Z' }
+
 describe('restore field fidelity — 4.9 data-model additions', () => {
   beforeEach(() => {
     jest.clearAllMocks()
@@ -323,7 +328,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
 
     expect(connectionsCreate).toHaveBeenCalledTimes(1)
     expect(connectionsCreate.mock.calls[0][0]).toMatchObject(NEW_CONNECTION_PROFILE_FIELDS)
-    expect(connectionsCreate.mock.calls[0][1]).toEqual({ id: 'profile-1' })
+    expect(connectionsCreate.mock.calls[0][1]).toEqual({ id: 'profile-1', ...ARCHIVED_AT })
   })
 
   it('restores an archive older than multiCharacterPrefill as "never chosen", not as the table default', async () => {
@@ -569,7 +574,7 @@ describe('restore field fidelity — 4.9 data-model additions', () => {
     expect(imageProfilesCreate.mock.calls[0][0]).toMatchObject({
       parameters: NEW_IMAGE_PROFILE_PARAMETERS,
     })
-    expect(imageProfilesCreate.mock.calls[0][1]).toEqual({ id: 'image-profile-1' })
+    expect(imageProfilesCreate.mock.calls[0][1]).toEqual({ id: 'image-profile-1', ...ARCHIVED_AT })
   })
 
   it('carries the per-turn conversation-summaries recall knob through restore', async () => {
@@ -626,7 +631,7 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
     expect(chatsCreate).toHaveBeenCalledTimes(1)
     expect(chatsCreate.mock.calls[0][0]).toMatchObject(NEW_CHAT_FIELDS)
     // The chat id must survive so messages/memories keep pointing at it.
-    expect(chatsCreate.mock.calls[0][1]).toEqual({ id: 'chat-1' })
+    expect(chatsCreate.mock.calls[0][1]).toEqual({ id: 'chat-1', ...ARCHIVED_AT })
     // The bundled cursors leave the chat row and land in their own table.
     expect(chatsCreate.mock.calls[0][0]).not.toHaveProperty('otherExtractionWatermarkMessageId')
     expect(chatsCreate.mock.calls[0][0]).not.toHaveProperty('episodeExtractionWatermarkMessageId')
@@ -665,6 +670,38 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
 
     expect(getLastPlayedMessageAt).toHaveBeenCalledWith('chat-1')
     expect(chatsUpdate).toHaveBeenCalledWith('chat-1', { lastMessageAt: '2026-05-05T00:00:00.000Z' })
+  })
+
+  it('keeps the archived createdAt / updatedAt of chats and memories instead of the restore time (#454)', async () => {
+    const { chatsCreate, chatsUpdate, memoriesCreate } = buildRepoMocks()
+    const chatTimes = { createdAt: '2026-03-01T08:00:00.000Z', updatedAt: '2026-03-09T21:30:00.000Z' }
+    const memoryTimes = { createdAt: '2026-03-02T03:11:47.000Z', updatedAt: '2026-03-04T12:00:00.000Z' }
+    primeArchive(
+      makeBackupData({
+        chats: [
+          {
+            id: 'chat-1',
+            userId: 'old-user',
+            title: 'An old conversation',
+            ...chatTimes,
+            participants: [],
+            tags: [],
+            messages: [{ id: 'msg-1', type: 'message', role: 'assistant', content: 'hello' }],
+          },
+        ],
+        memories: [
+          { id: 'mem-1', characterId: 'char-1', content: 'Old.', ...memoryTimes, tags: [], keywords: [], relatedMemoryIds: [] },
+        ],
+      })
+    )
+
+    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+
+    expect(chatsCreate.mock.calls[0][1]).toEqual({ id: 'chat-1', ...chatTimes })
+    // `addMessage` stamps updatedAt with the wall clock; the follow-up write
+    // puts the archived value back.
+    expect(chatsUpdate).toHaveBeenCalledWith('chat-1', expect.objectContaining({ updatedAt: chatTimes.updatedAt }))
+    expect(memoriesCreate.mock.calls[0][1]).toEqual({ id: 'mem-1', ...memoryTimes })
   })
 
   it('carries every new memories column through restore', async () => {
@@ -749,8 +786,8 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
     expect(memoriesCreate).toHaveBeenCalledTimes(2)
     // Each memory must be re-inserted under its backed-up id; otherwise the
     // relatedMemoryIds above dangle and the memory graph is lost on restore.
-    expect(memoriesCreate.mock.calls[0][1]).toEqual({ id: 'mem-1' })
-    expect(memoriesCreate.mock.calls[1][1]).toEqual({ id: 'mem-2' })
+    expect(memoriesCreate.mock.calls[0][1]).toEqual({ id: 'mem-1', ...ARCHIVED_AT })
+    expect(memoriesCreate.mock.calls[1][1]).toEqual({ id: 'mem-2', ...ARCHIVED_AT })
   })
 
   it('restores a CONSOLIDATED digest and its cold members under their own ids, links intact', async () => {
@@ -777,7 +814,7 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
     expect(memoriesCreate).toHaveBeenCalledTimes(2)
     expect(memoriesCreate.mock.calls[0][0]).toMatchObject({ source: 'CONSOLIDATED', consolidatedFrom: ['mem-a'] })
     expect(memoriesCreate.mock.calls[1][0]).toMatchObject({ tier: 'cold', supersededById: 'mem-digest' })
-    expect(memoriesCreate.mock.calls[1][1]).toEqual({ id: 'mem-a' })
+    expect(memoriesCreate.mock.calls[1][1]).toEqual({ id: 'mem-a', ...ARCHIVED_AT })
   })
 
   it('restores a pre-tier backup memory without inventing tier fields (repository defaults to hot)', async () => {
@@ -1504,5 +1541,100 @@ describe('restore field fidelity — 4.15 data-model additions', () => {
 
     expect(chatSettingsCreate).toHaveBeenCalledTimes(1)
     expect(chatSettingsCreate.mock.calls[0][0]).toMatchObject(newSettingsFields)
+  })
+})
+
+describe('restore field fidelity — 4.16 data-model additions', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  const PARKED_SEAT_ID = '00000000-0000-4000-8000-0000000000a1'
+  const PLAIN_SEAT_ID = '00000000-0000-4000-8000-0000000000a2'
+  const ARCHIVED_CHAR_ID = '00000000-0000-4000-8000-0000000000c1'
+  const PRESENT_CHAR_ID = '00000000-0000-4000-8000-0000000000c2'
+
+  /**
+   * A chat whose character was archived: the archive parked a silent seat at
+   * 'absent' and recorded what it held in `archivedFromStatus`, inside the
+   * chats.participants JSON. Lost on restore, a later rehydrate would leave
+   * the seat absent instead of giving it back its silence.
+   */
+  function parkedSeatArchive() {
+    primeArchive(
+      makeBackupData({
+        chats: [
+          {
+            id: 'chat-parked',
+            userId: 'old-user',
+            title: 'A Conversation Put Away',
+            tags: [],
+            messages: [],
+            participants: [
+              {
+                id: PARKED_SEAT_ID,
+                type: 'CHARACTER',
+                characterId: ARCHIVED_CHAR_ID,
+                controlledBy: 'llm',
+                status: 'absent',
+                archivedFromStatus: 'silent',
+                displayOrder: 0,
+                isActive: true,
+                hasHistoryAccess: false,
+                createdAt: '2026-12-01T00:00:00.000Z',
+                updatedAt: '2026-12-01T00:00:00.000Z',
+              },
+              {
+                id: PLAIN_SEAT_ID,
+                type: 'CHARACTER',
+                characterId: PRESENT_CHAR_ID,
+                controlledBy: 'llm',
+                status: 'active',
+                displayOrder: 1,
+                isActive: true,
+                hasHistoryAccess: false,
+                createdAt: '2026-12-01T00:00:00.000Z',
+                updatedAt: '2026-12-01T00:00:00.000Z',
+              },
+            ],
+          },
+        ],
+      })
+    )
+  }
+
+  it("carries a parked seat's archivedFromStatus through restore", async () => {
+    const { chatsCreate } = buildRepoMocks()
+    parkedSeatArchive()
+
+    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+
+    expect(chatsCreate).toHaveBeenCalledTimes(1)
+    const participants = chatsCreate.mock.calls[0][0].participants as Array<Record<string, unknown>>
+    expect(participants).toHaveLength(2)
+    const parked = participants.find((p) => p.characterId === ARCHIVED_CHAR_ID)!
+    expect(parked.status).toBe('absent')
+    expect(parked.archivedFromStatus).toBe('silent')
+    // A seat that was never parked does not gain the field.
+    const plain = participants.find((p) => p.characterId === PRESENT_CHAR_ID)!
+    expect(plain).not.toHaveProperty('archivedFromStatus')
+  })
+
+  it('keeps archivedFromStatus when the restored participants are parsed for the chats row', async () => {
+    const { chatsCreate } = buildRepoMocks()
+    parkedSeatArchive()
+
+    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+
+    // The repository parses the payload with the chat schema before writing
+    // the participants JSON; a field the schema did not declare would be
+    // stripped there.
+    const stored = ChatMetadataBaseSchema
+      .pick({ participants: true })
+      .parse({ participants: chatsCreate.mock.calls[0][0].participants })
+    const parked = stored.participants.find((p) => p.characterId === ARCHIVED_CHAR_ID)!
+    expect(parked.archivedFromStatus).toBe('silent')
+    const plain = stored.participants.find((p) => p.characterId === PRESENT_CHAR_ID)!
+    expect(plain.archivedFromStatus).toBeUndefined()
   })
 })

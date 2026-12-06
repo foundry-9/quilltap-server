@@ -33,16 +33,20 @@ export async function getApiKeyForConnectionProfile(
 
 /**
  * Resolve the decrypted API key for a cheap-LLM selection.
- * Returns '' for selections that target a local model (no key needed),
- * and null when the selection has no profile or the lookup fails.
+ *
+ * A local selection needs no key and resolves to '' when its profile holds
+ * none — but local is not the same as keyless: a llama-server may sit behind
+ * `--api-key`, so a key the profile does hold is still looked up and sent.
+ * A hosted selection resolves to null when it has no profile or the lookup
+ * fails.
  */
 export async function getApiKeyForCheapLLMSelection(
   selection: CheapLLMSelection,
   userId: string,
 ): Promise<string | null> {
-  if (selection.isLocal) return ''
-  if (!selection.connectionProfileId) return null
-  return getApiKeyForConnectionProfile(selection.connectionProfileId, userId)
+  const missing = selection.isLocal ? '' : null
+  if (!selection.connectionProfileId) return missing
+  return (await getApiKeyForConnectionProfile(selection.connectionProfileId, userId)) ?? missing
 }
 
 /**

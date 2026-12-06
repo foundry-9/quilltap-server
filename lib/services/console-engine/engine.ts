@@ -29,7 +29,6 @@ import { describeProfileApiKeyFailure, resolveConnectionProfileApiKey } from '@/
 import type { ChatMetadata, ConnectionProfile, MessageEvent } from '@/lib/schemas/types'
 import type { ToolExecutionContext } from '@/lib/chat/tool-executor'
 import {
-  streamMessage,
   encodeContentChunk,
   encodeReasoningChunk,
   encodeDoneEvent,
@@ -37,37 +36,22 @@ import {
   safeEnqueue,
   safeClose,
 } from '@/lib/services/chat-message/streaming.service'
-import {
-  processToolCalls,
-  saveToolMessages,
-  detectToolCallsInResponse,
-} from '@/lib/services/chat-message/tool-execution.service'
-import {
-  buildAssistantToolCallMessage,
-  buildToolResultMessages,
-  type ThreadedMessage,
-} from '@/lib/services/chat-message/tool-call-threading'
+import { saveToolMessages } from '@/lib/services/chat-message/tool-execution.service'
+import type { ThreadedMessage } from '@/lib/services/chat-message/tool-call-threading'
 import { buildConversationMessages } from '@/lib/services/chat-message/context-builder.service'
 import {
-  buildNativeToolSystemInstructions,
-  checkShouldUseTextBlockTools,
-  buildTextBlockSystemInstructions,
-  parseTextBlocksFromResponse,
-  stripTextBlockMarkersFromResponse,
-} from '@/lib/services/chat-message/pseudo-tool.service'
-import { hasTextBlockMarkers } from '@/lib/tools'
-import {
-  buildAgentModeInstructions,
-  buildForceFinalMessage,
-  extractSubmitFinalResponseFromText,
-} from '@/lib/services/chat-message/agent-mode-resolver.service'
+  appendAgentModeInstructions,
+  buildLoopToolModeInstructions,
+  resolveLoopUsesTextBlockTools,
+  runToolLoopCore,
+} from '@/lib/services/agent-loop/tool-loop-core'
 import { triggerContextSummaryCheck } from '@/lib/services/chat-message/memory-trigger.service'
-import { profileParams } from '@/lib/llm/cheap-llm'
 import { resolveToolResultVerbatimTurns } from '@/lib/llm/connection-profile-utils'
 import { applyImageTransportBudget } from '@/lib/chat/image-transport-budget'
 import { loadConsoleTurnAttachments, composeAttachmentContent } from './turn-attachments'
-import { normalizeToolCallSignature, researchGuardFor } from './loop-guard'
+import { researchGuardFor } from './loop-guard'
 import type { ConsolePersona, ConsoleRepos, ConsoleTurnPlanBase } from './persona'
+import { profileAllowsTools } from './tool-profile'
 
 const logger = createServiceLogger('ConsoleEngine')
 
@@ -95,6 +79,68 @@ export async function resolveConsoleConnectionProfile<Plan extends ConsoleTurnPl
     if (pinned && pinned.userId === userId) return pinned
   }
   return persona.defaultConnectionProfile(repos, userId)
+}
+
+/**
+ * Why a persona will not run on a connection profile, or null when it will.
+ * The one place that decides it: the engine asks before a turn, and a
+ * persona's routes ask before pinning a profile on a conversation.
+ */
+export function consoleProfileRefusal<Plan extends ConsoleTurnPlanBase>(
+  persona: Pick<ConsolePersona<Plan>, 'requiresTools' | 'label'>,
+  connectionProfile: Pick<ConnectionProfile, 'allowToolUse'>,
+): string | null {
+  if (persona.requiresTools && !profileAllowsTools(connectionProfile)) {
+    return `The ${persona.label} does its work with tools, and this connection profile has tool use switched off. Choose another profile, or allow tool use on this one.`
+  }
+  return null
+}
+
+/** What a console route gets when it asks for a profile to pin. */
+export type ConsolePinnedProfileResult =
+  | { ok: true; profile: ConnectionProfile }
+  | { ok: false; message: string }
+
+/**
+ * The connection profile a persona's route may pin on a conversation (opening
+ * one, or switching its model): the profile asked for, when the user owns it;
+ * with none asked for and a `fallback` given, the persona's own fallback
+ * (`defaultConnectionProfile`), or the fallback's `noProfileMessage` when there
+ * is none. Either way the persona must run on it (`consoleProfileRefusal`). A
+ * failure carries the sentence the route answers with (a 400).
+ */
+export async function resolveConsolePinnedProfile<Plan extends ConsoleTurnPlanBase>(
+  persona: Pick<ConsolePersona<Plan>, 'requiresTools' | 'label' | 'defaultConnectionProfile'>,
+  repos: ConsoleRepos,
+  userId: string,
+  requestedProfileId: string | null | undefined,
+  fallback?: { noProfileMessage: string },
+): Promise<ConsolePinnedProfileResult> {
+  let profile: ConnectionProfile | null
+  if (requestedProfileId || !fallback) {
+    profile = requestedProfileId ? await repos.connections.findById(requestedProfileId) : null
+    if (!profile || profile.userId !== userId) {
+      logger.debug('Console profile to pin not found for user', { persona: persona.label, requestedProfileId: requestedProfileId ?? null })
+      return { ok: false, message: 'Connection profile not found' }
+    }
+  } else {
+    profile = await persona.defaultConnectionProfile(repos, userId)
+    if (!profile) {
+      logger.debug('Console has no profile to fall back on', { persona: persona.label })
+      return { ok: false, message: fallback.noProfileMessage }
+    }
+  }
+  const refusal = consoleProfileRefusal(persona, profile)
+  if (refusal) {
+    logger.debug('Console profile refused: profile allows no tools', { persona: persona.label, profileId: profile.id })
+    return { ok: false, message: refusal }
+  }
+  logger.debug('Console profile resolved for pinning', {
+    persona: persona.label,
+    profileId: profile.id,
+    requested: !!requestedProfileId,
+  })
+  return { ok: true, profile }
 }
 
 /**
@@ -138,6 +184,15 @@ export async function runConsoleTurn<Plan extends ConsoleTurnPlanBase>(
         )
         if (!connectionProfile) {
           throw new Error('No connection profile available. Add a connection profile first.')
+        }
+        const refusal = consoleProfileRefusal(persona, connectionProfile)
+        if (refusal) {
+          logger.debug('Console turn refused: profile allows no tools', {
+            persona: persona.label,
+            chatId,
+            profileId: connectionProfile.id,
+          })
+          throw new Error(refusal)
         }
 
         await processConsoleResponse(persona, repos, chat, userId, connectionProfile, controller, encoder, userMessage.id)
@@ -199,7 +254,7 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
 
   // The persona's tool slate. Web search & curl flow from the profile /
   // installed plugins exactly as elsewhere.
-  const { tools, modelSupportsNativeTools, offer: toolOffer, pluginToolEffects } = await persona.buildTools({
+  const { tools, modelSupportsNativeTools, useNativeWebSearch, offer: toolOffer, pluginToolEffects } = await persona.buildTools({
     connectionProfile,
     userId,
     plan,
@@ -207,27 +262,20 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
 
   // Determine tool mode (native vs pseudo-tool). As with help-chat, anything
   // that would resolve to simple-json is downgraded to text-block.
-  const profilePseudoToolMode = (connectionProfile as { pseudoToolMode?: 'auto' | 'native' | 'simple-json' | 'text-block' }).pseudoToolMode
-  const effectivePseudoToolMode: 'auto' | 'native' | 'text-block' =
-    profilePseudoToolMode === 'simple-json' ? 'text-block' : (profilePseudoToolMode ?? 'auto')
-  const useTextBlockTools = checkShouldUseTextBlockTools(modelSupportsNativeTools, effectivePseudoToolMode)
+  const useTextBlockTools = resolveLoopUsesTextBlockTools(connectionProfile, modelSupportsNativeTools)
 
   // Build tool instructions
-  let toolInstructions = ''
-  if (useTextBlockTools && tools.length > 0) {
-    toolInstructions = buildTextBlockSystemInstructions(persona.textBlockToolOptions({ connectionProfile, plan }))
-  } else if (tools.length > 0) {
-    toolInstructions = buildNativeToolSystemInstructions('assistant')
-  }
+  let toolInstructions = buildLoopToolModeInstructions({
+    useTextBlockTools,
+    toolCount: tools.length,
+    textBlockOptions: () => persona.textBlockToolOptions({ connectionProfile, plan }),
+  })
 
   // Agent mode instructions (always enabled). The turn budget is the
-  // persona's; the stuck-loop guard below still stops a repeating loop well
+  // persona's; the loop's stuck guard still stops a repeating loop well
   // before this cap.
   const maxAgentTurns = await persona.maxAgentTurns()
-  const agentInstructions = buildAgentModeInstructions(maxAgentTurns, plan.agentKind)
-  toolInstructions = toolInstructions
-    ? `${toolInstructions}\n\n${agentInstructions}`
-    : agentInstructions
+  toolInstructions = appendAgentModeInstructions(toolInstructions, maxAgentTurns, plan.agentKind)
 
   const systemPrompt = await persona.buildSystemPrompt({
     repos,
@@ -295,28 +343,6 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
     })).messages
   }
 
-  // Effective tools: native tools only when supported and not in text-block mode
-  const effectiveTools = (!useTextBlockTools && modelSupportsNativeTools) ? tools : []
-
-  // Agent loop
-  let agentTurnCount = 0
-  let fullResponse = ''
-  const totalUsage = { promptTokens: 0, completionTokens: 0 }
-  const toolCallHistory: string[] = []
-  const MAX_DUPLICATE_TOOL_CALLS = 2
-  // Stuck-loop detection. Two complementary signals, because models evade an
-  // exact-arguments check by perturbing the query (whitespace, `COLLATE NOCASE`,
-  // an extra `OR …`) while getting the identical result every time:
-  //   1. `toolCallHistory` — normalized call signatures (whitespace/case folded).
-  //   2. `staleIterations` — consecutive tool iterations that surfaced NO result
-  //      the model hadn't already seen. This catches semantically-different
-  //      queries that keep returning the same rows.
-  const seenResultFingerprints = new Set<string>()
-  let staleIterations = 0
-  // Most recent tool result text, surfaced verbatim in the loop-guard nudge so
-  // the model is reminded of the data it already has.
-  let lastToolResultText = ''
-
   // Reasoning ("thinking") accumulators — DISPLAY ONLY. Each agent turn is its
   // own streamMessage call, so the provider's cumulative `reasoningContent`
   // resets per turn; we fold completed turns into `priorReasoning` and emit the
@@ -334,185 +360,27 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
   // to the next model call; none ends the run.
   const researchGuard = researchGuardFor(plan.agentKind, { maxAgentTurns, surface: persona.surface })
 
-  while (agentTurnCount <= maxAgentTurns) {
-    agentTurnCount++
-
-    if (agentTurnCount === maxAgentTurns) {
-      conversationMessages.push({ role: 'user', content: buildForceFinalMessage(plan.agentKind) })
-    } else if (researchGuard) {
-      const nudge = researchGuard.takeNudge()
-      if (nudge) conversationMessages.push({ role: 'user', content: nudge })
-    }
-
-    let currentResponse = ''
-    let turnReasoning = ''
-    let streamUsage: { promptTokens?: number; completionTokens?: number; totalTokens?: number } | null = null
-    let rawResponse: unknown = null
-    // Captured so the assistant tool-call turn can carry it on the follow-up
-    // stream — required by providers (e.g. Anthropic) that pair the thinking
-    // block with the tool-use turn within a request.
-    let turnThoughtSignature: string | undefined
-
-    for await (const chunk of streamMessage({
-      messages: conversationMessages,
-      connectionProfile,
-      apiKey,
-      // The profile's own parameters (prompt-cache breakpoints, thinking,
-      // max tokens) — an empty object here left every Anthropic call in this
-      // loop uncached.
-      modelParams: profileParams(connectionProfile) ?? {},
-      tools: effectiveTools,
-      useNativeWebSearch: false,
-      userId,
-      chatId,
-    })) {
-      // Capture + live-forward reasoning ("thinking"). Providers emit the
-      // cumulative thinking-so-far on each reasoning-bearing chunk, so we
-      // last-wins it and push the run-level cumulative to the client (which
-      // replaces, not appends). DISPLAY ONLY — never re-fed to a model.
-      if (chunk.reasoningContent && chunk.reasoningContent !== turnReasoning) {
-        turnReasoning = chunk.reasoningContent
-        runReasoning = priorReasoning + turnReasoning
-        safeEnqueue(controller, encodeReasoningChunk(encoder, runReasoning))
-      }
-      if (chunk.content) {
-        currentResponse += chunk.content
-        safeEnqueue(controller, encodeContentChunk(encoder, chunk.content))
-      }
-      if (chunk.usage) streamUsage = chunk.usage
-      if (chunk.rawResponse) rawResponse = chunk.rawResponse
-      if (chunk.thoughtSignature) turnThoughtSignature = chunk.thoughtSignature
-    }
-
-    // Fold this turn's reasoning into the run-level chain so the next turn's
-    // cumulative thinking appends after it rather than overwriting it.
-    if (turnReasoning.trim()) {
-      priorReasoning = `${runReasoning}\n\n`
-      unsavedReasoning = unsavedReasoning ? `${unsavedReasoning}\n\n${turnReasoning}` : turnReasoning
-    }
-
-    totalUsage.promptTokens += streamUsage?.promptTokens || 0
-    totalUsage.completionTokens += streamUsage?.completionTokens || 0
-    researchGuard?.afterModelCall()
-
-    // Detect tool calls
-    let hasToolCalls = false
-    let toolCallsToProcess: Array<{ name: string; arguments: Record<string, unknown>; callId?: string }> | null = null
-
-    if (modelSupportsNativeTools && !useTextBlockTools) {
-      const detected = detectToolCallsInResponse(rawResponse, connectionProfile.provider)
-      if (detected && detected.length > 0) {
-        toolCallsToProcess = detected
-        hasToolCalls = true
-      }
-    } else if (useTextBlockTools && hasTextBlockMarkers(currentResponse)) {
-      const parsed = parseTextBlocksFromResponse(currentResponse)
-      if (parsed.length > 0) {
-        toolCallsToProcess = parsed
-        hasToolCalls = true
-        currentResponse = stripTextBlockMarkersFromResponse(currentResponse)
-      }
-    }
-
-    // submit_final_response (agent-mode completion)
-    let isSubmitFinal = toolCallsToProcess?.some((tc) => tc.name === 'submit_final_response') ?? false
-    if (isSubmitFinal && toolCallsToProcess) {
-      const submitCall = toolCallsToProcess.find((tc) => tc.name === 'submit_final_response')
-      const finalContent = (submitCall?.arguments?.response as string) || currentResponse
-      if (finalContent && finalContent !== currentResponse) {
-        safeEnqueue(controller, encodeContentChunk(encoder, finalContent))
-        currentResponse = finalContent
-      }
-      fullResponse = currentResponse
-      hasToolCalls = false
-    }
-
-    // Fallback: submit_final_response emitted as raw JSON text
-    if (!isSubmitFinal && !hasToolCalls) {
-      const extracted = extractSubmitFinalResponseFromText(currentResponse)
-      if (extracted !== currentResponse) {
-        isSubmitFinal = true
-        currentResponse = extracted
-        fullResponse = extracted
-        hasToolCalls = false
-      }
-    }
-
-    if (hasToolCalls && !isSubmitFinal && toolCallsToProcess && agentTurnCount < maxAgentTurns) {
-      // Stuck-loop guard. Fire when EITHER the model repeats a normalized call
-      // signature, OR it keeps running tools that surface nothing new (queries
-      // that differ on the surface but return the same rows).
-      const callSignature = normalizeToolCallSignature(toolCallsToProcess)
-      const duplicateCount = toolCallHistory.filter(sig => sig === callSignature).length
-      toolCallHistory.push(callSignature)
-
-      const isStuck =
-        duplicateCount >= MAX_DUPLICATE_TOOL_CALLS || staleIterations >= MAX_DUPLICATE_TOOL_CALLS
-      if (isStuck) {
-        logger.warn('Console agent stuck in tool call loop, forcing final response', {
-          persona: persona.label,
-          chatId,
-          turn: agentTurnCount,
-          duplicateCount: duplicateCount + 1,
-          staleIterations,
-          toolNames: toolCallsToProcess.map(tc => tc.name),
-        })
-        const toolDataReminder = lastToolResultText
-          ? `\n\nHere is the data you already received from your previous tool call:\n${lastToolResultText}`
-          : ''
-        // Content-only assistant turn (no toolCalls) — we are NOT going to
-        // execute these calls, so attaching them would leave an unanswered
-        // tool-use block that strict providers reject.
-        conversationMessages.push({ role: 'assistant', content: currentResponse })
-        conversationMessages.push({
-          role: 'user',
-          content: `${plan.stuckNudge}${toolDataReminder}`,
-        })
-        continue
-      }
-
-      // Save the assistant message carrying the tool calls (content-only; the
-      // console renders the tool cards from the TOOL messages saved below).
-      const assistantMessage: MessageEvent = {
-        type: 'message',
-        id: crypto.randomUUID(),
-        role: 'ASSISTANT',
-        content: currentResponse,
-        provider: connectionProfile.provider,
-        modelName: connectionProfile.modelName,
-        promptTokens: streamUsage?.promptTokens,
-        completionTokens: streamUsage?.completionTokens,
-        tokenCount: (streamUsage?.promptTokens || 0) + (streamUsage?.completionTokens || 0),
-        attachments: [],
-        // Reasoning that led to these calls — DISPLAY ONLY, never re-fed to a
-        // model. Rendered just before this turn's tool cards.
-        reasoningContent: unsavedReasoning.trim() || null,
-        createdAt: new Date().toISOString(),
-      }
-      await repos.chats.addMessage(chatId, assistantMessage)
-      logger.debug('Console saved tool-call turn', {
-        persona: persona.label,
-        chatId,
-        turn: agentTurnCount,
-        reasoningChars: unsavedReasoning.length,
-        toolCount: toolCallsToProcess.length,
-      })
-      unsavedReasoning = ''
-
-      // Thread the assistant tool-call turn into the live slate WITH its native
-      // tool_calls (paired by callId on the next stream), so the model can see
-      // it already issued these calls — the fix for the repeat-the-same-query
-      // loop. Empty `currentResponse` (native tool calls carry no prose) is
-      // expected and handled by the helper.
-      conversationMessages.push(
-        buildAssistantToolCallMessage(toolCallsToProcess, currentResponse, {
-          reasoningContent: turnReasoning || undefined,
-          thoughtSignature: turnThoughtSignature,
-        }),
-      )
-
-      // Execute the tools under the turn's offer and ceiling, for the surface
-      // the persona names.
+  // The agent loop (shared with the one-shot loop). The console streams the
+  // model's text and reasoning as it comes and persists every tool turn.
+  const loop = await runToolLoopCore({
+    messages: conversationMessages,
+    connectionProfile,
+    apiKey,
+    userId,
+    chatId,
+    tools,
+    modelSupportsNativeTools,
+    useTextBlockTools,
+    // The profile's native web search, unless the persona shut the web
+    // (`buildTools` decides; see `lib/llm/native-web-search.ts`).
+    useNativeWebSearch,
+    maxAgentTurns,
+    agentKind: plan.agentKind,
+    researchGuard,
+    stuckNudge: plan.stuckNudge,
+    // Execute the tools under the turn's offer and ceiling, for the surface
+    // the persona names. Built per step: each gets fresh wardrobe containers.
+    toolContext: (): ToolExecutionContext => {
       const toolContext: ToolExecutionContext = {
         chatId,
         userId,
@@ -522,21 +390,73 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
         pluginToolEffects,
         ...newWardrobeTurnContainers(),
       }
-
-      const toolResult = await processToolCalls(
-        toolCallsToProcess,
-        toolContext,
-        controller,
-        encoder,
-        { characterName: persona.label, characterId: '' },
-      )
-      researchGuard?.afterToolStep({
-        thinking: `${turnReasoning}\n${currentResponse}`,
-        callCount: toolCallsToProcess.length,
-        results: toolResult.toolMessages,
-      })
-
-      if (toolResult.toolMessages.length > 0) {
+      return toolContext
+    },
+    controller,
+    encoder,
+    statusContext: { characterName: persona.label, characterId: '' },
+    logLabel: persona.surface,
+    hooks: {
+      // Live-forward reasoning: the run-level cumulative chain, which the
+      // client replaces rather than appends. DISPLAY ONLY.
+      onReasoning: (turnReasoning) => {
+        runReasoning = priorReasoning + turnReasoning
+        safeEnqueue(controller, encodeReasoningChunk(encoder, runReasoning))
+      },
+      onContent: (text) => {
+        safeEnqueue(controller, encodeContentChunk(encoder, text))
+      },
+      // Fold this turn's reasoning into the run-level chain so the next turn's
+      // cumulative thinking appends after it rather than overwriting it.
+      onModelCallEnd: ({ reasoning: turnReasoning }) => {
+        if (turnReasoning.trim()) {
+          priorReasoning = `${runReasoning}\n\n`
+          unsavedReasoning = unsavedReasoning ? `${unsavedReasoning}\n\n${turnReasoning}` : turnReasoning
+        }
+      },
+      onSubmitFinalContent: (content) => {
+        safeEnqueue(controller, encodeContentChunk(encoder, content))
+      },
+      onStuck: ({ turn, duplicateCount, staleIterations, toolCalls }) => {
+        logger.warn('Console agent stuck in tool call loop, forcing final response', {
+          persona: persona.label,
+          chatId,
+          turn,
+          duplicateCount,
+          staleIterations,
+          toolNames: toolCalls.map(tc => tc.name),
+        })
+      },
+      // Save the assistant message carrying the tool calls (content-only; the
+      // console renders the tool cards from the TOOL messages saved below).
+      beforeToolStep: async ({ turn, toolCalls, response, usage: streamUsage }) => {
+        const assistantMessage: MessageEvent = {
+          type: 'message',
+          id: crypto.randomUUID(),
+          role: 'ASSISTANT',
+          content: response,
+          provider: connectionProfile.provider,
+          modelName: connectionProfile.modelName,
+          promptTokens: streamUsage?.promptTokens,
+          completionTokens: streamUsage?.completionTokens,
+          tokenCount: (streamUsage?.promptTokens || 0) + (streamUsage?.completionTokens || 0),
+          attachments: [],
+          // Reasoning that led to these calls — DISPLAY ONLY, never re-fed to a
+          // model. Rendered just before this turn's tool cards.
+          reasoningContent: unsavedReasoning.trim() || null,
+          createdAt: new Date().toISOString(),
+        }
+        await repos.chats.addMessage(chatId, assistantMessage)
+        logger.debug('Console saved tool-call turn', {
+          persona: persona.label,
+          chatId,
+          turn,
+          reasoningChars: unsavedReasoning.length,
+          toolCount: toolCalls.length,
+        })
+        unsavedReasoning = ''
+      },
+      afterToolResults: async (toolResult) => {
         await saveToolMessages(
           repos,
           chatId,
@@ -544,34 +464,16 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
           toolResult.toolMessages,
           toolResult.generatedImagePaths,
         )
-        // Pair each result back to its call (native `tool` role + toolCallId, or
-        // `[Tool Result: …]` user text when the provider has no call IDs).
-        conversationMessages.push(...buildToolResultMessages(toolResult.toolMessages))
+      },
+    },
+  })
+  // The console takes no abort signal, so the loop always runs to an answer.
+  if (loop.kind !== 'done') throw new Error('Console tool loop ended without an answer')
 
-        // Update stuck-loop tracking: an iteration is "stale" when every result
-        // it produced was one we'd already seen.
-        let producedNewInfo = false
-        for (const tm of toolResult.toolMessages) {
-          lastToolResultText = tm.content
-          const fingerprint = `${tm.toolName}:${tm.success}:${tm.content}`
-          if (!seenResultFingerprints.has(fingerprint)) {
-            seenResultFingerprints.add(fingerprint)
-            producedNewInfo = true
-          }
-        }
-        staleIterations = producedNewInfo ? 0 : staleIterations + 1
-      }
-
-      continue
-    }
-
-    // No tool calls or final response — done
-    fullResponse = currentResponse
-    break
-  }
-
-  // Handle models that output submit_final_response as JSON text
-  fullResponse = extractSubmitFinalResponseFromText(fullResponse)
+  const agentTurnCount = loop.turns
+  const lastToolResultText = loop.lastToolResultText
+  const totalUsage = { promptTokens: loop.usage.promptTokens, completionTokens: loop.usage.completionTokens }
+  let fullResponse = loop.response
 
   // Budget-exhaustion salvage (Bug 47). The forced final turn (pushed at
   // `agentTurnCount === maxAgentTurns`) executes no tools, so a model that

@@ -20,7 +20,7 @@ import { getMaxConcurrentJobs } from '@/lib/instance-settings';
 import type { Database } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
 import { publishRealtime } from '@/lib/realtime/bus';
-import { firstIdArg, topicsForCompletedJob, topicsForWriteBatch } from '@/lib/realtime/job-topics';
+import { topicsForCompletedJob, topicsForWriteBatch } from '@/lib/realtime/job-topics';
 import { getErrorMessage } from '@/lib/error-utils';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
@@ -40,6 +40,8 @@ import {
 import fs from 'fs';
 import path from 'path';
 import { normalizeLinkBlobImage, type NormalizableBlobInput } from '@/lib/mount-index/normalize-blob-image';
+import { setMountChunkInvalidationListener } from '@/lib/mount-index/mount-chunk-cache';
+import { foldStorePath } from '@/lib/mount-index/store-path-fold';
 import type { ConciergeDangerDetails } from '@/lib/services/concierge-notifications/writer';
 
 const log = logger.child({ module: 'jobs:dispatcher' });
@@ -71,6 +73,25 @@ interface DispatcherState {
   maxInFlight: number;
   /** The start-up lane re-ranking pass; claims wait for it to settle. */
   laneNormalization?: Promise<void> | null;
+  /**
+   * Stores whose cached chunks were dropped while a partition transaction is
+   * open; the child is told once it has committed. Null outside a partition.
+   */
+  heldMountInvalidations?: Set<string> | null;
+  /**
+   * Serializes the parent's applies (see {@link applyWritesAtomically}). On
+   * the shared state, not the module, so every evaluated copy of this module
+   * queues behind the same chain.
+   */
+  applyChain?: Promise<unknown>;
+  /**
+   * Best-effort work a committed batch started after its apply (the
+   * Commonplace mirror, the maintenance ledger and watermark, the frozen
+   * archive drop). The shutdown drain waits for it ({@link settlePostCommitWork}).
+   */
+  postCommitWork?: Set<Promise<unknown>>;
+  /** The start-up orphan reset has run in this process. */
+  orphansReset?: boolean;
 }
 
 declare global {
@@ -88,9 +109,38 @@ function getState(): DispatcherState {
       running: false,
       maxInFlight: DEFAULT_MAX_IN_FLIGHT,
       laneNormalization: null,
+      applyChain: Promise.resolve(),
+      postCommitWork: new Set(),
     };
   }
-  return globalThis.__quilltapJobDispatcher;
+  const state = globalThis.__quilltapJobDispatcher;
+  // A state object made by an earlier build of this module (dev hot reload)
+  // lacks the newer fields.
+  state.applyChain ??= Promise.resolve();
+  state.postCommitWork ??= new Set();
+  return state;
+}
+
+/** Keep best-effort post-commit `work` tracked until it settles. */
+function trackPostCommit(work: Promise<unknown>): void {
+  const pending = getState().postCommitWork!;
+  pending.add(work);
+  work.finally(() => pending.delete(work)).catch(() => {
+    // Each hook logs its own failure; this chain only untracks it.
+  });
+}
+
+/**
+ * Resolve once no post-commit hook is still running, including any a hook
+ * that was running started. The job host's shutdown drain awaits this before
+ * the databases close.
+ */
+export async function settlePostCommitWork(): Promise<void> {
+  const pending = getState().postCommitWork!;
+  while (pending.size > 0) {
+    log.debug('Waiting for post-commit work to finish', { pending: pending.size });
+    await Promise.allSettled([...pending]);
+  }
 }
 
 // ============================================================================
@@ -99,6 +149,10 @@ function getState(): DispatcherState {
 
 export function startDispatcher(): void {
   const state = getState();
+  // The mount-chunk cache's one door (`invalidateMountPoint`) tells the job
+  // child through this listener. Set on every call, not only the first, so a
+  // re-evaluated copy of this module replaces its predecessor's.
+  setMountChunkInvalidationListener(forwardMountInvalidationToChild);
   if (state.running) return;
   state.running = true;
 
@@ -116,11 +170,19 @@ export function startDispatcher(): void {
     }, STUCK_JOB_CHECK_INTERVAL_MS);
   }
 
-  // On startup, reset any orphaned PROCESSING jobs — none should legitimately
-  // be mid-flight when the dispatcher just started.
-  resetOrphanedJobs().catch(err => {
-    log.error('Error resetting orphaned jobs at startup', { error: getErrorMessage(err) });
-  });
+  // On the process's first start, reset any orphaned PROCESSING jobs — none
+  // can legitimately be mid-flight before this process claimed anything. A
+  // later start (after a crash or a deliberate stop) must not: the jobs the
+  // old child was running are handed back by `abandonInFlightJobs`, and a
+  // blanket reset racing that would kill them instead of retrying them.
+  if (!state.orphansReset) {
+    state.orphansReset = true;
+    resetOrphanedJobs().catch(err => {
+      log.error('Error resetting orphaned jobs at startup', { error: getErrorMessage(err) });
+    });
+  } else {
+    log.debug('Dispatcher restarted; start-up orphan reset already done in this process');
+  }
 
   // Re-rank rows an older build queued with a priority that is not a lane.
   // pumpClaim waits on this, so nothing is claimed in the old order. A failure
@@ -220,7 +282,7 @@ function dispatchJob(job: BackgroundJob): void {
     // Child is gone — return the job to PENDING and let the next claim retry.
     state.inFlight.delete(job.id);
     log.warn('Child unavailable; marking job failed for retry', { jobId: job.id });
-    void getRepositories().backgroundJobs.markFailed(job.id, 'Child process unavailable');
+    void getRepositories().backgroundJobs.markFailed(job.id, 'Child process unavailable', job.attempts);
     publishRealtime('jobs');
   }
 }
@@ -245,6 +307,23 @@ function armWakeTimer(scheduledAt: string): void {
 export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<void> {
   const state = getState();
   const job = state.inFlight.get(msg.jobId);
+  // The attempt the child ran: the one the dispatcher claimed (and tracked),
+  // unless the message names another. A result from a different attempt than
+  // the tracked one is stale; it must neither drop the live copy's tracking,
+  // nor change the row, nor have its writes applied.
+  const claimedAttempts = msg.attempts ?? job?.attempts;
+  if (job && claimedAttempts !== undefined && claimedAttempts !== job.attempts) {
+    log.warn('Result for a stale job attempt; keeping the live attempt tracked', {
+      jobId: msg.jobId,
+      resultAttempts: claimedAttempts,
+      trackedAttempts: job.attempts,
+    });
+    // Nothing of a stale attempt is applied: the live attempt will bring its
+    // own writes, and applying both would do the job's work twice (a second
+    // autonomous-room turn). Only the staged files it left behind are cleared.
+    cleanupStagingDirs(msg.writes, msg.jobId);
+    return;
+  }
   state.inFlight.delete(msg.jobId);
 
   const repos = getRepositories();
@@ -254,7 +333,7 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
     log.warn('Job failed in child', { jobId: msg.jobId, type: job?.type, error: errorMessage });
     // Best-effort cleanup of staged files left behind by the failed handler.
     cleanupStagingDirs(msg.writes, msg.jobId);
-    await repos.backgroundJobs.markFailed(msg.jobId, errorMessage);
+    await repos.backgroundJobs.markFailed(msg.jobId, errorMessage, claimedAttempts);
     await reconcileFailedAutonomousTurnIfNeeded(job, errorMessage);
     publishRealtime('jobs');
     pumpClaim().catch(err => log.error('Post-fail claim error', { error: getErrorMessage(err) }));
@@ -263,7 +342,7 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
 
   try {
     await applyWritesAtomically(msg.jobId, msg.writes, job?.type);
-    await repos.backgroundJobs.markCompleted(msg.jobId);
+    await repos.backgroundJobs.markCompleted(msg.jobId, claimedAttempts);
     log.info('Job completed', { jobId: msg.jobId, type: job?.type, writeCount: msg.writes.length });
     publishRealtime('jobs');
     // Entity hints for the state this job's work just changed. The handler ran
@@ -272,16 +351,18 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
     for (const hint of topicsForCompletedJob(job?.type, job?.payload as Record<string, unknown> | undefined)) {
       publishRealtime(hint.topic, hint.id);
     }
-    void invalidateFrozenArchivesForCompletedJob(job);
+    // Off the result path, but tracked: they write (the vault mirror, the
+    // ledger), so the shutdown drain waits for them.
+    trackPostCommit(invalidateFrozenArchivesForCompletedJob(job));
     // Maintenance watermark: the counts must see the rows this batch just
     // committed, so it runs here.
-    void checkMaintenanceWatermarkAfterCommit(job, msg.writes);
+    trackPostCommit(checkMaintenanceWatermarkAfterCommit(job, msg.writes));
     // A maintenance run's outcome goes into the parent's ledger only once its
     // writes have landed.
-    void recordMaintenanceAfterCommit(job, msg.result);
+    trackPostCommit(recordMaintenanceAfterCommit(job, msg.result));
     // The Commonplace vault mirror describes committed digests only, so it is
     // written here, after the batch lands — never from the child (bug 208).
-    void mirrorCommonplaceAfterCommit(job, msg.writes);
+    trackPostCommit(mirrorCommonplaceAfterCommit(job, msg.writes));
   } catch (err) {
     const errorMessage = getErrorMessage(err);
     log.error('Failed to apply child writes; marking job failed', {
@@ -290,7 +371,7 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
       error: errorMessage,
     });
     cleanupStagingDirs(msg.writes, msg.jobId);
-    await repos.backgroundJobs.markFailed(msg.jobId, errorMessage);
+    await repos.backgroundJobs.markFailed(msg.jobId, errorMessage, claimedAttempts);
     await reconcileFailedAutonomousTurnIfNeeded(job, errorMessage);
     publishRealtime('jobs');
   }
@@ -338,7 +419,7 @@ async function reconcileFailedAutonomousTurnIfNeeded(
 // transaction." Chain applies through a Promise so only one runs at a
 // time; the dispatcher's claim loop still runs jobs in the child up to the
 // global concurrency cap, but the parent's transaction boundary is single-file.
-let applyChain: Promise<unknown> = Promise.resolve();
+// The chain lives in the dispatcher's global state (`applyChain`).
 
 async function applyWritesAtomically(
   jobId: string,
@@ -353,9 +434,10 @@ async function applyWritesAtomically(
   // job created is fully committed and visible before this job's mount-index
   // transaction begins. Failures in the previous apply must not poison this
   // one, so swallow them — the dispatcher already marks each job's outcome.
-  const prev = applyChain;
+  const state = getState();
+  const prev = state.applyChain;
   let release: () => void = () => {};
-  applyChain = new Promise<void>(resolve => { release = resolve; });
+  state.applyChain = new Promise<void>(resolve => { release = resolve; });
   try { await prev; } catch { /* previous apply's error was already handled */ }
 
   try {
@@ -416,7 +498,7 @@ export async function applyWritesUnsafe(
   // safe even when a best-effort secondary partition was dropped.
   cleanupStagingDirs(writes, jobId);
   dispatchInvalidations(writes, memoryOwners);
-  void mirrorDeletedDigestsAfterCommit(deletedDigestBuckets, jobId);
+  trackPostCommit(mirrorDeletedDigestsAfterCommit(deletedDigestBuckets, jobId));
 
   // The Concierge's refusal ledger: a child can buffer an increment but can
   // neither read the resulting count nor act on it, so the auto-switch check
@@ -424,6 +506,78 @@ export async function applyWritesUnsafe(
   // so the flip's own writes cannot land in another job's open transaction.
   await runRefusalLedgerChecks(writes, jobId);
   await runClassifierSwitchChecks(writes, jobId);
+
+  // Search chunks for the database documents the batch wrote: the child
+  // cannot build them from a write it has only buffered. Awaited inside the
+  // apply chain for the same reason as the checks above.
+  await rechunkDocumentsAfterCommit(writes, jobId);
+}
+
+/** The buffered write that stores a database document and repoints its link. */
+export const DOCUMENT_CONTENT_WRITE = 'docMountFileLinks.linkDocumentContent';
+
+/**
+ * Every database document this batch wrote, once each, in first-write order.
+ * Two writes to the same path (whatever the ASCII letter case, like the
+ * store's own path index) are one document. Pure; exported for tests.
+ */
+export function documentsWrittenIn(
+  writes: ChildWritePayload[],
+): Array<{ mountPointId: string; relativePath: string }> {
+  const documents = new Map<string, { mountPointId: string; relativePath: string }>();
+  for (const w of writes) {
+    if (w.method !== DOCUMENT_CONTENT_WRITE) continue;
+    const input = w.args[0] as { mountPointId?: unknown; relativePath?: unknown } | null | undefined;
+    if (!input || typeof input.mountPointId !== 'string' || typeof input.relativePath !== 'string') continue;
+    if (!input.mountPointId || !input.relativePath) continue;
+    const key = `${input.mountPointId}\u0000${foldStorePath(input.relativePath)}`;
+    if (!documents.has(key)) {
+      documents.set(key, { mountPointId: input.mountPointId, relativePath: input.relativePath });
+    }
+  }
+  return [...documents.values()];
+}
+
+/**
+ * Build the search chunks for every database document a committed child batch
+ * wrote, then queue their embeddings and refresh each store's stats.
+ *
+ * A document written inside a job reaches the parent with its link at
+ * `chunkCount = 0`: the child's write was only buffered, so a re-chunk there
+ * would have read the revision being replaced, and both the store's writer
+ * (`reindexAfterDatabaseWrite`) and the document core stand down in the
+ * child. Without this pass the document stays out of semantic search and
+ * character context until the store is next scanned.
+ *
+ * Best-effort: the writes are already committed, so a failure here is logged
+ * and never fails the job; the next scan of the store picks the document up.
+ * The mount-index modules are imported dynamically to keep them out of the
+ * dispatcher's static imports.
+ */
+async function rechunkDocumentsAfterCommit(writes: ChildWritePayload[], jobId: string): Promise<void> {
+  const documents = documentsWrittenIn(writes);
+  if (documents.length === 0) return;
+  log.debug('Child batch wrote database documents; building their chunks', {
+    jobId,
+    documents: documents.length,
+  });
+  try {
+    const { reindexAfterDatabaseWrite } = await import('@/lib/mount-index/post-write-reindex');
+    const { enqueueEmbeddingJobsForMountPoint } = await import('@/lib/mount-index/embedding-scheduler');
+    for (const doc of documents) {
+      // Never throws: it logs and leaves the link at chunkCount 0.
+      await reindexAfterDatabaseWrite(doc.mountPointId, doc.relativePath);
+    }
+    for (const mountPointId of new Set(documents.map(d => d.mountPointId))) {
+      await enqueueEmbeddingJobsForMountPoint(mountPointId);
+      await getRepositories().docMountPoints.refreshStats(mountPointId);
+    }
+  } catch (err) {
+    log.error('Could not finish indexing documents after a committed batch', {
+      jobId,
+      error: getErrorMessage(err),
+    });
+  }
 }
 
 /** The buffered write that records a moderation refusal on a chat. */
@@ -610,6 +764,9 @@ async function applyPartition(
   writes = await preNormalizeWrites(writes, jobId);
 
   db.exec('BEGIN IMMEDIATE');
+  // A replayed write drops its store's cached chunks before this transaction
+  // commits. Hold the word to the child until it has (or has rolled back).
+  const tellChild = holdMountInvalidations();
   const yielded = watchForEventLoopYield();
   try {
     for (const raw of writes) {
@@ -650,6 +807,8 @@ async function applyPartition(
       try { fs.renameSync(r.to, r.from); } catch { /* best effort */ }
     }
     throw err;
+  } finally {
+    tellChild();
   }
 }
 
@@ -906,61 +1065,75 @@ function dispatchInvalidations(
   }
 
   // Collect unique invalidation targets up front so we don't fire duplicates
-  // when a single batch touches the same character/mount-point repeatedly.
-  // Vector stores are keyed by character; each write method's argument shape
-  // is stated once in vector-store-invalidation.ts (bug 217).
+  // when a single batch touches the same character repeatedly. Vector stores
+  // are keyed by character; each write method's argument shape is stated once
+  // in vector-store-invalidation.ts (bug 217).
+  //
+  // The mount-chunk cache is not handled here. The repository methods that
+  // change a store's chunks drop it themselves through `invalidateMountPoint`
+  // as they are replayed, and that door tells the child (see
+  // `forwardMountInvalidationToChild`).
   const vectorStoreKeys = vectorStoreKeysForWrites(writes, memoryOwners);
-  const mountPointKeys = new Set<string>();
 
-  for (const w of writes) {
-    const mountId = firstIdArg(w.args, 'mountPointId');
-    if (mountId && WRITES_INVALIDATING_MOUNT_CACHE.has(w.method)) {
-      mountPointKeys.add(mountId);
-    }
-  }
-
-  if (vectorStoreKeys.size === 0 && mountPointKeys.size === 0) return;
+  if (vectorStoreKeys.size === 0) return;
 
   // Always notify the child immediately (cheap IPC). The local-side
   // invalidation goes through dynamic `import()` so it survives the
   // various module-loading shapes Next.js webpack uses (`require()`
   // returned a non-namespace object in some configurations).
   for (const key of vectorStoreKeys) notifyChild('vectorStore', key);
-  for (const key of mountPointKeys) notifyChild('mountPoint', key);
 
-  void invalidateLocalCachesAsync(vectorStoreKeys, mountPointKeys);
+  void invalidateLocalCachesAsync(vectorStoreKeys);
 }
 
-async function invalidateLocalCachesAsync(
-  vectorStoreKeys: Set<string>,
-  mountPointKeys: Set<string>,
-): Promise<void> {
-  if (vectorStoreKeys.size > 0) {
-    try {
-      const { memoryIndex } = await import('@/lib/memory/index-store');
-      for (const key of vectorStoreKeys) {
-        try { memoryIndex.reload(key); }
-        catch { /* best effort */ }
-      }
-    } catch { /* best effort */ }
-  }
-
-  if (mountPointKeys.size > 0) {
-    try {
-      const mod = await import('@/lib/mount-index/mount-chunk-cache');
-      for (const key of mountPointKeys) {
-        try { mod.invalidateMountPoint(key); }
-        catch { /* best effort */ }
-      }
-    } catch { /* best effort */ }
-  }
+async function invalidateLocalCachesAsync(vectorStoreKeys: Set<string>): Promise<void> {
+  try {
+    const { memoryIndex } = await import('@/lib/memory/index-store');
+    for (const key of vectorStoreKeys) {
+      try { memoryIndex.reload(key); }
+      catch { /* best effort */ }
+    }
+  } catch { /* best effort */ }
 }
 
-const WRITES_INVALIDATING_MOUNT_CACHE = new Set<string>([
-  'docMountChunks.upsert',
-  'docMountChunks.delete',
-  'docMountChunks.deleteByMountPointId',
-]);
+/**
+ * The mount-chunk cache's invalidation listener, registered by
+ * {@link startDispatcher}: whatever drops a store's cached chunks in the
+ * parent (an operator's delete, a sweep, a job's write being replayed) has the
+ * job child drop them too. `key` is a mount point id, or the cache's
+ * every-store key.
+ *
+ * Inside a partition transaction the forward is held: the child reads through
+ * its own connection, so told before COMMIT it would reload and cache the very
+ * rows it was asked to forget, and nothing would tell it again.
+ */
+function forwardMountInvalidationToChild(key: string): void {
+  const held = getState().heldMountInvalidations;
+  if (held) {
+    held.add(key);
+    return;
+  }
+  notifyChild('mountPoint', key);
+}
+
+/**
+ * Start holding mount invalidations for the child; the returned function
+ * sends what was held and stops holding. Applies are serialized, so one
+ * partition holds at a time; a nested call leaves the release to the outer one.
+ */
+function holdMountInvalidations(): () => void {
+  const state = getState();
+  if (state.heldMountInvalidations) return () => {};
+  const held = new Set<string>();
+  state.heldMountInvalidations = held;
+  return () => {
+    state.heldMountInvalidations = null;
+    for (const key of held) notifyChild('mountPoint', key);
+    if (held.size > 0) {
+      log.debug('Told the job child to drop cached chunks once the partition settled', { stores: held.size });
+    }
+  };
+}
 
 function applyRepositoryWrite(w: ChildWritePayload): unknown {
   const repos = getRepositories();
@@ -1021,6 +1194,53 @@ function findStagingRoot(stagingPath: string, jobId: string): string | null {
 // Stuck/orphan recovery
 // ============================================================================
 
+/** The ids of the jobs the dispatcher is tracking as running in the child. */
+export function getInFlightJobIds(): string[] {
+  return [...getState().inFlight.keys()];
+}
+
+/**
+ * Give up on jobs a child will never report back on: it exited (a crash, or a
+ * stop that outlasted its drain) with them still running. Each goes back
+ * through the repository's ordinary failure path on the attempt it was
+ * claimed with — the same as a failed `job-result`, so attempts and backoff
+ * count alike — and stops holding a claim slot. Without this the tracking
+ * outlives the child: the stuck sweep skips tracked ids (#412), and a full
+ * map stops the claim loop for good.
+ *
+ * `onlyIds` limits it to the jobs the dead child was running, for a caller
+ * that runs after a new child may already have been dispatched work.
+ */
+export async function abandonInFlightJobs(reason: string, onlyIds?: Iterable<string>): Promise<number> {
+  const state = getState();
+  const wanted = onlyIds ? new Set(onlyIds) : null;
+  const jobs = [...state.inFlight.values()].filter(job => !wanted || wanted.has(job.id));
+  for (const job of jobs) state.inFlight.delete(job.id);
+  if (jobs.length === 0) {
+    log.debug('No in-flight jobs to abandon', { reason });
+    return 0;
+  }
+
+  log.warn('Abandoning jobs the background-job child did not finish', {
+    reason,
+    jobs: jobs.map(job => ({ jobId: job.id, type: job.type, attempts: job.attempts })),
+  });
+  const repos = getRepositories();
+  for (const job of jobs) {
+    try {
+      await repos.backgroundJobs.markFailed(job.id, reason, job.attempts);
+    } catch (err) {
+      log.error('Could not return an abandoned job to the queue', {
+        jobId: job.id,
+        error: getErrorMessage(err),
+      });
+    }
+    await reconcileFailedAutonomousTurnIfNeeded(job, reason);
+  }
+  publishRealtime('jobs');
+  return jobs.length;
+}
+
 async function resetOrphanedJobs(): Promise<void> {
   const repos = getRepositories();
   const count = await repos.backgroundJobs.resetAllProcessingJobs();
@@ -1029,11 +1249,18 @@ async function resetOrphanedJobs(): Promise<void> {
   }
 }
 
+/**
+ * The 5-minute sweep for PROCESSING rows older than `timeoutMinutes`, except
+ * the ones the dispatcher still tracks. Exported for the processor shim.
+ */
 export async function resetStuckJobs(timeoutMinutes: number = 10): Promise<number> {
   const repos = getRepositories();
-  const count = await repos.backgroundJobs.resetStuckJobs(timeoutMinutes);
+  // A job the dispatcher still tracks has a live handler in the child: slow,
+  // not stuck. Sweeping it would re-dispatch it and run it twice (#412).
+  const inFlightIds = [...getState().inFlight.keys()];
+  const count = await repos.backgroundJobs.resetStuckJobs(timeoutMinutes, inFlightIds);
   if (count > 0) {
-    log.info('Reset stuck jobs', { count, timeoutMinutes });
+    log.info('Reset stuck jobs', { count, timeoutMinutes, inFlight: inFlightIds.length });
   }
   return count;
 }

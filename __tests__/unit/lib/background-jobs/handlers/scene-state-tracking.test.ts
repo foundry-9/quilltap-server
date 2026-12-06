@@ -1,7 +1,7 @@
 import { handleSceneStateTracking } from '@/lib/background-jobs/handlers/scene-state-tracking'
 import { getRepositories } from '@/lib/repositories/factory'
 import { getCheapLLMProvider, resolveUncensoredCheapLLMSelection } from '@/lib/llm/cheap-llm'
-import { updateSceneState, extractVisibleConversation } from '@/lib/memory/cheap-llm-tasks'
+import { updateSceneState, extractRoomConversation } from '@/lib/memory/cheap-llm-tasks'
 import { createSystemEvent } from '@/lib/services/system-events.service'
 import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
 import { classifyContent } from '@/lib/services/dangerous-content/gatekeeper.service'
@@ -31,7 +31,7 @@ jest.mock('@/lib/llm/cheap-llm', () => ({
 
 jest.mock('@/lib/memory/cheap-llm-tasks', () => ({
   updateSceneState: jest.fn(),
-  extractVisibleConversation: jest.fn().mockReturnValue([]),
+  extractRoomConversation: jest.fn().mockReturnValue([]),
   // The real predicate: the handler must only fail the job for a *timeout*,
   // and these suites' failures are ordinary ones (bug 107).
   throwIfLostToTimeout: jest.requireActual('@/lib/memory/cheap-llm-tasks/core-execution').throwIfLostToTimeout,
@@ -86,7 +86,7 @@ const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRep
 const mockGetCheapLLMProvider = getCheapLLMProvider as jest.MockedFunction<typeof getCheapLLMProvider>
 const mockResolveUncensoredCheapLLMSelection = resolveUncensoredCheapLLMSelection as jest.MockedFunction<typeof resolveUncensoredCheapLLMSelection>
 const mockUpdateSceneState = updateSceneState as jest.MockedFunction<typeof updateSceneState>
-const mockExtractVisibleConversation = extractVisibleConversation as jest.MockedFunction<typeof extractVisibleConversation>
+const mockExtractRoomConversation = extractRoomConversation as jest.MockedFunction<typeof extractRoomConversation>
 const mockCreateSystemEvent = createSystemEvent as jest.MockedFunction<typeof createSystemEvent>
 const mockResolveConciergeSettings = resolveConciergeSettings as jest.MockedFunction<typeof resolveConciergeSettings>
 const mockClassifyContent = classifyContent as jest.MockedFunction<typeof classifyContent>
@@ -196,7 +196,7 @@ describe('handleSceneStateTracking', () => {
     mockGetRepositories.mockReturnValue(repos as any)
     mockGetCheapLLMProvider.mockReturnValue(cheapLLMSelection as any)
     mockResolveUncensoredCheapLLMSelection.mockReturnValue(null)
-    mockExtractVisibleConversation.mockReturnValue(twoMessages as any)
+    mockExtractRoomConversation.mockReturnValue(twoMessages as any)
     mockUpdateSceneState.mockResolvedValue(successResult as any)
     mockResolveConciergeSettings.mockReturnValue(policy() as any)
     mockClassifyContent.mockResolvedValue({ isDangerous: false, score: 0, categories: [] } as any)
@@ -370,8 +370,8 @@ describe('handleSceneStateTracking', () => {
 
   // ─── 6: Skips when no messages ──────────────────────────────────────────────
 
-  it('skips when extractVisibleConversation returns no messages', async () => {
-    mockExtractVisibleConversation.mockReturnValue([])
+  it('skips when extractRoomConversation returns no messages', async () => {
+    mockExtractRoomConversation.mockReturnValue([])
     const job = buildJob()
 
     await handleSceneStateTracking(job as any)
@@ -434,8 +434,7 @@ describe('handleSceneStateTracking', () => {
     expect(mockGetCheapLLMProvider).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'profile-fallback' }),
       expect.any(Object),
-      expect.any(Array),
-      false
+      expect.any(Array)
     )
     expect(mockUpdateSceneState).toHaveBeenCalled()
   })
@@ -510,7 +509,7 @@ describe('handleSceneStateTracking', () => {
 
   // ─── Additional: uses getCheapLLMProvider with correct args ─────────────────
 
-  it('calls getCheapLLMProvider with the connection profile, config, available profiles, and false', async () => {
+  it('calls getCheapLLMProvider with the connection profile, config and available profiles', async () => {
     const job = buildJob()
 
     await handleSceneStateTracking(job as any)
@@ -518,8 +517,7 @@ describe('handleSceneStateTracking', () => {
     expect(mockGetCheapLLMProvider).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'profile-1' }),
       expect.objectContaining({ strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: true }),
-      expect.any(Array),
-      false
+      expect.any(Array)
     )
   })
 

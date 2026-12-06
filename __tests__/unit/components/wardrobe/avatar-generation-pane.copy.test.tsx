@@ -7,7 +7,8 @@
  */
 
 import React from 'react'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { renderWithQuery, createTestQueryClient } from '../../../helpers/renderWithQuery'
 import { AvatarGenerationPane } from '@/components/wardrobe/AvatarGenerationPane'
 import { fetchJson } from '@/lib/fetch-helpers'
 
@@ -25,7 +26,9 @@ const mockFetchJson = fetchJson as jest.Mock
 describe('AvatarGenerationPane out of chat', () => {
   it('says the portrait is kept in the photos, and closes rather than discards it', async () => {
     mockFetchJson.mockResolvedValue({ ok: true, data: { url: '/api/v1/files/f1', fileId: 'f1' } })
-    render(<AvatarGenerationPane characterId="c1" characterName="Margit" chatId={null} slots={{} as never} />)
+    const queryClient = createTestQueryClient()
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries')
+    renderWithQuery(<AvatarGenerationPane characterId="c1" characterName="Margit" chatId={null} slots={{} as never} />, { queryClient })
 
     expect(screen.getByText(/keeps it in Margit's photos/)).toBeTruthy()
     expect(screen.queryByText(/Download to keep/)).toBeNull()
@@ -33,10 +36,12 @@ describe('AvatarGenerationPane out of chat', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Close preview' })).toBeTruthy())
     expect(screen.queryByRole('button', { name: 'Discard preview' })).toBeNull()
+    // #465: the server now files it in the album; the photo count and gallery refresh.
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['characters', 'c1', 'photos'] })
   })
 
   it('keeps the in-chat wording', () => {
-    render(<AvatarGenerationPane characterId="c1" characterName="Margit" chatId="chat1" slots={{} as never} />)
+    renderWithQuery(<AvatarGenerationPane characterId="c1" characterName="Margit" chatId="chat1" slots={{} as never} />)
     expect(screen.getByText(/Replaces this chat's avatar/)).toBeTruthy()
   })
 })

@@ -23,7 +23,7 @@ jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn(() => 
 jest.mock('@/lib/memory/cheap-llm-tasks', () => ({
   considerTitleUpdate: jest.fn(),
   considerHelpChatTitleUpdate: jest.fn(),
-  extractVisibleConversation: jest.fn(() => []),
+  extractRoomConversation: jest.fn(() => []),
   throwIfLostToTimeout: jest.fn(),
 }))
 jest.mock('@/lib/llm/cheap-llm', () => ({

@@ -32,6 +32,8 @@ import {
 } from '@/lib/brahma-console/attachments';
 import { validateChatFile } from '@/lib/chat-files-v2';
 import { getErrorMessage } from '@/lib/error-utils';
+import { BRAHMA_CONSOLE_PERSONA } from '@/lib/services/brahma-console/orchestrator.service';
+import { resolveConsolePinnedProfile } from '@/lib/services/console-engine/engine';
 import { validateConsoleContextRefs } from './_shared';
 
 const logger = createServiceLogger('BrahmaConsoleRoute');
@@ -105,20 +107,20 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
   if (contextProblem) return badRequest(contextProblem);
 
   // Resolve the starting connection profile: the one requested, else the
-  // user's default profile.
-  let profileId = validatedData.connectionProfileId ?? null;
-  if (profileId) {
-    const profile = await repos.connections.findById(profileId);
-    if (!profile || profile.userId !== user.id) {
-      return badRequest('Connection profile not found');
-    }
-  } else {
-    const defaultProfile = await repos.connections.findDefault(user.id);
-    if (!defaultProfile) {
-      return badRequest('No connection profile available — establish one before opening the Console.');
-    }
-    profileId = defaultProfile.id;
+  // user's default profile (or, if that allows no tools, the first that does).
+  // Either way it must allow tools — the Console is a tool loop.
+  const pinned = await resolveConsolePinnedProfile(
+    BRAHMA_CONSOLE_PERSONA,
+    repos,
+    user.id,
+    validatedData.connectionProfileId,
+    { noProfileMessage: 'No connection profile available — establish one before opening the Console.' },
+  );
+  if (!pinned.ok) {
+    logger.debug('Brahma Console chat refused', { reason: pinned.message });
+    return badRequest(pinned.message);
   }
+  const profileId = pinned.profile.id;
 
   const writing = validatedData.mode === 'writing';
   const chat = await repos.chats.create({

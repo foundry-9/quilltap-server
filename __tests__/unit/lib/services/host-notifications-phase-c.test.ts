@@ -52,6 +52,21 @@ import {
 } from '@/lib/services/host-notifications/writer'
 import type { OtherParticipantInfo } from '@/lib/chat/context/system-prompt-builder'
 import { isOffSceneMentionIntroduction, LEFT_BEHIND_INTRO_PREFIX } from '@/lib/services/host-notifications/off-scene-kinds'
+import { outwardOf, ROOM_VIEWER } from '@/lib/characters/outward'
+
+// Cards take an outward character (the door); fixtures are plain characters.
+type CardFixture = { id: string; name: string; [key: string]: unknown }
+const cards = (list: CardFixture[]) =>
+  list.map(c => ({
+    id: c.id,
+    outward: outwardOf({ aliases: [], pronouns: null, identity: null, description: null, birthday: null, metadata: null, ...c } as never, ROOM_VIEWER),
+  }))
+const buildOffScene = (list: CardFixture[], ...rest: unknown[]) =>
+  (buildOffSceneCharactersContent as (...a: unknown[]) => string)(cards(list), ...rest)
+const buildOffSceneOpaque = (list: CardFixture[], ...rest: unknown[]) =>
+  (buildOffSceneCharactersOpaqueContent as (...a: unknown[]) => string)(cards(list), ...rest)
+const postOffScene = (params: { chatId: string; characters: CardFixture[]; reason?: 'mentioned' | 'left-behind' }) =>
+  postHostOffSceneCharactersAnnouncement({ ...params, characters: cards(params.characters) })
 
 // ---------------------------------------------------------------------------
 // buildScenarioContent
@@ -210,7 +225,7 @@ describe('buildOffSceneCharactersContent — left behind (bug 171)', () => {
   }
 
   it('says the character stayed in the earlier scene and cannot hear or answer', () => {
-    const result = buildOffSceneCharactersContent([charlie], null, 'left-behind')
+    const result = buildOffScene([charlie], null, 'left-behind')
     expect(result).toContain('did not make the journey')
     expect(result).toContain('not in this room, unable to hear what is said here, and unable to answer')
     expect(result).toContain('### Charlie')
@@ -218,7 +233,7 @@ describe('buildOffSceneCharactersContent — left behind (bug 171)', () => {
   })
 
   it('uses plural framing for several left behind', () => {
-    const result = buildOffSceneCharactersContent(
+    const result = buildOffScene(
       [charlie, { id: 'c-ariel', name: 'Ariel' }],
       null,
       'left-behind',
@@ -228,19 +243,19 @@ describe('buildOffSceneCharactersContent — left behind (bug 171)', () => {
   })
 
   it('has a plain opaque form', () => {
-    const result = buildOffSceneCharactersOpaqueContent([charlie], null, 'left-behind')
+    const result = buildOffSceneOpaque([charlie], null, 'left-behind')
     expect(result).toContain('did not come along')
     expect(result).not.toContain('The Host')
   })
 
   it('defaults to the mentioned framing', () => {
-    expect(buildOffSceneCharactersContent([charlie])).toContain('begs leave to introduce')
+    expect(buildOffScene([charlie])).toContain('begs leave to introduce')
   })
 })
 
 describe('buildOffSceneCharactersContent', () => {
   it('renders a single-character introduction with name, pronouns, and description', () => {
-    const result = buildOffSceneCharactersContent([
+    const result = buildOffScene([
       {
         id: 'c-1',
         name: 'Mochi',
@@ -257,7 +272,7 @@ describe('buildOffSceneCharactersContent', () => {
   })
 
   it('uses plural framing for multi-character introductions and sorts alphabetically', () => {
-    const result = buildOffSceneCharactersContent([
+    const result = buildOffScene([
       { id: 'c-2', name: 'Sunny', description: 'Engineer.' },
       { id: 'c-1', name: 'Gary', description: 'Gardener.' },
     ])
@@ -271,19 +286,19 @@ describe('buildOffSceneCharactersContent', () => {
   })
 
   it('includes aliases when present and omits the field otherwise', () => {
-    const withAliases = buildOffSceneCharactersContent([
+    const withAliases = buildOffScene([
       { id: 'c-1', name: 'Lorian', aliases: ['Teacher', 'Scholar'] },
     ])
     expect(withAliases).toContain('Aliases: Teacher, Scholar')
 
-    const noAliases = buildOffSceneCharactersContent([
+    const noAliases = buildOffScene([
       { id: 'c-2', name: 'Riya' },
     ])
     expect(noAliases).not.toContain('Aliases:')
   })
 
   it('skips empty descriptions cleanly', () => {
-    const result = buildOffSceneCharactersContent([
+    const result = buildOffScene([
       { id: 'c-1', name: 'Mystery', description: '   ' },
     ])
     expect(result).toContain('### Mystery')
@@ -292,7 +307,7 @@ describe('buildOffSceneCharactersContent', () => {
   })
 
   it('prefers identity over description when both are present', () => {
-    const result = buildOffSceneCharactersContent([
+    const result = buildOffScene([
       {
         id: 'c-1',
         name: 'Reginald',
@@ -305,14 +320,14 @@ describe('buildOffSceneCharactersContent', () => {
   })
 
   it('falls back to description when identity is absent', () => {
-    const result = buildOffSceneCharactersContent([
+    const result = buildOffScene([
       { id: 'c-1', name: 'Gary', description: 'Gardener.' },
     ])
     expect(result).toContain('Gardener.')
   })
 
   it('falls back to description when identity is only whitespace', () => {
-    const result = buildOffSceneCharactersContent([
+    const result = buildOffScene([
       { id: 'c-1', name: 'Gary', identity: '   ', description: 'Gardener.' },
     ])
     expect(result).toContain('Gardener.')
@@ -323,8 +338,8 @@ describe('buildOffSceneCharactersContent', () => {
       { id: 'c-1', name: 'Gary', description: 'Gardener.' },
       { id: 'c-2', name: 'Sunny', description: 'Engineer.' },
     ]
-    const a = buildOffSceneCharactersContent(chars)
-    const b = buildOffSceneCharactersContent([...chars].reverse())
+    const a = buildOffScene(chars)
+    const b = buildOffScene([...chars].reverse())
     expect(a).toBe(b)
   })
 })
@@ -377,7 +392,7 @@ describe('postHostOffSceneCharactersAnnouncement', () => {
       },
     } as unknown as ReturnType<typeof getRepositories>)
 
-    const result = await postHostOffSceneCharactersAnnouncement({
+    const result = await postOffScene({
       chatId: CHAT_ID,
       characters: [],
     })
@@ -394,7 +409,7 @@ describe('postHostOffSceneCharactersAnnouncement', () => {
       },
     } as unknown as ReturnType<typeof getRepositories>)
 
-    const result = await postHostOffSceneCharactersAnnouncement({
+    const result = await postOffScene({
       chatId: CHAT_ID,
       characters: [
         { id: 'c-1', name: 'Gary', description: 'Gardener.' },
@@ -420,7 +435,7 @@ describe('postHostOffSceneCharactersAnnouncement', () => {
       },
     } as unknown as ReturnType<typeof getRepositories>)
 
-    await postHostOffSceneCharactersAnnouncement({
+    await postOffScene({
       chatId: CHAT_ID,
       characters: [{ id: 'c-1', name: 'Gary', description: 'Gardener.' }],
       reason: 'left-behind',
@@ -438,7 +453,7 @@ describe('postHostOffSceneCharactersAnnouncement', () => {
       },
     } as unknown as ReturnType<typeof getRepositories>)
 
-    const result = await postHostOffSceneCharactersAnnouncement({
+    const result = await postOffScene({
       chatId: 'missing-chat',
       characters: [{ id: 'c-1', name: 'Gary' }],
     })
@@ -453,7 +468,7 @@ describe('postHostOffSceneCharactersAnnouncement', () => {
       },
     } as unknown as ReturnType<typeof getRepositories>)
 
-    const result = await postHostOffSceneCharactersAnnouncement({
+    const result = await postOffScene({
       chatId: CHAT_ID,
       characters: [{ id: 'c-1', name: 'Gary' }],
     })
@@ -472,7 +487,7 @@ describe('postHostOffSceneCharactersAnnouncement', () => {
 
 describe('Host announcements: {{char}} / {{user}} template replacement', () => {
   it('replaces {{char}} and {{user}} in off-scene character descriptions', () => {
-    const result = buildOffSceneCharactersContent(
+    const result = buildOffScene(
       [{ id: 'c-1', name: 'Gary', description: '{{char}} is a friend of {{user}}.' }],
       'Charlie',
     )
@@ -482,7 +497,7 @@ describe('Host announcements: {{char}} / {{user}} template replacement', () => {
   })
 
   it('leaves {{user}} literal when no user-character name is supplied', () => {
-    const result = buildOffSceneCharactersContent(
+    const result = buildOffScene(
       [{ id: 'c-1', name: 'Gary', description: '{{char}} greets {{user}} warmly.' }],
       null,
     )
@@ -490,7 +505,7 @@ describe('Host announcements: {{char}} / {{user}} template replacement', () => {
   })
 
   it('replaces {{char}} per-card in multi-character off-scene introductions', () => {
-    const result = buildOffSceneCharactersContent(
+    const result = buildOffScene(
       [
         { id: 'c-1', name: 'Gary', description: '{{char}} tends the garden.' },
         { id: 'c-2', name: 'Sunny', description: '{{char}} repairs the engine.' },
@@ -520,7 +535,7 @@ describe('Host announcements: {{char}} / {{user}} template replacement', () => {
   })
 
   it('leaves unrelated double-brace tokens unchanged', () => {
-    const result = buildOffSceneCharactersContent(
+    const result = buildOffScene(
       [{ id: 'c-1', name: 'Gary', description: '{{char}} carries the {{lantern}}.' }],
       'Charlie',
     )
@@ -528,11 +543,11 @@ describe('Host announcements: {{char}} / {{user}} template replacement', () => {
   })
 
   it('is a no-op for content with no template tokens (cache stability)', () => {
-    const a = buildOffSceneCharactersContent(
+    const a = buildOffScene(
       [{ id: 'c-1', name: 'Gary', description: 'A gardener.' }],
       'Charlie',
     )
-    const b = buildOffSceneCharactersContent(
+    const b = buildOffScene(
       [{ id: 'c-1', name: 'Gary', description: 'A gardener.' }],
       null,
     )

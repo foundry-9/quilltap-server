@@ -21,6 +21,7 @@ import BaseModal from '@/components/ui/BaseModal'
 import { Icon } from '@/components/ui/icon'
 import MarkdownLexicalEditor from '@/components/markdown-editor/MarkdownLexicalEditor'
 import { useConnectionProfiles } from '@/hooks/useConnectionProfiles'
+import { profileCanSearchWeb } from '@/lib/llm/profile-web-reach'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { STAFF_AVATARS } from '@/lib/chat/staff-display-names'
@@ -147,10 +148,11 @@ export function ScenarioBuilderDialog({
   })
 
   const selectedProfile = profiles.find((p) => p.id === profileId) ?? null
+  // Until the capabilities are read, a search provider is assumed configured.
   const webUnreachable =
     mode === 'real' &&
     !!selectedProfile &&
-    (!selectedProfile.allowWebSearch || capabilities?.webSearchConfigured === false)
+    !profileCanSearchWeb(selectedProfile, { webSearchConfigured: capabilities?.webSearchConfigured !== false })
 
   const running = builder.phase === 'running'
   const view: 'inputs' | 'running' | 'review' = running ? 'running' : draft !== null ? 'review' : 'inputs'

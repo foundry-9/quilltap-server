@@ -18,6 +18,18 @@ import { logger } from '@/lib/logger';
 import { TypedQueryFilter } from '../interfaces';
 
 /**
+ * Fold a path for the two sweep lookups ({@link ChatDocumentsRepository.findByFilePath},
+ * {@link ChatDocumentsRepository.findUnderFolder}). A recorded path and a typed
+ * one are compared case-insensitively: every store treats `notes` and `Notes`
+ * as one path (NOCASE rows, case-insensitive disks), so a row recorded in
+ * either casing names the same file (#147). One fold for both lookups, so the
+ * file sweep and the folder sweep cannot disagree about a row.
+ */
+function foldSweepPath(filePath: string): string {
+  return filePath.toLowerCase();
+}
+
+/**
  * Chat Documents Repository
  * Implements CRUD operations for chat-document associations.
  * Several documents may be open (`isActive`) per chat at once — each surfaces
@@ -33,19 +45,43 @@ export class ChatDocumentsRepository extends AbstractBaseRepository<ChatDocument
   // Abstract method implementations
   // ============================================================================
 
-  async create(
-    data: Omit<ChatDocument, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: import('./base.repository').CreateOptions
-  ): Promise<ChatDocument> {
-    return this._create(data, options);
-  }
-
+  /**
+   * Update a row. A patch that moves the row onto the identity (chat, path,
+   * scope, store) another row of the same chat already holds — a document
+   * renamed or moved onto a path the chat once had open — takes that row's
+   * place: the other row is the same document's older history, and the
+   * unique index allows one row per document (#414). The moved row stays
+   * open if either was.
+   */
   async update(id: string, data: Partial<ChatDocument>): Promise<ChatDocument | null> {
-    return this._update(id, data);
-  }
-
-  async delete(id: string): Promise<boolean> {
-    return this._delete(id);
+    if (!('filePath' in data) && !('scope' in data) && !('mountPoint' in data)) {
+      return this._update(id, data);
+    }
+    const current = await this.findOneByFilterOrThrow({ id } as TypedQueryFilter<ChatDocument>);
+    if (!current) {
+      return this._update(id, data);
+    }
+    const target = {
+      filePath: data.filePath ?? current.filePath,
+      scope: data.scope ?? current.scope,
+      mountPoint: 'mountPoint' in data ? data.mountPoint : current.mountPoint,
+    };
+    const twin = await this.findByIdentityStrict(current.chatId, target);
+    if (!twin || twin.id === id) {
+      return this._update(id, data);
+    }
+    await this._delete(twin.id);
+    logger.debug('Moved a chat document onto its own older row; the older row was removed', {
+      context: 'ChatDocumentsRepository.update',
+      chatId: current.chatId,
+      id,
+      removedId: twin.id,
+      filePath: target.filePath,
+      scope: target.scope,
+    });
+    return this._update(id, twin.isActive && !current.isActive && !('isActive' in data)
+      ? { ...data, isActive: true }
+      : data);
   }
 
   // ============================================================================
@@ -139,6 +175,11 @@ export class ChatDocumentsRepository extends AbstractBaseRepository<ChatDocument
    * If the requested document was previously opened, reactivates that row
    * instead of creating a duplicate. Auto-saves are handled by the caller
    * before this method is invoked.
+   *
+   * One row per (chat, path, scope, store): the read is strict, opens of one
+   * document run one after another, and a lost race on the unique index
+   * resolves to the row that won (#414). A missing store and an empty one are
+   * the same — the project and general scopes have none.
    */
   async openDocument(chatId: string, data: {
     filePath: string;
@@ -146,34 +187,51 @@ export class ChatDocumentsRepository extends AbstractBaseRepository<ChatDocument
     mountPoint?: string | null;
     displayTitle?: string | null;
   }): Promise<ChatDocument> {
-    // Check if this document was previously opened (reactivate instead of duplicate)
-    const allDocs = await this.findByChatId(chatId);
-    const existingDoc = allDocs.find(doc =>
-      doc.filePath === data.filePath &&
-      doc.scope === data.scope &&
-      (doc.mountPoint || null) === (data.mountPoint || null)
-    );
-
-    if (existingDoc) {
-      const updated = await this.update(existingDoc.id, {
-        isActive: true,
-        displayTitle: data.displayTitle ?? existingDoc.displayTitle,
-      });
-
-      return updated || existingDoc;
-    }
-
-    // Create a new document association
-    const doc = await this.create({
-      chatId,
+    const identity = {
       filePath: data.filePath,
-      scope: data.scope as 'project' | 'document_store' | 'general',
-      mountPoint: data.mountPoint ?? null,
-      displayTitle: data.displayTitle ?? null,
-      isActive: true,
+      scope: data.scope as ChatDocument['scope'],
+      mountPoint: data.mountPoint || null,
+    };
+    const { row, created } = await this.upsertByKey({
+      key: { chatId, ...identity },
+      find: () => this.findByIdentityStrict(chatId, identity),
+      create: () => ({
+        chatId,
+        ...identity,
+        displayTitle: data.displayTitle ?? null,
+        isActive: true,
+      }),
+      update: (existing) => ({
+        isActive: true,
+        displayTitle: data.displayTitle ?? existing.displayTitle,
+      }),
     });
+    logger.debug('Opened a document for a chat', {
+      context: 'ChatDocumentsRepository.openDocument',
+      chatId,
+      chatDocumentId: row.id,
+      scope: identity.scope,
+      created,
+    });
+    return row;
+  }
 
-    return doc;
+  /**
+   * The chat's row for one document, compared the way the unique index
+   * compares it (a NULL store and an empty one alike). A failed read throws
+   * rather than answering "never opened".
+   */
+  private async findByIdentityStrict(
+    chatId: string,
+    identity: { filePath: string; scope: string; mountPoint?: string | null },
+  ): Promise<ChatDocument | null> {
+    const rows = await this.findByFilterOrThrow({
+      chatId,
+      filePath: identity.filePath,
+      scope: identity.scope,
+    } as TypedQueryFilter<ChatDocument>);
+    const store = identity.mountPoint || null;
+    return rows.find((row) => (row.mountPoint || null) === store) ?? null;
   }
 
   /**
@@ -240,13 +298,26 @@ export class ChatDocumentsRepository extends AbstractBaseRepository<ChatDocument
   }
 
   /**
-   * Every row (any chat, any scope) whose filePath is exactly `filePath`. The
-   * document core's move sweep reads these and keeps the ones whose recorded
-   * address reaches the moved file's store (`lib/documents/core/move.ts`).
+   * Every row (any chat, any scope) whose filePath is `filePath`, matched
+   * case-insensitively ({@link foldSweepPath}) the way {@link findUnderFolder}
+   * matches its prefix: a move typed as `notes/a.md` moved the file a row
+   * recorded as `Notes/a.md`. The document core's move sweep reads these and
+   * keeps the ones whose recorded address reaches the moved file's store
+   * (`lib/documents/core/move.ts`).
    */
   async findByFilePath(filePath: string): Promise<ChatDocument[]> {
     return this.safeQuery(
-      async () => this.findByFilter({ filePath } as TypedQueryFilter<ChatDocument>),
+      async () => {
+        const wanted = foldSweepPath(filePath);
+        const all = await this.findAll();
+        const found = all.filter(r => foldSweepPath(r.filePath) === wanted);
+        logger.debug('Found chat documents by file path', {
+          context: 'ChatDocumentsRepository.findByFilePath',
+          filePath,
+          found: found.length,
+        });
+        return found;
+      },
       'Error finding chat documents by file path',
       { filePath },
       [],
@@ -255,17 +326,23 @@ export class ChatDocumentsRepository extends AbstractBaseRepository<ChatDocument
 
   /**
    * Every row (any chat, any scope) whose filePath sits under `folderPath/`.
-   * The folder counterpart of {@link findByFilePath}. Matched
-   * case-insensitively: every store treats `notes` and `Notes` as one folder
-   * (NOCASE rows, case-insensitive disks), so a row recorded in either casing
-   * is under it (#147).
+   * The folder counterpart of {@link findByFilePath}, matched with the same
+   * fold ({@link foldSweepPath}): every store treats `notes` and `Notes` as
+   * one folder (NOCASE rows, case-insensitive disks), so a row recorded in
+   * either casing is under it (#147).
    */
   async findUnderFolder(folderPath: string): Promise<ChatDocument[]> {
     return this.safeQuery(
       async () => {
-        const prefix = (folderPath.endsWith('/') ? folderPath : `${folderPath}/`).toLowerCase();
+        const prefix = foldSweepPath(folderPath.endsWith('/') ? folderPath : `${folderPath}/`);
         const all = await this.findAll();
-        return all.filter(r => r.filePath.toLowerCase().startsWith(prefix));
+        const found = all.filter(r => foldSweepPath(r.filePath).startsWith(prefix));
+        logger.debug('Found chat documents under a folder', {
+          context: 'ChatDocumentsRepository.findUnderFolder',
+          folderPath,
+          found: found.length,
+        });
+        return found;
       },
       'Error finding chat documents under a folder',
       { folderPath },

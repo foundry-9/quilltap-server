@@ -151,7 +151,7 @@ export function CheapLLMSettings({
           <div className="flex-1">
             <div className="font-medium text-sm">Fallback to Local</div>
             <div className="qt-text-xs">
-              Use local Ollama models as fallback if configured strategy is unavailable
+              Should a local Ollama or llama.cpp engine be up and answering, hand it the background chores ahead of the provider&apos;s cheapest model
             </div>
           </div>
         </label>

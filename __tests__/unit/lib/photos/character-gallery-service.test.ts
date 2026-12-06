@@ -51,6 +51,7 @@ import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridg
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths'
 import { resolveUniqueRelativePath } from '@/lib/file-storage/bridge-path-helpers'
 import { saveLinkToCharacterGallery } from '@/lib/photos/character-gallery-service'
+import { chunkAndInsertExtractedText } from '@/lib/photos/chunk-extracted-text'
 
 const mockGetCharacterVaultStore = getCharacterVaultStore as jest.Mock
 const mockEnsureFolderPath = ensureFolderPath as jest.Mock
@@ -121,6 +122,12 @@ describe('saveLinkToCharacterGallery', () => {
     expect(out.linkId).toBe('new-link-1')
     expect(out.mountPointId).toBe('mp-char-1')
     expect(out.relativePath).toMatch(/^photos\//)
+    // The new link's text is chunked under the indexing lock of its own path.
+    expect(chunkAndInsertExtractedText).toHaveBeenCalledWith(expect.objectContaining({
+      linkId: 'new-link-1',
+      mountPointId: 'mp-char-1',
+      relativePath: linkBlobArg.relativePath,
+    }))
   })
 
   it('rejects missing source link', async () => {

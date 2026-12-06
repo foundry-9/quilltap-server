@@ -152,7 +152,7 @@ Open **Characters** (Aurora, where characters are managed), pick the character, 
 
 - The **Search memories** box, a sort menu (**Created Date**, **Updated Date** or **Importance**) and a source menu (**All Sources**, **Auto-generated**, **Manual** or **Consolidated (digests)**) narrow and order the list.
 - The tier menu shows **All Memories**, **Active** or **Archived**. Archived memories are dimmed and labeled.
-- An archived memory that something newer replaced shows **Superseded by a newer memory**. Click it to see the replacement. Usually it is the digest the memory was folded into, or, when two memories contradicted each other, the one with the newer version of the facts. If the old fact is stated again later, the archived memory returns to active use.
+- An archived memory that something newer replaced shows **Superseded by a newer memory**. Click it to see the replacement. Usually it is the digest the memory was folded into, or, when two memories contradicted each other, the one with the newer version of the facts. It can also be a note that showed this one was out of date as soon as it was written (see "Out-of-date notes" below). If the old fact is stated again later, the archived memory returns to active use.
 - Digests carry a **Digest** badge and say how many notes they were made from. Choose **Consolidated (digests)** in the source menu to show only digests.
 - Keystones carry a **Keystone** badge. **Keystones only** narrows the list to them.
 - **Maintenance** opens the run dialog for this character.
@@ -180,6 +180,21 @@ Tick **Limit how quickly a character takes notes** and set:
 - **Importance floor**: the least importance a note must have after that point (default 0.7).
 
 The count is kept in memory, so a server restart starts the hour fresh. Rebuilding history (Regenerate Memories, **Re-extract Memories**, an imported chat) is never held to the limit and never counts toward it. If you keep pressing **Run maintenance...**, turn the limits on as well.
+
+### Out-of-date notes
+
+Some notes describe how things stand at the moment, such as "Tobias doesn't know about the job offer yet." Once the character tells him, that note is out of date. Consolidation would retire it eventually, but it leaves notes alone for their first 7 days. Until then, the old note could make the character act as if the news were still a secret.
+
+So whenever a new note is written, Quilltap checks it against the most similar notes the character already has. This applies to notes of importance 0.5 or more that have a close neighbor. A model is asked whether either note makes the other out of date: a secret that has been told, a plan that has been carried out, or a question that has been answered. The out-of-date note moves to the archive, marked as superseded by the note that replaced it.
+
+The rules are deliberately cautious:
+
+- People don't un-learn news. Once any note says someone was told something, a note saying they don't know it is out of date, even if it was written later.
+- Events stay true. A note that something happened is never retired because something else happened afterward.
+- Different feelings or opinions, and facts that simply disagree, are left alone.
+- Hand-written notes, digests and keystones are never retired this way.
+
+The check costs one extra call to your cheap model, made only when a new note has a close neighbor. It is skipped when history is rebuilt (Regenerate Memories, **Re-extract Memories**, an imported chat) and during a dry run. A retired note is archived, not deleted. You can still find it in the memory list, marked as superseded, and if the character states the same thing again later, the archived note returns to active use.
 
 ## Repair Missing Embeddings
 

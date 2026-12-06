@@ -14,11 +14,11 @@ jest.mock('@/lib/mount-index/reach', () => ({
 }))
 
 jest.mock('@/lib/chat/speaker-names', () => ({
-  resolveSpeakerNames: jest.fn(),
+  loadSpeakerNames: jest.fn(),
 }))
 
 import { resolveOwnerStore, resolveProjectMountPointIds } from '@/lib/mount-index/reach'
-import { resolveSpeakerNames } from '@/lib/chat/speaker-names'
+import { loadSpeakerNames } from '@/lib/chat/speaker-names'
 
 const CHAT = '11111111-1111-4111-8111-111111111111'
 const HELP_CHAT = '22222222-2222-4222-8222-222222222222'
@@ -72,7 +72,7 @@ function makeRepos() {
 
 beforeEach(() => {
   jest.clearAllMocks()
-  jest.mocked(resolveSpeakerNames).mockResolvedValue(new Map([['p1', 'Vivienne Hale'], ['p2', 'Tobias']]))
+  jest.mocked(loadSpeakerNames).mockResolvedValue(new Map([['p1', 'Vivienne Hale'], ['p2', 'Tobias']]))
   jest.mocked(resolveOwnerStore).mockImplementation(async (scope, id) => {
     if (scope === 'general') return { scope, mountPointId: GENERAL, owner: { id: null, name: 'Quilltap General' } }
     if (scope === 'character' && id === 'char-viv') {

@@ -232,6 +232,15 @@ describe('runOneShotToolLoop — ported scenarios', () => {
 })
 
 describe('runOneShotToolLoop — abort handling', () => {
+  it('sends the native web search answer buildTools gave, and off when it gave none', async () => {
+    await runOneShotToolLoop(baseOpts({ tools: { ...MOCK_TOOLS, useNativeWebSearch: true } }))
+    expect(jest.mocked(streamMessage).mock.calls[0][0]).toMatchObject({ useNativeWebSearch: true })
+
+    jest.mocked(streamMessage).mockClear()
+    await runOneShotToolLoop(baseOpts())
+    expect(jest.mocked(streamMessage).mock.calls[0][0]).toMatchObject({ useNativeWebSearch: false })
+  })
+
   it('returns {ok:false, detail:"aborted"} without calling streamMessage when the signal is already aborted', async () => {
     const controller = new AbortController()
     controller.abort()

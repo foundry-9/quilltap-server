@@ -71,6 +71,7 @@ Embeddings are what let the Commonplace Book match what a character remembers to
 
 - **OpenAI** `text-embedding-3-small` is the usual recommendation: good quality, fast, and very low cost. `text-embedding-3-large` is more accurate and costs more.
 - **Ollama** is free and private, if you can run it on your computer.
+- **llama.cpp** is also free and private. It needs a second `llama-server` started with `--embeddings`.
 - **NanoGPT** and **OpenRouter** can also serve embeddings, so one key can cover chat and embeddings.
 - **Built-in (TF-IDF)** needs nothing at all, but matches words rather than meaning, so its results are weaker.
 
@@ -78,7 +79,7 @@ See [Embedding Profiles](embedding-profiles.md).
 
 ## Moderation
 
-Pre-screening is optional and off by default. The Concierge works from providers' actual refusals without it. If you turn it on (open **Settings**, go to the **Moderation** group and open the **Pre-Screening (Advanced)** card), Quilltap classifies each message or image prompt before it is sent. If you have a connection profile for OpenAI, it uses OpenAI's moderation service, which is free to call. Without one, it asks your Cheap LLM (the background-task model) to do the classification instead, which costs a small amount per item.
+Pre-screening is optional and off by default. The Concierge works from providers' actual refusals without it. If you turn it on (open **Settings**, go to the **Moderation** group and open the **Pre-Screening (Advanced)** card), Quilltap classifies each message or image prompt before it is sent. If you have a connection profile for OpenAI, it uses OpenAI's moderation service, which is free to call. Without one, a NanoGPT profile is used for NanoGPT's moderation service, which bills a small amount per check. With neither, it asks your Cheap LLM (the background-task model) to do the classification instead, which costs a small amount per item.
 
 ## The simplest setup
 
@@ -99,7 +100,7 @@ For the Concierge's uncensored desk, add a Grok key (hosted) or an Ollama, OpenR
 
 **How much will this cost?** Providers charge per token (a token is a few characters of text, roughly three-quarters of a word) for what you send and what comes back. Long chats cost more because the whole conversation is sent each turn. Small models for background tasks and embeddings are cheap. Set spending limits on your provider account, and turn on the Token Display settings to see usage in chat.
 
-**Do I have to use the cloud?** No. Ollama runs models on your own computer for free, and Built-in embeddings need nothing. Quality and speed depend on your hardware.
+**Do I have to use the cloud?** No. Ollama and llama.cpp run models on your own computer for free, and Built-in embeddings need nothing. Quality and speed depend on your hardware.
 
 **Which model should my first character use?** Start with one well-regarded chat model (for example Claude Sonnet) and the Provider Cheapest default for background tasks. Change models later if the voice does not suit you. The [Setup Wizard](setup-wizard.md) can set up the first profiles for you.
 

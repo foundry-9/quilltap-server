@@ -33,7 +33,7 @@ How it works:
 1. A user installs a search provider plugin and configures an API key in Settings > API Keys.
 2. When an LLM invokes the `search_web` tool, Quilltap calls your plugin's `executeSearch` method with the query and API key.
 3. Your plugin hits the external search API and returns standardized `SearchResult` objects.
-4. Quilltap calls your plugin's `formatResults` method to convert the results into a text block for the LLM's context.
+4. Quilltap calls your plugin's `formatResults` method to convert the results into a text block for the LLM's context. Only the provider that ran the search formats its results.
 
 ---
 
@@ -565,6 +565,10 @@ When the `search_web` tool is invoked, Quilltap looks up the API key for the sea
 
 If your plugin sets `config.requiresApiKey: true`, the `search_web` tool will not be available unless the user has configured a valid API key for your provider.
 
+Several search provider plugins can be installed at once (Serper and Brave are both bundled). The user may choose one globally (Settings → Games & Tools → Web Search Provider), per project and per chat; the stored value is your `metadata.providerName`, so keep it stable across releases. A search tries, in order: the chat's choice, the project's, the global one, then every other registered provider that can run, in registration order. A provider "can run" when it needs no API key or has an active key stored; one without a key is skipped, so installing your plugin does not take web search away from a user who has a key for another provider.
+
+If your `executeSearch` throws, times out (30 seconds) or returns `success: false`, Quilltap tries the next provider in that order, and reports every failure only when all of them fail. Return a clear `error` string: it is what the user sees when yours was the only provider that could run. `resolveSearchProvider` in `lib/tools/handlers/web-search-handler.ts` makes this choice; nothing else picks a backend.
+
 ---
 
 ## Building Your Plugin
@@ -704,6 +708,8 @@ This plugin integrates [Serper.dev](https://serper.dev/) (Google search results)
 - SVG icon data for the provider badge
 
 The Serper plugin is a single-file implementation (plus manifest), which is typical for search provider plugins. It is a good starting point for your own plugin.
+
+The bundled Brave plugin, **`plugins/dist/qtap-plugin-search-brave/`**, is a second example for an API that takes a `GET` with query parameters and reports errors with a code in a JSON body ([Brave Search API](https://brave.com/search/api/)).
 
 ---
 

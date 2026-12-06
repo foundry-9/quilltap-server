@@ -18,7 +18,7 @@ jest.mock('@/lib/repositories/user-scoped', () => ({ getUserRepositories: jest.f
 
 import { getRepositories } from '@/lib/repositories/factory'
 import { getUserRepositories } from '@/lib/repositories/user-scoped'
-import { readOwnedCharacters, readAllLlmLogs, unreadableStoreWarning } from '@/lib/backup/owned-rows'
+import { readOwnedCharacters, readAllLlmLogs, unreadableStoreWarning, unreadableRowsWarning } from '@/lib/backup/owned-rows'
 
 describe('owned rows', () => {
   beforeEach(() => {
@@ -57,5 +57,16 @@ describe('owned rows', () => {
 
     expect(logs).toHaveLength(2345)
     expect(findLogs).toHaveBeenNthCalledWith(3, 'u', 1000, 2000)
+  })
+})
+
+describe('unreadableRowsWarning (#445)', () => {
+  it('says nothing when every row was carried', () => {
+    expect(unreadableRowsWarning('held letter', 0)).toBeNull()
+  })
+
+  it('names the rows a backup could not carry, and what a replace restore does to them', () => {
+    expect(unreadableRowsWarning('disguise ledger row', 1)).toMatch(/^1 disguise ledger row did not validate .* remove it for good$/)
+    expect(unreadableRowsWarning('held letter', 3)).toMatch(/^3 held letters did not validate and are not in this backup/)
   })
 })

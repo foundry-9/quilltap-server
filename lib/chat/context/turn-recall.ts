@@ -18,8 +18,9 @@ import { stripToolArtifacts } from '@/lib/memory/cheap-llm-tasks'
 import type { UncensoredFallbackOptions } from '@/lib/memory/cheap-llm-tasks'
 import { getMemoryRecallSettings } from '@/lib/instance-settings'
 import { getErrorMessage } from '@/lib/error-utils'
-import { resolveSpeakerNames, type SpeakerNames } from '@/lib/chat/speaker-names'
+import { loadSpeakerNames, type SpeakerNames } from '@/lib/chat/speaker-names'
 import { logger } from '@/lib/logger'
+import { loadOutwardCast, ROOM_VIEWER, seatViewer, type OutwardCharacter } from '@/lib/characters/outward'
 import { findActiveUserParticipant } from '@/lib/chat/turn-manager'
 import type { ChatMessage } from '@/lib/memory/cheap-llm-tasks/types'
 import { isInWhisperScope } from '@/lib/schemas/chat.types'
@@ -36,7 +37,18 @@ import type {
   Provider,
 } from '@/lib/schemas/types'
 
-type HistoryRow = { role: string; content: string; participantId?: string | null }
+type HistoryRow = { role: string; content: string; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string | null }
+
+/**
+ * Whether a row is one the responding seat could hear: a public line, or a
+ * whisper it sent or was sent. With no seat known, public lines only.
+ */
+function audibleTo(row: HistoryRow, seatId: string | null): boolean {
+  const targets = row.targetParticipantIds
+  if (!targets || targets.length === 0) return true
+  if (!seatId) return false
+  return row.participantId === seatId || targets.includes(seatId)
+}
 
 /** Max characters of recent-window prose used as the memory-search query. */
 const RECENT_WINDOW_QUERY_MAX_CHARS = 600
@@ -61,10 +73,15 @@ function conversationText(m: HistoryRow): string {
  * are joined as prose, so the query represents *what this moment is about*.
  * Cheap (no LLM); the most recent text is kept when truncating.
  */
-export function buildRecentWindowQuery(existingMessages: ReadonlyArray<HistoryRow>, newUserMessage?: string): string {
+export function buildRecentWindowQuery(
+  existingMessages: ReadonlyArray<HistoryRow>,
+  newUserMessage?: string,
+  respondingSeatId: string | null = null,
+): string {
   const parts: string[] = []
   for (let i = existingMessages.length - 1; i >= 0 && parts.length < 3; i--) {
     const m = existingMessages[i]
+    if (!audibleTo(m, respondingSeatId)) continue
     const role = m.role.toLowerCase()
     if (role !== 'user' && role !== 'assistant') continue
     const trimmed = conversationText(m).trim()
@@ -117,7 +134,12 @@ export interface TurnRecallInput {
   minImportance: number
   skipMemories: boolean
   /** The cast, in a multi-character chat. */
-  cast?: { allParticipants: ChatParticipantBase[]; participantCharacters: Map<string, Character> }
+  cast?: {
+    allParticipants: ChatParticipantBase[]
+    participantCharacters: Map<string, Character>
+    /** The seat this turn is for; the room is read as that seat knows it. */
+    respondingParticipant?: ChatParticipantBase
+  }
   /** Every character seated, whether or not the chat is multi-character. */
   participantCharacters?: Map<string, Character>
   currentStateTokens: number
@@ -139,17 +161,57 @@ export async function assembleTurnRecall(input: TurnRecallInput): Promise<Recall
     return emptyRecallBundle()
   }
 
-  const present = new Map<string, string>([[character.id, character.name]])
-  for (const [id, c] of input.participantCharacters ?? []) {
-    if (id && !present.has(id)) present.set(id, c.name)
+  // The room as the responding seat knows it (the outward door), from the
+  // characters already in hand: names here are the names that seat would use.
+  const roomParticipants = input.cast?.allParticipants ?? chat.participants ?? []
+  const roomCharacters = input.cast?.participantCharacters ?? input.participantCharacters ?? new Map<string, Character>()
+  const respondingSeatId = input.cast?.respondingParticipant?.id
+    ?? roomParticipants.find(p => p.type === 'CHARACTER' && p.characterId === character.id)?.id
+    ?? null
+  const outwardCast = await loadOutwardCast(
+    { id: chat.id, participants: roomParticipants },
+    respondingSeatId ? seatViewer(respondingSeatId) : ROOM_VIEWER,
+    { characters: roomCharacters, charactersOnly: true },
+  )
+  const outwardByCharacterId = new Map<string, OutwardCharacter>()
+  for (const participant of roomParticipants) {
+    const seat = outwardCast.seat(participant.id)
+    if (participant.characterId && seat && !outwardByCharacterId.has(participant.characterId)) {
+      outwardByCharacterId.set(participant.characterId, seat.outward)
+    }
   }
 
+  // Everyone present, the responder first. A seat the responder cannot place
+  // brings its name and no id, so it boosts nobody's memories.
+  const present: Array<{ id: string; name: string }> = [{ id: character.id, name: character.name }]
+  const presentIds = new Set<string>([character.id])
+  for (const [id, c] of input.participantCharacters ?? []) {
+    if (!id || presentIds.has(id)) continue
+    presentIds.add(id)
+    const outward = outwardByCharacterId.get(id)
+    if (!outward) {
+      present.push({ id, name: c.name ?? '' })
+    } else {
+      present.push({ id: outward.knownCharacterId ?? '', name: outward.name })
+    }
+  }
+
+  // The others in the room, as the responder knows them. A subject's id is
+  // who the responder knows them to be; one it cannot place is no subject.
   const interCharacterSubjects: Array<{ id: string; name: string }> = []
   for (const participant of input.cast?.allParticipants ?? []) {
     if (participant.type !== 'CHARACTER' || !participant.characterId || participant.characterId === character.id) continue
-    const other = input.cast!.participantCharacters.get(participant.characterId)
-    if (other) interCharacterSubjects.push({ id: other.id, name: other.name })
+    const seat = outwardCast.seat(participant.id)
+    if (!seat || !seat.outward.knownCharacterId) continue
+    interCharacterSubjects.push({ id: seat.outward.knownCharacterId, name: seat.outward.name })
   }
+  logger.debug('[TurnRecall] Present names and subjects from the responding seat\'s cast', {
+    chatId: chat.id,
+    characterId: character.id,
+    viewer: outwardCast.viewer.kind,
+    present: present.length,
+    subjects: interCharacterSubjects.length,
+  })
 
   const recapRelevanceQuery =
     newUserMessage ||
@@ -168,11 +230,12 @@ export async function assembleTurnRecall(input: TurnRecallInput): Promise<Recall
       ? findActiveUserParticipant(chat.participants, chat.activeTypingParticipantId, chat.impersonatingParticipantIds)
       : null
     const messages: ChatMessage[] = [
-      ...existingMessages.slice(-DISTILL_WINDOW_ROWS)
+      ...existingMessages.filter(m => audibleTo(m, respondingSeatId)).slice(-DISTILL_WINDOW_ROWS)
         .map((m): ChatMessage => ({
           role: m.role.toLowerCase() as ChatMessage['role'],
           content: conversationText(m),
-          ...(m.participantId ? { participantId: m.participantId } : {}),
+          // A line carries the name it was spoken under: its seat, and when.
+          ...(m.participantId ? { participantId: m.participantId, ...(m.createdAt ? { createdAt: m.createdAt } : {}) } : {}),
         }))
         .filter(m => m.content.length > 0),
       ...(newUserMessage
@@ -183,7 +246,7 @@ export async function assembleTurnRecall(input: TurnRecallInput): Promise<Recall
       messages,
       selection: cheapLLMSelection,
       clockIso: new Date().toISOString(),
-      speakerNames: await resolveSpeakerNames(chat),
+      speakerNames: await loadSpeakerNames(chat),
     }
     logger.debug('[TurnRecall] Prepared fallback distillation', {
       chatId: chat.id,
@@ -202,7 +265,7 @@ export async function assembleTurnRecall(input: TurnRecallInput): Promise<Recall
     memoryBudget: input.memoryBudget,
     minImportance: input.minImportance,
     skipMemories: input.skipMemories,
-    present: [...present].map(([id, name]) => ({ id, name: name ?? '' })),
+    present,
     interCharacterSubjects,
     currentStateTokens: input.currentStateTokens,
     recallSettings: await getMemoryRecallSettings(),

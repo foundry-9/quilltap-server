@@ -35,6 +35,15 @@ describe('buildBidSection', () => {
     })).toContain('- destroy: delete something (doc_delete_file)')
   })
 
+  it('names a tool that deletes only on some inputs as a deleter only when it deletes', () => {
+    const section = buildBidSection({
+      characterName: 'R', talkativeness: 0.5,
+      offer: { ...offer, tools: { ...offer.tools, state: 'write', doc_delete_file: 'destroy' }, destroyByInput: ['state'], destroyOffered: true },
+    })
+    expect(section).toContain('- destroy: delete something (doc_delete_file, state when it deletes)')
+    expect(section).toContain('TIER: simple, lookup, act or destroy')
+  })
+
   it('asks for a reply the parser reads', () => {
     expect(parseBidReply('BID: speak\nTIER: lookup\nTOOLS: search\nPLAN: x')).not.toBeNull()
   })

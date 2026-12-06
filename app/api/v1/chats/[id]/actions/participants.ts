@@ -16,7 +16,7 @@ import {
   updateParticipantSchema,
   removeParticipantSchema,
 } from '../schemas';
-import { enrichParticipant, handleAddParticipant, handleParticipantUpdate, handleRemoveParticipant, resolveParticipantCharacterName } from '../helpers';
+import { enrichParticipant, handleAddParticipant, handleParticipantUpdate, handleRemoveParticipant, resolveParticipantCharacterName, resolveSeatNameInForce } from '../helpers';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { isParticipantPresent } from '@/lib/schemas/types';
@@ -274,6 +274,7 @@ export async function handleAddParticipantAction(
         const arrive = (narrator?: GreenRoomNarrator) => seatArrival(repos, chatId, {
           characterId,
           outfitSelection: validatedData.outfitSelection,
+          disguiseSelection: validatedData.disguiseSelection,
           redress: !!validatedData.outfitSelection,
         }, { source: 'participant-added', userId: user.id, narrator });
         if (validatedData.narrate) return narratedArrival(reactivatedCharacter.name, arrive);
@@ -314,12 +315,13 @@ export async function handleAddParticipantAction(
       await seatArrival(repos, chatId, {
         characterId: addedCharacter.id,
         outfitSelection: validatedData.outfitSelection,
+        disguiseSelection: validatedData.disguiseSelection,
         redress: true,
       }, { source: 'participant-added', userId: user.id, narrator });
       if (validatedData.joinScenario && !(validatedData.hasHistoryAccess ?? false)) {
         await postHostJoinScenarioAnnouncement({
           chatId,
-          characterName: addedCharacter.name,
+          characterName: await resolveSeatNameInForce(result.chat, newParticipant.id, addedCharacter.name),
           targetParticipantId: newParticipant.id,
           joinScenario: validatedData.joinScenario,
         });
@@ -514,7 +516,7 @@ export async function handleRemoveParticipantAction(
   if (characterName !== 'Unknown') {
     await postHostRemoveAnnouncement({
       chatId,
-      characterName,
+      characterName: await resolveSeatNameInForce(chat, validatedData.participantId, characterName),
       participantId: validatedData.participantId,
     });
   }

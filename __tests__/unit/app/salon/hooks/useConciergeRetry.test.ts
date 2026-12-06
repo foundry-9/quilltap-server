@@ -139,11 +139,11 @@ describe('useConciergeRetry', () => {
       fetchMockFn().mockResolvedValue(jsonRes(200, {}))
       const { result } = setup()
       await act(async () => {
-        await result.current.retryBackground()
+        await result.current.retryBackground('refusal-1')
       })
       expect(fetchMockFn()).toHaveBeenCalledWith(
         '/api/v1/chats/chat-1?action=retry-image-uncensored',
-        expect.objectContaining({ method: 'POST', body: JSON.stringify({ kind: 'background' }) }),
+        expect.objectContaining({ method: 'POST', body: JSON.stringify({ kind: 'background', refusalMessageId: 'refusal-1' }) }),
       )
       expect(showSuccessToast).toHaveBeenCalled()
       expect(notifyQueueChange).toHaveBeenCalled()
@@ -154,7 +154,7 @@ describe('useConciergeRetry', () => {
       fetchMockFn().mockResolvedValue(jsonRes(409, { error: 'locked' }))
       const { result } = setup()
       await act(async () => {
-        await result.current.retryBackground()
+        await result.current.retryBackground('refusal-1')
       })
       expect(showErrorToast).toHaveBeenCalledWith(expect.stringContaining('Locked'))
       expect(startPolling).not.toHaveBeenCalled()
@@ -165,7 +165,7 @@ describe('useConciergeRetry', () => {
       fetchMockFn().mockResolvedValue(jsonRes(500, {}))
       const { result } = setup()
       await act(async () => {
-        await result.current.retryBackground()
+        await result.current.retryBackground('refusal-1')
       })
       expect(showErrorToast).toHaveBeenCalledWith('Failed to queue the backdrop')
     })
@@ -174,7 +174,7 @@ describe('useConciergeRetry', () => {
       fetchMockFn().mockRejectedValue(new Error('nope'))
       const { result } = setup()
       await act(async () => {
-        await result.current.retryBackground()
+        await result.current.retryBackground('refusal-1')
       })
       expect(showErrorToast).toHaveBeenCalledWith('nope')
     })

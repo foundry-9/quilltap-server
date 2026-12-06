@@ -29,6 +29,7 @@ import {
   generateImageWithConciergeFailover,
   getConciergeTrail,
 } from '@/lib/services/dangerous-content/image-failover';
+import { isUncensoredImageProfile } from '@/lib/services/dangerous-content/understudy';
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm';
 import { resolveCheapLLMSelectionForUser } from '@/lib/llm/cheap-llm-user-selection';
 import { buildCharacterAvatarPrompt } from '@/lib/image-gen/avatar-prompt';
@@ -39,7 +40,9 @@ import { buildImageGenParams } from '@/lib/image-gen/params-builder';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
 import { createGeneratedFileRow } from '@/lib/files/generated-file-row';
 import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer';
-import { deriveAvatarCacheKeys, lookupCachedAvatar } from '@/lib/image-gen/avatar-cache';
+import { deriveAvatarCacheKey, lookupCachedAvatar } from '@/lib/image-gen/avatar-cache';
+import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
+import { figureInCast, seatIdForCharacter } from '@/lib/image-gen/depicted-figure';
 
 /**
  * Point a chat (and the character's per-chat override) at an avatar image.
@@ -74,19 +77,21 @@ async function bindAvatarToChat(
     priorImageId,
   });
 
-  const existingAvatars = (chat.characterAvatars && typeof chat.characterAvatars === 'object')
-    ? chat.characterAvatars as Record<string, unknown>
-    : {};
-
-  await repos.chats.update(chatId, {
-    characterAvatars: {
-      ...existingAvatars,
-      [character.id]: {
-        imageId: fileId,
-        generatedAt: new Date().toISOString(),
-        afterMessageCount: chat.messageCount ?? 0,
-      },
-    },
+  // One key, merged against the live row when the parent applies it: two
+  // avatar jobs for this chat (a held refresh releases several at once) each
+  // read the same snapshot, and a whole-map write from each dropped the
+  // other's binding.
+  await repos.chats.setCharacterAvatar(chatId, character.id, {
+    imageId: fileId,
+    generatedAt: new Date().toISOString(),
+    afterMessageCount: chat.messageCount ?? 0,
+  });
+  logger.debug('[CharacterAvatar] Chat avatar binding buffered', {
+    context: 'background-jobs.character-avatar',
+    chatId,
+    characterId: character.id,
+    fileId,
+    source,
   });
 
   const existingOverrides = character.avatarOverrides || [];
@@ -183,9 +188,28 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     projectOfficialMountPointId: await getProjectOfficialMountPointId(chat.projectId),
   });
   // What the character carries in this chat (the Inventory's image phrase),
-  // beside the outfit. Null when nothing carried is depicted.
-  const carrying = await loadCarryingPhrase(repos, chat, payload.characterId);
-  const { prompt, hasAppearance, leafCounts } = await buildCharacterAvatarPrompt(repos, character, {
+  // beside the outfit — only the objects flagged to show in an avatar. Null
+  // when nothing carried is depicted.
+  const carrying = await loadCarryingPhrase(repos, chat, payload.characterId, { avatarOnly: true });
+  // The face is what the room sees of the character's seat (the outward
+  // door); the outfit and what they carry stay the real character's. The
+  // seat is found by the character it holds — a present one first.
+  const roomCast = await loadOutwardCast(chat, ROOM_VIEWER, { characters: [character], charactersOnly: true });
+  const figure = figureInCast(roomCast, chat.participants, character);
+  // A picture drawn while the seat wears a disguise is linked to the
+  // disguise, which keeps it out of the wearer's own avatar rolls.
+  const wornDisguiseId = (() => {
+    const seatId = seatIdForCharacter(chat.participants, character.id);
+    return seatId ? roomCast.ledger.currentWearing(seatId)?.snapshot.disguiseId ?? null : null;
+  })();
+  logger.debug('[CharacterAvatar] Drawing the room view of the seat', {
+    context: 'background-jobs.character-avatar',
+    jobId: job.id,
+    chatId: payload.chatId,
+    characterId: payload.characterId,
+    outwardName: figure.outward.name,
+  });
+  const { prompt, hasAppearance, leafCounts } = await buildCharacterAvatarPrompt(repos, figure, {
     equippedSlots,
     projectMountPointIds: avatarProjectMountPointIds,
     characterAesthetic,
@@ -203,30 +227,36 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
 
   // 5. Avatar configuration cache.
   //
-  // Built from the ORIGINAL profile, before the Concierge classification below,
-  // so a hit skips that LLM call as well as the image call, the WebP transcode
-  // and the file write. A Concierge reroute therefore stores its image under
-  // the originally-requested key — correct (same inputs, same outcome), though
-  // it means a cached row's generationModel need not match its key's model.
-  //
-  // These params are reused verbatim for generation on a miss; only a reroute
-  // rebuilds them, since the fallback provider's shape mechanism, LoRA support
-  // and stored options are all its own.
-  const { params: avatarParams } = buildImageGenParams({
-    profile: imageProfile,
-    prompt,
-    overrides: { n: 1, style: 'natural' },
-    orientation: 'portrait',
-    logContext: { context: 'background-jobs.character-avatar', jobId: job.id },
-  });
-  const cacheKeys = deriveAvatarCacheKeys({
-    provider: imageProfile.provider,
-    imageProfileId: imageProfile.id,
-    params: avatarParams,
+  // Keyed on the prompt alone — the profile and model that would paint it are
+  // not part of a configuration, so a portrait this character already has in
+  // this outfit is reused whichever profile the chat uses. Looked up before the
+  // Concierge classification below, so a hit skips that LLM call as well as the
+  // image call, the WebP transcode and the file write.
+  const cacheKey = deriveAvatarCacheKey(prompt);
+
+  // The chat's Concierge policy, resolved before the cache: the key is the
+  // prompt alone, so a portrait the uncensored desk drew for one chat would
+  // otherwise turn up in a chat that may not use the desk.
+  const chatSettings = await repos.chatSettings.findByUserId(job.userId) ?? undefined;
+  const conciergePolicy = resolveConciergeSettings(chatSettings ?? null, chat);
+  // A chat may show an uncensored portrait when the Concierge may send its
+  // calls to the desk (Unmoderated, or a Moderated chat with failover), or
+  // when its own profile is itself uncensored.
+  const allowUncensoredCached = conciergePolicy.failoverAllowed
+    || isUncensoredImageProfile(imageProfile, conciergePolicy);
+  logger.debug('[CharacterAvatar] Concierge policy resolved', {
+    context: 'background-jobs.character-avatar',
+    jobId: job.id,
+    conciergeSource: conciergePolicy.source,
+    preScreen: conciergePolicy.preScreen.enabled,
+    scanImagePrompts: conciergePolicy.preScreen.scanImagePrompts,
+    allowUncensoredCached,
   });
 
   if (!payload.force) {
-    const cached = await lookupCachedAvatar(repos, cacheKeys, payload.characterId);
+    const cached = await lookupCachedAvatar(repos, cacheKey, payload.characterId, {
+      allowUncensored: allowUncensoredCached,
+    });
     if (cached) {
       await bindAvatarToChat(repos, {
         chat,
@@ -250,17 +280,20 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     }
   }
 
-  // 6. Concierge check — classify the prompt for dangerous content when the
-  // chat's pre-screen is on (off duty, Locked and Unmoderated chats skip it)
-  const chatSettings = await repos.chatSettings.findByUserId(job.userId) ?? undefined;
-  const conciergePolicy = resolveConciergeSettings(chatSettings ?? null, chat);
-  logger.debug('[CharacterAvatar] Concierge policy resolved', {
-    context: 'background-jobs.character-avatar',
-    jobId: job.id,
-    conciergeSource: conciergePolicy.source,
-    preScreen: conciergePolicy.preScreen.enabled,
-    scanImagePrompts: conciergePolicy.preScreen.scanImagePrompts,
+  // Params for the requested profile, used verbatim for generation; only a
+  // reroute rebuilds them, since the fallback provider's shape mechanism, LoRA
+  // support and stored options are all its own.
+  const { params: avatarParams } = buildImageGenParams({
+    profile: imageProfile,
+    prompt,
+    overrides: { n: 1, style: 'natural' },
+    orientation: 'portrait',
+    logContext: { context: 'background-jobs.character-avatar', jobId: job.id },
   });
+
+  // 6. Concierge check — classify the prompt for dangerous content when the
+  // chat's pre-screen is on (off duty, Locked and Unmoderated chats skip it).
+  // The policy itself was resolved before the cache lookup.
 
   let effectiveImageProfile = imageProfile;
   let effectiveApiKey: string = apiKey.key_value;
@@ -479,7 +512,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
       stored: written,
       width: decoded.width,
       height: decoded.height,
-      linkedTo: [payload.chatId, payload.characterId],
+      linkedTo: wornDisguiseId ? [payload.chatId, payload.characterId, wornDisguiseId] : [payload.chatId, payload.characterId],
       tags: [payload.characterId],
       generation: {
         prompt,
@@ -487,11 +520,10 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
         model: effectiveImageProfile.modelName,
         revisedPrompt: decoded.revisedPrompt,
       },
-      // Bind this configuration's cache key to the new image — last write wins,
-      // which is exactly what makes a forced reroll the new canonical portrait
-      // for this character in this outfit. Keyed on the requested profile, not
-      // the rerouted one.
-      generationKey: cacheKeys.key,
+      // Bind this configuration's cache key to the new image — the newest
+      // holder wins, which is exactly what makes a forced reroll the new
+      // canonical portrait for this character in this outfit.
+      generationKey: cacheKey,
       // Moderated, uncensored by choice, sent to the desk, or the understudy's.
       generationModeration: failover.moderation,
     });
@@ -526,10 +558,12 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     fileId,
   });
 
+  // The portrait notice names the sitter as the picture shows them: the
+  // room's view of the seat (the outward door).
   await postLanternImageNotification({
     chatId: payload.chatId,
     fileId,
-    kind: { kind: 'avatar', characterName: character.name },
+    kind: { kind: 'avatar', characterName: figure.outward.name },
     prompt,
     routeTrail: failover.trail,
   });

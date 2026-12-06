@@ -155,7 +155,7 @@ To see hidden rooms in the Salon list for now, open the user menu and choose **S
 
 ## Tools in an autonomous room
 
-Characters can use any tool they could use in a normal chat, with one restriction. Tools that **destroy** data in a way you cannot undo inside Quilltap are blocked by default, because nobody is there to confirm. This includes deleting a document, a folder or a stored file, discarding a letter, removing an annotation, and any plugin tool that declares itself a deleter. The block is enforced when the tool is called.
+Characters can use any tool they could use in a normal chat, with one restriction. Tools that **destroy** data in a way you cannot undo inside Quilltap are blocked by default, because nobody is there to confirm. This includes deleting a document, a folder or a stored file, deleting a saved state value, sending a DELETE request with the curl tool, and any plugin tool that declares itself a deleter. A tool that deletes in only one of its uses stays available for its other uses: a character can still read and set state, and still send other requests with curl. Overwriting or emptying a document is not blocked. It counts as an ordinary change. The block is enforced when the tool is called.
 
 Two settings control this:
 

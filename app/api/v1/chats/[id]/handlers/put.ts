@@ -12,6 +12,7 @@ import { logger } from '@/lib/logger';
 import { notFound, badRequest, serverError, errorResponse } from '@/lib/api/responses';
 import { chatUpdateRequestSchema } from '../schemas';
 import { processChatUpdates } from '../helpers';
+import { isInstalledSearchProvider, UNKNOWN_SEARCH_PROVIDER_MESSAGE } from '@/lib/tools/web-search-provider-name';
 import { handleSetState } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
 
@@ -42,6 +43,10 @@ async function handleUpdateChat(
 
   const body = await req.json();
   const validatedData = chatUpdateRequestSchema.parse(body);
+  const searchProvider = validatedData.chat?.webSearchProviderName;
+  if (searchProvider && !isInstalledSearchProvider(searchProvider)) {
+    return badRequest(UNKNOWN_SEARCH_PROVIDER_MESSAGE);
+  }
 
   const result = await processChatUpdates(chatId, existingChat, validatedData, user.id, repos);
 

@@ -12,7 +12,6 @@ import {
   isQtapUri,
   parseQtapUri,
   formatQtapUri,
-  qtapUriToResolverInput,
   formatDocStoreUri,
   formatScopedUri,
   formatSelfUri,
@@ -273,24 +272,6 @@ describe('round-trip: formatQtapUri(parseQtapUri(x)) === canonical(x) (§3.4)', 
     const round = parseQtapUri(formatQtapUri(parts));
     expect(round.mountPoint).toBe('Café: Notes & More');
     expect(round.path).toBe('Chapter #1/draft?.md');
-  });
-});
-
-describe('qtapUriToResolverInput', () => {
-  it('builds the resolver triple, omitting mount_point for project/general', () => {
-    expect(qtapUriToResolverInput(parseQtapUri('qtap://self/x.md'))).toEqual({
-      scope: 'document_store',
-      mount_point: 'self',
-      path: 'x.md',
-    });
-    expect(qtapUriToResolverInput(parseQtapUri('qtap://project/x.md'))).toEqual({
-      scope: 'project',
-      path: 'x.md',
-    });
-    expect(qtapUriToResolverInput(parseQtapUri('qtap://general/x.md'))).toEqual({
-      scope: 'general',
-      path: 'x.md',
-    });
   });
 });
 

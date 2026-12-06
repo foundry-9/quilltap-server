@@ -10,7 +10,6 @@
 import { logger } from '@/lib/logger';
 import { TfidfVocabulary, TfidfVocabularySchema } from '@/lib/schemas/types';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
-import { TypedQueryFilter } from '../interfaces';
 
 /**
  * TF-IDF Vocabulary Repository
@@ -68,21 +67,6 @@ export class TfidfVocabularyRepository extends AbstractBaseRepository<TfidfVocab
       'Error finding TF-IDF vocabulary by profile ID',
       { context: 'TfidfVocabularyRepository.findByProfileId', profileId },
       null
-    );
-  }
-
-  /**
-   * Find vocabulary by user ID
-   */
-  async findByUserId(userId: string): Promise<TfidfVocabulary[]> {
-    return this.safeQuery(
-      async () => {
-        const collection = await this.getCollection();
-        return await collection.find({ userId });
-      },
-      'Error finding TF-IDF vocabularies by user ID',
-      { context: 'TfidfVocabularyRepository.findByUserId', userId },
-      []
     );
   }
 
@@ -160,71 +144,42 @@ export class TfidfVocabularyRepository extends AbstractBaseRepository<TfidfVocab
   }
 
   /**
-   * Upsert a vocabulary record (create or update by profile ID)
+   * Upsert a vocabulary record (create or update by profile ID). The read is
+   * strict and a lost race on the `profileId` unique constraint resolves to
+   * the winning row (#414).
    */
   async upsertByProfileId(
     profileId: string,
     data: Omit<TfidfVocabulary, 'id' | 'createdAt' | 'updatedAt'>
   ): Promise<TfidfVocabulary> {
-    const existing = await this.findByProfileId(profileId);
-
-    if (existing) {
-      const updated = await this.update(existing.id, data);
-      if (!updated) {
-        throw new Error(`Failed to update vocabulary for profile ${profileId}`);
-      }
-      return updated;
-    }
-
-    return this.create(data);
+    const { row, created } = await this.upsertByKey({
+      key: { profileId },
+      find: () => this.findByProfileIdStrict(profileId),
+      create: () => ({ ...data, profileId }),
+      update: () => ({ ...data, profileId }),
+    });
+    logger.debug('TF-IDF vocabulary saved', {
+      context: 'TfidfVocabularyRepository.upsertByProfileId',
+      profileId,
+      vocabularyId: row.id,
+      created,
+    });
+    return row;
   }
 
   /**
-   * Delete a vocabulary record
+   * {@link findByProfileId} without the fallback: null only when the profile
+   * has no vocabulary; a failed read throws. Unvalidated, like the other reads
+   * here, so a row an older build wrote can still be found and refitted.
    */
-  async delete(id: string): Promise<boolean> {
+  private async findByProfileIdStrict(profileId: string): Promise<TfidfVocabulary | null> {
     return this.safeQuery(
       async () => {
         const collection = await this.getCollection();
-        const result = await collection.deleteOne({ id });
-
-        if (result.deletedCount > 0) {
-          logger.info('TF-IDF vocabulary deleted', {
-            context: 'TfidfVocabularyRepository.delete',
-            id,
-          });
-          return true;
-        }
-
-        return false;
+        return (await collection.findOne({ profileId })) ?? null;
       },
-      'Error deleting TF-IDF vocabulary',
-      { context: 'TfidfVocabularyRepository.delete', id }
-    );
-  }
-
-  /**
-   * Delete vocabulary by profile ID
-   */
-  async deleteByProfileId(profileId: string): Promise<boolean> {
-    return this.safeQuery(
-      async () => {
-        const collection = await this.getCollection();
-        const result = await collection.deleteMany({ profileId });
-
-        if (result.deletedCount > 0) {
-          logger.info('TF-IDF vocabulary deleted by profile ID', {
-            context: 'TfidfVocabularyRepository.deleteByProfileId',
-            profileId,
-            deletedCount: result.deletedCount,
-          });
-          return true;
-        }
-
-        return false;
-      },
-      'Error deleting TF-IDF vocabulary by profile ID',
-      { context: 'TfidfVocabularyRepository.deleteByProfileId', profileId }
+      'Error finding TF-IDF vocabulary by profile ID (strict)',
+      { context: 'TfidfVocabularyRepository.findByProfileIdStrict', profileId }
     );
   }
 }

@@ -1,0 +1,301 @@
+{
+  "about": [
+    "One table of instance-lock verdicts, run against BOTH implementations of 'is this lock held':",
+    "  - the server: decideLockClaim() in lib/database/backends/sqlite/instance-lock.ts",
+    "    (__tests__/unit/lib/database/instance-lock.test.ts)",
+    "  - the CLI: assessLockRecord() in packages/quilltap/lib/lock-helpers.js",
+    "    (__tests__/unit/packages/quilltap/lock-helpers.test.js)",
+    "The CLI cannot import the server module, so this file is what keeps the two from drifting.",
+    "Change a rule on one side and its suite fails here until the other side and this table follow.",
+    "",
+    "Each row is: the lock record on disk, the PID of the process asking (askerPid), whether the lock's",
+    "PID is alive on the asking machine, whether that process looks like Node/Quilltap, and the time of",
+    "asking. 'hostname' below is the name the asking machine reports for itself; a row is 'same",
+    "hostname' when lock.hostname equals it. A lock PID equal to askerPid is never a live holder (the",
+    "probe would only find the asker). No row puts the asker's own PID under the same hostname: the",
+    "server calls that re-entrant, a verdict outside this table's vocabulary.",
+    "",
+    "Verdicts are in the CLI's vocabulary: active | suspect | stale. The server has two answers,",
+    "held | stale; 'active' and 'suspect' both mean held ('suspect' is only the CLI's label for a live",
+    "same-host PID that does not look like Quilltap while the heartbeat is still fresh).",
+    "A would-be writer may claim the lock only on 'stale'.",
+    "",
+    "Every row must come out the same on both sides. There are no deliberate differences: the last",
+    "two (a live Node-shaped PID under another hostname, which the CLI held and the server did not)",
+    "were closed by issue #409."
+  ],
+  "hostname": "this-mac.local",
+  "heartbeatFreshMs": 300000,
+  "agreed": [
+    {
+      "name": "same hostname, PID alive and Node-shaped, fresh heartbeat",
+      "lock": { "pid": 4242, "hostname": "this-mac.local", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:59:30.000Z", "history": [] },
+      "pidAlive": true,
+      "looksLikeNode": true,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "active"
+    },
+    {
+      "name": "same hostname, PID alive and Node-shaped, heartbeat an hour old (an alive PID stays held)",
+      "lock": { "pid": 4242, "hostname": "this-mac.local", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:00:00.000Z", "history": [] },
+      "pidAlive": true,
+      "looksLikeNode": true,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "active"
+    },
+    {
+      "name": "same hostname, PID alive and Node-shaped, no heartbeat recorded",
+      "lock": { "pid": 4242, "hostname": "this-mac.local", "environment": "electron", "startedAt": "2026-06-01T09:00:00.000Z", "history": [] },
+      "pidAlive": true,
+      "looksLikeNode": true,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "active"
+    },
+    {
+      "name": "same hostname, PID alive but not Node-shaped, fresh heartbeat",
+      "lock": { "pid": 4242, "hostname": "this-mac.local", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:59:30.000Z", "history": [] },
+      "pidAlive": true,
+      "looksLikeNode": false,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "suspect"
+    },
+    {
+      "name": "same hostname, PID alive but not Node-shaped, heartbeat four hours old (the PID has been reused since a crash)",
+      "lock": { "pid": 4242, "hostname": "this-mac.local", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T08:00:00.000Z", "history": [] },
+      "pidAlive": true,
+      "looksLikeNode": false,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "stale"
+    },
+    {
+      "name": "same hostname, PID alive but not Node-shaped, no heartbeat recorded",
+      "lock": { "pid": 4242, "hostname": "this-mac.local", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "history": [] },
+      "pidAlive": true,
+      "looksLikeNode": false,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "stale"
+    },
+    {
+      "name": "same hostname, PID alive but not Node-shaped, heartbeat exactly at the window (fresh means strictly younger)",
+      "lock": { "pid": 4242, "hostname": "this-mac.local", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:55:00.000Z", "history": [] },
+      "pidAlive": true,
+      "looksLikeNode": false,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "stale"
+    },
+    {
+      "name": "same hostname, PID alive but not Node-shaped, heartbeat one millisecond inside the window",
+      "lock": { "pid": 4242, "hostname": "this-mac.local", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:55:00.001Z", "history": [] },
+      "pidAlive": true,
+      "looksLikeNode": false,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "suspect"
+    },
+    {
+      "name": "same hostname, PID dead, heartbeat 30s old (a dead PID is stale at once)",
+      "lock": { "pid": 4242, "hostname": "this-mac.local", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:59:30.000Z", "history": [] },
+      "pidAlive": false,
+      "looksLikeNode": false,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "stale"
+    },
+    {
+      "name": "same hostname, PID dead, old heartbeat",
+      "lock": { "pid": 4242, "hostname": "this-mac.local", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:00:00.000Z", "history": [] },
+      "pidAlive": false,
+      "looksLikeNode": false,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "stale"
+    },
+    {
+      "name": "same hostname, PID dead, no heartbeat recorded",
+      "lock": { "pid": 4242, "hostname": "this-mac.local", "environment": "docker", "startedAt": "2026-06-01T09:00:00.000Z", "history": [] },
+      "pidAlive": false,
+      "looksLikeNode": false,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "stale"
+    },
+    {
+      "name": "same hostname, PID dead, heartbeat in the future (the PID still decides)",
+      "lock": { "pid": 4242, "hostname": "this-mac.local", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T12:02:00.000Z", "history": [] },
+      "pidAlive": false,
+      "looksLikeNode": false,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "stale"
+    },
+    {
+      "name": "different hostname, PID alive and Node-shaped, fresh heartbeat, local (a Mac whose hostname flipped)",
+      "lock": { "pid": 4242, "hostname": "Mac", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:59:30.000Z", "history": [] },
+      "pidAlive": true,
+      "looksLikeNode": true,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "active"
+    },
+    {
+      "name": "different hostname, PID alive and Node-shaped, heartbeat six minutes old (a running server whose heartbeat stopped reaching the file)",
+      "lock": { "pid": 4242, "hostname": "Mac", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:54:00.000Z", "history": [] },
+      "pidAlive": true,
+      "looksLikeNode": true,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "active"
+    },
+    {
+      "name": "different hostname, PID alive and Node-shaped, heartbeat 10 minutes old",
+      "lock": { "pid": 4242, "hostname": "Mac", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:50:00.000Z", "history": [] },
+      "pidAlive": true,
+      "looksLikeNode": true,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "active"
+    },
+    {
+      "name": "different hostname, PID alive and Node-shaped, no heartbeat recorded",
+      "lock": { "pid": 4242, "hostname": "Mac", "environment": "electron", "startedAt": "2026-06-01T09:00:00.000Z", "history": [] },
+      "pidAlive": true,
+      "looksLikeNode": true,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "active"
+    },
+    {
+      "name": "different hostname, PID dead, fresh heartbeat, local",
+      "lock": { "pid": 4242, "hostname": "Mac", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:59:30.000Z", "history": [] },
+      "pidAlive": false,
+      "looksLikeNode": false,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "active"
+    },
+    {
+      "name": "different hostname, PID dead, fresh heartbeat, electron",
+      "lock": { "pid": 4242, "hostname": "Mac", "environment": "electron", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:59:30.000Z", "history": [] },
+      "pidAlive": false,
+      "looksLikeNode": false,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "active"
+    },
+    {
+      "name": "different hostname, PID dead, fresh heartbeat, docker",
+      "lock": { "pid": 27, "hostname": "2656f2de3f8a", "environment": "docker", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:59:30.000Z", "history": [] },
+      "pidAlive": false,
+      "looksLikeNode": false,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "active"
+    },
+    {
+      "name": "different hostname, PID number alive here but not Node-shaped, fresh heartbeat (container PID 1 is our init)",
+      "lock": { "pid": 1, "hostname": "2656f2de3f8a", "environment": "docker", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:59:30.000Z", "history": [] },
+      "pidAlive": true,
+      "looksLikeNode": false,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "active"
+    },
+    {
+      "name": "different hostname, PID dead, heartbeat 10 minutes old, local",
+      "lock": { "pid": 4242, "hostname": "Mac", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:50:00.000Z", "history": [] },
+      "pidAlive": false,
+      "looksLikeNode": false,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "stale"
+    },
+    {
+      "name": "different hostname, PID dead, heartbeat 10 minutes old, docker",
+      "lock": { "pid": 27, "hostname": "2656f2de3f8a", "environment": "docker", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:50:00.000Z", "history": [] },
+      "pidAlive": false,
+      "looksLikeNode": false,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "stale"
+    },
+    {
+      "name": "different hostname, PID dead, no heartbeat recorded",
+      "lock": { "pid": 4242, "hostname": "Mac", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "history": [] },
+      "pidAlive": false,
+      "looksLikeNode": false,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "stale"
+    },
+    {
+      "name": "different hostname, PID number alive here but not Node-shaped, old heartbeat",
+      "lock": { "pid": 1, "hostname": "2656f2de3f8a", "environment": "docker", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:50:00.000Z", "history": [] },
+      "pidAlive": true,
+      "looksLikeNode": false,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "stale"
+    },
+    {
+      "name": "different hostname, PID dead, heartbeat exactly at the window (fresh means strictly younger)",
+      "lock": { "pid": 4242, "hostname": "Mac", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:55:00.000Z", "history": [] },
+      "pidAlive": false,
+      "looksLikeNode": false,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "stale"
+    },
+    {
+      "name": "different hostname, PID dead, heartbeat one millisecond inside the window",
+      "lock": { "pid": 4242, "hostname": "Mac", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:55:00.001Z", "history": [] },
+      "pidAlive": false,
+      "looksLikeNode": false,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "active"
+    },
+    {
+      "name": "different hostname, PID dead, heartbeat is not a date",
+      "lock": { "pid": 4242, "hostname": "Mac", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "not-a-date", "history": [] },
+      "pidAlive": false,
+      "looksLikeNode": false,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "stale"
+    },
+    {
+      "name": "different hostname, PID dead, heartbeat two minutes in the future (clock skew between machines)",
+      "lock": { "pid": 4242, "hostname": "other-machine", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T12:02:00.000Z", "history": [] },
+      "pidAlive": false,
+      "looksLikeNode": false,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "active"
+    },
+    {
+      "name": "different hostname, the lock's PID is the asker's own PID number, old heartbeat (a container server that crashed as PID 1, read by a CLI that is PID 1 in its own container)",
+      "lock": { "pid": 1, "hostname": "2656f2de3f8a", "environment": "docker", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:50:00.000Z", "history": [] },
+      "pidAlive": true,
+      "looksLikeNode": true,
+      "askerPid": 1,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "stale"
+    },
+    {
+      "name": "different hostname, the lock's PID is the asker's own PID number, fresh heartbeat (the heartbeat decides)",
+      "lock": { "pid": 1, "hostname": "2656f2de3f8a", "environment": "docker", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:59:30.000Z", "history": [] },
+      "pidAlive": true,
+      "looksLikeNode": true,
+      "askerPid": 1,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "active"
+    }
+  ]
+}

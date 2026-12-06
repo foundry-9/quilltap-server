@@ -17,12 +17,20 @@ import {
 import type { ConnectionProfile, Provider } from '@/lib/schemas/types'
 import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
 import { getResolvedCheapModel } from '@/lib/llm/cheap-model-resolver'
+import { isLocalProfileReachable } from '@/lib/llm/local-reachability'
 
 // Anthropic names its cheap model at run time; stand in for the cached answer
 jest.mock('@/lib/llm/cheap-model-resolver', () => ({
   getResolvedCheapModel: jest.fn((profile: { provider: string }) =>
     profile.provider === 'ANTHROPIC' ? 'claude-haiku-resolved' : null),
 }))
+
+// "Fallback to Local" asks whether a local profile's server is answering;
+// each test says which are.
+jest.mock('@/lib/llm/local-reachability', () => ({
+  isLocalProfileReachable: jest.fn(() => false),
+}))
+const mockReachable = jest.mocked(isLocalProfileReachable)
 
 // Helper to create a mock connection profile
 function createMockProfile(
@@ -398,7 +406,13 @@ describe('Cheap LLM Provider Selection', () => {
     })
 
     describe('fallbackToLocal option', () => {
-      it('should use Ollama if available and fallbackToLocal is true', () => {
+      afterEach(() => {
+        mockReachable.mockReset()
+        mockReachable.mockReturnValue(false)
+      })
+
+      it('uses a local profile whose server is answering when fallbackToLocal is true', () => {
+        mockReachable.mockImplementation(p => p.provider === 'OLLAMA')
         const config: CheapLLMConfig = {
           strategy: 'PROVIDER_CHEAPEST',
           fallbackToLocal: true,
@@ -407,12 +421,41 @@ describe('Cheap LLM Provider Selection', () => {
         const selection = getCheapLLMProvider(
           anthropicProfile,
           config,
-          [anthropicProfile, ollamaProfile],
-          true // ollamaAvailable
+          [anthropicProfile, ollamaProfile]
         )
 
         expect(selection.provider).toBe('OLLAMA')
         expect(selection.isLocal).toBe(true)
+        expect(selection.connectionProfileId).toBe(ollamaProfile.id)
+      })
+
+      // #421: a local profile that exists but is switched off is passed over.
+      it('keeps the provider\'s cheapest model when the local server is not answering', () => {
+        const config: CheapLLMConfig = {
+          strategy: 'PROVIDER_CHEAPEST',
+          fallbackToLocal: true,
+        }
+
+        const selection = getCheapLLMProvider(
+          anthropicProfile,
+          config,
+          [anthropicProfile, ollamaProfile]
+        )
+
+        expect(selection.provider).toBe('ANTHROPIC')
+        expect(selection.modelName).toBe('claude-haiku-resolved')
+        expect(mockReachable).toHaveBeenCalled()
+      })
+
+      it('LOCAL_FIRST takes a local profile without asking whether it answers', () => {
+        const selection = getCheapLLMProvider(
+          anthropicProfile,
+          { strategy: 'LOCAL_FIRST', fallbackToLocal: false },
+          [anthropicProfile, ollamaProfile]
+        )
+
+        expect(selection.provider).toBe('OLLAMA')
+        expect(mockReachable).not.toHaveBeenCalled()
       })
 
       it('should not use Ollama if fallbackToLocal is false', () => {
@@ -424,71 +467,12 @@ describe('Cheap LLM Provider Selection', () => {
         const selection = getCheapLLMProvider(
           anthropicProfile,
           config,
-          [anthropicProfile, ollamaProfile],
-          true // ollamaAvailable
+          [anthropicProfile, ollamaProfile]
         )
 
         expect(selection.provider).toBe('ANTHROPIC')
         expect(selection.isLocal).toBe(false)
-      })
-    })
-
-    describe('onNoCheapLLM callback', () => {
-      it('should call onNoCheapLLM when no cheap LLM is available', () => {
-        const onNoCheapLLMCallback = jest.fn()
-
-        const config: CheapLLMConfig = {
-          strategy: 'USER_DEFINED',
-          userDefinedProfileId: 'non-existent',
-          fallbackToLocal: false,
-        }
-
-        getCheapLLMProvider(
-          anthropicProfile,
-          config,
-          [anthropicProfile],
-          false,
-          onNoCheapLLMCallback
-        )
-
-        expect(onNoCheapLLMCallback).toHaveBeenCalled()
-      })
-
-      it('should not call onNoCheapLLM when PROVIDER_CHEAPEST picks the provider\'s cheapest model (the chosen path)', () => {
-        const onNoCheapLLMCallback = jest.fn()
-
-        const result = getCheapLLMProvider(
-          anthropicProfile,
-          { strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: false },
-          [anthropicProfile],
-          false,
-          onNoCheapLLMCallback
-        )
-
-        expect(result.provider).toBe(anthropicProfile.provider)
-        expect(onNoCheapLLMCallback).not.toHaveBeenCalled()
-      })
-
-      it('should not call onNoCheapLLM when a cheap LLM is available', () => {
-        const onNoCheapLLMCallback = jest.fn()
-
-        const cheapOpenAIProfile = createMockProfile(
-          'cheap-openai',
-          'OPENAI',
-          'gpt-4o-mini',
-          undefined,
-          true
-        )
-
-        getCheapLLMProvider(
-          anthropicProfile,
-          { strategy: 'USER_DEFINED', fallbackToLocal: true },
-          [anthropicProfile, cheapOpenAIProfile],
-          false,
-          onNoCheapLLMCallback
-        )
-
-        expect(onNoCheapLLMCallback).not.toHaveBeenCalled()
+        expect(mockReachable).not.toHaveBeenCalled()
       })
     })
   })

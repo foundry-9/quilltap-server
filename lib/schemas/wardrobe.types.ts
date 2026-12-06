@@ -135,6 +135,22 @@ export type PronounGuidance = z.infer<typeof PronounGuidanceEnum>;
  */
 export const PronounGuidanceListSchema = z.array(PronounGuidanceEnum);
 
+/**
+ * One change to an item's pronoun guidance, as the Wardrobe row menu makes it:
+ * tick a set, untick a set, or clear the list ("Everyone"). A delta, not a
+ * list — applied by `applyPronounGuidanceChange` (`lib/wardrobe/pronoun-guidance.ts`).
+ */
+export const PronounGuidanceChangeSchema = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('add'), subject: PronounGuidanceEnum }),
+  z.object({ op: z.literal('remove'), subject: PronounGuidanceEnum }),
+  z.object({ op: z.literal('clear') }),
+]);
+export type PronounGuidanceChange = z.infer<typeof PronounGuidanceChangeSchema>;
+
+/** Whether a guidance change also reaches an outfit's same-wardrobe pieces. */
+export const PronounGuidanceComponentModeSchema = z.enum(['apply', 'none']);
+export type PronounGuidanceComponentMode = z.infer<typeof PronounGuidanceComponentModeSchema>;
+
 // ============================================================================
 // WARDROBE FOLDERS
 // ============================================================================
@@ -265,6 +281,17 @@ export const applyWardrobeImagePromptsSchema = z.object({
     .array(z.object({ itemId: z.string().min(1), imagePrompt: z.string().max(2000) }))
     .min(1, 'At least one change is required')
     .max(1000),
+});
+
+/**
+ * `POST …/wardrobe?action=pronoun-guidance` body: apply one guidance `change`
+ * to every named item, and with `components: 'apply'` to the same-wardrobe
+ * pieces of those that are outfits (`changePronounGuidance`).
+ */
+export const changePronounGuidanceSchema = z.object({
+  itemIds: z.array(z.string().min(1)).min(1, 'At least one item is required').max(1000),
+  change: PronounGuidanceChangeSchema,
+  components: PronounGuidanceComponentModeSchema.default('none'),
 });
 
 /** `POST …/wardrobe?action=duplicate` body: the item to copy beside itself. */

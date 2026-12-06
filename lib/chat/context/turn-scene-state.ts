@@ -23,6 +23,10 @@ import { parseStoredSceneState, type SceneState } from '@/lib/schemas/chat.types
 import { hashEquippedSlots, hasEquippedItems } from '@/lib/wardrobe/outfit-hash'
 import { describeEquippedOutfitTitleOnly } from '@/lib/wardrobe/resolve-equipped'
 import { formatCurrentSceneState, type SceneStateEmissionEntry } from './scene-state'
+import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward'
+import { pickPhysicalDescription } from '@/lib/characters/physical-description'
+import type { Wearing } from '@/lib/disguises/ledger'
+import type { Character } from '@/lib/schemas/character.types'
 import type { ChatMetadataBase, Provider } from '@/lib/schemas/types'
 
 /** The cache key of an untargeted (single-character) recipient. */
@@ -56,7 +60,7 @@ export async function buildTurnSceneState(input: TurnSceneStateInput): Promise<T
   const empty: TurnSceneState = { content: '', tokens: 0, commit: async () => {} }
 
   try {
-    const scene = parseStoredSceneState(chat.sceneState)
+    const scene = await outwardSceneOverlay(chat, parseStoredSceneState(chat.sceneState))
     const liveClothing = await liveClothingOverrides(chat.id, scene, input.projectMountPointIds)
     const formatted = formatCurrentSceneState(
       scene,
@@ -87,6 +91,84 @@ export async function buildTurnSceneState(input: TurnSceneStateInput): Promise<T
   } catch (error) {
     input.warnings.push(`Failed to format current scene state: ${getErrorMessage(error)}`)
     return empty
+  }
+}
+
+/**
+ * The scene as the room sees it now. The tracker wrote each character's name
+ * and appearance as the room saw them when it last ran. Where the seat's face
+ * has changed since — a disguise put on, taken off or changed after the scene
+ * was written — the entry is re-dressed from the cast and its old action is
+ * dropped, so a change shows on the next turn without a second writer of
+ * `sceneState`. Where the face is the one the scene was written under, an
+ * entry whose stored name or body differs from the cast's is re-dressed and
+ * its action stands; otherwise the stored entry stands untouched. Never
+ * throws: on any failure the stored scene stands.
+ */
+/** Whether two readings of a seat's wearing are the same face (both none, or the same wearing). */
+function sameWearing(a: Wearing | null, b: Wearing | null): boolean {
+  if (!a || !b) return a === b
+  return a.disguiseId === b.disguiseId && a.from === b.from
+}
+
+async function outwardSceneOverlay(
+  chat: ChatMetadataBase,
+  scene: SceneState | null,
+): Promise<SceneState | null> {
+  if (!scene || scene.characters.length === 0) return scene
+  try {
+    const wanted = [...new Set(scene.characters.map(c => c.characterId).filter((id): id is string => !!id))]
+    if (wanted.length === 0) return scene
+    const rows: Character[] = await getRepositories().characters.findByIds(wanted)
+    const real = new Map(rows.map(c => [c.id, c]))
+    const cast = await loadOutwardCast(chat, ROOM_VIEWER, { characters: real, charactersOnly: true })
+    const ledger = cast.ledger
+    const seats = cast.seated().filter(s => !!s.participant.characterId)
+    const outwardByCharacterId = new Map(seats.map(s => [s.participant.characterId as string, s.outward] as const))
+    const seatIdByCharacterId = new Map(seats.map(s => [s.participant.characterId as string, s.participant.id] as const))
+    let overlaid = 0
+    let faceChanged = 0
+    const characters = scene.characters.map(entry => {
+      const character = real.get(entry.characterId)
+      const outward = outwardByCharacterId.get(entry.characterId)
+      if (!character || !outward) return entry
+      const outwardAppearance = pickPhysicalDescription(outward.physicalDescription, 'scene')
+      const seatId = seatIdByCharacterId.get(entry.characterId)
+      if (seatId && !sameWearing(ledger.wearingAt(seatId, scene.updatedAt), ledger.currentWearing(seatId))) {
+        // The scene was written under another face. Its action is that face's,
+        // told under that face's name; to the room the face it sees now has
+        // done nothing yet, so the old telling is dropped (rule 2).
+        overlaid++
+        faceChanged++
+        return { ...entry, characterName: outward.name, appearance: outwardAppearance || null, action: '' }
+      }
+      const next = { ...entry }
+      let changed = false
+      if (outward.name !== character.name) {
+        next.characterName = outward.name
+        changed = true
+      }
+      if (outwardAppearance !== pickPhysicalDescription(character.physicalDescription, 'scene')) {
+        next.appearance = outwardAppearance || null
+        changed = true
+      }
+      if (!changed) return entry
+      overlaid++
+      return next
+    })
+    logger.debug('[CommonplaceWhisper] Scene-state outward overlay', {
+      chatId: chat.id,
+      entries: scene.characters.length,
+      overlaid,
+      faceChanged,
+    })
+    return overlaid > 0 ? { ...scene, characters } : scene
+  } catch (error) {
+    logger.warn('[CommonplaceWhisper] Failed to overlay the room cast on the scene state', {
+      chatId: chat.id,
+      error: getErrorMessage(error),
+    })
+    return scene
   }
 }
 

@@ -15,7 +15,6 @@
 
 // ── Subject ─────────────────────────────────────────────────────────────────
 import { resolveDocEditPath, PathResolutionError, SELF_VAULT_TOKEN } from '../path-resolver';
-import { flattenTierPool } from '@/lib/mount-index/tiered-mount-pool';
 import {
   buildReadResolutionContext,
   buildWriteResolutionContext,
@@ -251,31 +250,5 @@ describe('a store that exists but is out of scope says so', () => {
     await expect(resolveDocEditPath('document_store', 'x.md', ctx)).rejects.toMatchObject({
       code: 'NOT_FOUND',
     } as Partial<PathResolutionError>);
-  });
-});
-
-// The pool helper gained the vocabulary the gate needed. Unit-level, since the
-// subtraction is what the resolver now leans on.
-describe('flattenTierPool: includeCharacterTier', () => {
-  const pool = {
-    characterMountPointId: 'vault-own',
-    groupMountPointIds: ['grp-a', 'grp-b'],
-    projectMountPointIds: ['proj-a'],
-    globalMountPointId: 'general',
-    participantMountPointIds: ['vault-peer'],
-  };
-
-  it('drops both vault tiers and keeps group, project and global', () => {
-    const ids = flattenTierPool(pool, { includeCharacterTier: false, includeParticipants: false });
-
-    expect(ids).toEqual(expect.arrayContaining(['grp-a', 'grp-b', 'proj-a', 'general']));
-    expect(ids).not.toContain('vault-own');
-    expect(ids).not.toContain('vault-peer');
-  });
-
-  it('includes the character tier by default', () => {
-    expect(flattenTierPool(pool, { includeParticipants: true })).toEqual(
-      expect.arrayContaining(['vault-own', 'vault-peer', 'grp-a', 'proj-a', 'general']),
-    );
   });
 });

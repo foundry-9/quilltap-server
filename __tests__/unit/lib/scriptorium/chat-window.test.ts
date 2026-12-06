@@ -98,14 +98,21 @@ describe('searchConversationChunks — chatIds', () => {
         ]),
       },
       conversationChunks: {
-        findAllWithEmbeddings: jest.fn(async () => [chunk('a', 'out', 0.9), chunk('b', 'in', 0.1), chunk('c', 'foreign', 0.95)]),
+        findWithEmbeddingsForChats: findWithEmbeddingsForChats,
       },
     })
   })
 
+  const findWithEmbeddingsForChats = jest.fn(async (chatIds: readonly string[]) =>
+    [chunk('a', 'out', 0.9), chunk('b', 'in', 0.1), chunk('c', 'foreign', 0.95)].filter(c => chatIds.includes(c.chatId)),
+  )
+
   it('never scores chunks from chats outside the set', async () => {
+    findWithEmbeddingsForChats.mockClear()
     const hits = await searchConversationChunks(new Float32Array([1, 0]), { characterId: 'c1', chatIds: new Set(['in']), minScore: 0 })
     expect(hits.map(h => h.chunkId)).toEqual(['b'])
+    // Only the in-scope chats' chunks are read, never the whole instance's.
+    expect(findWithEmbeddingsForChats).toHaveBeenCalledWith(['in'])
   })
 
   it('honours an explicit minScore of 0 (not the 0.3 default)', async () => {

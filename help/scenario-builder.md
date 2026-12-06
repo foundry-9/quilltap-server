@@ -53,10 +53,12 @@ When you start from a shelf (the General Scenarios page, a project, or a group),
 
 ## If the web is out of reach
 
-If you choose **Real** but the chosen model is not allowed to search the web, or no search provider is set up, the dialog warns you before you start. The Host will still go: it uses what it knows and your stores, and keeps the scene general where it is unsure. To enable web research:
+If you choose **Real** but the chosen model has no way to search the web, the dialog warns you before you start. The Host will still go: it uses what it knows and your stores, and keeps the scene general where it is unsure. To enable web research:
 
 1. Install and set up a search provider plugin. See [Plugins](plugins.md).
 2. Tick **Allow web search tool** on the connection profile you will use. See [Connection Profiles](connection-profiles.md).
+
+Or, if the provider has its own web search, tick **Use provider native web search** on the profile instead. That needs no search plugin: the provider does the searching and may charge for each search.
 
 ## What the scene contains
 

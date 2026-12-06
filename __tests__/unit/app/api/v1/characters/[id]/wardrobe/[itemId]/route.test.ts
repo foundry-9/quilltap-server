@@ -107,7 +107,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   ;(readMountItems as jest.Mock).mockResolvedValue([{ id: ITEM_ID, characterId: CHAR_ID }])
   ;(resolveWardrobeMount as jest.Mock).mockResolvedValue(VAULT)
-  ;(deleteInMount as jest.Mock).mockResolvedValue(true)
+  ;(deleteInMount as jest.Mock).mockResolvedValue([ITEM_ID])
 })
 
 it('resolves the item in the vault folder, not the stale wardrobe_items table', async () => {
@@ -118,7 +118,7 @@ it('resolves the item in the vault folder, not the stale wardrobe_items table', 
 
   expect(readMountItems).toHaveBeenCalledWith(VAULT)
   expect(repos.wardrobe.findById).not.toHaveBeenCalled()
-  expect(deleteInMount).toHaveBeenCalledWith(VAULT, ITEM_ID)
+  expect(deleteInMount).toHaveBeenCalledWith(VAULT, [ITEM_ID])
   expect(repos.wardrobeWear.deleteByItemIds).toHaveBeenCalledWith([ITEM_ID])
   expect(res.body).toEqual({ success: true })
 })

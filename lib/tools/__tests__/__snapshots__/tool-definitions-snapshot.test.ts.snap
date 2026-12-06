@@ -3,11 +3,7 @@
 exports[`tool definitions: declared effects effects snapshot (static effect, or "computed (max <effect>)") 1`] = `
 {
   "ask_carina": "read",
-  "attach_image": "write",
-  "delete_annotation": "destroy",
   "describe_image": "read",
-  "discard_mail": "destroy",
-  "doc_close_document": "read",
   "doc_copy_file": "write",
   "doc_create_folder": "write",
   "doc_delete_blob": "destroy",
@@ -42,7 +38,6 @@ exports[`tool definitions: declared effects effects snapshot (static effect, or 
   "inventory_equip": "write",
   "inventory_give": "write",
   "inventory_list": "read",
-  "inventory_pick_up": "write",
   "inventory_read": "read",
   "inventory_unequip": "write",
   "inventory_update": "write",
@@ -75,7 +70,8 @@ exports[`tool definitions: declared effects effects snapshot (static effect, or 
   "search_web": "read",
   "self_inventory": "read",
   "send_mail": "write",
-  "state": "computed (max write)",
+  "show_image": "write",
+  "state": "computed (max destroy)",
   "submit_final_response": "none",
   "terminal_list": "read",
   "terminal_read": "read",
@@ -127,41 +123,6 @@ exports[`tool definitions: derived OpenAI parameters askCarina: parameters snaps
 }
 `;
 
-exports[`tool definitions: derived OpenAI parameters attachImage: parameters snapshot 1`] = `
-{
-  "additionalProperties": false,
-  "properties": {
-    "uuid": {
-      "description": "UUID of the kept image (the album link uuid returned by keep_image / list_images, or an image-v2 file uuid).",
-      "minLength": 1,
-      "type": "string",
-    },
-  },
-  "required": [
-    "uuid",
-  ],
-  "type": "object",
-}
-`;
-
-exports[`tool definitions: derived OpenAI parameters deleteAnnotation: parameters snapshot 1`] = `
-{
-  "additionalProperties": false,
-  "properties": {
-    "message_index": {
-      "description": "The 0-based message number to remove your annotation from.",
-      "maximum": 9007199254740991,
-      "minimum": 0,
-      "type": "integer",
-    },
-  },
-  "required": [
-    "message_index",
-  ],
-  "type": "object",
-}
-`;
-
 exports[`tool definitions: derived OpenAI parameters describeImage: parameters snapshot 1`] = `
 {
   "additionalProperties": false,
@@ -175,53 +136,6 @@ exports[`tool definitions: derived OpenAI parameters describeImage: parameters s
   "required": [
     "uuid",
   ],
-  "type": "object",
-}
-`;
-
-exports[`tool definitions: derived OpenAI parameters discardMail: parameters snapshot 1`] = `
-{
-  "additionalProperties": false,
-  "properties": {
-    "letter": {
-      "description": "The letter's file name, exactly as list_mail or Suparṇā named it (e.g. "1718370000000-from-ariadne.md"). Just the name — no folder or path; the Post Office knows where your postbox is.",
-      "minLength": 1,
-      "type": "string",
-    },
-  },
-  "required": [
-    "letter",
-  ],
-  "type": "object",
-}
-`;
-
-exports[`tool definitions: derived OpenAI parameters docCloseDocument: parameters snapshot 1`] = `
-{
-  "additionalProperties": false,
-  "properties": {
-    "mount_point": {
-      "description": "Mount point of the target document (for document_store scope), matched alongside path when several documents are open.",
-      "type": "string",
-    },
-    "path": {
-      "description": "Which open document to close, by file path. Optional when only one document is open; omit to close the most recently opened document.",
-      "type": "string",
-    },
-    "reason": {
-      "description": "Optional reason for closing the document. Shown to the user as a system note.",
-      "type": "string",
-    },
-    "scope": {
-      "description": "Scope of the target document, matched alongside path/mount_point when several documents are open.",
-      "enum": [
-        "project",
-        "document_store",
-        "general",
-      ],
-      "type": "string",
-    },
-  },
   "type": "object",
 }
 `;
@@ -276,7 +190,7 @@ exports[`tool definitions: derived OpenAI parameters docCreateFolder: parameters
     },
     "scope": {
       "default": "document_store",
-      "description": "The file scope. "document_store" for mounted document stores, "project" for project files, "general" for general files.",
+      "description": "The file scope. "document_store" for mounted document stores, "project" for project files, "general" for the Quilltap General store.",
       "enum": [
         "document_store",
         "project",
@@ -328,7 +242,7 @@ exports[`tool definitions: derived OpenAI parameters docDeleteFile: parameters s
     },
     "scope": {
       "default": "document_store",
-      "description": "The file scope. "document_store" for mounted document stores, "project" for project files, "general" for general files.",
+      "description": "The file scope. "document_store" for mounted document stores, "project" for project files, "general" for the Quilltap General store.",
       "enum": [
         "document_store",
         "project",
@@ -359,7 +273,7 @@ exports[`tool definitions: derived OpenAI parameters docDeleteFolder: parameters
     },
     "scope": {
       "default": "document_store",
-      "description": "The file scope. "document_store" for mounted document stores, "project" for project files, "general" for general files.",
+      "description": "The file scope. "document_store" for mounted document stores, "project" for project files, "general" for the Quilltap General store.",
       "enum": [
         "document_store",
         "project",
@@ -521,7 +435,7 @@ exports[`tool definitions: derived OpenAI parameters docInsertText: parameters s
     },
     "scope": {
       "default": "document_store",
-      "description": "The file source scope. "document_store" operates on mounted document stores, "project" on project files, "general" on general files.",
+      "description": "The file source scope. "document_store" operates on mounted document stores, "project" on project files, "general" on the Quilltap General store.",
       "enum": [
         "document_store",
         "project",
@@ -590,7 +504,7 @@ exports[`tool definitions: derived OpenAI parameters docListFiles: parameters sn
       "type": "boolean",
     },
     "scope": {
-      "description": "Optional: restrict to files in a specific scope. "document_store" for mounted stores, "project" for project files, "general" for general files, "group" for the document stores of the groups the responding character is a member of.",
+      "description": "Optional: restrict to files in a specific scope. "document_store" for mounted stores, "project" for project files, "general" for the Quilltap General store, "group" for the document stores of the groups the responding character is a member of.",
       "enum": [
         "document_store",
         "project",
@@ -626,7 +540,7 @@ exports[`tool definitions: derived OpenAI parameters docMoveFile: parameters sna
     },
     "scope": {
       "default": "document_store",
-      "description": "The file scope. "document_store" for mounted document stores, "project" for project files, "general" for general files.",
+      "description": "The file scope. "document_store" for mounted document stores, "project" for project files, "general" for the Quilltap General store.",
       "enum": [
         "document_store",
         "project",
@@ -686,6 +600,10 @@ exports[`tool definitions: derived OpenAI parameters docOpenDocument: parameters
 {
   "additionalProperties": false,
   "properties": {
+    "create": {
+      "description": "Set true to start a new, empty document at \`path\` when no file is there yet. A file already at that path is opened as it is. Leave it out to open an existing file.",
+      "type": "boolean",
+    },
     "mode": {
       "default": "split",
       "description": "Layout mode. "split" shows chat and document side by side, "focus" maximizes the document editor.",
@@ -696,16 +614,16 @@ exports[`tool definitions: derived OpenAI parameters docOpenDocument: parameters
       "type": "string",
     },
     "mount_point": {
-      "description": "Mount point name. Required when scope is "document_store". The reserved value "self" addresses your own character vault.",
+      "description": "Mount point name. Required when scope is "document_store", the default. The reserved value "self" addresses your own character vault.",
       "type": "string",
     },
     "path": {
-      "description": "Relative path to the file to open. Omit to create a new blank document.",
+      "description": "Relative path to the file to open, or (with \`create: true\`) the path a new document should have. Omit both \`path\` and \`uri\` for a new blank document that is named and placed for you.",
       "type": "string",
     },
     "scope": {
-      "default": "project",
-      "description": "The file source scope. Only used when path is provided.",
+      "default": "document_store",
+      "description": "The file source scope, as for doc_read_file. "document_store" opens from the store named by mount_point, "project" from the project's files, "general" from the Quilltap General store. Only used when path is provided.",
       "enum": [
         "document_store",
         "project",
@@ -714,7 +632,7 @@ exports[`tool definitions: derived OpenAI parameters docOpenDocument: parameters
       "type": "string",
     },
     "title": {
-      "description": "Display title for new blank documents. Ignored if path is provided.",
+      "description": "Display title for the pane. Defaults to the file name, or "Untitled document" for a new blank one.",
       "type": "string",
     },
     "uri": {
@@ -778,7 +696,7 @@ exports[`tool definitions: derived OpenAI parameters docReadFile: parameters sna
     },
     "scope": {
       "default": "document_store",
-      "description": "The file source scope. "document_store" reads from mounted document stores, "project" reads from project files, "general" reads from general files.",
+      "description": "The file source scope. "document_store" reads from mounted document stores, "project" reads from project files, "general" reads from the Quilltap General store.",
       "enum": [
         "document_store",
         "project",
@@ -816,7 +734,7 @@ exports[`tool definitions: derived OpenAI parameters docReadFrontmatter: paramet
     },
     "scope": {
       "default": "document_store",
-      "description": "The file source scope. "document_store" reads from mounted document stores, "project" reads from project files, "general" reads from general files.",
+      "description": "The file source scope. "document_store" reads from mounted document stores, "project" reads from project files, "general" reads from the Quilltap General store.",
       "enum": [
         "document_store",
         "project",
@@ -857,7 +775,7 @@ exports[`tool definitions: derived OpenAI parameters docReadHeading: parameters 
     },
     "scope": {
       "default": "document_store",
-      "description": "The file source scope. "document_store" reads from mounted document stores, "project" reads from project files, "general" reads from general files.",
+      "description": "The file source scope. "document_store" reads from mounted document stores, "project" reads from project files, "general" reads from the Quilltap General store.",
       "enum": [
         "document_store",
         "project",
@@ -906,7 +824,7 @@ exports[`tool definitions: derived OpenAI parameters docStrReplace: parameters s
     },
     "scope": {
       "default": "document_store",
-      "description": "The file source scope. "document_store" operates on mounted document stores, "project" on project files, "general" on general files.",
+      "description": "The file source scope. "document_store" operates on mounted document stores, "project" on project files, "general" on the Quilltap General store.",
       "enum": [
         "document_store",
         "project",
@@ -946,7 +864,7 @@ exports[`tool definitions: derived OpenAI parameters docUpdateFrontmatter: param
     },
     "scope": {
       "default": "document_store",
-      "description": "The file source scope. "document_store" operates on mounted document stores, "project" on project files, "general" on general files.",
+      "description": "The file source scope. "document_store" operates on mounted document stores, "project" on project files, "general" on the Quilltap General store.",
       "enum": [
         "document_store",
         "project",
@@ -1007,7 +925,7 @@ exports[`tool definitions: derived OpenAI parameters docUpdateHeading: parameter
     },
     "scope": {
       "default": "document_store",
-      "description": "The file source scope. "document_store" operates on mounted document stores, "project" on project files, "general" on general files.",
+      "description": "The file source scope. "document_store" operates on mounted document stores, "project" on project files, "general" on the Quilltap General store.",
       "enum": [
         "document_store",
         "project",
@@ -1094,7 +1012,7 @@ exports[`tool definitions: derived OpenAI parameters docWriteFile: parameters sn
     },
     "scope": {
       "default": "document_store",
-      "description": "The file destination scope. "document_store" writes to mounted document stores, "project" writes to project files, "general" writes to general files.",
+      "description": "The file destination scope. "document_store" writes to mounted document stores, "project" writes to project files, "general" writes to the Quilltap General store.",
       "enum": [
         "document_store",
         "project",
@@ -1494,6 +1412,10 @@ exports[`tool definitions: derived OpenAI parameters inventoryCreate: parameters
       "minLength": 1,
       "type": "string",
     },
+    "show_in_avatar": {
+      "description": "Whether it appears in your head-and-shoulders portrait while carried. True only for something seen at or above the shoulders (spectacles, a hat, a pipe). Defaults to false.",
+      "type": "boolean",
+    },
     "title": {
       "description": "A proper title ("Excalibur"), shown first when set.",
       "maxLength": 200,
@@ -1573,7 +1495,7 @@ exports[`tool definitions: derived OpenAI parameters inventoryList: parameters s
       "type": "boolean",
     },
     "kind": {
-      "description": ""item" for single objects, "kit" for bundles equipped as one, "archetype" for classes of object you can pick up an instance of.",
+      "description": ""item" for single objects, "kit" for bundles equipped as one, "archetype" for kinds of object you can get an instance of by equipping one.",
       "enum": [
         "item",
         "kit",
@@ -1592,34 +1514,6 @@ exports[`tool definitions: derived OpenAI parameters inventoryList: parameters s
       "type": "string",
     },
   },
-  "type": "object",
-}
-`;
-
-exports[`tool definitions: derived OpenAI parameters inventoryPickUp: parameters snapshot 1`] = `
-{
-  "additionalProperties": false,
-  "properties": {
-    "equip": {
-      "description": "Equip the new instance at once. Defaults to true.",
-      "type": "boolean",
-    },
-    "ref": {
-      "description": "The archetype to pick up an instance of: its id, title or name.",
-      "maxLength": 200,
-      "minLength": 1,
-      "type": "string",
-    },
-    "title": {
-      "description": "A proper title for your instance ("Old Faithful"). Omit to keep the archetype's.",
-      "maxLength": 200,
-      "minLength": 1,
-      "type": "string",
-    },
-  },
-  "required": [
-    "ref",
-  ],
   "type": "object",
 }
 `;
@@ -1717,6 +1611,10 @@ exports[`tool definitions: derived OpenAI parameters inventoryUpdate: parameters
       "maxLength": 200,
       "minLength": 1,
       "type": "string",
+    },
+    "show_in_avatar": {
+      "description": "Whether it appears in your head-and-shoulders portrait while carried. True only for something seen at or above the shoulders (spectacles, a hat, a pipe). Defaults to false.",
+      "type": "boolean",
     },
     "title": {
       "description": "A proper title ("Excalibur"), shown first when set.",
@@ -2668,6 +2566,23 @@ exports[`tool definitions: derived OpenAI parameters sendMail: parameters snapsh
   "required": [
     "character",
     "message",
+  ],
+  "type": "object",
+}
+`;
+
+exports[`tool definitions: derived OpenAI parameters showImage: parameters snapshot 1`] = `
+{
+  "additionalProperties": false,
+  "properties": {
+    "uuid": {
+      "description": "UUID of the kept image (the album link uuid returned by keep_image / list_images, or an image-v2 file uuid).",
+      "minLength": 1,
+      "type": "string",
+    },
+  },
+  "required": [
+    "uuid",
   ],
   "type": "object",
 }
@@ -3674,11 +3589,7 @@ exports[`tool definitions: derived OpenAI parameters whisper: parameters snapsho
 exports[`tool definitions: the tool picker picker snapshot (listed category, or "unlisted") 1`] = `
 {
   "ask_carina": "utility",
-  "attach_image": "photos",
-  "delete_annotation": "search",
   "describe_image": "photos",
-  "discard_mail": "utility",
-  "doc_close_document": "documents [documentStores]",
   "doc_copy_file": "documents [documentStores]",
   "doc_create_folder": "documents [documentStores]",
   "doc_delete_blob": "unlisted",
@@ -3713,7 +3624,6 @@ exports[`tool definitions: the tool picker picker snapshot (listed category, or 
   "inventory_equip": "inventory [canManageInventory]",
   "inventory_give": "inventory [canManageInventory]",
   "inventory_list": "inventory [canManageInventory]",
-  "inventory_pick_up": "inventory [canManageInventory]",
   "inventory_read": "inventory [canManageInventory]",
   "inventory_unequip": "inventory [canManageInventory]",
   "inventory_update": "inventory [canManageInventory]",
@@ -3746,6 +3656,7 @@ exports[`tool definitions: the tool picker picker snapshot (listed category, or 
   "search_web": "search [webSearch]",
   "self_inventory": "utility",
   "send_mail": "utility",
+  "show_image": "photos",
   "state": "utility",
   "submit_final_response": "unlisted",
   "terminal_list": "utility",

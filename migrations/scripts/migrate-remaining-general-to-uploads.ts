@@ -47,6 +47,7 @@ import {
   columnExists,
 } from '../lib/database-utils';
 import { getFilesDir, getMountIndexDatabasePath } from '../../lib/paths';
+import { applyJournalMode } from '@/lib/database/backends/sqlite/journal-mode';
 
 const MIGRATION_ID = 'migrate-remaining-general-to-uploads-v1';
 const SETTINGS_KEY = 'userUploadsMountPointId';
@@ -70,7 +71,7 @@ function openMountIndexDb(): DatabaseType | null {
       const keyHex = Buffer.from(pepper, 'base64').toString('hex');
       db.pragma(`key = "x'${keyHex}'"`);
     }
-    db.pragma('journal_mode = WAL');
+    applyJournalMode(db);
     db.pragma('busy_timeout = 5000');
     db.pragma('foreign_keys = ON');
     return db;

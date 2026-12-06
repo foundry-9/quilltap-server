@@ -27,7 +27,6 @@ import { calculateContextBudget, buildContext } from '@/lib/chat/context-manager
 import { ESTABLISHED_FACT_REMINDER_HEADER } from '@/lib/chat/established-fact'
 import {
   buildSystemPrompt,
-  buildOtherParticipantsInfo,
   buildIdentityReinforcement,
 } from '@/lib/chat/context/system-prompt-builder'
 import { selectRecentMessages } from '@/lib/chat/context/message-selector'
@@ -723,10 +722,17 @@ describe('Context Manager', () => {
 
     const allParticipants = [charParticipant, otherCharParticipant, userCharParticipant]
 
+    // participantId → name, as `loadSpeakerNames` resolves every seat.
+    const speakerNames = new Map(
+      allParticipants
+        .filter(p => p.characterId && characterMap.has(p.characterId))
+        .map(p => [p.id, characterMap.get(p.characterId!)!.name] as [string, string]),
+    )
+
     it('returns friendly names for all character participants', () => {
-      expect(getParticipantName('p-char', characterMap, allParticipants)).toBe('Lyra')
-      expect(getParticipantName('p-user', characterMap, allParticipants)).toBe('Alex')
-      expect(getParticipantName('missing', characterMap, allParticipants)).toBeUndefined()
+      expect(getParticipantName('p-char', speakerNames)).toBe('Lyra')
+      expect(getParticipantName('p-user', speakerNames)).toBe('Alex')
+      expect(getParticipantName('missing', speakerNames)).toBeUndefined()
     })
 
     it('attributes messages to the responding character perspective', () => {
@@ -736,18 +742,10 @@ describe('Context Manager', () => {
         { role: 'ASSISTANT', content: 'My turn', participantId: 'p-char' },
       ]
 
-      const attributed = attributeMessagesForCharacter(messages, 'p-char', characterMap, allParticipants)
+      const attributed = attributeMessagesForCharacter(messages, 'p-char', speakerNames)
       expect(attributed[0]).toMatchObject({ role: 'user', name: 'Alex' })
       expect(attributed[1]).toMatchObject({ role: 'user', name: 'Iris' })
       expect(attributed[2]).toMatchObject({ role: 'assistant', name: 'Lyra' })
-    })
-
-    it('describes other participants for the system prompt', () => {
-      const info = buildOtherParticipantsInfo('p-char', allParticipants, characterMap)
-      expect(info).toEqual([
-        expect.objectContaining({ name: 'Iris', type: 'CHARACTER' }),
-        expect.objectContaining({ name: 'Alex', type: 'CHARACTER' }),
-      ])
     })
   })
 
@@ -937,6 +935,77 @@ describe('Context Manager', () => {
       expect(userMsg.role).toBe('user')
       expect(userMsg.content).toContain('You also recall about the others present')
       expect(userMsg.content).toContain('## Memories About Other Characters')
+    })
+
+    it('tells the wearer of its disguise in a chat with a single seat', async () => {
+      const disguiseId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+      const snapshot = {
+        disguiseId, name: 'Captain Ashby Vane', aliases: [], pronouns: null, age: null, identity: null, description: null,
+        physicalDescription: null, physicalPrompts: {}, humanoid: true, wearerNotes: null, outfit: [], portraitImageId: null,
+        source: null, takenAt: '2026-12-02T10:00:00.000Z',
+      }
+      const soloSeat = { ...participantA, status: 'active' } as ChatParticipantBase
+      mockedGetRepositories.mockReturnValue({
+        memories: {
+          findByCharacterAboutCharacters: jest.fn().mockResolvedValue([]),
+          findHotDigests: jest.fn().mockResolvedValue([]),
+        },
+        characters: {
+          findByIdRaw: jest.fn(async (id: string) => (id === 'char-a' ? characterA : null)),
+          findByIds: jest.fn(async () => [characterA]),
+          findByUserId: jest.fn(async () => [characterA]),
+        },
+        chats: { getMessages: jest.fn().mockResolvedValue([]) },
+        chatInforms: {
+          findPendingForParticipant: jest.fn().mockResolvedValue([]),
+          findConsumedByMessages: jest.fn().mockResolvedValue([]),
+        },
+        disguiseTimeline: {
+          findByChatId: jest.fn().mockResolvedValue([{
+            id: 'row-0', chatId: 'chat-solo', participantId: 'participant-a', characterId: 'char-a', entryIndex: 0,
+            effectiveAt: '2026-12-02T10:00:00.000Z', kind: 'on', disguiseId, disguiseName: snapshot.name, snapshot,
+            announcement: 'swap', knownTo: [], outfitEntryBefore: null, sourceMountPointId: null, sourcePath: null,
+            hostMessageId: null, source: 'operator', createdAt: '2026-12-02T10:00:00.000Z',
+          }]),
+        },
+      } as any)
+      mockedSearchRecall.mockResolvedValue(noRecall)
+
+      const result = await buildContext({
+        provider: 'OPENAI',
+        modelName: 'gpt-4o',
+        userId: 'user',
+        character: characterA,
+        chat: {
+          id: 'chat-solo',
+          userId: 'user',
+          participants: [soloSeat],
+          title: 'Test Chat',
+          contextSummary: null,
+          sillyTavernMetadata: null,
+          tags: [],
+          messageCount: 0,
+          lastMessageAt: timestamp,
+          lastRenameCheckInterchange: 0,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        },
+        existingMessages: [],
+        newUserMessage: 'Who goes there?',
+        embeddingProfileId: null,
+        skipMemories: true,
+        maxMemories: 1,
+        minMemoryImportance: 0.3,
+        respondingParticipant: soloSeat,
+        allParticipants: [soloSeat],
+        participantCharacters: new Map([['char-a', characterA]]),
+        messagesWithParticipants: [],
+      })
+
+      const trailing = result.messages[result.messages.length - 1]
+      expect(trailing.content).toContain('## Your disguise')
+      expect(trailing.content).toContain('disguised as Captain Ashby Vane')
+      expect(result.seatNames?.anchorName).toBe('Captain Ashby Vane')
     })
 
     it('appends the established-fact reminder after everything else is equal, and only the trailing message changes', async () => {

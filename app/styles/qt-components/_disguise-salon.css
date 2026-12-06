@@ -1,0 +1,263 @@
+/**
+ * Disguises in the Salon — the marks a disguised seat wears, the dialog that
+ * puts a disguise on ("A Change of Face"), and the "Arrives as" rows of the
+ * three arrival dialogs.
+ *
+ *   qt-disguise-mask-badge    — the mask on a disguised seat's sidebar avatar
+ *   qt-disguise-mask-dot      — the same, as a dot on the collapsed strip
+ *   qt-disguise-glyph         — the small mask beside a bubble's name
+ *   qt-disguise-placeholder   — the mask drawn where a portrait has yet to come
+ *   qt-disguise-wearer-line   — "W, in disguise" under the card's name
+ *   qt-disguise-name          — a disguise's name at the head of a card or preview
+ *   qt-disguise-dialog-*      — the change-of-face dialog
+ *   qt-disguise-outfit-control — the outfit field's picker and title input
+ *   qt-disguise-choice*       — one disguise in a shelf list (dialog and selector)
+ *   qt-disguise-preview*      — the preview of the chosen disguise
+ *   qt-disguise-selector*     — the "Arrives as" block
+ *
+ * Plain CSS (no @apply). Every colour reads a token.
+ */
+
+@layer components {
+  .qt-disguise-mask-badge {
+    position: absolute;
+    left: -0.125rem;
+    bottom: -0.125rem;
+    width: 1.125rem;
+    height: 1.125rem;
+    border-radius: 9999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--color-primary);
+    color: var(--color-primary-foreground);
+    border: 1.5px solid var(--color-background);
+    z-index: 2;
+  }
+
+  .qt-disguise-mask-dot {
+    position: absolute;
+    left: -0.25rem;
+    bottom: -0.25rem;
+    width: 0.875rem;
+    height: 0.875rem;
+    border-radius: 9999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--color-primary);
+    color: var(--color-primary-foreground);
+    border: 1.5px solid var(--color-background);
+    z-index: 10;
+  }
+
+  .qt-disguise-glyph {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-primary);
+    cursor: help;
+  }
+
+  .qt-disguise-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background: var(--color-muted);
+    color: var(--color-muted-foreground);
+    border: 1px dashed var(--color-border);
+    border-radius: var(--qt-avatar-radius);
+  }
+
+  /* The mask is half the box, never more than 3rem, at every size. */
+  .qt-disguise-placeholder > .qt-icon {
+    width: min(50%, 3rem);
+    height: auto;
+    aspect-ratio: 1;
+  }
+
+  .qt-disguise-wearer-line {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-style: italic;
+    color: var(--color-muted-foreground);
+  }
+
+  .qt-disguise-name {
+    font-weight: 600;
+    color: var(--qt-text-primary-fg, var(--color-foreground));
+  }
+
+  /* A busy line: a spinner and what the dialog waits for. */
+  .qt-disguise-dialog-status {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    color: var(--color-muted-foreground);
+  }
+
+  .qt-disguise-outfit-control {
+    flex: 1 1 0%;
+    min-width: 10rem;
+  }
+
+  .qt-disguise-dialog-section {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+  }
+
+  .qt-disguise-dialog-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+
+  @media (min-width: 768px) {
+    .qt-disguise-dialog-columns {
+      grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    }
+  }
+
+  .qt-disguise-dialog-now {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--color-border);
+    border-radius: 0.5rem;
+    background: color-mix(in srgb, var(--color-muted) 40%, transparent);
+  }
+
+  .qt-disguise-dialog-history {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    color: var(--color-muted-foreground);
+  }
+
+  .qt-disguise-dialog-shelves {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    max-height: 22rem;
+    overflow-y: auto;
+  }
+
+  .qt-disguise-dialog-shelf-heading {
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--color-muted-foreground);
+    margin-bottom: 0.25rem;
+  }
+
+  .qt-disguise-dialog-audience {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding-left: 0.25rem;
+  }
+
+  .qt-disguise-dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+  }
+
+  .qt-disguise-choice {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.375rem 0.5rem;
+    border-radius: 0.375rem;
+    border: 1px solid transparent;
+    text-align: left;
+    color: var(--color-foreground);
+    cursor: pointer;
+  }
+
+  .qt-disguise-choice:hover {
+    background: color-mix(in srgb, var(--color-muted) 60%, transparent);
+  }
+
+  .qt-disguise-choice[aria-pressed="true"],
+  .qt-disguise-choice:has(> input:checked) {
+    border-color: var(--color-primary);
+    background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  }
+
+  .qt-disguise-choice:disabled,
+  .qt-disguise-choice:has(> input:disabled) {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .qt-disguise-portrait {
+    flex-shrink: 0;
+    object-fit: cover;
+    border-radius: var(--qt-avatar-radius);
+    border: 1px solid var(--color-border);
+    background: var(--color-muted);
+  }
+
+  .qt-disguise-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    border: 1px solid var(--color-border);
+    border-radius: 0.5rem;
+    background: color-mix(in srgb, var(--color-muted) 25%, transparent);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
+
+  .qt-disguise-preview-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+  }
+
+  .qt-disguise-preview-facts {
+    font-size: 0.75rem;
+    line-height: 1rem;
+    color: var(--color-muted-foreground);
+  }
+
+  .qt-disguise-preview-text {
+    white-space: pre-line;
+    color: var(--color-foreground);
+  }
+
+  .qt-disguise-selector-row {
+    border: 1px solid var(--color-border);
+    border-radius: 0.5rem;
+    padding: 0.75rem;
+    background: color-mix(in srgb, var(--color-muted) 20%, transparent);
+  }
+
+  .qt-disguise-selector-header {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    text-align: left;
+    cursor: pointer;
+  }
+}

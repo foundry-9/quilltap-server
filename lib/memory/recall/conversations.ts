@@ -23,6 +23,7 @@ import { searchDocumentChunks } from '@/lib/mount-index/document-search'
 import { readDatabaseDocument } from '@/lib/mount-index/database-store'
 import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser'
 import { createServiceLogger } from '@/lib/logging/create-logger'
+import { logEmbeddingSearchDegraded } from '@/lib/embedding/search-degradation-log'
 import { RECALL_MULTIPLIERS } from './tags'
 import { memoryDateStamp, type MemoryClock } from '../time/clock'
 
@@ -140,11 +141,10 @@ export async function searchVaultConversationSummaries(
       query: trimmedQuery,
     })
   } catch (error) {
-    logger.warn('Vault conversation chunk search failed', {
+    await logEmbeddingSearchDegraded('Vault conversation chunk search failed', {
       context: 'memory.conversation-summary-search',
       characterId,
-      error: error instanceof Error ? error.message : String(error),
-    })
+    }, { error })
     return []
   }
 

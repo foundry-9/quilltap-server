@@ -66,6 +66,10 @@ export interface AnyExportData {
   wardrobeHistory?: import('@/lib/schemas/chat-wardrobe-history.types').ChatWardrobeHistoryRow[];
   // Avatar-timeline rows for the bundle's chats
   avatarTimeline?: import('@/lib/schemas/chat-avatar-timeline.types').ChatAvatarTimelineRow[];
+  // Disguise-ledger rows for the bundle's chats
+  disguiseTimeline?: import('@/lib/schemas/chat-disguise-timeline.types').ChatDisguiseTimelineRow[];
+  // Held mail for the bundle's disguises (characters and document-stores exports)
+  heldMail?: import('@/lib/schemas/held-mail.types').HeldMailRow[];
   // Wear-ledger rows for the bundle's wardrobe items (characters and
   // document-stores exports)
   wardrobeWear?: import('@/lib/schemas/wardrobe-wear.types').WardrobeWearStatsRow[];
@@ -256,9 +260,10 @@ export interface IdMappingState {
   /**
    * Source ids of the chats whose row (and transcript) this import wrote —
    * created, duplicated or overwritten. A chat sidecar (annotations, Document
-   * Mode state, informs, outfit history, avatar timeline) is inserted only for
-   * a chat in this set: a skipped chat keeps the sidecars it already has, and
-   * inserting the bundle's again duplicated them on every re-import (#193).
+   * Mode state, informs, outfit history, avatar timeline, disguise ledger) is
+   * inserted only for a chat in this set: a skipped chat keeps the sidecars it
+   * already has, and inserting the bundle's again duplicated them on every
+   * re-import (#193).
    */
   writtenChats: Set<string>;
   /**

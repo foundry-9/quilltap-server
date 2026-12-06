@@ -84,20 +84,6 @@ export {
   type ReadMailToolContext,
 } from './handlers/read-mail-handler';
 
-// Post Office — Discard Mail Tool
-export {
-  discardMailToolDefinition,
-  validateDiscardMailInput,
-  type DiscardMailToolInput,
-  type DiscardMailToolOutput,
-} from './discard-mail-tool';
-
-export {
-  executeDiscardMailTool,
-  formatDiscardMailResults,
-  type DiscardMailToolContext,
-} from './handlers/discard-mail-handler';
-
 // Web Search Tool
 export {
   webSearchToolDefinition,
@@ -486,13 +472,6 @@ export {
 } from './upsert-annotation-tool';
 
 export {
-  deleteAnnotationToolDefinition,
-  validateDeleteAnnotationInput,
-  type DeleteAnnotationToolInput,
-  type DeleteAnnotationToolOutput,
-} from './delete-annotation-tool';
-
-export {
   searchScriptoriumToolDefinition,
   validateSearchScriptoriumInput,
   type SearchScriptoriumToolInput,
@@ -644,12 +623,11 @@ export { docDeleteBlobToolDefinition, validateDocDeleteBlobInput, type DocDelete
 // Photo Album Tools (character vault photos/ folder)
 export { keepImageToolDefinition as keepImageTool, keepImageToolDefinition, validateKeepImageInput, type KeepImageInput, type KeepImageOutput } from './keep-image-tool';
 export { listImagesToolDefinition as listImagesTool, listImagesToolDefinition, validateListImagesInput, type ListImagesInput, type ListImagesOutput, type ListedImage } from './list-images-tool';
-export { attachImageToolDefinition as attachImageTool, attachImageToolDefinition, validateAttachImageInput, type AttachImageInput, type AttachedImageDescriptor } from './attach-image-tool';
+export { showImageToolDefinition as showImageTool, showImageToolDefinition, validateShowImageInput, type ShowImageInput, type AttachedImageDescriptor } from './show-image-tool';
 export { describeImageToolDefinition as describeImageTool, describeImageToolDefinition, validateDescribeImageInput, type DescribeImageInput, type DescribeImageOutput } from './describe-image-tool';
 
 // Document UI Tools (Scriptorium Phase 3.5)
 export { docOpenDocumentToolDefinition as docOpenDocumentTool, validateDocOpenDocumentInput, type DocOpenDocumentInput, type DocOpenDocumentOutput } from './doc-open-document-tool';
-export { docCloseDocumentToolDefinition as docCloseDocumentTool, validateDocCloseDocumentInput, type DocCloseDocumentInput, type DocCloseDocumentOutput } from './doc-close-document-tool';
 export { docFocusToolDefinition as docFocusTool, validateDocFocusInput, type DocFocusInput, type DocFocusOutput } from './doc-focus-tool';
 
 export {
@@ -698,7 +676,6 @@ export type { EditMemoryToolInput, EditMemoryToolOutput } from './edit-memory-to
 export { executeReadMemoryTool, executeEditMemoryTool, type MemoryEditToolContext } from './handlers/memory-edit-handler';
 export { inventoryEquipToolDefinition, validateInventoryEquipInput } from './inventory-equip-tool';
 export { inventoryUnequipToolDefinition, validateInventoryUnequipInput } from './inventory-unequip-tool';
-export { inventoryPickUpToolDefinition, validateInventoryPickUpInput } from './inventory-pick-up-tool';
 export { inventoryCreateToolDefinition, validateInventoryCreateInput } from './inventory-create-tool';
 export { inventoryUpdateToolDefinition, validateInventoryUpdateInput } from './inventory-update-tool';
 export { inventoryArchiveToolDefinition, validateInventoryArchiveInput } from './inventory-archive-tool';

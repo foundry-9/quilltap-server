@@ -25,8 +25,85 @@
 import Database from 'better-sqlite3';
 import fs from 'fs';
 import { logger as migrationLogger } from '../../migrations/lib/logger';
+import { getDatabaseEncryptionState } from './db-encryption-state';
 
 const log = migrationLogger.child({ context: 'db-encryption-converter' });
+
+declare global {
+  var __quilltapEncryptedThisProcess: Set<string> | undefined;
+}
+
+/** Databases this process converted: their pre-conversion copy is kept until the next start. */
+function convertedThisProcess(): Set<string> {
+  if (!globalThis.__quilltapEncryptedThisProcess) {
+    globalThis.__quilltapEncryptedThisProcess = new Set();
+  }
+  return globalThis.__quilltapEncryptedThisProcess;
+}
+
+/** Where `convertDatabaseToEncrypted` keeps the database as it was before conversion. */
+export function preEncryptionBackupPath(dbPath: string): string {
+  return `${dbPath}.pre-sqlcipher.bak`;
+}
+
+export type PreEncryptionBackupSweep = 'none' | 'kept' | 'removed';
+
+/**
+ * Remove the copy `convertDatabaseToEncrypted` kept of a database before it
+ * was encrypted, once the encrypted database has proved itself: the copy
+ * survives the start that converted it, and is removed at a later start only
+ * if the database file is encrypted and opens with `pepper`. Anything less (no
+ * key, a header that cannot be read, a file still unencrypted, an open or a
+ * read that fails) keeps it. Never throws.
+ */
+export function sweepPreEncryptionBackup(dbPath: string, pepper: string): PreEncryptionBackupSweep {
+  const backupPath = preEncryptionBackupPath(dbPath);
+  if (!fs.existsSync(backupPath)) return 'none';
+
+  if (convertedThisProcess().has(dbPath)) {
+    log.debug('Keeping pre-encryption copy until the next start', { dbPath });
+    return 'kept';
+  }
+  if (!pepper || !fs.existsSync(dbPath) || getDatabaseEncryptionState(dbPath) !== 'encrypted') {
+    log.debug('Keeping pre-encryption copy: the database is not a verified encrypted file', { dbPath });
+    return 'kept';
+  }
+
+  let db: InstanceType<typeof Database> | null = null;
+  try {
+    const keyHex = Buffer.from(pepper, 'base64').toString('hex');
+    db = new Database(dbPath, { readonly: true });
+    db.pragma(`key = "x'${keyHex}'"`);
+    const row = db.prepare('SELECT count(*) AS cnt FROM sqlite_master').get() as { cnt: number };
+    db.close();
+    db = null;
+    if (!row || row.cnt < 1) {
+      log.debug('Keeping pre-encryption copy: the encrypted database has no schema', { dbPath });
+      return 'kept';
+    }
+  } catch (error) {
+    if (db) {
+      try { db.close(); } catch { /* ignore */ }
+    }
+    log.warn('Keeping pre-encryption copy: the encrypted database did not open with the key', {
+      dbPath,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return 'kept';
+  }
+
+  try {
+    fs.unlinkSync(backupPath);
+    log.info('Removed pre-encryption copy after the encrypted database opened cleanly', { dbPath });
+    return 'removed';
+  } catch (error) {
+    log.warn('Could not remove pre-encryption copy', {
+      dbPath,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return 'kept';
+  }
+}
 
 /**
  * Remove WAL and SHM sidecar files for a database.
@@ -48,14 +125,16 @@ function removeWalFiles(dbPath: string): void {
  * the cipher's own KDF for maximum performance.
  *
  * On success, a backup of the original plaintext DB is kept at
- * `<name>.pre-sqlcipher.bak`. On failure, the backup is restored.
+ * `<name>.pre-sqlcipher.bak` until a later start, when
+ * `sweepPreEncryptionBackup` removes it once the encrypted database opens
+ * with the key. On failure, the backup is restored.
  *
  * @param dbPath - Absolute path to the plaintext database file
  * @param pepper - Base64-encoded 32-byte encryption key
  * @throws {Error} If conversion fails at any step
  */
 export function convertDatabaseToEncrypted(dbPath: string, pepper: string): void {
-  const backupPath = `${dbPath}.pre-sqlcipher.bak`;
+  const backupPath = preEncryptionBackupPath(dbPath);
   const workingPath = `${dbPath}.encrypting`;
   const keyHex = Buffer.from(pepper, 'base64').toString('hex');
 
@@ -69,6 +148,7 @@ export function convertDatabaseToEncrypted(dbPath: string, pepper: string): void
   try {
     // Step 1: Create backup of the original (safety net for rollback)
     fs.copyFileSync(dbPath, backupPath);
+    convertedThisProcess().add(dbPath);
 
     // Step 2: Create a working copy that is free of external file locks.
     // iCloud sync, Spotlight, and other macOS services may hold file

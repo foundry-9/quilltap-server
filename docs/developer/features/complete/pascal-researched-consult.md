@@ -2,7 +2,7 @@
 
 **Status:** Implemented 2026-11-30 (4.15-dev) and checked live on V4test the same day. See [As built](#as-built) for where the build differs and what the live checks found.
 **Owner subsystem:** Pascal the Croupier (custom tools — `lib/pascal/`, Workbench at `/custom-tools`).
-**Builds on:** [pascal-custom-tools.md](pascal-custom-tools.md) (the format, the `llm` consult, effects and the run service), [research-kit.md](research-kit.md) (scope, the research discipline, loop guards), [pascal-operator-intervention.md](pascal-operator-intervention.md) (the hold), [storyteller-mode.md](storyteller-mode.md) (tool effects and the ceiling check).
+**Builds on:** `pascal-custom-tools.md` (the format, the `llm` consult, effects and the run service), [research-kit.md](research-kit.md) (scope, the research discipline, loop guards), `pascal-operator-intervention.md` (the hold), `storyteller-mode.md` (tool effects and the ceiling check).
 
 ## Summary
 
@@ -340,7 +340,7 @@ Debug lines for: the invoker's dispatch (mode, reach); the resolved scope and ho
 - `help/custom-tools.md`: researched consults, the two reaches and what each can see, the time a run takes, the `file` effect and where filed answers go.
 - `help/pascals-workbench.md`: the research choice and the `file` effect's fields.
 - `docs/developer/rules/tools-and-consoles.md`: the consult as a research surface.
-- `docs/developer/features/complete/pascal-custom-tools.md`: a pointer from the `llm` consult section, and the changed rule for when `pascalMeta.llm` is present.
+- `pascal-custom-tools.md`: a pointer from the `llm` consult section, and the changed rule for when `pascalMeta.llm` is present.
 - `public/schemas/qtap-custom-tool.schema.json`: the two new keys, by hand.
 - `docs/developer/CUSTOM_TOOL_SPEC.json`: the reference specimen exercises every key the format understands, so it gains `research` and a `file` effect.
 - `docs/developer/DDL.md`, `docs/developer/API.md` where a response shape changes, `docs/CHANGELOG.md`.

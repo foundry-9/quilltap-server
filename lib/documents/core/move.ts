@@ -13,41 +13,67 @@ import { moveDatabaseDocument, DatabaseStoreError } from '@/lib/mount-index/data
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import { getErrorMessage } from '@/lib/error-utils';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
+import { resolveProjectStore } from '@/lib/mount-index/reach';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
-import { statDocument } from './read';
+import { sameStorePath } from '@/lib/mount-index/store-path-fold';
+import { isAnotherFileOnDisk } from '@/lib/mount-index/same-disk-file';
+import { recordedMountPoint } from '@/lib/chat-documents/store-ref';
+import { getGeneralMountPointId } from '@/lib/instance-settings';
+import { statDocument, pathTaken } from './read';
 import { afterDocumentWrite } from './write';
+import { guardDocumentWrite, type DocumentWriteOptions } from './store-guard';
 
 export type RenameDocumentResult =
   | { ok: true }
   | { ok: false; reason: 'source-missing' | 'source-not-a-file' | 'destination-taken' };
 
 /**
- * Whether two paths differ only in letter case — a legal rename that a
+ * Whether a rename changes only letter case — a legal rename that a
  * case-insensitive existence probe would report as a conflict with itself.
+ * A database store folds as its index does (`sameStorePath`). For a folder
+ * the disk decides whether the two spellings are one file, so a rename that
+ * may be case-only is settled by `isAnotherFileOnDisk`.
  */
-function isCaseOnlyRename(from: string, to: string): boolean {
+function isCaseOnlyStoreRename(from: string, to: string): boolean {
+  return from !== to && sameStorePath(from, to);
+}
+
+function mayBeCaseOnlyDiskRename(from: string, to: string): boolean {
   return from !== to && from.toLowerCase() === to.toLowerCase();
 }
 
 /**
  * Move a document from one resolved path to another in the same store. A
  * database store moves the link row (`moveDatabaseDocument`); a filesystem
- * path is renamed on disk and then refreshed ({@link afterDocumentWrite}).
- * Never overwrites. `DatabaseStoreError` UNSUPPORTED (a target extension the
- * database store cannot hold) bubbles.
+ * path is renamed on disk, its link re-pointed (`updateLinkLocation`), and
+ * then refreshed ({@link afterDocumentWrite}).
+ * Never overwrites: the source must be a file ({@link statDocument}), and the
+ * destination must be held by nothing — a document, a folder or an uploaded
+ * blob ({@link pathTaken}). `DatabaseStoreError` UNSUPPORTED (a target
+ * extension the database store cannot hold) bubbles. Refused, before anything
+ * is looked up, when the store is being converted or is disabled
+ * ({@link guardDocumentWrite}).
  */
 export async function renameDocument(
   from: ResolvedPath,
   to: ResolvedPath,
+  opts: DocumentWriteOptions = {},
 ): Promise<RenameDocumentResult> {
+  await guardDocumentWrite({ ...to, mountPointId: to.mountPointId ?? from.mountPointId }, 'moveIn', 'renameDocument', opts);
+  await guardDocumentWrite(from, 'moveOut', 'renameDocument', opts);
   const source = await statDocument(from);
   if (source === null) return { ok: false, reason: 'source-missing' };
   if (source === 'folder') return { ok: false, reason: 'source-not-a-file' };
 
   if (from.mountType === 'database' && from.mountPointId) {
-    if (!isCaseOnlyRename(from.relativePath, to.relativePath)
-      && (await statDocument({ ...to, mountPointId: from.mountPointId }))) {
+    if (!isCaseOnlyStoreRename(from.relativePath, to.relativePath)
+      && (await pathTaken({ ...to, mountPointId: from.mountPointId }))) {
+      logger.debug('renameDocument: destination taken', {
+        mountPointId: from.mountPointId,
+        from: from.relativePath,
+        to: to.relativePath,
+      });
       return { ok: false, reason: 'destination-taken' };
     }
     try {
@@ -66,11 +92,37 @@ export async function renameDocument(
     return { ok: true };
   }
 
-  if (!isCaseOnlyRename(from.absolutePath, to.absolutePath) && (await statDocument(to)) !== null) {
+  // On a case-sensitive disk `notes.md` and `Notes.md` are two files, and the
+  // rename would replace the second.
+  const taken = mayBeCaseOnlyDiskRename(from.absolutePath, to.absolutePath)
+    ? await isAnotherFileOnDisk(from.absolutePath, to.absolutePath)
+    : await pathTaken(to);
+  if (taken) {
+    logger.debug('renameDocument: destination taken', { from: from.relativePath, to: to.relativePath });
     return { ok: false, reason: 'destination-taken' };
   }
+  // A file in a folder-backed store keeps its index entry: its link is found
+  // before the disk move and re-pointed after it (`updateLinkLocation`, on
+  // `moveLink`), so its chunks, embeddings, caption and hard-link group move
+  // with it. Indexed afresh, the new path was a new file and the old one stayed
+  // in search until the watcher saw it go.
+  const link = from.mountPointId
+    ? await getRepositories().docMountFileLinks.findByMountPointAndPath(from.mountPointId, from.relativePath)
+    : null;
   await moveResolvedFile(from, to);
-  logger.debug('renameDocument: moved file', { from: from.relativePath, to: to.relativePath });
+  if (link && from.mountPointId) {
+    const { updateLinkLocation } = await import('@/lib/mount-index/file-ops');
+    await updateLinkLocation({
+      linkId: link.id,
+      destMountPointId: to.mountPointId ?? from.mountPointId,
+      destRelativePath: to.relativePath,
+    });
+  }
+  logger.debug('renameDocument: moved file', {
+    from: from.relativePath,
+    to: to.relativePath,
+    linkMoved: !!link,
+  });
   afterDocumentWrite(to);
   return { ok: true };
 }
@@ -128,14 +180,15 @@ interface SweepStore {
  * reference it holds (the store's id, or in an older row its name —
  * `matchStoreRef`), a `project` row through its chat's project's official
  * store — so a `project` row from another project's chat is not swept just
- * because it too says `project`. `general` is a filesystem directory with no
- * store id and matches literally, as does every row when the caller has no
- * store id. Lookups are cached for one sweep.
+ * because it too says `project` — and a `general` row through the Quilltap
+ * General store, which that scope means (#402). Every row matches literally
+ * when the caller has no store id. Lookups are cached for one sweep.
  */
 function sameStoreMatcher(store: SweepStore, repos: RepositoryContainer) {
   const callerMount = store.mountPoint ?? null;
   const byChat = new Map<string, Promise<string | null>>();
   let allStores: Promise<DocMountPoint[]> | null = null;
+  let generalStoreId: Promise<string | null> | null = null;
 
   const storeIdForRef = async (ref: string): Promise<string | null> => {
     allStores ??= repos.docMountPoints.findAll();
@@ -148,8 +201,14 @@ function sameStoreMatcher(store: SweepStore, repos: RepositoryContainer) {
       pending = (async () => {
         const chat = await repos.chats.findById(chatId);
         if (!chat?.projectId) return null;
-        const project = await repos.projects.findById(chat.projectId);
-        return project?.officialMountPointId ?? null;
+        // Ids are compared, nothing is read or written: a disabled store's
+        // rows are still swept, a store that is gone has none to sweep.
+        const projectStore = await resolveProjectStore(
+          chat.projectId,
+          { requireEnabled: false, context: 'chat-documents-sweep' },
+          repos,
+        );
+        return projectStore.store?.id ?? null;
       })();
       byChat.set(chatId, pending);
     }
@@ -158,7 +217,12 @@ function sameStoreMatcher(store: SweepStore, repos: RepositoryContainer) {
 
   return async (row: ChatDocument): Promise<boolean> => {
     const literal = row.scope === store.scope && (row.mountPoint ?? null) === callerMount;
-    if (!store.mountPointId || row.scope === 'general') return literal;
+    if (!store.mountPointId) return literal;
+    if (row.scope === 'general') {
+      if (literal) return true;
+      generalStoreId ??= getGeneralMountPointId();
+      return (await generalStoreId) === store.mountPointId;
+    }
     if (row.scope === 'document_store' && row.mountPoint) {
       if (literal || row.mountPoint === store.mountPointId) return true;
       return (await storeIdForRef(row.mountPoint)) === store.mountPointId;
@@ -182,6 +246,11 @@ function sameStoreMatcher(store: SweepStore, repos: RepositoryContainer) {
  *
  * `mountPoint` is the store the caller addressed — the resolved store's id or
  * name, never a caller's `self` (bug 256).
+ *
+ * A move into another store passes `newMountPointId`: every swept row is then
+ * re-addressed to that store (`document_store` scope, the store's id, as
+ * {@link recordedMountPoint} records it), since the old address — a `project`
+ * scope, or the old store's reference — no longer reaches the file (#399).
  */
 export async function sweepChatDocumentsAfterMove(
   params: SweepStore & {
@@ -189,6 +258,8 @@ export async function sweepChatDocumentsAfterMove(
     newFilePath: string;
     /** Defaults to the new path's basename. */
     newDisplayTitle?: string;
+    /** The store the file moved into, when it left the one it was in. */
+    newMountPointId?: string | null;
   },
   opts: { repos?: RepositoryContainer; logFields?: Record<string, unknown> } = {},
 ): Promise<number> {
@@ -196,12 +267,20 @@ export async function sweepChatDocumentsAfterMove(
     const repos = opts.repos ?? getRepositories();
     const sameStore = sameStoreMatcher(params, repos);
     const newDisplayTitle = params.newDisplayTitle ?? path.basename(params.newFilePath);
+    const changesStore = !!params.newMountPointId && params.newMountPointId !== params.mountPointId;
+    const newAddress = changesStore
+      ? {
+          scope: 'document_store' as const,
+          mountPoint: recordedMountPoint('document_store', { mountPointId: params.newMountPointId }),
+        }
+      : {};
     let rowsUpdated = 0;
     for (const row of await repos.chatDocuments.findByFilePath(params.oldFilePath)) {
       if (!(await sameStore(row))) continue;
       const updated = await repos.chatDocuments.update(row.id, {
         filePath: params.newFilePath,
         displayTitle: newDisplayTitle,
+        ...newAddress,
       });
       if (updated) rowsUpdated++;
     }
@@ -211,6 +290,7 @@ export async function sweepChatDocumentsAfterMove(
         scope: params.scope,
         mountPoint: params.mountPoint,
         mountPointId: params.mountPointId ?? null,
+        newMountPointId: changesStore ? params.newMountPointId : undefined,
         from: params.oldFilePath,
         to: params.newFilePath,
         rowsUpdated,

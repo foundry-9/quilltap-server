@@ -10,6 +10,8 @@ import { DatabaseCollection, TypedQueryFilter, QueryOptions, UpdateSpec, BaseEnt
 import { getDatabaseAsync, ensureCollection } from '../manager';
 import { logger } from '@/lib/logger';
 import { safeQuery as standaloneSafeQuery, extractErrorMessage } from './safe-query';
+import { isUniqueConstraintError } from '../sqlite-errors';
+import { createKeyedWriteChain } from './keyed-write-chain';
 
 // ============================================================================
 // Types
@@ -46,6 +48,41 @@ export interface ValidationResult<T> {
  */
 export type RepositoryDbTarget = 'main' | 'mountIndex' | 'llmLogs';
 
+/**
+ * What {@link AbstractBaseRepository.upsertByKey} needs to bring the one row
+ * a natural key names into being, or to bring it up to date.
+ */
+export interface UpsertByKeySpec<T extends BaseEntity> {
+  /**
+   * The table's unique key, column by column: the values that name the row.
+   * A `null` matches a NULL column. Also what serializes concurrent upserts
+   * of one row and what the log lines name.
+   */
+  key: Record<string, string | number | boolean | null>;
+  /** The row to insert when none matches the key. */
+  create: () => Omit<T, 'id' | 'createdAt' | 'updatedAt'>;
+  /**
+   * The patch for the row that matched, worked out from it. Omit, or return
+   * null, to keep the row as found.
+   */
+  update?: (existing: T) => Partial<T> | null;
+  /**
+   * A strict reader to use instead of the equality filter `key` makes, for a
+   * key whose columns compare in a way an equality filter cannot say (a NULL
+   * and an empty string meaning the same thing). It must throw on a failed
+   * read, never answer null for one.
+   */
+  find?: () => Promise<T | null>;
+}
+
+/** What {@link AbstractBaseRepository.upsertByKey} did. */
+export interface UpsertByKeyResult<T> {
+  /** The row as it now stands. */
+  row: T;
+  /** True when this call inserted it; false when it found (and maybe updated) one. */
+  created: boolean;
+}
+
 // ============================================================================
 // Abstract Base Repository
 // ============================================================================
@@ -60,6 +97,8 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
   protected readonly collectionName: string;
   protected readonly schema: z.ZodType;
   private collectionInitialized = false;
+  /** Built on first use by {@link upsertChain}. */
+  private upsertChainRunner?: ReturnType<typeof createKeyedWriteChain>;
 
   constructor(collectionName: string, schema: z.ZodType) {
     this.collectionName = collectionName;
@@ -183,7 +222,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
 
   // ============================================================================
   // Public CRUD (default implementations — subclasses override when they need
-  // extra behavior such as logging, overlay application, or input shaping)
+  // extra behavior such as overlay application, a guard, or input shaping)
   // ============================================================================
 
   /**
@@ -208,26 +247,46 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
   }
 
   /**
-   * Create a new entity. Subclasses provide their own implementation —
-   * typically a `safeQuery` wrapper that applies defaults, validates, and
-   * logs around {@link _create}.
+   * Create a new entity.
+   *
+   * Default: delegates straight to {@link _create}, which already assigns the
+   * id and timestamps, validates, inserts inside `safeQuery` and logs "Entity
+   * created". Override only to add something of your own: input defaults, a
+   * conflict check, a side effect. Never to wrap the helper in a second
+   * `safeQuery` or a second log line, which logs every failure twice.
    */
-  abstract create(
+  async create(
     data: Omit<T, 'id' | 'createdAt' | 'updatedAt'>,
     options?: CreateOptions
-  ): Promise<T>;
+  ): Promise<T> {
+    return this._create(data, options);
+  }
 
   /**
-   * Update an entity. Subclasses provide their own implementation —
-   * typically a `safeQuery` wrapper that logs around {@link _update}.
+   * Update an entity; null when no row has that id.
+   *
+   * Default: delegates straight to {@link _update} (inside `safeQuery`, with a
+   * warning when the row is missing). Override only to add a guard or to
+   * shape the patch.
    */
-  abstract update(id: string, data: Partial<T>): Promise<T | null>;
+  async update(id: string, data: Partial<T>): Promise<T | null> {
+    const updated = await this._update(id, data);
+    if (updated) {
+      logger.debug('Entity updated', { collection: this.collectionName, id });
+    }
+    return updated;
+  }
 
   /**
-   * Delete an entity. Subclasses provide their own implementation —
-   * typically a `safeQuery` wrapper that logs around {@link _delete}.
+   * Delete an entity; false when no row has that id.
+   *
+   * Default: delegates straight to {@link _delete}, which already runs inside
+   * `safeQuery` and logs "Entity deleted". Override only to add a guard, a
+   * cleanup of dependent rows, or a non-throwing fallback.
    */
-  abstract delete(id: string): Promise<boolean>;
+  async delete(id: string): Promise<boolean> {
+    return this._delete(id);
+  }
 
   // ============================================================================
   // Common Implementations
@@ -303,6 +362,138 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
 
       return this.validate(result);
     }, 'Error finding entity by filter', {}, null);
+  }
+
+  /**
+   * {@link findByFilter} without the fallback: a failed read throws instead of
+   * returning `[]`. For a read whose caller decides what a failure means — a
+   * dedupe that must not see "nothing queued" when the queue could not be
+   * read, an upsert that must not insert when the lookup failed. Rows that
+   * fail validation are still dropped, as in `findByFilter`.
+   *
+   * @throws whatever the underlying query threw
+   */
+  protected async findByFilterOrThrow(filter: TypedQueryFilter<T>, options?: QueryOptions): Promise<T[]> {
+    return this.safeQuery(async () => {
+      const collection = await this.getCollection();
+      const results = await collection.find(filter, options);
+      const valid = results
+        .map((doc) => {
+          const validation = this.validateSafe(doc);
+          return validation.success && validation.data ? validation.data : null;
+        })
+        .filter((item): item is T => item !== null);
+      logger.debug('Strict filter read', { collection: this.collectionName, found: valid.length, read: results.length });
+      return valid;
+    }, 'Error finding entities by filter (strict)');
+  }
+
+  /**
+   * {@link _findAll} without the fallback: every row, or a throw when the read
+   * fails. For an enumeration whose caller must not mistake "the table could
+   * not be read" for "the table is empty" (Search & Replace, which would
+   * otherwise report "0 changed" over records it never saw). Rows that fail
+   * validation are still dropped, as in `_findAll`.
+   *
+   * @throws whatever the underlying query threw
+   */
+  protected async _findAllOrThrow(): Promise<T[]> {
+    return this.findByFilterOrThrow({} as TypedQueryFilter<T>);
+  }
+
+  /**
+   * {@link findOneByFilter} without the fallback: null only when no row
+   * matches; a failed read (or a row that fails validation) throws.
+   *
+   * @throws whatever the underlying query or validation threw
+   */
+  protected async findOneByFilterOrThrow(filter: TypedQueryFilter<T>): Promise<T | null> {
+    return this.safeQuery(async () => {
+      const collection = await this.getCollection();
+      const result = await collection.findOne(filter);
+      logger.debug('Strict single-row filter read', { collection: this.collectionName, found: result !== null });
+      return result ? this.validate(result) : null;
+    }, 'Error finding entity by filter (strict)');
+  }
+
+  /**
+   * Find-then-create (or find-then-update) the one row a natural key names —
+   * **the shared body of every upsert on a table with a unique key.** A
+   * hand-rolled `findOne…` → `create` has the same two holes every time
+   * (#207, #414):
+   *
+   *   - **The read fails soft.** The ordinary finders answer null when the
+   *     read itself fails, which reads as "no row" and inserts a second one.
+   *     The read here is strict: a failure throws.
+   *   - **The read and the insert are not atomic.** Two callers upserting one
+   *     key can both read "no row". Upserts of one key run one after another
+   *     in this process, and the table's unique index is the backstop for
+   *     anything outside that: the loser of a race takes the constraint
+   *     violation, re-reads the winning row and updates that instead.
+   *
+   * `update` and `create` go through this repository's own `update` /
+   * `create`, so an override's guard or default still applies. An `update`
+   * that finds the row gone (deleted between the read and the write) throws.
+   * Not wrapped in a `safeQuery` of its own: the strict read, `create` and
+   * `update` each log their own failure, and a caller wrapping this one in a
+   * second `safeQuery` would log every failure twice.
+   *
+   * @throws a failed read, a failed write, or a constraint violation with no
+   *   winning row to resolve to
+   */
+  protected async upsertByKey(spec: UpsertByKeySpec<T>): Promise<UpsertByKeyResult<T>> {
+    const context = { collection: this.collectionName, ...spec.key };
+    const find = spec.find ?? (() => this.findOneByFilterOrThrow(spec.key as TypedQueryFilter<T>));
+    const chainKey = Object.entries(spec.key)
+      .map(([field, value]) => `${field}=${value === null ? '\u0000' : String(value)}`)
+      .join('\u0001');
+
+    return this.upsertChain()(chainKey, async () => {
+      const existing = await find();
+      if (existing) {
+        logger.debug('Upsert by key found the row', { ...context, id: existing.id });
+        return { row: await this.applyUpsertPatch(existing, spec), created: false };
+      }
+
+      try {
+        const row = await this.create(spec.create());
+        logger.debug('Upsert by key created the row', { ...context, id: row.id });
+        return { row, created: true };
+      } catch (error) {
+        if (!isUniqueConstraintError(error)) throw error;
+        // Another writer committed this key between our read and our insert.
+        // Its row is committed and visible, so resolve to it.
+        const winner = await find();
+        if (!winner) throw error;
+        logger.debug('Upsert by key lost a race; resolved to the winning row', { ...context, id: winner.id });
+        return { row: await this.applyUpsertPatch(winner, spec), created: false };
+      }
+    });
+  }
+
+  /** The row `upsertByKey` found, with the caller's patch applied (if any). */
+  private async applyUpsertPatch(existing: T, spec: UpsertByKeySpec<T>): Promise<T> {
+    const patch = spec.update?.(existing) ?? null;
+    if (!patch) return existing;
+    const updated = await this.update(existing.id, patch);
+    if (!updated) {
+      logger.warn('Upsert by key found a row that was gone before it could be updated', {
+        collection: this.collectionName,
+        id: existing.id,
+      });
+      throw new Error(`${this.collectionName}: row ${existing.id} was gone before the upsert could update it`);
+    }
+    return updated;
+  }
+
+  /**
+   * The per-key serializer for this table's upserts: one family per
+   * collection, shared across every copy of the module (the map is a process
+   * singleton).
+   */
+  private upsertChain() {
+    this.upsertChainRunner ??= createKeyedWriteChain(`upsert-by-key.${this.collectionName}`);
+    return this.upsertChainRunner;
   }
 
   /**
@@ -547,6 +738,16 @@ export abstract class UserOwnedBaseRepository<T extends UserOwnedEntity> extends
    */
   async findByUserId(userId: string): Promise<T[]> {
     return this.findByFilter({ userId } as TypedQueryFilter<T>);
+  }
+
+  /**
+   * {@link findByUserId} without the fallback: a failed read throws instead
+   * of answering `[]`.
+   *
+   * @throws whatever the underlying query threw
+   */
+  async findByUserIdOrThrow(userId: string): Promise<T[]> {
+    return this.findByFilterOrThrow({ userId } as TypedQueryFilter<T>);
   }
 
   /**

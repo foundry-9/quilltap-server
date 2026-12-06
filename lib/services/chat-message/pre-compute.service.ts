@@ -29,7 +29,8 @@ import {
 } from './compression-cache.service'
 import { extractMemorySearchKeywords, extractVisibleConversation, stripToolArtifacts } from '@/lib/memory/cheap-llm-tasks'
 import { buildRecallQuery } from '@/lib/memory/recall/query'
-import { resolveSpeakerNames } from '@/lib/chat/speaker-names'
+import { filterWhisperMessages } from '@/lib/chat/context/message-attribution'
+import { loadSpeakerNames } from '@/lib/chat/speaker-names'
 import { findActiveUserParticipant } from '@/lib/chat/turn-manager'
 import type { ChatMessage } from '@/lib/memory/cheap-llm-tasks/types'
 import { searchRecall } from '@/lib/memory/recall/search'
@@ -185,8 +186,12 @@ async function proactiveRecallTask(
   if (!cheapLLMSelection || !character.id) return undefined
 
   // Filter to actual message events with proper type narrowing.
-  const messageEvents = existingMessages
-    .filter((m): m is MessageEvent => m.type === 'message' && 'role' in m && 'content' in m)
+  // Only what this seat could hear: a whisper to another seat is not
+  // theirs to search their memories on.
+  const messageEvents = filterWhisperMessages(
+    existingMessages.filter((m): m is MessageEvent => m.type === 'message' && 'role' in m && 'content' in m),
+    characterParticipant.id,
+  )
 
   // Find messages since this character last spoke.
   const characterMessages = messageEvents.filter(
@@ -246,10 +251,13 @@ async function proactiveRecallTask(
   // Extract keywords via cheap LLM, stripping tool artifacts from assistant
   // messages so the keyword extractor sees only narrative content. Lines keep
   // their seat so the transcript is labelled by speaker, never by role.
-  const speakerNames = await resolveSpeakerNames(chat)
+  const speakerNames = await loadSpeakerNames(chat)
   const keywordLines = messagesSinceLastSpoke.reduce<ChatMessage[]>((acc, m) => {
     const role = m.role.toLowerCase() as ChatMessage['role']
-    const seat = m.participantId ? { participantId: m.participantId } : {}
+    // A line carries the name it was spoken under: its seat, and when.
+    const seat = m.participantId
+      ? { participantId: m.participantId, ...(m.createdAt ? { createdAt: m.createdAt } : {}) }
+      : {}
     if (role === 'assistant') {
       const cleaned = stripToolArtifacts(m.content || '')
       if (cleaned) acc.push({ role, content: cleaned, ...seat })

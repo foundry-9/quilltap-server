@@ -3,9 +3,9 @@
  *
  * Tests cover:
  * - CRUD operations (create, read, update, delete)
- * - Query methods (findByChatId, findByMessageId, findByUserId, etc.)
+ * - Query methods (findPage, findByMessageId, findByUserId, etc.)
  * - Cleanup methods (cleanupOldLogs, deleteByUserId)
- * - Count methods (countByUserId, countByType)
+ * - Count methods (countByUserId, countByScope)
  * - Token usage aggregation
  * - Error handling and degraded mode
  *
@@ -268,46 +268,43 @@ describe('LLMLogsRepository', () => {
     });
   });
 
-  describe('findByChatId', () => {
-    it('queries with correct filter', async () => {
-      mockCollection.find.mockResolvedValue([]);
+  describe('findPage — chat and character scopes', () => {
+    it('pages a chat\'s logs in SQL, newest first', async () => {
+      mockCollection.find.mockResolvedValue([createMockLog({ chatId: CHAT_ID_2 })]);
 
-      await repo.findByChatId(CHAT_ID_2);
+      const result = await repo.findPage(USER_ID, { kind: 'chat', chatId: CHAT_ID_2 }, 1);
 
+      expect(result).toHaveLength(1);
       expect(mockCollection.find).toHaveBeenCalledWith(
-        { chatId: CHAT_ID_2 },
-        expect.objectContaining({ sort: { createdAt: -1 } })
+        { userId: USER_ID, chatId: CHAT_ID_2 },
+        { sort: { createdAt: -1 }, limit: 1 }
       );
     });
 
-    it('returns matching logs', async () => {
-      const logs = [createMockLog({ chatId: CHAT_ID_2 })];
-      mockCollection.find.mockResolvedValue(logs);
+    it('pages a character\'s logs with an offset', async () => {
+      await repo.findPage(USER_ID, { kind: 'character', characterId: CHAR_ID_2 }, 25, 50);
 
-      const result = await repo.findByChatId(CHAT_ID_2);
+      expect(mockCollection.find).toHaveBeenCalledWith(
+        { userId: USER_ID, characterId: CHAR_ID_2 },
+        { sort: { createdAt: -1 }, limit: 25, skip: 50 }
+      );
+    });
 
-      expect(result).toHaveLength(1);
+    it('counts the same rows it pages', async () => {
+      mockCollection.countDocuments.mockResolvedValue(7);
+
+      const total = await repo.countByScope(USER_ID, { kind: 'chat', chatId: CHAT_ID_2 });
+
+      expect(total).toBe(7);
+      expect(mockCollection.countDocuments).toHaveBeenCalledWith({ userId: USER_ID, chatId: CHAT_ID_2 });
     });
 
     it('returns empty array on error', async () => {
       mockCollection.find.mockRejectedValue(new Error('Connection lost'));
 
-      const result = await repo.findByChatId(CHAT_ID_2);
+      const result = await repo.findPage(USER_ID, { kind: 'chat', chatId: CHAT_ID_2 }, 1);
 
       expect(result).toEqual([]);
-    });
-  });
-
-  describe('findByCharacterId', () => {
-    it('queries with correct filter', async () => {
-      mockCollection.find.mockResolvedValue([]);
-
-      await repo.findByCharacterId(CHAR_ID_2);
-
-      expect(mockCollection.find).toHaveBeenCalledWith(
-        { characterId: CHAR_ID_2 },
-        expect.objectContaining({ sort: { createdAt: -1 } })
-      );
     });
   });
 
@@ -474,39 +471,6 @@ describe('LLMLogsRepository', () => {
     });
   });
 
-  describe('deleteByMessageId', () => {
-    it('deletes all logs for a message', async () => {
-      mockCollection.deleteMany.mockResolvedValue({ deletedCount: 3 });
-
-      const result = await repo.deleteByMessageId(MSG_ID);
-
-      expect(result).toBe(3);
-      expect(mockCollection.deleteMany).toHaveBeenCalledWith({ messageId: MSG_ID });
-    });
-  });
-
-  describe('deleteByChatId', () => {
-    it('deletes all logs for a chat', async () => {
-      mockCollection.deleteMany.mockResolvedValue({ deletedCount: 42 });
-
-      const result = await repo.deleteByChatId(CHAT_ID);
-
-      expect(result).toBe(42);
-      expect(mockCollection.deleteMany).toHaveBeenCalledWith({ chatId: CHAT_ID });
-    });
-  });
-
-  describe('deleteByCharacterId', () => {
-    it('deletes all logs for a character', async () => {
-      mockCollection.deleteMany.mockResolvedValue({ deletedCount: 7 });
-
-      const result = await repo.deleteByCharacterId(CHAR_ID);
-
-      expect(result).toBe(7);
-      expect(mockCollection.deleteMany).toHaveBeenCalledWith({ characterId: CHAR_ID });
-    });
-  });
-
   describe('cleanupOldLogs', () => {
     it('deletes logs older than retention period', async () => {
       mockCollection.deleteMany.mockResolvedValue({ deletedCount: 100 });
@@ -555,17 +519,6 @@ describe('LLMLogsRepository', () => {
       const result = await repo.countByUserId(USER_ID);
 
       expect(result).toBe(0);
-    });
-  });
-
-  describe('countByType', () => {
-    it('returns count of logs by type', async () => {
-      mockCollection.countDocuments.mockResolvedValue(10);
-
-      const result = await repo.countByType(USER_ID, 'CHAT_MESSAGE');
-
-      expect(result).toBe(10);
-      expect(mockCollection.countDocuments).toHaveBeenCalledWith({ userId: USER_ID, type: 'CHAT_MESSAGE' });
     });
   });
 
@@ -802,7 +755,7 @@ describe('LLMLogsRepository', () => {
       mockGetRawLLMLogsDatabase.mockReturnValue(null);
       repo = new LLMLogsRepository();
 
-      const result = await repo.findByChatId(CHAT_ID);
+      const result = await repo.findPage(USER_ID, { kind: 'chat', chatId: CHAT_ID }, 10);
 
       expect(result).toEqual([]);
     });
@@ -852,8 +805,8 @@ describe('LLMLogsRepository', () => {
       await repo.getStatsByProfile(USER_ID, 'imageProfileId', { type: IMAGE_SPEND_LOG_TYPES });
 
       expect(IMAGE_SPEND_LOG_TYPES).toEqual(expect.arrayContaining(['IMAGE_GENERATION', 'WARDROBE_ITEM_IMAGE', 'INVENTORY_ITEM_IMAGE']));
-      expect(prepare.mock.calls[0][0]).toContain('AND "type" IN (?, ?, ?, ?)');
-      expect(all).toHaveBeenCalledWith(USER_ID, 'IMAGE_GENERATION', 'WARDROBE_ITEM_IMAGE', 'INVENTORY_ITEM_IMAGE', 'ATLAS_ENTRY_IMAGE');
+      expect(prepare.mock.calls[0][0]).toContain('AND "type" IN (?, ?, ?, ?, ?)');
+      expect(all).toHaveBeenCalledWith(USER_ID, 'IMAGE_GENERATION', 'WARDROBE_ITEM_IMAGE', 'INVENTORY_ITEM_IMAGE', 'ATLAS_ENTRY_IMAGE', 'DISGUISE_IMAGE');
     });
 
     it('still takes a single type', async () => {

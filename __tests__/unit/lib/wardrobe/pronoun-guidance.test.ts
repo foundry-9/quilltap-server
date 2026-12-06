@@ -13,6 +13,9 @@ const {
   fitsPronounGuidance,
   formatPronounGuidance,
   normalizePronounGuidance,
+  applyPronounGuidanceChange,
+  pronounGuidancePieces,
+  pronounGuidanceWouldChange,
 } = require('@/lib/wardrobe/pronoun-guidance') as typeof import('@/lib/wardrobe/pronoun-guidance')
 const { standardPronounSubjectOf, STANDARD_PRONOUN_SUBJECTS } =
   require('@/lib/characters/pronoun-presets') as typeof import('@/lib/characters/pronoun-presets')
@@ -157,5 +160,64 @@ describe('wardrobe frontmatter — pronounGuidance round-trip', () => {
   it('drops hand-edited values it does not recognise', () => {
     const md = '---\ntitle: Ball Gown\ntypes: [top]\npronounGuidance: [She, xe]\n---\n'
     expect(parseWardrobeItemFile(docFor(md), 'c1')!.pronounGuidance).toEqual(['she'])
+  })
+})
+
+describe('applyPronounGuidanceChange — the row menu\'s delta', () => {
+  it('adds a set that is absent', () => {
+    expect(applyPronounGuidanceChange([], { op: 'add', subject: 'she' })).toEqual(['she'])
+    expect(applyPronounGuidanceChange(undefined, { op: 'add', subject: 'she' })).toEqual(['she'])
+  })
+
+  it('adding a set already present changes nothing', () => {
+    expect(applyPronounGuidanceChange(['he', 'she'], { op: 'add', subject: 'she' })).toEqual(['he', 'she'])
+  })
+
+  it('removes a set, keeping the others', () => {
+    expect(applyPronounGuidanceChange(['he', 'she'], { op: 'remove', subject: 'he' })).toEqual(['she'])
+  })
+
+  it('removing an absent set changes nothing', () => {
+    expect(applyPronounGuidanceChange(['she'], { op: 'remove', subject: 'he' })).toEqual(['she'])
+  })
+
+  it('removing the last set leaves no guidance, the same as Everyone', () => {
+    expect(applyPronounGuidanceChange(['she'], { op: 'remove', subject: 'she' })).toEqual([])
+    expect(applyPronounGuidanceChange(['he', 'it'], { op: 'clear' })).toEqual([])
+  })
+
+  it('answers in picker order whatever order the ticks came in', () => {
+    const afterIt = applyPronounGuidanceChange(['they'], { op: 'add', subject: 'it' })
+    expect(applyPronounGuidanceChange(afterIt, { op: 'add', subject: 'he' })).toEqual(['he', 'they', 'it'])
+  })
+
+  it('pronounGuidanceWouldChange is true only when the stored list would differ', () => {
+    expect(pronounGuidanceWouldChange({ pronounGuidance: ['she'] }, { op: 'add', subject: 'she' })).toBe(false)
+    expect(pronounGuidanceWouldChange({}, { op: 'add', subject: 'she' })).toBe(true)
+    expect(pronounGuidanceWouldChange({}, { op: 'clear' })).toBe(false)
+    expect(pronounGuidanceWouldChange({ pronounGuidance: ['he'] }, { op: 'clear' })).toBe(true)
+    expect(pronounGuidanceWouldChange({ pronounGuidance: ['he'] }, { op: 'remove', subject: 'she' })).toBe(false)
+  })
+})
+
+describe('pronounGuidancePieces — which pieces a change on an outfit reaches', () => {
+  const node = (id: string, componentItemIds: string[] = [], pronounGuidance: string[] = []) => ({
+    id,
+    componentItemIds,
+    pronounGuidance,
+  })
+
+  it('walks nested outfits, ignores ids outside the wardrobe, and counts only what would differ', () => {
+    const outfit = node('outfit', ['overalls', 'shirt', 'inner', 'elsewhere'])
+    const inner = node('inner', ['scarf'])
+    const wardrobe = [outfit, node('overalls'), node('shirt', [], ['he', 'she']), inner, node('scarf', [], ['she'])]
+    const { pieces, changing } = pronounGuidancePieces([outfit], wardrobe, { op: 'add', subject: 'she' })
+    expect(pieces.map((p) => p.id)).toEqual(['overalls', 'shirt', 'inner', 'scarf'])
+    expect(changing.map((p) => p.id)).toEqual(['overalls', 'inner'])
+  })
+
+  it('a leaf has no pieces', () => {
+    const leaf = node('leaf')
+    expect(pronounGuidancePieces([leaf], [leaf], { op: 'clear' })).toEqual({ pieces: [], changing: [] })
   })
 })

@@ -12,6 +12,13 @@
  * separator row follows the one convention the whole document uses (a dash
  * for every header character, plus one each side).
  *
+ * One rule of form: two bullet lists are never separated by a blank line
+ * alone. Markdown reads that as a single "loose" list and wraps every item in
+ * a paragraph, which is how a section came to print each bullet on a line of
+ * its own. A list that follows a list gets a bold lead-in between them; the
+ * render test fails on any list item that follows a blank line that follows
+ * a list item.
+ *
  * @module lib/tools/almanack/render
  */
 
@@ -47,6 +54,29 @@ const IMPERSONATION_VOICE_MODE_LABELS: Record<string, string> = {
 
 function yesNo(value: boolean): string {
   return value ? 'Yes' : 'No';
+}
+
+const CONCIERGE_MODE_LABELS: Record<string, string> = {
+  moderated: 'Moderated',
+  unmoderated: 'Unmoderated',
+  locked: 'Locked',
+  unset: 'Never set',
+};
+
+const TURN_MODE_LABELS: Record<string, string> = {
+  rotation: 'Rotation',
+  turns: 'Turns',
+  storyteller: 'Storyteller',
+  default: 'Default (never set)',
+};
+
+function onOff(value: boolean): string {
+  return value ? 'on' : 'off';
+}
+
+function formatHours(ms: number): string {
+  const hours = ms / 3_600_000;
+  return `${Number.isInteger(hours) ? hours : hours.toFixed(1)} h`;
 }
 
 function formatMs(ms: number | null): string {
@@ -327,6 +357,31 @@ function renderMachinery(push: Push, data: AlmanackReportData): void {
   }
   push('');
 
+  push('### Web Search', '');
+  if (data.webSearch.providers.length === 0) {
+    push(
+      data.webSearch.legacySerperEnv
+        ? '*No search plugin installed; the `SERPER_API_KEY` environment variable is standing in.*'
+        : '*No search provider installed*',
+      '',
+    );
+  } else {
+    push(
+      `- **A search would run on**: ${data.webSearch.active ?? '*nothing — no installed provider has a key*'}`,
+      '',
+    );
+    table(
+      push,
+      ['Search Provider', 'Needs a Key', 'Ready'],
+      data.webSearch.providers.map(provider => [
+        cell(provider.displayName),
+        yesNo(provider.requiresApiKey),
+        provider.ready ? '✓' : '✗',
+      ]),
+    );
+    push('');
+  }
+
   push('### MCP Servers', '');
   if (data.mcpServers.configured > 0) {
     push(`- **Configured**: ${data.mcpServers.configured}`);
@@ -398,7 +453,10 @@ function renderLedgers(push: Push, data: AlmanackReportData): void {
         `${data.databaseStats.connectionProfiles.total} ` +
           `(${data.databaseStats.connectionProfiles.webSearchEnabled} web search, ` +
           `${data.databaseStats.connectionProfiles.toolUseEnabled} tool use, ` +
-          `${data.databaseStats.connectionProfiles.dangerousCompatible} dangerous)`,
+          `${data.databaseStats.connectionProfiles.dangerousCompatible} uncensored, ` +
+          `${data.databaseStats.connectionProfiles.cheap} cheap, ` +
+          `${data.databaseStats.connectionProfiles.withFallback} with a fallback, ` +
+          `${data.databaseStats.connectionProfiles.courier} Courier)`,
       ],
       ['Image Profiles', data.databaseStats.imageProfiles],
       ['Embedding Profiles', data.databaseStats.embeddingProfiles],
@@ -420,11 +478,14 @@ function renderLedgers(push: Push, data: AlmanackReportData): void {
   push(`- **Total Messages**: ${data.chatStats.totalMessages.toLocaleString()}`);
   push(`- **Total Prompt Tokens**: ${data.chatStats.totalPromptTokens.toLocaleString()}`);
   push(`- **Total Completion Tokens**: ${data.chatStats.totalCompletionTokens.toLocaleString()}`);
+  push(`- **Total Cache-Read Tokens**: ${data.chatStats.totalCacheReadTokens.toLocaleString()}`);
+  push(`- **Total Cache-Write Tokens**: ${data.chatStats.totalCacheWriteTokens.toLocaleString()}`);
   push(`- **Estimated Total Cost**: ${formatUSD(data.chatStats.totalEstimatedCostUSD)}`);
   push(`- **Agent Mode Chats**: ${data.chatStats.agentModeChats}`);
-  push(`- **Dangerous Chats**: ${data.chatStats.dangerousChats}`, '');
+  push(`- **Chats the classifier has flagged**: ${data.chatStats.dangerousChats}`, '');
 
   push('### The Shape of the Chats', '');
+  push('**By kind**', '');
   push(
     ...countList(
       data.chatBreakdown.byType.map(r => ({ label: r.chatType, count: r.count })),
@@ -432,11 +493,41 @@ function renderLedgers(push: Push, data: AlmanackReportData): void {
     ),
   );
   push('');
+  push('**By Concierge mode** (Salon chats and autonomous rooms)', '');
+  push(
+    ...countList(
+      data.chatBreakdown.byConciergeMode.map(r => ({
+        label: CONCIERGE_MODE_LABELS[r.mode] ?? r.mode,
+        count: r.count,
+      })),
+      'No chats',
+    ),
+  );
+  push('');
+  push('**By turn order** (Salon chats and autonomous rooms)', '');
+  push(
+    ...countList(
+      data.chatBreakdown.byTurnMode.map(r => ({
+        label: TURN_MODE_LABELS[r.turnMode] ?? r.turnMode,
+        count: r.count,
+      })),
+      'No chats',
+    ),
+  );
+  push('');
+  push('**Modes and state**', '');
   push(`- **Paused**: ${data.chatBreakdown.pausedChats}`);
+  push(`- **In a project**: ${data.chatBreakdown.inProjects}`);
+  push(`- **Started from a scenario**: ${data.chatBreakdown.withScenario}`);
+  push(`- **Switched by the Concierge itself**: ${data.chatBreakdown.conciergeSwitchedChats}`);
+  push(`- **With a seat being impersonated**: ${data.chatBreakdown.impersonatingChats}`);
+  push(`- **With tools switched off**: ${data.chatBreakdown.withDisabledTools}`);
+  push(`- **Allowing cross-character vault reads**: ${data.chatBreakdown.crossVaultReadChats}`);
   push(`- **In Document Mode**: ${data.chatBreakdown.documentModeChats}`);
   push(`- **Open document rows**: ${data.chatBreakdown.chatDocumentRows}`);
   push(`- **Chats with several documents open**: ${data.chatBreakdown.multiDocumentChats}`);
   push(`- **With an equipped outfit**: ${data.chatBreakdown.chatsWithEquippedOutfit}`);
+  push(`- **With Inventory in hand**: ${data.chatBreakdown.withEquippedInventory}`);
   push(
     `- **With pending outfit notifications**: ${data.chatBreakdown.pendingOutfitNotificationChats}`,
   );
@@ -452,6 +543,30 @@ function renderLedgers(push: Push, data: AlmanackReportData): void {
     );
     push('');
   }
+
+  const sr = data.salonRecords;
+  push('### Salon Records', '');
+  push(
+    `- **Storyteller rounds**: ${sr.storytellerRounds.total.toLocaleString()} ` +
+      `(${sr.storytellerRounds.open} still open)`,
+  );
+  push(
+    `- **Informs**: ${sr.informs.total.toLocaleString()} ` +
+      `(${sr.informs.pending} waiting to be read, ${sr.informs.permanent} permanent)`,
+  );
+  push(`- **Conversation annotations**: ${sr.annotations.toLocaleString()}`);
+  push(`- **Outfit-history entries**: ${sr.outfitHistoryEntries.toLocaleString()}`);
+  push(
+    `- **Wardrobe wear ledger**: ${sr.wearLedger.totalWears.toLocaleString()} wears ` +
+      `across ${sr.wearLedger.rows.toLocaleString()} item-and-wearer pairs`,
+  );
+  push(`- **Avatar-timeline entries**: ${sr.avatarTimelineEntries.toLocaleString()}`);
+  push(
+    `- **Disguise-timeline entries**: ${sr.disguiseTimeline.entries.toLocaleString()} ` +
+      `(in ${sr.disguiseTimeline.chats} chats)`,
+  );
+  push(`- **Letters held for a disguise**: ${sr.heldMail}`);
+  push(`- **Memory-extraction cursors**: ${sr.extractionCursors.toLocaleString()}`, '');
 
   push('### Autonomous Rooms', '');
   if (data.autonomousRooms.total === 0) {
@@ -486,6 +601,13 @@ function renderLedgers(push: Push, data: AlmanackReportData): void {
   push(`- **With a narrative time**: ${data.memoryBreakdown.withNarrativeTime.toLocaleString()}`);
   push(`- **With extracted entities**: ${data.memoryBreakdown.withEntities.toLocaleString()}`);
   push(`- **Embedded**: ${data.memoryBreakdown.withEmbedding.toLocaleString()}`);
+  push(
+    `- **Cold tier** (folded into a digest, no longer recalled): ${data.memoryBreakdown.cold.toLocaleString()}`,
+  );
+  push(`- **Digests**: ${data.memoryBreakdown.digests.toLocaleString()}`);
+  push(`- **Keystones**: ${data.memoryBreakdown.keystones.toLocaleString()}`);
+  push(`- **About another character**: ${data.memoryBreakdown.aboutOthers.toLocaleString()}`);
+  push(`- **Linked to related memories**: ${data.memoryBreakdown.withRelatedLinks.toLocaleString()}`);
   push(`- **Total reinforcements**: ${data.memoryBreakdown.reinforcedTotal.toLocaleString()}`);
   push(`- **Most-reinforced memory**: ${data.memoryBreakdown.maxReinforcementCount} times`, '');
   for (const [heading, rows] of [
@@ -510,8 +632,10 @@ function renderLedgers(push: Push, data: AlmanackReportData): void {
   if (data.characterBreakdown.vaultless > 0) {
     push(`- **Without a vault**: ${data.characterBreakdown.vaultless}`);
   }
+  push(`- **Archived**: ${data.characterBreakdown.archived}`);
   push(`- **NPCs**: ${data.characterBreakdown.npcs}`);
   push(`- **User-controlled personas**: ${data.characterBreakdown.userControlled}`);
+  push(`- **With a default partner**: ${data.characterBreakdown.withDefaultPartner}`);
   push(`- **Carina answerers**: ${data.characterBreakdown.carinaAnswerers}`);
   push(`- **Permitted to see the Staff**: ${data.characterBreakdown.systemTransparent}`);
   push(`- **May dress themselves**: ${data.characterBreakdown.canDressThemselves}`);
@@ -530,8 +654,10 @@ function renderLedgers(push: Push, data: AlmanackReportData): void {
   push(`- **Max concurrent background jobs**: ${data.instanceSettings.maxConcurrentJobs}`);
   push(
     `- **Memory recall**: scope policy \`${data.instanceSettings.memoryRecall.scopePolicy}\`, ` +
-      `related-memory expansion ${yesNo(data.instanceSettings.memoryRecall.expandRelated)}`,
+      `related-memory expansion ${yesNo(data.instanceSettings.memoryRecall.expandRelated)}, ` +
+      `past-conversation search every turn ${yesNo(data.instanceSettings.memoryRecall.perTurnConversationSummaries)}`,
   );
+  push(`- **Memory extraction pass for other characters**: \`${data.instanceSettings.memoryExtractionMode.otherPass}\``);
   push(
     `- **Memory extraction limits**: ${yesNo(data.instanceSettings.memoryExtractionLimits.enabled)} ` +
       `(max ${data.instanceSettings.memoryExtractionLimits.maxPerHour}/hour, ` +
@@ -541,7 +667,32 @@ function renderLedgers(push: Push, data: AlmanackReportData): void {
   push(
     `- **Memory maintenance**: ${yesNo(data.instanceSettings.memoryMaintenance.enabled)} ` +
       `(per-character cap ${data.instanceSettings.memoryMaintenance.perCharacterCap}, ` +
-      `${data.instanceSettings.memoryMaintenance.capOverrides} override(s))`,
+      `${data.instanceSettings.memoryMaintenance.capOverrides} override(s); ` +
+      `fold near-duplicates ${onOff(data.instanceSettings.memoryMaintenance.phases.foldNearDuplicates)}, ` +
+      `demote ${onOff(data.instanceSettings.memoryMaintenance.phases.demote)}, ` +
+      `retire ${onOff(data.instanceSettings.memoryMaintenance.phases.retire)})`,
+  );
+  push(
+    `- **Memory consolidation**: ${yesNo(data.instanceSettings.memoryConsolidation.enabled)} ` +
+      `(model ${data.instanceSettings.memoryConsolidation.profilePinned ? 'pinned' : 'the cheap LLM'}, ` +
+      `starts at ${data.instanceSettings.memoryConsolidation.watermark} memories, ` +
+      `memories mature after ${data.instanceSettings.memoryConsolidation.matureAfterDays} days, ` +
+      `cold rows kept ${
+        data.instanceSettings.memoryConsolidation.coldRetentionDays === null
+          ? 'forever'
+          : `${data.instanceSettings.memoryConsolidation.coldRetentionDays} days`
+      })`,
+  );
+  push(
+    `- **Brahma Console**: up to ${data.instanceSettings.brahmaConsole.maxAgentTurns} agent turns, ` +
+      `inline-query model ${data.instanceSettings.brahmaConsole.inlineProfileSet ? 'pinned' : 'not set'}`,
+  );
+  push(
+    `- **Calliope's assistant**: up to ${data.instanceSettings.calliope.maxAgentTurns} agent turns, ` +
+      `model ${data.instanceSettings.calliope.profilePinned ? 'pinned' : 'not set'}`,
+  );
+  push(
+    `- **Taboo phrases**: ${data.instanceSettings.tabooPhrases} _(a count; the phrases are never printed)_`,
   );
   push(
     `- **Last maintenance sweep**: ${formatDateTime(data.instanceSettings.lastMaintenanceSweepAt)}`,
@@ -565,6 +716,7 @@ function renderLedgers(push: Push, data: AlmanackReportData): void {
     ),
   );
   push('');
+  push('**Trouble**', '');
   push(`- **Attempts exhausted**: ${data.backgroundJobs.attemptsExhausted}`);
   push(
     `- **Oldest pending job scheduled**: ${formatDateTime(data.backgroundJobs.oldestPendingScheduledAt)}`,
@@ -587,6 +739,14 @@ function renderLedgers(push: Push, data: AlmanackReportData): void {
   push(
     `- **Help docs**: ${data.embeddingPipeline.helpDocs.total} ` +
       `(${data.embeddingPipeline.helpDocs.unembedded} unembedded)`,
+  );
+  push(
+    `- **Help doc sections**: ${data.embeddingPipeline.helpDocChunks.total.toLocaleString()} ` +
+      `(${data.embeddingPipeline.helpDocChunks.unembedded} unembedded)`,
+  );
+  push(
+    `- **TF-IDF vocabularies**: ${data.embeddingPipeline.tfidfVocabularies.count} ` +
+      `(largest ${data.embeddingPipeline.tfidfVocabularies.largestVocabulary.toLocaleString()} terms)`,
   );
   push(
     `- **Failed rows**: ${data.embeddingPipeline.failed} ` +
@@ -699,10 +859,29 @@ function renderFeatureConfig(push: Push, data: AlmanackReportData): void {
   push(`- **Custom Classification Prompt**: ${yesNo(cg.preScreen.customClassificationPrompt)}`);
   push(`- **Summary Classification**: ${yesNo(cg.summaryClassification)}`, '');
 
+  push('#### Background Work (Cheap LLM)', '');
+  push(`- **Strategy**: ${fc.cheapLLM.strategy}`);
+  push(`- **Profile Chosen**: ${yesNo(fc.cheapLLM.defaultProfileSet)}`);
+  push(`- **Fall Back to a Local Model**: ${yesNo(fc.cheapLLM.fallbackToLocal)}`);
+  push(`- **Stand-In When a Profile-less Route Fails**: ${yesNo(fc.cheapLLM.allowCheapFallback)}`);
+  push(
+    `- **Opening-Outfit Model**: ${fc.cheapLLM.outfitSelectionProfileSet ? 'pinned' : 'the cheap LLM'}`,
+    '',
+  );
+
   push('#### Context Compression', '');
   push(`- **Enabled**: ${yesNo(fc.contextCompression.enabled)}`);
   push(`- **Window Size**: ${fc.contextCompression.windowSize}`);
-  push(`- **Compression Target Tokens**: ${fc.contextCompression.compressionTargetTokens}`, '');
+  push(`- **Compression Target Tokens**: ${fc.contextCompression.compressionTargetTokens}`);
+  push(`- **System Prompt Target Tokens**: ${fc.contextCompression.systemPromptTargetTokens}`);
+  push(
+    `- **Project Context Re-Sent Every**: ${
+      fc.contextCompression.projectContextReinjectInterval === 0
+        ? 'never'
+        : `${fc.contextCompression.projectContextReinjectInterval} messages`
+    }`,
+    '',
+  );
 
   push('#### Prospero (Agent Mode)', '');
   push(`- **Max Turns**: ${fc.agentMode.maxTurns}`);
@@ -713,7 +892,17 @@ function renderFeatureConfig(push: Push, data: AlmanackReportData): void {
   push(`- **Has Default Image Profile**: ${yesNo(fc.storyBackgrounds.hasDefaultImageProfile)}`, '');
 
   push('#### Wardrobe Images', '');
-  push(`- **Has Designated Image Profile**: ${yesNo(fc.wardrobeImages.hasDesignatedImageProfile)}`, '');
+  push(`- **Has Designated Image Profile**: ${yesNo(fc.wardrobeImages.hasDesignatedImageProfile)}`);
+  push(`- **Generate for Items Made by Tools**: ${yesNo(fc.wardrobeImages.generateFromTools)}`, '');
+
+  const ard = fc.autonomousRoomDefaults;
+  push('#### Autonomous Room Defaults', '');
+  push(
+    `- **Daily Token Budget**: ${ard.dailyTokenBudget === null ? 'none' : ard.dailyTokenBudget.toLocaleString()}`,
+  );
+  push(`- **Schedule Freshness Window**: ${formatHours(ard.defaultFreshnessWindowMs)}`);
+  push(`- **Default Visibility**: ${ard.visibilityDefault}`);
+  push(`- **Destructive Tools**: ${ard.destructiveToolPolicy}`, '');
 
   push('#### Dynamic Backgrounds', '');
   push(`- **Enabled**: ${yesNo(fc.dynamicBackgrounds.enabled)}`);
@@ -741,7 +930,10 @@ function renderFeatureConfig(push: Push, data: AlmanackReportData): void {
 
   push('#### Timestamps', '');
   push(`- **Mode**: ${fc.timestamps.mode}`);
-  push(`- **Format**: ${fc.timestamps.format}`, '');
+  push(`- **Format**: ${fc.timestamps.format}`);
+  push(`- **Prepended Automatically**: ${yesNo(fc.timestamps.autoPrepend)}`);
+  push(`- **Fictional Clock**: ${yesNo(fc.timestamps.useFictionalTime)}`);
+  push(`- **Time Zone Set**: ${yesNo(fc.timezoneSet)}`, '');
 
   push('#### Saquel Ytzama (Auto-Lock)', '');
   push(`- **Enabled**: ${yesNo(fc.autoLock.enabled)}`);
@@ -755,7 +947,13 @@ function renderFeatureConfig(push: Push, data: AlmanackReportData): void {
   push(`- **Answer Confirmation**: ${yesNo(fc.answerConfirmation.enabled)}`);
   push(`- **Thinking Visible by Default**: ${yesNo(fc.thinkingDisplay.defaultVisible)}`);
   push(`- **Thinking Collapsed by Default**: ${yesNo(fc.thinkingDisplay.defaultCollapsed)}`);
-  push(`- **Composer Spellcheck**: ${yesNo(fc.composerSpellcheck)}`);
+  push(`- **Default Roleplay Template Chosen**: ${yesNo(fc.defaultRoleplayTemplateSet)}`);
+  push(
+    `- **Token Display**: per-message tokens ${onOff(fc.tokenDisplay.perMessageTokens)}, ` +
+      `per-message cost ${onOff(fc.tokenDisplay.perMessageCost)}, ` +
+      `chat totals ${onOff(fc.tokenDisplay.chatTotals)}, ` +
+      `system events ${onOff(fc.tokenDisplay.systemEvents)}`,
+  );
   push(`- **Impersonated Lines in Character Voice**: ${IMPERSONATION_VOICE_MODE_LABELS[fc.impersonationVoiceMode] ?? fc.impersonationVoiceMode}`);
   push(`- **Auto-Scroll on Response Complete**: ${yesNo(fc.autoScrollOnResponseComplete)}`);
   push(
@@ -763,6 +961,21 @@ function renderFeatureConfig(push: Push, data: AlmanackReportData): void {
       `(${fc.textReplacements.enabledRules} of ${fc.textReplacements.rules} rules enabled)`,
   );
   push(`- **Avatar Display**: ${fc.avatarDisplay.mode} / ${fc.avatarDisplay.style}`, '');
+
+  push('#### The Composer', '');
+  push(`- **Opens in Composition Mode**: ${yesNo(fc.composer.compositionModeDefault)}`);
+  push(`- **Spellcheck**: ${yesNo(fc.composerSpellcheck)}`);
+  push(`- **Emoji Shortcodes**: ${yesNo(fc.composer.emoji)}`);
+  push(`- **Unicode Shortcuts**: ${yesNo(fc.composer.unicode)}`);
+  push(`- **Slash Commands**: ${yesNo(fc.composer.slashCommands)}`);
+  push(`- **Document References**: ${yesNo(fc.composer.docReferences)}`);
+  push(
+    `- **Smart Typography**: quotes ${onOff(fc.smartTypography.displayQuotes)}, ` +
+      `dashes ${onOff(fc.smartTypography.dashes)}, ` +
+      `ellipsis ${onOff(fc.smartTypography.ellipsis)}, ` +
+      `punctuation warnings ${onOff(fc.smartTypography.punctuationWarnings)}`,
+    '',
+  );
 
   push('#### Image Description', '');
   push(`- **Primary profile configured**: ${yesNo(fc.imageDescriptionProfileConfigured)}`);
@@ -849,6 +1062,20 @@ function renderScriptorium(push: Push, data: AlmanackReportData): void {
     `- **Chunks**: ${s.content.chunkRows.toLocaleString()} ` +
       `(${s.content.unembeddedChunks.toLocaleString()} unembedded, ${s.content.chunkTokens.toLocaleString()} tokens)`,
   );
+  if (s.content.chunkDimensions.length > 0) {
+    push(
+      `- **Chunk vector widths**: ${s.content.chunkDimensions
+        .map(d => `${d.dimensions} (${d.vectors.toLocaleString()} vectors)`)
+        .join(', ')}`,
+    );
+    const active = data.embeddingPipeline.activeProfileDimensions;
+    if (active !== null && s.content.chunkDimensions.some(d => d.dimensions !== active)) {
+      push(
+        `- **⚠ Dimension mismatch**: some document chunks are not ${active} wide, the width the active ` +
+          'embedding profile expects. Document search against them will be wrong until they are reindexed.',
+      );
+    }
+  }
   push('');
   if (s.content.blobsByMimeType.length > 0) {
     table(
@@ -906,6 +1133,26 @@ function renderScriptorium(push: Push, data: AlmanackReportData): void {
     );
     push('');
   }
+
+  push('### Inventory, Atlas & Disguises', '');
+  if (s.itemFamilies.every(row => row.inventory + row.atlas + row.disguises === 0)) {
+    push('*No Inventory objects, Atlas entries or disguises*', '');
+  } else {
+    table(
+      push,
+      ['Tier', 'Inventory', 'Atlas', 'Disguises'],
+      s.itemFamilies.map(row => [cell(row.tier), row.inventory, row.atlas, row.disguises]),
+    );
+    push('');
+  }
+
+  push('### Elsewhere in the Stores', '');
+  push(`- **Character system prompts**: ${s.vaultContents.systemPrompts.toLocaleString()}`);
+  push(`- **Character subprompts**: ${s.vaultContents.subprompts.toLocaleString()}`);
+  push(`- **Conversation summaries**: ${s.vaultContents.conversationSummaries.toLocaleString()}`);
+  push(`- **Commonplace digest files**: ${s.vaultContents.commonplaceDigests.toLocaleString()}`);
+  push(`- **Group Knowledge files**: ${s.vaultContents.groupKnowledge.toLocaleString()}`);
+  push(`- **Theme drafts**: ${s.vaultContents.themeDrafts}`, '');
 
   push("### Pascal's Workbench (Custom Tools)", '');
   push(`- **Definitions found**: ${s.customTools.total}`);
@@ -1113,7 +1360,12 @@ function renderWireRecords(push: Push, data: AlmanackReportData): void {
   push(`- **Log entries**: ${data.wireRecords.totalEntries.toLocaleString()}`);
   push(`- **Prompt tokens**: ${data.wireRecords.tokenUsage.promptTokens.toLocaleString()}`);
   push(`- **Completion tokens**: ${data.wireRecords.tokenUsage.completionTokens.toLocaleString()}`);
-  push(`- **Total tokens**: ${data.wireRecords.tokenUsage.totalTokens.toLocaleString()}`, '');
+  push(`- **Total tokens**: ${data.wireRecords.tokenUsage.totalTokens.toLocaleString()}`);
+  push(
+    `- **Lines in the Log**: ${data.wireRecords.logEntries.toLocaleString()} ` +
+      '_(kept in this database and pruned on the same retention window)_',
+    '',
+  );
 
   push('### Requests by Type', '');
   if (data.wireRecords.byType.length === 0) {

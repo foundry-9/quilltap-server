@@ -17,6 +17,7 @@
  */
 
 import { logger } from '@/lib/logger';
+import { createKeyedWriteChain } from '@/lib/database/repositories/keyed-write-chain';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
@@ -87,25 +88,14 @@ export interface ItemFolderTree<T extends FiledItem> {
   };
 }
 
-// Per-folder serialization so concurrent writes don't read a stale folder.
-const writeChains = new Map<string, Promise<unknown>>();
-
 /**
+ * Per-folder serialization so concurrent writes don't read a stale folder.
  * Run `fn` after every earlier write queued on `key` (one key per tier folder,
  * e.g. `Wardrobe:<mountPointId>`). Never call it again with the same key from
- * inside `fn` — that would wait on itself.
+ * inside `fn` — that would wait on itself. The chain is a process singleton,
+ * so every bundle's copy of this module shares it (bug 235).
  */
-export function runSerialized<T>(key: string, fn: () => Promise<T>): Promise<T> {
-  const prev = writeChains.get(key) ?? Promise.resolve();
-  const next = prev.catch(() => {}).then(fn);
-  writeChains.set(key, next);
-  void next
-    .catch(() => {})
-    .finally(() => {
-      if (writeChains.get(key) === next) writeChains.delete(key);
-    });
-  return next;
-}
+export const runSerialized = createKeyedWriteChain('item-folder-ops.writeChains');
 
 /** The write-chain key for one tier folder. */
 export function chainKey(rules: ItemFolderRules, mountPointId: string): string {

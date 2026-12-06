@@ -161,13 +161,9 @@ describe('isUserDrivenTurn', () => {
 // buildRecentConversationContext — the anchor that keeps a rewrite in-scene
 // ---------------------------------------------------------------------------
 describe('buildRecentConversationContext', () => {
-  const participants = [
-    { id: 'p-user', type: 'CHARACTER', characterId: 'c-user', controlledBy: 'user' },
-    { id: 'p-ada', type: 'CHARACTER', characterId: 'c-ada' },
-  ] as any
-  const participantCharacters = new Map<string, any>([
-    ['c-user', { id: 'c-user', name: 'Bertie' }],
-    ['c-ada', { id: 'c-ada', name: 'Ada' }],
+  const names = new Map<string, string>([
+    ['p-user', 'Bertie'],
+    ['p-ada', 'Ada'],
   ])
   function msg(over: Partial<MessageEvent>): MessageEvent {
     return { type: 'message', role: 'USER', content: 'hi', ...over } as MessageEvent
@@ -179,8 +175,7 @@ describe('buildRecentConversationContext', () => {
         msg({ role: 'USER', participantId: 'p-user', content: 'How tall is the tower?' }),
         msg({ role: 'ASSISTANT', participantId: 'p-ada', content: 'Let me check.' }),
       ],
-      participants,
-      participantCharacters,
+      names,
     )
     expect(out).toBe('Bertie: How tall is the tower?\n\nAda: Let me check.')
   })
@@ -193,18 +188,16 @@ describe('buildRecentConversationContext', () => {
         msg({ role: 'ASSISTANT', systemSender: 'prospero', content: 'ran a tool' }),
         msg({ role: 'ASSISTANT', participantId: 'p-ada', isSilentMessage: true, content: 'silent' }),
       ],
-      participants,
-      participantCharacters,
+      names,
     )
     expect(out).toBe('Bertie: real line')
   })
 
   it('null when there is no real dialogue', () => {
-    expect(buildRecentConversationContext([], participants, participantCharacters)).toBeNull()
+    expect(buildRecentConversationContext([], names)).toBeNull()
     const onlyWhispers = buildRecentConversationContext(
       [msg({ role: 'ASSISTANT', systemSender: 'host', content: 'scene note' })],
-      participants,
-      participantCharacters,
+      names,
     )
     expect(onlyWhispers).toBeNull()
   })

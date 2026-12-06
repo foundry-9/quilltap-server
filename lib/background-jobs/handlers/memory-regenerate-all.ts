@@ -38,11 +38,19 @@ export async function handleMemoryRegenerateAll(job: BackgroundJob): Promise<voi
   // Snapshot in-flight regenerate-chat jobs once so the per-chat enqueues
   // can short-circuit their dedup scans (which previously hit the DB twice
   // per call, turning N enqueues into 2N queries).
-  const pending = await repos.backgroundJobs.findByUserId(job.userId, 'PENDING');
-  const processing = await repos.backgroundJobs.findByUserId(job.userId, 'PROCESSING');
+  // Uncapped and type-scoped, so a backlog of other jobs cannot hide one.
+  // A failed read leaves the set empty and each enqueue's own dedupe decides.
+  const inFlight = await repos.backgroundJobs
+    .findAbsorbers('MEMORY_REGENERATE_CHAT', ['PENDING', 'PROCESSING'], { userId: job.userId })
+    .catch((error: unknown) => {
+      logger.warn('[MemoryRegenerateAll] Could not read in-flight per-chat jobs; relying on the enqueue dedupe', {
+        jobId: job.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return [];
+    });
   const inFlightChatIds = new Set<string>();
-  for (const j of [...pending, ...processing]) {
-    if (j.type !== 'MEMORY_REGENERATE_CHAT') continue;
+  for (const j of inFlight) {
     const p = j.payload as unknown as MemoryRegenerateChatPayload;
     if (p?.chatId) inFlightChatIds.add(p.chatId);
   }

@@ -20,6 +20,10 @@ import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { ensureMountPointNameUniqueIndex } from './mount-index-case-repair';
 import { cleanFormerNames, foldStoreName, planFormerNames } from '@/lib/mount-index/store-names';
+import { createKeyedCoalescer } from '@/lib/utils/coalesce-by-key';
+
+/** One store-stats pass per store at a time, plus one queued (#442). */
+const coalesceStatsRefresh = createKeyedCoalescer('doc-mount-points.refreshStats');
 
 /**
  * Thrown when a create or rename would give a store a name another store
@@ -281,10 +285,6 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
     }
   }
 
-  async delete(id: string): Promise<boolean> {
-    return this._delete(id);
-  }
-
   // ============================================================================
   // Custom query methods
   // ============================================================================
@@ -376,27 +376,47 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
    * to keep summary stats accurate without requiring a full scan.
    */
   async refreshStats(id: string): Promise<void> {
-    await this.safeQuery(
-      async () => {
-        const { getRepositories } = await import('./index');
-        const repos = getRepositories();
+    // Coalesced per store (#442): a request made during a pass is served by
+    // the next one. That bounds concurrency, not the number of passes — a
+    // steady stream of writes (a Search & Replace) still starts about one
+    // pass per write — so the pass counts in SQL and never builds a row per
+    // file or chunk. Hydrating them here, chunk vectors and all, once per
+    // write, is what ran the parent out of memory.
+    return coalesceStatsRefresh(id, async () => {
+      logger.debug('Refreshing store stats', { mountPointId: id });
+      await this.safeQuery(
+        async () => {
+          // A pass queued by the store's last writes can start after the
+          // store was deleted; there is nothing left to update.
+          if (!(await this.exists(id))) {
+            logger.debug('Store stats not refreshed: the store was deleted', { mountPointId: id });
+            return;
+          }
+          const { getRepositories } = await import('./index');
+          const repos = getRepositories();
 
-        const files = await repos.docMountFiles.findByMountPointId(id);
-        const chunks = await repos.docMountChunks.findByMountPointId(id);
+          const files = await repos.docMountFiles.countByMountPointId(id);
+          const chunkCount = await repos.docMountChunks.countByMountPointId(id);
+          if (files === null || chunkCount === null) {
+            logger.debug('Store stats left as they were: the mount index could not be counted', {
+              mountPointId: id,
+            });
+            return;
+          }
 
-        const fileCount = files.length;
-        const chunkCount = chunks.length;
-        const totalSizeBytes = files.reduce((sum, f) => sum + (f.fileSizeBytes || 0), 0);
+          const fileCount = files.files;
+          const totalSizeBytes = files.bytes;
 
-        await this._update(id, {
-          fileCount,
-          chunkCount,
-          totalSizeBytes,
-        } as Partial<DocMountPoint>);
-      },
-      'Error refreshing mount point stats',
-      { id }
-    );
+          await this._update(id, {
+            fileCount,
+            chunkCount,
+            totalSizeBytes,
+          } as Partial<DocMountPoint>);
+        },
+        'Error refreshing mount point stats',
+        { id }
+      );
+    });
   }
 
   /**
@@ -430,6 +450,59 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
       'Error updating conversion status for mount point',
       { id, status }
     );
+  }
+
+  /**
+   * Claim a store for a conversion: set `conversionStatus` to `status` only
+   * if no conversion and no scan holds the store, in one statement, and say
+   * whether the claim took. This is the compare-and-set behind Convert and
+   * Deconvert; `updateConversionStatus` is a plain write and is for moving a
+   * claimed store on (to `idle` or `error`), never for starting.
+   *
+   * A status column that is NULL (a row older than the column's default)
+   * counts as idle. A store that does not exist is not claimed.
+   *
+   * Parent only: it reports what the statement changed, which a buffered
+   * write in the job child cannot.
+   */
+  async beginConversion(id: string, status: 'converting' | 'deconverting'): Promise<boolean> {
+    const db = await this.ensureRawDb();
+    const info = db
+      .prepare(
+        `UPDATE "${this.collectionName}"
+            SET "conversionStatus" = ?, "conversionError" = NULL, "updatedAt" = ?
+          WHERE "id" = ?
+            AND COALESCE("conversionStatus", 'idle') NOT IN ('converting', 'deconverting')
+            AND COALESCE("scanStatus", 'idle') <> 'scanning'`,
+      )
+      .run(status, this.getCurrentTimestamp(), id);
+    const claimed = info.changes > 0;
+    logger.debug('Conversion claim on a document store', { mountPointId: id, status, claimed });
+    return claimed;
+  }
+
+  /**
+   * Claim a store for a scan: set `scanStatus` to `scanning` only if no scan
+   * and no conversion holds the store, in one statement, and say whether the
+   * claim took. The scan a deconversion runs on its own store does not come
+   * through here (the conversion already holds the store).
+   *
+   * Parent only, for the same reason as {@link beginConversion}.
+   */
+  async beginScan(id: string): Promise<boolean> {
+    const db = await this.ensureRawDb();
+    const info = db
+      .prepare(
+        `UPDATE "${this.collectionName}"
+            SET "scanStatus" = 'scanning', "lastScanError" = NULL, "updatedAt" = ?
+          WHERE "id" = ?
+            AND COALESCE("scanStatus", 'idle') <> 'scanning'
+            AND COALESCE("conversionStatus", 'idle') NOT IN ('converting', 'deconverting')`,
+      )
+      .run(this.getCurrentTimestamp(), id);
+    const claimed = info.changes > 0;
+    logger.debug('Scan claim on a document store', { mountPointId: id, claimed });
+    return claimed;
   }
 
   /**

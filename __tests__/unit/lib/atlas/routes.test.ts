@@ -34,6 +34,7 @@ jest.mock('@/lib/atlas/item-images', () => {
     cleanupAtlasEntryImages: jest.fn(async () => undefined),
     carryAtlasEntryImages: jest.fn(async () => ({ fileIdMap: new Map(), pendingMove: { repoints: [] } })),
     commitMovedAtlasEntryImages: jest.fn(async () => undefined),
+    discardMovedAtlasEntryImages: jest.fn(async () => undefined),
   }
 })
 

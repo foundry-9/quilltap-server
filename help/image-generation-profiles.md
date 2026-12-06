@@ -248,6 +248,7 @@ Pictures stay in the chat history, can be downloaded, used as attachments in oth
 - One pay-as-you-go key for pictures, chat and embeddings.
 - The Flux 2 Dev, Flux 2 Klein, Z-Image, Krea, Pruna P-Image and `flux-lora` families accept LoRAs.
 - Each model has its own native sizes. Quilltap picks the closest one to what you ask for.
+- A few models, such as the newer GPT Image families, offer quality tiers. After **Fetch Models**, a **Quality** list appears for those models only.
 
 ## Choosing settings
 

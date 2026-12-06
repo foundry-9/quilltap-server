@@ -36,6 +36,13 @@ export type {
 } from './provider-options';
 
 export type {
+  ManagedModelStatus,
+  ManagedModel,
+  ModelServerState,
+  ProviderModelManager,
+} from './model-management';
+
+export type {
   ScoringProviderMetadata,
   ScoringProviderConfigRequirements,
   ScoringProviderPlugin,

@@ -33,7 +33,7 @@
  * @module memory/recall/assemble
  */
 
-import type { Provider } from '@/lib/schemas/types'
+import type { Memory, Provider } from '@/lib/schemas/types'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import { getRepositories } from '@/lib/repositories/factory'
 import { estimateTokens } from '@/lib/tokens/token-counter'
@@ -187,7 +187,7 @@ export interface RecallPlan {
     messages: ChatMessage[]
     selection: CheapLLMSelection
     clockIso: string
-    /** participantId → name for labelling `messages` (`resolveSpeakerNames`); absent, `User` / `Character`. */
+    /** participantId → name for labelling `messages` (`loadSpeakerNames`); absent, `User` / `Character`. */
     speakerNames?: SpeakerNames
   }
   preRecall?: PreRecall | null
@@ -351,6 +351,8 @@ export async function assembleRecall(plan: RecallPlan): Promise<RecallBundle> {
   // 2. The frozen archive, rendered under the turn's archive budget: the inner
   // circle first (at most its share), the anchors in what it leaves.
   let archiveIds = new Set<string>()
+  /** The archive rows that reached the text — the recap's settled facts. */
+  let archiveRendered: Memory[] = []
   let archive: FrozenArchive = { anchors: [], circle: [] }
   let subject = { selfCharacterId: characterId, characterNames: new Map<string, string>() as ReadonlyMap<string, string> }
   let archiveTokens = 0
@@ -377,6 +379,8 @@ export async function assembleRecall(plan: RecallPlan): Promise<RecallBundle> {
       archiveTokens = circle.tokenCount + anchors.tokenCount
       bundle.lines.archive = [...circle.lines, ...anchors.lines]
       bundle.pools.archive = bundle.lines.archive.map(l => l.memoryId)
+      const renderedIds = new Set(bundle.pools.archive)
+      archiveRendered = [...circleMemories, ...archive.anchors].filter(m => renderedIds.has(m.id))
       bundle.debugMemories.push(...circle.debugMemories, ...anchors.debugMemories)
       traceStage(trace, 'assemble', {
         size: ordinarySizing.archiveSize,
@@ -395,7 +399,8 @@ export async function assembleRecall(plan: RecallPlan): Promise<RecallBundle> {
   }
 
   // 3. The recap (chat start / character join): a narrative of what the
-  // archive does not already say, its conversation list on the turn's vector.
+  // archive does not already say — checked against the archive, which it sees
+  // as settled facts — its conversation list on the turn's vector.
   if (plan.recap) {
     plan.onStatusChange?.('generating_recap', `Recalling ${plan.character.name}'s memories...`)
     const useTurnQuery = !!query?.embedding && query.text.length > 0
@@ -413,6 +418,7 @@ export async function assembleRecall(plan: RecallPlan): Promise<RecallBundle> {
           relevanceEmbedding: useTurnQuery ? query!.embedding!.embedding : null,
           embeddingProfileId: plan.embeddingProfileId,
           excludeIds: new Set(bundle.pools.archive),
+          settled: archiveRendered,
         }),
         MEMORY_RECAP_PHASE_TIMEOUT_MS,
         `Memory recap exceeded its ${MEMORY_RECAP_PHASE_TIMEOUT_MS}ms phase budget`,

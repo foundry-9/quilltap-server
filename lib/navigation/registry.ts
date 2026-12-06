@@ -98,6 +98,7 @@ export const NAV_GROUPS = [
       { id: 'scriptorium', label: 'The Scriptorium', icon: 'scriptorium', target: destination('/scriptorium', 'scriptorium') },
       { id: 'photos', label: 'My Photos', icon: 'photos', target: destination('/photos', 'photos') },
       { id: 'document-mode', label: 'Open Document…', icon: 'file-plus', target: action('open-document'), tabKinds: ['document-standalone'] },
+      { id: 'search-replace', label: 'Search & Replace', icon: 'search', target: destination('/search-replace', 'search-replace') },
     ],
   },
   {

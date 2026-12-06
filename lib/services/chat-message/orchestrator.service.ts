@@ -19,6 +19,8 @@
  * `turn-stream.ts`; the chain after the first turn is `turn-orchestrator.service`.
  */
 
+import { loadSeatNameTerms } from '@/lib/characters/outward/seat-names'
+import { loadOutwardCast, seatViewer } from '@/lib/characters/outward'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { takeRaisedHand, waitForEarlierTurns } from '@/lib/chat/turn-control'
 import { collectAttachmentMimeTypes } from '@/lib/chat/image-transport-budget'
@@ -563,7 +565,11 @@ async function processMessage(
     isContinueMode,
     speakingAsParticipantId
   )
-  const status = createTurnStatusEmitter(controller, encoder, character)
+  // The seat's own name handling through the outward door: the name the room
+  // knows it by now (frames, the Host's nudge) and the names it answers to.
+  const seatTerms = await loadSeatNameTerms(chat, characterParticipant.id)
+  const shownName = seatTerms?.anchorName ?? character.name
+  const status = createTurnStatusEmitter(controller, encoder, { id: character.id, name: shownName })
 
   // Tell the client which participant is actually responding before any
   // content arrives, so the streaming bubble's avatar/name is the server's
@@ -571,10 +577,10 @@ async function processMessage(
   // from the turn orchestrator.
   safeEnqueue(controller, encodeTurnStartEvent(encoder, {
     participantId: characterParticipant.id,
-    characterName: character.name,
+    characterName: shownName,
     chainDepth: 0,
   }))
-  status('resolving', `Setting up ${character.name}...`)
+  status('resolving', `Setting up ${shownName}...`)
 
   // Nudge (the human summoned this voice): the Host announces the invitation
   // so it persists in the transcript. The `nudge` flag rides only on the
@@ -582,7 +588,7 @@ async function processMessage(
   if (isContinueMode && options.nudge === true) {
     const nudgeMessage = await postHostNudgeAnnouncement({
       chatId,
-      characterName: character.name,
+      characterName: shownName,
       participantId: characterParticipant.id,
     })
     if (nudgeMessage) {
@@ -605,7 +611,10 @@ async function processMessage(
   // asking the model — posted through the finalizer's own tail so the two
   // kinds of opener leave the same state behind.
   const isOpening = options.purpose === 'opening'
-  const scriptedOpener = isOpening && !hold && character.firstMessage?.trim()
+  // A seat that arrives in disguise composes its opener: author text in the
+  // character's own voice would name them (D44).
+  const arrivesDisguised = isOpening && !!seatTerms && seatTerms.anchorName !== character.name
+  const scriptedOpener = isOpening && !hold && !arrivesDisguised && character.firstMessage?.trim()
     ? processCharacterTemplates({
         character,
         userCharacter: { name: userCharacter.name, description: userCharacter.description },
@@ -700,11 +709,17 @@ async function processMessage(
 
   const existingMessages = await repos.chats.getMessages(chatId)
 
+  // The names this seat answers to, through the outward door: who counts as
+  // having addressed it. The other seats' names come too, so a name that is
+  // theirs is not read as this seat's.
+  const addressTerms = isMultiCharacter ? seatTerms?.ownTerms ?? null : null
   const turnSkip = resolveTurnSkipOffer({
     chat,
     existingMessages,
     character,
     characterParticipant,
+    addressTerms,
+    otherSeats: isMultiCharacter ? seatTerms?.others ?? null : null,
     isStorytellerTurn: !!storytellerTurn,
     isBid,
     // A voice the operator summoned, or the chat's first line, is not offered a pass.
@@ -727,7 +742,7 @@ async function processMessage(
     })
     safeEnqueue(controller, encodeHandAskedEvent(encoder, {
       participantId: characterParticipant.id,
-      characterName: character.name,
+      characterName: shownName,
     }))
   }
 
@@ -798,7 +813,7 @@ async function processMessage(
   // 4. Tools — the slate this character holds this turn
   // ==========================================================================
   // Tools are always sent with every LLM prompt to ensure consistent availability.
-  status('loading_tools', `Loading tools for ${character.name}...`)
+  status('loading_tools', `Loading tools for ${shownName}...`)
   const slate = await resolveTurnToolSlate({
     repos,
     chat,
@@ -823,14 +838,21 @@ async function processMessage(
   // Characters present this turn: the responder plus every other character
   // participant (participantCharacters is empty in single-character chats).
   // Memories ABOUT a present character get the participant-aware boost.
+  // Read through the outward door as this seat knows the room: a disguise it
+  // is not in on brings a name and no id, so its wearer's hidden presence
+  // triggers nothing.
+  const seatCast = isMultiCharacter
+    ? await loadOutwardCast(chat, seatViewer(characterParticipant.id), { characters: participantCharacters })
+    : null
+  const presentSeats = seatCast?.present().filter(s => s.participant.id !== characterParticipant.id) ?? []
   const presentAboutCharacterIds = Array.from(
     new Set(
-      [character.id, ...participantCharacters.keys()].filter(
+      [character.id, ...presentSeats.map(s => s.outward.knownCharacterId)].filter(
         (id): id is string => typeof id === 'string' && id.length > 0,
       ),
     ),
   )
-  const presentParticipantNames = [character.name, ...[...participantCharacters.values()].map(c => c.name)]
+  const presentParticipantNames = [character.name, ...presentSeats.map(s => s.outward.name)]
     .filter((name): name is string => typeof name === 'string' && name.length > 0)
 
   const { cachedCompressionResponse, preRecall, stopKeepAlive } = await runPreContextPreCompute({
@@ -944,7 +966,7 @@ async function processMessage(
   stopKeepAlive()
 
   // Prevents "Calculating context budget..." from lingering through pre-send setup.
-  status('preparing', `Preparing request for ${character.name}...`)
+  status('preparing', `Preparing request for ${shownName}...`)
 
   // The Courier (manual / clipboard transport) short-circuits before the tool
   // and streaming machinery: it renders the request, parks a placeholder,
@@ -1032,7 +1054,7 @@ async function processMessage(
     safeEnqueue(controller, encodeFallbackInfo(encoder, fileProcessing.fallbackResults))
   }
 
-  status('validating', `Validating context for ${character.name}...`)
+  status('validating', `Validating context for ${shownName}...`)
   warnIfOverSafeInputLimit({
     chatId,
     character,
@@ -1069,6 +1091,7 @@ async function processMessage(
     // informs exactly as a completed one does.
     informRowIds: builtContext.informRowIds,
     mailAlertsOwed: builtContext.mailAlertsOwed,
+    seatNames: builtContext.seatNames,
     getToolArtifacts: () => ({ toolMessages, generatedImagePaths }),
   })
 
@@ -1088,6 +1111,7 @@ async function processMessage(
     stop: slate.stopSequences,
     resolvedToolMode: slate.resolvedToolMode,
     formatToolsFor: slate.formatToolsFor,
+    seatNames: builtContext.seatNames,
     preGeneratedAssistantMessageId,
     attachedFiles: fileProcessing.attachedFiles,
     originalMessage: options.content,
@@ -1159,6 +1183,7 @@ async function processMessage(
     useNativeWebSearch: slate.useNativeWebSearch,
     resolvedToolMode: slate.resolvedToolMode,
     formatToolsFor: slate.formatToolsFor,
+    seatNames: builtContext.seatNames,
     userId,
     chatId,
     character,
@@ -1201,6 +1226,7 @@ async function processMessage(
     chat,
     character,
     characterParticipant,
+    seatNames: builtContext.seatNames,
     isMultiCharacter,
     userParticipantId,
     operatorName: resolvedIdentity.name,

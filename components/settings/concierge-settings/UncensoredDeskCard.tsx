@@ -8,6 +8,7 @@ import type {
   ImageProfile,
 } from '@/components/settings/chat-settings/types'
 import { settingsCardHref } from '@/lib/settings/hrefs'
+import { ProfileOption } from '@/components/ui/ProfileOption'
 
 export interface UncensoredDeskCardProps {
   settings: ConciergeSettings
@@ -164,10 +165,7 @@ export function UncensoredDeskCard({
         >
           <option value="">Use the cheap LLM</option>
           {connectionProfiles.map((profile) => (
-            <option key={profile.id} value={profile.id}>
-              {profileLabel(profile)}
-              {!profile.apiKey ? ' ⚠️ No API Key' : ''}
-            </option>
+            <ProfileOption key={profile.id} profile={profile} label={profileLabel(profile)} />
           ))}
         </select>
         <p className="qt-text-small">

@@ -21,6 +21,11 @@
  * lookup — a stop aimed at a stream that is still winding down never touches
  * a fresh send made a moment later.
  *
+ * A change to the room that a turn must see whole — a disguise put on, taken
+ * off or changed (lib/disguises/wear.ts) — runs as a **room change**
+ * (`runRoomChange`): it waits for the streams already open, and every stream
+ * that opens after it waits for it before its body runs (#452).
+ *
  * The HTTP actions (`?action=stop-turn`, `?action=raise-hand`) run in a
  * different route bundle from the SSE stream, so the registry is a
  * `processSingleton` (bug 235). It is in-process only: autonomous-room turns
@@ -51,15 +56,35 @@ interface TurnControlEntry {
   readonly keepAlive?: () => boolean
 }
 
+/** One room change in flight (see {@link runRoomChange}). */
+interface RoomChangeEntry {
+  readonly chatId: string
+  readonly label: string
+  /** Resolves when the change has finished, thrown or not. */
+  readonly settled: Promise<void>
+}
+
 interface TurnControlState {
   byChat: Map<string, Set<TurnControlEntry>>
+  /** Room changes registered and not yet finished, per chat, in registration order. */
+  roomChanges: Map<string, Set<RoomChangeEntry>>
   als: AsyncLocalStorage<TurnControlEntry>
 }
 
 const state = processSingleton<TurnControlState>('chat.turnControl', () => ({
   byChat: new Map(),
+  roomChanges: new Map(),
   als: new AsyncLocalStorage<TurnControlEntry>(),
 }))
+
+/**
+ * A process singleton outlives a hot reload, so a state object made by an
+ * older copy of this module may lack the `roomChanges` map.
+ */
+function roomChangeMap(): Map<string, Set<RoomChangeEntry>> {
+  if (!state.roomChanges) state.roomChanges = new Map()
+  return state.roomChanges
+}
 
 /**
  * Run one Salon stream's work under a turn-control handle. Everything `fn`
@@ -88,9 +113,25 @@ export async function runWithTurnControl<T>(
     state.byChat.set(chatId, entries)
   }
   entries.add(entry)
-  logger.debug('[TurnControl] Stream registered', { chatId, openStreams: entries.size })
+  // Snapshot the room changes already in flight in the same synchronous step
+  // as registering: a change registered before this stream is waited on; one
+  // registered after it sees this stream and waits for it instead.
+  const pendingChanges = Array.from(roomChangeMap().get(chatId) ?? [])
+  logger.debug('[TurnControl] Stream registered', {
+    chatId,
+    openStreams: entries.size,
+    pendingRoomChanges: pendingChanges.length,
+  })
 
   try {
+    if (pendingChanges.length > 0) {
+      logger.debug('[TurnControl] Stream waiting for room change(s) in flight', {
+        chatId,
+        changes: pendingChanges.map((c) => c.label),
+      })
+      await Promise.all(pendingChanges.map((c) => c.settled))
+      logger.debug('[TurnControl] Room change(s) finished; stream proceeding', { chatId })
+    }
     return await state.als.run(entry, fn)
   } finally {
     entries.delete(entry)
@@ -162,6 +203,67 @@ export async function waitForEarlierTurns(chatId: string): Promise<number> {
   await Promise.all(earlier.map((e) => e.settled))
   logger.debug('[TurnControl] Earlier stream(s) finished', { chatId, streams: earlier.length })
   return earlier.length
+}
+
+/**
+ * Run a change to the room that no turn may straddle (#452). The change waits
+ * for every stream already open for the chat (earlier than the caller's own,
+ * when called inside one), and every stream that opens while it is registered
+ * waits for it to finish before its body runs — so a turn sees the room
+ * either wholly before the change or wholly after it, never half-way (a new
+ * disguise over the old outfit and avatar).
+ *
+ * Why this is deadlock-free: registration is a single total order. A stream,
+ * as it registers, snapshots only the changes registered before it; a change,
+ * as it registers, snapshots only the streams registered before it. Each side
+ * waits only on entries earlier than itself, so no wait can close a cycle — a
+ * change never waits on a stream that is waiting on it. (Awaiting the
+ * `disguise:<chatId>` write chain from the turn path instead would not have
+ * that order: the chain's tail is queued *after* the change waits for the
+ * turns, so a turn awaiting the tail could be awaited by the very op behind it.)
+ *
+ * Changes do not serialise against one another here; a caller that needs that
+ * (the disguise operations) adds its own per-chat chain inside `fn`. Never
+ * start a stream for the same chat from inside `fn` and wait on it: it would
+ * wait for this change.
+ */
+export async function runRoomChange<T>(chatId: string, label: string, fn: () => Promise<T>): Promise<T> {
+  const self = state.als.getStore()
+  const earlier: TurnControlEntry[] = []
+  for (const entry of state.byChat.get(chatId) ?? []) {
+    if (entry === self) break
+    earlier.push(entry)
+  }
+
+  let settle: () => void = () => {}
+  const settled = new Promise<void>((resolve) => { settle = resolve })
+  const change: RoomChangeEntry = { chatId, label, settled }
+  const changes = roomChangeMap()
+  let set = changes.get(chatId)
+  if (!set) {
+    set = new Set()
+    changes.set(chatId, set)
+  }
+  set.add(change)
+  logger.debug('[TurnControl] Room change registered', {
+    chatId,
+    label,
+    earlierStreams: earlier.length,
+    changesInFlight: set.size,
+  })
+
+  try {
+    if (earlier.length > 0) {
+      logger.debug('[TurnControl] Room change waiting for earlier stream(s)', { chatId, label, streams: earlier.length })
+      await Promise.all(earlier.map((e) => e.settled))
+    }
+    return await fn()
+  } finally {
+    set.delete(change)
+    if (set.size === 0 && changes.get(chatId) === set) changes.delete(chatId)
+    settle()
+    logger.debug('[TurnControl] Room change finished', { chatId, label, changesInFlight: set.size })
+  }
 }
 
 /**

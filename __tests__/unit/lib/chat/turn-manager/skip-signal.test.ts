@@ -283,6 +283,53 @@ describe('isRecentlyAddressed', () => {
     ]
     expect(isRecentlyAddressed(events, 'p-alice', alice)).toBe(false)
   })
+
+  describe('with the other seats in the room', () => {
+    const said = (content: string): ChatEvent[] => [msg('ASSISTANT', 'p-self'), msg('USER', 'p-user', { content })]
+
+    it('still flags the responder’s own name', () => {
+      expect(isRecentlyAddressed(said('Alice, what do you think?'), 'p-self', alice, [{ name: 'Bob', aliases: [] }])).toBe(true)
+    })
+
+    it('does not flag an alias that is another seat’s name', () => {
+      const gregory = { name: 'Gregory', aliases: ['Doc'] }
+      const doc = { name: 'Doc', aliases: [] }
+      expect(isRecentlyAddressed(said('Doc, a word?'), 'p-self', gregory)).toBe(true)
+      expect(isRecentlyAddressed(said('Doc, a word?'), 'p-self', gregory, [doc])).toBe(false)
+      expect(isRecentlyAddressed(said('doc, a word?'), 'p-self', gregory, [doc])).toBe(false)
+      // The name is the other seat's, so that seat is addressed.
+      expect(isRecentlyAddressed(said('Doc, a word?'), 'p-self', doc, [gregory])).toBe(true)
+    })
+
+    it('reads on past another seat’s name to the responder’s own', () => {
+      const gregory = { name: 'Gregory', aliases: ['Doc'] }
+      expect(isRecentlyAddressed(said('Doc, Gregory, come here.'), 'p-self', gregory, [{ name: 'Doc', aliases: [] }])).toBe(true)
+    })
+
+    it('does not flag a name that is the end of another seat’s longer name', () => {
+      const sebold = { name: 'Sebold', aliases: [] }
+      const mrs = { name: 'Mrs. Sebold', aliases: [] }
+      expect(isRecentlyAddressed(said('Mrs. Sebold, your tea.'), 'p-self', sebold)).toBe(true)
+      expect(isRecentlyAddressed(said('Mrs. Sebold, your tea.'), 'p-self', sebold, [mrs])).toBe(false)
+      expect(isRecentlyAddressed(said('Sebold, your tea.'), 'p-self', sebold, [mrs])).toBe(true)
+    })
+
+    it('flags both seats tied for an alias', () => {
+      const redCloud = { name: 'Marie Red Cloud', aliases: ['Grandma'] }
+      const ethel = { name: 'Ethel', aliases: ['Grandma'] }
+      expect(isRecentlyAddressed(said('Grandma, are you awake?'), 'p-self', redCloud, [ethel])).toBe(true)
+      expect(isRecentlyAddressed(said('Grandma, are you awake?'), 'p-self', ethel, [redCloud])).toBe(true)
+    })
+
+    it('keeps Marie and Marie Red Cloud apart', () => {
+      const marie = { name: 'Marie', aliases: [] }
+      const redCloud = { name: 'Marie Red Cloud', aliases: ['Unci', 'Grandma Marie'] }
+      expect(isRecentlyAddressed(said('Marie, what do you think?'), 'p-self', marie, [redCloud])).toBe(true)
+      expect(isRecentlyAddressed(said('Marie, what do you think?'), 'p-self', redCloud, [marie])).toBe(false)
+      expect(isRecentlyAddressed(said('Marie Red Cloud, what do you think?'), 'p-self', marie, [redCloud])).toBe(false)
+      expect(isRecentlyAddressed(said('Marie Red Cloud, what do you think?'), 'p-self', redCloud, [marie])).toBe(true)
+    })
+  })
 })
 
 describe('qualifiesForTurnSkipping', () => {

@@ -32,8 +32,8 @@ import type { DocumentViewTarget } from '@/lib/folder-browser/document-actions';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import {
-  documentExists,
   ensureDocument,
+  pathTaken,
   readDocument,
   viewTargetFor,
   writeDocument,
@@ -104,6 +104,31 @@ export async function resolveOperatorDocPath(
   });
 }
 
+/**
+ * {@link resolveOperatorDocPath} for a caller that already holds the store: a
+ * sweep over every document in it (the Library's Search & Replace). The
+ * operator override gathers every enabled store on each call and looks each
+ * one up, which is a query per store per document; handing the resolver the
+ * one store as its whole pool resolves the same path with a single lookup.
+ * No character is named, so the path is resolved as the operator's and
+ * nothing a character may not see is hidden.
+ */
+export async function resolveOperatorDocPathInStore(
+  mountPointId: string,
+  filePath: string,
+): Promise<ResolvedPath> {
+  return resolveDocEditPath('document_store', filePath, {
+    mountPoint: mountPointId,
+    mountPool: {
+      characterMountPointId: null,
+      participantMountPointIds: [],
+      groupMountPointIds: [],
+      projectMountPointIds: [mountPointId],
+      globalMountPointId: null,
+    },
+  });
+}
+
 /** Classify a resolved target for qtap:// link gating: document, image, or other. */
 export async function classifyResolvedTarget(
   repos: RepositoryContainer,
@@ -155,7 +180,10 @@ export async function pickUntitledDocumentPath(
     const candidate = i === 1 ? 'Untitled Document.md' : `Untitled Document ${i}.md`;
     const filePath = join(candidate);
     const resolved = await resolveOperatorDocPath(ctx, { scope, filePath, mountPoint });
-    if (!(await documentExists(resolved))) {
+    // "Free" is free of anything, an uploaded file included: `ensureDocument`
+    // will not write over one, so a name only a document-lookup calls free
+    // would be picked and then refused, every time.
+    if (!(await pathTaken(resolved))) {
       return { filePath, resolved };
     }
   }

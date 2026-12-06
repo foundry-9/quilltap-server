@@ -8,17 +8,17 @@
  */
 
 import { buildAtlasMatcher, findNamedEntries, personTerms } from '@/lib/atlas/match'
-import { buildNameMatcher, firstNameMatch } from '@/lib/chat/name-mentions'
+import { buildNameMatcher } from '@/lib/chat/name-mentions'
 
 const entry = (id: string, name: string, aliases: string[] = []) => ({ id, name, aliases })
 const convertible = entry('conv', 'Convertible', ['lander', 'car', 'dinghy'])
 
 describe('buildNameMatcher', () => {
   it('stays case-sensitive by default', () => {
-    expect(firstNameMatch('the doc said', buildNameMatcher(['Doc'])!)).toBeNull()
+    expect('the doc said'.match(buildNameMatcher(['Doc'])!)).toBeNull()
   })
   it('folds case when asked', () => {
-    expect(firstNameMatch('the doc said', buildNameMatcher(['Doc'], { caseInsensitive: true })!)?.text).toBe('doc')
+    expect('the doc said'.match(buildNameMatcher(['Doc'], { caseInsensitive: true })!)).toEqual(['doc'])
   })
 })
 

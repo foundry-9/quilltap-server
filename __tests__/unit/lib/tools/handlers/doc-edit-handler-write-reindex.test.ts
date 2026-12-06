@@ -12,9 +12,21 @@
  * file refused to surface in the search tool right after writing.
  *
  * The gate is now `resolved.mountPointId`, regardless of scope label.
+ *
+ * Who chunks depends on the store. A database-backed store's own writer
+ * re-chunks before it returns (`writeDatabaseDocument` →
+ * `reindexAfterDatabaseWrite`), whatever the scope label, so the core's
+ * refresh does not chunk a second time there; a write to disk is chunked by
+ * the core. Embeddings are enqueued by the core either way. The store's
+ * writer is mocked here (`writeFileWithMtimeCheck`), so for a database store
+ * this suite sees the write handed to it and the embeddings enqueued;
+ * `__tests__/unit/lib/documents/core-write-rechunk-once.test.ts` runs the real
+ * writer and counts the chunk pass.
+ *
  * This test pins:
- *   - scope: 'project' WITH mountPointId  → reindex + embed enqueue fire.
- *   - scope: 'character' WITH mountPointId → reindex + embed enqueue fire.
+ *   - scope: 'project' WITH mountPointId (database)  → written through the store's writer, embed enqueue fires, no second chunk pass.
+ *   - scope: 'character' WITH mountPointId (database) → the same.
+ *   - scope: 'project' WITH mountPointId (filesystem) → reindex + embed enqueue fire.
  *   - scope: 'project' WITHOUT mountPointId (legacy fs) → no-op.
  *   - scope: 'document_store' WITH mountPointId → reindex + embed fire (regression).
  */
@@ -145,11 +157,12 @@ jest.mock('fs/promises', () => ({
 // ---------------------------------------------------------------------------
 
 import { executeDocEditTool } from '@/lib/tools/handlers/doc-edit-handler';
-import { resolveDocEditPath, reindexSingleFile } from '@/lib/doc-edit';
+import { resolveDocEditPath, reindexSingleFile, writeFileWithMtimeCheck } from '@/lib/doc-edit';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 
 const mockResolveDocEditPath = resolveDocEditPath as jest.Mock;
 const mockReindexSingleFile = reindexSingleFile as jest.Mock;
+const mockWriteFileWithMtimeCheck = writeFileWithMtimeCheck as jest.Mock;
 const mockEnqueueEmbeddingJobsForMountPoint = enqueueEmbeddingJobsForMountPoint as jest.Mock;
 
 const context = {
@@ -177,8 +190,8 @@ describe('doc_write_file → afterDocumentWrite', () => {
     jest.requireMock('@/lib/repositories/factory').getRepositories.mockReturnValue(getRepositories());
   });
 
-  it('reindexes and enqueues embeddings for scope:"project" writes into an official project mount', async () => {
-    mockResolveDocEditPath.mockResolvedValue({
+  it('hands a scope:"project" write into a database-backed official mount to the store\'s writer and enqueues embeddings', async () => {
+    const resolved = {
       absolutePath: '',
       scope: 'project',
       mountPointId: 'mp-project-official-1',
@@ -186,7 +199,8 @@ describe('doc_write_file → afterDocumentWrite', () => {
       mountType: 'database',
       basePath: '',
       relativePath: 'Knowledge/test.md',
-    });
+    };
+    mockResolveDocEditPath.mockResolvedValue(resolved);
 
     const result = await executeDocEditTool(
       'doc_write_file',
@@ -202,17 +216,15 @@ describe('doc_write_file → afterDocumentWrite', () => {
 
     await flushMicrotasks();
 
-    expect(mockReindexSingleFile).toHaveBeenCalledTimes(1);
-    expect(mockReindexSingleFile).toHaveBeenCalledWith(
-      'mp-project-official-1',
-      'Knowledge/test.md',
-      '',
-    );
+    // The store's writer chunks what it writes; the core does not chunk again.
+    expect(mockWriteFileWithMtimeCheck).toHaveBeenCalledWith(resolved, expect.any(String), undefined);
+    expect(mockReindexSingleFile).not.toHaveBeenCalled();
+    expect(mockEnqueueEmbeddingJobsForMountPoint).toHaveBeenCalledTimes(1);
     expect(mockEnqueueEmbeddingJobsForMountPoint).toHaveBeenCalledWith('mp-project-official-1');
   });
 
-  it('reindexes and enqueues embeddings for scope:"character" writes into a vault mount', async () => {
-    mockResolveDocEditPath.mockResolvedValue({
+  it('hands a scope:"character" write into a vault mount to the store\'s writer and enqueues embeddings', async () => {
+    const resolved = {
       absolutePath: '',
       scope: 'character',
       mountPointId: 'mp-vault-1',
@@ -220,7 +232,8 @@ describe('doc_write_file → afterDocumentWrite', () => {
       mountType: 'database',
       basePath: '',
       relativePath: 'Knowledge/notes.md',
-    });
+    };
+    mockResolveDocEditPath.mockResolvedValue(resolved);
 
     const result = await executeDocEditTool(
       'doc_write_file',
@@ -236,12 +249,43 @@ describe('doc_write_file → afterDocumentWrite', () => {
 
     await flushMicrotasks();
 
-    expect(mockReindexSingleFile).toHaveBeenCalledWith(
-      'mp-vault-1',
-      'Knowledge/notes.md',
-      '',
-    );
+    expect(mockWriteFileWithMtimeCheck).toHaveBeenCalledWith(resolved, expect.any(String), undefined);
+    expect(mockReindexSingleFile).not.toHaveBeenCalled();
     expect(mockEnqueueEmbeddingJobsForMountPoint).toHaveBeenCalledWith('mp-vault-1');
+  });
+
+  it('reindexes and enqueues embeddings for scope:"project" writes into a filesystem-backed official mount', async () => {
+    mockResolveDocEditPath.mockResolvedValue({
+      absolutePath: '/mnt/project-store/Knowledge/test.md',
+      scope: 'project',
+      mountPointId: 'mp-project-official-fs',
+      mountPointName: 'Project Files: Test',
+      mountType: 'filesystem',
+      basePath: '/mnt/project-store',
+      relativePath: 'Knowledge/test.md',
+    });
+
+    const result = await executeDocEditTool(
+      'doc_write_file',
+      {
+        scope: 'project',
+        path: 'Knowledge/test.md',
+        content: '# Test\n',
+      },
+      context,
+    );
+
+    expect(result.success).toBe(true);
+
+    await flushMicrotasks();
+
+    expect(mockReindexSingleFile).toHaveBeenCalledTimes(1);
+    expect(mockReindexSingleFile).toHaveBeenCalledWith(
+      'mp-project-official-fs',
+      'Knowledge/test.md',
+      '/mnt/project-store/Knowledge/test.md',
+    );
+    expect(mockEnqueueEmbeddingJobsForMountPoint).toHaveBeenCalledWith('mp-project-official-fs');
   });
 
   it('skips reindex when scope:"project" resolves to a legacy filesystem path with no mountPointId', async () => {

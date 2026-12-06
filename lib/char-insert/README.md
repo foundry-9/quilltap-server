@@ -7,9 +7,6 @@ inside a math span, and what a recents list becomes after a pick.
 Four surfaces consume it — the `:` emoji typeahead, the `\` Unicode typeahead,
 and the two toolbar pickers — so none of them can drift apart.
 
-- Emoji (Layer 2.0e): [`composer-emoji.md`](../../docs/developer/features/complete/composer-emoji.md)
-- Unicode (Layer 2.0u): [`composer-unicode.md`](../../docs/developer/features/complete/composer-unicode.md)
-
 ## One engine, two profiles
 
 Nothing in `types.ts`, `search.ts`, `trigger.ts`, `math-span.ts`, `load.ts` or

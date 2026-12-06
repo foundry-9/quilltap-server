@@ -142,6 +142,8 @@ const TOPIC_ID_FIELDS: Record<RealtimeTopic, readonly string[]> = {
   inventory: [],
   // Collection-wide likewise (see ATLAS_PATH_PATTERN below).
   atlas: [],
+  // Collection-wide likewise (see DISGUISES_PATH_PATTERN below).
+  disguises: [],
   // Collection-wide likewise (see WARDROBE_PATH_PATTERN below).
   wardrobe: [],
   // Storyteller rounds never run in the job child; the round service
@@ -160,54 +162,63 @@ const TOPIC_ID_FIELDS: Record<RealtimeTopic, readonly string[]> = {
 };
 
 /**
- * A document-store write naming a path under a tier's `Inventory/` folder —
- * an object file a job child's `inventory_*` call or Pascal pick-up wrote.
- * Such a write implies the `inventory` topic beside `mountPoints`.
+ * The topics a document-store write implies beside `mountPoints` when it names
+ * a path under one of a tier's item folders, read from anywhere in its
+ * arguments:
+ *
+ *   - `Inventory/` — an object file a job child's `inventory_*` call or
+ *     Pascal pick-up wrote;
+ *   - `Atlas/` — an entry a job child's document write touched (an opaque
+ *     character's own `doc_*` tools cannot reach it, but a Document-Mode edit
+ *     relayed through a job can);
+ *   - `Disguises/` — a disguise file (no character tool can reach the folder,
+ *     but an operator's Document-Mode edit relayed through a job can);
+ *   - `Wardrobe/` — an item or folder a job child's `wardrobe_*` call or
+ *     Pascal effect wrote. A buffered `wardrobe.*` repository write implies
+ *     it too (the replayed call writes the store itself).
+ *
+ * In the order the hints are emitted.
  */
-const INVENTORY_PATH_PATTERN = /(^|[\\/"])Inventory\//;
-
-function writesInventoryFile(write: { method: string; args?: readonly unknown[] }): boolean {
-  if (!write.method.startsWith('docMount')) return false;
-  try {
-    return INVENTORY_PATH_PATTERN.test(JSON.stringify(write.args ?? []));
-  } catch {
-    return false;
-  }
-}
+const FOLDER_TOPICS: ReadonlyArray<{ topic: RealtimeTopic; path: RegExp; methodPrefix?: string }> = [
+  { topic: 'inventory', path: /(^|[\\/"])Inventory\// },
+  { topic: 'atlas', path: /(^|[\\/"])Atlas\// },
+  { topic: 'disguises', path: /(^|[\\/"])Disguises\// },
+  { topic: 'wardrobe', path: /(^|[\\/"])Wardrobe\//, methodPrefix: 'wardrobe.' },
+];
 
 /**
- * A document-store write naming a path under a tier's `Atlas/` folder — an
- * entry a job child's document write touched (an opaque character's own
- * `doc_*` tools cannot reach it, but a Document-Mode edit relayed through a
- * job can). Implies the `atlas` topic beside `mountPoints`.
+ * The folder topics (see {@link FOLDER_TOPICS}) `write` implies that are not
+ * in `seen` yet. A write's arguments — which can hold a whole document or an
+ * image buffer — are serialised at most once, and only for a document-store
+ * write that still has a folder topic left to find; arguments that cannot be
+ * serialised match no path.
  */
-const ATLAS_PATH_PATTERN = /(^|[\\/"])Atlas\//;
-
-function writesAtlasFile(write: { method: string; args?: readonly unknown[] }): boolean {
-  if (!write.method.startsWith('docMount')) return false;
-  try {
-    return ATLAS_PATH_PATTERN.test(JSON.stringify(write.args ?? []));
-  } catch {
-    return false;
+function folderTopicsForWrite(
+  write: { method: string; args?: readonly unknown[] },
+  seen: ReadonlySet<string>,
+): RealtimeTopic[] {
+  const found: RealtimeTopic[] = [];
+  const isDocMount = write.method.startsWith('docMount');
+  let serialized: string | null | undefined;
+  for (const rule of FOLDER_TOPICS) {
+    if (seen.has(rule.topic)) continue;
+    if (rule.methodPrefix && write.method.startsWith(rule.methodPrefix)) {
+      found.push(rule.topic);
+      continue;
+    }
+    if (!isDocMount) continue;
+    if (serialized === undefined) {
+      try {
+        serialized = JSON.stringify(write.args ?? []);
+      } catch {
+        serialized = null;
+      }
+    }
+    if (serialized !== null && rule.path.test(serialized)) {
+      found.push(rule.topic);
+    }
   }
-}
-
-/**
- * A document-store write naming a path under a tier's `Wardrobe/` folder — an
- * item or folder a job child's `wardrobe_*` call or Pascal effect wrote — or a
- * buffered `wardrobe.*` repository write (the replayed call writes the store
- * itself). Either implies the `wardrobe` topic beside `mountPoints`.
- */
-const WARDROBE_PATH_PATTERN = /(^|[\\/"])Wardrobe\//;
-
-function writesWardrobeFile(write: { method: string; args?: readonly unknown[] }): boolean {
-  if (write.method.startsWith('wardrobe.')) return true;
-  if (!write.method.startsWith('docMount')) return false;
-  try {
-    return WARDROBE_PATH_PATTERN.test(JSON.stringify(write.args ?? []));
-  } catch {
-    return false;
-  }
+  return found;
 }
 
 /**
@@ -251,17 +262,9 @@ export function topicsForWriteBatch(
   const hints: TopicHint[] = [];
 
   for (const write of writes) {
-    if (!seen.has('inventory') && writesInventoryFile(write)) {
-      seen.add('inventory');
-      hints.push({ topic: 'inventory' });
-    }
-    if (!seen.has('atlas') && writesAtlasFile(write)) {
-      seen.add('atlas');
-      hints.push({ topic: 'atlas' });
-    }
-    if (!seen.has('wardrobe') && writesWardrobeFile(write)) {
-      seen.add('wardrobe');
-      hints.push({ topic: 'wardrobe' });
+    for (const topic of folderTopicsForWrite(write, seen)) {
+      seen.add(topic);
+      hints.push({ topic });
     }
     const namespace = write.method.split('.')[0];
     const topic = REPOSITORY_TOPICS[namespace];

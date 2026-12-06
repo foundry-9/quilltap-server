@@ -129,6 +129,11 @@ export function useChatControls({
   const [answerConfirmationOverride, handleSetAnswerConfirmationOverride] = useOptimisticChatField<'ON' | 'OFF'>(
     chatId, 'answerConfirmationOverride', chat?.answerConfirmationOverride, 'Could not update Answer Confirmation',
   )
+  // Per-chat search provider for the search_web tool (null = inherit project,
+  // then global, then automatic).
+  const [webSearchProviderName, handleSetWebSearchProviderName] = useOptimisticChatField<string>(
+    chatId, 'webSearchProviderName', chat?.webSearchProviderName, 'Could not update the web search provider',
+  )
 
   // Sync agentModeEnabled state when chat loads, using the resolved cascade value
   const chatResolvedAgentModeEnabled = chat?.resolvedAgentModeEnabled
@@ -486,6 +491,8 @@ export function useChatControls({
     handleSetShowThinking,
     answerConfirmationOverride,
     handleSetAnswerConfirmationOverride,
+    webSearchProviderName,
+    handleSetWebSearchProviderName,
     connectionProfiles,
     setPauseState,
     togglePause,

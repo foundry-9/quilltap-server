@@ -7,22 +7,26 @@
  * chip on the name, at its first mention in the chat, with the card in a hover
  * popup. This module answers the chip's two questions — which message first
  * names each absent character, and what their card says — from the same
- * matcher (`name-mentions.ts`) and the same card fields (`offSceneCardFields`)
+ * roster (`name-roster.ts`) and the same card fields (`offSceneCardFields`)
  * the model's side uses, so what the operator reads is what the model was told.
+ * The roster holds the people in the room as well as the absent ones: a name
+ * that is someone's in the room ("Marie Red Cloud") is not an absent
+ * character's ("Marie") too.
  *
- * "Absent" is {@link presenceOf}: seated (not removed) characters are in the
- * room, and so is an unseated persona wherever the operator speaks without a
+ * "Absent" is {@link presenceOf}: characters the room cast shows on a seat
+ * (not removed) are in the room, and so is an unseated persona wherever the operator speaks without a
  * seat (in an autonomous room nobody speaks as them, so they are absent, bug
  * 172). The context builder's ledger asks the same function.
  */
 
 import { logger } from '@/lib/logger'
-import { buildNameMatcher, firstNameMatch } from '@/lib/chat/name-mentions'
+import { buildNameRoster, longerTerms, scanNames, type RosterPerson } from '@/lib/chat/name-roster'
 import { stripToolArtifacts } from '@/lib/memory/cheap-llm-tasks'
 import { offSceneCardFields, type OffSceneCardFields } from '@/lib/services/host-notifications/writer'
 import { operatorSpeaksWithoutSeat } from '@/lib/schemas/chat.types'
+import { outwardOf, OPERATOR_VIEWER, type OutwardCast, type OutwardSubject } from '@/lib/characters/outward'
 import type { Character } from '@/lib/schemas/character.types'
-import type { ChatMetadataBase, ChatParticipantBase } from '@/lib/schemas/chat.types'
+import type { ChatMetadataBase } from '@/lib/schemas/chat.types'
 
 const CONTEXT = 'chat.absent-mentions'
 
@@ -32,33 +36,32 @@ export interface AbsentMention {
   characterId: string
   /** The name or alias exactly as it first appears in that message. */
   text: string
+  /**
+   * Longer names on the roster that hold `text` inside them ("Marie Red Cloud"
+   * for "Marie"). Where one of them is written, `text` is not being read on
+   * its own, so the chip passes over it (`lib/chat/mention-markers.ts`).
+   */
+  longer?: string[]
   card: OffSceneCardFields
 }
 
-/** The characters a mention scan may name. */
-export type MentionCandidate = Pick<
-  Character,
-  'id' | 'name' | 'aliases' | 'pronouns' | 'birthday' | 'metadata' | 'identity' | 'description'
->
+/** The characters a mention scan may name. An archived one loses a name to a live namesake. */
+export type MentionCandidate = OutwardSubject & { archivedAt?: string | null }
 
 /**
- * Who is in the room. Seated (not removed) characters always; an unseated
- * persona, matched by name, only where the operator speaks without a seat.
+ * Who is in the room. Whoever the room cast shows on a seat that has not been
+ * removed (`cast.isPresent`); an unseated persona, matched by name, only where
+ * the operator speaks without a seat.
  */
 export function presenceOf(input: {
-  participants: ReadonlyArray<ChatParticipantBase> | null | undefined
+  cast: Pick<OutwardCast, 'isPresent'>
   chatType: ChatMetadataBase['chatType']
   personaName?: string | null
 }): (c: Pick<Character, 'id' | 'name'>) => boolean {
-  const seated = new Set(
-    (input.participants ?? [])
-      .filter(p => p.status !== 'removed' && p.characterId)
-      .map(p => p.characterId as string),
-  )
   const persona = operatorSpeaksWithoutSeat(input.chatType)
     ? input.personaName?.trim().toLowerCase()
     : undefined
-  return c => seated.has(c.id) || (!!persona && c.name.trim().toLowerCase() === persona)
+  return c => input.cast.isPresent(c) || (!!persona && c.name.trim().toLowerCase() === persona)
 }
 
 /** A line someone actually said: no Staff message, no tool chatter. */
@@ -76,50 +79,60 @@ export function spokenText(m: {
   return null
 }
 
+/** Someone on the scan's roster: a workspace character, or a seat the room cannot place. */
+interface RosterEntry extends RosterPerson {
+  character: MentionCandidate | null
+}
+
 /**
  * The first mention of each absent candidate, in message order. Pure: the
  * caller supplies the messages (oldest first), the candidates and presence.
+ * With the room's `cast`, a seat the room cannot place (someone in disguise)
+ * is on the roster by the names it goes by, as it is on the model's side.
  */
 export function findAbsentMentions(input: {
   messages: ReadonlyArray<{ id?: string; type?: string; role?: string; content?: string; systemSender?: string | null }>
   candidates: ReadonlyArray<MentionCandidate>
   isInRoom: (c: MentionCandidate) => boolean
   userCharacterName?: string | null
+  cast?: Pick<OutwardCast, 'seated' | 'termsFor'> | null
 }): AbsentMention[] {
-  const pending = input.candidates
-    .filter(c => !input.isInRoom(c))
-    .map(c => ({ character: c, matcher: buildNameMatcher([c.name, ...(c.aliases ?? [])]) }))
-    .filter((entry): entry is { character: MentionCandidate; matcher: RegExp } => !!entry.matcher)
+  const people: RosterEntry[] = input.candidates.map(c => ({
+    id: c.id,
+    name: c.name,
+    aliases: c.aliases,
+    inRoom: input.isInRoom(c),
+    archived: !!c.archivedAt,
+    character: c,
+  }))
+  for (const seat of input.cast?.seated() ?? []) {
+    if (seat.outward.knownCharacterId !== null) continue
+    const [name, ...aliases] = input.cast!.termsFor(seat.participant.id)
+    if (name) people.push({ id: `seat:${seat.participant.id}`, name, aliases, inRoom: true, character: null })
+  }
+  const roster = buildNameRoster(people)
+  const pending = new Set(people.filter(p => p.character && !p.inRoom).map(p => p.id))
 
   const found: AbsentMention[] = []
   for (const m of input.messages) {
-    if (pending.length === 0) break
+    if (pending.size === 0) break
     if (!m.id) continue
     const text = spokenText(m)
     if (!text) continue
-    for (let i = pending.length - 1; i >= 0; i--) {
-      const hit = firstNameMatch(text, pending[i].matcher)
-      if (!hit) continue
-      const c = pending[i].character
+    for (const hit of scanNames(text, roster)) {
+      // A name two people are tied for is nobody's chip.
+      const owner = hit.term.owner
+      if (!owner?.character || !pending.has(owner.id)) continue
+      pending.delete(owner.id)
+      const c = owner.character
+      const longer = longerTerms(roster, hit.text).map(t => t.text)
       found.push({
         messageId: m.id,
         characterId: c.id,
         text: hit.text,
-        card: offSceneCardFields(
-          {
-            id: c.id,
-            name: c.name,
-            aliases: c.aliases ?? undefined,
-            pronouns: c.pronouns ?? undefined,
-            birthday: c.birthday ?? undefined,
-            metadata: c.metadata,
-            identity: c.identity ?? undefined,
-            description: c.description ?? undefined,
-          },
-          input.userCharacterName,
-        ),
+        ...(longer.length > 0 ? { longer } : {}),
+        card: offSceneCardFields({ id: c.id, outward: outwardOf(c, OPERATOR_VIEWER) }, input.userCharacterName),
       })
-      pending.splice(i, 1)
     }
   }
 

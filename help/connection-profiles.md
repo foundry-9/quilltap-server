@@ -79,7 +79,7 @@ The form is titled **Create Connection Profile** (or **Edit Connection Profile**
 - **Name** is required and must be unique.
 - **Provider** is the service to use. The list shows the providers installed in your copy of Quilltap that can chat.
 - **API Key** lists the keys stored for the chosen provider. It is marked required for providers that need one. For a provider where a key is optional (OpenAI Compatible), the first choice reads "None — the endpoint needs no key". The field does not appear for providers that take no key at all, such as Ollama.
-- **Base URL** appears only for providers that need an address: Ollama and OpenAI Compatible. Choosing either fills in a typical local address.
+- **Base URL** appears only for providers that need an address: Ollama, llama.cpp and OpenAI Compatible. Choosing one of them fills in a typical local address.
 - **Model** is required. After you click **Fetch Models** it becomes a searchable list. Before that, you can type a model name, and the box suggests some.
 
 Under **Provider** the form also shows a "Non-image attachments" line that says how that provider handles documents and text files.
@@ -104,12 +104,14 @@ None of these buttons saves the profile. Click **Create Profile** (or **Update P
 It checks sources in order of reliability and uses the first one that knows:
 
 1. **Your own history** (tool calling only). Quilltap reads the last fifty requests that sent tools to this model through this provider address, and counts how many came back as proper tool calls and how many came back broken. With at least five informative calls, if three or more failed and they are a third or more of the total, the route is judged unfit for native tools. If nine in ten or more worked, it is judged fit. Anything less clear is left to the next sources.
-2. **The provider's own model catalog**, for providers that publish one (OpenRouter, NanoGPT, Google and Ollama), read with this profile's key and address. The same model can behave differently depending on who serves it, so the provider's word on its own service counts most.
+2. **The provider's own model catalog**, for providers that publish one (OpenRouter, NanoGPT, Google, Ollama and llama.cpp), read with this profile's key and address. The same model can behave differently depending on who serves it, so the provider's word on its own service counts most.
 3. **The provider plugin's built-in model table**, where the plugin has one.
 4. **OpenRouter's public catalog**, for the model's published limits. Its word on tools is used only for OpenRouter profiles.
 5. **A web search plus your default model's own knowledge**, for anything still unknown, mainly temperature and Top P, which no catalog publishes. Without a search provider configured, the model answers from general knowledge.
 
 When it finishes, the form lists each figure with where it came from, such as "NanoGPT's model catalog" or "estimated from web search and model knowledge", so you can tell a looked-up fact from a guess.
+
+Some catalogs list a maximum output that is nearly the whole context window, which would leave no room for your prompt. When the listed figure is above 90% of the window, Auto-Configure sets **Max Tokens** to half the window and shows the listed figure beside it. You can change it afterward.
 
 Two settings change only on good evidence:
 
@@ -132,7 +134,7 @@ Some providers no longer accept Temperature or Top P (Anthropic's current models
 
 Other numeric provider options behave the same way: an empty box means the model's own default applies, and the default is shown in grey inside the box.
 
-Quilltap never sends a Max Tokens higher than the model allows. It learns each model's real ceiling from the provider once per session. Your figure stays as you wrote it, but the request is capped.
+Quilltap never sends a Max Tokens higher than the model allows. It learns each model's real ceiling from the provider and checks it again from time to time: every two minutes for an Ollama or llama.cpp server, every hour for other providers, and whenever plugins are reloaded. So if you restart a local server with a larger context window (for example llama-server's `-c`), replies use the larger window within a couple of minutes, without restarting Quilltap. Your figure stays as you wrote it, but the request is capped. When the provider reports the model's context window, the request is also capped to the room left after your prompt, so a Max Tokens close to the whole window still works.
 
 Max Tokens and Top P are sent on every kind of reply, including the first reply to a message and regenerated ones. If a profile has a Max Tokens far above what you want to spend, lower it.
 
@@ -144,7 +146,7 @@ Max Tokens and Top P are sent on every kind of reply, including the first reply 
 - **Allow tool use** is described in its own section below.
 - **Announce the speaker in multi-character scenes ([Name] prefill)** is described in its own section below.
 - **Supports image attachments (vision input)** is described in its own section below.
-- **Allow web search tool** lets a character use Quilltap's web search tool when this profile is in use. If the provider has its own built-in web search, a second box, **Use provider native web search**, appears.
+- **Allow web search tool** lets a character use Quilltap's web search tool when this profile is in use. If the provider has its own built-in web search, a second box, **Use provider native web search**, appears. Native search is used in chats, in the Brahma Console, by the Scenario Builder for a real place, and by the wardrobe's **Import from instructions** when **Consult the wider web** is ticked. It needs no search plugin.
 
 **Model Class** and **Max Context (tokens)** sit below the checkboxes.
 
@@ -169,7 +171,7 @@ Tags are labels such as "production", "fast" or "expensive" that help you rememb
 
 ## Custom base URLs and local servers
 
-For a local or self-hosted server, choose **Ollama** or **OpenAI Compatible** and enter its address in **Base URL**. Examples: `http://localhost:11434` for Ollama on your own computer, and `http://localhost:8080/v1` for `llama-server`. Click **Connect** to check it.
+For a local or self-hosted server, choose **Ollama**, **llama.cpp** or **OpenAI Compatible** and enter its address in **Base URL**. Examples: `http://localhost:11434` for Ollama on your own computer, and `http://localhost:9931` for llama.cpp's `llama-server`. Click **Connect** to check it.
 
 If you run Quilltap in Docker and Ollama (or another service) on your host computer, you do not need to change the address. Inside Docker, Quilltap swaps `localhost` and `127.0.0.1` in a provider's Base URL for `host.docker.internal`, so `http://localhost:11434` reaches Ollama on your host. On Linux, the container must be started with `--add-host=host.docker.internal:host-gateway` (the Quilltap start scripts do this). If you run Quilltap in a virtual machine you manage yourself, set the `QUILLTAP_HOST_IP` environment variable to the host's address and Quilltap will use it for the same swap.
 
@@ -183,9 +185,9 @@ Turn it off when:
 - You want to cut cost. Tool descriptions use tokens on every request.
 - You want plain conversation.
 
-A profile with the box off shows a **No Tools** badge. The tool settings dialog in a chat using it explains that tools are switched off at the profile level. Tick the box again and the chat and project settings apply again at once.
+A profile with the box off shows a **No Tools** badge. The Brahma Console (the character-less model chat) and Calliope (the theme editor's assistant) do not run on such a profile and leave it out of their model pickers. The tool settings dialog in a chat using it explains that tools are switched off at the profile level. Tick the box again and the chat and project settings apply again at once.
 
-New profiles start ticked or unticked depending on what the provider says it supports. For OpenAI Compatible, which could point at anything, new profiles start unticked. You know what your server is, so tick it if your server supports native tool calling (`llama-server --jinja`, vLLM and LM Studio all do). Ollama profiles start ticked.
+New profiles start ticked or unticked depending on what the provider says it supports. For OpenAI Compatible, which could point at anything, new profiles start unticked. You know what your server is, so tick it if your server supports native tool calling (vLLM and LM Studio both do). Ollama and llama.cpp profiles start ticked.
 
 ## Tool format
 
@@ -214,27 +216,26 @@ In a room with several characters, the count passes faster than your own turns, 
 
 When several characters share a chat, each reply must come from one character only, or the model may write for everyone. Quilltap has two ways to enforce that, and the **Announce the speaker in multi-character scenes ([Name] prefill)** checkbox chooses the method for a profile.
 
-- **Ticked:** Quilltap starts the reply for the model with the character's name in square brackets, for example `[Marie]`, and the model continues from there. This is the firmer method. Quilltap removes the tag from what you see.
-- **Unticked:** Quilltap adds a sentence to the system prompt (the standing instructions sent with every request) telling the model to respond only as that character. This is gentler, and works with models that refuse a pre-started reply.
+- **Unticked (the default):** Quilltap adds a sentence to the system prompt (the standing instructions sent with every request) telling the model to respond only as that character. Current models follow this well, small ones included.
+- **Ticked:** Quilltap starts the reply for the model with the character's name in square brackets, for example `[Marie]`, and the model continues from there. This is firmer, and can help an older or weaker model that keeps writing other characters' lines. Quilltap removes the tag from what you see.
 
 If a turn falls back to another profile, that profile's own setting applies.
 
-New profiles start unticked in two cases:
+New profiles start unticked. Before Quilltap 4.16, profiles started ticked for most models, and the setup wizard and the profile form ticked the box on their own. So when you upgrade to 4.16, Quilltap unticks every profile that was ticked. If you want the firmer anchor on a profile, tick the box again; your choice is kept from then on. Some models do not handle a ticked box:
 
-- **The model is Claude**, whether reached directly through Anthropic or through OpenRouter, NanoGPT or an OpenAI-compatible proxy. Recent Claude models reject a pre-started reply and return an error on every multi-character turn. The form warns you if you tick it for such a model.
-- **The model reasons before it answers.** DeepSeek's V4 models, for example, reject a pre-started reply. A local Ollama model opens its reasoning at the very start of its turn, so a pre-started reply leaves no room for thinking, and no thinking appears. Setting **Thinking Mode** to **Disabled** (or leaving **Enable Thinking** unticked) brings the default back to ticked.
+- **Claude**, whether reached directly through Anthropic or through OpenRouter, NanoGPT or an OpenAI-compatible proxy. Recent Claude models reject a pre-started reply and return an error on every reply. The form warns you if you tick it for such a model.
+- **Models that reason before they answer.** DeepSeek's V4 models, for example, reject a pre-started reply. A local model on Ollama or llama.cpp opens its reasoning at the very start of its turn, so a pre-started reply leaves no room for thinking, and no thinking appears. The form warns you here too.
+- **Some open models served through a gateway** answer a pre-started reply with garbage, such as `<｜begin▁of▁sentence｜>` followed by unrelated text.
 
-An explicit choice from you always wins over these defaults. If your model narrates confusion about the name in the brackets, untick the box.
+A backup or `.qtap` bundle from before the checkbox existed comes in unticked.
 
-A backup or `.qtap` bundle from before the checkbox existed leaves the choice to the default for its provider.
-
-As a safety net, Quilltap cuts off a reply that drifts into another character's turn at the first foreign name tag. Chats with only one character use neither method.
+As a safety net, Quilltap cuts off a reply that drifts into another character's turn at the first foreign name tag.
 
 ## Supports image attachments
 
 The **Supports image attachments (vision input)** checkbox tells Quilltap this profile's model can read images. Models differ even within one provider, so you set it per profile.
 
-Tick it for vision models such as recent GPT, Claude, Gemini and Grok models, for an OpenRouter profile pointed at a vision-capable model, and for local vision models on Ollama or an OpenAI Compatible endpoint. Leave it unticked for text-only models or if you are unsure.
+Tick it for vision models such as recent GPT, Claude, Gemini and Grok models, for an OpenRouter profile pointed at a vision-capable model, and for a local vision model on llama.cpp. Leave it unticked for text-only models or if you are unsure.
 
 When it is unticked, images you attach are sent to your **Image Description Profile** (set in Chat Settings), which writes a text description that the conversation uses instead. When it is ticked, images go to the model itself. Several places check this box, including the Salon's attachment handling, the wardrobe image analyzer, and the **Describe from image** step in Aurora's character wizard.
 
@@ -297,6 +298,8 @@ Some details:
 
 A fallback fires for problems another provider could fix: a rejected key, a rate limit, a network failure, a model that no longer exists, a server error, an empty reply, a moderation refusal, and a provider that goes silent. For that last case, Quilltap waits up to four minutes for the first word of a streamed reply and up to two minutes between words after that. Past that, it gives up on the profile and moves on. There is no limit on the total length of an answer, and a thinking model's reasoning counts as words.
 
+Sometimes a provider starts a reply and then sends part of it garbled, for example a tool call it reports as "malformed." Quilltap treats that as a one-off glitch: the chat shows "The reply arrived garbled — retrying..." and asks the same profile once more. Only if that try also fails does it move on to the understudy. Without an understudy, the error is shown after the second try.
+
 It does not fire for a prompt that is too long for the model (it has its own recovery, and another provider would refuse the same prompt) or for a model that does not support tools (Quilltap retries the same profile without tools instead).
 
 ## The Courier transport
@@ -321,7 +324,8 @@ Click **Fetch Models** on any profile to see the models your account can use rig
 - **Z.AI (GLM)**: needs a key. Accepts images on its vision models.
 - **NanoGPT** and **OpenRouter**: gateways that reach many models from different companies with one key.
 - **Ollama**: runs models on your own computer. No key.
-- **OpenAI Compatible**: any server that follows the OpenAI format, such as `llama-server`, vLLM, LM Studio, Together, Fireworks or Groq. A key is optional.
+- **llama.cpp**: runs models on your own computer through `llama-server`. A key is optional. Accepts images when the model is loaded with a vision projector.
+- **OpenAI Compatible**: any server that follows the OpenAI format, such as vLLM, LM Studio, Together, Fireworks or Groq. A key is optional.
 
 Under **Provider**, the form's "Non-image attachments" line tells you how the chosen provider handles documents. Where a provider does not take a file directly, Quilltap puts the text of a text file into the message.
 
@@ -366,9 +370,11 @@ Both are gateways: one account and key that reach many models from different com
 **NanoGPT:**
 
 - **Fetch Models** loads the gateway's current model list. Models whose ID ends in `:thinking` reason without being asked, and their reasoning shows in the thinking section.
-- **Reasoning Effort** asks routed models to reason, from **Minimal** to **XHigh**. **None** asks the model to answer directly. **(model default)** leaves it to the model. Not every model shows its reasoning, and reasoning tokens bill as output, so a high effort on a wordy model costs more.
+- **Reasoning Effort** asks routed models to reason, from **Minimal** to **Max**. **None** asks the model to answer directly. **(model default)** leaves it to the model. Not every model shows its reasoning, and reasoning tokens bill as output, so a high effort on a wordy model costs more.
 - **Enable Prompt Caching** matters for Claude models routed through NanoGPT. Others cache by themselves. Cached requests are billed pay-as-you-go even if a subscription would otherwise cover the model.
 - **Cache Duration** (shown when caching is on): 5 minutes (1.25x write cost, default) or 1 hour (2x).
+- **Sampling** holds six optional settings: **Repetition Penalty**, **Frequency Penalty**, **Presence Penalty**, **Top K**, **Min P** and **Seed**. Leave a box empty to use the model's own value. They mostly matter for open-weight models; many commercial models ignore them. A Repetition Penalty a little above 1 (1.05 to 1.15) helps a model that keeps repeating itself. A Seed asks for repeatable output but does not guarantee it.
+- **Web Search** applies when **Use provider native web search** is ticked. NanoGPT then searches the web before the model answers and charges for each search on top of the tokens. **Search Engine** chooses who does the searching: **(NanoGPT default)**, **Native** (the model's own search, which fails on a model that has none), Linkup, Tavily, Brave, Exa, Kagi or Perplexity. **Search Depth** is **Standard** or **Deep**. Deep costs more (about ten times as much on Linkup) and only Linkup, Tavily and Brave offer it.
 
 **OpenRouter:**
 
@@ -393,13 +399,69 @@ Also on an Ollama profile:
 
 - **Max Context (tokens)** is sent to the server as the context window to load. Without it, Ollama uses a small default window and silently drops the middle of long conversations. Choose a figure your computer's memory can handle. Changing it makes the server reload the model on the next call, a pause of about half a minute. Quilltap uses the same figure to decide how much conversation to include, so an unrecognized model tag is no longer limited to 8,192 tokens.
 - Everything added to a turn beyond the conversation itself (memories, store knowledge, character details, mail, items carried) is counted against the context window before the conversation is added. A character with a lot to carry will remember slightly fewer lines of the chat rather than overflow the model's limit.
-- Some chat templates (Qwen, and several Llama- and Gemma-based ones) accept only one system message. Quilltap merges its system blocks into one for Ollama and OpenAI Compatible endpoints, in order and complete.
+- Some chat templates (Qwen, and several Llama- and Gemma-based ones) accept only one system message. Quilltap merges its system blocks into one for Ollama, llama.cpp and OpenAI Compatible endpoints, in order and complete.
+
+## Provider options: llama.cpp
+
+llama.cpp is a free program that runs AI models on your own computer. Its server is called `llama-server`. Like Ollama, it has no API costs and your text stays on your machine. Use this provider if you already start `llama-server` yourself, for example with `llama-server -m model.gguf`.
+
+Set **Base URL** to your server. A `llama-server` started without `--port` listens at `http://localhost:9931`; older versions and the Docker images use port 8080. You can enter the address with or without `/v1` on the end. Click **Connect** to check it. If the server is still loading its model, the check says so, and you can try again in a moment.
+
+The **API Key** is optional. Leave it on "None — the endpoint needs no key" unless you started the server with `--api-key`. If you did, store the key first with **+ Add**, then **API key** on the llama.cpp card, then select it in the profile.
+
+Click **Fetch Models** to list what the server offers. A server started with one model lists that model. A server started with no model (llama.cpp calls this router mode) lists every model it can load, and loads the one a profile names when the profile is first used. For such a server, **Manage Models** downloads, loads, unloads and deletes models; see "Download and manage models on a llama.cpp server" below.
+
+llama.cpp profiles show these options:
+
+- **Enable Thinking** lets reasoning models (Qwen3, DeepSeek-R1, gpt-oss and similar) think before answering. The thinking appears in the thinking section. It is off by default, so the model answers directly. That is quicker, and it is safer for short background work, because thinking is spent out of the same token limit as the answer.
+- **Reasoning Effort** (shown when thinking is on) is **Model default**, **Minimal**, **Low**, **Medium**, **High**, **Extra high** or **Maximum**. Only models whose chat template understands effort levels act on it. Other models ignore it.
+- **Thinking Budget (tokens)** (shown when thinking is on) is the most tokens the model may spend thinking before the server makes it answer. It works on any thinking model. Leave it blank for no limit.
+- **Announce the speaker in multi-character scenes**: untick it on any llama.cpp profile whose thinking you want to read in a group chat. Otherwise the pre-started reply closes the thinking door and none appears.
+- **Request Timeout (seconds)** is how long Quilltap waits for the server to take up a request. The default is 300 (five minutes). The wait covers a request queued behind another one and, in router mode, loading the model. Reading a long prompt does not count against it, and a reply that has started can run as long as it needs.
+- **Sampling** fields: **Top K**, **Min P**, **Repeat Penalty**, **Presence Penalty**, **Frequency Penalty** and **Seed**. Fill in only what the model's publisher recommends. A blank field is not sent, and the server's own setting applies.
+- **Advanced Sampling** fields: **DRY Multiplier**, **XTC Probability**, **XTC Threshold**, **Typical P**, **Top N Sigma** and **Mirostat**. These are llama.cpp's extra ways of choosing words. **DRY Multiplier** is the one most often useful in long roleplay: it discourages a model from repeating whole phrases. Try 0.8 if a character gets stuck in a loop.
+
+Also on a llama.cpp profile:
+
+- **Max Context (tokens)** must not be larger than the context size the server was started with (`--ctx-size`, or `-c`). Unlike Ollama, llama.cpp fixes this when the server starts, and Quilltap cannot change it. **Auto-Configure** reads the real figure from the server and fills it in. If Max Context is too large, a long chat fails with a message that the prompt exceeds the context size. Lower Max Context, or restart `llama-server` with a larger `--ctx-size`.
+- To send images, load the model with its vision projector (`--mmproj`, or a `-hf` model that includes one) and tick **Supports image attachments (vision input)**. **Auto-Configure** ticks it for you when the server reports a projector.
+- The server keeps the part of a prompt it has already read, so a follow-up turn starts faster than the first one. Quilltap does not count that reused part toward token budgets.
+- Local models cost nothing per message, so Quilltap shows their cost as zero.
+- llama.cpp can also compute embeddings, from a second server started with `--embeddings`. See [Embedding Profiles](embedding-profiles.md).
+
+## Download and manage models on a llama.cpp server
+
+If you start `llama-server` with no model (no `-m`), it runs in what llama.cpp calls router mode. In that mode the server keeps its own collection of models, loads one into memory when a profile asks for it, and can download new ones. Quilltap can manage that collection for you.
+
+1. Start the server with no model, for example `llama-server --port 9931`.
+2. Open or create a llama.cpp connection profile and set **Base URL** to the server.
+3. Click **Manage Models**. A window opens that lists the models the server has.
+
+To download a model, type its Hugging Face name under **Send for a model** and click **Fetch It**. Hugging Face is a website where model makers publish models. The name has the form `user/model`, for example `ggml-org/gemma-3-4b-it-GGUF`. Add `:` and a size label to choose a particular size, as in `ggml-org/gemma-3-4b-it-GGUF:Q4_K_M`. The server does the downloading, so it continues if you close the window. Models are large, often several gigabytes, and a download can take a long time. A progress bar shows how far it has got.
+
+Each model shows what it is doing:
+
+- **Arriving**: downloading. **Pause** stops the download and keeps what has arrived.
+- **Paused**: a download that was stopped. **Resume** continues it.
+- **On the shelf**: downloaded but not in memory. **Load** puts it in memory now.
+- **Warming up**: being loaded into memory.
+- **In memory**: ready to answer. **Unload** frees the memory it uses.
+
+**Use in Profile** puts a model's name into the profile's **Model** field. **Delete** removes a model's files from the server after you confirm. To use it again you must download it again.
+
+You do not have to load a model by hand. By default the server loads a model the first time a profile uses it, and that first reply waits while the model loads. The line at the bottom of the window says how many models the server keeps in memory at once (four by default, set with `--models-max` when you start the server).
+
+If the window says the server was started with one model, the server is not in router mode and has nothing to manage. Restart it without `-m`.
+
+Quilltap has no list of models to browse. Find a model on huggingface.co (look for ones in GGUF format) and copy its name.
+
+A router lets anyone who can reach it download and load models. Keep it on your own computer, or start it with `--api-key` and store that key on the llama.cpp card.
 
 ## Provider options: OpenAI Compatible
 
-Use this provider for `llama-server`, vLLM, LM Studio, Together, Fireworks, Groq, DeepInfra, a company gateway, or any server that follows the OpenAI API format.
+Use this provider for vLLM, LM Studio, Together, Fireworks, Groq, DeepInfra, a company gateway, or any server that follows the OpenAI API format. For llama.cpp's `llama-server`, use the **llama.cpp** provider instead: it shows the model's thinking, sends images and reads the server's real context size, none of which this provider does.
 
-- Set **Base URL** to the server's OpenAI-compatible address, for example `http://localhost:8080/v1` for `llama-server`.
+- Set **Base URL** to the server's OpenAI-compatible address, for example `http://localhost:1234/v1` for LM Studio.
 - The **API Key** is optional. A local server needs none, so leave it on "None — the endpoint needs no key". A hosted service needs a key. Create it first with **+ Add**, then **API key** on the OpenAI Compatible card (or **Add an API key** on the **Add a provider** card if it has none yet), then select it in the profile.
 - **Endpoint Options** are sent only when you fill them in. They are **Reasoning Effort** (from **None** to **Extra high**), **Top K**, **Min P**, **Repeat Penalty**, **Presence Penalty**, **Frequency Penalty**, **Seed**, and **Reuse Cached Prompt**, which is for servers that do not reuse already-processed prompt text on their own (`llama-server` does, so most people leave it alone). An endpoint that does not know a setting usually ignores it.
 - **Allow tool use** starts unticked. Tick it if your server supports native tool calling. If the endpoint turns out not to, the error is shown.
@@ -420,15 +482,15 @@ Check for a duplicate profile name. For hosted providers, check that an API key 
 
 ### Replies are slow
 
-The model may be slow, the provider may be busy, or your network may be slow. Try a faster model or another provider. For a local Ollama model, check **Request Timeout (seconds)**, **Thinking Effort** and **Keep Model Loaded**.
+The model may be slow, the provider may be busy, or your network may be slow. Try a faster model or another provider. For a local Ollama model, check **Request Timeout (seconds)**, **Thinking Effort** and **Keep Model Loaded**. For a llama.cpp model, check **Reasoning Effort** and **Thinking Budget (tokens)**.
 
-### A character's turn fails in a group chat with a Claude model
+### A character's reply fails, or comes back as garbage, with a Claude or gateway model
 
-Untick **Announce the speaker in multi-character scenes ([Name] prefill)** on that profile.
+Untick **Announce the speaker in multi-character scenes ([Name] prefill)** on that profile. Garbage looks like `<｜begin▁of▁sentence｜>` followed by unrelated text.
 
 ### A character's reply says it cannot see my picture
 
-Check that **Supports image attachments (vision input)** is ticked and the model is a vision model. If the provider is DeepSeek, OpenAI Compatible or Ollama, Quilltap describes the picture in words instead, which is expected.
+Check that **Supports image attachments (vision input)** is ticked and the model is a vision model. If the provider is DeepSeek, OpenAI Compatible or Ollama, Quilltap describes the picture in words instead, which is expected. On llama.cpp, an error that says image input is not supported means the server was started without a vision projector.
 
 ### A character is not using tools
 

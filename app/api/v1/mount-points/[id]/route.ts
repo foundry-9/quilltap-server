@@ -7,48 +7,75 @@
  *
  * Actions:
  * POST /api/v1/mount-points/[id]?action=scan - Trigger scan and embedding
+ * POST /api/v1/mount-points/[id]?action=convert | deconvert - Move the store's documents into the database, or out to a folder
  * POST /api/v1/mount-points/[id]?action=sync - Mirror a database store to a server-local directory
  * POST /api/v1/mount-points/[id]?action=move-file | copy-file | link-file | unlink-file
+ * POST /api/v1/mount-points/[id]?action=write-file | delete-file
  * POST /api/v1/mount-points/[id]?action=delete-folder | move-folder | copy-folder
  *   (see API.md: folder moves and copies may name another store; a folder
  *   delete may be `recursive`)
+ * POST /api/v1/mount-points/[id]?action=reindex | embed
+ *
+ * The route parses and answers. What a store may have done to it, and in what
+ * order, is `lib/mount-index/store-admin.ts`; what a file or folder may have
+ * done to it is `file-ops.ts` / `folder-ops.ts`.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler } from '@/lib/api/middleware';
-import { withActionDispatch } from '@/lib/api/middleware/actions';
+import { withActionDispatch, type ActionHandler } from '@/lib/api/middleware/actions';
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { badRequest, conflict, notFound, serverError, successResponse } from '@/lib/api/responses';
-import { scanMountPoint } from '@/lib/mount-index/scanner';
-import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
+import { readJsonBody } from '@/lib/api/request-body';
 import { reindexLinks, enqueueEmbeddingJobsScoped } from '@/lib/mount-index/reindex';
-import { detachMountPoint, refreshMountPoint } from '@/lib/mount-index/watcher';
-import {
-  convertMountPointToDatabase,
-  deconvertMountPointToFilesystem,
-  validateDeconvertTarget,
-} from '@/lib/mount-index/conversion';
-import { scaffoldCharacterMount } from '@/lib/characters/vault/scaffold';
 import { copyFile, moveFile, writeFile, deleteFile, linkFile } from '@/lib/mount-index/file-ops';
 import { copyFolder, deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops';
-import { publishMountChange } from '@/lib/mount-index/realtime';
-import { publishRealtime } from '@/lib/realtime/bus';
-import { MountPointNameTakenError } from '@/lib/database/repositories/doc-mount-points.repository';
+import { unlinkFileFromGroup } from '@/lib/mount-index/link-groups';
 import { fileOpFailure } from '@/lib/api/file-op-failure';
+import { FileOpError } from '@/lib/mount-index/file-op-error';
+import { storeAdminFailure } from '@/lib/api/store-admin-failure';
 import { deriveMountCapabilities } from '@/lib/mount-index/capabilities';
-import { deleteStoreCascade } from '@/lib/mount-index/delete-store-cascade';
+import {
+  convertStoreToDatabase,
+  deconvertStoreToFilesystem,
+  deleteStore,
+  scanStore,
+  updateStore,
+} from '@/lib/mount-index/store-admin';
 import { syncMountPoint, SyncRefusedError } from '@/lib/mount-index/sync';
+import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { ManifestMismatchError } from '@/lib/mount-index/sync/manifest';
 
+type IdParams = { id: string };
+
 // ============================================================================
-// Schemas
+// Request bodies
 // ============================================================================
+
+/**
+ * Read an action's JSON body against its schema. An absent body is `{}`; a
+ * body that is not JSON is the middleware's 400; one that does not fit the
+ * schema is a 400 carrying `message`, the action's own wording of what it
+ * needs.
+ */
+async function parseActionBody<S extends z.ZodType>(
+  req: NextRequest,
+  schema: S,
+  message: string | ((error: z.ZodError) => string),
+): Promise<{ ok: true; data: z.infer<S> } | { ok: false; response: NextResponse }> {
+  const parsed = schema.safeParse(await readJsonBody(req, {}));
+  if (parsed.success) return { ok: true, data: parsed.data };
+  return {
+    ok: false,
+    response: badRequest(typeof message === 'function' ? message(parsed.error) : message),
+  };
+}
 
 const updateMountPointSchema = z.object({
   name: z.string().min(1).max(200).optional(),
-  // basePath may be empty when switching to (or already is) a database-backed store.
+  // basePath may be empty for a database-backed store.
   basePath: z.string().optional(),
   mountType: z.enum(['filesystem', 'obsidian', 'database']).optional(),
   storeType: z.enum(['documents', 'character']).optional(),
@@ -57,25 +84,73 @@ const updateMountPointSchema = z.object({
   enabled: z.boolean().optional(),
 });
 
+const deconvertSchema = z.object({
+  targetPath: z.string().min(1),
+});
+
+/**
+ * The single source of truth for the sync's inputs. The CLI is a thin client
+ * and does not re-validate — whatever it sends is judged here, as with every
+ * other action on this route.
+ */
+const syncSchema = z.object({
+  targetPath: z.string().min(1),
+  dryRun: z.boolean().optional().default(false),
+  direction: z.enum(['both', 'to-disk', 'to-store']).optional().default('both'),
+  prefer: z.enum(['newer', 'store', 'disk']).optional().default('newer'),
+  propagateDeletes: z.boolean().optional().default(true),
+  useManifest: z.boolean().optional().default(true),
+});
+
+const moveFileSchema = z.object({
+  sourcePath: z.string().min(1),
+  destMountPointId: z.string().min(1),
+  destPath: z.string().min(1),
+});
+
+const copyFileSchema = moveFileSchema.extend({
+  force: z.boolean().optional(),
+});
+
+const deleteFolderSchema = z.object({
+  path: z.string().min(1),
+  /** Delete everything inside too (each file through the per-file delete). */
+  recursive: z.boolean().optional(),
+});
+
+const moveFolderSchema = z.object({
+  fromPath: z.string().min(1),
+  toPath: z.string().min(1),
+  /** Another store to move (or copy) the folder into; omitted, this one. */
+  destMountPointId: z.string().min(1).optional(),
+});
+
+/** `{ path }`: one store-relative file path. */
+const filePathSchema = z.object({
+  path: z.string().trim().min(1),
+});
+
+/** `reindex` / `embed`: an optional path scope, and whether to redo finished work. */
+const scopedWorkSchema = z.object({
+  path: z.string().optional(),
+  force: z.boolean().optional(),
+});
+
 // ============================================================================
 // GET Handler
 // ============================================================================
 
-export const GET = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }: RequestContext, { id }) => {
+export const GET = createContextParamsHandler<IdParams>(
+  async (req: NextRequest, { repos }: RequestContext, { id }) => {
     try {
-
       const mountPoint = await repos.docMountPoints.findById(id);
-
       if (!mountPoint) {
         return notFound('Mount point');
       }
 
-      // Compute embedded chunk count
-      const allChunks = await repos.docMountChunks.findByMountPointId(id);
-      const embeddedChunkCount = allChunks.filter(
-        c => c.embedding != null && c.embedding.length > 0
-      ).length;
+      // A COUNT, as the list route does: no chunk or embedding is read.
+      const embeddedChunkCount =
+        (await repos.docMountChunks.countEmbeddedByMountPointIds([id])).get(id) ?? 0;
 
       // Derived (non-persisted) per-mount capability flags so the file-manager UI
       // can gate verbs from a single server-side source of truth.
@@ -95,111 +170,17 @@ export const GET = createContextParamsHandler<{ id: string }>(
 // PATCH Handler
 // ============================================================================
 
-export const PATCH = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }: RequestContext, { id }) => {
+// No actions on PATCH: an unknown `?action=` is a 400, never an update.
+export const PATCH = createContextParamsHandler<IdParams>(
+  withActionDispatch<IdParams>({}, async (req: NextRequest, _ctx: RequestContext, { id }) => {
+    // A validation failure is the middleware's 400, not a 500 (#166).
+    const patch = updateMountPointSchema.parse(await req.json());
     try {
-
-      const existing = await repos.docMountPoints.findById(id);
-      if (!existing) {
-        return notFound('Mount point');
-      }
-
-      const body = await req.json();
-      const validatedData = updateMountPointSchema.parse(body);
-
-      const renames = validatedData.name !== undefined && validatedData.name !== existing.name;
-      const retypes =
-        (validatedData.storeType !== undefined && validatedData.storeType !== existing.storeType) ||
-        (validatedData.mountType !== undefined && validatedData.mountType !== existing.mountType);
-      if (renames || retypes) {
-        // A live character vault is named after its character and must stay a
-        // database-backed character store; renaming or retyping it alone would
-        // be undone by the next reconcile or break the character (#169).
-        const owner = await repos.characters.findByStorePointerRaw(id);
-        if (owner) {
-          logger.warn('[Mount Points v1] Rejected rename/retype of a live character vault', {
-            mountPointId: id,
-            characterId: owner.id,
-            renames,
-            retypes,
-            userId: user.id,
-          });
-          return conflict(
-            renames
-              ? `This vault belongs to ${owner.name} and is named after them. Rename the character to rename the vault.`
-              : `This vault belongs to ${owner.name}; its store type and mount type cannot be changed.`
-          );
-        }
-      }
-
-      // Renames stay inside the case-insensitive name namespace: no store may
-      // take a name a peer already holds, even in a different casing.
-      if (validatedData.name !== undefined) {
-        const clash = await repos.docMountPoints.findNameHolder(validatedData.name, id);
-        if (clash) {
-          logger.warn('[Mount Points v1] Rejected duplicate mount point rename', {
-            mountPointId: id,
-            name: validatedData.name,
-            clashesWith: clash.id,
-            userId: user.id,
-          });
-          return conflict(
-            `A document store named "${clash.name}" already exists. Names are matched without regard to case — please choose a different name.`
-          );
-        }
-      }
-
-      const updated = await repos.docMountPoints.update(id, validatedData);
-
-      if (!updated) {
-        logger.error('[Mount Points v1] Failed to update mount point', { mountPointId: id });
-        return serverError('Failed to update mount point');
-      }
-
-      logger.info('[Mount Points v1] Mount point updated', {
-        mountPointId: id,
-        name: updated.name,
-        ...(renames ? { renamedFrom: existing.name } : {}),
-        userId: user.id,
-      });
-
-      // A rename changes what every open store list, picker and document pane
-      // shows; tell them to re-read. Nothing that points AT the store needs
-      // rewriting: open documents, links and settings hold its id, and an
-      // address written under the old name still resolves (`matchStoreRef`).
-      if (renames) publishRealtime('mountPoints');
-
-      // Scaffold preset structure when storeType is flipped to 'character'
-      // on a database-backed store. Missing-only — existing files are not touched.
-      const flippedToCharacter =
-        existing.storeType !== 'character' && updated.storeType === 'character';
-      if (flippedToCharacter && updated.mountType === 'database') {
-        await scaffoldCharacterMount(id).catch((err) => {
-          logger.warn('[Mount Points v1] Character scaffold failed after flip', {
-            mountPointId: id,
-            error: err instanceof Error ? err.message : String(err),
-          });
-        });
-      }
-
-      // Refresh the watcher so basePath / pattern / enabled changes take effect
-      refreshMountPoint(updated).catch((err) => {
-        logger.warn('[Mount Points v1] Failed to refresh watcher after update', {
-          mountPointId: id,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      });
-
-      return successResponse({ mountPoint: updated });
+      return successResponse({ mountPoint: await updateStore(id, patch) });
     } catch (error) {
-      // A validation failure is the middleware's 400, not a 500 (#166).
-      if (error instanceof z.ZodError) throw error;
-      // Another store took the name between the check above and the write.
-      if (error instanceof MountPointNameTakenError) return conflict(error.message);
-      logger.error('[Mount Points v1] Error updating mount point', { mountPointId: id }, error instanceof Error ? error : undefined);
-      return serverError('Failed to update mount point');
+      return storeAdminFailure(error, 'update mount point', { mountPointId: id });
     }
-  }
+  })
 );
 
 // ============================================================================
@@ -207,300 +188,56 @@ export const PATCH = createContextParamsHandler<{ id: string }>(
 // ============================================================================
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
-export const DELETE = createContextParamsHandler<{ id: string }>(
-  withActionDispatch<{ id: string }>({}, async (req: NextRequest, { user, repos }: RequestContext, { id }) => {
+export const DELETE = createContextParamsHandler<IdParams>(
+  withActionDispatch<IdParams>({}, async (_req: NextRequest, _ctx: RequestContext, { id }) => {
     try {
-
-      const existing = await repos.docMountPoints.findById(id);
-      if (!existing) {
-        return notFound('Mount point');
-      }
-
-      // Stop the watcher before tearing down the database records
-      await detachMountPoint(id).catch((err) => {
-        logger.warn('[Mount Points v1] Failed to detach watcher before delete', {
-          mountPointId: id,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      });
-
-      // Tear the store down in a single mount-index transaction: chunks, links,
-      // GC'd file/document/blob content, folders, and BOTH project and group
-      // links, then the mount-point row — a mid-cascade failure rolls the whole
-      // thing back rather than minting an orphan (Bug 9).
-      const deleted = deleteStoreCascade(id);
-
-      logger.info('[Mount Points v1] Mount point deleted', {
-        mountPointId: id,
-        name: existing.name,
-        chunksDeleted: deleted.chunks,
-        linksDeleted: deleted.links,
-        filesGC: deleted.files,
-        documentsDeleted: deleted.documents,
-        blobsDeleted: deleted.blobs,
-        foldersDeleted: deleted.folders,
-        projectLinksDeleted: deleted.projectLinks,
-        groupLinksDeleted: deleted.groupLinks,
-        userId: user.id,
-      });
-
+      await deleteStore(id);
       return successResponse({ message: 'Mount point deleted successfully' });
     } catch (error) {
-      logger.error('[Mount Points v1] Error deleting mount point', { mountPointId: id }, error instanceof Error ? error : undefined);
-      return serverError('Failed to delete mount point');
+      return storeAdminFailure(error, 'delete mount point', { mountPointId: id });
     }
   })
 );
 
 // ============================================================================
-// POST Handler (Action Dispatch)
+// Store actions: scan, convert, deconvert, sync
 // ============================================================================
 
-async function handleScan(
-  req: NextRequest,
-  { user, repos }: RequestContext,
-  { id }: { id: string }
-): Promise<NextResponse> {
+const handleScan: ActionHandler<IdParams> = async (_req, _ctx, { id }) => {
   try {
-
-    const mountPoint = await repos.docMountPoints.findById(id);
-    if (!mountPoint) {
-      return notFound('Mount point');
-    }
-
-    // Run the scan
-    const scanResult = await scanMountPoint(mountPoint);
-
-    logger.info('[Mount Points v1] Scan completed', {
-      mountPointId: id,
-      name: mountPoint.name,
-      filesScanned: scanResult.filesScanned,
-      filesNew: scanResult.filesNew,
-      filesModified: scanResult.filesModified,
-      filesDeleted: scanResult.filesDeleted,
-      filesInCloud: scanResult.filesInCloud,
-      chunksCreated: scanResult.chunksCreated,
-      errors: scanResult.errors.length,
-    });
-
-    // Enqueue embedding jobs for newly scanned content
-    const embeddingJobsEnqueued = await enqueueEmbeddingJobsForMountPoint(id);
-
-    return successResponse({ scanResult, embeddingJobsEnqueued });
+    return successResponse(await scanStore(id));
   } catch (error) {
-    logger.error('[Mount Points v1] Error scanning mount point', { mountPointId: id }, error instanceof Error ? error : undefined);
-    return serverError('Failed to scan mount point');
+    return storeAdminFailure(error, 'scan mount point', { mountPointId: id });
   }
-}
+};
 
-// ============================================================================
-// Convert (filesystem/obsidian → database) Action
-// ============================================================================
-
-async function handleConvert(
-  req: NextRequest,
-  { user, repos }: RequestContext,
-  { id }: { id: string }
-): Promise<NextResponse> {
+const handleConvert: ActionHandler<IdParams> = async (_req, _ctx, { id }) => {
   try {
-
-    const mountPoint = await repos.docMountPoints.findById(id);
-    if (!mountPoint) {
-      return notFound('Mount point');
-    }
-    if (mountPoint.mountType !== 'filesystem' && mountPoint.mountType !== 'obsidian') {
-      return badRequest(
-        `Mount point is already database-backed (mountType=${mountPoint.mountType})`
-      );
-    }
-    if (mountPoint.conversionStatus === 'converting' || mountPoint.conversionStatus === 'deconverting') {
-      return badRequest('A conversion is already in progress for this mount point');
-    }
-
-    await repos.docMountPoints.updateConversionStatus(id, 'converting');
-
-    // Stop the watcher so it doesn't react to files disappearing as the
-    // mount-type changes; database-backed stores have no filesystem to watch.
-    await detachMountPoint(id).catch((err) => {
-      logger.warn('[Mount Points v1] Failed to detach watcher before convert', {
-        mountPointId: id,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    });
-
-    try {
-      const convertResult = await convertMountPointToDatabase(mountPoint);
-
-      await repos.docMountPoints.update(id, {
-        mountType: 'database',
-        basePath: '',
-      });
-      await repos.docMountPoints.updateConversionStatus(id, 'idle');
-
-      logger.info('[Mount Points v1] Convert completed', {
-        mountPointId: id,
-        name: mountPoint.name,
-        filesMigrated: convertResult.filesMigrated,
-        documentsWritten: convertResult.documentsWritten,
-        blobsWritten: convertResult.blobsWritten,
-        filesSkipped: convertResult.filesSkipped,
-        errors: convertResult.errors.length,
-        userId: user.id,
-      });
-
-      const updated = await repos.docMountPoints.findById(id);
-      return successResponse({
-        mountPoint: updated,
-        convertResult,
-        previousBasePath: mountPoint.basePath,
-      });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      await repos.docMountPoints.updateConversionStatus(id, 'error', msg);
-      // Best-effort: re-attach the watcher so a partially-converted store still
-      // picks up on-disk changes until the user retries.
-      refreshMountPoint(mountPoint).catch(() => {});
-      throw err;
-    }
+    return successResponse(await convertStoreToDatabase(id));
   } catch (error) {
-    logger.error(
-      '[Mount Points v1] Error converting mount point',
-      { mountPointId: id },
-      error instanceof Error ? error : undefined
-    );
-    return serverError(
-      `Failed to convert mount point: ${error instanceof Error ? error.message : String(error)}`
-    );
+    return storeAdminFailure(error, 'convert mount point', { mountPointId: id });
   }
-}
+};
 
-// ============================================================================
-// Deconvert (database → filesystem) Action
-// ============================================================================
-
-const deconvertSchema = z.object({
-  targetPath: z.string().min(1),
-});
-
-async function handleDeconvert(
-  req: NextRequest,
-  { user, repos }: RequestContext,
-  { id }: { id: string }
-): Promise<NextResponse> {
+const handleDeconvert: ActionHandler<IdParams> = async (req, _ctx, { id }) => {
+  const body = await parseActionBody(req, deconvertSchema, 'Deconvert requires a non-empty targetPath');
+  if (!body.ok) return body.response;
   try {
-
-    const body = await req.json().catch(() => ({}));
-    const parsed = deconvertSchema.safeParse(body);
-    if (!parsed.success) {
-      return badRequest('Deconvert requires a non-empty targetPath');
-    }
-    const { targetPath } = parsed.data;
-
-    const mountPoint = await repos.docMountPoints.findById(id);
-    if (!mountPoint) {
-      return notFound('Mount point');
-    }
-    if (mountPoint.mountType !== 'database') {
-      return badRequest(
-        `Mount point is not database-backed (mountType=${mountPoint.mountType}); nothing to deconvert`
-      );
-    }
-    if (mountPoint.conversionStatus === 'converting' || mountPoint.conversionStatus === 'deconverting') {
-      return badRequest('A conversion is already in progress for this mount point');
-    }
-
-    try {
-      await validateDeconvertTarget(targetPath);
-    } catch (err) {
-      return badRequest(err instanceof Error ? err.message : String(err));
-    }
-
-    await repos.docMountPoints.updateConversionStatus(id, 'deconverting');
-
-    try {
-      const deconvertResult = await deconvertMountPointToFilesystem(mountPoint, targetPath);
-
-      const updated = await repos.docMountPoints.update(id, {
-        mountType: 'filesystem',
-        basePath: targetPath,
-      });
-      await repos.docMountPoints.updateConversionStatus(id, 'idle');
-
-      // Reattach the watcher against the new basePath so live edits on disk
-      // start flowing back into the mount index.
-      if (updated) {
-        refreshMountPoint(updated).catch((watcherErr) => {
-          logger.warn('[Mount Points v1] Failed to attach watcher after deconvert', {
-            mountPointId: id,
-            error: watcherErr instanceof Error ? watcherErr.message : String(watcherErr),
-          });
-        });
-      }
-
-      logger.info('[Mount Points v1] Deconvert completed', {
-        mountPointId: id,
-        name: mountPoint.name,
-        targetPath,
-        filesWritten: deconvertResult.filesWritten,
-        blobsWritten: deconvertResult.blobsWritten,
-        bytesWritten: deconvertResult.bytesWritten,
-        errors: deconvertResult.errors.length,
-        userId: user.id,
-      });
-
-      return successResponse({
-        mountPoint: updated,
-        deconvertResult,
-      });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      await repos.docMountPoints.updateConversionStatus(id, 'error', msg);
-      throw err;
-    }
+    return successResponse(await deconvertStoreToFilesystem(id, body.data.targetPath));
   } catch (error) {
-    logger.error(
-      '[Mount Points v1] Error deconverting mount point',
-      { mountPointId: id },
-      error instanceof Error ? error : undefined
-    );
-    return serverError(
-      `Failed to deconvert mount point: ${error instanceof Error ? error.message : String(error)}`
-    );
+    return storeAdminFailure(error, 'deconvert mount point', { mountPointId: id });
   }
-}
+};
 
-// ============================================================================
-// Sync (database store ↔ a directory on disk) Action
-// ============================================================================
+const handleSync: ActionHandler<IdParams> = async (req, { user, repos }, { id }) => {
+  const body = await parseActionBody(
+    req,
+    syncSchema,
+    (error) => `Invalid sync request: ${error.issues.map(i => `${i.path.join('.')} ${i.message}`).join('; ')}`,
+  );
+  if (!body.ok) return body.response;
 
-/**
- * The single source of truth for the sync's inputs. The CLI is a thin client
- * and does not re-validate — whatever it sends is judged here, as with every
- * other action on this route.
- */
-const syncSchema = z.object({
-  targetPath: z.string().min(1),
-  dryRun: z.boolean().optional().default(false),
-  direction: z.enum(['both', 'to-disk', 'to-store']).optional().default('both'),
-  prefer: z.enum(['newer', 'store', 'disk']).optional().default('newer'),
-  propagateDeletes: z.boolean().optional().default(true),
-  useManifest: z.boolean().optional().default(true),
-});
-
-async function handleSync(
-  req: NextRequest,
-  { user, repos }: RequestContext,
-  { id }: { id: string }
-): Promise<NextResponse> {
   try {
-    const body = await req.json().catch(() => ({}));
-    const parsed = syncSchema.safeParse(body);
-    if (!parsed.success) {
-      return badRequest(
-        `Invalid sync request: ${parsed.error.issues.map(i => `${i.path.join('.')} ${i.message}`).join('; ')}`
-      );
-    }
-
     const mountPoint = await repos.docMountPoints.findById(id);
     if (!mountPoint) {
       return notFound('Mount point');
@@ -509,14 +246,14 @@ async function handleSync(
     logger.info('[Mount Points v1] Sync requested', {
       mountPointId: id,
       name: mountPoint.name,
-      targetPath: parsed.data.targetPath,
-      dryRun: parsed.data.dryRun,
-      direction: parsed.data.direction,
-      prefer: parsed.data.prefer,
+      targetPath: body.data.targetPath,
+      dryRun: body.data.dryRun,
+      direction: body.data.direction,
+      prefer: body.data.prefer,
       userId: user.id,
     });
 
-    const report = await syncMountPoint(mountPoint, parsed.data);
+    const report = await syncMountPoint(mountPoint, body.data);
 
     logger.info('[Mount Points v1] Sync complete', {
       mountPointId: id,
@@ -553,226 +290,116 @@ async function handleSync(
     );
     return serverError(`Failed to sync mount point: ${message}`);
   }
-}
+};
 
 // ============================================================================
-// Move / Copy Actions
+// File and folder actions
 // ============================================================================
 
-const moveFileSchema = z.object({
-  sourcePath: z.string().min(1),
-  destMountPointId: z.string().min(1),
-  destPath: z.string().min(1),
+/**
+ * A file or folder action that is "parse the body, run one file op, answer
+ * with its result": the body's schema, the 400 it answers when the body does
+ * not fit, a verb phrase for logs and failures, and the op itself.
+ */
+function fileOpAction<S extends z.ZodType, R extends object | null>(spec: {
+  schema: S;
+  invalid: string;
+  label: string;
+  run: (mountPointId: string, body: z.infer<S>) => Promise<R>;
+  /** When set and true for the result, the op found nothing: a 404 naming `missingLabel`. */
+  missing?: (result: R) => boolean;
+  missingLabel?: string;
+}): ActionHandler<IdParams> {
+  return async (req, { user }, { id }) => {
+    const body = await parseActionBody(req, spec.schema, spec.invalid);
+    if (!body.ok) return body.response;
+    try {
+      const result = await spec.run(id, body.data);
+      if (spec.missing?.(result)) {
+        logger.debug('[Mount Points v1] File operation found nothing at the path', {
+          operation: spec.label,
+          mountPointId: id,
+        });
+        return notFound(spec.missingLabel ?? 'File');
+      }
+      logger.info('[Mount Points v1] File operation completed', {
+        operation: spec.label,
+        ...(result ?? {}),
+        userId: user.id,
+      });
+      return successResponse(result);
+    } catch (err) {
+      return fileOpFailure(err, spec.label, { mountPointId: id });
+    }
+  };
+}
+
+const handleMoveFile = fileOpAction({
+  schema: moveFileSchema,
+  invalid: 'Move requires sourcePath, destMountPointId, and destPath',
+  label: 'move file',
+  run: (id, body) => moveFile({ sourceMountPointId: id, ...body }),
 });
 
-const copyFileSchema = moveFileSchema.extend({
-  force: z.boolean().optional(),
+const handleCopyFile = fileOpAction({
+  schema: copyFileSchema,
+  invalid: 'Copy requires sourcePath, destMountPointId, and destPath',
+  label: 'copy file',
+  run: (id, body) => copyFile({ sourceMountPointId: id, ...body }),
 });
 
-const deleteFolderSchema = z.object({
-  path: z.string().min(1),
-  /** Delete everything inside too (each file through the per-file delete). */
-  recursive: z.boolean().optional(),
+const handleLinkFile = fileOpAction({
+  schema: moveFileSchema,
+  invalid: 'Link requires sourcePath, destMountPointId, and destPath',
+  label: 'link file',
+  run: (id, body) => linkFile({ sourceMountPointId: id, ...body }),
 });
 
-const moveFolderSchema = z.object({
-  fromPath: z.string().min(1),
-  toPath: z.string().min(1),
-  /** Another store to move (or copy) the folder into; omitted, this one. */
-  destMountPointId: z.string().min(1).optional(),
+const handleDeleteFile = fileOpAction({
+  schema: filePathSchema,
+  invalid: 'Missing "path" field',
+  label: 'delete file',
+  run: (id, body) => deleteFile({ mountPointId: id, relativePath: body.path }),
+  // Same answer as `DELETE .../files/<path>`: nothing at the path is a 404.
+  missing: (result) => result.deleted === false,
+  missingLabel: 'File',
 });
 
-const unlinkFileSchema = z.object({
-  path: z.string().min(1),
+const handleDeleteFolder = fileOpAction({
+  schema: deleteFolderSchema,
+  invalid: 'Delete folder requires a non-empty path',
+  label: 'delete folder',
+  run: (id, body) => deleteFolder({ mountPointId: id, relativePath: body.path, recursive: body.recursive }),
 });
 
-async function handleMoveFile(
-  req: NextRequest,
-  { user }: RequestContext,
-  { id }: { id: string }
-): Promise<NextResponse> {
-  const body = await req.json().catch(() => ({}));
-  const parsed = moveFileSchema.safeParse(body);
-  if (!parsed.success) {
-    return badRequest('Move requires sourcePath, destMountPointId, and destPath');
-  }
-  try {
-    const result = await moveFile({
-      sourceMountPointId: id,
-      sourcePath: parsed.data.sourcePath,
-      destMountPointId: parsed.data.destMountPointId,
-      destPath: parsed.data.destPath,
-    });
-    logger.info('[Mount Points v1] Moved file', {
-      ...result,
-      userId: user.id,
-    });
-    return successResponse(result);
-  } catch (err) {
-    return fileOpFailure(err, 'move file', { mountPointId: id });
-  }
-}
+const handleMoveFolder = fileOpAction({
+  schema: moveFolderSchema,
+  invalid: 'Move folder requires fromPath and toPath',
+  label: 'move folder',
+  run: (id, body) => moveFolder({ mountPointId: id, ...body }),
+});
 
-async function handleCopyFile(
-  req: NextRequest,
-  { user }: RequestContext,
-  { id }: { id: string }
-): Promise<NextResponse> {
-  const body = await req.json().catch(() => ({}));
-  const parsed = copyFileSchema.safeParse(body);
-  if (!parsed.success) {
-    return badRequest('Copy requires sourcePath, destMountPointId, and destPath');
-  }
-  try {
-    const result = await copyFile({
-      sourceMountPointId: id,
-      sourcePath: parsed.data.sourcePath,
-      destMountPointId: parsed.data.destMountPointId,
-      destPath: parsed.data.destPath,
-      force: parsed.data.force,
-    });
-    logger.info('[Mount Points v1] Copied file', {
-      ...result,
-      userId: user.id,
-    });
-    return successResponse(result);
-  } catch (err) {
-    return fileOpFailure(err, 'copy file', { mountPointId: id });
-  }
-}
-
-async function handleLinkFile(
-  req: NextRequest,
-  { user }: RequestContext,
-  { id }: { id: string }
-): Promise<NextResponse> {
-  const body = await req.json().catch(() => ({}));
-  const parsed = moveFileSchema.safeParse(body);
-  if (!parsed.success) {
-    return badRequest('Link requires sourcePath, destMountPointId, and destPath');
-  }
-  try {
-    const result = await linkFile({
-      sourceMountPointId: id,
-      sourcePath: parsed.data.sourcePath,
-      destMountPointId: parsed.data.destMountPointId,
-      destPath: parsed.data.destPath,
-    });
-    logger.info('[Mount Points v1] Linked file', { ...result, userId: user.id });
-    return successResponse(result);
-  } catch (err) {
-    return fileOpFailure(err, 'link file', { mountPointId: id });
-  }
-}
-
-async function handleDeleteFolder(
-  req: NextRequest,
-  { user }: RequestContext,
-  { id }: { id: string }
-): Promise<NextResponse> {
-  const body = await req.json().catch(() => ({}));
-  const parsed = deleteFolderSchema.safeParse(body);
-  if (!parsed.success) {
-    return badRequest('Delete folder requires a non-empty path');
-  }
-  try {
-    const result = await deleteFolder({
-      mountPointId: id,
-      relativePath: parsed.data.path,
-      recursive: parsed.data.recursive,
-    });
-    logger.info('[Mount Points v1] Deleted folder', { ...result, userId: user.id });
-    return successResponse(result);
-  } catch (err) {
-    return fileOpFailure(err, 'delete folder', { mountPointId: id });
-  }
-}
-
-async function handleMoveFolder(
-  req: NextRequest,
-  { user }: RequestContext,
-  { id }: { id: string }
-): Promise<NextResponse> {
-  const body = await req.json().catch(() => ({}));
-  const parsed = moveFolderSchema.safeParse(body);
-  if (!parsed.success) {
-    return badRequest('Move folder requires fromPath and toPath');
-  }
-  try {
-    const result = await moveFolder({
-      mountPointId: id,
-      fromPath: parsed.data.fromPath,
-      toPath: parsed.data.toPath,
-      destMountPointId: parsed.data.destMountPointId,
-    });
-    logger.info('[Mount Points v1] Moved folder', { ...result, userId: user.id });
-    return successResponse(result);
-  } catch (err) {
-    return fileOpFailure(err, 'move folder', { mountPointId: id });
-  }
-}
-
-async function handleCopyFolder(
-  req: NextRequest,
-  { user }: RequestContext,
-  { id }: { id: string }
-): Promise<NextResponse> {
-  const body = await req.json().catch(() => ({}));
-  const parsed = moveFolderSchema.safeParse(body);
-  if (!parsed.success) {
-    return badRequest('Copy folder requires fromPath and toPath');
-  }
-  try {
-    const result = await copyFolder({
-      mountPointId: id,
-      fromPath: parsed.data.fromPath,
-      toPath: parsed.data.toPath,
-      destMountPointId: parsed.data.destMountPointId,
-    });
-    logger.info('[Mount Points v1] Copied folder', { ...result, userId: user.id });
-    return successResponse(result);
-  } catch (err) {
-    return fileOpFailure(err, 'copy folder', { mountPointId: id });
-  }
-}
+const handleCopyFolder = fileOpAction({
+  schema: moveFolderSchema,
+  invalid: 'Copy folder requires fromPath and toPath',
+  label: 'copy folder',
+  run: (id, body) => copyFolder({ mountPointId: id, ...body }),
+});
 
 /**
  * `{ path }`: take a file out of its hard-link group. It keeps its content
  * and forks on its next write; a group left with one member dissolves.
  */
-async function handleUnlinkFile(
-  req: NextRequest,
-  { user, repos }: RequestContext,
-  { id }: { id: string }
-): Promise<NextResponse> {
-  const body = await req.json().catch(() => ({}));
-  const parsed = unlinkFileSchema.safeParse(body);
-  if (!parsed.success) {
-    return badRequest('Unlink requires a non-empty path');
-  }
-  const link = await repos.docMountFileLinks.findByMountPointAndPath(id, parsed.data.path);
-  if (!link) return notFound('File');
-  const result = await repos.docMountFileLinks.clearLinkGroup(link.id);
-  publishMountChange(id);
-  if (result.dissolved && result.groupId) {
-    // The one member left behind lives in some store; it changed too.
-    const siblings = await repos.docMountFileLinks.findByFileId(link.fileId);
-    for (const sibling of siblings) if (sibling.mountPointId !== id) publishMountChange(sibling.mountPointId);
-  }
-  logger.info('[Mount Points v1] Unlinked file from its hard-link group', {
-    mountPointId: id,
-    path: link.relativePath,
-    ...result,
-    userId: user.id,
-  });
-  return successResponse({ mountPointId: id, path: link.relativePath, ...result });
-}
+const handleUnlinkFile = fileOpAction({
+  schema: filePathSchema,
+  invalid: 'Unlink requires a non-empty path',
+  label: 'unlink file',
+  run: (id, body) => unlinkFileFromGroup(id, body.path),
+  missing: (result) => result === null,
+  missingLabel: 'File',
+});
 
-async function handleWriteFile(
-  req: NextRequest,
-  { user }: RequestContext,
-  { id }: { id: string }
-): Promise<NextResponse> {
+const handleWriteFile: ActionHandler<IdParams> = async (req, { user }, { id }) => {
   try {
     const contentType = req.headers.get('content-type') || '';
     if (!contentType.includes('multipart/form-data')) {
@@ -803,134 +430,73 @@ async function handleWriteFile(
   } catch (err) {
     return fileOpFailure(err, 'write file', { mountPointId: id });
   }
-}
+};
 
-/** `?action=delete-file` body: the store-relative path to remove. */
-const DeleteFileSchema = z.object({
-  path: z.string({ error: 'Missing "path" field' }).trim().min(1, 'Missing "path" field'),
-});
+// ============================================================================
+// Index actions: reindex, embed
+// ============================================================================
 
-async function handleDeleteFile(
-  req: NextRequest,
-  { user }: RequestContext,
-  { id }: { id: string }
-): Promise<NextResponse> {
-  // A malformed body is the middleware's 400.
-  const { path: relativePath } = DeleteFileSchema.parse(await req.json().catch(() => ({})));
-  try {
-    const result = await deleteFile({ mountPointId: id, relativePath });
-    logger.info('[Mount Points v1] Deleted file', {
-      ...result,
-      userId: user.id,
-    });
-    return successResponse(result);
-  } catch (err) {
-    return fileOpFailure(err, 'delete file', { mountPointId: id });
-  }
-}
+/**
+ * `reindex` and `embed` are the same request (a store, an optional path scope,
+ * `force`) handed to two different passes over the store's links.
+ */
+function scopedWorkAction(
+  verb: 'Reindex' | 'Embed',
+  run: (mountPoint: DocMountPoint, options: { path?: string; force?: boolean }) => Promise<object>,
+): ActionHandler<IdParams> {
+  return async (req, { repos }, { id }) => {
+    const mountPoint = await repos.docMountPoints.findById(id);
+    if (!mountPoint) return notFound('Mount point');
 
-async function handleReindex(
-  req: NextRequest,
-  { user, repos }: RequestContext,
-  { id }: { id: string }
-): Promise<NextResponse> {
-  const mountPoint = await repos.docMountPoints.findById(id);
-  if (!mountPoint) return notFound('Mount point');
+    const body = await parseActionBody(req, scopedWorkSchema, `${verb} takes an optional "path" (string) and "force" (boolean)`);
+    if (!body.ok) return body.response;
 
-  let body: { path?: string; force?: boolean } = {};
-  try {
-    const text = await req.text();
-    if (text) body = JSON.parse(text);
-  } catch (err) {
-    return badRequest(`Invalid JSON body: ${err instanceof Error ? err.message : String(err)}`);
-  }
-
-  logger.info('[Mount Points v1] Reindex requested', {
-    mountPointId: id,
-    name: mountPoint.name,
-    path: body.path,
-    force: !!body.force,
-  });
-
-  try {
-    const result = await reindexLinks(mountPoint, { path: body.path, force: body.force });
-    return successResponse({
+    logger.info(`[Mount Points v1] ${verb} requested`, {
       mountPointId: id,
-      mountName: mountPoint.name,
-      ...result,
+      name: mountPoint.name,
+      path: body.data.path,
+      force: !!body.data.force,
     });
-  } catch (error) {
-    logger.error(
-      '[Mount Points v1] Reindex failed',
-      { mountPointId: id },
-      error instanceof Error ? error : undefined,
-    );
-    return serverError(`Reindex failed: ${error instanceof Error ? error.message : String(error)}`);
-  }
+
+    try {
+      const result = await run(mountPoint, body.data);
+      return successResponse({ mountPointId: id, mountName: mountPoint.name, ...result });
+    } catch (error) {
+      // A scope that is no store path (`../x`) is a refusal, answered as one.
+      if (error instanceof FileOpError) return fileOpFailure(error, verb.toLowerCase(), { mountPointId: id });
+      logger.error(
+        `[Mount Points v1] ${verb} failed`,
+        { mountPointId: id },
+        error instanceof Error ? error : undefined,
+      );
+      return serverError(`${verb} failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
 }
 
-async function handleEmbed(
-  req: NextRequest,
-  { user, repos }: RequestContext,
-  { id }: { id: string }
-): Promise<NextResponse> {
-  const mountPoint = await repos.docMountPoints.findById(id);
-  if (!mountPoint) return notFound('Mount point');
+const handleReindex = scopedWorkAction('Reindex', reindexLinks);
+const handleEmbed = scopedWorkAction('Embed', enqueueEmbeddingJobsScoped);
 
-  let body: { path?: string; force?: boolean } = {};
-  try {
-    const text = await req.text();
-    if (text) body = JSON.parse(text);
-  } catch (err) {
-    return badRequest(`Invalid JSON body: ${err instanceof Error ? err.message : String(err)}`);
-  }
+// ============================================================================
+// POST Handler (Action Dispatch)
+// ============================================================================
 
-  logger.info('[Mount Points v1] Embed requested', {
-    mountPointId: id,
-    name: mountPoint.name,
-    path: body.path,
-    force: !!body.force,
-  });
-
-  try {
-    const result = await enqueueEmbeddingJobsScoped(mountPoint, {
-      path: body.path,
-      force: body.force,
-    });
-    return successResponse({
-      mountPointId: id,
-      mountName: mountPoint.name,
-      ...result,
-    });
-  } catch (error) {
-    logger.error(
-      '[Mount Points v1] Embed enqueue failed',
-      { mountPointId: id },
-      error instanceof Error ? error : undefined,
-    );
-    return serverError(`Embed failed: ${error instanceof Error ? error.message : String(error)}`);
-  }
-}
-
-export const POST = createContextParamsHandler<{ id: string }>(
-  (req, ctx, { id }) => {
-    const dispatch = withActionDispatch<{ id: string }>({
-      scan: handleScan,
-      convert: handleConvert,
-      deconvert: handleDeconvert,
-      sync: handleSync,
-      'move-file': handleMoveFile,
-      'copy-file': handleCopyFile,
-      'link-file': handleLinkFile,
-      'unlink-file': handleUnlinkFile,
-      'write-file': handleWriteFile,
-      'delete-file': handleDeleteFile,
-      'delete-folder': handleDeleteFolder,
-      'move-folder': handleMoveFolder,
-      'copy-folder': handleCopyFolder,
-      reindex: handleReindex,
-      embed: handleEmbed,
-    });
-    return dispatch(req, ctx, { id });
-  }
+export const POST = createContextParamsHandler<IdParams>(
+  withActionDispatch<IdParams>({
+    scan: handleScan,
+    convert: handleConvert,
+    deconvert: handleDeconvert,
+    sync: handleSync,
+    'move-file': handleMoveFile,
+    'copy-file': handleCopyFile,
+    'link-file': handleLinkFile,
+    'unlink-file': handleUnlinkFile,
+    'write-file': handleWriteFile,
+    'delete-file': handleDeleteFile,
+    'delete-folder': handleDeleteFolder,
+    'move-folder': handleMoveFolder,
+    'copy-folder': handleCopyFolder,
+    reindex: handleReindex,
+    embed: handleEmbed,
+  })
 );

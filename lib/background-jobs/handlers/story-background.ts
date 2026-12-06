@@ -13,12 +13,13 @@ import {
   writeLanternBackgroundToMountStore,
 } from '@/lib/file-storage/lantern-store-bridge';
 
-import { CONCEALMENT_MARKER, craftStoryBackgroundPrompt, deriveSceneContext, extractVisibleConversation, throwIfLostToTimeout, type ChatMessage } from '@/lib/memory/cheap-llm-tasks';
+import { CONCEALMENT_MARKER, craftStoryBackgroundPrompt, deriveSceneContext, extractRoomConversation, throwIfLostToTimeout, type ChatMessage } from '@/lib/memory/cheap-llm-tasks';
 import { parseStoredSceneState, isParticipantPresent, type SceneState } from '@/lib/schemas/chat.types';
 import { type CheapLLMSelection, resolveUncensoredCheapLLMSelection, selectionFromProfile } from '@/lib/llm/cheap-llm';
 import { resolveCheapLLMSelectionForUser } from '@/lib/llm/cheap-llm-user-selection';
 import { logger } from '@/lib/logger';
-import { resolveSpeakerNames } from '@/lib/chat/speaker-names';
+import { loadSpeakerNames } from '@/lib/chat/speaker-names';
+import { buildNameRoster, scanNames, type RosterPerson } from '@/lib/chat/name-roster';
 import { getErrorMessage } from '@/lib/error-utils';
 import type { StoryBackgroundGenerationPayload } from '../queue-service';
 import {
@@ -57,6 +58,8 @@ import { isUncensoredImageProfile, resolveUncensoredTextUnderstudy, type ImageUn
 import { resolveProjectMountPointIds } from '@/lib/mount-index/tiered-mount-pool';
 import { figureGenderPrefix } from '@/lib/characters/pronoun-gender';
 import type { Character, ImageProfile } from '@/lib/schemas/types';
+import { loadOutwardCast, outwardOf, ROOM_VIEWER, type OutwardCharacter } from '@/lib/characters/outward';
+import { figureInCast, type DepictedFigure } from '@/lib/image-gen/depicted-figure';
 import { isHumanoid, pickPhysicalDescription } from '@/lib/characters/physical-description';
 import { loadImageAtlasView, resolveAtlasImageReferences, type KnownThing } from '@/lib/atlas/image-reference';
 
@@ -64,7 +67,7 @@ function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function buildBasicEnumeration(char: Character): string {
+function buildBasicEnumeration(char: OutwardCharacter): string {
   const primary = char.physicalDescription;
   return sceneDescriptionParts(
     {
@@ -91,20 +94,31 @@ function buildBasicEnumeration(char: Character): string {
  */
 function appendMissingCharacterEnumerations(
   prompt: string,
-  userCharacters: Character[],
+  userCharacters: OutwardCharacter[],
+  depicted: ReadonlyArray<Pick<OutwardCharacter, 'name' | 'aliases'>>,
 ): { prompt: string; added: Array<{ name: string }> } {
   const added: Array<{ name: string }> = [];
-  // Process longest names first so "Lady Catherine" wins over "Catherine"
-  const ordered = [...userCharacters].sort((a, b) => b.name.length - a.name.length);
+  // Whose name is in the prompt is the roster's question, asked once over
+  // everyone who may be meant: the depicted figures as well as the absent, so
+  // "Marie Red Cloud" in the scene is never also read as an absent "Marie".
+  const people: Array<RosterPerson & { character: OutwardCharacter | null }> = [
+    ...depicted.map((f, i) => ({ id: `depicted:${i}`, name: f.name, aliases: f.aliases, inRoom: true, character: null })),
+    ...userCharacters.map((c, i) => ({ id: `absent:${i}`, name: c.name, character: c })),
+  ];
+  const roster = buildNameRoster(people, { caseInsensitive: true });
 
   let result = prompt;
-  for (const char of ordered) {
+  const seen = new Set<string>();
+  // Read from the crafter's prompt only: an appended enumeration's own prose
+  // must not summon a further character.
+  for (const hit of scanNames(prompt, roster)) {
+    const char = hit.term.owner?.character;
+    const id = hit.term.owner?.id;
+    if (!char || !id || seen.has(id)) continue;
+    seen.add(id);
     if (!char.name || char.name.length < 2) continue;
-    const escaped = escapeRegex(char.name);
-    const nameRe = new RegExp(`\\b${escaped}\\b`, 'i');
-    if (!nameRe.test(result)) continue;
     // Already enumerated as "Name:" somewhere in the prompt — leave it alone.
-    const enumRe = new RegExp(`(?:^|[.!?]\\s+)${escaped}\\s*:\\s`, 'i');
+    const enumRe = new RegExp(`(?:^|[.!?]\\s+)${escapeRegex(char.name)}\\s*:\\s`, 'i');
     if (enumRe.test(result)) continue;
 
     const desc = buildBasicEnumeration(char);
@@ -165,7 +179,23 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   const characters = await Promise.all(
     payload.characterIds.map(id => repos.characters.findById(id))
   );
-  const validCharacters = characters.filter(c => c !== null);
+  const validCharacters = characters.filter((c): c is Character => c !== null);
+
+  // What the room sees of each depicted character: their seat's outward
+  // character (name, pronouns, physical description). The real character
+  // stays beside it for the mechanics — the equipped outfit, the Inventory,
+  // the vault's depiction guidelines. Built from the characters in hand.
+  const roomCast = await loadOutwardCast(chat, ROOM_VIEWER, { characters: validCharacters, charactersOnly: true });
+  const figures: Array<DepictedFigure & { character: Character }> = validCharacters.map(character => ({
+    character,
+    ...figureInCast(roomCast, chat.participants, character),
+  }));
+  logger.debug('[StoryBackground] Depicting the room cast', {
+    context: 'background-jobs.story-background',
+    jobId: job.id,
+    chatId: payload.chatId,
+    figures: figures.map(f => ({ characterId: f.characterId, name: f.outward.name })),
+  });
 
   // Check if we have a fresh scene state to use
   let sceneStateData: SceneState | null = null;
@@ -232,7 +262,10 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
       userId: job.userId,
       chat,
       chatSettings: chatSettings ?? null,
-      excludeProfileIds: [imageProfile.id],
+      // The chat's own painter, and every painter the refused backdrop's
+      // trail names — in an Unmoderated chat that is the desk the scene went
+      // straight to, which must not be handed it again.
+      excludeProfileIds: [imageProfile.id, ...(payload.excludeImageProfileIds ?? [])],
     });
     if (!gate.ok) {
       logger.info('[StoryBackground] Uncensored retry abandoned at run time', {
@@ -240,10 +273,18 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
         jobId: job.id,
         chatId: payload.chatId,
         reason: gate.reason,
+        excludedImageProfileIds: payload.excludeImageProfileIds ?? [],
       });
       return;
     }
     forcedUnderstudy = gate.understudy;
+    logger.debug('[StoryBackground] Uncensored retry understudy resolved', {
+      context: 'background-jobs.story-background',
+      jobId: job.id,
+      chatId: payload.chatId,
+      understudyProfileId: gate.understudy.profile.id,
+      excludedImageProfileIds: payload.excludeImageProfileIds ?? [],
+    });
   }
   const paintsOnUncensoredProfile = isUncensoredImageProfile(imageProfile, conciergePolicy);
   // Unmoderated and on duty with a desk configured → reroute up front.
@@ -275,7 +316,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
 
   // 7. Fetch recent messages (needed for both scene context and appearance resolution)
   const chatEvents = await repos.chats.getMessages(payload.chatId);
-  const recentMessages: ChatMessage[] = extractVisibleConversation(chatEvents).slice(-20);
+  const recentMessages: ChatMessage[] = extractRoomConversation(chatEvents).slice(-20);
 
   // 8. Derive scene context AND resolve character appearances in parallel
   let sceneContext = payload.sceneContext || chat.title;
@@ -286,26 +327,27 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   // the appearance-resolution input.
   const appearanceInputs: AppearanceResolutionInput[] = [];
   const projectMountPointIds = await resolveProjectMountPointIds(chat.projectId);
-  for (const char of validCharacters) {
+  for (const figure of figures) {
+    // The outfit is the real character's (mechanics); the body is the room's view.
     let equippedWardrobeItems: Array<{ slot: string; title: string; description?: string | null; imagePrompt?: string | null }> | undefined;
     try {
       equippedWardrobeItems = await equippedWardrobeItemsForAppearance(
         repos,
         payload.chatId,
-        char!.id,
+        figure.characterId,
         projectMountPointIds,
       );
     } catch (err) {
       logger.warn('[StoryBackground] Failed to load equipped wardrobe items for character', {
-        characterId: char!.id,
+        characterId: figure.characterId,
         chatId: payload.chatId,
         error: getErrorMessage(err),
       });
     }
     appearanceInputs.push({
-      characterId: char!.id,
-      characterName: char!.name,
-      physicalDescription: char!.physicalDescription ?? null,
+      characterId: figure.characterId,
+      characterName: figure.outward.name,
+      physicalDescription: figure.outward.physicalDescription,
       equippedWardrobeItems,
     });
   }
@@ -334,7 +376,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
 
   // The scene-context transcript is labelled by speaker, never by role.
   const sceneSpeakerNames = recentMessages.length > 0 && !sceneStateData
-    ? await resolveSpeakerNames(chat)
+    ? await loadSpeakerNames(chat)
     : undefined;
   logger.debug('[StoryBackground] Resolved transcript speaker names', {
     jobId: job.id,
@@ -351,7 +393,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
             chatTitle: chat.title,
             contextSummary: chat.contextSummary,
             recentMessages,
-            characterNames: validCharacters.map(c => c!.name),
+            characterNames: figures.map(f => f.outward.name),
             speakerNames: sceneSpeakerNames,
           },
           cheapLLMSelection,
@@ -485,12 +527,13 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   }
 
   // Build character descriptions from resolved appearances (or fall back to simple logic)
-  const describeCharacters = (appearances: typeof resolvedAppearances) => validCharacters.map(char => {
-    const resolved = appearances?.find(a => a.characterId === char!.id);
+  const describeCharacters = (appearances: typeof resolvedAppearances) => figures.map(figure => {
+    const resolved = appearances?.find(a => a.characterId === figure.characterId);
+    const char = figure.outward;
 
     // Derive a gender prefix from standard pronouns so image generators know
     // the character's sex ('' for a non-humanoid character).
-    const genderPrefix = figureGenderPrefix(char!);
+    const genderPrefix = figureGenderPrefix(char);
 
     if (resolved) {
       const descParts = sceneDescriptionParts(resolved, genderPrefix);
@@ -499,27 +542,27 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
         logger.debug('[StoryBackground] Character flagged for cinematic concealment', {
           context: 'background-jobs.story-background',
           jobId: job.id,
-          characterId: char!.id,
+          characterId: figure.characterId,
         });
       }
       return {
-        name: char!.name,
+        name: char.name,
         description: descParts.join('. '),
       };
     }
 
     // Fallback: simple first-description logic.
-    const primary = char!.physicalDescription;
+    const primary = char.physicalDescription;
     const descParts = sceneDescriptionParts(
       {
-        physicalDescription: pickPhysicalDescription(primary, 'scene') || char!.name,
+        physicalDescription: pickPhysicalDescription(primary, 'scene') || char.name,
         clothingDescription: '',
         humanoid: isHumanoid(primary),
       },
       genderPrefix,
     );
     return {
-      name: char!.name,
+      name: char.name,
       description: descParts.join('. '),
     };
   });
@@ -528,13 +571,16 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
 
   // 9. Resolve default aesthetics (lantern=scene, aurora=figures) and the Ariel
   // Clause (per-character depiction guidelines). Both aesthetics resolve
-  // project-over-global; the Ariel Clause reads each character's own vault.
+  // project-over-global; the Ariel Clause reads each character's own vault,
+  // and only for a figure the room sees as that very character.
   const projectOfficialMountPointId = await getProjectOfficialMountPointId(chat.projectId);
   const [sceneAesthetic, characterAesthetic] = await Promise.all([
     resolveAesthetic({ kind: 'lantern', projectOfficialMountPointId }),
     resolveAesthetic({ kind: 'aurora', projectOfficialMountPointId }),
   ]);
-  const depictionGuidelines = await resolveDepictionGuidelines(validCharacters);
+  const depictionGuidelines = await resolveDepictionGuidelines(
+    figures.map(f => ({ character: f.character, outward: f.outward })),
+  );
 
   // An Unmoderated chat with an uncensored desk goes straight to it
   // (`routeDirect`): its candid prompt is never offered to the ordinary
@@ -580,6 +626,16 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
     const atlasView = await loadImageAtlasView(repos, { chat, path: 'story-background' });
     if (atlasView.entries.length > 0) {
       const people = await repos.characters.findByUserId(job.userId);
+      // Every seat's outward names are people's, not things — a disguise
+      // that shares a term with an Atlas entry is someone in the room. The
+      // depicted cast above holds only the present characters, so the whole
+      // room is built here from the workspace in hand, on the same ledger
+      // (no further reads).
+      const atlasCast = await loadOutwardCast(chat, ROOM_VIEWER, {
+        characters: people,
+        charactersOnly: true,
+        ledger: roomCast.ledger,
+      });
       knownThings = resolveAtlasImageReferences({
         view: atlasView,
         texts: [
@@ -589,6 +645,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
           chat.scenarioText ?? null,
         ],
         people: people.map(c => ({ name: c.name, aliases: c.aliases ?? [] })),
+        cast: atlasCast,
         path: 'story-background',
       });
     }
@@ -719,17 +776,21 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   // unaffiliated with the chat, which is what this scan is for.
   // Held for the failover re-craft below, which re-runs this same enrichment
   // on the replacement prompt.
-  let nonParticipantCharacters: Awaited<ReturnType<typeof repos.characters.findByUserId>> = [];
+  // Each as the room would know them (the outward door), never the raw row.
+  let nonParticipantCharacters: OutwardCharacter[] = [];
   try {
     const excludedIds = new Set(payload.characterIds);
     for (const p of chat.participants ?? []) {
       if (p.characterId && !isParticipantPresent(p.status)) excludedIds.add(p.characterId);
     }
     const userCharacters = await repos.characters.findByUserId(job.userId);
-    nonParticipantCharacters = userCharacters.filter(c => !excludedIds.has(c.id));
+    nonParticipantCharacters = userCharacters
+      .filter(c => !excludedIds.has(c.id))
+      .map(c => outwardOf(c, ROOM_VIEWER));
     const enrichResult = appendMissingCharacterEnumerations(
       finalPrompt!,
       nonParticipantCharacters,
+      figures.map(f => f.outward),
     );
     if (enrichResult.added.length > 0) {
       logger.info('[StoryBackground] Appended missing character enumerations to prompt', {
@@ -853,7 +914,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
         });
         return null;
       }
-      const enriched = appendMissingCharacterEnumerations(candid.result, nonParticipantCharacters);
+      const enriched = appendMissingCharacterEnumerations(candid.result, nonParticipantCharacters, figures.map(f => f.outward));
       logger.debug('[StoryBackground] Candid re-craft ready for the understudy', {
         context: 'background-jobs.story-background',
         jobId: job.id,

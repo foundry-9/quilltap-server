@@ -19,10 +19,10 @@ import {
   DocMountChunkSchema,
   EDITABLE_TEXT_FILE_TYPES,
 } from '@/lib/schemas/mount-index.types';
-import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
+import { resetLinkChunksTx } from './doc-mount-file-links.repository';
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import { LIKE_ESCAPE_CHAR, likeContainsPattern } from './like-escape';
 import { embeddedTextHash } from '@/lib/embedding/embedded-text-hash';
@@ -74,19 +74,26 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
   // Abstract method implementations
   // ============================================================================
 
-  async create(
-    data: Omit<DocMountChunk, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<DocMountChunk> {
-    return this._create(data, options);
-  }
-
-  async update(id: string, data: Partial<DocMountChunk>): Promise<DocMountChunk | null> {
-    return this._update(id, data);
-  }
-
+  /**
+   * Delete one chunk and drop the cached chunks of the store it was filed
+   * under. The store is read off the row first: a chunk id says nothing about
+   * which store to invalidate.
+   */
   async delete(id: string): Promise<boolean> {
-    return this._delete(id);
+    const mountPointId = await this.withRawDb(
+      null,
+      (db) => (db.prepare(
+        'SELECT mountPointId FROM doc_mount_chunks WHERE id = ?'
+      ).get(id) as { mountPointId: string } | undefined)?.mountPointId ?? null,
+      'Error finding a chunk\'s mount point before deleting it',
+      { id },
+    );
+    const deleted = await this._delete(id);
+    if (deleted && mountPointId) {
+      invalidateMountPoint(mountPointId);
+    }
+    logger.debug('Deleted doc mount chunk', { id, mountPointId, deleted });
+    return deleted;
   }
 
   // ============================================================================
@@ -120,6 +127,43 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
       'Error finding chunks by mount point ID',
       { mountPointId },
       []
+    );
+  }
+
+  /**
+   * How many chunks a store holds, counted in SQL. Null when the mount index
+   * cannot be read. For the stats pass, which used to hydrate every chunk
+   * (embedding included) to take the length of the list.
+   */
+  async countByMountPointId(mountPointId: string): Promise<number | null> {
+    return this.withRawDb(
+      null,
+      (db) => (db.prepare(
+        'SELECT COUNT(*) AS count FROM doc_mount_chunks WHERE mountPointId = ?'
+      ).get(mountPointId) as { count: number }).count,
+      'Error counting chunks by mount point ID',
+      { mountPointId }
+    );
+  }
+
+  /**
+   * The id and link of every chunk in a store that has no vector yet — what
+   * the embedding pass needs, without decoding the vectors of the chunks that
+   * have one. A pass runs after every write to a store, and decoding the
+   * whole store's vectors each time is most of what a burst of writes used
+   * to cost in memory.
+   */
+  async findUnembeddedByMountPointId(
+    mountPointId: string
+  ): Promise<Array<{ id: string; linkId: string }>> {
+    return this.withRawDb(
+      [],
+      (db) => db.prepare(
+        `SELECT id, linkId FROM doc_mount_chunks
+         WHERE mountPointId = ? AND (embedding IS NULL OR length(embedding) = 0)`
+      ).all(mountPointId) as Array<{ id: string; linkId: string }>,
+      'Error finding unembedded chunks by mount point ID',
+      { mountPointId }
     );
   }
 
@@ -302,20 +346,76 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
   }
 
   /**
-   * Delete all chunks for a mount point.
+   * Replace every chunk of one link with `chunks`, and set the link's
+   * `chunkCount` to match, in one synchronous transaction. This is how an
+   * indexer writes a file's chunks (#400): a delete followed by row-by-row
+   * inserts, each its own await, let two indexers of one file interleave and
+   * leave both sets behind, and let a reader see the file half-chunked.
+   * Nothing here awaits inside the transaction, so nothing else on the
+   * connection can join it; inside the job applier's own transaction it nests
+   * as a savepoint. Every embedding starts null for the embedding job to fill.
+   *
+   * Throws when the mount index cannot be written: an indexer must not go on
+   * to record the file as indexed. Its return (the count written) is the
+   * synthetic `undefined` in the job child, so no caller may depend on it.
+   *
+   * @param chunks the chunker's output, in order; `[]` retires the link's chunks
+   * @returns how many chunk rows were written
    */
-  async deleteByMountPointId(mountPointId: string): Promise<number> {
-    return this.safeQuery(
-      async () => {
-        const count = await this.deleteMany(
-          { mountPointId } as TypedQueryFilter<DocMountChunk>
-        );
-        invalidateMountPoint(mountPointId);
-        return count;
-      },
-      'Error deleting chunks by mount point ID',
-      { mountPointId }
+  async replaceForLink(
+    linkId: string,
+    mountPointId: string,
+    chunks: ReadonlyArray<Pick<DocMountChunk, 'chunkIndex' | 'content' | 'tokenCount' | 'headingContext'>>,
+  ): Promise<number> {
+    const db = await this.ensureRawDb();
+    const now = this.getCurrentTimestamp();
+    // Validated before the transaction opens, so a bad row refuses the whole
+    // replace without anything having been dropped.
+    const rows = chunks.map(chunk => this.validate({
+      id: this.generateId(),
+      linkId,
+      mountPointId,
+      chunkIndex: chunk.chunkIndex,
+      content: chunk.content,
+      tokenCount: chunk.tokenCount,
+      headingContext: chunk.headingContext ?? null,
+      embedding: null,
+      createdAt: now,
+      updatedAt: now,
+    }));
+
+    const insert = db.prepare(
+      `INSERT INTO doc_mount_chunks
+         (id, linkId, mountPointId, chunkIndex, content, tokenCount, headingContext, embedding, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
     );
+    const formerStores = db.prepare(
+      'SELECT DISTINCT mountPointId FROM doc_mount_chunks WHERE linkId = ?'
+    );
+
+    const { dropped, touched } = db.transaction(() => {
+      const stores = (formerStores.all(linkId) as { mountPointId: string }[]).map(r => r.mountPointId);
+      const gone = resetLinkChunksTx(db, linkId, rows.length);
+      for (const row of rows) {
+        insert.run(
+          row.id, row.linkId, row.mountPointId, row.chunkIndex, row.content,
+          row.tokenCount, row.headingContext ?? null, row.createdAt, row.updatedAt,
+        );
+      }
+      return { dropped: gone, touched: new Set([...stores, mountPointId]) };
+    })();
+
+    // After the commit: a cached copy dropped earlier could be refilled from
+    // the rows being replaced.
+    for (const store of touched) invalidateMountPoint(store);
+
+    logger.debug('Replaced a link\'s chunks', {
+      linkId,
+      mountPointId,
+      dropped,
+      written: rows.length,
+    });
+    return rows.length;
   }
 
   /**
@@ -363,23 +463,6 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
       'Error updating doc mount chunk embedding',
       { id }
     );
-  }
-
-  // ============================================================================
-  // Legacy-name aliases — callers that used to hold a "fileId" actually held a
-  // link id under the old 1:1 schema. After the content/link split they hold
-  // the link's UUID. These aliases let those callers keep their variable
-  // names while gradually migrating.
-  // ============================================================================
-
-  /** Alias for findByLinkId. The argument now is treated as a linkId. */
-  async findByFileId(linkId: string): Promise<DocMountChunk[]> {
-    return this.findByLinkId(linkId);
-  }
-
-  /** Alias for deleteByLinkId. The argument now is treated as a linkId. */
-  async deleteByFileId(linkId: string): Promise<number> {
-    return this.deleteByLinkId(linkId);
   }
 
   /**

@@ -197,6 +197,10 @@ describe('assembleRecall', () => {
 
     expect(bundle.pools.recap).toContain('recap-only')
     expect(bundle.pools.recap).not.toContain('archived')
+    // …but the summariser still sees the archived row, as a settled fact to check against.
+    const tiers = mockRecap.mock.calls[0][1] as { high: Array<{ summary: string }>; settled: Array<{ summary: string }> }
+    expect(tiers.high.map(m => m.summary)).not.toContain(archived.summary)
+    expect(tiers.settled.map(m => m.summary)).toContain(archived.summary)
     expect(bundle.pools.head).toContain('recap-only')
     expect(mockEmbed).toHaveBeenCalledTimes(1)
     // The per-turn list stands down when the recap already lists the shelf.

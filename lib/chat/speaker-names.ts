@@ -19,20 +19,30 @@
  */
 
 import { getRepositories } from '@/lib/repositories/factory'
+import { logger } from '@/lib/logger'
+import { isParticipantPresent, type ChatParticipantBase } from '@/lib/schemas/chat.types'
+import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'
+import type { DisguiseLedger } from '@/lib/disguises/ledger'
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types'
+import {
+  SpeakerNameBook,
+  nameInForce,
+  everySpeakerName,
+  type NameSpan,
+  type SpeakerNames,
+} from './speaker-name-book'
 import { ESTABLISHED_FACT_SPEAKER_LABEL, isEstablishedFactAnnouncement } from '@/lib/chat/established-fact'
+
+export { SpeakerNameBook, nameInForce, everySpeakerName, type NameSpan, type SpeakerNames }
 
 /** The fixed label of a machine-delivered established fact: it has no speaker to name. */
 export { ESTABLISHED_FACT_SPEAKER_LABEL }
 
-/** participantId → display name. Seats with no resolvable name are absent. */
-export type SpeakerNames = ReadonlyMap<string, string>
-
-/** The minimum of a chat this resolver needs: its seats, removed ones included. */
-export type SpeakerNamesChat = Pick<ChatMetadata, 'participants'>
+/** The minimum of a chat this resolver needs: its id and its seats, removed ones included. */
+export type SpeakerNamesChat = Pick<ChatMetadata, 'id' | 'participants'>
 
 /**
- * Resolve every seat in a chat to its character's name.
+ * Resolve every seat in a chat to the names it has gone by.
  *
  * Iterates **all** participants — removed and silent ones included — because a
  * message from a seat that has since left the chat still deserves its name. The
@@ -43,21 +53,85 @@ export type SpeakerNamesChat = Pick<ChatMetadata, 'participants'>
  * Never throws: a failed character read simply leaves the seat unnamed, and
  * {@link speakerLabel} falls back to a role label.
  */
-export async function resolveSpeakerNames(chat: SpeakerNamesChat): Promise<SpeakerNames> {
-  const names = new Map<string, string>()
+export async function loadSpeakerNames(
+  chat: SpeakerNamesChat,
+  options: { ledger?: DisguiseLedger } = {},
+): Promise<SpeakerNames> {
+  const own = new Map<string, string>()
   const repos = getRepositories()
 
   for (const p of chat.participants) {
-    if (!p.characterId || names.has(p.id)) continue
+    if (!p.characterId || own.has(p.id)) continue
     try {
       const character = await repos.characters.findByIdRaw(p.characterId)
-      if (character?.name) names.set(p.id, character.name)
+      if (character?.name) own.set(p.id, character.name)
     } catch {
       // Name stays role-labelled. A broken vault costs a label, not a fold.
     }
   }
 
-  return names
+  // A line carries the name it was spoken under: the ledger's wearings name
+  // their seat for the span they were worn, and the name in force now is the
+  // current wearing's, if any.
+  const ledger = options.ledger ?? (await loadDisguiseLedger(chat.id))
+  if (ledger.isEmpty) return new SpeakerNameBook(own, own, new Map())
+  const current = new Map(own)
+  for (const wearing of ledger.currentWearings()) current.set(wearing.participantId, wearing.snapshot.name)
+  return new SpeakerNameBook(current, own, ledger.nameSpans())
+}
+
+/** How {@link seatIdForCharacter} picks among a character's seats. */
+export interface SeatPickOptions {
+  /** A seat that wins when it holds the character (the caller's own seat). */
+  prefer?: string | null
+  /**
+   * Leave removed seats out: null when the character holds only removed
+   * seats (a letter must not be addressed to a seat that has left).
+   */
+  excludeRemoved?: boolean
+}
+
+/**
+ * The seat a character occupies in a chat, when only the character is known:
+ * a present seat first, then one stepped away, then a removed one (unless
+ * `excludeRemoved`). The one picker every "this character's seat" reader
+ * uses. Pure.
+ */
+export function seatIdForCharacter(
+  participants: ReadonlyArray<Pick<ChatParticipantBase, 'id' | 'characterId' | 'status'>> | null | undefined,
+  characterId: string,
+  opts: SeatPickOptions = {},
+): string | null {
+  const mine = (participants ?? []).filter(
+    p => p.characterId === characterId && !(opts.excludeRemoved && p.status === 'removed'),
+  )
+  if (opts.prefer && mine.some(p => p.id === opts.prefer)) return opts.prefer
+  const rank = (p: Pick<ChatParticipantBase, 'status'>) =>
+    isParticipantPresent(p.status) ? 0 : p.status !== 'removed' ? 1 : 2
+  const best = [...mine].sort((a, b) => rank(a) - rank(b))[0]
+  return best?.id ?? null
+}
+
+/**
+ * The name one seat goes by now — {@link nameInForce} over a fresh
+ * {@link loadSpeakerNames} — or undefined when the seat cannot be named (the
+ * caller falls back to the character's own name). For a writer naming one
+ * seat outside a turn; a reader that already holds the turn's names asks
+ * `nameInForce` directly. Never throws.
+ */
+export async function nameOfSeatNow(
+  chat: SpeakerNamesChat,
+  participantId: string | null | undefined,
+): Promise<string | undefined> {
+  if (!participantId) return undefined
+  const name = nameInForce(await loadSpeakerNames(chat), participantId)
+  logger.debug('Seat named by the name in force', {
+    context: 'chat.speaker-names',
+    chatId: chat.id,
+    participantId,
+    named: name !== undefined,
+  })
+  return name
 }
 
 /**
@@ -67,11 +141,12 @@ export async function resolveSpeakerNames(chat: SpeakerNamesChat): Promise<Speak
  * speaker and is labelled `Established fact`.
  */
 export function speakerLabel(
-  m: Pick<MessageEvent, 'participantId' | 'role'> & Partial<Pick<MessageEvent, 'systemSender' | 'systemKind'>>,
+  m: Pick<MessageEvent, 'participantId' | 'role'> &
+    Partial<Pick<MessageEvent, 'systemSender' | 'systemKind'>> & { createdAt?: string | null },
   names: SpeakerNames,
 ): string {
   if (isEstablishedFactAnnouncement(m)) return ESTABLISHED_FACT_SPEAKER_LABEL
-  const resolved = m.participantId ? names.get(m.participantId) : undefined
+  const resolved = nameInForce(names, m.participantId, m.createdAt)
   if (resolved) return resolved
   return m.role === 'USER' ? 'User' : 'Character'
 }
@@ -127,7 +202,7 @@ export function transcriptLineLabel(m: TranscriptLine, names: SpeakerNames): str
   if (
     role === 'SYSTEM' &&
     !isEstablishedFactAnnouncement(m) &&
-    !(m.participantId && names.get(m.participantId))
+    !nameInForce(names, m.participantId, m.createdAt)
   ) {
     return 'System'
   }
@@ -137,6 +212,7 @@ export function transcriptLineLabel(m: TranscriptLine, names: SpeakerNames): str
       role: role === 'USER' ? 'USER' : 'ASSISTANT',
       systemSender: (m.systemSender ?? null) as MessageEvent['systemSender'],
       systemKind: (m.systemKind ?? null) as MessageEvent['systemKind'],
+      createdAt: m.createdAt ?? null,
     },
     names,
   )
@@ -145,7 +221,7 @@ export function transcriptLineLabel(m: TranscriptLine, names: SpeakerNames): str
 /**
  * Render a transcript for a cheap-LLM prompt: `Name: content` per line,
  * labelled by speaker, never by role. The one formatter every cheap-LLM pass
- * over conversation turns uses; names come from {@link resolveSpeakerNames}
+ * over conversation turns uses; names come from {@link loadSpeakerNames}
  * where the caller has a chat, and the `User` / `Character` fallback stands
  * where it does not. Pure.
  */

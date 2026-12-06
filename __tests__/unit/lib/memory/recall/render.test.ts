@@ -97,9 +97,27 @@ describe('renderArchive', () => {
       memory('a-id', 'plain summary', 'plain content'),
       memory('k-id', 'keystone summary', 'Abigail has emerald-green hair and teal eyes', { keystone: true }),
     ], 1000, provider, SELF_SUBJECT)
-    expect(result.content).toContain('- plain summary')
-    expect(result.content).toContain('- Abigail has emerald-green hair and teal eyes')
+    expect(result.content).toContain('- [2025-01-01] plain summary')
+    expect(result.content).toContain('- [2025-01-01] Abigail has emerald-green hair and teal eyes')
     expect(result.content).not.toContain('keystone summary')
+  })
+
+  it('dates each line by when it happened, never by when it was last reinforced', () => {
+    const result = renderArchive([
+      memory('a-id', 'told tobias the news', 'x', { occurredAt: '2026-12-03T17:43:24.210Z', lastReinforcedAt: '2026-12-05T10:00:00.000Z' }),
+      memory('b-id', 'written down later', 'y', { createdAt: '2026-12-04T22:48:00.000Z' }),
+    ], 1000, provider, SELF_SUBJECT)
+    expect(result.content).toContain('- [2026-12-03] told tobias the news')
+    expect(result.content).toContain('- [2026-12-04] written down later')
+  })
+
+  it('leaves a semantic digest undated: its write time is housekeeping, not an event', () => {
+    const result = renderArchive([
+      memory('d-id', 'a standing fact', 'x', { source: 'CONSOLIDATED', createdAt: '2026-12-05T03:51:00.000Z' }),
+      memory('e-id', 'an episode digest', 'y', { source: 'CONSOLIDATED', occurredAt: '2026-11-20T15:00:00.000Z' }),
+    ], 1000, provider, SELF_SUBJECT)
+    expect(result.content).toContain('\n- a standing fact')
+    expect(result.content).toContain('- [2026-11-20] an episode digest')
   })
 
   it('emits memories in input order (caller sorts by id)', () => {
@@ -173,13 +191,13 @@ describe('renderInnerCircle', () => {
     entry('g-0', GREG, 2, 0, 1, 'Greg keeps the club accounts'),
   ]
 
-  it('renders full text under its own heading, in circle order, with subjects and no age tag', () => {
+  it('renders full text under its own heading, in circle order, with subjects, fixed dates and no age tag', () => {
     const result = renderInnerCircle(entries, 1000, provider, subject)
     expect(result.content).toBe([
       '## Those Closest to You',
-      '- About Abigail: Abigail has green hair and is carrying Charlie\'s daughter _(keywords: family)_',
-      '- About Abigail: Abigail captains the Revenant _(keywords: family)_',
-      '- About Greg: Greg keeps the club accounts _(keywords: family)_',
+      '- [2025-01-01] About Abigail: Abigail has green hair and is carrying Charlie\'s daughter _(keywords: family)_',
+      '- [2025-01-01] About Abigail: Abigail captains the Revenant _(keywords: family)_',
+      '- [2025-01-01] About Greg: Greg keeps the club accounts _(keywords: family)_',
     ].join('\n'))
     expect(result.content).not.toContain('summary')
     expect(result.lines.map(l => l.memoryId)).toEqual(['a-0', 'a-1', 'g-0'])
@@ -340,7 +358,7 @@ describe('render: self-facing blocks attribute other characters (bug 122)', () =
       provider,
       subject,
     )
-    expect(r.content).toContain('- About Marion: struggles to become offered mother')
+    expect(r.content).toContain('- [2025-01-01] About Marion: struggles to become offered mother')
   })
 
   it('the dynamic head names the subject of a memory about someone else', () => {
@@ -442,7 +460,7 @@ describe('render: no model sees a debug label (decision 5)', () => {
 
   it('the archive carries words, provenance and human keywords only', () => {
     const r = renderArchive([tagged('a-id', 'frozen anchor entry')], 1000, provider, SELF_SUBJECT)
-    expect(r.content).toBe('## Memory Anchors\n- frozen anchor entry _(keywords: titles, load-bearing)_')
+    expect(r.content).toBe('## Memory Anchors\n- [2025-01-01] frozen anchor entry _(keywords: titles, load-bearing)_')
     expect(r.content).not.toMatch(DEBUG_LABEL)
   })
 

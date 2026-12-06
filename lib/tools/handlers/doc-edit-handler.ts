@@ -11,7 +11,7 @@
  *   - file-management-handlers.ts — move/copy/delete files and folders
  *   - document-ui-handlers.ts     — open/close/focus document UI
  *   - blob-handlers.ts            — database-backed + universal blob layer
- *   - photo-handlers.ts           — keep_image / list_images / attach_image
+ *   - photo-handlers.ts           — keep_image / list_images / show_image
  *
  * Scriptorium Phase 3.3
  *
@@ -19,6 +19,7 @@
  */
 
 import { PathResolutionError } from '@/lib/doc-edit';
+import { FileOpError } from '@/lib/mount-index/file-op-error';
 
 import { logger, type DocEditToolContext } from './doc-edit/shared';
 import {
@@ -45,7 +46,6 @@ import {
 } from './doc-edit/file-management-handlers';
 import {
   handleOpenDocument,
-  handleCloseDocument,
   handleDocFocus,
 } from './doc-edit/document-ui-handlers';
 import {
@@ -57,7 +57,7 @@ import {
 import {
   handleKeepImage,
   handleListImages,
-  handleAttachImage,
+  handleShowImage,
   handleDescribeImage,
 } from './doc-edit/photo-handlers';
 
@@ -78,7 +78,6 @@ import { validateDocCreateFolderInput } from '../doc-create-folder-tool';
 import { validateDocDeleteFolderInput } from '../doc-delete-folder-tool';
 import { validateDocMoveFolderInput } from '../doc-move-folder-tool';
 import { validateDocOpenDocumentInput } from '../doc-open-document-tool';
-import { validateDocCloseDocumentInput } from '../doc-close-document-tool';
 import { validateDocFocusInput } from '../doc-focus-tool';
 import { validateDocWriteBlobInput } from '../doc-write-blob-tool';
 import { validateDocReadBlobInput } from '../doc-read-blob-tool';
@@ -86,7 +85,7 @@ import { validateDocListBlobsInput } from '../doc-list-blobs-tool';
 import { validateDocDeleteBlobInput } from '../doc-delete-blob-tool';
 import { validateKeepImageInput } from '../keep-image-tool';
 import { validateListImagesInput } from '../list-images-tool';
-import { validateAttachImageInput } from '../attach-image-tool';
+import { validateShowImageInput } from '../show-image-tool';
 import { validateDescribeImageInput } from '../describe-image-tool';
 
 export type { DocEditToolContext } from './doc-edit/shared';
@@ -144,7 +143,6 @@ const DOC_EDIT_TOOLS: Record<string, DocEditTool> = {
   doc_delete_folder: defineDocEditTool(validateDocDeleteFolderInput, handleDeleteFolder),
   doc_move_folder: defineDocEditTool(validateDocMoveFolderInput, handleMoveFolder),
   doc_open_document: defineDocEditTool(validateDocOpenDocumentInput, handleOpenDocument),
-  doc_close_document: defineDocEditTool(validateDocCloseDocumentInput, handleCloseDocument),
   doc_focus: defineDocEditTool(validateDocFocusInput, handleDocFocus),
   doc_write_blob: defineDocEditTool(validateDocWriteBlobInput, handleWriteBlob),
   doc_read_blob: defineDocEditTool(validateDocReadBlobInput, handleReadBlob),
@@ -152,7 +150,7 @@ const DOC_EDIT_TOOLS: Record<string, DocEditTool> = {
   doc_delete_blob: defineDocEditTool(validateDocDeleteBlobInput, handleDeleteBlob),
   keep_image: defineDocEditTool(validateKeepImageInput, handleKeepImage),
   list_images: defineDocEditTool(validateListImagesInput, handleListImages),
-  attach_image: defineDocEditTool(validateAttachImageInput, handleAttachImage),
+  show_image: defineDocEditTool(validateShowImageInput, handleShowImage),
   describe_image: defineDocEditTool(validateDescribeImageInput, handleDescribeImage),
 };
 
@@ -195,6 +193,17 @@ export async function executeDocEditTool(
         code: error.code,
         message: error.message,
       });
+      return {
+        success: false,
+        error: error.message,
+        formattedText: `Error: ${error.message}`,
+      };
+    }
+
+    // A store that cannot take the write right now (being converted, or
+    // disabled): an ordinary refusal the model can read, not a fault.
+    if (error instanceof FileOpError && error.code === 'CONFLICT') {
+      logger.debug('Doc-edit tool refused by its store', { toolName, message: error.message });
       return {
         success: false,
         error: error.message,

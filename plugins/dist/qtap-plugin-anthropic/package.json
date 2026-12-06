@@ -1,6 +1,6 @@
 {
   "name": "qtap-plugin-anthropic",
-  "version": "1.0.77",
+  "version": "1.0.80",
   "description": "Anthropic provider plugin for Quilltap",
   "main": "index.js",
   "types": "index.d.ts",
@@ -12,9 +12,9 @@
     "clean": "rm -f index.js"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.15.0",
-    "@quilltap/plugin-types": "^2.14.0",
-    "@quilltap/plugin-utils": "^3.0.1"
+    "@anthropic-ai/sdk": "^1.17.0",
+    "@quilltap/plugin-types": "^2.16.0",
+    "@quilltap/plugin-utils": "^3.1.0"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

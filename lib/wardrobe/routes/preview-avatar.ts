@@ -31,10 +31,12 @@ import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { badRequest, errorResponse, serverError } from '@/lib/api/responses';
 import { buildCharacterAvatarPrompt } from '@/lib/image-gen/avatar-prompt';
+import { outwardOf, OPERATOR_VIEWER } from '@/lib/characters/outward';
 import { resolveAesthetic } from '@/lib/image-gen/aesthetic';
 import { resolveAvatarImageProfile } from '@/lib/image-gen/profile-resolution';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
 import { createGeneratedFileRow } from '@/lib/files/generated-file-row';
+import { saveFileToCharacterGallery } from '@/lib/photos/character-gallery-service';
 import { trackActivity } from '@/lib/background-jobs/activity-registry';
 import {
   getCharacterVaultStore,
@@ -90,9 +92,10 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
   // Aurora character aesthetic (global tier — a preview has no project context).
   const characterAesthetic = await resolveAesthetic({ kind: 'aurora' });
 
+  // A preview is drawn outside any chat: the character as themself.
   const { prompt, hasAppearance, leafCounts } = await buildCharacterAvatarPrompt(
     repos,
-    character,
+    { characterId: character.id, outward: outwardOf(character, OPERATOR_VIEWER) },
     { equippedSlots, characterAesthetic },
   );
 
@@ -205,16 +208,36 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
       generationModeration: failover.moderation,
     });
 
+    // #465: the builder promises the preview lands in the character's photos,
+    // and the header count and Photo Gallery read only the album (`photos/`).
+    // Hard-link the same bytes there through the gallery's own door, as
+    // "Copy to album" does for a roll. A failure here leaves the roll saved
+    // and the portrait returned; it is logged, not fatal.
+    let albumLinkId: string | null = null;
+    try {
+      const saved = await saveFileToCharacterGallery({ characterId, fileId: file.id, repos });
+      albumLinkId = saved.linkId;
+    } catch (albumError) {
+      logger.warn('[Avatar Preview] Could not copy the preview into the photo album', {
+        context: LOG_CONTEXT,
+        characterId,
+        fileId: file.id,
+        error: getErrorMessage(albumError),
+      });
+    }
+
     logger.info('[Avatar Preview] Preview saved', {
       context: LOG_CONTEXT,
       characterId,
       fileId: file.id,
+      albumLinkId,
       profileId: failover.profile.id,
       rerouted: failover.rerouted,
     });
 
     return NextResponse.json({
       fileId: file.id,
+      albumLinkId,
       url: `/api/v1/files/${file.id}`,
       mimeType: written.storedMimeType,
       prompt,

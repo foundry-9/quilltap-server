@@ -17,6 +17,7 @@ const reach = (over: Partial<WardrobeDesignReach> = {}): WardrobeDesignReach => 
   stores: false,
   webSearch: false,
   webFetch: false,
+  nativeWebSearch: false,
   webWantedButUnavailable: false,
   ...over,
 })

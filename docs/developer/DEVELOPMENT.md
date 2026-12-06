@@ -372,7 +372,7 @@ Plugins are self-contained modules in `plugins/dist/qtap-plugin-*/` (source and 
 
 - **LLM Providers** - Connect to AI services (OpenAI, Anthropic, Grok, Google, Ollama, OpenRouter, OpenAI-compatible)
 - **Embedding Providers** - Vector embeddings for memory and semantic search (e.g., the bundled `builtin-embeddings` plugin)
-- **Search Providers** - Web search backends for the `web_search` tool (e.g., `search-serper`, `curl`)
+- **Search Providers** - Web search backends for the `web_search` tool (e.g., `search-serper`, `search-brave`)
 - **Tool Providers** - Custom LLM tools (e.g., the `mcp` connector for Model Context Protocol servers)
 - **System Prompts** - Custom system prompt templates for characters
 - **Roleplay Templates** - Message formatting templates
@@ -419,33 +419,33 @@ In development, logs are written to `logs/combined.log` and `logs/error.log`. Us
 
 ## Checklist before release
 
-1. Unless we're implementing an interface or an instance of a generic provider of some kind, we should never directly access the filesystem in this app; we should be using our generic file provider for that
-2. Create unit tests to expand coverage for any new functionality, and test specifically for the bugs that were fixed when we apply bugfixes (to ensure there are no regression issues going forward)
-3. Dogfood a brand-new instance end to end in the browser — first-run setup, the setup wizard with real API keys, a first chat, memory, character creation, tools, projects, images, backup/restore and a restart — and fix whatever a new user would trip over
-4. Refactor according to best practices, including:
-   - respect encapsulation and single source of truth. If a feature requires duplicate code, consider inheritance
-   - SRP
-   - DRY
-   - KISS
-   - YAGNI
-5. Ensure that API endpoints adhere to the `/api/v{version}/{entityname}` standard (currently `/api/v1/{entityname}`), with only these non-versioned exceptions: `/api/health`, `/api/plugin-routes/[...path]`, and `/api/themes/*`.
-6. Run a test for dead code and refactor that out. Use `npx knip` if it's helpful. We have a [dead code report](DEAD-CODE-REPORT.md) (in the same directory) and that should be updated.
-7. Ensure that the debug logging we always create for new work has been removed unless we still need it.
-8. Verify that new UI components that were created adhere to the standard of using `qt-*` theme utility classes
-9. As much as possible, plugins should be self-contained or use `plugin-types` and `plugin-utils` to access Quilltap internals; even distributed plugins in `plugins/dist/` should use these, since these plugins are models to independent plugin developers
-10. If we updated any packages (in `packages/`), make sure that those are published to npmjs and properly installed in any NPM package.json files that exist throughout the application, including other packages, plugins, and the primary one at the root level
-11. Verify that the backup/restore system includes everything that can be backed up (usually everything but things that are so secret they need to be encrypted, like API keys)
-12. Make sure that lint/test/build in Github Actions are working
-13. Verify that documentation, completions, and tooling for the [Quilltap CLI](../../packages/quilltap/) are up-to-date
-14. Take a fresh look at the whole UI and its look-and-feel under every bundled theme, in light and dark mode, and verify it meets WCAG 2.2 Level AA (contrast, keyboard and focus, accessible names, reflow, colour-only cues)
-15. Check the following Markdown files to be sure they are up-to-date:
+Walk this before every release. In Claude Code, `/release-checklist` walks it: a coordinator hands each step to a subagent (or runs it itself where it needs you), keeps a ledger in `.claude/release-checklist/ledgers/<version>.md`, and stops for you where a step needs a decision, a key or an `npm publish`. `/release-checklist <step>` runs one step by the name in bold below. The full instructions for each step are in [.claude/release-checklist/](../../.claude/release-checklist/); the order is set in [the coordinator](../../.claude/commands/release-checklist.md), and this list follows it.
+
+0. **bug-hunt** (optional) — Hunt for unreported bugs across the whole codebase, area by area, and verify each finding. It finds only; the next step decides.
+1. **bugs** — Look at every open bug, work out which can be fixed now, and decide what to do with each: fix it in this release, defer it or close it.
+2. **deps** — Update every dependency to the latest version its range allows (`/npm-update-deps`), across the root project, the packages, the CLI and the plugins, and prove nothing broke, so that everything after this is tested on the versions that ship.
+3. **file-provider** — Unless we're implementing an interface or an instance of a generic provider of some kind, we should never directly access the filesystem in this app; we should be using our generic file provider for that
+4. **api-standard** — Ensure that API endpoints adhere to the `/api/v{version}/{entityname}` standard (currently `/api/v1/{entityname}`), with only these non-versioned exceptions: `/api/health`, `/api/plugin-routes/[...path]`, and `/api/themes/*`.
+5. **dead-code** — Run a test for dead code and remove it, and find stubs and `TODO` code left behind. Use `npx knip` if it's helpful. We have a [dead code report](DEAD_CODE_REPORT.md) (in the same directory) and that should be updated.
+6. **debug-logging** — Ensure that the debug logging we always create for new work has been removed unless we still need it.
+7. **qt-classes** — Verify that new UI components that were created adhere to the standard of using `qt-*` theme utility classes
+8. **plugins** — As much as possible, plugins should be self-contained or use `plugin-types` and `plugin-utils` to access Quilltap internals; even distributed plugins in `plugins/dist/` should use these, since these plugins are models to independent plugin developers
+9. **backup-restore** — Verify that the backup/restore system includes everything that can be backed up (usually everything but things that are so secret they need to be encrypted, like API keys)
+10. **cli** — Verify that documentation, completions, and tooling for the [Quilltap CLI](../../packages/quilltap/) are up-to-date
+11. **tests** — Create unit tests to expand coverage for any new functionality, and test specifically for the bugs that were fixed when we apply bugfixes (to ensure there are no regression issues going forward). This comes after the steps above so that it covers what they changed.
+12. **packages** — If we updated any packages (in `packages/`), make sure that those are published to npmjs and properly installed in any NPM package.json files that exist throughout the application, including other packages, plugins, and the primary one at the root level
+13. **ui** — Take a fresh look at the whole UI and its look-and-feel under every bundled theme, in light and dark mode, and verify it meets WCAG 2.2 Level AA (contrast, keyboard and focus, accessible names, reflow, colour-only cues)
+14. **verify** — Run lint, the type-check and the full unit suite on the result of everything above, and make sure that lint/test/build in Github Actions are working
+15. **startup** — Start a brand-new instance and use it end to end in the browser — first-run setup, the setup wizard with real API keys, a first chat, memory, character creation, tools, projects, images, backup/restore and a restart — and fix whatever a new user would trip over
+16. **docs** — Check the following files to be sure they are up-to-date:
     - [README](../../README.md)
     - [Changelog](../CHANGELOG.md)
     - [API Documentation](API.md)
     - [Developer Documentation](DEVELOPMENT.md)
     - [Claude instructions](../../CLAUDE.md) and the [developer rules](rules/README.md) it points at
     - [About Page](../../app/about/AboutView.tsx)
-    - [Release notes for this release](../releases/) **MUST EXIST FOR PRODUCTION RELEASE** and must match the version number in package.json exactly, or the version we are going to release at any rate
+17. **release-notes** — Write the [release notes for this release](../releases/), or bring an existing draft up to date. They **MUST EXIST FOR PRODUCTION RELEASE** and must match the version number in package.json exactly, or the version we are going to release at any rate
+18. Run the **verify** step again if anything but docs changed after it, and review what is still open.
 
 ## Git and Github release instructions
 

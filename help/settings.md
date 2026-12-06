@@ -58,6 +58,7 @@ Connect Quilltap to AI services. Cards: **AI Stack Setup Wizard**, **Providers**
 - **AI Stack Setup Wizard** is a guided walk through providers, keys, models and profiles. See [AI Stack Setup Wizard](setup-wizard.md).
 - **Providers** lists every provider you use, with its API keys and every connection, image and embedding profile that relies on it. The **By kind** view switches to four lists: **API Keys**, **Connection Profiles**, **Image Profiles** and **Embedding Profiles**. See [API Keys Settings](api-keys-settings.md), [Connection Profiles](connection-profiles.md), [Image Generation Profiles](image-generation-profiles.md) and [Embedding Profiles](embedding-profiles.md).
 - **Cheap LLM Settings** chooses the smaller model used for background tasks such as titles, summaries and memory extraction. See [Chat Settings: AI Services](chat-settings-ai-services.md).
+- **Parallel Calls in Chats** sets how many tool calls and memory calls a chat makes at the same time. See [Parallel Calls in Chats](chat-parallel-calls.md).
 
 ### Composer & Display
 
@@ -69,7 +70,7 @@ What characters remember and how much history each reply gets. Cards: **Context 
 
 ### Characters & Prompts
 
-Cards: **Roleplay Templates**, **Prompts**, **Aurora's Core Whisper** and **Taboo** (phrases no character may use). See [Roleplay Templates](roleplay-templates.md), [Prompts](prompts.md), [Core Whisper](core-whisper.md) and [Taboo](taboo.md).
+Cards: **Roleplay Templates**, **Prompts**, **Aurora's Core Whisper**, **Taboo** (phrases no character may use) and **Character Generation** (how many model calls the AI Wizard, Refine and Summon From Lore make at once). See [Roleplay Templates](roleplay-templates.md), [Prompts](prompts.md), [Core Whisper](core-whisper.md), [Taboo](taboo.md) and [Character Generation](character-generation.md).
 
 ### Images
 
@@ -77,7 +78,7 @@ Cards: **Story Backgrounds**, **Wardrobe Images**, **Default Aesthetics** and **
 
 ### Games & Tools
 
-Cards: **Automation** (dice and detection), **Custom Tools**, **Agent Mode**, **Answer Confirmation**, **Brahma Console**, **Autonomous Rooms** and **Scheduled Autonomous Rooms**. Under **Advanced**: **General State**. See [Custom Tools](custom-tools.md), [Agent Mode](agent-mode.md), [Brahma Console](brahma-console.md) and [Autonomous Rooms](autonomous-rooms.md).
+Cards: **Automation** (dice and detection), **Custom Tools**, **Agent Mode**, **Answer Confirmation**, **Brahma Console**, **Web Search Provider**, **Autonomous Rooms** and **Scheduled Autonomous Rooms**. Under **Advanced**: **General State**. See [Custom Tools](custom-tools.md), [Agent Mode](agent-mode.md), [Brahma Console](brahma-console.md), [Web Search Provider](web-search-provider.md) and [Autonomous Rooms](autonomous-rooms.md).
 
 ### Moderation
 

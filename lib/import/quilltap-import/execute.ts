@@ -35,6 +35,8 @@ import { importDocumentStores } from './import-document-stores';
 import { buildImportedWardrobeItemIdMap, importWardrobeWear } from './import-wardrobe-wear';
 import { importWardrobeHistory } from './import-wardrobe-history';
 import { importAvatarTimeline } from './import-avatar-timeline';
+import { importDisguiseTimeline } from './import-disguise-timeline';
+import { importHeldMail } from './import-held-mail';
 import { importWardrobeItemImages } from './import-wardrobe-images';
 import { importFiles } from './import-files';
 import {
@@ -983,6 +985,42 @@ async function executeImportStrict(
         warnings.push(`Failed to import the avatar timeline: ${msg}`);
         moduleLogger.warn('Failed to import avatar timeline', {
           rowCount: data.avatarTimeline.length,
+          error: msg,
+        });
+      }
+    }
+
+    // 7h. Disguise ledger. After the chats (with their seats and messages),
+    //    characters and document stores, whose id maps it reads. A seat that
+    //    already has a ledger here is never merged into.
+    if (data.disguiseTimeline && data.disguiseTimeline.length > 0) {
+      try {
+        imported.disguiseTimeline = await importDisguiseTimeline(
+          sidecarsOfWrittenChats(data.disguiseTimeline, 'disguise ledger'),
+          idMaps,
+          repos,
+          warnings
+        );
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        warnings.push(`Failed to import the disguise ledger: ${msg}`);
+        moduleLogger.warn('Failed to import disguise ledger', {
+          rowCount: data.disguiseTimeline.length,
+          error: msg,
+        });
+      }
+    }
+
+    // 7i. Held mail. After the characters (a sender id follows its character)
+    //    and the document stores (the disguises the letters wait for).
+    if (data.heldMail && data.heldMail.length > 0) {
+      try {
+        imported.heldMail = await importHeldMail(data.heldMail, idMaps, warnings);
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        warnings.push(`Failed to import held mail: ${msg}`);
+        moduleLogger.warn('Failed to import held mail', {
+          rowCount: data.heldMail.length,
           error: msg,
         });
       }

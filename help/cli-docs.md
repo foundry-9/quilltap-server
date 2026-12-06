@@ -130,15 +130,15 @@ quilltap docs rmdir <mount> <path>
 quilltap docs mvdir <mount> <fromPath> <toPath>
 ```
 
-- **write** stores a file, taking the content from `localFile` or, if you leave it out, from standard input (`cat draft.md | quilltap docs write notes today.md`). It will not overwrite an existing file unless you add `--force`; it exits with status 2 if the destination exists. Use `--base64` for binary files such as images.
+- **write** stores a file, taking the content from `localFile` or, if you leave it out, from standard input (`cat draft.md | quilltap docs write notes today.md`). It will not overwrite an existing file unless you add `--force`; it exits with status 2 if the destination exists. With `--force` the new content replaces the old file in place: the file keeps its caption and its place in search, and if the write fails (for example, the disk is full) the old file is left as it was. This holds with or without `--base64`. Use `--base64` for binary files such as images. A store kept in the database saves pictures as WebP, so `photo.png` is stored as `photo.webp`. The command prints the stored name, and the existing-file check looks at that name.
 - **delete** removes a file. Deleting a file that is already gone is not an error.
 - **mkdir** creates a folder. If it already exists, nothing happens.
 - **move** relocates a file. It never overwrites, and it exits with status 2 if the destination exists.
-- **copy** makes an independent file. `--force` overwrites an existing destination.
+- **copy** makes an independent file. `--force` replaces an existing destination in place, as `write --force` does: if the copy fails, the old file is left as it was.
 - **rmdir** removes a folder only if it is empty.
 - **mvdir** renames or moves a folder. It exits with status 2 if the destination already exists.
 
-Every write checks a SHA-256 fingerprint of the file on both ends and reports an error unless the two match.
+Every write checks a SHA-256 fingerprint of the file on both ends and reports an error unless the two match. When a picture is converted to WebP on the way in, the stored file cannot match the original, so `write` does not count that as a mismatch; it prints the stored name and says the store converted it (`--json` output adds `transcoded`). This holds with or without `--base64`.
 
 ### Hard links and copies
 

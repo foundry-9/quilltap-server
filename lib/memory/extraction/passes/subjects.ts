@@ -21,22 +21,32 @@ export function subjectPool(ctx: ExtractionContext, speakers: ReadonlyArray<Cast
   return pool
 }
 
-/** The prompt's subject entries for one observer, each with the observer's canon about it. */
+/**
+ * The prompt's subject entries for one observer, each with the observer's
+ * canon about it. `at` is the window's moment: a subject is named, and placed
+ * or not, by the face it wore then.
+ */
 export async function subjectInputsFor(
   ctx: ExtractionContext,
   observer: CastMember,
   pool: ReadonlyArray<CastMember>,
+  at?: string | null,
 ): Promise<Array<{ member: CastMember; input: OtherSubjectInput; canonSource: string }>> {
   const out: Array<{ member: CastMember; input: OtherSubjectInput; canonSource: string }> = []
+  // Each subject is named as the observer knew them at the window's moment.
+  const known = await ctx.castFor(observer.characterId, at)
   for (const subject of pool) {
     if (subject.characterId === observer.characterId) continue
+    // A cast member the observer's view leaves out is someone it cannot place.
+    const seen = known.get(subject.characterId) ?? (ctx.cast.has(subject.characterId) ? null : subject)
+    if (!seen) continue
     const canon = await ctx.canonFor(observer.characterId, subject.characterId)
     out.push({
       member: subject,
       input: {
         id: subject.characterId,
-        name: subject.name,
-        pronouns: subject.pronouns,
+        name: seen.name,
+        pronouns: seen.pronouns,
         isUser: subject.isUser,
         canonBlock: canon.block,
       },

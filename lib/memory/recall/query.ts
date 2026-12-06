@@ -190,7 +190,7 @@ function mergeDayReference(
  *   delivery and takes the `background` default; the dynamic-head fallback in
  *   `context-manager` is awaited inline while the composer is empty and must
  *   pass `interactive` (bug 115).
- * @param speakerNames - participantId → name (`resolveSpeakerNames`); lines
+ * @param speakerNames - participantId → name (`loadSpeakerNames`); lines
  *   with no resolvable seat read `User` / `Character`.
  * @returns Keywords for memory search plus an optional turn-level temporal/context guess
  */
@@ -395,7 +395,7 @@ export interface BuildRecallQueryInput {
     characterId?: string
     clock?: ExtractionClock
     latency?: CheapLLMLatencyClass
-    /** participantId → name for labelling `messages` (`resolveSpeakerNames`). */
+    /** participantId → name for labelling `messages` (`loadSpeakerNames`). */
     speakerNames?: SpeakerNames
   }
   /**

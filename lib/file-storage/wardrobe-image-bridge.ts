@@ -9,10 +9,11 @@
  *   Wardrobe/images/<itemId>/<yyyymmdd-hhmmss>-<kind>.webp
  *
  * (a second picture in the same second is bumped to `… (2).webp`). The write
- * is `storeMountFile` with `collisionStrategy: 'unique-suffix'` — the ingest
- * chokepoint, which reserves the path it picks, normalizes images to WebP and
- * de-duplicates by sha256 through `linkBlobContent` (an Import-from-image
- * photograph shared by N pieces is one blob behind N links). The returned
+ * is `writeStoreBlob` with `collision: 'unique-suffix'`, over the ingest
+ * chokepoint (`storeMountFile`), which reserves the path it picks, normalizes
+ * images to WebP and de-duplicates by sha256 through `linkBlobContent` (an
+ * Import-from-image photograph shared by N pieces is one blob behind N
+ * links). The returned
  * storageKey is the `mount-blob:{mountPointId}:{blobId}` shim every `files`
  * row reader already understands. This module adds only the path shape and
  * the host-RPC shim.
@@ -35,15 +36,14 @@
 import path from 'path';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { storeMountFile } from '@/lib/mount-index/store-file';
 import { emitDocumentDeleted } from '@/lib/mount-index/db-store-events';
-import { buildMountBlobStorageKey } from './project-store-bridge';
 import { sanitizeLeafName } from './bridge-path-helpers';
+import { writeStoreBlob } from './store-blob';
 
 const LOG_CONTEXT = 'file-storage.wardrobe-image-bridge';
 
 /** Where an item's pictures live inside its mount. */
-export const WARDROBE_IMAGES_FOLDER = 'Wardrobe/images';
+const WARDROBE_IMAGES_FOLDER = 'Wardrobe/images';
 
 /**
  * Where an Inventory object's pictures live: the same shape under
@@ -56,7 +56,7 @@ export const INVENTORY_IMAGES_FOLDER = 'Inventory/images';
 export type WardrobeImageKind = 'generated' | 'uploaded' | 'imported';
 
 /** `Wardrobe/images/<itemId>` — the folder holding one item's pictures. */
-export function wardrobeItemImageFolder(itemId: string, imagesFolder: string = WARDROBE_IMAGES_FOLDER): string {
+function wardrobeItemImageFolder(itemId: string, imagesFolder: string = WARDROBE_IMAGES_FOLDER): string {
   return `${imagesFolder}/${sanitizeLeafName(itemId)}`;
 }
 
@@ -139,29 +139,25 @@ export async function writeWardrobeItemImage(
     ? sanitizeLeafName(input.leafName)
     : `${timestampStem(new Date())}-${input.kind}.webp`;
 
-  // storeMountFile is the ingest chokepoint: it ensures the folder, routes
-  // the bytes through linkBlobContent (the image-normalization chokepoint,
-  // which de-duplicates by sha256) and emits the document-written event.
-  const stored = await storeMountFile({
+  // The shared blob write ensures the folder, routes the bytes through the
+  // image-normalization chokepoint (which de-duplicates by sha256) and emits
+  // the document-written event. A picture's caption is always set here, to
+  // the caller's or to none.
+  const stored = await writeStoreBlob({
     mountPointId: input.mountPointId,
     relativePath: `${folder}/${desiredLeaf}`,
-    data: input.content,
-    originalMimeType: input.contentType,
+    content: input.content,
+    contentType: input.contentType,
     originalFileName: desiredLeaf,
     description: input.description ?? '',
-    collisionStrategy: input.leafName ? 'overwrite' : 'unique-suffix',
-    treatNativeTextAsDocument: false,
-    transcodeImages: true,
-    extractText: false,
-    enqueueEmbedding: false,
-    assetStorage: 'database',
+    collision: input.leafName ? 'overwrite' : 'unique-suffix',
+    // Quilltap's own record of an item's picture: written whatever the
+    // store's `enabled` flag says, refused only mid-conversion (#424).
+    allowDisabledStore: true,
   });
-  if (!stored.blobId || !stored.linkId) {
-    throw new Error(`Wardrobe image write to ${stored.relativePath} produced no blob link`);
-  }
 
   const result: WriteWardrobeItemImageResult = {
-    storageKey: buildMountBlobStorageKey(input.mountPointId, stored.blobId),
+    storageKey: stored.storageKey,
     linkId: stored.linkId,
     blobId: stored.blobId,
     relativePath: stored.relativePath,

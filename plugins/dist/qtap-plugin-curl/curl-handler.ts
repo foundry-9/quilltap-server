@@ -1,13 +1,15 @@
 /**
  * curl HTTP Request Handler
  *
- * Executes HTTP requests using Node.js fetch API.
+ * Executes HTTP requests through `pinnedFetch`, connected only to the
+ * addresses each URL's validation checked.
  */
 
 import { convert as htmlToText } from 'html-to-text';
 import { getQuilltapUserAgent } from '@quilltap/plugin-utils';
 import type { CurlToolInput, CurlToolConfig, CurlToolOutput } from './types';
 import { parseUrlPatterns, validateUrlResolved } from './url-validator';
+import { pinnedFetch, type PinnedRequestInit, type PinnedResponse } from './pinned-fetch';
 
 /**
  * Default configuration values
@@ -37,7 +39,7 @@ const MAX_READ_BYTES = 10 * 1024 * 1024;
 /**
  * Read a response body as text, stopping at a byte ceiling.
  */
-async function readBodyCapped(response: Response, ceiling: number): Promise<{ text: string; exceeded: boolean }> {
+async function readBodyCapped(response: PinnedResponse, ceiling: number): Promise<{ text: string; exceeded: boolean }> {
   if (!response.body) {
     return { text: '', exceeded: false };
   }
@@ -192,11 +194,10 @@ export async function executeCurlRequest(
 
     // Build fetch options. Redirects are always handled here so that each
     // hop is validated before it is requested.
-    const fetchOptions: RequestInit = {
+    const fetchOptions: PinnedRequestInit = {
       method,
       headers,
       signal: controller.signal,
-      redirect: 'manual',
     };
 
     // Add body for methods that support it
@@ -215,8 +216,9 @@ export async function executeCurlRequest(
     }
 
     // Execute request
+    // Each request connects only to the addresses its validation checked.
     let currentUrl = input.url;
-    let response = await fetch(currentUrl, fetchOptions);
+    let response = await pinnedFetch(currentUrl, fetchOptions, urlValidation.addresses ?? []);
 
     if (followRedirects) {
       for (let hop = 0; response.status >= 300 && response.status < 400 && response.headers.get('location'); hop++) {
@@ -251,7 +253,7 @@ export async function executeCurlRequest(
           headers.delete('Content-Type');
         }
         currentUrl = nextUrl;
-        response = await fetch(currentUrl, fetchOptions);
+        response = await pinnedFetch(currentUrl, fetchOptions, hopValidation.addresses ?? []);
       }
     }
     clearTimeout(timeoutId);

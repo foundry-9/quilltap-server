@@ -1,5 +1,5 @@
 /**
- * @fileoverview Tool definition for reading file contents from document stores, projects, and general files.
+ * @fileoverview Tool definition for reading file contents from document stores, projects, and the Quilltap General store.
  * Supports pagination via offset and limit for handling large files.
  * Returns file content with metadata including modification time for the read-then-replace workflow.
  */
@@ -20,7 +20,7 @@ export const docReadFileToolInputSchema = z.object({
   scope: z
     .enum(['document_store', 'project', 'general'])
     .default('document_store')
-    .describe('The file source scope. "document_store" reads from mounted document stores, "project" reads from project files, "general" reads from general files.')
+    .describe('The file source scope. "document_store" reads from mounted document stores, "project" reads from project files, "general" reads from the Quilltap General store.')
     .optional(),
   mount_point: z
     .string()
@@ -58,7 +58,7 @@ export const docReadFileToolDefinition = {
   function: {
     name: 'doc_read_file',
     description:
-      'Read the contents of a file from a document store, project files, or general files. Returns the file content with modification time for the read-then-replace workflow. Use offset and limit for large files.',
+      'Read the contents of a file from a document store, project files, or the Quilltap General store. Returns the file content with modification time for the read-then-replace workflow. Use offset and limit for large files.',
     parameters: zodToOpenAISchema(docReadFileToolInputSchema),
   },
 };

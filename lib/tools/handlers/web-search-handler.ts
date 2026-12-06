@@ -5,7 +5,11 @@
  * real-time information from the internet.
  *
  * Uses pluggable search provider plugins registered via the search provider
- * registry. Falls back to SERPER_API_KEY env var for backwards compatibility.
+ * registry. Which one runs is chosen by `resolveSearchProvider` alone: the
+ * chat's choice, then its project's, then the instance-wide one, then every
+ * other provider that can run, in registration order — a choice that cannot
+ * run, or whose search fails, falls through to the next (#433). Falls back to
+ * the SERPER_API_KEY env var when no search provider is registered at all.
  */
 
 import {
@@ -14,9 +18,15 @@ import {
   validateWebSearchInput,
 } from '../web-search-tool'
 import { logger } from '@/lib/logger'
+import { withTimeout } from '@/lib/promise-timeout'
 import { searchProviderRegistry } from '@/lib/plugins/search-provider-registry'
+import type { SearchProviderPlugin } from '@quilltap/plugin-types'
 
 import { getUserRepositories } from '@/lib/repositories/user-scoped'
+import { getWebSearchSettings } from '@/lib/instance-settings'
+
+/** How long one provider search may take before the tool call gives up on it. */
+const WEB_SEARCH_TIMEOUT_MS = 30_000
 
 // ============================================================================
 // LEGACY SERPER TYPES (for env var fallback — deprecated)
@@ -53,6 +63,16 @@ interface SerperResponse {
 export interface WebSearchToolContext {
   /** User ID for authentication and logging */
   userId: string
+  /**
+   * The chat the search runs in, if any. Its `webSearchProviderName` (and, when
+   * `projectId` is absent, its project's) take part in choosing the provider.
+   */
+  chatId?: string | null
+  /**
+   * The project the search runs in, if any. Its `webSearchProviderName` is
+   * consulted after the chat's. Defaults to the chat's own project.
+   */
+  projectId?: string | null
 }
 
 /**
@@ -74,70 +94,281 @@ const SERPER_API_URL = 'https://google.serper.dev/search'
 /**
  * Whether a web search would actually have a backend to run on for this user.
  *
- * It asks the question the way {@link executeWebSearchTool} answers it: the
- * registered search provider, with an active API key for it when it needs one;
- * failing a provider, the legacy `SERPER_API_KEY` env var. A provider that is
- * registered but has no key is NOT configured — offering `search_web` then
- * only buys a failure on every call. Never throws: a key lookup that fails
- * reads as no key.
+ * It asks the question the way {@link executeWebSearchTool} answers it, through
+ * {@link resolveSearchProvider}: a registered search provider that needs no API
+ * key or has an active one; failing any provider, the legacy `SERPER_API_KEY`
+ * env var. A provider that is registered but has no key is NOT configured —
+ * offering `search_web` then only buys a failure on every call. A selected
+ * provider that cannot run falls through to one that can, so the answer does
+ * not depend on the chat or project: the tool is offered exactly when at least
+ * one provider can run. Never throws: a key lookup that fails reads as no key.
  */
 export async function isWebSearchConfigured(userId: string): Promise<boolean> {
-  const provider = searchProviderRegistry.getDefaultProvider()
-  if (!provider) {
+  const resolved = await resolveSearchProvider({ userId })
+  if (!resolved) {
     return !!process.env.SERPER_API_KEY
   }
-  if (!provider.config.requiresApiKey) {
-    return true
-  }
-  const apiKey = await getSearchProviderApiKey(provider.metadata.providerName, userId)
-  if (!apiKey) {
-    logger.debug('Web search provider is registered but has no API key; web search is not configured', {
+  if (resolved.candidates.length === 0) {
+    logger.debug('Web search providers are registered but none has an API key; web search is not configured', {
       userId,
-      provider: provider.metadata.providerName,
+      providers: resolved.registered,
     })
+    return false
   }
-  return !!apiKey
+  return true
+}
+
+/** One installed search provider, as the settings pickers and the Almanack show it. */
+export interface WebSearchProviderChoice {
+  /** The provider's `metadata.providerName` — the value a selection stores. */
+  providerName: string
+  displayName: string
+  requiresApiKey: boolean
+  /** It needs no API key, or has an active one: a search could run on it. */
+  ready: boolean
 }
 
 /**
- * Look up and decrypt the API key for a search provider from the user's stored keys
+ * Every registered search provider and whether it can run, in registration
+ * order. What the "Web search provider" pickers offer (only the ready ones are
+ * selectable). Display names and readiness only — never a key. Never throws.
  */
-async function getSearchProviderApiKey(
-  providerName: string,
-  userId: string
-): Promise<string | null> {
-  try {
-    const repos = getUserRepositories(userId)
-    const allKeys = await repos.connections.getAllApiKeys()
+export async function listWebSearchProviders(userId: string): Promise<WebSearchProviderChoice[]> {
+  const keys = createKeyLookup(userId)
+  const providers = await Promise.all(
+    searchProviderRegistry.getAllProviders().map(async (provider) => ({
+      providerName: provider.metadata.providerName,
+      displayName: provider.metadata.displayName,
+      requiresApiKey: provider.config.requiresApiKey,
+      ready: !provider.config.requiresApiKey || !!(await keys(provider.metadata.providerName)),
+    })),
+  )
+  logger.debug('Listed web search providers', {
+    userId,
+    registered: providers.length,
+    ready: providers.filter((p) => p.ready).length,
+  })
+  return providers
+}
 
-    // Find an active API key for this provider
-    const apiKeyRecord = allKeys.find(
-      (key) => key.provider === providerName && key.isActive
-    )
+/**
+ * A read-only account of the installed search backends, for diagnostics (the
+ * Almanack). `active` is {@link resolveSearchProvider}'s own first choice
+ * outside any chat or project (the instance-wide selection, else automatic),
+ * so the report names the provider a search would really try first.
+ */
+export async function describeWebSearchBackends(userId: string): Promise<{
+  providers: Array<{ displayName: string; requiresApiKey: boolean; ready: boolean }>
+  active: string | null
+  legacySerperEnv: boolean
+}> {
+  const providers = await listWebSearchProviders(userId)
+  const resolved = await resolveSearchProvider({ userId })
+  const first = resolved?.candidates[0]
+  logger.debug('Described web search backends', {
+    userId,
+    registered: providers.length,
+    usable: !!first,
+    selected: resolved?.selected.global ?? null,
+  })
+  return {
+    providers: providers.map(({ displayName, requiresApiKey, ready }) => ({ displayName, requiresApiKey, ready })),
+    active: first ? first.provider.metadata.displayName : null,
+    legacySerperEnv: !!process.env.SERPER_API_KEY,
+  }
+}
 
-    if (!apiKeyRecord) {
-      return null
-    }
+/** Where a candidate came from: a level's selection, or the automatic rule. */
+type SearchCandidateSource = 'chat' | 'project' | 'global' | 'automatic'
 
-    return apiKeyRecord.key_value
-  } catch (error) {
-    logger.error('Failed to retrieve API key for search provider', {
-      provider: providerName,
-      userId,
-    }, error instanceof Error ? error : undefined)
+/** A provider a search may run on, in the order it is tried. */
+interface SearchCandidate {
+  provider: SearchProviderPlugin
+  apiKey: string
+  source: SearchCandidateSource
+}
+
+/** The providers a web search runs on, as {@link resolveSearchProvider} ordered them. */
+interface SearchResolution {
+  /** Display names of every registered provider. */
+  registered: string[]
+  /** The providers that can run, in the order they are tried; empty when none has a key. */
+  candidates: SearchCandidate[]
+  /** What each level named (a `providerName`), whether or not it can run. */
+  selected: { chat: string | null; project: string | null; global: string | null }
+}
+
+/** The search scope: who is searching, and in which chat and project. */
+export type WebSearchScope = WebSearchToolContext
+
+/**
+ * Choose the search providers a web search runs on, in order. This is the only
+ * place that decides it (#433):
+ *
+ *  1. the chat's `webSearchProviderName`,
+ *  2. its project's `webSearchProviderName`,
+ *  3. the instance-wide `webSearch.providerName`,
+ *  4. every other registered provider that can run, in registration order.
+ *
+ * A provider "can run" when it needs no API key or has an active one stored.
+ * A selection naming a provider that is not registered, or that has no key,
+ * is passed over. Surfaces with no chat or project (the Brahma Console, the
+ * Scenario Builder, one-shot loops, research consults) get the global choice.
+ * A selection that cannot be read reads as none. Never throws.
+ *
+ * @returns null when no provider is registered.
+ */
+async function resolveSearchProvider(scope: WebSearchScope): Promise<SearchResolution | null> {
+  const providers = searchProviderRegistry.getAllProviders()
+  if (providers.length === 0) {
     return null
   }
+
+  const selected = await readSelections(scope)
+  const keys = createKeyLookup(scope.userId)
+  const order: Array<{ provider: SearchProviderPlugin; source: SearchCandidateSource }> = []
+  const seen = new Set<string>()
+  const levels: Array<[SearchCandidateSource, string | null]> = [
+    ['chat', selected.chat],
+    ['project', selected.project],
+    ['global', selected.global],
+  ]
+  for (const [source, name] of levels) {
+    if (!name || seen.has(name)) continue
+    const provider = searchProviderRegistry.getProvider(name)
+    if (!provider) {
+      logger.debug('Selected web search provider is not installed; passing over it', {
+        userId: scope.userId,
+        level: source,
+        provider: name,
+      })
+      continue
+    }
+    seen.add(name)
+    order.push({ provider, source })
+  }
+  for (const provider of providers) {
+    if (seen.has(provider.metadata.providerName)) continue
+    seen.add(provider.metadata.providerName)
+    order.push({ provider, source: 'automatic' })
+  }
+
+  const candidates: SearchCandidate[] = []
+  for (const { provider, source } of order) {
+    if (!provider.config.requiresApiKey) {
+      candidates.push({ provider, apiKey: '', source })
+      continue
+    }
+    const apiKey = await keys(provider.metadata.providerName)
+    if (apiKey) {
+      candidates.push({ provider, apiKey, source })
+    } else if (source !== 'automatic') {
+      logger.debug('Selected web search provider has no API key; passing over it', {
+        userId: scope.userId,
+        level: source,
+        provider: provider.metadata.providerName,
+      })
+    }
+  }
+
+  logger.debug('Resolved web search providers', {
+    userId: scope.userId,
+    chatId: scope.chatId ?? null,
+    selected,
+    order: candidates.map((c) => `${c.provider.metadata.providerName}:${c.source}`),
+    registeredCount: providers.length,
+  })
+  return {
+    registered: providers.map((p) => p.metadata.displayName),
+    candidates,
+    selected,
+  }
 }
 
 /**
- * Execute a web search using the registered search provider plugin
+ * What the chat, its project and the instance name as their search provider.
+ * Each read that fails reads as no selection: a broken read must never stop a
+ * search that could run on the automatic rule.
+ */
+async function readSelections(scope: WebSearchScope): Promise<SearchResolution['selected']> {
+  let chat: string | null = null
+  let projectId = scope.projectId ?? null
+  if (scope.chatId) {
+    try {
+      const row = await getUserRepositories(scope.userId).chats.findById(scope.chatId)
+      chat = row?.webSearchProviderName ?? null
+      projectId = projectId ?? row?.projectId ?? null
+    } catch (error) {
+      logger.warn('Could not read the chat\'s web search provider; ignoring it', {
+        userId: scope.userId,
+        chatId: scope.chatId,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+
+  let project: string | null = null
+  if (projectId) {
+    try {
+      const row = await getUserRepositories(scope.userId).projects.findById(projectId)
+      project = row?.webSearchProviderName ?? null
+    } catch (error) {
+      logger.warn('Could not read the project\'s web search provider; ignoring it', {
+        userId: scope.userId,
+        projectId,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+
+  let global: string | null = null
+  try {
+    global = (await getWebSearchSettings()).providerName ?? null
+  } catch (error) {
+    logger.warn('Could not read the instance web search provider; ignoring it', {
+      userId: scope.userId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
+
+  return { chat, project, global }
+}
+
+/**
+ * A lookup of the user's active API key for a search provider, reading the
+ * stored keys at most once. A lookup that fails reads as no key.
+ */
+function createKeyLookup(userId: string): (providerName: string) => Promise<string | null> {
+  let keysPromise: Promise<Array<{ provider: string; isActive: boolean; key_value: string }> | null> | null = null
+  const load = async () => {
+    try {
+      return await getUserRepositories(userId).connections.getAllApiKeys()
+    } catch (error) {
+      logger.error('Failed to retrieve API keys for search providers', {
+        userId,
+      }, error instanceof Error ? error : undefined)
+      return null
+    }
+  }
+  return async (providerName) => {
+    keysPromise ??= load()
+    const keys = await keysPromise
+    const record = keys?.find((key) => key.provider === providerName && key.isActive)
+    return record?.key_value || null
+  }
+}
+
+/**
+ * Execute a web search on the providers {@link resolveSearchProvider} chose,
+ * trying each in turn until one answers. A provider whose search throws, times
+ * out or reports failure is passed over for the next; when every one fails,
+ * the error names each provider tried and what it said.
  *
- * Uses the search provider registry to find the appropriate backend.
- * Falls back to SERPER_API_KEY env var for backwards compatibility.
+ * Falls back to the SERPER_API_KEY env var when no provider is registered.
  *
  * @param input - The tool input parameters
- * @param context - Execution context including user ID
- * @returns Tool output with search results
+ * @param context - Execution context: the user, and the chat and project if any
+ * @returns Tool output with search results and the provider that ran them
  */
 export async function executeWebSearchTool(
   input: unknown,
@@ -158,76 +389,93 @@ export async function executeWebSearchTool(
 
     const { query, maxResults = 5 } = parsed
 
-    // Try to use a registered search provider plugin
-    const provider = searchProviderRegistry.getDefaultProvider()
+    const resolved = await resolveSearchProvider(context)
+    if (!resolved) {
+      // Fallback: Use legacy SERPER_API_KEY env var (deprecated)
+      return await executeSerperFallback(query, maxResults, context)
+    }
 
-    if (provider) {
-      // Look up the API key from the database
-      let apiKey: string | null = null
-
-      if (provider.config.requiresApiKey) {
-        apiKey = await getSearchProviderApiKey(
-          provider.metadata.providerName,
-          context.userId
-        )
-
-        if (!apiKey) {
-          logger.warn('Web search provider requires API key but none found', {
-            userId: context.userId,
-            provider: provider.metadata.providerName,
-          })
-          return {
-            success: false,
-            error: `No API key configured for ${provider.metadata.displayName}. Please add your API key in Settings > API Keys.`,
-            totalFound: 0,
-            query,
-          }
-        }
-      }
-
-      // Execute search via the provider plugin
-      const providerResult = await provider.executeSearch(
-        query,
-        maxResults,
-        apiKey ?? '',
-        undefined
-      )
-
-      // Map provider results to our internal format
-      const results: WebSearchResult[] = (providerResult.results ?? []).map((r) => ({
-        title: r.title,
-        url: r.url,
-        snippet: r.snippet,
-        publishedDate: r.publishedDate,
-      }))
-
-      logger.info('Web search completed via provider plugin', {
+    if (resolved.candidates.length === 0) {
+      logger.warn('Web search providers require an API key but none found', {
         userId: context.userId,
-        provider: provider.metadata.providerName,
-        query,
-        resultsCount: results.length,
-        success: providerResult.success,
+        providers: resolved.registered,
       })
-
-      if (!providerResult.success) {
-        return {
-          success: false,
-          error: providerResult.error ?? 'Search provider returned an error',
-          totalFound: 0,
-          query,
-        }
-      }
-
       return {
-        success: true,
-        results,
-        totalFound: results.length,
+        success: false,
+        error: resolved.registered.length === 1
+          ? `No API key configured for ${resolved.registered[0]}. Please add your API key in Settings > API Keys.`
+          : `No API key configured for a web search provider (${resolved.registered.join(', ')}). Please add an API key for one of them in Settings > API Keys.`,
+        totalFound: 0,
         query,
       }
     }
 
-    // Fallback: Use legacy SERPER_API_KEY env var (deprecated)
-    return await executeSerperFallback(query, maxResults, context)
+    const failures: Array<{ displayName: string; error: string }> = []
+    for (const { provider, apiKey, source } of resolved.candidates) {
+      const providerName = provider.metadata.providerName
+      let failure: string
+      try {
+        // A search plugin's request carries no deadline of its own, and a
+        // provider that accepts the connection and then says nothing would hold
+        // the tool call, and the turn waiting on it, for minutes.
+        const providerResult = await withTimeout(
+          provider.executeSearch(query, maxResults, apiKey, undefined),
+          WEB_SEARCH_TIMEOUT_MS,
+          `${providerName} did not answer the search within ${WEB_SEARCH_TIMEOUT_MS / 1000} seconds`,
+        )
+
+        if (providerResult.success) {
+          const results: WebSearchResult[] = (providerResult.results ?? []).map((r) => ({
+            title: r.title,
+            url: r.url,
+            snippet: r.snippet,
+            publishedDate: r.publishedDate,
+          }))
+          logger.info('Web search completed via provider plugin', {
+            userId: context.userId,
+            chatId: context.chatId ?? null,
+            provider: providerName,
+            source,
+            fellThrough: failures.length,
+            query,
+            resultsCount: results.length,
+          })
+          return {
+            success: true,
+            results,
+            totalFound: results.length,
+            query,
+            providerName,
+          }
+        }
+        failure = providerResult.error ?? 'Search provider returned an error'
+      } catch (error) {
+        failure = error instanceof Error ? error.message : String(error)
+      }
+
+      logger.warn('Web search provider failed; trying the next one', {
+        userId: context.userId,
+        provider: providerName,
+        source,
+        error: failure,
+        remaining: resolved.candidates.length - failures.length - 1,
+      })
+      failures.push({ displayName: provider.metadata.displayName, error: failure })
+    }
+
+    logger.error('Web search failed on every provider tried', {
+      userId: context.userId,
+      chatId: context.chatId ?? null,
+      tried: failures.map((f) => f.displayName),
+    })
+    return {
+      success: false,
+      error: failures.length === 1
+        ? failures[0].error
+        : `Web search failed on every provider tried: ${failures.map((f) => `${f.displayName} (${f.error})`).join('; ')}`,
+      totalFound: 0,
+      query,
+    }
   } catch (error) {
     logger.error('Web search tool execution failed', { userId: context.userId }, error instanceof Error ? error : undefined)
     return {
@@ -356,15 +604,16 @@ async function executeSerperFallback(
 /**
  * Format web search results for inclusion in conversation context
  *
- * Delegates to the search provider plugin's formatResults() if available,
- * otherwise uses the built-in formatter.
+ * Delegates to the formatResults() of the provider that ran the search (the
+ * `providerName` {@link executeWebSearchTool} returned) if it has one,
+ * otherwise uses the built-in formatter. Never picks a provider of its own.
  *
  * @param results - Search results to format
+ * @param providerName - The provider that ran the search, if any
  * @returns Formatted string suitable for LLM context
  */
-export function formatWebSearchResults(results: WebSearchResult[]): string {
-  // Try to use the active search provider's formatter
-  const provider = searchProviderRegistry.getDefaultProvider()
+export function formatWebSearchResults(results: WebSearchResult[], providerName?: string | null): string {
+  const provider = providerName ? searchProviderRegistry.getProvider(providerName) : null
   if (provider?.formatResults) {
     try {
       return provider.formatResults(results.map((r) => ({

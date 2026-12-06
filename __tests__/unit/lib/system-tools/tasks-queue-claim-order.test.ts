@@ -73,7 +73,7 @@ it('lists running jobs, then claimable jobs by lane and age, then the rest by sc
 });
 
 // The Active Jobs tile counts from the queue stats, not from the job list,
-// which is capped at 100 rows per status. A fresh instance's first embedding
+// which is a window of 100 rows per status. A fresh instance's first embedding
 // reindex queues ~180 jobs; the tile read 104 while the row below it said 177.
 it('counts every active job in activeTotal, not just the capped list', async () => {
   const pending = Array.from({ length: 100 }, (_, i) => job(`p${i}`, { userId: 'u1' }));
@@ -87,6 +87,7 @@ it('counts every active job in activeTotal, not just the capped list', async () 
     backgroundJobs: {
       getStats: jest.fn().mockResolvedValue({ pending: 173, processing: 4, completed: 263, failed: 2, dead: 0, paused: 1 }),
       findByUserId: jest.fn(async (_u: string, status: string) => byStatus[status] ?? []),
+      countRetryableFailed: jest.fn().mockResolvedValue(1),
     },
     characters: { findById: jest.fn() },
   };

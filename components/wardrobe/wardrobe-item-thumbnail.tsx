@@ -7,8 +7,10 @@
  * (40 px), the slot / outfit pickers (28 px), and Pascal's Workbench (the
  * wardrobe reference picker's rows at 40 px, a resolved reference chip and the
  * proving bench's dry-run line at 28 px) — so two same-named garments
- * with different pictures are told apart at a glance. Renders nothing when the
- * item has no current picture; callers need not guard.
+ * with different pictures are told apart at a glance — and by the Atlas and
+ * Disguises browser rows (`NamedItemRow`). Renders nothing when the item has no
+ * current picture, unless `placeholderIcon` asks for a decorative square with
+ * that icon in its place; callers need not guard.
  *
  * The URL comes from `wardrobeImageThumbnailUrl`, the one place the thumbnail
  * route is spelled.
@@ -22,6 +24,7 @@
  * @module components/wardrobe/wardrobe-item-thumbnail
  */
 
+import { Icon, type IconName } from '@/components/ui/icon'
 import { wardrobeImageThumbnailUrl } from '@/lib/wardrobe/item-images-client'
 
 interface WardrobeItemThumbnailProps {
@@ -39,6 +42,10 @@ interface WardrobeItemThumbnailProps {
   onOpen?: () => void
   /** Accessible name for the button form; defaults to "View picture full size". */
   openLabel?: string
+  /** The button form's test id. */
+  openTestId?: string
+  /** With no picture, a decorative square bearing this icon instead of nothing. */
+  placeholderIcon?: IconName
 }
 
 export function WardrobeItemThumbnail({
@@ -48,8 +55,22 @@ export function WardrobeItemThumbnail({
   className = '',
   onOpen,
   openLabel = 'View picture full size',
+  openTestId = 'wardrobe-item-thumbnail-open',
+  placeholderIcon,
 }: WardrobeItemThumbnailProps) {
-  if (!fileId) return null
+  if (!fileId) {
+    if (!placeholderIcon) return null
+    return (
+      <span
+        className="inline-flex items-center justify-center rounded border qt-border-default qt-bg-muted shrink-0"
+        style={{ width: size, height: size }}
+        aria-hidden="true"
+        data-testid="item-thumbnail-placeholder"
+      >
+        <Icon name={placeholderIcon} className="w-5 h-5 qt-text-secondary" />
+      </span>
+    )
+  }
   const img = (
     <img
       src={wardrobeImageThumbnailUrl(fileId)}
@@ -70,7 +91,7 @@ export function WardrobeItemThumbnail({
       className="flex-shrink-0 rounded cursor-zoom-in hover:opacity-80 transition-opacity"
       title={openLabel}
       aria-label={openLabel}
-      data-testid="wardrobe-item-thumbnail-open"
+      data-testid={openTestId}
     >
       {img}
     </button>

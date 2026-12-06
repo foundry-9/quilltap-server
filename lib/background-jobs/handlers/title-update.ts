@@ -18,7 +18,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import {
   considerTitleUpdate,
   considerHelpChatTitleUpdate,
-  extractVisibleConversation,
+  extractRoomConversation,
   throwIfLostToTimeout,
 } from '@/lib/memory/cheap-llm-tasks';
 import { getCheapLLMProvider, CheapLLMConfig, resolveUncensoredCheapLLMSelection } from '@/lib/llm/cheap-llm';
@@ -29,7 +29,7 @@ import { createTitleGenerationEvent } from '@/lib/services/system-events.service
 import { estimateMessageCost } from '@/lib/services/cost-estimation.service';
 import type { TitleUpdatePayload } from '../queue-service';
 import { applyAutoTitle } from '@/lib/chat/auto-title';
-import { resolveSpeakerNames } from '@/lib/chat/speaker-names';
+import { loadSpeakerNames } from '@/lib/chat/speaker-names';
 
 /**
  * Handle a title update job
@@ -118,7 +118,7 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
   const allMessages = await repos.chats.getMessages(payload.chatId);
 
   // Extract only visible conversational messages (USER/ASSISTANT, tool artifacts stripped)
-  const chatMessages = extractVisibleConversation(allMessages);
+  const chatMessages = extractRoomConversation(allMessages);
 
   // Use last 5 messages or fewer if the chat is shorter
   const recentMessages = chatMessages.slice(-5);
@@ -131,7 +131,7 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
   const existingContext = chat.contextSummary || chat.title;
 
   // Label the transcript by speaker, never by role.
-  const speakerNames = await resolveSpeakerNames(chat);
+  const speakerNames = await loadSpeakerNames(chat);
   logger.debug('[Title Update] Considering title', {
     jobId: job.id,
     chatId: payload.chatId,

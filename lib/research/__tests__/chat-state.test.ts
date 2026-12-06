@@ -24,7 +24,7 @@ jest.mock('@/lib/repositories/factory', () => ({
   }),
 }))
 jest.mock('@/lib/chat/speaker-names', () => ({
-  resolveSpeakerNames: async () => new Map([['p-riya', 'Riya'], ['p-amy', 'Amy']]),
+  loadSpeakerNames: async () => new Map([['p-riya', 'Riya'], ['p-amy', 'Amy']]),
 }))
 jest.mock('@/lib/mount-index/reach', () => ({ resolveProjectMountPointIds: async () => [] }))
 jest.mock('@/lib/inventory/equipped-set', () => ({ loadEquippedSet: (...a: unknown[]) => mockEquippedSet(...a) }))

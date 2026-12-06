@@ -13,14 +13,16 @@
  * @module memory/extraction/context
  */
 
+import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'
 import { getRepositories } from '@/lib/repositories/factory'
-import { resolveSpeakerNames, type SpeakerNames } from '@/lib/chat/speaker-names'
+import { loadSpeakerNames, type SpeakerNames } from '@/lib/chat/speaker-names'
+import { loadOutwardCast, ROOM_VIEWER, seatViewer } from '@/lib/characters/outward'
 import { isParticipantPresent } from '@/lib/schemas/types'
 import type { Character, ChatMetadata, ConnectionProfile, MessageEvent } from '@/lib/schemas/types'
 import type { Pronouns } from '@/lib/schemas/character.types'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
-import { loadChatMessageEvents } from '@/lib/services/chat-message/turn-transcript'
+import { loadChatMessageEvents, transcriptVisibleTo, type TurnTranscript, type TurnCharacterSlice } from '@/lib/services/chat-message/turn-transcript'
 import { resolveMemorySettings, type MemorySettings } from '../settings'
 import { refreshMemoryTimeZone } from '../time/calendar-refresh'
 import type { MemoryClock } from '../time/clock'
@@ -36,11 +38,20 @@ import { createRateLimiter, type RateLimiter } from './rate-limit'
 import type { DryRunBook } from '../admission/dry-run-book'
 import { liveCursorStore, memoryCursorStore, type CursorStore } from './cursors'
 import { STATED_PARTICULARS_KEYWORD } from './parse'
+import { getChatParallelCallsSettings } from '@/lib/instance-settings'
+import { createCallGate, type CallGate } from '@/lib/utils/call-gate'
+import { warnIfParallelCallsOnLocal } from '@/lib/llm/local-parallel-calls'
 
 /** How many of a holder's recent tellings one extraction context reads. */
 const PRIOR_TELLINGS_POOL = 40
 
 /** One character the unit of work may extract for or about. */
+/** How a holder names a speaker in a transcript. */
+interface SpeakerLabel {
+  name: string
+  pronouns: Pronouns | null
+}
+
 export interface CastMember {
   characterId: string
   /** The seat in this chat, or null for a character outside it (a Carina answerer). */
@@ -62,6 +73,24 @@ export interface ExtractionContext {
   settings: MemorySettings['extraction']
   /** characterId → member: every CHARACTER seat (the user's included), plus any extra character asked for. */
   cast: ReadonlyMap<string, CastMember>
+  /**
+   * The cast as one holder knows the room: each seated member's name and
+   * pronouns as the holder's seat sees them (the outward door). Members
+   * outside the chat are as in {@link cast}. `at` is the moment of the window
+   * being read: each seat is the face it wore then, so a turn extracted after
+   * a disguise went on or came off is still told as it was heard (rule 1).
+   * Memoised per holder for the latest `at`.
+   */
+  castFor(holderId: string, at?: string | null): Promise<ReadonlyMap<string, CastMember>>
+  /**
+   * A turn transcript as one holder heard it: every other speaker's slice
+   * (and the user's line) labelled with the name and pronouns that holder's
+   * seat knew them by when the turn was spoken (`transcript.turnTimestamp`) —
+   * a disguise's to a stranger, "P (W in disguise)" to someone in on it. The
+   * holder's own slices keep their own name. A whisper the holder's seat
+   * neither sent nor received is left out (`transcriptVisibleTo`).
+   */
+  transcriptFor(holderId: string, transcript: TurnTranscript): Promise<TurnTranscript>
   /** The user-controlled character, when one is seated. */
   userCharacter: CastMember | null
   speakerNames: SpeakerNames
@@ -81,6 +110,13 @@ export interface ExtractionContext {
   orienting: OrientingContext
   route: ExtractionRoute
   rateLimit: RateLimiter
+  /**
+   * The gate every model call of this unit of work goes through: at most
+   * `chatParallelCalls.maxParallelCalls` in flight, across all its passes. A
+   * rebuild of history (`backfill`) gets a gate of one — the queue already
+   * runs several of those turns at once.
+   */
+  modelCalls: CallGate
   cursors: CursorStore
   dryRun: boolean
   /** A rebuild of history; see {@link BuildExtractionContextOptions.backfill}. */
@@ -116,6 +152,12 @@ export interface BuildExtractionContextOptions {
    * towards it.
    */
   backfill?: boolean
+  /**
+   * The gate to make this unit of work's model calls through, when the caller
+   * already holds one (a summary fold shares its gate with the title call).
+   * Defaults to one built from `chatParallelCalls`.
+   */
+  modelCalls?: CallGate
 }
 
 export class ExtractionContextError extends Error {
@@ -218,12 +260,15 @@ export async function buildExtractionContext(
     throw new ExtractionContextError('no-connection-profile', `No connection profile for extraction on chat ${chatId}`)
   }
 
-  const [chatSettings, availableProfiles, settings, timeZone] = await Promise.all([
+  const [chatSettings, availableProfiles, settings, timeZone, parallelCalls] = await Promise.all([
     repos.chatSettings.findByUserId(userId),
     repos.connections.findByUserId(userId),
     resolveMemorySettings(userId),
     refreshMemoryTimeZone(),
+    opts.modelCalls ? null : getChatParallelCallsSettings(),
   ])
+  const modelCalls = opts.modelCalls
+    ?? createCallGate(opts.backfill ? 1 : parallelCalls?.maxParallelCalls ?? 1)
 
   // The cast: every CHARACTER seat, hydrated once.
   const cast = new Map<string, CastMember>()
@@ -259,13 +304,111 @@ export async function buildExtractionContext(
   const userCharacter = userSeat?.characterId ? cast.get(userSeat.characterId) ?? null : null
 
   const projectId = chat.projectId ?? null
-  const [projectDescription, speakerNames] = await Promise.all([
+  const [projectDescription, ledger] = await Promise.all([
     loadProjectDescription(projectId, chatId),
-    resolveSpeakerNames(chat),
+    loadDisguiseLedger(chat.id),
   ])
+  const speakerNames = await loadSpeakerNames(chat, { ledger })
 
   const route = resolveExtractionRoute({ chat, connectionProfile, chatSettings, availableProfiles })
+  // A gate this context built from the setting: say so if it sends several
+  // calls at once to a local model (#435). Never clamped — a multi-slot
+  // server can use them. A caller's own gate is that caller's to warn about.
+  if (!opts.modelCalls) {
+    warnIfParallelCallsOnLocal(route.cheapLLM, modelCalls.limit, 'memory extraction', { chatId })
+  }
   const dryRun = opts.dryRun === true
+
+  // Each holder's view of the room, from the characters already hydrated.
+  const hydrated = new Map([...cast.values()].map(m => [m.characterId, m.character]))
+  interface HolderView {
+    cast: ReadonlyMap<string, CastMember>
+    labels: ReadonlyMap<string, SpeakerLabel>
+  }
+  const buildHolderView = async (holderId: string, at: string | null): Promise<HolderView> => {
+    const holderSeat = cast.get(holderId)?.participantId ?? null
+    const outwardCast = await loadOutwardCast(chat, holderSeat ? seatViewer(holderSeat) : ROOM_VIEWER, {
+      ledger,
+      characters: hydrated,
+      charactersOnly: true,
+      at,
+    })
+    const next = new Map<string, CastMember>()
+    const labels = new Map<string, SpeakerLabel>()
+    for (const [id, m] of cast) {
+      const seat = m.participantId ? outwardCast.seat(m.participantId) : null
+      // How the holder names whoever speaks from this seat: the face they
+      // see, and the wearer too when they are in on it.
+      if (seat && id !== holderId) {
+        const placed = seat.outward.knownCharacterId === id
+        labels.set(id, {
+          name: placed && seat.knownWearing ? `${seat.outward.name} (${m.character.name} in disguise)` : seat.outward.name,
+          pronouns: seat.outward.pronouns,
+        })
+      }
+      // A seat the holder cannot place is not this character to them; it
+      // keeps no entry under the real character's id (a memory about the
+      // disguise is stored by its name, never the wearer's id).
+      if (seat && seat.outward.knownCharacterId !== id) continue
+      // Someone in on another's disguise knows both: "P (W in disguise)".
+      const disguisedToHolder = seat?.knownWearing && id !== holderId
+      const name = seat
+        ? (disguisedToHolder ? `${seat.outward.name} (${m.character.name} in disguise)` : seat.outward.name)
+        : m.name
+      next.set(id, seat ? { ...m, name, pronouns: seat.outward.pronouns } : m)
+    }
+    logger.debug('[Extraction] Built the holder\'s view of the cast', {
+      chatId: chat.id,
+      holderId,
+      viewer: outwardCast.viewer.kind,
+      at,
+      members: next.size,
+    })
+    return { cast: next, labels }
+  }
+  // One view per holder, for the moment last asked about: a unit of work reads
+  // its windows one at a time, and every call for a window shares its moment.
+  const holderViews = new Map<string, { at: string | null; view: Promise<HolderView> }>()
+  const viewFor = (holderId: string, at?: string | null): Promise<HolderView> => {
+    // A chat nobody has worn a disguise in looks the same at every moment.
+    const when = ledger.isEmpty ? null : at ?? null
+    const held = holderViews.get(holderId)
+    if (held && held.at === when) return held.view
+    const view = buildHolderView(holderId, when)
+    holderViews.set(holderId, { at: when, view })
+    return view
+  }
+  const castFor = async (holderId: string, at?: string | null): Promise<ReadonlyMap<string, CastMember>> =>
+    (await viewFor(holderId, at)).cast
+
+  const transcriptFor = async (holderId: string, whole: TurnTranscript): Promise<TurnTranscript> => {
+    // A whisper the holder neither sent nor received is not theirs to remember.
+    const holderSeat = cast.get(holderId)?.participantId ?? null
+    const transcript = transcriptVisibleTo(whole, holderSeat)
+    if (transcript !== whole) {
+      logger.debug('[Extraction] Left whispers out of a holder\'s transcript', {
+        chatId: chat.id,
+        holderId,
+        holderSeat,
+        slicesBefore: whole.characterSlices.length + (whole.priorSlices?.length ?? 0),
+        slicesAfter: transcript.characterSlices.length + (transcript.priorSlices?.length ?? 0),
+        openerKept: transcript.userMessage !== null || whole.userMessage === null,
+      })
+    }
+    const { labels } = await viewFor(holderId, transcript.turnTimestamp)
+    if (labels.size === 0) return transcript
+    const relabel = (slice: TurnCharacterSlice): TurnCharacterSlice => {
+      const label = labels.get(slice.characterId)
+      return label ? { ...slice, characterName: label.name, characterPronouns: label.pronouns } : slice
+    }
+    const userLabel = transcript.userCharacterId ? labels.get(transcript.userCharacterId) : undefined
+    return {
+      ...transcript,
+      characterSlices: transcript.characterSlices.map(relabel),
+      ...(transcript.priorSlices ? { priorSlices: transcript.priorSlices.map(relabel) } : {}),
+      ...(userLabel ? { userCharacterName: userLabel.name, userCharacterPronouns: userLabel.pronouns } : {}),
+    }
+  }
 
   const selfCanon = new Map<string, Promise<string>>()
   const tellings = new Map<string, Promise<string[]>>()
@@ -278,6 +421,8 @@ export async function buildExtractionContext(
     clock: { timeZone, nowMs: Date.now(), timelineMode: chat.timelineMode ?? 'realtime' },
     settings: settings.extraction,
     cast,
+    castFor,
+    transcriptFor,
     userCharacter,
     speakerNames,
     canonForSelf(holderId) {
@@ -292,7 +437,15 @@ export async function buildExtractionContext(
           description: c?.description ?? null,
           identity: c?.identity ?? null,
           mountPointId: c?.characterDocumentMountPointId ?? null,
-        }).then(renderSelfCanonBlock)
+        }).then(renderSelfCanonBlock).then(text => {
+          // The wearer's own lines carry a disguise's name: say so.
+          const seatId = cast.get(holderId)?.participantId
+          const worn = seatId ? ledger.wearingsOf(seatId).map(w => w.snapshot.name) : []
+          if (worn.length === 0) return text
+          const who = c?.name ?? cast.get(holderId)?.name ?? 'You'
+          const line = `In this conversation ${who} appeared to the others as ${[...new Set(worn)].join(', then as ')}.`
+          return text ? `${text}\n\n${line}` : line
+        })
         selfCanon.set(holderId, block)
       }
       return block
@@ -350,6 +503,7 @@ export async function buildExtractionContext(
     rateLimit: createRateLimiter(
       opts.backfill ? { ...settings.extraction.limits, enabled: false } : settings.extraction.limits,
     ),
+    modelCalls,
     cursors: opts.cursors ?? (dryRun ? memoryCursorStore(chatId) : liveCursorStore(chatId)),
     dryRun,
     backfill: opts.backfill === true,
@@ -374,6 +528,7 @@ export async function buildExtractionContext(
     timeZone,
     otherPass: settings.extraction.mode.otherPass,
     rateLimited: settings.extraction.limits.enabled,
+    modelCallsAtOnce: modelCalls.limit,
   })
   return ctx
 }

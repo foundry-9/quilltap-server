@@ -30,7 +30,6 @@ jest.mock('@/lib/mount-index/mount-chunk-cache', () => ({
   invalidateMountPoint: (...args: unknown[]) => mockInvalidateMountPoint(...args),
   invalidateAll: jest.fn(),
   getChunksForMountPoints: jest.fn(),
-  getStats: jest.fn(),
 }));
 
 jest.mock('@/lib/doc-edit', () => {
@@ -164,6 +163,8 @@ beforeEach(async () => {
   await links.findByMountPointId('seed');
 
   jest.mocked(getRepositories).mockReturnValue({
+    // The writers' guard reads the store before every change (#424).
+    docMountPoints: { findById: jest.fn(async (id: string) => ({ id, name: 'Store', mountType: 'database', basePath: '', enabled: true, conversionStatus: 'idle' })) },
     docMountFileLinks: links,
     docMountBlobs: blobs,
     docMountDocuments: documents,
@@ -239,6 +240,29 @@ describe('removeLinkTx — the one way a link leaves', () => {
     expect(await links.deleteWithGC(link.id)).toEqual({ fileId: link.fileId, fileGC: true });
 
     expect(count('doc_mount_chunks')).toBe(0);
+    expect(mockInvalidateMountPoint).toHaveBeenCalledWith(MP_A);
+  });
+
+  it('the repository\'s own delete(id) is the same door, not a bare row delete', async () => {
+    const a = await writeDoc(MP_A, 'a.md', SHARED);
+    const b = await writeDoc(MP_B, 'b.md', SHARED);
+    await links.bindLinkGroup(a.id, b.id);
+    const solo = await writeDoc(MP_A, 'solo.md', '# Mine alone');
+    addChunk(a.id, MP_A);
+    addChunk(solo.id, MP_A);
+    mockInvalidateMountPoint.mockClear();
+
+    expect(await links.delete(a.id)).toBe(true);
+    expect(await links.delete(solo.id)).toBe(true);
+    expect(await links.delete('no-such-link')).toBe(false);
+
+    // Chunks went with their links, the group of one was dissolved, and
+    // content no link holds any more was collected.
+    expect(count('doc_mount_chunks')).toBe(0);
+    expect(groupOf(b.id)).toBeNull();
+    expect(count('doc_mount_files WHERE id = ?', solo.fileId)).toBe(0);
+    expect(count('doc_mount_documents WHERE fileId = ?', solo.fileId)).toBe(0);
+    expect(contentOf(b.id)).toBe(SHARED);
     expect(mockInvalidateMountPoint).toHaveBeenCalledWith(MP_A);
   });
 });

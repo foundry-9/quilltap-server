@@ -158,8 +158,6 @@ export async function runDailyDbOptimize(now: Date = new Date()): Promise<void> 
   const {
     isSQLiteBackend,
     getSQLiteDatabase,
-    getSQLitePath,
-    getLlmLogsDbPath,
     openLlmLogsDbIfPresent,
     openMountIndexDbIfPresent,
   } = await import('@/migrations/lib/database-utils');
@@ -168,7 +166,11 @@ export async function runDailyDbOptimize(now: Date = new Date()): Promise<void> 
     createLLMLogsPhysicalBackup,
     createMountIndexPhysicalBackup,
   } = await import('@/lib/database/backends/sqlite/physical-backup');
-  const { getMountIndexDatabasePath } = await import('@/lib/paths');
+  const {
+    getSQLiteDatabasePath,
+    getLLMLogsDatabasePath,
+    getMountIndexDatabasePath,
+  } = await import('@/lib/paths');
 
   if (!isSQLiteBackend()) {
     moduleLogger.debug('Not a SQLite backend; nothing to optimize');
@@ -184,7 +186,7 @@ export async function runDailyDbOptimize(now: Date = new Date()): Promise<void> 
       open: () => getSQLiteDatabase(),
       owned: false,
       backup: createPhysicalBackup,
-      dbPath: getSQLitePath,
+      dbPath: getSQLiteDatabasePath,
     },
     {
       key: 'llm-logs',
@@ -192,7 +194,7 @@ export async function runDailyDbOptimize(now: Date = new Date()): Promise<void> 
       open: () => openLlmLogsDbIfPresent(),
       owned: true,
       backup: createLLMLogsPhysicalBackup,
-      dbPath: getLlmLogsDbPath,
+      dbPath: getLLMLogsDatabasePath,
     },
     {
       key: 'mount-points',

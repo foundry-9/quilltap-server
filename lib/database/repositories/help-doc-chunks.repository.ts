@@ -56,25 +56,6 @@ export class HelpDocChunksRepository extends AbstractBaseRepository<HelpDocChunk
   }
 
   // ============================================================================
-  // Abstract method implementations
-  // ============================================================================
-
-  async create(
-    data: Omit<HelpDocChunk, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: import('./base.repository').CreateOptions
-  ): Promise<HelpDocChunk> {
-    return this._create(data, options);
-  }
-
-  async update(id: string, data: Partial<HelpDocChunk>): Promise<HelpDocChunk | null> {
-    return this._update(id, data);
-  }
-
-  async delete(id: string): Promise<boolean> {
-    return this._delete(id);
-  }
-
-  // ============================================================================
   // Custom query methods
   // ============================================================================
 
@@ -214,35 +195,4 @@ export class HelpDocChunksRepository extends AbstractBaseRepository<HelpDocChunk
       0
     );
   }
-
-  /**
-   * Remove chunks whose owning document no longer exists.
-   *
-   * Foreign-key cascade covers this on SQLite when `PRAGMA foreign_keys` is
-   * on, but the sync path prunes docs through the repository layer and this
-   * gives the sweep something to call regardless.
-   *
-   * @param liveDocIds IDs of the help docs that still exist
-   * @returns the number of orphaned chunks removed
-   */
-  async deleteOrphaned(liveDocIds: ReadonlySet<string>): Promise<number> {
-    return this.safeQuery(
-      async () => {
-        const all = await this._findAll();
-        let removed = 0;
-        for (const chunk of all) {
-          if (!liveDocIds.has(chunk.docId)) {
-            await this._delete(chunk.id);
-            removed++;
-          }
-        }
-        return removed;
-      },
-      'Error deleting orphaned help doc chunks',
-      {},
-      0
-    );
-  }
 }
-
-export default HelpDocChunksRepository;

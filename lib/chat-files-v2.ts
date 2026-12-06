@@ -151,7 +151,7 @@ export async function uploadChatFile(
   // bytes we hash here are the bytes that land on disk. That makes one hash
   // serve both jobs — dedup against other uploads, *and* the join to
   // `doc_mount_files.sha256` that carries a description into the search index
-  // and lets describe_image/attach_image resolve a mount link back to its
+  // and lets describe_image/show_image resolve a mount link back to its
   // FileEntry.
   //
   // The residual: sharp's WebP encoding has to be deterministic for dedup to
@@ -379,6 +379,7 @@ async function uploadFileToProject(
     storedMimeType,
     sizeBytes: storedSize,
     sha256: storedSha256,
+    linkId: mountLinkId,
   } = await writeLibraryFileBytes({
     filename,
     content: buffer,
@@ -427,6 +428,7 @@ async function uploadFileToProject(
     projectId: fileProjectId,
     folderPath: fileFolderPath,
     storageKey,
+    mountLinkId,
   }, { id: fileId });
 
   // Fire-and-forget vision-describe for image uploads. The describe call

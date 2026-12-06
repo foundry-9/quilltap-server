@@ -100,13 +100,15 @@ export async function handleCapabilitiesReportGenerate(req: NextRequest, context
       // off — so it is what comes back as `reportId`. Minting a separate UUID
       // (as this used to) handed the dialog an id nothing could resolve, and
       // the Download link on a freshly generated report 404'd.
-      persist: async ({ filename, storageKey, size, content }) => {
+      persist: async ({ filename, storageKey, mountLinkId, size, content }) => {
         const fileEntry = await repos.files.create({
           userId: user.id,
           originalFilename: filename,
           mimeType: 'text/markdown',
           size,
           storageKey,
+          // Deleting the report removes exactly this link (#401).
+          mountLinkId,
           category: 'DOCUMENT',
           sha256: createHash('sha256').update(content, 'utf-8').digest('hex'),
           folderPath: REPORTS_FOLDER,

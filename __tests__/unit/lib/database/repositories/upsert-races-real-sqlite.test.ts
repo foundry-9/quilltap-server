@@ -34,7 +34,7 @@ jest.mock('@/lib/database/manager', () => {
       for (const sql of generateDDL(name, schema)) mockDb.exec(sql);
     }),
     registerBlobColumns: jest.fn(),
-    rawQuery: jest.fn(),
+    rawQuery: jest.fn(async (sql: string, params: unknown[] = []) => mockDb.prepare(sql).all(...params)),
     getDatabaseAsync: jest.fn(async () => {
       if (failReads) throw new Error('database is locked');
       return {
@@ -77,7 +77,10 @@ describe('embedding_status upserts (#207)', () => {
     ]);
 
     expect(rowCount('embedding_status')).toBe(1);
-    expect((await repo.findByEntity('MEMORY', ENTITY, PROFILE))?.status).toBe('FAILED');
+    const row = mockDb
+      .prepare('SELECT status FROM embedding_status WHERE entityType = ? AND entityId = ? AND profileId = ?')
+      .get('MEMORY', ENTITY, PROFILE) as { status: string } | undefined;
+    expect(row?.status).toBe('FAILED');
   });
 
   it('a lost race on the unique constraint resolves to the winning row', async () => {
@@ -104,6 +107,23 @@ describe('embedding_status upserts (#207)', () => {
 
     failReads = false;
     expect(rowCount('embedding_status')).toBe(1);
+  });
+});
+
+describe('embedding_status stats', () => {
+  it('counts a profile\'s rows by status in SQL', async () => {
+    const repo = new EmbeddingStatusRepository();
+    const OTHER_PROFILE = '44444444-4444-4444-8444-444444444444';
+    const entity = (n: number) => `22222222-2222-4222-8222-${String(n).padStart(12, '0')}`;
+    await repo.markAsEmbedded('MEMORY', entity(1), PROFILE, USER);
+    await repo.markAsEmbedded('MEMORY', entity(2), PROFILE, USER);
+    await repo.markAsFailed('MEMORY', entity(3), PROFILE, 'boom', USER);
+    await repo.markAsEmbedded('MEMORY', entity(4), OTHER_PROFILE, USER);
+    await repo.markAllPendingByProfileId(OTHER_PROFILE);
+
+    expect(await repo.getStatsByProfileId(PROFILE)).toEqual({ total: 3, pending: 0, embedded: 2, failed: 1 });
+    expect(await repo.getStatsByProfileId(OTHER_PROFILE)).toEqual({ total: 1, pending: 1, embedded: 0, failed: 0 });
+    expect(await repo.getStatsByProfileId('55555555-5555-4555-8555-555555555555')).toEqual({ total: 0, pending: 0, embedded: 0, failed: 0 });
   });
 });
 

@@ -30,6 +30,9 @@ export const OPERATOR_FACING_WHISPER_KINDS: ReadonlyMap<SystemSender, ReadonlySe
     // on behalf of other subsystems — an error the operator cannot see is an
     // error they cannot act on.
     ['prospero', new Set(['tool-run', 'custom-tool-error', 'carina-error'])],
+    // The Host's private word to a disguise's wearer and to those let in on it:
+    // the true record of a change of face, which the operator made.
+    ['host', new Set(['disguise-note'])],
   ])
 
 /** Whether this Staff whisper is operator machinery rather than scene content. */
@@ -41,7 +44,9 @@ function isOperatorFacingStaffWhisper(
   if (!kinds) return false
   // A legacy row with no stored kind keeps the old sender-level behaviour
   // rather than vanishing from a view the operator is used to.
-  if (!msg.systemKind) return true
+  // The Host's whispers are mostly scene content; only the kinds named are
+  // operator machinery, so its legacy rows stay behind the toggle.
+  if (!msg.systemKind) return msg.systemSender !== 'host'
   return kinds.has(msg.systemKind)
 }
 

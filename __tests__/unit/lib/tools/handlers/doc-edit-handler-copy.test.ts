@@ -474,6 +474,57 @@ describe('doc_copy_file handler', () => {
       expect(mockWriteFileWithMtimeCheck).not.toHaveBeenCalled();
     });
 
+    it('refuses a destination path that an uploaded blob holds', async () => {
+      // A blob is not a document, so a document-only probe calls its path free;
+      // the store's link row is what says the path is taken.
+      const source = fsResolved({ mountPointId: 'mp-source', relativePath: 'notes.md' });
+      const dest = {
+        absolutePath: '',
+        scope: 'document_store' as const,
+        mountPointId: 'mp-dest',
+        mountPointName: 'Archive',
+        mountType: 'database' as const,
+        relativePath: 'notes.md',
+      };
+
+      mockResolveDocEditPath
+        .mockResolvedValueOnce(source)
+        .mockResolvedValueOnce(dest)
+        .mockResolvedValueOnce(dest);
+      mockStat.mockImplementation((p: string) => {
+        if (p === source.absolutePath) {
+          return Promise.resolve({ isDirectory: () => false, isFile: () => true });
+        }
+        return Promise.reject(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
+      });
+      mockReadFileWithMtime.mockResolvedValue({ content: 'text', mtime: 1, size: 4 });
+      mockWriteFileWithMtimeCheck.mockResolvedValue({ mtime: 2 });
+      const links = jest.requireMock('@/lib/database/repositories').getRepositories().docMountFileLinks;
+      links.findByMountPointAndPath.mockImplementation(async (mountPointId: string, relativePath: string) =>
+        mountPointId === 'mp-dest' && relativePath === 'notes.md'
+          ? { id: 'link-blob', fileId: 'file-blob', relativePath: 'notes.md', fileType: 'blob' }
+          : null);
+
+      try {
+        const result = await executeDocEditTool(
+          'doc_copy_file',
+          {
+            source_mount_point: 'mp-source',
+            source_path: 'notes.md',
+            dest_mount_point: 'mp-dest',
+            dest_path: 'notes.md',
+          },
+          context,
+        );
+
+        expect(result.success).toBe(false);
+        expect(result.error).toMatch(/already exists/i);
+        expect(mockWriteFileWithMtimeCheck).not.toHaveBeenCalled();
+      } finally {
+        links.findByMountPointAndPath.mockResolvedValue(null);
+      }
+    });
+
     it('refuses when source file does not exist', async () => {
       const source = fsResolved({ mountPointId: 'mp-source', relativePath: 'missing.md' });
       const dest = fsResolved({ mountPointId: 'mp-dest', relativePath: 'missing.md' });

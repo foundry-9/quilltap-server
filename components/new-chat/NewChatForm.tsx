@@ -8,6 +8,7 @@ import { TimestampConfigCard } from '@/components/settings/chat-settings/compone
 import { OutfitSelector } from '@/components/wardrobe'
 import MarkdownLexicalEditor from '@/components/markdown-editor/MarkdownLexicalEditor'
 import type { OutfitSelection } from '@/components/wardrobe'
+import { DisguiseSelector, type DisguiseSelection } from '@/components/disguises/disguise-selector'
 import { useUserCharacterDisplayName } from '@/hooks/usePersonaDisplayName'
 import type { TimestampConfig } from '@/lib/schemas/types'
 import { CONCIERGE_STATES, type ConciergeState } from '@/lib/services/dangerous-content/chat-override'
@@ -77,6 +78,8 @@ export function NewChatForm({ showSingleCharacterControls = false }: NewChatForm
     continuationFromChatId,
     previousOutfitSummary,
     outfitModes,
+    disguiseModes,
+    previousDisguises,
     autonomousSettingsHint,
     refetchScenarioTiers,
     conciergeOnDuty,
@@ -367,6 +370,22 @@ export function NewChatForm({ showSingleCharacterControls = false }: NewChatForm
           return next
         }
         return { ...prev, outfitSelections: selections }
+      })
+    },
+    [setOverrides]
+  )
+
+  // "Arrives as": only the rows the operator changed, as with the outfits.
+  const handleDisguiseSelectionsChange = useCallback(
+    (selections: DisguiseSelection[]) => {
+      setOverrides((prev) => {
+        if (selections.length === 0) {
+          if (!prev.disguiseSelections) return prev
+          const next = { ...prev }
+          delete next.disguiseSelections
+          return next
+        }
+        return { ...prev, disguiseSelections: selections }
       })
     },
     [setOverrides]
@@ -752,6 +771,17 @@ export function NewChatForm({ showSingleCharacterControls = false }: NewChatForm
             sourceChatId={continuationFromChatId}
             previousOutfitSummary={previousOutfitSummary}
             defaultModes={outfitModes}
+            projectId={selectedProjectId}
+          />
+        )}
+
+        {outfitCharacters.length > 0 && (
+          <DisguiseSelector
+            characters={outfitCharacters}
+            onSelectionsChange={handleDisguiseSelectionsChange}
+            defaultModes={disguiseModes}
+            previousDisguises={previousDisguises}
+            disabled={creating}
             projectId={selectedProjectId}
           />
         )}

@@ -18,6 +18,7 @@
 
 import { createContext, useCallback, useContext, useMemo, useState, type Context, type ReactNode } from 'react'
 import type { ItemKind } from '@/lib/folder-browser/item-kind'
+import { GENERAL_CONTAINER, type WardrobeContainer } from '@/lib/wardrobe/wardrobe-container'
 
 /**
  * What `open()` may pass the Wardrobe dialog, so it can preselect a character
@@ -54,11 +55,38 @@ export interface AtlasDialogContext {
   groupId?: string
 }
 
+/** What `open()` may pass the Disguises dialog. */
+export interface DisguisesDialogContext {
+  /** Browse this character's own shelf. */
+  characterId?: string
+  /** The chat it was opened from (its project, when it has one, is browsed). */
+  chatId?: string
+  /** Browse this project's shelf. */
+  projectId?: string
+  /** Browse this group's shelf. */
+  groupId?: string
+}
+
+/**
+ * The tier an Atlas or Disguises opener names: a character, a group, a
+ * project — and with nothing named (or a chat outside any project), Quilltap
+ * General. Pure.
+ */
+export function itemContainerForContext(
+  ctx: Pick<AtlasDialogContext | DisguisesDialogContext, 'characterId' | 'groupId' | 'projectId'> | null | undefined,
+): WardrobeContainer {
+  if (ctx?.characterId) return { scope: 'character', id: ctx.characterId }
+  if (ctx?.groupId) return { scope: 'group', id: ctx.groupId }
+  if (ctx?.projectId) return { scope: 'project', id: ctx.projectId }
+  return GENERAL_CONTAINER
+}
+
 /** Each kind's `open()` context. */
 export interface ItemDialogContexts {
   wardrobe: WardrobeDialogContext
   inventory: InventoryDialogContext
   atlas: AtlasDialogContext
+  disguises: DisguisesDialogContext
 }
 
 export interface ItemDialogContextValue<C> {
@@ -74,6 +102,7 @@ const CONTEXTS: { [K in ItemKind]: ItemDialogCtx<K> } = {
   wardrobe: createContext<ItemDialogContextValue<WardrobeDialogContext> | null>(null),
   inventory: createContext<ItemDialogContextValue<InventoryDialogContext> | null>(null),
   atlas: createContext<ItemDialogContextValue<AtlasDialogContext> | null>(null),
+  disguises: createContext<ItemDialogContextValue<DisguisesDialogContext> | null>(null),
 }
 
 /** The names the hooks' misuse errors use. */
@@ -81,6 +110,7 @@ const NAMES: Record<ItemKind, { hook: string; provider: string }> = {
   wardrobe: { hook: 'useWardrobeDialog', provider: 'WardrobeDialogProvider' },
   inventory: { hook: 'useInventoryDialog', provider: 'InventoryDialogProvider' },
   atlas: { hook: 'useAtlasDialog', provider: 'AtlasDialogProvider' },
+  disguises: { hook: 'useDisguisesDialog', provider: 'DisguisesDialogProvider' },
 }
 
 export function ItemDialogProvider<K extends ItemKind>({ kind, children }: { kind: K; children: ReactNode }) {

@@ -14,6 +14,8 @@ export interface ConnectionProfileInfo {
   allowToolUse: boolean
   /** Whether the profile may offer the `search_web` tool. */
   allowWebSearch: boolean
+  /** Whether the profile asks for the provider's own web search. */
+  useNativeWebSearch?: boolean
 }
 
 function mapProfiles(rows: Array<Record<string, unknown>>): ConnectionProfileInfo[] {
@@ -25,6 +27,7 @@ function mapProfiles(rows: Array<Record<string, unknown>>): ConnectionProfileInf
     isDefault: p.isDefault === true,
     allowToolUse: p.allowToolUse !== false,
     allowWebSearch: p.allowWebSearch === true,
+    useNativeWebSearch: p.useNativeWebSearch === true,
   }))
 }
 
@@ -32,6 +35,10 @@ function mapProfiles(rows: Array<Record<string, unknown>>): ConnectionProfileInf
 function mapProfilesByChatUse(rows: Array<Record<string, unknown>>): ConnectionProfileInfo[] {
   return mapProfiles(orderProfilesByChatUse(rows))
 }
+
+const onlyWithTools = (profiles: ConnectionProfileInfo[]) => profiles.filter((p) => p.allowToolUse)
+const mapToolProfiles = (rows: Array<Record<string, unknown>>) => onlyWithTools(mapProfiles(rows))
+const mapToolProfilesByChatUse = (rows: Array<Record<string, unknown>>) => onlyWithTools(mapProfilesByChatUse(rows))
 
 const EMPTY_PROFILES: ConnectionProfileInfo[] = []
 
@@ -49,11 +56,21 @@ export function useConnectionProfiles(options: {
    * own order from Settings.
    */
   order?: 'settings' | 'chat-use'
+  /**
+   * Only the profiles with tool use switched on — for the agents that work
+   * only through their tools (Brahma, Calliope), which the server refuses to
+   * run on any other.
+   */
+  toolsOnly?: boolean
 } = {}) {
+  const byChatUse = options.order === 'chat-use'
+  const select = options.toolsOnly
+    ? (byChatUse ? mapToolProfilesByChatUse : mapToolProfiles)
+    : (byChatUse ? mapProfilesByChatUse : mapProfiles)
   const { data: profiles = EMPTY_PROFILES, isLoading: loading } = useConnectionProfilesQuery<
     Record<string, unknown>,
     ConnectionProfileInfo[]
-  >({ select: options.order === 'chat-use' ? mapProfilesByChatUse : mapProfiles, staleTime: Infinity })
+  >({ select, staleTime: Infinity })
 
   return {
     profiles,

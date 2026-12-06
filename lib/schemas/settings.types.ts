@@ -358,6 +358,79 @@ export const DataRetentionSettingsSchema = z.object({
 export type DataRetentionSettings = z.infer<typeof DataRetentionSettingsSchema>;
 
 // ============================================================================
+// CHARACTER GENERATION (parallel model calls)
+// ============================================================================
+
+/**
+ * How many model calls the character generators make at once. The AI Wizard,
+ * Refine from Memories and Instructions (the Character Optimizer) and Summon
+ * From Lore (the AI import) each make a run of calls that do not read one
+ * another's answers; this caps how many of them are in flight together. 1 runs them one
+ * after another, as before 4.16.
+ *
+ * Stored instance-wide in `instance_settings['characterGeneration']`.
+ * Accessors: `getCharacterGenerationSettings` /
+ * `setCharacterGenerationSettings` in `lib/instance-settings`.
+ */
+export const CharacterGenerationSettingsSchema = z.object({
+  maxParallelCalls: z.number().int().min(1).max(16).default(4),
+});
+
+export type CharacterGenerationSettings = z.infer<typeof CharacterGenerationSettingsSchema>;
+
+// ============================================================================
+// CHAT PARALLEL CALLS (calls made at once during a chat)
+// ============================================================================
+
+/**
+ * How many calls a chat makes at once where the calls do not read one
+ * another's answers: the read-only tool calls of one model response (the
+ * Salon, an autonomous room, the consoles and every one-shot tool loop), the
+ * model calls of per-turn memory extraction, and the memory passes and title
+ * that follow a context-summary fold. Characters still take turns; this never
+ * runs two replies together. 1 makes every call one after another, as before
+ * this setting existed (4.16).
+ *
+ * Separate from `characterGeneration.maxParallelCalls`, which paces one long
+ * batch the operator is waiting on; this one paces work inside a live chat.
+ *
+ * Stored instance-wide in `instance_settings['chatParallelCalls']`.
+ * Accessors: `getChatParallelCallsSettings` / `setChatParallelCallsSettings`
+ * in `lib/instance-settings`.
+ */
+export const ChatParallelCallsSettingsSchema = z.object({
+  maxParallelCalls: z.number().int().min(1).max(16).default(4),
+});
+
+export type ChatParallelCallsSettings = z.infer<typeof ChatParallelCallsSettingsSchema>;
+
+// ============================================================================
+// WEB SEARCH (which search provider the `search_web` tool runs on)
+// ============================================================================
+
+/**
+ * A search provider plugin's `metadata.providerName` (`SERPER`, `BRAVE`, …) —
+ * the same name its API keys are stored under. Used by the instance-wide
+ * choice below, a project's `webSearchProviderName` and a chat's.
+ */
+export const WebSearchProviderNameSchema = z.string().trim().min(1).max(100);
+
+/**
+ * The instance-wide choice of search provider for the `search_web` tool,
+ * stored in `instance_settings['webSearch']` (no migration). null/undefined =
+ * automatic: the first registered provider that can run. A project's and a
+ * chat's `webSearchProviderName` override it, the narrower winning; a choice
+ * that cannot run, or whose search fails, falls through to the next. Resolved
+ * only by `resolveSearchProvider` (`lib/tools/handlers/web-search-handler.ts`).
+ * Covers the `search_web` tool only, never a profile's native web search.
+ */
+export const WebSearchSettingsSchema = z.object({
+  providerName: WebSearchProviderNameSchema.nullable().optional(),
+});
+
+export type WebSearchSettings = z.infer<typeof WebSearchSettingsSchema>;
+
+// ============================================================================
 // BRAHMA CONSOLE (agentic tool-use loop budget)
 // ============================================================================
 

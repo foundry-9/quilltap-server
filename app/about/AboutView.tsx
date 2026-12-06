@@ -143,7 +143,7 @@ export function AboutView() {
           </li>
           <li className="flex items-start gap-2">
             <span className="qt-text-brand mt-1">&#8226;</span>
-            <span><strong>Aurora &ndash; Characters</strong> &ndash; one self-saving page per character, a kind for each (roleplay or assistant) that Agent Mode and the prompt generators follow, detailed profiles with pronouns, aliases, birthdays, personalities, subprompts and public or private progressions, a four-tier wardrobe with folders, pictures and a wear ledger, multi-character turn management, and archiving into an encrypted bundle you can rehydrate later</span>
+            <span><strong>Aurora &ndash; Characters</strong> &ndash; one self-saving page per character, a kind for each (roleplay or assistant) that Agent Mode and the prompt generators follow, detailed profiles with pronouns, aliases, birthdays, personalities, subprompts and public or private progressions, a four-tier wardrobe with folders, pictures and a wear ledger, disguises a character may wear into a chat while the room is none the wiser, multi-character turn management, and archiving into an encrypted bundle you can rehydrate later</span>
           </li>
           <li className="flex items-start gap-2">
             <span className="qt-text-brand mt-1">&#8226;</span>
@@ -179,7 +179,7 @@ export function AboutView() {
           </li>
           <li className="flex items-start gap-2">
             <span className="qt-text-brand mt-1">&#8226;</span>
-            <span><strong>The Scriptorium &ndash; Document Stores</strong> &ndash; mountable external knowledge sources that characters can read, search, and (in Document Mode) write back to, browsed with one folder browser shared with the Wardrobe and the Inventory and read-only viewers for pictures, PDFs and Word files</span>
+            <span><strong>The Scriptorium &ndash; Document Stores</strong> &ndash; mountable external knowledge sources that characters can read, search, and (in Document Mode) write back to, browsed with one folder browser shared with the Wardrobe and the Inventory and read-only viewers for pictures, PDFs and Word files, plus a Search &amp; Replace that rewrites a name across the whole estate &mdash; chats, memories, characters and documents &mdash; after showing you every place it would touch</span>
           </li>
           <li className="flex items-start gap-2">
             <span className="qt-text-brand mt-1">&#8226;</span>
@@ -219,11 +219,11 @@ export function AboutView() {
           </li>
           <li className="flex items-start gap-2">
             <span className="qt-text-brand mt-1">&#8226;</span>
-            <span><strong>Multi-provider support</strong> &ndash; Anthropic, OpenAI, Google Gemini, Grok, DeepSeek, Z.AI, NanoGPT, Ollama, OpenRouter, and OpenAI-compatible APIs, each profile able to name an understudy to take the call when its provider falls over</span>
+            <span><strong>Multi-provider support</strong> &ndash; Anthropic, OpenAI, Google Gemini, Grok, DeepSeek, Z.AI, NanoGPT, Ollama, llama.cpp, OpenRouter, and OpenAI-compatible APIs, each profile able to name an understudy to take the call when its provider falls over</span>
           </li>
           <li className="flex items-start gap-2">
             <span className="qt-text-brand mt-1">&#8226;</span>
-            <span><strong>LLM tools</strong> &ndash; web search, image generation, file management, agent mode, MCP connector, custom tool plugins</span>
+            <span><strong>LLM tools</strong> &ndash; web search by the provider&apos;s own hand or through the Serper and Brave plugins (chosen for the house, a project or a single chat), independent calls made in parallel, image generation, file management, agent mode, MCP connector, custom tool plugins</span>
           </li>
           <li className="flex items-start gap-2">
             <span className="qt-text-brand mt-1">&#8226;</span>

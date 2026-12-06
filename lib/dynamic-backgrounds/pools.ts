@@ -103,7 +103,7 @@ async function loadHomeCandidates(repos: Repos): Promise<FileEntry[]> {
 async function loadProjectCandidates(projectId: string, userId: string, repos: Repos): Promise<FileEntry[]> {
   const project = await repos.projects.findById(projectId);
   if (!project) throw new CollageScopeNotFoundError('project', projectId);
-  const chatIds = (await repos.chats.findAll()).filter((c) => c.projectId === projectId).map((c) => c.id);
+  const chatIds = (await repos.chats.findByProjectId(projectId)).map((c) => c.id);
   const [linked, filed] = await Promise.all([
     repos.files.findByLinkedToAny(chatIds),
     repos.files.findByProjectId(userId, projectId),

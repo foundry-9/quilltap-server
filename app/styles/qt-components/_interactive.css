@@ -341,6 +341,13 @@
   }
 
   /**
+   * The label that wraps a checkbox or radio and its words, in one row.
+   */
+  .qt-choice-label {
+    @apply flex items-center gap-2 text-sm;
+  }
+
+  /**
    * Range slider — the single class for every <input type="range"> in the app.
    * Native rendering is deliberate: accent-color paints both the filled track
    * and the thumb, which `appearance: none` would throw away in Chrome and

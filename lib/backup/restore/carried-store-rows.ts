@@ -21,7 +21,7 @@
  * @module backup/restore/carried-store-rows
  */
 
-import { parseMountBlobStorageKey, buildMountBlobStorageKey } from '@/lib/file-storage/project-store-bridge';
+import { parseMountBlobStorageKey, buildMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
 
 /** Just enough of a blob row to pair originals with their remapped selves. */
 interface BlobIdentity {

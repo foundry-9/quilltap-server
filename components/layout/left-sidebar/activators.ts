@@ -213,7 +213,7 @@ export function navAvailability(
     return { disabled: true, reason: 'Needs a help-enabled character with a tool-capable connection' }
   }
   if (id === 'brahma' && deps.brahmaConsole && !deps.brahmaConsole.isEligible) {
-    return { disabled: true, reason: 'Needs a connection profile' }
+    return { disabled: true, reason: 'Needs a connection profile that allows tools' }
   }
   return { disabled: false }
 }

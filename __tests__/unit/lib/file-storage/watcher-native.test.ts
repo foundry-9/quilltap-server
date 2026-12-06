@@ -69,6 +69,7 @@ const enoent = Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
 
 let filesRepo: Record<string, jest.Mock>
 let foldersRepo: Record<string, jest.Mock>
+let charactersRepo: Record<string, jest.Mock>
 
 async function fire(eventType: 'rename' | 'change', relativePath: string): Promise<void> {
   watchListener(eventType, relativePath)
@@ -90,7 +91,8 @@ beforeEach(() => {
     delete: jest.fn().mockResolvedValue(undefined),
   }
   foldersRepo = { ensureByPath: jest.fn().mockResolvedValue(undefined) }
-  mockGetRepositories.mockReturnValue({ files: filesRepo, folders: foldersRepo })
+  charactersRepo = { findAllRaw: jest.fn().mockResolvedValue([]) }
+  mockGetRepositories.mockReturnValue({ files: filesRepo, folders: foldersRepo, characters: charactersRepo })
   mockStat.mockResolvedValue({ size: 100 })
   mockSha.mockResolvedValue('digest')
   mockScan.mockResolvedValue([])
@@ -185,12 +187,112 @@ describe('files watcher domain', () => {
     // New path appears with a digest the buffer doesn't match, but the
     // repository's sha256 lookup does.
     mockLstat.mockResolvedValue(fileStat)
+    mockStat.mockImplementation(async (p: string) => {
+      if (p.endsWith('proj/a.png')) throw enoent
+      return { size: 100 }
+    })
     filesRepo.findBySha256.mockResolvedValue([{ id: 'f1', storageKey: 'proj/a.png' }])
     await fire('rename', 'proj/b.png')
     await jest.advanceTimersByTimeAsync(3000)
 
     expect(filesRepo.update).toHaveBeenCalledWith('f1', expect.objectContaining({ storageKey: 'proj/b.png' }))
     expect(filesRepo.delete).not.toHaveBeenCalled()
+  })
+})
+
+describe('the files watcher and startup reconciliation agree', () => {
+  it('a new file with the bytes of a store-backed record is a stray, not that record\'s new home', async () => {
+    mockLstat.mockResolvedValue(fileStat)
+    // The store-backed record's bytes are not under files/ at all.
+    mockStat.mockImplementation(async (p: string) => {
+      if (p.includes('mount-blob:')) throw enoent
+      return { size: 100 }
+    })
+    filesRepo.findBySha256.mockResolvedValue([
+      { id: 'in-store', storageKey: 'mount-blob:11111111-1111-4111-8111-111111111111:22222222-2222-4222-8222-222222222222' },
+    ])
+
+    await fire('rename', 'proj/copy.png')
+
+    expect(filesRepo.update).not.toHaveBeenCalled()
+    expect(filesRepo.create).toHaveBeenCalledWith(
+      expect.objectContaining({ storageKey: 'proj/copy.png', fileStatus: 'orphaned' })
+    )
+  })
+
+  it('a new file with the bytes of a record whose own file is still there is a copy, not a move', async () => {
+    mockLstat.mockResolvedValue(fileStat)
+    filesRepo.findBySha256.mockResolvedValue([{ id: 'f1', storageKey: 'proj/a.png' }])
+
+    await fire('rename', 'proj/copy-of-a.png')
+
+    expect(filesRepo.update).not.toHaveBeenCalled()
+    expect(filesRepo.create).toHaveBeenCalledWith(
+      expect.objectContaining({ storageKey: 'proj/copy-of-a.png', fileStatus: 'orphaned' })
+    )
+  })
+
+  it('leaves a record alone when its own file cannot be checked', async () => {
+    mockLstat.mockResolvedValue(fileStat)
+    mockStat.mockImplementation(async (p: string) => {
+      if (p.endsWith('proj/a.png')) throw Object.assign(new Error('EACCES'), { code: 'EACCES' })
+      return { size: 100 }
+    })
+    filesRepo.findBySha256.mockResolvedValue([{ id: 'f1', storageKey: 'proj/a.png' }])
+
+    await fire('rename', 'proj/b.png')
+
+    expect(filesRepo.update).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['its avatar', { defaultImageId: 'f1' }],
+    ['an avatar override', { avatarOverrides: [{ imageId: 'f1' }] }],
+    ['its archive bundle', { archiveFileId: 'f1' }],
+    ['its archived avatar', { archivedAvatarFileId: 'f1' }],
+  ])('keeps the record of a file that left while a character names it as %s', async (_what, character) => {
+    mockLstat.mockRejectedValue(enoent)
+    filesRepo.findByStorageKey.mockResolvedValue({ id: 'f1', storageKey: 'proj/a.png', linkedTo: [] })
+    charactersRepo.findAllRaw.mockResolvedValue([{ id: 'c1', ...character }])
+
+    await fire('rename', 'proj/a.png')
+    await jest.advanceTimersByTimeAsync(3000)
+
+    expect(filesRepo.delete).not.toHaveBeenCalled()
+  })
+
+  it('keeps the record of a file that left while it is linked to an owner, without reading the characters', async () => {
+    mockLstat.mockRejectedValue(enoent)
+    filesRepo.findByStorageKey.mockResolvedValue({ id: 'f1', storageKey: 'proj/a.png', linkedTo: ['message-1'] })
+
+    await fire('rename', 'proj/a.png')
+    await jest.advanceTimersByTimeAsync(3000)
+
+    expect(filesRepo.delete).not.toHaveBeenCalled()
+    expect(charactersRepo.findAllRaw).not.toHaveBeenCalled()
+  })
+
+  it('keeps the record when the characters cannot be read', async () => {
+    mockLstat.mockRejectedValue(enoent)
+    filesRepo.findByStorageKey.mockResolvedValue({ id: 'f1', storageKey: 'proj/a.png', linkedTo: [] })
+    charactersRepo.findAllRaw.mockRejectedValue(new Error('database is closing'))
+
+    await fire('rename', 'proj/a.png')
+    await jest.advanceTimersByTimeAsync(3000)
+
+    expect(filesRepo.delete).not.toHaveBeenCalled()
+  })
+
+  it('applies the same rule to deletes flushed at shutdown', async () => {
+    mockLstat.mockRejectedValue(enoent)
+    filesRepo.findByStorageKey.mockImplementation(async (key: string) => ({ id: key, storageKey: key, linkedTo: [] }))
+    charactersRepo.findAllRaw.mockResolvedValue([{ id: 'c1', defaultImageId: 'proj/kept.png' }])
+
+    await fire('rename', 'proj/kept.png')
+    await fire('rename', 'proj/gone.png')
+    await stopWatcher()
+
+    expect(filesRepo.delete.mock.calls.map(c => c[0])).toEqual(['proj/gone.png'])
   })
 })
 

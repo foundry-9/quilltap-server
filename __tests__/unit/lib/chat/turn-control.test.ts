@@ -10,6 +10,7 @@ import {
   setHandRaised,
   stopActiveTurns,
   waitForEarlierTurns,
+  runRoomChange,
 } from '@/lib/chat/turn-control'
 
 jest.mock('@/lib/logger', () => ({
@@ -178,6 +179,60 @@ describe('turn control', () => {
       await expect(runWithTurnControl('chat-w4', () => waitForEarlierTurns('chat-w4'))).resolves.toBe(0)
       gate.open()
       await other
+    })
+  })
+
+  describe('room changes (#452)', () => {
+    const flush = () => new Promise<void>((r) => setImmediate(r))
+
+    it('holds a stream that opens while a change is in flight until the change finishes', async () => {
+      const gate = latch()
+      const order: string[] = []
+      const change = runRoomChange('chat-r1', 'test', async () => { await gate.promise; order.push('change') })
+      const turn = runWithTurnControl('chat-r1', async () => { order.push('turn') })
+      await flush()
+      expect(order).toEqual([])
+      gate.open()
+      await Promise.all([change, turn])
+      expect(order).toEqual(['change', 'turn'])
+    })
+
+    it('a change waits for open streams, not for streams that open after it', async () => {
+      const gate = latch()
+      const order: string[] = []
+      const first = runWithTurnControl('chat-r2', async () => { await gate.promise; order.push('first') })
+      const change = runRoomChange('chat-r2', 'test', async () => { order.push('change') })
+      const later = runWithTurnControl('chat-r2', async () => { order.push('later') })
+      await flush()
+      expect(order).toEqual([])
+      gate.open()
+      await Promise.all([first, change, later])
+      expect(order).toEqual(['first', 'change', 'later'])
+    })
+
+    it('a change made inside a stream waits only for earlier streams, never its own', async () => {
+      const order: string[] = []
+      await runWithTurnControl('chat-r3', async () => {
+        await runRoomChange('chat-r3', 'test', async () => { order.push('change') })
+        order.push('stream')
+      })
+      expect(order).toEqual(['change', 'stream'])
+    })
+
+    it('ignores changes in other chats, and is gone once finished', async () => {
+      const gate = latch()
+      const other = runRoomChange('chat-r4-other', 'test', () => gate.promise)
+      await expect(runWithTurnControl('chat-r4', async () => 'ran')).resolves.toBe('ran')
+      gate.open()
+      await other
+      await expect(runWithTurnControl('chat-r4-other', async () => 'ran')).resolves.toBe('ran')
+    })
+
+    it('a change that throws still releases the streams waiting on it', async () => {
+      const change = runRoomChange('chat-r5', 'test', async () => { throw new Error('refused') })
+      const turn = runWithTurnControl('chat-r5', async () => 'ran')
+      await expect(change).rejects.toThrow('refused')
+      await expect(turn).resolves.toBe('ran')
     })
   })
 })

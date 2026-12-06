@@ -14,6 +14,8 @@ A few terms first. A **provider** is a company or program that runs AI models, s
 
 **On first run.** After you set up encryption and your profile, the wizard opens automatically. Its first step has no **Back** button, and you need a working chat connection to finish.
 
+On first run there is also a shorter route. **Take the Express Route** on the **Set Up Your Profile** screen opens Quick Setup, one page that takes a name, your keys and a chat model and creates the basic profiles for you. It skips this wizard. [Getting Started with Quilltap](startup-wizard.md) describes it.
+
 **Later, from Settings.** Open **Settings**, stay in the **Connections** group, and click the **AI Stack Setup Wizard** card. The Providers card also has an **Open the Setup Wizard** button. When you open it this way, the wizard fills in your current setup so you do not start from scratch.
 
 When you save from Settings, Quilltap changes only what you changed:
@@ -39,7 +41,7 @@ Each card lists what the provider can do:
 - **Images** can generate pictures.
 - **Web Search** can search the internet during a conversation.
 
-The providers bundled with Quilltap are Anthropic, DeepSeek, Google Gemini, Grok (xAI), NanoGPT, Ollama, OpenAI, OpenAI-Compatible (any server that uses the OpenAI format), OpenRouter, Z.AI (GLM), and the Built-in (TF-IDF) embedder. If you deselect a provider later in the wizard, Quilltap forgets every model you chose from it, so nothing is saved for a provider you dropped.
+The providers bundled with Quilltap are Anthropic, DeepSeek, Google Gemini, Grok (xAI), llama.cpp, NanoGPT, Ollama, OpenAI, OpenAI-Compatible (any server that uses the OpenAI format), OpenRouter, Z.AI (GLM), and the Built-in (TF-IDF) embedder. If you deselect a provider later in the wizard, Quilltap forgets every model you chose from it, so nothing is saved for a provider you dropped.
 
 ## Step 2: API Keys
 
@@ -51,7 +53,7 @@ For each selected provider that needs a key, paste the key and click **Validate*
 - Wizard-created keys are labeled "(Setup Wizard)" followed by the provider name, for example "Anthropic (Setup Wizard)". You can rename them later in **Settings**.
 - If you change a key or an address after validating, the check disappears and **Next** stays greyed out until you validate again.
 
-A provider that runs on your machine, such as Ollama, needs no key. It needs an address instead. The default for Ollama is `http://localhost:11434`. The **OpenAI-Compatible** provider needs an address and makes the key optional, so you can use it for local servers such as LM Studio.
+A provider that runs on your machine, such as Ollama, needs no key. It needs an address instead. The default for Ollama is `http://localhost:11434`. The **llama.cpp** provider is for a `llama-server` you run yourself: its default address is `http://localhost:9931`, and its key is optional. The **OpenAI-Compatible** provider needs an address and makes the key optional, so you can use it for local servers such as LM Studio.
 
 When you reopen the wizard from Settings, a key you already have shows as dots. Leave it alone and click **Re-validate** to test the stored key without changing it.
 

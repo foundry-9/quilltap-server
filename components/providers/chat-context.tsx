@@ -27,6 +27,8 @@ export interface ChatActions {
   onSubpromptsChange?: (participantId: string, subpromptIds: string[]) => void;
   onRebuildSystemPrompt?: (participantId: string) => void;
   onRegenerateAvatar?: (participantId: string) => void;
+  /** Open "A Change of Face" (the disguise dialog) for a seat. */
+  onDisguise?: (participantId: string) => void;
 }
 
 const ChatActionsContext = createContext<ChatActions | null>(null);

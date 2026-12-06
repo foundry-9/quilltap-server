@@ -15,7 +15,9 @@ jest.mock('@/lib/logging/create-logger', () => ({
 jest.mock('@/lib/llm', () => ({}))
 jest.mock('@/lib/repositories/factory', () => ({}))
 jest.mock('@/lib/services/llm-logging.service', () => ({ logLLMCall: jest.fn() }))
-jest.mock('@/lib/plugins/moderation-provider-registry', () => ({ moderationProviderRegistry: { getDefaultProvider: jest.fn() } }))
+jest.mock('@/lib/plugins/moderation-provider-registry', () => ({
+  moderationProviderRegistry: { getAllProviders: jest.fn(() => []), isInitialized: jest.fn(() => true) },
+}))
 
 describe('parseClassificationResponse', () => {
   const threshold = 0.7

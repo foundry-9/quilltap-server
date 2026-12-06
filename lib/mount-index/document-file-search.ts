@@ -25,7 +25,7 @@
 import { getRepositories } from '@/lib/repositories/factory'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { buildDocStoreUriResolver } from '@/lib/doc-edit/uri-producers'
-import { getArchivedCharacterVaultMountPointIds } from './character-vault'
+import { resolveSearchableStores } from './searchable-stores'
 
 const logger = createServiceLogger('DocumentFileSearch')
 
@@ -73,30 +73,16 @@ export async function searchDocumentFiles(
   )
 
   const repos = getRepositories()
-  const enabled = await repos.docMountPoints.findEnabled()
-
-  const excluded = new Set<string>()
-  try {
-    for (const id of await getArchivedCharacterVaultMountPointIds()) excluded.add(id)
-  } catch (error) {
-    // Fail CLOSED, as the search bar does: if the archived vaults cannot be
-    // told apart, no character vault is offered. Ordinary stores still are.
-    logger.error(
-      'Could not resolve archived character vaults; leaving every character vault out of the document menu',
-      { error: error instanceof Error ? error.message : String(error) }
-    )
-    for (const mp of enabled) {
-      if (mp.storeType === 'character') excluded.add(mp.id)
-    }
-  }
-
-  const wanted = opts.mountPointIds && opts.mountPointIds.length > 0 ? new Set(opts.mountPointIds) : null
-  const stores = enabled.filter((mp) => !excluded.has(mp.id) && (!wanted || wanted.has(mp.id)))
+  // Every enabled store but the vaults of archived characters, narrowed to
+  // the stores asked for; fails closed, as the search bar does.
+  const { stores, enabledCount, excludedCount } = await resolveSearchableStores({
+    only: opts.mountPointIds,
+  })
   if (stores.length === 0) {
     logger.debug('Document file search found no stores in scope', {
-      enabled: enabled.length,
-      excluded: excluded.size,
-      requested: wanted?.size ?? null,
+      enabled: enabledCount,
+      excluded: excludedCount,
+      requested: opts.mountPointIds?.length ?? null,
     })
     return []
   }
@@ -131,7 +117,7 @@ export async function searchDocumentFiles(
   logger.debug('Document file search completed', {
     queryLength: trimmed.length,
     stores: stores.length,
-    archivedVaultsExcluded: excluded.size,
+    storesExcluded: excludedCount,
     matches: matches.length,
     returned: results.length,
     limit,

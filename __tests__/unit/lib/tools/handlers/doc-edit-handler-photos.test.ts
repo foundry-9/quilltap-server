@@ -1,5 +1,5 @@
 /**
- * Unit tests for keep_image / list_images / attach_image / describe_image handlers.
+ * Unit tests for keep_image / list_images / show_image / describe_image handlers.
  *
  * The pure-function builders (buildKeptImageMarkdown, parseKeptImageFrontmatter,
  * buildSlugAndFilename) are exercised under __tests__/unit/lib/photos/.
@@ -297,10 +297,10 @@ describe('photo album handlers', () => {
     mockReadImageBuffer.mockResolvedValue(IMAGE_BYTES);
   });
 
-  it('registers keep_image, list_images, attach_image in DOC_EDIT_TOOL_NAMES', () => {
+  it('registers keep_image, list_images, show_image in DOC_EDIT_TOOL_NAMES', () => {
     expect(DOC_EDIT_TOOL_NAMES.has('keep_image')).toBe(true);
     expect(DOC_EDIT_TOOL_NAMES.has('list_images')).toBe(true);
-    expect(DOC_EDIT_TOOL_NAMES.has('attach_image')).toBe(true);
+    expect(DOC_EDIT_TOOL_NAMES.has('show_image')).toBe(true);
   });
 
   describe('keep_image', () => {
@@ -324,6 +324,10 @@ describe('photo album handlers', () => {
       expect(linkArgs.extractedText).toContain('the night we built the sunroom');
       expect(linkArgs.extractionStatus).toBe('converted');
       expect(mockChunkAndInsert).toHaveBeenCalledTimes(1);
+      expect(mockChunkAndInsert).toHaveBeenCalledWith(expect.objectContaining({
+        mountPointId: 'mp-friday',
+        relativePath: linkArgs.relativePath,
+      }));
       expect(mockEnqueueEmbedding).toHaveBeenCalledWith('mp-friday');
       const out = (result.result ?? {}) as Record<string, unknown>;
       expect(out.success).toBe(true);
@@ -386,6 +390,82 @@ describe('photo album handlers', () => {
       await executeDocEditTool('keep_image', { uuid: 'img-uuid-1' }, baseContext);
       const md = mockRepos.docMountFileLinks.linkBlobContent.mock.calls[0][0].extractedText as string;
       expect(md.match(/## Revised prompt/g)).toBeNull();
+    });
+  });
+
+  describe('list_images across shared vaults', () => {
+    // Whose albums a character sees is the doc tools' rule (see
+    // help/character-system-transparency.md): the READING character needs
+    // system transparency on, and the chat needs Shared Vaults on. The other
+    // character's own transparency plays no part.
+    const amyVault = { mountPointId: 'mp-amy', mountPointName: "Amy's Vault" };
+    const amyPhoto = () => buildLink({
+      id: 'link-amy',
+      mountPointId: 'mp-amy',
+      relativePath: 'photos/2026-06-01T10-00-00.000Z-the-harbour.webp',
+    });
+
+    function arrange(opts: { reader: boolean; peer: boolean; sharedVaults: boolean }) {
+      mockRepos.characters.findById.mockImplementation(async (id: string) => {
+        if (id === 'char-friday') return { ...fridayCharacter, systemTransparency: opts.reader };
+        if (id === 'char-amy') {
+          return { id: 'char-amy', name: 'Amy', characterDocumentMountPointId: 'mp-amy', systemTransparency: opts.peer };
+        }
+        return null;
+      });
+      mockGetCharacterVaultStore.mockImplementation(async (id: string) =>
+        (id === 'char-amy' ? amyVault : fridayVault) as never);
+      mockRepos.chats.findById.mockResolvedValue({
+        id: 'chat-1',
+        allowCrossCharacterVaultReads: opts.sharedVaults,
+        participants: [
+          { characterId: 'char-friday', status: 'active' },
+          { characterId: 'char-amy', status: 'active' },
+        ],
+      });
+      mockRepos.docMountFileLinks.findByMountPointId.mockImplementation(async (mountPointId: string) =>
+        mountPointId === 'mp-amy' ? [amyPhoto()] : [buildLink()]);
+    }
+
+    async function listedStores(): Promise<string[]> {
+      const result = await executeDocEditTool('list_images', {}, baseContext);
+      expect(result.success).toBe(true);
+      return (result.result as { images: Array<{ mount_point: string }> }).images.map((i) => i.mount_point).sort();
+    }
+
+    afterEach(() => {
+      mockRepos.chats.findById.mockResolvedValue(null);
+      mockRepos.docMountFileLinks.findByMountPointId.mockResolvedValue([]);
+    });
+
+    it('a transparent reader sees a present peer\'s album, whatever the peer\'s own setting', async () => {
+      arrange({ reader: true, peer: false, sharedVaults: true });
+      await expect(listedStores()).resolves.toEqual(["Amy's Vault", "Friday's Vault"]);
+    });
+
+    it('a reader without system transparency sees only their own album, whatever the peer\'s setting', async () => {
+      arrange({ reader: false, peer: true, sharedVaults: true });
+      await expect(listedStores()).resolves.toEqual(["Friday's Vault"]);
+    });
+
+    it('two transparent characters see each other\'s albums with Shared Vaults on', async () => {
+      arrange({ reader: true, peer: true, sharedVaults: true });
+      await expect(listedStores()).resolves.toEqual(["Amy's Vault", "Friday's Vault"]);
+    });
+
+    it('nobody sees a peer\'s album with Shared Vaults off', async () => {
+      arrange({ reader: true, peer: true, sharedVaults: false });
+      await expect(listedStores()).resolves.toEqual(["Friday's Vault"]);
+    });
+
+    it('the semantic search is given the same set of vaults', async () => {
+      arrange({ reader: false, peer: true, sharedVaults: true });
+      mockSearchDocChunks.mockResolvedValue([]);
+      await executeDocEditTool('list_images', { query: 'harbour' }, baseContext);
+      expect(mockSearchDocChunks).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ mountPointIds: ['mp-friday'] }),
+      );
     });
   });
 
@@ -458,10 +538,10 @@ describe('photo album handlers', () => {
     });
   });
 
-  describe('attach_image', () => {
+  describe('show_image', () => {
     it('attaches by link id when the link lives in the caller vault', async () => {
       mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(buildLink());
-      const result = await executeDocEditTool('attach_image', { uuid: 'link-1' }, baseContext);
+      const result = await executeDocEditTool('show_image', { uuid: 'link-1' }, baseContext);
       expect(result.success).toBe(true);
       expect(Array.isArray(result.result)).toBe(true);
       const descriptors = result.result as Array<Record<string, unknown>>;
@@ -479,7 +559,7 @@ describe('photo album handlers', () => {
       mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValueOnce(null);
       mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValueOnce(buildLink());
 
-      const result = await executeDocEditTool('attach_image', { uuid: 'img-uuid-1' }, baseContext);
+      const result = await executeDocEditTool('show_image', { uuid: 'img-uuid-1' }, baseContext);
       expect(result.success).toBe(true);
       const descriptors = result.result as Array<Record<string, unknown>>;
       expect(descriptors[0].id).toBe('link-1');
@@ -490,7 +570,7 @@ describe('photo album handlers', () => {
       mockGetImageById.mockResolvedValue(buildFileEntry());
       mockRepos.docMountFileLinks.findByMountPointId.mockResolvedValue([]);
 
-      const result = await executeDocEditTool('attach_image', { uuid: 'img-uuid-1' }, baseContext);
+      const result = await executeDocEditTool('show_image', { uuid: 'img-uuid-1' }, baseContext);
       expect(result.success).toBe(false);
       // Bug 92: the error must redirect a model that wanted to LOOK at the
       // image, not just repeat the filing instruction it already misread.
@@ -502,7 +582,7 @@ describe('photo album handlers', () => {
       mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(
         buildLink({ mountPointId: 'mp-someone-else' })
       );
-      const result = await executeDocEditTool('attach_image', { uuid: 'link-1' }, baseContext);
+      const result = await executeDocEditTool('show_image', { uuid: 'link-1' }, baseContext);
       expect(result.success).toBe(false);
       expect(result.error).toMatch(/another character/);
     });
@@ -511,7 +591,7 @@ describe('photo album handlers', () => {
       mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(
         buildLink({ relativePath: 'images/avatar.webp' })
       );
-      const result = await executeDocEditTool('attach_image', { uuid: 'link-1' }, baseContext);
+      const result = await executeDocEditTool('show_image', { uuid: 'link-1' }, baseContext);
       expect(result.success).toBe(false);
       expect(result.error).toMatch(/not a kept image/);
     });
@@ -600,7 +680,7 @@ describe('photo album handlers', () => {
     });
 
     it('does NOT require the image to be in the caller`s album', async () => {
-      // The album requirement is exactly what made attach_image a dead end for
+      // The album requirement is exactly what made show_image a dead end for
       // a model that only wanted to look. Reproducing it here would rebuild
       // the trap.
       mockGetImageById.mockResolvedValue({ ...imageEntry, description: 'A picture.' } as never);

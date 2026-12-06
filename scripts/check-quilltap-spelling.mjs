@@ -45,17 +45,11 @@ const ALLOWED_PATHS = new Map([
 
   // Documents that state the spelling rule, and so must quote the wrong spelling.
   ['CLAUDE.md', 'states the spelling rule'],
-  ['docs/developer/features/complete/brahma-console.md', 'states the spelling rule'],
-  ['docs/developer/features/complete/brahma-sql-access.md', 'states the spelling rule'],
-  ['docs/developer/features/complete/cli-tier-1-completions.md', 'states the spelling rule'],
-  ['docs/developer/features/complete/post-office.md', 'states the spelling rule'],
-  ['docs/developer/features/complete/post-office-ui.md', 'states the spelling rule'],
-  ['docs/developer/features/complete/salon-answer-confirmation.md', 'states the spelling rule'],
 
   // Frozen historical records: these describe the misspelling being fixed, and
   // rewriting them would falsify the record.
-  ['docs/CHANGELOG_V2.md', 'shipped changelog, records the misspelling being caught'],
-  ['docs/CHANGELOG_V3.md', 'shipped changelog, records the misspelling being fixed'],
+  ['docs/changes/CHANGELOG_V2.md', 'shipped changelog, records the misspelling being caught'],
+  ['docs/changes/CHANGELOG_V3.md', 'shipped changelog, records the misspelling being fixed'],
   ['docs/releases/2.9.0.md', 'shipped release notes'],
 ])
 

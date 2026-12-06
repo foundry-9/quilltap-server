@@ -16,6 +16,10 @@
  * @module chat/opening/cast
  */
 
+import { applyDisguiseSelections, followUpDisguisedArrivals } from '@/lib/disguises/arrival'
+import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'
+import type { DisguiseLedger } from '@/lib/disguises/ledger'
+import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
@@ -33,6 +37,7 @@ import {
   requestNamesScenario,
   resolveCastingDefaults,
   scenarioDefaultAsRequest,
+  titleForCast,
   type CastingSeat,
 } from './defaults'
 import {
@@ -278,6 +283,11 @@ export async function castChat(
     }
   }
 
+  // Disguises from the first moment: recorded at casting (after a
+  // continuation has carried its travelling seats' over), dated before any
+  // message, so every Staff line and the identity stacks meet the disguise.
+  await castDisguises(repos, chat, input)
+
   logger.info('[Casting] Chat cast; awaiting its opening', {
     chatId: chat.id,
     chatType: input.chatType ?? 'salon',
@@ -286,4 +296,80 @@ export async function castChat(
     explicitOutfits: input.outfitSelections?.length ?? 0,
   })
   return { ok: true, chat: { ...chat, ...conciergeColumns } }
+}
+
+/**
+ * Record each seat's chosen disguise (and, for a continuation, the travelling
+ * seats' are copied by `applyChatContinuation`; an explicit choice here wins
+ * for a seat that has one) and follow each wearer up
+ * (`followUpDisguisedArrivals`); then retitle the chat by the names the room knows. Never throws.
+ */
+async function castDisguises(
+  repos: RepositoryContainer,
+  chat: ChatMetadata,
+  input: CreateChatInput,
+): Promise<void> {
+  // `previous_chat` is the continuation's copy, already made; `none` takes a
+  // carried disguise off; `chosen` puts one on.
+  const chosen = (input.disguiseSelections ?? []).filter((s) => s.mode !== 'previous_chat')
+  let ledger: DisguiseLedger | undefined
+  if (chosen.length > 0) {
+    try {
+      const seats = chosen
+        .map((selection) => ({
+          characterId: selection.characterId,
+          participant: chat.participants.find((p) => p.characterId === selection.characterId),
+          selection,
+        }))
+        .filter((s): s is { characterId: string; participant: NonNullable<typeof s.participant>; selection: typeof s.selection } => !!s.participant)
+      const applied = await applyDisguiseSelections(repos, chat, seats, { source: 'chat-start' })
+      ledger = applied.ledger
+      await followUpDisguisedArrivals(repos, chat, applied.recorded)
+      logger.debug('[Casting] Disguises recorded at casting', { chatId: chat.id, worn: applied.recorded.size, refused: applied.refused.size })
+    } catch (error) {
+      logger.warn('[Casting] Disguises could not be recorded; the seats arrive as themselves', {
+        chatId: chat.id,
+        error: getErrorMessage(error),
+      })
+    }
+  }
+  // An operator's own title stands. Only a chosen disguise or a continuation's
+  // carried one can be on a seat this early.
+  if (!input.title && (ledger || input.continuationFromChatId)) await retitleForDisguises(repos, chat, ledger)
+}
+
+/**
+ * The default title names each LLM seat as the room knows it. Casting's
+ * default is the real names (no disguise is worn until casting records it), so
+ * once the chosen disguises and a continuation's carried ones are on, a chat
+ * with any seat disguised is retitled. Never throws.
+ */
+async function retitleForDisguises(
+  repos: RepositoryContainer,
+  chat: ChatMetadata,
+  ledgerInHand: DisguiseLedger | undefined,
+): Promise<void> {
+  try {
+    const ledger = ledgerInHand ?? (await loadDisguiseLedger(chat.id))
+    if (ledger.currentWearings().length === 0) return
+    const cast = await loadOutwardCast(chat, ROOM_VIEWER, { ledger })
+    const names = chat.participants
+      .filter((p) => p.controlledBy !== 'user' && p.characterId)
+      .map((p) => cast.seat(p.id)?.outward.name ?? '')
+    const title = titleForCast(names.filter(Boolean))
+    logger.debug('[Casting] Default title by the names the room knows', {
+      chatId: chat.id,
+      worn: ledger.currentWearings().length,
+      changed: title !== chat.title,
+    })
+    if (title !== chat.title) {
+      await repos.chats.update(chat.id, { title })
+      chat.title = title
+    }
+  } catch (error) {
+    logger.warn('[Casting] Could not retitle the chat for its disguises; the default title stands', {
+      chatId: chat.id,
+      error: getErrorMessage(error),
+    })
+  }
 }

@@ -19,6 +19,9 @@
  *      if it is anything but exactly `true`.
  *   3. A `max_rows` cap on materialized results.
  *
+ * Separately, a statement whose program opens a table in
+ * `RUN_SQL_WITHHELD_TABLES` is refused for every caller.
+ *
  * Errors are returned as data (`{ success: false, error }`), never thrown, so
  * the model can read the message and self-correct via trial and error.
  */
@@ -240,6 +243,57 @@ function preScanRejection(sql: string): string | null {
   return null;
 }
 
+/**
+ * Tables in the main database that `run_sql` never reads, for any caller:
+ * provider keys, the legacy account row and plugin configuration (which holds
+ * connection credentials for some plugins).
+ */
+export const RUN_SQL_WITHHELD_TABLES: ReadonlySet<string> = new Set(['api_keys', 'users', 'plugin_configs']);
+
+const WITHHELD_TABLE_REFUSAL =
+  'That query reads a table run_sql does not expose (api_keys, users, plugin_configs). Query other tables instead.';
+
+/** Opcodes whose P2 is a b-tree root page the statement opens. */
+const TABLE_OPEN_OPCODES = new Set(['OpenRead', 'OpenWrite', 'ReopenIdx']);
+/** P5 flag meaning an open's P2 is a register, not a root page. */
+const OPFLAG_P2ISREG = 0x02;
+
+/**
+ * Layer 4: which tables a prepared statement actually opens, read from its
+ * bytecode (`EXPLAIN`), so no spelling, alias, quoting, view or subquery can
+ * hide a withheld table. Each table or index root page the program opens in
+ * the main schema is mapped back to its table. Returns the refusal message,
+ * or null when the statement opens none of them. Fails closed: a program that
+ * cannot be inspected is refused.
+ */
+function withheldTableRejection(db: DatabaseType, sql: string, database: SqlDatabase): string | null {
+  if (database !== 'main') return null;
+  // An EXPLAIN query returns the program, never a row of any table.
+  if (/^EXPLAIN\b/i.test(stripSqlLiteralsAndComments(sql).trim())) return null;
+  try {
+    const roots = db
+      .prepare(`SELECT tbl_name, rootpage FROM sqlite_master WHERE type IN ('table','index') AND rootpage > 0`)
+      .all() as Array<{ tbl_name: string; rootpage: number }>;
+    const withheldRoots = new Set(
+      roots.filter((r) => RUN_SQL_WITHHELD_TABLES.has(r.tbl_name.toLowerCase())).map((r) => Number(r.rootpage))
+    );
+    if (withheldRoots.size === 0) return null;
+    const program = db.prepare(`EXPLAIN ${sql}`).all() as Array<{ opcode: string; p2: number; p3: number; p5: number }>;
+    for (const op of program) {
+      if (!TABLE_OPEN_OPCODES.has(op.opcode)) continue;
+      if ((Number(op.p5) & OPFLAG_P2ISREG) !== 0) return WITHHELD_TABLE_REFUSAL;
+      if (Number(op.p3) === 0 && withheldRoots.has(Number(op.p2))) return WITHHELD_TABLE_REFUSAL;
+    }
+    return null;
+  } catch (error) {
+    sqlLogger.debug('run_sql withheld-table inspection failed; refusing', {
+      database,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return WITHHELD_TABLE_REFUSAL;
+  }
+}
+
 /** Resolve the raw (already-decrypted) database handle for the target. */
 function resolveDatabase(
   database: 'main' | 'llm-logs' | 'mount-index'
@@ -267,7 +321,10 @@ function tableNames(db: DatabaseType): string[] {
          UNION SELECT name FROM sqlite_temp_master WHERE type = 'view'`
       )
       .all() as Array<{ name: string }>;
-    return rows.map((r) => r.name).filter((n) => !/_fts(_|$)|_fts_map$/.test(n)).sort();
+    return rows
+      .map((r) => r.name)
+      .filter((n) => !/_fts(_|$)|_fts_map$/.test(n) && !RUN_SQL_WITHHELD_TABLES.has(n.toLowerCase()))
+      .sort();
   } catch {
     return [];
   }
@@ -489,6 +546,17 @@ export async function executeRunSqlTool(
       readonly: stmt.readonly,
     });
     return { success: false, error: 'Only read-only queries are permitted.' };
+  }
+
+  // Layer 4: some tables are never read, whoever asks.
+  const withheld = withheldTableRejection(db, sql, database);
+  if (withheld) {
+    sqlLogger.debug('run_sql rejected: statement opens a withheld table', {
+      userId: context.userId,
+      database,
+      sqlPreview: sql.slice(0, SQL_LOG_PREVIEW_CHARS),
+    });
+    return { success: false, error: withheld };
   }
 
   // Execute and shape. Layer 3: cap materialized rows at maxRows.

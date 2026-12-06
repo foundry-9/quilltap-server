@@ -62,6 +62,7 @@ import {
   buildTimestampContent,
   buildTimestampOpaqueContent,
 } from '@/lib/services/host-notifications/writer'
+import { outwardOf, ROOM_VIEWER } from '@/lib/characters/outward'
 import {
   buildOpeningOutfitContent,
   buildOpeningOutfitOpaqueContent,
@@ -142,8 +143,8 @@ describe('Host opaque builders', () => {
   } as unknown as Character
 
   it('add: persona names the Host; opaque does not, but keeps the character name', async () => {
-    const persona = await buildAddContent(character)
-    const opaque = await buildAddOpaqueContent(character)
+    const persona = buildAddContent(outwardOf(character, ROOM_VIEWER))
+    const opaque = buildAddOpaqueContent(outwardOf(character, ROOM_VIEWER))
     expect(persona).toContain('The Host welcomes Beatrice')
     expect(opaque).toContain('Beatrice has joined the scene')
     expectNoPersonaNames(opaque)
@@ -198,7 +199,10 @@ describe('Host opaque builders', () => {
   })
 
   it('off-scene characters', () => {
-    const cards = [{ id: 'a', name: 'Reginald', description: 'A retired colonel.' }]
+    const cards = [{
+      id: 'a',
+      outward: outwardOf({ id: 'a', name: 'Reginald', aliases: [], description: 'A retired colonel.' } as unknown as Character, ROOM_VIEWER),
+    }]
     expect(buildOffSceneCharactersContent(cards)).toContain('The Host begs leave to introduce')
     const opaque = buildOffSceneCharactersOpaqueContent(cards)
     expect(opaque).toContain('Reginald')

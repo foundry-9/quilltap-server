@@ -65,6 +65,40 @@ export async function updateApiKeyValue(id: string, apiKey: string): Promise<voi
   }
 }
 
+/** A stored API key, as the keys list reports it. The key value never leaves the server. */
+export interface StoredApiKey {
+  id: string
+  provider: string
+  label: string
+  isActive: boolean
+}
+
+/** Every API key the instance holds. */
+export async function listApiKeys(): Promise<StoredApiKey[]> {
+  const res = await fetch('/api/v1/api-keys')
+  if (!res.ok) throw new Error('Failed to list API keys')
+  const data = await res.json()
+  return data.apiKeys || []
+}
+
+/**
+ * Import a Quilltap API-key export file. A key already on file under the same
+ * provider and label is left as it is. Throws on a wrong passphrase.
+ */
+export async function importApiKeyFile(
+  file: unknown,
+  passphrase: string
+): Promise<{ imported: number; skipped: number; errors: string[] }> {
+  const res = await fetch('/api/v1/api-keys?action=import', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ file, passphrase, duplicateHandling: 'skip' }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.error || 'Failed to import API keys')
+  return { imported: data.imported ?? 0, skipped: data.skipped ?? 0, errors: data.errors ?? [] }
+}
+
 /**
  * Test a connection to validate an API key works with a provider.
  * Uses the test-connection action on connection-profiles.
@@ -325,6 +359,21 @@ export async function updateImageProfile(id: string, params: WizardProfileUpdate
     },
     'Failed to update image profile'
   )
+}
+
+/**
+ * Start the embedding jobs for a Built-in (TF-IDF) profile: fit its
+ * vocabulary, then embed everything with it. A profile on a real provider
+ * needs no such call — creating it as the default starts its jobs.
+ */
+export async function startBuiltinEmbeddingJobs(profileId: string): Promise<void> {
+  const res = await fetch(`/api/v1/embedding-profiles/${encodeURIComponent(profileId)}?action=refit`, {
+    method: 'POST',
+  })
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    throw new Error(data.error || 'Failed to start the embedding jobs')
+  }
 }
 
 /**

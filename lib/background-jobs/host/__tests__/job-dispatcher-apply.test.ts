@@ -17,7 +17,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { applyWritesUnsafe } from '../job-dispatcher';
+import { applyWritesUnsafe, documentsWrittenIn } from '../job-dispatcher';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
@@ -378,5 +378,131 @@ describe('applyWritesUnsafe — classifier-switch commit hook', () => {
     await expect(applyWritesUnsafe('job-switch-fails', [
       { method: 'chats.setDangerClassification', args: ['c1', telemetry(true), null] },
     ], 'CHAT_DANGER_CLASSIFICATION')).resolves.toBeUndefined();
+  });
+});
+
+jest.mock('@/lib/mount-index/post-write-reindex', () => ({
+  reindexAfterDatabaseWrite: jest.fn(async () => undefined),
+}));
+jest.mock('@/lib/mount-index/embedding-scheduler', () => ({
+  enqueueEmbeddingJobsForMountPoint: jest.fn(async () => 0),
+}));
+
+describe('documentsWrittenIn', () => {
+  it('names each database document the batch wrote once, in first-write order', () => {
+    expect(documentsWrittenIn([
+      { method: 'docMountFileLinks.linkDocumentContent', args: [{ mountPointId: 'mp-1', relativePath: 'Notes/a.md' }] },
+      { method: 'chats.update', args: ['c1', {}] },
+      { method: 'docMountFileLinks.linkDocumentContent', args: [{ mountPointId: 'mp-2', relativePath: 'Notes/a.md' }] },
+      // The same path again, in another letter case: the store has one file there.
+      { method: 'docMountFileLinks.linkDocumentContent', args: [{ mountPointId: 'mp-1', relativePath: 'notes/A.md' }] },
+      { method: 'docMountFileLinks.linkBlobContent', args: [{ mountPointId: 'mp-1', relativePath: 'pic.webp' }] },
+    ])).toEqual([
+      { mountPointId: 'mp-1', relativePath: 'Notes/a.md' },
+      { mountPointId: 'mp-2', relativePath: 'Notes/a.md' },
+    ]);
+  });
+
+  it.each([
+    [[]],
+    [[null]],
+    [[{ relativePath: 'a.md' }]],
+    [[{ mountPointId: 'mp-1' }]],
+    [[{ mountPointId: '', relativePath: 'a.md' }]],
+    [[{ mountPointId: 'mp-1', relativePath: 7 }]],
+  ])('ignores a write whose arguments name no document (%j)', (args) => {
+    expect(documentsWrittenIn([{ method: 'docMountFileLinks.linkDocumentContent', args }])).toEqual([]);
+  });
+});
+
+describe('applyWritesUnsafe — document re-chunk commit hook', () => {
+  let reindexAfterDatabaseWrite: jest.Mock;
+  let enqueueEmbeddingJobsForMountPoint: jest.Mock;
+  let refreshStats: jest.Mock;
+  let order: string[];
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    order = [];
+    const mountDb = fakeDb();
+    mountDb.exec.mockImplementation((sql: string) => { order.push(sql); });
+    jest.mocked(getRawDatabase).mockReturnValue(fakeDb() as never);
+    jest.mocked(getRawMountIndexDatabase).mockReturnValue(mountDb as never);
+    jest.mocked(getRawLLMLogsDatabase).mockReturnValue(fakeDb() as never);
+    const { repos } = makeRepos();
+    refreshStats = jest.fn(async (id: string) => { order.push(`refreshStats ${id}`); });
+    jest.mocked(getRepositories).mockReturnValue({
+      ...repos,
+      docMountFileLinks: {
+        ...repos.docMountFileLinks,
+        linkDocumentContent: jest.fn(async () => { order.push('linkDocumentContent'); return {}; }),
+      },
+      docMountPoints: { refreshStats },
+    } as never);
+    ({ reindexAfterDatabaseWrite } = jest.requireMock('@/lib/mount-index/post-write-reindex'));
+    ({ enqueueEmbeddingJobsForMountPoint } = jest.requireMock('@/lib/mount-index/embedding-scheduler'));
+    reindexAfterDatabaseWrite.mockImplementation(async (mp: string, rel: string) => { order.push(`reindex ${mp} ${rel}`); });
+    enqueueEmbeddingJobsForMountPoint.mockImplementation(async (mp: string) => { order.push(`embed ${mp}`); return 0; });
+  });
+
+  const docWrite = (mountPointId: string, relativePath: string): ChildWritePayload => ({
+    method: 'docMountFileLinks.linkDocumentContent',
+    args: [{ mountPointId, relativePath, content: 'body' }],
+  });
+
+  it('builds the chunks of each document the batch wrote, after the write has committed', async () => {
+    await applyWritesUnsafe('job-docs', [docWrite('mp-1', 'Notes/a.md')], AUTONOMOUS);
+
+    expect(order).toEqual([
+      'BEGIN IMMEDIATE',
+      'linkDocumentContent',
+      'COMMIT',
+      'reindex mp-1 Notes/a.md',
+      'embed mp-1',
+      'refreshStats mp-1',
+    ]);
+  });
+
+  it('re-chunks each document once and follows up once per store', async () => {
+    await applyWritesUnsafe('job-docs', [
+      docWrite('mp-1', 'Notes/a.md'),
+      docWrite('mp-1', 'Notes/b.md'),
+      docWrite('mp-1', 'Notes/a.md'),
+      docWrite('mp-2', 'c.md'),
+    ], AUTONOMOUS);
+
+    expect(reindexAfterDatabaseWrite.mock.calls).toEqual([
+      ['mp-1', 'Notes/a.md'],
+      ['mp-1', 'Notes/b.md'],
+      ['mp-2', 'c.md'],
+    ]);
+    expect(enqueueEmbeddingJobsForMountPoint.mock.calls).toEqual([['mp-1'], ['mp-2']]);
+    expect(refreshStats.mock.calls).toEqual([['mp-1'], ['mp-2']]);
+  });
+
+  it('does not run for a batch that wrote no document', async () => {
+    await applyWritesUnsafe('job-plain', [{ method: 'chats.update', args: ['c1', {}] }], AUTONOMOUS);
+
+    expect(reindexAfterDatabaseWrite).not.toHaveBeenCalled();
+    expect(enqueueEmbeddingJobsForMountPoint).not.toHaveBeenCalled();
+    expect(refreshStats).not.toHaveBeenCalled();
+  });
+
+  it('does not run when a partition the job depends on fails to commit', async () => {
+    jest.mocked(getRawDatabase).mockReturnValue(fakeDb({ failCommit: 'main boom' }) as never);
+
+    await expect(applyWritesUnsafe('job-fail', [
+      docWrite('mp-1', 'Notes/a.md'),
+      { method: 'chats.update', args: ['c1', {}] },
+    ], AUTONOMOUS)).rejects.toThrow('main boom');
+
+    expect(reindexAfterDatabaseWrite).not.toHaveBeenCalled();
+  });
+
+  it('a failing follow-up never fails the committed job', async () => {
+    enqueueEmbeddingJobsForMountPoint.mockRejectedValueOnce(new Error('queue closed'));
+
+    await expect(applyWritesUnsafe('job-docs', [docWrite('mp-1', 'Notes/a.md')], AUTONOMOUS)).resolves.toBeUndefined();
+    expect(reindexAfterDatabaseWrite).toHaveBeenCalledTimes(1);
   });
 });

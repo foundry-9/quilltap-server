@@ -786,6 +786,34 @@
   }
 
   /**
+   * Toolbar button — a page header's quieter actions (the Characters page's
+   * row beside its title). Worn with qt-button, after which it comes;
+   * qt-toolbar-button-active marks a toggle that is on.
+   */
+  .qt-toolbar-button {
+    @apply inline-flex items-center gap-1.5 rounded-lg border px-4 py-2 text-sm transition;
+    @apply focus-visible:outline-none focus-visible:ring-2;
+    border-color: var(--color-border);
+    background-color: color-mix(in srgb, var(--color-muted) 70%, transparent);
+    color: var(--qt-text-primary-fg, var(--color-foreground));
+    box-shadow: var(--qt-card-shadow, 0 1px 3px hsl(225 18% 10% / 0.06), 0 1px 2px hsl(225 18% 10% / 0.04));
+  }
+
+  .qt-toolbar-button:focus,
+  .qt-toolbar-button:focus-visible {
+    --tw-ring-color: var(--color-ring);
+  }
+
+  .qt-toolbar-button:hover {
+    background-color: var(--color-muted);
+  }
+
+  .qt-toolbar-button-active,
+  .qt-toolbar-button-active:hover {
+    background-color: color-mix(in srgb, var(--color-primary) 20%, transparent);
+  }
+
+  /**
    * Page toolbar - top toolbar with search and actions
    * Appears at the top of page content, not as a fixed header
    */

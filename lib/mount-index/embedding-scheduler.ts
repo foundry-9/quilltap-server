@@ -13,18 +13,38 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { enqueueEmbeddingGenerate } from '@/lib/background-jobs/queue-service';
 import { isEmbeddingProfileReady } from '@/lib/embedding/profile-readiness';
 import { themeDraftPathTester } from '@/lib/themes/drafts/location';
+import { createKeyedCoalescer } from '@/lib/utils/coalesce-by-key';
 
 const logger = createServiceLogger('MountIndex:EmbeddingScheduler');
 
 /**
+ * Store-wide passes, coalesced per mount: one running and one queued behind
+ * it. A pass reads every link and chunk row of the store, so a burst of
+ * writes (a Search & Replace rewriting hundreds of documents in one store)
+ * that each asked for one must not start one each (#442).
+ */
+const coalescePass = createKeyedCoalescer('mount-index.embeddingPass');
+
+/**
  * Enqueue embedding jobs for all un-embedded chunks in a mount point.
+ *
+ * Requests for the same mount coalesce: one made while a pass is running is
+ * served by the next pass, which starts once that one ends and so sees the
+ * caller's write. Every caller of one pass gets its count.
  *
  * Finds all chunks without embeddings, determines the user's default
  * embedding profile, and enqueues an EMBEDDING_GENERATE job for each.
  *
  * @param mountPointId - The mount point whose chunks need embedding
  */
-export async function enqueueEmbeddingJobsForMountPoint(mountPointId: string): Promise<number> {
+export function enqueueEmbeddingJobsForMountPoint(mountPointId: string): Promise<number> {
+  return coalescePass(mountPointId, () => {
+    logger.debug('Store embedding pass starting', { mountPointId });
+    return runEmbeddingPass(mountPointId);
+  });
+}
+
+async function runEmbeddingPass(mountPointId: string): Promise<number> {
   const repos = getRepositories();
 
   // Per-document `embed:false` policy is the single steady-state enforcement
@@ -66,12 +86,11 @@ export async function enqueueEmbeddingJobsForMountPoint(mountPointId: string): P
   // Find chunks without embeddings for this mount point, skipping any whose
   // link is `embed:false` (a link absent from the map — e.g. a chunk whose link
   // row was just deleted — defaults to allowed, preserving prior behaviour).
-  const allChunks = await repos.docMountChunks.findByMountPointId(mountPointId);
-  const unembeddedChunks = allChunks.filter(
-    chunk =>
-      (!chunk.embedding || chunk.embedding.length === 0) &&
-      allowEmbedByLink.get(chunk.linkId) !== false
-  );
+  // Only the ids are read: a pass follows every write to the store, and
+  // decoding the vectors of every chunk that already has one, each time, is
+  // what a burst of writes could not afford.
+  const unembeddedChunks = (await repos.docMountChunks.findUnembeddedByMountPointId(mountPointId))
+    .filter(chunk => allowEmbedByLink.get(chunk.linkId) !== false);
 
   if (unembeddedChunks.length === 0) {
     return 0;

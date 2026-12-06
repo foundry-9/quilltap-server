@@ -19,6 +19,7 @@ import type { RequestContext } from '@/lib/api/middleware';
 import { findAbsentMentions, presenceOf } from '@/lib/chat/absent-mentions';
 import { resolveUserIdentity } from '@/lib/services/chat-message/user-identity-resolver.service';
 import { resolveCharacterAvatar } from '@/lib/photos/resolve-character-avatar';
+import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 
 /** GET ?action=absent-mentions */
 export async function handleGetAbsentMentions(chatId: string, { user, repos }: RequestContext): Promise<NextResponse> {
@@ -31,11 +32,15 @@ export async function handleGetAbsentMentions(chatId: string, { user, repos }: R
     resolveUserIdentity(repos, user.id, chat, chat.activeTypingParticipantId ?? null),
   ]);
 
+  // Presence is the room's: who the cast shows on a seat. Every candidate is a
+  // workspace character, so the workspace list is all the cast needs.
+  const roomCast = await loadOutwardCast(chat, ROOM_VIEWER, { characters: candidates, charactersOnly: true });
   const mentions = findAbsentMentions({
     messages: messages as Parameters<typeof findAbsentMentions>[0]['messages'],
     candidates,
-    isInRoom: presenceOf({ participants: chat.participants, chatType: chat.chatType, personaName: persona.name }),
+    isInRoom: presenceOf({ cast: roomCast, chatType: chat.chatType, personaName: persona.name }),
     userCharacterName: persona.name,
+    cast: roomCast,
   });
 
   // The portrait is for the operator's sidebar only; it never reaches the card.

@@ -14,7 +14,8 @@
  * - Nudge/Queue button
  */
 
-import { useId, useState } from 'react'
+import { useId } from 'react'
+import { useDraft } from '@/lib/hooks/use-draft'
 import Avatar from '@/components/ui/Avatar'
 import { Icon } from '@/components/ui/icon'
 import { ProviderModelBadge } from '@/components/ui/ProviderModelBadge'
@@ -23,6 +24,8 @@ import { useInventoryDialogOptional } from '@/components/providers/inventory-dia
 import type { TurnOrderStatus } from '@/lib/chat/turn-manager'
 import type { DiagramStyle } from '@/lib/markdown/diagrams'
 import { SubpromptPicker } from '@/components/subprompts'
+import { useDisguiseOverlay } from '@/components/disguises/disguise-overlay-context'
+import { DisguisePortrait } from '@/components/disguises/disguise-preview'
 
 // Special constant for user impersonation selection
 const USER_IMPERSONATION_VALUE = '__user__'
@@ -126,6 +129,8 @@ interface ParticipantCardProps {
   chatId?: string
   // Avatar regeneration
   onRegenerateAvatar?: (participantId: string) => void
+  /** Open "A Change of Face" (the disguise dialog) for this seat. */
+  onDisguise?: (participantId: string) => void
   // Danger state — when the Concierge has flagged this chat
   isDangerousChat?: boolean
 }
@@ -161,12 +166,15 @@ export function ParticipantCard({
   onWhisper,
   chatId,
   onRegenerateAvatar,
+  onDisguise,
   isDangerousChat = false,
 }: ParticipantCardProps) {
   const wardrobeDialog = useWardrobeDialogOptional()
   const inventoryDialog = useInventoryDialogOptional()
+  // The disguise is an overlay from the chat's ledger; the card keeps the real character.
+  const disguise = useDisguiseOverlay().disguiseAt(participant.id)
   const talkId = useId()
-  const [localTalkativeness, setLocalTalkativeness] = useState(
+  const [localTalkativeness, setLocalTalkativeness] = useDraft(
     participant.character?.talkativeness ?? 0.5
   )
   const entity = participant.character
@@ -175,8 +183,14 @@ export function ParticipantCard({
     return null
   }
 
-  const name = entity.name
-  const title = entity.title
+  const hasTools = Boolean(
+    onRegenerateAvatar || onDisguise || (entity.id && (wardrobeDialog || inventoryDialog))
+  )
+
+  const realName = entity.name
+  // The name the room knows the seat by; the real name stays on the wearer line.
+  const name = disguise?.name ?? realName
+  const title = disguise ? null : entity.title
   const participantStatus = participant.status || 'active'
   const isInactive = turnStatus === 'inactive' || turnStatus === 'absent'
 
@@ -309,16 +323,25 @@ export function ParticipantCard({
       )}
 
       <div className="qt-participant-card-header">
-        {/* Avatar + tool buttons (regenerate / wardrobe) stacked below it */}
-        <div className="flex-shrink-0 flex flex-col items-center gap-1">
+        {/* Portrait */}
+        <div className="flex-shrink-0">
           <div className="relative">
-            <Avatar
-              name={name}
-              src={entity}
-              size="md"
-              isActive={isCurrentTurn}
-              styleOverride="RECTANGULAR"
-            />
+            {disguise && !disguise.portraitUrl ? (
+              <DisguisePortrait url={null} size={48} height={60} name={name} />
+            ) : (
+              <Avatar
+                name={name}
+                src={disguise ? disguise.portraitUrl : entity}
+                size="md"
+                isActive={isCurrentTurn}
+                styleOverride="RECTANGULAR"
+              />
+            )}
+            {disguise && (
+              <div className="qt-disguise-mask-badge" title={`${realName}, as ${name}`} aria-hidden="true">
+                <Icon name="mask" className="w-3 h-3" />
+              </div>
+            )}
             {/* Status overlay icon — visible even when sidebar is collapsed */}
             {participantStatus === 'silent' && (
               <div className="qt-participant-status-overlay qt-participant-status-overlay-silent" title="Silent">
@@ -331,52 +354,6 @@ export function ParticipantCard({
               </div>
             )}
           </div>
-          {(onRegenerateAvatar || (participant.character?.id && wardrobeDialog)) && (
-            <div className="qt-participant-avatar-tools">
-              {onRegenerateAvatar && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onRegenerateAvatar(participant.id)
-                  }}
-                  className="qt-participant-avatar-tool-button"
-                  title={`Regenerate avatar for ${name}`}
-                  aria-label={`Regenerate avatar for ${name}`}
-                >
-                  <Icon name="camera" className="w-3.5 h-3.5" />
-                </button>
-              )}
-              {participant.character?.id && wardrobeDialog && (
-                <button
-                  type="button"
-                  onClick={() => wardrobeDialog.open({
-                    characterId: participant.character!.id,
-                    ...(chatId ? { chatId } : {}),
-                  })}
-                  className="qt-participant-avatar-tool-button"
-                  title={`Open ${name}'s wardrobe`}
-                  aria-label={`Open ${name}'s wardrobe`}
-                >
-                  <Icon name="wardrobe" className="w-3.5 h-3.5" />
-                </button>
-              )}
-              {participant.character?.id && inventoryDialog && (
-                <button
-                  type="button"
-                  onClick={() => inventoryDialog.open({
-                    characterId: participant.character!.id,
-                    ...(chatId ? { chatId } : {}),
-                  })}
-                  className="qt-participant-avatar-tool-button"
-                  title={`Open ${name}'s inventory`}
-                  aria-label={`Open ${name}'s inventory`}
-                >
-                  <Icon name="inventory" className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          )}
         </div>
 
         {/* Info */}
@@ -421,154 +398,231 @@ export function ParticipantCard({
             )}
           </div>
 
+          {disguise && (
+            <div className="qt-disguise-wearer-line" data-testid="participant-disguise-wearer">
+              <Icon name="mask" className="w-3 h-3" />
+              <span className="truncate">{realName}, in disguise</span>
+            </div>
+          )}
           {title && (
             <div className="qt-participant-card-status italic truncate">
               {title}
             </div>
           )}
 
-          {/* Connection profile dropdown for every character — including the
-              active "You" seat, so any participant can be flipped between
-              "User (you type)" and an LLM (and back) from one control. */}
-          {connectionProfiles && onConnectionProfileChange ? (
-            <div className="mt-1">
-              <select
-                value={connectionProfileValue}
-                onChange={handleProfileChange}
-                className="qt-select qt-select-sm w-full"
-                title="Connection profile"
-                aria-label={`Connection profile for ${name}`}
-              >
-                <option value="">Select a provider...</option>
-                <option value={USER_IMPERSONATION_VALUE}>User (you type)</option>
-                {connectionProfiles.map((profile) => {
-                  const model = profile.modelName?.trim()
-                  const label =
-                    model && model !== profile.name
-                      ? `${profile.name} — ${model}`
-                      : profile.name
-                  return (
-                    <option key={profile.id} value={profile.id}>
-                      {label || model}
-                    </option>
-                  )
-                })}
-              </select>
-            </div>
-          ) : (
-            /* Fallback: plain-text LLM indicator when no dropdown */
-            participant.connectionProfile && (
-              <div className="qt-participant-card-status mt-1 truncate flex items-center gap-1" title={`${participant.connectionProfile.provider}: ${participant.connectionProfile.modelName}`}>
-                <ProviderModelBadge
-                  provider={participant.connectionProfile.provider}
-                  modelName={participant.connectionProfile.modelName || participant.connectionProfile.name}
-                  size="sm"
-                />
-              </div>
-            )
-          )}
-
-          {/* System prompt row — dropdown (when the character has named prompts)
-              and/or a manual rebuild button. The dropdown picks which named
-              prompt is used; the rebuild button force-recompiles the cached
-              identity stack from the latest character data so edits to
-              manifesto/personality/prompt content show up without waiting for
-              another invalidation trigger. */}
-          {!isUserParticipant && !isUserControlledCharacter && entity && (onSystemPromptChange || onRebuildSystemPrompt) && (
-            <div className="mt-1 flex items-center gap-1">
-              {onSystemPromptChange && (participant.character?.systemPrompts?.length ?? 0) > 0 && (
-                <select
-                  value={participant.selectedSystemPromptId || ''}
-                  onChange={handleSystemPromptChangeEvent}
-                  className="qt-select qt-select-sm flex-1 min-w-0"
-                  title="System prompt"
-                  aria-label={`System prompt for ${name}`}
-                >
-                  <option value="">Use default prompt</option>
-                  {participant.character!.systemPrompts!.map((prompt) => (
-                    <option key={prompt.id} value={prompt.id}>
-                      {prompt.name}{prompt.isDefault ? ' (Default)' : ''}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {onRebuildSystemPrompt && (
+          {/* The character's effects: portrait, wardrobe, inventory, disguise */}
+          {hasTools && (
+            <div className="qt-participant-card-tools" role="group" aria-label={`${realName}'s effects`}>
+              {onRegenerateAvatar && (
                 <button
                   type="button"
-                  onClick={() => onRebuildSystemPrompt(participant.id)}
-                  className="qt-button qt-button-secondary qt-button-sm py-1 px-1.5 flex-shrink-0"
-                  title="Rebuild system prompt from latest character data"
-                  aria-label={`Rebuild system prompt for ${name}`}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onRegenerateAvatar(participant.id)
+                  }}
+                  className="qt-participant-card-tool-button"
+                  title={`Regenerate avatar for ${name}`}
+                  aria-label={`Regenerate avatar for ${name}`}
                 >
-                  <Icon name="refresh" className="w-3.5 h-3.5" />
+                  <Icon name="camera" className="w-4 h-4" />
                 </button>
               )}
-            </div>
-          )}
-
-          {/* Subprompts in play — the smaller per-chat instructions kept in
-              the character's vault. Same recompile path as the prompt
-              dropdown above. */}
-          {!isUserParticipant && !isUserControlledCharacter && entity && onSubpromptsChange && (
-            <div className="mt-1">
-              <SubpromptPicker
-                characterId={entity.id}
-                characterName={name}
-                selectedIds={participant.selectedSubpromptIds ?? []}
-                onChange={(ids) => onSubpromptsChange(participant.id, ids)}
-                size="sm"
-              />
-            </div>
-          )}
-
-          {/* Talkativeness slider for characters */}
-          {!isUserParticipant && (
-            <div className="mt-2">
-              <div className="flex items-center justify-between qt-text-xs mb-1">
-                <label htmlFor={`${talkId}-active`}>Talkativeness</label>
-                <span>{(localTalkativeness * 100).toFixed(0)}%</span>
-              </div>
-              <input
-                id={`${talkId}-active`}
-                type="range"
-                min="0.1"
-                max="1"
-                step="0.1"
-                value={localTalkativeness}
-                onChange={handleTalkativenessChange}
-                className="qt-range w-full"
-              />
-            </div>
-          )}
-
-          {/* Talkativeness indicator for personas (greyed out) */}
-          {isUserParticipant && (
-            <div className="mt-2 opacity-50">
-              <div className="flex items-center justify-between qt-text-xs mb-1">
-                <label htmlFor={`${talkId}-na`}>Talkativeness</label>
-                <span>N/A</span>
-              </div>
-              <input
-                id={`${talkId}-na`}
-                type="range"
-                min="0.1"
-                max="1"
-                step="0.1"
-                value={0.5}
-                disabled
-                className="qt-range w-full"
-              />
+              {participant.character?.id && wardrobeDialog && (
+                <button
+                  type="button"
+                  onClick={() => wardrobeDialog.open({
+                    characterId: participant.character!.id,
+                    ...(chatId ? { chatId } : {}),
+                  })}
+                  className="qt-participant-card-tool-button"
+                  title={`Open ${realName}'s wardrobe`}
+                  aria-label={`Open ${realName}'s wardrobe`}
+                >
+                  <Icon name="wardrobe" className="w-4 h-4" />
+                </button>
+              )}
+              {participant.character?.id && inventoryDialog && (
+                <button
+                  type="button"
+                  onClick={() => inventoryDialog.open({
+                    characterId: participant.character!.id,
+                    ...(chatId ? { chatId } : {}),
+                  })}
+                  className="qt-participant-card-tool-button"
+                  title={`Open ${realName}'s inventory`}
+                  aria-label={`Open ${realName}'s inventory`}
+                >
+                  <Icon name="inventory" className="w-4 h-4" />
+                </button>
+              )}
+              {onDisguise && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onDisguise(participant.id)
+                  }}
+                  className="qt-participant-card-tool-button"
+                  title={`A change of face for ${realName}`}
+                  aria-label={`A change of face for ${realName}`}
+                  data-testid="participant-disguise-button"
+                >
+                  <Icon name="mask" className="w-4 h-4" />
+                </button>
+              )}
             </div>
           )}
         </div>
       </div>
 
+      {/* Settings — full card width, so the selects have room to be read */}
+      <div className="qt-participant-card-settings">
+        {/* Connection profile dropdown for every character — including the
+            active "You" seat, so any participant can be flipped between
+            "User (you type)" and an LLM (and back) from one control. */}
+        {connectionProfiles && onConnectionProfileChange ? (
+          <div>
+            <select
+              value={connectionProfileValue}
+              onChange={handleProfileChange}
+              className="qt-select qt-select-sm w-full"
+              title="Connection profile"
+              aria-label={`Connection profile for ${name}`}
+            >
+              <option value="">Select a provider...</option>
+              <option value={USER_IMPERSONATION_VALUE}>User (you type)</option>
+              {connectionProfiles.map((profile) => {
+                const model = profile.modelName?.trim()
+                const label =
+                  model && model !== profile.name
+                    ? `${profile.name} — ${model}`
+                    : profile.name
+                return (
+                  <option key={profile.id} value={profile.id}>
+                    {label || model}
+                  </option>
+                )
+              })}
+            </select>
+          </div>
+        ) : (
+          /* Fallback: plain-text LLM indicator when no dropdown */
+          participant.connectionProfile && (
+            <div className="qt-participant-card-status truncate flex items-center gap-1" title={`${participant.connectionProfile.provider}: ${participant.connectionProfile.modelName}`}>
+              <ProviderModelBadge
+                provider={participant.connectionProfile.provider}
+                modelName={participant.connectionProfile.modelName || participant.connectionProfile.name}
+                size="sm"
+              />
+            </div>
+          )
+        )}
+
+        {/* System prompt row — dropdown (when the character has named prompts)
+            and/or a manual rebuild button. The dropdown picks which named
+            prompt is used; the rebuild button force-recompiles the cached
+            identity stack from the latest character data so edits to
+            manifesto/personality/prompt content show up without waiting for
+            another invalidation trigger. */}
+        {!isUserParticipant && !isUserControlledCharacter && entity && (onSystemPromptChange || onRebuildSystemPrompt) && (
+          <div className="qt-participant-card-prompt-row">
+            {onSystemPromptChange && (participant.character?.systemPrompts?.length ?? 0) > 0 && (
+              <select
+                value={participant.selectedSystemPromptId || ''}
+                onChange={handleSystemPromptChangeEvent}
+                className="qt-select qt-select-sm"
+                title="System prompt"
+                aria-label={`System prompt for ${name}`}
+              >
+                <option value="">Use default prompt</option>
+                {participant.character!.systemPrompts!.map((prompt) => (
+                  <option key={prompt.id} value={prompt.id}>
+                    {prompt.name}{prompt.isDefault ? ' (Default)' : ''}
+                  </option>
+                ))}
+              </select>
+            )}
+            {onRebuildSystemPrompt && (
+              <button
+                type="button"
+                onClick={() => onRebuildSystemPrompt(participant.id)}
+                className="qt-button qt-button-secondary qt-button-sm"
+                title="Rebuild system prompt from latest character data"
+                aria-label={`Rebuild system prompt for ${name}`}
+              >
+                <Icon name="refresh" className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Subprompts in play — the smaller per-chat instructions kept in
+            the character's vault. Same recompile path as the prompt
+            dropdown above. */}
+        {!isUserParticipant && !isUserControlledCharacter && entity && onSubpromptsChange && (
+          <div>
+            <SubpromptPicker
+              characterId={entity.id}
+              characterName={name}
+              selectedIds={participant.selectedSubpromptIds ?? []}
+              onChange={(ids) => onSubpromptsChange(participant.id, ids)}
+              size="sm"
+            />
+          </div>
+        )}
+
+        {/* Talkativeness — a seat the user types for has none */}
+        {!isUserParticipant && (
+          <div className="qt-participant-card-talk">
+            <label htmlFor={talkId}>Talkativeness</label>
+            <input
+              id={talkId}
+              type="range"
+              min="0.1"
+              max="1"
+              step="0.1"
+              value={localTalkativeness}
+              onChange={handleTalkativenessChange}
+              className="qt-range"
+            />
+            <span className="qt-participant-card-talk-value">{(localTalkativeness * 100).toFixed(0)}%</span>
+          </div>
+        )}
+      </div>
+
       {/* Action buttons */}
       <div className="qt-participant-card-actions">
+        {/* The turn: nudge or queue the seat (and skip, on the user's own). Its own line. */}
         {/* Stopping and interrupting live in the composer (Send / raise hand / Stop). */}
-        {isUserParticipant && onSkip ? (
-          /* User participant: show Queue and Skip buttons side by side */
-          <>
+        <div className="qt-participant-card-turn">
+          {isUserParticipant && onSkip ? (
+            /* User participant: show Queue and Skip buttons side by side */
+            <>
+              <button
+                onClick={handleActionClick}
+                disabled={isActionDisabled}
+                className={`
+                  flex-1
+                  ${queuePosition > 0
+                    ? 'qt-badge-info hover:qt-bg-info/20'
+                    : 'qt-button qt-button-secondary qt-button-sm'
+                  }
+                  disabled:opacity-50 disabled:cursor-not-allowed
+                `}
+              >
+                {queuePosition > 0 ? 'Dequeue' : 'Queue'}
+              </button>
+              <button
+                onClick={() => onSkip()}
+                disabled={isGenerating || !canSkip}
+                className="flex-1 qt-button qt-button-sm qt-chat-continue-button"
+                title={canSkip ? 'Skip your turn and let a character respond' : "It's not your turn to skip"}
+              >
+                Skip
+              </button>
+            </>
+          ) : (
+            /* Character participants: normal single button */
             <button
               onClick={handleActionClick}
               disabled={isActionDisabled}
@@ -576,48 +630,24 @@ export function ParticipantCard({
                 flex-1
                 ${queuePosition > 0
                   ? 'qt-badge-info hover:qt-bg-info/20'
-                  : 'qt-button qt-button-secondary qt-button-sm'
+                  : isCurrentTurn
+                    ? 'qt-participant-turn-indicator cursor-default'
+                    : 'qt-button qt-button-secondary qt-button-sm'
                 }
                 disabled:opacity-50 disabled:cursor-not-allowed
               `}
             >
-              {queuePosition > 0 ? 'Dequeue' : 'Queue'}
+              {getActionButtonLabel()}
             </button>
-            <button
-              onClick={() => onSkip()}
-              disabled={isGenerating || !canSkip}
-              className="flex-1 qt-button qt-button-sm qt-chat-continue-button disabled:opacity-50 disabled:cursor-not-allowed"
-              title={canSkip ? 'Skip your turn and let a character respond' : "It's not your turn to skip"}
-            >
-              Skip
-            </button>
-          </>
-        ) : (
-          /* Character participants: normal single button */
-          <button
-            onClick={handleActionClick}
-            disabled={isActionDisabled}
-            className={`
-              flex-1
-              ${queuePosition > 0
-                ? 'qt-badge-info hover:qt-bg-info/20'
-                : isCurrentTurn
-                  ? 'qt-participant-turn-indicator cursor-default'
-                  : 'qt-button qt-button-secondary qt-button-sm'
-              }
-              disabled:opacity-50 disabled:cursor-not-allowed
-            `}
-          >
-            {getActionButtonLabel()}
-          </button>
-        )}
+          )}
+        </div>
 
         {/* Status selector — four-state dropdown replacing the old eye toggle */}
         {(onStatusChange || onActiveChange) && (
           <select
             value={participantStatus}
             onChange={handleStatusChange}
-            className="qt-select qt-select-sm qt-participant-status-select py-1 px-1.5 text-xs"
+            className="qt-select qt-select-sm qt-participant-status-select text-xs"
             title={`Status for ${name}: ${participantStatus}`}
             aria-label={`Participation status for ${name}`}
           >
@@ -627,17 +657,15 @@ export function ParticipantCard({
           </select>
         )}
 
-        {/* Remove button - for characters when canRemove is true
-            canRemove now includes the safety check that at least one user-controlled character remains
-            User-controlled participants cannot be removed via this button */}
-        {!isUserParticipant && onRemove && canRemove && (
+        {/* Whisper button - for non-user participants */}
+        {onWhisper && !isUserParticipant && (
           <button
-            onClick={() => onRemove(participant.id)}
-            disabled={isGenerating}
-            className="qt-button qt-button-destructive qt-button-sm py-1.5 px-2 disabled:opacity-50 disabled:cursor-not-allowed"
-            title={`Remove ${name} from chat`}
+            onClick={() => onWhisper(participant.id)}
+            className="qt-button qt-button-sm qt-button-secondary qt-participant-card-icon-button"
+            title={`Whisper to ${name}`}
+            aria-label={`Whisper to ${name}`}
           >
-            <Icon name="close" className="w-3.5 h-3.5" />
+            <Icon name="chat" className="w-3.5 h-3.5" />
           </button>
         )}
 
@@ -653,14 +681,14 @@ export function ParticipantCard({
             }}
             disabled={isGenerating}
             className={`
-              qt-button qt-button-sm py-1.5 px-2
+              qt-button qt-button-sm qt-participant-card-icon-button
               ${isImpersonating
                 ? 'qt-button-secondary'
                 : 'qt-button-primary'
               }
-              disabled:opacity-50 disabled:cursor-not-allowed
             `}
             title={isImpersonating ? `Stop speaking as ${name}` : `Speak as ${name}`}
+            aria-label={isImpersonating ? `Stop speaking as ${name}` : `Speak as ${name}`}
           >
             {isImpersonating ? (
               <Icon name="log-out" className="w-3.5 h-3.5" />
@@ -670,18 +698,20 @@ export function ParticipantCard({
           </button>
         )}
 
-        {/* Whisper button - for non-user participants */}
-        {onWhisper && !isUserParticipant && (
+        {/* Remove button - for characters when canRemove is true
+            canRemove now includes the safety check that at least one user-controlled character remains
+            User-controlled participants cannot be removed via this button */}
+        {!isUserParticipant && onRemove && canRemove && (
           <button
-            onClick={() => onWhisper(participant.id)}
-            className="qt-button qt-button-sm py-1.5 px-2 qt-button-secondary"
-            title={`Whisper to ${name}`}
-            aria-label={`Whisper to ${name}`}
+            onClick={() => onRemove(participant.id)}
+            disabled={isGenerating}
+            className="qt-button qt-button-destructive qt-button-sm qt-participant-card-icon-button"
+            title={`Remove ${name} from chat`}
+            aria-label={`Remove ${name} from chat`}
           >
-            <Icon name="chat" className="w-3.5 h-3.5" />
+            <Icon name="close" className="w-3.5 h-3.5" />
           </button>
         )}
-
       </div>
     </div>
   )

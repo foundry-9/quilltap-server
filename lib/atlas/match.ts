@@ -19,6 +19,7 @@
 
 import { buildNameMatcher } from '@/lib/chat/name-mentions';
 import { foldItemName } from '@/lib/mount-index/item-rules';
+import type { OutwardCast } from '@/lib/characters/outward';
 
 /** What matching needs of an entry. */
 export interface MatchableAtlasEntry {
@@ -121,14 +122,22 @@ export function allAtlasMentions<E extends MatchableAtlasEntry>(
   return findNamedEntries([text], matcher).map(({ entry, text: matched, offset }) => ({ entry, text: matched, offset }));
 }
 
-/** Every term people answer to — names and aliases — for `excludeTerms`. */
+/**
+ * Every term people answer to — names and aliases — for `excludeTerms`. With
+ * a chat's `cast`, every seat's outward name and aliases count as a person's
+ * too (a person beats a thing), whoever is behind the seat.
+ */
 export function personTerms(
   people: ReadonlyArray<{ name?: string | null; aliases?: readonly string[] | null }>,
+  opts: { cast?: Pick<OutwardCast, 'seated' | 'termsFor'> | null } = {},
 ): string[] {
   const out: string[] = [];
   for (const person of people) {
     if (person.name?.trim()) out.push(person.name.trim());
     for (const alias of person.aliases ?? []) if (alias?.trim()) out.push(alias.trim());
+  }
+  for (const seat of opts.cast?.seated() ?? []) {
+    for (const term of opts.cast!.termsFor(seat.participant.id)) if (term.trim()) out.push(term.trim());
   }
   return out;
 }

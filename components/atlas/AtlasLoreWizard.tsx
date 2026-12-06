@@ -90,7 +90,10 @@ export function describeBrahmaActivity(call: Pick<AgentStreamToolCall, 'name' | 
 
 export function AtlasLoreWizard({ container, containerLabel, onClose, onDraft }: AtlasLoreWizardProps) {
   const fieldId = useId()
-  const { profiles, loading: profilesLoading } = useConnectionProfiles()
+  // Brahma never runs on a profile with tool use off; the route refuses one.
+  const { profiles, loading: profilesLoading } = useConnectionProfiles({ toolsOnly: true })
+  // Counted only to say why some profiles are missing from the list.
+  const { profiles: allProfiles } = useConnectionProfiles()
   const runner = useAgentStreamRun<AtlasLoreDraftRequestInput, DoneResult>({
     url: atlasActionUrl(GENERAL_ATLAS_CONTAINER, 'draft-from-lore'),
     readDone,
@@ -128,8 +131,7 @@ export function AtlasLoreWizard({ container, containerLabel, onClose, onDraft }:
   const view: 'inputs' | 'running' | 'review' = running ? 'running' : result !== null ? 'review' : 'inputs'
   const runError = runner.phase === 'error' ? runner.error : null
 
-  const profileUsable = !!selectedProfile && (!searchStores || selectedProfile.allowToolUse)
-  const canDraft = subject.trim().length > 0 && profileUsable
+  const canDraft = subject.trim().length > 0 && !!selectedProfile
 
   const startRun = async (revise?: { priorDraft: AtlasLoreDraft; revision: string }) => {
     if (!profileId) return
@@ -288,16 +290,15 @@ export function AtlasLoreWizard({ container, containerLabel, onClose, onDraft }:
               className="qt-select"
             >
               {profiles.map((p) => (
-                <option key={p.id} value={p.id} disabled={searchStores && !p.allowToolUse}>
+                <option key={p.id} value={p.id}>
                   {p.name}
                   {p.id === defaults?.brahmaProfileId ? " (Brahma's)" : p.isDefault ? ' (Default)' : ''}
-                  {!p.allowToolUse ? ' (no tools)' : ''}
                 </option>
               ))}
             </select>
-            {searchStores && profiles.some((p) => !p.allowToolUse) && (
+            {allProfiles.length > profiles.length && (
               <p className="mt-1 qt-text-xs qt-text-muted">
-                Profiles with tool use switched off cannot search the stores, and are not offered while searching is on.
+                Brahma does not work without tools, so profiles with tool use switched off are not offered.
               </p>
             )}
           </div>
@@ -367,7 +368,7 @@ export function AtlasLoreWizard({ container, containerLabel, onClose, onDraft }:
                 placeholder="shorter, and look for what happened to it after the war"
                 className="qt-input flex-1"
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && revision.trim() && profileUsable) {
+                  if (e.key === 'Enter' && revision.trim() && selectedProfile) {
                     e.preventDefault()
                     void startRun({ priorDraft: draft, revision: revision.trim() })
                   }
@@ -376,7 +377,7 @@ export function AtlasLoreWizard({ container, containerLabel, onClose, onDraft }:
               <button
                 type="button"
                 onClick={() => void startRun({ priorDraft: draft, revision: revision.trim() })}
-                disabled={!revision.trim() || !profileUsable}
+                disabled={!revision.trim() || !selectedProfile}
                 className="qt-button-secondary qt-button-sm"
               >
                 Revise

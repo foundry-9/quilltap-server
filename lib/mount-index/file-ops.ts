@@ -1,36 +1,60 @@
 /**
- * Mount-point file operations — move and copy across mounts.
+ * Mount-point file operations — the store browser's and the CLI's copy, move,
+ * hard link, write and delete, within one store or between two.
  *
- * Centralises the four storage-type combinations for cross-mount file
- * operations. Database-backed mounts use `doc_mount_file_links` as the
- * hard-link primitive (one content row, many link rows). Filesystem-backed
- * mounts use POSIX `fs.link` / `fs.rename` when the source and destination
- * sit on the same device; everything else falls back to a byte copy.
+ * Centralises the four storage-type combinations. Between database-backed
+ * stores nothing is copied: a link row is the store's hard-link primitive (one
+ * content row, many link rows), so a copy or a link adds a link and a move
+ * re-points one. Between folder-backed stores a move is a `rename` and a link
+ * is a POSIX hard link; a copy is always a copy, never a link. Everything else
+ * reads the bytes and hands them to the destination's writer.
  *
- * Every operation reports `sourceSha256` and `destSha256` so the caller can
- * verify the bytes survived end-to-end.
+ * A database-backed store's own file doors do its part of every operation
+ * (`copyDatabaseFile`, `moveDatabaseFile`, `deleteDatabaseDocument` in
+ * `database-store.ts`), so a file handled from the store browser meets the
+ * rules a file handled by the document tools does: a name that suits its
+ * content, and the Inventory title lint on `Inventory/` and `Tools/` files
+ * (#399). A move between stores keeps the file's caption, or is refused when
+ * the destination has nowhere to keep one, and open documents follow it into
+ * the new store.
+ *
+ * What a writer does with the bytes is the destination's rule, not this
+ * module's. A folder takes them as they are. A database-backed store takes
+ * them through its one ingest pipeline (`storeMountFile`), which stores a
+ * bitmap image as WebP under a `.webp` name, as it does for an upload. Every
+ * operation therefore reports the path and sha256 of what was stored
+ * (`destPath`, `destSha256`) beside the sha256 of what was read
+ * (`sourceSha256`); the two shas differ only for such an image.
+ *
+ * Order is the safety rule for a move: the destination is written and checked
+ * before the source is touched.
+ *
+ * Every published operation asks the writers' guard first (`guardStoreWrite`,
+ * `store-write-guard.ts`): a store that is being converted or is disabled
+ * takes no write, delete, copy or link, and gives up no file to a move (#424).
+ * Copying *from* such a store is a read and is allowed. The helpers beneath
+ * (`deleteAtDest`, `writeFsFileBytes`, `updateLinkLocation`) do not ask; their
+ * callers have.
  */
 
 import path from 'path';
-import { promises as fs } from 'fs';
 import { randomUUID } from 'crypto';
+import { isAnotherFileOnDisk } from './same-disk-file';
+import { constants as fsConstants, promises as fs } from 'fs';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { sha256OfBuffer, sha256OfString } from '@/lib/utils/sha256';
-import type { DocMountFile, DocMountFileLink, DocMountPoint } from '@/lib/schemas/mount-index.types';
+import { sha256OfBuffer } from '@/lib/utils/sha256';
+import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { ensureFolderPath } from './folder-paths';
 import { processMountFile } from './scanner';
-import {
-  emitDocumentDeleted,
-  emitDocumentMoved,
-  emitDocumentWritten,
-} from './db-store-events';
-import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
 import { publishMountChange } from './realtime';
 import { FileOpError } from './file-op-error';
-import { normaliseRelativePath, detectNativeText, mimeForExtension } from './path-utils';
-import { reindexAfterDatabaseWrite } from './post-write-reindex';
+import { normaliseRelativePath } from './path-utils';
+import { sameStorePath } from './store-path-fold';
+import { copyDatabaseFile, deleteDatabaseDocument, moveDatabaseFile } from './database-store';
+import { assertBasePathAvailable, BasePathUnavailableError } from './base-path-availability';
 import { PathOutsideBaseError, resolveInsideSync } from '@/lib/paths/resolve-inside';
+import { guardStoreWrite } from './store-write-guard';
 
 // Re-exported so existing `import { FileOpError } from '@/lib/mount-index/file-ops'`
 // call sites keep working after the class moved to its own leaf module.
@@ -43,10 +67,13 @@ export type FileOpStrategy = 'db-link' | 'fs-link' | 'rename' | 'byte-copy';
 
 export interface FileOpResult {
   strategy: FileOpStrategy;
+  /** Of the bytes read from the source. */
   sourceSha256: string;
+  /** Of the bytes as the destination holds them. */
   destSha256: string;
   sizeBytes: number;
   sourcePath: string;
+  /** The path the destination holds them at (a converted image's is renamed). */
   destPath: string;
   sourceMountPointId: string;
   destMountPointId: string;
@@ -57,7 +84,7 @@ export interface CopyOpts {
   sourcePath: string;
   destMountPointId: string;
   destPath: string;
-  /** When true: overwrite existing destination AND skip hard-link (true byte copy). */
+  /** Overwrite an existing destination. */
   force?: boolean;
 }
 
@@ -66,9 +93,8 @@ export type MoveOpts = Omit<CopyOpts, 'force'>;
 // ============================================================================
 // Path helpers
 // ============================================================================
-// `normaliseRelativePath`, `detectNativeText`, and `mimeForExtension` now live
-// in `./path-utils` (shared with the canonical write pipeline). They are
-// imported at the top of this module.
+// `normaliseRelativePath` lives in `./path-utils`, shared with the canonical
+// write pipeline.
 
 async function loadMount(mountPointId: string): Promise<DocMountPoint> {
   const repos = getRepositories();
@@ -112,14 +138,92 @@ export function resolveFsAbsolute(mp: DocMountPoint, relativePath: string): stri
   }
 }
 
+/**
+ * True when two paths in one store differ at most in letter case. A
+ * database-backed store folds ASCII only, as its index does (`sameStorePath`);
+ * for a folder the disk decides, so every letter is folded here and a
+ * caller that may write asks the disk (`isAnotherFileOnDisk`).
+ */
+function samePathIgnoringCase(mp: DocMountPoint, a: string, b: string): boolean {
+  return isFilesystemMount(mp) ? a.toLowerCase() === b.toLowerCase() : sameStorePath(a, b);
+}
+
+/**
+ * The place a write into a folder-backed store is about to land, with its
+ * directory made. The store's own folder has to be there first: `mkdir -p`
+ * would otherwise build the missing tree of an unplugged drive or an unshared
+ * host path, the write would succeed into it, and a move would then delete
+ * its source.
+ */
+async function prepareFsDestination(mp: DocMountPoint, relativePath: string): Promise<string> {
+  const abs = resolveFsAbsolute(mp, relativePath);
+  try {
+    await assertBasePathAvailable(mp.basePath);
+  } catch (err) {
+    if (err instanceof BasePathUnavailableError) {
+      logger.warn('Refusing to write into a store whose folder cannot be reached', {
+        mountPointId: mp.id,
+        relativePath,
+        reason: err.reason,
+      });
+      throw new FileOpError(err.message, 'CONFLICT');
+    }
+    throw err;
+  }
+  await fs.mkdir(path.dirname(abs), { recursive: true });
+  return abs;
+}
+
+/**
+ * Index a file just placed in a folder-backed store and queue its chunks for
+ * embedding. The watcher will see the file too, find it already indexed and
+ * stop before its own enqueue, so nobody else schedules these chunks.
+ * Best-effort: the bytes are on disk, and the next scan picks up what this
+ * missed.
+ */
+async function indexFsDestination(mp: DocMountPoint, abs: string, relativePath: string, after: string): Promise<void> {
+  try {
+    const outcome = await processMountFile(mp, abs, relativePath);
+    const chunksCreated = outcome.status === 'new' || outcome.status === 'modified' ? outcome.chunksCreated : 0;
+    logger.debug('Indexed a file placed in a folder-backed store', {
+      mountPointId: mp.id,
+      relativePath,
+      after,
+      status: outcome.status,
+      chunksCreated,
+    });
+    if (chunksCreated > 0) {
+      const { enqueueEmbeddingJobsForMountPoint } = await import('./embedding-scheduler');
+      await enqueueEmbeddingJobsForMountPoint(mp.id);
+    }
+  } catch (err) {
+    logger.warn(`Indexing after ${after} failed`, {
+      mountPointId: mp.id,
+      relativePath,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
 // ============================================================================
 // Existence checks
 // ============================================================================
 
+/** What a copy, move or link knows about its source before it starts. */
+interface SourceInfo {
+  absolutePath?: string;
+  linkId?: string;
+  fileId?: string;
+  sha256: string;
+  sizeBytes: number;
+  /** The link's caption, `''` when it has none (or no link). */
+  description: string;
+}
+
 async function sourceExistsOrThrow(
   mp: DocMountPoint,
   relativePath: string
-): Promise<{ absolutePath?: string; linkId?: string; fileId?: string; sha256: string; sizeBytes: number }> {
+): Promise<SourceInfo> {
   const repos = getRepositories();
   const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, relativePath);
   if (link) {
@@ -128,6 +232,7 @@ async function sourceExistsOrThrow(
       fileId: link.fileId,
       sha256: link.sha256,
       sizeBytes: link.fileSizeBytes,
+      description: link.description ?? '',
       absolutePath: isFilesystemMount(mp) ? resolveFsAbsolute(mp, relativePath) : undefined,
     };
   }
@@ -145,6 +250,7 @@ async function sourceExistsOrThrow(
         absolutePath: abs,
         sha256: sha256OfBuffer(bytes),
         sizeBytes: stat.size,
+        description: '',
       };
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
@@ -201,76 +307,6 @@ async function readSourceBytes(
 }
 
 // ============================================================================
-// Hard-link the same fileId into a second (mountPointId, relativePath)
-// ============================================================================
-
-/**
- * Insert a new doc_mount_file_links row pointing at an existing fileId. Used
- * for true hard links on database-backed mounts (and on filesystem mounts
- * after fs.link has placed the bytes at a second location).
- */
-async function insertLinkRow(input: {
-  fileId: string;
-  source: DocMountFile['source'];
-  fileType: DocMountFile['fileType'];
-  mountPointId: string;
-  relativePath: string;
-  fileName: string;
-  folderId: string | null;
-  originalFileName?: string | null;
-  originalMimeType?: string | null;
-  description?: string;
-  conversionStatus?: DocMountFileLink['conversionStatus'];
-  plainTextLength?: number | null;
-  lastModified?: string;
-}): Promise<string> {
-  const db = getRawMountIndexDatabase();
-  if (!db) throw new FileOpError('Mount index database unavailable', 'UNSUPPORTED');
-
-  const now = new Date().toISOString();
-  const linkId = randomUUID();
-  const conversionStatus =
-    input.conversionStatus ??
-    (input.fileType === 'blob' ? 'skipped'
-      : input.fileType === 'pdf' || input.fileType === 'docx' ? 'pending'
-      : 'converted');
-
-  db.prepare(
-    `INSERT INTO doc_mount_file_links (
-       id, fileId, mountPointId, relativePath, fileName, folderId,
-       originalFileName, originalMimeType,
-       description, descriptionUpdatedAt,
-       conversionStatus, conversionError, plainTextLength,
-       extractedText, extractedTextSha256, extractionStatus, extractionError,
-       chunkCount, lastModified, createdAt, updatedAt
-     ) VALUES (
-       ?, ?, ?, ?, ?, ?,
-       ?, ?,
-       ?, NULL,
-       ?, NULL, ?,
-       NULL, NULL, 'none', NULL,
-       0, ?, ?, ?
-     )`
-  ).run(
-    linkId,
-    input.fileId,
-    input.mountPointId,
-    input.relativePath,
-    input.fileName,
-    input.folderId,
-    input.originalFileName ?? null,
-    input.originalMimeType ?? null,
-    input.description ?? '',
-    conversionStatus,
-    input.plainTextLength ?? null,
-    input.lastModified ?? now,
-    now,
-    now
-  );
-  return linkId;
-}
-
-// ============================================================================
 // Verification
 // ============================================================================
 
@@ -302,130 +338,136 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
   const destMount = await loadMount(opts.destMountPointId);
   const sourceRel = normaliseRelativePath(opts.sourcePath);
   const destRel = normaliseRelativePath(opts.destPath);
+  // The source is only read, so a disabled or converting store may be copied from.
+  guardStoreWrite(destMount, 'moveIn', { door: 'file-ops.copyFile', relativePath: destRel });
 
   const sourceInfo = await sourceExistsOrThrow(sourceMount, sourceRel);
 
   // Same mount and same path is a no-op; reject so the caller doesn't
-  // accidentally garbage-collect both ends in the move flow. Case-insensitive
-  // (paths are one namespace regardless of casing) and BEFORE the force-
+  // accidentally garbage-collect both ends in the move flow. Folded as the
+  // store folds (`samePathIgnoringCase`) and BEFORE the force-
   // overwrite branch — force-copying onto a case-variant of the source would
   // otherwise delete the source itself.
-  if (sourceMount.id === destMount.id && sourceRel.toLowerCase() === destRel.toLowerCase()) {
+  if (sourceMount.id === destMount.id && samePathIgnoringCase(sourceMount, sourceRel, destRel)) {
     throw new FileOpError(
       `Source and destination are the same path: ${destRel}`,
       'INVALID_PATH'
     );
   }
 
-  if (await destExists(destMount, destRel)) {
-    if (!opts.force) {
-      throw new FileOpError(
-        `Destination already exists: ${destRel}. Use --force to overwrite.`,
-        'DEST_EXISTS'
-      );
-    }
-    // Force overwrite: remove the existing destination first so write paths
-    // don't have to special-case overwrite semantics on every storage type.
-    await deleteAtDest(destMount, destRel);
+  const destTaken = await destExists(destMount, destRel);
+  if (destTaken && !opts.force) {
+    throw new FileOpError(
+      `Destination already exists: ${destRel}. Use --force to overwrite.`,
+      'DEST_EXISTS'
+    );
+  }
+  // A forced copy replaces the destination where it stands, as a forced write
+  // does (`writeFileUnpublished`), never by deleting it first: a copy that
+  // then failed (a full disk, a refused folder, the Inventory title lint) lost
+  // the file that was there, and one that succeeded minted a new link,
+  // dropping the old one's id, chunks, caption and policy. The bytes go
+  // through the destination's writer with `overwrite`.
+  if (destTaken) {
+    logger.debug('Copy overwrites its destination in place', {
+      sourceMountPointId: sourceMount.id,
+      sourcePath: sourceRel,
+      destMountPointId: destMount.id,
+      destPath: destRel,
+    });
   }
 
   const sourceIsFs = isFilesystemMount(sourceMount);
   const destIsFs = isFilesystemMount(destMount);
 
   let strategy: FileOpStrategy;
-  let destSha: string;
-  let sizeBytes = sourceInfo.sizeBytes;
+  let sourceSha = sourceInfo.sha256;
+  let written: WrittenDest;
 
-  if (!sourceIsFs && !destIsFs) {
-    // DB -> DB: hard-link by inserting a new link row that shares the
-    // existing content fileId. Force triggers a true byte rewrite, but in a
-    // content-addressed store the resulting sha is identical, so the
-    // observable end-state matches either way.
+  if (destTaken) {
+    const bytes = await readSourceBytes(sourceMount, sourceRel, sourceInfo);
+    sourceSha = sha256OfBuffer(bytes);
+    written = await writeDestBytes(destMount, destRel, bytes, {
+      overwrite: true,
+      description: destIsFs ? undefined : sourceInfo.description || undefined,
+    });
+    if (destIsFs) {
+      // Re-index the replaced file; its link (and id) stays.
+      await indexFsDestination(destMount, resolveFsAbsolute(destMount, destRel), destRel, 'an overwriting copy');
+    }
+    strategy = 'byte-copy';
+  } else if (!sourceIsFs && !destIsFs) {
+    // DB -> DB: a second link row sharing the source's content row. No bytes
+    // are read or written; the store is content-addressed, so writing them
+    // again would land on the same row.
     if (!sourceInfo.fileId) {
       throw new FileOpError(
         `Source file has no content row: ${sourceRel}`,
         'SOURCE_NOT_FOUND'
       );
     }
-    if (opts.force) {
-      const bytes = await readSourceBytes(sourceMount, sourceRel, sourceInfo);
-      destSha = await writeDestBytes(destMount, destRel, bytes, sourceMount, sourceRel);
-      strategy = 'byte-copy';
-    } else {
-      // No group: a copy is an independent file that merely starts out sharing
-      // a deduped content row. The first write to either side forks it.
-      await hardLinkDbToDb({
-        sourceFileId: sourceInfo.fileId,
-        sourceLinkId: sourceInfo.linkId!,
-        destMountPointId: destMount.id,
-        destRelativePath: destRel,
-        bindGroup: false,
-      });
-      destSha = sourceInfo.sha256;
-      strategy = 'db-link';
-    }
+    // No group: a copy is an independent file that merely starts out sharing
+    // a deduped content row. The first write to either side forks it.
+    await hardLinkDbToDb({
+      sourceMountPointId: sourceMount.id,
+      sourceRelativePath: sourceRel,
+      destMountPointId: destMount.id,
+      destRelativePath: destRel,
+      bindGroup: false,
+    });
+    written = { relativePath: destRel, sha256: sourceInfo.sha256, sizeBytes: sourceInfo.sizeBytes };
+    strategy = 'db-link';
   } else if (sourceIsFs && destIsFs) {
-    // FS -> FS: prefer hard link when same device and !force; otherwise byte copy.
+    // FS -> FS: a copy, never a hard link. A hard link is one file under two
+    // names, so an edit to the "copy" rewrote the original. Where the disk can
+    // clone (APFS, btrfs, XFS) the copy shares blocks until one side changes,
+    // which is the saving a link was reached for, without the shared fate.
     const sourceAbs = sourceInfo.absolutePath!;
-    const destAbs = resolveFsAbsolute(destMount, destRel);
-    await fs.mkdir(path.dirname(destAbs), { recursive: true });
-
-    let linked = false;
-    if (!opts.force) {
-      try {
-        await fs.link(sourceAbs, destAbs);
-        linked = true;
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err;
-        // Cross-device: fall through to byte copy.
-      }
-    }
-    if (!linked) {
-      await fs.copyFile(sourceAbs, destAbs);
+    const destAbs = await prepareFsDestination(destMount, destRel);
+    sourceSha = sha256OfBuffer(await fs.readFile(sourceAbs));
+    await fs.copyFile(sourceAbs, destAbs, fsConstants.COPYFILE_FICLONE);
+    const destBytes = await fs.readFile(destAbs);
+    const destSha = sha256OfBuffer(destBytes);
+    if (destSha !== sourceSha) {
+      await fs.unlink(destAbs).catch(() => undefined);
+      throw new FileOpError(
+        `Checksum mismatch after copy: source ${sourceSha} != dest ${destSha}`,
+        'VERIFY_FAILED'
+      );
     }
     // Index the new path so search/list pick it up.
-    await processMountFile(destMount, destAbs, destRel).catch(err => {
-      logger.warn('processMountFile after fs copy failed', {
-        mountPointId: destMount.id,
-        relativePath: destRel,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    });
-    const destBytes = await fs.readFile(destAbs);
-    destSha = sha256OfBuffer(destBytes);
-    sizeBytes = destBytes.length;
-    strategy = linked ? 'fs-link' : 'byte-copy';
-  } else {
-    // Cross-storage (FS <-> DB): byte copy through the appropriate writer.
-    const bytes = await readSourceBytes(sourceMount, sourceRel, sourceInfo);
-    destSha = await writeDestBytes(destMount, destRel, bytes, sourceMount, sourceRel);
-    sizeBytes = bytes.length;
+    await indexFsDestination(destMount, destAbs, destRel, 'a copy');
+    written = { relativePath: destRel, sha256: destSha, sizeBytes: destBytes.length };
     strategy = 'byte-copy';
-  }
-
-  if (destSha !== sourceInfo.sha256) {
-    throw new FileOpError(
-      `Checksum mismatch after copy: source ${sourceInfo.sha256} != dest ${destSha}`,
-      'VERIFY_FAILED'
-    );
+  } else {
+    // Cross-storage (FS <-> DB): byte copy through the destination's writer.
+    // A database-backed destination takes the caption too, as a copy between
+    // two database-backed stores does; a folder has nowhere to keep one.
+    const bytes = await readSourceBytes(sourceMount, sourceRel, sourceInfo);
+    sourceSha = sha256OfBuffer(bytes);
+    written = await writeDestBytes(destMount, destRel, bytes, {
+      overwrite: !!opts.force,
+      description: sourceInfo.description || undefined,
+    });
+    strategy = 'byte-copy';
   }
 
   logger.info('Copied file', {
     sourceMountPointId: sourceMount.id,
     sourcePath: sourceRel,
     destMountPointId: destMount.id,
-    destPath: destRel,
+    destPath: written.relativePath,
     strategy,
-    sizeBytes,
+    sizeBytes: written.sizeBytes,
   });
 
   return {
     strategy,
-    sourceSha256: sourceInfo.sha256,
-    destSha256: destSha,
-    sizeBytes,
+    sourceSha256: sourceSha,
+    destSha256: written.sha256,
+    sizeBytes: written.sizeBytes,
     sourcePath: sourceRel,
-    destPath: destRel,
+    destPath: written.relativePath,
     sourceMountPointId: sourceMount.id,
     destMountPointId: destMount.id,
   };
@@ -436,6 +478,8 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
   const destMount = await loadMount(opts.destMountPointId);
   const sourceRel = normaliseRelativePath(opts.sourcePath);
   const destRel = normaliseRelativePath(opts.destPath);
+  guardStoreWrite(destMount, 'moveIn', { door: 'file-ops.moveFile', relativePath: destRel });
+  guardStoreWrite(sourceMount, 'moveOut', { door: 'file-ops.moveFile', relativePath: sourceRel });
 
   if (sourceMount.id === destMount.id && sourceRel === destRel) {
     throw new FileOpError(
@@ -448,9 +492,15 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
 
   // A case-only rename (notes.md → Notes.md on the same mount) is legal: the
   // case-insensitive existence check would find the source itself, so skip it.
+  // For a folder the disk decides whether the two spellings are one file: on
+  // a case-sensitive disk they are two, and the move would replace the second.
   const caseOnlyRename =
-    sourceMount.id === destMount.id && sourceRel.toLowerCase() === destRel.toLowerCase();
-  if (!caseOnlyRename && await destExists(destMount, destRel)) {
+    sourceMount.id === destMount.id && samePathIgnoringCase(sourceMount, sourceRel, destRel);
+  const taken = caseOnlyRename
+    ? isFilesystemMount(sourceMount) &&
+      (await isAnotherFileOnDisk(resolveFsAbsolute(sourceMount, sourceRel), resolveFsAbsolute(destMount, destRel)))
+    : await destExists(destMount, destRel);
+  if (taken) {
     throw new FileOpError(
       `Destination already exists: ${destRel}. Move will not overwrite.`,
       'DEST_EXISTS'
@@ -461,34 +511,29 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
   const destIsFs = isFilesystemMount(destMount);
 
   let strategy: FileOpStrategy;
-  let destSha: string;
-  let sizeBytes = sourceInfo.sizeBytes;
+  let sourceSha = sourceInfo.sha256;
+  let written: WrittenDest;
 
   if (!sourceIsFs && !destIsFs) {
-    // DB -> DB: update the existing link row in place — same fileId, just a
-    // new (mountPointId, relativePath). No bytes move.
+    // DB -> DB: the link row moves — same fileId, a new (mountPointId,
+    // relativePath). No bytes move. The database store's own move does it,
+    // so a move from the browser meets the rules a move by the document
+    // tools does: a name that suits the content, and the Inventory title lint.
     if (!sourceInfo.linkId || !sourceInfo.fileId) {
       throw new FileOpError(
         `Source file has no link row: ${sourceRel}`,
         'SOURCE_NOT_FOUND'
       );
     }
-    await updateLinkLocation({
-      linkId: sourceInfo.linkId,
-      destMountPointId: destMount.id,
-      destRelativePath: destRel,
-    });
-    destSha = sourceInfo.sha256;
+    await moveDatabaseFile(
+      { mountPointId: sourceMount.id, relativePath: sourceRel },
+      { mountPointId: destMount.id, relativePath: destRel },
+    );
+    written = { relativePath: destRel, sha256: sourceInfo.sha256, sizeBytes: sourceInfo.sizeBytes };
     strategy = 'db-link';
-    emitDocumentMoved({
-      mountPointId: sourceMount.id,
-      fromRelativePath: sourceRel,
-      toRelativePath: destRel,
-    });
   } else if (sourceIsFs && destIsFs) {
     const sourceAbs = sourceInfo.absolutePath!;
-    const destAbs = resolveFsAbsolute(destMount, destRel);
-    await fs.mkdir(path.dirname(destAbs), { recursive: true });
+    const destAbs = await prepareFsDestination(destMount, destRel);
 
     let renamed = false;
     try {
@@ -496,57 +541,100 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
       renamed = true;
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err;
+      // Another device: copy, check the copy, and only then let the original go.
+      const original = sha256OfBuffer(await fs.readFile(sourceAbs));
       await fs.copyFile(sourceAbs, destAbs);
+      const copied = sha256OfBuffer(await fs.readFile(destAbs));
+      if (copied !== original) {
+        await fs.unlink(destAbs).catch(() => undefined);
+        throw new FileOpError(
+          `Checksum mismatch after move: source ${original} != dest ${copied}. The source was left in place.`,
+          'VERIFY_FAILED'
+        );
+      }
       await fs.unlink(sourceAbs);
     }
-    // Remove source from the index, re-index the dest path.
+    // The file's index entry moves with it. Re-pointing the link, where
+    // deleting it and indexing the new path afresh used to stand, keeps its
+    // chunks and their embeddings (nothing is re-embedded for a rename), its
+    // caption and its hard-link group. The pass below then finds the file
+    // unchanged, or re-reads it if it was edited since the last scan.
     if (sourceInfo.linkId) {
-      const repos = getRepositories();
-      await repos.docMountFileLinks.deleteWithGC(sourceInfo.linkId);
-    }
-    await processMountFile(destMount, destAbs, destRel).catch(err => {
-      logger.warn('processMountFile after fs move failed', {
-        mountPointId: destMount.id,
-        relativePath: destRel,
-        error: err instanceof Error ? err.message : String(err),
+      await updateLinkLocation({
+        linkId: sourceInfo.linkId,
+        destMountPointId: destMount.id,
+        destRelativePath: destRel,
       });
-    });
+    }
+    await indexFsDestination(destMount, destAbs, destRel, 'a move');
     const destBytes = await fs.readFile(destAbs);
-    destSha = sha256OfBuffer(destBytes);
-    sizeBytes = destBytes.length;
+    const destSha = sha256OfBuffer(destBytes);
+    // A rename moves the file itself; what is at the destination is the source.
+    sourceSha = destSha;
+    written = { relativePath: destRel, sha256: destSha, sizeBytes: destBytes.length };
     strategy = renamed ? 'rename' : 'byte-copy';
   } else {
-    // Cross-storage move = copy then delete source.
+    // Cross-storage move: write the destination, and only when that has
+    // succeeded delete the source. A write that fails or does not verify
+    // throws before the source is touched.
+    //
+    // A caption is the link's, not the bytes'. A database-backed destination
+    // takes it with the bytes. A folder has nowhere to keep one (a picture
+    // there has no index entry at all), so a captioned file is refused rather
+    // than moved without it; copying it leaves the original captioned.
+    if (destIsFs && sourceInfo.description.trim()) {
+      throw new FileOpError(
+        `${sourceRel} has a caption, and a folder-backed store has nowhere to keep it. ` +
+        `Copy it instead (the original keeps its caption), or clear the caption first.`,
+        'UNSUPPORTED'
+      );
+    }
     const bytes = await readSourceBytes(sourceMount, sourceRel, sourceInfo);
-    destSha = await writeDestBytes(destMount, destRel, bytes, sourceMount, sourceRel);
-    sizeBytes = bytes.length;
-    await deleteAtSource(sourceMount, sourceRel, sourceInfo);
+    sourceSha = sha256OfBuffer(bytes);
+    written = await writeDestBytes(destMount, destRel, bytes, {
+      overwrite: false,
+      description: sourceInfo.description || undefined,
+    });
+    try {
+      await deleteAtSource(sourceMount, sourceRel, sourceInfo);
+    } catch (err) {
+      // The source could not go (the Inventory title lint refused its
+      // removal, say): take the copy back out so a refused move is no move.
+      logger.warn('Source could not be removed after a cross-storage move; removing the copy', {
+        sourceMountPointId: sourceMount.id,
+        sourcePath: sourceRel,
+        destMountPointId: destMount.id,
+        destPath: written.relativePath,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      await deleteAtDest(destMount, written.relativePath).catch((cleanupErr: unknown) => {
+        logger.error('Could not remove the copy a failed move left behind', {
+          destMountPointId: destMount.id,
+          destPath: written.relativePath,
+          error: cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr),
+        });
+      });
+      throw err;
+    }
     strategy = 'byte-copy';
-  }
-
-  if (destSha !== sourceInfo.sha256) {
-    throw new FileOpError(
-      `Checksum mismatch after move: source ${sourceInfo.sha256} != dest ${destSha}`,
-      'VERIFY_FAILED'
-    );
   }
 
   logger.info('Moved file', {
     sourceMountPointId: sourceMount.id,
     sourcePath: sourceRel,
     destMountPointId: destMount.id,
-    destPath: destRel,
+    destPath: written.relativePath,
     strategy,
-    sizeBytes,
+    sizeBytes: written.sizeBytes,
   });
 
   return {
     strategy,
-    sourceSha256: sourceInfo.sha256,
-    destSha256: destSha,
-    sizeBytes,
+    sourceSha256: sourceSha,
+    destSha256: written.sha256,
+    sizeBytes: written.sizeBytes,
     sourcePath: sourceRel,
-    destPath: destRel,
+    destPath: written.relativePath,
     sourceMountPointId: sourceMount.id,
     destMountPointId: destMount.id,
   };
@@ -565,6 +653,10 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
   const destMount = await loadMount(opts.destMountPointId);
   const sourceRel = normaliseRelativePath(opts.sourcePath);
   const destRel = normaliseRelativePath(opts.destPath);
+  // A hard link writes both ends: the new link, and the group the source's
+  // link is bound into.
+  guardStoreWrite(destMount, 'moveIn', { door: 'file-ops.linkFile', relativePath: destRel });
+  guardStoreWrite(sourceMount, 'moveOut', { door: 'file-ops.linkFile', relativePath: sourceRel });
 
   if (sourceMount.id === destMount.id && sourceRel === destRel) {
     throw new FileOpError(`Source and destination are the same path: ${destRel}`, 'INVALID_PATH');
@@ -589,8 +681,8 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
       throw new FileOpError(`Source file has no content row: ${sourceRel}`, 'SOURCE_NOT_FOUND');
     }
     await hardLinkDbToDb({
-      sourceFileId: sourceInfo.fileId,
-      sourceLinkId: sourceInfo.linkId,
+      sourceMountPointId: sourceMount.id,
+      sourceRelativePath: sourceRel,
       destMountPointId: destMount.id,
       destRelativePath: destRel,
       bindGroup: true,
@@ -598,8 +690,7 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
     strategy = 'db-link';
   } else if (sourceIsFs && destIsFs) {
     const sourceAbs = sourceInfo.absolutePath!;
-    const destAbs = resolveFsAbsolute(destMount, destRel);
-    await fs.mkdir(path.dirname(destAbs), { recursive: true });
+    const destAbs = await prepareFsDestination(destMount, destRel);
     try {
       await fs.link(sourceAbs, destAbs);
     } catch (err) {
@@ -611,13 +702,7 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
       }
       throw err;
     }
-    await processMountFile(destMount, destAbs, destRel).catch(err => {
-      logger.warn('processMountFile after fs link failed', {
-        mountPointId: destMount.id,
-        relativePath: destRel,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    });
+    await indexFsDestination(destMount, destAbs, destRel, 'a hard link');
     // The OS already shares the bytes through the inode, so no content fan-out
     // is needed here — but the index doesn't know the two paths are the same
     // file, and a write through one would leave the other's row (sha, size,
@@ -676,103 +761,134 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
 // Internal writers / deleters
 // ============================================================================
 
+/** What a byte write left at its destination. */
+interface WrittenDest {
+  /** The path the bytes are held at: the one asked for, unless the store renamed an image it converted. */
+  relativePath: string;
+  /** Of the bytes as held. */
+  sha256: string;
+  sizeBytes: number;
+}
+
 /**
- * Write raw bytes to a filesystem-backed mount and (best-effort) index the
- * result, returning the on-disk sha256 + size + mtime. Shared by the
- * byte-preserving copy/move path (`writeDestBytes`) and the canonical ingest
- * pipeline (`store-file.ts`). Does NOT transcode — callers that want WebP
- * transcoding handle it before calling in.
+ * Write raw bytes to a filesystem-backed mount, index the result and queue
+ * its chunks for embedding, returning the on-disk sha256 + size + mtime. The
+ * bytes are read back and checked: a write that did not land whole throws
+ * `VERIFY_FAILED`. Shared by the copy/move writer (`writeDestBytes`) and the
+ * canonical ingest pipeline (`store-file.ts`). Never transcodes: a folder
+ * holds what it was given.
+ *
+ * `replace` is for a forced overwrite of a file that is already there: the
+ * bytes go to a temporary file beside it, are checked, and are renamed over
+ * it, so a write that fails (a full disk, a refused folder) leaves the old
+ * file whole. The index entry at the path is kept (the indexer updates it in
+ * place), so its id, chunks and caption survive. A plain write goes in place,
+ * which keeps a hard-linked file's other names in step.
  */
 export async function writeFsFileBytes(
   mp: DocMountPoint,
   relativePath: string,
-  bytes: Buffer
+  bytes: Buffer,
+  opts: { replace?: boolean } = {},
 ): Promise<{ sha256: string; sizeBytes: number; mtime: number }> {
-  const abs = resolveFsAbsolute(mp, relativePath);
-  await fs.mkdir(path.dirname(abs), { recursive: true });
-  await fs.writeFile(abs, bytes);
-  await processMountFile(mp, abs, relativePath).catch(err => {
-    logger.warn('writeFsFileBytes: processMountFile failed', {
-      mountPointId: mp.id,
-      relativePath,
-      error: err instanceof Error ? err.message : String(err),
-    });
-  });
+  const abs = await prepareFsDestination(mp, relativePath);
+  const expected = sha256OfBuffer(bytes);
+  if (opts.replace) {
+    const temp = path.join(path.dirname(abs), `.${path.basename(abs)}.${randomUUID()}.qtwrite`);
+    try {
+      await fs.writeFile(temp, bytes, { flag: 'wx' });
+      const staged = sha256OfBuffer(await fs.readFile(temp));
+      if (staged !== expected) {
+        throw new FileOpError(
+          `Checksum mismatch after write: wrote ${expected}, found ${staged} at ${relativePath}`,
+          'VERIFY_FAILED'
+        );
+      }
+      await fs.rename(temp, abs);
+    } catch (err) {
+      await fs.rm(temp, { force: true }).catch(() => undefined);
+      logger.warn('Replacing a file failed; the file already there is untouched', {
+        mountPointId: mp.id,
+        relativePath,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      throw err;
+    }
+    logger.debug('Replaced a file in a folder-backed store', { mountPointId: mp.id, relativePath });
+  } else {
+    await fs.writeFile(abs, bytes);
+  }
   const stat = await fs.stat(abs);
   const reread = await fs.readFile(abs);
-  return { sha256: sha256OfBuffer(reread), sizeBytes: reread.length, mtime: stat.mtime.getTime() };
+  const sha256 = sha256OfBuffer(reread);
+  if (sha256 !== expected) {
+    throw new FileOpError(
+      `Checksum mismatch after write: wrote ${expected}, found ${sha256} at ${relativePath}`,
+      'VERIFY_FAILED'
+    );
+  }
+  await indexFsDestination(mp, abs, relativePath, 'a write');
+  return { sha256, sizeBytes: reread.length, mtime: stat.mtime.getTime() };
 }
 
+/**
+ * Hand bytes to a destination store's writer and report what it stored.
+ *
+ * A folder-backed store keeps them as they are (`writeFsFileBytes`, which
+ * reads them back and checks). A database-backed store takes them through
+ * its one ingest pipeline, `storeMountFile`: text becomes an editable
+ * document, a PDF or DOCX has its text extracted, the result is chunked and
+ * queued for embedding, and a bitmap image is stored as WebP under a `.webp`
+ * name, exactly as an upload of the same bytes would be. The path it reports
+ * is the one stored, and the pipeline refuses to land on a file already at
+ * that path unless `overwrite` is set. An overwrite replaces the file where
+ * it stands (a folder's by a checked rename, a database store's by an upsert
+ * of its link) and never deletes it first, so a write that fails leaves the
+ * old file, and one that succeeds keeps its link id, chunks and caption.
+ *
+ * Loaded lazily: `store-file.ts` imports this module for its folder branch.
+ */
 async function writeDestBytes(
   destMount: DocMountPoint,
   destRel: string,
   bytes: Buffer,
-  sourceMount: DocMountPoint,
-  sourceRel: string
-): Promise<string> {
-  const repos = getRepositories();
-  const sha = sha256OfBuffer(bytes);
-  const destFileName = path.posix.basename(destRel);
-
+  opts: { overwrite: boolean; description?: string }
+): Promise<WrittenDest> {
   if (isFilesystemMount(destMount)) {
-    return (await writeFsFileBytes(destMount, destRel, bytes)).sha256;
+    const onDisk = await writeFsFileBytes(destMount, destRel, bytes, { replace: opts.overwrite });
+    return { relativePath: destRel, sha256: onDisk.sha256, sizeBytes: onDisk.sizeBytes };
   }
 
-  // Database mount: route by file type.
-  const nativeText = detectNativeText(destRel);
-  const folderDir = path.posix.dirname(destRel);
-  const folderId = folderDir !== '.' ? await ensureFolderPath(destMount.id, folderDir) : null;
-
-  if (nativeText) {
-    const text = bytes.toString('utf-8');
-    const contentSha = sha256OfString(text);
-    await repos.docMountFileLinks.linkDocumentContent({
-      mountPointId: destMount.id,
-      relativePath: destRel,
-      fileName: destFileName,
-      folderId,
-      fileType: nativeText,
-      content: text,
-      contentSha256: contentSha,
-      plainTextLength: text.length,
-      fileSizeBytes: Buffer.byteLength(text, 'utf-8'),
-    });
-    // Bug 156: this writer is byte-preserving and has no chunking step of its
-    // own, so without the shared re-chunk an overwrite left the previous
-    // revision's chunks answering every semantic search. emitDocumentWritten
-    // alone only schedules EMBEDDING of chunks that already exist.
-    await reindexAfterDatabaseWrite(destMount.id, destRel);
-    emitDocumentWritten({ mountPointId: destMount.id, relativePath: destRel });
-    return contentSha;
-  }
-
-  // Binary path: linkBlobContent stores bytes verbatim in doc_mount_blobs.
-  const ext = path.extname(destRel).toLowerCase();
-  const fileType: DocMountFile['fileType'] =
-    ext === '.pdf' ? 'pdf' : ext === '.docx' ? 'docx' : 'blob';
-  const originalMime = mimeForExtension(destRel);
-  await repos.docMountFileLinks.linkBlobContent({
+  const { storeMountFile } = await import('./store-file');
+  const stored = await storeMountFile({
     mountPointId: destMount.id,
     relativePath: destRel,
-    fileName: destFileName,
-    folderId,
-    fileType,
-    originalFileName: destFileName,
-    originalMimeType: originalMime,
-    storedMimeType: originalMime,
-    sha256: sha,
     data: bytes,
+    collisionStrategy: opts.overwrite ? 'overwrite' : 'error-if-exists',
+    // A moved file's caption, when it has one; omitted is "no opinion".
+    ...(opts.description ? { description: opts.description } : {}),
   });
-  emitDocumentWritten({ mountPointId: destMount.id, relativePath: destRel });
-  return sha;
+  logger.debug('Stored bytes in a database-backed store', {
+    mountPointId: destMount.id,
+    askedFor: destRel,
+    storedAt: stored.relativePath,
+    kind: stored.kind,
+    sizeBytes: stored.sizeBytes,
+  });
+  return { relativePath: stored.relativePath, sha256: stored.sha256, sizeBytes: stored.sizeBytes };
 }
 
+/**
+ * Remove a move's source once its destination holds the bytes. A
+ * database-backed store's file goes through the store's own delete
+ * (`deleteDatabaseDocument`: the Inventory title lint, the link with what
+ * hangs from it, the delete event), as a delete by the document tools does.
+ */
 async function deleteAtSource(
   mp: DocMountPoint,
   relativePath: string,
   sourceInfo: { linkId?: string; absolutePath?: string }
 ): Promise<void> {
-  const repos = getRepositories();
   if (isFilesystemMount(mp)) {
     if (sourceInfo.absolutePath) {
       try {
@@ -782,35 +898,53 @@ async function deleteAtSource(
       }
     }
     if (sourceInfo.linkId) {
-      await repos.docMountFileLinks.deleteWithGC(sourceInfo.linkId);
+      await getRepositories().docMountFileLinks.deleteWithGC(sourceInfo.linkId);
     }
     return;
   }
-  if (sourceInfo.linkId) {
-    await repos.docMountFileLinks.deleteWithGC(sourceInfo.linkId);
-    emitDocumentDeleted({ mountPointId: mp.id, relativePath });
-  }
+  const deleted = await deleteDatabaseDocument(mp.id, relativePath);
+  logger.debug('Removed a moved file from its database-backed source', { mountPointId: mp.id, relativePath, deleted });
 }
 
+/**
+ * Remove whatever is at a path, in either kind of store. A database-backed
+ * store's file goes through the store's own delete (`deleteDatabaseDocument`),
+ * so the Inventory title lint sees a delete from the browser too.
+ */
 export async function deleteAtDest(mp: DocMountPoint, relativePath: string): Promise<void> {
+  if (!isFilesystemMount(mp)) {
+    const deleted = await deleteDatabaseDocument(mp.id, relativePath);
+    logger.debug('Deleted a file in a database-backed store', { mountPointId: mp.id, relativePath, deleted });
+    return;
+  }
   const repos = getRepositories();
   const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, relativePath);
   if (link) {
     await repos.docMountFileLinks.deleteWithGC(link.id);
   }
-  if (isFilesystemMount(mp)) {
-    try {
-      await fs.unlink(resolveFsAbsolute(mp, relativePath));
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-    }
-  } else {
-    emitDocumentDeleted({ mountPointId: mp.id, relativePath });
+  try {
+    await fs.unlink(resolveFsAbsolute(mp, relativePath));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+  }
+  // The folder watcher refreshes the stats when it sees the unlink, but a
+  // store with no watcher running never would. Coalesced per store, so the
+  // watcher's own refresh costs nothing extra. Not in the job child, whose
+  // writes are buffered to the parent: a count read there would not see them.
+  if (link && process.env.QUILLTAP_JOB_CHILD !== '1') {
+    repos.docMountPoints.refreshStats(mp.id).catch((err) => {
+      logger.warn('Failed to refresh store stats after a delete', {
+        mountPointId: mp.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
   }
 }
 
 /**
- * Insert a second link row sharing the source's content row.
+ * Insert a second link row sharing the source's content row, through the
+ * database store's own copy (`copyDatabaseFile`: the name check, the
+ * Inventory title lint, the chunking).
  *
  * `bindGroup` is what separates `link` from `copy`. Both end up sharing a
  * fileId (the store is content-addressed, so identical bytes always land on
@@ -822,49 +956,33 @@ export async function deleteAtDest(mp: DocMountPoint, relativePath: string): Pro
  * other.
  */
 async function hardLinkDbToDb(input: {
-  sourceFileId: string;
-  sourceLinkId: string;
+  sourceMountPointId: string;
+  sourceRelativePath: string;
   destMountPointId: string;
   destRelativePath: string;
   bindGroup: boolean;
 }): Promise<void> {
-  const repos = getRepositories();
-  // Pull metadata from the source link so the new link row preserves
-  // originalFileName, originalMimeType, conversionStatus, etc.
-  const sourceLink = await repos.docMountFileLinks.findByIdWithContent(input.sourceLinkId);
-  if (!sourceLink) {
-    throw new FileOpError(
-      `Source link disappeared: ${input.sourceLinkId}`,
-      'SOURCE_NOT_FOUND'
-    );
-  }
-  const destFolderDir = path.posix.dirname(input.destRelativePath);
-  const destFolderId =
-    destFolderDir !== '.' ? await ensureFolderPath(input.destMountPointId, destFolderDir) : null;
-  const destLinkId = await insertLinkRow({
-    fileId: input.sourceFileId,
-    source: sourceLink.source,
-    fileType: sourceLink.fileType,
-    mountPointId: input.destMountPointId,
-    relativePath: input.destRelativePath,
-    fileName: path.posix.basename(input.destRelativePath),
-    folderId: destFolderId,
-    originalFileName: sourceLink.originalFileName ?? null,
-    originalMimeType: sourceLink.originalMimeType ?? null,
-    description: sourceLink.description ?? '',
-    conversionStatus: sourceLink.conversionStatus,
-    plainTextLength: sourceLink.plainTextLength ?? null,
-  });
-  if (input.bindGroup) {
-    await repos.docMountFileLinks.bindLinkGroup(input.sourceLinkId, destLinkId);
-  }
-  emitDocumentWritten({
-    mountPointId: input.destMountPointId,
-    relativePath: input.destRelativePath,
+  const linkId = await copyDatabaseFile(
+    { mountPointId: input.sourceMountPointId, relativePath: input.sourceRelativePath },
+    { mountPointId: input.destMountPointId, relativePath: input.destRelativePath },
+    { bindGroup: input.bindGroup },
+  );
+  logger.debug('Added a link between database-backed stores', {
+    linkId,
+    destMountPointId: input.destMountPointId,
+    destRelativePath: input.destRelativePath,
+    bindGroup: input.bindGroup,
   });
 }
 
-async function updateLinkLocation(input: {
+/**
+ * Re-point a file's link at its new location after the bytes have moved:
+ * `moveLink` (which carries its chunks and re-derives its policy), with the
+ * destination's folder row ensured. The document core's rename of a file in a
+ * folder-backed store uses it too, so a rename keeps the link's id, chunks,
+ * embeddings, caption and hard-link group.
+ */
+export async function updateLinkLocation(input: {
   linkId: string;
   destMountPointId: string;
   destRelativePath: string;
@@ -873,11 +991,19 @@ async function updateLinkLocation(input: {
   const destFolderDir = path.posix.dirname(input.destRelativePath);
   const destFolderId =
     destFolderDir !== '.' ? await ensureFolderPath(input.destMountPointId, destFolderDir) : null;
-  await repos.docMountFileLinks.update(input.linkId, {
+  // `moveLink`, not the generic `update`: a link that changes store takes its
+  // chunks with it (their `mountPointId` is denormalised off the link) and
+  // both stores' cached chunks are dropped.
+  await repos.docMountFileLinks.moveLink(input.linkId, {
     mountPointId: input.destMountPointId,
     relativePath: input.destRelativePath,
     fileName: path.posix.basename(input.destRelativePath),
     folderId: destFolderId,
+  });
+  logger.debug('Moved link to its new location', {
+    linkId: input.linkId,
+    destMountPointId: input.destMountPointId,
+    destRelativePath: input.destRelativePath,
   });
 }
 
@@ -893,8 +1019,10 @@ export interface WriteOpts {
 }
 
 export interface WriteResult {
+  /** Of the bytes as stored. */
   sha256: string;
   sizeBytes: number;
+  /** The path they were stored at (a converted image's is renamed). */
   destPath: string;
   mountPointId: string;
 }
@@ -902,29 +1030,27 @@ export interface WriteResult {
 async function writeFileUnpublished(opts: WriteOpts): Promise<WriteResult> {
   const mp = await loadMount(opts.mountPointId);
   const rel = normaliseRelativePath(opts.relativePath);
+  guardStoreWrite(mp, 'write', { door: 'file-ops.writeFile', relativePath: rel });
 
-  if (await destExists(mp, rel)) {
-    if (!opts.force) {
-      throw new FileOpError(
-        `Destination already exists: ${rel}. Use --force to overwrite.`,
-        'DEST_EXISTS'
-      );
-    }
-    await deleteAtDest(mp, rel);
-  }
-
-  const sourceSha = sha256OfBuffer(opts.data);
-  const destSha = await writeDestBytes(mp, rel, opts.data, mp, rel);
-  if (destSha !== sourceSha) {
+  const exists = await destExists(mp, rel);
+  if (exists && !opts.force) {
     throw new FileOpError(
-      `Checksum mismatch after write: source ${sourceSha} != dest ${destSha}`,
-      'VERIFY_FAILED'
+      `Destination already exists: ${rel}. Use --force to overwrite.`,
+      'DEST_EXISTS'
     );
   }
+  // A forced write replaces the file where it stands, never by deleting it
+  // first: a write that then failed (a full disk, a refused folder, the
+  // Inventory title lint) lost the original, and one that succeeded minted a
+  // new link, dropping the old one's chunks, embeddings, caption and policy.
+  if (exists) {
+    logger.debug('Overwriting a file in place', { mountPointId: mp.id, relativePath: rel });
+  }
+  const written = await writeDestBytes(mp, rel, opts.data, { overwrite: exists });
   return {
-    sha256: destSha,
-    sizeBytes: opts.data.length,
-    destPath: rel,
+    sha256: written.sha256,
+    sizeBytes: written.sizeBytes,
+    destPath: written.relativePath,
     mountPointId: mp.id,
   };
 }
@@ -941,6 +1067,7 @@ async function deleteFileUnpublished(input: {
 }): Promise<DeleteResult> {
   const mp = await loadMount(input.mountPointId);
   const rel = normaliseRelativePath(input.relativePath);
+  guardStoreWrite(mp, 'delete', { door: 'file-ops.deleteFile', relativePath: rel });
   const existed = await destExists(mp, rel);
   if (!existed) {
     return { deleted: false, mountPointId: mp.id, path: rel };
@@ -955,10 +1082,6 @@ async function deleteFileUnpublished(input: {
   }
   return { deleted: true, mountPointId: mp.id, path: rel };
 }
-
-// ============================================================================
-// Public helpers used by the write / delete / mkdir endpoints
-// ============================================================================
 
 // ============================================================================
 // Published entry points — every file op tells open browsers which stores
@@ -976,8 +1099,40 @@ export async function copyFile(opts: CopyOpts): Promise<FileOpResult> {
   return result;
 }
 
+/**
+ * Keep open documents in step with a move, as the doc tools' and the folder
+ * moves already do: a document open in a chat's Document Mode kept its old
+ * path, failed on its next read, and its next autosave wrote the old path back
+ * as a second file. Rows are found by the store the file left; a move into
+ * another store re-addresses them to the store it arrived in (#399), so the
+ * open document names the new store and path. Best-effort (the sweep logs and
+ * swallows its own failures). Loaded lazily: the document core sits above
+ * this module.
+ */
+async function sweepOpenDocumentsAfterMove(result: FileOpResult): Promise<void> {
+  const from = await getRepositories().docMountPoints.findById(result.sourceMountPointId);
+  const crossStore = result.sourceMountPointId !== result.destMountPointId;
+  const { sweepChatDocumentsAfterMove } = await import('@/lib/documents/core');
+  const swept = await sweepChatDocumentsAfterMove({
+    scope: 'document_store',
+    mountPoint: from?.name ?? result.sourceMountPointId,
+    mountPointId: result.sourceMountPointId,
+    oldFilePath: result.sourcePath,
+    newFilePath: result.destPath,
+    ...(crossStore ? { newMountPointId: result.destMountPointId } : {}),
+  });
+  logger.debug('Swept open documents after a store-browser file move', {
+    sourceMountPointId: result.sourceMountPointId,
+    destMountPointId: result.destMountPointId,
+    fromPath: result.sourcePath,
+    toPath: result.destPath,
+    rowsUpdated: swept,
+  });
+}
+
 export async function moveFile(opts: MoveOpts): Promise<FileOpResult> {
   const result = await moveFileUnpublished(opts);
+  await sweepOpenDocumentsAfterMove(result);
   publishBoth(result);
   return result;
 }

@@ -9,6 +9,7 @@
  * GET /api/v1/chats/[id]?action=cost - Get cost breakdown
  * GET /api/v1/chats/[id]?action=get-avatars - Get avatar overrides for chat
  * GET /api/v1/chats/[id]?action=avatar-timeline - Each character's dated avatars in this chat
+ * GET /api/v1/chats/[id]?action=disguise-ledger - The chat's disguise ledger, portraits resolved
  * GET /api/v1/chats/[id]?action=get-state - Get chat state (merged with project)
  * GET /api/v1/chats/[id]?action=get-background - Get story background URL
  * GET /api/v1/chats/[id]?action=outfit - Get equipped outfit state
@@ -30,6 +31,7 @@
  * POST /api/v1/chats/[id]?action=bulk-reattribute - Re-attribute multiple messages
  * POST /api/v1/chats/[id]?action=set-avatar - Set avatar override for character
  * POST /api/v1/chats/[id]?action=remove-avatar - Remove avatar override
+ * POST /api/v1/chats/[id]?action=disguise - Put on / take off / change / refresh a disguise, or let seats in on it
  * POST /api/v1/chats/[id]?action=add-tool-result - Add tool result message
  * POST /api/v1/chats/[id]?action=queue-memories - Queue memory extraction jobs
  * POST /api/v1/chats/[id]?action=reextract-memories - Wipe the chat's extracted memories and rebuild them (refuses first)

@@ -25,6 +25,8 @@ import { InventoryDialogProvider } from '@/components/providers/inventory-dialog
 import { InventoryControlDialog } from '@/components/inventory/inventory-control-dialog'
 import { AtlasDialogProvider } from '@/components/providers/atlas-dialog-provider'
 import { AtlasControlDialog } from '@/components/atlas/atlas-control-dialog'
+import { DisguisesDialogProvider } from '@/components/providers/disguises-dialog-provider'
+import { DisguisesControlDialog } from '@/components/disguises/disguises-control-dialog'
 import { LeftSidebar } from './left-sidebar'
 import { PageToolbar } from './page-toolbar'
 import FooterWrapper from '@/components/footer-wrapper'
@@ -130,16 +132,19 @@ function AppLayoutInner({ children }: AppLayoutProps) {
         <WardrobeDialogProvider>
           <InventoryDialogProvider>
             <AtlasDialogProvider>
-              <DictionaryFeedMount />
-              <WorkspaceProviders>
-                <QtapLinkProvider>{railAndContent}</QtapLinkProvider>
-              </WorkspaceProviders>
-              <HelpChatDialog />
-              <BrahmaConsoleDialog />
-              <BrahmaConsoleLauncher />
-              <WardrobeControlDialog />
-              <InventoryControlDialog />
-              <AtlasControlDialog />
+              <DisguisesDialogProvider>
+                <DictionaryFeedMount />
+                <WorkspaceProviders>
+                  <QtapLinkProvider>{railAndContent}</QtapLinkProvider>
+                </WorkspaceProviders>
+                <HelpChatDialog />
+                <BrahmaConsoleDialog />
+                <BrahmaConsoleLauncher />
+                <WardrobeControlDialog />
+                <InventoryControlDialog />
+                <AtlasControlDialog />
+                <DisguisesControlDialog />
+              </DisguisesDialogProvider>
             </AtlasDialogProvider>
           </InventoryDialogProvider>
         </WardrobeDialogProvider>

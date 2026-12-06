@@ -14,8 +14,13 @@ jest.mock('@/lib/logger', () => {
 import { renderCarryingPhrase } from '@/lib/inventory/image-description'
 import type { ResolvedInventoryItem } from '@/lib/schemas/inventory.types'
 
-function item(name: string, imageDescription: string | null | undefined, kind: 'item' | 'kit' = 'item'): ResolvedInventoryItem {
-  return { id: name, name, title: null, kind, imageDescription } as unknown as ResolvedInventoryItem
+function item(
+  name: string,
+  imageDescription: string | null | undefined,
+  kind: 'item' | 'kit' = 'item',
+  showInAvatar = false,
+): ResolvedInventoryItem {
+  return { id: name, name, title: null, kind, imageDescription, showInAvatar } as unknown as ResolvedInventoryItem
 }
 
 describe('renderCarryingPhrase', () => {
@@ -38,5 +43,19 @@ describe('renderCarryingPhrase', () => {
 
   it('never depicts a kit', () => {
     expect(renderCarryingPhrase([item('kit', 'a burglar\'s kit', 'kit')])).toBeNull()
+  })
+
+  it('draws the avatar phrase only from objects flagged to show in an avatar', () => {
+    const carried = [
+      item('pen', 'a brass fountain pen', 'item', false),
+      item('spectacles', 'round wire-rimmed spectacles', 'item', true),
+    ]
+    expect(renderCarryingPhrase(carried, { avatarOnly: true })).toBe('carrying round wire-rimmed spectacles')
+    // Every other picture still shows all of it.
+    expect(renderCarryingPhrase(carried)).toBe('carrying a brass fountain pen, round wire-rimmed spectacles')
+  })
+
+  it('has no avatar phrase when nothing carried is flagged', () => {
+    expect(renderCarryingPhrase([item('pen', 'a brass fountain pen')], { avatarOnly: true })).toBeNull()
   })
 })

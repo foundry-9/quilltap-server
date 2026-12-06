@@ -58,7 +58,12 @@ function makeRepos(
 ) {
   return {
     docMountChunks: {
-      findByMountPointId: jest.fn().mockResolvedValue(chunks),
+      // The pass asks for the unembedded chunks' ids only, as the repository answers.
+      findUnembeddedByMountPointId: jest.fn().mockResolvedValue(
+        chunks
+          .filter(chunk => !chunk.embedding || chunk.embedding.length === 0)
+          .map(chunk => ({ id: chunk.id, linkId: chunk.linkId }))
+      ),
       clearEmbeddingsByLinkId: jest.fn().mockResolvedValue(0),
     },
     docMountFileLinks: {

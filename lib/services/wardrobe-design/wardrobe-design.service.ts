@@ -42,7 +42,7 @@ import {
 } from '@/lib/services/agent-loop/one-shot-loop'
 import { newWardrobeTurnContainers } from '@/lib/wardrobe/turn-containers'
 import { BRAHMA_SQL_PROMPT } from '@/lib/brahma-console/brahma-sql-prompt'
-import { resolveWebCapabilities } from '@/lib/tools/web-capabilities'
+import { resolveProfileWebReach } from '@/lib/tools/web-capabilities'
 import type { WardrobeLocation } from '@/lib/wardrobe/location'
 import { buildWardrobeDesignBrief } from '@/lib/wardrobe/instruction-design/brief'
 import {
@@ -89,19 +89,20 @@ export interface RunWardrobeDesignOptions {
 export async function resolveWardrobeDesignReach(
   repos: RunWardrobeDesignOptions['repos'],
   userId: string,
-  profile: Pick<ConnectionProfile, 'allowWebSearch'>,
+  profile: Pick<ConnectionProfile, 'allowWebSearch' | 'useNativeWebSearch' | 'provider' | 'baseUrl'>,
   asked: { searchStores: boolean; searchWeb: boolean },
 ): Promise<WardrobeDesignReach> {
-  const capabilities = asked.searchWeb
-    ? await resolveWebCapabilities(repos, userId)
-    : { webSearchConfigured: false, curlConfigured: false }
-  const webSearch = asked.searchWeb && !!profile.allowWebSearch && capabilities.webSearchConfigured
-  const webFetch = asked.searchWeb && capabilities.curlConfigured
+  if (!asked.searchWeb) {
+    logger.debug('Wardrobe design: the web was not asked for', { searchStores: asked.searchStores })
+    return { stores: asked.searchStores, webSearch: false, webFetch: false, nativeWebSearch: false, webWantedButUnavailable: false }
+  }
+  const web = await resolveProfileWebReach(repos, userId, profile)
   return {
     stores: asked.searchStores,
-    webSearch,
-    webFetch,
-    webWantedButUnavailable: asked.searchWeb && !webSearch && !webFetch,
+    webSearch: web.searchTool,
+    webFetch: web.webFetch,
+    nativeWebSearch: web.nativeSearch,
+    webWantedButUnavailable: !web.searchTool && !web.webFetch && !web.nativeSearch,
   }
 }
 
@@ -167,10 +168,11 @@ export async function runWardrobeInstructionDesign(
             sqlAccess: reach.stores,
             researchKit: reach.stores ? 'full' : 'off',
             webSearch: reach.webSearch,
+            nativeWebSearch: reach.nativeWebSearch,
             pluginToolAllowlist: reach.webFetch ? ['curl'] : [],
             effectCeiling: 'read',
           }
-        : { connectionProfile, userId, agentModeEnabled: true, onlyTools: [] },
+        : { connectionProfile, userId, agentModeEnabled: true, onlyTools: [], nativeWebSearch: reach.nativeWebSearch },
     )
 
     const toolInstructions = buildOneShotToolInstructions({

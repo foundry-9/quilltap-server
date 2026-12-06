@@ -202,6 +202,21 @@ export function extractVisibleConversation(
   return result
 }
 
+/**
+ * The conversation as the whole room heard it: {@link extractVisibleConversation}
+ * without whispers. For readers whose output every seat meets or that speak
+ * for the room (the title, the scene state, the story background): a line
+ * meant for one seat — a whisper, a Staff note to one character — is not the
+ * room's to know.
+ */
+export function extractRoomConversation(
+  messages: Array<VisibleConversationCandidate>
+): ChatMessage[] {
+  return extractVisibleConversation(
+    messages.filter(m => !Array.isArray(m.targetParticipantIds) || m.targetParticipantIds.length === 0),
+  )
+}
+
 /** The fields `toVisibleConversationMessage` reads from any message-like row. */
 export type VisibleConversationCandidate = {
   type?: string
@@ -212,6 +227,10 @@ export type VisibleConversationCandidate = {
   isEstablishedFact?: boolean | null
   /** Carried onto the output line so the transcript can name the speaker. */
   participantId?: string | null
+  /** Carried with the seat, so the speaker is named by the name in force when the line was spoken. */
+  createdAt?: string | null
+  /** A whisper's recipients; read only by {@link extractRoomConversation}. */
+  targetParticipantIds?: string[] | null
 }
 
 /**
@@ -252,9 +271,14 @@ export function toVisibleConversationMessage(m: VisibleConversationCandidate): C
   return cleaned ? withSeat({ role: 'assistant', content: cleaned }, m) : null
 }
 
-/** Adds the source row's seat to a visible line — only when it has one, so the line's shape is otherwise unchanged. */
+/**
+ * Adds the source row's seat to a visible line, and when it was spoken (a line
+ * carries the name it was spoken under) — only when it has a seat, so the
+ * line's shape is otherwise unchanged.
+ */
 function withSeat(line: ChatMessage, m: VisibleConversationCandidate): ChatMessage {
-  return m.participantId ? { ...line, participantId: m.participantId } : line
+  if (!m.participantId) return line
+  return m.createdAt ? { ...line, participantId: m.participantId, createdAt: m.createdAt } : { ...line, participantId: m.participantId }
 }
 
 /**

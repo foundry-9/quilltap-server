@@ -104,7 +104,7 @@ describe('applyChatContinuation — left-behind notice', () => {
     const call = mockedOffScene.mock.calls[0][0]
     expect(call.chatId).toBe('new')
     expect(call.reason).toBe('left-behind')
-    expect(call.characters.map((c: { name: string }) => c.name)).toEqual(['Charlie'])
+    expect(call.characters.map((c: { outward: { name: string } }) => c.outward.name)).toEqual(['Charlie'])
     expect(result.leftBehindCharacterIds).toEqual(['char-charlie'])
     // Charlie's own line is dropped; Friday's line to him is kept.
     expect(repos.chats.addMessage).toHaveBeenCalledTimes(1)

@@ -23,6 +23,7 @@
  * own profile, tools and message array.
  */
 
+import type { SeatNameTerms } from '@/lib/characters/outward/seat-names'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { isCurrentTurnStopped } from '@/lib/chat/turn-control'
 import { describeModerationRefusal } from '@/lib/llm/moderation-finish-reason'
@@ -44,6 +45,7 @@ import {
 import {
   buildFallbackChain,
   classifyFallbackTrigger,
+  isTransientStreamDecodeError,
   recordAttempt,
   type FallbackAttempt,
   type FallbackContext,
@@ -52,7 +54,6 @@ import {
 import type { ConnectionProfile, Character } from '@/lib/schemas/types'
 import { reanchorMultiCharacterTurn } from '@/lib/chat/multi-character-anchor'
 import { profileUsesNamePrefill } from '@/lib/llm/multi-character-prefill'
-import { profileRunsThinkingTurn } from '@/lib/plugins/provider-registry'
 import type { ResolvedConciergePolicy } from '@/lib/services/dangerous-content/resolver.service'
 
 /**
@@ -130,6 +131,8 @@ export interface FailoverTurn {
   preGeneratedAssistantMessageId?: string
   /** Present re-applies the image transport budget for a substitute (bug 106). */
   repos?: FailoverRepos
+  /** The name the `[Name]` prefill carries (the name in force); defaults to the character's. */
+  prefillName?: string
 }
 
 export interface SubstituteCandidate {
@@ -213,14 +216,8 @@ async function callShapeFor(profile: ConnectionProfile, turn: FailoverTurn, kind
   const anchored = reanchorMultiCharacterTurn(
     budgeted,
     turn.character.name,
-    profileUsesNamePrefill(
-      profile,
-      profileRunsThinkingTurn(
-        profile.provider,
-        profile.modelName,
-        profile.parameters as Record<string, unknown> | null | undefined
-      )
-    ),
+    profileUsesNamePrefill(profile),
+    turn.prefillName ?? turn.character.name,
   )
 
   return {
@@ -324,6 +321,8 @@ interface TurnCallOptions {
   formatToolsFor: FormatToolsFor
   /** Provider stop sequences the primary was sent with. */
   stop?: string[]
+  /** The seat's own name terms (`BuiltContext.seatNames`): the `[Name]` prefill a stand-in re-anchors to. */
+  seatNames?: SeatNameTerms | null
 }
 
 function primaryCallOf(opts: TurnCallOptions): EffectiveCall {
@@ -421,6 +420,7 @@ export async function attemptEmptyResponseRecovery(
     encoder,
     preGeneratedAssistantMessageId: opts.preGeneratedAssistantMessageId,
     repos,
+    prefillName: opts.seatNames?.anchorName,
   }
 
   let uncensoredRetryAttempted = false
@@ -1203,6 +1203,7 @@ export async function attemptHardErrorFailover(
     encoder: opts.encoder,
     preGeneratedAssistantMessageId: opts.preGeneratedAssistantMessageId,
     repos,
+    prefillName: opts.seatNames?.anchorName,
   }
   const walk = (walkContext: FallbackContext, opening: FallbackAttempt) =>
     walkFallbackChain({ turn, repos, context: walkContext }, opening)
@@ -1303,6 +1304,56 @@ export async function attemptHardErrorFailover(
   // is whatever the effective profile already was — 'primary' normally,
   // 'concierge' when the Concierge's pre-call reroute had already swapped it.
   recordRouteFailure(state, state.effectiveProfile, state.routeVia, 'failed', trigger, failureMessage)
+
+  // A garbled stream (#456: "malformed tool call data") is a one-off glitch,
+  // not a verdict on the route: give the same profile one more try before
+  // asking an understudy — and before failing a turn that has none.
+  if (isTransientStreamDecodeError(error)) {
+    logger.warn('[Failover] Garbled provider stream; retrying the same profile once', {
+      chatId,
+      profileId: state.effectiveProfile.id,
+      provider: state.effectiveProfile.provider,
+      model: state.effectiveProfile.modelName,
+      error: failureMessage,
+    })
+    safeEnqueue(opts.controller, encodeStatusEvent(opts.encoder, {
+      stage: 'retrying',
+      message: 'The reply arrived garbled — retrying...',
+      characterName: opts.character.name,
+      characterId: opts.character.id,
+    }))
+    const retry = await callSubstitute(
+      { profile: state.effectiveProfile, apiKey: state.effectiveApiKey, replace: true },
+      turn,
+    )
+    if (retry.answered) {
+      setRouteVia(state, 'retry')
+      logger.info('[Failover] Same-profile retry after a garbled stream succeeded', {
+        chatId,
+        profileId: state.effectiveProfile.id,
+        responseLength: state.fullResponse.length,
+      })
+      return { recovered: true, attempts: [openingAttempt], tierPickWasOffered: false }
+    }
+    if (retry.outcome === 'client-gone') {
+      return { recovered: false, attempts: [openingAttempt], tierPickWasOffered: false, clientGone: true }
+    }
+    const retryMessage = retry.outcome === 'empty' ? 'empty response' : messageOf(retry.error)
+    recordRouteFailure(state, state.effectiveProfile, 'retry', 'failed',
+      retry.outcome === 'empty' ? 'empty-response' : classifyFallbackTrigger(retry.error) ?? 'provider-error',
+      retryMessage)
+    logger.warn('[Failover] Same-profile retry after a garbled stream did not answer; walking the chain', {
+      chatId,
+      profileId: state.effectiveProfile.id,
+      outcome: retry.outcome,
+      error: retryMessage,
+    })
+    if (state.hasStartedStreaming) {
+      // The retry put prose in front of the user before failing; a stand-in
+      // would talk over it. Leave the partial to the caller's preservation.
+      return { recovered: false, attempts: [openingAttempt], tierPickWasOffered: false }
+    }
+  }
 
   return walk(context, openingAttempt)
 }

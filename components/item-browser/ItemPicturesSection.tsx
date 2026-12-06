@@ -1,7 +1,8 @@
 'use client'
 
 /**
- * The Pictures section of an Inventory object's or an Atlas entry's editor:
+ * The Pictures section of an Inventory object's, an Atlas entry's or a
+ * disguise's editor:
  * upload, generate, choose the current one, delete, and view full screen in
  * `ItemImageViewer` (Previous / Next walk the pictures).
  *
@@ -24,7 +25,7 @@ import { ItemImageViewer } from './ItemImageViewer'
 
 /** What one kind's pictures section reads, writes and says. */
 export interface ItemPicturesSpec {
-  kind: 'inventory' | 'atlas'
+  kind: 'inventory' | 'atlas' | 'disguises'
   /** The item's pictures (a stable hook per kind). */
   useImages: (
     container: WardrobeContainer | null,

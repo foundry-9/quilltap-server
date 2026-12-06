@@ -132,6 +132,17 @@ export abstract class AbstractStoreBackedRepository<
   }
 
   /**
+   * {@link findAllRaw} without the fallback: a failed read throws instead of
+   * answering `[]`, so an enumeration that must not miss a row (Search &
+   * Replace over projects and groups) cannot mistake it for an empty table.
+   *
+   * @throws whatever the underlying query threw
+   */
+  async findAllRawOrThrow(): Promise<TRow[]> {
+    return this._findAllOrThrow();
+  }
+
+  /**
    * The row whose official store is `mountPointId`, **without the store**.
    * The scenario location and the store-name rules use it to classify a mount.
    */

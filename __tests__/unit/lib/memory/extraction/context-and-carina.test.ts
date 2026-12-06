@@ -43,7 +43,7 @@ jest.mock('@/lib/memory/time/calendar-refresh', () => ({
 
 jest.mock('@/lib/chat/speaker-names', () => ({
   ...jest.requireActual('@/lib/chat/speaker-names'),
-  resolveSpeakerNames: jest.fn(async () => new Map([
+  loadSpeakerNames: jest.fn(async () => new Map([
     ['p-amy', 'Amy'],
     ['p-ben', 'Ben'],
     ['p-cleo', 'Cleo'],
@@ -67,7 +67,14 @@ jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
   })),
 }))
 
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getChatParallelCallsSettings: jest.fn(async () => ({ maxParallelCalls: 4 })),
+}))
+
 import { getRepositories } from '@/lib/repositories/factory'
+import { getChatParallelCallsSettings } from '@/lib/instance-settings'
+import { createCallGate } from '@/lib/utils/call-gate'
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution'
 import { admitCandidate } from '@/lib/memory/admission'
 import { resolveMemorySettings } from '@/lib/memory/settings'
@@ -209,6 +216,30 @@ describe('buildExtractionContext once per unit of work', () => {
     const ctx = await buildExtractionContext('chat-1', 'u1')
     expect(repos.connections.findById).toHaveBeenCalledWith('prof-1')
     expect(ctx.route.connectionProfile).toBe(PROFILE)
+  })
+})
+
+describe('the gate a unit of work makes its model calls through', () => {
+  it('is as wide as the chat parallel-calls setting', async () => {
+    prime(THREE_SEAT_CHAT, TURN_MESSAGES)
+    jest.mocked(getChatParallelCallsSettings).mockResolvedValueOnce({ maxParallelCalls: 3 })
+    const ctx = await buildExtractionContext('chat-1', 'u1', { connectionProfileId: 'prof-1' })
+    expect(ctx.modelCalls.limit).toBe(3)
+  })
+
+  it('is one lane for a rebuild of history, whatever the setting: the queue already runs those side by side', async () => {
+    prime(THREE_SEAT_CHAT, TURN_MESSAGES)
+    jest.mocked(getChatParallelCallsSettings).mockResolvedValueOnce({ maxParallelCalls: 8 })
+    const ctx = await buildExtractionContext('chat-1', 'u1', { connectionProfileId: 'prof-1', backfill: true })
+    expect(ctx.modelCalls.limit).toBe(1)
+  })
+
+  it('is the caller\'s own gate when one is handed in, and the setting is not read', async () => {
+    prime(THREE_SEAT_CHAT, TURN_MESSAGES)
+    const gate = createCallGate(2)
+    const ctx = await buildExtractionContext('chat-1', 'u1', { connectionProfileId: 'prof-1', modelCalls: gate })
+    expect(ctx.modelCalls).toBe(gate)
+    expect(getChatParallelCallsSettings).not.toHaveBeenCalled()
   })
 })
 
@@ -375,5 +406,65 @@ describe('a reopened turn is read past its turn cursor (bug 245)', () => {
     await runTurnExtraction(ctx, { turnOpenerMessageId: 'm-user' })
     expect(repos.memoryExtractionCursors.findCursor).not.toHaveBeenCalled()
     expect(repos.memoryExtractionCursors.setCursor).not.toHaveBeenCalled()
+  })
+})
+
+describe('a disguised speaker in the turn transcript (disguises spec, rule 2)', () => {
+  const orlov = {
+    disguiseId: '22222222-2222-4222-8222-222222222222',
+    name: 'Count Orlov',
+    aliases: [],
+    pronouns: { subject: 'he', object: 'him', possessive: 'his' },
+    age: null,
+    identity: null,
+    description: null,
+    physicalDescription: null,
+    physicalPrompts: {},
+    humanoid: true,
+    wearerNotes: null,
+    outfit: [],
+    portraitImageId: null,
+    source: null,
+    takenAt: '2026-10-12T09:00:00.000Z',
+  }
+  const wearing = (knownTo: string[]) => ({
+    id: '33333333-3333-4333-8333-333333333333',
+    chatId: 'chat-1',
+    participantId: 'p-amy',
+    characterId: 'char-amy',
+    entryIndex: 0,
+    effectiveAt: '2026-10-12T09:00:00.000Z',
+    kind: 'on',
+    disguiseId: orlov.disguiseId,
+    disguiseName: orlov.name,
+    snapshot: orlov,
+    announcement: 'swap',
+    knownTo,
+    outfitEntryBefore: null,
+    sourceMountPointId: null,
+    sourcePath: null,
+    hostMessageId: null,
+    source: 'operator',
+    createdAt: '2026-10-12T09:00:00.000Z',
+  })
+
+  async function transcriptsSeen(knownTo: string[]): Promise<string[]> {
+    const r = prime(THREE_SEAT_CHAT, TURN_MESSAGES) as Repos & { disguiseTimeline?: unknown }
+    r.disguiseTimeline = { findByChatId: jest.fn(async () => [wearing(knownTo)]) }
+    answerWith([])
+    const ctx = await buildExtractionContext('chat-1', 'u1', { connectionProfileId: 'prof-1' })
+    await runTurnExtraction(ctx, { turnOpenerMessageId: 'm-user' })
+    return jest.mocked(executeCheapLLMTask).mock.calls.map(c => String((c[1] as Array<{ content: string }>)[1].content))
+  }
+
+  it('a stranger hears the wearer\'s line under the disguise\'s name; only the wearer\'s own calls name her', async () => {
+    const seen = await transcriptsSeen([])
+    expect(seen.filter(t => t.includes('Amy (the character) says'))).toHaveLength(2)
+    expect(seen.filter(t => t.includes('Count Orlov (he/him/his) (the character) says'))).toHaveLength(4)
+  })
+
+  it('someone in on it hears "P (W in disguise)"', async () => {
+    const seen = await transcriptsSeen(['p-ben'])
+    expect(seen.filter(t => t.includes('Count Orlov (Amy in disguise)'))).toHaveLength(2)
   })
 })

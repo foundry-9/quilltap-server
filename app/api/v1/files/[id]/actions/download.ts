@@ -5,7 +5,13 @@ import { FileContentMissingError } from '@/lib/file-storage/errors';
 import { logger } from '@/lib/logger';
 import { notFound, serverError } from '@/lib/api/responses';
 import { dispositionFor } from '@/lib/api/content-disposition';
-import { serveStoredBytes } from '@/lib/api/serve-stored-bytes';
+import {
+  REVALIDATE_CACHE_CONTROL,
+  ifNoneMatchHits,
+  notModifiedResponse,
+  serveStoredBytes,
+  storedBytesETag,
+} from '@/lib/api/serve-stored-bytes';
 
 /**
  * Serve a file's bytes.
@@ -15,6 +21,12 @@ import { serveStoredBytes } from '@/lib/api/serve-stored-bytes';
  * shell streams through its `will-download` handler instead of the renderer
  * buffering a 4K image into a Blob. Headers come from `serveStoredBytes`:
  * only passive types are ever inline.
+ *
+ * The bytes under one fileId can change (an overwrite upload reuses the id;
+ * an edit on disk keeps the storage key), so the response is never cached as
+ * immutable: it carries an `ETag` of the row's sha256 and size, the browser
+ * revalidates each use, and a matching `If-None-Match` is answered 304
+ * without reading the bytes.
  */
 export async function handleDownloadFile(
   ctx: RequestContext,
@@ -33,14 +45,21 @@ export async function handleDownloadFile(
       return serverError('File not available - storage key missing');
     }
 
+    const etag = storedBytesETag(fileEntry.sha256, fileEntry.size);
+    if (ifNoneMatchHits(request, etag)) {
+      logger.debug('[Files v1] File bytes unchanged since the client cached them', { fileId, etag });
+      return notModifiedResponse(etag!);
+    }
+
     const buffer = await fileStorageManager.downloadFile(fileEntry);
 
-    logger.debug('[Files v1] Serving file bytes', { fileId, mimeType: fileEntry.mimeType, disposition });
+    logger.debug('[Files v1] Serving file bytes', { fileId, mimeType: fileEntry.mimeType, disposition, etag });
     return serveStoredBytes(new Uint8Array(buffer), {
       mimeType: fileEntry.mimeType,
       filename: fileEntry.originalFilename,
       requested: disposition,
-      cacheControl: 'public, max-age=31536000, immutable',
+      cacheControl: REVALIDATE_CACHE_CONTROL,
+      extra: etag ? { ETag: etag } : undefined,
     });
   } catch (error) {
     // The row outlived its bytes (a dangling avatar, a deleted mount point).

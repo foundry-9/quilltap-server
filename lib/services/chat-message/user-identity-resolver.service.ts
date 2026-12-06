@@ -12,7 +12,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger'
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { ChatMetadataBase } from '@/lib/schemas/types'
 import { isParticipantPresent, operatorSpeaksWithoutSeat } from '@/lib/schemas/chat.types'
-import { findActiveUserParticipant } from '@/lib/chat/turn-manager'
+import { loadUserBinding, speakingAsSeat } from '@/lib/characters/outward'
 
 const logger = createServiceLogger('UserIdentityResolver')
 
@@ -44,19 +44,21 @@ export async function resolveUserIdentity(
   // When several characters are user-controlled, prefer the one the human is
   // currently "Speaking As" so the responder's view of "who you're talking to"
   // matches the active speaker rather than the first participant in order.
-  const userControlledParticipant = findActiveUserParticipant(
-    chat.participants,
-    activeTypingParticipantId,
-    chat.impersonatingParticipantIds
-  )
+  // The `{{user}}` binding's "speaking as" choice (the outward door).
+  const speakingAs = { activeTypingParticipantId, impersonatingParticipantIds: chat.impersonatingParticipantIds }
+  const userControlledParticipant = speakingAsSeat(chat.participants, speakingAs)
 
   if (userControlledParticipant?.characterId) {
+    // Name and description as the room is told of them (the outward door).
     const character = await repos.characters.findById(userControlledParticipant.characterId)
-    if (character) {
+    const binding = character
+      ? await loadUserBinding(chat, { speakingAs, characters: [character], charactersOnly: true })
+      : null
+    if (binding) {
       return {
-        name: character.name,
-        description: character.description || '',
-        characterId: character.id,
+        name: binding.name,
+        description: binding.description,
+        characterId: binding.characterId,
         source: 'chat-participant',
       }
     }

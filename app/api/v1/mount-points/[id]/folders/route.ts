@@ -8,21 +8,25 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import type { RequestContext } from '@/lib/api/middleware/context';
+import { dispatchAction } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
-import { badRequest, errorResponse, notFound, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, errorResponse, notFound, successResponse } from '@/lib/api/responses';
+import { fileOpFailure } from '@/lib/api/file-op-failure';
 import { createDatabaseFolder } from '@/lib/mount-index/database-store';
 import { createFilesystemFolder } from '@/lib/mount-index/scanner';
 import { publishMountChange } from '@/lib/mount-index/realtime';
 import { BasePathUnavailableError } from '@/lib/mount-index/base-path-availability';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { isSafeRelativePath, normaliseRelativePath } from '@/lib/mount-index/path-utils';
+import { guardStoreWrite } from '@/lib/mount-index/store-write-guard';
 
 const createFolderSchema = z.object({
   path: z.string().min(1).max(1024),
 });
 
+// No actions on POST: an unknown `?action=` is a 400 and creates nothing.
 export const POST = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }: RequestContext, { id }) => {
+  async (req: NextRequest, { user, repos }: RequestContext, { id }) => dispatchAction(req, {}, async () => {
     try {
       const body = await req.json().catch(() => ({}));
       const parsed = createFolderSchema.safeParse(body);
@@ -45,9 +49,9 @@ export const POST = createContextParamsHandler<{ id: string }>(
       if (!mountPoint) {
         return notFound('Mount point');
       }
-      if (!mountPoint.enabled) {
-        return badRequest('Mount point is disabled');
-      }
+      // A store that is disabled or being converted takes no new folder: a
+      // 409 naming the store and the reason (through the catch below).
+      guardStoreWrite(mountPoint, 'createFolder', { door: 'folders.POST', relativePath: rel });
 
       if (mountPoint.mountType === 'database') {
         const result = await createDatabaseFolder(id, rel);
@@ -96,12 +100,9 @@ export const POST = createContextParamsHandler<{ id: string }>(
       publishMountChange(id);
       return successResponse({ path: rel });
     } catch (error) {
-      logger.error(
-        '[Mount Points v1] Error creating folder in mount point',
-        { mountPointId: id },
-        error instanceof Error ? error : undefined
-      );
-      return serverError('Failed to create folder');
+      // A FileOpError / DatabaseStoreError keeps its own status (a refused
+      // store is a 409); anything else is logged and answered as a 500.
+      return fileOpFailure(error, 'create folder', { mountPointId: id });
     }
-  }
+  })
 );

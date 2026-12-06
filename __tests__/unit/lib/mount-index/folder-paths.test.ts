@@ -2,8 +2,6 @@
  * Unit tests for lib/mount-index/folder-paths.ts utilities
  *
  * Tests cover:
- * - resolvePath: path resolution to folder ID and leaf name
- * - buildPath: building full path from folder ID
  * - ensureFolderPath: idempotent folder creation
  * - folderHasContents: checking for child folders, documents, blobs
  * - Concurrent safety of ensureFolderPath
@@ -31,8 +29,6 @@ jest.mock('@/lib/repositories/factory');
 const mockGetRepositories = jest.requireMock('@/lib/repositories/factory').getRepositories as jest.Mock;
 
 import {
-  resolvePath,
-  buildPath,
   ensureFolderPath,
   folderHasContents,
 } from '@/lib/mount-index/folder-paths';
@@ -86,109 +82,6 @@ describe('folder-paths utilities', () => {
   beforeEach(() => {
     repos = createMockRepos();
     getRepositoriesMock.mockReturnValue(repos);
-  });
-
-  // =========================================================================
-  // resolvePath
-  // =========================================================================
-
-  describe('resolvePath', () => {
-    it('resolves root-level file to null folder', async () => {
-      const result = await resolvePath(MOUNT_ID, 'note.md');
-
-      expect(result).toEqual({
-        folderId: null,
-        leafName: 'note.md',
-        folderPath: '',
-      });
-    });
-
-    it('resolves nested file to folder ID', async () => {
-      const mockFolder = {
-        id: 'folder-001',
-        path: 'foo/bar',
-        mountPointId: MOUNT_ID,
-        parentId: 'folder-000',
-        name: 'bar',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-
-      repos.docMountFolders.findByMountPointAndPath.mockResolvedValue(mockFolder);
-
-      const result = await resolvePath(MOUNT_ID, 'foo/bar/note.md');
-
-      expect(result).toEqual({
-        folderId: 'folder-001',
-        leafName: 'note.md',
-        folderPath: 'foo/bar',
-      });
-
-      expect(repos.docMountFolders.findByMountPointAndPath).toHaveBeenCalledWith(
-        MOUNT_ID,
-        'foo/bar'
-      );
-    });
-
-    it('throws when ancestor folder does not exist', async () => {
-      repos.docMountFolders.findByMountPointAndPath.mockResolvedValue(null);
-
-      await expect(resolvePath(MOUNT_ID, 'missing/path/note.md')).rejects.toThrow(
-        /Ancestor folder does not exist/
-      );
-    });
-
-    it('normalizes paths (backslashes, trailing slashes)', async () => {
-      const mockFolder = {
-        id: 'folder-001',
-        path: 'foo/bar',
-        mountPointId: MOUNT_ID,
-        parentId: null,
-        name: 'bar',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-
-      repos.docMountFolders.findByMountPointAndPath.mockResolvedValue(mockFolder);
-
-      const result = await resolvePath(MOUNT_ID, 'foo\\bar\\note.md');
-
-      expect(result.folderPath).toBe('foo/bar');
-    });
-  });
-
-  // =========================================================================
-  // buildPath
-  // =========================================================================
-
-  describe('buildPath', () => {
-    it('returns empty string for null folder ID', async () => {
-      const result = await buildPath(null);
-      expect(result).toBe('');
-    });
-
-    it('returns denormalised path from folder', async () => {
-      const mockFolder = {
-        id: 'folder-001',
-        path: 'a/b/c',
-        mountPointId: MOUNT_ID,
-        parentId: null,
-        name: 'c',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-
-      repos.docMountFolders.findById.mockResolvedValue(mockFolder);
-
-      const result = await buildPath('folder-001');
-      expect(result).toBe('a/b/c');
-    });
-
-    it('throws when folder is not found', async () => {
-      repos.docMountFolders.findById.mockResolvedValue(null);
-
-      await expect(buildPath('missing-folder')).rejects.toThrow(/Folder not found/);
-    });
   });
 
   // =========================================================================

@@ -6,8 +6,13 @@
  */
 
 import { getRepositories } from '@/lib/repositories/factory';
-import { updateMemory, type MemoryEditPatch } from '@/lib/memory/admission';
+import type { MemoryEditPatch } from '@/lib/memory/admission';
 import { logger } from '@/lib/logger';
+import { createTextMatcher } from './text-matcher';
+import { planMemoryRewrite } from './memory-plan';
+import { embeddingStopNote, rewriteMemories } from './memory-rewrite';
+import { replaceInChatMessages } from './replace-chat-messages';
+import { withScopedReplace } from './run-lock';
 import type { ChatMetadata, Memory } from '@/lib/schemas/types';
 import type {
   SearchReplaceScope,
@@ -19,8 +24,8 @@ import type {
 /**
  * The fields of one memory a search and replace would rewrite: content,
  * summary and keywords. Null when the search text appears in none of them.
- * Pure, so the replacement is computed from the row as read and the write can
- * go through `updateMemory` with the old row as its baseline (bug 233).
+ * An exact, case-sensitive match; the plan itself is `planMemoryRewrite`,
+ * shared with the Library's global tool.
  */
 export function planMemoryReplacement(
   memory: Pick<Memory, 'content' | 'summary' | 'keywords'>,
@@ -28,16 +33,7 @@ export function planMemoryReplacement(
   replaceText: string
 ): MemoryEditPatch | null {
   if (!searchText) return null;
-  const replace = (text: string) => text.split(searchText).join(replaceText);
-  const patch: MemoryEditPatch = {};
-
-  if (memory.content.includes(searchText)) patch.content = replace(memory.content);
-  if (memory.summary.includes(searchText)) patch.summary = replace(memory.summary);
-  if (memory.keywords?.some((keyword) => keyword.includes(searchText))) {
-    patch.keywords = memory.keywords.map((keyword) => replace(keyword));
-  }
-
-  return Object.keys(patch).length > 0 ? patch : null;
+  return planMemoryRewrite(memory, createTextMatcher(searchText, replaceText))?.patch ?? null;
 }
 
 /**
@@ -119,14 +115,23 @@ export async function getSearchReplacePreview(
       }
     }
 
-    // Count memory matches
+    // Count memory matches: the rows the replacement will change. The read is
+    // a case-folding prefilter and the replacement is case-sensitive, so the
+    // rows are counted through the same plan the execution applies.
     if (request.includeMemories) {
       const memoryQuery = getMemoryQueryForScope(request.scope);
-      const count = await repos.memories.countMemoriesWithText(
+      const candidates = await repos.memories.findMemoriesWithText(
         memoryQuery.characterId,
         memoryQuery.chatId,
         request.searchText
       );
+      const count = candidates.filter(
+        (memory: Memory) => planMemoryReplacement(memory, request.searchText, request.replaceText) !== null
+      ).length;
+      logger.debug('Search/replace preview counted memories', {
+        candidates: candidates.length,
+        willChange: count,
+      });
       memoryMatches = count;
       affectedMemories = count;
     }
@@ -147,9 +152,20 @@ export async function getSearchReplacePreview(
 }
 
 /**
- * Execute search and replace operation
+ * Execute search and replace operation. Runs under the shared run lock, so
+ * it never overlaps the Library's instance-wide replace (#441).
+ *
+ * @throws ReplaceInProgressError while the Library's replace is running
  */
 export async function executeSearchReplace(
+  request: SearchReplaceRequest,
+  userId: string,
+  onProgress?: (phase: string, current: number, total: number) => void
+): Promise<SearchReplaceResult> {
+  return withScopedReplace(() => runScopedReplace(request, userId, onProgress));
+}
+
+async function runScopedReplace(
   request: SearchReplaceRequest,
   userId: string,
   onProgress?: (phase: string, current: number, total: number) => void
@@ -163,6 +179,7 @@ export async function executeSearchReplace(
   });
 
   const repos = getRepositories();
+  const matcher = createTextMatcher(request.searchText, request.replaceText);
   let messagesUpdated = 0;
   let memoriesUpdated = 0;
   let chatsAffected = 0;
@@ -177,11 +194,9 @@ export async function executeSearchReplace(
         onProgress?.('Updating messages', i + 1, chatIds.length);
 
         try {
-          const updated = await repos.chats.replaceInMessages(
-            chatId,
-            request.searchText,
-            request.replaceText
-          );
+          // The shared door: rewrites the rows and queues the archive render
+          // that brings the chat's chunks and embeddings up to date.
+          const { messagesUpdated: updated } = await replaceInChatMessages(chatId, matcher, userId);
           if (updated > 0) {
             messagesUpdated += updated;
             chatsAffected++;
@@ -202,40 +217,26 @@ export async function executeSearchReplace(
         memoryQuery.chatId,
         request.searchText
       );
-      // Each row goes through updateMemory, which embeds the new text before it
-      // writes and writes text and vector together, then invalidates the
-      // archive, publishes `memories` and re-mirrors a digest. Rewriting the
-      // rows first and re-embedding afterwards compared the new text with
-      // itself, so nothing was ever re-embedded (bug 233).
-      for (let i = 0; i < memoriesToUpdate.length; i++) {
-        const memory = memoriesToUpdate[i];
-        onProgress?.('Updating memories', i + 1, memoriesToUpdate.length);
-
-        const patch = planMemoryReplacement(memory, request.searchText, request.replaceText);
-        if (!patch) continue;
-
-        try {
-          const outcome = await updateMemory(memory.characterId, memory.id, patch, { userId });
-          if (outcome.ok) {
+      // The shared loop: each row goes through updateMemory, and the run
+      // stops early when the embedding provider is not answering.
+      const run = await rewriteMemories(memoriesToUpdate, matcher, userId, (event, position, planned) => {
+        onProgress?.('Updating memories', position, planned);
+        switch (event.kind) {
+          case 'changed':
             memoriesUpdated++;
-            logger.debug('Replaced text in memory and re-embedded it', {
-              memoryId: memory.id,
-              characterId: memory.characterId,
-              fields: Object.keys(patch),
-            });
-          } else if (outcome.reason === 'embedding-failed') {
-            const errorMsg = `Memory ${memory.id} left unchanged: its new text could not be embedded (${outcome.message})`;
-            logger.warn(errorMsg, { memoryId: memory.id, characterId: memory.characterId });
-            errors.push(errorMsg);
-          } else {
-            logger.debug('Memory skipped during replace', { memoryId: memory.id, reason: outcome.reason });
-          }
-        } catch (error) {
-          const errorMsg = `Failed to update memory ${memory.id}: ${error instanceof Error ? error.message : String(error)}`;
-          logger.error(errorMsg);
-          errors.push(errorMsg);
+            break;
+          case 'embedding-failed':
+            errors.push(`Memory ${event.memory.id} left unchanged: its new text could not be embedded (${event.message})`);
+            break;
+          case 'error':
+            errors.push(`Failed to update memory ${event.memory.id}: ${event.message}`);
+            break;
+          case 'refused':
+          case 'gone':
+            break;
         }
-      }
+      });
+      if (run.stoppedForEmbedding) errors.push(embeddingStopNote(run));
     }
 
     const result: SearchReplaceResult = {

@@ -27,6 +27,8 @@ import {
   resolveConnectionProfileApiKey,
 } from '@/lib/services/api-key.service'
 import { resolveBrahmaConnectionProfileForProject } from '@/lib/services/brahma-console/inline-profile'
+import { BRAHMA_CONSOLE_PERSONA } from '@/lib/services/brahma-console/orchestrator.service'
+import { consoleProfileRefusal } from '@/lib/services/console-engine/engine'
 import { runAtlasLoreDraft } from '@/lib/services/atlas-lore/atlas-lore.service'
 import { streamAgentRun } from '@/lib/api/agent-run-stream'
 
@@ -74,10 +76,11 @@ export async function handleAtlasLoreDraft(req: NextRequest, { user, repos }: Re
     logger.debug('Atlas lore draft profile not found for user', { profileId: body.connectionProfileId ?? null })
     return notFound('Connection profile')
   }
-  if (body.searchStores && connectionProfile.allowToolUse === false) {
-    return badRequest(
-      'This connection profile has tool use switched off, so Brahma cannot search the stores with it. Choose another profile, or leave the stores unsearched.',
-    )
+  // Brahma never runs on a profile with tool use off, searching or not.
+  const refusal = consoleProfileRefusal(BRAHMA_CONSOLE_PERSONA, connectionProfile)
+  if (refusal) {
+    logger.debug('Atlas lore draft refused: profile allows no tools', { profileId: connectionProfile.id })
+    return badRequest(refusal)
   }
 
   const keyResolution = await resolveConnectionProfileApiKey(repos, connectionProfile)

@@ -438,6 +438,8 @@ If nobody in particular ran the tool, for example you ran it yourself with no ch
 
 **`"instance"`** reads everything: every document store and every character's vault, other conversations, characters, memories, groups and projects, and it can run read-only database queries. It ignores `character_read: false`.
 
+An `"instance"` consult runs only when you start the tool yourself: from Run Tool, the tool popup in the chat, or the bench. When a character runs the tool, or a trigger phrase sets it off, the consult does not run, and the tool's `errorMessage` is used instead. For a tool that characters run, use `"chat"`.
+
 Choose `"instance"` with care. Anyone who can run the tool can ask it about anything in your instance, and the answer is posted into the chat where every character present reads it. A secret kept in another character's vault, or in a different story, can come out this way. Use `"chat"` unless the tool really needs more.
 
 ### What the researcher is shown
@@ -452,7 +454,7 @@ The researcher only reads. It cannot write to a store, change state, run another
 
 ### Which model researches, and how long it takes
 
-A researched oracle does not use the cheap utility model. It uses the engine chosen for `@Brahma` in the Salon: the project's **Inline Brahma Engine** if it has one, then **Engine for @Brahma in the Salon** in Settings (**Games & Tools**, **Brahma Console** card), then your default connection profile. Pick a capable model that can use tools. See [The Brahma Console](brahma-console.md). In a chat set to Unmoderated, the Concierge sends the research to the uncensored profile, as it does for a reply.
+A researched oracle does not use the cheap utility model. It uses the engine chosen for `@Brahma` in the Salon: the project's **Inline Brahma Engine** if it has one, then **Engine for @Brahma in the Salon** in Settings (**Games & Tools**, **Brahma Console** card), then your default connection profile. A profile with **Allow tool use** unticked is passed over at each step. Pick a capable model. See [The Brahma Console](brahma-console.md). In a chat set to Unmoderated, the Concierge sends the research to the uncensored profile, as it does for a reply.
 
 Research takes several steps, and each step is a model call. One run can make up to 12 model calls, or fewer if **Let the Console take up to N turns** is set lower. On a paid provider this costs noticeably more than an ordinary oracle.
 

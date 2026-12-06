@@ -85,6 +85,12 @@ jest.mock('@/lib/mount-index/database-store', () => ({
 jest.mock('@/lib/mount-index/blob-transcode', () => ({
   transcodeToWebP: jest.fn().mockResolvedValue({ storedMimeType: 'image/webp', sha256: 'abc', data: Buffer.from([1, 2, 3]) }),
   normaliseBlobRelativePath: jest.fn((p: string) => p),
+  possibleStoredBlobPaths: jest.fn((p: string) => [p]),
+}));
+
+// doc_write_blob's write: the byte pipeline behind this bridge (#427).
+jest.mock('@/lib/file-storage/doc-tool-blob-bridge', () => ({
+  writeDocToolBlob: jest.fn(),
 }));
 
 jest.mock('@/lib/mount-index/embedding-scheduler', () => ({
@@ -138,6 +144,7 @@ import { executeDocEditTool } from '@/lib/tools/handlers/doc-edit-handler';
 import { resolveDocEditPath, readFileWithMtime, findUniqueMatch, resolveMountPointRef, getAccessibleMountPoints } from '@/lib/doc-edit';
 import { databaseDocumentExists, deleteDatabaseDocument } from '@/lib/mount-index/database-store';
 import { getRepositories } from '@/lib/repositories/factory';
+import { writeDocToolBlob } from '@/lib/file-storage/doc-tool-blob-bridge';
 import {
   postLibrarianWriteAnnouncement,
   postLibrarianMoveAnnouncement,
@@ -163,7 +170,7 @@ const mockDbDocExists = databaseDocumentExists as jest.Mock;
 const repos = getRepositories();
 const charsFindById = repos.characters.findById as jest.Mock;
 const chatsFindById = repos.chats.findById as jest.Mock;
-const blobCreate = repos.docMountBlobs.create as jest.Mock;
+const blobWrite = writeDocToolBlob as jest.Mock;
 // doc_delete_blob deletes through the document core, which lands here.
 const blobDelete = deleteDatabaseDocument as jest.Mock;
 
@@ -247,7 +254,7 @@ describe('doc_* change handlers → Librarian announcements', () => {
   it('doc_write_blob announces the new asset', async () => {
     mockResolveMountRef.mockResolvedValue('mp-vault');
     mockAccessibleMounts.mockResolvedValue([{ id: 'mp-vault', name: 'My Vault', mountType: 'database', basePath: '' }]);
-    blobCreate.mockResolvedValue({ relativePath: 'photos/sketch.webp', storedMimeType: 'image/webp', sizeBytes: 4096, sha256: 'abc' });
+    blobWrite.mockResolvedValue({ relativePath: 'photos/sketch.webp', storedMimeType: 'image/webp', sizeBytes: 4096, sha256: 'abc' });
 
     const res = await executeDocEditTool('doc_write_blob', {
       mount_point: 'self', path: 'photos/sketch.png', data_base64: Buffer.from('hi').toString('base64'), mime_type: 'image/png',

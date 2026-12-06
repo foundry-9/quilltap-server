@@ -28,8 +28,32 @@ describe('effect resolution', () => {
   })
 
   it('takes the maximum of a computed tool', () => {
-    expect(maxEffectOfTool('state')).toBe('write')
+    expect(maxEffectOfTool('state')).toBe('destroy')
+    expect(maxEffectOfTool('doc_open_document')).toBe('write')
     expect(maxEffectOfTool('doc_delete_file')).toBe('destroy')
+  })
+
+  it('counts a state delete as a destroy, a set as a write, a fetch as a read', () => {
+    expect(effectOfToolCall('state', { operation: 'fetch' })).toBe('read')
+    expect(effectOfToolCall('state', { operation: 'set', path: 'a', value: 1 })).toBe('write')
+    expect(effectOfToolCall('state', { operation: 'delete', path: 'a' })).toBe('destroy')
+  })
+
+  it('refuses a state delete under a write ceiling (an autonomous room without destructive permission) and keeps set', () => {
+    const ctx = { offer: offeredTools(['state']), effectCeiling: 'write' as const }
+    expect(resolveToolPermit('state', { operation: 'set', path: 'a', value: 1 }, ctx)).toMatchObject({ permitted: true, effect: 'write' })
+    expect(resolveToolPermit('state', { operation: 'delete', path: 'a' }, ctx)).toMatchObject({
+      permitted: false,
+      refusal: 'above-ceiling',
+      effect: 'destroy',
+    })
+    expect(resolveToolPermit('state', { operation: 'delete', path: 'a' }, { ...ctx, effectCeiling: 'destroy' as const })).toMatchObject({ permitted: true })
+    // The tool stays listed under that ceiling, with a line saying what is allowed.
+    const spec = toolEffectSpecFor('state')
+    if (!spec || !isComputedToolEffect(spec)) throw new Error('state should declare a computed effect')
+    expect(spec.usesAllowedUnder('write')).toContain('"delete"` will be refused')
+    expect(spec.usesAllowedUnder('read')).toContain('only `operation: "fetch"`')
+    expect(spec.usesAllowedUnder('destroy')).toBeNull()
   })
 
   it('lowers ceilings', () => {
@@ -187,5 +211,11 @@ describe('doc_open_document effect', () => {
 
   it('is a write when the uri does not parse', () => {
     expect(effectOfToolCall('doc_open_document', { uri: 'qtap:///a.md' })).toBe('write')
+  })
+
+  it('is a write when a path is named with create, which may make the document', () => {
+    expect(effectOfToolCall('doc_open_document', { path: 'Notes/a.md', create: true })).toBe('write')
+    expect(effectOfToolCall('doc_open_document', { uri: 'qtap://general/Notes/a.md', create: true })).toBe('write')
+    expect(effectOfToolCall('doc_open_document', { path: 'Notes/a.md', create: false })).toBe('read')
   })
 })

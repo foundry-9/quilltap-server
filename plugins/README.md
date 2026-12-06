@@ -14,6 +14,7 @@ plugins/
 │   ├── qtap-plugin-google/             # Google Gemini provider
 │   ├── qtap-plugin-grok/               # Grok/xAI provider
 │   ├── qtap-plugin-ollama/             # Ollama provider
+│   ├── qtap-plugin-llamacpp/           # llama.cpp (llama-server) provider
 │   ├── qtap-plugin-openrouter/         # OpenRouter provider
 │   └── qtap-plugin-openai-compatible/  # OpenAI-compatible provider
 └── [user-plugins]/                     # User-installed plugins go here
@@ -43,6 +44,7 @@ Provider plugins add support for new LLM services. Each provider plugin includes
 | `qtap-plugin-google` | Google Gemini | Chat, Imagen images, file attachments |
 | `qtap-plugin-grok` | Grok/xAI | Chat, image generation, file attachments |
 | `qtap-plugin-ollama` | Ollama | Chat (local models) |
+| `qtap-plugin-llamacpp` | llama.cpp | Chat (local models via `llama-server`), thinking, image attachments, embeddings |
 | `qtap-plugin-openrouter` | OpenRouter | Chat (100+ models), pricing sync |
 | `qtap-plugin-openai-compatible` | Generic | Chat (any OpenAI-format API) |
 

@@ -1,6 +1,6 @@
 {
   "name": "qtap-plugin-google",
-  "version": "1.1.67",
+  "version": "1.1.69",
   "description": "Google Gemini provider plugin for Quilltap",
   "main": "index.js",
   "types": "index.d.ts",
@@ -13,8 +13,8 @@
   },
   "dependencies": {
     "@google/genai": "^2.32.0",
-    "@quilltap/plugin-types": "^2.14.0",
-    "@quilltap/plugin-utils": "^3.0.1"
+    "@quilltap/plugin-types": "^2.16.0",
+    "@quilltap/plugin-utils": "^3.1.0"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

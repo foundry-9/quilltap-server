@@ -14,7 +14,7 @@
  *    folds them).
  *
  * Raw rows where only a name or pointer is wanted; a broken vault is listed as
- * such, never dropped. Participant names through `resolveSpeakerNames`.
+ * such, never dropped. Participant names through `loadSpeakerNames`.
  * Every result is cut under the kit's soft ceiling at a record boundary.
  *
  * @module lib/research/records
@@ -24,7 +24,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import type { ChatMetadata } from '@/lib/schemas/types'
 import { isCharacterAuthoredMessage } from '@/lib/chat/chat-activity'
-import { resolveSpeakerNames, speakerLabel } from '@/lib/chat/speaker-names'
+import { everySpeakerName, loadSpeakerNames, speakerLabel } from '@/lib/chat/speaker-names'
 import { zonedDayBoundsIso } from '@/lib/memory/time/calendar'
 import { refreshMemoryTimeZone } from '@/lib/memory/time/calendar-refresh'
 import { resolveOwnerStore, resolveProjectMountPointIds, type OwnerScope } from '@/lib/mount-index/reach'
@@ -77,7 +77,7 @@ function lastActive(chat: ChatMetadata): string {
 
 async function participantNames(chat: ChatMetadata): Promise<string[]> {
   try {
-    return Array.from(new Set((await resolveSpeakerNames(chat)).values()))
+    return everySpeakerName(await loadSpeakerNames(chat))
   } catch {
     return []
   }
@@ -194,7 +194,7 @@ export async function lookupConversations(q: LookupConversationsQuery): Promise<
 
 async function conversationInFull(chat: ChatMetadata): Promise<ResearchOutcome<{ count: number }>> {
   const repos = getRepositories()
-  const names = await resolveSpeakerNames(chat)
+  const names = await loadSpeakerNames(chat)
   const lines = (await repos.chats.getMessages(chat.id)).filter(isCharacterAuthoredMessage)
   const outline: string[] = []
   for (let i = 0; i < lines.length; i += OUTLINE_EVERY) {
@@ -338,8 +338,8 @@ export async function lookupProject(ref: string): Promise<ResearchOutcome<{ conv
   for (let i = 0; i < storeIds.length; i++) {
     stores.push(...(await storeLine(storeIds[i], i === 0 && storeIds[i] === found.officialMountPointId ? 'Official store' : 'Linked store')))
   }
-  const chats = (await repos.chats.findAll())
-    .filter((c) => c.projectId === found.id && CONVERSATION_CHAT_TYPES.has(c.chatType ?? 'salon'))
+  const chats = (await repos.chats.findByProjectId(found.id))
+    .filter((c) => CONVERSATION_CHAT_TYPES.has(c.chatType ?? 'salon'))
     .sort((a, b) => lastActive(b).localeCompare(lastActive(a)))
   const recent = chats.slice(0, 10).map((c) => `- "${c.title || 'Untitled'}" (${c.id}) — ${dateOf(c.createdAt)} to ${dateOf(lastActive(c))}, ${c.messageCount ?? 0} lines`)
   logger.debug('lookup_project completed', { projectId: found.id, stores: storeIds.length, conversations: chats.length })

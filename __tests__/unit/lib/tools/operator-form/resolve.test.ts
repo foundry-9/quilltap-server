@@ -24,6 +24,7 @@ jest.mock('@/lib/inventory/item-images', () => ({
   cleanupInventoryItemImages: jest.fn(async () => undefined),
   carryInventoryItemImages: jest.fn(async () => ({ fileIdMap: new Map(), pendingMove: [] })),
   commitMovedInventoryImages: jest.fn(async () => undefined),
+  discardMovedInventoryImages: jest.fn(async () => undefined),
 }))
 jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }))
 jest.mock('@/lib/services/pascal/writer', () => ({ postPascalInventoryChange: jest.fn(async () => ({ id: 'm' })) }))
@@ -145,12 +146,11 @@ describe('equip and unequip', () => {
     await createInventoryItem(getFakeRepos() as never, await loc('project', 'project-1'), body({ name: 'magic bow', isArchetype: true }))
     await equipItems(getFakeRepos() as never, state.chats.get('chat-1') as never, 'c-viv', [ring.id], inventoryChangeContext('user-1', 'operator', { announce: false }))
 
-    expect(values((await choicesFor('inventory_equip')).refs)).toEqual(['compass'])
+    // What is not carried yet, and an archetype (taken up as a new instance).
+    expect(values((await choicesFor('inventory_equip')).refs).sort()).toEqual(['compass', 'magic bow'])
     const carried = (await choicesFor('inventory_unequip')).refs
     expect(values(carried)).toEqual(['ring'])
     expect(carried.options[0].detail).toBe('carried now')
-    // An archetype is picked up, never equipped.
-    expect(values((await choicesFor('inventory_pick_up')).ref)).toEqual(['magic bow'])
   })
 })
 

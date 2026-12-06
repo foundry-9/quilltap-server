@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quilltap.ai/schemas/qtap-disguise.schema.json",
+  "title": "Quilltap Disguise",
+  "description": "One disguise: the outward facts of a person who does not exist, kept as a Markdown file under a store's `Disguises/` folder. On disk the short fields are YAML frontmatter and the four prose fields are the body's fixed second-level headings (`## Identity`, `## Description`, `## Physical description`, `## Notes for the wearer`); `folder` is derived from the file's path and never stored. This schema describes the entry as a whole. Kept in sync by hand with the Zod schema `DisguiseEntrySchema` in lib/schemas/disguise.types.ts, which is the runtime source of truth.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "name", "createdAt", "updatedAt"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The disguise's identity, minted on create. Never the path."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "pattern": "\\S",
+      "description": "The name the room knows the wearer by. Unique among live disguises on one shelf, case-insensitively."
+    },
+    "aliases": {
+      "type": "array",
+      "maxItems": 20,
+      "items": { "type": "string", "minLength": 1, "maxLength": 100, "pattern": "\\S" },
+      "default": [],
+      "description": "Other names the disguise answers to."
+    },
+    "pronouns": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["subject", "object", "possessive"],
+          "properties": {
+            "subject": { "type": "string", "minLength": 1, "maxLength": 20 },
+            "object": { "type": "string", "minLength": 1, "maxLength": 20 },
+            "possessive": { "type": "string", "minLength": 1, "maxLength": 20 }
+          }
+        }
+      ],
+      "default": null,
+      "description": "The pronouns the room uses. Null states none."
+    },
+    "age": {
+      "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 0, "maximum": 100000 }],
+      "default": null,
+      "description": "A fixed age. Null states none."
+    },
+    "physicalPrompts": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "Image-prompt variants of the physical description, each optional.",
+      "properties": {
+        "headAndShoulders": { "type": ["string", "null"], "maxLength": 500 },
+        "short": { "type": ["string", "null"], "maxLength": 350 },
+        "medium": { "type": ["string", "null"], "maxLength": 500 },
+        "long": { "type": ["string", "null"], "maxLength": 750 },
+        "complete": { "type": ["string", "null"], "maxLength": 1000 }
+      }
+    },
+    "humanoid": {
+      "type": "boolean",
+      "default": true,
+      "description": "False makes the wearer, to every image pipeline, a thing with no body to draw as one."
+    },
+    "outfit": {
+      "type": "array",
+      "maxItems": 50,
+      "items": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "\\S" },
+      "default": [],
+      "description": "Optional wardrobe references (an item's id or title) that go on with the disguise."
+    },
+    "imageFileId": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        }
+      ],
+      "default": null,
+      "description": "The current portrait among the disguise's own pictures."
+    },
+    "metadata": {
+      "type": "object",
+      "default": {},
+      "description": "Free-form data. Every other top-level key is reserved."
+    },
+    "archivedAt": {
+      "type": ["string", "null"],
+      "format": "date-time",
+      "default": null,
+      "description": "When the disguise was archived, or null."
+    },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "updatedAt": { "type": "string", "format": "date-time" },
+    "identity": {
+      "type": ["string", "null"],
+      "default": null,
+      "description": "`## Identity`: what the world knows of them. Third person."
+    },
+    "description": {
+      "type": ["string", "null"],
+      "default": null,
+      "description": "`## Description`: how they come across to someone speaking with them. Third person."
+    },
+    "physicalDescription": {
+      "type": ["string", "null"],
+      "default": null,
+      "description": "`## Physical description`: what the eye sees."
+    },
+    "wearerNotes": {
+      "type": ["string", "null"],
+      "default": null,
+      "description": "`## Notes for the wearer`: how to carry the part. Second person; read by the wearer only."
+    },
+    "folder": {
+      "type": "string",
+      "maxLength": 900,
+      "default": "",
+      "description": "The folder under `Disguises/`, derived from the file's path ('' is the root). Never stored in the file."
+    }
+  }
+}

@@ -24,14 +24,21 @@ import {
   buildReplyPreface,
   type ParsedLetter,
 } from './mailbox';
+import { holdLetterForDisguise } from './held-mail';
+import type { MailRecipient, PostalIdentity } from './address';
 
 const logger = createServiceLogger('PostOffice:Deliver');
 
 export interface ComposeAndDeliverParams {
-  /** The character signing the letter (sender). Only the row is needed. */
+  /** The character writing the letter (sender). Only the row is needed. */
   sender: CharacterRow;
-  /** The recipient character. Only the row is needed. */
-  recipient: CharacterRow;
+  /**
+   * The name and postal id the letter is signed with (`postalIdentityFor`):
+   * the sender's own, or a disguise's. Defaults to the sender's own.
+   */
+  signer?: PostalIdentity;
+  /** The recipient: a character (only the row is needed), or a disguise (`resolveMailRecipient`). */
+  recipient: CharacterRow | MailRecipient;
   /** Body markdown the sender wrote — never includes frontmatter. */
   message: string;
   /**
@@ -42,7 +49,10 @@ export interface ComposeAndDeliverParams {
 }
 
 export type ComposeAndDeliverResult =
-  | { ok: true; path: string }
+  /** Delivered to `path` in the recipient's (or the disguise's wearer's) postbox. */
+  | { ok: true; path: string; held: false }
+  /** Addressed to a disguise nobody in the room is wearing: held until someone puts it on. */
+  | { ok: true; path: null; held: true }
   | { ok: false; reason: 'reply-not-found' };
 
 /**
@@ -58,14 +68,17 @@ export type ComposeAndDeliverResult =
 export async function composeAndDeliverLetter(
   params: ComposeAndDeliverParams,
 ): Promise<ComposeAndDeliverResult> {
-  const { sender, recipient, message } = params;
+  const { sender, message } = params;
+  const recipient: MailRecipient = 'kind' in params.recipient
+    ? params.recipient
+    : { kind: 'character', character: params.recipient };
+  const signer: PostalIdentity = params.signer ?? { name: sender.name, postalId: sender.id, disguiseId: null };
   // Store the canonical `Mail/…` path whichever form the caller named it by.
   const inReplyTo = params.inReplyTo ? (resolveMailPath(params.inReplyTo) ?? params.inReplyTo) : null;
 
-  // Ensure both vaults (idempotent). Use the returned ids — the raw rows may
-  // carry a stale/null FK before provisioning.
+  // Ensure the sender's vault (idempotent). Use the returned id — the raw row
+  // may carry a stale/null FK before provisioning.
   const { mountPointId: senderVaultId } = await ensureCharacterVault(sender);
-  const { mountPointId: recipientVaultId } = await ensureCharacterVault(recipient);
 
   let body = message;
   if (inReplyTo) {
@@ -79,16 +92,37 @@ export async function composeAndDeliverLetter(
   }
 
   const sentAt = new Date().toISOString();
+
+  if (recipient.kind === 'disguise' && !recipient.wearer) {
+    await holdLetterForDisguise({
+      disguiseId: recipient.disguiseId,
+      disguiseName: recipient.disguiseName,
+      fromName: signer.name,
+      fromPostalId: signer.postalId,
+      sentAt,
+      body,
+      inReplyTo,
+    });
+    logger.debug('Letter for a disguise held', { disguiseId: recipient.disguiseId, signedByDisguise: !!signer.disguiseId });
+    return { ok: true, path: null, held: true };
+  }
+
+  const target = recipient.kind === 'disguise' ? recipient.wearer! : recipient.character;
+  const { mountPointId: recipientVaultId } = await ensureCharacterVault(target);
   const { path } = await deliverLetter({
     recipientVaultId,
-    fromName: sender.name,
-    fromCharacterId: sender.id,
+    fromName: signer.name,
+    fromCharacterId: signer.postalId,
     sentAt,
     body,
     inReplyTo,
+    ...(recipient.kind === 'disguise'
+      ? { forDisguise: { disguiseId: recipient.disguiseId, disguiseName: recipient.disguiseName, recipientCharacterId: target.id } }
+      : {}),
   });
+  logger.debug('Letter delivered', { toDisguise: recipient.kind === 'disguise', signedByDisguise: !!signer.disguiseId });
 
-  return { ok: true, path };
+  return { ok: true, path, held: false };
 }
 
 /**

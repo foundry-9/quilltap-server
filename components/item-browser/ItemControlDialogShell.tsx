@@ -91,6 +91,18 @@ const KIND_COPY: Record<ItemControlKind, KindCopy> = {
       `A shared atlas — every character who can reach this ${reach} is told what is written here ` +
       'whenever one of its entries is spoken of, and the painters consult it before they draw.',
   },
+  disguises: {
+    title: 'Disguises',
+    selectLabel: 'Disguises:',
+    placeholder: 'Select a shelf of disguises',
+    tabClass: 'qt-disguises-tab',
+    characterLabel: (name) => `${name ?? 'this character'}'s own disguises`,
+    project: 'this project',
+    group: 'this group',
+    sharedNote: (reach) =>
+      `A shared shelf — the operator may put these disguises on any character who can reach this ${reach}. ` +
+      'No character can read them.',
+  },
 }
 
 /** The display name of a container, as an editor's "kept in" note spells it. */

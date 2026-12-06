@@ -66,7 +66,8 @@ export function CalliopePanel({ draftId, draftName, seed, actions, onClose }: Ca
   const headingId = useId()
   const conversationId = useId()
   const queryClient = useQueryClient()
-  const { profiles } = useConnectionProfiles()
+  // She works only through her tools; the server refuses a no-tools profile.
+  const { profiles } = useConnectionProfiles({ toolsOnly: true })
   const chats = useCalliopeChats(draftId)
   const chatList = chats.data ?? []
   const [chatId, setChatId] = useState<string | null>(null)

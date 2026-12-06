@@ -8,7 +8,21 @@ import {
   canGenerateThumbnail,
   generateThumbnail,
 } from '@/lib/files/thumbnail-utils';
+import {
+  REVALIDATE_CACHE_CONTROL,
+  ifNoneMatchHits,
+  notModifiedResponse,
+  storedBytesETag,
+} from '@/lib/api/serve-stored-bytes';
 
+/**
+ * Serve a cached or freshly generated WebP thumbnail.
+ *
+ * A thumbnail follows its file's bytes, which can change under one fileId
+ * (an overwrite upload, an edit on disk), so it is never cached as immutable:
+ * the `ETag` is the file's sha256 and size plus the thumbnail edge, and a
+ * matching `If-None-Match` is answered 304 without generating anything.
+ */
 export async function handleGetThumbnail(
   request: NextRequest,
   ctx: RequestContext,
@@ -35,13 +49,21 @@ export async function handleGetThumbnail(
       return badRequest('File is not a resizable image');
     }
 
+    const etag = storedBytesETag(fileEntry.sha256, fileEntry.size, `t${size}`);
+    if (ifNoneMatchHits(request, etag)) {
+      logger.debug('[Files v1] Thumbnail unchanged since the client cached it', { fileId, size, etag });
+      return notModifiedResponse(etag!);
+    }
+
     const { buffer } = await generateThumbnail(fileEntry, size);
 
+    logger.debug('[Files v1] Serving thumbnail', { fileId, size, etag });
     return new NextResponse(new Uint8Array(buffer), {
       headers: {
         'Content-Type': 'image/webp',
         'Content-Length': buffer.length.toString(),
-        'Cache-Control': 'public, max-age=31536000, immutable',
+        'Cache-Control': REVALIDATE_CACHE_CONTROL,
+        ...(etag ? { ETag: etag } : {}),
       },
     });
   } catch (error) {

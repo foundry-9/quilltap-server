@@ -1,6 +1,6 @@
 {
   "name": "qtap-plugin-z-ai",
-  "version": "1.1.45",
+  "version": "1.1.48",
   "description": "Z.AI GLM provider plugin for Quilltap",
   "main": "index.js",
   "types": "index.d.ts",
@@ -12,9 +12,9 @@
     "clean": "rm -f index.js"
   },
   "dependencies": {
-    "@quilltap/plugin-types": "^2.14.0",
-    "@quilltap/plugin-utils": "^3.0.1",
-    "openai": "^7.65.0"
+    "@quilltap/plugin-types": "^2.16.0",
+    "@quilltap/plugin-utils": "^3.1.0",
+    "openai": "^7.71.0"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

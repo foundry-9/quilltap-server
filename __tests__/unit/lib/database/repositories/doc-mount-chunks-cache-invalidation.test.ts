@@ -14,8 +14,6 @@
  * Pins:
  *   - bulkInsert invalidates every mount touched.
  *   - updateEmbedding invalidates the chunk's mount.
- *   - deleteByFileId still invalidates (regression for the previously
- *     working path).
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals'
@@ -46,7 +44,6 @@ jest.mock('@/lib/mount-index/mount-chunk-cache', () => ({
   // The repo only imports invalidateMountPoint; stub the rest harmlessly.
   invalidateAll: jest.fn(),
   getChunksForMountPoints: jest.fn(),
-  getStats: jest.fn(),
 }))
 
 import type { DocMountChunksRepository as DocMountChunksRepositoryType } from '@/lib/database/repositories/doc-mount-chunks.repository'

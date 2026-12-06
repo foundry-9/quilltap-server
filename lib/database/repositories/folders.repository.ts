@@ -7,7 +7,7 @@
  */
 
 import { Folder, FolderInput, FolderSchema } from '@/lib/schemas/types';
-import { UserOwnedBaseRepository, CreateOptions } from './base.repository';
+import { UserOwnedBaseRepository } from './base.repository';
 import { logger } from '@/lib/logger';
 import { isUniqueConstraintError } from '../sqlite-errors';
 import { TypedQueryFilter } from '../interfaces';
@@ -22,36 +22,8 @@ export class FoldersRepository extends UserOwnedBaseRepository<Folder> {
   }
 
   // ============================================================================
-  // CORE CRUD OPERATIONS
+  // FIND-OR-CREATE
   // ============================================================================
-
-  /**
-   * Create a new folder
-   * @param data The folder data (without id, createdAt, updatedAt)
-   * @param options Optional CreateOptions to specify ID and createdAt (for sync)
-   * @returns Promise<Folder> The created folder with generated id and timestamps
-   */
-  async create(
-    data: Omit<FolderInput, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<Folder> {
-    return this.safeQuery(
-      async () => {
-        const folder = await this._create(data, options);
-
-        logger.info('Folder created', {
-          folderId: folder.id,
-          userId: data.userId,
-          path: data.path,
-          projectId: data.projectId,
-        });
-
-        return folder;
-      },
-      'Error creating folder',
-      { userId: data.userId, path: data.path }
-    );
-  }
 
   /**
    * Find-or-create the folder at `path` — **the only sanctioned way to bring a
@@ -122,53 +94,6 @@ export class FoldersRepository extends UserOwnedBaseRepository<Folder> {
 
       return winner;
     }
-  }
-
-  /**
-   * Update a folder
-   * @param id The folder ID
-   * @param data Partial folder data to update
-   * @returns Promise<Folder | null> The updated folder if found, null otherwise
-   */
-  async update(id: string, data: Partial<Folder>): Promise<Folder | null> {
-    return this.safeQuery(
-      async () => {
-        const updated = await this._update(id, data);
-
-        if (updated) {
-          logger.info('Folder updated', { folderId: id });
-        } else {
-          logger.warn('Folder not found for update', { folderId: id });
-        }
-
-        return updated;
-      },
-      'Error updating folder',
-      { folderId: id }
-    );
-  }
-
-  /**
-   * Delete a folder
-   * @param id The folder ID
-   * @returns Promise<boolean> True if folder was deleted, false if not found
-   */
-  async delete(id: string): Promise<boolean> {
-    return this.safeQuery(
-      async () => {
-        const result = await this._delete(id);
-
-        if (result) {
-          logger.info('Folder deleted', { folderId: id });
-        } else {
-          logger.warn('Folder not found for deletion', { folderId: id });
-        }
-
-        return result;
-      },
-      'Error deleting folder',
-      { folderId: id }
-    );
   }
 
   // ============================================================================

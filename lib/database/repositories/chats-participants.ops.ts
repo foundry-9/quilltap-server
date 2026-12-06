@@ -1,8 +1,8 @@
 /**
  * Chat Participants Operations
  *
- * Handles participant CRUD within a chat: add, update, remove,
- * and filtered queries (character, active, LLM-controlled, user-controlled).
+ * Handles participant CRUD within a chat: add, update, remove and
+ * set status.
  */
 
 import {
@@ -16,6 +16,11 @@ import {
 import { logger } from '@/lib/logger';
 import { ChatOpsContext } from './chats-ops-context';
 import { safeQuery } from './safe-query';
+
+export interface SetParticipantStatusOptions {
+  /** Set (a status) or clear (null) the seat's pre-archive status. Omitted: left as it is. */
+  archivedFromStatus?: ParticipantStatus | null;
+}
 
 export class ChatParticipantsOps {
   constructor(private readonly ctx: ChatOpsContext) {}
@@ -148,11 +153,16 @@ export class ChatParticipantsOps {
   /**
    * Change a participant's status and keep isActive in sync.
    * Records the status change by returning the old status for notification purposes.
+   *
+   * `options.archivedFromStatus` sets (or, with null, clears) the seat's
+   * record of the status it held before its character was archived — written
+   * only by the archive service's participant flip.
    */
   async setParticipantStatus(
     chatId: string,
     participantId: string,
-    newStatus: ParticipantStatus
+    newStatus: ParticipantStatus,
+    options: SetParticipantStatusOptions = {}
   ): Promise<{ chat: ChatMetadata | null; oldStatus: ParticipantStatus }> {
     return safeQuery(async () => {
       const chat = await this.ctx.findById(chatId);
@@ -175,42 +185,14 @@ export class ChatParticipantsOps {
         ...existingParticipant,
         status: newStatus,
         isActive: isParticipantPresent(newStatus),
-        removedAt: newStatus === 'removed' ? now : null,
+        // A seat already removed keeps the moment it left.
+        removedAt: newStatus === 'removed' ? (oldStatus === 'removed' ? existingParticipant.removedAt ?? now : now) : null,
+        ...(options.archivedFromStatus !== undefined && { archivedFromStatus: options.archivedFromStatus }),
         updatedAt: now,
       };
 
       const updatedChat = await this.ctx.update(chatId, { participants });
       return { chat: updatedChat, oldStatus };
     }, 'Failed to set participant status', { chatId, participantId, newStatus });
-  }
-
-  /**
-   * Get all character participants from a chat
-   */
-  getCharacterParticipants(chat: ChatMetadata): ChatParticipantBase[] {
-    return chat.participants.filter(p => p.type === 'CHARACTER');
-  }
-
-  /**
-   * Get active participants only
-   */
-  getActiveParticipants(chat: ChatMetadata): ChatParticipantBase[] {
-    return chat.participants.filter(p => isParticipantPresent(p.status));
-  }
-
-  /**
-   * Get LLM-controlled participants (controlledBy === 'llm')
-   */
-  getLLMControlledParticipants(chat: ChatMetadata): ChatParticipantBase[] {
-    const participants = chat.participants.filter(p => p.controlledBy === 'llm');
-    return participants;
-  }
-
-  /**
-   * Get user-controlled participants (controlledBy === 'user')
-   */
-  getUserControlledParticipants(chat: ChatMetadata): ChatParticipantBase[] {
-    const participants = chat.participants.filter(p => p.controlledBy === 'user');
-    return participants;
   }
 }

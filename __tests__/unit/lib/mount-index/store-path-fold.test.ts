@@ -4,8 +4,27 @@
  * when a split case-variant pair (or a Scriptorium copy) claims it twice.
  */
 
-import { foldStorePath, sameStorePath } from '@/lib/mount-index/store-path-fold';
+import { foldStorePath, isInsideStoreFolder, sameStorePath } from '@/lib/mount-index/store-path-fold';
 import { chooseIdWinners } from '@/lib/mount-index/item-rules';
+
+describe('isInsideStoreFolder', () => {
+  it('finds a path inside a folder whatever the ASCII casing of either', () => {
+    expect(isInsideStoreFolder('Lore/notes.md', 'Lore')).toBe(true);
+    expect(isInsideStoreFolder('lore/Places/inn.md', 'LORE')).toBe(true);
+    expect(isInsideStoreFolder('Lore/Places/inn.md', 'lore/places')).toBe(true);
+  });
+
+  it('does not count the folder itself, or a neighbour that shares its first letters', () => {
+    expect(isInsideStoreFolder('Lore', 'Lore')).toBe(false);
+    expect(isInsideStoreFolder('Lorebook/index.md', 'Lore')).toBe(false);
+    expect(isInsideStoreFolder('Lore-old', 'Lore')).toBe(false);
+  });
+
+  it('keeps non-ASCII case variants apart, as the store does', () => {
+    expect(isInsideStoreFolder('CAFÉ/menu.md', 'Café')).toBe(false);
+    expect(isInsideStoreFolder('café/menu.md', 'Café')).toBe(true);
+  });
+});
 
 describe('foldStorePath', () => {
   it('folds ASCII letters only, like SQLite NOCASE', () => {

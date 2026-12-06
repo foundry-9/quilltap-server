@@ -239,26 +239,11 @@ describe('mime-registry', () => {
         expect(str.endsWith('\n')).toBe(true);
       });
 
-      it('returns string as-is if not validating', () => {
+      it('returns a string as it is', () => {
         const str = '{"a":1}';
-        const result = serializeContent(str, 'application/json', { validateString: false });
+        const result = serializeContent(str, 'application/json');
         expect(result.ok).toBe(true);
         expect((result as any).value).toBe(str);
-      });
-
-      it('parses and reserializes if validateString is true', () => {
-        const str = '{"a":1,"b":2}';
-        const result = serializeContent(str, 'application/json', { validateString: true });
-        expect(result.ok).toBe(true);
-        const output = (result as any).value as string;
-        expect(output).not.toBe(str);
-        expect(output).toContain('\n');
-      });
-
-      it('rejects invalid JSON string with validateString', () => {
-        const result = serializeContent('{invalid}', 'application/json', { validateString: true });
-        expect(result.ok).toBe(false);
-        expect((result as any).error).toBeDefined();
       });
     });
 

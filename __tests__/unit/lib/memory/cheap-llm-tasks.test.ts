@@ -74,6 +74,8 @@ function fakeOtherTurnContext(cast: CastMember[], userCharacter: CastMember | nu
     route: { maxTokens: 8000 },
     clock: { timeZone: 'UTC', nowMs: 0, timelineMode: 'realtime' },
     cast: new Map(cast.map(m => [m.characterId, m])),
+    castFor: async () => new Map(cast.map(m => [m.characterId, m])),
+    transcriptFor: async (_holderId: string, transcript: any) => transcript,
     userCharacter,
     canonFor: async () => ({ block: 'CANON', source: 'identity' }),
     inAutonomousRoom: false,

@@ -338,6 +338,7 @@ export function ChatModals({
               name: p.character!.name,
               controlledBy: p.controlledBy ?? 'llm',
               avatarUrl: p.character!.avatarUrl ?? null,
+              participantId: p.id,
             }))}
           onPosted={() => {
             fetchChat()

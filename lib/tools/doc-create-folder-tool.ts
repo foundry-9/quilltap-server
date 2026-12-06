@@ -1,5 +1,5 @@
 /**
- * @fileoverview Tool definition for creating folders in document stores, projects, and general files.
+ * @fileoverview Tool definition for creating folders in document stores, projects, and the Quilltap General store.
  * Creates parent directories as needed (like mkdir -p). Idempotent — succeeds if folder already exists.
  *
  * Scriptorium Phase 3.4
@@ -21,7 +21,7 @@ export const docCreateFolderToolInputSchema = z.object({
     .enum(['document_store', 'project', 'general'])
     .default('document_store')
     .describe(
-      'The file scope. "document_store" for mounted document stores, "project" for project files, "general" for general files.'
+      'The file scope. "document_store" for mounted document stores, "project" for project files, "general" for the Quilltap General store.'
     )
     .optional(),
   mount_point: z
@@ -52,7 +52,7 @@ export const docCreateFolderToolDefinition = {
   function: {
     name: 'doc_create_folder',
     description:
-      'Create a new folder in a document store, project files, or general files. Creates parent folders automatically. Succeeds silently if the folder already exists.',
+      'Create a new folder in a document store, project files, or the Quilltap General store. Creates parent folders automatically. Succeeds silently if the folder already exists.',
     parameters: zodToOpenAISchema(docCreateFolderToolInputSchema),
   },
 };

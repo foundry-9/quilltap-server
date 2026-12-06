@@ -39,7 +39,7 @@ const setSettings = setCalliopeSettings as jest.MockedFunction<typeof setCalliop
 const PROFILE = '66666666-6666-4666-8666-666666666666';
 
 function req(body?: unknown) {
-  return { json: async () => body } as never;
+  return { nextUrl: new URL('http://localhost/api/v1/settings/x'), json: async () => body } as never;
 }
 
 beforeEach(() => {

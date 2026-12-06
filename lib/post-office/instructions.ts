@@ -1,8 +1,8 @@
 /**
  * The Post Office — agent-facing instruction snippets
  *
- * Single source for the literal tool calls we hand a character so it can read,
- * answer, or discard a letter. Reused by `list_mail`, `read_mail` and by
+ * Single source for the literal tool calls we hand a character so it can read
+ * or answer a letter. Reused by `list_mail`, `read_mail` and by
  * Suparṇā's mail whisper so they never drift. A letter is named to the Post
  * Office tools by its bare file name — `read_mail` and `send_mail` put the
  * `Mail/` folder on it themselves, and reach the caller's own mailbox whether
@@ -32,7 +32,6 @@ export function formatLetterActions(
   }
   lines.push(
     `   • Answer it: send_mail({ character: "${from}", message: "…your reply…", in_reply_to: "${name}" })`,
-    `   • Discard it: discard_mail({ letter: "${name}" })`,
   );
   return lines.join('\n');
 }
@@ -46,5 +45,6 @@ export function formatLetterDate(sentAt: string): string {
  *  its file name — the handle `read_mail` and `in_reply_to` take. */
 export function formatLetterHeading(letter: DeliveredLetterSummary, index: number): string {
   const announced = letter.alerted ? ' (already announced)' : ' (newly arrived)';
-  return `${index}. From ${letter.from} — ${formatLetterDate(letter.sentAt)}${announced}\n   Letter: ${letterFileName(letter.path)}`;
+  const as = letter.forDisguiseName ? `, addressed to you as ${letter.forDisguiseName}` : '';
+  return `${index}. From ${letter.from}${as} — ${formatLetterDate(letter.sentAt)}${announced}\n   Letter: ${letterFileName(letter.path)}`;
 }

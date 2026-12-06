@@ -145,6 +145,7 @@ vite.config.ts.timestamp-*
 .claude/*
 .qt-oracle-mirror/
 !.claude/commands
+!.claude/release-checklist
 certs
 next-env.d.ts
 .DS_Store

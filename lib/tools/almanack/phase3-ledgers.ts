@@ -21,13 +21,26 @@ import {
   getMemoryExtractionLimits,
   getMemoryRecallSettings,
   getMemoryMaintenanceSettings,
+  getMemoryConsolidationSettings,
+  getMemoryExtractionModeSettings,
+  getBrahmaConsoleSettings,
+  getCalliopeSettings,
+  getTabooSettings,
   getLastMaintenanceSweepAt,
 } from '@/lib/instance-settings';
+import {
+  AutonomousRoomSettingsSchema,
+  DEFAULT_BRAHMA_MAX_AGENT_TURNS,
+  DEFAULT_CALLIOPE_MAX_AGENT_TURNS,
+  MemoryConsolidationSettingsSchema,
+  MemoryExtractionModeSettingsSchema,
+  MemoryMaintenanceSettingsSchema,
+} from '@/lib/schemas/settings.types';
 import { resolveStaleChatDays, retentionCutoff } from '@/lib/background-jobs/maintenance/retention-constants';
 import { isStale } from '@/lib/background-jobs/maintenance/collapse-stale-chat-assets';
 import { getErrorMessage } from '@/lib/error-utils';
 import { readConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
-import { mainCount, mainRow, mainRows, num } from './db';
+import { EMBEDDING_WIDTH_SQL, mainCount, mainRow, mainRows, num } from './db';
 import type {
   AutonomousRoomInfo,
   BackgroundJobInfo,
@@ -40,6 +53,7 @@ import type {
   FolderStats,
   InstanceSettingsInfo,
   MemoryBreakdownInfo,
+  SalonRecordsInfo,
   StorageStats,
   TerminalInfo,
 } from './types';
@@ -71,6 +85,9 @@ export function emptyDatabaseStats(): EnhancedDatabaseStats {
       webSearchEnabled: 0,
       toolUseEnabled: 0,
       dangerousCompatible: 0,
+      cheap: 0,
+      withFallback: 0,
+      courier: 0,
     },
     imageProfiles: 0,
     embeddingProfiles: 0,
@@ -86,6 +103,8 @@ export function emptyChatStats(): ChatStatsInfo {
     totalPromptTokens: 0,
     totalCompletionTokens: 0,
     totalMessages: 0,
+    totalCacheReadTokens: 0,
+    totalCacheWriteTokens: 0,
     agentModeChats: 0,
     dangerousChats: 0,
   };
@@ -104,6 +123,30 @@ export function emptyChatBreakdown(): ChatBreakdownInfo {
     pendingOutfitNotificationChats: 0,
     narrativeTimelineChats: 0,
     chatsWithNonEmptyState: 0,
+    byConciergeMode: [],
+    conciergeSwitchedChats: 0,
+    byTurnMode: [],
+    inProjects: 0,
+    withScenario: 0,
+    withEquippedInventory: 0,
+    impersonatingChats: 0,
+    withDisabledTools: 0,
+    crossVaultReadChats: 0,
+  };
+}
+
+/** The Salon's side tables, all empty. */
+export function emptySalonRecords(): SalonRecordsInfo {
+  return {
+    storytellerRounds: { total: 0, open: 0 },
+    informs: { total: 0, pending: 0, permanent: 0 },
+    annotations: 0,
+    outfitHistoryEntries: 0,
+    wearLedger: { rows: 0, totalWears: 0 },
+    avatarTimelineEntries: 0,
+    disguiseTimeline: { entries: 0, chats: 0 },
+    heldMail: 0,
+    extractionCursors: 0,
   };
 }
 
@@ -144,6 +187,11 @@ export function emptyMemoryResult(): MemoryCollectionResult {
       reinforcedTotal: 0,
       maxReinforcementCount: 0,
       charactersWithMemories: 0,
+      cold: 0,
+      digests: 0,
+      keystones: 0,
+      aboutOthers: 0,
+      withRelatedLinks: 0,
     },
     byCharacter: new Map<string, number>(),
   };
@@ -164,6 +212,8 @@ export function emptyCharacterBreakdown(): CharacterBreakdownInfo {
     canManageInventory: 0,
     canEditMemories: 0,
     coreWhisperOverrides: 0,
+    archived: 0,
+    withDefaultPartner: 0,
   };
 }
 
@@ -173,11 +223,17 @@ export function emptyCharacterBreakdown(): CharacterBreakdownInfo {
  * what an unconfigured instance genuinely looks like.
  */
 export function defaultInstanceSettings(): InstanceSettingsInfo {
+  const consolidation = MemoryConsolidationSettingsSchema.parse({});
+  const maintenance = MemoryMaintenanceSettingsSchema.parse({});
   return {
     staleChatDays: 30,
     chatsEligibleForNextSweep: 0,
     maxConcurrentJobs: 4,
-    memoryRecall: { scopePolicy: 'down-weight', expandRelated: false },
+    memoryRecall: {
+      scopePolicy: 'down-weight',
+      expandRelated: false,
+      perTurnConversationSummaries: false,
+    },
     memoryExtractionLimits: {
       enabled: false,
       maxPerHour: 20,
@@ -188,7 +244,19 @@ export function defaultInstanceSettings(): InstanceSettingsInfo {
       enabled: MEMORY_SETTING_DEFAULTS.maintenance.enabled,
       perCharacterCap: MEMORY_SETTING_DEFAULTS.maintenance.perCharacterCap,
       capOverrides: 0,
+      phases: { ...maintenance.phases },
     },
+    memoryConsolidation: {
+      enabled: consolidation.enabled,
+      profilePinned: false,
+      watermark: consolidation.watermark,
+      matureAfterDays: consolidation.matureAfterDays,
+      coldRetentionDays: consolidation.coldRetentionDays,
+    },
+    memoryExtractionMode: { otherPass: MemoryExtractionModeSettingsSchema.parse({}).otherPass },
+    brahmaConsole: { maxAgentTurns: DEFAULT_BRAHMA_MAX_AGENT_TURNS, inlineProfileSet: false },
+    calliope: { maxAgentTurns: DEFAULT_CALLIOPE_MAX_AGENT_TURNS, profilePinned: false },
+    tabooPhrases: 0,
     lastMaintenanceSweepAt: null,
   };
 }
@@ -211,6 +279,8 @@ export function emptyEmbeddingPipeline(): EmbeddingPipelineInfo {
     failed: 0,
     conversationChunks: { total: 0, unembedded: 0 },
     helpDocs: { total: 0, unembedded: 0 },
+    helpDocChunks: { total: 0, unembedded: 0 },
+    tfidfVocabularies: { count: 0, largestVocabulary: 0 },
     storedDimensions: [],
     activeProfileDimensions: null,
     dimensionMismatch: false,
@@ -263,11 +333,18 @@ export async function collectDatabaseStats(userId: string): Promise<EnhancedData
       webSearchEnabled: number;
       toolUseEnabled: number;
       dangerousCompatible: number;
+      cheap: number;
+      withFallback: number;
+      courier: number;
     }>(
       `SELECT COUNT(*)                                                     AS total,
               SUM(CASE WHEN "allowWebSearch" = 1 THEN 1 ELSE 0 END)        AS webSearchEnabled,
               SUM(CASE WHEN "allowToolUse" = 1 THEN 1 ELSE 0 END)          AS toolUseEnabled,
-              SUM(CASE WHEN "isDangerousCompatible" = 1 THEN 1 ELSE 0 END) AS dangerousCompatible
+              SUM(CASE WHEN "isDangerousCompatible" = 1 THEN 1 ELSE 0 END) AS dangerousCompatible,
+              SUM(CASE WHEN "isCheap" = 1 THEN 1 ELSE 0 END)               AS cheap,
+              SUM(CASE WHEN "fallbackProfileId" IS NOT NULL
+                        OR "allowTierFallback" = 1 THEN 1 ELSE 0 END)      AS withFallback,
+              SUM(CASE WHEN "transport" = 'courier' THEN 1 ELSE 0 END)     AS courier
        FROM "connection_profiles" WHERE "userId" = ?`,
       [userId],
       'ledgers.connectionProfiles',
@@ -309,6 +386,9 @@ export async function collectDatabaseStats(userId: string): Promise<EnhancedData
       webSearchEnabled: num(profileRow?.webSearchEnabled),
       toolUseEnabled: num(profileRow?.toolUseEnabled),
       dangerousCompatible: num(profileRow?.dangerousCompatible),
+      cheap: num(profileRow?.cheap),
+      withFallback: num(profileRow?.withFallback),
+      courier: num(profileRow?.courier),
     },
     imageProfiles,
     embeddingProfiles,
@@ -324,6 +404,8 @@ export async function collectChatStats(userId: string): Promise<ChatStatsInfo> {
     prompt: number;
     completion: number;
     messages: number;
+    cacheRead: number;
+    cacheWrite: number;
     agentMode: number;
     dangerous: number;
   }>(
@@ -331,6 +413,8 @@ export async function collectChatStats(userId: string): Promise<ChatStatsInfo> {
             COALESCE(SUM("totalPromptTokens"), 0)                    AS prompt,
             COALESCE(SUM("totalCompletionTokens"), 0)                AS completion,
             COALESCE(SUM("messageCount"), 0)                         AS messages,
+            COALESCE(SUM("totalCacheReadTokens"), 0)                 AS cacheRead,
+            COALESCE(SUM("totalCacheWriteTokens"), 0)                AS cacheWrite,
             SUM(CASE WHEN "agentModeEnabled" = 1 THEN 1 ELSE 0 END)  AS agentMode,
             SUM(CASE WHEN "isDangerousChat" = 1 THEN 1 ELSE 0 END)   AS dangerous
      FROM "chats" WHERE "userId" = ?`,
@@ -343,6 +427,8 @@ export async function collectChatStats(userId: string): Promise<ChatStatsInfo> {
     totalPromptTokens: num(row?.prompt),
     totalCompletionTokens: num(row?.completion),
     totalMessages: num(row?.messages),
+    totalCacheReadTokens: num(row?.cacheRead),
+    totalCacheWriteTokens: num(row?.cacheWrite),
     agentModeChats: num(row?.agentMode),
     dangerousChats: num(row?.dangerous),
   };
@@ -350,7 +436,8 @@ export async function collectChatStats(userId: string): Promise<ChatStatsInfo> {
 
 /** Shape of the chat collection: kinds, cast sizes, modes and pending work. */
 export async function collectChatBreakdown(userId: string): Promise<ChatBreakdownInfo> {
-  const [byType, histogram, flags, chatDocumentRows, multiDoc] = await Promise.all([
+  const [byType, histogram, flags, chatDocumentRows, multiDoc, byConciergeMode, byTurnMode, more] =
+    await Promise.all([
     mainRows<{ chatType: string; count: number }>(
       `SELECT COALESCE("chatType", 'salon') AS chatType, COUNT(*) AS count
        FROM "chats" WHERE "userId" = ?
@@ -401,6 +488,52 @@ export async function collectChatBreakdown(userId: string): Promise<ChatBreakdow
       [],
       'ledgers.multiDocumentChats',
     ),
+    // The Concierge and turn-order questions only make sense for chats a
+    // character sits in — Brahma and Calliope sessions have neither.
+    mainRows<{ mode: string; count: number }>(
+      `SELECT COALESCE("conciergeMode", 'unset') AS mode, COUNT(*) AS count
+       FROM "chats" WHERE "userId" = ? AND COALESCE("chatType", 'salon') IN ('salon', 'autonomous')
+       GROUP BY mode ORDER BY count DESC`,
+      [userId],
+      'ledgers.chatsByConciergeMode',
+    ),
+    mainRows<{ turnMode: string; count: number }>(
+      `SELECT COALESCE("turnMode", 'default') AS turnMode, COUNT(*) AS count
+       FROM "chats" WHERE "userId" = ? AND COALESCE("chatType", 'salon') IN ('salon', 'autonomous')
+       GROUP BY turnMode ORDER BY count DESC`,
+      [userId],
+      'ledgers.chatsByTurnMode',
+    ),
+    // A query of its own, so a column this build lacks hollows out only these
+    // lines rather than the older flags above.
+    mainRow<{
+      switched: number;
+      inProjects: number;
+      scenario: number;
+      inventory: number;
+      impersonating: number;
+      disabledTools: number;
+      crossVault: number;
+    }>(
+      `SELECT SUM(CASE WHEN "conciergeModeSetBy" = 'concierge' THEN 1 ELSE 0 END)         AS switched,
+              SUM(CASE WHEN "projectId" IS NOT NULL THEN 1 ELSE 0 END)                    AS inProjects,
+              SUM(CASE WHEN "scenarioText" IS NOT NULL
+                        AND "scenarioText" != '' THEN 1 ELSE 0 END)                       AS scenario,
+              SUM(CASE WHEN "equippedInventory" IS NOT NULL
+                        AND "equippedInventory" NOT IN ('', '{}', '[]', 'null')
+                       THEN 1 ELSE 0 END)                                                 AS inventory,
+              SUM(CASE WHEN "impersonatingParticipantIds" IS NOT NULL
+                        AND "impersonatingParticipantIds" NOT IN ('', '[]')
+                       THEN 1 ELSE 0 END)                                                 AS impersonating,
+              SUM(CASE WHEN ("disabledTools" IS NOT NULL AND "disabledTools" NOT IN ('', '[]'))
+                        OR ("disabledToolGroups" IS NOT NULL
+                            AND "disabledToolGroups" NOT IN ('', '[]'))
+                       THEN 1 ELSE 0 END)                                                 AS disabledTools,
+              SUM(CASE WHEN "allowCrossCharacterVaultReads" = 1 THEN 1 ELSE 0 END)        AS crossVault
+       FROM "chats" WHERE "userId" = ?`,
+      [userId],
+      'ledgers.chatFlagsExtended',
+    ),
   ]);
 
   return {
@@ -417,6 +550,70 @@ export async function collectChatBreakdown(userId: string): Promise<ChatBreakdow
     pendingOutfitNotificationChats: num(flags?.pendingOutfits),
     narrativeTimelineChats: num(flags?.narrative),
     chatsWithNonEmptyState: num(flags?.withState),
+    byConciergeMode: byConciergeMode.map(r => ({ mode: r.mode, count: num(r.count) })),
+    conciergeSwitchedChats: num(more?.switched),
+    byTurnMode: byTurnMode.map(r => ({ turnMode: r.turnMode, count: num(r.count) })),
+    inProjects: num(more?.inProjects),
+    withScenario: num(more?.scenario),
+    withEquippedInventory: num(more?.inventory),
+    impersonatingChats: num(more?.impersonating),
+    withDisabledTools: num(more?.disabledTools),
+    crossVaultReadChats: num(more?.crossVault),
+  };
+}
+
+/**
+ * The per-chat side tables. One query per table on purpose: each helper
+ * returns zero on its own when a table is missing, so one absent table costs
+ * one line of the section.
+ */
+export async function collectSalonRecords(): Promise<SalonRecordsInfo> {
+  const [
+    rounds,
+    openRounds,
+    informs,
+    pendingInforms,
+    permanentInforms,
+    annotations,
+    outfitHistory,
+    wearLedger,
+    avatarTimeline,
+    disguise,
+    heldMail,
+    cursors,
+  ] = await Promise.all([
+    countRows('storyteller_rounds'),
+    countRows('storyteller_rounds', `WHERE "status" != 'closed'`),
+    countRows('chat_informs'),
+    countRows('chat_informs', 'WHERE "consumedAt" IS NULL AND "permanent" = 0'),
+    countRows('chat_informs', 'WHERE "permanent" = 1'),
+    countRows('conversation_annotations'),
+    countRows('chat_wardrobe_history'),
+    mainRow<{ rows: number; wears: number }>(
+      `SELECT COUNT(*) AS rows, COALESCE(SUM("wearCount"), 0) AS wears FROM "wardrobe_wear_stats"`,
+      [],
+      'ledgers.wearLedger',
+    ),
+    countRows('chat_avatar_timeline'),
+    mainRow<{ entries: number; chats: number }>(
+      `SELECT COUNT(*) AS entries, COUNT(DISTINCT "chatId") AS chats FROM "chat_disguise_timeline"`,
+      [],
+      'ledgers.disguiseTimeline',
+    ),
+    countRows('held_mail'),
+    countRows('memory_extraction_cursors'),
+  ]);
+
+  return {
+    storytellerRounds: { total: rounds, open: openRounds },
+    informs: { total: informs, pending: pendingInforms, permanent: permanentInforms },
+    annotations,
+    outfitHistoryEntries: outfitHistory,
+    wearLedger: { rows: num(wearLedger?.rows), totalWears: num(wearLedger?.wears) },
+    avatarTimelineEntries: avatarTimeline,
+    disguiseTimeline: { entries: num(disguise?.entries), chats: num(disguise?.chats) },
+    heldMail,
+    extractionCursors: cursors,
   };
 }
 
@@ -484,7 +681,7 @@ export async function collectAutonomousRooms(userId: string): Promise<Autonomous
  * needs — one GROUP BY instead of one query per character.
  */
 export async function collectMemoryBreakdown(): Promise<MemoryCollectionResult> {
-  const [totals, byKind, bySource, byWitnessed, perCharacter] = await Promise.all([
+  const [totals, byKind, bySource, byWitnessed, perCharacter, tiers] = await Promise.all([
     mainRow<{
       total: number;
       occurredAt: number;
@@ -531,6 +728,26 @@ export async function collectMemoryBreakdown(): Promise<MemoryCollectionResult> 
       [],
       'ledgers.memoriesByCharacter',
     ),
+    // The 4.10–4.11 columns, in a query of their own (see the chat flags).
+    mainRow<{
+      cold: number;
+      digests: number;
+      keystones: number;
+      aboutOthers: number;
+      related: number;
+    }>(
+      `SELECT SUM(CASE WHEN "tier" = 'cold' THEN 1 ELSE 0 END)                        AS cold,
+              SUM(CASE WHEN "consolidatedFrom" IS NOT NULL
+                        AND "consolidatedFrom" NOT IN ('', '[]') THEN 1 ELSE 0 END)   AS digests,
+              SUM(CASE WHEN "keystone" = 1 THEN 1 ELSE 0 END)                         AS keystones,
+              SUM(CASE WHEN "aboutCharacterId" IS NOT NULL
+                        AND "aboutCharacterId" != "characterId" THEN 1 ELSE 0 END)    AS aboutOthers,
+              SUM(CASE WHEN "relatedMemoryIds" IS NOT NULL
+                        AND "relatedMemoryIds" NOT IN ('', '[]') THEN 1 ELSE 0 END)   AS related
+       FROM "memories"`,
+      [],
+      'ledgers.memoryTiers',
+    ),
   ]);
 
   const byCharacter = new Map<string, number>();
@@ -554,6 +771,11 @@ export async function collectMemoryBreakdown(): Promise<MemoryCollectionResult> 
       reinforcedTotal: num(totals?.reinforced),
       maxReinforcementCount: num(totals?.maxReinforcement),
       charactersWithMemories: byCharacter.size,
+      cold: num(tiers?.cold),
+      digests: num(tiers?.digests),
+      keystones: num(tiers?.keystones),
+      aboutOthers: num(tiers?.aboutOthers),
+      withRelatedLinks: num(tiers?.related),
     },
     byCharacter,
   };
@@ -594,6 +816,16 @@ export async function collectCharacterBreakdown(userId: string): Promise<Charact
     'ledgers.characterBreakdown',
   );
 
+  // A query of its own, so these two lines can fail without taking the
+  // permission counts above down with them.
+  const extra = await mainRow<{ archived: number; partner: number }>(
+    `SELECT SUM(CASE WHEN "archivedAt" IS NOT NULL THEN 1 ELSE 0 END)       AS archived,
+            SUM(CASE WHEN "defaultPartnerId" IS NOT NULL THEN 1 ELSE 0 END) AS partner
+     FROM "characters" WHERE "userId" = ?`,
+    [userId],
+    'ledgers.characterBreakdownExtra',
+  );
+
   const total = num(row?.total);
   const vaultLinked = num(row?.vaultLinked);
 
@@ -610,6 +842,8 @@ export async function collectCharacterBreakdown(userId: string): Promise<Charact
     canManageInventory: num(row?.inventory),
     canEditMemories: num(row?.memoryEdit),
     coreWhisperOverrides: num(row?.coreWhisper),
+    archived: num(extra?.archived),
+    withDefaultPartner: num(extra?.partner),
   };
 }
 
@@ -624,12 +858,25 @@ export async function collectCharacterBreakdown(userId: string): Promise<Charact
 export function defaultFeatureConfig(): FeatureConfigInfo {
   return {
     concierge: conciergeFeatureConfig(null),
-    contextCompression: { enabled: true, windowSize: 5, compressionTargetTokens: 800 },
+    cheapLLM: {
+      strategy: 'PROVIDER_CHEAPEST',
+      defaultProfileSet: false,
+      fallbackToLocal: true,
+      allowCheapFallback: false,
+      outfitSelectionProfileSet: false,
+    },
+    contextCompression: {
+      enabled: true,
+      windowSize: 5,
+      compressionTargetTokens: 800,
+      systemPromptTargetTokens: 1500,
+      projectContextReinjectInterval: 5,
+    },
     agentMode: { maxTurns: 10, defaultEnabled: false },
     storyBackgrounds: { enabled: false, hasDefaultImageProfile: false },
-    wardrobeImages: { hasDesignatedImageProfile: false },
+    wardrobeImages: { hasDesignatedImageProfile: false, generateFromTools: false },
     dynamicBackgrounds: { enabled: false, allowUncensored: false, refreshMinutes: 3 },
-    timestamps: { mode: 'NONE', format: 'FRIENDLY' },
+    timestamps: { mode: 'NONE', format: 'FRIENDLY', autoPrepend: true, useFictionalTime: false },
     autoLock: { enabled: false, idleMinutes: 15 },
     memoryCascade: {
       onMessageDelete: 'ASK_EVERY_TIME',
@@ -649,9 +896,25 @@ export function defaultFeatureConfig(): FeatureConfigInfo {
     },
     thinkingDisplay: { defaultVisible: true, defaultCollapsed: true },
     answerConfirmation: { enabled: false },
-    autonomousRoomDefaults: {},
+    autonomousRoomDefaults: AutonomousRoomSettingsSchema.parse({}),
     textReplacements: { enabled: true, rules: 0, enabledRules: 0 },
     composerSpellcheck: true,
+    composer: {
+      compositionModeDefault: false,
+      emoji: true,
+      unicode: true,
+      slashCommands: true,
+      docReferences: true,
+    },
+    smartTypography: { displayQuotes: false, dashes: true, ellipsis: true, punctuationWarnings: true },
+    tokenDisplay: {
+      perMessageTokens: false,
+      perMessageCost: false,
+      chatTotals: false,
+      systemEvents: false,
+    },
+    defaultRoleplayTemplateSet: false,
+    timezoneSet: false,
     impersonationVoiceMode: 'off',
     autoScrollOnResponseComplete: false,
     imageDescriptionProfileConfigured: false,
@@ -703,6 +966,10 @@ export async function collectFeatureConfig(userId: string): Promise<FeatureConfi
   const cw = chatSettings?.coreWhisper;
   const td = chatSettings?.thinkingDisplay;
   const ac = chatSettings?.answerConfirmationSettings;
+  const cheap = chatSettings?.cheapLLMSettings;
+  const st = chatSettings?.smartTypographySettings;
+  const tok = chatSettings?.tokenDisplaySettings;
+  const ar = AutonomousRoomSettingsSchema.parse(chatSettings?.autonomousRoomSettings ?? {});
 
   const [ruleRow] = await Promise.all([
     mainRow<{ total: number; enabled: number }>(
@@ -715,10 +982,19 @@ export async function collectFeatureConfig(userId: string): Promise<FeatureConfi
 
   return {
     concierge: conciergeFeatureConfig(chatSettings),
+    cheapLLM: {
+      strategy: cheap?.strategy ?? 'PROVIDER_CHEAPEST',
+      defaultProfileSet: !!(cheap?.defaultCheapProfileId ?? cheap?.userDefinedProfileId),
+      fallbackToLocal: cheap?.fallbackToLocal ?? true,
+      allowCheapFallback: cheap?.allowCheapFallback ?? false,
+      outfitSelectionProfileSet: !!cheap?.outfitSelectionProfileId,
+    },
     contextCompression: {
       enabled: cc?.enabled ?? true,
       windowSize: cc?.windowSize ?? 5,
       compressionTargetTokens: cc?.compressionTargetTokens ?? 800,
+      systemPromptTargetTokens: cc?.systemPromptTargetTokens ?? 1500,
+      projectContextReinjectInterval: cc?.projectContextReinjectInterval ?? 5,
     },
     agentMode: {
       maxTurns: am?.maxTurns ?? 10,
@@ -730,6 +1006,7 @@ export async function collectFeatureConfig(userId: string): Promise<FeatureConfi
     },
     wardrobeImages: {
       hasDesignatedImageProfile: !!chatSettings?.wardrobeImageSettings?.imageProfileId,
+      generateFromTools: chatSettings?.wardrobeImageSettings?.generateFromTools ?? false,
     },
     dynamicBackgrounds: {
       enabled: chatSettings?.dynamicBackgrounds?.enabled ?? false,
@@ -739,6 +1016,8 @@ export async function collectFeatureConfig(userId: string): Promise<FeatureConfi
     timestamps: {
       mode: ts?.mode ?? 'NONE',
       format: ts?.format ?? 'FRIENDLY',
+      autoPrepend: ts?.autoPrepend ?? true,
+      useFictionalTime: ts?.useFictionalTime ?? false,
     },
     autoLock: {
       enabled: al?.enabled ?? false,
@@ -768,13 +1047,39 @@ export async function collectFeatureConfig(userId: string): Promise<FeatureConfi
       defaultCollapsed: td?.defaultCollapsed ?? true,
     },
     answerConfirmation: { enabled: ac?.enabled ?? false },
-    autonomousRoomDefaults: (chatSettings?.autonomousRoomSettings ?? {}) as Record<string, unknown>,
+    autonomousRoomDefaults: {
+      dailyTokenBudget: ar.dailyTokenBudget,
+      defaultFreshnessWindowMs: ar.defaultFreshnessWindowMs,
+      visibilityDefault: ar.visibilityDefault,
+      destructiveToolPolicy: ar.destructiveToolPolicy,
+    },
     textReplacements: {
       enabled: chatSettings?.textReplacementsEnabled ?? true,
       rules: num(ruleRow?.total),
       enabledRules: num(ruleRow?.enabled),
     },
     composerSpellcheck: chatSettings?.composerSpellcheck ?? true,
+    composer: {
+      compositionModeDefault: chatSettings?.compositionModeDefault ?? false,
+      emoji: chatSettings?.composerEmoji ?? true,
+      unicode: chatSettings?.composerUnicode ?? true,
+      slashCommands: chatSettings?.composerSlashCommands ?? true,
+      docReferences: chatSettings?.composerDocReferences ?? true,
+    },
+    smartTypography: {
+      displayQuotes: st?.displayQuotes ?? false,
+      dashes: st?.dashes ?? true,
+      ellipsis: st?.ellipsis ?? true,
+      punctuationWarnings: st?.punctuationWarnings ?? true,
+    },
+    tokenDisplay: {
+      perMessageTokens: tok?.showPerMessageTokens ?? false,
+      perMessageCost: tok?.showPerMessageCost ?? false,
+      chatTotals: tok?.showChatTotals ?? false,
+      systemEvents: tok?.showSystemEvents ?? false,
+    },
+    defaultRoleplayTemplateSet: !!chatSettings?.defaultRoleplayTemplateId,
+    timezoneSet: !!chatSettings?.timezone,
     impersonationVoiceMode: chatSettings?.impersonationVoiceMode ?? 'off',
     autoScrollOnResponseComplete: chatSettings?.autoScrollOnResponseComplete ?? false,
     imageDescriptionProfileConfigured: !!chatSettings?.imageDescriptionProfileId,
@@ -792,8 +1097,20 @@ export async function collectFeatureConfig(userId: string): Promise<FeatureConfi
  * and the number the sweep acts on can never disagree.
  */
 export async function collectInstanceSettings(userId: string): Promise<InstanceSettingsInfo> {
-  const [retention, staleChatDays, maxConcurrentJobs, recall, extraction, maintenance, lastSweep] =
-    await Promise.all([
+  const [
+    retention,
+    staleChatDays,
+    maxConcurrentJobs,
+    recall,
+    extraction,
+    maintenance,
+    lastSweep,
+    consolidation,
+    extractionMode,
+    brahma,
+    calliope,
+    taboo,
+  ] = await Promise.all([
       getDataRetentionSettings(),
       resolveStaleChatDays(),
       getMaxConcurrentJobs(),
@@ -801,6 +1118,11 @@ export async function collectInstanceSettings(userId: string): Promise<InstanceS
       getMemoryExtractionLimits(),
       getMemoryMaintenanceSettings(),
       getLastMaintenanceSweepAt(),
+      getMemoryConsolidationSettings(),
+      getMemoryExtractionModeSettings(),
+      getBrahmaConsoleSettings(),
+      getCalliopeSettings(),
+      getTabooSettings(),
     ]);
   void retention; // resolveStaleChatDays already folds it in
 
@@ -830,6 +1152,7 @@ export async function collectInstanceSettings(userId: string): Promise<InstanceS
     memoryRecall: {
       scopePolicy: recall.scopePolicy,
       expandRelated: recall.expandRelated,
+      perTurnConversationSummaries: recall.perTurnConversationSummaries,
     },
     memoryExtractionLimits: {
       enabled: extraction.enabled,
@@ -841,7 +1164,31 @@ export async function collectInstanceSettings(userId: string): Promise<InstanceS
       enabled: maintenance.enabled,
       perCharacterCap: maintenance.perCharacterCap,
       capOverrides: Object.keys(maintenance.perCharacterCapOverrides).length,
+      phases: {
+        foldNearDuplicates: maintenance.phases.foldNearDuplicates,
+        demote: maintenance.phases.demote,
+        retire: maintenance.phases.retire,
+      },
     },
+    memoryConsolidation: {
+      enabled: consolidation.enabled,
+      profilePinned: !!consolidation.connectionProfileId,
+      watermark: consolidation.watermark,
+      matureAfterDays: consolidation.matureAfterDays,
+      coldRetentionDays: consolidation.coldRetentionDays,
+    },
+    memoryExtractionMode: { otherPass: extractionMode.otherPass },
+    brahmaConsole: {
+      maxAgentTurns: brahma.maxAgentTurns,
+      inlineProfileSet: !!brahma.inlineConnectionProfileId,
+    },
+    calliope: {
+      maxAgentTurns: calliope.maxAgentTurns,
+      profilePinned: !!calliope.connectionProfileId,
+    },
+    // The count alone: a taboo list is, by its nature, words the operator
+    // would rather not see repeated.
+    tabooPhrases: taboo.phrases.length,
     lastMaintenanceSweepAt: lastSweep ? lastSweep.toISOString() : null,
   };
 }
@@ -864,16 +1211,20 @@ export async function collectBackgroundJobs(userId: string): Promise<BackgroundJ
       'ledgers.jobsByType',
     ),
     mainRows<{ type: string; count: number; lastError: string | null }>(
-      `SELECT "type" AS type, COUNT(*) AS count, MAX("lastError") AS lastError
+      // A job that gave up is DEAD, and one that failed is FAILED: both are
+      // trouble. SQLite takes a bare column beside a lone MAX() from the row
+      // that holds the maximum, so `lastError` is the newest error of the
+      // type, not the alphabetically greatest.
+      `SELECT "type" AS type, COUNT(*) AS count, "lastError" AS lastError, MAX("updatedAt") AS newest
        FROM "background_jobs"
-       WHERE "userId" = ? AND "status" = 'FAILED'
+       WHERE "userId" = ? AND "status" IN ('FAILED', 'DEAD')
        GROUP BY type ORDER BY count DESC`,
       [userId],
       'ledgers.failedJobs',
     ),
     mainRow<{ n: number }>(
       `SELECT COUNT(*) AS n FROM "background_jobs"
-       WHERE "userId" = ? AND "attempts" >= "maxAttempts"`,
+       WHERE "userId" = ? AND "status" IN ('FAILED', 'DEAD') AND "attempts" >= "maxAttempts"`,
       [userId],
       'ledgers.exhaustedJobs',
     ),
@@ -909,7 +1260,18 @@ export async function collectBackgroundJobs(userId: string): Promise<BackgroundJ
  * every vector.
  */
 export async function collectEmbeddingPipeline(userId: string): Promise<EmbeddingPipelineInfo> {
-  const [statusRows, chunkRow, helpRow, memoryDims, chunkDims, activeProfile] = await Promise.all([
+  const [
+    statusRows,
+    chunkRow,
+    helpRow,
+    memoryDims,
+    chunkDims,
+    activeProfile,
+    helpChunkRow,
+    helpDocDims,
+    helpChunkDims,
+    tfidfRow,
+  ] = await Promise.all([
     mainRows<{ entityType: string; status: string; count: number }>(
       `SELECT "entityType" AS entityType, COALESCE("status", 'PENDING') AS status, COUNT(*) AS count
        FROM "embedding_status" WHERE "userId" = ?
@@ -932,10 +1294,24 @@ export async function collectEmbeddingPipeline(userId: string): Promise<Embeddin
     embeddingWidths('memories'),
     embeddingWidths('conversation_chunks'),
     getRepositories().embeddingProfiles.findDefault(userId),
+    mainRow<{ total: number; unembedded: number }>(
+      `SELECT COUNT(*) AS total, SUM(CASE WHEN "embedding" IS NULL THEN 1 ELSE 0 END) AS unembedded
+       FROM "help_doc_chunks"`,
+      [],
+      'ledgers.helpDocChunks',
+    ),
+    embeddingWidths('help_docs'),
+    embeddingWidths('help_doc_chunks'),
+    mainRow<{ count: number; largest: number }>(
+      `SELECT COUNT(*) AS count, COALESCE(MAX("vocabularySize"), 0) AS largest
+       FROM "tfidf_vocabularies"`,
+      [],
+      'ledgers.tfidfVocabularies',
+    ),
   ]);
 
   const activeDims = activeProfile?.truncateToDimensions ?? activeProfile?.dimensions ?? null;
-  const storedDimensions = [...memoryDims, ...chunkDims];
+  const storedDimensions = [...memoryDims, ...chunkDims, ...helpDocDims, ...helpChunkDims];
   const dimensionMismatch =
     activeDims !== null && storedDimensions.some(d => d.dimensions !== activeDims);
 
@@ -956,33 +1332,23 @@ export async function collectEmbeddingPipeline(userId: string): Promise<Embeddin
     failed,
     conversationChunks: { total: num(chunkRow?.total), unembedded: num(chunkRow?.unembedded) },
     helpDocs: { total: num(helpRow?.total), unembedded: num(helpRow?.unembedded) },
+    helpDocChunks: {
+      total: num(helpChunkRow?.total),
+      unembedded: num(helpChunkRow?.unembedded),
+    },
+    tfidfVocabularies: { count: num(tfidfRow?.count), largestVocabulary: num(tfidfRow?.largest) },
     storedDimensions,
     activeProfileDimensions: activeDims,
     dimensionMismatch,
   };
 }
 
-/**
- * Distinct stored vector widths in a table, derived from the BLOB header.
- *
- * Quantized blobs (4.8+) begin with magic `0xEB`; the dtype byte then decides
- * the layout — int8 is an 11-byte header plus one byte per dimension, float16
- * a 7-byte header plus two. Anything without the magic is a legacy raw float32
- * buffer, four bytes per dimension. Branching on the prefix is mandatory: read
- * every blob as float32 and each width comes out a quarter of its real value.
- * Layout constants mirror `lib/embedding/float32-conversion.ts`.
- */
+/** Distinct stored vector widths in a table, read from the BLOB header ({@link EMBEDDING_WIDTH_SQL}). */
 async function embeddingWidths(
   table: string,
 ): Promise<Array<{ table: string; dimensions: number; vectors: number }>> {
   const rows = await mainRows<{ dimensions: number; vectors: number }>(
-    `SELECT CASE
-              WHEN hex(substr("embedding", 1, 1)) != 'EB'
-                THEN length("embedding") / 4
-              WHEN hex(substr("embedding", 3, 1)) = '02'
-                THEN (length("embedding") - 7) / 2
-              ELSE length("embedding") - 11
-            END AS dimensions,
+    `SELECT ${EMBEDDING_WIDTH_SQL} AS dimensions,
             COUNT(*) AS vectors
      FROM "${table}"
      WHERE "embedding" IS NOT NULL

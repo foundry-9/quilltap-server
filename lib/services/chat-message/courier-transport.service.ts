@@ -16,6 +16,7 @@
  */
 
 import { ESTABLISHED_FACT_SPEAKER_LABEL, framedEstablishedFactBody, isEstablishedFactAnnouncement } from '@/lib/chat/established-fact'
+import { loadSpeakerNames, nameInForce, nameOfSeatNow } from '@/lib/chat/speaker-names'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import {
   renderCourierRequestAsMarkdown,
@@ -164,7 +165,7 @@ export async function dispatchCourierTransport(
   safeEnqueue(controller, encodePendingExternalTurnEvent(encoder, {
     messageId: placeholderId,
     participantId: characterParticipant.id,
-    characterName: character.name,
+    characterName: (await nameOfSeatNow(chat, characterParticipant.id)) ?? character.name,
   }))
 
   safeEnqueue(controller, encodeDoneEvent(encoder, {
@@ -224,31 +225,18 @@ interface BuildCourierDeltaEventsInput {
 async function buildCourierDeltaEvents(
   input: BuildCourierDeltaEventsInput,
 ): Promise<CourierDeltaEvent[]> {
-  const { repos, chatId, checkpoint, chat, participantCharacters, respondingCharacter, respondingParticipantId, resolvedIdentityName } = input
+  const { repos, chatId, checkpoint, chat, respondingParticipantId, resolvedIdentityName } = input
 
   // Re-fetch messages so we pick up the user-message + tool-results that
   // were recorded earlier by recordOperatorPost but never pushed into the
   // existingMessages snapshot.
   const freshMessages = await repos.chats.getMessages(chatId)
 
-  // Speaker lookup helpers
-  const participantToCharacter = new Map<string, Character>()
-  for (const p of chat.participants) {
-    if (p.characterId) {
-      const c = participantCharacters.get(p.characterId)
-      if (c) participantToCharacter.set(p.id, c)
-    }
-  }
-  // Make sure the responding character is reachable even when the
-  // participant map didn't load them (single-character chats skip the
-  // bulk loader).
-  for (const p of chat.participants) {
-    if (p.characterId === respondingCharacter.id) {
-      participantToCharacter.set(p.id, respondingCharacter)
-    }
-  }
+  // Every seat by the name it went by when it spoke — the shared resolver,
+  // removed seats included.
+  const speakerNames = await loadSpeakerNames(chat)
 
-  const resolveSpeaker = (event: { role?: string | null; participantId?: string | null; systemSender?: string | null; systemKind?: string | null; customAnnouncer?: { kind: 'character' | 'custom'; characterId?: string | null; displayName?: string | null } | null }): string => {
+  const resolveSpeaker = (event: { role?: string | null; participantId?: string | null; createdAt?: string | null; systemSender?: string | null; systemKind?: string | null; customAnnouncer?: { kind: 'character' | 'custom'; characterId?: string | null; displayName?: string | null } | null }): string => {
     // A machine-delivered established fact belongs to no speaker.
     if (isEstablishedFactAnnouncement(event)) return `[${ESTABLISHED_FACT_SPEAKER_LABEL}]`
     if (event.systemSender) {
@@ -265,21 +253,13 @@ async function buildCourierDeltaEvents(
       }
     }
     if (event.role === 'USER') {
-      if (event.participantId) {
-        const c = participantToCharacter.get(event.participantId)
-        if (c) return c.name
-      }
-      return resolvedIdentityName || 'User'
+      return nameInForce(speakerNames, event.participantId, event.createdAt) || resolvedIdentityName || 'User'
     }
     if (event.role === 'TOOL') {
       return 'Tool result'
     }
     if (event.role === 'ASSISTANT') {
-      if (event.participantId) {
-        const c = participantToCharacter.get(event.participantId)
-        if (c) return c.name
-      }
-      return 'Assistant'
+      return nameInForce(speakerNames, event.participantId, event.createdAt) || 'Assistant'
     }
     return event.role ?? 'Event'
   }

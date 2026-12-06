@@ -8,6 +8,8 @@
  * `TURN_ACTION_KINDS` maps the action names to the turn-action kinds.
  */
 
+import { loadSeatNameTerms } from '@/lib/characters/outward/seat-names';
+import { loadSpeakerNames, nameInForce } from '@/lib/chat/speaker-names';
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { notFound, badRequest } from '@/lib/api/responses';
@@ -99,6 +101,13 @@ export async function handleTurnAction(
   let skipCycleUpdate: string | null | undefined = undefined;
   let skipOrderUpdate: string | null | undefined = undefined;
 
+  // Every seat by its name in force (the outward door), for the Host's
+  // turn-pass line and the names this answer reports.
+  const speakerNames = await loadSpeakerNames(chat);
+  logger.debug('[Chats v1] Turn action names seats by the name in force', {
+    chatId, turnAction, seats: chat.participants.length,
+  });
+
   switch (turnAction) {
     case 'nudge':
       turnState = nudgeParticipant(turnState, participantId!);
@@ -127,11 +136,16 @@ export async function handleTurnAction(
       // human — when the feature is toggled off, `feature-disabled` fires first
       // and the human is never blocked. (source: shared computeSkipEligibility.)
       if (turnSkippingApplies && skipChar) {
+        const seatTerms = await loadSeatNameTerms(chat, participantId!);
+        const skipTerms = seatTerms?.ownTerms ?? [];
         const eligibility = computeSkipEligibility({
           events: messageEvents,
           participants: chat.participants,
           respondingParticipantId: participantId!,
-          respondingCharacter: skipChar,
+          respondingCharacter: skipTerms.length > 0
+            ? { name: skipTerms[0], aliases: skipTerms.slice(1) }
+            : skipChar,
+          otherSeats: seatTerms?.others ?? [],
           summoned: false,
           turnSkippingEnabled: chat.turnSkippingEnabled !== false,
         });
@@ -180,7 +194,7 @@ export async function handleTurnAction(
       if (turnSkippingApplies) {
         await postHostTurnPassAnnouncement({
           chatId,
-          characterName: skipChar?.name ?? 'The player',
+          characterName: (skipChar ? nameInForce(speakerNames, participantId) : undefined) ?? skipChar?.name ?? 'The player',
           participantId: participantId!,
           source: 'user',
         });
@@ -238,7 +252,9 @@ export async function handleTurnAction(
     action: turnAction,
     turn: {
       nextSpeakerId: nextSpeakerResult.nextSpeakerId,
-      nextSpeakerName: nextSpeakerCharacter?.name ?? null,
+      nextSpeakerName: nextSpeakerCharacter
+        ? nameInForce(speakerNames, nextSpeakerParticipant?.id) ?? nextSpeakerCharacter.name
+        : null,
       nextSpeakerControlledBy: nextSpeakerParticipant?.controlledBy ?? null,
       reason: nextSpeakerResult.reason,
       explanation: getSelectionExplanation(nextSpeakerResult),
@@ -259,7 +275,8 @@ export async function handleTurnAction(
       : null;
     response.participant = {
       id: participantId,
-      name: affectedCharacterData?.name ?? 'Unknown',
+      name: (affectedCharacterData ? nameInForce(speakerNames, participantId) : undefined)
+        ?? affectedCharacterData?.name ?? 'Unknown',
       queuePosition: getQueuePosition(turnState, participantId),
     };
   }

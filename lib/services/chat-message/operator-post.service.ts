@@ -235,7 +235,7 @@ async function linkAttachments(params: OperatorPostParams, userMessageId: string
 
 /**
  * Surface uploaded image ids in the transcript so the LLM has the handle that
- * `keep_image` / `attach_image` need. The message already carries the bytes,
+ * `keep_image` / `show_image` need. The message already carries the bytes,
  * so the Librarian's note is text-only.
  */
 async function announceImageUploads(params: OperatorPostParams): Promise<void> {

@@ -70,7 +70,7 @@ function isAbortError(err) {
   ("name" in err && err.name === "AbortError" || // Expo fetch
   "message" in err && String(err.message).includes("FetchRequestCanceledException"));
 }
-var castToError;
+var castToError, describeFetchFailure;
 var init_errors = __esm({
   "node_modules/@anthropic-ai/sdk/internal/errors.mjs"() {
     castToError = (err) => {
@@ -98,13 +98,36 @@ var init_errors = __esm({
       }
       return new Error(err);
     };
+    describeFetchFailure = (err) => {
+      let innermost = err;
+      const seen = /* @__PURE__ */ new Set();
+      while (typeof innermost.cause === "object" && innermost.cause !== null && !seen.has(innermost.cause)) {
+        seen.add(innermost);
+        innermost = innermost.cause;
+      }
+      const { code, name } = innermost;
+      return typeof code === "string" ? code : typeof name === "string" ? name : "Error";
+    };
   }
 });
 
 // node_modules/@anthropic-ai/sdk/core/error.mjs
-var AnthropicError, APIError, APIUserAbortError, APIConnectionError, APIConnectionTimeoutError, RetryableError, BadRequestError, AuthenticationError, PaymentRequiredError, PermissionDeniedError, NotFoundError, RequestTimeoutError, ConflictError, PreconditionFailedError, ContentTooLargeError, UnprocessableEntityError, RateLimitError, RequestHeaderFieldsTooLargeError, ClientClosedRequestError, InternalServerError, NotImplementedError, ServiceUnavailableError, GatewayTimeoutError, OverloadedError, STATUS_ERROR_CLASSES;
+function withoutCredentials(request) {
+  if (!request)
+    return void 0;
+  try {
+    const url = new URL(request.url);
+    url.username = "";
+    url.password = "";
+    return { method: request.method, url: url.href };
+  } catch {
+    return void 0;
+  }
+}
+var _APIError_request, AnthropicError, CredentialsError, APIError, APIUserAbortError, APIConnectionError, APIConnectionTimeoutError, RetryableError, BadRequestError, AuthenticationError, PaymentRequiredError, PermissionDeniedError, NotFoundError, RequestTimeoutError, ConflictError, PreconditionFailedError, ContentTooLargeError, UnprocessableEntityError, RateLimitError, RequestHeaderFieldsTooLargeError, ClientClosedRequestError, InternalServerError, NotImplementedError, ServiceUnavailableError, GatewayTimeoutError, OverloadedError, STATUS_ERROR_CLASSES;
 var init_error = __esm({
   "node_modules/@anthropic-ai/sdk/core/error.mjs"() {
+    init_tslib();
     init_errors();
     AnthropicError = /* @__PURE__ */ (() => {
       class AnthropicError2 extends Error {
@@ -117,15 +140,24 @@ var init_error = __esm({
       AnthropicError2._errorName = "AnthropicError";
       return AnthropicError2;
     })();
+    CredentialsError = /* @__PURE__ */ (() => {
+      class CredentialsError2 extends AnthropicError {
+      }
+      CredentialsError2._errorName = "CredentialsError";
+      return CredentialsError2;
+    })();
     APIError = /* @__PURE__ */ (() => {
       class APIError2 extends AnthropicError {
-        constructor(status, error, message, headers, type) {
-          super(`${APIError2.makeMessage(status, error, message)}`);
+        constructor(status, error, message, headers, type, options) {
+          const request = withoutCredentials(options?.request);
+          super(`${APIError2.makeMessage(status, error, message, headers, request)}`);
+          _APIError_request.set(this, void 0);
           this.status = status;
           this.headers = headers;
           this.requestID = headers?.get("request-id");
           this.workspaceID = headers?.get("anthropic-workspace-id");
           this.error = error;
+          __classPrivateFieldSet(this, _APIError_request, request, "f");
           const body = error ?? {};
           this.apiMessage = body.error?.message ?? null;
           this.type = type ?? body.error?.type ?? null;
@@ -133,34 +165,59 @@ var init_error = __esm({
           this.errorCode = typeof errorCode === "string" ? errorCode : null;
           this.details = body.error?.details ?? null;
         }
-        static makeMessage(status, error, message) {
-          const msg = error?.message ? typeof error.message === "string" ? error.message : JSON.stringify(error.message) : error ? JSON.stringify(error) : message;
+        /**
+         * The method and URL of the request that caused the error. The client built
+         * them, except that the URL's origin and path come from `Response.url` if it is
+         * set, which shows where a redirect or a rewritten URL led. The URL has no
+         * username or password. `undefined` if the error was given no request, or one
+         * whose URL isn't absolute.
+         */
+        get request() {
+          return __classPrivateFieldGet(this, _APIError_request, "f");
+        }
+        static makeMessage(status, error, message, headers, request) {
+          const body = error ?? {};
+          const apiMessage = body.error?.message;
+          const msg = typeof apiMessage === "string" && apiMessage ? apiMessage : error?.message ? typeof error.message === "string" ? error.message : JSON.stringify(error.message) : error ? JSON.stringify(error) : message;
+          const values = [
+            ["error_code", body.error?.details?.error_code],
+            ["request_id", headers?.get("request-id") || body.request_id],
+            ["path", request && new URL(request.url).pathname],
+            ["type", body.error?.type]
+          ].flatMap(([label, value]) => typeof value === "string" && value ? [`${label}: ${value}`] : []);
+          const brackets = values.length ? ` (${values.join(", ")})` : "";
+          const details = body.error?.details;
+          const hasMoreThanCode = details != null && (typeof details !== "object" || Array.isArray(details) || Object.keys(details).some((key) => key !== "error_code"));
+          const suffix = msg === apiMessage && hasMoreThanCode ? `${brackets}
+
+${JSON.stringify(details, null, 2)}` : brackets;
           if (status && msg) {
-            return `${status} ${msg}`;
+            return `${status} ${msg}${suffix}`;
           }
           if (status) {
-            return `${status} status code (no body)`;
+            return `${status} status code (no body)${suffix}`;
           }
           if (msg) {
-            return msg;
+            return `${msg}${suffix}`;
           }
-          return "(no status code or body)";
+          return `(no status code or body)${suffix}`;
         }
-        static generate(status, errorResponse, message, headers) {
+        static generate(status, errorResponse, message, headers, options) {
           if (!status || !headers) {
             return new APIConnectionError({ message, cause: castToError(errorResponse) });
           }
           const error = errorResponse;
           const errorClass = STATUS_ERROR_CLASSES.get(status);
           if (errorClass) {
-            return new errorClass(status, error, message, headers);
+            return new errorClass(status, error, message, headers, void 0, options);
           }
           if (status >= 500) {
-            return new InternalServerError(status, error, message, headers);
+            return new InternalServerError(status, error, message, headers, void 0, options);
           }
-          return new APIError2(status, error, message, headers);
+          return new APIError2(status, error, message, headers, void 0, options);
         }
       }
+      _APIError_request = /* @__PURE__ */ new WeakMap();
       APIError2._errorName = "APIError";
       return APIError2;
     })();
@@ -410,7 +467,7 @@ var init_sleep = __esm({
 var VERSION;
 var init_version = __esm({
   "node_modules/@anthropic-ai/sdk/version.mjs"() {
-    VERSION = "1.15.0";
+    VERSION = "1.17.0";
   }
 });
 
@@ -647,6 +704,17 @@ async function* ReadableStreamToAsyncIterable(stream2) {
     droppedReaders?.unregister(reader);
   }
 }
+async function* iterBody(body) {
+  const locked = body.locked;
+  try {
+    yield* ReadableStreamToAsyncIterable(body);
+  } catch (err) {
+    const error = castToError(err);
+    if (!locked && error.name === "TypeError")
+      throw new APIConnectionError({ cause: error });
+    throw err;
+  }
+}
 async function CancelReadableStream(stream2) {
   if (stream2 === null || typeof stream2 !== "object")
     return;
@@ -662,6 +730,8 @@ async function CancelReadableStream(stream2) {
 var droppedReaders;
 var init_shims = __esm({
   "node_modules/@anthropic-ai/sdk/internal/shims.mjs"() {
+    init_error();
+    init_errors();
     droppedReaders = typeof FinalizationRegistry === "undefined" ? void 0 : /* @__PURE__ */ new FinalizationRegistry(async (iter) => {
       try {
         await iter.return?.();
@@ -1759,9 +1829,13 @@ var init_bytes = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/internal/decoders/line.mjs
-function findNewlineIndex(buffer, startIndex) {
+function findNewlineIndex(buffer, startIndex, hasCarriage) {
   const newline = 10;
   const carriage = 13;
+  if (!hasCarriage) {
+    const i = buffer.indexOf(newline, startIndex ?? 0);
+    return i === -1 ? null : { preceding: i, index: i + 1, carriage: false };
+  }
   for (let i = startIndex ?? 0; i < buffer.length; i++) {
     if (buffer[i] === newline) {
       return { preceding: i, index: i + 1, carriage: false };
@@ -1772,7 +1846,7 @@ function findNewlineIndex(buffer, startIndex) {
   }
   return null;
 }
-var _LineDecoder_buffer, _LineDecoder_carriageReturnIndex, LineDecoder;
+var _LineDecoder_buffer, _LineDecoder_carriageReturnIndex, _LineDecoder_hasCarriage, LineDecoder;
 var init_line = __esm({
   "node_modules/@anthropic-ai/sdk/internal/decoders/line.mjs"() {
     init_tslib();
@@ -1782,18 +1856,22 @@ var init_line = __esm({
         constructor() {
           _LineDecoder_buffer.set(this, void 0);
           _LineDecoder_carriageReturnIndex.set(this, void 0);
+          _LineDecoder_hasCarriage.set(this, void 0);
           __classPrivateFieldSet(this, _LineDecoder_buffer, new Uint8Array(), "f");
           __classPrivateFieldSet(this, _LineDecoder_carriageReturnIndex, null, "f");
+          __classPrivateFieldSet(this, _LineDecoder_hasCarriage, false, "f");
         }
         decode(chunk) {
           if (chunk == null) {
             return [];
           }
           const binaryChunk = chunk instanceof ArrayBuffer ? new Uint8Array(chunk) : typeof chunk === "string" ? encodeUTF8(chunk) : chunk;
+          const pendingLength = __classPrivateFieldGet(this, _LineDecoder_buffer, "f").length;
           __classPrivateFieldSet(this, _LineDecoder_buffer, concatBytes([__classPrivateFieldGet(this, _LineDecoder_buffer, "f"), binaryChunk]), "f");
+          const hasCarriage = __classPrivateFieldSet(this, _LineDecoder_hasCarriage, __classPrivateFieldGet(this, _LineDecoder_hasCarriage, "f") || __classPrivateFieldGet(this, _LineDecoder_buffer, "f").includes(13, pendingLength), "f");
           const lines = [];
           let patternIndex;
-          while ((patternIndex = findNewlineIndex(__classPrivateFieldGet(this, _LineDecoder_buffer, "f"), __classPrivateFieldGet(this, _LineDecoder_carriageReturnIndex, "f"))) != null) {
+          while ((patternIndex = findNewlineIndex(__classPrivateFieldGet(this, _LineDecoder_buffer, "f"), __classPrivateFieldGet(this, _LineDecoder_carriageReturnIndex, "f"), hasCarriage)) != null) {
             if (patternIndex.carriage && __classPrivateFieldGet(this, _LineDecoder_carriageReturnIndex, "f") == null) {
               __classPrivateFieldSet(this, _LineDecoder_carriageReturnIndex, patternIndex.index, "f");
               continue;
@@ -1819,7 +1897,7 @@ var init_line = __esm({
           return this.decode("\n");
         }
       }
-      _LineDecoder_buffer = /* @__PURE__ */ new WeakMap(), _LineDecoder_carriageReturnIndex = /* @__PURE__ */ new WeakMap();
+      _LineDecoder_buffer = /* @__PURE__ */ new WeakMap(), _LineDecoder_carriageReturnIndex = /* @__PURE__ */ new WeakMap(), _LineDecoder_hasCarriage = /* @__PURE__ */ new WeakMap();
       LineDecoder2.NEWLINE_CHARS = /* @__PURE__ */ new Set(["\n", "\r"]);
       LineDecoder2.NEWLINE_REGEXP = /\r\n|[\n\r]/g;
       return LineDecoder2;
@@ -1983,7 +2061,7 @@ async function* _iterSSEMessages(response, controller) {
       data.push(value);
     return null;
   };
-  for await (const chunk of ReadableStreamToAsyncIterable(response.body)) {
+  for await (const chunk of iterBody(response.body)) {
     if (chunk == null)
       continue;
     const decoded = decoder.decode(typeof chunk === "string" ? encodeUTF8(chunk) : chunk, { stream: true });
@@ -2059,7 +2137,7 @@ var init_streaming = __esm({
         static rawEvents(response, controller = new AbortController()) {
           return _iterSSEMessages(response, controller);
         }
-        static fromSSEResponse(response, controller, client) {
+        static fromSSEResponse(response, controller, client, errorOptions) {
           let consumed = false;
           const logger3 = client ? loggerFor(client) : console;
           async function* iterator() {
@@ -2079,7 +2157,7 @@ var init_streaming = __esm({
                 if (sse.event === "error") {
                   const body = safeJSON(sse.data) ?? sse.data;
                   const type = body?.error?.type;
-                  throw new APIError(void 0, body, void 0, response.headers, type);
+                  throw new APIError(void 0, body, void 0, response.headers, type, errorOptions);
                 } else {
                   if (!sse.data)
                     continue;
@@ -3170,7 +3248,7 @@ async function defaultParseResponse(client, props) {
   const body = await (async () => {
     if (props.options.stream) {
       loggerFor(client).debug("response", response.status, response.url, response.headers, response.body);
-      return Stream.fromSSEResponse(response, props.controller, client);
+      return Stream.fromSSEResponse(response, props.controller, client, props.errorOptions);
     }
     if (response.status === 204) {
       return null;
@@ -3186,10 +3264,10 @@ async function defaultParseResponse(client, props) {
       if (contentLength === "0") {
         return void 0;
       }
-      const json = await response.json();
+      const json = await readBody(response, () => response.json());
       return addResponseIDs(json, response);
     }
-    const text = await response.text();
+    const text = await readBody(response, () => response.text());
     return text;
   })().finally(() => {
     if (!props.options.stream && !props.options.__binaryResponse) {
@@ -3205,6 +3283,17 @@ async function defaultParseResponse(client, props) {
   });
   return body;
 }
+async function readBody(response, read) {
+  const unread = !response.bodyUsed && !response.body?.locked;
+  try {
+    return await read();
+  } catch (err) {
+    const error = castToError(err);
+    if (unread && error.name === "TypeError")
+      throw new APIConnectionError({ cause: error });
+    throw err;
+  }
+}
 function addResponseIDs(value, response) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return value;
@@ -3216,6 +3305,8 @@ function addResponseIDs(value, response) {
 }
 var init_parse = __esm({
   "node_modules/@anthropic-ai/sdk/internal/parse.mjs"() {
+    init_error();
+    init_errors();
     init_streaming();
     init_log();
     init_request_signal();
@@ -3959,12 +4050,12 @@ function failEnvironmentWorkSpan(span, signal, error) {
   }
   span.end();
 }
+function inEnvironmentWorkSpan(span, run) {
+  return span ? context.with(trace.setSpan(context.active(), span), run) : run();
+}
 async function withEnvironmentWorkSpan(client, span, signal, handle) {
-  if (!span) {
-    return handle();
-  }
   try {
-    await context.with(trace.setSpan(context.active(), span), handle);
+    await inEnvironmentWorkSpan(span, handle);
   } catch (error) {
     guardTracing(client, () => failEnvironmentWorkSpan(span, signal, error));
     throw error;
@@ -4132,6 +4223,7 @@ var _APIPromise_client, APIPromise;
 var init_api_promise = __esm({
   "node_modules/@anthropic-ai/sdk/core/api-promise.mjs"() {
     init_tslib();
+    init_error();
     init_parse();
     init_tracing();
     init_uploads();
@@ -4167,6 +4259,7 @@ var init_api_promise = __esm({
          */
         asResponse() {
           return this.responsePromise.then((props) => {
+            props.retry = void 0;
             const span = props.options.__span?.span;
             if (span && !this.parsedPromise) {
               const result = { status: "success", ...props, data: void 0 };
@@ -4188,7 +4281,8 @@ var init_api_promise = __esm({
          * to your `tsconfig.json`.
          */
         async withResponse() {
-          const [data, response] = await Promise.all([this.parse(), this.asResponse()]);
+          const data = await this.parse();
+          const response = await this.asResponse();
           return {
             data,
             response,
@@ -4203,18 +4297,40 @@ var init_api_promise = __esm({
           return this.parsedPromise;
         }
         /**
+         * Parses the response, and sends the request again when its body fails to read on the transport.
+         *
+         * This is the only retry that happens here and not in the request loop. The request is sent when
+         * the method is called, but its body is read only once the caller awaits the promise, and
+         * `.asResponse()` has to return at the headers without reading it. The request loop has ended by
+         * then and cannot know which of the two the caller will pick. The request is never sent again from
+         * here once the caller has taken `.asResponse()`, for a stream or a binary response, whose bodies
+         * the caller reads, or when the response said `x-should-retry: false`. Every other retry, for a
+         * status or for a connection that fails before the headers, stays in the request loop.
+         */
+        async parseResponseRetrying(props) {
+          for (; ; ) {
+            try {
+              return await this.parseResponse(__classPrivateFieldGet(this, _APIPromise_client, "f"), props);
+            } catch (err) {
+              if (!(err instanceof APIConnectionError) || !props.retry)
+                throw err;
+              Object.assign(props, await props.retry());
+            }
+          }
+        }
+        /**
          * Parses the body of an API call. When the call has a span, the span ends with the parse, or,
          * when the parse returns a streamed body, when the application has read that stream.
          */
         async parseResponseTraced(props) {
           const call = props.options.__span;
           if (!call) {
-            return this.parseResponse(__classPrivateFieldGet(this, _APIPromise_client, "f"), props);
+            return this.parseResponseRetrying(props);
           }
           const { span } = call;
           let data;
           try {
-            data = await this.parseResponse(__classPrivateFieldGet(this, _APIPromise_client, "f"), props);
+            data = await this.parseResponseRetrying(props);
           } catch (error) {
             const result2 = { status: "error", ...props, error };
             guardTracing(__classPrivateFieldGet(this, _APIPromise_client, "f"), () => endApiCallSpan(span, result2));
@@ -4722,7 +4838,7 @@ var init_files = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/shared.mjs
-var ClaudeCodeKeyCreatorNotMemberError, ClaudeCodeVersionTooOldError, CMEKKeyDisabledError, CMEKKeyNetworkBlockedError, OrganizationOnHoldError, OrganizationTypeNotSupportedError, ParentOrganizationRequiredError, RequestBodyEncodingInvalidError, RequestBodyEncodingUnsupportedError, WorkspaceHumanReviewDisabledError, LinkedOrganizationBillingUnavailableError, LinkedOrganizationSpendLimitReachedError, SandboxEgressRestrictedError, RequestBodyTooLargeAfterDecodingError, ContractSpendLimitReachedError, EnforcedSpendLimitReachedError, RampLimitExceededError, CMEKContextUnavailableError, CMEKKeyUnreachableError;
+var ClaudeCodeKeyCreatorNotMemberError, ClaudeCodeVersionTooOldError, CMEKKeyDisabledError, CMEKKeyNetworkBlockedError, OrganizationOnHoldError, OrganizationTypeNotSupportedError, OrganizationURLFetchDisabledError, ParentOrganizationRequiredError, RequestBodyEncodingInvalidError, RequestBodyEncodingUnsupportedError, WorkspaceHumanReviewDisabledError, LinkedOrganizationBillingUnavailableError, LinkedOrganizationSpendLimitReachedError, SandboxEgressRestrictedError, RequestBodyTooLargeAfterDecodingError, ContractSpendLimitReachedError, EnforcedSpendLimitReachedError, RampLimitExceededError, CMEKContextUnavailableError, CMEKKeyUnreachableError, StorageNotReadyError;
 var init_shared = __esm({
   "node_modules/@anthropic-ai/sdk/resources/shared.mjs"() {
     init_error();
@@ -4761,6 +4877,12 @@ var init_shared = __esm({
       }
       OrganizationTypeNotSupportedError2._errorName = "OrganizationTypeNotSupportedError";
       return OrganizationTypeNotSupportedError2;
+    })();
+    OrganizationURLFetchDisabledError = /* @__PURE__ */ (() => {
+      class OrganizationURLFetchDisabledError2 extends BadRequestError {
+      }
+      OrganizationURLFetchDisabledError2._errorName = "OrganizationURLFetchDisabledError";
+      return OrganizationURLFetchDisabledError2;
     })();
     ParentOrganizationRequiredError = /* @__PURE__ */ (() => {
       class ParentOrganizationRequiredError2 extends BadRequestError {
@@ -4839,6 +4961,12 @@ var init_shared = __esm({
       }
       CMEKKeyUnreachableError2._errorName = "CMEKKeyUnreachableError";
       return CMEKKeyUnreachableError2;
+    })();
+    StorageNotReadyError = /* @__PURE__ */ (() => {
+      class StorageNotReadyError2 extends ServiceUnavailableError {
+      }
+      StorageNotReadyError2._errorName = "StorageNotReadyError";
+      return StorageNotReadyError2;
     })();
   }
 });
@@ -6582,7 +6710,11 @@ var init_agents = __esm({
          * ```ts
          * const betaManagedAgentsAgent =
          *   await client.beta.agents.create({
-         *     model: 'claude-opus-5-5',
+         *     model: {
+         *       id: 'claude-opus-5-5',
+         *       effort: 'high',
+         *       speed: 'standard',
+         *     },
          *     name: 'My First Agent',
          *   });
          * ```
@@ -7056,18 +7188,33 @@ var init_uuid = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/internal/utils/abort.mjs
-function linkAbort(external, controller) {
-  if (!external)
-    return () => {
-    };
-  if (external.aborted) {
-    controller.abort();
-    return () => {
-    };
+function linkAbort(external, controller, afterMs) {
+  let timer;
+  const onAbort = () => {
+    if (afterMs === void 0)
+      controller.abort();
+    else
+      timer = setTimeout(() => controller.abort(), afterMs);
+  };
+  if (external?.aborted)
+    onAbort();
+  else
+    external?.addEventListener("abort", onAbort);
+  return () => {
+    clearTimeout(timer);
+    external?.removeEventListener("abort", onAbort);
+  };
+}
+async function withDeadline(ms, run, external) {
+  const controller = new AbortController();
+  const detach = linkAbort(external, controller);
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await run(controller.signal);
+  } finally {
+    clearTimeout(timer);
+    detach();
   }
-  const onAbort = () => controller.abort();
-  external.addEventListener("abort", onAbort);
-  return () => external.removeEventListener("abort", onAbort);
 }
 var init_abort = __esm({
   "node_modules/@anthropic-ai/sdk/internal/utils/abort.mjs"() {
@@ -7089,9 +7236,6 @@ function backoff(attempt, baseMs, capMs) {
 }
 function jitter(lowMs, highMs) {
   return lowMs + Math.random() * (highMs - lowMs);
-}
-function applyJitter(ms) {
-  return ms * (1 - Math.random() * 0.25);
 }
 var init_backoff = __esm({
   "node_modules/@anthropic-ai/sdk/internal/utils/backoff.mjs"() {
@@ -7132,180 +7276,15 @@ var init_helper_client = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/environments/poller.mjs
-function backoff2(attempt) {
-  return backoff(attempt, POLL_BACKOFF_BASE_MS, POLL_BACKOFF_CAP_MS);
+// node_modules/@anthropic-ai/sdk/lib/internal/check-json.mjs
+function checkJSON(body) {
+  if (typeof body === "string")
+    throw new AnthropicError("the response is not JSON");
+  return body;
 }
-function defaultWorkerId() {
-  const env = globalThis.process?.env;
-  const host = env?.["HOSTNAME"];
-  return host ? `${host}-${uuid4()}` : uuid4();
-}
-var _WorkPoller_runnerClient, _WorkPoller_consumed, _WorkPoller_controller, _WorkPoller_detachExternal, _WorkPoller_autoStop, _WorkPoller_drain, _WorkPoller_blockMs, _WorkPoller_reclaimOlderThanMs, _WorkPoller_requestOpts, _IdleLog_log, _IdleLog_environmentId, _IdleLog_idleSince, _IdleLog_lastReport, POLL_BLOCK_MS, POLL_BACKOFF_BASE_MS, POLL_BACKOFF_CAP_MS, IDLE_REPORT_INTERVAL_MS, WorkPoller, IdleLog;
-var init_poller = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/environments/poller.mjs"() {
-    init_tslib();
-    init_dist();
+var init_check_json = __esm({
+  "node_modules/@anthropic-ai/sdk/lib/internal/check-json.mjs"() {
     init_error();
-    init_log();
-    init_sleep();
-    init_uuid();
-    init_abort();
-    init_headers();
-    init_tracing();
-    init_backoff();
-    init_helper_client();
-    init_tracing2();
-    POLL_BLOCK_MS = 999;
-    POLL_BACKOFF_BASE_MS = 1e3;
-    POLL_BACKOFF_CAP_MS = 6e4;
-    IDLE_REPORT_INTERVAL_MS = 3e5;
-    WorkPoller = /* @__PURE__ */ (() => {
-      class WorkPoller2 {
-        constructor(opts) {
-          _WorkPoller_runnerClient.set(this, void 0);
-          _WorkPoller_consumed.set(this, false);
-          _WorkPoller_controller.set(this, void 0);
-          _WorkPoller_detachExternal.set(this, void 0);
-          _WorkPoller_autoStop.set(this, void 0);
-          _WorkPoller_drain.set(this, void 0);
-          _WorkPoller_blockMs.set(this, void 0);
-          _WorkPoller_reclaimOlderThanMs.set(this, void 0);
-          _WorkPoller_requestOpts.set(this, void 0);
-          this.client = opts.client;
-          this.environmentId = opts.environmentId;
-          this.environmentKey = opts.environmentKey;
-          this.workerId = opts.workerId ?? defaultWorkerId();
-          __classPrivateFieldSet(this, _WorkPoller_runnerClient, copyClientForHelper(opts.client, {
-            authToken: opts.environmentKey,
-            helper: "environments-work-poller"
-          }), "f");
-          __classPrivateFieldSet(this, _WorkPoller_autoStop, opts.autoStop ?? true, "f");
-          __classPrivateFieldSet(this, _WorkPoller_drain, opts.drain ?? false, "f");
-          __classPrivateFieldSet(this, _WorkPoller_blockMs, opts.blockMs === void 0 ? POLL_BLOCK_MS : opts.blockMs, "f");
-          __classPrivateFieldSet(this, _WorkPoller_reclaimOlderThanMs, opts.reclaimOlderThanMs ?? null, "f");
-          __classPrivateFieldSet(this, _WorkPoller_requestOpts, opts.requestOptions, "f");
-          __classPrivateFieldSet(this, _WorkPoller_controller, new AbortController(), "f");
-          __classPrivateFieldSet(this, _WorkPoller_detachExternal, linkAbort(opts.signal, __classPrivateFieldGet(this, _WorkPoller_controller, "f")), "f");
-        }
-        /** Read-only view of this iterator's abort signal. */
-        get signal() {
-          return __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal;
-        }
-        /** Abort the iterator. The current `for await` will exit cleanly. */
-        abort() {
-          __classPrivateFieldGet(this, _WorkPoller_controller, "f").abort();
-        }
-        async *[(_WorkPoller_runnerClient = /* @__PURE__ */ new WeakMap(), _WorkPoller_consumed = /* @__PURE__ */ new WeakMap(), _WorkPoller_controller = /* @__PURE__ */ new WeakMap(), _WorkPoller_detachExternal = /* @__PURE__ */ new WeakMap(), _WorkPoller_autoStop = /* @__PURE__ */ new WeakMap(), _WorkPoller_drain = /* @__PURE__ */ new WeakMap(), _WorkPoller_blockMs = /* @__PURE__ */ new WeakMap(), _WorkPoller_reclaimOlderThanMs = /* @__PURE__ */ new WeakMap(), _WorkPoller_requestOpts = /* @__PURE__ */ new WeakMap(), Symbol.asyncIterator)]() {
-          if (__classPrivateFieldGet(this, _WorkPoller_consumed, "f")) {
-            throw new AnthropicError("Cannot iterate over a consumed WorkPoller");
-          }
-          __classPrivateFieldSet(this, _WorkPoller_consumed, true, "f");
-          let callerOtelContext = context.active();
-          const log = loggerFor(this.client);
-          log.info("poller starting", {
-            component: "work-poller",
-            environment_id: this.environmentId
-          });
-          const idle = new IdleLog(log, this.environmentId);
-          try {
-            let attempt = 0;
-            while (!__classPrivateFieldGet(this, _WorkPoller_controller, "f").signal.aborted) {
-              let work;
-              try {
-                work = await __classPrivateFieldGet(this, _WorkPoller_runnerClient, "f").beta.environments.work.poll(this.environmentId, {
-                  "Anthropic-Worker-ID": this.workerId,
-                  ...__classPrivateFieldGet(this, _WorkPoller_blockMs, "f") !== null ? { block_ms: __classPrivateFieldGet(this, _WorkPoller_blockMs, "f") } : {},
-                  ...__classPrivateFieldGet(this, _WorkPoller_reclaimOlderThanMs, "f") !== null ? { reclaim_older_than_ms: __classPrivateFieldGet(this, _WorkPoller_reclaimOlderThanMs, "f") } : {}
-                }, { headers: buildHeaders([__classPrivateFieldGet(this, _WorkPoller_requestOpts, "f")?.headers]), signal: __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal });
-              } catch (e) {
-                if (__classPrivateFieldGet(this, _WorkPoller_controller, "f").signal.aborted)
-                  return;
-                if (isFatal4xx(e)) {
-                  log.error("poll failed permanently, stopping poller", { error: String(e) });
-                  throw e;
-                }
-                const wait = applyJitter(backoff2(attempt));
-                log.warn("poll failed, backing off", { error: String(e), backoff_ms: wait });
-                attempt++;
-                await sleep(wait, __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal);
-                continue;
-              }
-              attempt = 0;
-              if (work == null) {
-                if (__classPrivateFieldGet(this, _WorkPoller_drain, "f"))
-                  return;
-                idle.onEmptyPoll();
-                await sleep(jitter(1e3, 3e3), __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal);
-                continue;
-              }
-              idle.onClaim();
-              this._workSpan = guardTracing(this.client, () => startEnvironmentWorkSpan(this.client, work, callerOtelContext));
-              log.info("claimed work", {
-                component: "work-poller",
-                environment_id: this.environmentId,
-                work_id: work.id,
-                work_type: work.data.type
-              });
-              try {
-                await __classPrivateFieldGet(this, _WorkPoller_runnerClient, "f").beta.environments.work.ack(work.id, { environment_id: work.environment_id }, { headers: buildHeaders([__classPrivateFieldGet(this, _WorkPoller_requestOpts, "f")?.headers]), signal: __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal });
-              } catch (e) {
-                log.error("ack failed", { work_id: work.id, error: String(e) });
-                guardTracing(this.client, () => failEnvironmentWorkSpan(this._workSpan, __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal, e));
-                continue;
-              }
-              try {
-                yield work;
-                callerOtelContext = context.active();
-              } finally {
-                if (__classPrivateFieldGet(this, _WorkPoller_autoStop, "f")) {
-                  try {
-                    await __classPrivateFieldGet(this, _WorkPoller_runnerClient, "f").beta.environments.work.stop(work.id, { environment_id: work.environment_id }, { headers: buildHeaders([__classPrivateFieldGet(this, _WorkPoller_requestOpts, "f")?.headers]) });
-                  } catch (e) {
-                    if (!isStatus(e, 409))
-                      log.warn("stop failed", { work_id: work.id, error: String(e) });
-                  }
-                }
-                guardTracing(this.client, () => endEnvironmentWorkSpan(this._workSpan, __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal));
-              }
-            }
-          } finally {
-            __classPrivateFieldGet(this, _WorkPoller_detachExternal, "f").call(this);
-          }
-        }
-      }
-      return WorkPoller2;
-    })();
-    IdleLog = /* @__PURE__ */ (() => {
-      class IdleLog2 {
-        constructor(log, environmentId) {
-          _IdleLog_log.set(this, void 0);
-          _IdleLog_environmentId.set(this, void 0);
-          _IdleLog_idleSince.set(this, void 0);
-          _IdleLog_lastReport.set(this, 0);
-          __classPrivateFieldSet(this, _IdleLog_log, log, "f");
-          __classPrivateFieldSet(this, _IdleLog_environmentId, environmentId, "f");
-        }
-        onEmptyPoll() {
-          const now = Date.now();
-          const fields = { component: "work-poller", environment_id: __classPrivateFieldGet(this, _IdleLog_environmentId, "f") };
-          if (__classPrivateFieldGet(this, _IdleLog_idleSince, "f") === void 0) {
-            __classPrivateFieldSet(this, _IdleLog_idleSince, __classPrivateFieldSet(this, _IdleLog_lastReport, now, "f"), "f");
-            __classPrivateFieldGet(this, _IdleLog_log, "f").info("idle; polling for work", fields);
-          } else if (now - __classPrivateFieldGet(this, _IdleLog_lastReport, "f") >= IDLE_REPORT_INTERVAL_MS) {
-            __classPrivateFieldSet(this, _IdleLog_lastReport, now, "f");
-            __classPrivateFieldGet(this, _IdleLog_log, "f").info(`still polling; idle for ${Math.round((now - __classPrivateFieldGet(this, _IdleLog_idleSince, "f")) / 1e3)}s`, fields);
-          } else {
-            __classPrivateFieldGet(this, _IdleLog_log, "f").debug("poll returned no work", fields);
-          }
-        }
-        onClaim() {
-          __classPrivateFieldSet(this, _IdleLog_idleSince, void 0, "f");
-        }
-      }
-      _IdleLog_log = /* @__PURE__ */ new WeakMap(), _IdleLog_environmentId = /* @__PURE__ */ new WeakMap(), _IdleLog_idleSince = /* @__PURE__ */ new WeakMap(), _IdleLog_lastReport = /* @__PURE__ */ new WeakMap();
-      return IdleLog2;
-    })();
   }
 });
 
@@ -7329,6 +7308,259 @@ var init_base64 = __esm({
       }
       throw new AnthropicError("Cannot decode base64 string; Expected `Buffer` or `atob` to be defined");
     };
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/lib/internal/environments/sessions-token.mjs
+function sessionsTokenFromSecret(secret) {
+  if (!secret)
+    return null;
+  let parsed;
+  try {
+    const normalized = secret.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
+    parsed = JSON.parse(decodeUTF8(fromBase64(padded)));
+  } catch {
+    return null;
+  }
+  const token = isObj(parsed) ? parsed.sessions_token : void 0;
+  return typeof token === "string" && token !== "" ? token : null;
+}
+var init_sessions_token = __esm({
+  "node_modules/@anthropic-ai/sdk/lib/internal/environments/sessions-token.mjs"() {
+    init_base64();
+    init_bytes();
+    init_values();
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/lib/internal/environments/stop.mjs
+async function stop(client, work, requestOptions, { force }) {
+  try {
+    await withDeadline(STOP_TIMEOUT_MS, (signal) => client.beta.environments.work.stop(work.id, { environment_id: work.environment_id, force }, { ...requestOptions, maxRetries: STOP_RETRIES, timeout: STOP_ATTEMPT_TIMEOUT_MS, signal }));
+  } catch (e) {
+    if (isStatus(e, 409))
+      return void 0;
+    loggerFor(client).error("stop failed", { work_id: work.id, error: String(e) });
+    return e;
+  }
+  return void 0;
+}
+var WORK_REQUEST_TIMEOUT_MS, STOP_RETRIES, STOP_ATTEMPT_TIMEOUT_MS, STOP_TIMEOUT_MS;
+var init_stop = __esm({
+  "node_modules/@anthropic-ai/sdk/lib/internal/environments/stop.mjs"() {
+    init_abort();
+    init_backoff();
+    init_log();
+    WORK_REQUEST_TIMEOUT_MS = 3e4;
+    STOP_RETRIES = 5;
+    STOP_ATTEMPT_TIMEOUT_MS = 1e4;
+    STOP_TIMEOUT_MS = 6e4;
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/lib/environments/poller.mjs
+function backoff2(attempt) {
+  return backoff(attempt, POLL_BACKOFF_BASE_MS, POLL_BACKOFF_CAP_MS);
+}
+function defaultWorkerId() {
+  const host = readEnv("HOSTNAME");
+  return host ? `${host}-${uuid4()}` : uuid4();
+}
+var _WorkPoller_instances, _WorkPoller_runnerClient, _WorkPoller_consumed, _WorkPoller_controller, _WorkPoller_detachExternal, _WorkPoller_autoStop, _WorkPoller_drain, _WorkPoller_blockMs, _WorkPoller_reclaimOlderThanMs, _WorkPoller_requestOpts, _WorkPoller_poll, _WorkPoller_ack, _WorkPoller_stop, _PollDelays_log, _PollDelays_environmentId, _PollDelays_failures, _PollDelays_idle, POLL_BLOCK_MS, POLL_BACKOFF_BASE_MS, POLL_BACKOFF_CAP_MS, IDLE_REPORT_INTERVAL_MS, WorkPoller, PollDelays;
+var init_poller = __esm({
+  "node_modules/@anthropic-ai/sdk/lib/environments/poller.mjs"() {
+    init_tslib();
+    init_dist();
+    init_error();
+    init_log();
+    init_sleep();
+    init_env();
+    init_uuid();
+    init_abort();
+    init_tracing();
+    init_backoff();
+    init_helper_client();
+    init_check_json();
+    init_sessions_token();
+    init_stop();
+    init_tracing2();
+    POLL_BLOCK_MS = 999;
+    POLL_BACKOFF_BASE_MS = 1e3;
+    POLL_BACKOFF_CAP_MS = 6e4;
+    IDLE_REPORT_INTERVAL_MS = 3e5;
+    WorkPoller = /* @__PURE__ */ (() => {
+      class WorkPoller2 {
+        constructor(opts) {
+          _WorkPoller_instances.add(this);
+          _WorkPoller_runnerClient.set(this, void 0);
+          _WorkPoller_consumed.set(this, false);
+          _WorkPoller_controller.set(this, void 0);
+          _WorkPoller_detachExternal.set(this, void 0);
+          _WorkPoller_autoStop.set(this, void 0);
+          _WorkPoller_drain.set(this, void 0);
+          _WorkPoller_blockMs.set(this, void 0);
+          _WorkPoller_reclaimOlderThanMs.set(this, void 0);
+          _WorkPoller_requestOpts.set(this, void 0);
+          this.client = opts.client;
+          this.environmentId = opts.environmentId;
+          this.environmentKey = opts.environmentKey;
+          this.workerId = opts.workerId || defaultWorkerId();
+          __classPrivateFieldSet(this, _WorkPoller_runnerClient, copyClientForHelper(opts.client, {
+            authToken: opts.environmentKey,
+            helper: "environments-work-poller"
+          }), "f");
+          __classPrivateFieldSet(this, _WorkPoller_autoStop, opts.autoStop ?? true, "f");
+          __classPrivateFieldSet(this, _WorkPoller_drain, opts.drain ?? false, "f");
+          __classPrivateFieldSet(this, _WorkPoller_blockMs, opts.blockMs === void 0 ? POLL_BLOCK_MS : opts.blockMs, "f");
+          __classPrivateFieldSet(this, _WorkPoller_reclaimOlderThanMs, opts.reclaimOlderThanMs ?? null, "f");
+          __classPrivateFieldSet(this, _WorkPoller_requestOpts, opts.requestOptions, "f");
+          __classPrivateFieldSet(this, _WorkPoller_controller, new AbortController(), "f");
+          __classPrivateFieldSet(this, _WorkPoller_detachExternal, linkAbort(opts.signal, __classPrivateFieldGet(this, _WorkPoller_controller, "f")), "f");
+        }
+        /** Read-only view of this iterator's abort signal. */
+        get signal() {
+          return __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal;
+        }
+        /** Abort the iterator. The current `for await` will exit cleanly. */
+        abort() {
+          __classPrivateFieldGet(this, _WorkPoller_controller, "f").abort();
+        }
+        async *[(_WorkPoller_runnerClient = /* @__PURE__ */ new WeakMap(), _WorkPoller_consumed = /* @__PURE__ */ new WeakMap(), _WorkPoller_controller = /* @__PURE__ */ new WeakMap(), _WorkPoller_detachExternal = /* @__PURE__ */ new WeakMap(), _WorkPoller_autoStop = /* @__PURE__ */ new WeakMap(), _WorkPoller_drain = /* @__PURE__ */ new WeakMap(), _WorkPoller_blockMs = /* @__PURE__ */ new WeakMap(), _WorkPoller_reclaimOlderThanMs = /* @__PURE__ */ new WeakMap(), _WorkPoller_requestOpts = /* @__PURE__ */ new WeakMap(), _WorkPoller_instances = /* @__PURE__ */ new WeakSet(), Symbol.asyncIterator)]() {
+          if (__classPrivateFieldGet(this, _WorkPoller_consumed, "f")) {
+            throw new AnthropicError("Cannot iterate over a consumed WorkPoller");
+          }
+          __classPrivateFieldSet(this, _WorkPoller_consumed, true, "f");
+          let callerOtelContext = context.active();
+          const log = loggerFor(this.client);
+          log.info("poller starting", {
+            component: "work-poller",
+            environment_id: this.environmentId,
+            drain: __classPrivateFieldGet(this, _WorkPoller_drain, "f"),
+            auto_stop: __classPrivateFieldGet(this, _WorkPoller_autoStop, "f")
+          });
+          const delays = new PollDelays(log, this.environmentId);
+          try {
+            while (!__classPrivateFieldGet(this, _WorkPoller_controller, "f").signal.aborted) {
+              let work;
+              try {
+                work = checkJSON(await __classPrivateFieldGet(this, _WorkPoller_instances, "m", _WorkPoller_poll).call(this));
+              } catch (e) {
+                if (__classPrivateFieldGet(this, _WorkPoller_controller, "f").signal.aborted)
+                  return;
+                await sleep(delays.afterFailedPoll(e), __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal);
+                continue;
+              }
+              if (work == null) {
+                if (__classPrivateFieldGet(this, _WorkPoller_drain, "f")) {
+                  log.info("queue drained", { component: "work-poller", environment_id: this.environmentId });
+                  return;
+                }
+                await sleep(delays.afterEmptyPoll(), __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal);
+                continue;
+              }
+              this._workSpan = guardTracing(this.client, () => startEnvironmentWorkSpan(this.client, work, callerOtelContext));
+              try {
+                checkJSON(await inEnvironmentWorkSpan(this._workSpan, () => __classPrivateFieldGet(this, _WorkPoller_instances, "m", _WorkPoller_ack).call(this, work)));
+              } catch (e) {
+                if (!__classPrivateFieldGet(this, _WorkPoller_controller, "f").signal.aborted) {
+                  log.warn("ack failed", { work_id: work.id, error: String(e) });
+                }
+                guardTracing(this.client, () => failEnvironmentWorkSpan(this._workSpan, __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal, e));
+                await sleep(delays.afterFailure(), __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal);
+                continue;
+              }
+              delays.reset();
+              log.info("claimed work", {
+                component: "work-poller",
+                environment_id: this.environmentId,
+                work_id: work.id,
+                work_type: work.data.type
+              });
+              try {
+                yield work;
+                callerOtelContext = context.active();
+              } finally {
+                if (__classPrivateFieldGet(this, _WorkPoller_autoStop, "f"))
+                  await inEnvironmentWorkSpan(this._workSpan, () => __classPrivateFieldGet(this, _WorkPoller_instances, "m", _WorkPoller_stop).call(this, work));
+                guardTracing(this.client, () => endEnvironmentWorkSpan(this._workSpan, __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal));
+              }
+            }
+          } finally {
+            __classPrivateFieldGet(this, _WorkPoller_detachExternal, "f").call(this);
+          }
+        }
+      }
+      _WorkPoller_poll = function _WorkPoller_poll2() {
+        return __classPrivateFieldGet(this, _WorkPoller_runnerClient, "f").beta.environments.work.poll(this.environmentId, {
+          "Anthropic-Worker-ID": this.workerId,
+          ...__classPrivateFieldGet(this, _WorkPoller_blockMs, "f") !== null ? { block_ms: __classPrivateFieldGet(this, _WorkPoller_blockMs, "f") } : {},
+          ...__classPrivateFieldGet(this, _WorkPoller_reclaimOlderThanMs, "f") !== null ? { reclaim_older_than_ms: __classPrivateFieldGet(this, _WorkPoller_reclaimOlderThanMs, "f") } : {}
+        }, { headers: __classPrivateFieldGet(this, _WorkPoller_requestOpts, "f")?.headers, signal: __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal });
+      }, _WorkPoller_ack = function _WorkPoller_ack2(work) {
+        return __classPrivateFieldGet(this, _WorkPoller_runnerClient, "f").beta.environments.work.ack(work.id, { environment_id: work.environment_id }, {
+          headers: __classPrivateFieldGet(this, _WorkPoller_requestOpts, "f")?.headers,
+          timeout: WORK_REQUEST_TIMEOUT_MS,
+          signal: __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal
+        });
+      }, _WorkPoller_stop = async function _WorkPoller_stop2(work) {
+        const itemClient = copyClientForHelper(this.client, {
+          authToken: sessionsTokenFromSecret(work.secret) ?? this.environmentKey,
+          helper: "environments-work-poller"
+        });
+        const options = { headers: __classPrivateFieldGet(this, _WorkPoller_requestOpts, "f")?.headers };
+        const error = await stop(itemClient, work, options, { force: true });
+        if (error instanceof AuthenticationError)
+          await stop(__classPrivateFieldGet(this, _WorkPoller_runnerClient, "f"), work, options, { force: false });
+      };
+      return WorkPoller2;
+    })();
+    PollDelays = /* @__PURE__ */ (() => {
+      class PollDelays2 {
+        constructor(log, environmentId) {
+          _PollDelays_log.set(this, void 0);
+          _PollDelays_environmentId.set(this, void 0);
+          _PollDelays_failures.set(this, 0);
+          _PollDelays_idle.set(this, void 0);
+          __classPrivateFieldSet(this, _PollDelays_log, log, "f");
+          __classPrivateFieldSet(this, _PollDelays_environmentId, environmentId, "f");
+        }
+        afterFailedPoll(error) {
+          if (isFatal4xx(error)) {
+            __classPrivateFieldGet(this, _PollDelays_log, "f").error("poll failed permanently", { error: String(error) });
+            throw error;
+          }
+          const delayMs = this.afterFailure();
+          __classPrivateFieldGet(this, _PollDelays_log, "f").warn("poll failed, backing off", { error: String(error), backoff_ms: delayMs });
+          return delayMs;
+        }
+        afterFailure() {
+          var _a2;
+          return backoff2(__classPrivateFieldSet(this, _PollDelays_failures, (_a2 = __classPrivateFieldGet(this, _PollDelays_failures, "f"), ++_a2), "f")) + jitter(0, 1e3);
+        }
+        afterEmptyPoll() {
+          __classPrivateFieldSet(this, _PollDelays_failures, 0, "f");
+          const now = performance.now();
+          const fields = { component: "work-poller", environment_id: __classPrivateFieldGet(this, _PollDelays_environmentId, "f") };
+          if (!__classPrivateFieldGet(this, _PollDelays_idle, "f")) {
+            __classPrivateFieldSet(this, _PollDelays_idle, { since: now, reportedAt: now }, "f");
+            __classPrivateFieldGet(this, _PollDelays_log, "f").info("idle; polling for work", fields);
+          } else if (now - __classPrivateFieldGet(this, _PollDelays_idle, "f").reportedAt >= IDLE_REPORT_INTERVAL_MS) {
+            __classPrivateFieldGet(this, _PollDelays_idle, "f").reportedAt = now;
+            __classPrivateFieldGet(this, _PollDelays_log, "f").info(`still polling; idle for ${Math.round((now - __classPrivateFieldGet(this, _PollDelays_idle, "f").since) / 1e3)}s`, fields);
+          } else {
+            __classPrivateFieldGet(this, _PollDelays_log, "f").debug("poll returned no work", fields);
+          }
+          return jitter(1e3, 3e3);
+        }
+        reset() {
+          __classPrivateFieldSet(this, _PollDelays_failures, 0, "f");
+          __classPrivateFieldSet(this, _PollDelays_idle, void 0, "f");
+        }
+      }
+      _PollDelays_log = /* @__PURE__ */ new WeakMap(), _PollDelays_environmentId = /* @__PURE__ */ new WeakMap(), _PollDelays_failures = /* @__PURE__ */ new WeakMap(), _PollDelays_idle = /* @__PURE__ */ new WeakMap();
+      return PollDelays2;
+    })();
   }
 });
 
@@ -7392,10 +7624,6 @@ var init_async_queue = __esm({
             __classPrivateFieldGet(this, _AsyncQueue_waiters, "f").push(waiter);
             signal?.addEventListener("abort", onAbort, { once: true });
           });
-        }
-        /** Synchronously remove and return the next buffered item, or `undefined` if empty. */
-        tryShift() {
-          return __classPrivateFieldGet(this, _AsyncQueue_items, "f").shift();
         }
       }
       _AsyncQueue_items = /* @__PURE__ */ new WeakMap(), _AsyncQueue_waiters = /* @__PURE__ */ new WeakMap(), _AsyncQueue_closed = /* @__PURE__ */ new WeakMap();
@@ -7497,20 +7725,40 @@ var init_BetaRunnableTool = __esm({
   }
 });
 
+// node_modules/@anthropic-ai/sdk/lib/internal/max-concurrent-calls.mjs
+function checkMaxConcurrentCalls(value) {
+  if (value != null && !(value >= 1)) {
+    throw new RangeError(`maxConcurrentCalls must be at least 1, or null for no limit (got ${value})`);
+  }
+}
+var init_max_concurrent_calls = __esm({
+  "node_modules/@anthropic-ai/sdk/lib/internal/max-concurrent-calls.mjs"() {
+  }
+});
+
 // node_modules/@anthropic-ai/sdk/lib/tools/SessionToolRunner.mjs
-function endsTurn(ev) {
-  if (ev.type !== "session.status_idle")
-    return false;
-  return ev.stop_reason?.type !== "requires_action";
+function threadOf(call) {
+  return call.session_thread_id || void 0;
 }
-function isIdleNeutral(ev) {
-  return ev.type === "user.tool_confirmation" || ev.type === "session.thread_status_terminated";
+function evaluatedPermission(call) {
+  return "evaluated_permission" in call ? call.evaluated_permission : void 0;
 }
-function buildResultEvent(ev, isError, content) {
+function buildResultEvent(ev, content, isError) {
   if (ev.type === "agent.custom_tool_use") {
     return { type: "user.custom_tool_result", custom_tool_use_id: ev.id, is_error: isError, content };
   }
   return { type: "user.tool_result", tool_use_id: ev.id, is_error: isError, content };
+}
+function toSendable(call, outcome) {
+  const content = outcome.content ?? "";
+  try {
+    const sent = toSessionContent(content);
+    JSON.stringify(sent);
+    return { ...outcome, content, sent };
+  } catch {
+    const text = `tool '${call.name}' returned neither a string nor content blocks`;
+    return { content: text, isError: true, sent: toSessionContent(text) };
+  }
 }
 function toSessionContent(content) {
   if (typeof content === "string")
@@ -7533,12 +7781,17 @@ function toSessionContent(content) {
   });
   return out.length > 0 ? out : [{ type: "text", text: "(no output)" }];
 }
-var _IdleClock_maxIdleMs, _IdleClock_onExpire, _IdleClock_blockers, _IdleClock_armPending, _IdleClock_idleMayBeStale, _IdleClock_timer, _SessionToolRunner_instances, _SessionToolRunner_consumed, _SessionToolRunner_controller, _SessionToolRunner_detachExternal, _SessionToolRunner_requestOpts, _SessionToolRunner_toolByName, _SessionToolRunner_logger, _SessionToolRunner_seen, _SessionToolRunner_answered, _SessionToolRunner_confirmationVerdicts, _SessionToolRunner_awaitingConfirmation, _SessionToolRunner_terminatedThreads, _SessionToolRunner_results, _SessionToolRunner_inFlightCount, _SessionToolRunner_sendRetryWindowMs, _SessionToolRunner_onIdle, _SessionToolRunner_idleClock, _SessionToolRunner_otelContext, _SessionToolRunner_primaryThreadId, _SessionToolRunner_historyRead, _SessionToolRunner_requestOptions, _SessionToolRunner_streamLoop, _SessionToolRunner_reconcile, _SessionToolRunner_ingestHistory, _SessionToolRunner_notePrimaryThread, _SessionToolRunner_handleStreamEvent, _SessionToolRunner_inTerminatedThread, _SessionToolRunner_releaseTerminatedHolds, _SessionToolRunner_routeToolEvent, _SessionToolRunner_noteConfirmation, _SessionToolRunner_applyVerdict, _SessionToolRunner_surfaceCall, _SessionToolRunner_execute, _SessionToolRunner_sendResult, _SessionToolRunner_drain, STREAM_BACKOFF_START_MS, STREAM_BACKOFF_CAP_MS, TOOL_TIMEOUT_MS, DRAIN_TIMEOUT_MS, SEND_BACKOFF_START_MS, SEND_BACKOFF_CAP_MS, SEND_RETRY_WINDOW_MS, DEFAULT_MAX_IDLE_MS, IdleClock, SessionToolRunner;
+function sessionLog({ client, sessionId }) {
+  const logger3 = loggerFor(client);
+  return (level, message, fields) => logger3[level](message, { component: "session-tool-runner", session_id: sessionId, ...fields });
+}
+var _SessionToolRunner_instances, _SessionToolRunner_consumed, _SessionToolRunner_maxConcurrentCalls, _SessionToolRunner_controller, _SessionToolRunner_detachExternal, _SessionToolRunner_requestOptions, _SessionToolRunner_closeTools, _SessionRun_instances, _SessionRun_options, _SessionRun_log, _SessionRun_tools, _SessionRun_running, _SessionRun_countdown, _SessionRun_threadSignals, _SessionRun_stopping, _SessionRun_view, _SessionRun_connected, _SessionRun_reconnectDelayMs, _SessionRun_readAttempts, _SessionRun_handled, _SessionRun_held, _SessionRun_otelContext, _SessionRun_readConnection, _SessionRun_readStream, _SessionRun_reportIdle, _SessionRun_stop, _SessionRun_actOnView, _SessionRun_runCall, _SessionRun_execute, _SessionRun_callTool, _SessionRun_post, _SessionRun_yield, _SessionRun_requestOptions, _SessionView_instances, _SessionView_terminated, _SessionView_seenBefore, _SessionView_seenAt, _SessionView_calls, _SessionView_applyCall, _SessionView_applyResult, _SessionView_applySessionIdle, _SessionView_applyThreadStatus, _SessionView_applyThreadIdleOrTerminated, _SessionView_applyListed, _SessionView_callsAmong, _RunningCalls_limit, _RunningCalls_hooks, _RunningCalls_byThread, _ThreadSignals_byThread, _IdleCountdown_maxIdleMs, _IdleCountdown_activeAt, _IdleCountdown_endsAt, _IdleCountdown_timer, _IdleCountdown_connection, _ResultPoster_instances, _ResultPoster_options, _ResultPoster_beganAt, _ResultPoster_attempts, _ResultPoster_send, _ResultPoster_waitToRetry, STREAM_BACKOFF_START_MS, STREAM_BACKOFF_CAP_MS, TOOL_TIMEOUT_MS, TOOL_RETURN_TIMEOUT_MS, STOPPED_TOOL_TIMEOUT_MS, REQUEST_TIMEOUT_MS, REQUEST_TIMEOUT_CAP_MS, SEND_BACKOFF_START_MS, SEND_BACKOFF_CAP_MS, SEND_RETRY_WINDOW_MS, DRAIN_TIMEOUT_MS, HISTORY_EVENT_TYPES, DEFAULT_MAX_IDLE_MS, SessionToolRunner, SessionRun, SessionView, TrackedCall, RunningCalls, ThreadSignals, IdleCountdown, ResultPoster;
 var init_SessionToolRunner = __esm({
   "node_modules/@anthropic-ai/sdk/lib/tools/SessionToolRunner.mjs"() {
     init_tslib();
     init_dist();
     init_error();
+    init_errors();
     init_log();
     init_sleep();
     init_backoff();
@@ -7547,582 +7800,819 @@ var init_SessionToolRunner = __esm({
     init_headers();
     init_stainless_helper_header();
     init_BetaRunnableTool();
+    init_check_json();
+    init_max_concurrent_calls();
     init_tracing2();
     STREAM_BACKOFF_START_MS = 500;
     STREAM_BACKOFF_CAP_MS = 1e4;
-    TOOL_TIMEOUT_MS = 12e4;
-    DRAIN_TIMEOUT_MS = 3e4;
+    TOOL_TIMEOUT_MS = 325e3;
+    TOOL_RETURN_TIMEOUT_MS = 5e3;
+    STOPPED_TOOL_TIMEOUT_MS = 15e4;
+    REQUEST_TIMEOUT_MS = 15e3;
+    REQUEST_TIMEOUT_CAP_MS = 24e4;
     SEND_BACKOFF_START_MS = 1e3;
     SEND_BACKOFF_CAP_MS = 3e4;
     SEND_RETRY_WINDOW_MS = 5 * 6e4;
+    DRAIN_TIMEOUT_MS = 3e4;
+    HISTORY_EVENT_TYPES = [
+      "agent.tool_use",
+      "agent.custom_tool_use",
+      "agent.tool_result",
+      "user.tool_result",
+      "user.custom_tool_result",
+      "user.tool_confirmation",
+      "session.status_idle",
+      "session.status_running",
+      "session.status_rescheduled",
+      "session.status_terminated",
+      "session.thread_status_running",
+      "session.thread_status_rescheduled",
+      "session.thread_status_idle",
+      "session.thread_status_terminated"
+    ];
     DEFAULT_MAX_IDLE_MS = 6e4;
-    IdleClock = /* @__PURE__ */ (() => {
-      class IdleClock2 {
-        constructor(maxIdleMs, onExpire) {
-          _IdleClock_maxIdleMs.set(this, void 0);
-          _IdleClock_onExpire.set(this, void 0);
-          _IdleClock_blockers.set(this, /* @__PURE__ */ new Set());
-          _IdleClock_armPending.set(this, false);
-          _IdleClock_idleMayBeStale.set(this, false);
-          _IdleClock_timer.set(this, void 0);
-          __classPrivateFieldSet(this, _IdleClock_maxIdleMs, maxIdleMs, "f");
-          __classPrivateFieldSet(this, _IdleClock_onExpire, onExpire, "f");
-        }
-        /**
-         * Arm on an idle that ends the turn; disarm on any other event that is not {@link isIdleNeutral},
-         * and on a session thread's termination while `#idleMayBeStale` is true.
-         */
-        noteEvent(ev) {
-          if (__classPrivateFieldGet(this, _IdleClock_idleMayBeStale, "f") && ev.type === "session.thread_status_terminated")
-            this.disarm();
-          if (isIdleNeutral(ev))
-            return;
-          __classPrivateFieldSet(this, _IdleClock_idleMayBeStale, false, "f");
-          if (endsTurn(ev))
-            this.arm();
-          else
-            this.disarm();
-        }
-        noteHistoryRead(succeeded) {
-          __classPrivateFieldSet(this, _IdleClock_idleMayBeStale, !succeeded, "f");
-        }
-        /** Register gated work that must resolve before an idle countdown starts. */
-        block(toolUseId) {
-          __classPrivateFieldGet(this, _IdleClock_blockers, "f").add(toolUseId);
-          if (__classPrivateFieldGet(this, _IdleClock_timer, "f") !== void 0) {
-            __classPrivateFieldSet(this, _IdleClock_armPending, true, "f");
-            clearTimeout(__classPrivateFieldGet(this, _IdleClock_timer, "f"));
-            __classPrivateFieldSet(this, _IdleClock_timer, void 0, "f");
-          }
-        }
-        /**
-         * Retire gated work (a no-op for ids never blocked); applies a pending arm —
-         * with a fresh full `maxIdleMs` window — once the last blocker retires.
-         */
-        unblock(toolUseId) {
-          __classPrivateFieldGet(this, _IdleClock_blockers, "f").delete(toolUseId);
-          if (__classPrivateFieldGet(this, _IdleClock_blockers, "f").size === 0 && __classPrivateFieldGet(this, _IdleClock_armPending, "f"))
-            this.arm();
-        }
-        /** Retire gated work that can no longer resolve, and drop a pending arm that may be stale rather than apply it. */
-        abandon(toolUseId) {
-          if (__classPrivateFieldGet(this, _IdleClock_idleMayBeStale, "f"))
-            this.disarm();
-          this.unblock(toolUseId);
-        }
-        /**
-         * (Re)start the idle countdown — or, while blockers are outstanding, hold
-         * the arm pending instead. Stopping then would drop a held call when its
-         * verdict later arrives, or cut the runner off before a released call's
-         * result can drive the next turn.
-         */
-        arm() {
-          if (__classPrivateFieldGet(this, _IdleClock_maxIdleMs, "f") <= 0)
-            return;
-          if (__classPrivateFieldGet(this, _IdleClock_blockers, "f").size > 0) {
-            __classPrivateFieldSet(this, _IdleClock_armPending, true, "f");
-            return;
-          }
-          __classPrivateFieldSet(this, _IdleClock_armPending, false, "f");
-          if (__classPrivateFieldGet(this, _IdleClock_timer, "f") !== void 0)
-            clearTimeout(__classPrivateFieldGet(this, _IdleClock_timer, "f"));
-          __classPrivateFieldSet(this, _IdleClock_timer, setTimeout(__classPrivateFieldGet(this, _IdleClock_onExpire, "f"), __classPrivateFieldGet(this, _IdleClock_maxIdleMs, "f")), "f");
-        }
-        /**
-         * Cancel the idle countdown and any pending arm. Blockers persist — they
-         * track real outstanding work, retired only by {@link unblock}.
-         */
-        disarm() {
-          __classPrivateFieldSet(this, _IdleClock_armPending, false, "f");
-          if (__classPrivateFieldGet(this, _IdleClock_timer, "f") !== void 0) {
-            clearTimeout(__classPrivateFieldGet(this, _IdleClock_timer, "f"));
-            __classPrivateFieldSet(this, _IdleClock_timer, void 0, "f");
-          }
-        }
-      }
-      _IdleClock_maxIdleMs = /* @__PURE__ */ new WeakMap(), _IdleClock_onExpire = /* @__PURE__ */ new WeakMap(), _IdleClock_blockers = /* @__PURE__ */ new WeakMap(), _IdleClock_armPending = /* @__PURE__ */ new WeakMap(), _IdleClock_idleMayBeStale = /* @__PURE__ */ new WeakMap(), _IdleClock_timer = /* @__PURE__ */ new WeakMap();
-      return IdleClock2;
-    })();
     SessionToolRunner = /* @__PURE__ */ (() => {
       class SessionToolRunner2 {
         constructor(sessionId, opts) {
           _SessionToolRunner_instances.add(this);
           _SessionToolRunner_consumed.set(this, false);
-          _SessionToolRunner_controller.set(this, void 0);
+          _SessionToolRunner_maxConcurrentCalls.set(this, void 0);
+          _SessionToolRunner_controller.set(this, new AbortController());
           _SessionToolRunner_detachExternal.set(this, void 0);
-          _SessionToolRunner_requestOpts.set(this, void 0);
-          _SessionToolRunner_toolByName.set(this, void 0);
-          _SessionToolRunner_logger.set(this, void 0);
-          _SessionToolRunner_seen.set(this, /* @__PURE__ */ new Set());
-          _SessionToolRunner_answered.set(this, /* @__PURE__ */ new Set());
-          _SessionToolRunner_confirmationVerdicts.set(this, /* @__PURE__ */ new Map());
-          _SessionToolRunner_awaitingConfirmation.set(this, /* @__PURE__ */ new Map());
-          _SessionToolRunner_terminatedThreads.set(this, /* @__PURE__ */ new Set());
-          _SessionToolRunner_results.set(this, new AsyncQueue());
-          _SessionToolRunner_inFlightCount.set(this, 0);
-          _SessionToolRunner_sendRetryWindowMs.set(this, SEND_RETRY_WINDOW_MS);
-          _SessionToolRunner_onIdle.set(this, null);
-          _SessionToolRunner_idleClock.set(this, void 0);
-          _SessionToolRunner_otelContext.set(this, void 0);
-          _SessionToolRunner_primaryThreadId.set(this, void 0);
-          _SessionToolRunner_historyRead.set(this, false);
+          _SessionToolRunner_requestOptions.set(this, void 0);
+          const { maxConcurrentCalls = 1 } = opts;
+          checkMaxConcurrentCalls(maxConcurrentCalls);
           this.client = opts.client;
           this.sessionId = sessionId;
           this.tools = opts.tools;
           this.maxIdleMs = opts.maxIdleMs ?? DEFAULT_MAX_IDLE_MS;
-          __classPrivateFieldSet(this, _SessionToolRunner_logger, loggerFor(opts.client), "f");
-          __classPrivateFieldSet(this, _SessionToolRunner_toolByName, new Map(opts.tools.map((t) => [toolName(t), t])), "f");
-          __classPrivateFieldSet(this, _SessionToolRunner_controller, new AbortController(), "f");
+          __classPrivateFieldSet(this, _SessionToolRunner_maxConcurrentCalls, maxConcurrentCalls ?? Infinity, "f");
           __classPrivateFieldSet(this, _SessionToolRunner_detachExternal, linkAbort(opts.signal, __classPrivateFieldGet(this, _SessionToolRunner_controller, "f")), "f");
-          __classPrivateFieldSet(this, _SessionToolRunner_requestOpts, opts.requestOptions, "f");
-          __classPrivateFieldSet(this, _SessionToolRunner_idleClock, new IdleClock(this.maxIdleMs, () => {
-            __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").info("session idle after its turn ended; stopping", {
-              component: "session-tool-runner",
-              session_id: this.sessionId,
-              max_idle_ms: this.maxIdleMs
-            });
-            __classPrivateFieldGet(this, _SessionToolRunner_controller, "f").abort();
-          }), "f");
+          __classPrivateFieldSet(this, _SessionToolRunner_requestOptions, opts.requestOptions, "f");
         }
-        /** Read-only view of this runner's abort signal. */
+        /** Read-only view of this runner's abort signal. It is also aborted when iteration ends. */
         get signal() {
           return __classPrivateFieldGet(this, _SessionToolRunner_controller, "f").signal;
         }
-        /** Abort the runner. Background tasks will wind down and `for await` will exit cleanly. */
+        /**
+         * Stop the runner, and abort the `signal` of running tools. `for await` waits up to 150 seconds for them,
+         * then exits cleanly.
+         */
         abort() {
           __classPrivateFieldGet(this, _SessionToolRunner_controller, "f").abort();
         }
-        /**
-         * @internal
-         * `EnvironmentWorker` keeps this equal to the lease TTL each heartbeat
-         * reports; applies to a send already retrying.
-         */
-        _setSendRetryWindow(ms) {
-          __classPrivateFieldSet(this, _SessionToolRunner_sendRetryWindowMs, ms, "f");
-        }
-        async *[(_SessionToolRunner_consumed = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_controller = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_detachExternal = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_requestOpts = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_toolByName = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_logger = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_seen = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_answered = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_confirmationVerdicts = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_awaitingConfirmation = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_terminatedThreads = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_results = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_inFlightCount = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_sendRetryWindowMs = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_onIdle = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_idleClock = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_otelContext = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_primaryThreadId = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_historyRead = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_instances = /* @__PURE__ */ new WeakSet(), Symbol.asyncIterator)]() {
+        async *[(_SessionToolRunner_consumed = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_maxConcurrentCalls = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_controller = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_detachExternal = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_requestOptions = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_instances = /* @__PURE__ */ new WeakSet(), Symbol.asyncIterator)]() {
           if (__classPrivateFieldGet(this, _SessionToolRunner_consumed, "f")) {
             throw new AnthropicError("Cannot iterate over a consumed SessionToolRunner");
           }
           __classPrivateFieldSet(this, _SessionToolRunner_consumed, true, "f");
-          __classPrivateFieldSet(this, _SessionToolRunner_otelContext, this.client._tracer ? context.active() : void 0, "f");
-          __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").info("session tool runner starting", {
-            component: "session-tool-runner",
-            session_id: this.sessionId
+          const results = new AsyncQueue();
+          const run = new SessionRun({
+            runner: this,
+            maxConcurrentCalls: __classPrivateFieldGet(this, _SessionToolRunner_maxConcurrentCalls, "f"),
+            requestOptions: __classPrivateFieldGet(this, _SessionToolRunner_requestOptions, "f"),
+            results
           });
-          const streamPromise = __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_streamLoop).call(this).catch((e) => {
-            if (!__classPrivateFieldGet(this, _SessionToolRunner_controller, "f").signal.aborted) {
-              __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").error("stream loop failed", { error: String(e) });
-            }
-            __classPrivateFieldGet(this, _SessionToolRunner_controller, "f").abort();
+          const finished = run.readUntilStop().finally(() => results.close());
+          finished.catch(() => {
           });
           try {
-            while (true) {
-              const next = await __classPrivateFieldGet(this, _SessionToolRunner_results, "f").next(__classPrivateFieldGet(this, _SessionToolRunner_controller, "f").signal);
-              if (next.done)
-                break;
+            for (let next = await results.next(); !next.done && !this.signal.aborted; next = await results.next()) {
               yield next.value;
             }
-            await streamPromise;
-            let pending;
-            while ((pending = __classPrivateFieldGet(this, _SessionToolRunner_results, "f").tryShift()) !== void 0) {
-              yield pending;
-            }
+            if (run.refusal && !this.signal.aborted)
+              throw run.refusal;
           } finally {
             __classPrivateFieldGet(this, _SessionToolRunner_controller, "f").abort();
-            __classPrivateFieldGet(this, _SessionToolRunner_idleClock, "f").disarm();
-            await streamPromise;
-            try {
-              await __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_drain).call(this);
-            } catch (e) {
-              __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").warn("drain failed", { error: String(e) });
-            }
-            __classPrivateFieldGet(this, _SessionToolRunner_results, "f").close();
-            for (const t of this.tools) {
-              try {
-                await t.close?.();
-              } catch (e) {
-                __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").warn("tool.close failed", { tool: toolName(t), error: String(e) });
-              }
-            }
             __classPrivateFieldGet(this, _SessionToolRunner_detachExternal, "f").call(this);
+            await finished.finally(() => __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_closeTools).call(this));
           }
         }
       }
-      _SessionToolRunner_requestOptions = function _SessionToolRunner_requestOptions2() {
-        return {
-          ...__classPrivateFieldGet(this, _SessionToolRunner_requestOpts, "f"),
-          headers: buildHeaders([helperHeader("session-tool-runner"), __classPrivateFieldGet(this, _SessionToolRunner_requestOpts, "f")?.headers]),
-          signal: __classPrivateFieldGet(this, _SessionToolRunner_controller, "f").signal
-        };
-      }, _SessionToolRunner_streamLoop = // ===== event stream =====
-      async function _SessionToolRunner_streamLoop2() {
-        const ctrl = __classPrivateFieldGet(this, _SessionToolRunner_controller, "f");
-        let backoff3 = STREAM_BACKOFF_START_MS;
-        while (!ctrl.signal.aborted) {
+      _SessionToolRunner_closeTools = async function _SessionToolRunner_closeTools2() {
+        for (const tool of this.tools) {
           try {
-            const stream2 = await this.client.beta.sessions.events.stream(this.sessionId, {}, __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_requestOptions).call(this));
-            await __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_reconcile).call(this);
-            for await (const ev of stream2) {
-              backoff3 = STREAM_BACKOFF_START_MS;
-              if (await __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_handleStreamEvent).call(this, ev))
-                return;
-            }
+            await tool.close?.();
           } catch (e) {
-            ctrl.signal.throwIfAborted();
-            if (isFatal4xx(e)) {
-              __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").error("permanent stream failure, shutting down", { error: String(e) });
-              ctrl.abort();
-              throw e;
-            }
-            __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").warn("stream disconnected, reconnecting", {
-              error: String(e),
-              backoff_ms: backoff3
-            });
+            sessionLog(this)("warn", "tool.close failed", { tool: toolName(tool), error: String(e) });
           }
-          ctrl.signal.throwIfAborted();
-          await sleep(backoff3, ctrl.signal);
-          backoff3 = Math.min(backoff3 * 2, STREAM_BACKOFF_CAP_MS);
-        }
-      }, _SessionToolRunner_reconcile = /**
-       * Read full history before dispatching so a `tool_use` whose result appears
-       * later in the same history is not re-executed. Runs after the live stream is
-       * already attached (see {@link SessionToolRunner.#streamLoop}).
-       */
-      async function _SessionToolRunner_reconcile2() {
-        const ctrl = __classPrivateFieldGet(this, _SessionToolRunner_controller, "f");
-        const pending = [];
-        let lastEndedTurn = false;
-        __classPrivateFieldSet(this, _SessionToolRunner_historyRead, false, "f");
-        try {
-          for await (const ev of this.client.beta.sessions.events.list(this.sessionId, { limit: 1e3 }, __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_requestOptions).call(this))) {
-            __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_ingestHistory).call(this, ev, pending);
-            if (!isIdleNeutral(ev))
-              lastEndedTurn = endsTurn(ev);
-          }
-        } catch (e) {
-          ctrl.signal.throwIfAborted();
-          __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").warn("reconcile list failed", { error: String(e) });
-          for (const ev of pending)
-            __classPrivateFieldGet(this, _SessionToolRunner_seen, "f").delete(ev.id);
-          __classPrivateFieldGet(this, _SessionToolRunner_idleClock, "f").noteHistoryRead(false);
-          __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_releaseTerminatedHolds).call(this);
-          return;
-        }
-        __classPrivateFieldSet(this, _SessionToolRunner_historyRead, true, "f");
-        __classPrivateFieldGet(this, _SessionToolRunner_idleClock, "f").noteHistoryRead(true);
-        __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_releaseTerminatedHolds).call(this);
-        const unanswered = pending.filter((ev) => !__classPrivateFieldGet(this, _SessionToolRunner_answered, "f").has(ev.id));
-        __classPrivateFieldGet(this, _SessionToolRunner_idleClock, "f").disarm();
-        for (const ev of unanswered)
-          await __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_routeToolEvent).call(this, ev);
-        for (const held of [...__classPrivateFieldGet(this, _SessionToolRunner_awaitingConfirmation, "f").values()]) {
-          const verdict = __classPrivateFieldGet(this, _SessionToolRunner_confirmationVerdicts, "f").get(held.id);
-          if (verdict !== void 0)
-            await __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_applyVerdict).call(this, held, verdict);
-        }
-        const outstanding = unanswered.filter((ev) => !__classPrivateFieldGet(this, _SessionToolRunner_answered, "f").has(ev.id) && !__classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_inTerminatedThread).call(this, ev) && !__classPrivateFieldGet(this, _SessionToolRunner_awaitingConfirmation, "f").has(ev.id));
-        if (lastEndedTurn && outstanding.length === 0)
-          __classPrivateFieldGet(this, _SessionToolRunner_idleClock, "f").arm();
-        else
-          __classPrivateFieldGet(this, _SessionToolRunner_idleClock, "f").disarm();
-      }, _SessionToolRunner_ingestHistory = function _SessionToolRunner_ingestHistory2(ev, pending) {
-        __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_notePrimaryThread).call(this, ev);
-        if (ev.type === "agent.tool_use" || ev.type === "agent.custom_tool_use") {
-          __classPrivateFieldGet(this, _SessionToolRunner_seen, "f").add(ev.id);
-          if (!__classPrivateFieldGet(this, _SessionToolRunner_answered, "f").has(ev.id))
-            pending.push(ev);
-        } else if (ev.type === "user.tool_result") {
-          __classPrivateFieldGet(this, _SessionToolRunner_answered, "f").add(ev.tool_use_id);
-        } else if (ev.type === "user.custom_tool_result") {
-          __classPrivateFieldGet(this, _SessionToolRunner_answered, "f").add(ev.custom_tool_use_id);
-        } else if (ev.type === "user.tool_confirmation") {
-          if (!__classPrivateFieldGet(this, _SessionToolRunner_answered, "f").has(ev.tool_use_id))
-            __classPrivateFieldGet(this, _SessionToolRunner_confirmationVerdicts, "f").set(ev.tool_use_id, ev.result);
-        } else if (ev.type === "session.thread_status_terminated") {
-          __classPrivateFieldGet(this, _SessionToolRunner_terminatedThreads, "f").add(ev.session_thread_id);
-        }
-      }, _SessionToolRunner_notePrimaryThread = function _SessionToolRunner_notePrimaryThread2(ev) {
-        if (!this.client._tracer || __classPrivateFieldGet(this, _SessionToolRunner_primaryThreadId, "f") !== void 0)
-          return;
-        switch (ev.type) {
-          case "session.thread_status_running":
-          case "session.thread_status_idle":
-          case "session.thread_status_rescheduled":
-          case "session.thread_status_terminated":
-            __classPrivateFieldSet(this, _SessionToolRunner_primaryThreadId, ev.session_thread_id, "f");
-        }
-      }, _SessionToolRunner_handleStreamEvent = /** Returns true when the runner should exit. */
-      async function _SessionToolRunner_handleStreamEvent2(ev) {
-        __classPrivateFieldGet(this, _SessionToolRunner_idleClock, "f").noteEvent(ev);
-        if (__classPrivateFieldGet(this, _SessionToolRunner_historyRead, "f"))
-          __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_notePrimaryThread).call(this, ev);
-        switch (ev.type) {
-          case "agent.tool_use":
-          case "agent.custom_tool_use":
-            if (!__classPrivateFieldGet(this, _SessionToolRunner_seen, "f").has(ev.id)) {
-              __classPrivateFieldGet(this, _SessionToolRunner_seen, "f").add(ev.id);
-              await __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_routeToolEvent).call(this, ev);
-            }
-            return false;
-          case "user.tool_confirmation":
-            await __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_noteConfirmation).call(this, ev);
-            return false;
-          case "user.tool_result":
-            __classPrivateFieldGet(this, _SessionToolRunner_answered, "f").add(ev.tool_use_id);
-            return false;
-          case "user.custom_tool_result":
-            __classPrivateFieldGet(this, _SessionToolRunner_answered, "f").add(ev.custom_tool_use_id);
-            return false;
-          case "session.thread_status_terminated":
-            __classPrivateFieldGet(this, _SessionToolRunner_terminatedThreads, "f").add(ev.session_thread_id);
-            __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_releaseTerminatedHolds).call(this);
-            return false;
-          case "session.status_terminated":
-          case "session.deleted":
-            __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").info("session terminated", {
-              component: "session-tool-runner",
-              session_id: this.sessionId
-            });
-            __classPrivateFieldGet(this, _SessionToolRunner_controller, "f").abort();
-            return true;
-          default:
-            return false;
-        }
-      }, _SessionToolRunner_inTerminatedThread = function _SessionToolRunner_inTerminatedThread2(ev) {
-        return !!ev.session_thread_id && __classPrivateFieldGet(this, _SessionToolRunner_terminatedThreads, "f").has(ev.session_thread_id);
-      }, _SessionToolRunner_releaseTerminatedHolds = function _SessionToolRunner_releaseTerminatedHolds2() {
-        for (const held of __classPrivateFieldGet(this, _SessionToolRunner_awaitingConfirmation, "f").values()) {
-          if (!__classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_inTerminatedThread).call(this, held))
-            continue;
-          __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").info("session thread terminated; not executing", {
-            component: "session-tool-runner",
-            session_id: this.sessionId,
-            session_thread_id: held.session_thread_id,
-            tool: held.name,
-            tool_use_id: held.id
-          });
-          __classPrivateFieldGet(this, _SessionToolRunner_awaitingConfirmation, "f").delete(held.id);
-          __classPrivateFieldGet(this, _SessionToolRunner_idleClock, "f").abandon(held.id);
-        }
-      }, _SessionToolRunner_routeToolEvent = // ===== confirmation gating (always_ask tools) =====
-      /**
-       * Dispatch `ev`, honoring its evaluated permission. A call the server gated
-       * (`evaluated_permission == "ask"`) is held until its `user.tool_confirmation`
-       * arrives. Fails closed: only an explicit `allow` verdict releases a gated
-       * call; a server-side `deny` overrides any recorded verdict; an unrecognized
-       * permission is held like `ask` and an unrecognized verdict is denied. A call
-       * of a terminated session thread is dropped.
-       */
-      async function _SessionToolRunner_routeToolEvent2(ev) {
-        if (__classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_inTerminatedThread).call(this, ev)) {
-          __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").debug("session thread terminated; not executing", {
-            component: "session-tool-runner",
-            session_id: this.sessionId,
-            session_thread_id: ev.session_thread_id,
-            tool: ev.name,
-            tool_use_id: ev.id
-          });
-          return;
-        }
-        const permission = ev.evaluated_permission;
-        const verdict = permission === "deny" ? "deny" : __classPrivateFieldGet(this, _SessionToolRunner_confirmationVerdicts, "f").get(ev.id);
-        if (verdict === void 0) {
-          if (permission === void 0 || permission === "allow") {
-            await __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_execute).call(this, ev, void 0);
-          } else if (!__classPrivateFieldGet(this, _SessionToolRunner_awaitingConfirmation, "f").has(ev.id)) {
-            __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").info("tool call awaiting confirmation; holding", {
-              component: "session-tool-runner",
-              session_id: this.sessionId,
-              tool: ev.name,
-              tool_use_id: ev.id
-            });
-            __classPrivateFieldGet(this, _SessionToolRunner_awaitingConfirmation, "f").set(ev.id, ev);
-            __classPrivateFieldGet(this, _SessionToolRunner_idleClock, "f").block(ev.id);
-          }
-          return;
-        }
-        await __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_applyVerdict).call(this, ev, verdict);
-      }, _SessionToolRunner_noteConfirmation = /** Record an allow/deny verdict and release the held call it gates, if any. */
-      async function _SessionToolRunner_noteConfirmation2(ev) {
-        __classPrivateFieldGet(this, _SessionToolRunner_confirmationVerdicts, "f").set(ev.tool_use_id, ev.result);
-        const held = __classPrivateFieldGet(this, _SessionToolRunner_awaitingConfirmation, "f").get(ev.tool_use_id);
-        if (held === void 0)
-          return;
-        await __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_applyVerdict).call(this, held, ev.result);
-      }, _SessionToolRunner_applyVerdict = /**
-       * Dispatch or resolve a gated call according to its verdict.
-       *
-       * The idle-clock blocker accounting lives here: a denial retires the held
-       * call's blocker, while an allow keeps one on the call — taking it now if the
-       * verdict was already known when the call was routed, so it was never held —
-       * until `#execute` has finished with it. The countdown must not run over
-       * gated work that is still in flight.
-       */
-      async function _SessionToolRunner_applyVerdict2(ev, verdict) {
-        const wasHeld = __classPrivateFieldGet(this, _SessionToolRunner_awaitingConfirmation, "f").delete(ev.id);
-        if (verdict === "allow") {
-          __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").info("tool call confirmed", {
-            component: "session-tool-runner",
-            session_id: this.sessionId,
-            tool: ev.name,
-            tool_use_id: ev.id
-          });
-          if (!wasHeld)
-            __classPrivateFieldGet(this, _SessionToolRunner_idleClock, "f").block(ev.id);
-          try {
-            await __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_execute).call(this, ev, "allow");
-          } finally {
-            __classPrivateFieldGet(this, _SessionToolRunner_idleClock, "f").unblock(ev.id);
-          }
-          return;
-        }
-        if (wasHeld)
-          __classPrivateFieldGet(this, _SessionToolRunner_idleClock, "f").unblock(ev.id);
-        __classPrivateFieldGet(this, _SessionToolRunner_answered, "f").add(ev.id);
-        __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").info("tool call denied; not executing", {
-          component: "session-tool-runner",
-          session_id: this.sessionId,
-          tool: ev.name,
-          tool_use_id: ev.id
-        });
-        __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_surfaceCall).call(this, {
-          event: ev,
-          toolUseId: ev.id,
-          name: ev.name,
-          isError: false,
-          posted: false,
-          confirmation: "deny"
-        });
-      }, _SessionToolRunner_surfaceCall = function _SessionToolRunner_surfaceCall2(call) {
-        __classPrivateFieldGet(this, _SessionToolRunner_results, "f").push(call);
-      }, _SessionToolRunner_execute = // ===== tool execution =====
-      async function _SessionToolRunner_execute2(ev, confirmation) {
-        var _a2, _b;
-        if (__classPrivateFieldGet(this, _SessionToolRunner_answered, "f").has(ev.id))
-          return;
-        __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").info("executing tool", {
-          component: "session-tool-runner",
-          session_id: this.sessionId,
-          tool: ev.name,
-          tool_use_id: ev.id
-        });
-        __classPrivateFieldSet(this, _SessionToolRunner_inFlightCount, (_a2 = __classPrivateFieldGet(this, _SessionToolRunner_inFlightCount, "f"), _a2++, _a2), "f");
-        try {
-          const tool = __classPrivateFieldGet(this, _SessionToolRunner_toolByName, "f").get(ev.name);
-          if (!tool) {
-            __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").info("tool not owned by this runner; leaving the tool_use_id pending for its owner", {
-              component: "session-tool-runner",
-              session_id: this.sessionId,
-              tool: ev.name,
-              tool_use_id: ev.id
-            });
-            if (confirmation === "allow")
-              __classPrivateFieldGet(this, _SessionToolRunner_idleClock, "f").disarm();
-            __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_surfaceCall).call(this, {
-              event: ev,
-              toolUseId: ev.id,
-              name: ev.name,
-              isError: false,
-              posted: false,
-              confirmation
-            });
-            return;
-          }
-          let content;
-          let isError;
-          const conversationId = __classPrivateFieldGet(this, _SessionToolRunner_requestOpts, "f")?.openTelemetry?.conversationId ?? (ev.session_thread_id || __classPrivateFieldGet(this, _SessionToolRunner_primaryThreadId, "f"));
-          const toolCtrl = new AbortController();
-          const detachTool = linkAbort(__classPrivateFieldGet(this, _SessionToolRunner_controller, "f").signal, toolCtrl);
-          const timer = setTimeout(() => toolCtrl.abort(), TOOL_TIMEOUT_MS);
-          try {
-            const spanOptions = {
-              signal: __classPrivateFieldGet(this, _SessionToolRunner_controller, "f").signal,
-              conversationId,
-              sessionID: this.sessionId,
-              parentContext: __classPrivateFieldGet(this, _SessionToolRunner_otelContext, "f")
-            };
-            const outcome = await withToolUseSpan(this.client, tool, ev, spanOptions, async () => {
-              const toolOutcome = await runRunnableTool(tool, ev.input, {
-                toolUse: ev,
-                toolUseBlock: ev,
-                signal: toolCtrl.signal
-              });
-              const sent = toSessionContent(toolOutcome.content);
-              const recorded = !this.client._tracer ? sent : sent.map((block, i) => {
-                const original = typeof toolOutcome.content === "string" ? void 0 : toolOutcome.content[i];
-                return original && original.type !== "text" && block.type === "text" ? original : block;
-              });
-              return { sent, content: recorded, isError: toolOutcome.isError };
-            });
-            content = outcome.sent;
-            isError = outcome.isError;
-          } finally {
-            clearTimeout(timer);
-            detachTool();
-          }
-          const result = buildResultEvent(ev, isError, content);
-          const posted = await __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_sendResult).call(this, result, ev.id, conversationId);
-          __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_surfaceCall).call(this, {
-            event: ev,
-            result,
-            toolUseId: ev.id,
-            name: ev.name,
-            isError,
-            posted,
-            confirmation
-          });
-        } finally {
-          __classPrivateFieldSet(this, _SessionToolRunner_inFlightCount, (_b = __classPrivateFieldGet(this, _SessionToolRunner_inFlightCount, "f"), _b--, _b), "f");
-          if (__classPrivateFieldGet(this, _SessionToolRunner_inFlightCount, "f") === 0)
-            __classPrivateFieldGet(this, _SessionToolRunner_onIdle, "f")?.call(this);
-        }
-      }, _SessionToolRunner_sendResult = async function _SessionToolRunner_sendResult2(result, toolUseId, conversationId) {
-        const ctrl = __classPrivateFieldGet(this, _SessionToolRunner_controller, "f");
-        const start = Date.now();
-        let lastErr;
-        let attempt = 0;
-        while (true) {
-          attempt++;
-          ctrl.signal.throwIfAborted();
-          try {
-            await this.client.beta.sessions.events.send(this.sessionId, { events: [result] }, { ...__classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_requestOptions).call(this), openTelemetry: { conversationId } });
-            __classPrivateFieldGet(this, _SessionToolRunner_answered, "f").add(toolUseId);
-            return true;
-          } catch (e) {
-            lastErr = e;
-            if (isFatal4xx(e))
-              break;
-            const remainingMs = __classPrivateFieldGet(this, _SessionToolRunner_sendRetryWindowMs, "f") - (Date.now() - start);
-            if (remainingMs <= 0)
-              break;
-            const waitMs = Math.min(applyJitter(backoff(attempt - 1, SEND_BACKOFF_START_MS, SEND_BACKOFF_CAP_MS)), remainingMs);
-            __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").warn("tool result send failed; retrying", {
-              tool_use_id: toolUseId,
-              attempt,
-              backoff_ms: waitMs,
-              error: String(e)
-            });
-            await sleep(waitMs, ctrl.signal);
-          }
-        }
-        __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").error("failed to send tool result", {
-          tool_use_id: toolUseId,
-          attempts: attempt,
-          error: String(lastErr)
-        });
-        return false;
-      }, _SessionToolRunner_drain = /** Wait (bounded) for in-flight tool executions to finish during teardown. */
-      async function _SessionToolRunner_drain2() {
-        if (__classPrivateFieldGet(this, _SessionToolRunner_inFlightCount, "f") === 0)
-          return;
-        await Promise.race([new Promise((r) => __classPrivateFieldSet(this, _SessionToolRunner_onIdle, r, "f")), sleep(DRAIN_TIMEOUT_MS)]);
-        __classPrivateFieldSet(this, _SessionToolRunner_onIdle, null, "f");
-        if (__classPrivateFieldGet(this, _SessionToolRunner_inFlightCount, "f") > 0) {
-          __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").warn("drain timeout exceeded");
         }
       };
       return SessionToolRunner2;
+    })();
+    SessionRun = /* @__PURE__ */ (() => {
+      class SessionRun2 {
+        constructor(options) {
+          _SessionRun_instances.add(this);
+          _SessionRun_options.set(this, void 0);
+          _SessionRun_log.set(this, void 0);
+          _SessionRun_tools.set(this, void 0);
+          _SessionRun_running.set(this, void 0);
+          _SessionRun_countdown.set(this, void 0);
+          _SessionRun_threadSignals.set(this, new ThreadSignals());
+          _SessionRun_stopping.set(this, new AbortController());
+          _SessionRun_view.set(this, new SessionView());
+          _SessionRun_connected.set(this, false);
+          _SessionRun_reconnectDelayMs.set(this, STREAM_BACKOFF_START_MS);
+          _SessionRun_readAttempts.set(this, 0);
+          _SessionRun_handled.set(this, /* @__PURE__ */ new Set());
+          _SessionRun_held.set(this, /* @__PURE__ */ new Set());
+          _SessionRun_otelContext.set(this, void 0);
+          const { runner } = options;
+          __classPrivateFieldSet(this, _SessionRun_options, options, "f");
+          __classPrivateFieldSet(this, _SessionRun_log, sessionLog(runner), "f");
+          __classPrivateFieldSet(this, _SessionRun_tools, new Map(runner.tools.map((tool) => [toolName(tool), tool])), "f");
+          __classPrivateFieldSet(this, _SessionRun_running, new RunningCalls(options.maxConcurrentCalls, __classPrivateFieldGet(this, _SessionRun_stopping, "f").signal, {
+            afterEach: () => __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_actOnView).call(this),
+            onCrash: () => __classPrivateFieldGet(this, _SessionRun_stopping, "f").abort()
+          }), "f");
+          __classPrivateFieldSet(this, _SessionRun_countdown, new IdleCountdown(runner.maxIdleMs), "f");
+          __classPrivateFieldSet(this, _SessionRun_otelContext, runner.client._tracer ? context.active() : void 0, "f");
+        }
+        async readUntilStop() {
+          __classPrivateFieldGet(this, _SessionRun_log, "f").call(this, "info", "session tool runner starting");
+          linkAbort(__classPrivateFieldGet(this, _SessionRun_options, "f").runner.signal, __classPrivateFieldGet(this, _SessionRun_stopping, "f"));
+          try {
+            while (!__classPrivateFieldGet(this, _SessionRun_stopping, "f").signal.aborted) {
+              await __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_readConnection).call(this);
+              await sleep(jitter(__classPrivateFieldGet(this, _SessionRun_reconnectDelayMs, "f") / 2, __classPrivateFieldGet(this, _SessionRun_reconnectDelayMs, "f")), __classPrivateFieldGet(this, _SessionRun_stopping, "f").signal);
+              __classPrivateFieldSet(this, _SessionRun_reconnectDelayMs, Math.min(__classPrivateFieldGet(this, _SessionRun_reconnectDelayMs, "f") * 2, STREAM_BACKOFF_CAP_MS), "f");
+            }
+          } finally {
+            __classPrivateFieldGet(this, _SessionRun_countdown, "f").countFrom(void 0);
+            await __classPrivateFieldGet(this, _SessionRun_running, "f").waitForAll().finally(() => __classPrivateFieldGet(this, _SessionRun_threadSignals, "f").abortIf(() => true));
+          }
+        }
+      }
+      _SessionRun_options = /* @__PURE__ */ new WeakMap(), _SessionRun_log = /* @__PURE__ */ new WeakMap(), _SessionRun_tools = /* @__PURE__ */ new WeakMap(), _SessionRun_running = /* @__PURE__ */ new WeakMap(), _SessionRun_countdown = /* @__PURE__ */ new WeakMap(), _SessionRun_threadSignals = /* @__PURE__ */ new WeakMap(), _SessionRun_stopping = /* @__PURE__ */ new WeakMap(), _SessionRun_view = /* @__PURE__ */ new WeakMap(), _SessionRun_connected = /* @__PURE__ */ new WeakMap(), _SessionRun_reconnectDelayMs = /* @__PURE__ */ new WeakMap(), _SessionRun_readAttempts = /* @__PURE__ */ new WeakMap(), _SessionRun_handled = /* @__PURE__ */ new WeakMap(), _SessionRun_held = /* @__PURE__ */ new WeakMap(), _SessionRun_otelContext = /* @__PURE__ */ new WeakMap(), _SessionRun_instances = /* @__PURE__ */ new WeakSet(), _SessionRun_readConnection = async function _SessionRun_readConnection2() {
+        var _a2, _b;
+        const { client, sessionId } = __classPrivateFieldGet(this, _SessionRun_options, "f").runner;
+        const { sessions } = client.beta;
+        const connection = new AbortController();
+        const detach = linkAbort(__classPrivateFieldGet(this, _SessionRun_stopping, "f").signal, connection);
+        const options = __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_requestOptions).call(this, connection.signal);
+        const timeoutMs = backoff((__classPrivateFieldSet(this, _SessionRun_readAttempts, (_b = __classPrivateFieldGet(this, _SessionRun_readAttempts, "f"), _a2 = _b++, _b), "f"), _a2), REQUEST_TIMEOUT_MS, REQUEST_TIMEOUT_CAP_MS);
+        const inTime = (read) => {
+          const timer = setTimeout(() => connection.abort(), timeoutMs);
+          return read.finally(() => clearTimeout(timer));
+        };
+        try {
+          const stream2 = await inTime(sessions.events.stream(sessionId, {}, options));
+          const readsBegan = performance.now();
+          const session = checkJSON(await inTime(sessions.retrieve(sessionId, {}, options)));
+          const view = __classPrivateFieldGet(this, _SessionRun_view, "f").withoutEvents();
+          let page = await inTime(sessions.events.list(sessionId, { limit: 1e3, types: HISTORY_EVENT_TYPES }, options));
+          while (page) {
+            checkJSON(page["body"]);
+            for (const ev of page.data)
+              view.apply(ev);
+            page = page.hasNextPage() ? await inTime(page.getNextPage()) : void 0;
+          }
+          __classPrivateFieldSet(this, _SessionRun_readAttempts, 0, "f");
+          if (view.ended || session.status === "terminated")
+            return __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_stop).call(this, "session terminated");
+          if (session.status !== "idle")
+            __classPrivateFieldGet(this, _SessionRun_countdown, "f").recordActivity();
+          __classPrivateFieldSet(this, _SessionRun_view, view, "f");
+          __classPrivateFieldSet(this, _SessionRun_connected, true, "f");
+          __classPrivateFieldGet(this, _SessionRun_countdown, "f").abortAtEnd(connection);
+          await __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_readStream).call(this, stream2, readsBegan, session.status === "idle");
+        } catch (e) {
+          if (isFatal4xx(e)) {
+            __classPrivateFieldGet(this, _SessionRun_log, "f").call(this, "error", "reading the session failed permanently", { error: String(e) });
+            this.refusal = e;
+            __classPrivateFieldGet(this, _SessionRun_stopping, "f").abort();
+          } else if (!__classPrivateFieldGet(this, _SessionRun_stopping, "f").signal.aborted) {
+            __classPrivateFieldGet(this, _SessionRun_log, "f").call(this, "warn", "reading the session failed, reconnecting", {
+              error: String(e),
+              backoff_ms: __classPrivateFieldGet(this, _SessionRun_reconnectDelayMs, "f")
+            });
+          }
+        } finally {
+          __classPrivateFieldSet(this, _SessionRun_connected, false, "f");
+          detach();
+          connection.abort();
+        }
+      }, _SessionRun_readStream = async function _SessionRun_readStream2(stream2, readsBegan, idleWhenRead) {
+        __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_actOnView).call(this);
+        if (__classPrivateFieldGet(this, _SessionRun_countdown, "f").endedBy(readsBegan)) {
+          const fields = { max_idle_ms: __classPrivateFieldGet(this, _SessionRun_options, "f").runner.maxIdleMs };
+          return __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_stop).call(this, "session idle after its turn ended; stopping", fields);
+        }
+        if (idleWhenRead)
+          __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_reportIdle).call(this);
+        for await (const ev of stream2) {
+          __classPrivateFieldSet(this, _SessionRun_reconnectDelayMs, STREAM_BACKOFF_START_MS, "f");
+          __classPrivateFieldGet(this, _SessionRun_view, "f").apply(ev);
+          if (__classPrivateFieldGet(this, _SessionRun_view, "f").ended)
+            return __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_stop).call(this, "session terminated");
+          __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_actOnView).call(this);
+          if (ev.type === "session.status_idle")
+            __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_reportIdle).call(this);
+        }
+      }, _SessionRun_reportIdle = function _SessionRun_reportIdle2() {
+        if (__classPrivateFieldGet(this, _SessionRun_running, "f").size === 0)
+          __classPrivateFieldGet(this, _SessionRun_options, "f").runner._worker?.onIdle();
+      }, _SessionRun_stop = function _SessionRun_stop2(reason, fields) {
+        __classPrivateFieldGet(this, _SessionRun_log, "f").call(this, "info", reason, fields);
+        __classPrivateFieldGet(this, _SessionRun_stopping, "f").abort();
+      }, _SessionRun_actOnView = function _SessionRun_actOnView2() {
+        if (__classPrivateFieldGet(this, _SessionRun_stopping, "f").signal.aborted)
+          return;
+        for (const { id, name } of __classPrivateFieldGet(this, _SessionRun_view, "f").unconfirmedCalls()) {
+          if (__classPrivateFieldGet(this, _SessionRun_held, "f").has(id))
+            continue;
+          __classPrivateFieldGet(this, _SessionRun_held, "f").add(id);
+          __classPrivateFieldGet(this, _SessionRun_log, "f").call(this, "info", "tool call awaiting confirmation; holding", { tool: name, tool_use_id: id });
+        }
+        for (const { event, confirmation } of __classPrivateFieldGet(this, _SessionRun_view, "f").allowedOrDeniedCalls()) {
+          if (__classPrivateFieldGet(this, _SessionRun_handled, "f").has(event.id))
+            continue;
+          const tool = __classPrivateFieldGet(this, _SessionRun_tools, "f").get(event.name);
+          if (confirmation === "deny" || !tool) {
+            __classPrivateFieldGet(this, _SessionRun_log, "f").call(this, "info", "not executing tool", { tool: event.name, tool_use_id: event.id, confirmation });
+            __classPrivateFieldGet(this, _SessionRun_handled, "f").add(event.id);
+            __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_yield).call(this, event, confirmation, void 0);
+          } else if (__classPrivateFieldGet(this, _SessionRun_connected, "f") && !__classPrivateFieldGet(this, _SessionRun_view, "f").isBehindUnansweredCall(event, __classPrivateFieldGet(this, _SessionRun_tools, "f"))) {
+            __classPrivateFieldGet(this, _SessionRun_running, "f").tryStart(event, (signal) => __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_runCall).call(this, event, tool, confirmation, signal));
+          }
+        }
+        __classPrivateFieldGet(this, _SessionRun_running, "f").abortToolsIf((callId) => __classPrivateFieldGet(this, _SessionRun_view, "f").isResolved(callId));
+        __classPrivateFieldGet(this, _SessionRun_threadSignals, "f").abortIf((thread) => __classPrivateFieldGet(this, _SessionRun_view, "f").hasTerminated(thread) && !__classPrivateFieldGet(this, _SessionRun_running, "f").has(thread));
+        __classPrivateFieldGet(this, _SessionRun_countdown, "f").countFrom(__classPrivateFieldGet(this, _SessionRun_running, "f").size === 0 ? __classPrivateFieldGet(this, _SessionRun_view, "f").idleSince : void 0);
+      }, _SessionRun_runCall = async function _SessionRun_runCall2(call, tool, confirmation, signal) {
+        await sleep(0);
+        if (__classPrivateFieldGet(this, _SessionRun_stopping, "f").signal.aborted || signal.aborted)
+          return;
+        if (__classPrivateFieldGet(this, _SessionRun_handled, "f").has(call.id) || !__classPrivateFieldGet(this, _SessionRun_view, "f").isWaitingOn(call.id))
+          return;
+        __classPrivateFieldGet(this, _SessionRun_handled, "f").add(call.id);
+        const conversationId = __classPrivateFieldGet(this, _SessionRun_options, "f").requestOptions?.openTelemetry?.conversationId ?? threadOf(call) ?? __classPrivateFieldGet(this, _SessionRun_view, "f").primaryThreadId;
+        const result = await __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_execute).call(this, call, tool, conversationId, signal);
+        if (__classPrivateFieldGet(this, _SessionRun_view, "f").hasTerminated(threadOf(call))) {
+          __classPrivateFieldGet(this, _SessionRun_log, "f").call(this, "info", "thread terminated; not posting the result", { tool_use_id: call.id });
+          __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_yield).call(this, call, confirmation, { result, posted: false });
+        } else {
+          __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_yield).call(this, call, confirmation, await __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_post).call(this, call, result, conversationId));
+        }
+        __classPrivateFieldGet(this, _SessionRun_countdown, "f").recordActivity();
+      }, _SessionRun_execute = async function _SessionRun_execute2(call, tool, conversationId, signal) {
+        const { runner } = __classPrivateFieldGet(this, _SessionRun_options, "f");
+        __classPrivateFieldGet(this, _SessionRun_log, "f").call(this, "info", "executing tool", { tool: call.name, tool_use_id: call.id });
+        const spanOptions = {
+          signal,
+          conversationId,
+          sessionID: runner.sessionId,
+          parentContext: __classPrivateFieldGet(this, _SessionRun_otelContext, "f")
+        };
+        const { sent, isError } = await withToolUseSpan(runner.client, tool, call, spanOptions, async () => {
+          const { content, sent: sent2, isError: isError2 } = toSendable(call, await __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_callTool).call(this, tool, call, signal));
+          const recorded = !runner.client._tracer ? sent2 : sent2.map((block, i) => {
+            const original = typeof content === "string" ? void 0 : content[i];
+            return original && original.type !== "text" && block.type === "text" ? original : block;
+          });
+          return { sent: sent2, content: recorded, isError: isError2 };
+        });
+        return buildResultEvent(call, sent, isError);
+      }, _SessionRun_callTool = async function _SessionRun_callTool2(tool, call, signal) {
+        const toolCtrl = new AbortController();
+        const waiting = new AbortController();
+        const unlink = [
+          linkAbort(signal, toolCtrl),
+          linkAbort(__classPrivateFieldGet(this, _SessionRun_stopping, "f").signal, waiting, STOPPED_TOOL_TIMEOUT_MS)
+        ];
+        let timedOut = false;
+        const timer = setTimeout(() => {
+          timedOut = !signal.aborted;
+          toolCtrl.abort();
+        }, TOOL_TIMEOUT_MS);
+        const { sessionId, _worker: worker } = __classPrivateFieldGet(this, _SessionRun_options, "f").runner;
+        const thread = threadOf(call);
+        try {
+          const runContext = {
+            toolUse: call,
+            toolUseBlock: call,
+            signal: toolCtrl.signal,
+            _sessionThread: { key: `${sessionId}/${thread ?? ""}`, signal: __classPrivateFieldGet(this, _SessionRun_threadSignals, "f").of(thread) }
+          };
+          const outcome = await Promise.race([
+            runRunnableTool(tool, { ...call.input }, runContext),
+            sleep(TOOL_TIMEOUT_MS + TOOL_RETURN_TIMEOUT_MS, waiting.signal).then(() => void 0)
+          ]);
+          if (!timedOut && outcome && !(outcome.isError && toolCtrl.signal.aborted))
+            return outcome;
+          await worker?.onCallStopped();
+          if (timedOut)
+            return { content: `tool '${call.name}' timed out`, isError: true };
+          const content = `tool '${call.name}' was stopped, and may have already done some or all of its work`;
+          return { content, isError: true };
+        } finally {
+          clearTimeout(timer);
+          waiting.abort();
+          unlink.forEach((cleanup) => cleanup());
+        }
+      }, _SessionRun_post = function _SessionRun_post2(call, result, conversationId) {
+        const { runner } = __classPrivateFieldGet(this, _SessionRun_options, "f");
+        const abandoned = new AbortController();
+        const unlink = [
+          linkAbort(runner.signal, abandoned, DRAIN_TIMEOUT_MS),
+          linkAbort(runner._worker?.leaseLost, abandoned)
+        ];
+        const poster = new ResultPoster({
+          call,
+          send: (event, signal) => {
+            const options = { ...__classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_requestOptions).call(this, signal), openTelemetry: { conversationId } };
+            return runner.client.beta.sessions.events.send(runner.sessionId, { events: [event] }, options);
+          },
+          retryWindowMs: () => runner._worker?.sendRetryWindowMs() ?? SEND_RETRY_WINDOW_MS,
+          stopping: __classPrivateFieldGet(this, _SessionRun_stopping, "f").signal,
+          abandoned: abandoned.signal,
+          log: __classPrivateFieldGet(this, _SessionRun_log, "f")
+        });
+        return poster.post(result).finally(() => unlink.forEach((cleanup) => cleanup()));
+      }, _SessionRun_yield = function _SessionRun_yield2(event, confirmation, sent) {
+        __classPrivateFieldGet(this, _SessionRun_options, "f").results.push({
+          event,
+          toolUseId: event.id,
+          name: event.name,
+          isError: sent?.result.is_error === true,
+          posted: false,
+          confirmation,
+          ...sent
+        });
+      }, _SessionRun_requestOptions = function _SessionRun_requestOptions2(signal) {
+        const { requestOptions } = __classPrivateFieldGet(this, _SessionRun_options, "f");
+        return {
+          ...requestOptions,
+          headers: buildHeaders([helperHeader("session-tool-runner"), requestOptions?.headers]),
+          signal
+        };
+      };
+      return SessionRun2;
+    })();
+    SessionView = /* @__PURE__ */ (() => {
+      class SessionView2 {
+        constructor(seenBefore = /* @__PURE__ */ new Map()) {
+          _SessionView_instances.add(this);
+          this.ended = false;
+          _SessionView_terminated.set(this, /* @__PURE__ */ new Map());
+          _SessionView_seenBefore.set(this, void 0);
+          _SessionView_seenAt.set(this, /* @__PURE__ */ new Map());
+          _SessionView_calls.set(this, /* @__PURE__ */ new Map());
+          __classPrivateFieldSet(this, _SessionView_seenBefore, seenBefore, "f");
+        }
+        withoutEvents() {
+          return new SessionView2(__classPrivateFieldGet(this, _SessionView_seenAt, "f"));
+        }
+        isWaitingOn(callId) {
+          return __classPrivateFieldGet(this, _SessionView_calls, "f").get(callId)?.isWaitedOn() === true;
+        }
+        /** Whether the session no longer accepts a result for a call that was read. */
+        isResolved(callId) {
+          const call = __classPrivateFieldGet(this, _SessionView_calls, "f").get(callId);
+          return !call || !!call.threadStopReason && call.threadStopReason !== "retries_exhausted";
+        }
+        /** Late input can make a terminated thread run again. */
+        hasTerminated(thread) {
+          return __classPrivateFieldGet(this, _SessionView_terminated, "f").get(thread) ?? false;
+        }
+        isBehindUnansweredCall(event, tools) {
+          const thread = threadOf(event);
+          if (thread && !__classPrivateFieldGet(this, _SessionView_terminated, "f").has(thread))
+            return false;
+          const call = __classPrivateFieldGet(this, _SessionView_calls, "f").get(event.id);
+          for (const earlier of __classPrivateFieldGet(this, _SessionView_calls, "f").values()) {
+            if (earlier === call)
+              break;
+            if (earlier.isUnanswered(thread, tools) && earlier.listedAt >= call.listedAt)
+              return true;
+          }
+          return false;
+        }
+        /** Oldest first. */
+        *allowedOrDeniedCalls() {
+          for (const call of __classPrivateFieldGet(this, _SessionView_calls, "f").values()) {
+            const { event, confirmation } = call;
+            if (!event || this.hasTerminated(threadOf(event)))
+              continue;
+            if (call.isDenied()) {
+              yield { event, confirmation: "deny" };
+            } else if (call.isWaitedOn() && !call.isUnconfirmed()) {
+              yield { event, confirmation };
+            }
+          }
+        }
+        *unconfirmedCalls() {
+          for (const call of __classPrivateFieldGet(this, _SessionView_calls, "f").values()) {
+            if (call.event && call.isWaitedOn() && call.isUnconfirmed())
+              yield call.event;
+          }
+        }
+        apply(ev) {
+          if (ev.type === "event_start" || ev.type === "event_delta" || __classPrivateFieldGet(this, _SessionView_seenAt, "f").has(ev.id))
+            return;
+          const seenAt = __classPrivateFieldGet(this, _SessionView_seenBefore, "f").get(ev.id) ?? performance.now();
+          __classPrivateFieldGet(this, _SessionView_seenAt, "f").set(ev.id, seenAt);
+          switch (ev.type) {
+            case "agent.tool_use":
+            case "agent.custom_tool_use":
+              return __classPrivateFieldGet(this, _SessionView_instances, "m", _SessionView_applyCall).call(this, ev);
+            case "user.tool_result":
+            case "agent.tool_result":
+              return __classPrivateFieldGet(this, _SessionView_instances, "m", _SessionView_applyResult).call(this, ev.tool_use_id);
+            case "user.custom_tool_result":
+              return __classPrivateFieldGet(this, _SessionView_instances, "m", _SessionView_applyResult).call(this, ev.custom_tool_use_id);
+            case "user.tool_confirmation":
+              for (const call of __classPrivateFieldGet(this, _SessionView_instances, "m", _SessionView_callsAmong).call(this, [ev.tool_use_id])) {
+                call.confirmation ?? (call.confirmation = ev.result === "allow" ? "allow" : "deny");
+              }
+              return;
+            case "session.status_terminated":
+            case "session.deleted":
+              this.ended = true;
+              return;
+            case "session.status_idle":
+              return __classPrivateFieldGet(this, _SessionView_instances, "m", _SessionView_applySessionIdle).call(this, ev, seenAt);
+            case "session.thread_status_running":
+            case "session.thread_status_rescheduled":
+              return __classPrivateFieldGet(this, _SessionView_instances, "m", _SessionView_applyThreadStatus).call(this, ev.session_thread_id, false);
+            case "session.thread_status_idle":
+            case "session.thread_status_terminated":
+              __classPrivateFieldGet(this, _SessionView_instances, "m", _SessionView_applyThreadStatus).call(this, ev.session_thread_id, ev.type === "session.thread_status_terminated");
+              return __classPrivateFieldGet(this, _SessionView_instances, "m", _SessionView_applyThreadIdleOrTerminated).call(this, ev, seenAt);
+            default:
+              if (ev.type.startsWith("session.status_"))
+                this.idleSince = void 0;
+          }
+        }
+      }
+      _SessionView_terminated = /* @__PURE__ */ new WeakMap(), _SessionView_seenBefore = /* @__PURE__ */ new WeakMap(), _SessionView_seenAt = /* @__PURE__ */ new WeakMap(), _SessionView_calls = /* @__PURE__ */ new WeakMap(), _SessionView_instances = /* @__PURE__ */ new WeakSet(), _SessionView_applyCall = function _SessionView_applyCall2(ev) {
+        const call = __classPrivateFieldGet(this, _SessionView_calls, "f").get(ev.id) ?? new TrackedCall();
+        __classPrivateFieldGet(this, _SessionView_calls, "f").delete(ev.id);
+        __classPrivateFieldGet(this, _SessionView_calls, "f").set(ev.id, call);
+        call.event = ev;
+        if (threadOf(ev) || evaluatedPermission(ev))
+          call.sessionWaits = true;
+      }, _SessionView_applyResult = function _SessionView_applyResult2(callId) {
+        if (!__classPrivateFieldGet(this, _SessionView_calls, "f").get(callId)?.isDenied())
+          __classPrivateFieldGet(this, _SessionView_calls, "f").delete(callId);
+      }, _SessionView_applySessionIdle = function _SessionView_applySessionIdle2(ev, seenAt) {
+        if (ev.stop_reason.type === "requires_action") {
+          this.idleSince = void 0;
+          __classPrivateFieldGet(this, _SessionView_instances, "m", _SessionView_applyListed).call(this, ev.stop_reason.event_ids);
+          return;
+        }
+        this.idleSince = seenAt;
+        for (const call of __classPrivateFieldGet(this, _SessionView_calls, "f").values()) {
+          call.sessionWaits = ev.stop_reason.type === "retries_exhausted" && call.sessionWaits === true;
+        }
+      }, _SessionView_applyThreadStatus = function _SessionView_applyThreadStatus2(thread, terminated) {
+        this.primaryThreadId ?? (this.primaryThreadId = thread);
+        __classPrivateFieldGet(this, _SessionView_terminated, "f").set(thread, terminated);
+      }, _SessionView_applyThreadIdleOrTerminated = function _SessionView_applyThreadIdleOrTerminated2(ev, seenAt) {
+        if (this.idleSince !== void 0)
+          this.idleSince = Math.max(this.idleSince, seenAt);
+        const stopReason = ev.type === "session.thread_status_idle" ? ev.stop_reason.type : ev.type;
+        for (const call of __classPrivateFieldGet(this, _SessionView_calls, "f").values()) {
+          if (call.event?.session_thread_id === ev.session_thread_id)
+            call.threadStopReason = stopReason;
+        }
+        if (ev.type === "session.thread_status_idle" && ev.stop_reason.type === "requires_action") {
+          for (const call of __classPrivateFieldGet(this, _SessionView_instances, "m", _SessionView_applyListed).call(this, ev.stop_reason.event_ids))
+            call.threadStopReason = void 0;
+        }
+      }, _SessionView_applyListed = function _SessionView_applyListed2(ids) {
+        const calls = [...__classPrivateFieldGet(this, _SessionView_instances, "m", _SessionView_callsAmong).call(this, ids)];
+        for (const call of calls) {
+          call.sessionWaits = true;
+          call.listedAt = __classPrivateFieldGet(this, _SessionView_seenAt, "f").size;
+        }
+        return calls;
+      }, _SessionView_callsAmong = function* _SessionView_callsAmong2(ids) {
+        for (const id of ids) {
+          let call = __classPrivateFieldGet(this, _SessionView_calls, "f").get(id);
+          if (!call && !__classPrivateFieldGet(this, _SessionView_seenAt, "f").has(id))
+            __classPrivateFieldGet(this, _SessionView_calls, "f").set(id, call = new TrackedCall());
+          if (call)
+            yield call;
+        }
+      };
+      return SessionView2;
+    })();
+    TrackedCall = class {
+      constructor() {
+        this.listedAt = 0;
+      }
+      isWaitedOn() {
+        return this.sessionWaits === true && !this.threadStopReason;
+      }
+      isDenied() {
+        return !!this.event && (evaluatedPermission(this.event) === "deny" || this.confirmation === "deny");
+      }
+      isUnconfirmed() {
+        const permission = (this.event && evaluatedPermission(this.event)) ?? "allow";
+        return !this.confirmation && permission !== "allow" && permission !== "deny";
+      }
+      /** The session can hold back the result of any other call until the later calls have theirs. */
+      isUnanswered(thread, tools) {
+        if (!this.event || threadOf(this.event) !== thread || !tools.has(this.event.name))
+          return false;
+        return !this.isDenied() && (this.sessionWaits === void 0 || this.isWaitedOn() && this.isUnconfirmed());
+      }
+    };
+    RunningCalls = /* @__PURE__ */ (() => {
+      class RunningCalls2 {
+        constructor(limit2, abortAll, hooks) {
+          _RunningCalls_limit.set(this, void 0);
+          _RunningCalls_hooks.set(this, void 0);
+          _RunningCalls_byThread.set(this, /* @__PURE__ */ new Map());
+          __classPrivateFieldSet(this, _RunningCalls_limit, limit2, "f");
+          __classPrivateFieldSet(this, _RunningCalls_hooks, hooks, "f");
+          abortAll.addEventListener("abort", () => this.abortToolsIf(() => true), { once: true });
+        }
+        get size() {
+          return __classPrivateFieldGet(this, _RunningCalls_byThread, "f").size;
+        }
+        has(thread) {
+          return __classPrivateFieldGet(this, _RunningCalls_byThread, "f").has(thread);
+        }
+        tryStart(call, run) {
+          const thread = threadOf(call);
+          if (this.size >= __classPrivateFieldGet(this, _RunningCalls_limit, "f") || this.has(thread))
+            return;
+          const controller = new AbortController();
+          const finished = run(controller.signal).then(() => {
+            __classPrivateFieldGet(this, _RunningCalls_byThread, "f").delete(thread);
+            __classPrivateFieldGet(this, _RunningCalls_hooks, "f").afterEach();
+          });
+          finished.catch(__classPrivateFieldGet(this, _RunningCalls_hooks, "f").onCrash);
+          __classPrivateFieldGet(this, _RunningCalls_byThread, "f").set(thread, { callId: call.id, controller, finished });
+        }
+        abortToolsIf(condition) {
+          for (const { callId, controller } of __classPrivateFieldGet(this, _RunningCalls_byThread, "f").values()) {
+            if (condition(callId))
+              controller.abort();
+          }
+        }
+        /** Rejects with the error of a call that crashed, once no call is running. */
+        async waitForAll() {
+          const running = [...__classPrivateFieldGet(this, _RunningCalls_byThread, "f").values()].map(({ finished }) => finished);
+          await Promise.allSettled(running);
+          await Promise.all(running);
+        }
+      }
+      _RunningCalls_limit = /* @__PURE__ */ new WeakMap(), _RunningCalls_hooks = /* @__PURE__ */ new WeakMap(), _RunningCalls_byThread = /* @__PURE__ */ new WeakMap();
+      return RunningCalls2;
+    })();
+    ThreadSignals = /* @__PURE__ */ (() => {
+      class ThreadSignals2 {
+        constructor() {
+          _ThreadSignals_byThread.set(this, /* @__PURE__ */ new Map());
+        }
+        of(thread) {
+          let controller = __classPrivateFieldGet(this, _ThreadSignals_byThread, "f").get(thread);
+          if (!controller)
+            __classPrivateFieldGet(this, _ThreadSignals_byThread, "f").set(thread, controller = new AbortController());
+          return controller.signal;
+        }
+        abortIf(condition) {
+          for (const [thread, controller] of __classPrivateFieldGet(this, _ThreadSignals_byThread, "f")) {
+            if (!condition(thread))
+              continue;
+            controller.abort();
+            __classPrivateFieldGet(this, _ThreadSignals_byThread, "f").delete(thread);
+          }
+        }
+      }
+      _ThreadSignals_byThread = /* @__PURE__ */ new WeakMap();
+      return ThreadSignals2;
+    })();
+    IdleCountdown = /* @__PURE__ */ (() => {
+      class IdleCountdown2 {
+        constructor(maxIdleMs) {
+          _IdleCountdown_maxIdleMs.set(this, void 0);
+          _IdleCountdown_activeAt.set(this, performance.now());
+          _IdleCountdown_endsAt.set(this, Infinity);
+          _IdleCountdown_timer.set(this, void 0);
+          _IdleCountdown_connection.set(this, void 0);
+          __classPrivateFieldSet(this, _IdleCountdown_maxIdleMs, maxIdleMs > 0 ? maxIdleMs : Infinity, "f");
+        }
+        abortAtEnd(connection) {
+          __classPrivateFieldSet(this, _IdleCountdown_connection, connection, "f");
+        }
+        recordActivity() {
+          __classPrivateFieldSet(this, _IdleCountdown_activeAt, performance.now(), "f");
+        }
+        countFrom(idleSince) {
+          clearTimeout(__classPrivateFieldGet(this, _IdleCountdown_timer, "f"));
+          __classPrivateFieldSet(this, _IdleCountdown_endsAt, Math.max(idleSince ?? Infinity, __classPrivateFieldGet(this, _IdleCountdown_activeAt, "f")) + __classPrivateFieldGet(this, _IdleCountdown_maxIdleMs, "f"), "f");
+          if (__classPrivateFieldGet(this, _IdleCountdown_endsAt, "f") === Infinity)
+            return;
+          __classPrivateFieldSet(this, _IdleCountdown_timer, setTimeout(() => __classPrivateFieldGet(this, _IdleCountdown_connection, "f")?.abort(), Math.max(0, __classPrivateFieldGet(this, _IdleCountdown_endsAt, "f") - performance.now())), "f");
+        }
+        endedBy(time) {
+          return __classPrivateFieldGet(this, _IdleCountdown_endsAt, "f") <= time;
+        }
+      }
+      _IdleCountdown_maxIdleMs = /* @__PURE__ */ new WeakMap(), _IdleCountdown_activeAt = /* @__PURE__ */ new WeakMap(), _IdleCountdown_endsAt = /* @__PURE__ */ new WeakMap(), _IdleCountdown_timer = /* @__PURE__ */ new WeakMap(), _IdleCountdown_connection = /* @__PURE__ */ new WeakMap();
+      return IdleCountdown2;
+    })();
+    ResultPoster = /* @__PURE__ */ (() => {
+      class ResultPoster2 {
+        constructor(options) {
+          _ResultPoster_instances.add(this);
+          _ResultPoster_options.set(this, void 0);
+          _ResultPoster_beganAt.set(this, performance.now());
+          _ResultPoster_attempts.set(this, 0);
+          __classPrivateFieldSet(this, _ResultPoster_options, options, "f");
+        }
+        async post(result) {
+          const { call, log } = __classPrivateFieldGet(this, _ResultPoster_options, "f");
+          const failure = await __classPrivateFieldGet(this, _ResultPoster_instances, "m", _ResultPoster_send).call(this, result);
+          if (!failure)
+            return { result, posted: true };
+          if (failure instanceof APIError && (failure.status === 400 || failure.status === 413)) {
+            const text = `The API refused the result of tool '${call.name}': ${failure.message}`;
+            const errorResult = buildResultEvent(call, [{ type: "text", text }], true);
+            if (!await __classPrivateFieldGet(this, _ResultPoster_instances, "m", _ResultPoster_send).call(this, errorResult))
+              return { result: errorResult, posted: true };
+          }
+          log("error", "failed to send tool result", { tool_use_id: call.id });
+          return { result, posted: false };
+        }
+      }
+      _ResultPoster_options = /* @__PURE__ */ new WeakMap(), _ResultPoster_beganAt = /* @__PURE__ */ new WeakMap(), _ResultPoster_attempts = /* @__PURE__ */ new WeakMap(), _ResultPoster_instances = /* @__PURE__ */ new WeakSet(), _ResultPoster_send = async function _ResultPoster_send2(result) {
+        var _a2, _b;
+        const { call, send, abandoned, log } = __classPrivateFieldGet(this, _ResultPoster_options, "f");
+        while (true) {
+          const attempt = (__classPrivateFieldSet(this, _ResultPoster_attempts, (_b = __classPrivateFieldGet(this, _ResultPoster_attempts, "f"), _a2 = _b++, _b), "f"), _a2);
+          try {
+            const timeoutMs = backoff(attempt, REQUEST_TIMEOUT_MS, REQUEST_TIMEOUT_CAP_MS);
+            checkJSON(await withDeadline(timeoutMs, (signal) => send(result, signal), abandoned));
+            return void 0;
+          } catch (e) {
+            log("warn", "tool result send failed", { tool_use_id: call.id, error: String(e) });
+            if (isFatal4xx(e) || !await __classPrivateFieldGet(this, _ResultPoster_instances, "m", _ResultPoster_waitToRetry).call(this, attempt))
+              return castToError(e);
+          }
+        }
+      }, _ResultPoster_waitToRetry = async function _ResultPoster_waitToRetry2(attempt) {
+        const { retryWindowMs, stopping, abandoned } = __classPrivateFieldGet(this, _ResultPoster_options, "f");
+        const backoffMs = backoff(attempt, SEND_BACKOFF_START_MS, SEND_BACKOFF_CAP_MS);
+        const delayMs = jitter(backoffMs / 2, backoffMs);
+        const retryAt = performance.now() + delayMs;
+        await sleep(delayMs, stopping);
+        if (!stopping.aborted)
+          return true;
+        const windowEnd = __classPrivateFieldGet(this, _ResultPoster_beganAt, "f") + retryWindowMs();
+        if (performance.now() >= windowEnd)
+          return false;
+        await sleep(Math.max(0, Math.min(retryAt, windowEnd) - performance.now()), abandoned);
+        return !abandoned.aborted;
+      };
+      return ResultPoster2;
+    })();
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/lib/internal/environments/lease.mjs
+var _Lease_instances, _Lease_client, _Lease_work, _Lease_requestOptions, _Lease_logger, _Lease_lost, _Lease_heartbeats, _Lease_expiry, _Lease_shutdown, _Lease_lastHeartbeat, _Lease_ttlMs, _Lease_heartbeatDueAt, _Lease_expiresAt, _Lease_heartbeatUntilEnd, _Lease_extendWhenDue, _Lease_stopIfHeld, _Lease_extend, _Lease_sendHeartbeat, _Lease_recordResponse, NO_HEARTBEAT, HEARTBEAT_INTERVAL_MS, HEARTBEAT_BACKOFF_START_MS, CLAIM_TIMEOUT_MS, LAST_HEARTBEAT_TIMEOUT_MS, Lease;
+var init_lease = __esm({
+  "node_modules/@anthropic-ai/sdk/lib/internal/environments/lease.mjs"() {
+    init_tslib();
+    init_error();
+    init_abort();
+    init_backoff();
+    init_log();
+    init_sleep();
+    init_work();
+    init_check_json();
+    init_stop();
+    NO_HEARTBEAT = "NO_HEARTBEAT";
+    HEARTBEAT_INTERVAL_MS = 3e4;
+    HEARTBEAT_BACKOFF_START_MS = 1e3;
+    CLAIM_TIMEOUT_MS = 3e5;
+    LAST_HEARTBEAT_TIMEOUT_MS = 5e3;
+    Lease = /* @__PURE__ */ (() => {
+      class Lease2 {
+        constructor(client, work, requestOptions) {
+          _Lease_instances.add(this);
+          _Lease_client.set(this, void 0);
+          _Lease_work.set(this, void 0);
+          _Lease_requestOptions.set(this, void 0);
+          _Lease_logger.set(this, void 0);
+          _Lease_lost.set(this, new AbortController());
+          this.lost = __classPrivateFieldGet(this, _Lease_lost, "f").signal;
+          _Lease_heartbeats.set(this, new AbortController());
+          _Lease_expiry.set(this, void 0);
+          _Lease_shutdown.set(this, false);
+          _Lease_lastHeartbeat.set(this, NO_HEARTBEAT);
+          _Lease_ttlMs.set(this, CLAIM_TIMEOUT_MS);
+          _Lease_heartbeatDueAt.set(this, performance.now());
+          _Lease_expiresAt.set(this, __classPrivateFieldGet(this, _Lease_heartbeatDueAt, "f") + __classPrivateFieldGet(this, _Lease_ttlMs, "f"));
+          __classPrivateFieldSet(this, _Lease_client, client, "f");
+          __classPrivateFieldSet(this, _Lease_work, work, "f");
+          __classPrivateFieldSet(this, _Lease_requestOptions, requestOptions, "f");
+          __classPrivateFieldSet(this, _Lease_logger, loggerFor(client), "f");
+        }
+        get ttlMs() {
+          return __classPrivateFieldGet(this, _Lease_ttlMs, "f");
+        }
+        /** The signal that `serve` gets is aborted when the lease ends or `signal` is aborted. */
+        async holdDuring(serve, signal) {
+          const serving = new AbortController();
+          const endGrace = linkAbort(serving.signal, __classPrivateFieldGet(this, _Lease_heartbeats, "f"), LAST_HEARTBEAT_TIMEOUT_MS);
+          const detach = linkAbort(signal, serving);
+          let failure;
+          try {
+            await __classPrivateFieldGet(this, _Lease_instances, "m", _Lease_extendWhenDue).call(this, serving.signal);
+            if (__classPrivateFieldGet(this, _Lease_shutdown, "f") || this.lost.aborted || serving.signal.aborted)
+              return;
+            const running = [__classPrivateFieldGet(this, _Lease_instances, "m", _Lease_heartbeatUntilEnd).call(this, serving.signal), serve(serving.signal)].map((promise) => promise.finally(() => serving.abort()));
+            failure = (await Promise.allSettled(running)).find((result) => result.status === "rejected");
+          } finally {
+            detach();
+            endGrace();
+            clearTimeout(__classPrivateFieldGet(this, _Lease_expiry, "f"));
+            await __classPrivateFieldGet(this, _Lease_instances, "m", _Lease_stopIfHeld).call(this);
+          }
+          if (failure && this.lost.aborted) {
+            const fields = { work_id: __classPrivateFieldGet(this, _Lease_work, "f").id, error: String(failure.reason) };
+            __classPrivateFieldGet(this, _Lease_logger, "f").error("work item failed after its lease was lost", fields);
+          } else if (failure) {
+            throw failure.reason;
+          }
+        }
+      }
+      _Lease_client = /* @__PURE__ */ new WeakMap(), _Lease_work = /* @__PURE__ */ new WeakMap(), _Lease_requestOptions = /* @__PURE__ */ new WeakMap(), _Lease_logger = /* @__PURE__ */ new WeakMap(), _Lease_lost = /* @__PURE__ */ new WeakMap(), _Lease_heartbeats = /* @__PURE__ */ new WeakMap(), _Lease_expiry = /* @__PURE__ */ new WeakMap(), _Lease_shutdown = /* @__PURE__ */ new WeakMap(), _Lease_lastHeartbeat = /* @__PURE__ */ new WeakMap(), _Lease_ttlMs = /* @__PURE__ */ new WeakMap(), _Lease_heartbeatDueAt = /* @__PURE__ */ new WeakMap(), _Lease_expiresAt = /* @__PURE__ */ new WeakMap(), _Lease_instances = /* @__PURE__ */ new WeakSet(), _Lease_heartbeatUntilEnd = async function _Lease_heartbeatUntilEnd2(signal) {
+        while (!__classPrivateFieldGet(this, _Lease_shutdown, "f") && !this.lost.aborted && !signal.aborted)
+          await __classPrivateFieldGet(this, _Lease_instances, "m", _Lease_extendWhenDue).call(this, signal);
+        const ttlLeft = Math.max(0, __classPrivateFieldGet(this, _Lease_expiresAt, "f") - performance.now());
+        if (!__classPrivateFieldGet(this, _Lease_shutdown, "f"))
+          __classPrivateFieldSet(this, _Lease_expiry, setTimeout(() => __classPrivateFieldGet(this, _Lease_lost, "f").abort(), ttlLeft), "f");
+      }, _Lease_extendWhenDue = async function _Lease_extendWhenDue2(signal) {
+        await sleep(Math.max(0, __classPrivateFieldGet(this, _Lease_heartbeatDueAt, "f") - performance.now()), signal);
+        if (!signal.aborted)
+          await __classPrivateFieldGet(this, _Lease_instances, "m", _Lease_extend).call(this, signal);
+      }, _Lease_stopIfHeld = async function _Lease_stopIfHeld2() {
+        if (this.lost.aborted) {
+          __classPrivateFieldGet(this, _Lease_logger, "f").info("lease lost; not stopping the work item", { work_id: __classPrivateFieldGet(this, _Lease_work, "f").id });
+          return;
+        }
+        const error = await stop(__classPrivateFieldGet(this, _Lease_client, "f"), __classPrivateFieldGet(this, _Lease_work, "f"), __classPrivateFieldGet(this, _Lease_requestOptions, "f"), { force: true });
+        if (error instanceof AuthenticationError)
+          __classPrivateFieldGet(this, _Lease_lost, "f").abort();
+      }, _Lease_extend = async function _Lease_extend2(signal) {
+        for (let attempt = 0; ; attempt++) {
+          try {
+            return await __classPrivateFieldGet(this, _Lease_instances, "m", _Lease_sendHeartbeat).call(this);
+          } catch (e) {
+            const fields = { work_id: __classPrivateFieldGet(this, _Lease_work, "f").id, error: String(e) };
+            if (e instanceof BetaHeartbeatPreconditionFailedError) {
+              __classPrivateFieldGet(this, _Lease_logger, "f").error("lease lost: heartbeat precondition failed", fields);
+              __classPrivateFieldGet(this, _Lease_lost, "f").abort();
+              return;
+            }
+            if (isFatal4xx(e)) {
+              __classPrivateFieldGet(this, _Lease_logger, "f").error("permanent heartbeat failure", fields);
+              __classPrivateFieldGet(this, _Lease_lost, "f").abort();
+              if (__classPrivateFieldGet(this, _Lease_lastHeartbeat, "f") === NO_HEARTBEAT)
+                throw e;
+              return;
+            }
+            __classPrivateFieldGet(this, _Lease_logger, "f").warn("transient heartbeat failure", fields);
+          }
+          const delayMs = backoff(attempt, HEARTBEAT_BACKOFF_START_MS, HEARTBEAT_INTERVAL_MS);
+          const retryAt = performance.now() + jitter(delayMs / 2, delayMs);
+          await sleep(Math.max(0, Math.min(retryAt, __classPrivateFieldGet(this, _Lease_expiresAt, "f")) - performance.now()), signal);
+          if (signal.aborted)
+            return;
+          if (retryAt >= __classPrivateFieldGet(this, _Lease_expiresAt, "f")) {
+            __classPrivateFieldGet(this, _Lease_logger, "f").error("lease assumed lost: no heartbeat succeeded in time", { work_id: __classPrivateFieldGet(this, _Lease_work, "f").id });
+            __classPrivateFieldGet(this, _Lease_lost, "f").abort();
+            return;
+          }
+        }
+      }, _Lease_sendHeartbeat = async function _Lease_sendHeartbeat2() {
+        const sentAt = performance.now();
+        const send = (signal) => __classPrivateFieldGet(this, _Lease_client, "f").beta.environments.work.heartbeat(__classPrivateFieldGet(this, _Lease_work, "f").id, {
+          environment_id: __classPrivateFieldGet(this, _Lease_work, "f").environment_id,
+          expected_last_heartbeat: __classPrivateFieldGet(this, _Lease_lastHeartbeat, "f")
+        }, { ...__classPrivateFieldGet(this, _Lease_requestOptions, "f"), maxRetries: 0, signal });
+        const heartbeat = await withDeadline(WORK_REQUEST_TIMEOUT_MS, send, __classPrivateFieldGet(this, _Lease_heartbeats, "f").signal);
+        __classPrivateFieldGet(this, _Lease_instances, "m", _Lease_recordResponse).call(this, checkJSON(heartbeat), sentAt);
+      }, _Lease_recordResponse = function _Lease_recordResponse2(heartbeat, sentAt) {
+        if (!heartbeat.lease_extended) {
+          __classPrivateFieldGet(this, _Lease_logger, "f").info("heartbeat signals shutdown", { work_id: __classPrivateFieldGet(this, _Lease_work, "f").id, state: heartbeat.state });
+          __classPrivateFieldSet(this, _Lease_shutdown, true, "f");
+          return;
+        }
+        __classPrivateFieldSet(this, _Lease_ttlMs, heartbeat.ttl_seconds * 1e3, "f");
+        __classPrivateFieldSet(this, _Lease_heartbeatDueAt, sentAt + Math.min(__classPrivateFieldGet(this, _Lease_ttlMs, "f") / 2, HEARTBEAT_INTERVAL_MS), "f");
+        __classPrivateFieldSet(this, _Lease_expiresAt, sentAt + __classPrivateFieldGet(this, _Lease_ttlMs, "f"), "f");
+        __classPrivateFieldSet(this, _Lease_lastHeartbeat, heartbeat.last_heartbeat, "f");
+      };
+      return Lease2;
     })();
   }
 });
@@ -8400,7 +8890,7 @@ var init_fs_util = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/tools/agent-toolset/skills.mjs
-async function setupSkills(ctx) {
+async function setupSkills(ctx, signal) {
   const { client, sessionId } = ctx;
   if (!client)
     return async () => {
@@ -8416,9 +8906,10 @@ async function setupSkills(ctx) {
   }
   const skillsRoot = path2.resolve(ctx.workdir, "skills");
   const created = [];
-  for (const skill of session.agent.skills) {
+  for (const skill of skillsWithSubagents(session.agent)) {
     try {
-      const version = await client.beta.skills.versions.retrieve(skill.version, { skill_id: skill.skill_id });
+      const params = { skill_id: skill.skill_id };
+      const version = await client.beta.skills.versions.retrieve(skill.version, params, { signal });
       let dirname2 = path2.basename(version.name.trim());
       if (dirname2 === "" || dirname2 === "." || dirname2 === "..")
         dirname2 = skill.skill_id;
@@ -8430,11 +8921,16 @@ async function setupSkills(ctx) {
         });
         continue;
       }
-      const resp = await client.beta.skills.versions.download(version.id, { skill_id: skill.skill_id });
-      await fs3.rm(dest, { recursive: true, force: true });
-      await fs3.mkdir(dest, { recursive: true, mode: DIR_CREATE_MODE });
+      if (await isAmong(dest, created)) {
+        log.warn(`an earlier skill has the name ${JSON.stringify(version.name)}; skipping`, {
+          component: "agent-tool-context",
+          skill_id: skill.skill_id
+        });
+        continue;
+      }
+      const resp = await client.beta.skills.versions.download(version.id, params, { signal });
+      await extractAndReplace(resp, dest, [ctx.workdir, ...ctx.allowedRoots ?? []]);
       created.push(dest);
-      await extractArchive(resp, dest, [ctx.workdir, ...ctx.allowedRoots ?? []]);
       log.info("downloaded skill", {
         component: "agent-tool-context",
         skill_id: skill.skill_id,
@@ -8442,6 +8938,8 @@ async function setupSkills(ctx) {
         dest
       });
     } catch (e) {
+      if (signal?.aborted)
+        break;
       log.warn("failed to download skill", {
         component: "agent-tool-context",
         skill_id: skill.skill_id,
@@ -8456,6 +8954,42 @@ async function setupSkills(ctx) {
       });
     }
   };
+}
+function skillsWithSubagents({ skills, multiagent }) {
+  const subagents = multiagent?.type === "coordinator" ? multiagent.agents : multiagent?.type === "multiagent_20261001" ? [multiagent.subagents, multiagent.workflows].flatMap((member) => member.type === "enabled" ? member.predefined_agents : []) : [];
+  const all = [...skills, ...subagents.flatMap((agent) => agent.type === "agent" ? agent.skills : [])];
+  return all.filter((skill, i) => all.findIndex(({ skill_id }) => skill_id === skill.skill_id) === i);
+}
+async function isAmong(file, others) {
+  for (const other of others) {
+    try {
+      const [a, b] = [await fs3.lstat(file, { bigint: true }), await fs3.lstat(other, { bigint: true })];
+      if (a.dev === b.dev && a.ino === b.ino)
+        return true;
+    } catch (e) {
+      if (errnoCode(e) !== "ENOENT")
+        throw e;
+    }
+  }
+  return false;
+}
+async function extractAndReplace(resp, dest, toolsNotInside) {
+  await fs3.mkdir(path2.dirname(dest), { recursive: true, mode: DIR_CREATE_MODE });
+  const work = await fs3.mkdtemp(path2.join(path2.dirname(dest), ".skill-"));
+  try {
+    const stage = path2.join(work, "stage");
+    await fs3.mkdir(stage, { mode: DIR_CREATE_MODE });
+    await extractArchive(resp, stage, toolsNotInside);
+    await fs3.rename(dest, path2.join(work, "replaced")).catch(async (e) => {
+      if (errnoCode(e) === "EXDEV")
+        await fs3.rm(dest, { recursive: true, force: true });
+      else if (errnoCode(e) !== "ENOENT")
+        throw e;
+    });
+    await fs3.rename(stage, dest);
+  } finally {
+    await fs3.rm(work, { recursive: true, force: true });
+  }
 }
 function assertSafeMemberNames(names) {
   for (const raw of names) {
@@ -8537,6 +9071,9 @@ async function runArchiveTool(cmd, args, notInside) {
       cwd: path2.dirname(file),
       env
     });
+    proc.on("error", reject);
+    if (proc.pid === void 0)
+      return;
     const output = { stdout: "", stderr: "" };
     let overLimit = false;
     for (const pipe of ["stdout", "stderr"]) {
@@ -8548,7 +9085,6 @@ async function runArchiveTool(cmd, args, notInside) {
         proc.kill();
       });
     }
-    proc.on("error", reject);
     proc.on("close", (code, signal) => {
       if (overLimit) {
         reject(new AnthropicError(`skill archive lists too many members: \`${cmd}\` printed more than ${ARCHIVE_TOOL_OUTPUT_LIMIT} characters`));
@@ -9144,9 +9680,11 @@ var init_memories = __esm({
     init_node();
     init_error();
     init_log();
+    init_abort();
     init_bytes();
     init_backoff();
     init_file_store();
+    init_check_json();
     init_sync_interval();
     init_sync_interval();
     MEMORY_FLUSH_TIMEOUT_MS = 3e4;
@@ -9206,7 +9744,7 @@ var init_memories = __esm({
           checkMemorySyncInterval(__classPrivateFieldGet(this, _SessionMemoryStores_syncIntervalMs, "f"), "syncIntervalMs");
           __classPrivateFieldSet(this, _SessionMemoryStores_syncDeletions, opts.syncDeletions ?? "enabled", "f");
           __classPrivateFieldSet(this, _SessionMemoryStores_log, loggerFor(client), "f");
-          __classPrivateFieldSet(this, _SessionMemoryStores_lastSyncAt, Date.now(), "f");
+          __classPrivateFieldSet(this, _SessionMemoryStores_lastSyncAt, performance.now(), "f");
         }
         /**
          * Every attached store's root directory.
@@ -9225,13 +9763,7 @@ var init_memories = __esm({
         get readOnlyRoots() {
           return __classPrivateFieldGet(this, _SessionMemoryStores_stores, "f").filter((s) => s.readOnly).map((s) => s.files.root().path);
         }
-        /**
-         * Download every attached store's memories to disk.
-         *
-         * `session` arrives already fetched — one snapshot shared with the skills
-         * download, so the two cannot disagree about the resources.
-         */
-        async download(session) {
+        async download(session, signal) {
           for (const resource of session.resources) {
             if (resource.type !== "memory_store")
               continue;
@@ -9246,6 +9778,7 @@ var init_memories = __esm({
                 baseline: /* @__PURE__ */ new Map(),
                 refusedShas: /* @__PURE__ */ new Map(),
                 pendingDeletes: /* @__PURE__ */ new Map(),
+                toRestore: /* @__PURE__ */ new Map(),
                 sentShas: /* @__PURE__ */ new Map()
               };
               if (!store.files.root().removedOnDispose) {
@@ -9258,7 +9791,7 @@ var init_memories = __esm({
                   throw e;
                 throw new SessionMemoryError(`cannot create the memory store's folder: ${root} (memory_store_id=${resource.memory_store_id}): ${e}; the worker host must make this mount path writable`, e);
               }
-              await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_stampAndPull).call(this, store);
+              await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_stampAndPull).call(this, store, signal);
               __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").info("downloaded memories", {
                 count: store.baseline.size,
                 memory_store_id: store.memoryStoreId,
@@ -9274,44 +9807,37 @@ var init_memories = __esm({
               throw new SessionMemoryError(`failed to download memory store memory_store_id=${resource.memory_store_id}: ${e}`, e);
             }
           }
-          __classPrivateFieldSet(this, _SessionMemoryStores_lastSyncAt, Date.now(), "f");
+          __classPrivateFieldSet(this, _SessionMemoryStores_lastSyncAt, performance.now(), "f");
         }
-        /**
-         * The session's last sync — skips the delete wait, so calling it twice
-         * would undo the protection; it throws instead.
-         */
-        async finish() {
+        async finish(signal) {
           if (__classPrivateFieldGet(this, _SessionMemoryStores_finished, "f")) {
             throw new AnthropicError("finish() was already called: it is the session's last sync and runs once");
           }
           __classPrivateFieldSet(this, _SessionMemoryStores_finished, true, "f");
-          await this.syncAll(true);
+          await this.syncAll(true, signal);
         }
         /** @internal — reconcile every store once; the tests' deterministic driver */
-        async syncAll(final) {
-          await Promise.all(__classPrivateFieldGet(this, _SessionMemoryStores_stores, "f").map((store) => __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_syncStore).call(this, store, final)));
-          __classPrivateFieldSet(this, _SessionMemoryStores_lastSyncAt, Date.now(), "f");
+        async syncAll(final, signal) {
+          await Promise.all(__classPrivateFieldGet(this, _SessionMemoryStores_stores, "f").map((store) => __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_syncStore).call(this, store, final, signal)));
+          __classPrivateFieldSet(this, _SessionMemoryStores_lastSyncAt, performance.now(), "f");
         }
-        /** Sync when `syncIntervalMs` has elapsed since the last one. Never throws. */
-        async syncIfDue() {
-          if (Date.now() - __classPrivateFieldGet(this, _SessionMemoryStores_lastSyncAt, "f") < __classPrivateFieldGet(this, _SessionMemoryStores_syncIntervalMs, "f"))
+        /** @internal — the files that are missing now get pulled again instead of deleted; never throws */
+        async restoreMissing() {
+          for (const store of __classPrivateFieldGet(this, _SessionMemoryStores_stores, "f")) {
+            const local = await store.files.ls().catch(() => /* @__PURE__ */ new Set());
+            for (const rel of [...store.baseline.keys(), ...store.sentShas.keys()]) {
+              if (!local.has(rel))
+                store.toRestore.set(rel, performance.now());
+            }
+          }
+        }
+        async syncIfDue(signal) {
+          if (performance.now() - __classPrivateFieldGet(this, _SessionMemoryStores_lastSyncAt, "f") < __classPrivateFieldGet(this, _SessionMemoryStores_syncIntervalMs, "f"))
             return;
-          await this.syncAll(false);
+          await this.syncAll(false, signal);
         }
-        /**
-         * Upload new and changed files; send no deletes and pull nothing.
-         *
-         * The push-only rescue pass for a session ending on an error or
-         * cancel — best-effort, bounded by the caller: once `signal` aborts no
-         * further upload starts, each store cut off part-way logs how many
-         * changed files it had not finished uploading, and this resolves without
-         * waiting for requests already in flight. Each store uploads up to
-         * {@link UPLOAD_CONCURRENCY} files at a time. Skips read-only stores,
-         * refused files, files the server already holds, and folders that fail
-         * the marker check. Never throws.
-         */
-        async flushWrites(signal) {
-          await Promise.all(__classPrivateFieldGet(this, _SessionMemoryStores_stores, "f").map((store) => __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_flushStore).call(this, store, signal)));
+        async flushWrites(signal, deadline = signal) {
+          await Promise.all(__classPrivateFieldGet(this, _SessionMemoryStores_stores, "f").map((store) => __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_flushStore).call(this, store, signal, deadline)));
         }
         /**
          * Remove every store directory that {@link SessionMemoryStores.download}
@@ -9360,7 +9886,12 @@ var init_memories = __esm({
         }
         return path2.join(__classPrivateFieldGet(this, _SessionMemoryStores_workdir, "f"), "memory", resource.name || resource.memory_store_id);
       }, _SessionMemoryStores_scanMarker = async function _SessionMemoryStores_scanMarker2(store) {
+        const startedAt = performance.now();
         const local = await store.files.hashtree();
+        for (const [rel, missingAt] of store.toRestore) {
+          if (missingAt < startedAt && rel in local)
+            store.toRestore.delete(rel);
+        }
         const marker = local[MARKER_PATH];
         delete local[MARKER_PATH];
         if (marker === markerSha(store.memoryStoreId)) {
@@ -9371,7 +9902,7 @@ var init_memories = __esm({
           markerOk: false,
           distrustReason: marker !== void 0 ? "the marker file does not match this store" : "the marker file is gone"
         };
-      }, _SessionMemoryStores_syncStore = async function _SessionMemoryStores_syncStore2(store, final) {
+      }, _SessionMemoryStores_syncStore = async function _SessionMemoryStores_syncStore2(store, final, signal) {
         try {
           const scan = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_scanMarker).call(this, store);
           const local = scan.files;
@@ -9383,37 +9914,30 @@ var init_memories = __esm({
               });
               return;
             }
-            await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_recover).call(this, store, "the folder or its marker is gone");
+            await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_recover).call(this, store, "the folder or its marker is gone", signal);
             return;
           }
           const remote = /* @__PURE__ */ new Map();
-          for await (const [rel, item] of __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_listMemories).call(this, store.memoryStoreId)) {
+          for await (const [rel, item] of __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_listMemories).call(this, store.memoryStoreId, "basic", signal)) {
             remote.set(rel, item);
           }
           __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_settleSent).call(this, store, remote);
           if (Object.keys(local).length === 0 && store.baseline.size > 1) {
-            await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_recover).call(this, store, "every memory file is gone at once");
+            await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_recover).call(this, store, "every memory file is gone at once", signal);
             return;
           }
           const deletes = new DeletePass(__classPrivateFieldGet(this, _SessionMemoryStores_syncDeletions, "f"), Math.max(DELETE_CAP_FLOOR, Math.min(DELETE_CAP_CEILING, Math.floor(store.baseline.size / 4))), final);
           const pulls = [];
-          const baseline = /* @__PURE__ */ new Map();
           const paths = [.../* @__PURE__ */ new Set([...remote.keys(), ...Object.keys(local), ...store.baseline.keys()])].sort();
           for (const rel of paths) {
-            const remoteItem = remote.get(rel);
-            const localSha = local[rel];
-            const baseSha = store.baseline.get(rel);
-            let sha;
-            if (localSha === void 0 && baseSha !== void 0 && remoteItem !== void 0 && remoteItem.content_sha256 === baseSha && !store.readOnly) {
-              sha = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_corroboratedDelete).call(this, store, rel, remoteItem, baseSha, deletes);
-            } else {
-              sha = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_syncPath).call(this, store, rel, remoteItem, localSha, pulls);
-            }
+            signal?.throwIfAborted();
+            const sha = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_syncPath).call(this, store, rel, remote.get(rel), local[rel], pulls, deletes, signal);
             if (sha !== void 0)
-              baseline.set(rel, sha);
+              store.baseline.set(rel, sha);
+            else
+              store.baseline.delete(rel);
           }
-          store.baseline = baseline;
-          await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_pullAll).call(this, store, pulls);
+          await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_pullAll).call(this, store, pulls, signal);
           if (deletes.suppressed > 0) {
             __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").debug("remote deletes are disabled; locally deleted memories stay on the server", {
               count: deletes.suppressed,
@@ -9424,9 +9948,11 @@ var init_memories = __esm({
             __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn(`delete cap reached: ${deletes.mode === "log_only" ? "would send" : "sent"} ${deletes.attempted} deletes, held ${deletes.capped} for later syncs`, { memory_store_id: store.memoryStoreId });
           }
         } catch (e) {
+          if (signal?.aborted)
+            return;
           __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn("memory sync failed", { memory_store_id: store.memoryStoreId, error: String(e) });
         }
-      }, _SessionMemoryStores_flushStore = async function _SessionMemoryStores_flushStore2(store, signal) {
+      }, _SessionMemoryStores_flushStore = async function _SessionMemoryStores_flushStore2(store, signal, deadline) {
         const dirty = /* @__PURE__ */ new Map();
         const unsent = /* @__PURE__ */ new Set();
         const push = async () => {
@@ -9450,7 +9976,7 @@ var init_memories = __esm({
           if (dirty.size === 0 || signal?.aborted)
             return;
           const remote = /* @__PURE__ */ new Map();
-          for await (const [rel, item] of __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_listMemories).call(this, store.memoryStoreId)) {
+          for await (const [rel, item] of __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_listMemories).call(this, store.memoryStoreId, "basic", signal)) {
             if (signal?.aborted)
               return;
             remote.set(rel, item);
@@ -9480,10 +10006,10 @@ var init_memories = __esm({
             }
             uploads.push([rel, localSha, existing]);
           }
-          await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_uploadAll).call(this, store, uploads, unsent, signal);
+          await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_uploadAll).call(this, store, uploads, unsent, signal, deadline);
         };
         try {
-          await settledOrAborted(push(), signal);
+          await settledOrAborted(push(), deadline);
           if (signal?.aborted && unsent.size > 0) {
             __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn(`memory flush cut off part-way; ${unsent.size} of ${dirty.size} changed files had not finished uploading`, { memory_store_id: store.memoryStoreId });
           }
@@ -9491,13 +10017,13 @@ var init_memories = __esm({
           __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn("memory flush failed", { memory_store_id: store.memoryStoreId, error: String(e) });
         }
       }, _SessionMemoryStores_recover = /** Rebuild a destroyed folder from the server; sends no deletes, no uploads. */
-      async function _SessionMemoryStores_recover2(store, reason) {
+      async function _SessionMemoryStores_recover2(store, reason, signal) {
         __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn(`${reason}; re-downloading the memory store folder instead of syncing`, {
           root: store.files.root().path,
           memory_store_id: store.memoryStoreId
         });
         await store.files.createRoot();
-        await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_stampAndPull).call(this, store);
+        await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_stampAndPull).call(this, store, signal);
       }, _SessionMemoryStores_settleSent = function _SessionMemoryStores_settleSent2(store, remote) {
         for (const [rel, sha] of store.sentShas) {
           if (remote.get(rel)?.content_sha256 === sha)
@@ -9510,13 +10036,14 @@ var init_memories = __esm({
        * Every memory is needed here, so the listing carries the content — pages
        * cost far fewer round-trips than a request per memory.
        */
-      async function _SessionMemoryStores_stampAndPull2(store) {
+      async function _SessionMemoryStores_stampAndPull2(store, signal) {
         store.baseline = /* @__PURE__ */ new Map();
         store.sentShas.clear();
         store.pendingDeletes.clear();
+        store.toRestore.clear();
         await store.files.put(MARKER_PATH, `version ${MARKER_VERSION}
 ${store.memoryStoreId}`);
-        for await (const [rel, item] of __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_listMemories).call(this, store.memoryStoreId, "full")) {
+        for await (const [rel, item] of __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_listMemories).call(this, store.memoryStoreId, "full", signal)) {
           if (await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_write).call(this, store, rel, item.content ?? "")) {
             store.baseline.set(rel, item.content_sha256);
           }
@@ -9530,11 +10057,11 @@ ${store.memoryStoreId}`);
        * file to write, `remote` the listed memory whose content `#pullAll` will
        * fetch and write there.
        */
-      async function _SessionMemoryStores_syncPath2(store, rel, remote, localSha, pulls) {
+      async function _SessionMemoryStores_syncPath2(store, rel, remote, localSha, pulls, deletes, signal) {
+        const deadline = deletes.waiveWindow ? signal : void 0;
         const baseSha = store.baseline.get(rel);
-        if (localSha !== void 0) {
+        if (localSha !== void 0)
           store.pendingDeletes.delete(rel);
-        }
         if (!remote) {
           if (localSha === void 0) {
             store.pendingDeletes.delete(rel);
@@ -9562,7 +10089,7 @@ ${store.memoryStoreId}`);
             return void 0;
           if (store.refusedShas.get(rel) === localSha)
             return void 0;
-          return await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_upload).call(this, store, rel, localSha, void 0);
+          return await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_upload).call(this, store, rel, localSha, void 0, deadline);
         }
         const remoteSha = remote.content_sha256;
         const remoteChanged = remoteSha !== baseSha;
@@ -9574,8 +10101,12 @@ ${store.memoryStoreId}`);
               path: rel,
               memory_store_id: store.memoryStoreId
             });
+          }
+          if (remoteChanged || store.toRestore.has(rel)) {
             store.pendingDeletes.delete(rel);
             pulls.push([rel, remote]);
+          } else if (!store.readOnly) {
+            return await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_corroboratedDelete).call(this, store, rel, remote, baseSha, deletes, signal);
           }
           return baseSha;
         }
@@ -9594,7 +10125,7 @@ ${store.memoryStoreId}`);
         if (localChanged) {
           if (store.refusedShas.get(rel) === localSha)
             return remoteSha;
-          return await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_upload).call(this, store, rel, localSha, remote) ?? remoteSha;
+          return await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_upload).call(this, store, rel, localSha, remote, deadline) ?? remoteSha;
         }
         return remoteSha;
       }, _SessionMemoryStores_removeLocal = /**
@@ -9658,16 +10189,13 @@ ${store.memoryStoreId}`);
        * next sync retries. A 404 means the memory was deleted after the listing —
        * the next sync reconciles it.
        */
-      async function _SessionMemoryStores_pullAll2(store, pulls) {
+      async function _SessionMemoryStores_pullAll2(store, pulls, signal) {
         if (pulls.length === 0)
           return;
         const pullOne = async (rel, listed) => {
           let item;
           try {
-            item = await __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores.memories.retrieve(listed.id, {
-              memory_store_id: store.memoryStoreId,
-              view: "full"
-            });
+            item = checkJSON(await __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores.memories.retrieve(listed.id, { memory_store_id: store.memoryStoreId, view: "full" }, { signal }));
           } catch (e) {
             if (isStatus(e, 404))
               return;
@@ -9680,6 +10208,7 @@ ${store.memoryStoreId}`);
           }
           if (await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_write).call(this, store, rel, item.content ?? "")) {
             store.baseline.set(rel, item.content_sha256);
+            store.toRestore.delete(rel);
           }
         };
         const queue = pulls[Symbol.iterator]();
@@ -9690,19 +10219,19 @@ ${store.memoryStoreId}`);
         await Promise.all(Array.from({ length: Math.min(FETCH_CONCURRENCY, pulls.length) }, worker));
       }, _SessionMemoryStores_uploadAll = /**
        * Upload the given files, {@link UPLOAD_CONCURRENCY} at a time, taking each
-       * path off `unsent` as its upload returns. No upload starts once `signal`
-       * aborts; the ones already in flight run to completion.
+       * path off `unsent` as its upload returns, until `signal` aborts.
        */
-      async function _SessionMemoryStores_uploadAll2(store, uploads, unsent, signal) {
+      async function _SessionMemoryStores_uploadAll2(store, uploads, unsent, signal, deadline) {
         const queue = uploads[Symbol.iterator]();
         const worker = async () => {
           for (const [rel, localSha, existing] of queue) {
             if (signal?.aborted)
               return;
-            const sha = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_upload).call(this, store, rel, localSha, existing);
-            unsent.delete(rel);
+            const sha = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_upload).call(this, store, rel, localSha, existing, deadline);
             if (sha !== void 0)
               store.baseline.set(rel, sha);
+            if (!deadline?.aborted)
+              unsent.delete(rel);
           }
         };
         await Promise.all(Array.from({ length: Math.min(UPLOAD_CONCURRENCY, uploads.length) }, worker));
@@ -9712,48 +10241,55 @@ ${store.memoryStoreId}`);
        * {@link LIST_PAGE_SIZE} per page unless the caller needs `full` pages.
        * `memory_prefix` rollups and the reserved marker path are skipped.
        */
-      async function* _SessionMemoryStores_listMemories2(memoryStoreId, view = "basic") {
+      async function* _SessionMemoryStores_listMemories2(memoryStoreId, view, signal) {
         const limit2 = view === "basic" ? LIST_PAGE_SIZE : FULL_LIST_PAGE_SIZE;
-        for await (const item of __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores.memories.list(memoryStoreId, { view, limit: limit2 })) {
-          if (item.type !== "memory")
-            continue;
-          const rel = item.path.replace(/^\/+/, "");
-          if (rel === MARKER_PATH) {
-            __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn("the server listed the reserved marker path; skipping", {
-              path: item.path,
-              memory_store_id: memoryStoreId
-            });
-            continue;
+        const { memories } = __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores;
+        const firstPage = await memories.list(memoryStoreId, { view, limit: limit2 }, { signal });
+        for await (const page of firstPage.iterPages()) {
+          checkJSON(page["body"]);
+          for (const item of page.data) {
+            if (item.type !== "memory")
+              continue;
+            const rel = item.path.replace(/^\/+/, "");
+            if (rel === MARKER_PATH) {
+              __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn("the server listed the reserved marker path; skipping", {
+                path: item.path,
+                memory_store_id: memoryStoreId
+              });
+              continue;
+            }
+            yield [rel, item];
           }
-          yield [rel, item];
         }
       }, _SessionMemoryStores_upload = /**
        * Push one local file; `undefined` keeps the old baseline so the next pass retries.
        *
        * A refusal the server would repeat (400/413, the utf-8 gate) enters
        * `refusedShas`: warned once, retried only after the file changes.
+       *
+       * Only time aborts the request, because the server can still save an aborted
+       * one after the next pass has listed the store.
        */
-      async function _SessionMemoryStores_upload2(store, rel, localSha, existing) {
+      async function _SessionMemoryStores_upload2(store, rel, localSha, existing, deadline) {
         try {
           const data = await store.files.get(rel);
           if (data === null)
             return void 0;
           const content = decodeUTF8(data);
           store.sentShas.set(rel, crypto.createHash("sha256").update(content, "utf-8").digest("hex"));
-          const item = existing ? await __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores.memories.update(existing.id, {
+          const { memories } = __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores;
+          const send = (signal) => existing ? memories.update(existing.id, {
             memory_store_id: store.memoryStoreId,
             content,
             precondition: { type: "content_sha256", content_sha256: existing.content_sha256 }
-          }) : await __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores.memories.create(store.memoryStoreId, {
-            path: "/" + rel,
-            content
-          });
+          }, { signal }) : memories.create(store.memoryStoreId, { path: "/" + rel, content }, { signal });
+          const item = checkJSON(await withDeadline(MEMORY_FLUSH_TIMEOUT_MS, send, deadline));
           store.refusedShas.delete(rel);
           store.sentShas.delete(rel);
           return item.content_sha256;
         } catch (e) {
           if (existing && isStatus(e, 404)) {
-            return await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_upload2).call(this, store, rel, localSha, void 0);
+            return await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_upload2).call(this, store, rel, localSha, void 0, deadline);
           }
           const permanent = e instanceof FileStoreError || isStatus(e, 400) || isStatus(e, 413);
           if (existing && isStatus(e, 409)) {
@@ -9774,17 +10310,17 @@ ${store.memoryStoreId}`);
           return void 0;
         }
       }, _SessionMemoryStores_corroboratedDelete = /** Send the server delete only after the wait, the cap, and a fresh re-check all clear. */
-      async function _SessionMemoryStores_corroboratedDelete2(store, rel, remote, baseSha, deletes) {
+      async function _SessionMemoryStores_corroboratedDelete2(store, rel, remote, baseSha, deletes, signal) {
         if (deletes.mode === "disabled") {
           deletes.suppressed++;
           return baseSha;
         }
         let firstAbsent = store.pendingDeletes.get(rel);
         if (firstAbsent === void 0) {
-          firstAbsent = Date.now();
+          firstAbsent = performance.now();
           store.pendingDeletes.set(rel, firstAbsent);
         }
-        if (!deletes.waiveWindow && Date.now() - firstAbsent < DELETE_CORROBORATION_MS) {
+        if (!deletes.waiveWindow && performance.now() - firstAbsent < DELETE_CORROBORATION_MS) {
           return baseSha;
         }
         let markerOk;
@@ -9812,17 +10348,14 @@ ${store.memoryStoreId}`);
           });
           return baseSha;
         }
-        const sha = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_deleteRemote).call(this, store, rel, remote, baseSha);
+        const sha = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_deleteRemote).call(this, store, rel, remote, baseSha, signal);
         if (sha === void 0) {
           store.pendingDeletes.delete(rel);
         }
         return sha;
-      }, _SessionMemoryStores_deleteRemote = async function _SessionMemoryStores_deleteRemote2(store, rel, remote, baseSha) {
+      }, _SessionMemoryStores_deleteRemote = async function _SessionMemoryStores_deleteRemote2(store, rel, remote, baseSha, signal) {
         try {
-          await __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores.memories.delete(remote.id, {
-            memory_store_id: store.memoryStoreId,
-            expected_content_sha256: baseSha
-          });
+          await __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores.memories.delete(remote.id, { memory_store_id: store.memoryStoreId, expected_content_sha256: baseSha }, { signal });
         } catch (e) {
           if (isStatus(e, 404))
             return void 0;
@@ -9870,9 +10403,6 @@ __export(node_exports2, {
   resolvePath: () => resolvePath,
   setupSkills: () => setupSkills
 });
-function resolveMaxBytes(configured) {
-  return configured === void 0 ? DEFAULT_MAX_FILE_BYTES : configured;
-}
 function rejectUnrestrictedPaths(value) {
   if (value === void 0)
     return;
@@ -9892,13 +10422,53 @@ async function resolvePath(ctx, p) {
   rejectUnrestrictedPaths(ctx.unrestrictedPaths);
   return confineToRoot(ctx.workdir, p, { allowedRoots: ctx.allowedRoots ?? [] });
 }
-function readOnlyRootFor(ctx, target) {
-  return containingRoot(ctx.readOnlyRoots ?? [], target, isWithinAnyCase);
+async function readOnlyRootFor(ctx, target) {
+  const savedOutputDir = [...savedOutputDirs(ctx)].find((dir) => isWithinAnyCase(dir, target));
+  return savedOutputDir ?? containingRoot(ctx.readOnlyRoots ?? [], target, isWithinAnyCase);
+}
+async function resolveReadablePath(ctx, p) {
+  const real = await canonicalize(path3.resolve(ctx.workdir, p)).catch(() => void 0);
+  if (real !== void 0 && [...savedOutputDirs(ctx)].some((dir) => isWithin(dir, real)))
+    return real;
+  return resolvePath(ctx, p);
+}
+function refusedBy(tool, resolved) {
+  return resolved.catch((e) => {
+    throw e instanceof ToolError ? new ToolError(`${tool}: ${e.message}`) : e;
+  });
+}
+function savedOutputDirs(ctx) {
+  let dirs = savedOutputDirsByContext.get(ctx);
+  if (!dirs)
+    savedOutputDirsByContext.set(ctx, dirs = /* @__PURE__ */ new Set());
+  return dirs;
+}
+async function openNamelessFile() {
+  const name = path3.join(os2.tmpdir(), `bash-output-${crypto2.randomUUID()}`);
+  const file = await fs4.open(name, "wx+", FILE_CREATE_MODE);
+  await fs4.rm(name, { force: true }).catch(() => {
+  });
+  return file;
+}
+function countLineBreaks(text) {
+  let count2 = 0;
+  for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1))
+    count2++;
+  return count2;
+}
+function startOf(text, length) {
+  return text.slice(0, Math.max(0, length)).replace(/[\ud800-\udbff]$/, "");
 }
 function betaBashTool(ctx) {
   rejectUnrestrictedPaths(ctx.unrestrictedPaths);
-  let session;
-  let tail = Promise.resolve();
+  const shells = /* @__PURE__ */ new Map();
+  const shellOf = (thread) => {
+    let shell = shells.get(thread?.key);
+    if (!shell)
+      shells.set(thread?.key, shell = new Shell(ctx));
+    thread?.signal.addEventListener("abort", shell.kill, { once: true });
+    return shell;
+  };
   return betaTool({
     name: "bash",
     description: "Run a bash command in a persistent shell. State (cwd, env vars) persists across calls.",
@@ -9911,46 +10481,37 @@ function betaBashTool(ctx) {
       }
     },
     run: async ({ command, restart, timeout_ms }, context2) => {
-      const prev = tail;
+      const shell = shellOf(context2?._sessionThread);
+      const prev = shell.tail;
       const gate = promiseWithResolvers();
-      tail = gate.promise;
+      shell.tail = gate.promise;
       try {
         await prev;
       } catch {
       }
       try {
-        if (restart) {
-          session?.close();
-          session = void 0;
-        }
+        context2?.signal?.throwIfAborted();
+        if (restart)
+          await shell.restart();
         if (!command) {
           if (restart)
             return "bash session restarted";
           throw new ToolError("bash: command is required");
         }
-        session ?? (session = new BashSession(ctx.workdir, ctx.env));
-        try {
-          const { output, exitCode } = await session.exec(command, {
-            timeoutMs: timeout_ms ?? BASH_DEFAULT_TIMEOUT_MS,
-            signal: context2?.signal
-          });
-          if (exitCode !== 0)
-            throw new ToolError(output || `exit ${exitCode}`);
-          return output;
-        } catch (e) {
-          if (e instanceof ToolError)
-            throw e;
-          session.close();
-          session = void 0;
-          throw new ToolError(`bash: ${e instanceof Error ? e.message : String(e)}`);
-        }
+        const timeoutMs = timeout_ms && timeout_ms > 0 ? Math.min(timeout_ms, BASH_TIMEOUT_MS) : BASH_TIMEOUT_MS;
+        return await shell.run(command, timeoutMs, context2?.signal);
+      } catch (e) {
+        if (e instanceof ToolError)
+          throw e;
+        throw new ToolError(`bash: ${e instanceof Error ? e.message : String(e)}`);
       } finally {
         gate.resolve();
       }
     },
-    close: () => {
-      session?.close();
-      session = void 0;
+    close: async () => {
+      const killed = [...shells.values()].map((shell) => shell.kill());
+      shells.delete(void 0);
+      await Promise.all(killed);
     }
   });
 }
@@ -9974,7 +10535,7 @@ function betaReadTool(ctx) {
     run: async ({ file_path, view_range }) => {
       if (!file_path)
         throw new ToolError("read: file_path is required");
-      const abs = await resolvePath(ctx, file_path);
+      const abs = await refusedBy("read", resolveReadablePath(ctx, file_path));
       if (view_range?.length && view_range.length !== 2) {
         throw new ToolError("read: view_range must be [start_line, end_line]");
       }
@@ -9984,7 +10545,7 @@ function betaReadTool(ctx) {
         if (!st.isFile()) {
           throw new ToolError(`read: ${file_path} is not a regular file`);
         }
-        const limit2 = resolveMaxBytes(ctx.maxFileBytes);
+        const { maxFileBytes: limit2 = DEFAULT_MAX_READ_BYTES } = ctx;
         if (limit2 !== null && st.size > limit2) {
           if (!view_range?.length) {
             throw new ToolError(`read: ${file_path} is ${st.size} bytes, exceeds ${limit2}-byte limit. Use the view_range parameter to read specific line ranges, e.g. view_range: [1, 500].`);
@@ -10037,7 +10598,7 @@ function betaWriteTool(ctx) {
     run: async ({ file_path, content }) => {
       if (!file_path)
         throw new ToolError("write: file_path is required");
-      const abs = await resolvePath(ctx, file_path);
+      const abs = await refusedBy("write", resolvePath(ctx, file_path));
       const ro = await readOnlyRootFor(ctx, abs);
       if (ro !== void 0) {
         throw new ToolError(`write: ${file_path} is inside read-only directory ${ro}`);
@@ -10072,18 +10633,18 @@ function betaEditTool(ctx) {
         throw new ToolError("edit: file_path is required");
       if (!old_string)
         throw new ToolError("edit: old_string is required");
-      const abs = await resolvePath(ctx, file_path);
+      const abs = await refusedBy("edit", resolvePath(ctx, file_path));
       const ro = await readOnlyRootFor(ctx, abs);
       if (ro !== void 0) {
         throw new ToolError(`edit: ${file_path} is inside read-only directory ${ro}`);
       }
+      const { maxFileBytes: limit2 = DEFAULT_MAX_FILE_BYTES } = ctx;
       let data;
       try {
         const st = await fs4.stat(abs);
         if (!st.isFile()) {
           throw new ToolError(`edit: ${file_path} is not a regular file`);
         }
-        const limit2 = resolveMaxBytes(ctx.maxFileBytes);
         if (limit2 !== null && st.size > limit2) {
           throw new ToolError(`edit: ${file_path} is ${st.size} bytes, exceeds ${limit2}-byte limit. The edit tool loads the whole file and cannot modify a file this large.`);
         }
@@ -10096,6 +10657,12 @@ function betaEditTool(ctx) {
       const count2 = data.split(old_string).length - 1;
       if (count2 === 0)
         throw new ToolError(`edit: old_string not found in ${file_path}`);
+      if (replace_all && count2 > 1 && limit2 !== null) {
+        const size = Buffer.byteLength(data) + count2 * (Buffer.byteLength(new_string) - Buffer.byteLength(old_string));
+        if (size > limit2) {
+          throw new ToolError(`edit: ${count2} replacements would make ${file_path} ${size} bytes, exceeds ${limit2}-byte limit.`);
+        }
+      }
       let updated;
       if (replace_all) {
         updated = data.split(old_string).join(new_string);
@@ -10138,7 +10705,7 @@ function betaGlobTool(ctx) {
       if (patternCanAscend(pattern)) {
         throw new ToolError('glob: ".." is not permitted in the pattern');
       }
-      const root = searchPath ? await resolvePath(ctx, searchPath) : path3.resolve(ctx.workdir);
+      const root = searchPath ? await refusedBy("glob", resolvePath(ctx, searchPath)) : path3.resolve(ctx.workdir);
       const realRoot = searchPath ? root : await canonicalize(root);
       const matches = [];
       let remaining = WALK_MAX_ENTRIES;
@@ -10193,7 +10760,7 @@ function betaGrepTool(ctx) {
         throw new ToolError("grep: pattern is required");
       let searchPath = path3.resolve(ctx.workdir);
       if (p)
-        searchPath = await resolvePath(ctx, p);
+        searchPath = await refusedBy("grep", resolveReadablePath(ctx, p));
       const rg = await findExecutable("rg", [ctx.workdir, ...ctx.allowedRoots ?? []]);
       return rg ? runRipgrep(rg, pattern, searchPath, context2?.signal) : runWalkGrep(pattern, searchPath, context2?.signal);
     }
@@ -10207,6 +10774,13 @@ function runRipgrep(rg, pattern, searchPath, signal) {
       env: scrubbedShellEnv(),
       ...signal ? { signal } : {}
     });
+    proc.on("error", (e) => {
+      if (signal?.aborted)
+        return reject(new ToolError("grep: aborted"));
+      reject(new ToolError(`grep: rg failed: ${e.message}`));
+    });
+    if (proc.pid === void 0)
+      return;
     let out = "";
     let errOut = "";
     let truncated = false;
@@ -10233,11 +10807,6 @@ function runRipgrep(rg, pattern, searchPath, signal) {
         return resolve2("no matches");
       reject(new ToolError(`grep: rg failed: ${errOut || `exit ${code}`}`));
     });
-    proc.on("error", (e) => {
-      if (signal?.aborted)
-        return reject(new ToolError("grep: aborted"));
-      reject(new ToolError(`grep: rg failed: ${e.message}`));
-    });
   });
 }
 async function runWalkGrep(pattern, root, signal) {
@@ -10263,20 +10832,20 @@ async function runWalkGrep(pattern, root, signal) {
     hits.push(line);
     return true;
   };
-  const stop = new AbortController();
-  const unlink = linkAbort(signal, stop);
-  const timer = setTimeout(() => stop.abort(), GREP_TIMEOUT_MS);
-  const match = lineMatcher(re2, stop.signal);
-  const grepPath = (rel) => grepFile(path3.join(root, rel), match, push, stop.signal);
+  const stop2 = new AbortController();
+  const unlink = linkAbort(signal, stop2);
+  const timer = setTimeout(() => stop2.abort(), GREP_TIMEOUT_MS);
+  const match = lineMatcher(re2, stop2.signal);
+  const grepPath = (rel) => grepFile(path3.join(root, rel), match, push, stop2.signal);
   const search = async () => {
     const stat2 = await fs4.stat(root).catch(() => null);
-    return stat2?.isFile() ? grepPath("") : walk2(root, "", grepPath, stop.signal);
+    return stat2?.isFile() ? grepPath("") : walk2(root, "", grepPath, stop2.signal);
   };
   try {
-    await Promise.race([search(), (0, import_node_events.once)(stop.signal, "abort")]);
+    await Promise.race([search(), (0, import_node_events.once)(stop2.signal, "abort")]);
     if (signal?.aborted)
       throw new ToolError("grep: aborted");
-    if (stop.signal.aborted) {
+    if (stop2.signal.aborted) {
       if (hits.length === 0)
         throw new ToolError(`grep: timed out after ${GREP_TIMEOUT_MS / 1e3}s`);
       hits.push(`[the search was cut short after ${GREP_TIMEOUT_MS} ms]`);
@@ -10284,7 +10853,7 @@ async function runWalkGrep(pattern, root, signal) {
   } finally {
     clearTimeout(timer);
     unlink();
-    stop.abort();
+    stop2.abort();
     grepSlots.push();
   }
   if (hits.length === 0)
@@ -10424,12 +10993,13 @@ async function walk2(root, rel, fn, signal) {
   }
   await inner(rel, 0);
 }
-var fs4, fssync, path3, cp, crypto2, readline, import_node_events, import_node_worker_threads, _BashSession_instances, _BashSession_proc, _BashSession_buf, _BashSession_truncated, _BashSession_closed, _BashSession_waiting, _BashSession_append, _LineRangeCollector_instances, _LineRangeCollector_filePath, _LineRangeCollector_startLine, _LineRangeCollector_endLine, _LineRangeCollector_start, _LineRangeCollector_end, _LineRangeCollector_limit, _LineRangeCollector_line, _LineRangeCollector_collected, _LineRangeCollector_collectedBytes, _LineRangeCollector_collect, _LineRangeCollector_overLimitError, BASH_OUTPUT_LIMIT, BASH_DEFAULT_TIMEOUT_MS, DEFAULT_MAX_FILE_BYTES, READ_STREAM_CHUNK_BYTES, NEWLINE, GREP_OUTPUT_LIMIT, GREP_TIMEOUT_MS, GREP_MAX_LINE_LENGTH, GREP_BATCH_LINES, GREP_MAX_SEARCHES, GLOB_RESULT_LIMIT, BashTimeoutError, ANSI_RE, fsGlob, BashSession, LineRangeCollector, grepSlots, GREP_WORKER_SOURCE, WALK_MAX_DEPTH, WALK_MAX_ENTRIES;
+var fs4, fssync, os2, path3, cp, crypto2, readline, import_node_events, import_node_worker_threads, _BashSession_process, _BashSession_savedOutput, _BashProcess_instances, _BashProcess_proc, _BashProcess_group, _BashProcess_watchdog, _BashProcess_state, _BashProcess_running, _BashProcess_onExit, _BashProcess_killGroup, _RunningCommand_sentinel, _RunningCommand_streams, _CommandStream_instances, _CommandStream_sentinel, _CommandStream_held, _CommandStream_rest, _CommandStream_keep, _SavedOutput_liveDirs, _SavedOutput_dir, _SavedOutput_pending, _Shell_ctx, _Shell_savedOutput, _Shell_process, _LineRangeCollector_instances, _LineRangeCollector_filePath, _LineRangeCollector_startLine, _LineRangeCollector_endLine, _LineRangeCollector_start, _LineRangeCollector_end, _LineRangeCollector_limit, _LineRangeCollector_line, _LineRangeCollector_collected, _LineRangeCollector_collectedBytes, _LineRangeCollector_collect, _LineRangeCollector_overLimitError, BASH_OUTPUT_LIMIT, BASH_SAVED_OUTPUT_BYTES, BASH_TIMEOUT_MS, BASH_EXIT_DRAIN_MS, DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_READ_BYTES, READ_STREAM_CHUNK_BYTES, NEWLINE, GREP_OUTPUT_LIMIT, GREP_TIMEOUT_MS, GREP_MAX_LINE_LENGTH, GREP_BATCH_LINES, GREP_MAX_SEARCHES, GLOB_RESULT_LIMIT, BashTimeoutError, ANSI_RE, fsGlob, savedOutputDirsByContext, BashSession, BASH_SETUP, BashProcess, RunningCommand, CommandStream, SavedOutput, BASH_HOW_TO_RESTART, BASH_SHELL_GONE, BASH_COMMAND_NOT_RUN, Shell, LineRangeCollector, grepSlots, GREP_WORKER_SOURCE, WALK_MAX_DEPTH, WALK_MAX_ENTRIES;
 var init_node2 = __esm({
   "node_modules/@anthropic-ai/sdk/tools/agent-toolset/node.mjs"() {
     init_tslib();
     fs4 = __toESM(require("node:fs/promises"), 1);
     fssync = __toESM(require("node:fs"), 1);
+    os2 = __toESM(require("node:os"), 1);
     path3 = __toESM(require("node:path"), 1);
     cp = __toESM(require("node:child_process"), 1);
     crypto2 = __toESM(require("node:crypto"), 1);
@@ -10442,12 +11012,16 @@ var init_node2 = __esm({
     init_abort();
     init_async_queue();
     init_promise();
+    init_sleep();
     init_fs_util();
     init_skills();
     init_memories();
-    BASH_OUTPUT_LIMIT = 100 * 1024;
-    BASH_DEFAULT_TIMEOUT_MS = 12e4;
+    BASH_OUTPUT_LIMIT = 3e4;
+    BASH_SAVED_OUTPUT_BYTES = 32 * 1024 * 1024;
+    BASH_TIMEOUT_MS = 295e3;
+    BASH_EXIT_DRAIN_MS = 200;
     DEFAULT_MAX_FILE_BYTES = 256 * 1024;
+    DEFAULT_MAX_READ_BYTES = 11e4;
     READ_STREAM_CHUNK_BYTES = 64 * 1024;
     NEWLINE = Buffer.from("\n");
     GREP_OUTPUT_LIMIT = 100 * 1024;
@@ -10468,127 +11042,356 @@ var init_node2 = __esm({
     })();
     ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
     fsGlob = fs4.glob;
+    savedOutputDirsByContext = /* @__PURE__ */ new WeakMap();
     BashSession = /* @__PURE__ */ (() => {
       class BashSession2 {
-        constructor(dir, env = scrubbedShellEnv()) {
-          _BashSession_instances.add(this);
-          _BashSession_proc.set(this, void 0);
-          _BashSession_buf.set(this, "");
-          _BashSession_truncated.set(this, false);
-          _BashSession_closed.set(this, false);
-          _BashSession_waiting.set(this, null);
-          __classPrivateFieldSet(this, _BashSession_proc, cp.spawn("/bin/bash", ["--noprofile", "--norc"], {
-            cwd: dir,
-            // `env` is the full base environment (the scrubbed process env by
-            // default, or the verbatim replacement from `AgentToolContext.env`).
-            // PS1/PS2/TERM are shell-control settings BashSession always applies so
-            // the pipe-based sentinel exec parsing works — not part of the
-            // user-facing environment.
-            env: { ...env, PS1: "", PS2: "", TERM: "dumb" },
-            stdio: ["pipe", "pipe", "pipe"],
-            detached: true
-          }), "f");
-          __classPrivateFieldGet(this, _BashSession_proc, "f").stdout.setEncoding("utf8");
-          __classPrivateFieldGet(this, _BashSession_proc, "f").stderr.setEncoding("utf8");
-          __classPrivateFieldGet(this, _BashSession_proc, "f").stdout.on("data", (d) => __classPrivateFieldGet(this, _BashSession_instances, "m", _BashSession_append).call(this, d));
-          __classPrivateFieldGet(this, _BashSession_proc, "f").stderr.on("data", (d) => __classPrivateFieldGet(this, _BashSession_instances, "m", _BashSession_append).call(this, d));
-          __classPrivateFieldGet(this, _BashSession_proc, "f").once("close", () => {
-            __classPrivateFieldSet(this, _BashSession_closed, true, "f");
-            const w = __classPrivateFieldGet(this, _BashSession_waiting, "f");
-            __classPrivateFieldSet(this, _BashSession_waiting, null, "f");
-            w?.resolve();
-          });
+        constructor(dir, env) {
+          _BashSession_process.set(this, void 0);
+          _BashSession_savedOutput.set(this, new SavedOutput(/* @__PURE__ */ new Set()));
+          __classPrivateFieldSet(this, _BashSession_process, new BashProcess(dir, env), "f");
         }
         /** Whether the underlying shell process has exited. */
         get closed() {
-          return __classPrivateFieldGet(this, _BashSession_closed, "f");
+          return __classPrivateFieldGet(this, _BashSession_process, "f").closed;
         }
+        /**
+         * Runs `command`, for at most 295 seconds by default. A timeout or an abort kills the shell and its
+         * background jobs. Output over 30,000 characters is cut, and ends with the path of a file that has the rest.
+         */
         async exec(command, opts = {}) {
-          if (__classPrivateFieldGet(this, _BashSession_closed, "f")) {
-            throw new AnthropicError("bash session terminated");
-          }
-          const timeoutMs = opts.timeoutMs ?? BASH_DEFAULT_TIMEOUT_MS;
-          const signal = opts.signal;
-          signal?.throwIfAborted();
-          __classPrivateFieldSet(this, _BashSession_buf, "", "f");
-          __classPrivateFieldSet(this, _BashSession_truncated, false, "f");
-          const sentinel2 = `__ANT_CMD_${crypto2.randomUUID()}_DONE__`;
-          const sentinelSplit = `${sentinel2.slice(0, 8)}''${sentinel2.slice(8)}`;
-          const wrapped = `{ ${command}
-} </dev/null 2>&1; printf '\\n${sentinelSplit}%d\\n' $?
-`;
-          __classPrivateFieldGet(this, _BashSession_proc, "f").stdin.write(wrapped);
-          if (__classPrivateFieldGet(this, _BashSession_buf, "f").indexOf(sentinel2) < 0) {
-            const { promise: sentinelSeen, resolve: resolve2 } = promiseWithResolvers();
-            __classPrivateFieldSet(this, _BashSession_waiting, { sentinel: sentinel2, resolve: resolve2 }, "f");
-            let timer;
-            let onAbort;
-            try {
-              await Promise.race([
-                sentinelSeen,
-                new Promise((_, reject) => {
-                  timer = setTimeout(() => reject(new BashTimeoutError(timeoutMs)), timeoutMs);
-                }),
-                new Promise((_, reject) => {
-                  if (!signal)
-                    return;
-                  onAbort = () => reject(signal.reason);
-                  signal.addEventListener("abort", onAbort, { once: true });
-                })
-              ]);
-            } finally {
-              if (timer)
-                clearTimeout(timer);
-              if (onAbort && signal)
-                signal.removeEventListener("abort", onAbort);
-              __classPrivateFieldSet(this, _BashSession_waiting, null, "f");
-            }
-          }
-          const idx = __classPrivateFieldGet(this, _BashSession_buf, "f").indexOf(sentinel2);
-          if (idx < 0) {
-            throw new AnthropicError("bash session terminated");
-          }
-          const tail = __classPrivateFieldGet(this, _BashSession_buf, "f").slice(idx + sentinel2.length);
-          const m = tail.match(/^(-?\d+)/);
-          const exitCode = m ? parseInt(m[1], 10) : -1;
-          let out = __classPrivateFieldGet(this, _BashSession_buf, "f").slice(0, idx).replace(ANSI_RE, "").replace(/\n+$/, "");
-          if (__classPrivateFieldGet(this, _BashSession_truncated, "f")) {
-            out = `[output truncated]
-${out}`;
-          }
-          return { output: out, exitCode };
+          const { timeoutMs = BASH_TIMEOUT_MS, signal } = opts;
+          const { output, exitCode, timedOut } = await __classPrivateFieldGet(this, _BashSession_process, "f").run(command, {
+            timeoutMs,
+            signal,
+            savedOutput: __classPrivateFieldGet(this, _BashSession_savedOutput, "f")
+          });
+          if (timedOut)
+            throw new BashTimeoutError(timeoutMs);
+          return { output, exitCode };
         }
+        /** Kills the shell and its background jobs. */
         close() {
-          if (__classPrivateFieldGet(this, _BashSession_closed, "f"))
-            return;
-          __classPrivateFieldSet(this, _BashSession_closed, true, "f");
-          const w = __classPrivateFieldGet(this, _BashSession_waiting, "f");
-          __classPrivateFieldSet(this, _BashSession_waiting, null, "f");
-          w?.resolve();
-          __classPrivateFieldGet(this, _BashSession_proc, "f").stdout.destroy();
-          __classPrivateFieldGet(this, _BashSession_proc, "f").stderr.destroy();
-          __classPrivateFieldGet(this, _BashSession_proc, "f").stdin.destroy();
-          try {
-            process.kill(-__classPrivateFieldGet(this, _BashSession_proc, "f").pid, "SIGKILL");
-          } catch {
-            __classPrivateFieldGet(this, _BashSession_proc, "f").kill("SIGKILL");
-          }
-          __classPrivateFieldGet(this, _BashSession_proc, "f").unref();
+          __classPrivateFieldGet(this, _BashSession_process, "f").close();
+          void __classPrivateFieldGet(this, _BashSession_savedOutput, "f").remove();
         }
       }
-      _BashSession_proc = /* @__PURE__ */ new WeakMap(), _BashSession_buf = /* @__PURE__ */ new WeakMap(), _BashSession_truncated = /* @__PURE__ */ new WeakMap(), _BashSession_closed = /* @__PURE__ */ new WeakMap(), _BashSession_waiting = /* @__PURE__ */ new WeakMap(), _BashSession_instances = /* @__PURE__ */ new WeakSet(), _BashSession_append = function _BashSession_append2(d) {
-        __classPrivateFieldSet(this, _BashSession_buf, __classPrivateFieldGet(this, _BashSession_buf, "f") + d, "f");
-        if (__classPrivateFieldGet(this, _BashSession_buf, "f").length > BASH_OUTPUT_LIMIT) {
-          __classPrivateFieldSet(this, _BashSession_buf, __classPrivateFieldGet(this, _BashSession_buf, "f").slice(__classPrivateFieldGet(this, _BashSession_buf, "f").length - BASH_OUTPUT_LIMIT), "f");
-          __classPrivateFieldSet(this, _BashSession_truncated, true, "f");
-        }
-        if (__classPrivateFieldGet(this, _BashSession_waiting, "f") && __classPrivateFieldGet(this, _BashSession_buf, "f").indexOf(__classPrivateFieldGet(this, _BashSession_waiting, "f").sentinel) >= 0) {
-          const w = __classPrivateFieldGet(this, _BashSession_waiting, "f");
-          __classPrivateFieldSet(this, _BashSession_waiting, null, "f");
-          w.resolve();
-        }
-      };
+      _BashSession_process = /* @__PURE__ */ new WeakMap(), _BashSession_savedOutput = /* @__PURE__ */ new WeakMap();
       return BashSession2;
+    })();
+    BASH_SETUP = "exec 10>&- 11>&-; { exec 30>&10 31>&11; } >/dev/null 2>&1; exec >/dev/null 2>&1; command printf '\\0' >&31\n";
+    BashProcess = /* @__PURE__ */ (() => {
+      class BashProcess2 {
+        constructor(dir, env = scrubbedShellEnv()) {
+          _BashProcess_instances.add(this);
+          _BashProcess_proc.set(this, void 0);
+          _BashProcess_group.set(this, void 0);
+          _BashProcess_watchdog.set(this, void 0);
+          _BashProcess_state.set(this, "live");
+          _BashProcess_running.set(this, void 0);
+          __classPrivateFieldSet(this, _BashProcess_proc, cp.spawn("/bin/bash", ["--noprofile", "--norc"], {
+            cwd: dir,
+            // `env` is the full base environment (the scrubbed process env by
+            // default, or the verbatim replacement from `AgentToolContext.env`).
+            // PS1/PS2/TERM are shell-control settings that are always applied so
+            // the pipe-based sentinel exec parsing works — not part of the
+            // user-facing environment. HISTFILE keeps a nested shell off the user's history.
+            env: { ...env, PS1: "", PS2: "", TERM: "dumb", HISTFILE: "" },
+            stdio: "pipe",
+            detached: true
+          }), "f");
+          __classPrivateFieldGet(this, _BashProcess_proc, "f").on("error", () => {
+          });
+          __classPrivateFieldSet(this, _BashProcess_group, __classPrivateFieldGet(this, _BashProcess_proc, "f").pid, "f");
+          if (__classPrivateFieldGet(this, _BashProcess_group, "f") === void 0)
+            throw new AnthropicError(`could not start /bin/bash in ${dir}`);
+          __classPrivateFieldSet(this, _BashProcess_watchdog, cp.spawn("/bin/bash", ["--noprofile", "--norc", "-c", `read; kill -KILL -- -${__classPrivateFieldGet(this, _BashProcess_group, "f")}`], {
+            cwd: "/",
+            env: {},
+            stdio: ["pipe", "ignore", "ignore"],
+            detached: true
+          }).on("error", () => {
+          }), "f");
+          __classPrivateFieldGet(this, _BashProcess_proc, "f").stdout.setEncoding("utf8").on("data", (d) => __classPrivateFieldGet(this, _BashProcess_running, "f")?.append("stdout", d));
+          let isSetUp = false;
+          __classPrivateFieldGet(this, _BashProcess_proc, "f").stderr.setEncoding("utf8").on("data", (d) => {
+            const start = isSetUp ? 0 : d.indexOf("\0") + 1;
+            isSetUp || (isSetUp = start > 0);
+            if (isSetUp)
+              __classPrivateFieldGet(this, _BashProcess_running, "f")?.append("stderr", d.slice(start));
+          });
+          __classPrivateFieldGet(this, _BashProcess_proc, "f").stdin.on("error", () => {
+          });
+          __classPrivateFieldGet(this, _BashProcess_proc, "f").stdin.write(BASH_SETUP);
+          __classPrivateFieldGet(this, _BashProcess_proc, "f").once("exit", () => void __classPrivateFieldGet(this, _BashProcess_instances, "m", _BashProcess_onExit).call(this));
+        }
+        get closed() {
+          return __classPrivateFieldGet(this, _BashProcess_state, "f") !== "live";
+        }
+        async run(command, opts) {
+          const { timeoutMs, signal } = opts;
+          if (this.closed)
+            throw new AnthropicError("bash session terminated");
+          signal?.throwIfAborted();
+          const running = __classPrivateFieldSet(this, _BashProcess_running, new RunningCommand(), "f");
+          __classPrivateFieldGet(this, _BashProcess_proc, "f").stdin.write(running.script(command));
+          const wake = new AbortController();
+          const unlink = [linkAbort(signal, wake), linkAbort(running.done.signal, wake)];
+          await sleep(timeoutMs, wake.signal);
+          for (const cleanup of unlink)
+            cleanup();
+          await new Promise((resolve2) => setImmediate(resolve2));
+          const interrupted = !running.done.signal.aborted;
+          const aborted = interrupted && wake.signal.aborted;
+          if (interrupted) {
+            __classPrivateFieldGet(this, _BashProcess_instances, "m", _BashProcess_killGroup).call(this);
+            await sleep(BASH_EXIT_DRAIN_MS, running.done.signal);
+          }
+          __classPrivateFieldSet(this, _BashProcess_running, void 0, "f");
+          try {
+            if (__classPrivateFieldGet(this, _BashProcess_state, "f") === "closed")
+              throw new AnthropicError("bash session terminated");
+            if (interrupted)
+              this.close();
+            if (aborted)
+              throw signal.reason;
+            const exitCode = interrupted ? -1 : running.exitCode ?? __classPrivateFieldGet(this, _BashProcess_proc, "f").exitCode ?? -1;
+            const stderrEnd = interrupted ? `
+command timed out after ${timeoutMs / 1e3}s
+` : "";
+            const output = await running.output(exitCode, stderrEnd, opts.savedOutput);
+            return { output, exitCode, timedOut: interrupted };
+          } finally {
+            await running.close();
+          }
+        }
+        close() {
+          if (__classPrivateFieldGet(this, _BashProcess_state, "f") === "closed")
+            return;
+          __classPrivateFieldSet(this, _BashProcess_state, "closed", "f");
+          __classPrivateFieldGet(this, _BashProcess_running, "f")?.done.abort();
+          __classPrivateFieldGet(this, _BashProcess_instances, "m", _BashProcess_killGroup).call(this);
+          for (const output of [__classPrivateFieldGet(this, _BashProcess_proc, "f").stdout, __classPrivateFieldGet(this, _BashProcess_proc, "f").stderr])
+            output.unref();
+          __classPrivateFieldGet(this, _BashProcess_proc, "f").stdin.destroy();
+          __classPrivateFieldGet(this, _BashProcess_proc, "f").unref();
+        }
+      }
+      _BashProcess_proc = /* @__PURE__ */ new WeakMap(), _BashProcess_group = /* @__PURE__ */ new WeakMap(), _BashProcess_watchdog = /* @__PURE__ */ new WeakMap(), _BashProcess_state = /* @__PURE__ */ new WeakMap(), _BashProcess_running = /* @__PURE__ */ new WeakMap(), _BashProcess_instances = /* @__PURE__ */ new WeakSet(), _BashProcess_onExit = async function _BashProcess_onExit2() {
+        if (this.closed)
+          return;
+        __classPrivateFieldSet(this, _BashProcess_state, "exited", "f");
+        await Promise.race([(0, import_node_events.once)(__classPrivateFieldGet(this, _BashProcess_proc, "f"), "close").catch(() => {
+        }), sleep(BASH_EXIT_DRAIN_MS)]);
+        __classPrivateFieldGet(this, _BashProcess_instances, "m", _BashProcess_killGroup).call(this);
+        __classPrivateFieldGet(this, _BashProcess_running, "f")?.done.abort();
+      }, _BashProcess_killGroup = function _BashProcess_killGroup2() {
+        try {
+          if (__classPrivateFieldGet(this, _BashProcess_group, "f") !== void 0)
+            process.kill(-__classPrivateFieldGet(this, _BashProcess_group, "f"), "SIGKILL");
+        } catch {
+        }
+        __classPrivateFieldSet(this, _BashProcess_group, void 0, "f");
+        if (__classPrivateFieldGet(this, _BashProcess_watchdog, "f").pid !== void 0)
+          __classPrivateFieldGet(this, _BashProcess_watchdog, "f").kill("SIGKILL");
+      };
+      return BashProcess2;
+    })();
+    RunningCommand = /* @__PURE__ */ (() => {
+      class RunningCommand2 {
+        constructor() {
+          this.done = new AbortController();
+          _RunningCommand_sentinel.set(this, `__ANT_CMD_${crypto2.randomUUID()}_DONE__`);
+          _RunningCommand_streams.set(this, {
+            stdout: new CommandStream(__classPrivateFieldGet(this, _RunningCommand_sentinel, "f")),
+            stderr: new CommandStream(__classPrivateFieldGet(this, _RunningCommand_sentinel, "f"))
+          });
+        }
+        get exitCode() {
+          return __classPrivateFieldGet(this, _RunningCommand_streams, "f").stdout.status === void 0 ? void 0 : __classPrivateFieldGet(this, _RunningCommand_streams, "f").stderr.status;
+        }
+        script(command) {
+          const quoted = command.replace(/'/g, `'\\''`);
+          const evaluate = `\\builtin unset __ant_status; { \\builtin eval '{ :
+${quoted}
+
+}
+__ant_status=$?'; }`;
+          const run = `${evaluate} </dev/null >&30 2>&31; ! \\builtin : "\${__ant_status=$?}"`;
+          const status = "__ant_status=${__ant_status-$?}";
+          const report = `\\builtin printf '\\n%s%s%d\\n' ${__classPrivateFieldGet(this, _RunningCommand_sentinel, "f").slice(0, 8)} ${__classPrivateFieldGet(this, _RunningCommand_sentinel, "f").slice(8)}`;
+          return `${run}
+${status} && ${report} "$__ant_status" >&31 && ${report} 0 >&30 || \\builtin exit
+`;
+        }
+        append(stream2, chunk) {
+          __classPrivateFieldGet(this, _RunningCommand_streams, "f")[stream2].append(chunk);
+          if (this.exitCode !== void 0)
+            this.done.abort();
+        }
+        async output(exitCode, stderrEnd, savedOutput) {
+          const { stdout, stderr } = __classPrivateFieldGet(this, _RunningCommand_streams, "f");
+          stdout.end();
+          stderr.end(stderrEnd);
+          const [first, second] = exitCode === 0 ? [stdout, stderr] : [stderr, stdout];
+          const separator = stderr.start ? "\n" : "";
+          const start = first.start + separator + second.start;
+          if (start.length <= BASH_OUTPUT_LIMIT)
+            return start.replace(ANSI_RE, "").replace(/\n+$/, "");
+          const kept = startOf(start, BASH_OUTPUT_LIMIT);
+          const cutLines = 1 + first.lineBreaks + separator.length + second.lineBreaks - countLineBreaks(kept);
+          const saved = await savedOutput.replace([first.texts(), [separator], second.texts()]);
+          return `${kept.replace(ANSI_RE, "")}
+
+... [${cutLines} lines truncated] ${saved}...`;
+        }
+        async close() {
+          await Promise.all([__classPrivateFieldGet(this, _RunningCommand_streams, "f").stdout.close(), __classPrivateFieldGet(this, _RunningCommand_streams, "f").stderr.close()]);
+        }
+      }
+      _RunningCommand_sentinel = /* @__PURE__ */ new WeakMap(), _RunningCommand_streams = /* @__PURE__ */ new WeakMap();
+      return RunningCommand2;
+    })();
+    CommandStream = /* @__PURE__ */ (() => {
+      class CommandStream2 {
+        constructor(sentinel2) {
+          _CommandStream_instances.add(this);
+          this.start = "";
+          this.lineBreaks = 0;
+          _CommandStream_sentinel.set(this, void 0);
+          _CommandStream_held.set(this, "");
+          _CommandStream_rest.set(this, void 0);
+          __classPrivateFieldSet(this, _CommandStream_sentinel, sentinel2, "f");
+        }
+        append(chunk) {
+          if (this.status !== void 0)
+            return;
+          const text = __classPrivateFieldGet(this, _CommandStream_held, "f") + chunk;
+          const match = new RegExp(`
+?${__classPrivateFieldGet(this, _CommandStream_sentinel, "f")}(\\d+)
+`).exec(text);
+          const output = startOf(text, match?.index ?? text.length - `
+${__classPrivateFieldGet(this, _CommandStream_sentinel, "f")}255`.length);
+          __classPrivateFieldGet(this, _CommandStream_instances, "m", _CommandStream_keep).call(this, output);
+          __classPrivateFieldSet(this, _CommandStream_held, match ? "" : text.slice(output.length), "f");
+          if (match)
+            this.status = Number(match[1]);
+        }
+        end(last = "") {
+          __classPrivateFieldGet(this, _CommandStream_instances, "m", _CommandStream_keep).call(this, __classPrivateFieldGet(this, _CommandStream_held, "f") + last);
+        }
+        async *texts() {
+          yield this.start;
+          if (!__classPrivateFieldGet(this, _CommandStream_rest, "f"))
+            return;
+          await __classPrivateFieldGet(this, _CommandStream_rest, "f").written;
+          yield* (await __classPrivateFieldGet(this, _CommandStream_rest, "f").file).createReadStream({ start: 0, encoding: "utf8" });
+        }
+        async close() {
+          const rest = __classPrivateFieldGet(this, _CommandStream_rest, "f");
+          await rest?.written.finally(async () => (await rest.file).close()).catch(() => {
+          });
+        }
+      }
+      _CommandStream_sentinel = /* @__PURE__ */ new WeakMap(), _CommandStream_held = /* @__PURE__ */ new WeakMap(), _CommandStream_rest = /* @__PURE__ */ new WeakMap(), _CommandStream_instances = /* @__PURE__ */ new WeakSet(), _CommandStream_keep = function _CommandStream_keep2(text) {
+        this.lineBreaks += countLineBreaks(text);
+        if (this.start.length <= BASH_OUTPUT_LIMIT) {
+          this.start += text;
+          return;
+        }
+        const rest = __classPrivateFieldSet(this, _CommandStream_rest, __classPrivateFieldGet(this, _CommandStream_rest, "f") ?? { file: openNamelessFile(), written: Promise.resolve(), bytes: 0 }, "f");
+        if (rest.bytes >= BASH_SAVED_OUTPUT_BYTES)
+          return;
+        rest.bytes += Buffer.byteLength(text);
+        rest.written = rest.written.then(async () => (await rest.file).appendFile(text));
+        rest.written.catch(() => this.close());
+      };
+      return CommandStream2;
+    })();
+    SavedOutput = /* @__PURE__ */ (() => {
+      class SavedOutput2 {
+        constructor(liveDirs) {
+          _SavedOutput_liveDirs.set(this, void 0);
+          _SavedOutput_dir.set(this, void 0);
+          _SavedOutput_pending.set(this, Promise.resolve());
+          __classPrivateFieldSet(this, _SavedOutput_liveDirs, liveDirs, "f");
+        }
+        /** Resolves with the sentence that names the file, which is empty if it could not be written. */
+        replace(parts) {
+          let bytesLeft = BASH_SAVED_OUTPUT_BYTES;
+          async function* bytesThatFit() {
+            for (const part of parts) {
+              for await (const text of part) {
+                const size = Buffer.byteLength(text);
+                const room = Buffer.alloc(Math.min(size, bytesLeft));
+                yield room.subarray(0, room.write(text));
+                if ((bytesLeft -= size) < 0)
+                  return;
+              }
+            }
+          }
+          const saved = this.remove().then(async () => {
+            __classPrivateFieldSet(this, _SavedOutput_dir, await fs4.mkdtemp(path3.join(await fs4.realpath(os2.tmpdir()), "bash-output-")), "f");
+            __classPrivateFieldGet(this, _SavedOutput_liveDirs, "f").add(__classPrivateFieldGet(this, _SavedOutput_dir, "f"));
+            const file = path3.join(__classPrivateFieldGet(this, _SavedOutput_dir, "f"), `${crypto2.randomUUID()}.txt`);
+            await fs4.writeFile(file, bytesThatFit(), { flag: "wx", mode: FILE_CREATE_MODE });
+            const what = bytesLeft < 0 ? `First ${BASH_SAVED_OUTPUT_BYTES >> 20} MiB of output` : "Full output";
+            return `${what} saved to: ${file} \u2014 use read with view_range to read specific portions. `;
+          });
+          __classPrivateFieldSet(this, _SavedOutput_pending, saved.catch(() => {
+          }), "f");
+          return saved.catch(() => this.remove().then(() => ""));
+        }
+        remove() {
+          const removed = __classPrivateFieldGet(this, _SavedOutput_pending, "f").then(async () => {
+            if (__classPrivateFieldGet(this, _SavedOutput_dir, "f") === void 0)
+              return;
+            __classPrivateFieldGet(this, _SavedOutput_liveDirs, "f").delete(__classPrivateFieldGet(this, _SavedOutput_dir, "f"));
+            await fs4.rm(__classPrivateFieldGet(this, _SavedOutput_dir, "f"), { recursive: true, force: true }).catch(() => {
+            });
+            __classPrivateFieldSet(this, _SavedOutput_dir, void 0, "f");
+          });
+          return __classPrivateFieldSet(this, _SavedOutput_pending, removed, "f");
+        }
+      }
+      _SavedOutput_liveDirs = /* @__PURE__ */ new WeakMap(), _SavedOutput_dir = /* @__PURE__ */ new WeakMap(), _SavedOutput_pending = /* @__PURE__ */ new WeakMap();
+      return SavedOutput2;
+    })();
+    BASH_HOW_TO_RESTART = "Call bash with restart set to true to start a new one. It starts in the original working directory, without the old shell's variables, activated environments and background jobs.";
+    BASH_SHELL_GONE = `[The shell is gone. ${BASH_HOW_TO_RESTART}]`;
+    BASH_COMMAND_NOT_RUN = `[This command did not run, because the shell is gone. ${BASH_HOW_TO_RESTART}]`;
+    Shell = /* @__PURE__ */ (() => {
+      class Shell2 {
+        constructor(ctx) {
+          this.tail = Promise.resolve();
+          _Shell_ctx.set(this, void 0);
+          _Shell_savedOutput.set(this, void 0);
+          _Shell_process.set(this, void 0);
+          this.kill = () => {
+            __classPrivateFieldGet(this, _Shell_process, "f")?.close();
+            return __classPrivateFieldGet(this, _Shell_savedOutput, "f").remove();
+          };
+          __classPrivateFieldSet(this, _Shell_ctx, ctx, "f");
+          __classPrivateFieldSet(this, _Shell_savedOutput, new SavedOutput(savedOutputDirs(ctx)), "f");
+        }
+        async run(command, timeoutMs, signal) {
+          const bash = __classPrivateFieldSet(this, _Shell_process, __classPrivateFieldGet(this, _Shell_process, "f") ?? new BashProcess(__classPrivateFieldGet(this, _Shell_ctx, "f").workdir, __classPrivateFieldGet(this, _Shell_ctx, "f").env), "f");
+          if (bash.closed)
+            throw new ToolError(BASH_COMMAND_NOT_RUN);
+          const savedOutput = __classPrivateFieldGet(this, _Shell_savedOutput, "f");
+          const { output, exitCode } = await bash.run(command, { timeoutMs, signal, savedOutput });
+          const text = bash.closed ? `${output || "(no output)"}
+${BASH_SHELL_GONE}` : output;
+          if (exitCode !== 0)
+            throw new ToolError(text || "(no output)");
+          return text;
+        }
+        async restart() {
+          await this.kill();
+          __classPrivateFieldSet(this, _Shell_process, void 0, "f");
+        }
+      }
+      _Shell_ctx = /* @__PURE__ */ new WeakMap(), _Shell_savedOutput = /* @__PURE__ */ new WeakMap(), _Shell_process = /* @__PURE__ */ new WeakMap();
+      return Shell2;
     })();
     LineRangeCollector = /* @__PURE__ */ (() => {
       class LineRangeCollector2 {
@@ -10677,154 +11480,33 @@ parentPort.postMessage([]);
 function hasMemoryStore(session) {
   return session.resources.some((r) => r.type === "memory_store");
 }
-function sessionsTokenFromSecret(secret) {
-  if (!secret)
-    return null;
-  let parsed;
-  try {
-    const normalized = secret.replace(/-/g, "+").replace(/_/g, "/");
-    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
-    parsed = JSON.parse(decodeUTF8(fromBase64(padded)));
-  } catch {
-    return null;
-  }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed))
-    return null;
-  const token = parsed.sessions_token;
-  return typeof token === "string" && token !== "" ? token : null;
-}
-async function withTimeout(p, ms) {
-  let timer;
-  try {
-    return await Promise.race([
-      p.then(() => false, () => false),
-      new Promise((resolve2) => {
-        timer = setTimeout(() => resolve2(true), ms);
-      })
-    ]);
-  } finally {
-    if (timer !== void 0)
-      clearTimeout(timer);
-  }
-}
-async function forceStop(client, work, log, requestOptions) {
-  try {
-    await client.beta.environments.work.stop(
-      work.id,
-      { environment_id: work.environment_id, force: true },
-      // Caller's headers pass through; the helper-tag header is on the scoped
-      // sub-client's default_headers via copyClientForHelper, so no per-call
-      // re-stamping needed.
-      { ...requestOptions, headers: buildHeaders([requestOptions?.headers]) }
-    );
-  } catch (e) {
-    if (!isStatus(e, 409)) {
-      log.error("force-stop on exit failed", { work_id: work.id, error: String(e) });
-    }
-  }
-}
-function serverLeaseState(e) {
-  let node = e instanceof APIError ? e.error : void 0;
-  for (const key of ["error", "details", "current_state"]) {
-    if (!isObj(node))
-      return {};
-    node = node[key];
-  }
-  return isObj(node) ? node : {};
-}
-async function heartbeatLoop(client, work, lease, logger3, requestOptions, onLeaseTtl) {
-  let intervalMs = HEARTBEAT_DEFAULT_MS;
-  let ttlMs = HEARTBEAT_TTL_DEFAULT_MS;
-  let lastSuccessMs = Date.now();
-  let last = NO_HEARTBEAT_SENTINEL;
-  const beat = async () => {
-    const beatCtrl = new AbortController();
-    const detach = linkAbort(lease.signal, beatCtrl);
-    const cutoff = setTimeout(() => beatCtrl.abort(), intervalMs);
-    try {
-      const resp = await client.beta.environments.work.heartbeat(work.id, { environment_id: work.environment_id, expected_last_heartbeat: last }, { ...requestOptions, headers: buildHeaders([requestOptions?.headers]), signal: beatCtrl.signal });
-      lastSuccessMs = Date.now();
-      last = resp.last_heartbeat;
-      if (resp.ttl_seconds > 0) {
-        ttlMs = resp.ttl_seconds * 1e3;
-        intervalMs = Math.max(1e3, Math.min(ttlMs / 2, HEARTBEAT_DEFAULT_MS));
-        onLeaseTtl?.(ttlMs);
-      }
-      if (resp.state === "stopping" || resp.state === "stopped") {
-        logger3.info("heartbeat signals shutdown", { work_id: work.id, state: resp.state });
-        lease.finish("heartbeat_stop");
-      }
-      if (!resp.lease_extended) {
-        logger3.warn("lease not extended, shutting down", { work_id: work.id });
-        lease.finish("heartbeat_stop");
-      }
-    } catch (e) {
-      lease.signal.throwIfAborted();
-      if (isStatus(e, 412)) {
-        const server = serverLeaseState(e);
-        logger3.error("lease lost: heartbeat precondition failed", {
-          work_id: work.id,
-          server_state: server["state"],
-          server_ttl_seconds: server["ttl_seconds"],
-          server_last_heartbeat: server["last_heartbeat"]
-        });
-        lease.finish("lease_lost");
-        return;
-      }
-      if (isFatal4xx(e)) {
-        logger3.error("permanent heartbeat failure", { work_id: work.id, error: String(e) });
-        lease.finish("heartbeat_rejected");
-        throw e;
-      }
-      if (Date.now() - lastSuccessMs > ttlMs) {
-        logger3.error("lease assumed lost: no successful heartbeat in ttl", {
-          work_id: work.id,
-          ttl_ms: ttlMs,
-          error: String(e)
-        });
-        lease.finish("assumed_lost");
-        return;
-      }
-      logger3.warn("transient heartbeat failure", { work_id: work.id, error: String(e) });
-    } finally {
-      clearTimeout(cutoff);
-      detach();
-    }
-  };
-  await beat();
-  while (!lease.signal.aborted) {
-    await sleep(intervalMs, lease.signal);
-    lease.signal.throwIfAborted();
-    await beat();
-  }
-}
-var _EnvironmentWorker_instances, _EnvironmentWorker_signal, _EnvironmentWorker_handleItem, _Lease_ctrl, _Lease_endReason, HEARTBEAT_DEFAULT_MS, HEARTBEAT_TTL_DEFAULT_MS, NO_HEARTBEAT_SENTINEL, EnvironmentWorker, Lease;
+var _EnvironmentWorker_instances, _EnvironmentWorker_maxConcurrentCalls, _EnvironmentWorker_signal, _EnvironmentWorker_handlePolled, _WorkItemRun_instances, _WorkItemRun_options, _WorkItemRun_sessionId, _WorkItemRun_hasSessionsToken, _WorkItemRun_client, _WorkItemRun_logger, _WorkItemRun_logFields, _WorkItemRun_serveSession, _WorkItemRun_readSession, _WorkItemRun_memoryStoresFor, _WorkItemRun_runTools, _WorkItemRun_saveAndRemoveMemory, _WorkItemRun_saveWithinTimeout, _BackgroundSaves_controller, _BackgroundSaves_waiting, _BackgroundSaves_last, EnvironmentWorker, READ_BACKOFF_START_MS, READ_BACKOFF_CAP_MS, WorkItemRun, BackgroundSaves;
 var init_worker = __esm({
   "node_modules/@anthropic-ai/sdk/lib/environments/worker.mjs"() {
     init_tslib();
     init_error();
     init_log();
-    init_base64();
-    init_bytes();
     init_env();
     init_sleep();
     init_backoff();
     init_abort();
-    init_values();
     init_headers();
     init_tracing();
     init_SessionToolRunner();
     init_poller();
     init_helper_client();
+    init_check_json();
+    init_lease();
+    init_sessions_token();
+    init_stop();
+    init_max_concurrent_calls();
     init_tracing2();
     init_sync_interval();
-    HEARTBEAT_DEFAULT_MS = 3e4;
-    HEARTBEAT_TTL_DEFAULT_MS = 9e4;
-    NO_HEARTBEAT_SENTINEL = "NO_HEARTBEAT";
     EnvironmentWorker = /* @__PURE__ */ (() => {
       class EnvironmentWorker2 {
         constructor(opts) {
           _EnvironmentWorker_instances.add(this);
+          _EnvironmentWorker_maxConcurrentCalls.set(this, void 0);
           _EnvironmentWorker_signal.set(this, void 0);
           if (opts.unrestrictedPaths !== void 0) {
             throw new AnthropicError("The `unrestrictedPaths` option you passed to EnvironmentWorker (or client.beta.environments.work.worker()) is no longer supported. The worker's file tools (read, write, edit, glob, grep) are now always confined to `workdir` plus the session's memory folders. Remove `unrestrictedPaths` from your options; to let the file tools reach any other directory, add it to `AgentToolContext.allowedRoots` from a `tools` factory.");
@@ -10836,6 +11518,8 @@ var init_worker = __esm({
           this.workdir = opts.workdir ?? process.cwd();
           this.maxFileBytes = opts.maxFileBytes;
           this.maxIdleMs = opts.maxIdleMs;
+          checkMaxConcurrentCalls(opts.maxConcurrentCalls);
+          __classPrivateFieldSet(this, _EnvironmentWorker_maxConcurrentCalls, opts.maxConcurrentCalls, "f");
           if (opts.memorySyncIntervalMs != null) {
             checkMemorySyncInterval(opts.memorySyncIntervalMs, "memorySyncIntervalMs");
           }
@@ -10863,33 +11547,27 @@ var init_worker = __esm({
             ...this.workerId !== void 0 ? { workerId: this.workerId } : {},
             ...externalSignal ? { signal: externalSignal } : {},
             ...this.requestOptions !== void 0 ? { requestOptions: this.requestOptions } : {},
-            // The per-item handler stops or releases every work item on exit; let it
-            // be the single owner of `work.stop` rather than double-posting from the
-            // poller.
             autoStop: false
           });
           for await (const work of poller) {
             const workSpan = poller._workSpan;
             try {
-              await withEnvironmentWorkSpan(this.client, workSpan, poller.signal, () => __classPrivateFieldGet(this, _EnvironmentWorker_instances, "m", _EnvironmentWorker_handleItem).call(this, work, environmentKey, poller.signal, workSpan));
+              await withEnvironmentWorkSpan(this.client, workSpan, poller.signal, () => __classPrivateFieldGet(this, _EnvironmentWorker_instances, "m", _EnvironmentWorker_handlePolled).call(this, work, poller));
             } catch (e) {
-              if (poller.signal?.aborted)
-                throw e;
               loggerFor(this.client).error("work item failed", { work_id: work.id, error: String(e) });
             }
           }
         }
         /**
-         * Service a single, already-claimed work item without the poll loop: build the
-         * per-session {@link AgentToolContext} (workdir from this worker's options),
-         * download the session agent's skills (`setupSkills`), run a
-         * {@link SessionToolRunner} for the session while heartbeating the work-item
-         * lease, and force-stop the work item on exit (whether the runner finishes
-         * normally, throws, or the API signals shutdown). The one
-         * exception is a lost lease: the item then belongs to the queue or another
-         * worker and is left alone.
+         * Service a single, already-claimed work item without the poll loop: claim the
+         * item with a first heartbeat, build the per-session {@link AgentToolContext}
+         * (workdir from this worker's options), download the skills of the agent and its
+         * subagents (`setupSkills`), run a {@link SessionToolRunner} for the session while
+         * keeping the lease, and force-stop the work item on exit (whether the runner finishes
+         * normally, throws, or the API signals shutdown), unless the lease was lost.
+         * A failure after the lease was lost is logged and not thrown.
          *
-         * Use this when something else does the claiming — e.g. a `worker poll
+         * Use this when something else does the claiming — e.g. an `ant beta:worker poll
          * --on-work` script that hands an already-claimed item to a fresh process. The
          * work id / environment id / session id each fall back to `ANTHROPIC_WORK_ID` /
          * `ANTHROPIC_ENVIRONMENT_ID` / `ANTHROPIC_SESSION_ID` (the env vars that
@@ -10906,7 +11584,8 @@ var init_worker = __esm({
          * item carried no sessions token (unless `memorySyncIntervalMs` turned
          * memory off), or a store failed to download. When the session has already
          * terminated, which includes an archived one, nothing is downloaded, no tools
-         * run, and `SessionMemoryError` is not thrown.
+         * run, and `SessionMemoryError` is not thrown. Throws an `APIError` when the
+         * API refuses the first heartbeat or a read of the session permanently.
          *
          * `workSecret` is the work item's per-item `secret` payload from the poll
          * response, falling back to `ANTHROPIC_WORK_SECRET`; unlike the others it is
@@ -10915,10 +11594,10 @@ var init_worker = __esm({
          * calls; when absent (or undecodable) those calls use the environment key.
          */
         async handleItem(opts) {
-          const workId = opts?.workId ?? readEnv("ANTHROPIC_WORK_ID");
-          const environmentId = opts?.environmentId ?? readEnv("ANTHROPIC_ENVIRONMENT_ID");
-          const sessionId = opts?.sessionId ?? readEnv("ANTHROPIC_SESSION_ID");
-          const environmentKey = (opts?.environmentKey ?? this.environmentKey ?? readEnv("ANTHROPIC_ENVIRONMENT_KEY")) || void 0;
+          const workId = opts?.workId || readEnv("ANTHROPIC_WORK_ID");
+          const environmentId = opts?.environmentId || readEnv("ANTHROPIC_ENVIRONMENT_ID");
+          const sessionId = opts?.sessionId || readEnv("ANTHROPIC_SESSION_ID");
+          const environmentKey = opts?.environmentKey || this.environmentKey || readEnv("ANTHROPIC_ENVIRONMENT_KEY");
           const workSecret = opts?.workSecret || readEnv("ANTHROPIC_WORK_SECRET") || null;
           if (!workId) {
             throw new AnthropicError("handleItem: workId is required \u2014 pass it or set ANTHROPIC_WORK_ID");
@@ -10938,180 +11617,227 @@ var init_worker = __esm({
             secret: workSecret,
             data: { type: "session", id: sessionId }
           };
-          await __classPrivateFieldGet(this, _EnvironmentWorker_instances, "m", _EnvironmentWorker_handleItem).call(this, work, environmentKey, opts?.signal ?? __classPrivateFieldGet(this, _EnvironmentWorker_signal, "f"));
+          const itemRun = new WorkItemRun({
+            worker: this,
+            maxConcurrentCalls: __classPrivateFieldGet(this, _EnvironmentWorker_maxConcurrentCalls, "f"),
+            work,
+            environmentKey,
+            signal: opts?.signal ?? __classPrivateFieldGet(this, _EnvironmentWorker_signal, "f")
+          });
+          await itemRun.handle();
         }
       }
-      _EnvironmentWorker_signal = /* @__PURE__ */ new WeakMap(), _EnvironmentWorker_instances = /* @__PURE__ */ new WeakSet(), _EnvironmentWorker_handleItem = /**
-       * The per-item body shared by {@link EnvironmentWorker.run}'s poll loop and
-       * {@link EnvironmentWorker.handleItem}: run a {@link SessionToolRunner} for the
-       * work item's session while heartbeating its lease, force-stopping on exit
-       * unless the lease was lost. Non-session work items, and the work item of a
-       * session that has already terminated, run no tools.
-       *
-       * When the poll response carried a per-item `secret` (a short-lived payload
-       * scoped to this work item), the sessions token extracted from it is
-       * preferred over `environmentKey` as the Bearer credential for those
-       * per-item calls; a missing/undecodable secret falls back to
-       * `environmentKey` unchanged.
-       */
-      async function _EnvironmentWorker_handleItem2(work, environmentKey, externalSignal, workSpan) {
-        const log = loggerFor(this.client);
-        const sessionsToken = sessionsTokenFromSecret(work.secret);
-        const itemCredential = sessionsToken ?? environmentKey;
-        if (itemCredential === void 0) {
-          throw new AnthropicError("handleItem: the work item carried a secret payload but no sessions token could be extracted, and there is no environment key to fall back to; the poller must issue a secret whose payload carries `sessions_token`, or provide the environment key (pass it, construct the worker with it, or set ANTHROPIC_ENVIRONMENT_KEY)");
-        }
-        if (work.secret && sessionsToken === null) {
-          log.warn("work item carried a secret payload but no sessions token could be extracted; falling back to the environment key", { work_id: work.id });
-        }
-        const sessionClient = copyClientForHelper(this.client, {
-          authToken: itemCredential,
-          helper: "environments-worker"
+      _EnvironmentWorker_maxConcurrentCalls = /* @__PURE__ */ new WeakMap(), _EnvironmentWorker_signal = /* @__PURE__ */ new WeakMap(), _EnvironmentWorker_instances = /* @__PURE__ */ new WeakSet(), _EnvironmentWorker_handlePolled = async function _EnvironmentWorker_handlePolled2(work, poller) {
+        const itemRun = new WorkItemRun({
+          worker: this,
+          maxConcurrentCalls: __classPrivateFieldGet(this, _EnvironmentWorker_maxConcurrentCalls, "f"),
+          work,
+          environmentKey: poller.environmentKey,
+          signal: poller.signal
         });
-        const sessionId = work.data.id;
-        const ctrl = new AbortController();
-        const detachExternal = linkAbort(externalSignal, ctrl);
-        const lease = new Lease(ctrl);
-        const agentToolset = await Promise.resolve().then(() => (init_node2(), node_exports2));
-        let leaseTtlMs;
-        let runner;
-        const heartbeatPromise = heartbeatLoop(sessionClient, work, lease, log, this.requestOptions, (ttlMs) => {
-          leaseTtlMs = ttlMs;
-          runner?._setSendRetryWindow(ttlMs);
-        }).catch((e) => {
-          if (!ctrl.signal.aborted)
-            log.error("heartbeat loop failed", { work_id: work.id, error: String(e) });
-          ctrl.abort();
-        });
-        let cleanupSkills = async () => {
-        };
-        let stores;
-        let cleanEnd = false;
         try {
-          if (work.data.type !== "session") {
-            log.debug("skipping non-session work item", { work_id: work.id, type: work.data.type });
-            return;
-          }
-          const session = await sessionClient.beta.sessions.retrieve(sessionId);
-          if (session.status === "terminated") {
-            log.info("skipping the work item of a terminated session", {
-              session_id: sessionId,
-              work_id: work.id
-            });
-            return;
-          }
-          if (sessionsToken === null && this.memorySyncIntervalMs !== null && hasMemoryStore(session)) {
-            throw new agentToolset.SessionMemoryError(`cannot mount the session's memories: the work item carried no sessions token (work_id=${work.id}, session_id=${sessionId}); the memory endpoints reject the environment key, so the poller must issue a per-item \`secret\` carrying \`sessions_token\`, or set \`memorySyncIntervalMs: null\` to run without memory`);
-          }
-          const ctx = {
-            workdir: this.workdir,
-            // The scoped sub-client, not the parent: the skill download
-            // `setupSkills` performs for this session rides the same per-item
-            // credential as every other per-item call.
-            client: sessionClient,
-            session,
-            ...this.maxFileBytes !== void 0 ? { maxFileBytes: this.maxFileBytes } : {}
-          };
-          try {
-            cleanupSkills = await agentToolset.setupSkills(ctx);
-          } catch (e) {
-            log.warn("skill setup failed", { session_id: sessionId, work_id: work.id, error: String(e) });
-          }
-          if (sessionsToken !== null && this.memorySyncIntervalMs !== null) {
-            stores = new agentToolset.SessionMemoryStores(sessionClient, {
-              workdir: this.workdir,
-              ...this.memorySyncIntervalMs !== void 0 ? { syncIntervalMs: this.memorySyncIntervalMs } : {},
-              syncDeletions: this.memorySyncDeletions
-            });
-            await stores.download(session);
-            ctx.allowedRoots = stores.roots;
-            ctx.readOnlyRoots = stores.readOnlyRoots;
-          } else {
-            log.debug("memory stores disabled for this item", { work_id: work.id });
-          }
-          const tools = typeof this.tools === "function" ? this.tools(ctx) : this.tools ?? agentToolset.betaAgentToolset20260401(ctx);
-          runner = new SessionToolRunner(sessionId, {
-            client: sessionClient,
-            tools,
-            ...this.maxIdleMs !== void 0 ? { maxIdleMs: this.maxIdleMs } : {},
-            ...this.requestOptions !== void 0 ? { requestOptions: this.requestOptions } : {},
-            signal: ctrl.signal
-          });
-          if (leaseTtlMs !== void 0)
-            runner._setSendRetryWindow(leaseTtlMs);
-          for await (const _ of runner) {
-            if (stores)
-              await stores.syncIfDue();
-          }
-          cleanEnd = !ctrl.signal.aborted;
+          await itemRun.handle();
         } finally {
-          try {
-            await cleanupSkills().catch((e) => {
-              log.warn("skill cleanup failed", { session_id: sessionId, work_id: work.id, error: String(e) });
-            });
-          } finally {
-            if (stores) {
-              const boundMs = agentToolset.MEMORY_FLUSH_TIMEOUT_MS;
-              if (cleanEnd) {
-                const finishCutOff = await withTimeout(stores.finish(), boundMs);
-                if (finishCutOff) {
-                  log.warn(`final memory sync cut off after ${boundMs}ms; the flush that follows still uploads changed files`, { session_id: sessionId, work_id: work.id });
-                }
-              }
-              const flushBound = new AbortController();
-              const flushCutOff = await withTimeout(stores.flushWrites(flushBound.signal), boundMs);
-              if (flushCutOff) {
-                flushBound.abort();
-                log.warn(`memory flush cut off after ${boundMs}ms; changed files it had not uploaded yet are not saved`, { session_id: sessionId, work_id: work.id });
-              }
-              await stores.dispose().catch((e) => {
-                log.warn("memory store cleanup failed", {
-                  session_id: sessionId,
-                  work_id: work.id,
-                  error: String(e)
-                });
-              });
-            }
-          }
-          lease.finish("runner_done");
-          detachExternal();
-          await heartbeatPromise;
-          if (lease.lost) {
-            log.info("lease lost; released without stopping it", { session_id: sessionId, work_id: work.id });
-          } else {
-            await forceStop(sessionClient, work, log, this.requestOptions);
-          }
-          if (lease.lost || lease.rejected)
-            guardTracing(this.client, () => workSpan?.end());
+          if (itemRun.lease.lost.aborted)
+            guardTracing(this.client, () => poller._workSpan?.end());
         }
       };
       return EnvironmentWorker2;
     })();
-    Lease = /* @__PURE__ */ (() => {
-      class Lease2 {
-        constructor(ctrl) {
-          _Lease_ctrl.set(this, void 0);
-          _Lease_endReason.set(this, void 0);
-          __classPrivateFieldSet(this, _Lease_ctrl, ctrl, "f");
+    READ_BACKOFF_START_MS = 1e3;
+    READ_BACKOFF_CAP_MS = 8e3;
+    WorkItemRun = /* @__PURE__ */ (() => {
+      class WorkItemRun2 {
+        constructor(options) {
+          _WorkItemRun_instances.add(this);
+          _WorkItemRun_options.set(this, void 0);
+          _WorkItemRun_sessionId.set(this, void 0);
+          _WorkItemRun_hasSessionsToken.set(this, void 0);
+          _WorkItemRun_client.set(this, void 0);
+          _WorkItemRun_logger.set(this, void 0);
+          _WorkItemRun_logFields.set(this, void 0);
+          const { worker, work, environmentKey } = options;
+          const sessionsToken = sessionsTokenFromSecret(work.secret);
+          const itemCredential = sessionsToken ?? environmentKey;
+          if (itemCredential === void 0) {
+            throw new AnthropicError("the work secret carries no sessions token and no environment key is set \u2014 provide a work secret whose payload carries a sessions token, or provide the environment key");
+          }
+          __classPrivateFieldSet(this, _WorkItemRun_logger, loggerFor(worker.client), "f");
+          if (work.secret && sessionsToken === null) {
+            __classPrivateFieldGet(this, _WorkItemRun_logger, "f").warn("work item carried a secret payload but no sessions token could be extracted; falling back to the environment key", { work_id: work.id });
+          }
+          __classPrivateFieldSet(this, _WorkItemRun_options, options, "f");
+          __classPrivateFieldSet(this, _WorkItemRun_sessionId, work.data.type === "session" ? work.data.id : void 0, "f");
+          __classPrivateFieldSet(this, _WorkItemRun_hasSessionsToken, sessionsToken !== null, "f");
+          const scoped = copyClientForHelper(worker.client, {
+            authToken: itemCredential,
+            helper: "environments-worker"
+          });
+          __classPrivateFieldSet(this, _WorkItemRun_client, scoped.withOptions({
+            defaultHeaders: buildHeaders([scoped._options.defaultHeaders, worker.requestOptions?.headers])
+          }), "f");
+          __classPrivateFieldSet(this, _WorkItemRun_logFields, { session_id: __classPrivateFieldGet(this, _WorkItemRun_sessionId, "f"), work_id: work.id }, "f");
+          this.lease = new Lease(__classPrivateFieldGet(this, _WorkItemRun_client, "f"), work, worker.requestOptions);
         }
-        get signal() {
-          return __classPrivateFieldGet(this, _Lease_ctrl, "f").signal;
-        }
-        finish(reason) {
-          __classPrivateFieldSet(this, _Lease_endReason, __classPrivateFieldGet(this, _Lease_endReason, "f") ?? reason, "f");
-          __classPrivateFieldGet(this, _Lease_ctrl, "f").abort();
-        }
-        /** True once the item belongs to the queue or another worker. */
-        get lost() {
-          return __classPrivateFieldGet(this, _Lease_endReason, "f") === "lease_lost" || __classPrivateFieldGet(this, _Lease_endReason, "f") === "assumed_lost";
-        }
-        /** True once the API rejected a heartbeat for good, so the worker cannot keep the lease. */
-        get rejected() {
-          return __classPrivateFieldGet(this, _Lease_endReason, "f") === "heartbeat_rejected";
+        async handle() {
+          await this.lease.holdDuring((stopSignal) => __classPrivateFieldGet(this, _WorkItemRun_instances, "m", _WorkItemRun_serveSession).call(this, stopSignal), __classPrivateFieldGet(this, _WorkItemRun_options, "f").signal);
         }
       }
-      _Lease_ctrl = /* @__PURE__ */ new WeakMap(), _Lease_endReason = /* @__PURE__ */ new WeakMap();
-      return Lease2;
+      _WorkItemRun_options = /* @__PURE__ */ new WeakMap(), _WorkItemRun_sessionId = /* @__PURE__ */ new WeakMap(), _WorkItemRun_hasSessionsToken = /* @__PURE__ */ new WeakMap(), _WorkItemRun_client = /* @__PURE__ */ new WeakMap(), _WorkItemRun_logger = /* @__PURE__ */ new WeakMap(), _WorkItemRun_logFields = /* @__PURE__ */ new WeakMap(), _WorkItemRun_instances = /* @__PURE__ */ new WeakSet(), _WorkItemRun_serveSession = async function _WorkItemRun_serveSession2(stopSignal) {
+        const { worker } = __classPrivateFieldGet(this, _WorkItemRun_options, "f");
+        const sessionId = __classPrivateFieldGet(this, _WorkItemRun_sessionId, "f");
+        if (sessionId === void 0) {
+          __classPrivateFieldGet(this, _WorkItemRun_logger, "f").info("skipping a work item that is not for a session", __classPrivateFieldGet(this, _WorkItemRun_logFields, "f"));
+          return;
+        }
+        const toolset = await Promise.resolve().then(() => (init_node2(), node_exports2));
+        let cleanupSkills = async () => {
+        };
+        let memory;
+        let cleanEnd = false;
+        try {
+          const session = await __classPrivateFieldGet(this, _WorkItemRun_instances, "m", _WorkItemRun_readSession).call(this, sessionId, stopSignal);
+          if (session.status === "terminated") {
+            __classPrivateFieldGet(this, _WorkItemRun_logger, "f").info("skipping the work item of a terminated session", __classPrivateFieldGet(this, _WorkItemRun_logFields, "f"));
+            return;
+          }
+          const ctx = {
+            workdir: worker.workdir,
+            client: __classPrivateFieldGet(this, _WorkItemRun_client, "f"),
+            session,
+            ...worker.maxFileBytes !== void 0 ? { maxFileBytes: worker.maxFileBytes } : {}
+          };
+          memory = __classPrivateFieldGet(this, _WorkItemRun_instances, "m", _WorkItemRun_memoryStoresFor).call(this, session, toolset);
+          if (memory) {
+            await memory.download(session, stopSignal);
+            ctx.allowedRoots = memory.roots;
+            ctx.readOnlyRoots = memory.readOnlyRoots;
+          }
+          try {
+            cleanupSkills = await toolset.setupSkills(ctx, stopSignal);
+          } catch (e) {
+            __classPrivateFieldGet(this, _WorkItemRun_logger, "f").warn("skill setup failed", { ...__classPrivateFieldGet(this, _WorkItemRun_logFields, "f"), error: String(e) });
+          }
+          if (stopSignal.aborted)
+            return;
+          const tools = worker.tools ?? toolset.betaAgentToolset20260401;
+          const itemTools = typeof tools === "function" ? tools(ctx) : tools;
+          await __classPrivateFieldGet(this, _WorkItemRun_instances, "m", _WorkItemRun_runTools).call(this, sessionId, itemTools, memory, toolset, stopSignal);
+          cleanEnd = !stopSignal.aborted;
+        } catch (e) {
+          if (!stopSignal.aborted)
+            throw e;
+          __classPrivateFieldGet(this, _WorkItemRun_logger, "f").info("work item interrupted", { ...__classPrivateFieldGet(this, _WorkItemRun_logFields, "f"), error: String(e) });
+        } finally {
+          await cleanupSkills();
+          if (memory)
+            await __classPrivateFieldGet(this, _WorkItemRun_instances, "m", _WorkItemRun_saveAndRemoveMemory).call(this, memory, cleanEnd, toolset);
+        }
+      }, _WorkItemRun_readSession = async function _WorkItemRun_readSession2(sessionId, signal) {
+        const read = (signal2) => __classPrivateFieldGet(this, _WorkItemRun_client, "f").beta.sessions.retrieve(sessionId, {}, { ...__classPrivateFieldGet(this, _WorkItemRun_options, "f").worker.requestOptions, signal: signal2 });
+        for (let attempt = 0; ; attempt++) {
+          try {
+            return checkJSON(await withDeadline(WORK_REQUEST_TIMEOUT_MS, read, signal));
+          } catch (e) {
+            if (isFatal4xx(e) || signal.aborted)
+              throw e;
+          }
+          const delayMs = backoff(attempt, READ_BACKOFF_START_MS, READ_BACKOFF_CAP_MS);
+          await sleep(jitter(delayMs / 2, delayMs), signal);
+        }
+      }, _WorkItemRun_memoryStoresFor = function _WorkItemRun_memoryStoresFor2(session, toolset) {
+        const { worker, work } = __classPrivateFieldGet(this, _WorkItemRun_options, "f");
+        if (worker.memorySyncIntervalMs === null)
+          return void 0;
+        if (!__classPrivateFieldGet(this, _WorkItemRun_hasSessionsToken, "f")) {
+          if (!hasMemoryStore(session))
+            return void 0;
+          throw new toolset.SessionMemoryError(`cannot mount the session's memories: the work item carried no sessions token (work_id=${work.id}, session_id=${__classPrivateFieldGet(this, _WorkItemRun_sessionId, "f")}); the memory endpoints reject the environment key, so the poller must issue a per-item \`secret\` carrying \`sessions_token\`, or set \`memorySyncIntervalMs: null\` to run without memory`);
+        }
+        return new toolset.SessionMemoryStores(__classPrivateFieldGet(this, _WorkItemRun_client, "f"), {
+          workdir: worker.workdir,
+          ...worker.memorySyncIntervalMs !== void 0 ? { syncIntervalMs: worker.memorySyncIntervalMs } : {},
+          syncDeletions: worker.memorySyncDeletions
+        });
+      }, _WorkItemRun_runTools = async function _WorkItemRun_runTools2(sessionId, tools, memory, { MEMORY_FLUSH_TIMEOUT_MS: MEMORY_FLUSH_TIMEOUT_MS2 }, stopSignal) {
+        const { worker, maxConcurrentCalls } = __classPrivateFieldGet(this, _WorkItemRun_options, "f");
+        const runner = new SessionToolRunner(sessionId, {
+          client: __classPrivateFieldGet(this, _WorkItemRun_client, "f"),
+          tools,
+          ...worker.maxIdleMs !== void 0 ? { maxIdleMs: worker.maxIdleMs } : {},
+          ...maxConcurrentCalls !== void 0 ? { maxConcurrentCalls } : {},
+          ...worker.requestOptions !== void 0 ? { requestOptions: worker.requestOptions } : {},
+          signal: stopSignal
+        });
+        const saves = new BackgroundSaves(stopSignal);
+        const sync = async (serving) => memory?.syncIfDue(serving);
+        const flush = (serving) => withDeadline(MEMORY_FLUSH_TIMEOUT_MS2, async (deadline) => {
+          const stop2 = new AbortController();
+          const unlink = [linkAbort(serving, stop2), linkAbort(deadline, stop2)];
+          await memory?.flushWrites(stop2.signal, deadline);
+          for (const cleanup of unlink)
+            cleanup();
+        });
+        runner._worker = {
+          sendRetryWindowMs: () => this.lease.ttlMs,
+          leaseLost: this.lease.lost,
+          onIdle: () => saves.add(flush),
+          // A stopped call can have moved memory files away and not put them back.
+          onCallStopped: async () => memory?.restoreMissing()
+        };
+        try {
+          for await (const _ of runner)
+            saves.add(sync);
+        } finally {
+          await saves.interrupt();
+        }
+      }, _WorkItemRun_saveAndRemoveMemory = async function _WorkItemRun_saveAndRemoveMemory2(memory, cleanEnd, { MEMORY_FLUSH_TIMEOUT_MS: MEMORY_FLUSH_TIMEOUT_MS2 }) {
+        if (cleanEnd) {
+          await __classPrivateFieldGet(this, _WorkItemRun_instances, "m", _WorkItemRun_saveWithinTimeout).call(this, (signal) => memory.finish(signal), MEMORY_FLUSH_TIMEOUT_MS2, {
+            name: "final memory sync",
+            ifCutOff: "the flush that follows still uploads changed files"
+          });
+        }
+        await __classPrivateFieldGet(this, _WorkItemRun_instances, "m", _WorkItemRun_saveWithinTimeout).call(this, (signal) => memory.flushWrites(signal), MEMORY_FLUSH_TIMEOUT_MS2, {
+          name: "memory flush",
+          ifCutOff: "changed files it had not uploaded yet are not saved"
+        });
+        await memory.dispose();
+      }, _WorkItemRun_saveWithinTimeout = async function _WorkItemRun_saveWithinTimeout2(save, timeoutMs, { name, ifCutOff }) {
+        await withDeadline(timeoutMs, async (signal) => {
+          await save(signal);
+          if (signal.aborted) {
+            __classPrivateFieldGet(this, _WorkItemRun_logger, "f").warn(`${name} cut off after ${timeoutMs}ms; ${ifCutOff}`, __classPrivateFieldGet(this, _WorkItemRun_logFields, "f"));
+          }
+        });
+      };
+      return WorkItemRun2;
+    })();
+    BackgroundSaves = /* @__PURE__ */ (() => {
+      class BackgroundSaves2 {
+        constructor(stopSignal) {
+          _BackgroundSaves_controller.set(this, new AbortController());
+          _BackgroundSaves_waiting.set(this, /* @__PURE__ */ new Set());
+          _BackgroundSaves_last.set(this, Promise.resolve());
+          linkAbort(stopSignal, __classPrivateFieldGet(this, _BackgroundSaves_controller, "f"));
+        }
+        add(save) {
+          if (__classPrivateFieldGet(this, _BackgroundSaves_waiting, "f").has(save))
+            return;
+          __classPrivateFieldGet(this, _BackgroundSaves_waiting, "f").add(save);
+          __classPrivateFieldSet(this, _BackgroundSaves_last, __classPrivateFieldGet(this, _BackgroundSaves_last, "f").then(async () => {
+            __classPrivateFieldGet(this, _BackgroundSaves_waiting, "f").delete(save);
+            if (!__classPrivateFieldGet(this, _BackgroundSaves_controller, "f").signal.aborted)
+              await save(__classPrivateFieldGet(this, _BackgroundSaves_controller, "f").signal);
+          }), "f");
+        }
+        async interrupt() {
+          __classPrivateFieldGet(this, _BackgroundSaves_controller, "f").abort();
+          await __classPrivateFieldGet(this, _BackgroundSaves_last, "f");
+        }
+      }
+      _BackgroundSaves_controller = /* @__PURE__ */ new WeakMap(), _BackgroundSaves_waiting = /* @__PURE__ */ new WeakMap(), _BackgroundSaves_last = /* @__PURE__ */ new WeakMap();
+      return BackgroundSaves2;
     })();
   }
 });
@@ -11424,8 +12150,8 @@ var init_work = __esm({
         }
         /**
          * Continuously claim work from a self-hosted environment, ack each item,
-         * and yield it. Posts `stop` automatically when the consumer's loop body
-         * returns or when iteration ends.
+         * and yield it. Force-stops the item when the consumer's loop body returns
+         * or when iteration ends.
          *
          * @example
          * ```ts
@@ -12268,7 +12994,7 @@ var init_jsonl = __esm({
             }
             throw new AnthropicError(`Attempted to iterate over a response with no body`);
           }
-          return new JSONLDecoder2(ReadableStreamToAsyncIterable(response.body), controller, response);
+          return new JSONLDecoder2(iterBody(response.body), controller, response);
         }
       }
       return JSONLDecoder2;
@@ -12876,17 +13602,17 @@ var init_parser = __esm({
       return tokens;
     };
     strip = (tokens) => {
-      let open = [];
+      let open2 = [];
       for (const token of tokens) {
         if (token.type === "brace" || token.type === "paren") {
           if (token.value === "{" || token.value === "[") {
-            open.push(token.value);
+            open2.push(token.value);
           } else {
-            open.pop();
+            open2.pop();
           }
         }
       }
-      let innermostOpenBracket = open[open.length - 1];
+      let innermostOpenBracket = open2[open2.length - 1];
       let length = tokens.length;
       let JSON_NUMBER = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?$/;
       while (length > 0) {
@@ -14192,6 +14918,58 @@ var init_plugins = __esm({
   }
 });
 
+// node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/projects.mjs
+var Projects;
+var init_projects = __esm({
+  "node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/projects.mjs"() {
+    init_resource();
+    init_pagination();
+    init_tracing();
+    Projects = class extends APIResource {
+      /**
+       * Get per-project activity for a given day, with cursor-based pagination.
+       *
+       * Returns activity metrics for each project in the new projects experience, sorted
+       * by project ID. Classic projects are reported by `/apps/chat/projects` instead.
+       * Use `group_by[]` to break projects out per member or per RBAC group, and
+       * `filter[]` to scope results; the parameter descriptions list the supported
+       * dimensions. Available to organizations on a Claude Enterprise plan that have
+       * these projects turned on; other organizations get a 404. Requires an API key
+       * with the `read:analytics` scope.
+       *
+       * @example
+       * ```ts
+       * // Automatically fetches more pages as needed.
+       * for await (const betaAnalyticsSessionProjectActivity of client.beta.organization.analytics.projects.list()) {
+       *   // ...
+       * }
+       * ```
+       */
+      list(query = {}, options) {
+        return this._client.getAPIList("/v1/organizations/analytics/projects", PageCursor, {
+          query,
+          ...options,
+          __qualifiers: { beta: "true" },
+          __span: startApiCallSpan(this._client, "anthropic.organization.analytics.projects.list", options, {
+            route: "/v1/organizations/analytics/projects",
+            queryParams: [
+              "date",
+              "ending_date",
+              "filter",
+              "group_by",
+              "limit",
+              "order",
+              "order_by",
+              "page",
+              "starting_date"
+            ]
+          })
+        });
+      }
+    };
+  }
+});
+
 // node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/skills.mjs
 var Skills;
 var init_skills2 = __esm({
@@ -14637,13 +15415,13 @@ var init_users = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/apps/chat/projects.mjs
-var Projects;
-var init_projects = __esm({
+var Projects2;
+var init_projects2 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/apps/chat/projects.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
-    Projects = class extends APIResource {
+    Projects2 = class extends APIResource {
       /**
        * Get per-project activity for a given day, with cursor-based pagination.
        *
@@ -14691,16 +15469,16 @@ var Chat;
 var init_chat = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/apps/chat/chat.mjs"() {
     init_resource();
-    init_projects();
-    init_projects();
+    init_projects2();
+    init_projects2();
     Chat = /* @__PURE__ */ (() => {
       class Chat3 extends APIResource {
         constructor() {
           super(...arguments);
-          this.projects = new Projects(this._client);
+          this.projects = new Projects2(this._client);
         }
       }
-      Chat3.Projects = Projects;
+      Chat3.Projects = Projects2;
       return Chat3;
     })();
   }
@@ -14741,6 +15519,8 @@ var init_analytics = __esm({
     init_cost_report();
     init_plugins();
     init_plugins();
+    init_projects();
+    init_projects();
     init_skills2();
     init_skills2();
     init_summaries();
@@ -14764,6 +15544,7 @@ var init_analytics = __esm({
           this.summaries = new Summaries(this._client);
           this.users = new Users(this._client);
           this.apps = new Apps(this._client);
+          this.projects = new Projects(this._client);
           this.connectors = new Connectors(this._client);
           this.plugins = new Plugins(this._client);
           this.skills = new Skills(this._client);
@@ -14779,6 +15560,7 @@ var init_analytics = __esm({
       Analytics3.Summaries = Summaries;
       Analytics3.Users = Users;
       Analytics3.Apps = Apps;
+      Analytics3.Projects = Projects;
       Analytics3.Connectors = Connectors;
       Analytics3.Plugins = Plugins;
       Analytics3.Skills = Skills;
@@ -15388,7 +16170,7 @@ var init_invites = __esm({
        * ```ts
        * const betaOrganizationInvite =
        *   await client.beta.organization.invites.create({
-       *     email: 'user@emaildomain.com',
+       *     email: 'user@example.com',
        *     role: 'user',
        *   });
        * ```
@@ -16735,8 +17517,12 @@ var init_slack_channels = __esm({
        *   await client.beta.organization.claudeTag.slackChannels.create(
        *     {
        *       slack: {
-       *         channel_id: 'C0456EFGH',
        *         workspace_id: 'T0123ABCD',
+       *         channel_id: 'C0456EFGH',
+       *       },
+       *       settings: {
+       *         enabled: true,
+       *         instructions: 'Keep replies short.',
        *       },
        *     },
        *   );
@@ -16996,7 +17782,12 @@ var init_slack_workspaces = __esm({
        * const betaClaudeTagSlackWorkspace =
        *   await client.beta.organization.claudeTag.slackWorkspaces.update(
        *     'slws_01Hq8TzW5mKc2YbX7vNd4RfJ',
-       *     { settings: {} },
+       *     {
+       *       settings: {
+       *         enabled: true,
+       *         instructions: 'Keep replies short.',
+       *       },
+       *     },
        *   );
        * ```
        */
@@ -18976,21 +19767,21 @@ var init_data_controls = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/beta/organization/providers/google/projects/projects.mjs
-var Projects2;
-var init_projects2 = __esm({
+var Projects3;
+var init_projects3 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/organization/providers/google/projects/projects.mjs"() {
     init_resource();
     init_data_controls();
     init_data_controls();
-    Projects2 = /* @__PURE__ */ (() => {
-      class Projects4 extends APIResource {
+    Projects3 = /* @__PURE__ */ (() => {
+      class Projects5 extends APIResource {
         constructor() {
           super(...arguments);
           this.dataControls = new DataControls(this._client);
         }
       }
-      Projects4.DataControls = DataControls;
-      return Projects4;
+      Projects5.DataControls = DataControls;
+      return Projects5;
     })();
   }
 });
@@ -19000,16 +19791,16 @@ var Google;
 var init_google = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/organization/providers/google/google.mjs"() {
     init_resource();
-    init_projects2();
-    init_projects2();
+    init_projects3();
+    init_projects3();
     Google = /* @__PURE__ */ (() => {
       class Google3 extends APIResource {
         constructor() {
           super(...arguments);
-          this.projects = new Projects2(this._client);
+          this.projects = new Projects3(this._client);
         }
       }
-      Google3.Projects = Projects2;
+      Google3.Projects = Projects3;
       return Google3;
     })();
   }
@@ -19073,8 +19864,7 @@ var init_members = __esm({
       }
       /**
        * Add a User to an RBAC Group. Membership of groups provisioned by an identity
-       * provider (source type `"scim"`) cannot be modified via the API while an
-       * organization in the tenant uses SCIM provisioning.
+       * provider (source type `"scim"`) cannot be modified via the API.
        *
        * The RBAC Groups API is available to Claude Enterprise organizations only.
        *
@@ -19106,8 +19896,7 @@ var init_members = __esm({
       }
       /**
        * Remove a User from an RBAC Group. Membership of groups provisioned by an
-       * identity provider (source type `"scim"`) cannot be modified via the API while an
-       * organization in the tenant uses SCIM provisioning.
+       * identity provider (source type `"scim"`) cannot be modified via the API.
        *
        * The RBAC Groups API is available to Claude Enterprise organizations only.
        *
@@ -19217,8 +20006,7 @@ var init_rbac_groups2 = __esm({
         }
         /**
          * Update an RBAC Group's name. Groups provisioned by an identity provider (source
-         * type `"scim"`) cannot be modified via the API while an organization in the
-         * tenant uses SCIM provisioning.
+         * type `"scim"`) cannot be modified via the API.
          *
          * The RBAC Groups API is available to Claude Enterprise organizations only.
          *
@@ -19270,8 +20058,7 @@ var init_rbac_groups2 = __esm({
         }
         /**
          * Delete an RBAC Group. Groups provisioned by an identity provider (source type
-         * `"scim"`) cannot be deleted via the API while an organization in the tenant uses
-         * SCIM provisioning.
+         * `"scim"`) cannot be deleted via the API while a directory is connected.
          *
          * The RBAC Groups API is available to Claude Enterprise organizations only.
          *
@@ -21537,11 +22324,11 @@ var init_events = __esm({
           });
         }
         /**
-         * Attach to a session and dispatch every incoming `agent.tool_use` and
-         * `agent.custom_tool_use` event to a local tool registry, sending the matching
-         * result back (`user.tool_result` / `user.custom_tool_result`). The
+         * Attach to a session and dispatch each `agent.tool_use` and
+         * `agent.custom_tool_use` call it is waiting on to a local tool registry, sending
+         * the matching result back (`user.tool_result` / `user.custom_tool_result`). The
          * sessions-side counterpart to `client.beta.messages.toolRunner`: yields one
-         * entry per completed tool call so callers can observe each dispatch (and
+         * entry per tool call so callers can observe each dispatch (and
          * `break` to abort cleanly).
          *
          * @example
@@ -22719,7 +23506,9 @@ var init_tunnels = __esm({
          *
          * @example
          * ```ts
-         * const betaTunnel = await client.beta.tunnels.create({});
+         * const betaTunnel = await client.beta.tunnels.create({
+         *   display_name: 'Internal MCP servers',
+         * });
          * ```
          */
         create(params, options) {
@@ -23963,13 +24752,13 @@ var init_ThreadState = __esm({
     init_stainless_helper_header();
     init_values();
     Turn = class {
-      constructor(fields, ownMessages, ownCreateOnly) {
+      constructor(fields, ownMessages, ownCreateOnly, threading) {
         this.fields = fields;
         this.ownMessages = ownMessages;
         this.ownCreateOnly = ownCreateOnly;
         this.deferredMessages = [];
         this.replacementHistory = null;
-        this.createOnly = createOnlyJSON(fields);
+        this.createOnly = threading ? createOnlyJSON(fields) : null;
       }
     };
     ThreadState = /* @__PURE__ */ (() => {
@@ -24121,7 +24910,7 @@ var init_ThreadState = __esm({
             ownCreateOnly.system = fields.system;
           if (fields.tools !== void 0)
             ownCreateOnly.tools = fields.tools;
-          return __classPrivateFieldSet(this, _ThreadState_turn, new Turn({ ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), ...definedEntries(fields) }, ownMessages, ownCreateOnly), "f");
+          return __classPrivateFieldSet(this, _ThreadState_turn, new Turn({ ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), ...definedEntries(fields) }, ownMessages, ownCreateOnly, this.threading), "f");
         }
         /**
          * Mark `turn` finished, take back the messages its call staged if no reply to them started, and apply the history
@@ -24190,7 +24979,7 @@ var init_ThreadState = __esm({
           if (__classPrivateFieldGet(this, _ThreadState_anchor, "f").type === "create") {
             __classPrivateFieldSet(this, _ThreadState_fields, { ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), ...turn.ownCreateOnly }, "f");
           }
-          if (this.threading) {
+          if (this.threading && turn.createOnly) {
             __classPrivateFieldSet(this, _ThreadState_anchor, {
               type: "continue",
               previousMessageId: message.id,
@@ -24235,6 +25024,8 @@ var init_ThreadState = __esm({
         }
         /** Throws if the thread refuses a turn with the overrides `fields`, as that turn would before it is sent. */
         checkNextTurn(fields) {
+          if (!this.threading)
+            return;
           __classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_checkCreateOnly).call(this, createOnlyJSON({ ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), ...definedEntries(fields) }));
         }
       }
@@ -24284,7 +25075,7 @@ var init_ThreadState = __esm({
           __classPrivateFieldSet(this, _ThreadState_fields, { ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), container: { ...container, id: containerId } }, "f");
         }
       }, _ThreadState_checkCreateOnly = function _ThreadState_checkCreateOnly2(createOnly) {
-        if (__classPrivateFieldGet(this, _ThreadState_anchor, "f").type !== "continue")
+        if (__classPrivateFieldGet(this, _ThreadState_anchor, "f").type !== "continue" || !createOnly)
           return;
         const { createdWith } = __classPrivateFieldGet(this, _ThreadState_anchor, "f");
         const changed = CREATE_ONLY_FIELDS.filter((field) => createOnly[field] !== createdWith[field]);
@@ -25361,7 +26152,10 @@ var init_BetaMessageThread = __esm({
           const { params, options } = this._state.buildCreateArguments(turn, turnOptions, { stream: stream2 });
           const request = this._client.beta.messages.create({ ...params, stream: stream2 }, options);
           try {
-            return { request, props: await request._responseProps() };
+            const props = await request._responseProps();
+            if (!stream2)
+              await request;
+            return { request, props };
           } catch (error) {
             if (!this._state.recoversFrom(error))
               throw error;
@@ -25483,6 +26277,7 @@ Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resour
          * @throws {CompactionSignatureInvalidError}
          * @throws {CompactionToolChangesMismatchError}
          * @throws {OrganizationOnHoldError}
+         * @throws {OrganizationURLFetchDisabledError}
          * @throws {RequestBodyEncodingInvalidError}
          * @throws {RequestBodyEncodingUnsupportedError}
          * @throws {ToolNameConflictError}
@@ -26961,6 +27756,7 @@ Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resour
          * @throws {CompactionSignatureInvalidError}
          * @throws {CompactionToolChangesMismatchError}
          * @throws {OrganizationOnHoldError}
+         * @throws {OrganizationURLFetchDisabledError}
          * @throws {RequestBodyEncodingInvalidError}
          * @throws {RequestBodyEncodingUnsupportedError}
          * @throws {ToolNameConflictError}
@@ -27375,7 +28171,7 @@ var init_invites2 = __esm({
          * ```ts
          * const organizationInvite =
          *   await client.organization.invites.create({
-         *     email: 'user@emaildomain.com',
+         *     email: 'user@example.com',
          *     role: 'user',
          *   });
          * ```
@@ -27973,13 +28769,13 @@ var init_users4 = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/organization/analytics/apps/chat/projects.mjs
-var Projects3;
-var init_projects3 = __esm({
+var Projects4;
+var init_projects4 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/organization/analytics/apps/chat/projects.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
-    Projects3 = class extends APIResource {
+    Projects4 = class extends APIResource {
       /**
        * Get per-project activity for a given day, with cursor-based pagination.
        *
@@ -28026,16 +28822,16 @@ var Chat2;
 var init_chat2 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/organization/analytics/apps/chat/chat.mjs"() {
     init_resource();
-    init_projects3();
-    init_projects3();
+    init_projects4();
+    init_projects4();
     Chat2 = /* @__PURE__ */ (() => {
       class Chat3 extends APIResource {
         constructor() {
           super(...arguments);
-          this.projects = new Projects3(this._client);
+          this.projects = new Projects4(this._client);
         }
       }
-      Chat3.Projects = Projects3;
+      Chat3.Projects = Projects4;
       return Chat3;
     })();
   }
@@ -28665,8 +29461,7 @@ var init_members3 = __esm({
       }
       /**
        * Add a User to an RBAC Group. Membership of groups provisioned by an identity
-       * provider (source type `"scim"`) cannot be modified via the API while an
-       * organization in the tenant uses SCIM provisioning.
+       * provider (source type `"scim"`) cannot be modified via the API.
        *
        * The RBAC Groups API is available to Claude Enterprise organizations only.
        *
@@ -28697,8 +29492,7 @@ var init_members3 = __esm({
       }
       /**
        * Remove a User from an RBAC Group. Membership of groups provisioned by an
-       * identity provider (source type `"scim"`) cannot be modified via the API while an
-       * organization in the tenant uses SCIM provisioning.
+       * identity provider (source type `"scim"`) cannot be modified via the API.
        *
        * The RBAC Groups API is available to Claude Enterprise organizations only.
        *
@@ -28811,8 +29605,7 @@ var init_rbac_groups3 = __esm({
         }
         /**
          * Update an RBAC Group's name. Groups provisioned by an identity provider (source
-         * type `"scim"`) cannot be modified via the API while an organization in the
-         * tenant uses SCIM provisioning.
+         * type `"scim"`) cannot be modified via the API.
          *
          * The RBAC Groups API is available to Claude Enterprise organizations only.
          *
@@ -28862,8 +29655,7 @@ var init_rbac_groups3 = __esm({
         }
         /**
          * Delete an RBAC Group. Groups provisioned by an identity provider (source type
-         * `"scim"`) cannot be deleted via the API while an organization in the tenant uses
-         * SCIM provisioning.
+         * `"scim"`) cannot be deleted via the API while a directory is connected.
          *
          * The RBAC Groups API is available to Claude Enterprise organizations only.
          *
@@ -30908,6 +31700,7 @@ var init_error_classes = __esm({
       ["400 organization_not_enrolled_in_beta", BetaOrganizationNotEnrolledInBetaError],
       ["400 organization_on_hold", OrganizationOnHoldError],
       ["400 organization_type_not_supported", OrganizationTypeNotSupportedError],
+      ["400 organization_url_fetch_disabled", OrganizationURLFetchDisabledError],
       ["400 parent_organization_required", ParentOrganizationRequiredError],
       ["400 provider_not_allowed", BetaProviderNotAllowedError],
       ["400 rbac_group_grants_owner_access", RBACGroupGrantsOwnerAccessError],
@@ -30993,6 +31786,7 @@ var init_error_classes = __esm({
       ["503 cmek_context_unavailable", CMEKContextUnavailableError],
       ["503 cmek_key_unreachable", CMEKKeyUnreachableError],
       ["503 registration_pending", BetaRegistrationPendingError],
+      ["503 storage_not_ready", StorageNotReadyError],
       ["503 workspace_created_incomplete", WorkspaceCreatedIncompleteError],
       ["529 compaction_unavailable", CompactionUnavailableError]
     ]);
@@ -31007,6 +31801,9 @@ function requireSecureTokenEndpoint(baseURL) {
   try {
     u = new URL(baseURL);
   } catch (err) {
+    if (baseURL.includes("@")) {
+      throw new WorkloadIdentityError("Invalid token endpoint base URL (the URL is left out because it may hold a password)");
+    }
     throw new WorkloadIdentityError(`Invalid token endpoint base URL "${baseURL}": ${err}`);
   }
   if (u.protocol === "https:")
@@ -31014,6 +31811,9 @@ function requireSecureTokenEndpoint(baseURL) {
   const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (u.protocol === "http:" && (host === "localhost" || host === "127.0.0.1" || host === "::1")) {
     return;
+  }
+  if (baseURL.includes("@")) {
+    throw new WorkloadIdentityError("Refusing to send credential over non-https token endpoint (the URL is left out because it may hold a password)");
   }
   throw new WorkloadIdentityError(`Refusing to send credential over non-https token endpoint "${baseURL}"`);
 }
@@ -31416,8 +32216,8 @@ var init_credentials2 = __esm({
       if (configDir) {
         return configDir;
       }
-      const os2 = getPlatformHeaders()["X-Stainless-OS"];
-      if (os2 === "Windows") {
+      const os3 = getPlatformHeaders()["X-Stainless-OS"];
+      if (os3 === "Windows") {
         const appData = readEnv("APPDATA");
         if (appData) {
           return path4.join(appData, "Anthropic");
@@ -31531,6 +32331,9 @@ function oidcFederationProvider(config2) {
         body: JSON.stringify(body)
       });
     } catch (err) {
+      if (config2.baseURL.includes("@")) {
+        throw new WorkloadIdentityError("Failed to reach token endpoint (the URL and the reason are left out because the URL may hold a password)");
+      }
       throw new WorkloadIdentityError(`Failed to reach token endpoint ${url}: ${err}`);
     }
     const requestId = resp.headers.get("Request-Id");
@@ -31612,6 +32415,9 @@ function userOAuthProvider(config2) {
         body: JSON.stringify(body)
       });
     } catch (err) {
+      if (config2.baseURL.includes("@")) {
+        throw new WorkloadIdentityError("User OAuth refresh failed to reach token endpoint (the reason is left out because the URL may hold a password)");
+      }
       throw new WorkloadIdentityError(`User OAuth refresh failed to reach token endpoint: ${err}`);
     }
     const requestId = resp.headers.get("Request-Id");
@@ -32418,7 +33224,7 @@ var init_client = __esm({
           if (nulls.has("authorization")) {
             return;
           }
-          throw new Error('Could not resolve authentication method. Expected one of apiKey, authToken, credentials, config, or profile to be set. Or for the "Authorization" header to be explicitly omitted');
+          throw new CredentialsError('Could not resolve authentication method. Expected one of apiKey, authToken, credentials, config, or profile to be set. Or for the "Authorization" header to be explicitly omitted');
         }
         _authFlags(opts) {
           let flags = this._requestAuthFlags.get(opts);
@@ -32474,14 +33280,14 @@ var init_client = __esm({
         getUserAgent() {
           return `Anthropic/JS ${VERSION}`;
         }
-        makeStatusError(status, error, message, headers) {
+        makeStatusError(status, error, message, headers, options) {
           const body = error ?? {};
           const errorCode = body.error?.details?.error_code;
           const errorClass = typeof errorCode === "string" ? ERROR_CODE_CLASSES.get(`${status} ${errorCode}`) : void 0;
           if (errorClass) {
-            return new errorClass(status, error, message, headers);
+            return new errorClass(status, error, message, headers, void 0, options);
           }
-          return APIError.generate(status, error, message, headers);
+          return APIError.generate(status, error, message, headers, options);
         }
         buildURL(path4, query, defaultBaseURL) {
           const baseURL = !__classPrivateFieldGet(this, _BaseAnthropic_instances, "m", _BaseAnthropic_baseURLOverridden).call(this) && defaultBaseURL || this.baseURL;
@@ -32598,8 +33404,15 @@ var init_client = __esm({
           if (!span) {
             return this.makeRequest(options, retriesRemaining, void 0);
           }
+          return this.insideCallSpan(span, options, () => this.makeRequest(options, retriesRemaining, void 0, span));
+        }
+        /**
+         * Runs `request`, which sends the API call made with `options`, inside `span`, its call span,
+         * and ends the span when `request` fails.
+         */
+        async insideCallSpan(span, options, request) {
           try {
-            return await context.with(trace.setSpan(context.active(), span), () => this.makeRequest(options, retriesRemaining, void 0, span));
+            return await context.with(trace.setSpan(context.active(), span), request);
           } catch (error) {
             const result = { status: "error", options, error };
             guardTracing(this, () => endApiCallSpan(span, result));
@@ -32623,7 +33436,8 @@ var init_client = __esm({
           const requestLogID = "log_" + (Math.random() * (1 << 24) | 0).toString(16).padStart(6, "0");
           const retryLogStr = retryOfRequestLogID === void 0 ? "" : `, retryOf: ${retryOfRequestLogID}`;
           if (span && this.openTelemetry.propagation) {
-            req.headers = guardTracing(this, () => injectTraceHeaders(span, req.headers)) ?? req.headers;
+            const { headers } = req;
+            req.headers = guardTracing(this, () => injectTraceHeaders(span, headers)) ?? headers;
           }
           const startTime = Date.now();
           if (options.signal?.aborted) {
@@ -32670,16 +33484,25 @@ var init_client = __esm({
               durationMs: headersTime - startTime,
               message: response.message
             });
+            const host = new URL(url).host;
             if (isTimeout) {
-              throw new APIConnectionTimeoutError();
+              const waited = controller.signal.aborted ? ` after ${timeout / 1e3}s` : "";
+              throw new APIConnectionTimeoutError({ message: `Request to ${host} timed out${waited}` });
             }
             if (hasMiddleware && !isFetchOriginError(response)) {
               throw response;
             }
-            throw new APIConnectionError({ cause: response });
+            throw new APIConnectionError({
+              message: `Connection to ${host} failed: ${describeFetchFailure(response)}`,
+              cause: response
+            });
           }
           const specialHeaders = [...response.headers.entries()].filter(([name]) => name === "request-id" || name === "anthropic-workspace-id").map(([name, value]) => ", " + name + ": " + JSON.stringify(value)).join("");
           const responseInfo = `[${requestLogID}${retryLogStr}${specialHeaders}] ${req.method} ${url} ${response.ok ? "succeeded" : "failed"} with status ${response.status} in ${headersTime - startTime}ms`;
+          const { origin, pathname } = new URL(response.url || url, url);
+          const errorOptions = {
+            request: { method: options.method, url: origin + pathname + new URL(url).search }
+          };
           if (!response.ok) {
             const shouldRetry = await this.shouldRetry(response, options);
             if (retriesRemaining && shouldRetry) {
@@ -32710,7 +33533,7 @@ var init_client = __esm({
               durationMs: Date.now() - startTime
             });
             releaseRequestSignal(controller);
-            const err = this.makeStatusError(response.status, errJSON, errMessage, response.headers);
+            const err = this.makeStatusError(response.status, errJSON, errMessage, response.headers, errorOptions);
             throw err;
           }
           loggerFor(this).info(responseInfo);
@@ -32721,8 +33544,28 @@ var init_client = __esm({
             headers: response.headers,
             durationMs: headersTime - startTime
           });
+          const retries = retriesRemaining;
+          let resend;
+          const resent = new Promise((resolve2) => resend = resolve2).then(() => {
+            loggerFor(this).info(`[${requestLogID}] connection failed while reading the response - retrying, ${retries} attempts remaining`);
+            const request = () => this.retryRequest(options, retries, retryOfRequestLogID ?? requestLogID, span);
+            return span ? this.insideCallSpan(span, options, request) : request();
+          });
+          const retry = retries && response.headers.get("x-should-retry") !== "false" ? () => {
+            resend();
+            return resent;
+          } : void 0;
           armAbandonmentBackstop(response.body ?? response, controller);
-          return { response, options, controller, requestLogID, retryOfRequestLogID, startTime };
+          return {
+            response,
+            options,
+            controller,
+            requestLogID,
+            retryOfRequestLogID,
+            startTime,
+            errorOptions,
+            retry
+          };
         }
         getAPIList(path4, Page2, opts) {
           return this.requestAPIList(Page2, opts && "then" in opts ? opts.then((opts2) => ({ method: "get", path: path4, ...opts2 })) : { method: "get", path: path4, ...opts });
@@ -32954,6 +33797,7 @@ var init_client = __esm({
       BaseAnthropic2.Anthropic = _a;
       BaseAnthropic2.DEFAULT_TIMEOUT = 6e5;
       BaseAnthropic2.AnthropicError = AnthropicError;
+      BaseAnthropic2.CredentialsError = CredentialsError;
       BaseAnthropic2.APIError = APIError;
       BaseAnthropic2.APIConnectionError = APIConnectionError;
       BaseAnthropic2.APIConnectionTimeoutError = APIConnectionTimeoutError;
@@ -33048,6 +33892,7 @@ var init_client = __esm({
       Anthropic2.CMEKKeyNetworkBlockedError = CMEKKeyNetworkBlockedError;
       Anthropic2.OrganizationOnHoldError = OrganizationOnHoldError;
       Anthropic2.OrganizationTypeNotSupportedError = OrganizationTypeNotSupportedError;
+      Anthropic2.OrganizationURLFetchDisabledError = OrganizationURLFetchDisabledError;
       Anthropic2.ParentOrganizationRequiredError = ParentOrganizationRequiredError;
       Anthropic2.RequestBodyEncodingInvalidError = RequestBodyEncodingInvalidError;
       Anthropic2.RequestBodyEncodingUnsupportedError = RequestBodyEncodingUnsupportedError;
@@ -33061,6 +33906,7 @@ var init_client = __esm({
       Anthropic2.RampLimitExceededError = RampLimitExceededError;
       Anthropic2.CMEKContextUnavailableError = CMEKContextUnavailableError;
       Anthropic2.CMEKKeyUnreachableError = CMEKKeyUnreachableError;
+      Anthropic2.StorageNotReadyError = StorageNotReadyError;
       return Anthropic2;
     })();
   }

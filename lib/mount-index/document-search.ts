@@ -17,6 +17,7 @@ import {
 import { getRepositories } from '@/lib/repositories/factory'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getChunksForMountPoints } from './mount-chunk-cache'
+import { resolveSearchableStores } from './searchable-stores'
 
 const logger = createServiceLogger('DocumentSearch')
 
@@ -94,7 +95,8 @@ export async function searchDocumentChunks(
 ): Promise<DocumentSearchResult[]> {
   const repos = getRepositories()
   const limit = options.limit || 10
-  const minScore = options.minScore || 0.3
+  // `??`, not `||`: a caller that asks for a threshold of 0 means "no floor".
+  const minScore = options.minScore ?? 0.3
 
   // Determine which mount point IDs to search
   let mountPointIds: string[] | undefined = options.mountPointIds
@@ -110,9 +112,8 @@ export async function searchDocumentChunks(
   }
 
   if (!mountPointIds) {
-    // Search all enabled mount points
-    const enabledMounts = await repos.docMountPoints.findEnabled()
-    mountPointIds = enabledMounts.map(mp => mp.id)
+    // No scope given: everything the other whole-library searches cover.
+    mountPointIds = (await resolveSearchableStores()).stores.map(mp => mp.id)
   }
 
   if (mountPointIds.length === 0) {

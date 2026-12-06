@@ -12,6 +12,7 @@
 
 import path from 'path';
 import { FileOpError } from './file-op-error';
+import { EDITABLE_TEXT_FILE_TYPES, isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
 
 /**
  * Native-text extensions that belong in `doc_mount_documents` (chunkable text)
@@ -26,11 +27,14 @@ export type NativeTextType = 'markdown' | 'txt' | 'json' | 'jsonl';
  * one unless `allowRoot` is set — then the store root comes back as `''`.
  * Trailing slashes are stripped so folder paths match the form that
  * `folder-paths.ts` writes into `doc_mount_folders.path`.
+ *
+ * Backslashes become separators before anything is collapsed, so the result
+ * is a fixed point: normalising it again changes nothing. (Collapsed first,
+ * `.\x.md` came out as `./x.md` and a doubled backslash as `//`.)
  */
 export function normaliseRelativePath(input: string, opts: { allowRoot?: boolean } = {}): string {
-  const normalised = path
-    .normalize(input || '.')
-    .replace(/\\/g, '/')
+  const normalised = path.posix
+    .normalize((input || '.').replace(/\\/g, '/'))
     .replace(/^\/+/, '')
     .replace(/\/+$/, '');
   if (!normalised || normalised === '.') {
@@ -41,6 +45,15 @@ export function normaliseRelativePath(input: string, opts: { allowRoot?: boolean
     throw new FileOpError(`Path traversal not allowed: ${input}`, 'INVALID_PATH');
   }
   return normalised;
+}
+
+/**
+ * True when `bytes` round-trips through UTF-8 unchanged. A database store
+ * holds text-native content as a string, so only such bytes can be stored as
+ * a document and come back verbatim.
+ */
+export function isValidUtf8(bytes: Buffer): boolean {
+  return Buffer.compare(Buffer.from(bytes.toString('utf-8'), 'utf-8'), bytes) === 0;
 }
 
 /**
@@ -62,8 +75,7 @@ export function isSafeRelativePath(rel: string): boolean {
 
 /**
  * Map a path's extension to a native-text file type, or null when the file is
- * binary (or otherwise not a chunkable text format). Mirrors
- * `detectDatabaseFileType` in `database-store.ts` — keep them aligned.
+ * binary (or otherwise not a chunkable text format).
  */
 export function detectNativeText(relativePath: string): NativeTextType | null {
   const ext = path.extname(relativePath).toLowerCase();
@@ -92,6 +104,36 @@ export function detectBlobFileType(relativePath: string): 'pdf' | 'docx' | 'blob
   if (ext === '.pdf') return 'pdf';
   if (ext === '.docx') return 'docx';
   return 'blob';
+}
+
+/** A content row's `fileType` (`doc_mount_files.fileType`). */
+export type ContentFileType = NativeTextType | 'pdf' | 'docx' | 'blob';
+
+/** The content types whose bytes are kept whole: a blob, a PDF, a DOCX. */
+export const BINARY_CONTENT_FILE_TYPES: readonly ContentFileType[] = ['pdf', 'docx', 'blob'];
+
+/**
+ * The content types a content row may share with `fileType`: the text types
+ * for text, the binary ones otherwise. A content row is found by its bytes,
+ * where they live and this kind, so a document and a blob of the same bytes
+ * never share one, and every link of a row agrees on what kind of file it is.
+ */
+export function contentKindTypes(fileType: ContentFileType): readonly ContentFileType[] {
+  return isTextDocumentFileType(fileType) ? EDITABLE_TEXT_FILE_TYPES : BINARY_CONTENT_FILE_TYPES;
+}
+
+/**
+ * The file type one location of some content reports. The content row records
+ * what every location of the bytes shares; the specific text type is the
+ * location's own name, since `notes.md` and `notes.txt` holding the same text
+ * are a markdown file and a plain-text one. A text row's location therefore
+ * reports the text type its extension names (the row's own type when the
+ * extension names none); a binary row's location reports the row's type.
+ * Renaming a file never needs to touch the shared row.
+ */
+export function locationFileType(relativePath: string, contentFileType: ContentFileType): ContentFileType {
+  if (!isTextDocumentFileType(contentFileType)) return contentFileType;
+  return detectNativeText(relativePath) ?? contentFileType;
 }
 
 /**

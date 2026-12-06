@@ -17,13 +17,13 @@ const USER = 'user-1'
 const CHAT = 'chat-1'
 const PROJECT = 'project-1'
 
-const profile = (id: string, userId = USER) => ({ id, userId, name: id })
+const profile = (id: string, userId = USER, allowToolUse?: boolean) => ({ id, userId, name: id, allowToolUse })
 
 function makeRepos(opts: {
   chat?: { projectId?: string | null } | null
   project?: { brahmaConnectionProfileId?: string | null } | null
-  profiles?: Array<{ id: string; userId: string; name: string }>
-  defaultProfile?: { id: string; userId: string; name: string } | null
+  profiles?: Array<{ id: string; userId: string; name: string; allowToolUse?: boolean }>
+  defaultProfile?: { id: string; userId: string; name: string; allowToolUse?: boolean } | null
 }) {
   const profiles = opts.profiles ?? []
   return {
@@ -32,6 +32,7 @@ function makeRepos(opts: {
     connections: {
       findById: jest.fn(async (id: string) => profiles.find((p) => p.id === id) ?? null),
       findDefault: jest.fn().mockResolvedValue(opts.defaultProfile ?? null),
+      findByUserId: jest.fn(async (userId: string) => profiles.filter((p) => p.userId === userId)),
     },
   } as any
 }
@@ -144,6 +145,49 @@ describe('resolveInlineBrahmaConnectionProfile', () => {
 
   it('returns null when the user has no profiles at all', async () => {
     const repos = makeRepos({ chat: null, defaultProfile: null })
+
+    await expect(resolveInlineBrahmaConnectionProfile(repos, USER, CHAT)).resolves.toBeNull()
+  })
+
+  it('passes over a project profile with tool use switched off', async () => {
+    getSettings.mockResolvedValue({ maxAgentTurns: 50, inlineConnectionProfileId: 'global-p' })
+    const repos = makeRepos({
+      chat: { projectId: PROJECT },
+      project: { brahmaConnectionProfileId: 'project-p' },
+      profiles: [profile('project-p', USER, false), profile('global-p')],
+      defaultProfile: profile('default-p'),
+    })
+
+    expect((await resolveInlineBrahmaConnectionProfile(repos, USER, CHAT))?.id).toBe('global-p')
+  })
+
+  it('passes over a global profile with tool use switched off', async () => {
+    getSettings.mockResolvedValue({ maxAgentTurns: 50, inlineConnectionProfileId: 'global-p' })
+    const repos = makeRepos({
+      chat: { projectId: null },
+      profiles: [profile('global-p', USER, false)],
+      defaultProfile: profile('default-p'),
+    })
+
+    expect((await resolveInlineBrahmaConnectionProfile(repos, USER, CHAT))?.id).toBe('default-p')
+  })
+
+  it('passes over a no-tools default for the first profile that allows tools', async () => {
+    const repos = makeRepos({
+      chat: { projectId: null },
+      profiles: [profile('plain-p', USER, false), profile('tools-p', USER, true)],
+      defaultProfile: profile('plain-p', USER, false),
+    })
+
+    expect((await resolveInlineBrahmaConnectionProfile(repos, USER, CHAT))?.id).toBe('tools-p')
+  })
+
+  it('returns null when no profile allows tools', async () => {
+    const repos = makeRepos({
+      chat: { projectId: null },
+      profiles: [profile('plain-p', USER, false)],
+      defaultProfile: profile('plain-p', USER, false),
+    })
 
     await expect(resolveInlineBrahmaConnectionProfile(repos, USER, CHAT)).resolves.toBeNull()
   })

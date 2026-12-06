@@ -1,9 +1,8 @@
 /**
  * Chat Impersonation Operations
  *
- * Handles impersonation management: adding/removing impersonation,
- * getting impersonated IDs, setting active typing participant,
- * and updating the all-LLM pause turn count.
+ * Handles impersonation management: adding/removing impersonation and
+ * setting the active typing participant.
  */
 
 import { ChatMetadata } from '@/lib/schemas/types';
@@ -79,22 +78,6 @@ export class ChatImpersonationOps {
   }
 
   /**
-   * Get impersonated participant IDs
-   * @param chatId The chat ID
-   * @returns Array of participant IDs being impersonated
-   */
-  async getImpersonatedParticipantIds(chatId: string): Promise<string[]> {
-    return safeQuery(async () => {
-      const chat = await this.ctx.findById(chatId);
-      if (!chat) {
-        return [];
-      }
-
-      return chat.impersonatingParticipantIds || [];
-    }, 'Failed to get impersonated participant IDs', { chatId }, []);
-  }
-
-  /**
    * Set the active typing participant (for multi-character impersonation)
    * @param chatId The chat ID
    * @param participantId The participant ID (or null to clear)
@@ -120,17 +103,5 @@ export class ChatImpersonationOps {
         activeTypingParticipantId: participantId,
       });
     }, 'Failed to set active typing participant', { chatId, participantId });
-  }
-
-  /**
-   * Update the all-LLM pause turn count
-   * @param chatId The chat ID
-   * @param count The turn count
-   * @returns Updated chat metadata
-   */
-  async updateAllLLMPauseTurnCount(chatId: string, count: number): Promise<ChatMetadata | null> {
-    return safeQuery(() => this.ctx.update(chatId, {
-      allLLMPauseTurnCount: count,
-    }), 'Failed to update all-LLM pause turn count', { chatId, count });
   }
 }

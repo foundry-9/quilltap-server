@@ -66,8 +66,6 @@ export type ToolFieldSource =
   | { source: 'customTools' }
   /** The running character's conversations, newest first. `current` adds the literal "current". */
   | { source: 'conversations'; current?: boolean }
-  /** The running character's own annotations in this chat, by message number. */
-  | { source: 'annotations' }
   /** Pages `help_navigate` may open. */
   | { source: 'helpUrls' }
   /** A fixed list of suggestions. */
@@ -81,12 +79,10 @@ export type InventoryChoiceSet =
   | 'own'
   /** Own single objects that may change hands: no kits, nothing archived. */
   | 'givable'
-  /** What may be taken up: objects not yet carried, and kits. */
+  /** What may be taken up: objects not yet carried, kits, and archetypes (an instance is made). */
   | 'equippable'
   /** What is carried now, and the kits with a member carried. */
   | 'carried'
-  /** Archetypes an instance may be made of. */
-  | 'archetypes'
 
 const WARDROBE_SLOTS = ['top', 'bottom', 'footwear', 'accessories', 'hair'] as const
 
@@ -118,14 +114,12 @@ export const TOOL_FORM_FIELDS: Readonly<Record<string, Readonly<Record<string, T
     in_reply_to: { source: 'mail' },
   },
   read_mail: { letter: { source: 'mail' } },
-  discard_mail: { letter: { source: 'mail' } },
 
   // --- the Inventory ------------------------------------------------------
   inventory_list: { folder: { source: 'inventoryFolders' } },
   inventory_read: { ref: { source: 'inventory', which: 'any', label: 'Object' } },
   inventory_equip: { refs: { source: 'inventory', which: 'equippable', label: 'Objects to take up' } },
   inventory_unequip: { refs: { source: 'inventory', which: 'carried', label: 'Objects to set down' } },
-  inventory_pick_up: { ref: { source: 'inventory', which: 'archetypes', label: 'Archetype' } },
   inventory_update: { ref: { source: 'inventory', which: 'own', label: 'Object' } },
   inventory_archive: { ref: { source: 'inventory', which: 'own', label: 'Object' } },
   inventory_give: {
@@ -182,13 +176,12 @@ export const TOOL_FORM_FIELDS: Readonly<Record<string, Readonly<Record<string, T
     dest_mount_point: { source: 'stores', label: 'Destination store' },
     dest_path: { source: 'files', as: 'path', kinds: 'folder', storeField: 'dest_mount_point' },
   },
-  doc_close_document: { path: { source: 'openDocuments', label: 'Open document' }, mount_point: { source: 'stores', label: 'Store' } },
   doc_focus: { path: { source: 'openDocuments', label: 'Open document' }, mount_point: { source: 'stores', label: 'Store' } },
   edit_custom_tool: { mount_point: { source: 'stores', label: 'Store' } },
 
   // --- pictures -----------------------------------------------------------
   keep_image: { uuid: { source: 'images', from: 'chat', label: 'Image' } },
-  attach_image: { uuid: { source: 'images', from: 'album', label: 'Image' } },
+  show_image: { uuid: { source: 'images', from: 'album', label: 'Image' } },
   describe_image: { uuid: { source: 'images', from: 'both', label: 'Image' } },
   list_images: { saved_by: { source: 'characters', includeSelf: true, acceptsId: true } },
 
@@ -203,7 +196,6 @@ export const TOOL_FORM_FIELDS: Readonly<Record<string, Readonly<Record<string, T
     character: { source: 'characters', includeSelf: true, acceptsId: true },
   },
   read_conversation: { conversationId: { source: 'conversations', label: 'Conversation' } },
-  delete_annotation: { message_index: { source: 'annotations', label: 'Annotated message' } },
   terminal_read: { sessionId: { source: 'terminals', label: 'Terminal' } },
   help_navigate: { url: { source: 'helpUrls', label: 'Page' } },
 }

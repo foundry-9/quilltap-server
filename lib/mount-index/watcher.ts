@@ -36,12 +36,14 @@
  * @module mount-index/watcher
  */
 
+import { processSingleton } from '@/lib/utils/process-singleton';
 import path from 'path';
 import fs from 'fs/promises';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import {
   detectFileType,
+  indexedFileType,
   matchesPattern,
   processMountFile,
   removeMountFile,
@@ -147,33 +149,24 @@ function scheduleDatabaseStoreFollowUp(mountPointId: string): void {
   }, EMBEDDING_DEBOUNCE_MS);
 }
 
-// Subscribe once at module load — the emitter lives for the process lifetime.
-onDocumentWritten(event => scheduleDatabaseStoreFollowUp(event.mountPointId));
-onDocumentDeleted(event => scheduleDatabaseStoreFollowUp(event.mountPointId));
-onDocumentMoved(event => scheduleDatabaseStoreFollowUp(event.mountPointId));
+// Subscribe once per process, whichever bundle loads this module first: the
+// emitter is process-wide, so a second bundle subscribing again would run
+// every follow-up twice.
+processSingleton('mount-index.watcher.dbStoreEventBridge', () => {
+  onDocumentWritten(event => scheduleDatabaseStoreFollowUp(event.mountPointId));
+  onDocumentDeleted(event => scheduleDatabaseStoreFollowUp(event.mountPointId));
+  onDocumentMoved(event => scheduleDatabaseStoreFollowUp(event.mountPointId));
+  logger.debug('Subscribed the database-backed store follow-up to document events');
+  return true;
+});
 
 // ============================================================================
 // HELPERS
 // ============================================================================
 
+/** Whether the store indexes this path at all: the scanner's one gate. */
 function shouldProcess(relativePath: string, mountPoint: DocMountPoint): boolean {
-  // File must have a supported extension
-  if (!detectFileType(relativePath)) return false;
-
-  // Respect exclude patterns on any path segment
-  if (mountPoint.excludePatterns.some(p => matchesPattern(relativePath, p))) {
-    return false;
-  }
-
-  // Include patterns: empty list means "all", otherwise must match one
-  if (
-    mountPoint.includePatterns.length > 0 &&
-    !mountPoint.includePatterns.some(p => matchesPattern(relativePath, p))
-  ) {
-    return false;
-  }
-
-  return true;
+  return indexedFileType(mountPoint, relativePath) !== null;
 }
 
 function scheduleEmbedding(watcher: MountWatcher): void {

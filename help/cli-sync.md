@@ -89,7 +89,9 @@ A real document in your store that happens to be named like `notes.md.descriptio
 
 ## Exact copies
 
-Sync copies bytes exactly. A `.png` you add in the folder is stored as a `.png` with the same fingerprint. An upload through the Scriptorium window may convert an image to another format, but sync does not. The tool also never reads or writes search chunks or embeddings. After a file changes in the store, the store does its normal re-indexing.
+Sync copies bytes exactly. A `.png` you add in the folder is stored as a `.png` with the same fingerprint. An upload through the Scriptorium window may convert an image to another format, but sync does not. A text file that is not valid UTF-8 (for example, one saved in an older Windows or Latin-1 encoding) is also kept byte for byte. Quilltap stores it as a plain file, not as an editable document, so convert it to UTF-8 if you want to edit it in Quilltap.
+
+The tool never reads or writes search chunks or embeddings. After a file changes in the store, the store does its normal re-indexing. For a PDF or Word file that includes extracting the text again, so the new version is searchable as soon as the sync finishes.
 
 If two files in the store are hard-linked (one document with two paths, made with `quilltap docs link`), a change to one is carried to the other, and the report shows an extra line for it. If both paths are changed differently on disk in the same run, both are reported as conflicts.
 

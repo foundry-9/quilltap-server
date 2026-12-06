@@ -14,6 +14,35 @@
  * @see https://nextjs.org/docs/app/building-your-application/optimizing/instrumentation
  */
 
+/**
+ * Leave after a start-up failure that must not serve: the process lifecycle's
+ * tear-down-and-exit. The teardown it runs is the backend's (its databases,
+ * then the instance lock) once the backend has connected, and before that the
+ * provisional one start-up registered when it claimed the lock (the migration
+ * connection, then the lock: `lib/startup/startup-teardown.ts`).
+ *
+ * Node only, like everything `register` does. Next also compiles this file for
+ * the Edge runtime, and only code behind the `NEXT_RUNTIME === 'nodejs'` test
+ * is dropped from that build: outside it, these imports drag better-sqlite3
+ * into the Edge bundle, which fails to build and turns every page into a 500.
+ */
+async function exitAfterFailedStartup(reason: string): Promise<never> {
+  if (process.env.NEXT_RUNTIME === 'nodejs') {
+    try {
+      const { tearDownAndExit } = await import('./lib/process-lifecycle');
+      tearDownAndExit(reason);
+    } catch (teardownError) {
+      // Only an import that failed reaches here; tearDownAndExit never throws.
+      console.error(
+        '[startup] teardown before exit failed:',
+        teardownError instanceof Error ? teardownError.message : String(teardownError),
+      );
+    }
+    process.exit(1);
+  }
+  throw new Error(`Start-up failed (${reason}) outside the Node.js runtime`);
+}
+
 export async function register() {
   // Only run in Node.js runtime (not Edge Runtime)
   if (process.env.NEXT_RUNTIME === 'nodejs') {
@@ -125,6 +154,18 @@ export async function register() {
 
     try {
       // ================================================================
+      // PHASE -0.9: Refuse retired database path variables (#405)
+      // ================================================================
+      // The per-file database path variables (lib/database/config.ts) no
+      // longer move a database; QUILLTAP_DATA_DIR moves the instance. One
+      // that points elsewhere would have this boot create and migrate an
+      // empty database in the data directory, so stop before anything opens a
+      // database file. The thrown error reaches the startup screen through
+      // the catch at the bottom.
+      const { assertNoRetiredDatabasePathOverrides } = await import('./lib/database/config');
+      assertNoRetiredDatabasePathOverrides();
+
+      // ================================================================
       // PHASE 0: Migrate Legacy Data Files (before any database access)
       // ================================================================
       // This MUST happen before database initialization to copy the actual database
@@ -161,6 +202,24 @@ export async function register() {
 
       // Create directories first
       ensureDataDirectoriesExist();
+
+      // Take the instance lock before anything copies, converts, guards or
+      // migrates a database file. Another instance holding it stops start-up
+      // here with the server left up, so the "Database In Use" screen can say
+      // who; the migration layer and the backend re-claim the same lock later.
+      // Once claimed, a stop signal or a failure before the backend connects
+      // still closes the migration connection and releases the lock: start-up
+      // registers a provisional teardown the backend replaces.
+      {
+        const { claimInstanceLockForStartup } = await import('./lib/startup/instance-lock-conflict');
+        if (!(await claimInstanceLockForStartup())) {
+          // The conflict is recorded (phase 'failed'); keep the server alive
+          // for the lock-conflict screen, as the version guard does.
+          return;
+        }
+        const { registerStartupTeardown } = await import('./lib/startup/startup-teardown');
+        registerStartupTeardown();
+      }
 
       // On macOS/Windows, check if we need to copy legacy data BEFORE database init
       if (platform === 'darwin' || platform === 'win32') {
@@ -284,6 +343,21 @@ export async function register() {
         const mountIndexDbPath = getMountIndexDatabasePath();
         const pepper = process.env.ENCRYPTION_MASTER_PEPPER;
 
+        // Remove the copies an earlier start kept from before encryption,
+        // once each database opens encrypted with the key. Before the
+        // conversions, so a copy made this start survives until the next.
+        {
+          const { sweepPreEncryptionBackup } = await import('./lib/startup/db-encryption-converter');
+          for (const dbPath of [mainDbPath, llmLogsDbPath, mountIndexDbPath]) {
+            const outcome = sweepPreEncryptionBackup(dbPath, pepper);
+            logger.debug('Phase -0.5b: pre-encryption copy sweep', {
+              context: 'instrumentation.register',
+              dbPath,
+              outcome,
+            });
+          }
+        }
+
         // Convert main database if it exists and is plaintext.
         // Skip on `unknown` (transient read failure) — re-encrypting a DB
         // we couldn't verify is far worse than waiting for the next restart.
@@ -311,7 +385,7 @@ export async function register() {
                 error: convErr instanceof Error ? convErr.message : String(convErr),
               });
               // Fatal — can't proceed with inconsistent encryption state
-              process.exit(1);
+              await exitAfterFailedStartup('main database encryption conversion failed');
             }
           }
         }
@@ -441,7 +515,7 @@ export async function register() {
           migrationsSkipped: migrationResult.migrationsSkipped,
         });
         // Exit with code 1 to prevent container from starting with incompatible data
-        process.exit(1);
+        await exitAfterFailedStartup('migrations failed');
       }
 
       logger.info('Migrations completed successfully', {
@@ -576,6 +650,24 @@ export async function register() {
         logger.warn('Structural table check could not run, continuing startup', {
           context: 'instrumentation.register',
           error: verifyError instanceof Error ? verifyError.message : String(verifyError),
+        });
+      }
+
+      // ================================================================
+      // PHASE 3.12: Clear interrupted document store work
+      // ================================================================
+      // A conversion or scan that a previous run did not live to finish left
+      // its "in progress" mark behind. Clear those before anything reads them,
+      // and before anything writes: every writer refuses a store marked as
+      // mid-conversion (#424), so the seeding and backfills below would be
+      // turned away from a store nothing is converting.
+      try {
+        const { settleInterruptedStoreWork } = await import('./lib/mount-index/store-admin');
+        await settleInterruptedStoreWork();
+      } catch (settleError) {
+        logger.warn('Could not clear interrupted document store work, continuing startup', {
+          context: 'instrumentation.register',
+          error: settleError instanceof Error ? settleError.message : String(settleError),
         });
       }
 
@@ -923,8 +1015,8 @@ export async function register() {
         const { scheduleMaintenance } = await import('./lib/background-jobs/scheduled-maintenance');
         scheduleMaintenance();
 
-        // Opt-in: starts only when some user has the Concierge on duty with
-        // summary classification switched on (Settings → The Concierge).
+        // Always starts; each run sweeps only while the Concierge's summary
+        // classifier is on (Settings → The Concierge).
         const { scheduleDangerScan } = await import('./lib/background-jobs/scheduled-danger-scan');
         await scheduleDangerScan();
 
@@ -977,9 +1069,9 @@ export async function register() {
           });
         });
 
-        // Stop both watchers on SIGTERM / SIGINT, ahead of the database close.
-        const { registerWatcherShutdownHandlers } = await import('./lib/startup/watcher-shutdown');
-        registerWatcherShutdownHandlers();
+        // Stop both watchers in the shutdown drain, ahead of the database close.
+        const { registerWatcherShutdownDrain } = await import('./lib/startup/watcher-shutdown');
+        registerWatcherShutdownDrain();
 
         logger.info('Background schedulers and filesystem watchers started', {
           context: 'instrumentation.register',
@@ -1143,7 +1235,9 @@ export async function register() {
         error: error instanceof Error ? error.message : String(error),
         stack: error instanceof Error ? error.stack : undefined,
       });
-      // Mark startup as failed but allow server to start
+      // Mark startup as failed but allow server to start. The message is what
+      // the startup screen shows under its headline.
+      startupState.setError(error instanceof Error ? error.message : String(error));
       startupState.setPhase('failed');
       startupProgress.publish({
         rawLabel: 'subsystem:errored',

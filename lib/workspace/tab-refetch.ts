@@ -17,6 +17,8 @@
  *    holding unsaved user state; refreshing under the user's feet could
  *    clobber work in progress. (The character page is not among them: it
  *    autosaves, and its fields keep a focused or unsent draft over a refetch.)
+ *  - `search-replace` — a form holding unsaved operator input (the term, the
+ *    replacement, a preview that a refetch could not improve).
  *  - `brahma` — a console chat, live by nature.
  *  - `about` — static.
  *  - `scenarios` / `wardrobe` — their views fetch outside TanStack Query and
