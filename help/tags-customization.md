@@ -57,7 +57,7 @@ Quick-hide lets you temporarily hide everything that carries a tag. When **Enabl
 
 ## Delete a tag
 
-**Tag Management** lists every tag in alphabetical order with how many times it is used, or **Unused**. Usage counts characters, chats, connection profiles, image profiles, embedding profiles and files.
+**Tag Management** lists every tag in alphabetical order, ignoring capitals and a leading "The", with how many times it is used, or **Unused**. Usage counts characters, chats, connection profiles, image profiles, embedding profiles and files.
 
 1. Find the tag and choose **Delete**.
 2. A confirmation shows how many items the tag will be removed from.

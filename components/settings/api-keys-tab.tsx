@@ -15,6 +15,7 @@ import { ApiKeyCard, type ApiKeyListItem } from './api-keys/ApiKeyCard'
 import { useApiKeyActions } from './api-keys/hooks/useApiKeyActions'
 import { ExportKeysDialog } from './api-keys/ExportKeysDialog'
 import { ImportKeysDialog } from './api-keys/ImportKeysDialog'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 const EMPTY_KEYS: ApiKeyListItem[] = []
 
@@ -70,7 +71,7 @@ export default function ApiKeysTab() {
     return <LoadingState message="Loading API keys..." />
   }
 
-  const sortedKeys = apiKeys.toSorted((a, b) => a.label.localeCompare(b.label))
+  const sortedKeys = apiKeys.toSorted((a, b) => compareTitles(a.label, b.label))
 
   return (
     <div>

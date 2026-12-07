@@ -10,6 +10,7 @@ import {
   isAllLLMChat,
 } from '@/lib/chat/turn-manager'
 import type { Chat, Participant, CharacterData, Message } from '../types'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 interface UseParticipantsParams {
   chat: Chat | null
@@ -78,7 +79,7 @@ export function useParticipants({
     return chatParticipants
       .filter(p => p.type === 'CHARACTER' && p.controlledBy === 'llm' && p.character)
       .map(p => p.character!)
-      .sort((a, b) => a.name.localeCompare(b.name))
+      .sort((a, b) => compareTitles(a.name, b.name))
   }, [chatParticipants])
 
   const charactersMap = useMemo((): Map<string, Character> => {

@@ -21,6 +21,7 @@ import { useProjectsQuery } from '@/lib/hooks/use-projects'
 import { useDocumentStoresQuery } from '@/lib/hooks/use-document-stores'
 import { contextItemKey } from './console-context-chips'
 import type { PendingContextItem } from './hooks/useBrahmaConsoleSession'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 interface ChatRow {
   id: string
@@ -82,10 +83,10 @@ export function ConsoleContextDialog({ isOpen, onClose, existingKeys, onAdd }: C
   const stores = useDocumentStoresQuery<NamedRow>({ enabled: isOpen })
 
   const conversationRows = (chats.data?.chats ?? []).filter(c => c.chatType === 'salon' || c.chatType === 'autonomous')
-  const projectRows = [...(projects.data ?? [])].sort((a, b) => a.name.localeCompare(b.name))
+  const projectRows = [...(projects.data ?? [])].sort((a, b) => compareTitles(a.name, b.name))
   const storeRows = [...(stores.data ?? [])]
     .filter(s => s.enabled !== false)
-    .sort((a, b) => a.name.localeCompare(b.name))
+    .sort((a, b) => compareTitles(a.name, b.name))
 
   const toggle = (item: PendingContextItem) => {
     setPicked(prev => {

@@ -31,6 +31,7 @@ import {
   withoutNullCounters,
 } from '@/lib/llm/connection-profile-input';
 import { DEFAULT_MAX_IMAGES_PER_REQUEST, DEFAULT_TOOL_RESULT_VERBATIM_TURNS } from '@/lib/schemas/profile.types';
+import { compareTitles } from '@/lib/utils/title-sort';
 
 // Disable caching
 export const dynamic = 'force-dynamic';
@@ -102,7 +103,7 @@ export const GET = createContextHandler(async (req, { user, repos }) => {
       if (aIndex !== bIndex) {
         return aIndex - bIndex;
       }
-      return a.name.localeCompare(b.name);
+      return compareTitles(a.name, b.name);
     });
 
     return successResponse({
@@ -456,7 +457,7 @@ async function handleResetSort(req: NextRequest, context: RequestContext) {
     // Non-cheap, non-default profiles alphabetically
     const regularProfiles = profiles
       .filter((p) => !p.isDefault && !p.isCheap)
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort((a, b) => compareTitles(a.name, b.name));
     for (const profile of regularProfiles) {
       updates.push({ id: profile.id, sortIndex: sortIndex++ });
     }
@@ -464,7 +465,7 @@ async function handleResetSort(req: NextRequest, context: RequestContext) {
     // Cheap profiles alphabetically
     const cheapProfiles = profiles
       .filter((p) => !p.isDefault && p.isCheap)
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort((a, b) => compareTitles(a.name, b.name));
     for (const profile of cheapProfiles) {
       updates.push({ id: profile.id, sortIndex: sortIndex++ });
     }

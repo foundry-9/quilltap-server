@@ -100,7 +100,7 @@ The order of the cards is fixed:
 1. Regular characters come before NPCs, and archived characters come last.
 2. Within each of those, favorites come first.
 3. Then the character with more chats comes first.
-4. Ties are sorted alphabetically.
+4. Ties are sorted alphabetically, ignoring capitals and a leading "The", so "The Doctor" files under D.
 
 This means a character you chat with often rises to the top by itself, and an unused one sinks. To pull a character to the top regardless of use, make them a favorite.
 

@@ -57,6 +57,7 @@ import { settingsCardHref, settingsGroupHref } from '@/lib/settings/hrefs';
 import { NAV_ITEMS } from '@/lib/navigation/registry';
 import { toolFormFields, type InventoryChoiceSet, type ToolFieldSource } from './fields';
 import type { ToolFieldChoice, ToolFieldChoices, ToolFormChoices } from './types';
+import { compareTitles } from '@/lib/utils/title-sort';
 
 /** Most files one list offers; a longer store is narrowed by typing the path. */
 const FILE_LIMIT = 1500;
@@ -250,7 +251,7 @@ async function castChoices(
   const rows = ids
     .filter((id) => names.has(id))
     .map((id) => ({ id, name: names.get(id) as string }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => compareTitles(a.name, b.name));
   return closed(nameChoices(rows, { acceptsId: source.acceptsId }), 'No one else is in this chat.');
 }
 
@@ -264,7 +265,7 @@ async function characterChoices(
     .filter((c) => c.userId === ctx.userId && !c.archivedAt)
     .filter((c) => source.includeSelf || c.id !== ctx.characterId)
     .map((c) => ({ id: c.id, name: c.name }))
-    .sort((a, b) => Number(cast.has(b.id)) - Number(cast.has(a.id)) || a.name.localeCompare(b.name));
+    .sort((a, b) => Number(cast.has(b.id)) - Number(cast.has(a.id)) || compareTitles(a.name, b.name));
   const options = nameChoices(rows, {
     acceptsId: source.acceptsId,
     as: source.as,
@@ -390,7 +391,7 @@ async function inventoryChoices(ctx: FormContext, which: InventoryChoiceSet): Pr
     (a, b) =>
       (order.indexOf(a.group ?? '') + 1 || 9) - (order.indexOf(b.group ?? '') + 1 || 9) ||
       (a.group ?? '').localeCompare(b.group ?? '') ||
-      a.label.localeCompare(b.label),
+      compareTitles(a.label, b.label),
   );
   return closed(options, set.empty);
 }
@@ -444,7 +445,7 @@ async function wardrobeChoices(ctx: FormContext, which: 'reachable' | 'own' | 'w
       (a, b) =>
         Number(b.group === 'Own wardrobe') - Number(a.group === 'Own wardrobe') ||
         a.group.localeCompare(b.group) ||
-        a.label.localeCompare(b.label),
+        compareTitles(a.label, b.label),
     );
   const empty =
     which === 'worn' ? 'This character is wearing nothing from the wardrobe here.' : which === 'own' ? 'This character has no wardrobe items of their own.' : 'The wardrobe is empty.';
@@ -537,7 +538,7 @@ async function storeChoices(ctx: FormContext): Promise<ToolFieldChoices> {
       label: mount.name,
       ...(mount.id === selfId ? { detail: `this character's own vault (also "${SELF_VAULT_TOKEN}")` } : {}),
     }))
-    .sort((a, b) => Number(Boolean(b.detail)) - Number(Boolean(a.detail)) || a.label.localeCompare(b.label));
+    .sort((a, b) => Number(Boolean(b.detail)) - Number(Boolean(a.detail)) || compareTitles(a.label, b.label));
   return open(options, { emptyNote: 'No document store is within this character\'s reach.' });
 }
 
@@ -678,7 +679,7 @@ async function imageChoices(ctx: FormContext, from: 'chat' | 'album' | 'both'): 
 async function groupChoices(ctx: FormContext): Promise<ToolFieldChoices> {
   const groups = await ctx.once('groups', () => resolveGroupMountsForCharacter(ctx.characterId, { includeEmpty: true }));
   return closed(
-    groups.map(({ group }) => ({ value: group.name, label: group.name })).sort((a, b) => a.label.localeCompare(b.label)),
+    groups.map(({ group }) => ({ value: group.name, label: group.name })).sort((a, b) => compareTitles(a.label, b.label)),
     'This character belongs to no group.',
   );
 }
@@ -753,7 +754,7 @@ async function customToolChoices(ctx: FormContext): Promise<ToolFieldChoices> {
         .filter(Boolean)
         .join(' · '),
     }))
-    .sort((a, b) => a.label.localeCompare(b.label));
+    .sort((a, b) => compareTitles(a.label, b.label));
   return closed(options, 'This chat can see no custom tools.');
 }
 

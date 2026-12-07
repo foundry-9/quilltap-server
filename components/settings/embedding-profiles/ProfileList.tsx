@@ -12,6 +12,7 @@ import { MissingApiKeyBadge } from '@/components/ui/MissingApiKeyBadge'
 import { notifyQueueChange } from '@/components/layout/queue-status-badges'
 import type { EmbeddingProfile } from './types'
 import { settingsCardHref } from '@/lib/settings/hrefs'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 /** A queued-job notice: what was queued, a link to the Tasks Queue, and Dismiss. */
 function QueuedNotice({ message, onDismiss }: { message: string; onDismiss: () => void }) {
@@ -219,7 +220,7 @@ export function ProfileList({
       )}
 
       <div className="qt-card-grid-auto">
-        {profiles.slice().sort((a, b) => a.name.localeCompare(b.name)).map(profile => {
+        {profiles.slice().sort((a, b) => compareTitles(a.name, b.name)).map(profile => {
           // Build badges array
           const badges: SettingsCardBadge[] = []
           if (profile.isDefault) {

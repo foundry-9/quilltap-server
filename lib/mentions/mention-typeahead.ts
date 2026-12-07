@@ -24,6 +24,7 @@
 import { isCarinaInvocableName } from '@/lib/chat/carina-parser';
 import { findTrigger } from '@/lib/char-insert/trigger';
 import type { TriggerConfig, TriggerMatch } from '@/lib/char-insert/types';
+import { compareTitles } from '@/lib/utils/title-sort';
 
 /**
  * `@` plus letters, digits, `_` or `-`. A space ends the query — and, with at
@@ -126,7 +127,7 @@ export function rankMentionCandidates<T extends MentionCandidate>(
     (a, b) =>
       a.priority - b.priority ||
       a.tier - b.tier ||
-      a.candidate.name.localeCompare(b.candidate.name, undefined, { sensitivity: 'base' }),
+      compareTitles(a.candidate.name, b.candidate.name),
   );
 
   return scored.slice(0, limit).map((entry) => entry.candidate);

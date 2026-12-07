@@ -34,6 +34,7 @@ import { DisguiseSelector, type DisguiseSelection, type PreviousDisguises } from
 import { disguisesAsBefore, useDisguiseLedger } from '@/lib/hooks/use-disguise-ledger'
 import { Icon } from '@/components/ui/icon'
 import { Spinner } from '@/components/ui/Spinner'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 interface CharacterOption {
   id: string
@@ -163,11 +164,11 @@ export default function AddCharacterDialog({
     // Separate into regular and NPC characters
     const regular = filtered
       .filter(c => c.npc !== true)
-      .sort((a, b) => a.name.localeCompare(b.name))
+      .sort((a, b) => compareTitles(a.name, b.name))
 
     const npcs = filtered
       .filter(c => c.npc === true)
-      .sort((a, b) => a.name.localeCompare(b.name))
+      .sort((a, b) => compareTitles(a.name, b.name))
 
     return { regularCharacters: regular, npcCharacters: npcs }
   }, [characters, existingCharacterIds, searchTerm])

@@ -12,6 +12,7 @@ import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { DeleteConfirmPopover } from '@/components/ui/DeleteConfirmPopover'
 import { ErrorAlert } from '@/components/ui/ErrorAlert'
 import { useDraft } from '@/lib/hooks/use-draft'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 interface TagUsageCount {
   characterTags: number
@@ -451,7 +452,7 @@ export default function TagsTab() {
 
         {tagOptions.length > 0 ? (
           <div className="border qt-border-default rounded-lg divide-y qt-divide-default">
-            {[...tagOptions].sort((a, b) => a.name.localeCompare(b.name)).map((tag) => {
+            {[...tagOptions].sort((a, b) => compareTitles(a.name, b.name)).map((tag) => {
               const usage = tag.totalUsage ?? 0
 
               return (

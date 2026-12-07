@@ -1,6 +1,6 @@
 # Refactor 4.17 — Shared utilities
 
-**Status:** In progress (Phase 1 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Gives each helper the tree keeps re-writing (title sort, keyed lock, single-flight, small cache, error to message, truncation, atomic file write, JSON parsing, slugs and name folds) one home and one signature, moves the copies in bounded batches, and puts a gate behind each so no new copy appears. Fixes #515.
+**Status:** In progress (Phases 1 and 2 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Gives each helper the tree keeps re-writing (title sort, keyed lock, single-flight, small cache, error to message, truncation, atomic file write, JSON parsing, slugs and name folds) one home and one signature, moves the copies in bounded batches, and puts a gate behind each so no new copy appears. Fixes #515.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -331,3 +331,14 @@ By hand on V4test: after Phase 1, the outfit pull-down and the Wardrobe browser 
 - Tests: the "Evening Coat" / "Gown of Dusk" / "The Gala Gown" case in `composed-outfits.test.ts`, and a listing-order case in `subprompts.test.ts`. Both failed on the previous commit. The subprompt case uses "usage notes" against "The Weather", because plain `localeCompare` already ignores case in the default locale; only the leading "The" tells the two rules apart.
 - Help: `help/character-subprompts.md`.
 - No departures.
+
+### Phase 2 (S11.P2), 2026-12-07
+
+- Changed **56 lines in 37 files** to `compareTitles`, tie-breakers kept, direction unchanged. Of the spec's 49 lines in 34 files, 48 lines in 33 files changed; 8 lines in 4 files beyond the grep pattern changed too (below). Sites: the `\.(name|title|label|displayName)\.localeCompare(` hits outside the exemption table, the commit's diff is the list.
+- Left from the 49: `components/settings/api-keys/ApiKeyModal.tsx:67` sorts provider `displayName`s the code ships, not names a person wrote.
+- Departures, all inside the rule but invisible to row 1's pattern (they sort `groupName`, `projectName`, `characterName`, `mountName`, `mountPointName` or a lower-cased name): `app/api/v1/groups/actions/scenarios.ts` (group menu), `app/api/v1/mount-points/[id]/files/[...path]/route.ts` (file locations), `lib/pascal/workbench.ts` (four destination lists), `components/custom-tools/WorkbenchLibrary.tsx:143` (store groups), `components/new-chat/CharacterPickerPanel.tsx` (name sorted as `toLowerCase()`). Phase 11's gate pattern should widen to `\w*(name|title|label)\w*` field names, or these will not be guarded.
+- Left, with reason: `lib/scriptorium/annotation-merger.ts` (read by a model through `read-conversation-handler.ts`), `lib/inventory/{prompt-section,image-description}.ts` (inventory labels in a prompt, `model`), `lib/tools/handlers/self-inventory/*` (`model`), `components/settings/cards/provider-groups.ts:112` and `providers-by-provider.tsx` (provider names the code ships), `theme-registry.ts getAllTags` (default `.sort()` on lower-cased theme tags; not a `localeCompare`, so not row 1; left). Phase 11's exemption table needs `lib/inventory/{prompt-section,image-description}.ts` and `lib/scriptorium/annotation-merger.ts` added as `model` if its pattern widens.
+- Behavior: `photo-album-options.ts` can pick a different default album when none is marked; the Home wall's tail and the Aurora shelf follow the new order.
+- Borderline, changed: plugin titles (`plugins-tab.tsx`) and theme image names (`theme-registry.ts getImages`), which mix author-written and code-shipped text.
+- Tests: no existing test pinned an old order. Added cases in `photo-album-options.test.ts`, `home-data.service.test.ts` and `workbench.test.ts`, and new `__tests__/unit/app/api/v1/tags/route.test.ts` and `__tests__/unit/components/settings/connection-profiles/profile-list-order.test.tsx`. The Aurora shelf has no test seam (the sort is inline in `AuroraView`'s `useMemo`); it shares the rule with the Home wall case.
+- Help: `characters.md`, `character-organization.md`, `homepage.md`, `tags-customization.md`, `plugins.md`.

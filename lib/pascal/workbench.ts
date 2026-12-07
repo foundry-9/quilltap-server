@@ -18,6 +18,7 @@ import type { WardrobeOrigin } from '@/lib/wardrobe/wardrobe-container';
 import { displayTitle, type Visibility } from './custom-tool.types';
 import { listAllCustomTools } from './custom-tools';
 import { customToolEffect } from './tool-effect';
+import { compareTitles } from '@/lib/utils/title-sort';
 
 const CONTEXT = 'pascal.workbench';
 
@@ -276,7 +277,7 @@ export async function listCustomToolDestinations(): Promise<CustomToolDestinatio
     characters.push({ characterId: owner.characterId, characterName: owner.characterName, ...store(mount) });
     claimed.add(mountPointId);
   }
-  characters.sort((a, b) => a.characterName.localeCompare(b.characterName));
+  characters.sort((a, b) => compareTitles(a.characterName, b.characterName));
 
   const groups: CustomToolDestinations['groups'] = [];
   for (const [groupId, group] of survey.groups) {
@@ -292,7 +293,7 @@ export async function listCustomToolDestinations(): Promise<CustomToolDestinatio
     }
     if (stores.length > 0) groups.push({ groupId, groupName: group.name, stores });
   }
-  groups.sort((a, b) => a.groupName.localeCompare(b.groupName));
+  groups.sort((a, b) => compareTitles(a.groupName, b.groupName));
 
   const projects: CustomToolDestinations['projects'] = [];
   for (const [projectId, project] of survey.projects) {
@@ -305,12 +306,12 @@ export async function listCustomToolDestinations(): Promise<CustomToolDestinatio
     }
     if (stores.length > 0) projects.push({ projectId, projectName: project.name, stores });
   }
-  projects.sort((a, b) => a.projectName.localeCompare(b.projectName));
+  projects.sort((a, b) => compareTitles(a.projectName, b.projectName));
 
   const other = mounts
     .filter((mount) => !claimed.has(mount.id))
     .map(store)
-    .sort((a, b) => a.mountName.localeCompare(b.mountName));
+    .sort((a, b) => compareTitles(a.mountName, b.mountName));
 
   return { general, projects, groups, characters, other };
 }

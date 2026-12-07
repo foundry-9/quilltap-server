@@ -60,7 +60,7 @@ The order is fixed. You cannot change it. Cards are sorted by these rules, in th
 2. Non-player characters (NPCs, supporting characters you mark as such) come after regular characters.
 3. Favorites come first.
 4. Characters with more chats come before those with fewer.
-5. Ties are sorted alphabetically.
+5. Ties are sorted alphabetically, ignoring capitals and a leading "The", so "The Doctor" files under D.
 
 The page has no search box, tag filter, sort menu or bulk selection. To find a character quickly, use the search bar at the top of Quilltap (Cmd+K on Mac, Ctrl+K on Windows and Linux), which finds characters by name or description. See [Search](search.md).
 

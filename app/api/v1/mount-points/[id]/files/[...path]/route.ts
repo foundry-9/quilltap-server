@@ -42,6 +42,7 @@ import { fileOpFailure } from '@/lib/api/file-op-failure';
 import { joinMountPath, MAX_FILE_DESCRIPTION_LENGTH } from '@/lib/api/mount-file-route';
 import { renderDocxToHtml } from '@/lib/mount-index/converters/docx-html';
 import type { DocMountLinkLocation } from '@/lib/schemas/mount-index.types';
+import { compareTitles } from '@/lib/utils/title-sort';
 
 type Params = { id: string; path: string[] };
 
@@ -137,7 +138,7 @@ async function handleLinks(ctx: RequestContext, id: string, path: string[]): Pro
         grouped: Boolean(link.linkGroupId) && l.linkGroupId === link.linkGroupId,
         self: l.id === link.id,
       }))
-      .sort((a, b) => Number(b.self) - Number(a.self) || a.mountPointName.localeCompare(b.mountPointName) || a.relativePath.localeCompare(b.relativePath));
+      .sort((a, b) => Number(b.self) - Number(a.self) || compareTitles(a.mountPointName, b.mountPointName) || compareTitles(a.relativePath, b.relativePath));
     logger.debug('[Mount Points v1] Listed file locations', { mountPointId: id, relativePath, count: locations.length });
     return successResponse({ linkGroupId: link.linkGroupId ?? null, locations });
   } catch (error) {

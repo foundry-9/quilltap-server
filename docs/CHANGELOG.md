@@ -4,6 +4,14 @@
 
 ### 4.17-dev
 
+#### Every list of names or titles ignores a leading "The" (S11.P2)
+
+- Lists of names a person wrote now sort with `compareTitles` (case-insensitive, a leading "The" ignored), so "The Doctor" files under D. Covered: the Aurora shelf and the Home portrait wall's tail, the character pickers and Add Character, mail and announcement recipients, tags, connection, image and embedding profiles, API keys, plugins, themes and theme images, roleplay templates, custom-tools destinations and library, document stores and destinations, photo albums, operator-form choices and tool presets. 56 lines in 37 files.
+- Behavior change: in the photo album options, the first album is the default when none is marked, so a different album can become the default when a title starts with "The".
+- Left alone: text a model reads, canonical and hashed order, file paths, the commands the code ships and provider names.
+- Help: `characters.md`, `character-organization.md`, `homepage.md`, `tags-customization.md` and `plugins.md` say the order ignores capitals and a leading "The".
+- Tests: leading-"The" cases in `photo-album-options.test.ts`, `home-data.service.test.ts` and `workbench.test.ts`; new `tags/route.test.ts` and `profile-list-order.test.tsx`.
+
 #### Dead scripts, dependencies and v5 leftovers removed
 
 - Deleted seven scripts nothing calls (`migrate-to-single-user.ts`, `fix-api-keys.ts`, `audit-mount-blob-sha256.mjs`, `theme-fit-report.ts`, `ecs-logs.sh`, `cleanup-old-files.ts`, `upgrade-dependencies.sh`) and the npm scripts `oneoff:cleanup-old-files-v1.6` and `update:npm`.

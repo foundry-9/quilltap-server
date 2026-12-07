@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react'
 import type { Character, CharacterGalleryLink } from './types'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 interface ImageMetadataProps {
   imageId: string
@@ -43,8 +44,8 @@ export function ImageMetadata({
       }
     })
 
-    inGallery.sort((a, b) => a.name.localeCompare(b.name))
-    available.sort((a, b) => a.name.localeCompare(b.name))
+    inGallery.sort((a, b) => compareTitles(a.name, b.name))
+    available.sort((a, b) => compareTitles(a.name, b.name))
 
     return { galleryCharacters: inGallery, availableCharacters: available }
   }, [characters, inGalleryCharacterIds])

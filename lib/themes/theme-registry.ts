@@ -25,6 +25,7 @@ import { earlierThemeMessage, type RefusedTheme } from './refused';
 import { getBundledThemesDir } from '@/lib/paths';
 import { AbstractMapRegistry } from '@/lib/plugins/abstract-map-registry';
 import { resolveInsideSync, PathOutsideBaseError } from '@/lib/paths/resolve-inside';
+import { compareTitles } from '@/lib/utils/title-sort';
 
 /** The built-in default theme's metadata. */
 export const DEFAULT_THEME_METADATA = {
@@ -546,7 +547,7 @@ class ThemeRegistry extends AbstractMapRegistry<
 
   /** Themes found but not registered: made for an earlier Quilltap. */
   getRefused(): RefusedTheme[] {
-    return Array.from(this.state.refused.values()).sort((a, b) => a.name.localeCompare(b.name));
+    return Array.from(this.state.refused.values()).sort((a, b) => compareTitles(a.name, b.name));
   }
 
   /** A refused theme, by id: an installed bundle before a plugin's. */
@@ -668,7 +669,7 @@ class ThemeRegistry extends AbstractMapRegistry<
       return true;
     });
 
-    deduped.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    deduped.sort((a, b) => compareTitles(a.name, b.name));
 
     return deduped;
   }

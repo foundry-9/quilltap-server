@@ -17,6 +17,7 @@ import { ErrorAlert } from '@/components/ui/ErrorAlert'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { MissingApiKeyBadge } from '@/components/ui/MissingApiKeyBadge'
 import { SettingsCard, SettingsCardBadge, SettingsCardMetadata } from '@/components/ui/SettingsCard'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 type ApiKey = ApiKeyRow
 type ImageProfile = ImageProfileRow
@@ -113,7 +114,7 @@ export default function ImageProfilesTab() {
             }}
           />
         ) : (
-          profiles.slice().sort((a, b) => a.name.localeCompare(b.name)).map(profile => {
+          profiles.slice().sort((a, b) => compareTitles(a.name, b.name)).map(profile => {
             // Build badges array
             const badges: SettingsCardBadge[] = []
             if (profile.isDefault) {

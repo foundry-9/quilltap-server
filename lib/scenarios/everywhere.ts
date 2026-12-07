@@ -30,6 +30,7 @@ import {
 } from '@/lib/scenarios/location';
 import type { DocMountDocumentWithLink as DocMountDocument } from '@/lib/database/repositories/doc-mount-documents.repository';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
+import { compareTitles } from '@/lib/utils/title-sort';
 
 /** Characters of a body an "everywhere" row carries in lieu of the body itself. */
 export const SCENARIO_EXCERPT_LENGTH = 240;
@@ -74,7 +75,7 @@ export function scenarioExcerpt(body: string): string {
 }
 
 const byName = (a: { name: string }, b: { name: string }) =>
-  a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+  compareTitles(a.name, b.name);
 
 /** Every owner that has a scenario store, in browser order. */
 async function collectOwners(repos: RepositoryContainer, userId: string): Promise<Owner[]> {

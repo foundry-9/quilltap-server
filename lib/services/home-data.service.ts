@@ -22,6 +22,7 @@ import type {
   HomepageCharacter,
   HomepageCharacterLatestChat,
 } from '@/components/homepage'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 /** Chats sent to the home page: more than it shows, so quick-hide has spares. */
 const RECENT_CHAT_LIMIT = 12
@@ -225,7 +226,7 @@ export async function getHomeData(
       if (aChats !== bChats) {
         return bChats - aChats
       }
-      return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+      return compareTitles(a.name, b.name)
     })
     .slice(0, CHARACTER_LIMIT)
 

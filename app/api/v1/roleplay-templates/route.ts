@@ -14,6 +14,7 @@ import { successResponse, errorResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { generateTemplateRenderingPatterns } from '@/lib/chat/annotations';
 import { RoleplayTemplateCreateSchema } from '@/lib/roleplay-templates/template-input';
+import { compareTitles } from '@/lib/utils/title-sort';
 
 /**
  * GET /api/v1/roleplay-templates
@@ -29,7 +30,7 @@ export const GET = createContextHandler(async (req, { user, repos }) => {
         return a.isBuiltIn ? -1 : 1;
       }
       // Then alphabetically by name
-      return a.name.localeCompare(b.name);
+      return compareTitles(a.name, b.name);
     });
 
     return successResponse(templates);

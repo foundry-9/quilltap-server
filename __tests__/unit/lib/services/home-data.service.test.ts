@@ -379,6 +379,21 @@ describe('getHomeData — characters', () => {
     expect(data.characters.map((c) => c.id)).toEqual(['ai'])
   })
 
+  it('orders the tail of the wall by title, ignoring a leading "The"', async () => {
+    const repos = makeRepos({
+      characters: [
+        character({ id: 'zed', name: 'Zed' }),
+        character({ id: 'doctor', name: 'The Doctor' }),
+        character({ id: 'abel', name: 'Abel' }),
+        character({ id: 'ember', name: 'Ember' }),
+      ],
+    })
+
+    const data = await getHomeData(repos, { userId: 'u1' })
+
+    expect(data.characters.map((c) => c.id)).toEqual(['abel', 'doctor', 'ember', 'zed'])
+  })
+
   it('sorts favourites first, then by chat count, then by name', async () => {
     const repos = makeRepos({
       characters: [

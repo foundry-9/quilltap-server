@@ -11,6 +11,7 @@ import { createContextHandler } from '@/lib/api/middleware';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { created, successResponse } from '@/lib/api/responses';
+import { compareTitles } from '@/lib/utils/title-sort';
 
 // ============================================================================
 // Schemas
@@ -38,7 +39,7 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
   }
 
   // Sort by name
-  tags.sort((a, b) => a.name.localeCompare(b.name));
+  tags.sort((a, b) => compareTitles(a.name, b.name));
 
   // Get usage counts for each tag across all taggable entity types
   const [allCharacters, allChats, allConnections, allImageProfiles, allEmbeddingProfiles, allFiles] = await Promise.all([

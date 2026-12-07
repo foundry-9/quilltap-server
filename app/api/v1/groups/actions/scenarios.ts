@@ -24,6 +24,7 @@ import { successResponse } from '@/lib/api/responses';
 import { readIncludeArchived } from '@/lib/api/query-params';
 import { resolveScenarioLocation } from '@/lib/scenarios/location';
 import { groupMountsFor } from '@/lib/mount-index/reach';
+import { compareTitles } from '@/lib/utils/title-sort';
 
 /** GET /api/v1/groups?action=scenarios&characterIds=… */
 export async function handleGroupScenarios(req: NextRequest, { user, repos }: RequestContext) {
@@ -95,7 +96,7 @@ export async function handleGroupScenarios(req: NextRequest, { user, repos }: Re
     }
 
     // Stable ordering by group name for a predictable menu.
-    groupScenarios.sort((a, b) => a.groupName.localeCompare(b.groupName));
+    groupScenarios.sort((a, b) => compareTitles(a.groupName, b.groupName));
 
     return successResponse({ groupScenarios });
 }

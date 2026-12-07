@@ -10,6 +10,7 @@ import { useConnectionProfilesQuery } from '@/lib/hooks/use-profiles'
 import { resolveDefaultConnectionProfileId } from '@/lib/llm/profile-usage'
 import { useCharactersList } from '@/lib/hooks/use-characters-list'
 import { SeatThumb, type AudienceCandidate } from '@/components/chat/SeatThumb'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 type StaffId =
   | 'lantern'
@@ -203,7 +204,7 @@ export default function InsertAnnouncementDialog({
           ? true
           : c.name.toLowerCase().includes(charSearch.trim().toLowerCase()),
       )
-      .sort((a, b) => a.name.localeCompare(b.name))
+      .sort((a, b) => compareTitles(a.name, b.name))
   }, [characters, participantCharacterIds, charSearch])
 
   const selectedAudienceNames = useMemo(

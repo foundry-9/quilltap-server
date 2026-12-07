@@ -23,6 +23,7 @@ import { useCharactersList } from '@/lib/hooks/use-characters-list'
 import { useProjectsQuery } from '@/lib/hooks/use-projects'
 import { useGroupsQuery } from '@/lib/hooks/use-groups'
 import { showSuccessToast } from '@/lib/toast'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 export interface ScenarioBuilderCastMember {
   id: string
@@ -64,7 +65,7 @@ interface NamedRow {
   name: string
 }
 
-const byName = (a: NamedRow, b: NamedRow) => a.name.localeCompare(b.name)
+const byName = (a: NamedRow, b: NamedRow) => compareTitles(a.name, b.name)
 
 export function SaveScenarioDialog({
   isOpen,

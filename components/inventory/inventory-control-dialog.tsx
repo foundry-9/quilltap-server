@@ -35,6 +35,7 @@ import { ItemControlDialogShell, useItemControlState } from '@/components/item-b
 import { InventoryInstantiateDialog } from './InventoryInstantiateDialog'
 import { useInventoryListData } from './hooks/useInventoryListData'
 import { describeInventoryRefusal, useInventoryItemActions } from './hooks/useInventoryItemActions'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 /** The layout-level dialog: renders the body only while open. */
 export function InventoryControlDialog() {
@@ -149,7 +150,7 @@ function InventoryControlDialogInner({ initialContainer, chatId, projectId, onCl
             .filter((id) => id !== characterId)
             .map((id) => ({ id, name: catalogue.characters.find((c) => c.id === id)?.name ?? '' }))
             .filter((r) => r.name)
-            .sort((a, b) => a.name.localeCompare(b.name))
+            .sort((a, b) => compareTitles(a.name, b.name))
         : [],
     [seated, characterId, catalogue.characters],
   )

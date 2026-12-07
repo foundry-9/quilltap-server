@@ -29,6 +29,7 @@ import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
 import { useInTabDrilldown } from '@/components/workspace/useInTabDrilldown'
 import { useDisguisesDialogOptional } from '@/components/providers/disguises-dialog-provider'
 import { workspaceInPlaceProps } from '@/components/workspace/WorkspaceLinkInterceptor'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 const AIImportWizard = dynamic(() => import('@/components/settings/ai-import/AIImportWizard'), {
   loading: () => <p className="qt-text-muted p-8 text-center">Loading wizard...</p>,
@@ -162,7 +163,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
           return b._count.chats - a._count.chats
         }
         // 4. Then alphabetically by name (case-insensitive)
-        return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+        return compareTitles(a.name, b.name)
       }),
     [characters, shouldHideByIds]
   )

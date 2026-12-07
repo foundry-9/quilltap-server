@@ -30,7 +30,7 @@ A plugin lists what it provides as capability badges on its card. The common one
 
 ## The Installed view
 
-This view lists every plugin Quilltap found, sorted by name. Each card shows:
+This view lists every plugin Quilltap found, sorted by name, ignoring capitals and a leading "The". Each card shows:
 
 - The plugin's title and package name.
 - Badges for its version, its source and its state (**Enabled** or **Disabled**).

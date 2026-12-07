@@ -20,6 +20,7 @@ import { deriveMountCapabilities } from '@/lib/mount-index/capabilities'
 import { canLinkBetween, capabilitiesOf, type BrowserStore } from '@/lib/folder-browser/document-actions'
 import { fetchDocumentListing } from './useDocumentStoreSource'
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 interface StoreSummary extends BrowserStore {
   name: string
@@ -40,7 +41,7 @@ export function useStoreCatalogue(enabled: boolean) {
           enabled: mp.enabled,
           capabilities: deriveMountCapabilities(mp),
         }))
-        .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })),
+        .sort((a, b) => compareTitles(a.name, b.name)),
   })
 }
 

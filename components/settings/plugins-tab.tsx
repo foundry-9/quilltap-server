@@ -11,6 +11,7 @@ import { PluginConfigModal } from './plugins/PluginConfigModal'
 import { UpgradeConfirmModal, type PluginUpgrade } from './plugins/UpgradeConfirmModal'
 import { SettingsCard, SettingsCardBadge } from '@/components/ui/SettingsCard'
 import { Icon } from '@/components/ui/icon'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 type PluginSource = 'included' | 'npm' | 'git' | 'manual' | 'bundled' | 'site'
 type ActiveTab = 'installed' | 'upgrades' | 'browse'
@@ -496,7 +497,7 @@ export default function PluginsTab() {
             </div>
           ) : (
             <div className="qt-card-grid-auto">
-              {plugins.toSorted((a, b) => a.title.localeCompare(b.title)).map((plugin) => {
+              {plugins.toSorted((a, b) => compareTitles(a.title, b.title)).map((plugin) => {
                 const isToggling = toggling.has(plugin.name)
                 const isUninstalling = actionInProgress === plugin.name
 

@@ -16,6 +16,7 @@ import { logger } from '@/lib/logger';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { getArchivedCharacterVaultMountPointIds } from '@/lib/mount-index/character-vault';
 import type { RepositoryContainer } from '@/lib/database/repositories';
+import { compareTitles } from '@/lib/utils/title-sort';
 
 export type PhotoAlbumKind = 'character' | 'project' | 'document-store' | 'general';
 
@@ -94,7 +95,7 @@ export async function listAllPhotoAlbumOptions(
     }
   }
 
-  options.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.name.localeCompare(b.name));
+  options.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || compareTitles(a.name, b.name));
   if (options.length > 0 && !options.some((o) => o.isDefault)) {
     options[0].isDefault = true;
   }

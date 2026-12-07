@@ -11,6 +11,7 @@ import { queryKeys } from '@/lib/query/keys'
 import { useCharactersList } from '@/lib/hooks/use-characters-list'
 import { formatDate } from '@/lib/format-time'
 import { useDisguiseOverlay } from '@/components/disguises/disguise-overlay-context'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 export interface ComposeMailParticipant {
   /** The workspace character id (used as from/to in the action). */
@@ -105,7 +106,7 @@ export default function ComposeMailDialog({
     const all = charactersQuery.data ?? []
     return all
       .filter((c) => c.id !== fromCharacterId)
-      .sort((a, b) => a.name.localeCompare(b.name))
+      .sort((a, b) => compareTitles(a.name, b.name))
   }, [charactersQuery.data, fromCharacterId])
 
   // The effective recipient is derived, not stored-and-synced: an explicit pick
@@ -122,7 +123,7 @@ export default function ComposeMailDialog({
     for (const row of disguises.ledger.rows) {
       if (row.disguiseId && row.disguiseName && row.disguiseId !== ownNow) byId.set(row.disguiseId, row.disguiseName)
     }
-    return [...byId].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name))
+    return [...byId].map(([id, name]) => ({ id, name })).sort((a, b) => compareTitles(a.name, b.name))
   }, [disguises, participants, fromCharacterId])
 
   // The select's value: a character's id, or `disguise:<id>`.

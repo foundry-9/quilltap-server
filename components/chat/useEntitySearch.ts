@@ -3,6 +3,7 @@
 import { useState, useRef } from 'react'
 import { useCharactersList } from '@/lib/hooks/use-characters-list'
 import { useClickOutside } from '@/hooks/useClickOutside'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 export interface EntityOption {
   id: string
@@ -24,7 +25,7 @@ export function useEntitySearch(isOpen: boolean) {
         name: c.name,
         type: 'character' as const,
       }))
-      .sort((a, b) => a.name.localeCompare(b.name))
+      .sort((a, b) => compareTitles(a.name, b.name))
     : []
 
   const filteredEntities = allEntities.filter(e =>

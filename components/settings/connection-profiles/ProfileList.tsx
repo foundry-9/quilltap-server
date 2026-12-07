@@ -20,6 +20,7 @@ import { providerRequiresApiKey } from '@/lib/llm/api-key-support'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import type { ConnectionProfile, ProviderConfig } from './types'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 interface ProfileListProps {
   profiles: ConnectionProfile[]
@@ -72,7 +73,7 @@ export function ProfileList({
     const aIndex = a.sortIndex ?? 0
     const bIndex = b.sortIndex ?? 0
     if (aIndex !== bIndex) return aIndex - bIndex
-    return a.name.localeCompare(b.name)
+    return compareTitles(a.name, b.name)
   })
 
   const sensors = useSensors(

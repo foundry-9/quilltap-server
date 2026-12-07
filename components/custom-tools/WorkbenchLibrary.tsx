@@ -26,6 +26,7 @@ import type {
   CustomToolLibraryResponse,
   MountAttachment,
 } from '@/lib/pascal/workbench'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 interface WorkbenchLibraryProps {
   onOpen: (mountPointId: string, path: string) => void
@@ -123,7 +124,7 @@ export function WorkbenchLibrary({ onOpen, onCreate, onDuplicate }: Readonly<Wor
         )
       : tools
     return [...matched].sort(
-      (a, b) => a.title.localeCompare(b.title) || a.mountName.localeCompare(b.mountName)
+      (a, b) => compareTitles(a.title, b.title) || compareTitles(a.mountName, b.mountName)
     )
   }, [tools, search])
 
@@ -140,7 +141,7 @@ export function WorkbenchLibrary({ onOpen, onCreate, onDuplicate }: Readonly<Wor
       entry.tools.push(tool)
       byStore.set(tool.mountPointId, entry)
     }
-    return [...byStore.entries()].sort((a, b) => a[1].mountName.localeCompare(b[1].mountName))
+    return [...byStore.entries()].sort((a, b) => compareTitles(a[1].mountName, b[1].mountName))
   }, [filteredTools, groupByStore])
 
   const handleDuplicate = async (tool: CustomToolLibraryEntry) => {

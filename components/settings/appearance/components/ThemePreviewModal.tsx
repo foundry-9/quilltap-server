@@ -21,6 +21,7 @@ import { Icon, type IconName } from '@/components/ui/icon'
 import { useThemePreview } from '../hooks/useThemePreview'
 import { ThemePreviewPanel } from './ThemePreviewPanel'
 import { getContrastingTextColor, getMutedTextColor, getSourceBadge } from '../utils/contrast'
+import { compareTitles } from '@/lib/utils/title-sort'
 
 interface ThemePreviewModalProps {
   /** The theme to preview; null = the built-in default theme. */
@@ -36,7 +37,7 @@ interface ThemePreviewModalProps {
 
 /** Case-insensitive name comparator (display-name ordering). */
 function byName(a: { name: string }, b: { name: string }): number {
-  return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+  return compareTitles(a.name, b.name)
 }
 
 /** Inline checkerboard backing so transparent images read clearly. */
