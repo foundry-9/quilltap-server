@@ -19,12 +19,14 @@ With no options, it prints the last 100 lines of the combined log for your defau
 | Flag | What it does |
 | --- | --- |
 | `--stream <name>` | Which log to read. The default is `combined`. See the list below. |
-| `--tail N` | Print the last N lines. The default is 100. `--tail 0` prints the whole file. |
+| `--tail N` | Print the last N lines. The default is 100. `--tail 0` prints the whole file. With `--grep`, print the last N matching lines. |
 | `-f, --follow` | Keep running and print new lines as they are written. It starts from the end of the file, so it does not print earlier lines first, and `--tail` has no effect. Press Ctrl+C to stop. |
-| `--grep <pattern>` | Print only lines that match a JavaScript regular expression. |
+| `--grep <pattern>` | Print only lines that match a JavaScript regular expression. The whole file is searched. |
 | `-i, --instance <name>` | Use an instance from your registry (see the CLI instances page). |
 | `-d, --data-dir <path>` | Use a specific instance folder (the folder that contains `data/` and `logs/`). Do not combine with `--instance`. |
 | `-h, --help` | Show the help text. |
+
+Any other flag, including a misspelled one, stops the command with "Unknown option" and exit status 1.
 
 Without `--instance` or `--data-dir`, the tool uses the `QUILLTAP_DATA_DIR` environment variable if it is set. Otherwise it uses your default registered instance, then your operating system's standard location. A hint on the screen tells you when it fell back to the standard location while you have other instances registered.
 
@@ -55,7 +57,7 @@ In `combined.log` and `error.log`, each line is one JSON object. The usual field
 - `message`: a short description of what happened.
 - `context`: extra details, such as ids, counts or file paths.
 
-The tool prints the lines unchanged, so you can pipe them into other tools such as `jq`. When the output goes to a terminal, whole lines are colored by level: red for errors, yellow for warnings, blue for info and gray for debug. When the output goes to a pipe or a file, no color is added.
+The tool prints the lines unchanged, so you can pipe them into other tools such as `jq`. When the output goes to a terminal, whole lines are colored by level: red for errors, yellow for warnings, blue for info and gray for debug. When the output goes to a pipe or a file, no color is added. To turn color off on a terminal too, set the `NO_COLOR` environment variable to any value, or add `--no-color`.
 
 ## Common tasks
 
@@ -97,7 +99,7 @@ quilltap logs --stream combined,error --follow
 
 The `--grep` pattern is a JavaScript regular expression. It is case-sensitive, and inline flags such as `(?i)` are not supported in JavaScript, so write both spellings with `|`, for example `--grep "error|Error"`. An invalid pattern prints "Invalid grep pattern" and exits with status 1.
 
-In print mode, the tool first takes the last N lines and then keeps the ones that match. So `--tail 100 --grep error` searches only the last 100 lines. To search further back, raise `--tail`.
+In print mode, the tool searches the whole file for matching lines and then prints the last N of them, where N is the `--tail` value. So `--grep error` prints the last 100 lines that contain "error", however far back they are, and `--grep error --tail 0` prints all of them. Only the active file is searched, not the numbered backups.
 
 ## Log rotation and size
 

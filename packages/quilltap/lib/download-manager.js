@@ -19,6 +19,9 @@ const { extractTarGz } = require('./tar-extract');
 
 const MAX_RETRIES = 3;
 const PROGRESS_THROTTLE_MS = 250;
+// A download that receives nothing for this long has stalled (#498).
+const DOWNLOAD_INACTIVITY_MS = 30_000;
+const MAX_REDIRECTS = 5;
 const GITHUB_REPO = 'foundry-9/quilltap-server';
 
 /**
@@ -108,7 +111,9 @@ function formatSpeed(bytesPerSecond) {
 }
 
 /**
- * Render a terminal progress bar.
+ * Render a terminal progress bar. Only called when stdout is a terminal: in a
+ * pipe, a container log or a service journal the carriage-return frames would
+ * pile up as lines.
  * @param {number} percent
  * @param {number} received
  * @param {number} total
@@ -129,13 +134,44 @@ function renderProgress(percent, received, total, speed) {
 
 /**
  * Download a file from a URL, following redirects.
+ *
+ * A download that goes quiet fails rather than hanging: when no data arrives
+ * for `inactivityMs` (connecting, waiting for headers, or mid-body) the
+ * request is destroyed and the promise rejects, so `ensureStandalone`'s retry
+ * loop can try again. At most `MAX_REDIRECTS` redirects are followed.
+ *
  * @param {string} url
  * @param {string} destPath - Path to save the downloaded file
+ * @param {object} [options]
+ * @param {number} [options.inactivityMs] - silence that counts as a stall
+ *   (default 30 s)
+ * @param {number} [options.redirectsLeft] - internal: redirects still allowed
  * @returns {Promise<void>}
  */
-function downloadFile(url, destPath) {
+function downloadFile(url, destPath, options = {}) {
+  const inactivityMs = options.inactivityMs || DOWNLOAD_INACTIVITY_MS;
+  const redirectsLeft = options.redirectsLeft === undefined ? MAX_REDIRECTS : options.redirectsLeft;
+  const showProgress = Boolean(process.stdout.isTTY);
+
   return new Promise((resolve, reject) => {
     const protocol = url.startsWith('https') ? https : http;
+    const tempPath = destPath + '.tmp';
+    let settled = false;
+    let fileStream = null;
+
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      request.destroy();
+      const cleanUp = () => {
+        try { fs.unlinkSync(tempPath); } catch { /* not created, or already gone */ }
+        reject(err);
+      };
+      if (fileStream) fileStream.destroy();
+      if (fileStream && !fileStream.closed) fileStream.once('close', cleanUp);
+      else cleanUp();
+    };
+    const stalled = () => fail(new Error(`No data received for ${Math.round(inactivityMs / 1000)} s; the download stalled.`));
 
     const request = protocol.get(url, { headers: { 'User-Agent': 'quilltap-cli' } }, (response) => {
       // Handle redirects (GitHub releases redirect to S3)
@@ -145,14 +181,24 @@ function downloadFile(url, destPath) {
         response.statusCode < 400 &&
         response.headers.location
       ) {
-        downloadFile(response.headers.location, destPath).then(resolve).catch(reject);
+        response.resume();
+        settled = true;
+        if (redirectsLeft <= 0) {
+          reject(new Error(`Too many redirects (more than ${MAX_REDIRECTS}) downloading ${url}`));
+          return;
+        }
+        const next = new URL(response.headers.location, url).toString();
+        downloadFile(next, destPath, { inactivityMs, redirectsLeft: redirectsLeft - 1 }).then(resolve, reject);
         return;
       }
 
       if (response.statusCode !== 200) {
-        reject(new Error(`HTTP ${response.statusCode}: ${response.statusMessage}`));
+        response.resume();
+        fail(new Error(`HTTP ${response.statusCode}: ${response.statusMessage}`));
         return;
       }
+
+      response.setTimeout(inactivityMs, stalled);
 
       const totalBytes = parseInt(response.headers['content-length'] || '0', 10);
       let bytesReceived = 0;
@@ -160,11 +206,11 @@ function downloadFile(url, destPath) {
       let lastProgressBytes = 0;
       const startTime = Date.now();
 
-      const tempPath = destPath + '.tmp';
-      const fileStream = fs.createWriteStream(tempPath);
+      fileStream = fs.createWriteStream(tempPath);
 
       response.on('data', (chunk) => {
         bytesReceived += chunk.length;
+        if (!showProgress) return;
 
         const now = Date.now();
         if (now - lastProgressTime >= PROGRESS_THROTTLE_MS) {
@@ -184,8 +230,10 @@ function downloadFile(url, destPath) {
 
       fileStream.on('finish', () => {
         fileStream.close(() => {
+          if (settled) return;
+          settled = true;
           // Clear progress line
-          process.stdout.write('\r' + ' '.repeat(80) + '\r');
+          if (showProgress) process.stdout.write('\r' + ' '.repeat(80) + '\r');
 
           const totalTime = ((Date.now() - startTime) / 1000).toFixed(1);
           console.log(`  Downloaded ${formatBytes(bytesReceived)} in ${totalTime}s`);
@@ -196,15 +244,15 @@ function downloadFile(url, destPath) {
         });
       });
 
-      fileStream.on('error', (err) => {
-        try { fs.unlinkSync(tempPath); } catch { /* ignore */ }
-        reject(err);
-      });
-
-      response.on('error', reject);
+      fileStream.on('error', fail);
+      response.on('error', fail);
+      response.on('aborted', () => fail(new Error('The connection closed before the download finished.')));
     });
 
-    request.on('error', reject);
+    // Covers connecting and waiting for the response headers; the response's
+    // own timeout above covers the body.
+    request.setTimeout(inactivityMs, stalled);
+    request.on('error', fail);
   });
 }
 
@@ -216,6 +264,7 @@ function downloadFile(url, destPath) {
  * @param {string} cacheDir - The cache directory
  * @param {object} [options]
  * @param {boolean} [options.force] - Force re-download even if cache is valid
+ * @param {number} [options.inactivityMs] - Passed to downloadFile (tests)
  * @returns {Promise<string>} Path to the standalone directory
  */
 async function ensureStandalone(version, cacheDir, options = {}) {
@@ -237,7 +286,7 @@ async function ensureStandalone(version, cacheDir, options = {}) {
 
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
     try {
-      await downloadFile(url, tarballPath);
+      await downloadFile(url, tarballPath, { inactivityMs: options.inactivityMs });
 
       // Clean existing cache
       if (fs.existsSync(cacheDir)) {
@@ -289,4 +338,5 @@ module.exports = {
   isCacheValid,
   ensureStandalone,
   getDownloadUrl,
+  downloadFile,
 };

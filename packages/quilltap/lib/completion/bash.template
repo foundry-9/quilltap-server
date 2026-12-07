@@ -58,14 +58,13 @@ _quilltap_complete() {
   cword=$COMP_CWORD
 
   # Global options that can appear before subcommands
-  local global_opts="-d --data-dir -i --instance -p --port --host -o --open -v --version -h --help --update --passphrase"
+  local global_opts="-d --data-dir -i --instance -p --port --host -o --open -v --version -h --help --update --passphrase --no-color"
 
   # Top-level subcommands
   local top_cmds="db docs sync themes instances memories memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion"
 
   # Flags that swallow the word after them. A flat list will not do: -o is the
-  # valueless global --open but themes' valued --output, and `memories`
-  # reserves -i for --ignore-case rather than --instance. Counting those wrong
+  # valueless global --open but themes' valued --output. Counting those wrong
   # makes a flag's value look like the subcommand's verb, which is how
   # `quilltap docs --limit 5 <TAB>` used to lose the verb list.
   local vf_global=" -d --data-dir -i --instance -p --port --host --passphrase "
@@ -73,7 +72,7 @@ _quilltap_complete() {
   local vf_docs=" --mount --folder --type --ext --limit --max --context --top --threshold --sort --depth --max-nodes --format "
   local vf_sync=" --direction --prefer "
   local vf_themes=" -o --output -k --key -n --name "
-  local vf_memories=" -d --data-dir --instance --passphrase -p --port --phases --cap --character --about --source --tier --chat --project --since --until --min-importance --min-reinforced --sort --limit --in --max --context --depth --max-nodes --top --threshold "
+  local vf_memories=" -d --data-dir -i --instance --passphrase -p --port --phases --cap --character --about --source --tier --chat --project --since --until --min-importance --min-reinforced --sort --limit --in --max --context --depth --max-nodes --top --threshold "
   local vf_logs=" --stream --tail --grep "
   local vf_memory_diff=" --concurrency --out "
   local vf_recall_replay=" --turn --char --limit --memory-budget --tuning --tuning-file --signals-from --port "
@@ -149,7 +148,7 @@ _quilltap_complete() {
   if [[ "$prev" == "-p" ]] || [[ "$prev" == "--port" ]] || [[ "$prev" == "--host" ]] || [[ "$prev" == "--passphrase" ]]; then
     return
   fi
-  if [[ "$prev" == "--instance" ]] || { [[ "$prev" == "-i" ]] && [[ "$subcommand" != "memories" ]]; }; then
+  if [[ "$prev" == "--instance" ]] || [[ "$prev" == "-i" ]]; then
     _quilltap_lines_compreply "$cur" \
       <<< "$(command quilltap instances list --names-only 2>/dev/null)"
     return
@@ -249,7 +248,7 @@ _quilltap_complete() {
       ;;
     docs)
       local docs_verbs="list show files ls dir tree read export scan write delete mkdir move copy link rmdir mvdir status docker-mounts find grep reindex embed"
-      local docs_flags="--mount --instance --data-dir --passphrase --port --json --help \
+      local docs_flags="--mount --instance --data-dir --passphrase -p --port --json --help \
         --uri --base64 --force --rendered --links --folder --type --ext --limit --max --context --top --threshold \
         --ignore-case -l --wait -R --recursive --sort -r --reverse --depth --max-nodes --long --semantic \
         --format"
@@ -328,9 +327,9 @@ _quilltap_complete() {
       local mem_flags="--character --about --source --tier --chat --project --since --until \
         --min-importance --min-reinforced --has-embedding --no-embedding \
         --sort -r --reverse --limit --full-titles --in --no-related --list \
-        --ignore-case -i --paths-only -l --max --context --depth --max-nodes \
+        --ignore-case -I --paths-only -l --max --context --depth --max-nodes \
         --semantic --top --threshold --dry-run --phases --cap --repair --write --keystone --off \
-        --instance --data-dir --passphrase -p --port --json --help"
+        -i --instance --data-dir --passphrase -p --port --json --help"
       if [[ -z "$subverb" ]]; then
         if [[ "$cur" == -* ]]; then
           COMPREPLY=($(compgen -W "$mem_flags" -- "$cur"))

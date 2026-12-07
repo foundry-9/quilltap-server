@@ -19,31 +19,28 @@ const {
 } = require('./graph-integrity');
 const { cmdMaintain } = require('./memories-maintain-command');
 const { postMemoriesAction, putMemory, resolveMemoriesServerPort } = require('./memories-server');
+const { palette, colourEnabled } = require('./cli/colour');
+const { parseTimeArg } = require('./cli/time');
 
 // ---------- colour & marker helpers ----------
 
-const RESET = '\x1b[0m';
-const BOLD = '\x1b[1m';
-const DIM = '\x1b[2m';
-const GREEN = '\x1b[32m';
-const RED = '\x1b[31m';
-const YELLOW = '\x1b[33m';
-const CYAN = '\x1b[36m';
+// Escapes for stdout; each is empty when stdout may not carry colour.
+const C = palette(process.stdout);
 
 function isTty() {
-  return Boolean(process.stdout.isTTY);
+  return colourEnabled(process.stdout);
 }
 
 function colorize(text, color) {
   if (!isTty()) return text;
-  return `${color}${text}${RESET}`;
+  return `${color}${text}${C.reset}`;
 }
 
 function importanceColor(v) {
-  if (v == null) return DIM;
-  if (v >= 0.7) return GREEN;
-  if (v >= 0.4) return YELLOW;
-  return DIM + RED;
+  if (v == null) return C.dim;
+  if (v >= 0.7) return C.green;
+  if (v >= 0.4) return C.yellow;
+  return C.dim + C.red;
 }
 
 function formatImportance(v) {
@@ -57,6 +54,21 @@ function formatImportance(v) {
 const SORT_FIELDS = new Set([
   'reinforced', 'importance', 'created', 'accessed', 'reinforcement-count', 'links',
 ]);
+
+/**
+ * Check a `--since` / `--until` value as it is parsed, so an unreadable one
+ * stops the command with a message instead of matching nothing (#497). The
+ * value is kept as typed; `buildWhereClause` turns it into a timestamp.
+ */
+function checkedTimeArg(flag, value) {
+  try {
+    parseTimeArg(value, { flag });
+  } catch (err) {
+    console.error(`Error: ${err.message}`);
+    process.exit(1);
+  }
+  return value;
+}
 
 function parseFlags(args) {
   const flags = {
@@ -115,7 +127,7 @@ function parseFlags(args) {
     const a = args[i];
     switch (a) {
       case '-d': case '--data-dir': flags.dataDir = args[++i]; break;
-      case '--instance': flags.instance = args[++i]; break;
+      case '-i': case '--instance': flags.instance = args[++i]; break;
       case '--passphrase': flags.passphrase = args[++i]; break;
       case '--json': flags.json = true; break;
       case '-h': case '--help': flags.help = true; break;
@@ -126,8 +138,8 @@ function parseFlags(args) {
       case '--tier': flags.tier = args[++i]; break;
       case '--chat': flags.chat = args[++i]; break;
       case '--project': flags.project = args[++i]; break;
-      case '--since': flags.since = args[++i]; break;
-      case '--until': flags.until = args[++i]; break;
+      case '--since': flags.since = checkedTimeArg(a, args[++i]); break;
+      case '--until': flags.until = checkedTimeArg(a, args[++i]); break;
       case '--min-importance': flags.minImportance = parseFloat(args[++i]); break;
       case '--min-reinforced': flags.minReinforced = parseFloat(args[++i]); break;
       case '--has-embedding': flags.hasEmbedding = true; break;
@@ -140,7 +152,7 @@ function parseFlags(args) {
 
       case '--in': flags.findIn = args[++i]; break;
 
-      case '-i': case '--ignore-case': flags.ignoreCase = true; break;
+      case '-I': case '--ignore-case': flags.ignoreCase = true; break;
       case '-l': case '--paths-only': flags.pathsOnly = true; break;
       case '--max': flags.max = parseInt(args[++i], 10) || 0; break;
       case '--context': flags.context = parseInt(args[++i], 10) || 0; break;
@@ -293,11 +305,11 @@ function buildWhereClause(db, flags, openMounts = null) {
 
   if (flags.since) {
     clauses.push('m.createdAt >= ?');
-    params.push(flags.since);
+    params.push(parseTimeArg(flags.since, { flag: '--since' }));
   }
   if (flags.until) {
     clauses.push('m.createdAt <= ?');
-    params.push(flags.until);
+    params.push(parseTimeArg(flags.until, { flag: '--until' }));
   }
 
   if (flags.minImportance != null && !Number.isNaN(flags.minImportance)) {
@@ -548,8 +560,8 @@ function renderTable(rows, { showHolder, impField, fullTitles }) {
     'emb',
     'summary',
   ].filter(Boolean).join('  ');
-  console.log(colorize(header, DIM));
-  console.log(colorize(header.replace(/[^\s]/g, '-'), DIM));
+  console.log(colorize(header, C.dim));
+  console.log(colorize(header.replace(/[^\s]/g, '-'), C.dim));
 
   for (const row of rows) {
     const impVal = impField === 'importance' ? row.importance : row.reinforcedImportance;
@@ -698,7 +710,7 @@ async function cmdSemanticGrep(flags, query) {
   } catch (err) {
     console.error(`Could not reach Quilltap server at http://localhost:${port}: ${err.message}`);
     console.error('Semantic search requires the running server (the embedding provider lives there).');
-    console.error('Start it with: npm run dev');
+    console.error('Start Quilltap (`quilltap`, or the desktop app) and run the command again.');
     process.exit(1);
   }
 
@@ -813,7 +825,7 @@ async function cmdGrep(flags, positional) {
     }
 
     for (const { row, matches } of results) {
-      const header = `${colorize(shortId(row.id), CYAN)}  (holder: ${row.holderName || '?'}, imp ${formatImportance(row.reinforcedImportance).trim()}, chat: "${truncate(chatLabel(row, flags.fullTitles), flags.fullTitles ? 60 : 32)}"):`;
+      const header = `${colorize(shortId(row.id), C.cyan)}  (holder: ${row.holderName || '?'}, imp ${formatImportance(row.reinforcedImportance).trim()}, chat: "${truncate(chatLabel(row, flags.fullTitles), flags.fullTitles ? 60 : 32)}"):`;
       console.log(header);
       for (const m of matches) {
         const snippetLines = m.context.map((line, idx) => {
@@ -822,7 +834,7 @@ async function cmdGrep(flags, positional) {
           if (!isTty()) return `${lineNumPrefix}  ${line}`;
           const colored = isMatchLine
             ? highlightMatch(line, pattern, flags.ignoreCase)
-            : colorize(line, DIM);
+            : colorize(line, C.dim);
           return `${lineNumPrefix}  ${colored}`;
         });
         console.log(snippetLines.join('\n'));
@@ -862,7 +874,7 @@ function highlightMatch(line, pattern, ignoreCase) {
   try {
     const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const re = new RegExp(escaped, ignoreCase ? 'gi' : 'g');
-    return line.replace(re, (m) => colorize(m, BOLD + YELLOW));
+    return line.replace(re, (m) => colorize(m, C.bold + C.yellow));
   } catch {
     return line;
   }
@@ -1462,12 +1474,12 @@ function renderValidateText(local, characterId, flags) {
   console.log(`Digests: ${t.danglingConsolidatedFrom} dangling consolidatedFrom member(s) across ` +
     `${t.digestsWithDanglingMembers} digest(s); ${t.danglingSupersededBy} dangling supersededById.`);
   if (t.missingEmbeddings > 0) {
-    console.log(colorize(`Warning: ${t.missingEmbeddings} memories have no embedding and cannot be recalled by meaning.`, YELLOW));
+    console.log(colorize(`Warning: ${t.missingEmbeddings} memories have no embedding and cannot be recalled by meaning.`, C.yellow));
   }
 
   const dangling = t.danglingEdges + t.danglingConsolidatedFrom + t.danglingSupersededBy;
   if (dangling === 0) {
-    console.log(colorize('Graph is clean.', GREEN));
+    console.log(colorize('Graph is clean.', C.green));
   } else if (flags.list) {
     console.log('');
     for (const { holder, stats, digests } of perHolder) {
@@ -1475,7 +1487,7 @@ function renderValidateText(local, characterId, flags) {
       const members = digests.consolidatedFromPairs || [];
       const superseded = digests.supersededByPairs || [];
       if (related.length + members.length + superseded.length === 0) continue;
-      console.log(colorize(`${holder.name}  (${shortId(holder.id)})`, BOLD));
+      console.log(colorize(`${holder.name}  (${shortId(holder.id)})`, C.bold));
       for (const pair of related) {
         console.log(`  related     ${shortId(pair.sourceId)}  →  ${pair.targetIds.map(shortId).join(', ')}`);
       }
@@ -1487,31 +1499,31 @@ function renderValidateText(local, characterId, flags) {
       }
     }
   } else {
-    console.log(colorize('Run with --list to see the offending memory IDs and dangling targets.', YELLOW));
+    console.log(colorize('Run with --list to see the offending memory IDs and dangling targets.', C.yellow));
   }
   if ((dangling > 0 || t.missingEmbeddings > 0) && !flags.repair) {
-    console.log(colorize('Run with --repair to rehearse the fix on the running server (add --write to apply it).', YELLOW));
+    console.log(colorize('Run with --repair to rehearse the fix on the running server (add --write to apply it).', C.yellow));
   }
 }
 
 function renderRepairText(report) {
   if (!report) {
-    console.log(colorize('The server returned no repair report.', YELLOW));
+    console.log(colorize('The server returned no repair report.', C.yellow));
     return;
   }
   const f = report.found || {};
   const related = f.related || { links: 0, rows: 0 };
   const cf = f.consolidatedFrom || { links: 0, digests: 0 };
   console.log('');
-  console.log(colorize(`Server graph repair (${report.dryRun ? 'dry run' : 'applied'}${report.characterId ? '' : ', every memory'}):`, BOLD));
+  console.log(colorize(`Server graph repair (${report.dryRun ? 'dry run' : 'applied'}${report.characterId ? '' : ', every memory'}):`, C.bold));
   console.log(`  found: ${related.links} dangling related link(s) on ${related.rows} row(s); ` +
     `${cf.links} dangling consolidatedFrom member(s) on ${cf.digests} digest(s); ` +
     `${f.supersededBy || 0} dangling supersededById; ${f.missingEmbeddings || 0} row(s) without an embedding.`);
   if (report.dryRun) {
     const anything = related.links + cf.links + (f.supersededBy || 0) + (f.missingEmbeddings || 0);
     console.log(anything > 0
-      ? colorize('  Nothing was changed. Add --write to scrub the links and queue the embedding jobs.', YELLOW)
-      : colorize('  Nothing to repair.', GREEN));
+      ? colorize('  Nothing was changed. Add --write to scrub the links and queue the embedding jobs.', C.yellow)
+      : colorize('  Nothing to repair.', C.green));
     return;
   }
   const r = report.repaired || {};
@@ -1519,7 +1531,7 @@ function renderRepairText(report) {
     `${r.membersCut || 0} member(s) cut loose, ${r.charactersAffected || 0} character(s) affected; ` +
     `${r.embeddingJobsQueued || 0} embedding job(s) queued.`);
   if (r.embeddingSkippedReason) {
-    console.log(colorize(`  Embedding jobs not queued: ${r.embeddingSkippedReason} (set a default embedding profile, then run again).`, YELLOW));
+    console.log(colorize(`  Embedding jobs not queued: ${r.embeddingSkippedReason} (set a default embedding profile, then run again).`, C.yellow));
   }
 }
 
@@ -1583,7 +1595,7 @@ Subcommands:
   find     [filters] [--in summary|content|both] [--limit N] <pattern>
                                              Substring search on summary
                                              and/or content.
-  grep     [filters] [-i] [-l] [--max N] [--context N] <pattern>
+  grep     [filters] [-I] [-l] [--max N] [--context N] <pattern>
                                              Pattern search inside content
                                              with snippets.
   grep --semantic --character <name|id> [--top N] [--threshold 0..1] <query>
@@ -1660,8 +1672,10 @@ Shared filter flags:
   --keystone                  Only keystones (marked ◆ in tables).
   --chat <id|title|none>      Source chat ('none' for manual memories).
   --project <id|name>         Project context.
-  --since <date>              ISO date floor on createdAt.
-  --until <date>              ISO date ceiling on createdAt.
+  --since <time>              Floor on createdAt: an ISO date or date-time,
+                              now, today, yesterday, or a span back from
+                              now (30m, 12h, 7d, 2w).
+  --until <time>              Ceiling on createdAt, in the same forms.
   --min-importance <n>        Floor on raw importance.
   --min-reinforced <n>        Floor on reinforcedImportance.
   --has-embedding             Only memories with an embedding.
@@ -1676,7 +1690,7 @@ Sort flags (ls / find / grep):
 
 Global flags (may appear before or after the subcommand):
   -d, --data-dir <path>       Override data directory.
-  --instance <name>           Use a registered instance.
+  -i, --instance <name>       Use a registered instance.
   --passphrase <pass>         Decrypt .dbkey if peppered.
   -p, --port <n>              Server port for the verbs that call the running
                               server (default: the port in the instance's
@@ -1685,8 +1699,9 @@ Global flags (may appear before or after the subcommand):
   --json                      Machine-readable output.
   -h, --help                  Show this help.
 
-Note: -i is reserved here for 'grep --ignore-case'. Use the long --instance
-form to target a registered instance.
+Grep flags:
+  -I, --ignore-case           Case-insensitive match.
+  -l, --paths-only            Print only the IDs of matching memories.
 
 All memories verbs are read-only. They open the main encrypted database
 (quilltap.db) and never write to it. 'maintain', 'keystone' and 'validate
@@ -1697,7 +1712,7 @@ Examples:
   quilltap memories ls
   quilltap memories ls --character Ariadne --sort created --limit 10
   quilltap memories find "concrete examples"
-  quilltap memories grep -i --max 3 --context 1 "concrete examples"
+  quilltap memories grep -I --max 3 --context 1 "concrete examples"
   quilltap memories grep --semantic --character Ariadne --top 10 "the argument about Calvin"
   quilltap memories show abc12345 --depth 2
   quilltap memories tree abc12345 --depth 3
@@ -1728,20 +1743,43 @@ async function resolveCharacterIdForServer(flags) {
   }
 }
 
+/** How many positionals (after the verb) each verb takes. */
+const VERB_POSITIONALS = {
+  ls: 0,
+  find: 1,
+  grep: 1,
+  show: 1,
+  tree: 1,
+  status: 0,
+  validate: 0,
+  keystone: 1,
+  maintain: 0,
+};
+
 async function memoriesCommand(args) {
   if (args.length === 0 || args[0] === '-h' || args[0] === '--help') {
     printMemoriesHelp();
     return;
   }
-  // The dispatcher in bin/quilltap.js already strips global flags that appear
-  // BEFORE the verb. Anything left here is verb + flags. The first positional
-  // is the verb.
+  // bin/quilltap.js hands over every argument but the subcommand's own name,
+  // global flags included, wherever they sat; parseFlags reads them all. The
+  // first positional is the verb.
   const { flags, positional } = parseFlags(args);
   if (flags.help) { printMemoriesHelp(); return; }
   const verb = positional.shift();
   if (!verb) {
     printMemoriesHelp();
     return;
+  }
+  // A word the verb does not take is a mistake, not something to ignore: an
+  // instance name typed after a short flag the verb read differently ran
+  // against the default instance and exited 0 (#488).
+  if (Object.prototype.hasOwnProperty.call(VERB_POSITIONALS, verb) && positional.length > VERB_POSITIONALS[verb]) {
+    const extra = positional.slice(VERB_POSITIONALS[verb]);
+    throw new Error(
+      `memories ${verb}: unexpected argument${extra.length === 1 ? '' : 's'} ${extra.map((x) => `'${x}'`).join(' ')}. ` +
+      "Run 'quilltap memories --help' for usage."
+    );
   }
   if (flags.repair && verb !== 'validate') {
     throw new Error('--repair applies only to memories validate.');

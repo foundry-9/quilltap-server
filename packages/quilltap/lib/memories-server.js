@@ -14,9 +14,11 @@
  */
 
 const { resolveServerPort } = require('./lock-helpers');
+const { palette } = require('./cli/colour');
 
-const DIM = '\x1b[2m';
-const RESET = '\x1b[0m';
+// Escapes for stderr, where the lock note goes; empty when it may not carry colour.
+const E = palette(process.stderr);
+
 
 /** Resolve the server port for a memories verb, printing the lock note (if any) to stderr. */
 function resolveMemoriesServerPort(flags, { quiet = false } = {}) {
@@ -25,7 +27,7 @@ function resolveMemoriesServerPort(flags, { quiet = false } = {}) {
     instance: flags.instance || undefined,
     dataDir: flags.dataDir || undefined,
   });
-  if (target.note && !quiet) process.stderr.write(`${DIM}${target.note}${RESET}\n`);
+  if (target.note && !quiet) process.stderr.write(`${E.dim}${target.note}${E.reset}\n`);
   return target;
 }
 

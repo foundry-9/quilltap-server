@@ -112,7 +112,7 @@ Note that if `QUILLTAP_DATA_DIR` is set in your shell, the registered default is
 
 You cannot give both `--data-dir` and `--instance` in one command. The tool stops with "Specify either --instance or --data-dir, not both."
 
-The flags can go before or after the subcommand, so `quilltap --instance Friday logs` and `quilltap logs --instance Friday` mean the same. In `quilltap memories`, `-i` means `--ignore-case`, so use the long form `--instance` there.
+The flags can go before or after the subcommand, so `quilltap --instance Friday logs` and `quilltap logs --instance Friday` mean the same. `-i` is the short form of `--instance` in every command that takes one, `quilltap memories` included.
 
 If a command falls back to the standard location while you have other instances registered, it prints a one-line hint on screen. Set the environment variable `QUILLTAP_QUIET_HINTS=1` to silence it.
 

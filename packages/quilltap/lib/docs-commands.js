@@ -11,14 +11,13 @@ const {
   findMountByFormerName,
 } = require('./db-helpers');
 const { isQtapUri, parseQtapUri, formatDocStoreUri } = require('./qtap-uri');
+const { resolveServerPort } = require('./lock-helpers');
+const { palette } = require('./cli/colour');
 
-const RESET = '\x1b[0m';
-const BOLD = '\x1b[1m';
-const DIM = '\x1b[2m';
-const GREEN = '\x1b[32m';
-const RED = '\x1b[31m';
-const YELLOW = '\x1b[33m';
-const CYAN = '\x1b[36m';
+// Escapes for each stream; each is empty when that stream may not carry colour.
+const C = palette(process.stdout);
+const E = palette(process.stderr);
+
 
 const TEXT_FILE_TYPES = new Set(['markdown', 'txt', 'json', 'jsonl']);
 const BINARY_FILE_TYPES = new Set(['pdf', 'docx', 'blob']);
@@ -117,7 +116,9 @@ Options:
   -d, --data-dir <path>     Override data directory
   -i, --instance <name>     Use a registered instance (see 'quilltap instances')
   --passphrase <pass>       Decrypt .dbkey if peppered
-  --port <number>           Server port for API calls (default: 3000)
+  -p, --port <number>       Server port for the verbs that need the server
+                            (default: the port in the instance's lock when
+                            --instance/--data-dir is given, else 3000)
   --json                    Machine-readable output (find/grep/ls/files/tree rows
                             carry a 'uri' field)
   --uri                     For find/grep/files: show the canonical qtap:// URI
@@ -192,7 +193,9 @@ function parseFlags(args) {
     dataDir: '',
     instance: '',
     passphrase: '',
-    port: 3000,
+    // Undefined unless --port is given, so the instance lock can supply it
+    // (resolveServerPort in lock-helpers).
+    port: undefined,
     json: false,
     rendered: false,
     folder: '',
@@ -234,7 +237,7 @@ function parseFlags(args) {
       case '-d': case '--data-dir': flags.dataDir = args[++i]; break;
       case '-i': case '--instance': flags.instance = args[++i]; break;
       case '--passphrase': flags.passphrase = args[++i]; break;
-      case '--port': {
+      case '-p': case '--port': {
         const p = parseInt(args[++i], 10);
         if (isNaN(p) || p < 1 || p > 65535) {
           console.error('Error: --port must be between 1 and 65535');
@@ -337,7 +340,7 @@ function assertDocsSchema(db, dataDir) {
     `  Database: ${path.join(dataDir, 'quilltap-mount-index.db')}`,
     '  Missing table: doc_mount_file_links',
     '',
-    'Start Quilltap against this data directory once (npm run dev / npx quilltap)',
+    'Start Quilltap against this data directory once (`quilltap`, or the desktop app)',
     'to run the pending migrations, or target a different instance:',
   ];
   if (registered.length > 0) {
@@ -558,7 +561,7 @@ async function handleDockerMounts(flags) {
 
   if (plan.unsupported) {
     for (const warning of plan.warnings) {
-      console.log(`${YELLOW}${warning}${RESET}`);
+      console.log(`${C.yellow}${warning}${C.reset}`);
     }
     return;
   }
@@ -569,7 +572,7 @@ async function handleDockerMounts(flags) {
   }
 
   if (plan.binds.length > 0) {
-    console.log(`${BOLD}Bind mounts required:${RESET}`);
+    console.log(`${C.bold}Bind mounts required:${C.reset}`);
     console.table(
       plan.binds.map((b) => ({
         'host path': b.hostPath,
@@ -579,7 +582,7 @@ async function handleDockerMounts(flags) {
   }
 
   if (plan.skipped.length > 0) {
-    console.log(`${BOLD}Skipped:${RESET}`);
+    console.log(`${C.bold}Skipped:${C.reset}`);
     console.table(
       plan.skipped.map((s) => ({
         'host path': s.hostPath,
@@ -590,12 +593,12 @@ async function handleDockerMounts(flags) {
   }
 
   for (const warning of plan.warnings) {
-    console.log(`${YELLOW}warning:${RESET} ${warning}`);
+    console.log(`${C.yellow}warning:${C.reset} ${warning}`);
   }
 
   console.log('');
-  console.log(`${DIM}Binds are applied when a container is created. Re-run the start script`);
-  console.log(`with --recreate to rebuild the container with these stores included.${RESET}`);
+  console.log(`${C.dim}Binds are applied when a container is created. Re-run the start script`);
+  console.log(`with --recreate to rebuild the container with these stores included.${C.reset}`);
 }
 
 // ----------------------------------------------------------------------------
@@ -639,17 +642,17 @@ async function handleShow(flags, id) {
       return;
     }
 
-    console.log(`${BOLD}${mount.name}${RESET}  ${DIM}${mount.id}${RESET}`);
+    console.log(`${C.bold}${mount.name}${C.reset}  ${C.dim}${mount.id}${C.reset}`);
     console.log(`  Type:           ${mount.mountType} / ${mount.storeType}`);
-    console.log(`  Base path:      ${mount.basePath || DIM + '(database-backed)' + RESET}`);
-    console.log(`  Enabled:        ${mount.enabled ? GREEN + 'yes' + RESET : RED + 'no' + RESET}`);
-    console.log(`  Scan status:    ${mount.scanStatus}${mount.lastScanError ? '  ' + RED + mount.lastScanError + RESET : ''}`);
-    console.log(`  Conversion:     ${mount.conversionStatus}${mount.conversionError ? '  ' + RED + mount.conversionError + RESET : ''}`);
-    console.log(`  Last scanned:   ${mount.lastScannedAt || DIM + 'never' + RESET}`);
+    console.log(`  Base path:      ${mount.basePath || C.dim + '(database-backed)' + C.reset}`);
+    console.log(`  Enabled:        ${mount.enabled ? C.green + 'yes' + C.reset : C.red + 'no' + C.reset}`);
+    console.log(`  Scan status:    ${mount.scanStatus}${mount.lastScanError ? '  ' + C.red + mount.lastScanError + C.reset : ''}`);
+    console.log(`  Conversion:     ${mount.conversionStatus}${mount.conversionError ? '  ' + C.red + mount.conversionError + C.reset : ''}`);
+    console.log(`  Last scanned:   ${mount.lastScannedAt || C.dim + 'never' + C.reset}`);
     console.log(`  Cached counts:  ${mount.fileCount} files, ${mount.chunkCount} chunks, ${formatBytes(mount.totalSizeBytes || 0)}`);
     console.log(`  Live counts:    ${fileCount} files, ${chunkCount} chunks, ${blobCount} blobs, ${docCount} db-docs`);
     if (fileCount !== mount.fileCount || chunkCount !== mount.chunkCount) {
-      console.log(`  ${YELLOW}Note: cached counts disagree with live counts; consider 'docs scan'${RESET}`);
+      console.log(`  ${C.yellow}Note: cached counts disagree with live counts; consider 'docs scan'${C.reset}`);
     }
     console.log(`  Created:        ${mount.createdAt}`);
     console.log(`  Updated:        ${mount.updatedAt}`);
@@ -1041,7 +1044,7 @@ async function handleLs(flags, mountSpec, rawPath) {
         if (folderFiles.length > 0) {
           anyOutput = true;
           const displayPath = folderPath || '/';
-          console.log(`${BOLD}${displayPath}${RESET}`);
+          console.log(`${C.bold}${displayPath}${C.reset}`);
           for (const file of folderFiles) {
             const cells = [
               '-',
@@ -1123,7 +1126,7 @@ async function handleLs(flags, mountSpec, rawPath) {
         r.name,
       ];
       const line = cells.join('  ');
-      return dim ? `${DIM}${line}${RESET}` : line;
+      return dim ? `${C.dim}${line}${C.reset}` : line;
     };
 
     console.log(renderLine(headerRow, true));
@@ -1140,7 +1143,7 @@ async function handleLs(flags, mountSpec, rawPath) {
           for (const link of others) {
             const sameMount = link.mountPointId === mount.id;
             const display = sameMount ? link.relativePath : `${link.mountName}:${link.relativePath}`;
-            console.log(`${indent}${DIM}→ ${display}${RESET}`);
+            console.log(`${indent}${C.dim}→ ${display}${C.reset}`);
           }
         }
       }
@@ -1299,7 +1302,7 @@ async function handleTree(flags, mountSpec, rawPath) {
     // ASCII render
     const nodeCount = { count: 0, truncated: false };
     const displayRoot = startPath || '/';
-    console.log(`${BOLD}${displayRoot}${RESET}`);
+    console.log(`${C.bold}${displayRoot}${C.reset}`);
     if (tree.children && tree.children.length > 0) {
       for (let i = 0; i < tree.children.length; i++) {
         if (nodeCount.count >= maxNodes) {
@@ -1313,7 +1316,7 @@ async function handleTree(flags, mountSpec, rawPath) {
     }
 
     if (nodeCount.truncated) {
-      console.log(`${DIM}… (truncated at ${maxNodes} nodes; use --max-nodes <N> for more)${RESET}`);
+      console.log(`${C.dim}… (truncated at ${maxNodes} nodes; use --max-nodes <N> for more)${C.reset}`);
     }
   } finally {
     db.close();
@@ -1544,7 +1547,7 @@ async function handleExport(flags, id, outputDir) {
       if (file.source === 'filesystem') {
         const src = path.join(mount.basePath, file.relativePath);
         if (!fs.existsSync(src)) {
-          console.error(`${YELLOW}skip${RESET} ${file.relativePath} (missing on disk: ${src})`);
+          console.error(`${E.yellow}skip${E.reset} ${file.relativePath} (missing on disk: ${src})`);
           continue;
         }
         fs.copyFileSync(src, dest);
@@ -1555,7 +1558,7 @@ async function handleExport(flags, id, outputDir) {
             `SELECT content FROM doc_mount_documents WHERE fileId = ?`
           ).get(file.fileId);
           if (!doc) {
-            console.error(`${YELLOW}skip${RESET} ${file.relativePath} (no document content)`);
+            console.error(`${E.yellow}skip${E.reset} ${file.relativePath} (no document content)`);
             continue;
           }
           fs.writeFileSync(dest, doc.content, 'utf8');
@@ -1565,20 +1568,20 @@ async function handleExport(flags, id, outputDir) {
             `SELECT data FROM doc_mount_blobs WHERE fileId = ?`
           ).get(file.fileId);
           if (!blob) {
-            console.error(`${YELLOW}skip${RESET} ${file.relativePath} (no blob bytes)`);
+            console.error(`${E.yellow}skip${E.reset} ${file.relativePath} (no blob bytes)`);
             continue;
           }
           fs.writeFileSync(dest, blob.data);
           writtenBytes += blob.data.length;
         }
       } else {
-        console.error(`${YELLOW}skip${RESET} ${file.relativePath} (unknown source: ${file.source})`);
+        console.error(`${E.yellow}skip${E.reset} ${file.relativePath} (unknown source: ${file.source})`);
         continue;
       }
       writtenFiles += 1;
     }
 
-    console.log(`${GREEN}Exported${RESET} ${writtenFiles} file(s), ${formatBytes(writtenBytes)} → ${resolvedOut}`);
+    console.log(`${C.green}Exported${C.reset} ${writtenFiles} file(s), ${formatBytes(writtenBytes)} → ${resolvedOut}`);
   } finally {
     db.close();
   }
@@ -1588,12 +1591,21 @@ async function handleExport(flags, id, outputDir) {
 // scan
 // ----------------------------------------------------------------------------
 
-async function handleScan(flags, id) {
-  if (!id) {
-    console.error('Usage: quilltap docs scan <mount-id>');
+async function handleScan(flags, mountSpec) {
+  if (!mountSpec) {
+    console.error('Usage: quilltap docs scan <mount>');
     process.exit(1);
   }
-  const url = `http://localhost:${flags.port}/api/v1/mount-points/${encodeURIComponent(id)}?action=scan`;
+  // A store name or a UUID, resolved here as every other verb does: the
+  // server's scan action looks stores up by id only (#500).
+  const { db } = await openDb(flags);
+  let mount;
+  try {
+    mount = requireMount(db, mountSpec);
+  } finally {
+    db.close();
+  }
+  const url = `http://localhost:${flags.port}/api/v1/mount-points/${encodeURIComponent(mount.id)}?action=scan`;
   const attempt = await tryFetch(url, { method: 'POST' });
   if (!attempt.ok) exitServerUnreachable('scan', flags.port);
   const res = attempt.res;
@@ -1616,7 +1628,7 @@ async function handleScan(flags, id) {
 
   const data = body.data || body;
   const r = data.scanResult || {};
-  console.log(`${GREEN}Scan complete${RESET}`);
+  console.log(`${C.green}Scan complete${C.reset}`);
   console.log(`  Files scanned:    ${r.filesScanned ?? '?'}`);
   console.log(`  New:              ${r.filesNew ?? '?'}`);
   console.log(`  Modified:         ${r.filesModified ?? '?'}`);
@@ -1826,8 +1838,8 @@ async function handleWrite(flags, positional) {
       process.stdout.write(JSON.stringify({ ...r, sourceSha256: sourceSha, transcoded }, null, 2) + '\n');
       return;
     }
-    const note = transcoded ? ` ${DIM}[stored as ${storedPath}; the store converted it]${RESET}` : '';
-    console.log(`${GREEN}Wrote${RESET} ${mount.name}:${storedPath} (${formatBytes(r.sizeBytes)}, sha=${r.sha256.slice(0, 12)}…)${note}`);
+    const note = transcoded ? ` ${C.dim}[stored as ${storedPath}; the store converted it]${C.reset}` : '';
+    console.log(`${C.green}Wrote${C.reset} ${mount.name}:${storedPath} (${formatBytes(r.sizeBytes)}, sha=${r.sha256.slice(0, 12)}…)${note}`);
     return;
   }
 
@@ -1849,8 +1861,8 @@ async function handleWrite(flags, positional) {
     process.stdout.write(JSON.stringify({ ...r, sourceSha256: sourceSha, transcoded }, null, 2) + '\n');
     return;
   }
-  const note = transcoded ? ` ${DIM}[stored as ${storedPath}; the store converted it]${RESET}` : '';
-  console.log(`${GREEN}Wrote${RESET} ${mount.name}:${storedPath} (${formatBytes(r.sizeBytes)}, sha=${r.sha256.slice(0, 12)}…)${note}`);
+  const note = transcoded ? ` ${C.dim}[stored as ${storedPath}; the store converted it]${C.reset}` : '';
+  console.log(`${C.green}Wrote${C.reset} ${mount.name}:${storedPath} (${formatBytes(r.sizeBytes)}, sha=${r.sha256.slice(0, 12)}…)${note}`);
 }
 
 // ----------------------------------------------------------------------------
@@ -1897,7 +1909,7 @@ async function handleDelete(flags, positional) {
       process.stdout.write(JSON.stringify(r, null, 2) + '\n');
       return;
     }
-    console.log(`${DIM}No-op${RESET} ${mount.name}:${relativePath} (did not exist)`);
+    console.log(`${C.dim}No-op${C.reset} ${mount.name}:${relativePath} (did not exist)`);
     return;
   }
   if (!http.ok) {
@@ -1910,9 +1922,9 @@ async function handleDelete(flags, positional) {
     return;
   }
   if (r.deleted) {
-    console.log(`${GREEN}Deleted${RESET} ${mount.name}:${r.path}`);
+    console.log(`${C.green}Deleted${C.reset} ${mount.name}:${r.path}`);
   } else {
-    console.log(`${DIM}No-op${RESET} ${mount.name}:${r.path} (did not exist)`);
+    console.log(`${C.dim}No-op${C.reset} ${mount.name}:${r.path} (did not exist)`);
   }
 }
 
@@ -1961,7 +1973,7 @@ async function handleMkdir(flags, positional) {
     process.stdout.write(JSON.stringify(http.result, null, 2) + '\n');
     return;
   }
-  console.log(`${GREEN}Folder ready${RESET} ${mount.name}:${http.result.path ?? relativePath}`);
+  console.log(`${C.green}Folder ready${C.reset} ${mount.name}:${http.result.path ?? relativePath}`);
 }
 
 // ----------------------------------------------------------------------------
@@ -2022,7 +2034,7 @@ async function handleFileOp(flags, positional, action) {
     return;
   }
   const verb = action === 'move' ? 'Moved' : 'Copied';
-  console.log(`${GREEN}${verb}${RESET} ${sourceMount.name}:${r.sourcePath} → ${destMount.name}:${r.destPath} ${DIM}(${r.strategy}, ${formatBytes(r.sizeBytes)}, sha=${r.destSha256.slice(0, 12)}…)${RESET}`);
+  console.log(`${C.green}${verb}${C.reset} ${sourceMount.name}:${r.sourcePath} → ${destMount.name}:${r.destPath} ${C.dim}(${r.strategy}, ${formatBytes(r.sizeBytes)}, sha=${r.destSha256.slice(0, 12)}…)${C.reset}`);
 }
 
 // ----------------------------------------------------------------------------
@@ -2076,7 +2088,7 @@ async function handleLink(flags, positional) {
   const strategy = r.strategy ? ` (${r.strategy})` : '';
   const size = r.sizeBytes != null ? `, ${formatBytes(r.sizeBytes)}` : '';
   const sha = r.destSha256 ? `, sha=${r.destSha256.slice(0, 12)}…` : '';
-  console.log(`${GREEN}Linked${RESET} ${sourceMount.name}:${srcPath} → ${destMount.name}:${dstPath}${DIM}${strategy}${size}${sha}${RESET}`);
+  console.log(`${C.green}Linked${C.reset} ${sourceMount.name}:${srcPath} → ${destMount.name}:${dstPath}${C.dim}${strategy}${size}${sha}${C.reset}`);
 }
 
 // ----------------------------------------------------------------------------
@@ -2125,7 +2137,7 @@ async function handleRmdir(flags, positional) {
     process.stdout.write(JSON.stringify(r, null, 2) + '\n');
     return;
   }
-  console.log(`${GREEN}Removed${RESET} ${mount.name}:${folderPath}`);
+  console.log(`${C.green}Removed${C.reset} ${mount.name}:${folderPath}`);
 }
 
 // ----------------------------------------------------------------------------
@@ -2173,7 +2185,7 @@ async function handleMvdir(flags, positional) {
     process.stdout.write(JSON.stringify(r, null, 2) + '\n');
     return;
   }
-  console.log(`${GREEN}Moved${RESET} ${mount.name}:${fromPath} → ${mount.name}:${toPath}`);
+  console.log(`${C.green}Moved${C.reset} ${mount.name}:${fromPath} → ${mount.name}:${toPath}`);
 }
 
 // ----------------------------------------------------------------------------
@@ -2309,7 +2321,7 @@ async function handleFind(flags, positional) {
     });
     printColumnar(headers, rows);
     if (out.length >= limit) {
-      console.log(`${DIM}(limit ${limit} reached — use --limit to widen)${RESET}`);
+      console.log(`${C.dim}(limit ${limit} reached — use --limit to widen)${C.reset}`);
     }
   } finally {
     db.close();
@@ -2319,7 +2331,7 @@ async function handleFind(flags, positional) {
 function printColumnar(headers, rows) {
   const widths = headers.map((h, i) => Math.max(h.length, ...rows.map(r => String(r[i] || '').length)));
   const fmt = (cols) => cols.map((c, i) => String(c || '').padEnd(widths[i])).join('  ');
-  console.log(`${BOLD}${fmt(headers)}${RESET}`);
+  console.log(`${C.bold}${fmt(headers)}${C.reset}`);
   for (const r of rows) console.log(fmt(r));
 }
 
@@ -2341,7 +2353,7 @@ async function handleSemanticGrep(flags, query) {
 
   const top = flags.top > 0 ? flags.top : 20;
   const threshold = flags.threshold >= 0 ? flags.threshold : 0.5;
-  const port = flags.port || 3000;
+  const port = flags.port;
   const url = `http://localhost:${port}/api/v1/mount-points?action=semantic-search`;
 
   const attempt = await tryFetch(url, {
@@ -2599,7 +2611,7 @@ async function handleReindex(flags, positional) {
     process.stdout.write(JSON.stringify(r, null, 2) + '\n');
     return;
   }
-  console.log(`${BOLD}Reindex${RESET} ${mount.name}${pathArg ? `:${pathArg}` : ''}`);
+  console.log(`${C.bold}Reindex${C.reset} ${mount.name}${pathArg ? `:${pathArg}` : ''}`);
   console.log(`  processed:  ${r.processed}`);
   console.log(`  succeeded:  ${r.succeeded}`);
   console.log(`  failed:     ${r.failed}`);
@@ -2647,7 +2659,7 @@ async function handleEmbed(flags, positional) {
       process.stdout.write(JSON.stringify(r, null, 2) + '\n');
       return;
     }
-    console.log(`${BOLD}Embed${RESET} ${mount.name}${pathArg ? `:${pathArg}` : ''}`);
+    console.log(`${C.bold}Embed${C.reset} ${mount.name}${pathArg ? `:${pathArg}` : ''}`);
     console.log(`  queued:   ${r.queued}`);
     console.log(`  skipped:  ${r.skipped}`);
     if (r.jobs && r.jobs.length > 0 && r.jobs.length <= 5) {
@@ -2790,7 +2802,7 @@ async function handleStatus(flags) {
     for (let i = 0; i < report.length; i++) {
       if (i > 0) console.log('');
       const r = report[i];
-      console.log(`${BOLD}Mount: ${r.mount.name}${RESET}  ${DIM}(${r.mount.id})${RESET}`);
+      console.log(`${C.bold}Mount: ${r.mount.name}${C.reset}  ${C.dim}(${r.mount.id})${C.reset}`);
       console.log('  Files');
       console.log(`    text-native:         ${String(r.files['text-native']).padStart(7)}`);
       console.log(`    extracted:           ${String(r.files.extracted).padStart(7)}`);
@@ -2806,14 +2818,14 @@ async function handleStatus(flags) {
       if (r.oldestPendingExtractions.length > 0) {
         console.log('  Oldest pending extractions:');
         for (const row of r.oldestPendingExtractions) {
-          console.log(`    ${row.relativePath}  ${DIM}queued ${row.updatedAt}${RESET}`);
+          console.log(`    ${row.relativePath}  ${C.dim}queued ${row.updatedAt}${C.reset}`);
         }
       }
       if (r.oldestFailedExtractions.length > 0) {
         console.log('  Oldest failed extractions:');
         for (const row of r.oldestFailedExtractions) {
           const reason = row.extractionError ? `  ("${truncateSnippet(row.extractionError, 60)}")` : '';
-          console.log(`    ${row.relativePath}  ${DIM}failed ${row.updatedAt}${RESET}${reason}`);
+          console.log(`    ${row.relativePath}  ${C.dim}failed ${row.updatedAt}${C.reset}${reason}`);
         }
       }
     }
@@ -2827,6 +2839,30 @@ function truncateSnippet(s, n) {
   const str = String(s).replace(/\s+/g, ' ');
   if (str.length <= n) return str;
   return str.slice(0, n) + '…';
+}
+
+/** Whether `verb` (with these flags) calls the running server. */
+function needsServer(verb, flags) {
+  if (STORE_CHANGING_VERBS.has(verb)) return true;
+  if (verb === 'scan' || verb === 'reindex' || verb === 'embed') return true;
+  if (verb === 'read' && flags.base64) return true;
+  if (verb === 'grep' && flags.semantic) return true;
+  return false;
+}
+
+/**
+ * The server's port: `--port`/`-p`, else the port recorded in the lock of the
+ * instance named by `--instance`/`--data-dir`, else 3000 (#490). A port read
+ * from the lock is noted on stderr.
+ */
+function resolveDocsServerPort(flags) {
+  const target = resolveServerPort({
+    port: flags.port,
+    instance: flags.instance || undefined,
+    dataDir: flags.dataDir || undefined,
+  });
+  if (target.note) process.stderr.write(`${E.dim}${target.note}${E.reset}\n`);
+  return target.port;
 }
 
 async function docsCommand(args) {
@@ -2864,6 +2900,9 @@ async function docsCommand(args) {
   try {
     if (QTAP_POSITIONAL_VERBS.has(verb)) {
       positional = expandQtapPositionals(positional);
+    }
+    if (needsServer(verb, flags)) {
+      flags.port = resolveDocsServerPort(flags);
     }
     switch (verb) {
       case 'list':

@@ -25,11 +25,10 @@
  * @module sync-report
  */
 
-const RESET = '\x1b[0m';
-const DIM = '\x1b[2m';
-const GREEN = '\x1b[32m';
-const RED = '\x1b[31m';
-const YELLOW = '\x1b[33m';
+// The raw escapes; whether to use them is the caller's `colour` switch.
+const {
+  CODES: { reset: RESET, dim: DIM, green: GREEN, red: RED, yellow: YELLOW },
+} = require('./cli/colour');
 
 /** Column widths. `conflict` is the longest action word at 8. */
 const ACTION_WIDTH = 8;

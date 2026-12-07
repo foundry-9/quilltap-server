@@ -17,7 +17,7 @@ If you changed the same file in both places since the last run, the tool does no
 
 ## Before you start
 
-- **The Quilltap server must be running.** The store's files are written through the server, so that they are re-indexed and made searchable. If it is not running, the tool says it cannot sync without the server. Pass `--port` if the server uses a port other than 3000.
+- **The Quilltap server must be running.** The store's files are written through the server, so that they are re-indexed and made searchable. If it is not running, the tool says it cannot sync without the server. When you name the instance with `--instance` or `--data-dir`, the tool uses the port that instance's server recorded when it started; otherwise it uses port 3000. Pass `--port` to choose the port yourself.
 - **The store must be database-backed.** Stores that live in Quilltap's own database work. A store that already points at a folder on disk (a filesystem or Obsidian store) is refused, because it already is a folder. Use `quilltap docs list` to see each store's type, and see the Document Stores page for the store types.
 - **The store must exist.** The tool never creates a store. If the name is wrong it prints "No document store found". The folder, on the other hand, is created for you if it is missing, except in a dry run.
 - **The folder is found by the server, not by your terminal.** In the usual setup both are the same computer and you will not notice. If you run Quilltap in Docker, the folder must be inside a path that is shared into the container. `quilltap docs docker-mounts` lists the shares your stores need. A folder outside a shared path is refused, even in a dry run, because files written there would disappear when the container is recreated.
@@ -53,7 +53,7 @@ quilltap sync <store|qtap://store/> <path> [options]
 | `--no-delete` | Never carry a deletion to the other side. |
 | `--no-manifest` | Ignore the record of the last run and treat this as a first run. |
 | `--json` | Print the plan and results as JSON. |
-| `-p, --port <n>` | Server port. The default is 3000. |
+| `-p, --port <n>` | Server port. The default is the port recorded by the named instance's server, or 3000. A value that is not a port number (1 to 65535) stops the command with an error. |
 | `-i, --instance <name>`, `-d, --data-dir <path>`, `--passphrase <pass>` | Choose the instance. These are used only to find the store by name. |
 
 `--prefer store` and `--prefer disk` are absolute. They settle every difference in favor of the side you name, without looking at modification times.

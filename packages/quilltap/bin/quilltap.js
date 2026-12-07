@@ -16,6 +16,7 @@ const {
 const { resolveInstance } = require('../lib/instances');
 const { decodeCompressedTextInRows } = require('../lib/text-codec');
 const { resolveModuleDir, ensureNativeModules, ensureDatabaseNativeModule } = require('../lib/native-modules');
+const { palette, disableColour, extractNoColorFlag } = require('../lib/cli/colour');
 
 const PACKAGE_DIR = path.resolve(__dirname, '..');
 
@@ -25,8 +26,8 @@ function getVersion() {
   return pkg.version;
 }
 
-// Parse CLI arguments
-function parseArgs(argv) {
+// Parse CLI arguments (process.argv with --no-color already taken off)
+function parseArgs(args) {
   const opts = {
     port: 3000,
     host: '',
@@ -38,7 +39,6 @@ function parseArgs(argv) {
     update: false,
   };
 
-  const args = argv.slice(2);
   let i = 0;
   while (i < args.length) {
     switch (args[i]) {
@@ -97,6 +97,7 @@ function printHelp() {
 Quilltap - Self-hosted AI workspace
 
 Usage: quilltap [options]
+       quilltap <subcommand> [options]
 
 Subcommands:
   db                            Query encrypted databases
@@ -123,6 +124,8 @@ Options:
   -o, --open              Open browser after server starts
   -v, --version           Show version number
   --update                Force re-download of application files
+  --no-color              Print no colour (also: set NO_COLOR). Colour is only
+                          ever used when the output is a terminal
   -h, --help              Show this help message
 
 Data directory defaults:
@@ -136,8 +139,10 @@ Examples:
   quilltap -d /mnt/data/quilltap        # Custom data directory
   quilltap -o                           # Start and open browser
   quilltap --update                     # Re-download app files
-  quilltap --instance Friday db schema  # Universal flags (-i/--instance, -d/--data-dir,
-                                        #   --passphrase) work before or after a subcommand
+  quilltap --instance Sandbox db schema # -i/--instance, -d/--data-dir and --passphrase
+                                        #   work before or after the subcommand, for
+                                        #   every subcommand that reads an instance;
+                                        #   --no-color works anywhere
 
 More info: https://quilltap.ai
 `);
@@ -322,8 +327,8 @@ function linkNativeModules(standaloneDir) {
 }
 
 // Main
-async function main() {
-  const opts = parseArgs(process.argv);
+async function main(args) {
+  const opts = parseArgs(args);
 
   if (opts.help) {
     printHelp();
@@ -586,6 +591,7 @@ function handleLockCommand(dataDir, opts) {
 
   // --lock-status: display current lock state
   if (opts.lockStatus) {
+    const C = palette(process.stdout);
     if (!lock) {
       console.log('No instance lock found. Database is not currently claimed.');
       console.log(`  Lock path: ${lockPath}`);
@@ -598,20 +604,20 @@ function handleLockCommand(dataDir, opts) {
     // Status line
     let status;
     if (alive && isNode) {
-      status = '\x1b[32mACTIVE\x1b[0m (process confirmed running)';
+      status = `${C.green}ACTIVE${C.reset} (process confirmed running)`;
     } else if (state === 'suspect') {
       const ageStr = Math.round(heartbeatAgeMs / 1000) + 's';
-      status = `\x1b[33mSUSPECT\x1b[0m (PID alive but does not look like Quilltap — possible PID reuse; heartbeat ${ageStr} ago)` +
+      status = `${C.yellow}SUSPECT${C.reset} (PID alive but does not look like Quilltap — possible PID reuse; heartbeat ${ageStr} ago)` +
         ` — will be auto-claimed once the heartbeat is ${describeFreshWindow()} stale`;
     } else if (heartbeatFresh) {
       const ageStr = Math.round(heartbeatAgeMs / 1000) + 's';
-      status = `\x1b[32mACTIVE\x1b[0m (${lock.environment || 'unknown'}, heartbeat ${ageStr} ago)`;
+      status = `${C.green}ACTIVE${C.reset} (${lock.environment || 'unknown'}, heartbeat ${ageStr} ago)`;
     } else if (!sameHost) {
-      status = `\x1b[33mSTALE (${lock.environment || 'unknown'} on ${lock.hostname}, no recent heartbeat)\x1b[0m — will be auto-claimed on next startup`;
+      status = `${C.yellow}STALE (${lock.environment || 'unknown'} on ${lock.hostname}, no recent heartbeat)${C.reset} — will be auto-claimed on next startup`;
     } else if (alive) {
-      status = '\x1b[33mSTALE (PID alive but does not look like Quilltap, and no recent heartbeat — PID reused)\x1b[0m — will be auto-claimed on next startup';
+      status = `${C.yellow}STALE (PID alive but does not look like Quilltap, and no recent heartbeat — PID reused)${C.reset} — will be auto-claimed on next startup`;
     } else {
-      status = '\x1b[31mSTALE (process dead)\x1b[0m — will be auto-claimed on next startup';
+      status = `${C.red}STALE (process dead)${C.reset} — will be auto-claimed on next startup`;
     }
 
     console.log(`Instance Lock Status: ${status}`);
@@ -640,7 +646,7 @@ function handleLockCommand(dataDir, opts) {
       // freshness window (process may be hung). A PID that is not Quilltap's
       // is a reused one, not a hung server.
       if (alive && isNode && heartbeatAge > Math.round(HEARTBEAT_FRESH_MS / 1000)) {
-        heartbeatDisplay = `\x1b[33m${heartbeatDisplay} (stale — process may be hung)\x1b[0m`;
+        heartbeatDisplay = `${C.yellow}${heartbeatDisplay} (stale — process may be hung)${C.reset}`;
       }
       console.log(`  Heartbeat:    ${heartbeatDisplay}`);
     }
@@ -850,6 +856,8 @@ Subcommands (high-level shortcuts; auto-pick the right database):
                               instance. Exit code: 0 ok, 1 issues, 2 open
                               failure.
   Most subcommands also accept --json and --limit N.
+  'quilltap db <subcommand> --help' prints that subcommand's own usage and
+  runs nothing.
 
 Low-level options (legacy; still supported):
   The database is opened READ-ONLY by default. Add --write to make changes.
@@ -865,10 +873,13 @@ Low-level options (legacy; still supported):
                         (works with --tables, --count, and raw SQL)
   --llm-logs            Target the LLM logs database
   --mount-points        Target the document mount-index database
-  --data-dir <path>     Override data directory (pass instance root)
+  -d, --data-dir <path> Override data directory (pass instance root)
   -i, --instance <name> Use a registered instance from instances.json
                         (see 'quilltap instances --help')
   --passphrase <pass>   Provide passphrase for encrypted .dbkey
+  -p, --port <number>   Port of the running server, for the characters verbs
+                        that call it (default: the port in the instance's
+                        lock, else 3000)
   -h, --help            Show this help
 
 Instance Lock Commands:
@@ -895,7 +906,7 @@ Examples:
   quilltap db integrity                                # integrity_check on every DB
   quilltap db --tables
   quilltap db "SELECT count(*) FROM characters"
-  quilltap db --count messages
+  quilltap db --count chat_messages
   quilltap db --repl
   quilltap db --write "UPDATE characters SET title = 'rival' WHERE id = '...'"
   quilltap db --repl --write                           # interactive, read-write
@@ -908,25 +919,30 @@ async function dbCommand(args) {
   // ---- Pre-flight: extract dataDir/passphrase, then check for a verb subcommand
   //      before the legacy flag loop. This lets `quilltap db <verb>` dispatch
   //      to the new high-level commands without touching the legacy path.
-  const { isVerb, runVerb, makeCtx } = require('../lib/db-commands');
+  const { runVerb, makeCtx, splitDbArgs, wantsHelp } = require('../lib/db-commands');
 
-  // Strip --data-dir / --passphrase / --instance out so they can appear anywhere
-  // on the line, including before or after the verb.
-  const cleaned = [];
-  let dataDirOverride = '';
-  let passphrase = '';
-  let instanceName = '';
-  for (let j = 0; j < args.length; j++) {
-    const a = args[j];
-    if (a === '--data-dir' || a === '-d') { dataDirOverride = args[++j]; continue; }
-    if (a === '--passphrase') { passphrase = args[++j]; continue; }
-    if (a === '--instance' || a === '-i') { instanceName = args[++j]; continue; }
-    cleaned.push(a);
+  // Take --data-dir / --passphrase / --instance / --port off the line so they
+  // can appear anywhere on it, before or after the verb, and find the verb
+  // (skipping --count's value, which may be a table named like a verb).
+  let split;
+  try {
+    split = splitDbArgs(args);
+  } catch (err) {
+    console.error(`Error: ${err.message}`);
+    process.exit(1);
   }
+  const { verbArgs, legacyArgs: cleaned } = split;
+  const dataDirOverride = split.dataDir;
+  let passphrase = split.passphrase;
+  const instanceName = split.instance;
 
-  // Find first non-flag arg to test for verb
-  const firstPositional = cleaned.find(a => !a.startsWith('-'));
-  if (firstPositional && isVerb(firstPositional)) {
+  if (verbArgs) {
+    // A verb's --help prints its usage before any instance, key or lock is
+    // touched.
+    if (wantsHelp(verbArgs.slice(1))) {
+      await runVerb(verbArgs, null);
+      return;
+    }
     let resolved;
     try {
       resolved = resolveDataDirAndPassphrase({
@@ -947,10 +963,9 @@ async function dbCommand(args) {
       console.error(`Error: ${err.message}`);
       process.exit(1);
     }
-    // Re-strip global flags but preserve everything else (verb + its flags)
-    const ctx = makeCtx(dataDir, pepper);
+    const ctx = makeCtx(dataDir, pepper, { port: split.port, instance: instanceName, dataDir: dataDirOverride });
     try {
-      await runVerb(cleaned, ctx);
+      await runVerb(verbArgs, ctx);
     } catch (err) {
       if (!err.silent) {
         console.error(`Error: ${err.message}`);
@@ -1211,7 +1226,7 @@ async function dbCommand(args) {
 // Route to subcommand or main.
 //
 // Universal flags (-i/--instance, -d/--data-dir, --passphrase, -p/--port) may
-// appear *before* the subcommand, e.g. `quilltap --instance Friday db schema`.
+// appear *before* the subcommand (--no-color is taken off the line first), e.g. `quilltap --instance Friday db schema`.
 // We locate the subcommand by walking the args and skipping those
 // value-taking flags (so an instance literally named "db" is not mistaken for
 // the subcommand), then hand every other arg — including the leading flags —
@@ -1233,7 +1248,9 @@ function locateSubcommand(argv) {
   return -1;
 }
 
-const cliArgs = process.argv.slice(2);
+// --no-color is global and taken off before anything else parses the line.
+const { args: cliArgs, noColor } = extractNoColorFlag(process.argv.slice(2));
+if (noColor) disableColour();
 const subIdx = locateSubcommand(cliArgs);
 const subName = subIdx >= 0 ? cliArgs[subIdx] : '';
 // Everything except the subcommand token itself (leading global flags kept).
@@ -1327,5 +1344,5 @@ if (subName === 'db') {
     process.exit(1);
   });
 } else {
-  main();
+  main(cliArgs);
 }

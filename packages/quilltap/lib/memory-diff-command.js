@@ -1,6 +1,11 @@
 'use strict';
 
 const { resolveServerPort } = require('./lock-helpers');
+const { palette } = require('./cli/colour');
+
+// Escapes for each stream; each is empty when that stream may not carry colour.
+const C = palette(process.stdout);
+const E = palette(process.stderr);
 
 /**
  * `quilltap memory-diff <chatId>` — dump existing memories for a chat and
@@ -21,13 +26,6 @@ const {
   loadDbKey,
 } = require('./db-helpers');
 
-const RESET = '\x1b[0m';
-const BOLD = '\x1b[1m';
-const DIM = '\x1b[2m';
-const GREEN = '\x1b[32m';
-const RED = '\x1b[31m';
-const YELLOW = '\x1b[33m';
-const CYAN = '\x1b[36m';
 
 function printMemoryDiffHelp() {
   console.log(`
@@ -228,7 +226,7 @@ async function streamNdjson(res, onEvent) {
       try {
         event = JSON.parse(line);
       } catch (err) {
-        process.stderr.write(`${YELLOW}[warn] could not parse server line: ${line.slice(0, 200)}${RESET}\n`);
+        process.stderr.write(`${E.yellow}[warn] could not parse server line: ${line.slice(0, 200)}${E.reset}\n`);
         continue;
       }
       onEvent(event);
@@ -267,7 +265,7 @@ async function memoryDiffCommand(args) {
     process.exit(1);
   }
   const port = target.port;
-  if (target.note) process.stderr.write(`${DIM}${target.note}${RESET}\n`);
+  if (target.note) process.stderr.write(`${E.dim}${target.note}${E.reset}\n`);
 
   if (!fs.existsSync(flags.out)) {
     try {
@@ -282,24 +280,24 @@ async function memoryDiffCommand(args) {
   const extractedPath = path.join(flags.out, `${chatId}-extracted.json`);
 
   // -------- 1. Read existing memories from the encrypted DB ----------------
-  process.stderr.write(`${BOLD}Reading existing memories${RESET} for chat ${DIM}${chatId}${RESET}...\n`);
+  process.stderr.write(`${E.bold}Reading existing memories${E.reset} for chat ${E.dim}${chatId}${E.reset}...\n`);
   const existing = await readExistingMemories(flags, chatId);
   fs.writeFileSync(existingPath, JSON.stringify(existing, null, 2) + '\n');
-  process.stderr.write(`  wrote ${GREEN}${existing.length}${RESET} memories to ${existingPath}\n`);
+  process.stderr.write(`  wrote ${E.green}${existing.length}${E.reset} memories to ${existingPath}\n`);
 
   // -------- 2. Stream dry-run re-extraction from the server ----------------
   const url =
     `http://localhost:${port}/api/v1/chats/${encodeURIComponent(chatId)}` +
     `?action=extract-memories-dry-run&concurrency=${flags.concurrency}`;
   process.stderr.write(
-    `${BOLD}Streaming re-extraction${RESET} (concurrency ${CYAN}${flags.concurrency}${RESET}) from ${DIM}${url}${RESET}\n`
+    `${C.bold}Streaming re-extraction${C.reset} (concurrency ${C.cyan}${flags.concurrency}${C.reset}) from ${C.dim}${url}${C.reset}\n`
   );
 
   let res;
   try {
     res = await fetch(url, { method: 'POST' });
   } catch (err) {
-    console.error(`${RED}Could not reach Quilltap server at http://localhost:${port}: ${err.message}${RESET}`);
+    console.error(`${E.red}Could not reach Quilltap server at http://localhost:${port}: ${err.message}${E.reset}`);
     console.error(target.hint);
     process.exit(1);
   }
@@ -311,12 +309,12 @@ async function memoryDiffCommand(args) {
     } catch {
       body = '';
     }
-    console.error(`${RED}Server returned ${res.status}: ${body.slice(0, 500)}${RESET}`);
+    console.error(`${E.red}Server returned ${res.status}: ${body.slice(0, 500)}${E.reset}`);
     process.exit(1);
   }
 
   if (!res.body) {
-    console.error(`${RED}Server response had no body${RESET}`);
+    console.error(`${E.red}Server response had no body${E.reset}`);
     process.exit(1);
   }
 
@@ -329,7 +327,7 @@ async function memoryDiffCommand(args) {
     switch (event.type) {
       case 'start':
         turnCount = event.turnCount;
-        process.stderr.write(`  re-extracting ${CYAN}${turnCount}${RESET} turns...\n`);
+        process.stderr.write(`  re-extracting ${E.cyan}${turnCount}${E.reset} turns...\n`);
         break;
       case 'candidate':
         candidates.push(event);
@@ -337,22 +335,22 @@ async function memoryDiffCommand(args) {
       case 'turn':
         process.stderr.write(
           `  [${String(event.index + 1).padStart(String(turnCount).length)}/${turnCount}] ` +
-          `turn ${DIM}${event.sourceMessageId ?? '?'}${RESET}: ` +
-          `${GREEN}${event.candidatesAdded}${RESET} candidate(s)\n`
+          `turn ${C.dim}${event.sourceMessageId ?? '?'}${C.reset}: ` +
+          `${C.green}${event.candidatesAdded}${C.reset} candidate(s)\n`
         );
         break;
       case 'fold':
         // The fold passes run after every turn, over the history a regenerate
         // would rebuild; their candidates arrive with turnIndex null.
         process.stderr.write(
-          `  ${CYAN}[${event.pass}]${RESET} ${event.slices} slice(s): ` +
-          `${GREEN}${event.candidatesAdded}${RESET} candidate(s)` +
-          `${event.skippedReason ? ` ${DIM}(${event.skippedReason})${RESET}` : ''}\n`
+          `  ${C.cyan}[${event.pass}]${C.reset} ${event.slices} slice(s): ` +
+          `${C.green}${event.candidatesAdded}${C.reset} candidate(s)` +
+          `${event.skippedReason ? ` ${C.dim}(${event.skippedReason})${C.reset}` : ''}\n`
         );
         break;
       case 'turn-error':
         process.stderr.write(
-          `  ${RED}[${event.index + 1}/${turnCount}] FAILED${RESET}: ${event.error}\n`
+          `  ${C.red}[${event.index + 1}/${turnCount}] FAILED${C.reset}: ${event.error}\n`
         );
         break;
       case 'ping':
@@ -366,21 +364,21 @@ async function memoryDiffCommand(args) {
         fatal = event.error;
         break;
       default:
-        process.stderr.write(`  ${YELLOW}[unknown event] ${JSON.stringify(event)}${RESET}\n`);
+        process.stderr.write(`  ${E.yellow}[unknown event] ${JSON.stringify(event)}${E.reset}\n`);
     }
   });
 
   if (fatal) {
-    console.error(`${RED}Server reported fatal error: ${fatal}${RESET}`);
+    console.error(`${E.red}Server reported fatal error: ${fatal}${E.reset}`);
     // Still write what we collected so the user can inspect partial output.
   }
 
   fs.writeFileSync(extractedPath, JSON.stringify(candidates, null, 2) + '\n');
-  process.stderr.write(`  wrote ${GREEN}${candidates.length}${RESET} candidates to ${extractedPath}\n`);
+  process.stderr.write(`  wrote ${E.green}${candidates.length}${E.reset} candidates to ${extractedPath}\n`);
 
   if (totalCandidates !== null && totalCandidates !== candidates.length) {
     process.stderr.write(
-      `  ${YELLOW}note: server reported ${totalCandidates} total candidates but stream delivered ${candidates.length}${RESET}\n`
+      `  ${C.yellow}note: server reported ${totalCandidates} total candidates but stream delivered ${candidates.length}${C.reset}\n`
     );
   }
 

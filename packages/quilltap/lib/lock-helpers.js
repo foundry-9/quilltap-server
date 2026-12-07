@@ -234,7 +234,8 @@ function getLockStatus(dataDir) {
 // Server port resolution
 //
 // CLI tools that talk to a RUNNING server over HTTP (memory-diff, recall-replay,
-// anchor-probe, memories consolidate) need its port. The server records the
+// anchor-probe, the memories verbs that call the server, the docs verbs that
+// need it, sync, and db characters archive/rehydrate/export) need its port. The server records the
 // port it listens on in the instance lock, so naming an instance (or a data
 // dir) is enough to find it. An explicit --port always wins.
 // ============================================================================
@@ -253,7 +254,7 @@ const DEFAULT_SERVER_PORT = 3000;
  * @throws if both instance and dataDir are given, or the instance is unknown.
  */
 function resolveServerPort({ port, instance, dataDir } = {}) {
-  const baseHint = 'Start the server (npm run dev) or pass --port to match a non-default port.';
+  const baseHint = 'Start Quilltap (`quilltap`, or the desktop app), or pass --port to match a non-default port.';
   if (port !== undefined && port !== null) {
     return { port, source: 'flag', note: null, hint: baseHint };
   }

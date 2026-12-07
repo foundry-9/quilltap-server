@@ -1,6 +1,11 @@
 'use strict';
 
 const { resolveServerPort } = require('./lock-helpers');
+const { palette } = require('./cli/colour');
+
+// Escapes for each stream; each is empty when that stream may not carry colour.
+const C = palette(process.stdout);
+const E = palette(process.stderr);
 
 /**
  * `quilltap recall-replay <chatId>` — replay a turn's memory recall against
@@ -16,13 +21,6 @@ const { resolveServerPort } = require('./lock-helpers');
  * Read-only; nothing is persisted server-side.
  */
 
-const RESET = '\x1b[0m';
-const BOLD = '\x1b[1m';
-const DIM = '\x1b[2m';
-const GREEN = '\x1b[32m';
-const RED = '\x1b[31m';
-const YELLOW = '\x1b[33m';
-const CYAN = '\x1b[36m';
 
 function printRecallReplayHelp() {
   console.log(`
@@ -181,23 +179,23 @@ function parseFlags(args) {
 }
 
 function fmt(n, digits = 3) {
-  if (n === null || n === undefined) return DIM + '—' + RESET;
+  if (n === null || n === undefined) return C.dim + '—' + C.reset;
   return n.toFixed(digits);
 }
 
 function printPath(label, rows, headSize) {
   const head = typeof headSize === 'number' ? `, head ${headSize}` : '';
-  console.log(`\n${BOLD}${label}${RESET} (${rows.length} candidates${head})`);
+  console.log(`\n${C.bold}${label}${C.reset} (${rows.length} candidates${head})`);
   if (rows.length === 0) {
-    console.log(`  ${DIM}(none)${RESET}`);
+    console.log(`  ${C.dim}(none)${C.reset}`);
     return;
   }
   const header = ['sel', 'cosine', 'blend', '×mult', 'after', 'kind', 'occurredAt', 'fired', 'summary'];
   console.log(
-    `  ${DIM}${header[0].padEnd(4)}${header[1].padEnd(8)}${header[2].padEnd(8)}${header[3].padEnd(7)}${header[4].padEnd(8)}${header[5].padEnd(9)}${header[6].padEnd(12)}${header[7].padEnd(24)}${header[8]}${RESET}`
+    `  ${C.dim}${header[0].padEnd(4)}${header[1].padEnd(8)}${header[2].padEnd(8)}${header[3].padEnd(7)}${header[4].padEnd(8)}${header[5].padEnd(9)}${header[6].padEnd(12)}${header[7].padEnd(24)}${header[8]}${C.reset}`
   );
   for (const row of rows) {
-    const sel = row.selected ? `${GREEN}✓${RESET}  ` : '   ';
+    const sel = row.selected ? `${C.green}✓${C.reset}  ` : '   ';
     const occurred = row.occurredAt ? row.occurredAt.slice(0, 10) : '—';
     const fired = (row.fired || []).join(' ') || '—';
     const summary = (row.summary || '').slice(0, 60);
@@ -210,13 +208,13 @@ function printPath(label, rows, headSize) {
 /** The stage trace: one line per stage entry (query → gather → … → assemble). */
 function printTrace(trace) {
   if (!Array.isArray(trace) || trace.length === 0) return;
-  console.log(`\n${BOLD}STAGE TRACE${RESET}`);
+  console.log(`\n${C.bold}STAGE TRACE${C.reset}`);
   for (const entry of trace) {
-    const label = entry.label ? `${DIM}(${entry.label})${RESET} ` : '';
+    const label = entry.label ? `${C.dim}(${entry.label})${C.reset} ` : '';
     const detail = Object.entries(entry.detail || {})
       .map(([k, v]) => `${k}=${typeof v === 'object' && v !== null ? JSON.stringify(v) : v}`)
       .join(' ');
-    console.log(`  ${CYAN}${String(entry.stage).padEnd(9)}${RESET}${label}${detail}`);
+    console.log(`  ${C.cyan}${String(entry.stage).padEnd(9)}${C.reset}${label}${detail}`);
   }
 }
 
@@ -224,7 +222,7 @@ function readJson(text, what) {
   try {
     return JSON.parse(text);
   } catch (err) {
-    console.error(`${RED}Could not parse ${what} as JSON: ${err.message}${RESET}`);
+    console.error(`${E.red}Could not parse ${what} as JSON: ${err.message}${E.reset}`);
     process.exit(1);
   }
 }
@@ -235,7 +233,7 @@ function readJsonFile(path, what) {
   try {
     text = fs.readFileSync(path, 'utf8');
   } catch (err) {
-    console.error(`${RED}Could not read ${what} ${path}: ${err.message}${RESET}`);
+    console.error(`${E.red}Could not read ${what} ${path}: ${err.message}${E.reset}`);
     process.exit(1);
   }
   return readJson(text, `${what} ${path}`);
@@ -260,15 +258,15 @@ function loadSignals(path, chatId, turn) {
   const saved = readJsonFile(path, '--signals-from');
   const result = saved.data ?? saved;
   if (!result.signals) {
-    console.error(`${RED}${path} has no saved signals (its distillation failed); replay without --signals-from${RESET}`);
+    console.error(`${E.red}${path} has no saved signals (its distillation failed); replay without --signals-from${E.reset}`);
     process.exit(1);
   }
   if (result.chatId && result.chatId !== chatId) {
-    console.error(`${RED}${path} is a replay of chat ${result.chatId}, not ${chatId}${RESET}`);
+    console.error(`${E.red}${path} is a replay of chat ${result.chatId}, not ${chatId}${E.reset}`);
     process.exit(1);
   }
   if (turn !== undefined && result.turnIndex !== undefined && result.turnIndex !== turn) {
-    console.error(`${RED}${path} is a replay of turn ${result.turnIndex}, not ${turn}${RESET}`);
+    console.error(`${E.red}${path} is a replay of turn ${result.turnIndex}, not ${turn}${E.reset}`);
     process.exit(1);
   }
   return result.signals;
@@ -295,7 +293,7 @@ async function recallReplayCommand(args) {
     process.exit(1);
   }
   const port = target.port;
-  if (target.note) process.stderr.write(`${DIM}${target.note}${RESET}\n`);
+  if (target.note) process.stderr.write(`${E.dim}${target.note}${E.reset}\n`);
 
   const url = `http://localhost:${port}/api/v1/chats/${encodeURIComponent(chatId)}?action=recall-replay`;
   const body = {};
@@ -308,7 +306,7 @@ async function recallReplayCommand(args) {
   if (flags.signalsFrom !== undefined) body.signals = loadSignals(flags.signalsFrom, chatId, flags.turn);
   if (flags.asOf) body.asOf = true;
 
-  process.stderr.write(`${BOLD}Replaying recall${RESET} for chat ${DIM}${chatId}${RESET} via ${DIM}${url}${RESET}\n`);
+  process.stderr.write(`${E.bold}Replaying recall${E.reset} for chat ${E.dim}${chatId}${E.reset} via ${E.dim}${url}${E.reset}\n`);
 
   let res;
   try {
@@ -318,7 +316,7 @@ async function recallReplayCommand(args) {
       body: JSON.stringify(body),
     });
   } catch (err) {
-    console.error(`${RED}Could not reach Quilltap server at http://localhost:${port}: ${err.message}${RESET}`);
+    console.error(`${E.red}Could not reach Quilltap server at http://localhost:${port}: ${err.message}${E.reset}`);
     console.error(target.hint);
     process.exit(1);
   }
@@ -327,11 +325,11 @@ async function recallReplayCommand(args) {
   try {
     payload = await res.json();
   } catch {
-    console.error(`${RED}Server returned a non-JSON response (status ${res.status})${RESET}`);
+    console.error(`${E.red}Server returned a non-JSON response (status ${res.status})${E.reset}`);
     process.exit(1);
   }
   if (!res.ok || payload?.success === false) {
-    console.error(`${RED}Replay failed (status ${res.status}): ${payload?.error || payload?.message || 'unknown error'}${RESET}`);
+    console.error(`${E.red}Replay failed (status ${res.status}): ${payload?.error || payload?.message || 'unknown error'}${E.reset}`);
     if (Array.isArray(payload?.details)) {
       for (const issue of payload.details) {
         console.error(`  ${(issue.path || []).join('.') || '(body)'}: ${issue.message}`);
@@ -346,31 +344,31 @@ async function recallReplayCommand(args) {
     return;
   }
 
-  console.log(`\n${BOLD}Chat${RESET}      ${result.chatId}`);
-  console.log(`${BOLD}Character${RESET} ${result.characterName} ${DIM}(${result.characterId})${RESET}`);
-  console.log(`${BOLD}Turn${RESET}      ${result.turnIndex} of ${result.totalTurns}  ${DIM}(clock ${result.clockIso})${RESET}`);
-  console.log(`${BOLD}Query${RESET}     ${result.query}`);
+  console.log(`\n${C.bold}Chat${C.reset}      ${result.chatId}`);
+  console.log(`${C.bold}Character${C.reset} ${result.characterName} ${C.dim}(${result.characterId})${C.reset}`);
+  console.log(`${C.bold}Turn${C.reset}      ${result.turnIndex} of ${result.totalTurns}  ${C.dim}(clock ${result.clockIso})${C.reset}`);
+  console.log(`${C.bold}Query${C.reset}     ${result.query}`);
   const s = result.signals;
   if (s) {
-    const retro = s.retrospective ? `${GREEN}retrospective${RESET}` : `${DIM}not retrospective${RESET}`;
+    const retro = s.retrospective ? `${C.green}retrospective${C.reset}` : `${C.dim}not retrospective${C.reset}`;
     const range = s.timeRange ? `${s.timeRange.from.slice(0, 10)} → ${s.timeRange.to.slice(0, 10)}` : '—';
     const entities = (s.entities || []).join(', ') || '—';
-    console.log(`${BOLD}Signals${RESET}   ${retro} · timeRange ${CYAN}${range}${RESET} · entities ${CYAN}${entities}${RESET}`);
+    console.log(`${C.bold}Signals${C.reset}   ${retro} · timeRange ${C.cyan}${range}${C.reset} · entities ${C.cyan}${entities}${C.reset}`);
   } else {
-    console.log(`${BOLD}Signals${RESET}   ${YELLOW}distillation failed — new path ran inert${RESET}`);
+    console.log(`${C.bold}Signals${C.reset}   ${C.yellow}distillation failed — new path ran inert${C.reset}`);
   }
 
-  const pinned = result.signalsPinned ? `${CYAN}pinned${RESET}` : `${DIM}fresh distillation${RESET}`;
+  const pinned = result.signalsPinned ? `${C.cyan}pinned${C.reset}` : `${C.dim}fresh distillation${C.reset}`;
   const asOf = result.asOf
-    ? `${CYAN}as of ${result.asOf}${RESET} ${DIM}(${result.excludedAfterAsOf} later memories left out)${RESET}`
-    : `${DIM}whole corpus${RESET}`;
-  console.log(`${BOLD}Harness${RESET}   signals ${pinned} · ${asOf}`);
-  console.log(`${BOLD}Tuning${RESET}    ${result.tuning === 'defaults' || !result.tuning ? `${DIM}defaults${RESET}` : `${YELLOW}${result.tuning}${RESET}`} ${DIM}(new path only)${RESET}`);
+    ? `${C.cyan}as of ${result.asOf}${C.reset} ${C.dim}(${result.excludedAfterAsOf} later memories left out)${C.reset}`
+    : `${C.dim}whole corpus${C.reset}`;
+  console.log(`${C.bold}Harness${C.reset}   signals ${pinned} · ${asOf}`);
+  console.log(`${C.bold}Tuning${C.reset}    ${result.tuning === 'defaults' || !result.tuning ? `${C.dim}defaults${C.reset}` : `${C.yellow}${result.tuning}${C.reset}`} ${C.dim}(new path only)${C.reset}`);
   if (result.ringSource) {
     const source = result.ringSource === 'debug-log'
-      ? `${DIM}as of the turn, from its recall records${RESET}`
-      : `${YELLOW}the chat's current ring (no recall records that early)${RESET}`;
-    console.log(`${BOLD}Ring${RESET}      ${(result.ring || []).length} recently whispered · ${source}`);
+      ? `${C.dim}as of the turn, from its recall records${C.reset}`
+      : `${C.yellow}the chat's current ring (no recall records that early)${C.reset}`;
+    console.log(`${C.bold}Ring${C.reset}      ${(result.ring || []).length} recently whispered · ${source}`);
   }
 
   printPath('OLD PATH (episodic signals inert)', result.oldPath || [], result.oldHeadSize);

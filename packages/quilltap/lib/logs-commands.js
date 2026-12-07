@@ -4,23 +4,20 @@ const path = require('path');
 const fs = require('fs');
 const { resolveDataDirAndPassphrase, printDefaultInstanceHint } = require('./db-helpers');
 
-// ANSI color codes
-const RESET = '\x1b[0m';
-const DIM = '\x1b[2m';
-const RED = '\x1b[31m';
-const YELLOW = '\x1b[33m';
-const BLUE = '\x1b[34m';
-const GRAY = '\x1b[90m';
+const { palette, colourEnabled } = require('./cli/colour');
+
+// Escapes for stdout; each is empty when stdout may not carry colour.
+const C = palette(process.stdout);
 
 const VALID_STREAMS = new Set(['combined', 'error', 'stdout', 'stderr', 'startup']);
 
 function isTty() {
-  return Boolean(process.stdout.isTTY);
+  return colourEnabled(process.stdout);
 }
 
 function colorize(text, color) {
   if (!isTty()) return text;
-  return `${color}${text}${RESET}`;
+  return `${color}${text}${C.reset}`;
 }
 
 /**
@@ -44,31 +41,31 @@ function colorizeLogLine(line) {
   if (!isTty()) return line;
 
   const level = extractLogLevel(line);
-  let color = RESET;
+  let color = C.reset;
 
   switch (level) {
     case 'error':
-      color = RED;
+      color = C.red;
       break;
     case 'warn':
-      color = YELLOW;
+      color = C.yellow;
       break;
     case 'info':
-      color = BLUE;
+      color = C.blue;
       break;
     case 'debug':
-      color = GRAY;
+      color = C.gray;
       break;
     default:
       // For unparseable or unknown levels, try substring matching
-      if (line.includes('"level":"error"')) color = RED;
-      else if (line.includes('"level":"warn"')) color = YELLOW;
-      else if (line.includes('"level":"info"')) color = BLUE;
-      else if (line.includes('"level":"debug"')) color = GRAY;
+      if (line.includes('"level":"error"')) color = C.red;
+      else if (line.includes('"level":"warn"')) color = C.yellow;
+      else if (line.includes('"level":"info"')) color = C.blue;
+      else if (line.includes('"level":"debug"')) color = C.gray;
       break;
   }
 
-  return `${color}${line}${RESET}`;
+  return `${color}${line}${C.reset}`;
 }
 
 const DEFAULT_TAIL = 100;
@@ -116,6 +113,11 @@ function parseFlags(args) {
       flags.tail = parseTail(args[++i]);
     } else if (arg === '--grep') {
       flags.grep = args[++i];
+    } else {
+      // A mistyped flag used to be dropped without a word (#496).
+      console.error(`Unknown option: ${arg}`);
+      console.error("Run 'quilltap logs --help' for usage.");
+      process.exit(1);
     }
   }
 
@@ -140,9 +142,12 @@ Options:
   --stream <name>              Which log to read (default: combined)
                                Values: combined, error, stdout, stderr, startup
                                Comma-separated for multiple streams
-  --tail N                     Last N lines (default: 100; 0 = full file)
+  --tail N                     Last N lines (default: 100; 0 = full file).
+                               With --grep, the last N matching lines
   -f, --follow                 Keep streaming as new lines arrive (like tail -F)
-  --grep <pattern>             Filter lines by regex pattern
+  --grep <pattern>             Print only lines matching this regex. The whole
+                               file is searched; --tail then keeps the last N
+                               matches
   -h, --help                   Show this help
 `);
 }
@@ -176,21 +181,23 @@ function streamToFilename(stream) {
 }
 
 /**
- * Read the tail N lines from a file synchronously.
- * If N is 0, return the entire file.
+ * Every non-empty line of a file, or [] when it does not exist.
  */
-function readTail(filePath, n) {
+function readLines(filePath) {
   if (!fs.existsSync(filePath)) {
     return [];
   }
-
   const content = fs.readFileSync(filePath, 'utf-8');
-  const lines = content.split('\n').filter(line => line.length > 0);
+  return content.split('\n').filter(line => line.length > 0);
+}
 
+/**
+ * The last N lines; all of them when N is 0.
+ */
+function takeTail(lines, n) {
   if (n === 0) {
     return lines;
   }
-
   return lines.slice(Math.max(0, lines.length - n));
 }
 
@@ -371,8 +378,9 @@ async function logsCommand(args) {
       const filename = streamToFilename(stream);
       const filePath = path.join(logsDir, filename);
 
-      const lines = readTail(filePath, flags.tail);
-      const filtered = filterLines(lines, flags.grep);
+      // Filter first, then tail: --grep searches the whole file, and --tail
+      // keeps the last N matches (#496).
+      const filtered = takeTail(filterLines(readLines(filePath), flags.grep), flags.tail);
 
       const streamPrefix = streamList.length > 1 ? stream : null;
       printLines(filtered, streamPrefix);

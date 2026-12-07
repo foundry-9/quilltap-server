@@ -16,14 +16,14 @@ Most of it only reads. It never changes memories itself. The few verbs that do c
 - **Importance and reinforced importance.** Each memory has an importance score, and a reinforced importance score that also takes into account how often the memory has been reinforced. Recall ranks by the reinforced score, so it is the default sort here.
 - **Hot and cold.** Active memories are "hot". Archived ones are "cold". Cold ones are still searchable here.
 - **The server.** The reading verbs open the main database directly and work whether or not Quilltap is running. Verbs that need the model or the server's embedding provider (`grep --semantic`, `maintain`, `validate --repair`, `keystone --write`) need Quilltap to be running.
-- **`-i` means ignore case.** In this command only, `-i` is the short form of `--ignore-case`. To pick an instance, write `--instance <name>` in full.
+- **`-i` picks the instance.** As in every other `quilltap` command, `-i <name>` is the short form of `--instance <name>`. To ignore case in `grep`, use `-I` (a capital I) or `--ignore-case`.
 
 The verbs:
 
 ```text
 quilltap memories ls       [filters] [--sort <field>] [-r] [--limit N]
 quilltap memories find     [filters] [--in summary|content|both] <pattern>
-quilltap memories grep     [filters] [-i] [-l] [--max N] [--context N] <pattern>
+quilltap memories grep     [filters] [-I] [-l] [--max N] [--context N] <pattern>
 quilltap memories show     <id|prefix> [--depth N] [--no-related]
 quilltap memories tree     <id|prefix> [--depth N] [--max-nodes N]
 quilltap memories status   [--character <name|id>]
@@ -33,6 +33,8 @@ quilltap memories maintain --character <name|id|all> [options]
 ```
 
 Every verb accepts `--json`. Run `quilltap memories --help` for the full list.
+
+Each verb takes only the arguments shown. An extra word, such as `quilltap memories ls notes`, stops the command with an "unexpected argument" message and exit status 1, so a mistyped command does not quietly run against the wrong thing.
 
 ## Filters
 
@@ -47,7 +49,7 @@ These filters work with `ls`, `find`, `grep` and, where they make sense, `status
 | `--keystone` | Keystones only (see the keystone section below). A keystone's summary starts with `◆`. |
 | `--chat <id\|title\|none>` | The chat the memory came from. `none` means written by hand. |
 | `--project <id\|name>` | Memories from one project. |
-| `--since <date>`, `--until <date>` | ISO dates (such as `2026-03-01`) bounding when the memory was created. |
+| `--since <time>`, `--until <time>` | Limits on when the memory was created. Use an ISO date or date and time (such as `2026-03-01` or `2026-03-01T18:00`), `now`, `today`, `yesterday`, or a span back from now: a number followed by `m` (minutes), `h` (hours), `d` (days) or `w` (weeks), such as `7d`. A date alone means midnight UTC at the start of that day. Anything else stops the command with a message and exit status 1. |
 | `--min-importance <n>` | Minimum raw importance. |
 | `--min-reinforced <n>` | Minimum reinforced importance. |
 | `--has-embedding`, `--no-embedding` | Only memories that do, or do not, have an embedding (a numeric fingerprint of the meaning, used for search by meaning). |
@@ -82,10 +84,10 @@ quilltap memories find "concrete examples"
 quilltap memories find --in both --character Ariadne "rigor"
 ```
 
-**grep** searches the full text of every memory in scope and prints the matching lines. It is case-sensitive unless you add `-i`.
+**grep** searches the full text of every memory in scope and prints the matching lines. It is case-sensitive unless you add `-I` or `--ignore-case`.
 
 ```text
-quilltap memories grep -i "concrete examples"
+quilltap memories grep -I "concrete examples"
 quilltap memories grep --max 3 --context 1 "rigor"
 quilltap memories grep -l "five-point"
 ```
@@ -203,13 +205,13 @@ Three options adjust one run without changing your settings:
 
 ## Which server does it talk to?
 
-`grep --semantic`, `status`, `maintain`, `validate --repair` and `keystone --write` call the running server. The port is chosen in this order: the `--port` flag; the port recorded by the server for the instance you named with `--instance` or `-d`; port 3000.
+`grep --semantic`, `status`, `maintain`, `validate --repair` and `keystone --write` call the running server. The port is chosen in this order: the `--port` flag; the port recorded by the server for the instance you named with `--instance` (`-i`) or `-d`; port 3000.
 
 ## Options for every verb
 
 | Flag | Purpose |
 | --- | --- |
-| `--instance <name>` | Use an instance from your registry. |
+| `-i, --instance <name>` | Use an instance from your registry. |
 | `-d, --data-dir <path>` | Use a specific instance folder. |
 | `--passphrase <pass>` | The instance passphrase, if it has one. |
 | `-p, --port <n>` | Port of the running server, for verbs that call it. |
@@ -227,6 +229,10 @@ Three options adjust one run without changing your settings:
 **A character name is ambiguous.** The tool lists the matches and exits with status 2. Use the id.
 
 **Nothing is listed for a character.** Check the filters. `--tier`, `--source` and `--since` all narrow the list. Also check that you are on the right instance.
+
+**"--since ... is not a time I can read".** The value is not one of the accepted forms. Use a date such as `2026-03-01`, a word such as `yesterday`, or a span such as `7d`.
+
+**"unexpected argument".** The verb was given a word it does not take. If the word was an instance name, put `-i` or `--instance` in front of it.
 
 **`validate` reports broken links.** Run `validate --list` to see them, then `validate --repair --write`.
 

@@ -15,7 +15,7 @@ The command is `quilltap docs <verb>`. Run `quilltap docs --help` for a short li
 The verbs work in one of two ways.
 
 - **Directly on the database.** Listing, showing, reading, searching, exporting and checking status open the instance's mount index database themselves. They work whether or not the Quilltap server is running.
-- **Through the running server.** Anything that changes a store or uses the search index (`write`, `delete`, `mkdir`, `move`, `copy`, `link`, `rmdir`, `mvdir`, `scan`, `reindex`, `embed`, semantic search and `read --base64`) sends a request to the server on `localhost`. The default port is 3000. Use `--port <number>` if your server uses another port. This holds for every kind of store, including stores that are folders on your disk. If the server cannot be reached, these verbs change nothing, print a message asking you to start Quilltap, and exit with status 6.
+- **Through the running server.** Anything that changes a store or uses the search index (`write`, `delete`, `mkdir`, `move`, `copy`, `link`, `rmdir`, `mvdir`, `scan`, `reindex`, `embed`, semantic search and `read --base64`) sends a request to the server on `localhost`. If you name the instance with `--instance` or `--data-dir`, the tool uses the port that instance's server recorded when it started. Otherwise the port is 3000. Use `--port <number>` (or `-p`) to choose the port yourself. This holds for every kind of store, including stores that are folders on your disk. If the server cannot be reached, these verbs change nothing, print a message asking you to start Quilltap, and exit with status 6.
 
 ## Naming a store and a file
 
@@ -36,7 +36,7 @@ quilltap docs tree <mount> [path]               # an ASCII tree
 quilltap docs status                            # extraction and indexing summary
 ```
 
-Add `--json` to any verb for machine-readable output. In JSON output of `find`, `grep`, `ls`, `files` and `tree`, every row has a `uri` field with its `qtap://` address. Add `--uri` to `find`, `grep` and `files` to print that address instead of separate store and path columns.
+Add `--json` to any verb except `read` and `export` for machine-readable output. `read` always prints the file itself, and `export` writes files. In JSON output of `find`, `grep`, `ls`, `files` and `tree`, every row has a `uri` field with its `qtap://` address. Add `--uri` to `find`, `grep` and `files` to print that address instead of separate store and path columns.
 
 ### ls
 
@@ -189,7 +189,7 @@ This is read-only unless you add `--write`, which needs the server to be stopped
 | `-i, --instance <name>` | Use an instance from your registry. |
 | `-d, --data-dir <path>` | Use a specific instance folder. |
 | `--passphrase <pass>` | The instance passphrase, if it has one. |
-| `--port <number>` | Server port for verbs that need the server (default 3000). |
+| `-p, --port <number>` | Server port for verbs that need the server. The default is the port recorded by the named instance's server, or 3000. |
 | `--json` | Machine-readable output. |
 | `-h, --help` | Show the help text. |
 

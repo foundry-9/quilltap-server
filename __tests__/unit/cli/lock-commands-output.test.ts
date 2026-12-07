@@ -110,7 +110,7 @@ describe('quilltap db --lock-status', () => {
     const { output, status } = run('--lock-status');
 
     expect(status).toBe(0);
-    expect(output).toContain('Instance Lock Status: \x1b[32mACTIVE\x1b[0m (process confirmed running)');
+    expect(output).toContain('Instance Lock Status: ACTIVE (process confirmed running)');
     expect(output).toContain(`  PID:          ${process.pid}`);
     expect(output).toContain(`  Hostname:     ${os.hostname()} (this host)`);
     expect(output).toContain('  Environment:  local');
@@ -124,7 +124,7 @@ describe('quilltap db --lock-status', () => {
 
     const { output } = run('--lock-status');
 
-    expect(output).toContain('Instance Lock Status: \x1b[32mACTIVE\x1b[0m (process confirmed running)');
+    expect(output).toContain('Instance Lock Status: ACTIVE (process confirmed running)');
     expect(output).toContain(
       `  Hostname:     ${OTHER_NAME} (recorded name differs from ours: ${os.hostname()})`
     );
@@ -135,8 +135,8 @@ describe('quilltap db --lock-status', () => {
 
     const { output } = run('--lock-status');
 
-    expect(output).toContain('ACTIVE\x1b[0m (process confirmed running)');
-    expect(output).toContain('  Heartbeat:    \x1b[33m10m ago (stale — process may be hung)\x1b[0m');
+    expect(output).toContain('ACTIVE (process confirmed running)');
+    expect(output).toContain('  Heartbeat:    10m ago (stale — process may be hung)');
   });
 
   it('reports a fresh heartbeat over a dead PID as ACTIVE by heartbeat', () => {
@@ -144,7 +144,7 @@ describe('quilltap db --lock-status', () => {
 
     const { output } = run('--lock-status');
 
-    expect(output).toMatch(/Instance Lock Status: \x1b\[32mACTIVE\x1b\[0m \(local, heartbeat 8[2-5]s ago\)/);
+    expect(output).toMatch(/Instance Lock Status: ACTIVE \(local, heartbeat 8[2-5]s ago\)/);
     expect(output).toMatch(/ {2}Heartbeat: {4}8[2-5]s ago/);
   });
 
@@ -154,7 +154,7 @@ describe('quilltap db --lock-status', () => {
     const { output } = run('--lock-status');
 
     expect(output).toContain(
-      'Instance Lock Status: \x1b[31mSTALE (process dead)\x1b[0m — will be auto-claimed on next startup'
+      'Instance Lock Status: STALE (process dead) — will be auto-claimed on next startup'
     );
   });
 
@@ -164,7 +164,7 @@ describe('quilltap db --lock-status', () => {
     const { output } = run('--lock-status');
 
     expect(output).toContain(
-      'Instance Lock Status: \x1b[33mSTALE (docker on 2656f2de3f8a, no recent heartbeat)\x1b[0m — will be auto-claimed on next startup'
+      'Instance Lock Status: STALE (docker on 2656f2de3f8a, no recent heartbeat) — will be auto-claimed on next startup'
     );
   });
 
@@ -349,7 +349,7 @@ describeOnPosix('a lock whose PID now belongs to something that is not Quilltap'
     const { output } = run('--lock-status');
 
     expect(output).toMatch(
-      /Instance Lock Status: \x1b\[33mSUSPECT\x1b\[0m \(PID alive but does not look like Quilltap — possible PID reuse; heartbeat 2[0-3]s ago\) — will be auto-claimed once the heartbeat is 5 minutes stale/
+      /Instance Lock Status: SUSPECT \(PID alive but does not look like Quilltap — possible PID reuse; heartbeat 2[0-3]s ago\) — will be auto-claimed once the heartbeat is 5 minutes stale/
     );
   });
 
@@ -359,7 +359,7 @@ describeOnPosix('a lock whose PID now belongs to something that is not Quilltap'
     const { output } = run('--lock-status');
 
     expect(output).toContain(
-      'Instance Lock Status: \x1b[33mSTALE (PID alive but does not look like Quilltap, and no recent heartbeat — PID reused)\x1b[0m — will be auto-claimed on next startup'
+      'Instance Lock Status: STALE (PID alive but does not look like Quilltap, and no recent heartbeat — PID reused) — will be auto-claimed on next startup'
     );
     // A reused PID is not a hung server.
     expect(output).not.toContain('process may be hung');

@@ -1,6 +1,6 @@
 # Refactor 4.17 — The CLI as a tool for agents and people
 
-**Status:** Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every `quilltap` subcommand behind one flag parser, one output module with one JSON envelope and one exit-code table, one server client that checks it reached the right instance, and one command catalogue that generates help, completions, `quilltap commands --json` and, last, `quilltap mcp`. Adds read verbs for chats, characters, settings, jobs and profiles, plus `start`, `status` and `doctor`. Fixes #488, #489, #490, #491, #492, #493, #494, #495, #496, #497, #498, #499, #500 and #501.
+**Status:** In progress (Phase 1 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every `quilltap` subcommand behind one flag parser, one output module with one JSON envelope and one exit-code table, one server client that checks it reached the right instance, and one command catalogue that generates help, completions, `quilltap commands --json` and, last, `quilltap mcp`. Adds read verbs for chats, characters, settings, jobs and profiles, plus `start`, `status` and `doctor`. Fixes #488, #489, #490, #491, #492, #493, #494, #495, #496, #497, #498, #499, #500 and #501.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -489,4 +489,15 @@ All files are under `packages/quilltap/lib/__tests__/` unless named otherwise. T
 
 ## 9. Outcome
 
-_Not started._
+### Phase 1 (S4.P1), 2026-12-07
+
+Landed as §6 Phase 1 lists, issue by issue; exit codes unchanged. Every issue had a test that failed on `HEAD`, so nothing is struck. New modules `lib/cli/colour.js` (the only writer of ANSI escapes; `NO_COLOR`, `--no-color`) and `lib/cli/time.js` (`--since`/`--until`: ISO dates, `now`, `today`, `yesterday`, spans such as `7d`). `-i` means `--instance` everywhere; `memories` takes `-I`/`--ignore-case` (owner confirmed at the stage 3 checkpoint). #490 is only part-fixed (the six port-3000 sites call `resolveServerPort`; `sync` refuses a bad port) and stays open for Phase 5. Live on V4test: `db optimize --help` printed usage without running, `memories ls -i V4test` read V4test, piped output carried no escapes, `db integrity --json` printed pure JSON, a bad `--since` exited 1 with a message, `db --count memories` answered, `docs scan` by store name with no server exited 6.
+
+Departures:
+
+- `ensureStandalone` passes an `inactivityMs` option through to `downloadFile`, so the stall test need not wait 30 s per attempt; the cache layout is untouched. A stalled download is retried three times.
+- Tests the spec does not name: `cli-text-statements.test.js` for #499 and #501; the two that spawn the binary on the real driver sit in `__tests__/unit/packages/quilltap/` as `.integration` tests. The two grep-style tests use the shared walker.
+- Three existing tests changed on purpose: `memories-commands.integration.test.js` (`-i` became `-I`), `completion-behavior.test.js` (`memories -i` completes instance names), and `__tests__/unit/cli/lock-commands-output.test.ts`, which expected colour escapes in piped `--lock-status` output and now expects plain text (#495). The bash, zsh and fish completion templates follow.
+- Consequences of #491 and #488, as the fixes intend: under `db` verbs any single-dash token but `-h` is an unknown option; `db find` takes its kind from the positionals; an unquoted multi-word `memories find`/`grep` pattern exits 1; `quilltap -p N logs` exits 1 instead of ignoring `-p`.
+- Without `--instance` or `--data-dir`, `docs`, `sync` and `db characters` still default to port 3000, as `resolveServerPort` already did for `memories`; Phase 5 replaces this (owner decision 7 and §8).
+- Found, not fixed (offered to the owner for filing): `logs` never prints the default-instance hint (`printDefaultInstanceHint()` called with no argument, though `help/cli-logs.md` says it does); `db characters archives --json` on a database from before archiving prints a text line instead of JSON.

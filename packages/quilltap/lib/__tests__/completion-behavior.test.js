@@ -107,10 +107,13 @@ describe('bash completion survives flags on the line', () => {
     expect(bashComplete('quilltap db characters --instance Friday ')).toContain('status');
   });
 
-  it('treats -i as --ignore-case under memories, not --instance', () => {
-    const got = bashComplete('quilltap memories -i ');
-    expect(got).toContain('ls');
-    expect(got).not.toContain('StubInstance');
+  it('treats -i as --instance under memories too (#488)', () => {
+    expect(bashComplete('quilltap memories -i ')).toContain('StubInstance');
+    expect(bashComplete('quilltap memories -i Sandbox ')).toContain('ls');
+  });
+
+  it('treats -I as a valueless flag under memories', () => {
+    expect(bashComplete('quilltap memories -I ')).toContain('ls');
   });
 });
 

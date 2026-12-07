@@ -1,6 +1,6 @@
 # Refactor 4.17: the runbook
 
-**Status:** In progress (stage 2 done; stage 3 next). Written 2026-12-07 against `HEAD` = db061c67a (4.17.0-dev.0).
+**Status:** In progress (stage 3). Written 2026-12-07 against `HEAD` = db061c67a (4.17.0-dev.0).
 
 This is the order in which the [4.17 refactor set](refactor-4-17.md) is carried out. The fourteen specs hold 134 phases; here they are one queue, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, when it stops and asks) is in the [`/refactor-4-17`](../../../.claude/commands/refactor-4-17.md) command.
 
@@ -99,7 +99,7 @@ Every other filed bug whose fix needs nothing built first, Medium severity befor
 
 | Row | Phase | Needs | Flags | Closes | Done |
 |---|---|---|---|---|---|
-| S4.P1 | The CLI's bug fixes in place | | B | #488, #489, #491, #492, #493, #494, #495, #496, #497, #498, #499, #500, #501, (#490) | |
+| S4.P1 | The CLI's bug fixes in place | | B | #488, #489, #491, #492, #493, #494, #495, #496, #497, #498, #499, #500, #501, (#490) | 2026-12-07 |
 | S2.P1 | Plugin bug fixes in place: Google's key check, Serper's dates, the OpenAI embeddings header, Z.AI thinking | | B P | #483, #485, #486, #487 | |
 | S2.P2 | A time limit on every non-chat provider call | | B P | (#484) | |
 | S1.P2 | The plugin on/off switch applies at once | | B | #476 | |
@@ -413,12 +413,15 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 ## 9. Waiting on the owner
 
+- **Two bugs to file (found in S4.P1).** `quilltap logs` never prints the default-instance hint its help page promises; `db characters archives --json` prints a text line on a database from before archiving. The owner says whether to file each (Bug form).
 - **Release rule 6 (S14.P2).** After the first release cut from here, check that `git show <tag>:packages/quilltap/package.json` carries the release version.
 
 ## 10. Log
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-07 — S4.P1 landed.
+- 2026-12-07 — Stage 3 checkpoint answered: as written. Every §5 choice in the stage kept (S4.P1, S1.P3, S12.P1, S12.P3, S3.P3, S5.P3, S9.P1, S5.P2, S6.P1); S5.P2's migration approved by name. Standing instruction: commit each stage 3 row on `main` when its checks pass. Live passes: the owner asked not to be consulted; when the owner's dev server holds this checkout, the pass is deferred and batched, never forced (the job never stops the owner's server).
 - 2026-12-07 — S10.P2 landed. Stage 2 complete. From here a row that adds a top-level `lib/` entry gives it a layer in `architecture/layers.json`.
 - 2026-12-07 — S14.P5 landed.
 - 2026-12-07 — S14.P4 landed; baseline 1,394 errors in 260 files. From here a row's gate includes `npm run typecheck:tests`.

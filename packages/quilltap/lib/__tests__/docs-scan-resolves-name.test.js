@@ -1,0 +1,73 @@
+/**
+ * `quilltap docs scan <mount>` takes a store name, as every other `docs` verb
+ * does (#500).
+ *
+ * `handleScan` sent the raw argument to the server as the store id, and the
+ * server looks stores up by id only, so `docs scan "My Notes"` was answered
+ * "Mount point not found". It now resolves the argument against the instance's
+ * mount index first, and sends the store's id. With no server answering it
+ * still stops with exit 6 (docs-writes-need-server.test.js).
+ *
+ * @jest-environment node
+ */
+
+'use strict';
+
+const STORE_ID = '11111111-2222-3333-4444-555555555555';
+
+jest.mock('../db-helpers', () => ({
+  resolveDataDirAndPassphrase: () => ({ dataDir: '/nowhere', passphrase: '' }),
+  printDefaultInstanceHint: () => {},
+  loadDbKey: async () => null,
+  openMountIndexDb: () => ({
+    prepare: (sql) => ({
+      get: (arg) => {
+        if (/sqlite_master/.test(sql)) return { ok: 1 };
+        return arg === STORE_ID ? { id: STORE_ID, name: 'My Notes', mountType: 'filesystem' } : undefined;
+      },
+      all: (arg) => (String(arg).toLowerCase() === 'my notes'
+        ? [{ id: STORE_ID, name: 'My Notes', mountType: 'filesystem' }]
+        : []),
+    }),
+    close: () => {},
+  }),
+  findMountByFormerName: () => null,
+}));
+
+const { docsCommand } = require('../docs-commands');
+
+let fetchedUrls;
+let stderr;
+
+beforeEach(() => {
+  fetchedUrls = [];
+  stderr = [];
+  global.fetch = jest.fn(async (url) => {
+    fetchedUrls.push(String(url));
+    return { ok: true, status: 200, json: async () => ({ data: { scanResult: { filesScanned: 1 } } }) };
+  });
+  jest.spyOn(console, 'log').mockImplementation(() => {});
+  jest.spyOn(console, 'error').mockImplementation((...a) => { stderr.push(a.join(' ')); });
+  jest.spyOn(process.stdout, 'write').mockImplementation(() => true);
+  jest.spyOn(process, 'exit').mockImplementation((code) => { throw new Error(`exit:${code}`); });
+});
+
+afterEach(() => jest.restoreAllMocks());
+
+describe('docs scan', () => {
+  it.each([['My Notes'], ['my notes'], [STORE_ID], ['qtap://My Notes/']])(
+    'scan %p sends the store id',
+    async (spec) => {
+      await docsCommand(['scan', spec, '--port', '3999']);
+      expect(fetchedUrls).toEqual([
+        `http://localhost:3999/api/v1/mount-points/${STORE_ID}?action=scan`,
+      ]);
+    }
+  );
+
+  it('an unknown store is refused before any request is sent', async () => {
+    await expect(docsCommand(['scan', 'Nonesuch', '--port', '3999'])).rejects.toThrow(/exit:1/);
+    expect(fetchedUrls).toEqual([]);
+    expect(stderr.join('\n')).toContain('Nonesuch');
+  });
+});

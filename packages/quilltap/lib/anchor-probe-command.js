@@ -1,6 +1,11 @@
 'use strict';
 
 const { resolveServerPort } = require('./lock-helpers');
+const { palette, stripAnsi } = require('./cli/colour');
+
+// Escapes for each stream; each is empty when that stream may not carry colour.
+const C = palette(process.stdout);
+const E = palette(process.stderr);
 
 /**
  * `quilltap anchor-probe <characterId>` — measure whether the episodic anchor
@@ -10,13 +15,6 @@ const { resolveServerPort } = require('./lock-helpers');
  * Read-only; nothing is persisted server-side, but it costs embedding calls.
  */
 
-const RESET = '\x1b[0m';
-const BOLD = '\x1b[1m';
-const DIM = '\x1b[2m';
-const GREEN = '\x1b[32m';
-const RED = '\x1b[31m';
-const YELLOW = '\x1b[33m';
-const CYAN = '\x1b[36m';
 
 function printAnchorProbeHelp() {
   console.log(`
@@ -108,24 +106,24 @@ function parseFlags(args) {
 }
 
 function fmt(n, digits = 3) {
-  if (n === null || n === undefined) return DIM + '—' + RESET;
+  if (n === null || n === undefined) return C.dim + '—' + C.reset;
   return n.toFixed(digits);
 }
 
 // Pad a possibly colour-wrapped string to a visible width.
 function pad(s, width) {
-  const visible = String(s).replace(/\x1b\[[0-9;]*m/g, '').length;
+  const visible = stripAnsi(s).length;
   return String(s) + ' '.repeat(Math.max(0, width - visible));
 }
 
 function printRows(rows, thresholds) {
-  console.log(`\n${BOLD}Rows${RESET} (${rows.length})`);
+  console.log(`\n${C.bold}Rows${C.reset} (${rows.length})`);
   if (rows.length === 0) {
-    console.log(`  ${DIM}(none)${RESET}`);
+    console.log(`  ${C.dim}(none)${C.reset}`);
     return;
   }
   console.log(
-    `  ${DIM}${'anchored'.padEnd(10)}${'free'.padEnd(10)}${'delta'.padEnd(9)}${'anchor'.padEnd(8)}summary${RESET}`
+    `  ${C.dim}${'anchored'.padEnd(10)}${'free'.padEnd(10)}${'delta'.padEnd(9)}${'anchor'.padEnd(8)}summary${C.reset}`
   );
   const folds = (kind) => kind === 'reinforce' || kind === 'absorb' || kind === 'promote-and-reinforce';
   for (const row of rows) {
@@ -133,13 +131,13 @@ function printRows(rows, thresholds) {
     const f = row.anchorFreeBest;
     const delta = typeof a === 'number' && typeof f === 'number' ? f - a : null;
     const onlyFree = folds(row.anchorFreeAction) && !folds(row.anchoredAction);
-    const deltaStr = delta === null ? DIM + '—' + RESET : (delta >= 0 ? '+' : '') + delta.toFixed(3);
-    const anchorStr = row.hasAnchorLine ? 'yes' : `${DIM}no${RESET}`;
+    const deltaStr = delta === null ? C.dim + '—' + C.reset : (delta >= 0 ? '+' : '') + delta.toFixed(3);
+    const anchorStr = row.hasAnchorLine ? 'yes' : `${C.dim}no${C.reset}`;
     const summary = (row.summary || '').replace(/\s+/g, ' ').slice(0, 60);
     const line = `${pad(fmt(a), 10)}${pad(fmt(f), 10)}${pad(deltaStr, 9)}${pad(anchorStr, 8)}${summary}`;
-    console.log(onlyFree ? `${YELLOW}▸ ${RESET}${line}` : `  ${line}`);
+    console.log(onlyFree ? `${C.yellow}▸ ${C.reset}${line}` : `  ${line}`);
   }
-  console.log(`\n  ${YELLOW}▸${RESET} ${DIM}= would fold into an older row only without the anchor line (reinforce ≥ ${fmt(thresholds?.reinforce, 2)})${RESET}`);
+  console.log(`\n  ${C.yellow}▸${C.reset} ${C.dim}= would fold into an older row only without the anchor line (reinforce ≥ ${fmt(thresholds?.reinforce, 2)})${C.reset}`);
 }
 
 async function anchorProbeCommand(args) {
@@ -163,13 +161,13 @@ async function anchorProbeCommand(args) {
     process.exit(1);
   }
   const port = target.port;
-  if (target.note) process.stderr.write(`${DIM}${target.note}${RESET}\n`);
+  if (target.note) process.stderr.write(`${E.dim}${target.note}${E.reset}\n`);
 
   const url = `http://localhost:${port}/api/v1/memories?action=anchor-gate-probe`;
   const body = { characterId };
   if (flags.limit !== undefined) body.limit = flags.limit;
 
-  process.stderr.write(`${BOLD}Probing anchor gate${RESET} for character ${DIM}${characterId}${RESET} via ${DIM}${url}${RESET}\n`);
+  process.stderr.write(`${E.bold}Probing anchor gate${E.reset} for character ${E.dim}${characterId}${E.reset} via ${E.dim}${url}${E.reset}\n`);
 
   let res;
   try {
@@ -179,7 +177,7 @@ async function anchorProbeCommand(args) {
       body: JSON.stringify(body),
     });
   } catch (err) {
-    console.error(`${RED}Could not reach Quilltap server at http://localhost:${port}: ${err.message}${RESET}`);
+    console.error(`${E.red}Could not reach Quilltap server at http://localhost:${port}: ${err.message}${E.reset}`);
     console.error(target.hint);
     process.exit(1);
   }
@@ -188,11 +186,11 @@ async function anchorProbeCommand(args) {
   try {
     payload = await res.json();
   } catch {
-    console.error(`${RED}Server returned a non-JSON response (status ${res.status})${RESET}`);
+    console.error(`${E.red}Server returned a non-JSON response (status ${res.status})${E.reset}`);
     process.exit(1);
   }
   if (!res.ok || payload?.success === false) {
-    console.error(`${RED}Probe failed (status ${res.status}): ${payload?.error || payload?.message || 'unknown error'}${RESET}`);
+    console.error(`${E.red}Probe failed (status ${res.status}): ${payload?.error || payload?.message || 'unknown error'}${E.reset}`);
     process.exit(1);
   }
 
@@ -205,15 +203,15 @@ async function anchorProbeCommand(args) {
   const t = result.thresholds || {};
   const anchored = result.anchored || {};
   const free = result.anchorFree || {};
-  console.log(`\n${BOLD}Character${RESET}  ${result.characterId}`);
-  console.log(`${BOLD}Sampled${RESET}    ${result.sampled} rows, ${result.anchoredRows} with an anchor line`);
-  console.log(`${BOLD}Embeddings${RESET} ${result.embeddingsGenerated} generated`);
-  if (result.note) console.log(`${YELLOW}${result.note}${RESET}`);
-  console.log(`\n${DIM}${''.padEnd(22)}${'anchored'.padEnd(11)}anchor-free${RESET}`);
-  console.log(`${BOLD}${'would fold'.padEnd(22)}${RESET}${String(anchored.reinforce).padEnd(11)}${CYAN}${free.reinforce}${RESET}`);
-  console.log(`${BOLD}${'near-dup absorbed'.padEnd(22)}${RESET}${String(anchored.nearDuplicate).padEnd(11)}${CYAN}${free.nearDuplicate}${RESET}`);
+  console.log(`\n${C.bold}Character${C.reset}  ${result.characterId}`);
+  console.log(`${C.bold}Sampled${C.reset}    ${result.sampled} rows, ${result.anchoredRows} with an anchor line`);
+  console.log(`${C.bold}Embeddings${C.reset} ${result.embeddingsGenerated} generated`);
+  if (result.note) console.log(`${C.yellow}${result.note}${C.reset}`);
+  console.log(`\n${C.dim}${''.padEnd(22)}${'anchored'.padEnd(11)}anchor-free${C.reset}`);
+  console.log(`${C.bold}${'would fold'.padEnd(22)}${C.reset}${String(anchored.reinforce).padEnd(11)}${C.cyan}${free.reinforce}${C.reset}`);
+  console.log(`${C.bold}${'near-dup absorbed'.padEnd(22)}${C.reset}${String(anchored.nearDuplicate).padEnd(11)}${C.cyan}${free.nearDuplicate}${C.reset}`);
   const only = result.crossedOnlyWithoutAnchors;
-  console.log(`${BOLD}Fold only without anchors${RESET}  ${only > 0 ? YELLOW : GREEN}${only}${RESET}`);
+  console.log(`${C.bold}Fold only without anchors${C.reset}  ${only > 0 ? C.yellow : C.green}${only}${C.reset}`);
 
   printRows(result.rows || [], t);
   console.log('');

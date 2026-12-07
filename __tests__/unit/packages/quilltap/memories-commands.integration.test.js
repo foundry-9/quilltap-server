@@ -73,8 +73,8 @@ describe('parseFlags', () => {
     expect(flags.hasEmbedding).toBe(false);
   });
 
-  test('-i and -l grep shorthands', () => {
-    const { flags, positional } = parseFlags(['grep', '-i', '-l', 'needle']);
+  test('-I and -l grep shorthands (-i is --instance, #488)', () => {
+    const { flags, positional } = parseFlags(['grep', '-I', '-l', 'needle']);
     expect(flags.ignoreCase).toBe(true);
     expect(flags.pathsOnly).toBe(true);
     expect(positional).toEqual(['grep', 'needle']);

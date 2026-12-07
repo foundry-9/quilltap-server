@@ -77,7 +77,9 @@ reason as sync: the work runs through chokepoints that live in TypeScript (`admi
   `?action=repair` (`lib/memory/repair.ts`) with `dryRun: true` unless `--write` is given — the
   CLI's `--write` opt-in, as for `db characters archive`, with the lock held by the server.
 - The port comes from `resolveServerPort` (`lock-helpers.js`): `--port`, else the port recorded in
-  the `--instance`/`--data-dir` lock, else 3000. `memories-server.js` is the one server helper:
+  the `--instance`/`--data-dir` lock, else 3000. `docs` (its server verbs), `sync` and `db characters
+  archive|rehydrate|export` resolve it the same way; bin hands `db` its `--port`/`--instance`/`--data-dir`
+  in `ctx.server`. `memories-server.js` is the one server helper:
   `postMemoriesAction` (`?action=` POSTs) and `putMemory` (the item PUT, i.e. the `updateMemory`
   chokepoint) share one request/error path.
 - `keystone <id> [--off] [--write]` resolves the id locally and, with `--write`, PUTs
@@ -88,6 +90,27 @@ reason as sync: the work runs through chokepoints that live in TypeScript (`admi
 Modules: `packages/quilltap/lib/{memories-commands,memories-maintain-command,memories-server,graph-integrity}.js`.
 Rendering, phase parsing and the body builder are unit-tested in
 `__tests__/memories-maintain-command.test.js`.
+
+## Small shared modules: `lib/cli/`
+
+- `lib/cli/colour.js` is the only file that spells an ANSI escape (`colour.test.js` holds the line,
+  generated bundles excepted). A command takes `palette(process.stdout)` (or `process.stderr`) and
+  writes `${C.red}…${C.reset}`; each field is the escape when that stream is a terminal, `NO_COLOR` is
+  unset or empty and `--no-color` was not given, and `''` otherwise, decided at each use. bin takes
+  `--no-color` off the line (`extractNoColorFlag`) before any command parses it and calls
+  `disableColour()`. `sync-report.js` stays pure: it takes the raw `CODES` and a boolean.
+- `lib/cli/time.js` (`parseTimeArg`) reads a time argument — ISO date or date-time, `now`, `today`,
+  `yesterday`, or `<n>m|h|d|w` back from now — into an ISO UTC string, and throws a message naming
+  the accepted forms otherwise. `memories --since/--until` use it.
+
+## `db` verb arguments
+
+`splitDbArgs` (`db-commands.js`) takes `-d`/`-i`/`--passphrase`/`-p` off a `db` line wherever they sit
+and finds the verb, skipping `--count`'s value. Each verb's flags are declared in `VERB_FLAGS`
+(boolean or value); `parseSubArgs` refuses anything else. `runVerb` prints `VERB_USAGE[verb]` and
+returns when `-h`/`--help` is anywhere on the line, before the handler (bin calls it with no
+context, before resolving the instance or reading the key). A new verb needs entries in `VERBS`,
+`VERB_FLAGS` and `VERB_USAGE`; `db-verb-help.test.js` runs `--help` for every verb in `VERBS`.
 
 ## Themes: the app's engine, bundled
 
@@ -120,7 +143,7 @@ stale. CLI tests: `packages/quilltap/lib/__tests__/migrations-source-ids.test.js
 User-facing install instructions are in the package README. What follows is for whoever edits the
 templates under `packages/quilltap/lib/completion/`.
 
-- **Completions parse the line, they never count words.** A flag may sit anywhere the CLI itself accepts one, so `quilltap docs --instance Friday <TAB>` still offers the `docs` verbs. zsh gets this from `_arguments` positional specs — `(-)` on the top-level `'(-): :->subcommand'` / `'(-)*::arg:->args'` pair is what stops the outer `_arguments` swallowing a flag typed *after* the subcommand — and bash from a scanner that knows which flags take a value. Two traps to respect when editing the templates: `-o` is the valueless global `--open` but themes' valued `--output`, and `memories` reserves `-i` for `--ignore-case` rather than `--instance`.
+- **Completions parse the line, they never count words.** A flag may sit anywhere the CLI itself accepts one, so `quilltap docs --instance Friday <TAB>` still offers the `docs` verbs. zsh gets this from `_arguments` positional specs — `(-)` on the top-level `'(-): :->subcommand'` / `'(-)*::arg:->args'` pair is what stops the outer `_arguments` swallowing a flag typed *after* the subcommand — and bash from a scanner that knows which flags take a value. One trap to respect when editing the templates: `-o` is the valueless global `--open` but themes' valued `--output`. (`-i` is `--instance` everywhere, `memories` included; its ignore-case is `-I`.)
 - **Store names complete from the addressed instance.** Wherever a verb takes a `<mount>` (`docs ls`, `docs read`, both ends of `docs move`/`copy`/`link`, and `--mount`), bash and zsh offer live store names, re-using the `-i`/`-d`/`--passphrase` already on the line so the lookup reads the instance being addressed rather than the default one. fish completes `--mount` but not the positionals, and always reads the default instance. Dynamic completions shell out to hidden `--names-only` flags (`quilltap instances list --names-only` and the mount/character equivalents).
 - `packages/quilltap/lib/__tests__/completion-behavior.test.js` drives the bash script for real (sourcing it and reading `COMPREPLY` back) and checks the zsh template structurally. `completion-coverage.test.js` guards the surface on three levels: every subcommand in `SUBCOMMANDS` reaches `--help` and all three templates, every subcommand has its own completion arm, and **every long flag a subcommand's `--help` advertises is offered by all three templates** — the help text is the contract, so adding a flag to it without teaching the templates fails the build. It also checks bash's `vf_*` value-flag lists against zsh's `:value:` specs, since bash alone cannot infer which flags swallow the next word.
 

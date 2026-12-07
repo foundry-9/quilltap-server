@@ -78,6 +78,7 @@ complete -c quilltap -n '__quilltap_no_subcommand' -l 'version' -s 'v' -d 'Show 
 complete -c quilltap -n '__quilltap_no_subcommand' -l 'update' -d 'Force re-download'
 complete -c quilltap -n '__quilltap_no_subcommand' -l 'help' -s 'h' -d 'Show help'
 complete -c quilltap -n '__quilltap_no_subcommand' -l 'passphrase' -d 'Database passphrase' -x
+complete -c quilltap -l 'no-color' -d 'Print no colour'
 
 # Shared --instance completion when any subcommand is present
 complete -c quilltap -n 'not __quilltap_no_subcommand' -l 'instance' -s 'i' -d 'Use registered instance' -x -a '(__quilltap_instance_names)'
@@ -305,7 +306,7 @@ complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'full-titles' 
 complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'in' -d 'Restrict find-in field' -x
 complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'no-related' -d 'Hide related neighbors'
 complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'list' -d 'List-only output'
-complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'ignore-case' -s 'i' -d 'Case-insensitive'
+complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'ignore-case' -s 'I' -d 'Case-insensitive'
 complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'paths-only' -s 'l' -d 'Paths only'
 complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'max' -d 'Maximum results' -x
 complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'context' -d 'Context lines' -x

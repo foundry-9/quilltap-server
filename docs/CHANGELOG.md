@@ -4,6 +4,25 @@
 
 ### 4.17-dev
 
+#### CLI bug fixes (#488, #489, #491–#501; #490 in part)
+
+- **`-i` now always means `--instance`, `memories` included** (#488). `memories grep foo -i Sandbox` used to search the default instance case-insensitively and exit 0. Ignore-case is now `-I` or `--ignore-case`, and a word a `memories` verb does not take exits 1 ("unexpected argument").
+- **`db <verb> --help` (or `-h`) prints that verb's usage and runs nothing** (#489). `db optimize --help` used to take the lock and VACUUM every database, and `db backup --help` wrote a snapshot. The usage is printed before the instance, key or lock is touched.
+- **Each `db` verb declares its flags** (#491). A boolean flag no longer swallows the next word (`db find character --json Lorian` returned every character as a table), and an unknown flag (`--limt`) or a value flag with no value exits 1.
+- **`db --count <table>` works when the table is named like a verb** (#492): the verb finder skips `--count`'s value. The `db --help` example counts `chat_messages`.
+- **`db integrity|optimize|backup --json` print only the JSON document** (#493).
+- **`--port`/`-p` works before the `db` verb, and `docs` accepts `-p`** (#494).
+- **`docs`, `sync` and `db characters archive|rehydrate|export` take the server's port from the named instance's lock**, as `memories` already did, instead of always using 3000; `sync` rejects a bad `--port` instead of falling back to 3000 (#490, port only; the server client and identity check come later and #490 stays open).
+- **Colour only on a terminal** (#495). `lib/cli/colour.js` is the one place that writes ANSI escapes; output to a pipe or file is plain, and `NO_COLOR` or the new global `--no-color` turns colour off on a terminal too.
+- **`logs --grep` searches the whole file, then `--tail` keeps the last N matches** (#496). It used to filter only the last 100 lines. An unknown `logs` flag exits 1 instead of being ignored.
+- **`memories --since/--until` are checked** (#497) through `lib/cli/time.js`: ISO dates and date-times, `now`, `today`, `yesterday`, or `30m`/`12h`/`7d`/`2w`. Anything else exits 1 with a message; it used to match nothing and exit 0.
+- **The first-run download no longer hangs on a stalled connection** (#498): 30 seconds without data fails the attempt so the retry loop runs; at most 5 redirects are followed; the progress bar is drawn only on a terminal.
+- **No message tells an npm user to run `npm run dev`**, and `db schema <table>` links the schema reference by its GitHub URL (#499).
+- **`docs scan` takes a store name**, resolved locally like every other `docs` verb, and sends the store's id (#500).
+- **README and help corrections** (#501): which `docs` verbs honour `--json`, one lock path (`<instance>/data/quilltap.lock`), `memories` and the other port-reading commands in "Finding the server", the usage block lists `--instance` and the subcommands, and the top-level help's claim about `-i` is now true.
+- Tests: `memories-instance-flag`, `db-verb-help`, `db-subargs`, `db-count-verb-table` (plus an integration suite), `db-json-purity` (integration), `logs-grep-before-tail`, `time-arg`, `download-stall`, `docs-scan-resolves-name`, `colour`, `cli-text-statements`, and `server-port-resolution` extended. Completion templates: `-i` completes instances under `memories`, `-I` is ignore-case, `--no-color` is offered.
+- Docs: `packages/quilltap/README.md`, `help/cli-memories.md`, `help/cli-logs.md`, `help/cli-docs.md`, `help/cli-sync.md`, `help/cli-instances.md`, `docs/developer/CLI.md`.
+
 #### Layer map and import ratchet
 
 - **`architecture/layers.json` puts every file of `lib/`, `app/`, `components/` and `hooks/` in one of six layers** (core, data, domain, orchestration, api, ui), with path rules for `lib/api/contract/**` and route files. An import of any kind may only point to its own layer or a lower one, and nothing outside `app/` imports `app/`.

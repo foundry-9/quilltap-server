@@ -15,8 +15,12 @@ const {
   resolveChat,
   resolveProject,
 } = require('./db-helpers');
-const { getLockStatus, acquireWriteLock, releaseWriteLock, HEARTBEAT_FRESH_MS } = require('./lock-helpers');
+const { getLockStatus, acquireWriteLock, releaseWriteLock, HEARTBEAT_FRESH_MS, resolveServerPort } = require('./lock-helpers');
 const { decodeText } = require('./text-codec');
+const { palette } = require('./cli/colour');
+
+// Escapes for stderr, where the server-port note goes.
+const E = palette(process.stderr);
 
 // Tables grouped by domain for `db schema` (with-no-arg) overview, and for
 // DB-routing when a verb names a specific table. Keep this list short — it's
@@ -53,39 +57,225 @@ const TABLE_DB = (() => {
   return m;
 })();
 
+// The schema reference, as a link that resolves outside a source checkout.
 // GitHub heading anchors: lowercase, spaces → dashes, most punctuation dropped.
 // Underscores are preserved, so `### chat_messages` → `#chat_messages`.
+const DDL_URL = 'https://github.com/foundry-9/quilltap-server/blob/main/docs/developer/DDL.md';
+
 function ddlAnchor(tableName) {
-  return `docs/developer/DDL.md#${tableName.toLowerCase()}`;
+  return `${DDL_URL}#${tableName.toLowerCase()}`;
 }
 
 // ---------- arg parsing ----------
 
-function parseSubArgs(args) {
+// The flags each verb reads. A boolean flag never takes the word after it; a
+// value flag always does; anything else is refused (#491). `-h`/`--help` is
+// handled by runVerb before any verb is parsed.
+const VERB_FLAGS = {
+  schema:     { bool: ['json'], value: ['grep'] },
+  find:       { bool: ['json'], value: ['limit'] },
+  chats:      { bool: ['json'], value: ['character', 'project', 'limit'] },
+  messages:   { bool: ['json', 'full'], value: ['chat', 'last', 'from', 'type'] },
+  logs:       { bool: ['json'], value: ['message', 'chat', 'character', 'tail', 'limit'] },
+  message:    { bool: ['json', 'rendered'], value: [] },
+  log:        { bool: ['json'], value: ['field'] },
+  memories:   { bool: ['json'], value: ['character', 'about', 'source', 'tier', 'limit'] },
+  characters: { bool: ['json', 'diverged', 'blocked', 'write'], value: ['id', 'limit', 'out', 'port'] },
+  optimize:   { bool: ['json'], value: [] },
+  backup:     { bool: ['json'], value: ['out'] },
+  integrity:  { bool: ['json'], value: [] },
+};
+
+function usageError(message) {
+  const err = new Error(message);
+  err.usage = true;
+  return err;
+}
+
+/**
+ * Split a verb's arguments into flags and positionals against the verb's
+ * declared flags. `--name=value` works for either kind of flag.
+ */
+function parseSubArgs(args, spec) {
+  const bool = new Set(spec.bool);
+  const value = new Set(spec.value);
   const flags = {};
   const positional = [];
-  let i = 0;
-  while (i < args.length) {
+  for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (a.startsWith('--')) {
-      const eq = a.indexOf('=');
+    if (!a.startsWith('-') || a === '-') {
+      positional.push(a);
+      continue;
+    }
+    if (!a.startsWith('--')) {
+      throw usageError(`Unknown option: ${a}`);
+    }
+    const eq = a.indexOf('=');
+    const name = eq === -1 ? a.slice(2) : a.slice(2, eq);
+    if (bool.has(name)) {
+      flags[name] = eq === -1 ? true : a.slice(eq + 1);
+    } else if (value.has(name)) {
       if (eq !== -1) {
-        flags[a.slice(2, eq)] = a.slice(eq + 1);
+        flags[name] = a.slice(eq + 1);
       } else {
         const next = args[i + 1];
-        if (next !== undefined && !next.startsWith('--')) {
-          flags[a.slice(2)] = next;
-          i++;
-        } else {
-          flags[a.slice(2)] = true;
+        if (next === undefined || next.startsWith('--')) {
+          throw usageError(`Option --${name} needs a value.`);
         }
+        flags[name] = next;
+        i++;
       }
     } else {
-      positional.push(a);
+      throw usageError(`Unknown option: ${a}`);
     }
-    i++;
   }
   return { flags, positional };
+}
+
+/**
+ * Take the flags every `db` line may carry, wherever they sit, off the line,
+ * and find the verb. The first bare word is the verb, except a value of a
+ * flag that takes one: `--count memories` counts the table and is not the
+ * `memories` verb (#492). `--port`/`-p` is taken off with the others (#494).
+ *
+ * Returns the global flag values, `verbArgs` (the verb first, then the rest of
+ * the line) when the line names a verb and null when it does not, and
+ * `legacyArgs` (the line without the global flags) for the flag-driven path.
+ */
+const DB_GLOBAL_VALUE_FLAGS = {
+  '--data-dir': 'dataDir',
+  '-d': 'dataDir',
+  '--passphrase': 'passphrase',
+  '--instance': 'instance',
+  '-i': 'instance',
+  '--port': 'port',
+  '-p': 'port',
+};
+const LEGACY_VALUE_FLAGS = new Set(['--count']);
+
+function parsePortValue(raw, flag = '--port') {
+  const n = Number(raw);
+  if (raw === undefined || raw === '' || !Number.isInteger(n) || n < 1 || n > 65535) {
+    throw usageError(`${flag} must be a number between 1 and 65535${raw === undefined ? '' : ` (got '${raw}')`}`);
+  }
+  return n;
+}
+
+function splitDbArgs(args) {
+  const out = { dataDir: '', passphrase: '', instance: '', port: undefined, verbArgs: null, legacyArgs: [] };
+  const cleaned = [];
+  for (let j = 0; j < args.length; j++) {
+    const a = args[j];
+    const key = DB_GLOBAL_VALUE_FLAGS[a];
+    if (!key) {
+      cleaned.push(a);
+      continue;
+    }
+    const v = args[++j];
+    if (key === 'port') out.port = parsePortValue(v, a);
+    else out[key] = v || '';
+  }
+  out.legacyArgs = cleaned;
+  for (let k = 0; k < cleaned.length; k++) {
+    const a = cleaned[k];
+    if (LEGACY_VALUE_FLAGS.has(a)) { k++; continue; }
+    if (a.startsWith('-')) continue;
+    if (isVerb(a)) out.verbArgs = [a, ...cleaned.slice(0, k), ...cleaned.slice(k + 1)];
+    break;
+  }
+  return out;
+}
+
+/** Whether a verb line asks for help. */
+function wantsHelp(args) {
+  return args.some((a) => a === '--help' || a === '-h');
+}
+
+// ---------- per-verb usage ----------
+
+const VERB_USAGE = {
+  schema: `Usage: quilltap db schema [table] [--json]
+       quilltap db schema --grep <text> [--json]
+
+With no table, lists the tables of each database grouped by domain. With a
+table, prints its columns, foreign keys and indexes. --grep finds tables and
+columns whose name contains <text>.`,
+  find: `Usage: quilltap db find <character|chat|project> [query] [--limit N] [--json]
+
+Lists, or looks up by name or id, characters (aliases included), chats or
+projects. Default --limit 50.`,
+  chats: `Usage: quilltap db chats [--character <name|id> | --project <name|id>] [--limit N] [--json]
+
+Lists chats, newest first: all of them, those a character takes part in, or
+those in a project. Default --limit 50.`,
+  messages: `Usage: quilltap db messages --chat <id|title> [--last N] [--full] [--from <participantId>] [--type <type>] [--json]
+
+The most recent messages of a chat, oldest first. Default --last 20; --full
+prints whole messages instead of the first 120 characters.`,
+  logs: `Usage: quilltap db logs (--chat <id|title> | --message <id> | --character <name|id> | --tail N) [--limit N] [--json]
+
+LLM request logs for a chat, a message or a character, or the most recent N.
+Default --limit 50.`,
+  message: `Usage: quilltap db message <id> [--rendered] [--json]
+
+One chat message in full. --rendered also prints its rendered HTML.`,
+  log: `Usage: quilltap db log <id> [--field request|response|both] [--json]
+
+One LLM log's request and response in full. Default --field both.`,
+  memories: `Usage: quilltap db memories --character <name|id> [--about <name|id>] [--source AUTO|MANUAL|CONSOLIDATED] [--tier hot|cold] [--limit N] [--json]
+
+Memories held by a character, newest first. Default --limit 50. 'quilltap
+memories' has fuller tools.`,
+  characters: `Usage: quilltap db characters [status] [--id <name|id>] [--diverged] [--blocked] [--limit N] [--json]
+       quilltap db characters archives [--json]
+       quilltap db characters archive <name|id> --write [-p, --port N] [--json]
+       quilltap db characters rehydrate <name|id> --write [-p, --port N] [--json]
+       quilltap db characters export <name|id> [--out <path>] [-p, --port N]
+
+status: per-character vault readiness. archives: the archive shelf, read-only.
+archive / rehydrate: run through the running server and need --write. export:
+writes a plaintext .qtap; an archived character's bundle is decrypted offline,
+a live character is exported by the running server. The server's port is
+--port, else the one in the instance's lock, else 3000.`,
+  optimize: `Usage: quilltap db optimize [main|llm-logs|mount-points|all ...] [--json]
+
+VACUUM, ANALYZE and PRAGMA optimize on the named databases (default all).
+Takes the instance lock and refuses while a live instance holds it.`,
+  backup: `Usage: quilltap db backup [main|llm-logs|mount-points|all ...] [--out <dir>] [--json]
+
+A consistent snapshot of the encrypted databases, safe while the server runs.
+Default destination <dataDir>/backups/<timestamp>/. Each snapshot is checked
+with PRAGMA quick_check.`,
+  integrity: `Usage: quilltap db integrity [main|llm-logs|mount-points|all ...] [--json]
+
+PRAGMA integrity_check on the encrypted databases, read-only. Exit status 0
+ok, 1 issues found, 2 a database could not be opened.`,
+};
+
+function printVerbUsage(verb) {
+  console.log(VERB_USAGE[verb]);
+  console.log('');
+  console.log('Every db verb also takes -i, --instance <name>, -d, --data-dir <path> and --passphrase <pass>.');
+}
+
+// ---------- server port ----------
+
+/**
+ * The port of the running server for a verb that calls it: `--port`, else the
+ * port in the named instance's lock, else 3000 (resolveServerPort). bin passes
+ * the global flags in `ctx.server`; a verb's own `--port` also counts.
+ */
+function serverTargetFor(flags, ctx) {
+  const server = (ctx && ctx.server) || {};
+  let port = server.port;
+  if (port === undefined && flags.port !== undefined) port = parsePortValue(flags.port);
+  const target = resolveServerPort({
+    port,
+    instance: server.instance || undefined,
+    dataDir: server.dataDir || undefined,
+  });
+  if (target.note) process.stderr.write(`${E.dim}${target.note}${E.reset}\n`);
+  return target;
 }
 
 function asInt(v, dflt) {
@@ -135,7 +325,7 @@ function printRecord(label, row) {
 // ---------- verb: schema ----------
 
 function cmdSchema(args, ctx) {
-  const { flags, positional } = parseSubArgs(args);
+  const { flags, positional } = parseSubArgs(args, VERB_FLAGS.schema);
   const json = asBool(flags.json);
 
   if (flags.grep) {
@@ -217,7 +407,7 @@ function schemaForTable(table, { json, ctx }) {
         }
       }
       console.log('');
-      console.log(`→ ${ddlAnchor(table)}`);
+      console.log(`Schema reference: ${ddlAnchor(table)}`);
       return;
     } finally {
       try { db.close(); } catch {}
@@ -308,12 +498,12 @@ function schemaGrep(needle, { json, ctx }) {
 // ---------- verb: find ----------
 
 function cmdFind(args, ctx) {
-  const [kind, ...rest] = args;
+  const { flags, positional } = parseSubArgs(args, VERB_FLAGS.find);
+  const [kind, ...words] = positional;
   if (!kind) throw new Error('Usage: quilltap db find <character|chat|project> [query]');
-  const { flags, positional } = parseSubArgs(rest);
   const json = asBool(flags.json);
   const limit = asInt(flags.limit, 50);
-  const query = positional.join(' ');
+  const query = words.join(' ');
 
   if (kind === 'character') return findCharacters(query, { json, limit, ctx });
   if (kind === 'chat') return findChats(query, { json, limit, ctx });
@@ -419,7 +609,7 @@ function findProjects(query, { json, limit, ctx }) {
 // ---------- verb: chats ----------
 
 function cmdChats(args, ctx) {
-  const { flags } = parseSubArgs(args);
+  const { flags } = parseSubArgs(args, VERB_FLAGS.chats);
   const json = asBool(flags.json);
   const limit = asInt(flags.limit, 50);
 
@@ -456,7 +646,7 @@ function cmdChats(args, ctx) {
 // ---------- verb: messages ----------
 
 function cmdMessages(args, ctx) {
-  const { flags } = parseSubArgs(args);
+  const { flags } = parseSubArgs(args, VERB_FLAGS.messages);
   const json = asBool(flags.json);
   const last = asInt(flags.last, 20);
   const full = asBool(flags.full);
@@ -504,7 +694,7 @@ function cmdMessages(args, ctx) {
 // ---------- verb: logs ----------
 
 function cmdLogs(args, ctx) {
-  const { flags } = parseSubArgs(args);
+  const { flags } = parseSubArgs(args, VERB_FLAGS.logs);
   const json = asBool(flags.json);
   const limit = asInt(flags.limit, 50);
 
@@ -554,7 +744,7 @@ function cmdLogs(args, ctx) {
 // ---------- verb: message (single record) ----------
 
 function cmdMessage(args, ctx) {
-  const { flags, positional } = parseSubArgs(args);
+  const { flags, positional } = parseSubArgs(args, VERB_FLAGS.message);
   const id = positional[0];
   if (!id) throw new Error('Usage: quilltap db message <id> [--json] [--rendered]');
   const json = asBool(flags.json);
@@ -600,7 +790,7 @@ function cmdMessage(args, ctx) {
 // ---------- verb: log (single record) ----------
 
 function cmdLog(args, ctx) {
-  const { flags, positional } = parseSubArgs(args);
+  const { flags, positional } = parseSubArgs(args, VERB_FLAGS.log);
   const id = positional[0];
   if (!id) throw new Error('Usage: quilltap db log <id> [--json] [--field request|response|both]');
   const json = asBool(flags.json);
@@ -656,7 +846,7 @@ function cmdLog(args, ctx) {
 // ---------- verb: memories ----------
 
 function cmdMemories(args, ctx) {
-  const { flags } = parseSubArgs(args);
+  const { flags } = parseSubArgs(args, VERB_FLAGS.memories);
   const json = asBool(flags.json);
   const limit = asInt(flags.limit, 50);
   if (!flags.character) throw new Error('Usage: quilltap db memories --character <id|name> [--about <id|name>] [--source AUTO|MANUAL|CONSOLIDATED] [--tier hot|cold] [--limit N]');
@@ -960,7 +1150,7 @@ function inspectCharacterVault(row, mounts) {
 }
 
 async function cmdCharacters(args, ctx) {
-  const { flags, positional } = parseSubArgs(args);
+  const { flags, positional } = parseSubArgs(args, VERB_FLAGS.characters);
   const sub = positional[0] || 'status';
   switch (sub) {
     case 'status':
@@ -1169,7 +1359,6 @@ async function cmdCharactersArchiveVerb(verb, query, flags, ctx) {
   if (!asBool(flags.write)) {
     throw new Error(`characters ${verb} changes data; add --write to proceed.`);
   }
-  const port = asInt(flags.port, 3000);
 
   const main = ctx.openMain();
   let character;
@@ -1179,6 +1368,7 @@ async function cmdCharactersArchiveVerb(verb, query, flags, ctx) {
     try { main.close(); } catch {}
   }
 
+  const { port } = serverTargetFor(flags, ctx);
   const url = `http://localhost:${port}/api/v1/characters/${encodeURIComponent(character.id)}?action=${verb}`;
   let res;
   try {
@@ -1309,7 +1499,7 @@ async function cmdCharactersExport(query, flags, ctx) {
     }
   } else {
     // Live character: the export pipeline lives in the server.
-    const port = asInt(flags.port, 3000);
+    const { port } = serverTargetFor(flags, ctx);
     const url = `http://localhost:${port}/api/v1/system/tools?action=export`;
     let res;
     try {
@@ -1374,7 +1564,7 @@ function fileSize(filePath) {
 }
 
 function cmdOptimize(args, ctx) {
-  const { flags, positional } = parseSubArgs(args);
+  const { flags, positional } = parseSubArgs(args, VERB_FLAGS.optimize);
   const json = asBool(flags.json);
 
   // Resolve target list
@@ -1414,7 +1604,7 @@ function optimizeTargets(targets, ctx, json) {
       results.push({ target: target.label, skipped: true, reason: 'not found' });
       continue;
     }
-    const result = optimizeOneDb(key, dbPath, ctx);
+    const result = optimizeOneDb(key, dbPath, ctx, json);
     results.push(result);
   }
 
@@ -1433,20 +1623,26 @@ function optimizeTargets(targets, ctx, json) {
   }
 }
 
-function optimizeOneDb(key, dbPath, ctx) {
+/** console.log, or nothing under --json: the JSON document is all stdout carries (#493). */
+function progressPrinter(json) {
+  return json ? () => {} : (...a) => console.log(...a);
+}
+
+function optimizeOneDb(key, dbPath, ctx, json = false) {
   const target = OPTIMIZE_TARGETS[key];
   const opener = key === 'main' ? openMainDb : key === 'llm-logs' ? openLlmLogsDb : openMountIndexDb;
+  const say = progressPrinter(json);
 
-  console.log('');
-  console.log(`── ${target.label}  (${dbPath}) ──`);
+  say('');
+  say(`── ${target.label}  (${dbPath}) ──`);
   const sizeBefore = fileSize(dbPath);
-  console.log(`  size before: ${formatBytes(sizeBefore)}`);
+  say(`  size before: ${formatBytes(sizeBefore)}`);
 
   let db;
   try {
     db = opener(ctx.dataDir, ctx.pepper, { readonly: false });
   } catch (err) {
-    console.log(`  open failed: ${err.message}`);
+    say(`  open failed: ${err.message}`);
     return { target: target.label, skipped: true, reason: err.message };
   }
 
@@ -1458,12 +1654,12 @@ function optimizeOneDb(key, dbPath, ctx) {
       info = fn() || '';
     } catch (err) {
       const elapsed = Date.now() - t0;
-      console.log(`  ${name}: FAILED after ${formatDuration(elapsed)} — ${err.message}`);
+      say(`  ${name}: FAILED after ${formatDuration(elapsed)} — ${err.message}`);
       steps.push({ name, ok: false, ms: elapsed, error: err.message });
       throw err;
     }
     const elapsed = Date.now() - t0;
-    console.log(`  ${name}: ${formatDuration(elapsed)}${info ? ` (${info})` : ''}`);
+    say(`  ${name}: ${formatDuration(elapsed)}${info ? ` (${info})` : ''}`);
     steps.push({ name, ok: true, ms: elapsed });
   }
 
@@ -1485,7 +1681,7 @@ function optimizeOneDb(key, dbPath, ctx) {
     : delta > 0
       ? `reclaimed ${formatBytes(delta)}`
       : `grew by ${formatBytes(-delta)}`;
-  console.log(`  size after:  ${formatBytes(sizeAfter)}  (${deltaStr})`);
+  say(`  size after:  ${formatBytes(sizeAfter)}  (${deltaStr})`);
   return { target: target.label, skipped: false, sizeBefore, sizeAfter, steps };
 }
 
@@ -1515,7 +1711,7 @@ function resolveBackupTargets(positional) {
 }
 
 async function cmdBackup(args, ctx) {
-  const { flags, positional } = parseSubArgs(args);
+  const { flags, positional } = parseSubArgs(args, VERB_FLAGS.backup);
   const json = asBool(flags.json);
   const out = typeof flags.out === 'string' ? flags.out : '';
 
@@ -1548,7 +1744,7 @@ async function cmdBackup(args, ctx) {
       results.push({ target: target.label, source: sourcePath, skipped: true, ok: false, reason: 'not found' });
       continue;
     }
-    const result = await backupOneDb(key, sourcePath, destDir, ctx);
+    const result = await backupOneDb(key, sourcePath, destDir, ctx, json);
     results.push(result);
   }
 
@@ -1571,18 +1767,19 @@ async function cmdBackup(args, ctx) {
   }
 }
 
-async function backupOneDb(key, sourcePath, destDir, ctx) {
+async function backupOneDb(key, sourcePath, destDir, ctx, json = false) {
   const target = BACKUP_TARGETS[key];
+  const say = progressPrinter(json);
   const opener = key === 'main' ? openMainDb : key === 'llm-logs' ? openLlmLogsDb : openMountIndexDb;
   const destPath = path.join(destDir, target.filename);
 
-  console.log('');
-  console.log(`── ${target.label}  (${sourcePath}) ──`);
+  say('');
+  say(`── ${target.label}  (${sourcePath}) ──`);
   const sourceSize = fileSize(sourcePath);
-  console.log(`  source size: ${formatBytes(sourceSize)}`);
+  say(`  source size: ${formatBytes(sourceSize)}`);
 
   if (fs.existsSync(destPath)) {
-    console.log(`  refusing: destination ${destPath} already exists`);
+    say(`  refusing: destination ${destPath} already exists`);
     return { target: target.label, source: sourcePath, sourceSize, dest: destPath, ok: false, error: 'destination exists' };
   }
 
@@ -1593,7 +1790,7 @@ async function backupOneDb(key, sourcePath, destDir, ctx) {
   try {
     src = opener(ctx.dataDir, ctx.pepper, { readonly: false });
   } catch (err) {
-    console.log(`  open failed: ${err.message}`);
+    say(`  open failed: ${err.message}`);
     return { target: target.label, source: sourcePath, sourceSize, dest: destPath, ok: false, error: err.message };
   }
 
@@ -1615,34 +1812,34 @@ async function backupOneDb(key, sourcePath, destDir, ctx) {
     if (inTxn) { try { src.exec('ROLLBACK'); } catch {} }
     try { src.close(); } catch {}
     try { if (fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch {}
-    console.log(`  backup failed: ${err.message}`);
+    say(`  backup failed: ${err.message}`);
     return { target: target.label, source: sourcePath, sourceSize, dest: destPath, ok: false, error: err.message, durationMs: Date.now() - t0 };
   } finally {
     try { src.close(); } catch {}
   }
   const durationMs = Date.now() - t0;
   const destSize = fileSize(destPath);
-  console.log(`  dest: ${destPath}`);
-  console.log(`  dest size:   ${formatBytes(destSize)}  (${formatDuration(durationMs)})`);
+  say(`  dest: ${destPath}`);
+  say(`  dest size:   ${formatBytes(destSize)}  (${formatDuration(durationMs)})`);
 
   // Post-flight: open the snapshot with the same key and run quick_check.
   let verifyDb;
   try {
     verifyDb = openEncryptedDb(destPath, ctx.pepper, { readonly: true, friendlyName: `snapshot of ${target.label}` });
   } catch (err) {
-    console.log(`  verify failed: ${err.message}`);
+    say(`  verify failed: ${err.message}`);
     return { target: target.label, source: sourcePath, sourceSize, dest: destPath, destSize, durationMs, ok: false, error: `verify open failed: ${err.message}` };
   }
   try {
     const rows = verifyDb.pragma('quick_check');
     const result = rows && rows[0] ? (rows[0].integrity_check || rows[0].quick_check || Object.values(rows[0])[0]) : 'unknown';
     if (result !== 'ok') {
-      console.log(`  verify failed: quick_check returned ${result}`);
+      say(`  verify failed: quick_check returned ${result}`);
       return { target: target.label, source: sourcePath, sourceSize, dest: destPath, destSize, durationMs, ok: false, error: `quick_check: ${result}` };
     }
-    console.log(`  verify: ok`);
+    say(`  verify: ok`);
   } catch (err) {
-    console.log(`  verify failed: ${err.message}`);
+    say(`  verify failed: ${err.message}`);
     return { target: target.label, source: sourcePath, sourceSize, dest: destPath, destSize, durationMs, ok: false, error: err.message };
   } finally {
     try { verifyDb.close(); } catch {}
@@ -1654,7 +1851,7 @@ async function backupOneDb(key, sourcePath, destDir, ctx) {
 // ---------- verb: integrity ----------
 
 function cmdIntegrity(args, ctx) {
-  const { flags, positional } = parseSubArgs(args);
+  const { flags, positional } = parseSubArgs(args, VERB_FLAGS.integrity);
   const json = asBool(flags.json);
 
   let targets;
@@ -1686,7 +1883,7 @@ function cmdIntegrity(args, ctx) {
       results.push({ target: target.label, ok: false, openable: false, issues: [], reason: 'not found' });
       continue;
     }
-    const result = integrityOneDb(key, dbPath, ctx);
+    const result = integrityOneDb(key, dbPath, ctx, json);
     results.push(result);
   }
 
@@ -1720,18 +1917,19 @@ function cmdIntegrity(args, ctx) {
   }
 }
 
-function integrityOneDb(key, dbPath, ctx) {
+function integrityOneDb(key, dbPath, ctx, json = false) {
   const target = INTEGRITY_TARGETS[key];
+  const say = progressPrinter(json);
   const opener = key === 'main' ? openMainDb : key === 'llm-logs' ? openLlmLogsDb : openMountIndexDb;
 
-  console.log('');
-  console.log(`── ${target.label}  (${dbPath}) ──`);
+  say('');
+  say(`── ${target.label}  (${dbPath}) ──`);
 
   let db;
   try {
     db = opener(ctx.dataDir, ctx.pepper, { readonly: true });
   } catch (err) {
-    console.log(`  open failed: ${err.message}`);
+    say(`  open failed: ${err.message}`);
     return { target: target.label, ok: false, openable: false, issues: [], reason: err.message };
   }
 
@@ -1754,11 +1952,11 @@ function integrityOneDb(key, dbPath, ctx) {
     }
     if (lines.length === 1 && lines[0] === 'ok') {
       integrityCheck = 'ok';
-      console.log('  integrity_check: ok');
+      say('  integrity_check: ok');
     } else {
       integrityCheck = lines.join('; ');
       for (const line of lines) {
-        console.log(`  integrity_check: ${line}`);
+        say(`  integrity_check: ${line}`);
         issues.push({ pragma: 'integrity_check', message: line });
       }
     }
@@ -1766,7 +1964,7 @@ function integrityOneDb(key, dbPath, ctx) {
     try { db.close(); } catch {}
   }
   const durationMs = Date.now() - t0;
-  console.log(`  duration: ${formatDuration(durationMs)}`);
+  say(`  duration: ${formatDuration(durationMs)}`);
 
   return {
     target: target.label,
@@ -1799,17 +1997,34 @@ function isVerb(arg) {
   return Object.prototype.hasOwnProperty.call(VERBS, arg);
 }
 
+/**
+ * Run a verb. `-h`/`--help` anywhere on the line prints the verb's usage and
+ * returns before anything is opened, locked or written (#489); `ctx` is not
+ * touched then, and bin calls this without one.
+ */
 async function runVerb(args, ctx) {
   const [verb, ...rest] = args;
   const handler = VERBS[verb];
   if (!handler) throw new Error(`Unknown db subcommand: ${verb}`);
+  if (wantsHelp(rest)) {
+    printVerbUsage(verb);
+    return;
+  }
   return handler(rest, ctx);
 }
 
-function makeCtx(dataDir, pepper) {
+/**
+ * @param {string} dataDir  the instance's data/ directory
+ * @param {string|null} pepper
+ * @param {{ port?: number, instance?: string, dataDir?: string }} [server]
+ *   the global flags that find the running server (resolveServerPort):
+ *   `dataDir` here is the --data-dir flag as given, the instance root.
+ */
+function makeCtx(dataDir, pepper, server = {}) {
   return {
     dataDir,
     pepper,
+    server,
     openMain:   () => openMainDb(dataDir, pepper, { readonly: true }),
     openLogs:   () => openLlmLogsDb(dataDir, pepper, { readonly: true }),
     openMounts: () => openMountIndexDb(dataDir, pepper, { readonly: true }),
@@ -1818,8 +2033,11 @@ function makeCtx(dataDir, pepper) {
 
 module.exports = {
   VERBS,
+  VERB_FLAGS,
   isVerb,
   runVerb,
+  wantsHelp,
+  splitDbArgs,
   makeCtx,
   DB_DOMAINS,
   TABLE_DB,

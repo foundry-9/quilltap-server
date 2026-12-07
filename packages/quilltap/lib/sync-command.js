@@ -38,10 +38,12 @@ const {
 } = require('./db-helpers');
 const { isQtapUri, parseQtapUri } = require('./qtap-uri');
 const { formatActionLines, formatSummary, exitCodeFor } = require('./sync-report');
+const { resolveServerPort } = require('./lock-helpers');
 
-const RESET = '\x1b[0m';
-const DIM = '\x1b[2m';
-const YELLOW = '\x1b[33m';
+const { palette, colourEnabled } = require('./cli/colour');
+
+// Escapes for stderr, where the advisory text goes; empty when it may not carry colour.
+const E = palette(process.stderr);
 
 function printSyncHelp() {
   console.log(`
@@ -64,7 +66,8 @@ Options:
   --no-delete               Never propagate a deletion to the other side
   --no-manifest             Ignore .quilltap-sync.json (first-run rules every time)
   --json                    Machine-readable plan and results on stdout
-  -p, --port <number>       Server port (default: 3000)
+  -p, --port <number>       Server port (default: the port in the instance's
+                            lock when --instance/--data-dir is given, else 3000)
   -d, --data-dir <path>     Override data directory
   -i, --instance <name>     Use a registered instance
   --passphrase <pass>       Decrypt .dbkey if peppered
@@ -100,7 +103,9 @@ function parseFlags(args) {
     dataDir: '',
     instance: '',
     passphrase: '',
-    port: 3000,
+    // Undefined unless --port is given, so the instance lock can supply it
+    // (resolveServerPort in lock-helpers).
+    port: undefined,
     json: false,
     dryRun: false,
     direction: 'both',
@@ -117,7 +122,16 @@ function parseFlags(args) {
       case '-d': case '--data-dir':    flags.dataDir = args[++i] || ''; break;
       case '-i': case '--instance':    flags.instance = args[++i] || ''; break;
       case '--passphrase':             flags.passphrase = args[++i] || ''; break;
-      case '-p': case '--port':        flags.port = parseInt(args[++i], 10) || 3000; break;
+      case '-p': case '--port': {
+        const raw = args[++i];
+        const p = Number(raw);
+        if (!Number.isInteger(p) || p < 1 || p > 65535) {
+          console.error(`Error: --port must be a number between 1 and 65535 (got '${raw === undefined ? '' : raw}')`);
+          process.exit(1);
+        }
+        flags.port = p;
+        break;
+      }
       case '--json':                   flags.json = true; break;
       case '--dry-run':                flags.dryRun = true; break;
       case '--direction':              flags.direction = args[++i] || ''; break;
@@ -258,8 +272,15 @@ async function syncCommand(args) {
     process.exit(1);
   }
 
+  // `--port`, else the port in the named instance's lock, else 3000 (#490).
+  const target = resolveServerPort({
+    port: flags.port,
+    instance: flags.instance || undefined,
+    dataDir: flags.dataDir || undefined,
+  });
+  if (target.note) console.error(`${E.dim}${target.note}${E.reset}`);
   const url =
-    `http://localhost:${flags.port}/api/v1/mount-points/${encodeURIComponent(mount.id)}?action=sync`;
+    `http://localhost:${target.port}/api/v1/mount-points/${encodeURIComponent(mount.id)}?action=sync`;
 
   // The route's schema is the single source of truth for these; the CLI does
   // not re-validate, so a bad --direction is refused by the server with the
@@ -305,23 +326,18 @@ async function syncCommand(args) {
     process.exit(exitCodeFor(report.summary));
   }
 
-  const colour = Boolean(process.stdout.isTTY);
-  for (const line of formatActionLines(report.actions, colour)) {
+  for (const line of formatActionLines(report.actions, colourEnabled(process.stdout))) {
     console.log(line);
   }
 
   // Advisory text goes to stderr so stdout stays greppable.
   for (const warning of report.warnings || []) {
-    console.error(colour ? `${YELLOW}warning:${RESET} ${warning}` : `warning: ${warning}`);
+    console.error(`${E.yellow}warning:${E.reset} ${warning}`);
   }
   const summary = formatSummary(report.summary, report.elapsedMs, report.dryRun);
-  console.error(colour ? `${DIM}${summary}${RESET}` : summary);
+  console.error(`${E.dim}${summary}${E.reset}`);
   if (report.summary.conflicts > 0) {
-    console.error(
-      colour
-        ? `${DIM}Re-run with --prefer store or --prefer disk to resolve the conflicts.${RESET}`
-        : 'Re-run with --prefer store or --prefer disk to resolve the conflicts.'
-    );
+    console.error(`${E.dim}Re-run with --prefer store or --prefer disk to resolve the conflicts.${E.reset}`);
   }
 
   process.exit(exitCodeFor(report.summary));

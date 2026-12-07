@@ -30,16 +30,11 @@ const { getDefaultBaseDir } = require('./platform-paths');
 // COLOR HELPERS
 // ============================================================================
 
-const c = {
-  reset: '\x1b[0m',
-  bold: '\x1b[1m',
-  dim: '\x1b[2m',
-  green: '\x1b[32m',
-  red: '\x1b[31m',
-  yellow: '\x1b[33m',
-  cyan: '\x1b[36m',
-  blue: '\x1b[34m',
-};
+// Escapes for stdout (`c`) and stderr (`e`); each is empty when its stream
+// may not carry colour.
+const { palette } = require('./cli/colour');
+const c = palette(process.stdout);
+const e = palette(process.stderr);
 
 // ============================================================================
 // PATH RESOLUTION
@@ -440,7 +435,7 @@ async function registryAdd(url, options, dataDir) {
 
   // Check for duplicate name
   if (sources.sources.find(s => s.name === name)) {
-    console.error(`\n  ${c.red}Error:${c.reset} A registry named "${name}" already exists.`);
+    console.error(`\n  ${e.red}Error:${e.reset} A registry named "${name}" already exists.`);
     console.error(`  Use "quilltap themes registry remove ${name}" first, or choose a different --name.\n`);
     process.exit(1);
   }
@@ -480,7 +475,7 @@ async function registryRemove(name, dataDir) {
   sources.sources = sources.sources.filter(s => s.name !== name);
 
   if (sources.sources.length === before) {
-    console.error(`\n  ${c.red}Error:${c.reset} No registry named "${name}" found.\n`);
+    console.error(`\n  ${e.red}Error:${e.reset} No registry named "${name}" found.\n`);
     process.exit(1);
   }
 
@@ -804,11 +799,11 @@ async function registrySign(dir, privateKeyStr) {
       if (fileContent.startsWith('ed25519:')) {
         keyBuffer = Buffer.from(fileContent.slice(8), 'base64');
       } else {
-        console.error(`  ${c.red}Error:${c.reset} Invalid key format. Expected "ed25519:<base64>".`);
+        console.error(`  ${e.red}Error:${e.reset} Invalid key format. Expected "ed25519:<base64>".`);
         process.exit(1);
       }
     } catch {
-      console.error(`  ${c.red}Error:${c.reset} Invalid key format and not a readable file path.`);
+      console.error(`  ${e.red}Error:${e.reset} Invalid key format and not a readable file path.`);
       process.exit(1);
     }
   }
@@ -969,9 +964,9 @@ async function createTheme(name, cwd = process.cwd()) {
     await fsp.mkdir(dir);
   } catch (err) {
     if (err.code === 'EEXIST') {
-      console.error(`${c.red}Error:${c.reset} ${relDir} already exists; choose another name or move it aside.`);
+      console.error(`${e.red}Error:${e.reset} ${relDir} already exists; choose another name or move it aside.`);
     } else {
-      console.error(`${c.red}Error:${c.reset} could not create ${relDir}: ${err.message}`);
+      console.error(`${e.red}Error:${e.reset} could not create ${relDir}: ${err.message}`);
     }
     return false;
   }

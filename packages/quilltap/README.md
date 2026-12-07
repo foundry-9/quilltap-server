@@ -34,16 +34,41 @@ npx quilltap
 
 ```
 quilltap [options]
+quilltap <subcommand> [options]
+
+Subcommands:
+  db                            Query encrypted databases
+  themes                        Manage theme bundles
+  docs                          Inspect, read, and export document mounts
+  sync <store> <path>           Mirror a database-backed store to a directory
+  memories                      Search, browse, and graph memories
+  instances                     Register / inspect named Quilltap instances
+  logs                          Tail or print an instance log file
+  migrations                    Inspect migration status (status / pending / run)
+  maintenance                   Run retention / cleanup sweeps (status / run)
+  file-verify                   Force-download cloud-evicted data files (iCloud, etc.)
+  memory-diff <chatId>          Dump existing memories and dry-run re-extraction for a chat
+  recall-replay <chatId>        Replay a turn's memory recall, old vs episodic ranking
+  anchor-probe <characterId>    Probe whether episodic anchor lines suppress reinforcement at admission
+  completion <shell>            Generate a shell completion script (bash / zsh / fish)
 
 Options:
   -p, --port <number>     Port to listen on (default: 3000)
   --host <address>        Address to bind (default: 127.0.0.1)
   -d, --data-dir <path>   Data directory (default: platform-specific)
+  -i, --instance <name>   Use a registered instance (see 'quilltap instances')
   -o, --open              Open browser after server starts
   -v, --version           Show version number
   --update                Force re-download of application files
+  --no-color              Print no colour (also: set NO_COLOR)
   -h, --help              Show this help message
 ```
+
+`-i/--instance`, `-d/--data-dir` and `--passphrase` work before or after the subcommand, for every subcommand that reads an instance (`instances` and `completion` do not), and `-i` always means `--instance`. Each subcommand has its own `--help`; so does each `db` verb (`quilltap db optimize --help`), which prints its usage and runs nothing.
+
+### Colour
+
+Output is coloured only when it goes to a terminal. Piped or redirected output is plain text. To turn colour off on a terminal too, set the `NO_COLOR` environment variable to any non-empty value, or pass `--no-color` anywhere on the line.
 
 ### Examples
 
@@ -67,6 +92,8 @@ quilltap --open
 # Force re-download after a manual update
 quilltap --update
 ```
+
+The first-run download gives up on a connection that sends nothing for 30 seconds and tries again, three attempts in all; the progress bar is drawn only on a terminal.
 
 ## How It Works
 
@@ -128,7 +155,7 @@ The encrypted SQLite databases (main, LLM logs, mount index) can be queried dire
 
 ```bash
 quilltap db schema                          # Tables grouped by domain
-quilltap db schema chat_messages            # Columns, indexes, DDL.md link
+quilltap db schema chat_messages            # Columns, indexes, link to the schema reference
 quilltap db schema --grep memory            # Find tables/columns by substring
 
 quilltap db find character Friday           # Resolve a name to a UUID (fuzzy)
@@ -164,9 +191,9 @@ quilltap db characters export Ariadne --out /tmp    # Plaintext .qtap, archived 
 
 `archives` is read-only, and flags **loose** bundles — survivors of a "keep archived bundles" wipe, which are importable but not rehydratable.
 
-`archive` and `rehydrate` run **through the running server's API** (`--port`, default 3000), because the export pipeline and the unlocked passphrase live only in the server process; the server, not the CLI, holds the instance lock for the duration. `--write` is still required as the explicit opt-in. A rehydrate restores the pruned material at its original ids (skip-if-present), clears the tombstone, and queues re-embedding; the bundle stays in the file library afterwards as a spare copy. On failure — wrong-era passphrase, missing bundle, import refusal — the character stays archived and re-running is safe.
+`archive` and `rehydrate` run **through the running server's API** (`-p`/`--port`, else the port in the instance's lock, else 3000; see [Finding the server](#finding-the-server)), because the export pipeline and the unlocked passphrase live only in the server process; the server, not the CLI, holds the instance lock for the duration. `--write` is still required as the explicit opt-in. A rehydrate restores the pruned material at its original ids (skip-if-present), clears the tombstone, and queues re-embedding; the bundle stays in the file library afterwards as a spare copy. On failure — wrong-era passphrase, missing bundle, import refusal — the character stays archived and re-running is safe.
 
-`export` writes a **plaintext** `.qtap` and takes no `--write`. For an **archived** character it decrypts the bundle straight off the disk, offline (it tries the internal no-passphrase key, then `QUILLTAP_DB_PASSPHRASE`, then prompts) — the only way to reach packed-away mail, photographs, and summaries without rehydrating. For a **live** character it runs the server's export pipeline, so the server must be up.
+`export` writes a **plaintext** `.qtap` and takes no `--write`. For an **archived** character it decrypts the bundle straight off the disk, offline (it tries the internal no-passphrase key, then `QUILLTAP_DB_PASSPHRASE`, then prompts) — the only way to reach packed-away mail, photographs, and summaries without rehydrating. For a **live** character it runs the server's export pipeline, so the server must be up (found as for `archive`).
 
 **Pre-emptive, not recovery:** exporting an archive needs an instance that can still decrypt it. It is no help to someone holding only a restored backup and a forgotten passphrase — which is also why changing an instance's passphrase rewrites every archive bundle. A bundle reported left behind by a partial rewrite still wants the old one.
 
@@ -184,9 +211,9 @@ quilltap db integrity                       # integrity_check (decrypts + verifi
 quilltap db integrity llm-logs              # one DB; exit 0 ok, 1 issues, 2 open failure
 ```
 
-`backup` and `integrity` are safe to run while the server is up; `optimize` refuses while a live lock is held (see [Locking](#locking)). Backups default to `<dataDir>/backups/<timestamp>/` and inherit the source's encryption key transparently.
+`backup` and `integrity` are safe to run while the server is up; `optimize` refuses while a live lock is held (see [Locking](#locking)). Backups default to `<instance>/data/backups/<timestamp>/` and inherit the source's encryption key transparently. With `--json`, `optimize`, `backup` and `integrity` print one JSON document and nothing else.
 
-Most subcommands accept `--json` (for piping) and `--limit N`. Names are case-insensitive; aliases are searched alongside character names. Ambiguous matches print all candidates and exit non-zero.
+Most subcommands accept `--json` (for piping) and `--limit N`. Each verb accepts only its own flags: a misspelt one (`--limt`) is refused with "Unknown option" and exit status 1, and a flag that takes no value (`--json`, `--full`, `--rendered`, `--write`) never swallows the word after it. `--port`/`-p`, `--instance`/`-i`, `--data-dir`/`-d` and `--passphrase` may sit anywhere on a `db` line. Names are case-insensitive; aliases are searched alongside character names. Ambiguous matches print all candidates and exit non-zero.
 
 ### Low-level options
 
@@ -201,7 +228,7 @@ quilltap db --llm-logs --tables                     # Target the LLM logs DB
 quilltap db --mount-points --tables                 # Target the mount index DB
 ```
 
-The database is opened **read-only by default**. Add `--write` to make changes: it opens the database read-write, **claims the instance lock** (`<dataDir>/quilltap.lock`) for the duration, and releases it on exit. It **refuses — with no override — if a running server or another instance holds the lock**, so stop the server first. `--repl` is read-only unless combined with `--write`. Attempting a write without `--write` fails with a hint to re-run with the flag. What "held" means, and how to tell a live lock from a stale one, is [below](#locking).
+The database is opened **read-only by default**. Add `--write` to make changes: it opens the database read-write, **claims the instance lock** (`<instance>/data/quilltap.lock`) for the duration, and releases it on exit. It **refuses — with no override — if a running server or another instance holds the lock**, so stop the server first. `--repl` is read-only unless combined with `--write`. Attempting a write without `--write` fails with a hint to re-run with the flag. What "held" means, and how to tell a live lock from a stale one, is [below](#locking).
 
 Compressed text columns (`chat_messages.content`, `llm_logs.request` / `response` and friends) are stored as BLOBs. A raw query's output decodes them for display, so `SELECT content …` prints text. Inside SQL — `WHERE`, `LIKE`, `substr`, `json_extract` — wrap the column in `qt_text()` to work on the text: `SELECT json_extract(qt_text(response), '$.error') …`.
 
@@ -209,7 +236,7 @@ In the REPL, `.cols <table>` and `.find <text>` mirror the subcommand helpers.
 
 ## Locking
 
-Everything that writes to an instance claims `<dataDir>/quilltap.lock` — the same lockfile the server itself uses — for the duration, and releases it on exit. That is `db --write` (including `db --repl --write`), `db optimize`, `maintenance run`, and `instances restore-key`. All four **refuse while the lock is held**: stop the server first. Read-only work — plain `db`, the `docs` read verbs, `memories`, `logs`, `migrations`, `maintenance status`, `db backup`, `db integrity` — never touches the lock and is safe alongside a running instance.
+Everything that writes to an instance claims `<instance>/data/quilltap.lock` (`<instance>` being the instance root: the directory `--data-dir` names, or a registered instance's path) — the same lockfile the server itself uses — for the duration, and releases it on exit. That is `db --write` (including `db --repl --write`), `db optimize`, `maintenance run`, and `instances restore-key`. All four **refuse while the lock is held**: stop the server first. Read-only work — plain `db`, the `docs` read verbs, `memories`, `logs`, `migrations`, `maintenance status`, `db backup`, `db integrity` — never touches the lock and is safe alongside a running instance.
 
 ### When a lock counts as held
 
@@ -288,7 +315,7 @@ quilltap docs mvdir <mount> <fromPath> <toPath>               # Rename/move a fo
 
 `ls` flags: `--recursive` / `-R` lists every file below the path, grouped by folder; `--sort name|time|size|links` (default `name`) with `--reverse` / `-r` to flip it; `--links` lists the other mount/path entries under each file that has more than one hard link. `tree` takes `--depth N` (default 20), `--max-nodes N` (default 1000) and `--long`, which is accepted but reserved — it does not yet add columns.
 
-Mount arguments accept the mount name (case-insensitive) or a UUID; ambiguous names print candidates and exit non-zero. A renamed store still answers to a name it used to carry (the `formerNames` column), with a note on stderr saying which store was found, until another store takes that name; the UUID is the reference that never changes. `--json` is supported by every verb; `reindex`, `embed`, `link`, `rmdir`, and `mvdir` refuse to run without a reachable server. `grep --semantic` goes through `POST /api/v1/mount-points?action=semantic-search`, because the embedding provider lives in the server; it defaults to `--top 20`, `--threshold 0.5`, `--port 3000`.
+Mount arguments accept the mount name (case-insensitive) or a UUID; ambiguous names print candidates and exit non-zero. A renamed store still answers to a name it used to carry (the `formerNames` column), with a note on stderr saying which store was found, until another store takes that name; the UUID is the reference that never changes; `scan` takes a name too. `--json` gives machine-readable output from every verb except `read`, which prints the file itself, and `export`, which writes files; those two ignore it. `reindex`, `embed`, `link`, `rmdir`, and `mvdir` refuse to run without a reachable server. The server verbs find the server with `-p`/`--port`, else the port in the lock of the instance named by `--instance`/`--data-dir`, else 3000 (see [Finding the server](#finding-the-server)). `grep --semantic` goes through `POST /api/v1/mount-points?action=semantic-search`, because the embedding provider lives in the server; it defaults to `--top 20`, `--threshold 0.5`.
 
 ### Addressing documents with `qtap://` URIs
 
@@ -344,8 +371,9 @@ quilltap sync Lore ~/Documents/lore --prefer disk
 --no-delete           Never propagate a deletion
 --no-manifest         Ignore .quilltap-sync.json (first-run rules every time)
 --json                Machine-readable plan and results
--p, --port <n>        Server port (default 3000)
--i, -d, --passphrase  The usual instance plumbing (used only to resolve <store>)
+-p, --port <n>        Server port (default: the instance lock's, else 3000)
+-i, -d, --passphrase  The usual instance plumbing (resolves <store>, and finds
+                      the server's port in the instance's lock)
 ```
 
 Compares by SHA-256 first and modification time second, so equal bytes with unequal clocks are re-stamped rather than re-copied. The side that changed wins; when both changed since the last run it is a `conflict` and nothing happens. After a content action both sides carry the winner's `lastModified` and the **older** of the two `createdAt`s. Deletions propagate only when `.quilltap-sync.json` — a manifest the verb keeps in the directory — proves the entry was there at the last run; on a first run an entry present on one side is created on the other, never deleted.
@@ -366,7 +394,7 @@ A character vault's **keystone files** — `properties.json`, the five required 
 quilltap memories ls                                                   # All holders, default sort: reinforcedImportance DESC
 quilltap memories ls --character Ariadne --sort created --limit 10     # One holder, newest first
 quilltap memories find "concrete examples"                             # Substring match on summary (--in content|both)
-quilltap memories grep -i --max 3 --context 1 "concrete examples"      # Pattern search inside content, with snippets
+quilltap memories grep -I --max 3 --context 1 "concrete examples"      # Pattern search inside content, with snippets (-I/--ignore-case)
 quilltap memories grep -l "concrete examples"                          # Matching memory IDs only, one per line (--paths-only)
 quilltap memories show <id|prefix> [--depth N] [--no-related]          # Full record + related-memory neighbourhood
 quilltap memories tree <id|prefix> [--depth N] [--max-nodes N]         # ASCII walk of the bidirectional related-memory graph
@@ -380,7 +408,7 @@ quilltap memories maintain --character Ariadne --phases consolidate    # Queue a
 quilltap memories maintain --character all [--phases demote,retire]    # Queue maintenance for every character
 ```
 
-Shared filter flags apply to `ls`, `find`, `grep`, and `status` where they make sense: `--character`, `--about` (with `self` / `none` shortcuts), `--source` (AUTO / MANUAL / CONSOLIDATED), `--tier` (hot / cold; both by default, cold rows are starred in the `src` column), `--keystone` (keystones only; a keystone's summary is prefixed `◆` in tables, and `show` prints a `Keystone:` line), `--chat` (with `none` for manual entries), `--project`, `--since`, `--until`, `--min-importance`, `--min-reinforced`, `--has-embedding` / `--no-embedding`. Sort flags (`--sort reinforced|importance|created|accessed|reinforcement-count|links`, plus `-r` / `--reverse` to flip it, `--limit N` (default 50) and `--full-titles` to stop chat titles being truncated to 32 characters) apply to `ls`, `find`, and `grep`. `grep -l` / `--paths-only` prints only the IDs of matching memories, one per line. Names accept fuzzy substrings; ambiguous names print candidates and exit 2. `--json` is supported by every verb. `validate` is `status`'s terse twin — read-only; it counts dangling `relatedMemoryIds` edges, dangling `consolidatedFrom` members (digests naming notes that are gone), dangling `supersededById` pointers, and rows with no embedding. It exits 1 if any dangling link remains (a missing embedding only warns), and `--list` prints the offending IDs. `grep --semantic` defaults to `--top 20`, `--threshold 0.5`, and scopes to **one holder at a time**: `--character all` is rejected. The legacy `quilltap db memories --character <name>` verb remains, now with `--tier hot|cold` (rows with no tier count as hot).
+Shared filter flags apply to `ls`, `find`, `grep`, and `status` where they make sense: `--character`, `--about` (with `self` / `none` shortcuts), `--source` (AUTO / MANUAL / CONSOLIDATED), `--tier` (hot / cold; both by default, cold rows are starred in the `src` column), `--keystone` (keystones only; a keystone's summary is prefixed `◆` in tables, and `show` prints a `Keystone:` line), `--chat` (with `none` for manual entries), `--project`, `--since` / `--until` (an ISO date or date-time, `now`, `today`, `yesterday`, or a span back from now such as `30m`, `12h`, `7d`, `2w`; anything else exits 1 with a message), `--min-importance`, `--min-reinforced`, `--has-embedding` / `--no-embedding`. Sort flags (`--sort reinforced|importance|created|accessed|reinforcement-count|links`, plus `-r` / `--reverse` to flip it, `--limit N` (default 50) and `--full-titles` to stop chat titles being truncated to 32 characters) apply to `ls`, `find`, and `grep`. `grep -I` / `--ignore-case` matches case-insensitively; `-i` is `--instance` here as everywhere. `grep -l` / `--paths-only` prints only the IDs of matching memories, one per line. A word a verb does not take (`memories ls extra`) exits 1. Names accept fuzzy substrings; ambiguous names print candidates and exit 2. `--json` is supported by every verb. `validate` is `status`'s terse twin — read-only; it counts dangling `relatedMemoryIds` edges, dangling `consolidatedFrom` members (digests naming notes that are gone), dangling `supersededById` pointers, and rows with no embedding. It exits 1 if any dangling link remains (a missing embedding only warns), and `--list` prints the offending IDs. `grep --semantic` defaults to `--top 20`, `--threshold 0.5`, and scopes to **one holder at a time**: `--character all` is rejected. The legacy `quilltap db memories --character <name>` verb remains, now with `--tier hot|cold` (rows with no tier count as hot).
 
 Verbs that call the server (`grep --semantic`, `status`'s ledger, `maintain`, `validate --repair`, `keystone --write`) take `--port`; without it they use the port recorded in the `--instance` / `--data-dir` instance's lock, else 3000.
 
@@ -447,7 +475,7 @@ Flags: `--limit <n>` (1–200, default 50), `--instance <name>` / `--data-dir <p
 
 ### Finding the server
 
-`memory-diff`, `recall-replay` and `anchor-probe` call a running server over HTTP. The server records the port it listens on in its instance lock (`<dataDir>/data/quilltap.lock`, field `port`; shown by `quilltap db --lock-status`). Resolution order: an explicit `--port` wins; otherwise, if `--instance` or `--data-dir` is given and that lock is live and records a port, that port is used (a dim note says so); otherwise 3000. Giving both `--instance` and `--data-dir` is an error. `--passphrase` is accepted by all three for uniformity; `recall-replay` and `anchor-probe` ignore it. Locks written before this field existed carry no port, so restart the server once to record it.
+`memory-diff`, `recall-replay`, `anchor-probe`, the `memories` verbs that call the server, the `docs` verbs that need it, `sync`, and `db characters archive` / `rehydrate` / `export` call a running server over HTTP. The server records the port it listens on in its instance lock (`<instance>/data/quilltap.lock`, field `port`; shown by `quilltap db --lock-status`). Resolution order: an explicit `--port` wins; otherwise, if `--instance` or `--data-dir` is given and that lock is live and records a port, that port is used (a dim note says so); otherwise 3000. Giving both `--instance` and `--data-dir` is an error. `--passphrase` is accepted by `memory-diff`, `recall-replay` and `anchor-probe` for uniformity; `recall-replay` and `anchor-probe` ignore it. Locks written before this field existed carry no port, so restart the server once to record it.
 
 ## Maintenance & Cleanup
 
@@ -459,7 +487,7 @@ quilltap maintenance status --instance Friday --json
 quilltap maintenance run --instance Friday    # Run the sweeps once (lock-gated; refuses while the server is up)
 ```
 
-`maintenance run` is a DB writer: it claims `<dataDir>/quilltap.lock` and **refuses while a running Quilltap server holds it** — stop the server first. Because it can only run with the server down, it performs the sweeps expressible as direct SQL/filesystem work: reaping finished background jobs (COMPLETED after 7 days, DEAD after 30, keyed off `completedAt`), closed terminal sessions older than 30 days plus their transcript files, and orphaned mount-index files (each with its stored document or blob content). The **stale-chat asset collapse** (superseded story-backgrounds and wardrobe avatars) needs the server's file-storage machinery and runs only on the server's daily tick — `status` reports a stale-chat count so you can see the backlog. Retention windows mirror `lib/background-jobs/maintenance/retention-constants.ts`.
+`maintenance run` is a DB writer: it claims `<instance>/data/quilltap.lock` and **refuses while a running Quilltap server holds it** — stop the server first. Because it can only run with the server down, it performs the sweeps expressible as direct SQL/filesystem work: reaping finished background jobs (COMPLETED after 7 days, DEAD after 30, keyed off `completedAt`), closed terminal sessions older than 30 days plus their transcript files, and orphaned mount-index files (each with its stored document or blob content). The **stale-chat asset collapse** (superseded story-backgrounds and wardrobe avatars) needs the server's file-storage machinery and runs only on the server's daily tick — `status` reports a stale-chat count so you can see the backlog. Retention windows mirror `lib/background-jobs/maintenance/retention-constants.ts`.
 
 ## Logs
 
@@ -472,7 +500,7 @@ quilltap logs -f --grep "MEMORY_EXTRACTION"   # Follow, filtered by regex
 quilltap logs --stream combined,error         # Merge streams with [stream] prefixes
 ```
 
-Flags: `--stream combined|error|stdout|stderr|startup` (comma-separated for multiple), `--tail N` (default 100; `0` = full file), `--follow` / `-f`, `--grep <pattern>` (JS regex). Resolves the logs directory via the same `--instance` / `--data-dir` plumbing as the rest of the CLI.
+Flags: `--stream combined|error|stdout|stderr|startup` (comma-separated for multiple), `--tail N` (default 100; `0` = full file), `--follow` / `-f`, `--grep <pattern>` (JS regex; the whole file is searched, then `--tail` keeps the last N matches). An unknown flag exits 1. Resolves the logs directory via the same `--instance` / `--data-dir` plumbing as the rest of the CLI.
 
 ## Migrations
 
