@@ -87,7 +87,7 @@ Cheap, and every later row is safer for them. The integration suites join `/comm
 | Row | Phase | Needs | Flags | Closes | Done |
 |---|---|---|---|---|---|
 | S14.P1 | Integration suites in `/commit` and CI; unit and integration tests on pull requests | | n H | #526, #529 | 2026-12-07 |
-| S14.P2 | One version stamp for the app, the CLI and the README badge | | n R | #527 | |
+| S14.P2 | One version stamp for the app, the CLI and the README badge | | n R | #527 | 2026-12-07 |
 | S14.P3 | One file walker under the 42 grep-tests | | n | | |
 | S14.P4 | Type-check `__tests__/` and `scripts/` against a baseline that only shrinks | | n | #525 | |
 | S14.P5 | `--check` for the generated icon CSS and the plugin-manifest schema | | n | | |
@@ -413,12 +413,13 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 ## 9. Waiting on the owner
 
-- **S14.P1 docs-only CI check.** After the owner pushes `main` (with S14.P1), a docs-only pull request should show Test green with the suites skipped. The job can open and close it on the owner's word.
+- **Release rule 6 (S14.P2).** After the first release cut from here, check that `git show <tag>:packages/quilltap/package.json` carries the release version.
 
 ## 10. Log
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-07 — S14.P2 landed; release rule 6 now in play. The S14.P1 docs-only CI check passed on throwaway PR #532 (closed unmerged). Closing comments and Fix sites added to the eight issues the owner's push closed (#474, #475, #477, #502, #516, #526, #529, #530), at the owner's word.
 - 2026-12-07 — S14.P1 landed. CI proof on throwaway PR #531 (closed unmerged). `plugins/` added to the docs-only exclusion during the run.
 - 2026-12-07 — Stage 2 checkpoint answered, with three changes: S14.P1, docs-only pull requests skip the suites; S14.P2, `tag-release.sh` stays (`build:package` and `build-quilltap-package.ts` still go); S14.P4, the test type-check is its own command, not in `npm run lint`. Gates spec §5.1, §5.3, §5.7, §5.9, §6 and §8 rewritten; S10.P2 as written. Standing instruction: commit each stage 2 row on `main` when its checks pass. The job may push a throwaway branch and open and close S14.P1's proof pull request.
 - 2026-12-07 — S10.P1 landed. Stage 1 complete. Its commit also steadies two S13.P1 focus assertions that raced under load (test-only).

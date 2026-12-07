@@ -48,6 +48,8 @@ jobs:
       # its download URL from the git TAG — publish-npm force-writes the tag
       # into the package. Let those diverge and the release still goes green
       # (the asset upload uses a glob), but every `npx quilltap` first run 404s.
+      # The Docker image copies packages/quilltap from the tagged tree, so its
+      # version must be the tag too.
       - name: Validate tag
         run: |
           set -euo pipefail
@@ -58,15 +60,25 @@ jobs:
             exit 1
           fi
 
-          PKG_VERSION=$(node -p "require('./package.json').version")
-          if [[ "$TAG" != "$PKG_VERSION" ]]; then
-            echo "::error::Tag '$TAG' does not match package.json version '$PKG_VERSION'."
-            echo "::error::The standalone tarball is named from package.json but the CLI"
-            echo "::error::downloads it by tag, so this would publish a CLI that 404s."
-            echo "::error::Run scripts/update_version.sh and re-tag."
+          # The badge reads badge/version-<version, - written as -->-<colour>.svg.
+          BADGE=$(grep -o -m1 'badge/version-[^)?]*\.svg' README.md || true)
+          BADGE_VERSION=$(echo "$BADGE" | sed -E 's|^badge/version-||; s|-[a-z]+\.svg$||; s|--|-|g')
+
+          FAILED=0
+          check() {
+            local file="$1" version="$2"
+            if [[ "$TAG" != "$version" ]]; then
+              echo "::error::Tag '$TAG' does not match $file ('$version'). Run scripts/update_version.sh --set $TAG and re-tag."
+              FAILED=1
+            fi
+          }
+          check package.json "$(node -p "require('./package.json').version")"
+          check packages/quilltap/package.json "$(node -p "require('./packages/quilltap/package.json').version")"
+          check README.md "$BADGE_VERSION"
+          if [[ "$FAILED" != 0 ]]; then
             exit 1
           fi
-          echo "✅ Tag $TAG matches package.json"
+          echo "✅ Tag $TAG matches package.json, packages/quilltap/package.json and the README badge"
 
       - name: Build plugins
         run: npm run build:plugins

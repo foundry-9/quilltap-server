@@ -59,6 +59,7 @@ Every check that has to pass before work lands has one row here, saying what run
 | Unit suite | `npm run test:unit` / `npm run test:coverage` | `/commit`; CI pull request (plain), push (coverage); release tests, verify, deps | 33.4 s locally (plain) |
 | Integration suites | `npm run test:integration` | `/commit`; CI pull request and push; release tests, verify, deps | 1.8 s |
 | Build | `npm run build:plugins && npx next build --webpack` | CI Build | not measured |
+| Tag matches all three version fields: root `package.json`, `packages/quilltap/package.json`, the README badge | "Validate tag" step | `release.yml` `build-app`, on every pushed tag | seconds |
 
 CI (`.github/workflows/ci.yml`) runs on pushes to and pull requests into `main` and `bugfix`, and its CI Summary needs Lint, Build and Test all to succeed. A pull request whose changed files are all under `docs/` or are `.md` files outside `help/` and `plugins/` skips the unit and integration suites inside the Test job, which still reports success; pushes never skip. The integration suites are every `__tests__/integration/**/*.test.*` and every `*.integration.test.*` (`jest.integration.config.ts`); the unit config ignores the latter, so each suite runs under one config.
 

@@ -449,112 +449,11 @@ Walk this before every release. In Claude Code, `/release-checklist` walks it: a
 
 ## Git and Github release instructions
 
-### For dev changes moving to release
+Releases are cut with [`/tag-for-release`](../../.claude/commands/tag-for-release.md), in the owner's local checkout on `main` or `bugfix`, after the [checklist above](#checklist-before-release) has been walked (`/release-checklist`). It covers both the dev-to-release and the bugfix-to-release paths: the tree-copy onto `release`, the signed tag, the merge back into `main` and `bugfix`, the `rel/` anchor tag and the next dev and bugfix versions.
 
-**Do NOT just run this script; run the commands one at a time.**
+Version fields (root `package.json`, `packages/quilltap/package.json` and the README badge) are written only by `scripts/update_version.sh`: with no argument on every commit, and with `--set <version>` in the release steps. Never edit them by hand or with `sed`; a second writer is how the CLI's version drifted from the app's (#527). `.github/workflows/release.yml` refuses a tag whose three fields disagree with it.
 
-```bash
-# Don't just run this script; run the commands one at a time.
-git checkout release
-# This brings in all the changes without the history
-git merge --squash --strategy-option=theirs main
-# Remove the detritus after the release
-sed -i '' -E 's/("version": "[^"]*)-[^"]*"/\1"/' package.json
-# Update package-lock.json to be up-to-date
-npm install
-# Get new release version for tags
-NEWRELEASE=$(sed -n -E 's/.*"version": "([^"]*)".*/\1/p' package.json)
-# Change the badge to release version standards
-sed -i '' -E 's/(badge\/version-)[^)]+\.svg/\1'"$NEWRELEASE"'-green.svg/' README.md
-# Presumably we ran tests and bumped prerelease versions when we committed last time
-git add package.json package-lock.json README.md
-git commit --no-verify -m "release: $NEWRELEASE"
-# We'll tag it so we can handle the release
-git tag -s -m "$NEWRELEASE" $NEWRELEASE
-
-# Now we'll start the new dev branch
-NEWDEVVERSION=$(echo "$NEWRELEASE" | awk -F. '{print $1"."$2+1".0"}')
-git checkout main
-# Should just bring over the one updated commit for the release itself
-git merge --strategy-option=theirs release
-# Make this the new first dev version
-sed -i '' -E 's/("version": ")[^"]*"/\1'"$NEWDEVVERSION"'-dev.0"/' package.json
-# Update package-lock.json again
-npm install
-# Let's fix that badge in the README file too
-sed -i '' -E 's/(badge\/version-)[^-]*-[a-z]+/\1'"$NEWDEVVERSION"'--dev.0-yellow/' README.md
-# Again, we haven't changed anything substantial, so no pre-commits
-git add package.json package-lock.json README.md
-git commit --no-verify -m "dev: started $NEWDEVVERSION development"
-# We'll tag this one too
-git tag -s -m "$NEWDEVVERSION-dev" $NEWDEVVERSION-dev
-
-# Let's set up the bugfix version too
-git checkout bugfix
-# Merge everything that release has
-git merge --strategy-option=theirs release
-# make this the new first bugfix version
-sed -i '' -E 's/("version": ")[^"]*"/\1'"$NEWRELEASE"'-bugfix.0"/' package.json
-# Update package-lock.json again
-npm install
-# Let's fix that badge in the README file too
-sed -i '' -E 's/(badge\/version-)[^-]*-[a-z]+/\1'"$NEWRELEASE"'--bugfix.0-yellow/' README.md
-# Again, we haven't changed anything substantial, so no pre-commits
-git add package.json package-lock.json README.md
-git commit --no-verify -m "bugfix: started $NEWRELEASE bug branch"
-
-# Finally, the pushes to Github
-git push
-git checkout main
-git push
-git checkout release
-git push
-git push --tags
-
-# Time to push to Docker
-npm run build:docker
-
-# Now let's get back to work!
-git checkout main
-```
-
-### for bugfix changes moving to release
-
-```bash
-# Don't just run this script; run the commands one at a time.
-git checkout release
-# This brings in all the changes without the history
-git merge --squash --strategy-option=theirs bugfix
-# Remove the detritus after the release
-node -e "const p=require('./package.json');const v=p.version.split('-')[0].split('.');v[2]++;p.version=v.join('.');require('fs').writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')"
-# Update package-lock.json to be up-to-date
-npm install
-# Get new release version for tags
-NEWRELEASE=$(sed -n -E 's/.*"version": "([^"]*)".*/\1/p' package.json)
-# Change the badge to release version standards
-sed -i '' -E 's/(badge\/version-)[^)]+\.svg/\1'"$NEWRELEASE"'-green.svg/' README.md
-# Presumably we ran tests and bumped prerelease versions when we committed last time
-git add package.json package-lock.json README.md
-git commit --no-verify -m "release: $NEWRELEASE"
-# We'll tag it so we can handle the release
-git tag -s -m "$NEWRELEASE" $NEWRELEASE
-
-# Let's set up the bugfix version again
-git checkout bugfix
-# Merge everything that release has
-git merge --strategy-option=theirs release
-# make this the new first bugfix version
-sed -i '' -E 's/("version": ")[^"]*"/\1'"$NEWRELEASE"'-bugfix.0"/' package.json
-# Update package-lock.json again
-npm install
-# Let's fix that badge in the README file too
-sed -i '' -E 's/(badge\/version-)[^-]*-[a-z]+/\1'"$NEWRELEASE"'--bugfix.0-yellow/' README.md
-# Again, we haven't changed anything substantial, so no pre-commits
-git add package.json package-lock.json README.md
-git commit --no-verify -m "bugfix: started $NEWRELEASE bug branch"
-
-# Now let's pull this into dev
-```
+`scripts/tag-release.sh` tags the current commit with its version and pushes the tag; it is how a dev build is sent to the release workflow.
 
 ## Testing Your Changes
 

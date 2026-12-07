@@ -1,6 +1,6 @@
 # Refactor 4.17 — Gates and tooling
 
-**Status:** In progress (Phase 1 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every test suite and both type-checks into the gates that are supposed to run them, makes one script the only stamp for the three version fields, gives the grep-tests one file walker, and removes scripts and dependencies nothing uses. Fixes #525, #526, #527 and #529, and wires the check that [the first-party plugins spec](refactor-4-17-first-party-plugins.md) designs for #528.
+**Status:** In progress (Phases 1–2 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every test suite and both type-checks into the gates that are supposed to run them, makes one script the only stamp for the three version fields, gives the grep-tests one file walker, and removes scripts and dependencies nothing uses. Fixes #525, #526, #527 and #529, and wires the check that [the first-party plugins spec](refactor-4-17-first-party-plugins.md) designs for #528.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -371,3 +371,15 @@ Departures:
 - **`plugins/` is not docs-only either** (during the run, 2026-12-07). The default-system-prompts plugin reads `plugins/dist/qtap-plugin-default-system-prompts/prompts/*.md` at run time and a unit test checks them, the same reason the owner gave for excluding `help/`.
 - The Gates section lists only the rows that exist after this phase; the `typecheck:tests` row arrives with Phase 4.
 - `.claude/commands/release-checklist.md`'s `deps` paragraph and `verify.md`'s wording were brought in line with the new steps, beyond the rows §5.3 names.
+- The docs-only proof ran after the owner pushed `main`: throwaway pull request #532 (one new file under `docs/`) detected `docs_only=true`, skipped every suite, and Test passed in 13 s. Closed unmerged, branch deleted.
+
+### Phase 2 (S14.P2), 2026-12-07
+
+Landed as §5.4 describes, with the owner's decision to keep `scripts/tag-release.sh`. `update_version.sh --set <version>` writes the three fields through one `write_version` function that the no-argument form now shares; `tag-for-release.md` stamps with it and stages `packages/quilltap/package.json` in every version commit; `release.yml`'s "Validate tag" compares the tag with all three fields; `build-quilltap-package.ts` and `build:package` are gone (no workflow, script or live doc used them). `__tests__/unit/scripts/update-version.test.ts` covers the cases §5.4 lists and more. Release rule 6 (runbook §7) is now in play.
+
+Departures:
+
+- **The badge check decodes the badge** and compares versions exactly, rather than §5.4's substring test, which would pass a release tag `4.1.0` against a dev badge `4.1.0--dev.3`.
+- **`update_version.sh` refuses any argument other than `--set`.** It used to ignore arguments, so `update_version.sh 4.1.0` silently did a dev bump. `/commit` passes none.
+- `tag-for-release.md`: bugfix step 5's conflict list names `packages/quilltap/package.json`; the hand-escaping note for the badge went, since the script escapes.
+- **`DEVELOPMENT.md`'s "Git and Github release instructions"** (a site §5.4 missed) held a second, stale hand-run release procedure that wrote the version with `sed` and never touched `packages/quilltap/package.json`, the same drift as #527. Its body is replaced by a pointer to `/tag-for-release`, the stamp rule, and what `tag-release.sh` is for.

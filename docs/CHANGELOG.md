@@ -4,6 +4,15 @@
 
 ### 4.17-dev
 
+#### One version stamp for the app, the CLI and the README badge (#527)
+
+- **Release tags now carry the release version in the CLI package** (#527). The release procedure edited root `package.json` and the README badge by hand and never staged `packages/quilltap/package.json`, so tags `4.15.0` and `4.16.0` shipped a CLI (and a Docker image whose `quilltap --version` reads it) stamped with a dev version.
+- **`scripts/update_version.sh --set <version>`** writes exactly that version into root `package.json`, `packages/quilltap/package.json` and the README badge (green for `X.Y.Z`, yellow for `X.Y.Z-dev.N` and `X.Y.Z-bugfix.N`), skipping the branch and commit-count logic. Any other version, or any other argument, exits 1 having written nothing. The no-argument form is unchanged. Neither touches `package-lock.json`.
+- **`/tag-for-release` stamps versions only with `--set`** and stages `packages/quilltap/package.json` in every version commit.
+- **`release.yml`'s "Validate tag" checks all three fields**: root `package.json`, `packages/quilltap/package.json` and the version on the README badge must each equal the tag, or the release fails naming the file and the `--set` command to run.
+- Removed `scripts/build-quilltap-package.ts` and the `build:package` npm script, a second writer of the CLI version that nothing called.
+- Tests: `__tests__/unit/scripts/update-version.test.ts`. Docs: the Gates table in `docs/developer/rules/workflow.md`.
+
 #### Gates: the integration suites run; pull requests run the tests (#526, #529)
 
 - **The integration suites run in every gate** (#526). `npm run test:integration` (29 suites, 296 tests, migrations among them) was run by nothing: not CI, `/commit` or the release checklist. `/commit` step 7, the release checklist's `tests`, `verify` and `deps` steps, and CI's Test job now run it.
