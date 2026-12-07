@@ -4,6 +4,14 @@
 
 ### 4.17-dev
 
+#### Characters: the Conversations tab reads only its page; a chat attachment can be deleted when its first link is a message (#523, #524)
+
+- **`GET /api/v1/characters/[id]?action=chats` reads the transcripts of the page's chats only** (fixes #523). It read every message of every chat the character was in before it sorted and sliced the page. Now it sorts the chat rows by stored activity, filters, slices, and reads messages for the page's rows (at most `limit`, capped at 200) to build `_count.messages` and the last three lines, as before. Page order and contents are unchanged without a search.
+- **The tab's search no longer loads transcripts.** Titles match from the chat rows (full case folding, as before); message text matches through `findChatIdsWithMessageText(term, { chatIds })`, a new optional scope on the existing query in `chats-search.ops.ts`. That query matches `type = 'message'` rows spoken as USER or ASSISTANT (staff announcements included, through `content` or `opaqueContent`) and folds ASCII case only. Before, any message row matched, system notes and tool results included, and all letter case was folded.
+- **`DELETE /api/v1/chat-files/[id]` and `POST …?action=tag` find the file's chat by trying each `linkedTo` entry** (fixes #524). They took the first 36-character entry as the chat id; `linkedTo` can hold message ids, so a file whose first link was a message or a deleted chat answered 401 and could not be deleted. A file with no entry that resolves to a chat now answers 404 (`Chat not found`); the 400 "not associated with a chat" and both 401s are gone.
+- Tests: new `__tests__/unit/api/characters-chats-action.test.ts` and `chat-files-chat-resolution.test.ts` (all 8 failed on the previous commit); new `chats-search-chat-ids.test.ts` runs the scoped query on real SQLite.
+- Docs: `help/character-editing.md` (what the Conversations search matches), `API.md`.
+
 #### Tests: a flaky log-transport test
 
 - `file-transport-rotation.test.ts` ("gives every copy of the module the same transport") returned before the transport finished creating its directory, so the test's cleanup could fail with `ENOTEMPTY`. It now waits for the transport to start.

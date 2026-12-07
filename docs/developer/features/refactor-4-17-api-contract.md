@@ -1,6 +1,6 @@
 # Refactor 4.17 — The API's contract as data
 
-**Status:** Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Every route's verbs and `?action=` names become one registry that the dispatcher, the type checker, a grep-test, the generated reference in `API.md` and a new `GET /api/v1/system/api-schema` all read; an unknown action answers 400 on every verb. Adds a status endpoint that proves which instance a server holds, settles the error body and the one client helper that reads it, and gives shared response types to the endpoints that cross a process boundary. Fixes #521, #522 and #523, and tests #524.
+**Status:** In progress (Phase 1 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Every route's verbs and `?action=` names become one registry that the dispatcher, the type checker, a grep-test, the generated reference in `API.md` and a new `GET /api/v1/system/api-schema` all read; an unknown action answers 400 on every verb. Adds a status endpoint that proves which instance a server holds, settles the error body and the one client helper that reads it, and gives shared response types to the endpoints that cross a process boundary. Fixes #521, #522 and #523, and tests #524.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -260,7 +260,7 @@ Each shared type is exported from `lib/api/contract/responses/<resource>.ts` and
 
 ### 5.10 #523 and #524
 
-#523, in `app/api/v1/characters/[id]/handlers/get.ts`, the `chats` action: filter and sort the chat rows on metadata (`byChatActivityDesc`), slice the page, and only then call `getMessages` for the page's chats (at most `limit`, capped at 200). With a `search` term: title matches come from the rows; message matches come from one query, `findChatIdsWithMessageText(likeText, { chatIds })`, a new optional scope on the existing method in `chats-search.ops.ts`, so no messages are loaded to search. That query matches user and character lines and folds ASCII case only, where today's loop matched any message row and folded all case; §8 records the change. `messageCount` and `recentMessages` keep their current computation for the page's rows.
+#523, in `app/api/v1/characters/[id]/handlers/get.ts`, the `chats` action: filter and sort the chat rows on metadata (`byChatActivityDesc`), slice the page, and only then call `getMessages` for the page's chats (at most `limit`, capped at 200). With a `search` term: title matches come from the rows; message matches come from one query, `findChatIdsWithMessageText(likeText, { chatIds })`, a new optional scope on the existing method in `chats-search.ops.ts`, so no messages are loaded to search. That query matches the chat's user and assistant lines (staff announcements are assistant rows, so they match too; system notes and tool results do not) and folds ASCII case only, where today's loop matched any message row and folded all case; §8 records the change. `messageCount` and `recentMessages` keep their current computation for the page's rows.
 
 #524, in `app/api/v1/chat-files/[id]/route.ts`, DELETE and the tag action: try each `linkedTo` entry with `repos.chats.findById` and use the first that resolves; when none does, answer `notFound('Chat')`. The two `unauthorized()` calls go.
 
@@ -316,8 +316,18 @@ No phase changes `packages/`, a plugin or the schema: no publish, plugin rebuild
 - The old per-endpoint request and response listings are deleted once the region lands, keeping only prose the tables cannot carry: two descriptions of one endpoint drift. Overrule before Phase 6.
 - An error body's `message`, when present, wins over `error` in the client: every body that sends both uses `error` as a category. Overrule before Phase 7.
 - Which responses get shared types is decided by a rule (CLI-called, or three or more client sites), not by a list: the list changes as the client does. Overrule before Phase 8.
-- The Conversations-tab search matches user and character lines with ASCII case folding, the rule of the existing message-text query, instead of loading every message to keep today's looser match. Overrule before Phase 1.
+- The Conversations-tab search matches user and assistant lines (staff announcements included; corrected during the run, 2026-12-07) with ASCII case folding, the rule of the existing message-text query, instead of loading every message to keep today's looser match. Overrule before Phase 1.
 
 ## 9. Outcome
 
-_Not started._
+### Phase 1 (S9.P1), 2026-12-07
+
+Landed as §5.10 describes. The `chats` action sorts and slices on the chat rows and reads transcripts only for the page; a search takes title matches from the rows and message matches from `findChatIdsWithMessageText(term, { chatIds })`, scoped to the character's chats (`sqlInList`, so a long list stays under SQLite's variable cap). The chat-files DELETE and `?action=tag` find the chat among `linkedTo` entries and answer 404 when none is a chat, not 401. #523: with 48 of the user's chats and `limit=10`, `HEAD` read 48 transcripts; now the page's only, with page, order, totals and recent lines unchanged (checked against a copy of the old algorithm). #524 (traced) reproduced: all four cases answered 401 on `HEAD`, so it is not struck. Live on V4test: a character's chats page read one transcript; a word from a message found its chat in exact, upper and lower case; a title word matched.
+
+Departures and findings:
+
+- **The search matches staff lines too.** §5.10 and §8 said "user and character lines"; the existing query takes USER and ASSISTANT rows, and staff announcements are ASSISTANT rows with a `systemSender`. The query was kept as §8 settles; the spec's wording, the help page, `API.md` and the CHANGELOG now say what it does.
+- **The query is a `LIKE` scan through `qt_text`, not an index.** Scoped to the character's chats it reads far less than loading and parsing every transcript, but it still decompresses each user and assistant row in them.
+- The raw term goes to the query (lowercasing first would stop an accented capital matching itself); only the title match lowercases.
+- A file with an empty `linkedTo` now answers 404, not 400 ("File is not associated with a chat"), per §5.10.
+- Found, not fixed: `handleTag` in `chat-files/[id]/route.ts` has no try/catch, and `updatedFileEntry` is assigned and never used.

@@ -43,7 +43,7 @@ import { ChatImpersonationOps } from './chats-impersonation.ops';
 import { ChatTokenTrackingOps, CHAT_USAGE_AGGREGATE_FIELDS } from './chats-tokens.ops';
 import type { UsageTally } from '@/lib/llm/profile-usage';
 import { ChatMessagesOps, ChatMessageRowSchema } from './chats-messages.ops';
-import { ChatSearchReplaceOps, type GlobalMessageSearchHit, type MessageReplaceOptions } from './chats-search.ops';
+import { ChatSearchReplaceOps, type GlobalMessageSearchHit, type MessageReplaceOptions, type FindChatIdsWithMessageTextOptions } from './chats-search.ops';
 import type { MessageReplaceCounts } from '@/lib/search-replace/message-plan';
 
 /**
@@ -822,9 +822,12 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     return this.searchOps.countMessagesWithText(chatId, searchText, options);
   }
 
-  /** The chats holding `likeText` in a message (a case-folding scan); see `ChatSearchReplaceOps`. */
-  async findChatIdsWithMessageText(likeText: string): Promise<string[]> {
-    return this.searchOps.findChatIdsWithMessageText(likeText);
+  /** The chats holding `likeText` in a message (a case-folding scan), optionally among `chatIds`; see `ChatSearchReplaceOps`. */
+  async findChatIdsWithMessageText(
+    likeText: string,
+    options?: FindChatIdsWithMessageTextOptions
+  ): Promise<string[]> {
+    return this.searchOps.findChatIdsWithMessageText(likeText, options);
   }
 
   async replaceInMessages(

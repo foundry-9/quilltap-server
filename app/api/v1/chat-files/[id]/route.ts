@@ -12,13 +12,34 @@ import { createContextParamsHandler, type RequestContext } from '@/lib/api/middl
 import { withActionDispatch } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
 import { z } from 'zod';
-import { notFound, badRequest, serverError, unauthorized, validationError, successResponse } from '@/lib/api/responses';
+import { notFound, badRequest, serverError, validationError, successResponse } from '@/lib/api/responses';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 
 const tagSchema = z.object({
   tagType: z.literal('CHARACTER'),
   tagId: z.string(),
 });
+
+/**
+ * The chat a file belongs to: the first `linkedTo` entry that resolves to a
+ * chat. `linkedTo` holds message ids as well as chat ids, in no promised
+ * order, so no entry can be taken for the chat by its shape (#524).
+ */
+async function findLinkedChat(
+  repos: RequestContext['repos'],
+  linkedTo: readonly string[],
+  fileId: string
+) {
+  for (const linkId of linkedTo) {
+    const chat = await repos.chats.findById(linkId);
+    if (chat) {
+      logger.debug('[chat-files v1] Resolved the file\'s chat', { fileId, chatId: chat.id, links: linkedTo.length });
+      return chat;
+    }
+  }
+  logger.debug('[chat-files v1] No linkedTo entry is a chat', { fileId, links: linkedTo.length });
+  return null;
+}
 
 /**
  * Handle POST ?action=tag
@@ -30,7 +51,7 @@ async function handleTag(
   params: { id: string }
 ): Promise<NextResponse> {
   const { id } = params;
-  const { user, repos } = ctx;
+  const { repos } = ctx;
 
   const body = await request.json();
   const parseResult = tagSchema.safeParse(body);
@@ -48,16 +69,10 @@ async function handleTag(
     return notFound('File');
   }
 
-  // Verify the file is linked to a chat
-  const chatId = fileEntry.linkedTo.find((linkId: string) => linkId.startsWith('chat-') || linkId.length === 36);
-  if (!chatId) {
-    return badRequest('File is not associated with a chat');
-  }
-
-  // Verify chat belongs to user
-  const chat = await repos.chats.findById(chatId);
+  // The file must belong to a chat that still exists
+  const chat = await findLinkedChat(repos, fileEntry.linkedTo, id);
   if (!chat) {
-    return unauthorized();
+    return notFound('Chat');
   }
 
   // Verify the tagged entity exists and belongs to user
@@ -113,7 +128,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
 export const DELETE = createContextParamsHandler<{ id: string }>(
   withActionDispatch<{ id: string }>({}, async (request: NextRequest, ctx, params) => {
     const { id } = params;
-    const { user, repos } = ctx;
+    const { repos } = ctx;
 
     try {
       // Get the file from repository
@@ -123,16 +138,10 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
         return notFound('File');
       }
 
-      // Verify the file is linked to a chat
-      const chatId = fileEntry.linkedTo.find((linkId: string) => linkId.startsWith('chat-') || linkId.length === 36);
-      if (!chatId) {
-        return badRequest('File is not associated with a chat');
-      }
-
-      // Verify chat belongs to user
-      const chat = await repos.chats.findById(chatId);
+      // The file must belong to a chat that still exists
+      const chat = await findLinkedChat(repos, fileEntry.linkedTo, id);
       if (!chat) {
-        return unauthorized();
+        return notFound('Chat');
       }
 
       // Delete from storage if file has storageKey

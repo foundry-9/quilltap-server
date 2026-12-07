@@ -351,6 +351,8 @@ The default system prompt and default scenario are not set here. Use the stars o
 
 Conversations and Memories start collapsed, with counts beside the headings. Click a heading to open it. Lists are paged (10 conversations or 30 memories at a time) with **← Previous** and **Next →**. A search or filter takes you back to page one.
 
+The **Search conversations** box on **Conversations** finds chats whose title contains your words, or whose messages do. It searches what you and the characters said, including messages Quilltap's system staff posted in the chat; it does not search tool results or system notes. Upper and lower case count as the same for the plain letters A to Z only, so an accented letter such as "É" matches only "É", not "é".
+
 ## Bulk edits
 
 Both tools rewrite existing text and show a preview first.

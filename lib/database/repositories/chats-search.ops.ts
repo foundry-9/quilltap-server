@@ -123,6 +123,12 @@ function buildLikeSearchSql(chatIdList: string): string {
   `);
 }
 
+/** Narrows {@link ChatSearchReplaceOps.findChatIdsWithMessageText}. */
+export interface FindChatIdsWithMessageTextOptions {
+  /** Scan only these chats. Omitted: every chat. */
+  chatIds?: readonly string[];
+}
+
 /** How a replace over a chat's messages matches, and which classes of row it rewrites. */
 export interface MessageReplaceOptions {
   /** Defaults to an exact, case-sensitive substring match. */
@@ -178,22 +184,39 @@ export class ChatSearchReplaceOps {
    * folds ASCII letter case only, so hand it a matcher's `prefilterText`,
    * never a raw search term.
    *
+   * `options.chatIds` narrows the scan to those chats (a character's
+   * Conversations tab searches only its own); an empty list answers `[]`
+   * without a query. Omitted, every chat in the instance is scanned.
+   *
    * Rethrows: a failed scan must not look like "no chat holds the term",
    * which would end a replace having silently skipped every message.
    */
-  async findChatIdsWithMessageText(likeText: string): Promise<string[]> {
+  async findChatIdsWithMessageText(
+    likeText: string,
+    options: FindChatIdsWithMessageTextOptions = {}
+  ): Promise<string[]> {
     return safeQuery(async () => {
+      const { chatIds } = options;
+      if (chatIds && chatIds.length === 0) {
+        logger.debug('No chats to scan for message text');
+        return [];
+      }
       const pattern = `%${escapeLikeLiteral(likeText)}%`;
+      const scope = chatIds ? sqlInList(chatIds) : null;
       const rows = await rawQuery<Array<{ chatId: string }>>(
         `SELECT DISTINCT mm."chatId" AS chatId
            FROM "chat_messages" mm
           WHERE mm."type" = 'message'
-            AND mm."role" IN ('USER','ASSISTANT')
+            AND mm."role" IN ('USER','ASSISTANT')${scope ? `
+            AND mm."chatId" IN ${scope.sql}` : ''}
             AND (qt_text(mm."content") LIKE ? ESCAPE '\\'
                  OR qt_text(mm."opaqueContent") LIKE ? ESCAPE '\\')`,
-        [pattern, pattern]
+        [...(scope ? scope.params : []), pattern, pattern]
       );
-      logger.debug('Found chats holding message text', { chats: rows.length });
+      logger.debug('Found chats holding message text', {
+        chats: rows.length,
+        scopedTo: chatIds ? chatIds.length : 'all',
+      });
       return rows.map(row => row.chatId);
     }, 'Failed to find chats holding message text');
   }

@@ -167,36 +167,53 @@ function hydratedGetHandlers(
     chats: async () => {
       try {
         const { searchParams } = req.nextUrl;
-        const search = searchParams.get('search')?.toLowerCase() || '';
+        const search = searchParams.get('search') || '';
         const { limit, offset } = readPagination(req, { defaultLimit: 10, maxLimit: 200 });
 
         const allChats = await repos.chats.findByCharacterId(id);
         const userChats = allChats.filter((chat) => chat.userId === user.id);
 
         // Activity is the stored `lastMessageAt` — when a character last posted
-        // — not "the newest row of any kind". This used to re-derive it from
-        // `msg.type === 'message'`, which counted every Staff announcement and
-        // floated dead conversations to the top. See `lib/chat/chat-activity.ts`.
-        const chatsWithMessages = await Promise.all(
-          userChats.map(async (chat) => {
-            const allMessages = await repos.chats.getMessages(chat.id);
-            return { chat, messages: allMessages, lastMessageAt: chatActivityAt(chat) };
-          })
-        );
+        // — not "the newest row of any kind". See `lib/chat/chat-activity.ts`.
+        // The page is cut from the rows alone; only its own chats have their
+        // transcripts read (#523).
+        const sortedChats = [...userChats].sort(byChatActivityDesc);
 
-        chatsWithMessages.sort((a, b) => byChatActivityDesc(a.chat, b.chat));
-
-        let filteredChats = chatsWithMessages;
+        let filteredChats = sortedChats;
         if (search) {
-          filteredChats = chatsWithMessages.filter(({ chat, messages }) => {
-            if (chat.title?.toLowerCase().includes(search)) {
-              return true;
-            }
-            return messages.some(msg => msg.type === 'message' && msg.content.toLowerCase().includes(search));
+          // Titles match from the rows; message text through one scoped query
+          // that matches user and character lines and folds ASCII case only.
+          const lowered = search.toLowerCase();
+          const withText = new Set(
+            await repos.chats.findChatIdsWithMessageText(search, {
+              chatIds: sortedChats.map((chat) => chat.id),
+            })
+          );
+          filteredChats = sortedChats.filter(
+            (chat) => chat.title?.toLowerCase().includes(lowered) || withText.has(chat.id)
+          );
+          logger.debug('[Characters v1] Searched character chats', {
+            characterId: id,
+            chats: sortedChats.length,
+            messageMatches: withText.size,
+            matches: filteredChats.length,
           });
         }
 
-        const paginatedChats = filteredChats.slice(offset, offset + limit);
+        const paginatedChats = await Promise.all(
+          filteredChats.slice(offset, offset + limit).map(async (chat) => ({
+            chat,
+            messages: await repos.chats.getMessages(chat.id),
+            lastMessageAt: chatActivityAt(chat),
+          }))
+        );
+        logger.debug('[Characters v1] Character chats page', {
+          characterId: id,
+          total: filteredChats.length,
+          offset,
+          limit,
+          transcriptsRead: paginatedChats.length,
+        });
 
         const projectIds = new Set<string>();
         for (const { chat } of paginatedChats) {

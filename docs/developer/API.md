@@ -1826,8 +1826,10 @@ Counts for the character page's header stats line and its Vault card, plus the c
 The character's conversations for the **History** tab, newest activity first (`chatActivityAt`, the stored `lastMessageAt`).
 
 **Query parameters**:
-- `search` (optional) - Case-insensitive match against the title or any message's content
+- `search` (optional) - Matches the chat title (case-insensitive) or the text of a USER or ASSISTANT `message` row (`content` or `opaqueContent`; staff announcements included, system notes and tool results not), with ASCII case folding only, through one `findChatIdsWithMessageText(term, { chatIds })` query scoped to the character's chats
 - `limit` / `offset` (optional) - Paging (`readPagination`; default 10, max 200)
+
+The page is cut from the chat rows (sorted on `chatActivityAt`); only the page's chats have their messages read, for `messages` and `_count.messages`.
 
 **Response**: `200 OK` — `{ chats, total }`, where `total` counts the filtered set before paging. Each chat: `id`, `title`, `createdAt`, `updatedAt`, `lastMessageAt`, `character` (`{ id, name }`), `project` (`{ id, name }` or `null`), `storyBackground` (`{ id, filepath }` or `null`), `messages` (the three newest `message` rows: `id`, `role`, `content`, `createdAt`), `summaryExcerpt` (one plain line from `contextSummary` via `summaryExcerpt()`, or `null` before the first summary — the card's preview, falling back to the newest message), `tags`, `conciergeState`, `conciergeSetBy`, `conciergeReason`, `dangerCategories`, `_count` (`{ messages, memories }`) and `scriptoriumStatus`.
 
@@ -4761,6 +4763,8 @@ Operations on individual chat file entries.
 
 Tag a chat file with a character association.
 
+The file's chat is the first `linkedTo` entry that resolves to a chat (`linkedTo` also holds message ids). `404` when the file is missing, when no entry resolves to a chat, or when the character is missing.
+
 **Request Body**:
 
 ```json
@@ -4785,6 +4789,8 @@ Tag a chat file with a character association.
 #### `DELETE /api/v1/chat-files/[id]`
 
 Delete a chat file and its physical storage.
+
+The file's chat is found as for `?action=tag`. `404` when the file is missing or no `linkedTo` entry resolves to a chat; nothing is deleted then.
 
 **Response**: `200 OK`
 
