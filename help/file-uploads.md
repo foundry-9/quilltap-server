@@ -8,7 +8,7 @@ url: /files
 
 You can add files to Quilltap in several places. Which one you use decides where the file ends up and who can use it. This page lists each way in, what Quilltap does with a file on arrival, and what to check if an upload does not work.
 
-## Upload to the General Shelves
+## Upload to Quilltap Uploads
 
 The [Files](files.md) page holds everything that belongs to no project.
 
@@ -37,7 +37,7 @@ In the Salon (the chat screen), the composer has a column of buttons. Two of the
 A file you attach is also stored as a normal file:
 
 - In a chat that belongs to a project, it is saved in that project's store.
-- In a chat with no project, it is saved on the general shelves, in the `chat/` folder.
+- In a chat with no project, it is saved in Quilltap Uploads, in the `chat/` folder.
 
 You can find, move or delete it afterward from the file browser.
 
@@ -88,7 +88,7 @@ It is in the folder you were looking at when you clicked **Upload here**. **Sear
 
 ### A character cannot see the file
 
-A file on the general shelves is shown to characters only by attaching it to the chat. A file that characters in a project should reach on their own belongs in that project's store. Move it there from its **⋮** menu. See [Using Files with AI](files-with-ai.md).
+A file in Quilltap Uploads is shown to characters only by attaching it to the chat. A file that characters in a project should reach on their own belongs in that project's store. Move it there from its **⋮** menu. See [Using Files with AI](files-with-ai.md).
 
 ### A very large file is slow to become searchable
 
@@ -106,7 +106,7 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
-- [Files](files.md) — the general shelves
+- [Files](files.md) — Quilltap Uploads
 - [Organizing Files](file-organization.md) — folders, moves and copies
 - [Searching and Previewing Files](file-search-preview.md) — finding a file and viewing it
 - [Using Files with AI](files-with-ai.md) — what characters can do with files

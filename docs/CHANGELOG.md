@@ -4,6 +4,11 @@
 
 ### 4.17-dev
 
+#### "General shelves" retired for Quilltap Uploads (#520)
+
+- The Files page, its help pages and the developer rules call the store Quilltap Uploads instead of "the general shelves", which was easily confused with Quilltap General. The Library table in `help/navigation.md` now says Files shows files that belong to no project. Comment and wording changes only. Fixes #520.
+- Test: `character-optimizer-parallel.test.ts` spaces the mocked pass replies 25 ms apart instead of 5 ms, so a loaded runner can no longer reorder them.
+
 #### Title order at four more places ignores a leading "The" (#515)
 
 - The outfit pull-down, the garment groups of the wardrobe reference picker, the subprompt list (and so the order of the prompt's Additional Instructions section) and the custom-tools roster now sort with `compareTitles`, like the Wardrobe browser: case-insensitive, a leading "The" ignored. Fixes #515.

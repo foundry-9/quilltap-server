@@ -114,7 +114,7 @@ Every other filed bug whose fix needs nothing built first, Medium severity befor
 | S5.P1 | The embedding provider list opens to plugins | | B | #511 | 2026-12-07 |
 | S5.P2 | Imports never arrive as the default; double defaults repaired | | B M | #512 | 2026-12-07 |
 | S11.P1 | Title order at the four listed sites | | B | #515 | 2026-12-07 |
-| S7.P1 | Names for the instance stores; the Files row in the help | | B | #520 | |
+| S7.P1 | Names for the instance stores; the Files row in the help | | B | #520 | 2026-12-07 |
 | S6.P1 | The Log gets its own retention setting; three help corrections | | B | | |
 
 ### Stage 4: shared helpers
@@ -421,6 +421,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-07 — S7.P1 landed. Left for a later wording phase: the attach-from-library picker's source label still says **General** for Quilltap Uploads.
 - 2026-12-07 — S11.P1 landed.
 - 2026-12-07 — S5.P2 landed. Decision 5 kept, mechanism corrected during the run: for connection profiles the planner (unique name index vs `userId` index, stats, row width) decides which default `findDefault` returns, so the migration runs `findDefault`'s own query instead of keeping the lowest rowid. V4test pass: two doubled defaults seeded, the migration cleared 2 and kept the rows `findDefault` returned before.
 - 2026-12-07 — S5.P1 landed. Enum names kept (definitions opened); PUT checks the provider only when the body names one, so a profile whose plugin was removed stays editable.

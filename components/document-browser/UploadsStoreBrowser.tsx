@@ -38,14 +38,14 @@ export function UploadsStoreBrowser(props: UploadsStoreBrowserProps) {
   const { storeId, isLoading, isError } = useUploadsStoreId()
 
   if (isLoading) {
-    return <p className="qt-text-small qt-text-muted p-4">Fetching the general shelves…</p>
+    return <p className="qt-text-small qt-text-muted p-4">Fetching Quilltap Uploads…</p>
   }
   if (isError || !storeId) {
     return (
       <p className="qt-text-small qt-text-muted p-4">
         {isError
-          ? 'The general shelves could not be reached just now.'
-          : 'The general shelves have not been built yet. A restart of Quilltap ought to raise them.'}
+          ? 'Quilltap Uploads could not be reached just now.'
+          : 'Quilltap Uploads has not been built yet. A restart of Quilltap ought to raise it.'}
       </p>
     )
   }

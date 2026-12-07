@@ -57,7 +57,7 @@ To send the file to another app instead, choose **Share…** in the same two pla
 
 ## Descriptions
 
-Images, PDFs, Word documents and other binary files in a database-backed store (including the general shelves) have a **description**. This is the text that search uses to find the file. For a picture, the description is written by a vision-capable model when you attach the picture to a chat, and is also what a model that cannot see images receives in place of the picture. See [Uploading Files](file-uploads.md). A picture uploaded straight to a store has no description until you write one.
+Images, PDFs, Word documents and other binary files in a database-backed store (including Quilltap Uploads) have a **description**. This is the text that search uses to find the file. For a picture, the description is written by a vision-capable model when you attach the picture to a chat, and is also what a model that cannot see images receives in place of the picture. See [Uploading Files](file-uploads.md). A picture uploaded straight to a store has no description until you write one.
 
 To read or change a description, open the file's **⋮** menu and choose **Edit description…**. A window titled **Describe** and the file's name opens, with a box labeled **Description or transcript (searchable)**. Edit the text and click **Save** (it stays greyed out until you change something). Because search finds the file by its description, a correction improves every later search.
 
@@ -95,7 +95,7 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
-- [Files](files.md) — the general shelves
+- [Files](files.md) — Quilltap Uploads
 - [Organizing Files](file-organization.md) — folders, moves and copies
 - [Uploading Files](file-uploads.md) — every way a file gets in
 - [Search](search.md) — finding documents by what they say

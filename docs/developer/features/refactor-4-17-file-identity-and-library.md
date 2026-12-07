@@ -1,6 +1,6 @@
 # Refactor 4.17 — One identity for a stored file; one Library browser
 
-**Status:** Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Makes the document-store link the only identity a stored file has, in two steps that each ship on their own (every reference rewritten to a link id; then the `files` table's leftover metadata moved beside the link and the table retired), drops the write-only `folders` table, puts the six places a user meets stored files on one Library browser, and settles what "general" means among the three instance stores. Fixes #520.
+**Status:** In progress (Phase 1 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Makes the document-store link the only identity a stored file has, in two steps that each ship on their own (every reference rewritten to a link id; then the `files` table's leftover metadata moved beside the link and the table retired), drops the write-only `folders` table, puts the six places a user meets stored files on one Library browser, and settles what "general" means among the three instance stores. Fixes #520.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -348,4 +348,6 @@ Step A is Phases 3–5; its window, in which readers accept a `files.id` in a st
 
 ## 9. Outcome
 
-_Not started._
+### Phase 1 (S7.P1), 2026-12-07
+
+Copy only. "The general shelves" is now "Quilltap Uploads" on the Files page, in the attachment picker comment, in the Files help pages and in `document-stores.md`; `help/navigation.md` says Files holds files that belong to no project, in the Quilltap Uploads store. The three server comments and `PROMPT_ARCHITECTURE.md` say "Quilltap General". Fixes #520.

@@ -167,7 +167,7 @@ function isProsperoContextBriefing(message: ChatEvent): boolean {
  * `projectContextReinjectInterval` conversational messages (staff rows not
  * counted) have passed since the last briefing, a fresh one — the project's
  * description, instructions and linked stores beside the always-on Quilltap
- * General shelf, in one public message — keeps them in the character's mind,
+ * Quilltap General, in one public message — keeps them in the character's mind,
  * along with a targeted whisper of the character's own group stores (gated by
  * membership, so never public). Both brief the character about to take the
  * floor, so a held post or a bid waits for a real turn. Whatever is posted is

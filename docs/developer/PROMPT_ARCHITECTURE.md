@@ -135,7 +135,7 @@ Everything the old architecture concatenated into the system prompt now has a sp
 | Silent-mode rule | **The Host** | `postHostSilentModeAnnouncement` |
 | Timestamp | **The Host** | `timestamp`, on the `autoPrepend` cadence |
 | Off-scene character cards | **The Host** | First time a non-participant workspace character is name-dropped in real dialogue; idempotent via `hostEvent.introducedCharacterIds` |
-| Project context, general shelf | **Prospero** | Chat start, then every `projectContextReinjectInterval` messages. Carries description + store roster only — `project.instructions` moved into the standing-instructions block of system block 1 (§4) and is deliberately absent from the whisper |
+| Project context, Quilltap General | **Prospero** | Chat start, then every `projectContextReinjectInterval` messages. Carries description + store roster only — `project.instructions` moved into the standing-instructions block of system block 1 (§4) and is deliberately absent from the whisper |
 | Group stores / personal vault | **Prospero** | Targeted whisper to the responding character, same cadence |
 | Current outfit, wardrobe, outfit changes | **Aurora** | Opening-outfit whisper; outfit-change whispers from the wardrobe job |
 | Conversation summary | **The Librarian** | Rolling-summary fold |

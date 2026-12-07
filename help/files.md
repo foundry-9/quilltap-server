@@ -56,14 +56,14 @@ Deleting is permanent. There is no trash. Deleting a folder deletes every file i
 
 ## Moving a File to a Project
 
-To give a project a file from the general shelves:
+To give a project a file from Quilltap Uploads:
 
 1. Open the file's **⋮** menu.
 2. Choose **Move to…**, or **Copy to…** if you want to keep a copy here too.
 3. In the dialog, choose the project's store, then a folder inside it.
 4. Confirm.
 
-Characters in a project's chats can reach files in that project's store without being handed them. They do not automatically reach files on the general shelves. See [Using Files with AI](files-with-ai.md).
+Characters in a project's chats can reach files in that project's store without being handed them. They do not automatically reach files in Quilltap Uploads. See [Using Files with AI](files-with-ai.md).
 
 ## Showing a General File to Characters in a Chat
 
@@ -96,7 +96,7 @@ It is in the folder you were looking at when you clicked **Upload here**. Use **
 
 Quilltap converts bitmap images (PNG, JPEG, GIF, HEIC, TIFF and AVIF) to WebP when it stores them. This saves space. The conversion is lossy (quality 85), so the stored picture is not byte-for-byte the original, though it looks the same at normal sizes. The file name ends in `.webp`. SVG and BMP files are kept as they are, and a WebP that is already compressed is left alone.
 
-### The page says the general shelves have not been built
+### The page says Quilltap Uploads has not been built
 
 Quilltap creates the store the first time it starts. Restart Quilltap. If the message stays, check the logs.
 

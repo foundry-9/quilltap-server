@@ -24,7 +24,7 @@ What the model receives depends on the file and on the model:
 - **Text files** (plain text, JSON, XML and similar) are put into the message as text for a model that cannot take them as files.
 - In a chat with several characters, the attachment is shown to each character, not only the first one to reply.
 
-An attachment can be up to 10 MB. In a project chat the file is saved into the project's store. In a chat with no project it is saved on the general shelves, in the `chat/` folder. Either way it is an ordinary stored file, so you can find, move or delete it from the file browser afterward. See [Uploading Files](file-uploads.md).
+An attachment can be up to 10 MB. In a project chat the file is saved into the project's store. In a chat with no project it is saved in Quilltap Uploads, in the `chat/` folder. Either way it is an ordinary stored file, so you can find, move or delete it from the file browser afterward. See [Uploading Files](file-uploads.md).
 
 ## Where Characters Can Look
 
@@ -40,7 +40,7 @@ When the document tools are available, a character can reach these places.
 
 **Other characters' vaults (read-only, optional).** In a chat with several characters, turn on the **Shared Vaults** toggle in the chat sidebar. Characters can then read each other's vaults, but never write to them. Characters that do not have System Transparency turned on cannot see other characters' vaults at all. See [Shared Character Vaults](shared-character-vaults.md) and [System Transparency](character-system-transparency.md).
 
-**The general shelves.** Files on the Files page belong to no project, so they are not part of a project's store. To give characters a file from there, attach it from the library (**Attach file from library**, then **General**), or move it into the project's store from its **⋮** menu. See [Files](files.md).
+**Quilltap Uploads.** Files on the Files page belong to no project, so they are not part of a project's store. To give characters a file from there, attach it from the library (**Attach file from library**, then **General**), or move it into the project's store from its **⋮** menu. See [Files](files.md).
 
 ## What Characters Can Do
 
@@ -78,7 +78,7 @@ Check these in order:
 
 1. Is the chat in a project? Document tools are not offered in a chat with no project.
 2. Does the project have a linked document store? Check the project's page.
-3. Is the file actually in that store? It may be on the general shelves instead. Attach it from the library or move it into the project.
+3. Is the file actually in that store? It may be in Quilltap Uploads instead. Attach it from the library or move it into the project.
 4. Are the document tools turned on for this chat? In the Salon, open the right-hand sidebar, open the **Chat** section and click **Tools…**. Check the **Document Editing** group. See [Configuring Chat Tools](tools-settings.md).
 5. For another character's vault, is **Shared Vaults** on, and does the asking character have System Transparency?
 6. For a character's own vault, does the character have a vault? Open the character in Aurora. The **Vault** card in the **Details** section shows it, or says there is none.
@@ -111,7 +111,7 @@ Characters with help tools enabled can navigate directly to this page:
 
 - [Document Editing Tools](document-editing-tools.md) — every tool and its settings
 - [The Scriptorium](mount-points.md) — document stores and how to link them
-- [Files](files.md) — the general shelves
+- [Files](files.md) — Quilltap Uploads
 - [Uploading Files](file-uploads.md) — every way a file gets in
 - [Shared Character Vaults](shared-character-vaults.md) — letting characters read each other's vaults
 - [Configuring Chat Tools](tools-settings.md) — turning tools on and off per chat

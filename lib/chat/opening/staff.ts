@@ -66,7 +66,7 @@ const PROSPERO_CONTEXT_KINDS = ['project-and-general-context', 'project-context'
 
 /**
  * Prospero's chat-start briefing — the project's description, instructions and
- * linked stores with the always-on Quilltap General shelf, or General alone —
+ * linked stores with the always-on Quilltap Quilltap General, or General alone —
  * and then, per character, a targeted whisper naming the stores they reach by
  * group membership plus their own vault.
  */

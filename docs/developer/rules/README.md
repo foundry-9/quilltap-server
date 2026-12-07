@@ -77,7 +77,7 @@ Read before changing how a document or store is read, written, named, moved or r
 - Reach: what a character or a cast can see
 - Store names, references and renames
 - Legacy `folders` rows: `ensureByPath`
-- The general shelves and stray files
+- Quilltap Uploads and stray files
 
 ## [Wardrobe, Inventory, Atlas and scenarios](item-families.md)
 

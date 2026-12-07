@@ -55,7 +55,7 @@ Rest the pointer on any button to see its name. The button for the page you are 
 | Choose | To |
 |---|---|
 | **Projects** | See every project |
-| **Files** | See every file Quilltap keeps for you |
+| **Files** | Files that belong to no project, in the Quilltap Uploads store |
 | **The Scriptorium** | Manage your document stores |
 | **My Photos** | Open your saved photo gallery |
 | **Open Document…** | Pick a document and open it in Document Mode, without a chat |

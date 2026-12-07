@@ -4,7 +4,7 @@
  * LibraryFilePickerModal Component
  *
  * Two-step modal for picking a file from anywhere the user has files —
- * the general shelves, their own photo gallery, project files, or any of the
+ * Quilltap Uploads, their own photo gallery, project files, or any of the
  * database-backed document stores in the system — and attaching it to the
  * current chat. Every pick is a store file, pinned to the chat by a Librarian
  * announcement (`?action=attach-mount-file`).
