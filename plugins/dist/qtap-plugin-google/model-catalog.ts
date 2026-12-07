@@ -6,7 +6,7 @@
  * the API does not state — tool support and image input — are left undefined.
  */
 
-import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
+import { buildRequestAbortSignal, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
 import type { ModelInfo } from './types';
 
 const logger = createPluginLogger('qtap-plugin-google');
@@ -53,6 +53,7 @@ export async function fetchGoogleModelCatalog(apiKey: string): Promise<ModelInfo
         'x-goog-api-key': apiKey,
         'User-Agent': getQuilltapUserAgent(),
       },
+      signal: buildRequestAbortSignal({}),
     });
 
     if (!response.ok) {

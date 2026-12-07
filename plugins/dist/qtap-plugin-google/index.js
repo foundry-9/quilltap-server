@@ -47624,6 +47624,9 @@ function resolveRequestTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS)
   const requested = params.requestTimeoutMs;
   return typeof requested === "number" && requested > 0 ? requested : defaultMs;
 }
+function buildRequestAbortSignal(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
+  return AbortSignal.timeout(resolveRequestTimeoutMs(params, defaultMs));
+}
 var rewriteLogger = createPluginLogger("host-rewrite");
 function getQuilltapVersion() {
   return readHostServices().appVersion ?? "unknown";
@@ -48297,7 +48300,7 @@ var GoogleProvider = class {
   }
   async validateApiKey(apiKey) {
     try {
-      const ai = new GoogleGenAI2({ apiKey, httpOptions: { headers: { "User-Agent": getQuilltapUserAgent() } } });
+      const ai = new GoogleGenAI2({ apiKey, httpOptions: { headers: { "User-Agent": getQuilltapUserAgent() }, timeout: DEFAULT_REQUEST_TIMEOUT_MS } });
       await ai.models.list();
       return true;
     } catch (error) {
@@ -48307,7 +48310,7 @@ var GoogleProvider = class {
   }
   async getAvailableModels(apiKey) {
     try {
-      const ai = new GoogleGenAI2({ apiKey, httpOptions: { headers: { "User-Agent": getQuilltapUserAgent() } } });
+      const ai = new GoogleGenAI2({ apiKey, httpOptions: { headers: { "User-Agent": getQuilltapUserAgent() }, timeout: DEFAULT_REQUEST_TIMEOUT_MS } });
       const modelList = [];
       const pager = await ai.models.list();
       for await (const model of pager) {
@@ -48487,7 +48490,8 @@ async function fetchGoogleModelCatalog(apiKey) {
         // Key goes in a header so it never lands in a URL or a log line
         "x-goog-api-key": apiKey,
         "User-Agent": getQuilltapUserAgent()
-      }
+      },
+      signal: buildRequestAbortSignal({})
     });
     if (!response.ok) {
       logger2.error("Google model catalog request failed", {
@@ -48593,7 +48597,8 @@ var GoogleImagenProvider = class {
         "x-goog-api-key": apiKey,
         "Content-Type": "application/json"
       },
-      body: JSON.stringify(requestBody)
+      body: JSON.stringify(requestBody),
+      signal: buildRequestAbortSignal({})
     });
     if (!response.ok) {
       const error = await response.json();
@@ -48681,7 +48686,8 @@ var GoogleImagenProvider = class {
         "x-goog-api-key": apiKey,
         "Content-Type": "application/json"
       },
-      body: JSON.stringify(requestBody)
+      body: JSON.stringify(requestBody),
+      signal: buildRequestAbortSignal({})
     });
     if (!response.ok) {
       const error = await response.json();
@@ -48729,7 +48735,8 @@ var GoogleImagenProvider = class {
         method: "GET",
         headers: {
           "x-goog-api-key": apiKey
-        }
+        },
+        signal: buildRequestAbortSignal({})
       });
       const isValid = response.ok;
       return isValid;
@@ -48766,7 +48773,8 @@ var GoogleImagenProvider = class {
       }
       const response = await fetch(url.toString(), {
         method: "GET",
-        headers: { "x-goog-api-key": apiKey }
+        headers: { "x-goog-api-key": apiKey },
+        signal: buildRequestAbortSignal({})
       });
       if (!response.ok) {
         throw new Error(`Google models list failed: HTTP ${response.status}`);

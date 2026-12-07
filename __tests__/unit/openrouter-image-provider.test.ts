@@ -20,6 +20,9 @@ jest.mock('@quilltap/plugin-utils', () => ({
     error: jest.fn(),
   }),
   getQuilltapUserAgent: () => 'Quilltap/Test',
+  // The image request is bounded (#484); a signal that never fires keeps the
+  // tests off the clock.
+  buildRequestAbortSignal: () => new AbortController().signal,
 }))
 
 import { OpenRouterImageProvider } from '@/plugins/dist/qtap-plugin-openrouter/image-provider'

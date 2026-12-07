@@ -9,7 +9,7 @@
 import OpenAI from 'openai';
 import type { Images } from 'openai/resources';
 import type { ImageProvider as ImageProviderBase, ImageGenParams, ImageGenResponse } from './types';
-import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
+import { DEFAULT_REQUEST_TIMEOUT_MS, buildSdkClientOptions, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
 import { IMAGE_GEN_MODEL_PATTERN } from './models';
 import { ModerationRejectionError } from '@quilltap/plugin-types';
 import { downloadRemoteImage } from './remote-image';
@@ -59,6 +59,7 @@ export class ZAIImageProvider implements ImageProviderBase {
       apiKey,
       baseURL: this.baseUrl,
       defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
+      ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
     });
 
     const model = params.model ?? 'cogview-4-250304';
@@ -160,6 +161,7 @@ export class ZAIImageProvider implements ImageProviderBase {
       apiKey,
       baseURL: this.baseUrl,
       defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
+      ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
     });
     const response = await client.models.list();
     const merged = new Set<string>(

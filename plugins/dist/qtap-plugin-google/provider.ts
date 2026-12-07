@@ -8,7 +8,7 @@
 
 import { GoogleGenAI } from '@google/genai';
 import type { TextProvider, LLMParams, LLMResponse, StreamChunk, LLMMessage, ModelMetadata } from './types';
-import { createPluginLogger, getQuilltapUserAgent, resolveRequestTimeoutMs } from '@quilltap/plugin-utils';
+import { DEFAULT_REQUEST_TIMEOUT_MS, createPluginLogger, getQuilltapUserAgent, resolveRequestTimeoutMs } from '@quilltap/plugin-utils';
 
 const logger = createPluginLogger('qtap-plugin-google');
 
@@ -891,7 +891,7 @@ export class GoogleProvider implements TextProvider {
 
   async validateApiKey(apiKey: string): Promise<boolean> {
     try {
-      const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': getQuilltapUserAgent() } } });
+      const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': getQuilltapUserAgent() }, timeout: DEFAULT_REQUEST_TIMEOUT_MS } });
       // Listing models proves the key without naming a model that may retire
       // or be unavailable to the key's project, and costs nothing (#485)
       await ai.models.list();
@@ -904,7 +904,7 @@ export class GoogleProvider implements TextProvider {
 
   async getAvailableModels(apiKey: string): Promise<string[]> {
     try {
-      const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': getQuilltapUserAgent() } } });
+      const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': getQuilltapUserAgent() }, timeout: DEFAULT_REQUEST_TIMEOUT_MS } });
 
       // Use the models.list() API to get available models dynamically
       const modelList: string[] = [];

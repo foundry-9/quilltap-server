@@ -166,6 +166,8 @@ Deleting is only done from the **By kind** list. Make another profile the defaul
 
 **Memory search returns poor results.** The usual causes are the Built-in profile (weak matching), a small model, or a re-embed that has not finished. Check the **Emb** badge for pending work. Switching to a stronger model makes the biggest difference.
 
+**An embedding task fails with a timeout error.** The provider accepted the request but did not answer within five minutes, so Quilltap stopped waiting. The task is retried on its own while it has attempts left (see [Managing Tasks](system-tasks-queue.md)). If it keeps failing, check that the provider, or your local server, is running and answering.
+
 **The embedded count stays at zero.** Check that a default profile exists and that its key is valid. The Embedding Profiles list shows `Embedded: x/y`, with counts of pending and failed items. For Built-in, the vocabulary needs memories to learn from.
 
 **A search says a vector is the wrong length, for example "query is 1024-d, stored is 4096-d".** The stored embeddings do not match the default profile's current length. This is usually temporary after a change. Restart Quilltap and the startup check queues the repair. For a truncation change, click **Re-apply (Matryoshka)**. For a different model, click **Re-embed Mismatched** or **Re-embed Everything**.

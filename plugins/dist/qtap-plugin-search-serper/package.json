@@ -1,6 +1,6 @@
 {
   "name": "qtap-plugin-search-serper",
-  "version": "1.0.39",
+  "version": "1.0.40",
   "description": "Serper.dev web search provider for Quilltap",
   "main": "index.js",
   "scripts": {

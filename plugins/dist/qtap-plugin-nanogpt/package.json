@@ -1,6 +1,6 @@
 {
   "name": "qtap-plugin-nanogpt",
-  "version": "1.2.31",
+  "version": "1.2.32",
   "description": "NanoGPT provider plugin for Quilltap",
   "main": "index.js",
   "types": "index.d.ts",

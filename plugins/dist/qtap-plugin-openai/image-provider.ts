@@ -12,7 +12,7 @@
 
 import OpenAI from 'openai';
 import type { ImageProvider, ImageGenParams, ImageGenResponse } from './types';
-import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
+import { DEFAULT_REQUEST_TIMEOUT_MS, buildSdkClientOptions, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
 import { ModerationRejectionError } from '@quilltap/plugin-types';
 import {
   ARBITRARY_SIZE_RULES,
@@ -227,6 +227,7 @@ export class OpenAIImageProvider implements ImageProvider {
     const client = new OpenAI({
       apiKey,
       defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
+      ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
     });
 
     const modelName = params.model ?? 'dall-e-3';
@@ -378,6 +379,7 @@ export class OpenAIImageProvider implements ImageProvider {
       const client = new OpenAI({
         apiKey,
         defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
+        ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
       });
       await client.models.list();
       return true;
@@ -406,6 +408,7 @@ export class OpenAIImageProvider implements ImageProvider {
     const client = new OpenAI({
       apiKey,
       defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
+      ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
     });
     const response = await client.models.list();
     const imageModels = response.data

@@ -34774,7 +34774,8 @@ var AnthropicProvider = class _AnthropicProvider {
     try {
       const client = new Anthropic({
         apiKey,
-        defaultHeaders: clientHeaders()
+        defaultHeaders: clientHeaders(),
+        ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS })
       });
       await client.models.list({ limit: 1 });
       return true;
@@ -34792,7 +34793,8 @@ var AnthropicProvider = class _AnthropicProvider {
   async getAvailableModels(apiKey) {
     const client = new Anthropic({
       apiKey,
-      defaultHeaders: clientHeaders()
+      defaultHeaders: clientHeaders(),
+      ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS })
     });
     const models = [];
     for await (const model of client.models.list({ limit: 100 })) {
@@ -34809,7 +34811,8 @@ var AnthropicProvider = class _AnthropicProvider {
   async resolveCheapModel(apiKey) {
     const client = new Anthropic({
       apiKey,
-      defaultHeaders: clientHeaders()
+      defaultHeaders: clientHeaders(),
+      ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS })
     });
     for await (const model of client.models.list({ limit: 100, lifecycle: ["active"] })) {
       if (model.line === "haiku") {

@@ -3,6 +3,11 @@
  * the NanoGPT catalog) must settle when the server accepts the connection and
  * never answers. The fetch mock below honors `signal` and otherwise hangs;
  * AbortSignal.timeout is shortened so the real deadline is not waited out.
+ *
+ * Issue #484: the same holds for every other non-chat `fetch` a plugin makes —
+ * key checks, model lists, embeddings, image generation and web search. Those
+ * cases run on fake timers and prove the call settles exactly at the default
+ * five-minute budget. The SDK-backed sites are in `sdk-call-timeouts.test.ts`.
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals'
 
@@ -11,15 +16,30 @@ import { OllamaEmbeddingProvider } from '@/plugins/dist/qtap-plugin-ollama/embed
 import { fetchOllamaModelCatalog } from '@/plugins/dist/qtap-plugin-ollama/model-catalog'
 import { fetchNanoGPTModelCatalog } from '@/plugins/dist/qtap-plugin-nanogpt/model-catalog'
 import { NANOGPT_CHECK_TIMEOUT_MS } from '@/plugins/dist/qtap-plugin-nanogpt/models'
+import { OllamaEmbeddingProvider as OllamaEmbeddings } from '@/plugins/dist/qtap-plugin-ollama/embedding-provider'
+import { OpenAIEmbeddingProvider } from '@/plugins/dist/qtap-plugin-openai/embedding-provider'
+import { NanoGPTEmbeddingProvider } from '@/plugins/dist/qtap-plugin-nanogpt/embedding-provider'
+import { NanoGPTImageProvider } from '@/plugins/dist/qtap-plugin-nanogpt/image-provider'
+import { GoogleImagenProvider } from '@/plugins/dist/qtap-plugin-google/image-provider'
+import { fetchGoogleModelCatalog } from '@/plugins/dist/qtap-plugin-google/model-catalog'
+import { GrokImageProvider } from '@/plugins/dist/qtap-plugin-grok/image-provider'
+import { OpenRouterImageProvider } from '@/plugins/dist/qtap-plugin-openrouter/image-provider'
+import { fetchOpenRouterModelCatalog } from '@/plugins/dist/qtap-plugin-openrouter/model-catalog'
+import { plugin as bravePlugin } from '@/plugins/dist/qtap-plugin-search-brave/index'
+import { plugin as serperPlugin } from '@/plugins/dist/qtap-plugin-search-serper/index'
+import { DEFAULT_REQUEST_TIMEOUT_MS } from '@quilltap/plugin-utils'
 
 const realTimeout = AbortSignal.timeout.bind(AbortSignal)
 let requestedTimeouts: number[]
 let fetchUrls: string[]
+/** A canned answer for some URLs; every other request hangs. */
+let answer: ((url: string) => Response | undefined) | null
 let originalFetch: typeof fetch
 
 beforeEach(() => {
   requestedTimeouts = []
   fetchUrls = []
+  answer = null
   originalFetch = global.fetch
   jest.spyOn(AbortSignal, 'timeout').mockImplementation((ms: number) => {
     requestedTimeouts.push(ms)
@@ -28,6 +48,8 @@ beforeEach(() => {
   // Never answers; rejects only when its signal fires.
   global.fetch = jest.fn((input: unknown, init?: RequestInit) => {
     fetchUrls.push(String(input))
+    const canned = answer?.(String(input))
+    if (canned) return Promise.resolve(canned)
     return new Promise((_resolve, reject) => {
       const signal = init?.signal
       if (!signal) return // an unbounded request would hang here
@@ -93,5 +115,84 @@ describe('NanoGPT model catalog', () => {
   it('uses the default gateway when no Base URL is given', async () => {
     await expect(fetchNanoGPTModelCatalog('')).rejects.toBeDefined()
     expect(fetchUrls[0]).toBe('https://api.nano-gpt.com/api/v1/models?detailed=true')
+  })
+})
+
+describe('non-chat provider calls settle at the default budget (#484)', () => {
+  beforeEach(() => {
+    jest.useFakeTimers()
+    // A timeout signal on the fake clock, so the five-minute budget can be
+    // walked to the millisecond.
+    jest.spyOn(AbortSignal, 'timeout').mockImplementation((ms: number) => {
+      requestedTimeouts.push(ms)
+      const controller = new AbortController()
+      setTimeout(() => controller.abort(new DOMException('The operation timed out.', 'TimeoutError')), ms)
+      return controller.signal
+    })
+  })
+
+  afterEach(() => {
+    jest.useRealTimers()
+  })
+
+  /** Unsettled one millisecond before the budget, settled at it. */
+  async function settlesAtBudget(run: () => Promise<unknown>): Promise<void> {
+    let settled = false
+    const done = run().then(
+      () => { settled = true },
+      () => { settled = true },
+    )
+    await jest.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS - 1)
+    expect(settled).toBe(false)
+    await jest.advanceTimersByTimeAsync(1)
+    expect(settled).toBe(true)
+    await done
+    expect(requestedTimeouts).toContain(DEFAULT_REQUEST_TIMEOUT_MS)
+  }
+
+  describe('key check', () => {
+    it('Google image validateApiKey', () => settlesAtBudget(() => new GoogleImagenProvider().validateApiKey('k')))
+    it('Brave validateApiKey', () => settlesAtBudget(() => bravePlugin.validateApiKey!('k')))
+    it('Serper validateApiKey', () => settlesAtBudget(() => serperPlugin.validateApiKey!('k')))
+  })
+
+  describe('model list', () => {
+    it('Google model catalog', () => settlesAtBudget(() => fetchGoogleModelCatalog('k')))
+    it('Google image models', () => settlesAtBudget(() => new GoogleImagenProvider().getAvailableModels('k')))
+    it('OpenRouter model catalog', () => settlesAtBudget(() => fetchOpenRouterModelCatalog('k')))
+    it('Grok image models', () => settlesAtBudget(() => new GrokImageProvider().getAvailableModels('k')))
+    it('NanoGPT image models', () => settlesAtBudget(() => new NanoGPTImageProvider().getAvailableModels('k')))
+    it('OpenAI embedding models', () => settlesAtBudget(() => new OpenAIEmbeddingProvider().getAvailableModels('k')))
+    it('NanoGPT embedding models', () => settlesAtBudget(() => new NanoGPTEmbeddingProvider().getAvailableModels('k')))
+  })
+
+  describe('embedding', () => {
+    it('OpenAI single text', () =>
+      settlesAtBudget(() => new OpenAIEmbeddingProvider().generateEmbedding('hello', 'text-embedding-3-small', 'k')))
+    it('OpenAI batch', () =>
+      settlesAtBudget(() => new OpenAIEmbeddingProvider().generateBatchEmbeddings(['a', 'b'], 'text-embedding-3-small', 'k')))
+    it('NanoGPT single text', () =>
+      settlesAtBudget(() => new NanoGPTEmbeddingProvider().generateEmbedding('hello', 'text-embedding-3-small', 'k')))
+    it('NanoGPT batch', () =>
+      settlesAtBudget(() => new NanoGPTEmbeddingProvider().generateBatchEmbeddings(['a', 'b'], 'text-embedding-3-small', 'k')))
+    it('Ollama', () => {
+      // The /api/show lookup answers at once, so only /api/embed is left hanging.
+      answer = (url) => (url.endsWith('/api/show') ? ({ ok: false, status: 404 } as Response) : undefined)
+      return settlesAtBudget(() => new OllamaEmbeddings('http://localhost:11434').generateEmbedding('hello', 'nomic-embed-text', ''))
+    })
+  })
+
+  describe('image', () => {
+    it('Google Imagen', () =>
+      settlesAtBudget(() => new GoogleImagenProvider().generateImage({ prompt: 'a lighthouse', model: 'imagen-4' }, 'k')))
+    it('Google Gemini image', () =>
+      settlesAtBudget(() => new GoogleImagenProvider().generateImage({ prompt: 'a lighthouse', model: 'gemini-2.5-flash-image' }, 'k')))
+    it('OpenRouter', () =>
+      settlesAtBudget(() => new OpenRouterImageProvider().generateImage({ prompt: 'a lighthouse' }, 'k')))
+  })
+
+  describe('search', () => {
+    it('Brave', () => settlesAtBudget(() => bravePlugin.executeSearch('lighthouses', 3, 'k')))
+    it('Serper', () => settlesAtBudget(() => serperPlugin.executeSearch('lighthouses', 3, 'k')))
   })
 })

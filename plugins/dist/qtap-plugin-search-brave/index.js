@@ -101,6 +101,14 @@ function createPluginLogger(pluginName, minLevel = "debug") {
   }
   return createConsoleLoggerWithChild(pluginName, minLevel);
 }
+var DEFAULT_REQUEST_TIMEOUT_MS = 3e5;
+function resolveRequestTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
+  const requested = params.requestTimeoutMs;
+  return typeof requested === "number" && requested > 0 ? requested : defaultMs;
+}
+function buildRequestAbortSignal(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
+  return AbortSignal.timeout(resolveRequestTimeoutMs(params, defaultMs));
+}
 var rewriteLogger = createPluginLogger("host-rewrite");
 function getQuilltapVersion() {
   return readHostServices().appVersion ?? "unknown";
@@ -160,7 +168,8 @@ var plugin = {
     try {
       const response = await fetch(buildSearchUrl(query, maxResults), {
         method: "GET",
-        headers: buildHeaders(apiKey)
+        headers: buildHeaders(apiKey),
+        signal: buildRequestAbortSignal({})
       });
       if (!response.ok) {
         const errorText = await response.text();
@@ -244,7 +253,8 @@ ${formatted.join("\n\n")}`;
     try {
       const response = await fetch(buildSearchUrl("test", 1), {
         method: "GET",
-        headers: buildHeaders(apiKey)
+        headers: buildHeaders(apiKey),
+        signal: buildRequestAbortSignal({})
       });
       return response.ok;
     } catch {

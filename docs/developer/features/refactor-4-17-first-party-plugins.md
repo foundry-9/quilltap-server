@@ -1,6 +1,6 @@
 # Refactor 4.17 — First-party plugins built in-tree; the provider kit
 
-**Status:** In progress (Phase 1 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Builds the 17 bundled plugins with one script from one lockfile, moves them onto the SDK runtime the host lends, and replaces the per-provider boilerplate, the four OpenAI-style stream loops, the five embedding clients, the two search plugins' shared copy and the plugins' own URL fetchers with one kit. Fixes #484, #485, #486, #487, #483 and #528.
+**Status:** In progress (Phases 1–2 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Builds the 17 bundled plugins with one script from one lockfile, moves them onto the SDK runtime the host lends, and replaces the per-provider boilerplate, the four OpenAI-style stream loops, the five embedding clients, the two search plugins' shared copy and the plugins' own URL fetchers with one kit. Fixes #484, #485, #486, #487, #483 and #528.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -332,3 +332,14 @@ Departures and findings:
 - The Google test takes the SDK mock through `jest.requireActual('@google/genai')`, because the package is not installed at the root and a typed import would add a test type error.
 - `help/api-keys-settings.md` no longer implies a Google key test can fail for lack of credit.
 - Found, not fixed: the Serper, Brave, NanoGPT and Z.AI tests import the committed `index.js` bundle, so a source change without a rebuild goes untested until S2.P3's build gate; a Z.AI profile saved in the old object form (`thinking: { type: 'enabled' }`) matches neither rule value, so the editor's warning falls back to the model default (sending is unaffected).
+
+### Phase 2 (S2.P2), 2026-12-07
+
+Landed as §5.5 describes, with no `packages/` change: 35 non-chat call sites in ten plugins are bounded at the existing 300-second default (SDK clients through `buildSdkClientOptions({ requestTimeoutMs })`, `GoogleGenAI` through `httpOptions.timeout`, `fetch` through `buildRequestAbortSignal`). OpenRouter's SDK calls are held at today's count by the grep-test, for S2.P4. Versions: anthropic 1.0.81, google 1.1.71, grok 1.0.73, nanogpt 1.2.32, ollama 1.0.69, openai 1.0.87, openrouter 1.0.88, search-brave 1.0.3, search-serper 1.0.40, z-ai 1.1.50. All 38 new behavioural cases failed on `HEAD` (each a never-answering call that must still be pending at 299,999 ms and settled at 300,000 ms). #484 stays open until Phase 4.
+
+Departures and findings:
+
+- The grep-test is `plugin-call-budgets-guard.test.ts` (TESTING_GUIDE names grep-tests `*-guard`, `*-fence` or `*-chokepoint`). The SDK cases sit in their own `sdk-call-timeouts.test.ts`, with a helper `__tests__/helpers/hanging-sdk-call.ts`.
+- OpenRouter's image `fetch` is bounded too: #484 names it and the grep-test covers every `fetch`.
+- `__tests__/unit/openrouter-image-provider.test.ts`'s hand mock of `@quilltap/plugin-utils` gained a never-firing `buildRequestAbortSignal`.
+- Found, left for the batches: DeepSeek, NanoGPT and OpenAI-compatible key checks and model lists go through the frozen `OpenAICompatibleProvider.createClient` (300 s, two retries, so up to 15 minutes), and Z.AI's `createClient` likewise; the help text hedges with "some providers are tried again". A key check that times out reports "invalid", as every network error already does.

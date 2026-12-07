@@ -101,6 +101,14 @@ function createPluginLogger(pluginName, minLevel = "debug") {
   }
   return createConsoleLoggerWithChild(pluginName, minLevel);
 }
+var DEFAULT_REQUEST_TIMEOUT_MS = 3e5;
+function resolveRequestTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
+  const requested = params.requestTimeoutMs;
+  return typeof requested === "number" && requested > 0 ? requested : defaultMs;
+}
+function buildRequestAbortSignal(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
+  return AbortSignal.timeout(resolveRequestTimeoutMs(params, defaultMs));
+}
 var rewriteLogger = createPluginLogger("host-rewrite");
 function getQuilltapVersion() {
   return readHostServices().appVersion ?? "unknown";
@@ -147,7 +155,8 @@ var plugin = {
         body: JSON.stringify({
           q: query,
           num: maxResults
-        })
+        }),
+        signal: buildRequestAbortSignal({})
       });
       if (!response.ok) {
         const errorText = await response.text();
@@ -237,7 +246,8 @@ ${formatted.join("\n\n")}`;
         body: JSON.stringify({
           q: "test",
           num: 1
-        })
+        }),
+        signal: buildRequestAbortSignal({})
       });
       return response.ok;
     } catch {

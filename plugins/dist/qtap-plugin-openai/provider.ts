@@ -11,7 +11,7 @@
 
 import OpenAI from 'openai';
 import type { TextProvider, LLMParams, LLMResponse, StreamChunk, LLMMessage } from './types';
-import { buildSdkClientOptions, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
+import { DEFAULT_REQUEST_TIMEOUT_MS, buildSdkClientOptions, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
 import {
   isOpenAIChatModel,
   isOpenAIReasoningModel,
@@ -617,6 +617,7 @@ export class OpenAIProvider implements TextProvider {
       const client = new OpenAI({
         apiKey,
         defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
+        ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
       });
       await client.models.list();
       return true;
@@ -631,6 +632,7 @@ export class OpenAIProvider implements TextProvider {
       const client = new OpenAI({
         apiKey,
         defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
+        ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
       });
       const models = await client.models.list();
       // Responses API-compatible chat models, by family and version (gpt-4 and

@@ -21,7 +21,13 @@ import type {
   ProviderOptionField,
   ProviderOptionsSchema,
 } from './types';
-import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
+import {
+  DEFAULT_REQUEST_TIMEOUT_MS,
+  buildRequestAbortSignal,
+  buildSdkClientOptions,
+  createPluginLogger,
+  getQuilltapUserAgent,
+} from '@quilltap/plugin-utils';
 import { NANOGPT_BASE_URL, STATIC_IMAGE_MODELS, STATIC_IMAGE_MODEL_IDS } from './models';
 import {
   applyLoras,
@@ -162,6 +168,7 @@ export class NanoGPTImageProvider implements ImageProviderBase {
       apiKey,
       baseURL: this.baseUrl,
       defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
+      ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
     });
 
     // hidream is NanoGPT's own server-side default; make it explicit.
@@ -419,6 +426,7 @@ export class NanoGPTImageProvider implements ImageProviderBase {
         Authorization: `Bearer ${apiKey}`,
         'User-Agent': getQuilltapUserAgent(),
       },
+      signal: buildRequestAbortSignal({}),
     });
     if (!response.ok) {
       throw new Error(`NanoGPT image-model listing failed: HTTP ${response.status}`);

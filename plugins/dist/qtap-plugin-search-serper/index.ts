@@ -10,7 +10,7 @@ import type {
   SearchResult,
   SearchOutput,
 } from '@quilltap/plugin-types';
-import { getQuilltapUserAgent } from '@quilltap/plugin-utils';
+import { buildRequestAbortSignal, getQuilltapUserAgent } from '@quilltap/plugin-utils';
 
 // ============================================================================
 // SERPER API TYPES
@@ -102,6 +102,7 @@ export const plugin: SearchProviderPlugin = {
           q: query,
           num: maxResults,
         }),
+        signal: buildRequestAbortSignal({}),
       });
 
       if (!response.ok) {
@@ -207,6 +208,7 @@ Summary: ${result.snippet}`;
           q: 'test',
           num: 1,
         }),
+        signal: buildRequestAbortSignal({}),
       });
 
       return response.ok;

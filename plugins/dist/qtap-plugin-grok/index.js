@@ -25507,6 +25507,9 @@ function buildSdkClientOptions(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
     maxRetries: capped ? 0 : 2
   };
 }
+function buildRequestAbortSignal(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
+  return AbortSignal.timeout(resolveRequestTimeoutMs(params, defaultMs));
+}
 var rewriteLogger = createPluginLogger("host-rewrite");
 function getQuilltapVersion() {
   return readHostServices().appVersion ?? "unknown";
@@ -25956,7 +25959,8 @@ ${textContent}`
       const client = new OpenAI({
         apiKey,
         baseURL: this.baseUrl,
-        defaultHeaders: { "User-Agent": getQuilltapUserAgent() }
+        defaultHeaders: { "User-Agent": getQuilltapUserAgent() },
+        ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS })
       });
       await client.models.list();
       return true;
@@ -25970,7 +25974,8 @@ ${textContent}`
       const client = new OpenAI({
         apiKey,
         baseURL: this.baseUrl,
-        defaultHeaders: { "User-Agent": getQuilltapUserAgent() }
+        defaultHeaders: { "User-Agent": getQuilltapUserAgent() },
+        ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS })
       });
       const models = await client.models.list();
       const grokModels = models.data.map((m) => m.id).sort();
@@ -26019,7 +26024,8 @@ var GrokImageProvider = class {
     const client = new OpenAI({
       apiKey,
       baseURL: this.baseUrl,
-      defaultHeaders: { "User-Agent": getQuilltapUserAgent() }
+      defaultHeaders: { "User-Agent": getQuilltapUserAgent() },
+      ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS })
     });
     const model = params.model ?? "grok-imagine-image";
     const requestParams = {
@@ -26065,7 +26071,8 @@ var GrokImageProvider = class {
       const client = new OpenAI({
         apiKey,
         baseURL: this.baseUrl,
-        defaultHeaders: { "User-Agent": getQuilltapUserAgent() }
+        defaultHeaders: { "User-Agent": getQuilltapUserAgent() },
+        ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS })
       });
       await client.models.list();
       return true;
@@ -26095,7 +26102,8 @@ var GrokImageProvider = class {
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "User-Agent": getQuilltapUserAgent()
-      }
+      },
+      signal: buildRequestAbortSignal({})
     });
     if (!response.ok) {
       throw new Error(`xAI image-generation-models list failed: HTTP ${response.status}`);

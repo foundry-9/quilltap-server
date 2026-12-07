@@ -300,6 +300,8 @@ The toast and the notice above the composer show the provider's own message. Typ
 
 Large sizes, high quality and busy providers all take longer. Try a faster model, a smaller size, or a quieter time of day.
 
+Quilltap waits up to five minutes for a picture. If the provider has not answered by then, the request ends with a timeout error and no picture. This usually means the provider is having an outage. Check its status page and try again later.
+
 ### A LoRA seems to have no effect
 
 This is the most expensive LoRA problem, because the picture still comes back and you are still charged. No error is raised, because the provider saw nothing wrong. Three causes cover almost every case.

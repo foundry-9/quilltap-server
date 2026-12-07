@@ -8,7 +8,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import type { ThinkingTypes } from '@anthropic-ai/sdk/resources/models'
 import type { TextProvider, LLMParams, LLMResponse, StreamChunk, LLMMessage, ImageGenParams, ImageGenResponse } from './types'
-import { buildSdkClientOptions, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils'
+import { DEFAULT_REQUEST_TIMEOUT_MS, buildSdkClientOptions, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils'
 
 const logger = createPluginLogger('qtap-plugin-anthropic')
 
@@ -1016,6 +1016,7 @@ export class AnthropicProvider implements TextProvider {
       const client = new Anthropic({
         apiKey,
         defaultHeaders: clientHeaders(),
+        ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
       })
       // Listing one model proves the key without naming a model that may
       // retire, and costs nothing
@@ -1037,6 +1038,7 @@ export class AnthropicProvider implements TextProvider {
     const client = new Anthropic({
       apiKey,
       defaultHeaders: clientHeaders(),
+      ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
     })
     const models: string[] = []
     for await (const model of client.models.list({ limit: 100 })) {
@@ -1055,6 +1057,7 @@ export class AnthropicProvider implements TextProvider {
     const client = new Anthropic({
       apiKey,
       defaultHeaders: clientHeaders(),
+      ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
     })
     for await (const model of client.models.list({ limit: 100, lifecycle: ['active'] })) {
       if (model.line === 'haiku') {

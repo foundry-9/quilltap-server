@@ -5,7 +5,7 @@
  * Supports text-embedding-3-small, text-embedding-3-large, and text-embedding-ada-002 models.
  */
 
-import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
+import { buildRequestAbortSignal, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
 import type { EmbeddingProvider, EmbeddingResult, EmbeddingOptions } from './types';
 
 const logger = createPluginLogger('qtap-plugin-openai');
@@ -55,6 +55,7 @@ export class OpenAIEmbeddingProvider implements EmbeddingProvider {
         'User-Agent': getQuilltapUserAgent(),
       },
       body: JSON.stringify(requestPayload),
+      signal: buildRequestAbortSignal({}),
     });
 
     if (!response.ok) {
@@ -114,6 +115,7 @@ export class OpenAIEmbeddingProvider implements EmbeddingProvider {
         'User-Agent': getQuilltapUserAgent(),
       },
       body: JSON.stringify(requestPayload),
+      signal: buildRequestAbortSignal({}),
     });
 
     if (!response.ok) {
@@ -158,6 +160,7 @@ export class OpenAIEmbeddingProvider implements EmbeddingProvider {
           Authorization: `Bearer ${apiKey}`,
           'User-Agent': getQuilltapUserAgent(),
         },
+        signal: buildRequestAbortSignal({}),
       });
 
       if (!response.ok) {

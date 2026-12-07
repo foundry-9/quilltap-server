@@ -11,7 +11,7 @@ import type {
   ImageGenParams,
   ImageGenResponse,
 } from './types';
-import { createPluginLogger } from '@quilltap/plugin-utils';
+import { buildRequestAbortSignal, createPluginLogger } from '@quilltap/plugin-utils';
 import { ModerationRejectionError } from '@quilltap/plugin-types';
 
 const logger = createPluginLogger('qtap-plugin-google');
@@ -137,6 +137,7 @@ export class GoogleImagenProvider implements ImageProvider {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(requestBody),
+      signal: buildRequestAbortSignal({}),
     });
 
     if (!response.ok) {
@@ -249,6 +250,7 @@ export class GoogleImagenProvider implements ImageProvider {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(requestBody),
+      signal: buildRequestAbortSignal({}),
     });
 
     if (!response.ok) {
@@ -312,6 +314,7 @@ export class GoogleImagenProvider implements ImageProvider {
         headers: {
           'x-goog-api-key': apiKey,
         },
+        signal: buildRequestAbortSignal({}),
       });
 
       const isValid = response.ok;
@@ -352,6 +355,7 @@ export class GoogleImagenProvider implements ImageProvider {
       const response = await fetch(url.toString(), {
         method: 'GET',
         headers: { 'x-goog-api-key': apiKey },
+        signal: buildRequestAbortSignal({}),
       });
       if (!response.ok) {
         throw new Error(`Google models list failed: HTTP ${response.status}`);

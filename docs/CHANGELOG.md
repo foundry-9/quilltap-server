@@ -4,6 +4,13 @@
 
 ### 4.17-dev
 
+#### Time limit on non-chat provider calls (part of #484)
+
+- **Image, embedding, search, key-check and model-list calls in the bundled plugins now give up after five minutes** (part of #484). They had no limit, or the SDK's ten minutes per attempt with two retries, so a provider that accepted the connection and never answered held the call that long or for ever. SDK clients take `buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS })` (300 s, no retries), `GoogleGenAI` takes `httpOptions.timeout`, and each `fetch` takes `signal: buildRequestAbortSignal({})`. Sites: Anthropic, Google, Grok and OpenAI key checks and model lists; OpenAI, Grok, NanoGPT, Z.AI, Google and OpenRouter image generation and image-model lists; OpenAI, NanoGPT and Ollama embeddings; the Google and OpenRouter model catalogs; Brave and Serper search and key checks. OpenRouter's SDK calls stay unbounded until the SDK is removed. No `packages/` change; the per-kind budgets come later.
+- Versions: anthropic 1.0.81, google 1.1.71, grok 1.0.73, nanogpt 1.2.32, ollama 1.0.69, openai 1.0.87, openrouter 1.0.88, search-brave 1.0.3, search-serper 1.0.40, z-ai 1.1.50.
+- Tests: `plugin-call-budgets-guard` (TypeScript-parser fence: every `new OpenAI(`, `new Anthropic(`, `new GoogleGenAI(` in a plugin passes a timeout and every `fetch(` a signal; OpenRouter's SDK sites held at their count), `sdk-call-timeouts`, and per-kind hanging-call cases in `metadata-fetch-timeouts`.
+- Docs: `help/api-keys-settings.md`, `help/image-generation-profiles.md`, `help/embedding-profiles.md`, `help/web-search-provider.md`.
+
 #### Plugin bug fixes (#483, #485, #486, #487)
 
 - **Google key check lists models** (#485). `validateApiKey` used to run a generation on `gemini-2.5-flash` and report any failure (retired model, model not offered to the project, quota, network) as a bad key. It now calls `models.list()` and returns `false` only when that throws, as the Anthropic, OpenAI and Grok plugins do. Google plugin 1.1.70.

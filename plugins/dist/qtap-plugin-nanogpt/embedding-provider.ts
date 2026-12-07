@@ -7,7 +7,7 @@
  * model's dimensions.
  */
 
-import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
+import { buildRequestAbortSignal, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
 import type { EmbeddingProvider, EmbeddingResult, EmbeddingOptions } from './types';
 import { NANOGPT_BASE_URL, STATIC_EMBEDDING_MODELS } from './models';
 
@@ -53,6 +53,7 @@ export class NanoGPTEmbeddingProvider implements EmbeddingProvider {
         'User-Agent': getQuilltapUserAgent(),
       },
       body: JSON.stringify(requestPayload),
+      signal: buildRequestAbortSignal({}),
     });
 
     if (!response.ok) {
@@ -112,6 +113,7 @@ export class NanoGPTEmbeddingProvider implements EmbeddingProvider {
         'User-Agent': getQuilltapUserAgent(),
       },
       body: JSON.stringify(requestPayload),
+      signal: buildRequestAbortSignal({}),
     });
 
     if (!response.ok) {
@@ -157,6 +159,7 @@ export class NanoGPTEmbeddingProvider implements EmbeddingProvider {
           Authorization: `Bearer ${apiKey}`,
           'User-Agent': getQuilltapUserAgent(),
         },
+        signal: buildRequestAbortSignal({}),
       });
 
       if (!response.ok) {

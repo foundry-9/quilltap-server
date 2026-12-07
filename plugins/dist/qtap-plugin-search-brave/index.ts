@@ -12,7 +12,7 @@ import type {
   SearchResult,
   SearchOutput,
 } from '@quilltap/plugin-types';
-import { getQuilltapUserAgent } from '@quilltap/plugin-utils';
+import { buildRequestAbortSignal, getQuilltapUserAgent } from '@quilltap/plugin-utils';
 
 // ============================================================================
 // BRAVE API TYPES
@@ -124,6 +124,7 @@ export const plugin: SearchProviderPlugin = {
       const response = await fetch(buildSearchUrl(query, maxResults), {
         method: 'GET',
         headers: buildHeaders(apiKey),
+        signal: buildRequestAbortSignal({}),
       });
 
       if (!response.ok) {
@@ -231,6 +232,7 @@ Summary: ${result.snippet}`;
       const response = await fetch(buildSearchUrl('test', 1), {
         method: 'GET',
         headers: buildHeaders(apiKey),
+        signal: buildRequestAbortSignal({}),
       });
 
       return response.ok;

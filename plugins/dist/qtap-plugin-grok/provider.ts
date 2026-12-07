@@ -9,7 +9,7 @@
 
 import OpenAI from 'openai';
 import type { TextProvider, LLMParams, LLMResponse, StreamChunk, LLMMessage, ImageGenParams, ImageGenResponse } from './types';
-import { buildSdkClientOptions, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
+import { DEFAULT_REQUEST_TIMEOUT_MS, buildSdkClientOptions, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
 
 const logger = createPluginLogger('qtap-plugin-grok');
 
@@ -584,6 +584,7 @@ export class GrokProvider implements TextProvider {
         apiKey,
         baseURL: this.baseUrl,
         defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
+        ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
       });
       await client.models.list();
       return true;
@@ -599,6 +600,7 @@ export class GrokProvider implements TextProvider {
         apiKey,
         baseURL: this.baseUrl,
         defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
+        ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
       });
       const models = await client.models.list();
       const grokModels = models.data

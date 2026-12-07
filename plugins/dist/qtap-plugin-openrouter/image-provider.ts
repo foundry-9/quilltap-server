@@ -18,7 +18,7 @@ import type {
   ImageGenParams,
   ImageGenResponse,
 } from './types';
-import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
+import { buildRequestAbortSignal, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
 import { ModerationRejectionError } from '@quilltap/plugin-types';
 
 const logger = createPluginLogger('qtap-plugin-openrouter');
@@ -122,6 +122,7 @@ export class OpenRouterImageProvider implements ImageProvider {
           'User-Agent': getQuilltapUserAgent(),
         },
         body: JSON.stringify(body),
+        signal: buildRequestAbortSignal({}),
       });
 
       if (!response.ok) {

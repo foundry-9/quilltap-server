@@ -25658,7 +25658,7 @@ var manifest_default = {
   name: "qtap-plugin-z-ai",
   title: "Z.AI (GLM)",
   description: "Z.AI GLM models and CogView image generation for Quilltap",
-  version: "1.1.49",
+  version: "1.1.50",
   author: {
     name: "Foundry-9 LLC",
     email: "charles.sebold@foundry-9.com",
@@ -26375,7 +26375,8 @@ var ZAIImageProvider = class {
     const client = new OpenAI({
       apiKey,
       baseURL: this.baseUrl,
-      defaultHeaders: { "User-Agent": getQuilltapUserAgent() }
+      defaultHeaders: { "User-Agent": getQuilltapUserAgent() },
+      ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS })
     });
     const model = params.model ?? "cogview-4-250304";
     const requestParams = {
@@ -26460,7 +26461,8 @@ var ZAIImageProvider = class {
     const client = new OpenAI({
       apiKey,
       baseURL: this.baseUrl,
-      defaultHeaders: { "User-Agent": getQuilltapUserAgent() }
+      defaultHeaders: { "User-Agent": getQuilltapUserAgent() },
+      ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS })
     });
     const response = await client.models.list();
     const merged = new Set(

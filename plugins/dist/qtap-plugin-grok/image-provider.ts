@@ -8,7 +8,13 @@
 import OpenAI from 'openai';
 import type { Images } from 'openai/resources';
 import type { ImageProvider as ImageProviderBase, ImageGenParams, ImageGenResponse } from './types';
-import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
+import {
+  DEFAULT_REQUEST_TIMEOUT_MS,
+  buildRequestAbortSignal,
+  buildSdkClientOptions,
+  createPluginLogger,
+  getQuilltapUserAgent,
+} from '@quilltap/plugin-utils';
 import { ModerationRejectionError } from '@quilltap/plugin-types';
 
 const logger = createPluginLogger('qtap-plugin-grok');
@@ -61,6 +67,7 @@ export class GrokImageProvider implements ImageProviderBase {
       apiKey,
       baseURL: this.baseUrl,
       defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
+      ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
     });
 
     const model = params.model ?? 'grok-imagine-image';
@@ -118,6 +125,7 @@ export class GrokImageProvider implements ImageProviderBase {
         apiKey,
         baseURL: this.baseUrl,
         defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
+        ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
       });
       await client.models.list();
       return true;
@@ -150,6 +158,7 @@ export class GrokImageProvider implements ImageProviderBase {
         Authorization: `Bearer ${apiKey}`,
         'User-Agent': getQuilltapUserAgent(),
       },
+      signal: buildRequestAbortSignal({}),
     });
     if (!response.ok) {
       throw new Error(`xAI image-generation-models list failed: HTTP ${response.status}`);

@@ -890,7 +890,8 @@ var OllamaEmbeddingProvider = class {
         "Content-Type": "application/json",
         "User-Agent": getQuilltapUserAgent()
       },
-      body: JSON.stringify(requestPayload)
+      body: JSON.stringify(requestPayload),
+      signal: buildRequestAbortSignal({})
     });
     if (response.status === 404) {
       logger3.warn("Ollama /api/embed not found (404); falling back to legacy /api/embeddings", {
@@ -936,7 +937,8 @@ var OllamaEmbeddingProvider = class {
         "Content-Type": "application/json",
         "User-Agent": getQuilltapUserAgent()
       },
-      body: JSON.stringify({ model, prompt: text })
+      body: JSON.stringify({ model, prompt: text }),
+      signal: buildRequestAbortSignal({})
     });
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));

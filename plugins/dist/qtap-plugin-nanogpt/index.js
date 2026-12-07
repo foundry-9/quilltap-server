@@ -191,6 +191,21 @@ function createPluginLogger(pluginName, minLevel = "debug") {
   }
   return createConsoleLoggerWithChild(pluginName, minLevel);
 }
+var DEFAULT_REQUEST_TIMEOUT_MS = 3e5;
+function resolveRequestTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
+  const requested = params.requestTimeoutMs;
+  return typeof requested === "number" && requested > 0 ? requested : defaultMs;
+}
+function buildSdkClientOptions(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
+  const capped = typeof params.requestTimeoutMs === "number" && params.requestTimeoutMs > 0;
+  return {
+    timeout: resolveRequestTimeoutMs(params, defaultMs),
+    maxRetries: capped ? 0 : 2
+  };
+}
+function buildRequestAbortSignal(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
+  return AbortSignal.timeout(resolveRequestTimeoutMs(params, defaultMs));
+}
 var rewriteLogger = createPluginLogger("host-rewrite");
 function getQuilltapVersion() {
   return readHostServices().appVersion ?? "unknown";
@@ -25945,7 +25960,7 @@ function getQuilltapVersion2() {
 function getQuilltapUserAgent2() {
   return `Quilltap/${getQuilltapVersion2()}`;
 }
-var DEFAULT_REQUEST_TIMEOUT_MS = 3e5;
+var DEFAULT_REQUEST_TIMEOUT_MS2 = 3e5;
 function buildSdkRequestOptions(params) {
   const requested = params.requestTimeoutMs;
   if (typeof requested !== "number" || requested <= 0) return void 0;
@@ -25995,14 +26010,14 @@ var OpenAICompatibleProvider = class {
       this.providerName = "OpenAICompatible";
       this.requireApiKey = false;
       this.attachmentErrorMessage = "OpenAI-compatible provider file attachment support varies by implementation (not yet implemented)";
-      this.requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS;
+      this.requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS2;
       this.maxRetries = DEFAULT_MAX_RETRIES;
     } else {
       this.baseUrl = config2.baseUrl;
       this.providerName = config2.providerName ?? "OpenAICompatible";
       this.requireApiKey = config2.requireApiKey ?? false;
       this.attachmentErrorMessage = config2.attachmentErrorMessage ?? "OpenAI-compatible provider file attachment support varies by implementation (not yet implemented)";
-      this.requestTimeoutMs = config2.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+      this.requestTimeoutMs = config2.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS2;
       this.maxRetries = config2.maxRetries ?? DEFAULT_MAX_RETRIES;
     }
     this.logger = createPluginLogger2(`${this.providerName}Provider`);
@@ -27121,7 +27136,8 @@ var NanoGPTImageProvider = class {
     const client = new OpenAI({
       apiKey,
       baseURL: this.baseUrl,
-      defaultHeaders: { "User-Agent": getQuilltapUserAgent() }
+      defaultHeaders: { "User-Agent": getQuilltapUserAgent() },
+      ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS })
     });
     const model = params.model ?? "hidream";
     const requestParams = {
@@ -27323,7 +27339,8 @@ var NanoGPTImageProvider = class {
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "User-Agent": getQuilltapUserAgent()
-      }
+      },
+      signal: buildRequestAbortSignal({})
     });
     if (!response.ok) {
       throw new Error(`NanoGPT image-model listing failed: HTTP ${response.status}`);
@@ -27483,7 +27500,8 @@ var NanoGPTEmbeddingProvider = class {
         Authorization: `Bearer ${apiKey}`,
         "User-Agent": getQuilltapUserAgent()
       },
-      body: JSON.stringify(requestPayload)
+      body: JSON.stringify(requestPayload),
+      signal: buildRequestAbortSignal({})
     });
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
@@ -27531,7 +27549,8 @@ var NanoGPTEmbeddingProvider = class {
         Authorization: `Bearer ${apiKey}`,
         "User-Agent": getQuilltapUserAgent()
       },
-      body: JSON.stringify(requestPayload)
+      body: JSON.stringify(requestPayload),
+      signal: buildRequestAbortSignal({})
     });
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
@@ -27571,7 +27590,8 @@ var NanoGPTEmbeddingProvider = class {
         headers: {
           Authorization: `Bearer ${apiKey}`,
           "User-Agent": getQuilltapUserAgent()
-        }
+        },
+        signal: buildRequestAbortSignal({})
       });
       if (!response.ok) {
         return STATIC_EMBEDDING_MODELS.map((m) => m.id);

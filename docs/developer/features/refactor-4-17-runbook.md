@@ -101,7 +101,7 @@ Every other filed bug whose fix needs nothing built first, Medium severity befor
 |---|---|---|---|---|---|
 | S4.P1 | The CLI's bug fixes in place | | B | #488, #489, #491, #492, #493, #494, #495, #496, #497, #498, #499, #500, #501, (#490) | 2026-12-07 |
 | S2.P1 | Plugin bug fixes in place: Google's key check, Serper's dates, the OpenAI embeddings header, Z.AI thinking | | B P | #483, #485, #486, #487 | 2026-12-07 |
-| S2.P2 | A time limit on every non-chat provider call | | B P | (#484) | |
+| S2.P2 | A time limit on every non-chat provider call | | B P | (#484) | 2026-12-07 |
 | S1.P2 | The plugin on/off switch applies at once | | B | #476 | |
 | S1.P3 | Fixes for plugin authors: the dev folder, lent `zod`, the guides, the wizard's provider badges | | B | #478, #481, #482 | |
 | S12.P1 | Tab and browser titles from what is shown; the Mac keys | | B | #470, #471, (#519) | |
@@ -420,6 +420,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-07 — S2.P2 landed (#484 part-fixed; closes at S2.P4).
 - 2026-12-07 — S2.P1 landed.
 - 2026-12-07 — S4.P1 landed.
 - 2026-12-07 — Stage 3 checkpoint answered: as written. Every §5 choice in the stage kept (S4.P1, S1.P3, S12.P1, S12.P3, S3.P3, S5.P3, S9.P1, S5.P2, S6.P1); S5.P2's migration approved by name. Standing instruction: commit each stage 3 row on `main` when its checks pass. Live passes: the owner asked not to be consulted; when the owner's dev server holds this checkout, the pass is deferred and batched, never forced (the job never stops the owner's server).

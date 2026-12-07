@@ -15,7 +15,7 @@
  * unbounded KV-cache.
  */
 
-import { assertFiniteEmbedding, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
+import { assertFiniteEmbedding, buildRequestAbortSignal, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
 import type { EmbeddingProvider, EmbeddingResult, EmbeddingOptions } from './types';
 import { OLLAMA_METADATA_TIMEOUT_MS } from './profile-options';
 
@@ -98,6 +98,7 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
         'User-Agent': getQuilltapUserAgent(),
       },
       body: JSON.stringify(requestPayload),
+      signal: buildRequestAbortSignal({}),
     });
 
     // Older Ollama servers predate /api/embed — fall back to the legacy endpoint.
@@ -151,6 +152,7 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
         'User-Agent': getQuilltapUserAgent(),
       },
       body: JSON.stringify({ model, prompt: text }),
+      signal: buildRequestAbortSignal({}),
     });
 
     if (!response.ok) {

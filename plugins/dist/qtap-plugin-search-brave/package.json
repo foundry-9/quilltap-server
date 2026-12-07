@@ -1,6 +1,6 @@
 {
   "name": "qtap-plugin-search-brave",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Brave Search web search provider for Quilltap",
   "main": "index.js",
   "scripts": {

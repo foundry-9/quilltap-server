@@ -8,7 +8,7 @@
  */
 
 import type { ModelInfo } from '@quilltap/plugin-types';
-import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
+import { buildRequestAbortSignal, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
 
 const logger = createPluginLogger('qtap-plugin-openrouter');
 
@@ -81,7 +81,7 @@ export async function fetchOpenRouterModelCatalog(apiKey: string): Promise<Model
   };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
-  const response = await fetch(OPENROUTER_MODELS_URL, { headers });
+  const response = await fetch(OPENROUTER_MODELS_URL, { headers, signal: buildRequestAbortSignal({}) });
   if (!response.ok) {
     throw new Error(`OpenRouter model catalog request failed: HTTP ${response.status}`);
   }

@@ -49,6 +49,8 @@ Some connection profiles (a saved choice of provider, model and options) have **
 
 **A search used a different provider than the one I chose.** The chosen provider was skipped or failed. Check that its key is still active and has credit. The Quilltap log names each provider that failed and why.
 
+**A search takes minutes and then fails.** The search provider accepted the request but did not answer. Quilltap stops waiting after five minutes and reports the search as failed. Check the provider's status page.
+
 **The character says web search is not configured.** No provider can run. The **Search Web** tool is only offered when at least one provider has a key, and when the connection profile has **Allow web search tool** turned on. See [Connection Profiles](connection-profiles.md).
 
 ## In-Chat Navigation

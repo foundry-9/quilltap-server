@@ -53018,7 +53018,7 @@ async function fetchOpenRouterModelCatalog(apiKey) {
     "HTTP-Referer": process.env.BASE_URL || "http://localhost:3000"
   };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-  const response = await fetch(OPENROUTER_MODELS_URL, { headers });
+  const response = await fetch(OPENROUTER_MODELS_URL, { headers, signal: buildRequestAbortSignal({}) });
   if (!response.ok) {
     throw new Error(`OpenRouter model catalog request failed: HTTP ${response.status}`);
   }
@@ -53253,7 +53253,8 @@ Use a ${params.style} artistic style.`;
           "X-Title": "Quilltap",
           "User-Agent": getQuilltapUserAgent()
         },
-        body: JSON.stringify(body)
+        body: JSON.stringify(body),
+        signal: buildRequestAbortSignal({})
       });
       if (!response.ok) {
         const errorText = await response.text();

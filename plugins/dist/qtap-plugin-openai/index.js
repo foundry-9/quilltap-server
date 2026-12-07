@@ -25508,6 +25508,9 @@ function buildSdkClientOptions(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
     maxRetries: capped ? 0 : 2
   };
 }
+function buildRequestAbortSignal(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
+  return AbortSignal.timeout(resolveRequestTimeoutMs(params, defaultMs));
+}
 var rewriteLogger = createPluginLogger("host-rewrite");
 function getQuilltapVersion() {
   return readHostServices().appVersion ?? "unknown";
@@ -26128,7 +26131,8 @@ var OpenAIProvider = class {
     try {
       const client = new OpenAI({
         apiKey,
-        defaultHeaders: { "User-Agent": getQuilltapUserAgent() }
+        defaultHeaders: { "User-Agent": getQuilltapUserAgent() },
+        ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS })
       });
       await client.models.list();
       return true;
@@ -26141,7 +26145,8 @@ var OpenAIProvider = class {
     try {
       const client = new OpenAI({
         apiKey,
-        defaultHeaders: { "User-Agent": getQuilltapUserAgent() }
+        defaultHeaders: { "User-Agent": getQuilltapUserAgent() },
+        ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS })
       });
       const models = await client.models.list();
       const chatModels = models.data.filter((m) => isOpenAIChatModel(m.id)).map((m) => m.id).sort();
@@ -26473,7 +26478,8 @@ var OpenAIImageProvider = class {
   async generateImage(params, apiKey) {
     const client = new OpenAI({
       apiKey,
-      defaultHeaders: { "User-Agent": getQuilltapUserAgent() }
+      defaultHeaders: { "User-Agent": getQuilltapUserAgent() },
+      ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS })
     });
     const modelName = params.model ?? "dall-e-3";
     const caps = findImageModel(modelName);
@@ -26586,7 +26592,8 @@ var OpenAIImageProvider = class {
     try {
       const client = new OpenAI({
         apiKey,
-        defaultHeaders: { "User-Agent": getQuilltapUserAgent() }
+        defaultHeaders: { "User-Agent": getQuilltapUserAgent() },
+        ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS })
       });
       await client.models.list();
       return true;
@@ -26612,7 +26619,8 @@ var OpenAIImageProvider = class {
     }
     const client = new OpenAI({
       apiKey,
-      defaultHeaders: { "User-Agent": getQuilltapUserAgent() }
+      defaultHeaders: { "User-Agent": getQuilltapUserAgent() },
+      ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS })
     });
     const response = await client.models.list();
     const imageModels = response.data.map((m) => m.id).filter((id) => /^(dall-e|gpt-image)/.test(id)).sort();
@@ -26657,7 +26665,8 @@ var OpenAIEmbeddingProvider = class {
         Authorization: `Bearer ${apiKey}`,
         "User-Agent": getQuilltapUserAgent()
       },
-      body: JSON.stringify(requestPayload)
+      body: JSON.stringify(requestPayload),
+      signal: buildRequestAbortSignal({})
     });
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
@@ -26705,7 +26714,8 @@ var OpenAIEmbeddingProvider = class {
         Authorization: `Bearer ${apiKey}`,
         "User-Agent": getQuilltapUserAgent()
       },
-      body: JSON.stringify(requestPayload)
+      body: JSON.stringify(requestPayload),
+      signal: buildRequestAbortSignal({})
     });
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
@@ -26744,7 +26754,8 @@ var OpenAIEmbeddingProvider = class {
         headers: {
           Authorization: `Bearer ${apiKey}`,
           "User-Agent": getQuilltapUserAgent()
-        }
+        },
+        signal: buildRequestAbortSignal({})
       });
       if (!response.ok) {
         return [];
