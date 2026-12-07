@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import { pluginRegistry } from '@/lib/plugins/registry';
 import { persistPluginEnablement } from '@/lib/plugins/enablement';
+import { reloadPluginSystem } from '@/lib/startup/plugin-initialization';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { notFound, badRequest, serverError, validationError, successResponse } from '@/lib/api/responses';
@@ -300,15 +301,21 @@ export const PUT = createContextParamsHandler<{ name: string }>(
         return notFound('Plugin');
       }
 
-      // Save the choice first, so a restart keeps it; then flip the live registry.
+      // Save the choice first, so a restart keeps it; then reload the plugin
+      // system, which reads the saved choices, rebuilds every capability
+      // registry (providers, tools, search, moderation, system prompts, API
+      // routes), tells the job child and re-seeds the built-in prompts (#476).
       await persistPluginEnablement(user.id, pluginName, enabled);
-      if (enabled) {
-        pluginRegistry.enable(pluginName);
-      } else {
-        pluginRegistry.disable(pluginName);
-      }
+      logger.debug('[Plugins v1] Plugin choice saved; reloading the plugin system', { pluginName, enabled });
+      const reload = await reloadPluginSystem();
 
-      logger.info('[Plugins v1] Plugin toggled', { pluginName, enabled, userId: user.id });
+      logger.info('[Plugins v1] Plugin toggled', {
+        pluginName,
+        enabled,
+        userId: user.id,
+        liveEnabled: pluginRegistry.get(pluginName)?.enabled,
+        reloadErrors: reload.errors.length,
+      });
 
       return NextResponse.json({
         success: true,

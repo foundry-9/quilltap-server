@@ -27,6 +27,10 @@ export const PLUGIN_READY_TIMEOUT_MS = 60_000;
 
 let settled: Promise<void> | null = null;
 let done = false;
+/** The timeout latch fired: no job waits for a load again. */
+let latched = false;
+/** Counts reloads, so only the latest one marks the gate open. */
+let loadGeneration = 0;
 
 /**
  * Start the plugin load (idempotent: a second call returns the first load).
@@ -34,17 +38,46 @@ let done = false;
  */
 export function startPluginInitialization(init: () => Promise<unknown>): Promise<void> {
   if (!settled) {
+    const generation = loadGeneration;
     settled = (async () => {
       try {
         await init();
       } catch {
         // The caller logs its own failure; readiness only tracks settling.
       } finally {
-        done = true;
+        // A reload queued behind this load keeps the gate shut until it ends.
+        if (generation === loadGeneration) done = true;
       }
     })();
   }
   return settled;
+}
+
+/**
+ * Reload the plugins (the parent's `plugins-changed`) behind the same gate:
+ * the reload starts once any load in progress has settled, and jobs that
+ * arrive meanwhile wait for it as they wait for the first load. After the
+ * timeout latch has fired, the reload runs at once and no job waits for it.
+ * The returned promise never rejects.
+ */
+export function reloadPluginsBehindGate(reload: () => Promise<unknown>): Promise<void> {
+  const previous = settled && !latched ? settled : Promise.resolve();
+  const generation = ++loadGeneration;
+  const current: Promise<void> = (async () => {
+    await previous;
+    try {
+      await reload();
+    } catch {
+      // The caller logs its own failure; readiness only tracks settling.
+    } finally {
+      // A later reload queued behind this one owns `done` now.
+      if (generation === loadGeneration) done = true;
+    }
+  })();
+  settled = current;
+  done = latched;
+  log.debug('Plugin reload queued behind the readiness gate', { jobsWait: !latched });
+  return current;
 }
 
 /**
@@ -64,6 +97,7 @@ export async function whenPluginsReady(timeoutMs: number = PLUGIN_READY_TIMEOUT_
     // Latch: once one job has waited the full budget, later jobs do not wait
     // again — a hung load must cost one delay, not one per job.
     done = true;
+    latched = true;
     log.warn('Plugin registry still loading; running the job anyway, and not waiting for it again', { timeoutMs });
   } else {
     log.debug('Plugin registry loaded; running the job');
@@ -74,4 +108,6 @@ export async function whenPluginsReady(timeoutMs: number = PLUGIN_READY_TIMEOUT_
 export function resetPluginReadinessForTests(): void {
   settled = null;
   done = false;
+  latched = false;
+  loadGeneration = 0;
 }

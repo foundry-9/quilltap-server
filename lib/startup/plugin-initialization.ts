@@ -11,7 +11,7 @@ import { scanPlugins, isPluginCompatible, validatePluginSecurity } from '@/lib/p
 import { pluginRegistry } from '@/lib/plugins/registry';
 import { applyStoredPluginEnablement, settleDeferredPluginEnablement } from '@/lib/plugins/enablement';
 import { registerPluginRoutes, getPluginRouteRegistry, pluginRouteRegistry } from '@/lib/plugins/route-loader';
-import { initializeProviderRegistry } from '@/lib/plugins/provider-registry';
+import { initializeProviderRegistry, providerRegistry } from '@/lib/plugins/provider-registry';
 import { initializeThemeRegistry, themeRegistry } from '@/lib/themes/theme-registry';
 import { initializeToolRegistry, toolRegistry } from '@/lib/plugins/tool-registry';
 import { initializeSearchProviderRegistry, searchProviderRegistry } from '@/lib/plugins/search-provider-registry';
@@ -22,6 +22,7 @@ import type { SearchProviderPlugin } from '@/lib/plugins/interfaces/search-provi
 import type { ModerationProviderPlugin } from '@/lib/plugins/interfaces/moderation-provider-plugin';
 import { provideHostServicesToPlugins, withdrawHostServicesFromPlugins } from '@/lib/plugins/host-services';
 import { fileStorageManager } from '@/lib/file-storage/manager';
+import { getRepositories } from '@/lib/repositories/factory';
 import packageJson from '@/package.json';
 import { join } from 'node:path';
 
@@ -165,8 +166,11 @@ let initialized = false;
  * Note: Migrations are now run in instrumentation.ts BEFORE this function is called,
  * so all data is guaranteed to be in the correct format when plugins are initialized.
  *
- * @param forceRescan - If true, forces a full rescan even if already initialized.
- *                      Use this after installing or uninstalling plugins.
+ * @param forceRescan - If true, forces a full rescan even if already initialized,
+ *                      rebuilding every capability registry, and (in the parent)
+ *                      tells the job child to reload. Use after a plugin is
+ *                      installed, removed or switched; the switch and uninstall
+ *                      go through {@link reloadPluginSystem}.
  */
 export async function initializePlugins(forceRescan: boolean = false): Promise<PluginInitializationResult> {
   // If force rescan requested, reset state to allow reinitialization
@@ -180,7 +184,8 @@ export async function initializePlugins(forceRescan: boolean = false): Promise<P
   // on/off choices a load made while the instance was locked could not read
   // (the unlock page's theme requests can start the plugin system early).
   if (initialized) {
-    await settleDeferredEnablement();
+    const reloaded = await settleDeferredEnablement();
+    if (reloaded) return reloaded;
     return {
       success: true,
       stats: pluginRegistry.getStats(),
@@ -192,21 +197,89 @@ export async function initializePlugins(forceRescan: boolean = false): Promise<P
   // If initialization is in progress, join it, then settle the same way
   if (initializationPromise) {
     const result = await initializationPromise;
-    await settleDeferredEnablement();
-    return result;
+    return (await settleDeferredEnablement()) ?? result;
   }
 
   // Start new initialization
   initializationPromise = performInitialization();
-  return initializationPromise;
+  if (!forceRescan) return initializationPromise;
+
+  // A forced rescan means the set of plugins, or their switches, changed
+  // (the switch, install, uninstall, an install's rollback): the job child
+  // keeps its own registries and must reload them too.
+  const result = await initializationPromise;
+  await notifyJobChildPluginsChanged();
+  return result;
 }
 
-/** Apply saved plugin choices deferred while locked, to the live registry. */
-async function settleDeferredEnablement(): Promise<void> {
-  await settleDeferredPluginEnablement(
+/**
+ * Apply saved plugin choices deferred while locked, to the live registry. When
+ * any plugin was switched, the capability registries are rebuilt (a forced
+ * rescan, which reads the now-readable choices) and its result returned;
+ * otherwise null.
+ */
+async function settleDeferredEnablement(): Promise<PluginInitializationResult | null> {
+  const switched = await settleDeferredPluginEnablement(
     (name, enabled) => (enabled ? pluginRegistry.enable(name) : pluginRegistry.disable(name)),
     (name) => pluginRegistry.get(name)?.enabled,
   );
+  if (switched === 0) return null;
+  logger.debug('Deferred plugin on/off choices switched plugins; rebuilding the registries', {
+    context: 'settleDeferredEnablement',
+    switched,
+  });
+  return initializePlugins(true);
+}
+
+/**
+ * Tell the background-job child that the plugins changed, so it reloads its
+ * own registries. Parent only; does nothing when no child is running (a child
+ * forked later loads the current plugins at its start).
+ */
+async function notifyJobChildPluginsChanged(): Promise<void> {
+  if (process.env.QUILLTAP_JOB_CHILD === '1') return;
+  try {
+    const { sendToChild } = await import('@/lib/background-jobs/host/processor-host');
+    const sent = sendToChild({ type: 'plugins-changed' });
+    logger.debug('Told the job child the plugins changed', { context: 'notifyJobChildPluginsChanged', sent });
+  } catch (error) {
+    logger.warn('Could not tell the job child the plugins changed', {
+      context: 'notifyJobChildPluginsChanged',
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/**
+ * Apply a change to the plugins or their on/off switches to the running
+ * server: a forced rescan (every capability registry rebuilt from the plugins
+ * now on, and the job child told), then the built-in prompt templates
+ * re-reconciled, since a system-prompt plugin switched on or off changes the
+ * shipped set. Used by the switch and by uninstall; install's own reload runs
+ * inside the installer, which is followed by {@link reseedBuiltInPrompts}.
+ */
+export async function reloadPluginSystem(): Promise<PluginInitializationResult> {
+  logger.debug('Reloading the plugin system after a plugin change', { context: 'reloadPluginSystem' });
+  const result = await initializePlugins(true);
+  await reseedBuiltInPrompts();
+  return result;
+}
+
+/**
+ * Re-reconcile the built-in prompt templates after the plugin system was
+ * reloaded: reads no longer seed on their own. A failure is logged and does
+ * not fail the change that caused the reload.
+ */
+export async function reseedBuiltInPrompts(): Promise<void> {
+  try {
+    logger.debug('Re-seeding built-in prompt templates after plugin reload', { context: 'reseedBuiltInPrompts' });
+    await getRepositories().promptTemplates.seedSamplePrompts();
+  } catch (error) {
+    logger.warn('Failed to re-seed built-in prompt templates', {
+      context: 'reseedBuiltInPrompts',
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
 }
 
 /**
@@ -380,49 +453,47 @@ async function performInitialization(): Promise<PluginInitializationResult> {
 
     const allProviderPlugins = [...llmProviderPlugins, ...embeddingProviderPlugins];
 
-    if (allProviderPlugins.length > 0) {
-      // Load provider plugins using require() - plugins are transpiled to JS first
-      const providers: any[] = [];
-      for (const loadedPlugin of allProviderPlugins) {
-        try {
-          const mainFile = loadedPlugin.manifest.main || 'index.js';
-          const modulePath = _resolve(process.cwd(), loadedPlugin.pluginPath, mainFile);
+    // Every capability registry is initialised on every load, an empty list
+    // included, so a plugin switched off (or removed) leaves its registry.
+    // Load provider plugins using require() - plugins are transpiled to JS first
+    const providers: any[] = [];
+    for (const loadedPlugin of allProviderPlugins) {
+      try {
+        const mainFile = loadedPlugin.manifest.main || 'index.js';
+        const modulePath = _resolve(process.cwd(), loadedPlugin.pluginPath, mainFile);
 
-          // Use external loader for npm-installed plugins to resolve peer dependencies
-          // Bundled plugins (in plugins/dist) can use dynamicRequire directly
-          const isExternalPlugin = loadedPlugin.source === 'npm';
-          const pluginModule = isExternalPlugin
-            ? loadExternalPluginModule(modulePath)
-            : dynamicRequire(modulePath);
+        // Use external loader for npm-installed plugins to resolve peer dependencies
+        // Bundled plugins (in plugins/dist) can use dynamicRequire directly
+        const isExternalPlugin = loadedPlugin.source === 'npm';
+        const pluginModule = isExternalPlugin
+          ? loadExternalPluginModule(modulePath)
+          : dynamicRequire(modulePath);
 
-          if (pluginModule?.plugin) {
-            providers.push(pluginModule.plugin);
-          } else if (pluginModule?.default?.plugin) {
-            providers.push(pluginModule.default.plugin);
-          } else {
-            logger.warn('Provider plugin module does not export a plugin object', {
-              plugin: loadedPlugin.manifest.name,
-              exports: Object.keys(pluginModule as object),
-            });
-          }
-        } catch (error) {
-          logger.error('Failed to load provider plugin module', {
+        if (pluginModule?.plugin) {
+          providers.push(pluginModule.plugin);
+        } else if (pluginModule?.default?.plugin) {
+          providers.push(pluginModule.default.plugin);
+        } else {
+          logger.warn('Provider plugin module does not export a plugin object', {
             plugin: loadedPlugin.manifest.name,
-            error: error instanceof Error ? error.message : String(error),
+            exports: Object.keys(pluginModule as object),
           });
-          recordModuleLoadError(result, loadedPlugin.manifest.name, error);
         }
-      }
-
-      if (providers.length > 0) {
-        await initializeProviderRegistry(providers);
-        logger.info('Provider registry initialized', {
-          llmProviders: llmProviderPlugins.length,
-          embeddingOnlyProviders: embeddingProviderPlugins.length,
-          totalProviders: providers.length,
+      } catch (error) {
+        logger.error('Failed to load provider plugin module', {
+          plugin: loadedPlugin.manifest.name,
+          error: error instanceof Error ? error.message : String(error),
         });
+        recordModuleLoadError(result, loadedPlugin.manifest.name, error);
       }
     }
+
+    await initializeProviderRegistry(providers);
+    logger.info('Provider registry initialized', {
+      llmProviders: llmProviderPlugins.length,
+      embeddingOnlyProviders: embeddingProviderPlugins.length,
+      totalProviders: providers.length,
+    });
 
     // Note: AUTH_METHODS plugins are no longer supported (single-user mode only)
 
@@ -432,169 +503,154 @@ async function performInitialization(): Promise<PluginInitializationResult> {
 
     // Initialize tool registry from enabled plugins with TOOL_PROVIDER capability
     const toolPlugins = pluginRegistry.getEnabledByCapability('TOOL_PROVIDER');
-    if (toolPlugins.length > 0) {
-      const tools: ToolPlugin[] = [];
-      for (const loadedPlugin of toolPlugins) {
-        try {
-          const mainFile = loadedPlugin.manifest.main || 'index.js';
-          const modulePath = _resolve(process.cwd(), loadedPlugin.pluginPath, mainFile);
+    const tools: ToolPlugin[] = [];
+    for (const loadedPlugin of toolPlugins) {
+      try {
+        const mainFile = loadedPlugin.manifest.main || 'index.js';
+        const modulePath = _resolve(process.cwd(), loadedPlugin.pluginPath, mainFile);
 
-          // Use external loader for npm-installed plugins to resolve peer dependencies
-          const isExternalPlugin = loadedPlugin.source === 'npm';
-          const pluginModule = isExternalPlugin
-            ? loadExternalPluginModule(modulePath)
-            : dynamicRequire(modulePath);
+        // Use external loader for npm-installed plugins to resolve peer dependencies
+        const isExternalPlugin = loadedPlugin.source === 'npm';
+        const pluginModule = isExternalPlugin
+          ? loadExternalPluginModule(modulePath)
+          : dynamicRequire(modulePath);
 
-          if ((pluginModule as { plugin?: unknown })?.plugin) {
-            tools.push((pluginModule as { plugin: ToolPlugin }).plugin);
-          } else if ((pluginModule as { default?: { plugin?: unknown } })?.default?.plugin) {
-            tools.push((pluginModule as { default: { plugin: ToolPlugin } }).default.plugin);
-          } else {
-            logger.warn('Tool plugin module does not export a plugin object', {
-              plugin: loadedPlugin.manifest.name,
-              exports: Object.keys(pluginModule as object),
-            });
-          }
-        } catch (error) {
-          logger.error('Failed to load tool plugin module', {
+        if ((pluginModule as { plugin?: unknown })?.plugin) {
+          tools.push((pluginModule as { plugin: ToolPlugin }).plugin);
+        } else if ((pluginModule as { default?: { plugin?: unknown } })?.default?.plugin) {
+          tools.push((pluginModule as { default: { plugin: ToolPlugin } }).default.plugin);
+        } else {
+          logger.warn('Tool plugin module does not export a plugin object', {
             plugin: loadedPlugin.manifest.name,
-            error: error instanceof Error ? error.message : String(error),
+            exports: Object.keys(pluginModule as object),
           });
-          recordModuleLoadError(result, loadedPlugin.manifest.name, error);
         }
-      }
-
-      if (tools.length > 0) {
-        await initializeToolRegistry(tools);
+      } catch (error) {
+        logger.error('Failed to load tool plugin module', {
+          plugin: loadedPlugin.manifest.name,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        recordModuleLoadError(result, loadedPlugin.manifest.name, error);
       }
     }
+
+    await initializeToolRegistry(tools);
+    logger.debug('Tool registry initialized', { tools: tools.length });
 
     // Initialize search provider registry from enabled plugins with SEARCH_PROVIDER capability
     const searchProviderPlugins = pluginRegistry.getEnabledByCapability('SEARCH_PROVIDER');
-    if (searchProviderPlugins.length > 0) {
-      const searchProviders: SearchProviderPlugin[] = [];
-      for (const loadedPlugin of searchProviderPlugins) {
-        try {
-          const mainFile = loadedPlugin.manifest.main || 'index.js';
-          const modulePath = _resolve(process.cwd(), loadedPlugin.pluginPath, mainFile);
+    const searchProviders: SearchProviderPlugin[] = [];
+    for (const loadedPlugin of searchProviderPlugins) {
+      try {
+        const mainFile = loadedPlugin.manifest.main || 'index.js';
+        const modulePath = _resolve(process.cwd(), loadedPlugin.pluginPath, mainFile);
 
-          // Use external loader for npm-installed plugins to resolve peer dependencies
-          const isExternalPlugin = loadedPlugin.source === 'npm';
-          const pluginModule = isExternalPlugin
-            ? loadExternalPluginModule(modulePath)
-            : dynamicRequire(modulePath);
+        // Use external loader for npm-installed plugins to resolve peer dependencies
+        const isExternalPlugin = loadedPlugin.source === 'npm';
+        const pluginModule = isExternalPlugin
+          ? loadExternalPluginModule(modulePath)
+          : dynamicRequire(modulePath);
 
-          if ((pluginModule as { plugin?: unknown })?.plugin) {
-            searchProviders.push((pluginModule as { plugin: SearchProviderPlugin }).plugin);
-          } else if ((pluginModule as { default?: { plugin?: unknown } })?.default?.plugin) {
-            searchProviders.push((pluginModule as { default: { plugin: SearchProviderPlugin } }).default.plugin);
-          } else {
-            logger.warn('Search provider plugin module does not export a plugin object', {
-              plugin: loadedPlugin.manifest.name,
-              exports: Object.keys(pluginModule as object),
-            });
-          }
-        } catch (error) {
-          logger.error('Failed to load search provider plugin module', {
+        if ((pluginModule as { plugin?: unknown })?.plugin) {
+          searchProviders.push((pluginModule as { plugin: SearchProviderPlugin }).plugin);
+        } else if ((pluginModule as { default?: { plugin?: unknown } })?.default?.plugin) {
+          searchProviders.push((pluginModule as { default: { plugin: SearchProviderPlugin } }).default.plugin);
+        } else {
+          logger.warn('Search provider plugin module does not export a plugin object', {
             plugin: loadedPlugin.manifest.name,
-            error: error instanceof Error ? error.message : String(error),
+            exports: Object.keys(pluginModule as object),
           });
-          recordModuleLoadError(result, loadedPlugin.manifest.name, error);
         }
-      }
-
-      if (searchProviders.length > 0) {
-        await initializeSearchProviderRegistry(searchProviders);
-        logger.info('Search provider registry initialized', {
-          searchProviders: searchProviders.length,
+      } catch (error) {
+        logger.error('Failed to load search provider plugin module', {
+          plugin: loadedPlugin.manifest.name,
+          error: error instanceof Error ? error.message : String(error),
         });
+        recordModuleLoadError(result, loadedPlugin.manifest.name, error);
       }
     }
+
+    await initializeSearchProviderRegistry(searchProviders);
+    logger.info('Search provider registry initialized', {
+      searchProviders: searchProviders.length,
+    });
 
     // Initialize moderation provider registry from enabled plugins with MODERATION_PROVIDER capability
     const moderationProviderPlugins = pluginRegistry.getEnabledByCapability('MODERATION_PROVIDER');
-    if (moderationProviderPlugins.length > 0) {
-      const moderationProviders: ModerationProviderPlugin[] = [];
-      for (const loadedPlugin of moderationProviderPlugins) {
-        try {
-          const mainFile = loadedPlugin.manifest.main || 'index.js';
-          const modulePath = _resolve(process.cwd(), loadedPlugin.pluginPath, mainFile);
+    const moderationProviders: ModerationProviderPlugin[] = [];
+    for (const loadedPlugin of moderationProviderPlugins) {
+      try {
+        const mainFile = loadedPlugin.manifest.main || 'index.js';
+        const modulePath = _resolve(process.cwd(), loadedPlugin.pluginPath, mainFile);
 
-          // Use external loader for npm-installed plugins to resolve peer dependencies
-          const isExternalPlugin = loadedPlugin.source === 'npm';
-          const pluginModule = isExternalPlugin
-            ? loadExternalPluginModule(modulePath)
-            : dynamicRequire(modulePath);
+        // Use external loader for npm-installed plugins to resolve peer dependencies
+        const isExternalPlugin = loadedPlugin.source === 'npm';
+        const pluginModule = isExternalPlugin
+          ? loadExternalPluginModule(modulePath)
+          : dynamicRequire(modulePath);
 
-          // Moderation plugins export as { moderationPlugin: ModerationProviderPlugin }
-          if ((pluginModule as { moderationPlugin?: unknown })?.moderationPlugin) {
-            moderationProviders.push((pluginModule as { moderationPlugin: ModerationProviderPlugin }).moderationPlugin);
-          } else if ((pluginModule as { default?: { moderationPlugin?: unknown } })?.default?.moderationPlugin) {
-            moderationProviders.push((pluginModule as { default: { moderationPlugin: ModerationProviderPlugin } }).default.moderationPlugin);
-          } else {
-            logger.warn('Moderation provider plugin module does not export a moderationPlugin object', {
-              plugin: loadedPlugin.manifest.name,
-              exports: Object.keys(pluginModule as object),
-            });
-          }
-        } catch (error) {
-          logger.error('Failed to load moderation provider plugin module', {
+        // Moderation plugins export as { moderationPlugin: ModerationProviderPlugin }
+        if ((pluginModule as { moderationPlugin?: unknown })?.moderationPlugin) {
+          moderationProviders.push((pluginModule as { moderationPlugin: ModerationProviderPlugin }).moderationPlugin);
+        } else if ((pluginModule as { default?: { moderationPlugin?: unknown } })?.default?.moderationPlugin) {
+          moderationProviders.push((pluginModule as { default: { moderationPlugin: ModerationProviderPlugin } }).default.moderationPlugin);
+        } else {
+          logger.warn('Moderation provider plugin module does not export a moderationPlugin object', {
             plugin: loadedPlugin.manifest.name,
-            error: error instanceof Error ? error.message : String(error),
+            exports: Object.keys(pluginModule as object),
           });
-          recordModuleLoadError(result, loadedPlugin.manifest.name, error);
         }
-      }
-
-      if (moderationProviders.length > 0) {
-        await initializeModerationProviderRegistry(moderationProviders);
-        logger.info('Moderation provider registry initialized', {
-          moderationProviders: moderationProviders.length,
+      } catch (error) {
+        logger.error('Failed to load moderation provider plugin module', {
+          plugin: loadedPlugin.manifest.name,
+          error: error instanceof Error ? error.message : String(error),
         });
+        recordModuleLoadError(result, loadedPlugin.manifest.name, error);
       }
     }
+
+    await initializeModerationProviderRegistry(moderationProviders);
+    logger.info('Moderation provider registry initialized', {
+      moderationProviders: moderationProviders.length,
+    });
 
     // Initialize system prompt registry from enabled plugins with SYSTEM_PROMPT capability
     const systemPromptPlugins = pluginRegistry.getEnabledByCapability('SYSTEM_PROMPT');
-    if (systemPromptPlugins.length > 0) {
-      const systemPrompts: Array<{ metadata: { pluginId: string; displayName: string; description?: string; version?: string }; prompts: Array<{ name: string; content: string; modelHint: string; category: string }>; initialize?: () => void | Promise<void> }> = [];
-      for (const loadedPlugin of systemPromptPlugins) {
-        try {
-          const mainFile = loadedPlugin.manifest.main || 'index.js';
-          const modulePath = _resolve(process.cwd(), loadedPlugin.pluginPath, mainFile);
+    const systemPrompts: Array<{ metadata: { pluginId: string; displayName: string; description?: string; version?: string }; prompts: Array<{ name: string; content: string; modelHint: string; category: string }>; initialize?: () => void | Promise<void> }> = [];
+    for (const loadedPlugin of systemPromptPlugins) {
+      try {
+        const mainFile = loadedPlugin.manifest.main || 'index.js';
+        const modulePath = _resolve(process.cwd(), loadedPlugin.pluginPath, mainFile);
 
-          // Use external loader for npm-installed plugins to resolve peer dependencies
-          const isExternalPlugin = loadedPlugin.source === 'npm';
-          const pluginModule = isExternalPlugin
-            ? loadExternalPluginModule(modulePath)
-            : dynamicRequire(modulePath);
+        // Use external loader for npm-installed plugins to resolve peer dependencies
+        const isExternalPlugin = loadedPlugin.source === 'npm';
+        const pluginModule = isExternalPlugin
+          ? loadExternalPluginModule(modulePath)
+          : dynamicRequire(modulePath);
 
-          if ((pluginModule as { plugin?: unknown })?.plugin) {
-            systemPrompts.push((pluginModule as { plugin: typeof systemPrompts[number] }).plugin);
-          } else if ((pluginModule as { default?: { plugin?: unknown } })?.default?.plugin) {
-            systemPrompts.push((pluginModule as { default: { plugin: typeof systemPrompts[number] } }).default.plugin);
-          } else {
-            logger.warn('System prompt plugin module does not export a plugin object', {
-              plugin: loadedPlugin.manifest.name,
-              exports: Object.keys(pluginModule as object),
-            });
-          }
-        } catch (error) {
-          logger.error('Failed to load system prompt plugin module', {
+        if ((pluginModule as { plugin?: unknown })?.plugin) {
+          systemPrompts.push((pluginModule as { plugin: typeof systemPrompts[number] }).plugin);
+        } else if ((pluginModule as { default?: { plugin?: unknown } })?.default?.plugin) {
+          systemPrompts.push((pluginModule as { default: { plugin: typeof systemPrompts[number] } }).default.plugin);
+        } else {
+          logger.warn('System prompt plugin module does not export a plugin object', {
             plugin: loadedPlugin.manifest.name,
-            error: error instanceof Error ? error.message : String(error),
+            exports: Object.keys(pluginModule as object),
           });
-          recordModuleLoadError(result, loadedPlugin.manifest.name, error);
         }
-      }
-
-      if (systemPrompts.length > 0) {
-        await initializeSystemPromptRegistry(systemPrompts);
-        logger.info('System prompt registry initialized', {
-          systemPromptPlugins: systemPrompts.length,
+      } catch (error) {
+        logger.error('Failed to load system prompt plugin module', {
+          plugin: loadedPlugin.manifest.name,
+          error: error instanceof Error ? error.message : String(error),
         });
+        recordModuleLoadError(result, loadedPlugin.manifest.name, error);
       }
     }
+
+    await initializeSystemPromptRegistry(systemPrompts);
+    logger.info('System prompt registry initialized', {
+      systemPromptPlugins: systemPrompts.length,
+    });
 
     // Initialize the file storage manager
     try {
@@ -656,10 +712,14 @@ export function resetPluginSystem(): void {
   pluginRouteRegistry.skipValidation = false;
   // Reset theme registry
   themeRegistry.reset();
+  // Reset the provider registry
+  providerRegistry.reset();
   // Reset tool registry
   toolRegistry.reset();
   // Reset search provider registry
   searchProviderRegistry.reset();
+  // Reset the moderation provider registry
+  moderationProviderRegistry.reset();
   // Reset system prompt registry
   systemPromptRegistry.reset();
   // Withdraw the host services (plugin logger and app version)

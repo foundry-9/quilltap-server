@@ -4,6 +4,14 @@
 
 ### 4.17-dev
 
+#### Plugins: the on/off switch applies at once (#476)
+
+- **Turning a plugin off or on in Settings > Plugins now takes effect without a restart** (fixes #476). The switch used to save the choice and set a flag nothing read, so a disabled curl or provider plugin stayed in use, and a plugin off at startup stayed unloaded, until a restart or an unrelated install. The PUT handler now saves the choice and calls `reloadPluginSystem()`: a forced rescan, then the built-in prompt templates re-seeded (as install and uninstall already did).
+- Every capability registry (provider, tool, search, moderation, system prompt) is initialised on every load, an empty list included; before, a rescan with no plugin left for a capability kept the old entries. `resetPluginSystem` now also resets the provider and moderation registries.
+- Every forced rescan in the parent sends the job child a new `plugins-changed` message; the child reloads its registries behind its readiness gate, so jobs wait for the reload. Install and uninstall now reach the child too. Saved choices applied after an unlock rebuild the registries when they switch anything.
+- Tests: `plugin-toggle-live` (7 of 8 cases failed before the fix), reload cases in `child-plugin-readiness`.
+- Docs: `help/plugins.md`, `API.md`, `BACKGROUND_JOBS_CHILD.md`, `rules/platform.md`.
+
 #### Time limit on non-chat provider calls (part of #484)
 
 - **Image, embedding, search, key-check and model-list calls in the bundled plugins now give up after five minutes** (part of #484). They had no limit, or the SDK's ten minutes per attempt with two retries, so a provider that accepted the connection and never answered held the call that long or for ever. SDK clients take `buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS })` (300 s, no retries), `GoogleGenAI` takes `httpOptions.timeout`, and each `fetch` takes `signal: buildRequestAbortSignal({})`. Sites: Anthropic, Google, Grok and OpenAI key checks and model lists; OpenAI, Grok, NanoGPT, Z.AI, Google and OpenRouter image generation and image-model lists; OpenAI, NanoGPT and Ollama embeddings; the Google and OpenRouter model catalogs; Brave and Serper search and key checks. OpenRouter's SDK calls stay unbounded until the SDK is removed. No `packages/` change; the per-kind budgets come later.

@@ -32,6 +32,7 @@ Parent → child:
 | `job` | `{ job }` | Dispatch a claimed job (the whole `BackgroundJob` row, `attempts` included) to the child |
 | `invalidate` | `{ target: 'vectorStore' \| 'mountPoint', key }` | Tell the child to drop a cached entry after the parent applied a related write |
 | `memory-index-patch` | `{ characterId, entries: { id, embedding, tier }[] }` | Patch the child's memory-index cache with rows the parent just wrote (admission over host-RPC), rather than dropping it |
+| `plugins-changed` | `{}` | The plugins or their on/off switches changed (the switch, install, uninstall): reload the child's plugin registries with a forced rescan. Sent by every forced `initializePlugins(true)` in the parent. Jobs arriving meanwhile wait behind the readiness gate (`reloadPluginsBehindGate`, `child/plugin-readiness.ts`) |
 | `shutdown` | `{}` | Drain in-flight, exit cleanly (process shutdown and Stop Queue alike) |
 | `host-rpc-response` | `{ requestId, ok, result?, error? }` | Reply to a child `host-rpc` request; correlated by `requestId` |
 

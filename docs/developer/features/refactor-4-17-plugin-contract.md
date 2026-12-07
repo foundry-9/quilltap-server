@@ -1,6 +1,6 @@
 # Refactor 4.17 — One plugin SDK, one contract, one loader
 
-**Status:** In progress (Phase 1 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Replaces `@quilltap/plugin-types` and `@quilltap/plugin-utils` with one `@quilltap/plugin-sdk` whose contract entry is the only thing the host imports, derives the manifest type from the host's Zod schema, gives every plugin an integer contract version, and puts startup load, install, upgrade and the on/off switch on one loader. Fixes #476, #477, #478, #479, #480, #481 and #482.
+**Status:** In progress (Phases 1–2 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Replaces `@quilltap/plugin-types` and `@quilltap/plugin-utils` with one `@quilltap/plugin-sdk` whose contract entry is the only thing the host imports, derives the manifest type from the host's Zod schema, gives every plugin an integer contract version, and puts startup load, install, upgrade and the on/off switch on one loader. Fixes #476, #477, #478, #479, #480, #481 and #482.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -336,3 +336,14 @@ Departures:
 - `__tests__/unit/plugin-upgrader.test.ts` was deleted: a duplicate of `lib/plugins/upgrader.test.ts` on the installer mock this phase retires.
 - Live pass on V4test: startup clean, recovery ran, the check skipped itself (no npm plugins there). Then, at the owner's word, with `@quilltap/qtap-plugin-wavespeed`: installed 1.0.3, upgraded to 1.0.4, asked for 9.9.9 (refused, 1.0.4 kept and loaded), went back to 1.0.3 and restarted: the startup check offered 1.0.4, installed nothing, and the notice fired once. The swap leaves empty `.previous/` and `.staging/` folders, which the scanner ignores.
 - Left as found: `upgrader.ts` has no production caller after this phase (Phase 10's `plugins upgrade` will use it); `uninstallPlugin` is not serialized with installs.
+
+### Phase 2 (S1.P2), 2026-12-07
+
+#476 confirmed: `plugin-toggle-live.test.ts` failed 7 of 8 cases on `HEAD`. Fixed by rebuilding instead of flipping a flag: the PUT saves the choice and calls `reloadPluginSystem()` (`initializePlugins(true)` plus the built-in prompt reseed, moved here from the install route); every capability registry initialises on every load, empty list included; `resetPluginSystem` resets the provider and moderation registries too; a forced load in the parent sends `plugins-changed` to the job child, which reloads behind its readiness gate (`reloadPluginsBehindGate`, with a generation counter so an earlier load cannot reopen the gate under a queued reload); an unlock that switches any plugin rebuilds. Live on V4test: switching curl off rebuilt the tool registry with one tool plugin and the child reloaded; on again, two; switching DeepSeek off took it out of `GET /api/v1/providers` and on put it back.
+
+Departures and findings:
+
+- **The child is told from inside `initializePlugins(true)`**, not by each caller: `lib/plugins` (domain) cannot import `background-jobs` (orchestration) without a new layer edge, and this way install, its rollback and the switch all reach the child. A rolled-back install sends two notices, which is harmless. Phase 4's loader takes this over.
+- The wrapper is `reloadPluginSystem()`, leaving `reloadPlugins()` for Phase 4's loader. Install still reseeds in its route after `installPlugin`.
+- Two cases beyond §7: a provider switched off, and the forced-rescan claim of §4 on its own.
+- Found, left as planned or as found: MCP keeps its connections open when switched off (`dispose()` arrives in Phase 5); switching off the system-prompt plugin falls back to the filesystem prompts without pruning retired built-ins, as uninstall already did; the rebuild after an unlock settle and the child's message handler have no direct test (the handler file runs at load).

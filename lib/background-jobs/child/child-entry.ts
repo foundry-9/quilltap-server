@@ -6,7 +6,7 @@
  *   2. asserts the SQLCipher pepper is in env (inherited from the parent)
  *   3. warms the readonly DB connection and the repository proxy
  *   4. listens on `process.on('message', ...)` for `job`, `invalidate`,
- *      and `shutdown` messages
+ *      `memory-index-patch`, `plugins-changed` and `shutdown` messages
  *   5. for each job: runs the registered handler inside an
  *      AsyncLocalStorage scope that buffers repository write payloads,
  *      then posts a `job-result` message back with the buffered writes
@@ -26,7 +26,7 @@ import {
 } from '../ipc-types';
 import { handleHostRpcResponse } from './host-rpc-client';
 import { buildJobResultMessage } from './job-result-message';
-import { startPluginInitialization, whenPluginsReady } from './plugin-readiness';
+import { reloadPluginsBehindGate, startPluginInitialization, whenPluginsReady } from './plugin-readiness';
 import { initializeChildRuntime } from './child-startup';
 import { installChildCrashContainment } from './crash-containment';
 import { runAttributedToJob } from '../activity-registry';
@@ -144,6 +144,9 @@ process.on('message', (raw: unknown) => {
           error: getErrorMessage(err),
         });
       });
+      break;
+    case 'plugins-changed':
+      void reloadPluginsBehindGate(reloadChildPlugins);
       break;
     case 'shutdown':
       beginShutdown();
@@ -266,6 +269,31 @@ async function handleMemoryIndexPatch(
   const { memoryIndex } = await import('@/lib/memory/index-store');
   await memoryIndex.indexInserted(characterId, entries);
   log.debug('Patched memory index cache from parent admission', { characterId, entries: entries.length });
+}
+
+// ============================================================================
+// Plugin reload
+// ============================================================================
+
+/**
+ * The parent's plugins changed (a plugin switched on or off, installed or
+ * removed): rebuild this process's registries with a forced rescan, which
+ * reads the saved on/off choices afresh. Runs behind the readiness gate, so
+ * jobs arriving meanwhile wait for it.
+ */
+async function reloadChildPlugins(): Promise<void> {
+  log.debug('Parent reports the plugins changed; reloading the plugin registry');
+  try {
+    const { initializePlugins } = await import('@/lib/startup/plugin-initialization');
+    const result = await initializePlugins(true);
+    log.info('Plugin registry reloaded in child', {
+      total: result.stats.total,
+      enabled: result.stats.enabled,
+      errors: result.stats.errors,
+    });
+  } catch (err) {
+    log.error('Plugin registry reload failed in child', { error: getErrorMessage(err) });
+  }
 }
 
 // ============================================================================

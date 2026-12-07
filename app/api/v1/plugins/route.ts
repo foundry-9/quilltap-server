@@ -11,14 +11,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { pluginRegistry } from '@/lib/plugins/registry';
-import { initializePlugins } from '@/lib/startup/plugin-initialization';
+import { initializePlugins, reloadPluginSystem, reseedBuiltInPrompts } from '@/lib/startup/plugin-initialization';
 import { installPlugin, uninstallPlugin } from '@/lib/plugins/installer';
 import { checkForUpdatesWithMetadata } from '@/lib/plugins/version-checker';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { badRequest, serverError, successResponse, created } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
-import { getRepositories } from '@/lib/repositories/factory';
 
 
 // ============================================================================
@@ -171,23 +170,6 @@ async function handleInstall(req: NextRequest, context: any) {
   });
 }
 
-/**
- * Re-reconcile the built-in prompt templates after the plugin system was
- * rescanned: a system-prompt plugin that was just installed or removed changes
- * the shipped set, and reads no longer seed on their own. A failure is logged
- * and does not fail the install or uninstall.
- */
-async function reseedBuiltInPrompts(): Promise<void> {
-  try {
-    logger.debug('[Plugins v1] Re-seeding built-in prompt templates after plugin rescan');
-    await getRepositories().promptTemplates.seedSamplePrompts();
-  } catch (error) {
-    logger.warn('[Plugins v1] Failed to re-seed built-in prompt templates', {
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
-}
-
 async function handleUninstall(req: NextRequest, context: any) {
   const body = await req.json();
   const validatedData = uninstallPluginSchema.parse(body);
@@ -214,9 +196,8 @@ async function handleUninstall(req: NextRequest, context: any) {
     packageName: validatedData.packageName,
   });
 
-  // Reinitialize plugin system to reflect changes (force rescan)
-  await initializePlugins(true);
-  await reseedBuiltInPrompts();
+  // Reload the plugin system (registries, the job child, built-in prompts)
+  await reloadPluginSystem();
 
   return successResponse({
     success: true,
