@@ -4,6 +4,14 @@
 
 ### 4.17-dev
 
+#### Type-check tests and scripts against a baseline (#525)
+
+- **`__tests__/` and `scripts/` are type-checked** (#525). `tsconfig.json` excludes both and Jest strips types without checking them, so about 1,750 test files were checked by nothing. `tsconfig.tests.json` covers them, with the plugin SDK mapped to its source as Jest maps it, every file treated as a module, and `types/jest-dom-globals.d.ts` declaring the jest-dom matchers on `@jest/globals`.
+- **`npm run typecheck:tests`** (`scripts/typecheck-tests.mjs`) counts errors in `__tests__/` and `scripts/` per file and code and compares them with `scripts/typecheck-tests.baseline.json` (1,394 errors in 260 files). A rise fails ("Fix the new error. The baseline only shrinks."); a fall also fails until `npm run typecheck:tests -- --update` lowers the baseline. `--update` refuses to raise anything. Errors outside those folders are listed and not counted.
+- It runs in `/commit` step 7, as a step in CI's Lint job after `npx tsc`, and in the release checklist's verify step. It is not part of `npm run lint`.
+- Deleted `scripts/build-help-index.ts` (deprecated since 2.15, no caller, did not compile). `scripts/theme-probe/run.ts` declares the part of `playwright-core` it uses, so `scripts/` has no baseline entries. `profile-modal-dirty.test.tsx` gets the `status` its `fetchJson` mock was missing, so it has none either.
+- Docs: CLAUDE.md, `/commit`, the release checklist, `TESTING_GUIDE.md` (new "Type-checking tests" section; the Overview, NPM Scripts and Pre-commit Hook sections now describe what `/commit`, CI and the hook actually run), `DEVELOPMENT.md` (also adds `npm run test:integration` to "Testing Your Changes" and "Contributing"), the Gates table in `docs/developer/rules/workflow.md`, the `next.config.js` comment.
+
 #### One file walker for the grep-tests
 
 - **Grep-tests share one walker.** `__tests__/helpers/source-tree.ts` lists source files with `git ls-files --cached --others --exclude-standard`, so `.gitignore` is the one ignore list and an untracked new file is still scanned. It exports `listSourceFiles` and `readSourceFiles` (roots, extensions, `includeTests`, `exclude`), `stripComments` and `compareWithBaseline` (for a fence that tolerates known violations, with its baseline as a literal in the test).

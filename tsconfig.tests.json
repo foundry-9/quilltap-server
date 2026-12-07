@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "incremental": true,
+    "tsBuildInfoFile": "./tsconfig.tests.tsbuildinfo",
+    "plugins": [],
+    "moduleDetection": "force",
+    "paths": {
+      "@/*": ["./*"],
+      "@quilltap/plugin-utils": ["./packages/plugin-utils/src/index.ts"],
+      "@quilltap/plugin-utils/*": ["./packages/plugin-utils/src/*"],
+      "@quilltap/plugin-types": ["./packages/plugin-types/src/index.ts"],
+      "@quilltap/plugin-types/*": ["./packages/plugin-types/src/*"]
+    }
+  },
+  "include": ["next-env.d.ts", "jest.setup.ts", "types/**/*.d.ts", "lib/**/*.d.ts",
+              "__tests__/**/*.ts", "__tests__/**/*.tsx", "scripts/**/*.ts"],
+  "exclude": ["node_modules"]
+}

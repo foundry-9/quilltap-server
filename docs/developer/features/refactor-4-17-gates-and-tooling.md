@@ -1,6 +1,6 @@
 # Refactor 4.17 — Gates and tooling
 
-**Status:** In progress (Phases 1–3 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every test suite and both type-checks into the gates that are supposed to run them, makes one script the only stamp for the three version fields, gives the grep-tests one file walker, and removes scripts and dependencies nothing uses. Fixes #525, #526, #527 and #529, and wires the check that [the first-party plugins spec](refactor-4-17-first-party-plugins.md) designs for #528.
+**Status:** In progress (Phases 1–4 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every test suite and both type-checks into the gates that are supposed to run them, makes one script the only stamp for the three version fields, gives the grep-tests one file walker, and removes scripts and dependencies nothing uses. Fixes #525, #526, #527 and #529, and wires the check that [the first-party plugins spec](refactor-4-17-first-party-plugins.md) designs for #528.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -25,7 +25,7 @@ Two committed generated files have no check: `app/styles/qt-components/_icons.cs
 
 ## 2. Goal
 
-- `npm run lint` type-checks `__tests__/` and `scripts/` through a second TypeScript project, `tsconfig.tests.json`, against a baseline that may only shrink. CI also runs `npx tsc`.
+- `npm run typecheck:tests` (its own command, run by `/commit`, CI and the release checklist) type-checks `__tests__/` and `scripts/` through a second TypeScript project, `tsconfig.tests.json`, against a baseline that may only shrink. CI also runs `npx tsc`.
 - `/commit`, the release checklist and CI run the integration suites. Pull requests into `main` or `bugfix` run the unit and integration suites without coverage; pushes to `main` and `bugfix` keep the coverage run.
 - `scripts/update_version.sh` is the only thing that writes the version into root `package.json`, `packages/quilltap/package.json` and the README badge, at every commit and in every release step. `release.yml` refuses a tag that any of the three disagrees with.
 - `__tests__/helpers/source-tree.ts` is the one file walker for grep-tests, with one ignore rule and one baseline shape for fences that tolerate known violations.
@@ -393,3 +393,15 @@ Departures:
 - **43 grep-tests, not 42.** `__tests__/unit/lib/mount-index/sync/disk-boundary.test.ts` walked `lib/mount-index/sync/*.ts` and was missed by §4's list; it moved too, same 9 files.
 - Eleven tests that carried their own comment-stripping regex use `stripComments`; four that read named files (containment, delete-path, mount-chunk-text, store-ref) keep their own stripper, so a named-file check sees exactly what it saw.
 - The single-walker fence allowlists four tests that walk non-source directories (a temp lock directory, built plugin bundles, a temp output directory, the default-system-prompts Markdown files), each with its reason.
+
+### Phase 4 (S14.P4), 2026-12-07
+
+Landed as §5.1 describes, with the owner's decision that `npm run typecheck:tests` is its own command: `/commit` step 7, CI's Lint job (after `npx tsc`) and the release checklist's verify step run it; `npm run lint` does not. Starting baseline: **1,394 errors in 260 files**, none in `scripts/` (`build-help-index.ts` deleted, `theme-probe/run.ts` fixed). `tsconfig.tests.json` lists 1,763 files under `__tests__/unit/` (`tsconfig.json`: 1). A new wrong-argument-count error failed the check with the §5.1 message; fixing an existing error reported a stale baseline; the counted diagnostics were byte-identical with and without `plugins/dist/*/node_modules` (checked on a copy of the tree, so the running dev server kept its plugins). Cold run about 23 s, warm about 4 s.
+
+Departures:
+
+- One error from a test S13.P1 had added that morning (a `fetchJson` mock missing `status`) was fixed rather than baselined.
+- `scripts/typecheck-tests.mjs` also fails on a `tsc` line that is not a file diagnostic (a broken config), on a missing baseline file, and on a non-zero `tsc` exit with no output, so a broken setup cannot pass as zero errors. It exports its parser and comparer; the test runs it in a plain Node child because Jest cannot transform `import.meta`.
+- The first baseline was written by a one-off call to the script's own functions, since `--update` refuses to add entries.
+- `TESTING_GUIDE.md` got the whole §5.9 row (Overview, NPM Scripts, the Pre-commit Hook section rewritten from `.githooks/pre-commit`, which runs no tests). `DEVELOPMENT.md`'s "Testing Your Changes" and "Contributing" name `npm run test:integration` (missed in Phase 1) and `npm run typecheck:tests`.
+- §2 Goal still described the check as part of `npm run lint`; corrected to the owner's decision.

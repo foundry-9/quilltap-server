@@ -41,7 +41,7 @@ Check where you are first: `git branch --show-current` (empty means a detached H
 - **All user-visible changes MUST be documented in `help/*.md`** ([voice, accuracy and format rules](docs/developer/rules/help-docs.md)).
 - Keep the docs listed in [update-documentation](/.claude/commands/update-documentation.md) current; update that file if you add docs. A new rule or chokepoint goes in its area's file under `docs/developer/rules/`, not here.
 - Linting, testing, type-checking, and version bumps are handled by the [/commit](/.claude/commands/commit.md) command.
-- Check TypeScript with **`npx tsc`**, not `npm run build`. Lint with **`npm run lint`**.
+- Check TypeScript with **`npx tsc`**, not `npm run build`, and `__tests__/` and `scripts/` with **`npm run typecheck:tests`** (against a baseline that may only shrink). Lint with **`npm run lint`**.
 
 ### Hard stops (ask first / never work around)
 

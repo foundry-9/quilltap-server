@@ -100,7 +100,7 @@ In series. `tests` is told what the bug fixes and audit fixes changed, so it wri
 
 ### The gate (step 14)
 
-`verify`, in a subagent, in `whole` mode: it runs lint, `npx tsc`, the full unit suite and the integration suites, fixes what fails, and checks GitHub Actions. Record the commit the gate passed on. **From here on, any change to anything but docs means the gate runs again at wrap-up.**
+`verify`, in a subagent, in `whole` mode: it runs lint, `npx tsc`, the test type-check, the full unit suite and the integration suites, fixes what fails, and checks GitHub Actions. Record the commit the gate passed on. **From here on, any change to anything but docs means the gate runs again at wrap-up.**
 
 ### Startup test (step 15)
 

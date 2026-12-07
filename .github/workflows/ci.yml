@@ -45,6 +45,12 @@ jobs:
       - name: Type-check the application and colocated tests
         run: npx tsc
 
+      # __tests__/ and scripts/ are outside tsconfig.json; tsconfig.tests.json
+      # checks them against scripts/typecheck-tests.baseline.json, which may
+      # only shrink (a new error or a stale baseline both fail).
+      - name: Type-check tests and scripts against the baseline
+        run: npm run typecheck:tests
+
   build:
     name: Build
     runs-on: ubuntu-latest

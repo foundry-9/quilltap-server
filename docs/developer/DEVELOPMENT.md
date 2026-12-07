@@ -245,6 +245,12 @@ npm run test:coverage
 # Check for TypeScript errors (faster than full build)
 npx tsc
 
+# Type-check __tests__/ and scripts/ against a baseline that may only shrink
+npm run typecheck:tests
+
+# After fixing test type errors, lower the baseline and commit it
+npm run typecheck:tests -- --update
+
 # Full build including plugins
 npm run build
 ```
@@ -435,7 +441,7 @@ Walk this before every release. In Claude Code, `/release-checklist` walks it: a
 11. **tests** — Create unit tests to expand coverage for any new functionality, and test specifically for the bugs that were fixed when we apply bugfixes (to ensure there are no regression issues going forward). This comes after the steps above so that it covers what they changed.
 12. **packages** — If we updated any packages (in `packages/`), make sure that those are published to npmjs and properly installed in any NPM package.json files that exist throughout the application, including other packages, plugins, and the primary one at the root level
 13. **ui** — Take a fresh look at the whole UI and its look-and-feel under every bundled theme, in light and dark mode, and verify it meets WCAG 2.2 Level AA (contrast, keyboard and focus, accessible names, reflow, colour-only cues)
-14. **verify** — Run lint, `npx tsc`, the full unit suite and the integration suites on the result of everything above, and make sure that lint/test/build in Github Actions are working
+14. **verify** — Run lint, both type-checks, the full unit suite and the integration suites on the result of everything above, and make sure that lint/test/build in Github Actions are working
 15. **startup** — Start a brand-new instance and use it end to end in the browser — first-run setup, the setup wizard with real API keys, a first chat, memory, character creation, tools, projects, images, backup/restore and a restart — and fix whatever a new user would trip over
 16. **docs** — Check the following files to be sure they are up-to-date:
     - [README](../../README.md)
@@ -457,8 +463,8 @@ Version fields (root `package.json`, `packages/quilltap/package.json` and the RE
 
 ## Testing Your Changes
 
-1. Check for TypeScript errors: `npx tsc`
-2. Run relevant tests: `npm run test:unit`
+1. Check for TypeScript errors: `npx tsc` and `npm run typecheck:tests`
+2. Run relevant tests: `npm run test:unit` and `npm run test:integration`
 3. Test the UI manually at `http://localhost:3000`
 4. Check application logs in `logs/combined.log`
 
@@ -468,7 +474,7 @@ Version fields (root `package.json`, `packages/quilltap/package.json` and the RE
 2. Fork the repository
 3. Create a feature branch
 4. Make your changes, recording them in [docs/CHANGELOG.md](../CHANGELOG.md) (plain English) and documenting anything user-visible in `help/*.md`
-5. Run `npx tsc`, `npm run lint` and `npm run test:unit`
+5. Run `npx tsc`, `npm run typecheck:tests`, `npm run lint`, `npm run test:unit` and `npm run test:integration`
 6. Submit a [pull request](https://github.com/foundry-9/quilltap-server/pulls) against `main`
 
 ### Reporting bugs

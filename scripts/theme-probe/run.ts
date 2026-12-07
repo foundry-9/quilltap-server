@@ -77,8 +77,35 @@ function galleryHooks(): GalleryHook[] {
   return HOOKS.map((h) => ({ className: h.className, instances: specimenInstances(h).map((i) => ({ key: i.key, selector: i.selector })) }));
 }
 
+/**
+ * The part of playwright-core's API this driver uses. Playwright is not a repo
+ * dependency, so its own types are not there to import.
+ */
+interface ProbePage {
+  goto(url: string, options?: { waitUntil?: 'load' }): Promise<unknown>;
+  waitForSelector(selector: string, options?: { timeout?: number }): Promise<unknown>;
+  waitForTimeout(ms: number): Promise<void>;
+  evaluate<R>(fn: () => R | Promise<R>): Promise<R>;
+  evaluate<R, A>(fn: (arg: A) => R | Promise<R>, arg: A): Promise<R>;
+  innerText(selector: string): Promise<string>;
+  getByRole(role: string, options: { name: string; exact?: boolean }): { nth(index: number): { click(): Promise<void> } };
+  addScriptTag(options: { content: string }): Promise<unknown>;
+  screenshot(options: { path: string }): Promise<unknown>;
+}
+interface ProbeBrowserContext {
+  newPage(): Promise<ProbePage>;
+  close(): Promise<void>;
+}
+interface ProbeBrowser {
+  newContext(options?: { viewport?: { width: number; height: number }; deviceScaleFactor?: number; colorScheme?: 'light' | 'dark' }): Promise<ProbeBrowserContext>;
+  close(): Promise<void>;
+}
+interface PlaywrightCore {
+  chromium: { launch(): Promise<ProbeBrowser> };
+}
+
 /** Playwright is not a repo dependency: resolve it from PLAYWRIGHT_CORE (a directory) or normally. */
-function loadPlaywright(): typeof import('playwright-core') {
+function loadPlaywright(): PlaywrightCore {
   const from = process.env.PLAYWRIGHT_CORE;
   try {
     if (from) return createRequire(path.join(path.resolve(from), 'package.json'))('playwright-core');

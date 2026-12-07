@@ -1,8 +1,8 @@
 # Release checklist: Verification Gate (lint / type-check / tests / GitHub Actions)
 
-A step brief for [/release-checklist](../commands/release-checklist.md). The coordinator's rules on scope, testing and commits apply. Runs in a subagent, after every step that changes code and before the **startup** step. This is the one place the whole walk runs lint, the type-check, the full unit suite and the integration suites together; the coordinator runs it again at the end if anything but docs changed after it.
+A step brief for [/release-checklist](../commands/release-checklist.md). The coordinator's rules on scope, testing and commits apply. Runs in a subagent, after every step that changes code and before the **startup** step. This is the one place the whole walk runs lint, both type-checks, the full unit suite and the integration suites together; the coordinator runs it again at the end if anything but docs changed after it.
 
-**Goal:** Lint, the type-check, the full unit suite and the integration suites pass on the tree as it now stands, and lint, test and build are passing in GitHub Actions.
+**Goal:** Lint, both type-checks (`npx tsc` and the test type-check), the full unit suite and the integration suites pass on the tree as it now stands, and lint, test and build are passing in GitHub Actions.
 
 ## Steps
 
@@ -10,11 +10,12 @@ A step brief for [/release-checklist](../commands/release-checklist.md). The coo
    ```bash
    npm run lint      # note: use `npm run lint`, NOT `npx next lint`
    npx tsc           # type-check; the project uses `npx tsc`, not `npm run build`
+   npm run typecheck:tests   # __tests__/ and scripts/ against a baseline that only shrinks
    npm run test:unit
    npm run test:integration
    ```
    A crashed Jest worker (SIGSEGV) is a finding, not a flake — don't just rerun it.
-2. Inspect the workflows so you know what CI actually runs, and run locally anything they run that the four commands above do not:
+2. Inspect the workflows so you know what CI actually runs, and run locally anything they run that the five commands above do not:
    ```bash
    ls .github/workflows/
    ```

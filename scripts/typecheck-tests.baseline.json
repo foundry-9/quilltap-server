@@ -1,0 +1,874 @@
+{
+  "__tests__/eval/memory-consent/memory-consent.test.ts": {
+    "TS2345": 6
+  },
+  "__tests__/unit/anthropic-provider-base64.test.ts": {
+    "TS2307": 1
+  },
+  "__tests__/unit/api/image-download-disposition.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/api/memories-dry-run-project.test.ts": {
+    "TS2352": 1
+  },
+  "__tests__/unit/app/api/v1/characters/[id]/prompts/sub-collection-routes.test.ts": {
+    "TS2339": 2,
+    "TS2345": 2
+  },
+  "__tests__/unit/app/api/v1/characters/[id]/wardrobe/[itemId]/route.test.ts": {
+    "TS2345": 4
+  },
+  "__tests__/unit/app/api/v1/chats/[id]/actions/participants-impersonation.test.ts": {
+    "TS2322": 2,
+    "TS2556": 1
+  },
+  "__tests__/unit/app/api/v1/chats/[id]/qtap-target/route.test.ts": {
+    "TS2352": 1,
+    "TS2554": 15
+  },
+  "__tests__/unit/app/api/v1/chats/route.create.test.ts": {
+    "TS2345": 1,
+    "TS2554": 4
+  },
+  "__tests__/unit/app/api/v1/chats/route.get.test.ts": {
+    "TS2345": 1,
+    "TS2551": 2,
+    "TS2554": 2
+  },
+  "__tests__/unit/app/api/v1/connection-profiles/input-schema.test.ts": {
+    "TS2698": 2
+  },
+  "__tests__/unit/app/api/v1/documents/route.test.ts": {
+    "TS2554": 37
+  },
+  "__tests__/unit/app/api/v1/embedding-profiles/fetch-models-action.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/app/api/v1/embedding-profiles/test-action.test.ts": {
+    "TS2698": 1
+  },
+  "__tests__/unit/app/api/v1/files/[id]/actions/delete.test.ts": {
+    "TS2683": 1
+  },
+  "__tests__/unit/app/api/v1/files/[id]/actions/thumbnail.test.ts": {
+    "TS2683": 1
+  },
+  "__tests__/unit/app/api/v1/files/handlers/post.test.ts": {
+    "TS2683": 1
+  },
+  "__tests__/unit/app/api/v1/files/stored-bytes-revalidation.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/app/api/v1/messages/[id]/route.test.ts": {
+    "TS2345": 11,
+    "TS2740": 3
+  },
+  "__tests__/unit/app/api/v1/models/model-management-actions.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/app/api/v1/search-replace/global-route.test.ts": {
+    "TS2345": 1,
+    "TS2554": 2
+  },
+  "__tests__/unit/app/api/v1/settings/brahma-console/route.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/app/api/v1/settings/data-retention/route.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/app/api/v1/system/agent-runs/route.test.ts": {
+    "TS2554": 1
+  },
+  "__tests__/unit/app/api/v1/system/dynamic-backgrounds/route.test.ts": {
+    "TS2554": 1
+  },
+  "__tests__/unit/app/api/v1/system/home/route.test.ts": {
+    "TS2554": 4
+  },
+  "__tests__/unit/app/api/v1/system/restore/route.test.ts": {
+    "TS2554": 1
+  },
+  "__tests__/unit/app/api/v1/tools/route-run-custom.test.ts": {
+    "TS2554": 2
+  },
+  "__tests__/unit/app/api/v1/ui/search/route.test.ts": {
+    "TS2554": 16
+  },
+  "__tests__/unit/app/api/v1/wardrobe/[itemId]/images/route.test.ts": {
+    "TS2554": 2
+  },
+  "__tests__/unit/app/api/v1/wardrobe/wear-ledger-routes.test.ts": {
+    "TS2345": 5
+  },
+  "__tests__/unit/app/chats/[id]/hooks/useTurnManagement.test.ts": {
+    "TS2322": 3,
+    "TS2353": 1
+  },
+  "__tests__/unit/app/salon/components/MessageRow.concierge.test.tsx": {
+    "TS2698": 10
+  },
+  "__tests__/unit/app/salon/components/MessageRow.hooks.test.tsx": {
+    "TS2698": 4
+  },
+  "__tests__/unit/app/salon/hooks/useChatControls.pause-sync.test.tsx": {
+    "TS2741": 1
+  },
+  "__tests__/unit/avatar-display.test.ts": {
+    "TS2339": 12
+  },
+  "__tests__/unit/background-jobs/autonomous-room-reconcile.test.ts": {
+    "TS2352": 1
+  },
+  "__tests__/unit/background-jobs/chat-danger-classification.test.ts": {
+    "TS2741": 1
+  },
+  "__tests__/unit/background-jobs/maintenance/fold-catchup.test.ts": {
+    "TS2353": 3
+  },
+  "__tests__/unit/background-jobs/maintenance/sweep-orphaned-thumbnails.test.ts": {
+    "TS2352": 1,
+    "TS2493": 1
+  },
+  "__tests__/unit/cascade-delete.test.ts": {
+    "TS2739": 5
+  },
+  "__tests__/unit/character-plugin-data-api.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/chat-get-attachments.test.ts": {
+    "TS18046": 9,
+    "TS2345": 1,
+    "TS7006": 8
+  },
+  "__tests__/unit/client-logger.test.ts": {
+    "TS2322": 1
+  },
+  "__tests__/unit/components/chat/ParticipantCard.test.tsx": {
+    "TS2352": 1,
+    "TS2741": 1
+  },
+  "__tests__/unit/components/chat/PendingInformChips.test.tsx": {
+    "TS2353": 1
+  },
+  "__tests__/unit/components/code-editor/CodeEditor.test.tsx": {
+    "TS2345": 6
+  },
+  "__tests__/unit/components/disguises/disguises-library.test.tsx": {
+    "TS2353": 1
+  },
+  "__tests__/unit/components/homepage/homepage-components.test.tsx": {
+    "TS2353": 13
+  },
+  "__tests__/unit/components/inventory/inventory-ui.test.tsx": {
+    "TS2322": 1,
+    "TS2493": 2
+  },
+  "__tests__/unit/components/item-browser/item-control-shared.test.tsx": {
+    "TS2739": 1
+  },
+  "__tests__/unit/components/item-browser/useFolderBrowserState.test.tsx": {
+    "TS2322": 1
+  },
+  "__tests__/unit/components/memory/memory-card.test.tsx": {
+    "TS2322": 2
+  },
+  "__tests__/unit/components/providers/qtap-link-provider.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/components/settings/ImpersonationVoiceSettings.test.tsx": {
+    "TS2554": 2
+  },
+  "__tests__/unit/components/settings/WardrobeImageSettings.test.tsx": {
+    "TS2741": 5
+  },
+  "__tests__/unit/components/settings/connection-profiles-tab.test.tsx": {
+    "TS2769": 2
+  },
+  "__tests__/unit/components/theme-editor/asset-sections.test.tsx": {
+    "TS2322": 1
+  },
+  "__tests__/unit/components/theme-editor/bundled-walk.test.tsx": {
+    "TS2741": 1
+  },
+  "__tests__/unit/components/theme-editor/calliope.test.tsx": {
+    "TS2322": 1
+  },
+  "__tests__/unit/components/theme-editor/editor-structure.test.tsx": {
+    "TS2741": 1
+  },
+  "__tests__/unit/components/theme-editor/go-to-token.test.tsx": {
+    "TS2741": 1
+  },
+  "__tests__/unit/components/theme-specimens/coverage.test.tsx": {
+    "TS2345": 1
+  },
+  "__tests__/unit/components/tools/backup-restore-card.test.tsx": {
+    "TS2345": 1
+  },
+  "__tests__/unit/components/tools/import-export/hooks/useExportData.test.ts": {
+    "TS2322": 1,
+    "TS2345": 1
+  },
+  "__tests__/unit/components/tools/import-export/hooks/useImportData.test.ts": {
+    "TS2339": 1
+  },
+  "__tests__/unit/components/tools/tasks-queue-card.test.tsx": {
+    "TS2339": 2,
+    "TS2345": 1
+  },
+  "__tests__/unit/components/wardrobe/wardrobe-wear-ledger-ui.test.tsx": {
+    "TS2352": 1
+  },
+  "__tests__/unit/context-management.test.ts": {
+    "TS2322": 6,
+    "TS2561": 2,
+    "TS2739": 1,
+    "TS2740": 6,
+    "TS2741": 4,
+    "TS2769": 1
+  },
+  "__tests__/unit/env.test.ts": {
+    "TS2540": 2
+  },
+  "__tests__/unit/hooks/useAvatarDisplay.test.tsx": {
+    "TS2345": 1
+  },
+  "__tests__/unit/hooks/useChatSettings.test.tsx": {
+    "TS2345": 4,
+    "TS2769": 5
+  },
+  "__tests__/unit/hooks/useDialogState.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/hooks/usePersonaDisplayName.test.ts": {
+    "TS2322": 1
+  },
+  "__tests__/unit/image-gen/appearance-resolution.test.ts": {
+    "TS2741": 8
+  },
+  "__tests__/unit/images-generate.test.ts": {
+    "TS2345": 8
+  },
+  "__tests__/unit/lib/api/middleware/actions.test.ts": {
+    "TS2739": 2
+  },
+  "__tests__/unit/lib/api/middleware/context.test.ts": {
+    "TS2347": 2,
+    "TS7006": 2,
+    "TS7031": 4
+  },
+  "__tests__/unit/lib/api/middleware/enrichment.test.ts": {
+    "TS2322": 24
+  },
+  "__tests__/unit/lib/api/middleware/file-path.test.ts": {
+    "TS2322": 24
+  },
+  "__tests__/unit/lib/api/serve-stored-bytes.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/lib/atlas/image-reference.test.ts": {
+    "TS2345": 2,
+    "TS2741": 4
+  },
+  "__tests__/unit/lib/background-jobs/handlers/character-avatar-sha256.test.ts": {
+    "TS7023": 1,
+    "TS7024": 1
+  },
+  "__tests__/unit/lib/background-jobs/handlers/embedding-generate-extended.test.ts": {
+    "TS2345": 10,
+    "TS2352": 15
+  },
+  "__tests__/unit/lib/background-jobs/handlers/scene-state-tracking.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/lib/background-jobs/handlers/story-background-backfill-absent.test.ts": {
+    "TS7023": 1,
+    "TS7024": 1
+  },
+  "__tests__/unit/lib/background-jobs/handlers/story-background-sha256.test.ts": {
+    "TS7023": 1,
+    "TS7024": 1
+  },
+  "__tests__/unit/lib/background-jobs/handlers/story-background-uncensored-target.test.ts": {
+    "TS2345": 6,
+    "TS7023": 1,
+    "TS7024": 1
+  },
+  "__tests__/unit/lib/background-jobs/handlers/title-update.test.ts": {
+    "TS2352": 5,
+    "TS2493": 5
+  },
+  "__tests__/unit/lib/background-jobs/handlers/wardrobe-item-image.test.ts": {
+    "TS2554": 1,
+    "TS2743": 2
+  },
+  "__tests__/unit/lib/backup/avatar-timeline-backup.test.ts": {
+    "TS2554": 1
+  },
+  "__tests__/unit/lib/backup/backup-parser.test.ts": {
+    "TS2322": 1,
+    "TS2741": 1,
+    "TS2820": 1
+  },
+  "__tests__/unit/lib/backup/chat-informs-backup.test.ts": {
+    "TS2554": 2
+  },
+  "__tests__/unit/lib/backup/disguise-ledger-backup.test.ts": {
+    "TS2300": 16,
+    "TS2554": 1
+  },
+  "__tests__/unit/lib/backup/mount-index-coercion.test.ts": {
+    "TS2339": 5,
+    "TS2551": 1
+  },
+  "__tests__/unit/lib/backup/restore-embedding-reconcile.test.ts": {
+    "TS2322": 6
+  },
+  "__tests__/unit/lib/backup/restore-field-fidelity.test.ts": {
+    "TS2322": 48
+  },
+  "__tests__/unit/lib/backup/restore-service.test.ts": {
+    "TS2339": 2
+  },
+  "__tests__/unit/lib/backup/restore-store-binding.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/lib/backup/uuid-remapper.test.ts": {
+    "TS2345": 39
+  },
+  "__tests__/unit/lib/backup/wardrobe-wear-backup.test.ts": {
+    "TS2554": 4
+  },
+  "__tests__/unit/lib/characters/vault-hydrate-write.test.ts": {
+    "TS2345": 1,
+    "TS2353": 2,
+    "TS2739": 4
+  },
+  "__tests__/unit/lib/chat-files-v2-mount-document.test.ts": {
+    "TS2769": 1
+  },
+  "__tests__/unit/lib/chat-files-v2-stored-sha256.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/lib/chat-utils.test.ts": {
+    "TS2322": 8
+  },
+  "__tests__/unit/lib/chat/auto-title.test.ts": {
+    "TS2493": 2
+  },
+  "__tests__/unit/lib/chat/context/compression.test.ts": {
+    "TS2353": 1
+  },
+  "__tests__/unit/lib/chat/context/inform-block.test.ts": {
+    "TS2339": 1
+  },
+  "__tests__/unit/lib/chat/context/knowledge-injector.test.ts": {
+    "TS2345": 6
+  },
+  "__tests__/unit/lib/chat/established-fact-leaks.test.ts": {
+    "TS2554": 1
+  },
+  "__tests__/unit/lib/chat/file-attachment-fallback.test.ts": {
+    "TS2740": 1
+  },
+  "__tests__/unit/lib/chat/timestamp-utils.test.ts": {
+    "TS2339": 1,
+    "TS2719": 1,
+    "TS2741": 24
+  },
+  "__tests__/unit/lib/chat/turn-manager.test.ts": {
+    "TS2561": 1
+  },
+  "__tests__/unit/lib/chat/turn-manager/cycle-order.test.ts": {
+    "TS2561": 1
+  },
+  "__tests__/unit/lib/chat/turn-manager/room-characters.test.ts": {
+    "TS2322": 3,
+    "TS2561": 1
+  },
+  "__tests__/unit/lib/chat/turn-manager/skip-signal.test.ts": {
+    "TS2561": 1
+  },
+  "__tests__/unit/lib/chat/turn-manager/turn-order.test.ts": {
+    "TS2353": 1,
+    "TS2741": 1
+  },
+  "__tests__/unit/lib/database/config.test.ts": {
+    "TS2339": 2
+  },
+  "__tests__/unit/lib/database/physical-backup.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/lib/database/repositories/character-scenarios-archived.test.ts": {
+    "TS2459": 1
+  },
+  "__tests__/unit/lib/database/repositories/doc-mount-preserve-ids.integration.test.ts": {
+    "TS2339": 13
+  },
+  "__tests__/unit/lib/database/repositories/doc-mount-remove-link.test.ts": {
+    "TS7006": 2
+  },
+  "__tests__/unit/lib/database/repositories/memories-find-by-about.test.ts": {
+    "TS2749": 1
+  },
+  "__tests__/unit/lib/database/repositories/wardrobe-writes-archived.test.ts": {
+    "TS2743": 1
+  },
+  "__tests__/unit/lib/database/schema-translator.test.ts": {
+    "TS2305": 1
+  },
+  "__tests__/unit/lib/database/suspend-resume-reconnect.test.ts": {
+    "TS2339": 1
+  },
+  "__tests__/unit/lib/disguises/wear.test.ts": {
+    "TS2345": 8
+  },
+  "__tests__/unit/lib/doc-edit/path-resolver.test.ts": {
+    "TS2743": 5
+  },
+  "__tests__/unit/lib/documents/operator-doc-view-targets.test.ts": {
+    "TS2554": 1
+  },
+  "__tests__/unit/lib/embedding/embedding-service.test.ts": {
+    "TS2322": 1
+  },
+  "__tests__/unit/lib/export/ndjson-writer.test.ts": {
+    "TS2322": 1,
+    "TS2345": 7,
+    "TS2352": 13
+  },
+  "__tests__/unit/lib/files/llm-image-budget.test.ts": {
+    "TS2769": 1
+  },
+  "__tests__/unit/lib/files/webp-conversion.test.ts": {
+    "TS2554": 2
+  },
+  "__tests__/unit/lib/fixtures/mock-repositories.ts": {
+    "TS2305": 1
+  },
+  "__tests__/unit/lib/fixtures/test-factories.ts": {
+    "TS2305": 2,
+    "TS2322": 7,
+    "TS2353": 2,
+    "TS2719": 2
+  },
+  "__tests__/unit/lib/help-chat/context-resolver.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/lib/help-chat/system-prompt-builder.test.ts": {
+    "TS2322": 2,
+    "TS2741": 3
+  },
+  "__tests__/unit/lib/help-search.test.ts": {
+    "TS2345": 15
+  },
+  "__tests__/unit/lib/image-gen/image-attempt.test.ts": {
+    "TS2339": 1
+  },
+  "__tests__/unit/lib/image-gen/profile-resolution.test.ts": {
+    "TS2322": 1
+  },
+  "__tests__/unit/lib/image-gen/prompt-expansion.test.ts": {
+    "TS2741": 1
+  },
+  "__tests__/unit/lib/import/export-format-parser.test.ts": {
+    "TS2339": 10,
+    "TS2353": 2
+  },
+  "__tests__/unit/lib/import/import-groups.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/lib/import/quilltap-import-service.test.ts": {
+    "TS2345": 1,
+    "TS2353": 4,
+    "TS2532": 1,
+    "TS2554": 6,
+    "TS7006": 2
+  },
+  "__tests__/unit/lib/import/quilltap-import-stream-blobs.test.ts": {
+    "TS2339": 6,
+    "TS7006": 1
+  },
+  "__tests__/unit/lib/import/quilltap-import/insert-policy.test.ts": {
+    "TS2322": 1,
+    "TS2353": 1,
+    "TS2554": 1
+  },
+  "__tests__/unit/lib/inventory/title-lint.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/lib/llm/connection-profile-legacy-fields.test.ts": {
+    "TS2339": 10,
+    "TS2559": 2
+  },
+  "__tests__/unit/lib/llm/fallback/engine.test.ts": {
+    "TS2345": 2,
+    "TS2743": 1
+  },
+  "__tests__/unit/lib/logging/create-logger.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/lib/memory/cheap-llm-tasks.test.ts": {
+    "TS2571": 1,
+    "TS2741": 1
+  },
+  "__tests__/unit/lib/memory/conversation-summary-search-render.test.ts": {
+    "TS2739": 2
+  },
+  "__tests__/unit/lib/memory/extraction/context-and-carina.test.ts": {
+    "TS2345": 4
+  },
+  "__tests__/unit/lib/memory/extraction/episode-fold-pass.test.ts": {
+    "TS2345": 1,
+    "TS2352": 1
+  },
+  "__tests__/unit/lib/memory/extraction/other-fold-pass.test.ts": {
+    "TS2352": 1
+  },
+  "__tests__/unit/lib/memory/extraction/turn-passes-regression.test.ts": {
+    "TS2352": 1
+  },
+  "__tests__/unit/lib/memory/index-store-backfill.test.ts": {
+    "TS2353": 1
+  },
+  "__tests__/unit/lib/memory/maintenance/run-maintenance.test.ts": {
+    "TS2345": 2
+  },
+  "__tests__/unit/lib/memory/memory-index-and-retire.test.ts": {
+    "TS1501": 1
+  },
+  "__tests__/unit/lib/memory/memory-recall-housekeeping-fixes.test.ts": {
+    "TS2554": 1
+  },
+  "__tests__/unit/lib/memory/memory-settings-facade.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/lib/memory/policy-protection.test.ts": {
+    "TS2554": 1
+  },
+  "__tests__/unit/lib/memory/recall/assemble-deliver.test.ts": {
+    "TS2345": 2
+  },
+  "__tests__/unit/lib/memory/recall/search-recall-tuning.test.ts": {
+    "TS2339": 1
+  },
+  "__tests__/unit/lib/memory/recall/search-text-fallback.test.ts": {
+    "TS2322": 3,
+    "TS2339": 1
+  },
+  "__tests__/unit/lib/memory/scoring/protection-and-age.test.ts": {
+    "TS2322": 1
+  },
+  "__tests__/unit/lib/mount-index/database-store-folders.test.ts": {
+    "TS2353": 1
+  },
+  "__tests__/unit/lib/mount-index/document-search.test.ts": {
+    "TS2345": 28,
+    "TS2352": 28
+  },
+  "__tests__/unit/lib/mount-index/embedding-scheduler-running-job.test.ts": {
+    "TS2352": 1
+  },
+  "__tests__/unit/lib/mount-index/embedding-scheduler.test.ts": {
+    "TS2345": 3,
+    "TS2352": 14
+  },
+  "__tests__/unit/lib/mount-index/ensure-store-raw-fk.test.ts": {
+    "TS2322": 2,
+    "TS2554": 5
+  },
+  "__tests__/unit/lib/mount-index/scan-runner.test.ts": {
+    "TS2352": 14
+  },
+  "__tests__/unit/lib/mount-index/scanner-safety.test.ts": {
+    "TS2352": 1
+  },
+  "__tests__/unit/lib/mount-index/scenario-item-route-factory.test.ts": {
+    "TS2554": 29
+  },
+  "__tests__/unit/lib/mount-index/store-write-guard-conversion.test.ts": {
+    "TS2352": 1
+  },
+  "__tests__/unit/lib/mount-index/store-write-guard-entry-points.test.ts": {
+    "TS2352": 1
+  },
+  "__tests__/unit/lib/mount-index/tiered-mount-pool.test.ts": {
+    "TS2345": 13
+  },
+  "__tests__/unit/lib/pascal/custom-tools-effects.test.ts": {
+    "TS2322": 1
+  },
+  "__tests__/unit/lib/pascal/run-service.test.ts": {
+    "TS2339": 4
+  },
+  "__tests__/unit/lib/pascal/tool-draft.test.ts": {
+    "TS18047": 10,
+    "TS2322": 1,
+    "TS2345": 6,
+    "TS2739": 7,
+    "TS2741": 9
+  },
+  "__tests__/unit/lib/photos/chat-gallery.test.ts": {
+    "TS2783": 3,
+    "TS2820": 1
+  },
+  "__tests__/unit/lib/projects/project-store-read-overlay.test.ts": {
+    "TS2322": 2
+  },
+  "__tests__/unit/lib/search-replace/global-engine.test.ts": {
+    "TS2344": 1
+  },
+  "__tests__/unit/lib/services/ai-import-character-basics.test.ts": {
+    "TS2339": 3
+  },
+  "__tests__/unit/lib/services/ai-import.service.test.ts": {
+    "TS2352": 2
+  },
+  "__tests__/unit/lib/services/auto-configure.test.ts": {
+    "TS2322": 1,
+    "TS2345": 15
+  },
+  "__tests__/unit/lib/services/character-optimizer-helpers.test.ts": {
+    "TS2353": 1,
+    "TS2739": 1,
+    "TS2741": 1
+  },
+  "__tests__/unit/lib/services/chat-enrichment.service.test.ts": {
+    "TS2339": 40,
+    "TS2740": 6
+  },
+  "__tests__/unit/lib/services/chat-message-context.service.test.ts": {
+    "TS2322": 1,
+    "TS2339": 2,
+    "TS2345": 6
+  },
+  "__tests__/unit/lib/services/chat-message/courier-transport.service.test.ts": {
+    "TS2740": 6
+  },
+  "__tests__/unit/lib/services/chat-message/message-finalizer.service.test.ts": {
+    "TS2322": 8
+  },
+  "__tests__/unit/lib/services/chat-message/operator-post.test.ts": {
+    "TS2352": 1
+  },
+  "__tests__/unit/lib/services/chat-message/participant-resolver.service.test.ts": {
+    "TS2322": 1
+  },
+  "__tests__/unit/lib/services/chat-message/primary-stream.service.test.ts": {
+    "TS2352": 1,
+    "TS2493": 1
+  },
+  "__tests__/unit/lib/services/chat-message/provider-failover-chain.test.ts": {
+    "TS2353": 1
+  },
+  "__tests__/unit/lib/services/chat-message/pseudo-tool.service.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/lib/services/chat-message/recovery.service.test.ts": {
+    "TS2353": 1
+  },
+  "__tests__/unit/lib/services/chat-message/streaming-message-logging.test.ts": {
+    "TS2352": 3,
+    "TS2493": 8
+  },
+  "__tests__/unit/lib/services/chat-message/streaming.service.test.ts": {
+    "TS2345": 4
+  },
+  "__tests__/unit/lib/services/chat-message/text-tool-loop.service.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/lib/services/chat-message/turn-extras.test.ts": {
+    "TS2345": 3,
+    "TS2741": 3
+  },
+  "__tests__/unit/lib/services/chat-message/turn-tools.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/lib/services/dangerous-content/provider-routing.test.ts": {
+    "TS2322": 8
+  },
+  "__tests__/unit/lib/services/dangerous-content/refusal-ledger-integration.test.ts": {
+    "TS2345": 2
+  },
+  "__tests__/unit/lib/services/llm-logging.service.test.ts": {
+    "TS2322": 2
+  },
+  "__tests__/unit/lib/services/markdown-renderer.service.test.ts": {
+    "TS1503": 2,
+    "TS2739": 4,
+    "TS2741": 2
+  },
+  "__tests__/unit/lib/startup/dbkey.test.ts": {
+    "TS2694": 1
+  },
+  "__tests__/unit/lib/startup/reconcile-conversation-rendering.test.ts": {
+    "TS2352": 3
+  },
+  "__tests__/unit/lib/system-tools/bodies.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/lib/themes/engine-values.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/lib/tools/handlers/brahma-lookup-handler.test.ts": {
+    "TS2345": 1,
+    "TS2352": 4
+  },
+  "__tests__/unit/lib/tools/handlers/doc-edit-handler-photos.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/lib/tools/handlers/doc-edit-managed-field-gates.test.ts": {
+    "TS2353": 1
+  },
+  "__tests__/unit/lib/tools/handlers/doc-edit-policy-gates.test.ts": {
+    "TS2322": 4
+  },
+  "__tests__/unit/lib/tools/handlers/help-search-handler.test.ts": {
+    "TS2345": 2
+  },
+  "__tests__/unit/lib/tools/handlers/search-scriptorium-handler.test.ts": {
+    "TS2345": 4
+  },
+  "__tests__/unit/lib/tools/handlers/wardrobe-history-rollback-handlers.test.ts": {
+    "TS2322": 1
+  },
+  "__tests__/unit/lib/tools/handlers/whisper-handler.test.ts": {
+    "TS18046": 7,
+    "TS2345": 26,
+    "TS2571": 1
+  },
+  "__tests__/unit/lib/wardrobe/apply-outfit-selections.concurrency.test.ts": {
+    "TS2322": 7
+  },
+  "__tests__/unit/lib/wardrobe/composed-outfits.test.ts": {
+    "TS2741": 1
+  },
+  "__tests__/unit/lib/wardrobe/default-outfit.test.ts": {
+    "TS2739": 1
+  },
+  "__tests__/unit/lib/wardrobe/describe-equipped-title-only.test.ts": {
+    "TS2741": 1
+  },
+  "__tests__/unit/lib/wardrobe/expand-composites.test.ts": {
+    "TS2739": 1,
+    "TS7006": 1
+  },
+  "__tests__/unit/lib/wardrobe/folder-filing.test.ts": {
+    "TS2322": 1
+  },
+  "__tests__/unit/lib/wardrobe/group-equipped.test.ts": {
+    "TS2739": 1
+  },
+  "__tests__/unit/lib/wardrobe/image-analysis.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/lib/wardrobe/item-image-generation.test.ts": {
+    "TS2352": 1
+  },
+  "__tests__/unit/lib/wardrobe/item-images.test.ts": {
+    "TS2554": 1
+  },
+  "__tests__/unit/lib/wardrobe/location.test.ts": {
+    "TS2556": 1
+  },
+  "__tests__/unit/lib/wardrobe/outfit-utils.test.ts": {
+    "TS2345": 14
+  },
+  "__tests__/unit/lib/wardrobe/pool.test.ts": {
+    "TS2322": 1
+  },
+  "__tests__/unit/lib/wardrobe/recent-openings.test.ts": {
+    "TS2322": 8
+  },
+  "__tests__/unit/lib/wardrobe/resolve-equipped.test.ts": {
+    "TS2741": 1
+  },
+  "__tests__/unit/lib/wardrobe/routes/wardrobe-route-factory.test.ts": {
+    "TS2554": 70,
+    "TS2769": 1
+  },
+  "__tests__/unit/lib/wardrobe/tool-image-generation.test.ts": {
+    "TS2743": 3
+  },
+  "__tests__/unit/lib/wardrobe/wardrobe-frontmatter-replace.test.ts": {
+    "TS2322": 1
+  },
+  "__tests__/unit/lib/wardrobe/wardrobe-instructions.test.ts": {
+    "TS2345": 1,
+    "TS2743": 2
+  },
+  "__tests__/unit/lib/wardrobe/wardrobe-slug-map.test.ts": {
+    "TS2322": 1
+  },
+  "__tests__/unit/lib/workspace/workspace-reducer.test.ts": {
+    "TS2345": 31
+  },
+  "__tests__/unit/llm-attachment-support.test.ts": {
+    "TS2322": 1
+  },
+  "__tests__/unit/llm-cheap-llm.test.ts": {
+    "TS2322": 2,
+    "TS2740": 1
+  },
+  "__tests__/unit/mount-index/capabilities.test.ts": {
+    "TS2322": 1
+  },
+  "__tests__/unit/openai-image-provider-params.test.ts": {
+    "TS2322": 1
+  },
+  "__tests__/unit/openrouter-image-provider.test.ts": {
+    "TS2305": 1,
+    "TS2322": 1
+  },
+  "__tests__/unit/openrouter-text-provider.test.ts": {
+    "TS2305": 1
+  },
+  "__tests__/unit/plugin-dynamic-routes.test.ts": {
+    "TS2741": 2
+  },
+  "__tests__/unit/plugin-registry.test.ts": {
+    "TS2741": 2
+  },
+  "__tests__/unit/plugin-route-loader.test.ts": {
+    "TS2741": 5
+  },
+  "__tests__/unit/plugins/anthropic-cache-breakpoints.test.ts": {
+    "TS2307": 1
+  },
+  "__tests__/unit/plugins/anthropic-live-models.test.ts": {
+    "TS2307": 1
+  },
+  "__tests__/unit/plugins/anthropic-model-family-params.test.ts": {
+    "TS2307": 1
+  },
+  "__tests__/unit/plugins/anthropic-usage-cache-tokens.test.ts": {
+    "TS2307": 1
+  },
+  "__tests__/unit/plugins/prompt-cache-wire-fields.test.ts": {
+    "TS18048": 1
+  },
+  "__tests__/unit/plugins/search-serper.test.ts": {
+    "TS18048": 3,
+    "TS2722": 3
+  },
+  "__tests__/unit/prompt-templates-api.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/roleplay-templates-api.test.ts": {
+    "TS2345": 1,
+    "TS2741": 1
+  },
+  "__tests__/unit/search-provider-registry.test.ts": {
+    "TS18046": 2
+  },
+  "__tests__/unit/services/chat-danger-trigger.test.ts": {
+    "TS2345": 11
+  },
+  "__tests__/unit/wardrobe-image-analysis-api.test.ts": {
+    "TS2345": 1
+  },
+  "__tests__/unit/web-search-tool.test.ts": {
+    "TS18046": 6,
+    "TS2322": 1
+  }
+}

@@ -10,6 +10,7 @@ This guide documents testing conventions, patterns, and infrastructure for Quill
 - [Mock Patterns](#mock-patterns)
 - [Test Organization](#test-organization)
 - [Grep-tests](#grep-tests)
+- [Type-checking tests](#type-checking-tests)
 - [Running Tests](#running-tests)
 - [Coverage](#coverage)
 - [Best Practices](#best-practices)
@@ -21,12 +22,12 @@ Quilltap uses Jest for unit testing with the following goals:
 - **Comprehensive coverage** of business logic, utilities, and critical paths
 - **Fast execution** through effective mocking and parallelization
 - **Maintainable tests** using factories, centralized mocks, and clear patterns
-- **CI integration** via pre-commit hooks that run tests before allowing commits
+- **Gated before work lands:** [`/commit`](../../.claude/commands/commit.md) step 7 runs `npm run lint`, `npx tsc`, `npm run typecheck:tests`, `npm run test:unit` and `npm run test:integration`. CI (`.github/workflows/ci.yml`) runs lint and both type-checks on every push to and pull request into `main` and `bugfix`, the unit suite (plain on pull requests, under coverage on pushes) and the integration suites. A pull request that changes only docs skips the suites. The pre-commit hook runs no tests (see [Pre-commit Hook](#pre-commit-hook)).
 
 ### Test Types
 
 - **Unit tests** (`__tests__/unit/`) - Test individual functions, classes, and modules in isolation
-- **Integration tests** (`__tests__/integration/`) - Test API routes and multi-module interactions
+- **Integration tests** (`__tests__/integration/` and any `*.integration.test.*`) - Test API routes, migrations and multi-module interactions against real SQLite, under `jest.integration.config.ts`
 
 This guide focuses on **unit tests**.
 
@@ -454,13 +455,28 @@ A grep-test reads the source tree and fails when a pattern appears where it shou
 - **Prove the fence can fail.** A fence that scans nothing passes forever: assert the file count is above a floor, or that a known file is in the list, and add a case that shows the pattern catches what it should.
 - **One walker.** `__tests__/unit/helpers/source-tree.test.ts` fails if another test both walks a directory and reads source under `lib/`, `app/`, `components/`, `hooks/`, `migrations/`, `packages/` or `plugins/`. A test that walks a temporary directory it built, or a folder that is not source, goes on that test's allowlist with a reason. A new grep-test is not an exception.
 
+## Type-checking tests
+
+Jest's SWC transform strips types without checking them, and `tsconfig.json` (what `npx tsc` checks) excludes `__tests__/` and `scripts/`. A second project, [`tsconfig.tests.json`](../../tsconfig.tests.json), checks them, and `npm run typecheck:tests` ([`scripts/typecheck-tests.mjs`](../../scripts/typecheck-tests.mjs)) runs it.
+
+- **What it checks:** `__tests__/**`, `scripts/**/*.ts`, `jest.setup.ts` and the `.d.ts` files under `types/` and `lib/`, with the same settings as the app plus three that match what Jest runs: `@quilltap/plugin-utils` and `@quilltap/plugin-types` resolve to their source under `packages/` (as Jest's `moduleNameMapper` does), every file is a module (`moduleDetection: "force"`), and [`types/jest-dom-globals.d.ts`](../../types/jest-dom-globals.d.ts) declares the jest-dom matchers on `@jest/globals`'s `expect`. Only errors in files under `__tests__/` and `scripts/` count. Errors elsewhere are listed as "not counted": `lib/` and the rest of the app are `npx tsc`'s job, and plugin sources are checked by `npm run build:plugins`.
+- **The baseline:** [`scripts/typecheck-tests.baseline.json`](../../scripts/typecheck-tests.baseline.json) holds the errors the tests had when the check arrived, as `{ "<file>": { "TSnnnn": count } }`, with no line numbers. The check passes only when the counts equal it exactly.
+- **A new error** (any count above the baseline, or a file or code not in it) fails with `baseline N, now M`, every diagnostic of that code in that file, and "Fix the new error. The baseline only shrinks." Fix it; don't raise the baseline.
+- **A fixed error** also fails: the baseline is stale. Run `npm run typecheck:tests -- --update` and commit the baseline with the fix. `--update` only lowers counts and removes entries; it refuses, writing nothing, if any count would rise or a new file or code would appear.
+- **Moving a test file** is the one reason to raise an entry by hand: move its entry to the new path in the same commit, so the change is visible in review.
+- **Where it runs:** `/commit` step 7, CI's Lint job and the release checklist's verify step. It is not part of `npm run lint`. It takes about 23 seconds cold and 4 seconds warm (`tsconfig.tests.tsbuildinfo`, ignored by git, keeps the incremental state).
+- New test files should type-check cleanly. Burning the baseline down, a directory at a time, is tracked in [the 4.17 gates spec](features/refactor-4-17-gates-and-tooling.md) §5.2.
+
 ## Running Tests
 
 ### NPM Scripts
 
 ```bash
-# Run all unit tests
+# Run the unit suite, then the integration suites
 npm test
+
+# Run the unit suite only (pass a path or pattern after --)
+npm run test:unit
 
 # Run tests in watch mode
 npm run test:watch
@@ -469,26 +485,27 @@ npm run test:watch
 npm run test:coverage
 
 # Run specific test file
-npm test -- search.service.test.ts
+npm run test:unit -- search.service.test.ts
 
 # Run tests matching pattern
-npm test -- --testNamePattern="should parse query"
+npm run test:unit -- --testNamePattern="should parse query"
 
 # Run integration tests
 npm run test:integration
+
+# Type-check __tests__/ and scripts/ against the baseline
+npm run typecheck:tests
 ```
 
 ### Pre-commit Hook
 
-The `.githooks/pre-commit` hook automatically:
-1. Kills the dev server
-2. Runs ESLint
-3. Runs all unit tests
-4. Runs `npx tsc` to check types
-5. Builds plugins
-6. Runs full Next.js build
+The `.githooks/pre-commit` hook runs no lint, tests or type-check. It has four steps:
+1. Stops the Node processes running from this checkout (the dev server among them)
+2. Removes the `.next` directory
+3. Stops watchman watching this repository
+4. Refreshes `package-lock.json` (`npm install --package-lock-only`), regenerates the plugin manifest schema, rebuilds the plugins, and stages the lockfile, `package.json`, `README.md`, `packages/quilltap/package.json`, the schema and `plugins/`
 
-Tests must pass before commits are allowed. This ensures code quality but can slow iteration during active development.
+The checks run in [`/commit`](../../.claude/commands/commit.md) step 7 and in CI. Which gate runs where is in the Gates table in [workflow.md](rules/workflow.md#gates).
 
 ### Debugging Tests
 

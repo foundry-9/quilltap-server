@@ -36,7 +36,7 @@ function Host({ provider }: { provider?: string }) {
 }
 
 describe('connection profile dialog: typed work survives a backdrop click (#516)', () => {
-  beforeEach(() => jest.mocked(fetchJson).mockReset().mockResolvedValue({ ok: true, data: {} }))
+  beforeEach(() => jest.mocked(fetchJson).mockReset().mockResolvedValue({ ok: true, status: 200, data: {} }))
 
   it('keeps the draft open after a mousedown on the overlay', async () => {
     render(<Host />)
