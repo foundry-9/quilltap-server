@@ -1,6 +1,6 @@
 # Refactor 4.17 — Gates and tooling
 
-**Status:** In progress (Phases 1–5 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every test suite and both type-checks into the gates that are supposed to run them, makes one script the only stamp for the three version fields, gives the grep-tests one file walker, and removes scripts and dependencies nothing uses. Fixes #525, #526, #527 and #529, and wires the check that [the first-party plugins spec](refactor-4-17-first-party-plugins.md) designs for #528.
+**Status:** In progress (Phases 1–6 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every test suite and both type-checks into the gates that are supposed to run them, makes one script the only stamp for the three version fields, gives the grep-tests one file walker, and removes scripts and dependencies nothing uses. Fixes #525, #526, #527 and #529, and wires the check that [the first-party plugins spec](refactor-4-17-first-party-plugins.md) designs for #528.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -410,3 +410,15 @@ Departures:
 ### Phase 5 (S14.P5), 2026-12-07
 
 Landed as §5.6 describes: `generate-icon-css.ts --check` and `generate-plugin-manifest-schema.ts --check` compare the generated string with the committed file and, when it differs, name the file and its refresh command and exit 1 without writing; both join the end of `npm run lint`. A one-space edit to `_icons.css` and to `plugin-manifest.schema.json` each failed lint with the right message; both committed files were current. No departures; `rules/themes.md` says nothing about regenerating the icon CSS, so it needed no change.
+
+### Phase 6 (S14.P6), 2026-12-07
+
+Landed as §5.7 and §5.8 describe, with the owner's answers at the checkpoint (settled points 10–13). Deleted: `migrate-to-single-user.ts`, `fix-api-keys.ts`, `audit-mount-blob-sha256.mjs`, `theme-fit-report.ts`, `ecs-logs.sh`, `cleanup-old-files.ts`, `upgrade-dependencies.sh`, and the npm scripts `oneoff:cleanup-old-files-v1.6` and `update:npm`. Removed `node-fetch`, `ts-node` and `@types/adm-zip` with `npm uninstall` (npm 11.21.0, `/usr/local/bin/npm`; 21 packages left the lockfile, no `libc` line changed); the `ts-node` block in `tsconfig.json`, its `knip.json` ignore and the `import fetch` in `lib/images-v2.ts` went too, and the `reencrypt-api-keys.ts` usage comment says `npx tsx`. The startup error in `enforce-single-user.ts` no longer names the script. The bug form lost both v5 fields and its "How it was found" hint names no instance; `workflow.md` lists the new headings. `.qt-oracle-mirror` is out of ESLint, both Jest pattern lists and `.gitignore`; the `lib/char-insert/**` rule stays with reworded comments, as do the two `v1` comments in the index generators. `DEAD_CODE_REPORT.md` has a 2026-12-07 section. The baseline held no entry for a deleted file.
+
+Verified: `git grep` for each deleted name finds only changelogs, release notes and the 4.17 refactor specs; with `ts-node` uninstalled both Jest configs load and run; `npm run build` passed on a copy of the tree without `node-fetch` (a copy, so the running dev server's `.next` was left alone); `npm run lint`, `npx tsc`, `npm run typecheck:tests` (1,366 errors in 256 files, equal to the baseline), `npm run test:unit` (2,031 suites, 27,645 tests) and `npm run test:integration` (31 suites, 303 tests) pass.
+
+Departures:
+
+- Both Jest configs and the build were checked with `ts-node` gone from `node_modules`, not by a separate uninstall step.
+- The `v1` comments in the index generators now say that other code and tests refer to the asset by file name, since the "byte-identical copy" they gave as the reason belonged to the native port.
+- `docs/developer/features/refactor-4-17-data-model-leftovers.md` and the runbook still name some deleted scripts; they are planning documents for this refactor and were left as written.

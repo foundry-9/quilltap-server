@@ -143,7 +143,6 @@ vite.config.ts.timestamp-*
 .vscode/
 
 .claude/*
-.qt-oracle-mirror/
 !.claude/commands
 !.claude/release-checklist
 certs

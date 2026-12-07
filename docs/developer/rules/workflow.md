@@ -16,9 +16,8 @@ New defects are **GitHub issues** filed with the Bug issue form
   ([bugs.md](https://github.com/foundry-9/quilltap-server/blob/dd200c695d4472ad4a268602b5a57e16dd09ca0d/docs/developer/bugs.md)). "Bug N" always means one of those, so
   existing references stay valid. Never mint a new "bug N" number.
 - **File from the CLI** with `gh issue create --label bug`, writing the form's
-  headings into the body: Severity, Who it bites, Provenance (Original to v4 /
-  Pinned / Faithful / Inert), How it was found, v5 status, Symptom, Root cause
-  (file and line), Why it survived, Fix site, How to verify. Filing an issue is
+  headings into the body: Severity, Who it bites, How it was found, Symptom,
+  Root cause (file and line), Why it survived, Fix site, How to verify. Filing an issue is
   outward-facing — confirm with the human first.
 - **Fixing one:** `Fixes #N` in the commit message, the Fix site filled in on the
   issue, and a closing comment saying what was done. Code comments and

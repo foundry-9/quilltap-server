@@ -125,10 +125,6 @@ const eslintConfig = defineConfig([
       // artifacts (plugins/dist, pdf.worker.mjs) escape the root-anchored
       // ignores below. Never lint anything under here.
       '.claude/**',
-      // Native-port differential-harness oracle bridge — an external tool's
-      // mirror of its test cases into this checkout (so they can import real
-      // lib/ code). Gitignored, generated, not ours to lint.
-      '.qt-oracle-mirror/**',
       // Bundled plugin JavaScript files (source is in TypeScript)
       'plugins/dist/**/*.js',
       // PDF.js worker file (third-party, copied from node_modules)
@@ -190,12 +186,11 @@ const eslintConfig = defineConfig([
     // and Unicode (Layer 2.0u) as two dataset profiles over one implementation.
     // See docs/developer/features/complete/composer-{emoji,unicode}.md.
     //
-    // `lib/char-insert/**` is framework-free by contract: quilltap-v5 (Rust core,
-    // Angular SPA, ProseMirror editor) copies the directory near-verbatim, and
-    // the ~120 lines that know about React and Lexical live in components/chat/
-    // where they get rewritten. This override is what MECHANICALLY enforces
-    // that — without it, Tier B rots within two changes and the port has to
-    // re-derive the ranking order by hand.
+    // `lib/char-insert/**` is framework-free by contract: the engine is plain TypeScript with no
+    // React, Next or Lexical in it, and the ~120 lines that know about React and
+    // Lexical live in components/chat/. This override is what MECHANICALLY
+    // enforces that — without it, Tier B rots within two changes and the engine
+    // can no longer be reused or tested outside the editor.
     //
     // Adding an import here is not a lint failure to silence; it means the code
     // belongs in the adapter instead.
@@ -226,14 +221,14 @@ const eslintConfig = defineConfig([
   {
     // Tier A of smart typography (Layer 1.6, Part B) — the `--`/`---`/`...`
     // rule engine. Same contract, same reasoning, same enforcement as
-    // `lib/char-insert/**` above: quilltap-v5 copies this directory wholesale
-    // and rewrites only the Lexical adapter in components/chat/.
+    // `lib/char-insert/**` above: the directory is plain TypeScript, and only the
+    // Lexical adapter lives in components/chat/.
     //
     // See docs/developer/features/complete/composer-smart-typography.md. Adding an
     // import here is not a lint failure to silence; it means the code belongs
     // in `components/chat/lexical/plugins/SmartTypographyPlugin.tsx` instead.
     // `lib/punctuation-lint/**` (composer punctuation warnings) shares the
-    // contract: the engine travels to v5, the Lexical adapter does not.
+    // contract: the engine stays framework-free, the Lexical adapter does not.
     files: ['lib/smart-typography/**/*.ts', 'lib/punctuation-lint/**/*.ts'],
     rules: {
       'no-restricted-imports': [

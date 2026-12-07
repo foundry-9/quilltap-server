@@ -28,16 +28,6 @@
       ]
     }
   },
-  "ts-node": {
-    "transpileOnly": true,
-    "compilerOptions": {
-      "module": "commonjs",
-      "moduleResolution": "node",
-      "paths": {
-        "@/*": ["./*"]
-      }
-    }
-  },
   "include": [
     "next-env.d.ts",
     "**/*.ts",

@@ -123,7 +123,7 @@ Dead weight out, then spec 11's helpers in, so that later rows are written on th
 
 | Row | Phase | Needs | Flags | Closes | Done |
 |---|---|---|---|---|---|
-| S14.P6 | Dead scripts, unused dependencies and the bug form's stale fields go | S14.P4 | | | |
+| S14.P6 | Dead scripts, unused dependencies and the bug form's stale fields go | S14.P4 | | | 2026-12-07 |
 | S11.P2 | Title order in every list a person reads | S11.P1 | B | | |
 | S11.P3 | One keyed lock | | n | | |
 | S11.P4 | One single-flight and one cache | | | | |
@@ -413,7 +413,6 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 ## 9. Waiting on the owner
 
-- **Two bugs to file (found in S4.P1).** `quilltap logs` never prints the default-instance hint its help page promises; `db characters archives --json` prints a text line on a database from before archiving. The owner says whether to file each (Bug form).
 - **S3.P3 hand check, after a release.** Start two published CLI versions that both contain S3.P3 on V4test one after the other; both version folders stay under `cli-standalone/`, and the desktop app's `standalone/` is unchanged.
 - **Release rule 6 (S14.P2).** After the first release cut from here, check that `git show <tag>:packages/quilltap/package.json` carries the release version.
 
@@ -421,6 +420,8 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-07 — S14.P6 landed. `node-fetch`, `ts-node` and `@types/adm-zip` removed; the Google plugin keeps its own bundled `node-fetch`.
+- 2026-12-07 — Stage 4 checkpoint answered: as written (S14.P6 deletes all seven scripts; S11.P2 includes character names). Standing instruction: commit each stage 4 row on `main` when its checks pass, push, and watch CI. Bugs filed on the owner's word: #533 (`logs` default hint), #534 (`archives --json` text), #535 (`themes` global flags), #536 (picker's "General" label).
 - 2026-12-07 — S6.P1 landed; stage 3 complete. `characterLog` is a plain key until Phase 2 gives keys classes. A pre-4.17 queued payload's `retentionDays` now governs the LLM logs only. V4test pass: the card sits after Data Retention; 7 saved through the card, 4000 refused with 400, reset to 0. Found on the way: `DDL.md` says `log_entries` is not in logical backups (backups do carry it); the Almanack's settings ledger omits `characterLog`.
 - 2026-12-07 — S7.P1 landed. Left for a later wording phase: the attach-from-library picker's source label still says **General** for Quilltap Uploads.
 - 2026-12-07 — S11.P1 landed.

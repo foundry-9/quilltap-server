@@ -12,8 +12,8 @@
  *
  * ⚠ The dataset is versioned in its FILENAME. A regeneration that changes search
  * results is a `v2` file plus a corpus regeneration — never an in-place edit of
- * `v1` — because quilltap-v5 ships a byte-identical copy of this asset and the
- * two apps must not silently disagree.
+ * `v1` — because other code and tests refer to the asset by that name and a
+ * silent change would make committed corpora disagree with it.
  *
  * ## Three inputs, none of which reach the runtime bundle
  *

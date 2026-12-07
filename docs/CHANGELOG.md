@@ -4,6 +4,13 @@
 
 ### 4.17-dev
 
+#### Dead scripts, dependencies and v5 leftovers removed
+
+- Deleted seven scripts nothing calls (`migrate-to-single-user.ts`, `fix-api-keys.ts`, `audit-mount-blob-sha256.mjs`, `theme-fit-report.ts`, `ecs-logs.sh`, `cleanup-old-files.ts`, `upgrade-dependencies.sh`) and the npm scripts `oneoff:cleanup-old-files-v1.6` and `update:npm`.
+- Removed the dependencies `node-fetch` (its import in `lib/images-v2.ts` was unused), `ts-node` and `@types/adm-zip`, with the `ts-node` block in `tsconfig.json`. `openai` stays.
+- The `AUTH_DISABLED=false` startup error no longer points to the deleted migration script.
+- The Bug issue form drops the Provenance and v5 status fields; the "Filing bugs" rule in `workflow.md` matches. Comments in `eslint.config.mjs` and the emoji and Unicode index generators no longer cite the cancelled native port, and the `.qt-oracle-mirror` ignores are gone from ESLint, Jest and `.gitignore`.
+
 #### The Log keeps its own retention
 
 - The characters' Log has its own retention setting and keeps every line by default; it was pruned with the LLM logs. New card **The Log** under **Context & Memory** (`/settings?section=character-log`, `GET/PUT /api/v1/settings/character-log`, instance setting `characterLog.retentionDays`, 0–3650, default 0). The nightly cleanup prunes the Log on it whether or not LLM logging is on; before, it pruned the Log on the LLM logs' days and only while LLM logging was on. The LLM Logging card's retention field is now **Keep LLM logs for**. No migration; lines already pruned are gone.

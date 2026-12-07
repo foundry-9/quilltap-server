@@ -1,6 +1,6 @@
 # Dead Code Analysis Report
 
-**Last Updated**: 2026-12-05
+**Last Updated**: 2026-12-07
 **Tool Used**: knip
 **Codebase**: Quilltap v4.16-dev
 
@@ -13,13 +13,21 @@ Dead code analysis is performed periodically using knip. A knip configuration fi
 | Category | Status |
 |----------|--------|
 | Unused Files | 0 as of 2026-12-01: three false positives cleared via `knip.json` entries (CLI theme engine and its logger stub, the theme probe). 0 as of 2026-11-10: deleted three importer-less barrels (`components/new-chat/index.ts`, `components/new-chat/hooks/index.ts`, `lib/characters/vault/index.ts`). 0 as of 2026-11-02 (knip clean). 0 remaining as of 2026-10-31: the kept-with-reason SVAR pair went with the whole SVAR file manager (`components/files/svar/`), retired in folder-browser Phase 4. 2 remaining as of 2026-10-26 (SVAR pair, kept-with-reason); 2026-10-26 deleted the importer-less `components/inventory/index.ts` barrel. 2 remaining as of 2026-10-13, both kept-with-reason (in-progress SVAR file-manager surface — see below). 2026-10-13 deleted the importer-less memory barrels `lib/memory/index.ts` and `lib/memory/recall/index.ts`. As of 2026-09-04, 2 remaining, both kept-with-reason (in-progress SVAR file-manager surface — see below). 2026-09-04 deleted three test-only modules knip could not see (`lib/database/meta.ts`, `lib/sillytavern/persona.ts`, `hooks/useNavbarCollapse.ts`). 2026-08-26 cleared two new false positives via `knip.json`. 2026-07-20 removed the superseded `QtapDocLink` Document-Mode chain. Prior cleanups: 2026-05-28 (clothing-records/physical-descriptions), 2026-05-17 (terminal/embedded-gallery/restore/search-replace/connection-profiles barrels + dead modals/sidebars) |
-| Unused Dependencies | None flagged as of 2026-12-01: `prismjs` became a direct dependency; `@quilltap/plugin-utils` (Jest-mapped) and `playwright-core` (loaded from outside the repo) were added to `ignoreDependencies`. None flagged as of 2026-10-13 (`tar` false-positive added to `ignoreDependencies` 2026-07-30; `@anthropic-ai/sdk` transitive-in-test added 2026-07-20). Prior removals: @lexical/clipboard, @lexical/history, @quilltap/theme-storybook, jsdom (2026-05-17); @aws-sdk/client-s3, svgo (2026-03-05); bcrypt, qrcode, ts-jest (2026-01-30) |
+| Unused Dependencies | None flagged as of 2026-12-01 (2026-12-07: `node-fetch`, `ts-node` and `@types/adm-zip` removed by hand; knip had not flagged them, see the 2026-12-07 section): `prismjs` became a direct dependency; `@quilltap/plugin-utils` (Jest-mapped) and `playwright-core` (loaded from outside the repo) were added to `ignoreDependencies`. None flagged as of 2026-10-13 (`tar` false-positive added to `ignoreDependencies` 2026-07-30; `@anthropic-ai/sdk` transitive-in-test added 2026-07-20). Prior removals: @lexical/clipboard, @lexical/history, @quilltap/theme-storybook, jsdom (2026-05-17); @aws-sdk/client-s3, svgo (2026-03-05); bcrypt, qrcode, ts-jest (2026-01-30) |
 | Unused Exports | 551 (2026-12-01, compact reporter; 477 on 2026-11-11 with the same config). 1506 (2026-11-10; 1510 before the sweep on knip 6.45.0; the rise from 1359 is the Refactor 4.12/4.13 surface — opening, document core, tier walk, Atlas — plus a newer knip). 1359 (2026-11-02; 1363 before the sweep). 1338 (2026-10-26, before removals; new Inventory/Pascal/Scenario surface). 1302 (2026-10-13; 1307 before the sweep — the rise from 1061 is the memory-refactor, Concierge, progressions, wardrobe-folder and sync surface, almost all used inside its own module or by a test). 1061 (2026-09-04, on the tree after the checklist-3 refactor; the sweep itself took the pre-refactor tree from 1056 to 1053, and the refactor's new single-owner modules account for the rise). The 2026-09-04 round removed 34 more exports knip does not list at all (under `app/`, or referenced only by tests). Remainder is intentional barrel/plugin/registry/lifecycle/schema surface |
 | Unused Exported Types | 338 (2026-12-01, compact reporter; 341 before the sweep, 290 on 2026-11-11). 982 (2026-11-10; 984 before the sweep). 859 (2026-11-02; 860 before the sweep). 856 (2026-10-26). 915 (2026-10-13; 918 before the sweep). 768 (2026-09-04; 753 on 2026-08-26 — growth is new `z.infer` surface from the realtime, LoRA, scenario and fallback work); all reviewed — intentional plugin contracts and Zod `z.infer` data-model surface |
 | Unused Enum Members | 0 flagged as of 2026-12-01. Earlier: 4 in ErrorCode (preserved for future use; `UNAUTHORIZED` joined the list on 2026-09-04 when its only consumer, `requireAuth`, was removed) |
 | Duplicate Exports | 96 (2026-12-01). 88 (2026-11-10). 78 (2026-11-02, unchanged). 78 (2026-10-26). 68 (2026-10-13; named + default pattern and schema aliases, low priority) |
 
 ---
+
+## 2026-12-07 — Gates and tooling, Phase 6 (dead weight)
+
+Not a knip run: a hand sweep of scripts and dependencies that nothing calls ([spec](features/refactor-4-17-gates-and-tooling.md) §5.7, §5.8).
+
+- **Dependencies removed:** `node-fetch` (its one import, in `lib/images-v2.ts`, was unused; the function uses `safeFetch`), `ts-node` (Jest 30 loads both configs under Node's native type stripping; the `"ts-node"` block in `tsconfig.json` and its `knip.json` ignore went with it) and `@types/adm-zip` (nothing imports `adm-zip`). knip had not flagged them: `node-fetch` was imported, and the other two are typings or tooling.
+- **Kept:** `openai`, which the first-party plugins lend to plugins at run time.
+- **Scripts removed:** `migrate-to-single-user.ts`, `fix-api-keys.ts`, `audit-mount-blob-sha256.mjs`, `theme-fit-report.ts`, `ecs-logs.sh`, `cleanup-old-files.ts` (with `oneoff:cleanup-old-files-v1.6`) and `upgrade-dependencies.sh` (with `update:npm`).
 
 ## 2026-12-05 — v4.16 release sweep (knip)
 

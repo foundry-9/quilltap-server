@@ -4,7 +4,6 @@
  */
 
 import { extname } from 'node:path';
-import fetch from 'node-fetch';
 import { getRepositories } from './repositories/factory';
 import { fileStorageManager } from './file-storage/manager';
 import { writeUserUploadToMountStore } from './file-storage/user-uploads-bridge';
