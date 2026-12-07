@@ -253,7 +253,7 @@ A crash or power loss while the lock is being created can leave `quilltap.lock` 
 
 ## Document Stores (Scriptorium)
 
-`quilltap docs` exposes the document-store machinery from the command line. Read-only verbs open the mount-index DB directly and work without the server; write and pipeline verbs talk to the running server via `/api/v1/mount-points/[id]`.
+`quilltap docs` exposes the document-store machinery from the command line. Read-only verbs open the mount-index DB directly and work without the server; write and pipeline verbs talk to the running server via `/api/v1/mount-points/[id]`, for every kind of store. When the server is down they change nothing and exit with status 6, asking you to start Quilltap first.
 
 ```bash
 # Read

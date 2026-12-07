@@ -91,7 +91,7 @@ Server-required subcommands (background-job queue lives in the running server):
   embed <mount> [path] [--force] [--wait]
                                          Enqueue embedding jobs for un-embedded chunks
 
-Write subcommands (server required for database-backed mounts):
+Write subcommands (server required):
   write [--force] [--base64] <mount> <path> [file]  Write a file from <file> or stdin
   delete <mount> <path>                              Idempotent file delete
   mkdir <mount> <path>                               Idempotent folder create
@@ -147,11 +147,12 @@ Options:
                                          ?encoding=base64 and emit to stdout
   -h, --help                Show this help
 
-Read-only operations (list, show, files, read, export) open the mount-index
-database directly. Write operations talk to the running Quilltap server when
-available (so reindex/embed kicks off automatically); they fall back to
-filesystem-only writes when the server is down, and report what the index
-will see after the next 'docs scan'.
+Reads (list, show, files, ls, tree, read, export, find, grep, status,
+docker-mounts) open the mount-index database directly and work with the server
+down. Anything that changes a store, or uses the search index (write, delete,
+mkdir, move, copy, link, rmdir, mvdir, scan, reindex, embed, grep --semantic,
+read --base64), needs the running Quilltap server; without it the command
+changes nothing and exits with status 6.
 
 Verification: every write computes a SHA-256 on both ends and compares them
 before reporting success. Hard-linked files match trivially.
@@ -1351,17 +1352,9 @@ async function handleRead(flags, id, relativePath) {
       db.close();
     }
     const url = fileItemUrl(flags.port, mount.id, relativePath) + '?encoding=base64';
-    let res;
-    try {
-      res = await fetch(url);
-    } catch (err) {
-      if (isConnectionRefused(err)) {
-        console.error(`Cannot reach Quilltap server at localhost:${flags.port}. --base64 read requires the running server.`);
-        console.error('Start the server (`quilltap`) or pass --port to match a non-default port.');
-        process.exit(1);
-      }
-      throw err;
-    }
+    const attempt = await tryFetch(url);
+    if (!attempt.ok) exitServerUnreachable('read --base64', flags.port);
+    const res = attempt.res;
     if (!res.ok) {
       let body = null;
       try { body = await res.json(); } catch { /* ignore */ }
@@ -1601,14 +1594,9 @@ async function handleScan(flags, id) {
     process.exit(1);
   }
   const url = `http://localhost:${flags.port}/api/v1/mount-points/${encodeURIComponent(id)}?action=scan`;
-  let res;
-  try {
-    res = await fetch(url, { method: 'POST' });
-  } catch (err) {
-    console.error(`Could not reach Quilltap server at http://localhost:${flags.port}: ${err.message}`);
-    console.error('Start the server with `quilltap` (or pass --port to match a non-default port).');
-    process.exit(1);
-  }
+  const attempt = await tryFetch(url, { method: 'POST' });
+  if (!attempt.ok) exitServerUnreachable('scan', flags.port);
+  const res = attempt.res;
   let body;
   try {
     body = await res.json();
@@ -1686,39 +1674,30 @@ function unwrap(body) {
 }
 
 // ----------------------------------------------------------------------------
-// Direct (offline) helpers — filesystem-only fallback used when the server is
-// unreachable. Database-mount writes always require the server because the
-// index updates need the server's reindex / embed pipeline.
+// Server unreachable — one answer for every docs path that needs the server
 // ----------------------------------------------------------------------------
 
-function requireServerForDb(mount, action) {
-  if (mount.mountType === 'database') {
-    console.error(
-      `Cannot ${action} on database-backed mount "${mount.name}" without the Quilltap server.`
-    );
-    console.error('Start the server (`quilltap`) or pass --port to match a non-default port.');
-    process.exit(1);
-  }
-}
+// Exit status for "the server is needed and nothing answered".
+const EXIT_SERVER_UNREACHABLE = 6;
 
-function loadMountBasePath(db, mountId) {
-  const row = db.prepare(
-    'SELECT basePath FROM doc_mount_points WHERE id = ?'
-  ).get(mountId);
-  if (!row || !row.basePath) {
-    throw new Error(`Mount ${mountId} has no basePath`);
-  }
-  return row.basePath;
-}
+// The verbs that change a store. Only the running server writes to stores: it
+// holds the store-state rules, the atomic writes and the index updates.
+const STORE_CHANGING_VERBS = new Set([
+  'write', 'delete', 'mkdir', 'move', 'copy', 'link', 'rmdir', 'mvdir',
+]);
 
-function fsAbsolute(basePath, relativePath) {
-  const abs = path.resolve(basePath, relativePath);
-  const base = path.resolve(basePath);
-  const withSep = base.endsWith(path.sep) ? base : base + path.sep;
-  if (abs !== base && !abs.startsWith(withSep)) {
-    throw new Error(`Path escapes mount boundary: ${relativePath}`);
-  }
-  return abs;
+/**
+ * Stop because the server is needed and nothing answers on `port`. Every
+ * `docs` path that needs the running server and finds none comes here, so
+ * nothing is changed on disk and the exit status is always 6.
+ */
+function exitServerUnreachable(verb, port) {
+  const why = STORE_CHANGING_VERBS.has(verb)
+    ? 'changes a document store, and only the running server writes to stores'
+    : 'needs the running server';
+  console.error(`Cannot reach the Quilltap server at localhost:${port}. 'docs ${verb}' ${why}.`);
+  console.error('Start Quilltap first (quilltap, or quilltap --instance <name>), then run the command again. Pass --port if it runs on another port.');
+  process.exit(EXIT_SERVER_UNREACHABLE);
 }
 
 // ----------------------------------------------------------------------------
@@ -1829,14 +1808,10 @@ async function handleWrite(flags, positional) {
     db.close();
   }
 
-  // --base64: use the new item-route PUT (server-required; no offline fallback).
+  // --base64: use the item-route PUT.
   if (flags.base64) {
     const http = await writeViaHttpBase64(flags.port, mount.id, relativePath, data, force);
-    if (!http.reachable) {
-      console.error(`Cannot reach Quilltap server at localhost:${flags.port}. --base64 write requires the running server.`);
-      console.error('Start the server (`quilltap`) or pass --port to match a non-default port.');
-      process.exit(1);
-    }
+    if (!http.reachable) exitServerUnreachable('write', flags.port);
     if (!http.ok) {
       console.error(`Write failed: ${http.error}`);
       process.exit(http.code === 'DEST_EXISTS' ? 2 : 1);
@@ -1857,62 +1832,25 @@ async function handleWrite(flags, positional) {
   }
 
   const http = await writeViaHttp(flags.port, mount.id, relativePath, data, force);
-  if (http.reachable) {
-    if (!http.ok) {
-      console.error(`Write failed: ${http.error}`);
-      process.exit(http.code === 'DEST_EXISTS' ? 2 : 1);
-    }
-    const r = http.result;
-    // Same judgement as --base64: the multipart route reports the stored path
-    // as `destPath`.
-    const { storedPath, transcoded, mismatch } = judgeStoredWrite(relativePath, r.destPath, r.sha256, sourceSha);
-    if (mismatch) {
-      console.error(`Checksum mismatch: source ${sourceSha} != dest ${r.sha256}`);
-      process.exit(1);
-    }
-    if (flags.json) {
-      process.stdout.write(JSON.stringify({ ...r, sourceSha256: sourceSha, transcoded }, null, 2) + '\n');
-      return;
-    }
-    const note = transcoded ? ` ${DIM}[stored as ${storedPath}; the store converted it]${RESET}` : '';
-    console.log(`${GREEN}Wrote${RESET} ${mount.name}:${storedPath} (${formatBytes(r.sizeBytes)}, sha=${r.sha256.slice(0, 12)}…)${note}`);
-    return;
+  if (!http.reachable) exitServerUnreachable('write', flags.port);
+  if (!http.ok) {
+    console.error(`Write failed: ${http.error}`);
+    process.exit(http.code === 'DEST_EXISTS' ? 2 : 1);
   }
-
-  // Direct fallback — filesystem mounts only.
-  requireServerForDb(mount, 'write');
-
-  const { db: db2 } = await openDb(flags);
-  let basePath;
-  try {
-    basePath = loadMountBasePath(db2, mount.id);
-  } finally {
-    db2.close();
-  }
-  const abs = fsAbsolute(basePath, relativePath);
-  if (fs.existsSync(abs) && !force) {
-    console.error(`Destination already exists: ${relativePath}. Use --force to overwrite.`);
-    process.exit(2);
-  }
-  fs.mkdirSync(path.dirname(abs), { recursive: true });
-  fs.writeFileSync(abs, data);
-  const destSha = sha256OfBuffer(fs.readFileSync(abs));
-  if (destSha !== sourceSha) {
-    console.error(`Checksum mismatch after write: source ${sourceSha} != dest ${destSha}`);
+  const r = http.result;
+  // Same judgement as --base64: the multipart route reports the stored path
+  // as `destPath`.
+  const { storedPath, transcoded, mismatch } = judgeStoredWrite(relativePath, r.destPath, r.sha256, sourceSha);
+  if (mismatch) {
+    console.error(`Checksum mismatch: source ${sourceSha} != dest ${r.sha256}`);
     process.exit(1);
   }
   if (flags.json) {
-    process.stdout.write(JSON.stringify({
-      sha256: destSha,
-      sourceSha256: sourceSha,
-      sizeBytes: data.length,
-      destPath: relativePath,
-      mountPointId: mount.id,
-      mode: 'direct',
-    }, null, 2) + '\n');
+    process.stdout.write(JSON.stringify({ ...r, sourceSha256: sourceSha, transcoded }, null, 2) + '\n');
     return;
   }
-  console.log(`${GREEN}Wrote${RESET} ${mount.name}:${relativePath} (${formatBytes(data.length)}, sha=${destSha.slice(0, 12)}…) ${DIM}[direct mode — run 'quilltap docs scan' once the server is back]${RESET}`);
+  const note = transcoded ? ` ${DIM}[stored as ${storedPath}; the store converted it]${RESET}` : '';
+  console.log(`${GREEN}Wrote${RESET} ${mount.name}:${storedPath} (${formatBytes(r.sizeBytes)}, sha=${r.sha256.slice(0, 12)}…)${note}`);
 }
 
 // ----------------------------------------------------------------------------
@@ -1950,69 +1888,31 @@ async function handleDelete(flags, positional) {
   }
 
   const http = await deleteViaHttp(flags.port, mount.id, relativePath);
-  if (http.reachable) {
-    if (!http.ok && http.status === 404) {
-      // The server answers 404 for a path that holds nothing; for the CLI that
-      // is still the no-op it has always been.
-      const r = { deleted: false, mountPointId: mount.id, path: relativePath };
-      if (flags.json) {
-        process.stdout.write(JSON.stringify(r, null, 2) + '\n');
-        return;
-      }
-      console.log(`${DIM}No-op${RESET} ${mount.name}:${relativePath} (did not exist)`);
-      return;
-    }
-    if (!http.ok) {
-      console.error(`Delete failed: ${http.error}`);
-      process.exit(1);
-    }
-    const r = http.result;
+  if (!http.reachable) exitServerUnreachable('delete', flags.port);
+  if (!http.ok && http.status === 404) {
+    // The server answers 404 for a path that holds nothing; for the CLI that
+    // is still the no-op it has always been.
+    const r = { deleted: false, mountPointId: mount.id, path: relativePath };
     if (flags.json) {
       process.stdout.write(JSON.stringify(r, null, 2) + '\n');
       return;
     }
-    if (r.deleted) {
-      console.log(`${GREEN}Deleted${RESET} ${mount.name}:${r.path}`);
-    } else {
-      console.log(`${DIM}No-op${RESET} ${mount.name}:${r.path} (did not exist)`);
-    }
+    console.log(`${DIM}No-op${RESET} ${mount.name}:${relativePath} (did not exist)`);
     return;
   }
-
-  requireServerForDb(mount, 'delete');
-
-  const { db: db2 } = await openDb(flags);
-  let basePath;
-  try {
-    basePath = loadMountBasePath(db2, mount.id);
-  } finally {
-    db2.close();
-  }
-  const abs = fsAbsolute(basePath, relativePath);
-  let existed = false;
-  try {
-    fs.unlinkSync(abs);
-    existed = true;
-  } catch (err) {
-    if (err.code !== 'ENOENT') throw err;
-  }
-  if (fs.existsSync(abs)) {
-    console.error(`Delete verification failed: path still present at ${abs}`);
+  if (!http.ok) {
+    console.error(`Delete failed: ${http.error}`);
     process.exit(1);
   }
+  const r = http.result;
   if (flags.json) {
-    process.stdout.write(JSON.stringify({
-      deleted: existed,
-      path: relativePath,
-      mountPointId: mount.id,
-      mode: 'direct',
-    }, null, 2) + '\n');
+    process.stdout.write(JSON.stringify(r, null, 2) + '\n');
     return;
   }
-  if (existed) {
-    console.log(`${GREEN}Deleted${RESET} ${mount.name}:${relativePath} ${DIM}[direct mode]${RESET}`);
+  if (r.deleted) {
+    console.log(`${GREEN}Deleted${RESET} ${mount.name}:${r.path}`);
   } else {
-    console.log(`${DIM}No-op${RESET} ${mount.name}:${relativePath} (did not exist) ${DIM}[direct mode]${RESET}`);
+    console.log(`${DIM}No-op${RESET} ${mount.name}:${r.path} (did not exist)`);
   }
 }
 
@@ -2052,43 +1952,16 @@ async function handleMkdir(flags, positional) {
   }
 
   const http = await mkdirViaHttp(flags.port, mount.id, relativePath);
-  if (http.reachable) {
-    if (!http.ok) {
-      console.error(`mkdir failed: ${http.error}`);
-      process.exit(1);
-    }
-    if (flags.json) {
-      process.stdout.write(JSON.stringify(http.result, null, 2) + '\n');
-      return;
-    }
-    console.log(`${GREEN}Folder ready${RESET} ${mount.name}:${http.result.path ?? relativePath}`);
-    return;
-  }
-
-  requireServerForDb(mount, 'mkdir');
-
-  const { db: db2 } = await openDb(flags);
-  let basePath;
-  try {
-    basePath = loadMountBasePath(db2, mount.id);
-  } finally {
-    db2.close();
-  }
-  const abs = fsAbsolute(basePath, relativePath);
-  fs.mkdirSync(abs, { recursive: true });
-  if (!fs.existsSync(abs)) {
-    console.error(`mkdir verification failed: ${abs} does not exist after creation`);
+  if (!http.reachable) exitServerUnreachable('mkdir', flags.port);
+  if (!http.ok) {
+    console.error(`mkdir failed: ${http.error}`);
     process.exit(1);
   }
   if (flags.json) {
-    process.stdout.write(JSON.stringify({
-      path: relativePath,
-      mountPointId: mount.id,
-      mode: 'direct',
-    }, null, 2) + '\n');
+    process.stdout.write(JSON.stringify(http.result, null, 2) + '\n');
     return;
   }
-  console.log(`${GREEN}Folder ready${RESET} ${mount.name}:${relativePath} ${DIM}[direct mode]${RESET}`);
+  console.log(`${GREEN}Folder ready${RESET} ${mount.name}:${http.result.path ?? relativePath}`);
 }
 
 // ----------------------------------------------------------------------------
@@ -2109,87 +1982,6 @@ async function fileOpViaHttp(port, action, sourceMountId, body) {
     return { reachable: true, ok: false, status: attempt.res.status, error: msg, code };
   }
   return { reachable: true, ok: true, result: unwrap(resBody) };
-}
-
-async function directFsFileOp({ flags, sourceMount, srcPath, destMount, dstPath, action, force }) {
-  if (sourceMount.mountType === 'database' || destMount.mountType === 'database') {
-    console.error(
-      `Cannot ${action} between/with database-backed mounts without the Quilltap server.`
-    );
-    console.error('Start the server (`quilltap`) or pass --port to match a non-default port.');
-    process.exit(1);
-  }
-
-  const { db } = await openDb(flags);
-  let srcBase, dstBase;
-  try {
-    srcBase = loadMountBasePath(db, sourceMount.id);
-    dstBase = loadMountBasePath(db, destMount.id);
-  } finally {
-    db.close();
-  }
-  const srcAbs = fsAbsolute(srcBase, srcPath);
-  const dstAbs = fsAbsolute(dstBase, dstPath);
-
-  if (!fs.existsSync(srcAbs)) {
-    console.error(`Source not found: ${srcPath}`);
-    process.exit(1);
-  }
-  if (fs.existsSync(dstAbs)) {
-    if (action === 'copy' && !force) {
-      console.error(`Destination already exists: ${dstPath}. Use --force to overwrite.`);
-      process.exit(2);
-    }
-    if (action === 'move') {
-      console.error(`Destination already exists: ${dstPath}. Move will not overwrite.`);
-      process.exit(2);
-    }
-    fs.unlinkSync(dstAbs);
-  }
-  fs.mkdirSync(path.dirname(dstAbs), { recursive: true });
-
-  const sourceSha = sha256OfBuffer(fs.readFileSync(srcAbs));
-  let strategy;
-  if (action === 'move') {
-    try {
-      fs.renameSync(srcAbs, dstAbs);
-      strategy = 'rename';
-    } catch (err) {
-      if (err.code !== 'EXDEV') throw err;
-      fs.copyFileSync(srcAbs, dstAbs);
-      fs.unlinkSync(srcAbs);
-      strategy = 'byte-copy';
-    }
-  } else if (force) {
-    fs.copyFileSync(srcAbs, dstAbs);
-    strategy = 'byte-copy';
-  } else {
-    try {
-      fs.linkSync(srcAbs, dstAbs);
-      strategy = 'fs-link';
-    } catch (err) {
-      if (err.code !== 'EXDEV') throw err;
-      fs.copyFileSync(srcAbs, dstAbs);
-      strategy = 'byte-copy';
-    }
-  }
-
-  const destSha = sha256OfBuffer(fs.readFileSync(dstAbs));
-  if (destSha !== sourceSha) {
-    console.error(`Checksum mismatch after ${action}: ${sourceSha} != ${destSha}`);
-    process.exit(1);
-  }
-  return {
-    strategy,
-    sourceSha256: sourceSha,
-    destSha256: destSha,
-    sizeBytes: fs.statSync(dstAbs).size,
-    sourcePath: srcPath,
-    destPath: dstPath,
-    sourceMountPointId: sourceMount.id,
-    destMountPointId: destMount.id,
-    mode: 'direct',
-  };
 }
 
 async function handleFileOp(flags, positional, action) {
@@ -2215,44 +2007,26 @@ async function handleFileOp(flags, positional, action) {
     destPath: dstPath,
     ...(action === 'copy' ? { force: !!flags.force } : {}),
   });
-  if (http.reachable) {
-    if (!http.ok) {
-      console.error(`${action} failed: ${http.error}`);
-      process.exit(http.code === 'DEST_EXISTS' ? 2 : 1);
-    }
-    const r = http.result;
-    if (r.sourceSha256 !== r.destSha256) {
-      console.error(`Checksum mismatch: source ${r.sourceSha256} != dest ${r.destSha256}`);
-      process.exit(1);
-    }
-    if (flags.json) {
-      process.stdout.write(JSON.stringify(r, null, 2) + '\n');
-      return;
-    }
-    const verb = action === 'move' ? 'Moved' : 'Copied';
-    console.log(`${GREEN}${verb}${RESET} ${sourceMount.name}:${r.sourcePath} → ${destMount.name}:${r.destPath} ${DIM}(${r.strategy}, ${formatBytes(r.sizeBytes)}, sha=${r.destSha256.slice(0, 12)}…)${RESET}`);
-    return;
+  if (!http.reachable) exitServerUnreachable(action, flags.port);
+  if (!http.ok) {
+    console.error(`${action} failed: ${http.error}`);
+    process.exit(http.code === 'DEST_EXISTS' ? 2 : 1);
   }
-
-  const result = await directFsFileOp({
-    flags,
-    sourceMount,
-    srcPath,
-    destMount,
-    dstPath,
-    action,
-    force: !!flags.force,
-  });
+  const r = http.result;
+  if (r.sourceSha256 !== r.destSha256) {
+    console.error(`Checksum mismatch: source ${r.sourceSha256} != dest ${r.destSha256}`);
+    process.exit(1);
+  }
   if (flags.json) {
-    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+    process.stdout.write(JSON.stringify(r, null, 2) + '\n');
     return;
   }
   const verb = action === 'move' ? 'Moved' : 'Copied';
-  console.log(`${GREEN}${verb}${RESET} ${sourceMount.name}:${result.sourcePath} → ${destMount.name}:${result.destPath} ${DIM}(${result.strategy}, ${formatBytes(result.sizeBytes)}, sha=${result.destSha256.slice(0, 12)}…) [direct mode — run 'quilltap docs scan' once the server is back]${RESET}`);
+  console.log(`${GREEN}${verb}${RESET} ${sourceMount.name}:${r.sourcePath} → ${destMount.name}:${r.destPath} ${DIM}(${r.strategy}, ${formatBytes(r.sizeBytes)}, sha=${r.destSha256.slice(0, 12)}…)${RESET}`);
 }
 
 // ----------------------------------------------------------------------------
-// link — hard-link via server (server-required; no offline fallback)
+// link — hard-link via server (server-required)
 // ----------------------------------------------------------------------------
 
 async function handleLink(flags, positional) {
@@ -2276,11 +2050,7 @@ async function handleLink(flags, positional) {
     destMountPointId: destMount.id,
     destPath: dstPath,
   });
-  if (!http.reachable) {
-    console.error(`Cannot reach Quilltap server at localhost:${flags.port}. 'link' requires the running server (hard-link logic lives there).`);
-    console.error('Start the server (`quilltap`) or pass --port to match a non-default port.');
-    process.exit(1);
-  }
+  if (!http.reachable) exitServerUnreachable('link', flags.port);
   if (!http.ok) {
     const r = http;
     if (r.code === 'DEST_EXISTS') {
@@ -2333,11 +2103,7 @@ async function handleRmdir(flags, positional) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ path: folderPath }),
   });
-  if (!attempt.ok) {
-    console.error(`Cannot reach Quilltap server at localhost:${flags.port}. 'rmdir' requires the running server.`);
-    console.error('Start the server (`quilltap`) or pass --port to match a non-default port.');
-    process.exit(1);
-  }
+  if (!attempt.ok) exitServerUnreachable('rmdir', flags.port);
   const body = await readBodyJson(attempt.res);
   if (!attempt.res.ok) {
     const code = body && body.code ? body.code : null;
@@ -2386,11 +2152,7 @@ async function handleMvdir(flags, positional) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ fromPath, toPath }),
   });
-  if (!attempt.ok) {
-    console.error(`Cannot reach Quilltap server at localhost:${flags.port}. 'mvdir' requires the running server.`);
-    console.error('Start the server (`quilltap`) or pass --port to match a non-default port.');
-    process.exit(1);
-  }
+  if (!attempt.ok) exitServerUnreachable('mvdir', flags.port);
   const body = await readBodyJson(attempt.res);
   if (!attempt.res.ok) {
     const code = body && body.code ? body.code : null;
@@ -2582,19 +2344,13 @@ async function handleSemanticGrep(flags, query) {
   const port = flags.port || 3000;
   const url = `http://localhost:${port}/api/v1/mount-points?action=semantic-search`;
 
-  let res;
-  try {
-    res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query, mountPointIds, top, threshold }),
-    });
-  } catch (err) {
-    console.error(`Could not reach Quilltap server at http://localhost:${port}: ${err.message}`);
-    console.error('Semantic search requires the running server (the embedding provider lives there).');
-    console.error('Start it with: npm run dev');
-    process.exit(1);
-  }
+  const attempt = await tryFetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query, mountPointIds, top, threshold }),
+  });
+  if (!attempt.ok) exitServerUnreachable('grep --semantic', port);
+  const res = attempt.res;
 
   let payload = null;
   try {
@@ -2766,16 +2522,13 @@ function resolveTextForLink(db, mount, link, docStmt, chunkStmt) {
 
 async function callMountAction(port, mountId, action, body) {
   const url = `http://localhost:${port}/api/v1/mount-points/${encodeURIComponent(mountId)}?action=${action}`;
-  let res;
-  try {
-    res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body || {}),
-    });
-  } catch (err) {
-    return { reachable: false, error: err.message };
-  }
+  const attempt = await tryFetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {}),
+  });
+  if (!attempt.ok) return { reachable: false };
+  const res = attempt.res;
   let text = '';
   let parsed = null;
   try {
@@ -2835,11 +2588,7 @@ async function handleReindex(flags, positional) {
     path: pathArg,
     force: !!flags.force,
   });
-  if (!http.reachable) {
-    console.error(`Cannot reach Quilltap server at localhost:${flags.port}. The reindex action requires the running server (it owns the background job queue).`);
-    console.error(`  ${http.error || ''}`);
-    process.exit(1);
-  }
+  if (!http.reachable) exitServerUnreachable('reindex', flags.port);
   if (!http.ok) {
     console.error(`Reindex failed: ${http.error}`);
     process.exit(1);
@@ -2886,11 +2635,7 @@ async function handleEmbed(flags, positional) {
     path: pathArg,
     force: !!flags.force,
   });
-  if (!http.reachable) {
-    console.error(`Cannot reach Quilltap server at localhost:${flags.port}. The embed action requires the running server (it owns the background job queue).`);
-    console.error(`  ${http.error || ''}`);
-    process.exit(1);
-  }
+  if (!http.reachable) exitServerUnreachable('embed', flags.port);
   if (!http.ok) {
     console.error(`Embed failed: ${http.error}`);
     process.exit(1);

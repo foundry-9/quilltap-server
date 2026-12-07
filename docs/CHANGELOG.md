@@ -4,6 +4,12 @@
 
 ### 4.17-dev
 
+#### CLI: store writes need the running server (#502, #530)
+
+- **`quilltap docs` no longer writes to folder-backed stores while the server is down.** The offline fallback for `write`, `delete`, `mkdir`, `move` and `copy` went to `fs` directly: a copy was a hard link, `copy --force` onto the same file or a case variant deleted it (#502), and no store-state rule or atomic write applied (#530). It is removed (`requireServerForDb`, `loadMountBasePath`, `fsAbsolute`, `directFsFileOp`, every `mode: 'direct'` result). With no server answering, these verbs change nothing and exit with status 6.
+- **Every `docs` verb that needs the server exits 6 the same way** when none answers: also `write --base64`, `read --base64`, `link`, `rmdir`, `mvdir`, `scan`, `reindex`, `embed` and `grep --semantic`, through one helper, `exitServerUnreachable(verb, port)`. They used to exit 1 with differing messages. With a server answering, nothing changes. Reads still work offline.
+- Docs: `docs --help`, `help/cli-docs.md`, the CLI README, `docs/developer/CLI.md` and `docs/developer/rules/document-stores.md`. Test: `packages/quilltap/lib/__tests__/docs-writes-need-server.test.js`.
+
 #### Plugins: safe install and upgrade; startup only checks for updates (#477)
 
 - **A failed or refused plugin install or upgrade no longer removes the working copy** (#477). The installer used to delete the plugin folder before downloading and again on every failure, including "requires a newer Quilltap", so a failed upgrade, including the one startup ran by itself, left the plugin uninstalled. Install and upgrade are now one function, `installPlugin(packageName, { version? })`: it extracts into `<npm>/.staging/`, checks the package there (name, manifest, Quilltap compatibility, main file), swaps it in by rename with the old copy held in `<npm>/.previous/`, and reloads the plugin system. If the new version fails to load, the old copy is restored and the error reads "Kept version X: …". A swap left half-done by a crash is restored, and leftover staging folders are deleted, at the start of every plugin load (startup and forced rescans; not in the job child). Installs run one at a time.

@@ -49,8 +49,8 @@ re-validate them.
 The engine lives in the server because the sync writes through `linkDocumentContent` /
 `linkBlobContent`, `ensureFolderPath`, the hard-link fan-out, and the post-write re-chunk — all
 TypeScript in `lib/`, unreachable from this plain-JS package, and a lock-gated direct-SQLite writer
-could not re-chunk at all. `docs write` on a database store already requires the server for the same
-reason.
+could not re-chunk at all. Every `docs` write requires the server for the same reason, and with
+none answering exits 6 through `exitServerUnreachable` (`docs-commands.js`).
 
 Modules: `lib/mount-index/sync/{index,walk-store,walk-disk,manifest,planner,apply-store,apply-disk,sidecar,types}.ts`;
 CLI `packages/quilltap/lib/{sync-command,sync-report}.js`. The planner is pure and table-tested;

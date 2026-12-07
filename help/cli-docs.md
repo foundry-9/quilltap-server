@@ -15,9 +15,7 @@ The command is `quilltap docs <verb>`. Run `quilltap docs --help` for a short li
 The verbs work in one of two ways.
 
 - **Directly on the database.** Listing, showing, reading, searching, exporting and checking status open the instance's mount index database themselves. They work whether or not the Quilltap server is running.
-- **Through the running server.** Anything that changes a store or uses the search index (scan, reindex, embed, link, rmdir, mvdir, semantic search, and writes to database-backed stores) sends a request to the server on `localhost`. The default port is 3000. Use `--port <number>` if your server uses another port. If the server cannot be reached, these verbs print an error and stop.
-
-For stores that are folders on your disk (filesystem and Obsidian stores), `write`, `delete`, `mkdir`, `move` and `copy` can still change the files directly when the server is not running. The tool then reminds you to run `quilltap docs scan <store>` once the server is back, so the index catches up. For database-backed stores there is no such fallback.
+- **Through the running server.** Anything that changes a store or uses the search index (`write`, `delete`, `mkdir`, `move`, `copy`, `link`, `rmdir`, `mvdir`, `scan`, `reindex`, `embed`, semantic search and `read --base64`) sends a request to the server on `localhost`. The default port is 3000. Use `--port <number>` if your server uses another port. This holds for every kind of store, including stores that are folders on your disk. If the server cannot be reached, these verbs change nothing, print a message asking you to start Quilltap, and exit with status 6.
 
 ## Naming a store and a file
 
@@ -197,9 +195,7 @@ This is read-only unless you add `--write`, which needs the server to be stopped
 
 ## If something goes wrong
 
-**"Cannot reach Quilltap server".** Start Quilltap, or use `--port` if it listens on a different port.
-
-**"Cannot write ... without the Quilltap server".** The store is database-backed and has no direct-write fallback. Start the server.
+**"Cannot reach the Quilltap server" and exit status 6.** The verb needs the running server and nothing answered on the port. Nothing was changed. Start Quilltap (`quilltap`, or `quilltap --instance <name>`) and run the command again, or use `--port` if the server listens on a different port.
 
 **A name matches more than one store.** The error lists each store's UUID. Use the UUID.
 

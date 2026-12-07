@@ -1,6 +1,6 @@
 # Refactor 4.17 — One instance core for the server and the CLI
 
-**Status:** Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). The npm CLI stops re-implementing the server's instance decisions by hand: it takes them from one generated bundle of the server's own source, decides "which instance" in one place, and no longer writes to document stores while the server is down. Fixes #502, #505, #507 and #508, and six smaller drifts between the two copies: #503, #504, #506, #530, #509 and #510.
+**Status:** In progress (Phase 1 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). The npm CLI stops re-implementing the server's instance decisions by hand: it takes them from one generated bundle of the server's own source, decides "which instance" in one place, and no longer writes to document stores while the server is down. Fixes #502, #505, #507 and #508, and six smaller drifts between the two copies: #503, #504, #506, #530, #509 and #510.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -308,4 +308,13 @@ No phase is a migration. CLAUDE.md's `packages/` hard stop does not apply (the C
 
 ## 9. Outcome
 
-_Not started._
+### Phase 1 (S3.P1), 2026-12-07
+
+Landed as §5.4 describes. The direct branches, `requireServerForDb`, `loadMountBasePath`, `fsAbsolute`, `directFsFileOp` and every `mode: 'direct'` result are gone; `exitServerUnreachable(verb, port)` answers exit 6 for every `docs` verb that needs the server. `docs-writes-need-server.test.js` (22 tests) failed 21 of 22 against `HEAD`'s `docs-commands.js`, and carries the Phase 1 no-hand-twins patterns until Phase 4's test file. No existing test used direct mode.
+
+Departures:
+
+- **Two wordings of the first line.** §5.4's "changes a document store, and only the running server writes to stores" is used for the eight verbs that change a store (`write`, `delete`, `mkdir`, `move`, `copy`, `link`, `rmdir`, `mvdir`); `read --base64`, `scan`, `reindex`, `embed` and `grep --semantic` say "needs the running server" instead, since they change nothing. Same second line, same exit 6.
+- **Only a refused connection is "unreachable".** `scan`, `grep --semantic`, `reindex` and `embed` now go through `tryFetch` like the write verbs; any other fetch error is an ordinary error (exit 1), where before any fetch error was reported as an unreachable server.
+- `help/cli-docs.md` has no exit-status list, so status 6 went into its troubleshooting entry, which merges the two old "cannot reach" entries.
+- Live pass on V4test: with `--port 59871`, `docs write` exited 6 with the message and the folder store was unchanged; with the server up, the same write and a delete succeeded. `docs scan` by name answered 404 there, which is #500 (S4.P1), not this row.
