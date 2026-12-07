@@ -1,7 +1,110 @@
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'eslint/config'
 import nextVitals from 'eslint-config-next/core-web-vitals'
 import pluginQuery from '@tanstack/eslint-plugin-query'
 import quilltapPlugin from './eslint-quilltap-plugin.js'
+
+// ── The layer map ──────────────────────────────────────────────────────────
+// Generated from architecture/layers.json and architecture/baseline.json
+// (refactor-4-17-layering.md §5.1–5.2; "Layers" in rules/platform.md). One
+// block per layer below ui forbids static imports of every higher layer's
+// `@/` paths, and one block forbids `@/app/**` outside app/. Each block
+// ignores the files the baseline still lists for it. ESLint sees only static
+// `import` / `export … from` at directory granularity, so it is the editor's
+// fast signal; __tests__/unit/architecture/layering.test.ts is the gate.
+//
+// One file gets one `no-restricted-imports` setting (the last block that
+// matches it wins), so the `@/app/**` block comes first and every layer block
+// repeats `@/app/**` in its own patterns; a file a layer block ignores keeps
+// the `@/app/**` block's setting.
+const layerMap = JSON.parse(readFileSync(new URL('./architecture/layers.json', import.meta.url), 'utf8'))
+const layerBaseline = JSON.parse(readFileSync(new URL('./architecture/baseline.json', import.meta.url), 'utf8'))
+
+const LINTED = '{ts,tsx,js,jsx,mjs,cjs}'
+const LAYER_GATE = '__tests__/unit/architecture/layering.test.ts'
+
+/** A literal path as a glob (Next's `[id]` and `(group)` folders are glob syntax). */
+const literalGlob = (rel) => rel.replace(/[[\]()*?{}!+@]/g, '\\$&')
+const isLooseFile = (entry) => /\.[cm]?[jt]sx?$/.test(entry)
+const stripScriptExt = (p) => p.replace(/\.[cm]?[jt]sx?$/, '')
+/** A map glob as `files` globs that only ever match script files. */
+const fileGlobs = (glob) => (glob.endsWith('/**') ? [`${glob}/*.${LINTED}`] : [glob])
+const entryFileGlobs = (entry) => (isLooseFile(entry) ? [`lib/${entry}`] : [`lib/${entry}/**/*.${LINTED}`])
+/** The import specifiers that reach a map glob or lib/ entry (a directory's index included). */
+const globImports = (glob) => (glob.endsWith('/**') ? [`@/${glob.slice(0, -3)}`, `@/${glob}`] : [`@/${stripScriptExt(glob)}`])
+const entryImports = (entry) => (isLooseFile(entry) ? [`@/lib/${stripScriptExt(entry)}`] : [`@/lib/${entry}`, `@/lib/${entry}/**`])
+
+/** Tests sit outside the map, as in the walker the gate uses. */
+const TEST_FILES = ['**/__tests__/**', '**/__mocks__/**', '**/*.test.*', '**/*.spec.*']
+const appLeafFroms = [...new Set(layerBaseline.appLeaf.map((e) => e.from))].map(literalGlob)
+
+function generatedLayerBlocks() {
+  const rank = new Map(layerMap.layers.map((layer, i) => [layer, i]))
+  const blocks = [
+    {
+      name: 'quilltap/layers: app/ is a leaf',
+      files: ['lib', 'components', 'hooks'].map((root) => `${root}/**/*.${LINTED}`),
+      ignores: [...TEST_FILES, ...appLeafFroms],
+      rules: {
+        'no-restricted-imports': [
+          'error',
+          {
+            patterns: [
+              {
+                group: ['@/app', '@/app/**'],
+                message: `Only app/ imports app/ (architecture/layers.json; the gate is ${LAYER_GATE}). Move the shared code to components/ or lib/.`,
+              },
+            ],
+          },
+        ],
+      },
+    },
+  ]
+  for (const layer of layerMap.layers.slice(0, -1)) {
+    const r = rank.get(layer)
+    const higher = (l) => rank.get(l) > r
+    const forbidden = new Set([
+      ...Object.entries(layerMap.lib).filter(([l]) => higher(l)).flatMap(([, entries]) => entries.flatMap(entryImports)),
+      ...layerMap.pathRules.filter((p) => higher(p.layer)).flatMap((p) => globImports(p.glob)),
+      ...layerMap.roots.filter((p) => higher(p.layer)).flatMap((p) => globImports(p.glob)),
+      '@/app',
+      '@/app/**',
+    ])
+    // A path rule at or below this layer that sits inside a higher entry stays importable.
+    const allowedInside = layerMap.pathRules.filter((p) => !higher(p.layer)).flatMap((p) => globImports(p.glob).map((g) => `!${g}`))
+    const message = `${layer} code may not import a higher layer (architecture/layers.json; the gate is ${LAYER_GATE}).`
+    const ignores = [
+      ...TEST_FILES,
+      ...layerMap.pathRules.filter((p) => p.layer !== layer).map((p) => p.glob),
+      ...[...new Set(layerBaseline.layer.filter((e) => e.fromLayer === layer).map((e) => e.from))].map(literalGlob),
+      ...appLeafFroms,
+    ]
+    const libFiles = [
+      ...(layerMap.lib[layer] ?? []).flatMap(entryFileGlobs),
+      ...layerMap.pathRules.filter((p) => p.layer === layer).flatMap((p) => fileGlobs(p.glob)),
+    ]
+    if (libFiles.length > 0) {
+      blocks.push({
+        name: `quilltap/layers: ${layer} (lib/)`,
+        files: libFiles,
+        ignores,
+        rules: { 'no-restricted-imports': ['error', { patterns: [{ group: [...forbidden, ...allowedInside], message }] }] },
+      })
+    }
+    // Roots outside lib/ (app/api/ for the api layer) may import app/ at or below their own layer.
+    const rootGlobs = layerMap.roots.filter((p) => p.layer === layer)
+    if (rootGlobs.length > 0) {
+      const ownApp = layerMap.roots.filter((p) => !higher(p.layer) && p.glob.startsWith('app/')).flatMap((p) => globImports(p.glob).map((g) => `!${g}`))
+      blocks.push({
+        name: `quilltap/layers: ${layer} (${rootGlobs.map((p) => p.glob).join(', ')})`,
+        files: rootGlobs.flatMap((p) => fileGlobs(p.glob)),
+        ignores,
+        rules: { 'no-restricted-imports': ['error', { patterns: [{ group: [...forbidden, ...allowedInside, ...ownApp], message }] }] },
+      })
+    }
+  }
+  return blocks
+}
 
 const eslintConfig = defineConfig([
   ...nextVitals,
@@ -79,6 +182,9 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  // The layer map, before the stricter lib/char-insert and lib/smart-typography
+  // blocks below so their rules keep winning for their files.
+  ...generatedLayerBlocks(),
   {
     // Tier B of the composer character-insertion engine — emoji (Layer 2.0e)
     // and Unicode (Layer 2.0u) as two dataset profiles over one implementation.

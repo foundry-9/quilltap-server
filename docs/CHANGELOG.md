@@ -4,6 +4,13 @@
 
 ### 4.17-dev
 
+#### Layer map and import ratchet
+
+- **`architecture/layers.json` puts every file of `lib/`, `app/`, `components/` and `hooks/` in one of six layers** (core, data, domain, orchestration, api, ui), with path rules for `lib/api/contract/**` and route files. An import of any kind may only point to its own layer or a lower one, and nothing outside `app/` imports `app/`.
+- **`__tests__/unit/architecture/layering.test.ts`** builds the import graph with the TypeScript compiler API (`__tests__/helpers/import-graph.ts`, about 1 s) and compares it with `architecture/baseline.json`: 258 upward file edges, 37 `app/` imports, 8 static cycles and 24 lazy cycle-closing imports. It fails on a new violation, a stale baseline line, a new cycle, an unlisted lazy cycle-closing import, and an unassigned or vanished `lib/` entry. Deliberate lazy imports (the two job dispatchers, the child-only SQLite client and repositories proxy, the code-split settings cards) are listed in `lazyByDesign` with reasons.
+- **`eslint.config.mjs` generates a `no-restricted-imports` block per layer** below ui and one for `@/app/**` from the same two files, ignoring the files the baseline lists. A new top-level `lib/` entry needs a layer in the same change.
+- Docs: "Layers" in `docs/developer/rules/platform.md`, the Gates table in `rules/workflow.md`, `TESTING_GUIDE.md`.
+
 #### Generated icon CSS and manifest schema are checked
 
 - **`npm run lint` fails when `app/styles/qt-components/_icons.css` or `public/schemas/plugin-manifest.schema.json` is stale.** Both generators take `--check`: they generate in memory, compare with the committed file, name the stale file and the refresh command (`npm run generate:icon-css`, `npm run generate:schemas`), and write nothing. Without the flag they behave as before. The pre-commit hook still regenerates the schema.

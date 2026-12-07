@@ -1,6 +1,6 @@
 # Refactor 4.17: the runbook
 
-**Status:** In progress (stage 2). Written 2026-12-07 against `HEAD` = db061c67a (4.17.0-dev.0).
+**Status:** In progress (stage 2 done; stage 3 next). Written 2026-12-07 against `HEAD` = db061c67a (4.17.0-dev.0).
 
 This is the order in which the [4.17 refactor set](refactor-4-17.md) is carried out. The fourteen specs hold 134 phases; here they are one queue, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, when it stops and asks) is in the [`/refactor-4-17`](../../../.claude/commands/refactor-4-17.md) command.
 
@@ -91,7 +91,7 @@ Cheap, and every later row is safer for them. The integration suites join `/comm
 | S14.P3 | One file walker under the 42 grep-tests | | n | | 2026-12-07 |
 | S14.P4 | Type-check `__tests__/` and `scripts/` against a baseline that only shrinks | | n | #525 | 2026-12-07 |
 | S14.P5 | `--check` for the generated icon CSS and the plugin-manifest schema | | n | | 2026-12-07 |
-| S10.P2 | The layer map and its ratchet | S14.P1, S14.P3 | n | | |
+| S10.P2 | The layer map and its ratchet | S14.P1, S14.P3 | n | | 2026-12-07 |
 
 ### Stage 3: fixes in place
 
@@ -419,6 +419,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-07 — S10.P2 landed. Stage 2 complete. From here a row that adds a top-level `lib/` entry gives it a layer in `architecture/layers.json`.
 - 2026-12-07 — S14.P5 landed.
 - 2026-12-07 — S14.P4 landed; baseline 1,394 errors in 260 files. From here a row's gate includes `npm run typecheck:tests`.
 - 2026-12-07 — S14.P3 landed (43 grep-tests moved; one more than §4 listed).

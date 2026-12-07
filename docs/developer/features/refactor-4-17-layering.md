@@ -1,6 +1,6 @@
 # Refactor 4.17 — Server layering and process state
 
-**Status:** In progress (Phase 1 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Names six layers for the tree and holds them with a ratchet that can only shrink; breaks the 37-file repository / document-store import cycle and detaches the UI from the server code; puts process-wide state, the "am I the job child" question and the start-up sequence each behind one door. Fixes #474 and #475.
+**Status:** In progress (Phases 1–2 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Names six layers for the tree and holds them with a ratchet that can only shrink; breaks the 37-file repository / document-store import cycle and detaches the UI from the server code; puts process-wide state, the "am I the job child" question and the start-up sequence each behind one door. Fixes #474 and #475.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -364,3 +364,17 @@ Departures:
 - The parent-channel transport is required lazily as §5.6 asks, but `lib/logging/transports/index.ts` already re-exports it statically, so the parent loads the module anyway. Left as found.
 - `lib/logging/README.md` gained four lines on the shared transport; it described the transport and was now incomplete.
 - Live pass on V4test, with `LOG_FILE_MAX_SIZE=300000` and debug logging: the two backups written were 299,862 and 299,837 bytes (before the fix the same directory held backups of 1,198 and 664 bytes beside 2 MB ones). Disabling the folder-backed store logged "Mount watcher stopped", and a file written into its folder afterwards drew no follow-up.
+
+### Phase 2 (S10.P2), 2026-12-07
+
+Landed as §5.1–5.2 describe: `architecture/layers.json` and `architecture/baseline.json`, `__tests__/helpers/import-graph.ts`, `__tests__/unit/architecture/layering.test.ts` (on the shared walker), generated ESLint blocks, and a "Layers" section in `platform.md`. No runtime file changed. Measured baseline: `layer` 258 file edges from 168 files (the audit's 257 plus one domain → orchestration edge), `appLeaf` 37, `staticCycles` 8, lazy cycle-closing imports 39 edges / 48 sites (24 / 30 in `lazyCycleDodges` after 15 moved to `lazyByDesign`). The graph builds in about 1.1 s over 3,147 files. A deliberate upward import failed the test naming both layers and was flagged by ESLint; a removed and a fake baseline line each failed the test.
+
+Departures:
+
+- **Two of the new debts come from this morning's rows.** S13.P1's `BaseModal` → `lib/alert` import closes a new four-file cycle (`lib/alert.tsx` with `alert-dialog`, `prompt-dialog`, `BaseModal`); S10.P1's lazy `logger.ts` → `parent-channel.ts` require is a new lazy cycle-closer and the logger cycle grew to six files. Both are baselined.
+- `icons/` and `concierge/` are not in the map yet (neither exists; Phases 6 and 9 add them with the directories); `images-v2.ts` and `chat-files-v2.ts` are listed under their current names until Phase 5.
+- A third helper, `__tests__/helpers/layer-map.ts`, holds the map loader, resolver and baseline formatter.
+- `lazyByDesign` holds the 12 dispatcher edges plus three §5.3 calls deliberate: `sqlite/client.ts` → `child-client.ts`, `settings/cards.tsx` → `providers-card.tsx`, `repositories/factory.ts` → `child-repositories-proxy.ts`.
+- Type-only imports count for the layer rule but not for cycles; a lazy import "closes a cycle" when its target reaches the importer through static edges. A baseline cycle with members gone fails naming them, so every fix is still a deletion.
+- ESLint gives a file one `no-restricted-imports` setting, from the last matching block, so the `@/app/**` block comes first and each layer block repeats `@/app/**`; `app/api/**` gets its own block; co-located tests and mocks under `lib/` are ignored, matching the walker; `ignores` paths escape glob characters (`[id]`, `(group)`).
+- The CLAUDE.md row for `platform.md` names the server layers (§5.11); the other three sections it lists arrive with Phases 3, 4 and 11.
