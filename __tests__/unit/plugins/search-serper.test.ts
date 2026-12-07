@@ -321,6 +321,26 @@ describe('Serper Search Provider Plugin', () => {
       expect(formatted).not.toContain('Published:')
       expect(formatted).toContain('Title: Undated Article')
     })
+
+    // #486: Serper's `date` is free text; a relative date is shown as written.
+    it('should show a relative date as written instead of "Invalid Date"', () => {
+      const formatted = plugin.formatResults([
+        { title: 't', url: 'u', snippet: 's', publishedDate: '2 days ago' },
+      ])
+
+      expect(formatted).not.toContain('Invalid Date')
+      expect(formatted).toContain('[Result 1] (Published: 2 days ago)')
+    })
+
+    it('should print a parseable date as a locale date', () => {
+      const formatted = plugin.formatResults([
+        { title: 't', url: 'u', snippet: 's', publishedDate: '2024-06-15T12:00:00Z' },
+      ])
+
+      expect(formatted).toContain(
+        `[Result 1] (Published: ${new Date('2024-06-15T12:00:00Z').toLocaleDateString()})`
+      )
+    })
   })
 
   // ============================================================================

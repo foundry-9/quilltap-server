@@ -3,6 +3,13 @@
  * `getModelInfo()`) and the provider instance (for merging into
  * `getAvailableModels()` so that vision-capable models always appear
  * in the chat picker even when Z.AI's `/models` endpoint omits them).
+ *
+ * `thinksByDefault` marks the hybrid-reasoning text models (the glm-4.5 and
+ * glm-4.6 family), which reason unless the profile's Thinking Mode is set to
+ * Disabled. The host reads it, with the plugin's `thinkingTurnRule`, to
+ * decide whether a profile left at "(model default)" will run a thinking turn
+ * (#483). GLM-5.x chat models have no static entry here, so their
+ * "(model default)" case is not covered until a model metadata source exists.
  */
 
 import type { ModelInfo } from './types';
@@ -19,6 +26,7 @@ export const STATIC_MODELS: ModelInfo[] = [
     maxOutputTokens: 128000,
     supportsImages: false,
     supportsTools: true,
+    thinksByDefault: true,
   },
   {
     id: 'glm-4.5',
@@ -27,6 +35,7 @@ export const STATIC_MODELS: ModelInfo[] = [
     maxOutputTokens: 98304,
     supportsImages: false,
     supportsTools: true,
+    thinksByDefault: true,
   },
   {
     id: 'glm-4.5-x',
@@ -35,6 +44,7 @@ export const STATIC_MODELS: ModelInfo[] = [
     maxOutputTokens: 98304,
     supportsImages: false,
     supportsTools: true,
+    thinksByDefault: true,
   },
   {
     id: 'glm-4.5-air',
@@ -43,6 +53,7 @@ export const STATIC_MODELS: ModelInfo[] = [
     maxOutputTokens: 98304,
     supportsImages: false,
     supportsTools: true,
+    thinksByDefault: true,
   },
   {
     id: 'glm-4.5-airx',
@@ -51,6 +62,7 @@ export const STATIC_MODELS: ModelInfo[] = [
     maxOutputTokens: 98304,
     supportsImages: false,
     supportsTools: true,
+    thinksByDefault: true,
   },
   {
     id: 'glm-4.5-flash',
@@ -59,6 +71,7 @@ export const STATIC_MODELS: ModelInfo[] = [
     maxOutputTokens: 98304,
     supportsImages: false,
     supportsTools: true,
+    thinksByDefault: true,
   },
   {
     id: 'glm-4-32b-0414-128k',

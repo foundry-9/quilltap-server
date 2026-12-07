@@ -48298,10 +48298,7 @@ var GoogleProvider = class {
   async validateApiKey(apiKey) {
     try {
       const ai = new GoogleGenAI2({ apiKey, httpOptions: { headers: { "User-Agent": getQuilltapUserAgent() } } });
-      await ai.models.generateContent({
-        model: "gemini-2.5-flash",
-        contents: "test"
-      });
+      await ai.models.list();
       return true;
     } catch (error) {
       logger.error("Google API key validation failed", { context: "GoogleProvider.validateApiKey" }, error instanceof Error ? error : void 0);

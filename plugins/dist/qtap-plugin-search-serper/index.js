@@ -111,6 +111,10 @@ function getQuilltapUserAgent() {
 
 // index.ts
 var SERPER_API_URL = "https://google.serper.dev/search";
+function formatPublishedDate(publishedDate) {
+  const published = new Date(publishedDate);
+  return Number.isNaN(published.getTime()) ? publishedDate : published.toLocaleDateString();
+}
 var plugin = {
   metadata: {
     providerName: "SERPER",
@@ -208,7 +212,7 @@ var plugin = {
       return "No search results found.";
     }
     const formatted = results.map((result, index) => {
-      const dateStr = result.publishedDate ? ` (Published: ${new Date(result.publishedDate).toLocaleDateString()})` : "";
+      const dateStr = result.publishedDate ? ` (Published: ${formatPublishedDate(result.publishedDate)})` : "";
       return `[Result ${index + 1}]${dateStr}
 Title: ${result.title}
 URL: ${result.url}

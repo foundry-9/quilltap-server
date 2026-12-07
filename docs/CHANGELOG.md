@@ -4,6 +4,15 @@
 
 ### 4.17-dev
 
+#### Plugin bug fixes (#483, #485, #486, #487)
+
+- **Google key check lists models** (#485). `validateApiKey` used to run a generation on `gemini-2.5-flash` and report any failure (retired model, model not offered to the project, quota, network) as a bad key. It now calls `models.list()` and returns `false` only when that throws, as the Anthropic, OpenAI and Grok plugins do. Google plugin 1.1.70.
+- **Serper results keep relative dates** (#486). A result dated "2 days ago" reached the model as "(Published: Invalid Date)". A date that parses prints as a locale date; anything else prints as written. Serper plugin 1.0.39.
+- **OpenAI single-text embeddings send the Quilltap User-Agent** (#487), as the batch request already did. OpenAI plugin 1.0.86.
+- **Z.AI declares its thinking rule** (#483). The plugin now sets `thinkingTurnRule` on its `thinking` option and `thinksByDefault` on glm-4.6, glm-4.5, glm-4.5-x, glm-4.5-air, glm-4.5-airx and glm-4.5-flash, so the profile editor shows the reasoning-model warning under the `[Name]` prefill box. GLM-5.x models have no static entry, so at "(model default)" they still get no warning. Z.AI plugin 1.1.49.
+- Tests: `google-validate-key`, `openai-embedding-user-agent`, `z-ai-thinking-turn-rule`, and a relative-date case in `search-serper`.
+- Docs: `help/api-keys-settings.md`, `help/web-search-provider.md`, `help/connection-profiles.md`.
+
 #### CLI bug fixes (#488, #489, #491–#501; #490 in part)
 
 - **`-i` now always means `--instance`, `memories` included** (#488). `memories grep foo -i Sandbox` used to search the default instance case-insensitively and exit 0. Ignore-case is now `-I` or `--ignore-case`, and a word a `memories` verb does not take exits 1 ("unexpected argument").

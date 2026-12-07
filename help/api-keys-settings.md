@@ -61,7 +61,9 @@ After the key is saved, Quilltap looks for profiles of that provider that have n
 1. Click **Test** on the key's row.
 2. The result appears under the row: **Key is valid**, an error message such as "Key is invalid", or **Connection failed** if Quilltap could not reach the provider at all.
 
-Test a new key right after adding it. An invalid result usually means a typo, an incomplete copy, a revoked key, or an account without credit. **Connection failed** points to your network or a provider outage.
+A test makes one small request to the provider. For a Google (Gemini) key it lists the models the key can use, so it does not run a paid generation and does not depend on any one model being available.
+
+Test a new key right after adding it. An invalid result usually means a typo, an incomplete copy, a revoked key, or, for a provider whose test runs a small request, an account without credit (a Google test only lists models, so it needs no credit). **Connection failed** points to your network or a provider outage.
 
 ## Replace a key
 

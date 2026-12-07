@@ -892,11 +892,9 @@ export class GoogleProvider implements TextProvider {
   async validateApiKey(apiKey: string): Promise<boolean> {
     try {
       const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': getQuilltapUserAgent() } } });
-      // Try to generate simple content to validate the API key
-      await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: 'test',
-      });
+      // Listing models proves the key without naming a model that may retire
+      // or be unavailable to the key's project, and costs nothing (#485)
+      await ai.models.list();
       return true;
     } catch (error) {
       logger.error('Google API key validation failed', { context: 'GoogleProvider.validateApiKey' }, error instanceof Error ? error : undefined);

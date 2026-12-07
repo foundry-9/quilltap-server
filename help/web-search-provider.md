@@ -35,6 +35,8 @@ A choice that cannot run is skipped. This happens when its API key was deleted o
 
 When nothing is chosen anywhere, Quilltap uses the first provider that can run. That was the only behavior before this setting existed.
 
+Each result reaches the character as a title, a web address and a short summary, with the page's publish date when the provider gives one. A full date appears in your computer's date format. Serper sometimes gives a relative date instead, such as "2 days ago", and that appears as written.
+
 Searches made outside a Salon chat, such as in the Brahma Console or the Scenario Builder, have no chat or project choice to read. They use the **Web Search Provider** card's choice, then the automatic order.
 
 ## Native web search is separate

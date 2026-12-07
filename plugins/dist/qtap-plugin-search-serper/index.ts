@@ -47,6 +47,17 @@ interface SerperResponse {
 
 const SERPER_API_URL = 'https://google.serper.dev/search';
 
+/**
+ * The text shown after "Published:" for a result's date. Serper's `date` is
+ * free text: an absolute date prints as a locale date, and anything that does
+ * not parse ("2 days ago", "3 hours ago") prints as written, since it is still
+ * information the model can use (#486).
+ */
+function formatPublishedDate(publishedDate: string): string {
+  const published = new Date(publishedDate);
+  return Number.isNaN(published.getTime()) ? publishedDate : published.toLocaleDateString();
+}
+
 // ============================================================================
 // PLUGIN IMPLEMENTATION
 // ============================================================================
@@ -168,7 +179,7 @@ export const plugin: SearchProviderPlugin = {
 
     const formatted = results.map((result, index) => {
       const dateStr = result.publishedDate
-        ? ` (Published: ${new Date(result.publishedDate).toLocaleDateString()})`
+        ? ` (Published: ${formatPublishedDate(result.publishedDate)})`
         : '';
 
       return `[Result ${index + 1}]${dateStr}

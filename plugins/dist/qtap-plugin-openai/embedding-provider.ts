@@ -52,6 +52,7 @@ export class OpenAIEmbeddingProvider implements EmbeddingProvider {
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
+        'User-Agent': getQuilltapUserAgent(),
       },
       body: JSON.stringify(requestPayload),
     });

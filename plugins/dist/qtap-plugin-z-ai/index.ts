@@ -222,6 +222,18 @@ export const plugin: TextProviderPlugin = {
   getModelInfo: () => STATIC_MODELS,
 
   /**
+   * Which profile option decides whether a turn will be a thinking turn, so
+   * the profile editor can warn that a reasoning model handles the
+   * multi-character `[Name]` prefill badly (#483). `(model default)` — the
+   * empty string — leaves the answer to the model's `thinksByDefault` flag.
+   */
+  thinkingTurnRule: {
+    optionKey: 'thinking',
+    enabledValues: ['enabled'],
+    disabledValues: ['disabled'],
+  },
+
+  /**
    * Z.AI uses OpenAI-compatible function tool format — pass through as-is.
    * Z.AI's native web_search tool is attached separately at send time
    * when params.webSearchEnabled is true.

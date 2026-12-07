@@ -26654,7 +26654,8 @@ var OpenAIEmbeddingProvider = class {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`
+        Authorization: `Bearer ${apiKey}`,
+        "User-Agent": getQuilltapUserAgent()
       },
       body: JSON.stringify(requestPayload)
     });

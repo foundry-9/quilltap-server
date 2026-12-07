@@ -1,6 +1,6 @@
 # Refactor 4.17 — First-party plugins built in-tree; the provider kit
 
-**Status:** Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Builds the 17 bundled plugins with one script from one lockfile, moves them onto the SDK runtime the host lends, and replaces the per-provider boilerplate, the four OpenAI-style stream loops, the five embedding clients, the two search plugins' shared copy and the plugins' own URL fetchers with one kit. Fixes #484, #485, #486, #487, #483 and #528.
+**Status:** In progress (Phase 1 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Builds the 17 bundled plugins with one script from one lockfile, moves them onto the SDK runtime the host lends, and replaces the per-provider boilerplate, the four OpenAI-style stream loops, the five embedding clients, the two search plugins' shared copy and the plugins' own URL fetchers with one kit. Fixes #484, #485, #486, #487, #483 and #528.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -322,4 +322,13 @@ Size: Large. Risk: Medium overall; High in Phase 9 (stream chunk sequence) and M
 
 ## 9. Outcome
 
-_Not started._
+### Phase 1 (S2.P1), 2026-12-07
+
+Landed as §6 Phase 1 lists. Google's `validateApiKey` lists models and returns `false` on any throw; Serper shows a date that does not parse as written (§5.8); OpenAI's single-text embedding request sends the Quilltap User-Agent; Z.AI declares its `thinkingTurnRule` and marks the six GLM-4.5/4.6 hybrid-reasoning models `thinksByDefault`. Each issue's test failed on `HEAD`. Versions: google 1.1.70, search-serper 1.0.39, openai 1.0.86, z-ai 1.1.49 (`manifest.json` equal to `package.json` in each); only those four bundles changed on rebuild. The host already reads `thinkingTurnRule` and `thinksByDefault` as the spec assumed.
+
+Departures and findings:
+
+- A GLM-5.x model at "(model default)" still gets no `[Name]` warning, as §8 accepts; the help page says so.
+- The Google test takes the SDK mock through `jest.requireActual('@google/genai')`, because the package is not installed at the root and a typed import would add a test type error.
+- `help/api-keys-settings.md` no longer implies a Google key test can fail for lack of credit.
+- Found, not fixed: the Serper, Brave, NanoGPT and Z.AI tests import the committed `index.js` bundle, so a source change without a rebuild goes untested until S2.P3's build gate; a Z.AI profile saved in the old object form (`thinking: { type: 'enabled' }`) matches neither rule value, so the editor's warning falls back to the model default (sending is unaffected).

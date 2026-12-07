@@ -25537,7 +25537,8 @@ var STATIC_MODELS = [
     contextWindow: 2e5,
     maxOutputTokens: 128e3,
     supportsImages: false,
-    supportsTools: true
+    supportsTools: true,
+    thinksByDefault: true
   },
   {
     id: "glm-4.5",
@@ -25545,7 +25546,8 @@ var STATIC_MODELS = [
     contextWindow: 131072,
     maxOutputTokens: 98304,
     supportsImages: false,
-    supportsTools: true
+    supportsTools: true,
+    thinksByDefault: true
   },
   {
     id: "glm-4.5-x",
@@ -25553,7 +25555,8 @@ var STATIC_MODELS = [
     contextWindow: 131072,
     maxOutputTokens: 98304,
     supportsImages: false,
-    supportsTools: true
+    supportsTools: true,
+    thinksByDefault: true
   },
   {
     id: "glm-4.5-air",
@@ -25561,7 +25564,8 @@ var STATIC_MODELS = [
     contextWindow: 131072,
     maxOutputTokens: 98304,
     supportsImages: false,
-    supportsTools: true
+    supportsTools: true,
+    thinksByDefault: true
   },
   {
     id: "glm-4.5-airx",
@@ -25569,7 +25573,8 @@ var STATIC_MODELS = [
     contextWindow: 131072,
     maxOutputTokens: 98304,
     supportsImages: false,
-    supportsTools: true
+    supportsTools: true,
+    thinksByDefault: true
   },
   {
     id: "glm-4.5-flash",
@@ -25577,7 +25582,8 @@ var STATIC_MODELS = [
     contextWindow: 131072,
     maxOutputTokens: 98304,
     supportsImages: false,
-    supportsTools: true
+    supportsTools: true,
+    thinksByDefault: true
   },
   {
     id: "glm-4-32b-0414-128k",
@@ -25652,7 +25658,7 @@ var manifest_default = {
   name: "qtap-plugin-z-ai",
   title: "Z.AI (GLM)",
   description: "Z.AI GLM models and CogView image generation for Quilltap",
-  version: "1.1.48",
+  version: "1.1.49",
   author: {
     name: "Foundry-9 LLC",
     email: "charles.sebold@foundry-9.com",
@@ -26952,6 +26958,17 @@ var plugin = {
    * window relative to text-only siblings.
    */
   getModelInfo: () => STATIC_MODELS,
+  /**
+   * Which profile option decides whether a turn will be a thinking turn, so
+   * the profile editor can warn that a reasoning model handles the
+   * multi-character `[Name]` prefill badly (#483). `(model default)` — the
+   * empty string — leaves the answer to the model's `thinksByDefault` flag.
+   */
+  thinkingTurnRule: {
+    optionKey: "thinking",
+    enabledValues: ["enabled"],
+    disabledValues: ["disabled"]
+  },
   /**
    * Z.AI uses OpenAI-compatible function tool format — pass through as-is.
    * Z.AI's native web_search tool is attached separately at send time
