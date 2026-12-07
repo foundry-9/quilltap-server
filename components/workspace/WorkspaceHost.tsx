@@ -22,6 +22,7 @@ import { TabView } from './TabView'
 import { WorkspaceDivider } from './WorkspaceDivider'
 import { WorkspaceBackdrop } from './workspace-backdrop'
 import { useWorkspaceShortcuts } from './useWorkspaceShortcuts'
+import { WorkspaceDocumentTitle } from './WorkspaceDocumentTitle'
 
 /** Divider column thickness (px). */
 const DIVIDER_PX = 8
@@ -63,6 +64,9 @@ export function WorkspaceHost() {
       className="qt-workspace"
       style={{ gridTemplateColumns, gridTemplateRows: 'auto minmax(0, 1fr)' }}
     >
+      {/* ---- The browser's title, from the tab in front ---- */}
+      <WorkspaceDocumentTitle />
+
       {/* ---- Single arbitrated background behind both panes ---- */}
       <WorkspaceBackdrop />
 

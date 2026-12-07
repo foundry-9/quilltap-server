@@ -34,6 +34,7 @@ import {
   type PageToolbarContextValue,
 } from '@/components/providers/page-toolbar-provider'
 import { useWorkspace } from '@/components/providers/workspace-provider'
+import { focusedActiveTab } from '@/lib/workspace/workspace-reducer'
 import type { ConversationSearchSource } from '@/lib/chat/conversation-search'
 
 interface ToolbarSlots {
@@ -164,7 +165,7 @@ export function WorkspaceToolbarBridge() {
   const { state } = useWorkspace()
   const { setLeftContent, setRightContent, setConversationSearch } = usePageToolbar()
 
-  const activeTabId = state.panes[state.focusedPane]?.activeTabId ?? null
+  const activeTabId = focusedActiveTab(state)?.id ?? null
   const slots = activeTabId ? toolbars[activeTabId] : null
   const left = slots?.left ?? null
   const right = slots?.right ?? null

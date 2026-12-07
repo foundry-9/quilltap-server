@@ -4,6 +4,12 @@
 
 ### 4.17-dev
 
+#### Workspace: tab and browser titles from what is shown; the Mac keys (#470, #471, part of #519)
+
+- **Chat and character tabs are named after the chat and the character** (fixes #470). A view tells its tab what it shows through `useTabTitle` (`components/workspace/useTabTitle.ts`), which dispatches the new `SET_TAB_TITLE` reducer action through `setTabTitle` on the workspace context. The Salon, the character page, a standalone document and a Workbench definition push their names; `SalonModePanes` names its terminal and document child tabs with `setTabTitle`. Every entity title is built by `entityTabTitle` in `lib/workspace/tab-meta.ts`, which now holds all tab wording. A rename follows through each view's query. Re-opening a tab no longer renames it, except a settings deep link, which is still titled by where it points. Tab buttons carry their full title as a tooltip. Titles were already saved with the layout in `localStorage`; nothing else is stored.
+- **The browser's title follows the tab in front** (fixes #471). `WorkspaceDocumentTitle`, rendered once by `WorkspaceHost`, is the only writer of `document.title`: `"<tab title> — Quilltap"`, or `"Quilltap"` on the Home tab (`browserTitle` in `tab-meta.ts`). `hooks/useDocumentTitle.ts`, which let a hidden chat keep the title, is deleted. `focusedActiveTab(state)` in `workspace-reducer.ts` is now the one answer to "which tab is in front", read by the title, `WorkspaceToolbarBridge`, `HelpChatWorkspaceBridge` and `salonOwnsKeyboard`. `title-chokepoint.test.ts` holds `document.title =` to that file and an `openTab` `title` option to the three standalone-document openers.
+- **Workspace shortcuts and the tab strip's delete key work on a Mac** (part of #519). `useWorkspaceShortcuts` matches `KeyboardEvent.code` (`KeyW`, `Digit1`–`Digit9`, `Backslash`, the arrows) instead of `key`, which a Mac's Option layer changes. The tab strip closes a focused tab on `Backspace` as well as `Delete`.
+
 #### CI: two failures on `main` since the 4.17 gates landed
 
 - **`typecheck:tests` gives the same count on every machine.** Two `NODE_ENV` assignments in `__tests__/unit/env.test.ts` were type errors only where the gitignored `next-env.d.ts` exists, so CI always reported the baseline as stale. They now type-check either way; the baseline is 1,392 errors in 259 files.

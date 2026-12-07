@@ -36,6 +36,8 @@ import { useWardrobeDialogOptional } from '@/components/providers/wardrobe-dialo
 import { useInventoryDialogOptional } from '@/components/providers/inventory-dialog-provider'
 import { revealAnchor } from '@/hooks/useAnchorReveal'
 import { useOnTabActivated } from '@/components/workspace/workspace-tab-context'
+import { useTabTitle } from '@/components/workspace/useTabTitle'
+import { entityTabTitle } from '@/lib/workspace/tab-meta'
 import { useReportWorkspaceBackdrop } from '@/components/workspace/workspace-backdrop'
 import { useDynamicBackground } from '@/hooks/useDynamicBackground'
 import { useAvatarDisplay } from '@/hooks/useAvatarDisplay'
@@ -119,6 +121,8 @@ function LoadedCharacterPage({
   // are on. With none, the page reports nothing — what it showed before.
   const dynamicUrl = useDynamicBackground('character', characterId)
   useReportWorkspaceBackdrop(dynamicUrl, false)
+  // The tab (and the browser's title, when it is in front) is the character's name.
+  useTabTitle(entityTabTitle('character', character.name))
 
   const [section, setSection] = useState<CharacterPageSection>(initialSection ?? DEFAULT_CHARACTER_PAGE_SECTION)
   const [externalToken, setExternalToken] = useState(0)

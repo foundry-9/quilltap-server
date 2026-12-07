@@ -51,6 +51,8 @@ export type WorkspaceAction =
   | { type: 'SET_FOCUSED_PANE'; pane: PaneId }
   | { type: 'UNSPLIT' }
   | { type: 'SET_SPLIT_RATIO'; ratio: number }
+  /** Rename a tab (its view learned what it shows). No-op when gone or unchanged. */
+  | { type: 'SET_TAB_TITLE'; id: string; title: string }
   | { type: 'REPLACE_STATE'; state: WorkspaceState }
 
 // ---------------------------------------------------------------------------
@@ -130,6 +132,17 @@ export function isActiveInItsPane(state: WorkspaceState, tabId: string): boolean
   const pane = paneOfTab(state, tabId)
   if (!pane) return false
   return getPaneState(state, pane)?.activeTabId === tabId
+}
+
+/**
+ * The tab in front: the focused pane's active tab. The one answer to "what is
+ * the user looking at" — read by the browser title, the toolbar and help
+ * bridges, and the Salon's keyboard ownership.
+ */
+export function focusedActiveTab(state: WorkspaceState): WorkspaceTab | null {
+  const pane = getPaneState(state, state.focusedPane) ?? state.panes.left
+  const id = pane?.activeTabId
+  return id ? state.tabs[id] ?? null : null
 }
 
 export function isSplit(state: WorkspaceState): boolean {
@@ -273,19 +286,19 @@ export function workspaceReducer(
     case 'OPEN_TAB': {
       const focus = action.focus ?? true
       const identity = tabIdentity({ kind: action.kind, payload: action.payload })
-      // A settings deep link titles its tab by where it points, unless the opener names it.
-      const derivedTitle =
-        action.title ??
-        (action.kind === 'settings' && action.payload !== undefined
-          ? defaultTabMeta(action.kind, action.payload).title
-          : undefined)
       const existing = Object.values(state.tabs).find(
         (t) => tabIdentity(t) === identity
       )
 
-      // De-dupe: focus the existing tab (and refresh its payload/title so a
-      // deep-link re-open, e.g. settings ?tab=, navigates).
+      // De-dupe: focus the existing tab and refresh its payload, so a deep-link
+      // re-open (e.g. settings ?section=) navigates. An opener's title never
+      // renames an open tab — its view does that (SET_TAB_TITLE); only a
+      // settings deep link is retitled, by where it now points.
       if (existing) {
+        const derivedTitle =
+          action.kind === 'settings' && action.payload !== undefined
+            ? defaultTabMeta(action.kind, action.payload).title
+            : undefined
         let tabs = state.tabs
         if (
           (action.payload !== undefined && !payloadEqual(existing.payload, action.payload)) ||
@@ -443,6 +456,12 @@ export function workspaceReducer(
 
     case 'SET_SPLIT_RATIO':
       return { ...state, splitRatio: clampSplitRatio(action.ratio) }
+
+    case 'SET_TAB_TITLE': {
+      const tab = state.tabs[action.id]
+      if (!tab || tab.title === action.title) return state
+      return { ...state, tabs: { ...state.tabs, [action.id]: { ...tab, title: action.title } } }
+    }
 
     case 'REPLACE_STATE':
       return action.state

@@ -105,9 +105,21 @@ export interface WorkspaceContextValue {
   splitTo: (id: string, pane: PaneId) => void
   unsplit: () => void
   setSplitRatio: (ratio: number) => void
+  /**
+   * Rename a tab to what its view shows (a chat's title, a character's name).
+   * A no-op when the tab is gone or already has that title. Views call it
+   * through `useTabTitle`; the Salon names its child tabs with it.
+   */
+  setTabTitle: (tabId: string, title: string) => void
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null)
+
+/**
+ * The stable `setTabTitle` alone, so a view that only names its tab
+ * (`useTabTitle`) does not re-render on every workspace change.
+ */
+const TabTitleSetterContext = createContext<WorkspaceContextValue['setTabTitle'] | null>(null)
 
 export interface WorkspaceProviderProps {
   children: ReactNode
@@ -307,6 +319,11 @@ export function WorkspaceProvider({ children, instanceId, isChatValid }: Workspa
     [dispatchAction]
   )
 
+  const setTabTitle = useCallback<WorkspaceContextValue['setTabTitle']>(
+    (tabId, title) => dispatchAction({ type: 'SET_TAB_TITLE', id: tabId, title }),
+    [dispatchAction]
+  )
+
   const value = useMemo<WorkspaceContextValue>(
     () => ({
       state,
@@ -323,6 +340,7 @@ export function WorkspaceProvider({ children, instanceId, isChatValid }: Workspa
       splitTo,
       unsplit,
       setSplitRatio,
+      setTabTitle,
     }),
     [
       state,
@@ -338,10 +356,15 @@ export function WorkspaceProvider({ children, instanceId, isChatValid }: Workspa
       splitTo,
       unsplit,
       setSplitRatio,
+      setTabTitle,
     ]
   )
 
-  return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>
+  return (
+    <WorkspaceContext.Provider value={value}>
+      <TabTitleSetterContext.Provider value={setTabTitle}>{children}</TabTitleSetterContext.Provider>
+    </WorkspaceContext.Provider>
+  )
 }
 
 export function useWorkspace(): WorkspaceContextValue {
@@ -354,4 +377,9 @@ export function useWorkspace(): WorkspaceContextValue {
 
 export function useWorkspaceOptional(): WorkspaceContextValue | null {
   return useContext(WorkspaceContext)
+}
+
+/** The workspace's `setTabTitle`, or `null` outside a workspace. Stable across renders. */
+export function useTabTitleSetter(): WorkspaceContextValue['setTabTitle'] | null {
+  return useContext(TabTitleSetterContext)
 }

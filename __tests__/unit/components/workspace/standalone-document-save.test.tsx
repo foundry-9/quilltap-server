@@ -28,6 +28,7 @@ jest.mock('@/app/salon/[id]/components/DocumentViewerPane', () => ({ DocumentVie
 jest.mock('@/components/providers/workspace-provider', () => ({
   useWorkspace: () => ({ openTab: jest.fn() }),
   useWorkspaceOptional: () => null,
+  useTabTitleSetter: () => null,
 }))
 
 const closeSelf = jest.fn()

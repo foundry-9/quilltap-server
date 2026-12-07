@@ -54,7 +54,8 @@ export function TabStrip({
     else if (e.key === 'ArrowLeft') next = (index - 1 + order.length) % order.length
     else if (e.key === 'Home') next = 0
     else if (e.key === 'End') next = order.length - 1
-    else if (e.key === 'Delete') {
+    // A Mac's delete key reports Backspace; Delete there needs Fn (#519).
+    else if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault()
       onClose(order[index])
       return
@@ -132,13 +133,16 @@ export function TabStrip({
                 it (an interactive control may not nest another). A tablist may
                 own only tabs, so the close cross is a pointer convenience:
                 hidden from assistive tech and out of the Tab order, with Delete
-                on the focused tab as its keyboard equivalent. */}
+                (or Backspace, a Mac's delete key) on the focused tab as its
+                keyboard equivalent. The full title rides along as a tooltip,
+                since a long one is cut off. */}
             <button
               type="button"
               role="tab"
               aria-selected={isActive}
               tabIndex={isActive ? 0 : -1}
-              aria-keyshortcuts="Delete"
+              aria-keyshortcuts="Delete Backspace"
+              title={tab.title}
               className="qt-tab-select"
               onKeyDown={(e) => handleTabKeyDown(e, id)}
             >

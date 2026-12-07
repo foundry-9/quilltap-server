@@ -33,6 +33,8 @@ import type { DocumentStandaloneTabPayload } from '@/lib/workspace/types'
 import { useWorkspace } from '@/components/providers/workspace-provider'
 import { useCloseSelfTab } from '@/components/workspace/useCloseSelfTab'
 import { useTabCloseGuard } from '@/components/workspace/useTabCloseGuard'
+import { useTabTitle } from '@/components/workspace/useTabTitle'
+import { entityTabTitle } from '@/lib/workspace/tab-meta'
 import { showErrorToast } from '@/lib/toast'
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' }
@@ -144,11 +146,15 @@ export function StandaloneDocumentView({ payload }: { payload: DocumentStandalon
     })
   }, [saver, adoptDocument])
 
+  // The tab is titled by the open document, and follows a rename.
+  useTabTitle(doc ? entityTabTitle('document-standalone', doc.displayTitle) : null)
+
   /**
-   * Refresh this tab's payload/title in the workspace store. Same-identity
-   * openTab with `focus: false` updates in place — crucial for blank documents,
-   * whose persisted payload must gain the server-picked filePath so a reload
-   * reopens the real file instead of minting another untitled one.
+   * Refresh this tab's payload in the workspace store. Same-identity openTab
+   * with `focus: false` updates in place — crucial for blank documents, whose
+   * persisted payload must gain the server-picked filePath so a reload reopens
+   * the real file instead of minting another untitled one. The title follows
+   * `doc` through `useTabTitle`.
    */
   const refreshTab = useCallback((filePath: string, displayTitle: string, mountPoint?: string | null) => {
     openTab(
@@ -162,7 +168,7 @@ export function StandaloneDocumentView({ payload }: { payload: DocumentStandalon
         // persisted tab reopen its document after the store is renamed.
         ...(mountPoint ? { mountPoint } : {}),
       } satisfies DocumentStandaloneTabPayload,
-      { focus: false, title: displayTitle },
+      { focus: false },
     )
   }, [openTab, payload])
 

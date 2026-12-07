@@ -1,14 +1,18 @@
 /**
- * Default titles and icons per tab kind.
+ * The one place a tab's words live: default titles and icons per tab kind,
+ * the title of a tab that shows one entity, and the browser's title for the
+ * tab in front.
  *
  * Used by the reducer when it has to mint a tab on its own (the home fallback)
  * and by the provider's `openTab` convenience when a caller does not supply an
- * explicit title/icon. User-facing titles are in the house voice.
+ * explicit title/icon. A view that shows one entity pushes
+ * {@link entityTabTitle} through `useTabTitle`; `WorkspaceDocumentTitle`
+ * writes {@link browserTitle}. User-facing titles are in the house voice.
  *
  * @module lib/workspace/tab-meta
  */
 
-import type { SettingsTabPayload, TabKind } from './types'
+import type { SettingsTabPayload, TabKind, WorkspaceTab } from './types'
 import { getSettingsGroup, isSettingsPersona, resolveSettingsLink } from '@/lib/settings/registry'
 import { DEFAULT_SUBSYSTEM_DEFINITIONS } from '@/lib/foundry/subsystem-defaults'
 
@@ -18,9 +22,10 @@ export interface TabMeta {
 }
 
 /**
- * Per-kind defaults. Salon/terminal/document/settings/wardrobe titles are
- * usually overridden by the opener with a chat- or target-specific label; the
- * defaults here are the fallbacks.
+ * Per-kind defaults. A tab that shows one entity (a chat, a character, a
+ * document, a terminal, a Workbench definition) is retitled by its view once
+ * the entity's name is known ({@link entityTabTitle}); a settings deep link is
+ * titled by where it points. The defaults here are the fallbacks.
  */
 // Icon values must be canonical names from the icon registry
 // (`components/ui/icons/icon-registry.ts`).
@@ -79,4 +84,30 @@ export function settingsTabTitle(payload: SettingsTabPayload): string | null {
   })
   const group = link ? getSettingsGroup(link.group) : undefined
   return group ? `${base} · ${group.title}` : null
+}
+
+/**
+ * The title of a tab that shows one entity. A chat, a character, a document
+ * and a Workbench definition are titled by their name; a chat's terminal is
+ * `Terminal: <chat title>`. A missing or blank name gives the kind's default.
+ */
+export function entityTabTitle(kind: TabKind, name: string | null | undefined): string {
+  const trimmed = name?.trim()
+  const fallback = DEFAULT_TAB_META[kind].title
+  if (!trimmed) return fallback
+  return kind === 'terminal' ? `${fallback}: ${trimmed}` : trimmed
+}
+
+/** The application's name, and the browser's whole title on the Home tab. */
+export const APP_TITLE = 'Quilltap'
+
+/**
+ * The browser's title for the tab in front: `<tab title> — Quilltap`, the page
+ * first because browser tabs and window menus cut the end; just `Quilltap` on
+ * the Home tab or with no tab.
+ */
+export function browserTitle(tab: Pick<WorkspaceTab, 'kind' | 'title'> | null | undefined): string {
+  const title = tab?.title?.trim()
+  if (!tab || tab.kind === 'home' || !title) return APP_TITLE
+  return `${title} — ${APP_TITLE}`
 }

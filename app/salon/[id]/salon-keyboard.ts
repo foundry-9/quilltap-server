@@ -16,17 +16,16 @@
  */
 
 import type { WorkspaceState } from '@/lib/workspace/types'
+import { focusedActiveTab } from '@/lib/workspace/workspace-reducer'
 
 export function salonOwnsKeyboard(
   state: WorkspaceState | null | undefined,
   salonTabId: string | null,
 ): boolean {
   if (!state || !salonTabId) return true
-  const pane = state.panes[state.focusedPane] ?? state.panes.left
-  const activeId = pane?.activeTabId
-  if (!activeId) return false
-  if (activeId === salonTabId) return true
-  return state.tabs[activeId]?.parentTabId === salonTabId
+  const active = focusedActiveTab(state)
+  if (!active) return false
+  return active.id === salonTabId || active.parentTabId === salonTabId
 }
 
 /** True when the key event came from inside an open dialog. */

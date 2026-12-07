@@ -13,7 +13,6 @@ import SpeakerSelector from '@/components/chat/SpeakerSelector'
 import { showSuccessToast, showErrorToast, showInfoToast } from '@/lib/toast'
 import { ChatCostSummary } from '@/components/chat/ChatCostSummary'
 import { useAvatarDisplay } from '@/hooks/useAvatarDisplay'
-import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { useStoryBackground } from '@/hooks/useStoryBackground'
 import { ChatActionsProvider, type ChatActions } from '@/components/providers/chat-context'
 import { DisguiseOverlayProvider } from '@/components/disguises/disguise-overlay-context'
@@ -94,6 +93,8 @@ import { resolveComposerSubmitText, resolveComposerHasContent } from './composer
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { useWorkspaceOptional } from '@/components/providers/workspace-provider'
 import { useWorkspaceTabId } from '@/components/workspace/workspace-tab-context'
+import { useTabTitle } from '@/components/workspace/useTabTitle'
+import { entityTabTitle } from '@/lib/workspace/tab-meta'
 import { salonOwnsKeyboard, isFromDialog } from './salon-keyboard'
 import type { ComposerEditorHandle } from '@/components/chat/lexical/types'
 import {
@@ -865,8 +866,8 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
     impersonation.impersonatingParticipantIds,
   )
 
-  // --- Document title ---
-  useDocumentTitle(chat?.title ?? null)
+  // --- Tab title (the browser's title follows the tab in front) ---
+  useTabTitle(chat ? entityTabTitle('salon', chat.title) : null)
 
   // --- Pending tool results ---
   const handleAddPendingToolResult = useCallback((result: Omit<PendingToolResult, 'id' | 'createdAt'>) => {

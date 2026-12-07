@@ -1,6 +1,6 @@
 # Refactor 4.17 — Workspace navigation: titles, address bar, search, narrow screens, shortcuts
 
-**Status:** Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Gives a workspace tab and the browser one title door, makes the address bar follow the active tab without routing, ranks search by type with keyboard use, adds a narrow layout for the Salon, Home and the chat list, and puts every shortcut behind one chord door with a registry. Fixes #470, #471, #472, #473, #517, #518 and #519.
+**Status:** In progress (Phase 1 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Gives a workspace tab and the browser one title door, makes the address bar follow the active tab without routing, ranks search by type with keyboard use, adds a narrow layout for the Salon, Home and the chat list, and puts every shortcut behind one chord door with a registry. Fixes #470, #471, #472, #473, #517, #518 and #519.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -328,4 +328,16 @@ Component tests use scoped queries (`within(...)`) and `{ timeout: 4000 }` on mu
 
 ## 9. Outcome
 
-_Not started._
+### Phase 1 (S12.P1), 2026-12-07
+
+Landed as §5.1 and §6 Phase 1 describe, with the owner's confirmed title format (`<tab title> — Quilltap`, Home `Quilltap`): `SET_TAB_TITLE`, `setTabTitle`, `useTabTitle`, `entityTabTitle`, `focusedActiveTab`, `browserTitle` and `WorkspaceDocumentTitle` (the one writer of `document.title`, held by `title-chokepoint.test.ts`); `useDocumentTitle` deleted; `useWorkspaceShortcuts` switches on `e.code` and the tab strip closes a tab on `Backspace` too. #519's traced items failed on `HEAD` (Option-layer `key` with the real `code` for W, the digits and backslash; `Backspace` in the strip) and pass now; #519 stays open for Phase 4. Tab titles were already saved in `localStorage`; no schema, export or backup is touched. Live on V4test: showing a chat tab renamed it from "Conversation" to the chat's title, with a tooltip, and set the browser title; switching to Characters gave "Characters — Quilltap"; after a `?open=` link the title held.
+
+Departures and findings:
+
+- **`WorkspaceDocumentTitle` re-asserts the title.** The live pass found Next rewriting `<title>` from the page metadata on every navigation, including the `router.replace('/workspace')` that strips an `?open=` intent, which left "Quilltap - AI Chat Platform" until the next tab change. The component watches the head (`MutationObserver`) and puts the tab's title back; a test simulates the rewrite.
+- `useTabTitle` reads a separate stable setter context (`useTabTitleSetter`), so the character page and the Workbench do not re-render on every workspace change; `setTabTitle` is still on the workspace context.
+- An untitled chat document's tab reads "Document" (the spec's `entityTabTitle`), not the old "Document: <chat title>".
+- `SalonModePanes` opens its child tabs untitled and names them with `setTabTitle` in the same batch, keeping `openTab` title-free as the fence requires. The Workbench pushes the definition's saved name, and "Pascal's Workbench" while it shows the library.
+- A reducer test that expected an explicit `title` to rename a re-opened settings tab now expects the title derived from the link (§5.1). Tabs carry `aria-keyshortcuts="Delete Backspace"`.
+- Not checked by hand: the Mac chords themselves (Cmd+Option+W, +digits, +\\, the delete key), left for Phase 4's manual matrix.
+- Found, not fixed: a chat's tab and browser title show its title even when quick hide hides its character, as `useDocumentTitle` did; whether quick hide should cover titles is a question for later.

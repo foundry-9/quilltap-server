@@ -28,6 +28,8 @@ import { queryKeys } from '@/lib/query/keys'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { buildMountFileItemUrl } from '@/components/files/mountBlobUrl'
+import { useTabTitle } from '@/components/workspace/useTabTitle'
+import { entityTabTitle } from '@/lib/workspace/tab-meta'
 import {
   TOOLS_FOLDER,
   TOOL_FILE_SUFFIX,
@@ -128,6 +130,9 @@ export function WorkbenchEditor({ source, create, onBack, onOpenOther }: Readonl
   const [location, setLocation] = useState<{ mountPointId: string; path: string } | null>(source ?? null)
   const [mtime, setMtime] = useState<number | null>(null)
   const [loadedName, setLoadedName] = useState<string | null>(null)
+  // The tab is titled by the definition's saved name (a new one keeps the
+  // Workbench's own label until it is saved under a name).
+  useTabTitle(entityTabTitle('custom-tools', loadedName))
   const [benchOpen, setBenchOpen] = useState(true)
   const [pickerOpen, setPickerOpen] = useState<'save' | 'save-as' | null>(null)
   const [conflicted, setConflicted] = useState(false)

@@ -21,6 +21,7 @@ import {
 import { usePathname } from 'next/navigation'
 import { useWorkspaceOptional } from '@/components/providers/workspace-provider'
 import { hrefForTabIntent } from '@/lib/navigation/route-to-intent'
+import { focusedActiveTab } from '@/lib/workspace/workspace-reducer'
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
@@ -248,9 +249,7 @@ export function HelpChatWorkspaceBridge(): null {
 
   let href: string | null = null
   if (workspace?.hydrated) {
-    const { state } = workspace
-    const activeTabId = state.panes[state.focusedPane]?.activeTabId ?? null
-    const tab = activeTabId ? state.tabs[activeTabId] : undefined
+    const tab = focusedActiveTab(workspace.state)
     if (tab) href = hrefForTabIntent(tab.kind, tab.payload)
   }
 

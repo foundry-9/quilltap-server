@@ -13,6 +13,11 @@
  *  - Ctrl/Cmd+Alt+W       — close the focused pane's active tab (guarded)
  *  - Ctrl/Cmd+Alt+\       — toggle split (split off the active tab / rejoin)
  *
+ * Keys are matched on `KeyboardEvent.code`, the physical key, not `key`: on a
+ * Mac, Option changes the character a key produces (Option+W is `∑`), so a
+ * `key` match never fired there (#519). `code` also ignores the keyboard
+ * layout, so the chords sit on the same keys everywhere.
+ *
  * The listener attaches once and reads the latest store through a ref, so it
  * never re-binds on every state change.
  *
@@ -50,26 +55,25 @@ export function useWorkspaceShortcuts(): void {
       const { order, activeTabId } = ps
       const activeIndex = activeTabId ? order.indexOf(activeTabId) : -1
 
-      switch (e.key) {
+      switch (e.code) {
         case 'ArrowRight':
         case 'ArrowLeft': {
           if (order.length < 2) return
           e.preventDefault()
-          const dir = e.key === 'ArrowRight' ? 1 : -1
+          const dir = e.code === 'ArrowRight' ? 1 : -1
           const base = activeIndex < 0 ? 0 : activeIndex
           const next = (base + dir + order.length) % order.length
           setActive(pane, order[next])
           return
         }
-        case 'w':
-        case 'W': {
+        case 'KeyW': {
           if (!activeTabId) return
           e.preventDefault()
           // A user close: the tab's close guard may save first or refuse (#222).
           void requestCloseTab(activeTabId)
           return
         }
-        case '\\': {
+        case 'Backslash': {
           e.preventDefault()
           if (isSplit(state)) {
             unsplit()
@@ -80,8 +84,9 @@ export function useWorkspaceShortcuts(): void {
           return
         }
         default: {
-          if (e.key >= '1' && e.key <= '9') {
-            const n = Number(e.key) - 1
+          const digit = /^Digit([1-9])$/.exec(e.code)
+          if (digit) {
+            const n = Number(digit[1]) - 1
             if (n < order.length) {
               e.preventDefault()
               setActive(pane, order[n])

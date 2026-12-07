@@ -127,7 +127,7 @@ describe('requestCloseTab', () => {
     act(() => { api.registerCloseGuard(id, guard) })
 
     await act(async () => {
-      fireEvent.keyDown(document.body, { key: 'w', ctrlKey: true, altKey: true, bubbles: true })
+      fireEvent.keyDown(document.body, { key: 'w', code: 'KeyW', ctrlKey: true, altKey: true, bubbles: true })
     })
     expect(guard).toHaveBeenCalled()
     expect(api.state.tabs[id]).toBeDefined()

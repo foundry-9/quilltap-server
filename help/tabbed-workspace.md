@@ -21,6 +21,20 @@ The Tabbed Workspace lets you keep several parts of Quilltap open at once as tab
 - **Open a conversation.** Starting or opening a chat puts it in its own tab. It keeps streaming while you look at other tabs. Your draft text and your scroll position are kept.
 - **Open a character's page.** Click the character's name in a chat's header. The character's page opens in its own tab (each character has one) and your chat stays where it is.
 
+## Tab names and the browser's title
+
+Each tab is named after what it shows, so you can tell open chats apart at a glance:
+
+- A chat tab shows the chat's title. A character's tab shows the character's name. A document tab shows the document's title, and a chat's terminal tab shows **Terminal:** and the chat's title.
+- When you rename a chat or a character, or Quilltap gives a new chat its automatic title, the tab's name changes to match. Renaming a document changes its tab too.
+- A tab opens with a general name, such as **Conversation** or **Character**, and switches to the real name as soon as the chat or character has loaded.
+- Other screens keep their own names, such as **Chats**, **Projects** or **The Scriptorium**.
+- Long names are cut short on the tab. Point at a tab to see its full name.
+
+Tab names are saved with your layout. After a reload, each tab shows the name it had. A tab you have not opened since the reload keeps that saved name until you click it, and then it is brought up to date.
+
+The browser's own title (shown on the browser tab, in the window list and in your history) follows the tab in front: the tab's name followed by **— Quilltap**, for example "Tea at the Observatory — Quilltap". On the Home tab it is just **Quilltap**. When the workspace is split, the title follows the tab in front in the pane you used last. A chat that keeps running in a hidden tab does not change it.
+
 ## Moving, splitting and closing tabs
 
 - **Reorder tabs** by dragging them along the strip.
@@ -28,22 +42,24 @@ The Tabbed Workspace lets you keep several parts of Quilltap open at once as tab
 - **Split the workspace** by dragging a tab while the workspace is a single pane. A drop area appears, labelled **Release here to split the workspace**. Drop the tab there, and it moves to a new right pane.
 - **Resize the panes** by dragging the divider between them. Double-click the divider to return to an even split.
 - **Rejoin the panes** by moving all the tabs back into one pane.
-- **Close a tab** with the small X on its right. A document tab with unsaved changes saves them first. If the save is refused, the tab stays open with your changes still in it. This applies to the X, the **Delete** key and the keyboard shortcut.
+- **Close a tab** with the small X on its right. A document tab with unsaved changes saves them first. If the save is refused, the tab stays open with your changes still in it. This applies to the X, the **Delete** key (the **delete** key on a Mac) and the keyboard shortcut.
 
 Your arrangement (which tabs are open, which pane they are in, their order and the split position) is remembered. It is saved in your browser for this instance, so a different browser or a different device starts with its own layout.
 
 ## Keyboard shortcuts
 
-Shortcuts use **Ctrl+Alt** on Windows and Linux, and **Cmd+Alt** on a Mac. They do not work while you are typing in a text field, so they never interfere with the message box.
+Shortcuts use **Ctrl+Alt** on Windows and Linux, and **Cmd+Option** on a Mac (Option is the key some Mac keyboards also label Alt). They do not work while you are typing in a text field, so they never interfere with the message box.
+
+The letter, number and backslash shortcuts go by the key's position, not the character it types. That is why they work on a Mac, where holding Option changes the character a key types, and with keyboard layouts other than US English: press the key in the place where W, 1 to 9 or \\ sits on a US keyboard.
 
 | Keys | What it does |
 |---|---|
-| Ctrl/Cmd + Alt + Right or Left arrow | Go to the next or previous tab in the pane you last used. It wraps around at the ends. |
-| Ctrl/Cmd + Alt + 1 to 9 | Go to the first through ninth tab in that pane. |
-| Ctrl/Cmd + Alt + W | Close the current tab (with the same save-first safety as the X). |
-| Ctrl/Cmd + Alt + \\ | Split the workspace by moving the current tab to a new right pane, or rejoin the panes if already split. Splitting needs at least two tabs in the pane, so one is left behind. |
+| Ctrl + Alt (Cmd + Option on a Mac) + Right or Left arrow | Go to the next or previous tab in the pane you last used. It wraps around at the ends. |
+| Ctrl + Alt (Cmd + Option) + 1 to 9 | Go to the first through ninth tab in that pane. |
+| Ctrl + Alt (Cmd + Option) + W | Close the current tab (with the same save-first safety as the X). |
+| Ctrl + Alt (Cmd + Option) + \\ | Split the workspace by moving the current tab to a new right pane, or rejoin the panes if already split. Splitting needs at least two tabs in the pane, so one is left behind. |
 
-The tab strip also works from the keyboard. Press **Tab** to focus the strip, which puts the focus on the current tab. Then use **Left** and **Right** arrows to move along the tabs (they wrap around), **Home** and **End** to jump to the first and last tab, and **Delete** to close the focused tab. The X button is for mouse use only. If many tabs fill a strip, it scrolls to keep the current tab visible.
+The tab strip also works from the keyboard. Press **Tab** to focus the strip, which puts the focus on the current tab. Then use **Left** and **Right** arrows to move along the tabs (they wrap around), **Home** and **End** to jump to the first and last tab, and **Delete** or **Backspace** to close the focused tab. On a Mac, the key labelled **delete** closes the tab. The X button is for mouse use only. If many tabs fill a strip, it scrolls to keep the current tab visible.
 
 ## Tabs refresh when you return to them
 
@@ -94,7 +110,7 @@ The workspace follows your theme. Tabs, dividers and drop areas use the active t
 
 **A tab I opened is not visible.** It may be in the other pane. Look at both tab strips. Opening a screen from the rail uses the pane you used last.
 
-**The workspace is all one pane and I want two.** Drag a tab to start a split, or press Ctrl/Cmd + Alt + \\ with at least two tabs open.
+**The workspace is all one pane and I want two.** Drag a tab to start a split, or press Ctrl + Alt + \\ (Cmd + Option + \\ on a Mac) with at least two tabs open.
 
 **The other pane is empty.** Drag a tab across, or open something from the rail. Moving all tabs out of a pane rejoins the panes.
 
@@ -102,7 +118,11 @@ The workspace follows your theme. Tabs, dividers and drop areas use the active t
 
 **A tab will not close.** It is a document with changes that could not be saved. Fix the problem (such as a file you no longer have access to) and close it again. Your text stays in the tab until it is saved.
 
-**A keyboard shortcut does nothing.** Shortcuts are turned off while the cursor is in a text field. Click outside the field first. Also check that you are holding Ctrl or Cmd together with Alt.
+**A keyboard shortcut does nothing.** Shortcuts are turned off while the cursor is in a text field. Click outside the field first. Also check that you are holding Ctrl and Alt together (Cmd and Option on a Mac).
+
+**Every chat tab says "Conversation".** The tab takes the chat's title when the chat loads. A tab restored after a reload keeps its saved name until you click it. If a chat has no title yet, its tab stays **Conversation** until Quilltap or you give it one.
+
+**The browser's title names the wrong page.** It follows the tab in front of the pane you used last. Click in the other pane to make it the one in front.
 
 **A chat tab seems stuck behind another.** Each tab stays running while hidden. Switch back to it to see its latest state. Chat tabs update continuously.
 

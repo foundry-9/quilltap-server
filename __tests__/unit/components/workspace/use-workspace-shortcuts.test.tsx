@@ -34,10 +34,29 @@ function renderHarness() {
   )
 }
 
+/** The physical key (`KeyboardEvent.code`) a US layout reports for each plain key. */
+const CODE_FOR: Record<string, string> = {
+  ArrowRight: 'ArrowRight',
+  ArrowLeft: 'ArrowLeft',
+  w: 'KeyW',
+  '\\': 'Backslash',
+  ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => [String(i + 1), `Digit${i + 1}`])),
+}
+
 /** Fire a Ctrl+Alt+<key> chord from a non-editable target (document.body). */
 function chord(key: string, target: Element = document.body) {
   act(() => {
-    fireEvent.keyDown(target, { key, ctrlKey: true, altKey: true, bubbles: true, cancelable: true })
+    fireEvent.keyDown(target, { key, code: CODE_FOR[key], ctrlKey: true, altKey: true, bubbles: true, cancelable: true })
+  })
+}
+
+/**
+ * Fire Cmd+Option+<physical key> the way a Mac does (#519): Option changes the
+ * character, so `key` is the Option-layer symbol while `code` names the key.
+ */
+function macChord(key: string, code: string) {
+  act(() => {
+    fireEvent.keyDown(document.body, { key, code, metaKey: true, altKey: true, bubbles: true, cancelable: true })
   })
 }
 
@@ -99,6 +118,33 @@ describe('useWorkspaceShortcuts', () => {
     expect(screen.getByTestId('left-count')).toHaveTextContent('4')
     chord('w')
     expect(screen.getByTestId('left-count')).toHaveTextContent('3')
+  })
+
+  describe('on a Mac, where Option changes the character (#519)', () => {
+    it('Cmd+Option+W closes the active tab', () => {
+      renderHarness()
+      openThree()
+      macChord('∑', 'KeyW')
+      expect(screen.getByTestId('left-count')).toHaveTextContent('3')
+    })
+
+    it('Cmd+Option+digit jumps to that tab', () => {
+      renderHarness()
+      openThree()
+      macChord('¡', 'Digit1')
+      expect(screen.getByTestId('active')).toHaveTextContent('home')
+      macChord('™', 'Digit2')
+      expect(screen.getByTestId('active')).toHaveTextContent('aurora')
+    })
+
+    it('Cmd+Option+backslash toggles the split', () => {
+      renderHarness()
+      openThree()
+      macChord('«', 'Backslash')
+      expect(screen.getByTestId('split')).toHaveTextContent('split')
+      macChord('«', 'Backslash')
+      expect(screen.getByTestId('split')).toHaveTextContent('single')
+    })
   })
 
   it('ignores chords without the Alt namespace', () => {
