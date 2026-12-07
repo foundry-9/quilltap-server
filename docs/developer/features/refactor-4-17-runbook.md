@@ -90,7 +90,7 @@ Cheap, and every later row is safer for them. The integration suites join `/comm
 | S14.P2 | One version stamp for the app, the CLI and the README badge | | n R | #527 | 2026-12-07 |
 | S14.P3 | One file walker under the 42 grep-tests | | n | | 2026-12-07 |
 | S14.P4 | Type-check `__tests__/` and `scripts/` against a baseline that only shrinks | | n | #525 | 2026-12-07 |
-| S14.P5 | `--check` for the generated icon CSS and the plugin-manifest schema | | n | | |
+| S14.P5 | `--check` for the generated icon CSS and the plugin-manifest schema | | n | | 2026-12-07 |
 | S10.P2 | The layer map and its ratchet | S14.P1, S14.P3 | n | | |
 
 ### Stage 3: fixes in place
@@ -419,6 +419,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-07 — S14.P5 landed.
 - 2026-12-07 — S14.P4 landed; baseline 1,394 errors in 260 files. From here a row's gate includes `npm run typecheck:tests`.
 - 2026-12-07 — S14.P3 landed (43 grep-tests moved; one more than §4 listed).
 - 2026-12-07 — S14.P2 landed; release rule 6 now in play. The S14.P1 docs-only CI check passed on throwaway PR #532 (closed unmerged). Closing comments and Fix sites added to the eight issues the owner's push closed (#474, #475, #477, #502, #516, #526, #529, #530), at the owner's word.

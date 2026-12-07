@@ -9,13 +9,16 @@
  *
  *   npm run generate:icon-css
  *
+ * `--check` generates in memory, compares with the committed file and exits 1
+ * when it is stale, writing nothing (`npm run lint` runs it).
+ *
  * The output is committed and loaded as plain CSS in `<head>`; nothing
  * generates icon CSS at runtime, so there is no flash of unstyled icons.
  * Theme OVERRIDES are a separate concern, compiled into each theme's CSS
  * (see `iconOverrides` in `lib/themes/engine/compile.ts`).
  */
 
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ICON_REGISTRY } from '../components/ui/icons/icon-registry';
 
@@ -110,5 +113,16 @@ if (opens !== closes) {
   );
 }
 
-writeFileSync(OUT_PATH, content, 'utf8');
-console.log(`Wrote ${Object.keys(ICON_REGISTRY).length} icon rules to ${OUT_PATH}`);
+if (process.argv.includes('--check')) {
+  const committed = existsSync(OUT_PATH) ? readFileSync(OUT_PATH, 'utf8') : null;
+  if (committed !== content) {
+    console.error(
+      `check-icon-css: app/styles/qt-components/_icons.css is ${committed === null ? 'missing' : 'stale'}: run \`npm run generate:icon-css\`.`,
+    );
+    process.exit(1);
+  }
+  console.log('check-icon-css: app/styles/qt-components/_icons.css is current.');
+} else {
+  writeFileSync(OUT_PATH, content, 'utf8');
+  console.log(`Wrote ${Object.keys(ICON_REGISTRY).length} icon rules to ${OUT_PATH}`);
+}

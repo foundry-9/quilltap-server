@@ -54,7 +54,9 @@ Every check that has to pass before work lands has one row here, saying what run
 
 | Gate | Command | Runs in | Cost measured 2026-12-07 |
 |---|---|---|---|
-| ESLint, spelling, CSS, modal, theme gates, CLI theme-engine and migrations `--check` | `npm run lint` (one `&&` chain) | `/commit`; CI Lint (pull request and push); release verify | 44.8 s |
+| ESLint, spelling, CSS, modal, theme gates, CLI theme-engine and migrations `--check`, icon CSS and plugin-manifest schema `--check` | `npm run lint` (one `&&` chain) | `/commit`; CI Lint (pull request and push); release verify | 44.8 s |
+| Icon CSS current: `app/styles/qt-components/_icons.css` equals what `scripts/generate-icon-css.ts` generates; refresh with `npm run generate:icon-css` | `tsx scripts/generate-icon-css.ts --check` | in the `npm run lint` chain | about 1 s |
+| Plugin manifest schema current: `public/schemas/plugin-manifest.schema.json` equals what `scripts/generate-plugin-manifest-schema.ts` generates; refresh with `npm run generate:schemas` (the pre-commit hook still regenerates it) | `tsx scripts/generate-plugin-manifest-schema.ts --check` | in the `npm run lint` chain | about 1 s |
 | Tests and scripts type-check: `__tests__/` and `scripts/` through `tsconfig.tests.json`, against `scripts/typecheck-tests.baseline.json`, which only shrinks | `npm run typecheck:tests` | `/commit` step 7; CI Lint job; release checklist verify | 23 s cold, 4 s warm |
 | Application type-check | `npx tsc` | `/commit`; CI Lint; release verify and deps | 15.7 s cold, 3.2 s warm |
 | Unit suite | `npm run test:unit` / `npm run test:coverage` | `/commit`; CI pull request (plain), push (coverage); release tests, verify, deps | 33.4 s locally (plain) |

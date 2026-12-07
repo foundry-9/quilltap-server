@@ -1,6 +1,6 @@
 # Refactor 4.17 — Gates and tooling
 
-**Status:** In progress (Phases 1–4 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every test suite and both type-checks into the gates that are supposed to run them, makes one script the only stamp for the three version fields, gives the grep-tests one file walker, and removes scripts and dependencies nothing uses. Fixes #525, #526, #527 and #529, and wires the check that [the first-party plugins spec](refactor-4-17-first-party-plugins.md) designs for #528.
+**Status:** In progress (Phases 1–5 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every test suite and both type-checks into the gates that are supposed to run them, makes one script the only stamp for the three version fields, gives the grep-tests one file walker, and removes scripts and dependencies nothing uses. Fixes #525, #526, #527 and #529, and wires the check that [the first-party plugins spec](refactor-4-17-first-party-plugins.md) designs for #528.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -405,3 +405,7 @@ Departures:
 - The first baseline was written by a one-off call to the script's own functions, since `--update` refuses to add entries.
 - `TESTING_GUIDE.md` got the whole §5.9 row (Overview, NPM Scripts, the Pre-commit Hook section rewritten from `.githooks/pre-commit`, which runs no tests). `DEVELOPMENT.md`'s "Testing Your Changes" and "Contributing" name `npm run test:integration` (missed in Phase 1) and `npm run typecheck:tests`.
 - §2 Goal still described the check as part of `npm run lint`; corrected to the owner's decision.
+
+### Phase 5 (S14.P5), 2026-12-07
+
+Landed as §5.6 describes: `generate-icon-css.ts --check` and `generate-plugin-manifest-schema.ts --check` compare the generated string with the committed file and, when it differs, name the file and its refresh command and exit 1 without writing; both join the end of `npm run lint`. A one-space edit to `_icons.css` and to `plugin-manifest.schema.json` each failed lint with the right message; both committed files were current. No departures; `rules/themes.md` says nothing about regenerating the icon CSS, so it needed no change.

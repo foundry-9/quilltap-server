@@ -4,6 +4,10 @@
 
 ### 4.17-dev
 
+#### Generated icon CSS and manifest schema are checked
+
+- **`npm run lint` fails when `app/styles/qt-components/_icons.css` or `public/schemas/plugin-manifest.schema.json` is stale.** Both generators take `--check`: they generate in memory, compare with the committed file, name the stale file and the refresh command (`npm run generate:icon-css`, `npm run generate:schemas`), and write nothing. Without the flag they behave as before. The pre-commit hook still regenerates the schema.
+
 #### Type-check tests and scripts against a baseline (#525)
 
 - **`__tests__/` and `scripts/` are type-checked** (#525). `tsconfig.json` excludes both and Jest strips types without checking them, so about 1,750 test files were checked by nothing. `tsconfig.tests.json` covers them, with the plugin SDK mapped to its source as Jest maps it, every file treated as a module, and `types/jest-dom-globals.d.ts` declaring the jest-dom matchers on `@jest/globals`.
