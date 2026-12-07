@@ -420,6 +420,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-07 — CI: with the type-check and focus fixes in, the coverage run on `main` still failed: the Jest parent ran out of its 8 GB heap merging coverage at the end. Raised to 12 GB (`test:coverage`, with the workflow comment); sharding is the next step if it recurs.
 - 2026-12-07 — S12.P1 landed (#519 part-fixed; closes at S12.P4).
 - 2026-12-07 — S1.P3 landed, with the fix for two CI failures on `main` (an environment-dependent `typecheck:tests` count; a focus race in confirmations under coverage). From here the owner asked the job to push `main` after each commit and watch CI.
 - 2026-12-07 — S1.P2 landed.

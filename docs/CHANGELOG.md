@@ -4,6 +4,10 @@
 
 ### 4.17-dev
 
+#### CI: the coverage run's parent gets 12 GB
+
+- **`npm run test:coverage` runs with a 12 GB heap**, up from 8 GB. With about 2,000 test files the Jest parent ran out of memory while merging coverage at the end of the run, so the Test job on `main` failed after every test had passed.
+
 #### Workspace: tab and browser titles from what is shown; the Mac keys (#470, #471, part of #519)
 
 - **Chat and character tabs are named after the chat and the character** (fixes #470). A view tells its tab what it shows through `useTabTitle` (`components/workspace/useTabTitle.ts`), which dispatches the new `SET_TAB_TITLE` reducer action through `setTabTitle` on the workspace context. The Salon, the character page, a standalone document and a Workbench definition push their names; `SalonModePanes` names its terminal and document child tabs with `setTabTitle`. Every entity title is built by `entityTabTitle` in `lib/workspace/tab-meta.ts`, which now holds all tab wording. A rename follows through each view's query. Re-opening a tab no longer renames it, except a settings deep link, which is still titled by where it points. Tab buttons carry their full title as a tooltip. Titles were already saved with the layout in `localStorage`; nothing else is stored.

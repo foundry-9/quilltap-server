@@ -165,7 +165,9 @@ jobs:
       # With the v8 provider every worker sends back each loaded module's
       # coverage plus its original and transformed source, and the parent holds
       # all of it until the run ends — at ~1,300 test files that outgrew the
-      # default ~4 GB. The runner has 16 GB; if this bites again, shard the run.
+      # default ~4 GB, and at ~2,000 (4.17) the final merge outgrew 8 GB, so it
+      # is 12 GB: by then the workers have exited, and the runner has 16 GB.
+      # If this bites again, shard the run.
       - name: Run unit tests with coverage
         if: github.event_name == 'push' && steps.scope.outputs.docs_only != 'true'
         run: npm run test:coverage
