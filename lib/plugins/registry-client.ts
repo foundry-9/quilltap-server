@@ -178,49 +178,131 @@ export async function getLatestVersion(
 }
 
 /**
+ * Fetch a package's packument (full registry metadata).
+ */
+async function fetchPackument(packageName: string, registryUrl: string): Promise<NpmPackageMetadata> {
+  const url = `${registryUrl}/${encodePackageName(packageName)}`;
+  log.debug('Fetching packument', { packageName, url });
+  return fetchRegistryJson<NpmPackageMetadata>(url, VERSION_CHECK_TIMEOUT, isCustomRegistry(registryUrl));
+}
+
+/**
+ * Pick the version to install: the explicit one when given, else the
+ * `latest` dist-tag. Returns the version and its tarball URL, or an error.
+ */
+function resolveVersion(
+  metadata: NpmPackageMetadata,
+  packageName: string,
+  requested: string | undefined,
+): { version: string; tarballUrl: string } | { error: string } {
+  const version = requested ?? metadata['dist-tags']?.latest;
+  if (!version) {
+    return { error: 'No latest version found in registry' };
+  }
+
+  const versionInfo = metadata.versions?.[version];
+  if (!versionInfo) {
+    return {
+      error: requested
+        ? `Version ${requested} of ${packageName} is not in the registry`
+        : `Version ${version} not found in registry metadata`,
+    };
+  }
+
+  const tarballUrl = versionInfo.dist?.tarball;
+  if (!tarballUrl) {
+    return { error: `No tarball URL found for version ${version}` };
+  }
+
+  log.debug('Resolved package version', { packageName, requested: requested ?? null, version });
+  return { version, tarballUrl };
+}
+
+export interface RegistryInstallOptions {
+  /** The version to install; the `latest` dist-tag when omitted. */
+  version?: string;
+  /** Base registry URL (defaults to https://registry.npmjs.org) */
+  registryUrl?: string;
+}
+
+/**
+ * Read a published version's `manifest.json` straight from its tarball,
+ * without extracting anything to disk. The update check uses it to judge
+ * compatibility before anything is installed.
+ *
+ * @returns The parsed manifest, or null when it cannot be read
+ */
+export async function readPublishedManifest(
+  packageName: string,
+  version: string,
+  registryUrl: string = DEFAULT_REGISTRY_URL,
+): Promise<unknown> {
+  try {
+    const metadata = await fetchPackument(packageName, registryUrl);
+    const resolved = resolveVersion(metadata, packageName, version);
+    if ('error' in resolved) {
+      log.warn('Cannot read published manifest', { packageName, version, error: resolved.error });
+      return null;
+    }
+
+    const tarballBuffer = await downloadBuffer(resolved.tarballUrl, DOWNLOAD_TIMEOUT, isCustomRegistry(registryUrl));
+
+    // npm tarballs hold one top-level folder (normally `package/`).
+    let manifestText: string | null = null;
+    await tar.list({
+      input: tarballBuffer,
+      onEntry: async (entry) => {
+        if (manifestText === null && entry.path.split('/').slice(1).join('/') === 'manifest.json') {
+          manifestText = await entry.text();
+        }
+      },
+    });
+
+    if (manifestText === null) {
+      log.debug('Published package has no manifest.json', { packageName, version });
+      return null;
+    }
+
+    log.debug('Read published manifest', { packageName, version });
+    return JSON.parse(manifestText);
+  } catch (error) {
+    log.warn('Error reading published manifest', {
+      packageName,
+      version,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+}
+
+/**
  * Install a package from the npm registry by downloading and extracting
  * its tarball directly — no npm CLI or dependency resolution required.
  *
  * The tarball is extracted to `targetDir/node_modules/{packageName}/`.
  * For scoped packages the scope directory (e.g. `node_modules/@org/`) is
- * created automatically.
+ * created automatically. The installer passes a staging folder here, never
+ * the working install.
  *
  * @param packageName - npm package name (scoped or unscoped)
  * @param targetDir   - Directory in which to create node_modules/
- * @param registryUrl - Base registry URL (defaults to https://registry.npmjs.org)
+ * @param options     - The version to install (else `latest`) and the registry URL
  * @returns Result object with success flag, optional error, and installed version
  */
 export async function installPackageFromRegistry(
   packageName: string,
   targetDir: string,
-  registryUrl: string = DEFAULT_REGISTRY_URL,
+  options: RegistryInstallOptions = {},
 ): Promise<RegistryInstallResult> {
+  const registryUrl = options.registryUrl ?? DEFAULT_REGISTRY_URL;
   try {
-    // 1. Fetch package metadata
-
-    const encoded = encodePackageName(packageName);
-    const url = `${registryUrl}/${encoded}`;
-
-    const metadata = await fetchRegistryJson<NpmPackageMetadata>(
-      url,
-      VERSION_CHECK_TIMEOUT,
-      isCustomRegistry(registryUrl),
-    );
-
-    const latestTag = metadata['dist-tags']?.latest;
-    if (!latestTag) {
-      return { success: false, error: 'No latest version found in registry' };
+    // 1. Fetch package metadata and pick the version
+    const metadata = await fetchPackument(packageName, registryUrl);
+    const resolved = resolveVersion(metadata, packageName, options.version);
+    if ('error' in resolved) {
+      return { success: false, error: resolved.error };
     }
-
-    const versionInfo = metadata.versions?.[latestTag];
-    if (!versionInfo) {
-      return { success: false, error: `Version ${latestTag} not found in registry metadata` };
-    }
-
-    const tarballUrl = versionInfo.dist?.tarball;
-    if (!tarballUrl) {
-      return { success: false, error: `No tarball URL found for version ${latestTag}` };
-    }
+    const { version, tarballUrl } = resolved;
 
     // 2. Download the tarball
     const tarballBuffer = await downloadBuffer(tarballUrl, DOWNLOAD_TIMEOUT, isCustomRegistry(registryUrl));
@@ -252,12 +334,12 @@ export async function installPackageFromRegistry(
 
     log.info('Package installed from registry', {
       packageName,
-      version: latestTag,
+      version,
       targetDir,
       fileCount: entries.length,
     });
 
-    return { success: true, version: latestTag };
+    return { success: true, version };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
 

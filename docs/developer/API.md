@@ -119,7 +119,7 @@ API reference for Quilltap v4.3 and later.
   - [System Startup Status](#system-startup-status)
   - [System Realtime Stream](#system-realtime-stream)
   - [System Plugin Initialization](#system-plugin-initialization)
-  - [System Plugin Upgrades](#system-plugin-upgrades)
+  - [System Plugin Update Check](#system-plugin-update-check)
   - [System Pepper Vault (Deprecated)](#system-pepper-vault-deprecated)
   - [File Proxy](#file-proxy)
 
@@ -7775,7 +7775,7 @@ List all registered plugins with system stats.
 
 #### `GET /api/v1/plugins?action=check-upgrades`
 
-Check for available plugin upgrades with enhanced metadata including breaking change detection.
+Check for available plugin upgrades with enhanced metadata including breaking change detection. Reads only; installs nothing. An upgrade whose newest version fails this Quilltap's compatibility check carries `needsQuilltapVersion` (the range its manifest asks for); the Upgrades view shows it without an install button.
 
 **Response**: `200 OK`
 
@@ -7787,6 +7787,13 @@ Check for available plugin upgrades with enhanced metadata including breaking ch
       "currentVersion": "1.0.0",
       "latestVersion": "1.1.0",
       "isNonBreaking": true
+    },
+    {
+      "packageName": "qtap-plugin-other",
+      "currentVersion": "2.0.0",
+      "latestVersion": "3.0.0",
+      "isNonBreaking": false,
+      "needsQuilltapVersion": ">=5.0.0"
     }
   ],
   "lastChecked": "2026-01-15T12:00:00.000Z",
@@ -7833,7 +7840,7 @@ Search the npm registry for Quilltap plugins.
 
 #### `POST /api/v1/plugins?action=install`
 
-Install a plugin from npm.
+Install or upgrade a plugin from npm. `version` is optional; without it the registry's `latest` is installed. The download is extracted into a staging folder and checked there (package name, manifest, Quilltap compatibility, main file); only then is it swapped in for the working copy by rename, and the plugin system reloaded. If the new version fails to load, the previous copy is put back and the response is a `400` whose error reads `Kept version X: <reason>`. A failed or refused install never removes the working copy.
 
 **Request Body**:
 
@@ -8656,15 +8663,15 @@ Triggers plugin system initialization. Scans and loads all plugins. This endpoin
 
 ---
 
-### System Plugin Upgrades
+### System Plugin Update Check
 
-Plugin upgrade notification management. Unauthenticated as it runs during startup.
+The startup plugin update check and its one-time notice. Unauthenticated as it runs during startup. Startup only checks for updates; it installs nothing (the user installs from Settings > Plugins > Upgrades, `POST /api/v1/plugins?action=install`).
 
 #### `GET /api/v1/system/plugins?action=upgrades`
 
 Formerly `GET /api/v1/system/plugins/upgrades`. The old path was removed in 4.14.
 
-Returns pending upgrade notifications from server startup. Returns null results if already notified or no upgrades occurred.
+Returns what the startup update check found. The check runs after plugins load, in the background, and only when an npm-installed plugin exists.
 
 **Authentication**: Not required
 
@@ -8674,15 +8681,16 @@ Returns pending upgrade notifications from server startup. Returns null results 
 {
   "success": true,
   "ready": true,
-  "results": {
-    "upgraded": [
-      {
-        "name": "qtap-plugin-openai",
-        "from": "1.0.4",
-        "to": "1.0.5"
-      }
+  "pending": false,
+  "notify": true,
+  "check": {
+    "checkedAt": "2026-12-07T12:00:00.000Z",
+    "available": [
+      { "packageName": "qtap-plugin-example", "currentVersion": "1.0.4", "latestVersion": "1.0.5", "isNonBreaking": true }
     ],
-    "failed": []
+    "needsNewerQuilltap": [
+      { "packageName": "qtap-plugin-other", "currentVersion": "2.0.0", "latestVersion": "3.0.0", "isNonBreaking": false, "needsQuilltapVersion": ">=5.0.0" }
+    ]
   }
 }
 ```
@@ -8690,13 +8698,16 @@ Returns pending upgrade notifications from server startup. Returns null results 
 | Field | Description |
 |-------|-------------|
 | `ready` | `false` if server startup is not yet complete |
-| `results` | `null` if no un-notified upgrades exist |
+| `pending` | `true` while the update check is still running |
+| `notify` | `true` when `check.available` is not empty and the notice has not been shown |
+| `check` | `null` until the check finishes, or when there was no npm-installed plugin to check |
+| `check.needsNewerQuilltap` | Updates whose newest version fails this Quilltap's compatibility check; shown, not offered |
 
 #### `POST /api/v1/system/plugins?action=mark-upgrades-notified`
 
 Formerly `POST /api/v1/system/plugins/upgrades`. The old path was removed in 4.14.
 
-Mark upgrade notifications as acknowledged. Call this after showing toast notifications to prevent re-notification.
+Mark the update notice as shown, so a refresh does not repeat it.
 
 **Authentication**: Not required
 

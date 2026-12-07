@@ -1,12 +1,13 @@
 /**
  * Plugin Upgrader
  *
- * Handles the actual upgrade of plugins by reinstalling them from npm.
- * Uses the existing installPluginFromNpm() function for the upgrade process.
+ * Upgrades a plugin to the version the update check offered. An upgrade is
+ * the installer's staged install (installPlugin) with an explicit version: the
+ * working copy stays until the new one has loaded, and a failure keeps it.
  */
 
 import { logger } from '@/lib/logger';
-import { installPluginFromNpm } from './installer';
+import { installPlugin } from './installer';
 import type { PluginUpdateInfo } from './version-checker';
 
 // ============================================================================
@@ -42,7 +43,7 @@ export interface UpgradeResults {
 // ============================================================================
 
 /**
- * Upgrade a single plugin to its latest version
+ * Upgrade a single plugin to the version the update check offered
  *
  * @param updateInfo - Information about the plugin to upgrade
  * @returns Result of the upgrade attempt
@@ -58,9 +59,8 @@ export async function upgradePlugin(updateInfo: PluginUpdateInfo): Promise<Upgra
   });
 
   try {
-    // Use the existing installation function which handles updates
-    // (it removes the old version before installing the new one)
-    const result = await installPluginFromNpm(packageName);
+    // The staged install: the working copy is kept if anything goes wrong
+    const result = await installPlugin(packageName, { version: latestVersion });
 
     if (result.success) {
       logger.info('Plugin upgraded successfully', {

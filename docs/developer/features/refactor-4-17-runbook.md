@@ -1,6 +1,6 @@
 # Refactor 4.17: the runbook
 
-**Status:** Not started. Written 2026-12-07 against `HEAD` = db061c67a (4.17.0-dev.0).
+**Status:** In progress (stage 1). Written 2026-12-07 against `HEAD` = db061c67a (4.17.0-dev.0).
 
 This is the order in which the [4.17 refactor set](refactor-4-17.md) is carried out. The fourteen specs hold 134 phases; here they are one queue, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, when it stops and asks) is in the [`/refactor-4-17`](../../../.claude/commands/refactor-4-17.md) command.
 
@@ -75,7 +75,7 @@ The High bug, and the three fixes for lost work or lost files. Each stands alone
 
 | Row | Phase | Needs | Flags | Closes | Done |
 |---|---|---|---|---|---|
-| S1.P1 | Safe plugin install and upgrade; startup notifies instead of upgrading | | B | #477 | |
+| S1.P1 | Safe plugin install and upgrade; startup notifies instead of upgrading | | B | #477 | 2026-12-07 |
 | S3.P1 | The CLI's store writes need the running server | | B | #502, #530 | |
 | S13.P1 | A dialog keeps typed work: the `dirty` guard and the confirm options | | B | #516 | |
 | S10.P1 | A store's watcher stops with its store; one log file transport per process | | B | #474, #475 | |
@@ -413,10 +413,11 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 ## 9. Waiting on the owner
 
-Nothing yet.
+- **S1.P1 live round trip.** V4test has no npm-installed plugin, so the install, upgrade and failed-upgrade rollback were proven by the unit suite only. A pass needs a third-party plugin downloaded from npm into V4test; the owner says whether to do it, and which package.
 
 ## 10. Log
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
-Nothing yet.
+- 2026-12-07 — S1.P1 landed.
+- 2026-12-07 — Stage 1 checkpoint answered: as written. S1.P1 removes `PLUGIN_AUTO_UPDATE` with no replacement; S13.P1 keeps the spec's `dirty` behaviour (outside click ignored, Escape and × ask, Cancel does not). Standing instruction: commit each Stage 1 row on `main` when its checks pass.

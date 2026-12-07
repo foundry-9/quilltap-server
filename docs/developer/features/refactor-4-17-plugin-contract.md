@@ -1,6 +1,6 @@
 # Refactor 4.17 — One plugin SDK, one contract, one loader
 
-**Status:** Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Replaces `@quilltap/plugin-types` and `@quilltap/plugin-utils` with one `@quilltap/plugin-sdk` whose contract entry is the only thing the host imports, derives the manifest type from the host's Zod schema, gives every plugin an integer contract version, and puts startup load, install, upgrade and the on/off switch on one loader. Fixes #476, #477, #478, #479, #480, #481 and #482.
+**Status:** In progress (Phase 1 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Replaces `@quilltap/plugin-types` and `@quilltap/plugin-utils` with one `@quilltap/plugin-sdk` whose contract entry is the only thing the host imports, derives the manifest type from the host's Zod schema, gives every plugin an integer contract version, and puts startup load, install, upgrade and the on/off switch on one loader. Fixes #476, #477, #478, #479, #480, #481 and #482.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -321,4 +321,18 @@ No phase touches the database schema, exports or backups: `plugin_configs` is un
 
 ## 9. Outcome
 
-_Not started._
+### Phase 1 (S1.P1), 2026-12-07
+
+Landed as §5.6 describes, with today's `isPluginCompatible` as the compatibility check. `installPluginFromNpm` became `installPlugin(packageName, { version? })`; the install route passes `version`; startup only checks and notifies; `PLUGIN_AUTO_UPDATE` is gone. The #477 test failed on `HEAD` (7 of 9 cases: six failure steps left no install directory, and a package with no main file replaced the working copy), so the item is confirmed, not struck.
+
+Departures:
+
+- **Recovery skips an install in flight.** Step 5 reloads while `.previous/<dir>` exists, and "restore any leftover `.previous` at the start of every load" would undo the install's own swap. An in-process set of folders under install (`processSingleton`) is skipped by the recovery, with its staging folders. Installs are serialized.
+- **Module load errors reach the result.** The five load blocks only logged a failed `require`, so the rollback had nothing to read; each now also pushes to `result.errors` (`recordModuleLoadError`). Phase 4's loader replaces the blocks.
+- **The recovery lives at the start of `performInitialization`** (startup and every forced rescan), not in a `reloadPlugins()` that does not exist yet, and never runs in the job child.
+- **The startup check calls the idempotent `initializePlugins()` to wait for the load**, so the `plugin-updates` body could change alone; Phase 2's call joins the same load. Phase 4 and spec 10's phase table should give the check a proper `needs`.
+- **The notifier polls** (every 15 s, up to 8 times) while the check is pending, because the check finishes after the client's first read. The toast names the place rather than linking: `lib/toast.tsx` takes a plain string.
+- **"Needs a newer Quilltap" reads each offered version's tarball manifest** (`readPublishedManifest`), §4's fallback, since there is no stamp before Phase 8. One download per offered update per check; Phase 8 replaces it with the packument stamp.
+- `__tests__/unit/plugin-upgrader.test.ts` was deleted: a duplicate of `lib/plugins/upgrader.test.ts` on the installer mock this phase retires.
+- Live pass on V4test: startup clean, recovery ran, the check skipped itself (no npm plugins there). An install and failed-upgrade round trip with a real npm plugin is waiting on the owner (runbook §9).
+- Left as found: `upgrader.ts` has no production caller after this phase (Phase 10's `plugins upgrade` will use it); `uninstallPlugin` is not serialized with installs.

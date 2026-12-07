@@ -2,9 +2,9 @@
  * System Plugins API v1
  *
  * GET  /api/v1/system/plugins?action=state                  - plugin system state
- * GET  /api/v1/system/plugins?action=upgrades               - un-notified plugin upgrades
+ * GET  /api/v1/system/plugins?action=upgrades               - the startup plugin update check
  * POST /api/v1/system/plugins?action=initialize             - initialize the plugin system
- * POST /api/v1/system/plugins?action=mark-upgrades-notified - the upgrades have been shown
+ * POST /api/v1/system/plugins?action=mark-upgrades-notified - the update notice has been shown
  *
  * All four answer during startup — the root layout's plugin initializer can
  * fire on the unlock screen, before any database is open — so none runs under

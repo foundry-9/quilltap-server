@@ -4,7 +4,7 @@
  * GET /api/v1/plugins - List all registered plugins
  * GET /api/v1/plugins?filter=installed - List only installed plugins
  * POST /api/v1/plugins?action=search - Search npm registry for plugins
- * POST /api/v1/plugins?action=install - Install a plugin
+ * POST /api/v1/plugins?action=install - Install or upgrade a plugin (`version` optional; else latest)
  * POST /api/v1/plugins?action=uninstall - Uninstall a plugin
  */
 
@@ -12,7 +12,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { pluginRegistry } from '@/lib/plugins/registry';
 import { initializePlugins } from '@/lib/startup/plugin-initialization';
-import { installPluginFromNpm, uninstallPlugin } from '@/lib/plugins/installer';
+import { installPlugin, uninstallPlugin } from '@/lib/plugins/installer';
 import { checkForUpdatesWithMetadata } from '@/lib/plugins/version-checker';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
@@ -138,8 +138,9 @@ async function handleInstall(req: NextRequest, context: any) {
     version: validatedData.version,
   });
 
-  // Call the actual install function
-  const result = await installPluginFromNpm(validatedData.packageName);
+  // The staged install: the requested version (else latest), swapped in only
+  // once it has loaded. It reloads the plugin system itself.
+  const result = await installPlugin(validatedData.packageName, { version: validatedData.version });
 
   if (!result.success) {
     logger.warn('[Plugins v1] Plugin install failed', {
@@ -153,10 +154,10 @@ async function handleInstall(req: NextRequest, context: any) {
   logger.info('[Plugins v1] Plugin installed successfully', {
     userId: context.user.id,
     packageName: validatedData.packageName,
+    version: result.version,
   });
 
-  // Reinitialize plugin system to reflect changes (force rescan)
-  await initializePlugins(true);
+  // The installer has already rescanned; re-reconcile the built-in prompts.
   await reseedBuiltInPrompts();
 
   return created({

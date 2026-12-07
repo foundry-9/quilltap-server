@@ -69,14 +69,30 @@ The button appears only for plugins installed from npm (the **NPM** and **Instal
 
 ## The Upgrades view
 
-Quilltap checks npm for newer versions of the plugins you installed from npm, when the card loads. The tab title shows the number of upgrades available.
+Quilltap checks npm for newer versions of the plugins you installed from npm, when the card loads. The tab title shows the number of upgrades available. Quilltap never upgrades a plugin by itself; an upgrade happens only when you click **Upgrade**.
 
 1. Open the **Upgrades** view. Click **Check for Updates** to check again. The time of the last check is shown.
 2. Each upgrade shows the current and new version, a short description, and links to the **Repository**, the **Changelog** and **npm**.
 3. A badge says **Update** for a routine upgrade, or **Breaking** for a new major version that may change how the plugin behaves.
 4. Click **Upgrade**. A routine upgrade starts immediately. A breaking upgrade first shows a warning window with a link to the changelog, and you click **Upgrade Anyway** to continue.
 
+Quilltap installs the exact version the list showed you. If a newer version needs a newer Quilltap than the one you are running, its card says "Needs a newer Quilltap" with the version it asks for, and its **Upgrade** button is greyed out. Update Quilltap first, then upgrade the plugin.
+
 An empty list reads "All Plugins Up to Date". Bundled plugins are upgraded together with Quilltap itself, so they do not appear here. Read the changelog before a breaking upgrade, and take a backup first if the plugin matters to you. See [Backup & Restore](system-backup-restore.md).
+
+## What happens when an upgrade fails
+
+An install or upgrade never removes the version that was working. Quilltap downloads the new version into a separate folder and checks it there first. It is put in place only if it passes, and the old version is set aside until the new one has loaded.
+
+- If the download fails, or the new version is not a valid plugin or needs a newer Quilltap, you see an error and the old version stays installed and in use.
+- If the new version is put in place but fails to load, Quilltap puts the old version back and the error starts with "Kept version" and the old version number.
+- If Quilltap stops in the middle of an upgrade (for example, the computer loses power), it puts the old version back the next time it starts.
+
+## The plugin update notice at startup
+
+When Quilltap starts, and you have plugins installed from npm, it checks npm for newer versions after the plugins have loaded. The check runs in the background, so it does not slow down startup, and it installs nothing.
+
+If updates are available, a short notice appears once in the corner of the screen, saying how many there are and pointing to **Settings**, **Plugins**, **Upgrades**. Open the **Upgrades** view on the **Plugins** card to see them and upgrade the ones you want. The notice does not appear again until Quilltap restarts. Versions that need a newer Quilltap do not trigger the notice.
 
 ## The Browse npm view
 
@@ -109,7 +125,11 @@ To write your own plugin, see the developer documents on plugin manifests and in
 
 **I installed a plugin but nothing changed.** Restart Quilltap. Then check that the plugin is on and that you finished its setup, such as adding a key or opening its **Settings**.
 
-**Install fails.** Check your internet connection and that the name starts with `qtap-plugin-`. The error message says what went wrong. Try again, or restart and retry.
+**Install fails.** Check your internet connection and that the name starts with `qtap-plugin-`. The error message says what went wrong. Try again, or restart and retry. A failed install or upgrade leaves the version you had installed and in use.
+
+**An upgrade says "Kept version" and an error.** The new version was downloaded but failed to load, so Quilltap put the previous version back. The plugin keeps working as before. Check the plugin's changelog or repository for a fix, or try again after a later release.
+
+**I expected Quilltap to upgrade my plugins at startup.** It no longer does. Startup only checks for updates and shows a notice. Install them from the **Upgrades** view.
 
 **A tool plugin is on but the model does not use it.** Tools are also controlled per chat and per project. See [Tools Usage](tools-usage.md).
 

@@ -2,11 +2,14 @@
  * Plugin Installer
  *
  * Handles installation and uninstallation of plugins from npm registry.
- * All plugins are installed site-wide.
+ * All plugins are installed site-wide. An install or upgrade is staged beside
+ * the working copy and swapped in by rename, so a failure never removes a
+ * plugin that was working (#477).
  */
 
 import path from 'path';
 import fs from 'fs/promises';
+import { randomBytes } from 'crypto';
 import { logger } from '@/lib/logger';
 import { safeValidatePluginManifest, pluginRequiresRestart, type PluginManifest } from '@/lib/schemas/plugin-manifest';
 import { isPluginCompatible } from './manifest-loader';
@@ -15,6 +18,8 @@ import { hotLoadSearchProviderPlugin } from './search-provider-registry';
 import { hotLoadModerationProviderPlugin } from './moderation-provider-registry';
 import { getNpmPluginsDir } from '@/lib/paths';
 import { installPackageFromRegistry } from './registry-client';
+import { processSingleton } from '@/lib/utils/process-singleton';
+import packageJson from '@/package.json';
 
 // ============================================================================
 // TYPES
@@ -104,27 +109,245 @@ function dirToPackageName(dirName: string): string {
 }
 
 // ============================================================================
-// INSTALLATION
+// STAGING, SWAP AND RECOVERY
 // ============================================================================
 
 /**
- * Installs a plugin from npm registry
+ * A new download is extracted here first: `<npm>/.staging/<dir>-<random>/`.
+ * The scanner ignores both folders (plugin folder names start with
+ * `qtap-plugin-` or `@`).
+ */
+const STAGING_DIR_NAME = '.staging';
+/** The working copy waits here while a swap is under way: `<npm>/.previous/<dir>/`. */
+const PREVIOUS_DIR_NAME = '.previous';
+
+/**
+ * Plugin folders whose install is between its swap and its final cleanup in
+ * this process. Recovery at the start of a (re)load leaves them alone: the
+ * install's own reload runs while `.previous/<dir>` still exists, and that
+ * copy is the rollback, not an interrupted swap.
+ */
+const installState = processSingleton('plugins.installer.state', () => ({
+  inFlight: new Set<string>(),
+  queue: Promise.resolve() as Promise<unknown>,
+}));
+
+/** Run installs one at a time in this process. */
+function serializeInstall<T>(task: () => Promise<T>): Promise<T> {
+  const run = installState.queue.then(task, task);
+  installState.queue = run.catch(() => undefined);
+  return run;
+}
+
+async function pathExists(target: string): Promise<boolean> {
+  return fs.access(target).then(() => true).catch(() => false);
+}
+
+/**
+ * Restore any swap a previous run did not finish, and delete leftover staging
+ * folders. Called at the start of every plugin (re)load — startup and every
+ * forced rescan — before the scan.
  *
- * @param packageName - npm package name (must start with "qtap-plugin-")
+ * A leftover `.previous/<dir>` is the copy that was working before the swap:
+ * it is put back over whatever is at `<dir>`. The job-runner child never does
+ * this; the parent owns the plugin folders.
+ */
+export async function recoverInterruptedPluginInstalls(
+  baseDir: string = getPluginsNpmDir(),
+): Promise<{ restored: string[]; stagingRemoved: string[] }> {
+  const outcome = { restored: [] as string[], stagingRemoved: [] as string[] };
+
+  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+    logger.debug('Skipping interrupted-install recovery in the job child', {
+      context: 'PluginInstaller.recoverInterruptedPluginInstalls',
+    });
+    return outcome;
+  }
+
+  const previousRoot = path.join(baseDir, PREVIOUS_DIR_NAME);
+  const stagingRoot = path.join(baseDir, STAGING_DIR_NAME);
+
+  const previousEntries = await fs.readdir(previousRoot).catch(() => [] as string[]);
+  for (const dirName of previousEntries) {
+    if (installState.inFlight.has(dirName)) {
+      logger.debug('Previous copy belongs to an install in progress; leaving it', {
+        context: 'PluginInstaller.recoverInterruptedPluginInstalls',
+        dirName,
+      });
+      continue;
+    }
+    const target = path.join(baseDir, dirName);
+    logger.warn('Restoring a plugin whose swap was interrupted', {
+      context: 'PluginInstaller.recoverInterruptedPluginInstalls',
+      dirName,
+    });
+    await fs.rm(target, { recursive: true, force: true });
+    await fs.rename(path.join(previousRoot, dirName), target);
+    outcome.restored.push(dirName);
+  }
+
+  const stagingEntries = await fs.readdir(stagingRoot).catch(() => [] as string[]);
+  for (const entry of stagingEntries) {
+    const owned = [...installState.inFlight].some(dirName => entry.startsWith(`${dirName}-`));
+    if (owned) continue;
+    await fs.rm(path.join(stagingRoot, entry), { recursive: true, force: true });
+    outcome.stagingRemoved.push(entry);
+  }
+
+  if (outcome.restored.length > 0 || outcome.stagingRemoved.length > 0) {
+    logger.info('Recovered interrupted plugin installs', {
+      context: 'PluginInstaller.recoverInterruptedPluginInstalls',
+      ...outcome,
+    });
+  } else {
+    logger.debug('No interrupted plugin installs to recover', {
+      context: 'PluginInstaller.recoverInterruptedPluginInstalls',
+    });
+  }
+
+  return outcome;
+}
+
+/** Read the installed package's version from its package.json, else the manifest's. */
+async function readPackageVersion(installedPath: string, fallback: string): Promise<string> {
+  try {
+    const pkgJson = await fs.readFile(path.join(installedPath, 'package.json'), 'utf-8');
+    return JSON.parse(pkgJson).version || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * Check an extracted package in staging: the package name matches, the
+ * manifest parses and validates, this Quilltap can run it, and the main file
+ * exists. Returns the manifest, or the reason it was refused.
+ */
+async function checkStagedPackage(
+  packageName: string,
+  stagedPackagePath: string,
+): Promise<{ manifest: PluginManifest } | { error: string }> {
+  const context = 'PluginInstaller.checkStagedPackage';
+
+  if (!(await pathExists(stagedPackagePath))) {
+    logger.error('Package not found after download', { context, stagedPackagePath });
+    return { error: 'Package installation failed - package not found after install' };
+  }
+
+  try {
+    const pkgJson = JSON.parse(await fs.readFile(path.join(stagedPackagePath, 'package.json'), 'utf-8'));
+    if (pkgJson.name && pkgJson.name !== packageName) {
+      logger.error('Downloaded package name does not match', { context, expected: packageName, found: pkgJson.name });
+      return { error: `Downloaded package is ${pkgJson.name}, not ${packageName}` };
+    }
+  } catch {
+    logger.debug('Staged package has no readable package.json; relying on the manifest', { context, packageName });
+  }
+
+  const manifestPath = path.join(stagedPackagePath, 'manifest.json');
+  if (!(await pathExists(manifestPath))) {
+    logger.error('Plugin missing manifest.json', { context, manifestPath });
+    return { error: 'Plugin does not contain a manifest.json - not a valid Quilltap plugin' };
+  }
+
+  let manifestData: unknown;
+  try {
+    manifestData = JSON.parse(await fs.readFile(manifestPath, 'utf-8'));
+  } catch {
+    logger.error('manifest.json is not valid JSON', { context, manifestPath });
+    return { error: 'Invalid JSON in manifest.json' };
+  }
+
+  const validation = safeValidatePluginManifest(manifestData);
+  if (!validation.success) {
+    logger.error('Manifest validation failed', { context, errors: validation.errors.issues });
+    return { error: `Invalid manifest: ${validation.errors.issues.map(i => i.message).join(', ')}` };
+  }
+  const manifest = validation.data;
+
+  const quilltapVersion = packageJson.version;
+  if (!isPluginCompatible(manifest, quilltapVersion)) {
+    logger.warn('Plugin version incompatible', {
+      context,
+      required: manifest.compatibility.quilltapVersion,
+      current: quilltapVersion,
+    });
+    return { error: `Plugin requires Quilltap ${manifest.compatibility.quilltapVersion}, but you have ${quilltapVersion}` };
+  }
+
+  const mainFile = manifest.main || 'index.js';
+  if (!(await pathExists(path.join(stagedPackagePath, mainFile)))) {
+    logger.error('Plugin main file missing', { context, mainFile });
+    return { error: `Plugin's main file ${mainFile} is missing from the package` };
+  }
+
+  logger.debug('Staged package passed its checks', { context, packageName, version: manifest.version });
+  return { manifest };
+}
+
+/** The reload's error for this plugin, if it has one. */
+function findLoadError(
+  errors: Array<{ plugin: string; error: string }>,
+  packageName: string,
+  safeDirName: string,
+): string | undefined {
+  return errors.find(e => e.plugin === packageName || e.plugin === safeDirName)?.error;
+}
+
+/** Force a full plugin rescan (the reload of Phase 1; `reloadPlugins()` later). */
+async function reloadPluginSystem(): Promise<Array<{ plugin: string; error: string }>> {
+  const { initializePlugins } = await import('@/lib/startup/plugin-initialization');
+  const result = await initializePlugins(true);
+  logger.debug('Plugin system reloaded after install step', {
+    context: 'PluginInstaller.reloadPluginSystem',
+    success: result.success,
+    errors: result.errors.length,
+  });
+  return result.errors;
+}
+
+// ============================================================================
+// INSTALLATION
+// ============================================================================
+
+export interface InstallOptions {
+  /** The version to install; the registry's `latest` when omitted. */
+  version?: string;
+}
+
+/**
+ * Installs or upgrades a plugin from the npm registry, never removing a
+ * working copy until its replacement has loaded:
+ *
+ * 1. Pick `version`, else `latest`.
+ * 2. Download and extract into `<npm>/.staging/<dir>-<random>/`.
+ * 3. Check the staged package; any failure deletes staging and returns.
+ * 4. Swap: `<dir>` → `.previous/<dir>`, staging → `<dir>`.
+ * 5. Reload the plugin system; on a load error for this plugin, put the
+ *    previous copy back, reload again, and report "Kept version X".
+ * 6. Delete `.previous/<dir>`, update `registry.json`, return the version.
+ *
+ * Installs run one at a time. The plugin system is reloaded here; callers
+ * need not rescan again.
+ *
+ * @param packageName - npm package name (qtap-plugin-* or @org/qtap-plugin-*)
+ * @param options - The version to install
  * @returns Installation result with manifest on success
  */
-export async function installPluginFromNpm(
-  packageName: string
+export async function installPlugin(
+  packageName: string,
+  options: InstallOptions = {},
 ): Promise<InstallResult> {
   logger.info('Starting plugin installation from npm', {
-    context: 'PluginInstaller.installPluginFromNpm',
+    context: 'PluginInstaller.installPlugin',
     packageName,
+    version: options.version ?? 'latest',
   });
 
   // Validate package name format (supports both scoped and unscoped)
   if (!isValidPluginName(packageName)) {
     logger.warn('Invalid package name format', {
-      context: 'PluginInstaller.installPluginFromNpm',
+      context: 'PluginInstaller.installPlugin',
       packageName,
     });
     return {
@@ -133,116 +356,120 @@ export async function installPluginFromNpm(
     };
   }
 
+  return serializeInstall(() => runInstall(packageName, options));
+}
+
+async function runInstall(packageName: string, options: InstallOptions): Promise<InstallResult> {
+  const context = 'PluginInstaller.installPlugin';
+
   // All plugins are installed site-wide
   const pluginBaseDir = getPluginsNpmDir();
 
   // Convert scoped package names to safe directory names (@org/pkg -> @org--pkg)
   const safeDirName = packageNameToDir(packageName);
   const pluginDir = path.join(pluginBaseDir, safeDirName);
+  const stagingDir = path.join(
+    pluginBaseDir,
+    STAGING_DIR_NAME,
+    `${safeDirName}-${randomBytes(6).toString('hex')}`,
+  );
+  const previousDir = path.join(pluginBaseDir, PREVIOUS_DIR_NAME, safeDirName);
+
+  let previousVersion: string | null = null;
+  let swapped = false;
+  let hadPrevious = false;
+
   try {
-    // Check if already installed
-    const alreadyExists = await fs.access(pluginDir).then(() => true).catch(() => false);
-    if (alreadyExists) {
-      logger.info('Plugin already installed, will update', {
-        context: 'PluginInstaller.installPluginFromNpm',
+    if (await pathExists(pluginDir)) {
+      previousVersion = await readPackageVersion(path.join(pluginDir, 'node_modules', packageName), 'unknown');
+      logger.info('Plugin already installed, will stage the update beside it', {
+        context,
         packageName,
+        previousVersion,
       });
-      // Remove existing to allow fresh install
-      await fs.rm(pluginDir, { recursive: true, force: true });
     }
 
-    // Create directory structure
-    await fs.mkdir(pluginDir, { recursive: true });
-
-    // Install the plugin directly from the npm registry
-    const installResult = await installPackageFromRegistry(packageName, pluginDir);
-    if (!installResult.success) {
-      logger.error('Registry install failed', {
-        context: 'PluginInstaller.installPluginFromNpm',
-        error: installResult.error,
-      });
-      await fs.rm(pluginDir, { recursive: true, force: true });
-      return { success: false, error: installResult.error || 'Installation from registry failed' };
+    // Steps 1–2: download into staging
+    await fs.mkdir(stagingDir, { recursive: true });
+    logger.debug('Downloading into staging', { context, packageName, stagingDir });
+    const download = await installPackageFromRegistry(packageName, stagingDir, { version: options.version });
+    if (!download.success) {
+      logger.error('Registry install failed', { context, packageName, error: download.error });
+      await fs.rm(stagingDir, { recursive: true, force: true });
+      return { success: false, error: download.error || 'Installation from registry failed' };
     }
 
-    // Locate the installed package
-    const installedPath = path.join(pluginDir, 'node_modules', packageName);
-    const installedExists = await fs.access(installedPath).then(() => true).catch(() => false);
-
-    if (!installedExists) {
-      logger.error('Package not found after npm install', {
-        context: 'PluginInstaller.installPluginFromNpm',
-        installedPath,
+    // Step 3: check it where it stands
+    const stagedPackagePath = path.join(stagingDir, 'node_modules', packageName);
+    const checked = await checkStagedPackage(packageName, stagedPackagePath);
+    if ('error' in checked) {
+      await fs.rm(stagingDir, { recursive: true, force: true });
+      logger.info('Staged package refused; working install untouched', {
+        context,
+        packageName,
+        previousVersion,
+        error: checked.error,
       });
-      await fs.rm(pluginDir, { recursive: true, force: true });
-      return { success: false, error: 'Package installation failed - package not found after install' };
+      return { success: false, error: checked.error };
     }
+    const manifest = checked.manifest;
+    const installedVersion = await readPackageVersion(stagedPackagePath, manifest.version);
 
-    // Validate manifest exists
-    const manifestPath = path.join(installedPath, 'manifest.json');
-    const manifestExists = await fs.access(manifestPath).then(() => true).catch(() => false);
-
-    if (!manifestExists) {
-      logger.error('Plugin missing manifest.json', {
-        context: 'PluginInstaller.installPluginFromNpm',
-        manifestPath,
-      });
-      await fs.rm(pluginDir, { recursive: true, force: true });
-      return { success: false, error: 'Plugin does not contain a manifest.json - not a valid Quilltap plugin' };
+    // Step 4: swap
+    installState.inFlight.add(safeDirName);
+    hadPrevious = previousVersion !== null;
+    if (hadPrevious) {
+      await fs.mkdir(path.dirname(previousDir), { recursive: true });
+      await fs.rm(previousDir, { recursive: true, force: true });
+      await fs.rename(pluginDir, previousDir);
     }
+    await fs.rename(stagingDir, pluginDir);
+    swapped = true;
+    logger.debug('Swapped the staged package into place', {
+      context,
+      packageName,
+      fromVersion: previousVersion,
+      toVersion: installedVersion,
+    });
 
-    // Load and validate manifest
-    const manifestContent = await fs.readFile(manifestPath, 'utf-8');
-    let manifestData: unknown;
+    // Step 5: reload, and roll back on a load error for this plugin
+    let loadError: string | undefined;
     try {
-      manifestData = JSON.parse(manifestContent);
-    } catch {
-      await fs.rm(pluginDir, { recursive: true, force: true });
-      return { success: false, error: 'Invalid JSON in manifest.json' };
+      loadError = findLoadError(await reloadPluginSystem(), packageName, safeDirName);
+    } catch (reloadError) {
+      loadError = reloadError instanceof Error ? reloadError.message : String(reloadError);
     }
 
-    const validation = safeValidatePluginManifest(manifestData);
-    if (!validation.success) {
-      logger.error('Manifest validation failed', {
-        context: 'PluginInstaller.installPluginFromNpm',
-        errors: validation.errors.issues,
+    if (loadError) {
+      logger.warn('New plugin version failed to load; rolling back', {
+        context,
+        packageName,
+        toVersion: installedVersion,
+        error: loadError,
       });
-      await fs.rm(pluginDir, { recursive: true, force: true });
+      await rollBack(pluginDir, previousDir, hadPrevious);
+      swapped = false;
+      installState.inFlight.delete(safeDirName);
+      await reloadPluginSystem().catch((error) => {
+        logger.error('Plugin reload after rollback failed', {
+          context,
+          packageName,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
       return {
         success: false,
-        error: `Invalid manifest: ${validation.errors.issues.map(i => i.message).join(', ')}`,
+        error: hadPrevious
+          ? `Kept version ${previousVersion}: ${loadError}`
+          : `${packageName} ${installedVersion} failed to load: ${loadError}`,
       };
     }
 
-    const manifest = validation.data;
+    // Step 6: finish. The new copy has loaded; from here nothing rolls back.
+    swapped = false;
+    await fs.rm(previousDir, { recursive: true, force: true });
+    installState.inFlight.delete(safeDirName);
 
-    // Check Quilltap version compatibility
-    const quilltapPkg = await fs.readFile(path.join(process.cwd(), 'package.json'), 'utf-8');
-    const quilltapVersion = JSON.parse(quilltapPkg).version;
-
-    if (!isPluginCompatible(manifest, quilltapVersion)) {
-      logger.warn('Plugin version incompatible', {
-        context: 'PluginInstaller.installPluginFromNpm',
-        required: manifest.compatibility.quilltapVersion,
-        current: quilltapVersion,
-      });
-      await fs.rm(pluginDir, { recursive: true, force: true });
-      return {
-        success: false,
-        error: `Plugin requires Quilltap ${manifest.compatibility.quilltapVersion}, but you have ${quilltapVersion}`,
-      };
-    }
-
-    // Get version from installed package.json
-    let installedVersion = manifest.version;
-    try {
-      const pkgJson = await fs.readFile(path.join(installedPath, 'package.json'), 'utf-8');
-      installedVersion = JSON.parse(pkgJson).version || manifest.version;
-    } catch {
-      // Use manifest version as fallback
-    }
-
-    // Update registry
     await updateRegistry(pluginBaseDir, {
       name: packageName,
       version: installedVersion,
@@ -250,46 +477,16 @@ export async function installPluginFromNpm(
       source: 'npm',
     });
 
-    // Attempt to hot-load provider plugins so they're available immediately
-    let hotLoaded = false;
-    if (manifest.capabilities.includes('LLM_PROVIDER')) {
-      hotLoaded = hotLoadProviderPlugin(installedPath, manifest);
-      if (hotLoaded) {
-        logger.info('LLM provider plugin hot-loaded successfully', {
-          context: 'PluginInstaller.installPluginFromNpm',
-          packageName,
-        });
-      }
-    }
-
-    if (manifest.capabilities.includes('SEARCH_PROVIDER')) {
-      const searchHotLoaded = hotLoadSearchProviderPlugin(installedPath, manifest);
-      if (searchHotLoaded) {
-        hotLoaded = true;
-        logger.info('Search provider plugin hot-loaded successfully', {
-          context: 'PluginInstaller.installPluginFromNpm',
-          packageName,
-        });
-      }
-    }
-
-    if (manifest.capabilities.includes('MODERATION_PROVIDER')) {
-      const moderationHotLoaded = hotLoadModerationProviderPlugin(installedPath, manifest);
-      if (moderationHotLoaded) {
-        hotLoaded = true;
-        logger.info('Moderation provider plugin hot-loaded successfully', {
-          context: 'PluginInstaller.installPluginFromNpm',
-          packageName,
-        });
-      }
-    }
+    const installedPath = path.join(pluginDir, 'node_modules', packageName);
+    const hotLoaded = hotLoadInstalledPlugin(installedPath, manifest, packageName);
 
     // If we hot-loaded the provider, no restart is needed for LLM_PROVIDER capability
     const requiresRestart = hotLoaded ? false : pluginRequiresRestart(manifest);
 
     logger.info('Plugin installed successfully', {
-      context: 'PluginInstaller.installPluginFromNpm',
+      context,
       packageName,
+      fromVersion: previousVersion,
       version: installedVersion,
       requiresRestart,
       hotLoaded,
@@ -300,12 +497,25 @@ export async function installPluginFromNpm(
   } catch (error) {
     logger.error(
       'Plugin installation failed',
-      { context: 'PluginInstaller.installPluginFromNpm', packageName },
+      { context, packageName },
       error instanceof Error ? error : new Error(String(error))
     );
 
-    // Cleanup on failure
-    await fs.rm(pluginDir, { recursive: true, force: true }).catch(() => {});
+    // Put things back as they were: never leave the plugin without its working copy.
+    await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => {});
+    if (swapped) {
+      await rollBack(pluginDir, previousDir, hadPrevious).catch((rollbackError) => {
+        logger.error('Rollback after a failed install failed; the next load will restore it', {
+          context,
+          packageName,
+          error: rollbackError instanceof Error ? rollbackError.message : String(rollbackError),
+        });
+      });
+    } else if (hadPrevious && !(await pathExists(pluginDir)) && (await pathExists(previousDir))) {
+      // The swap stopped between its two renames.
+      await fs.rename(previousDir, pluginDir).catch(() => {});
+    }
+    installState.inFlight.delete(safeDirName);
 
     if (error instanceof Error) {
       if (error.message.includes('ETIMEDOUT') || error.message.includes('timeout')) {
@@ -319,6 +529,45 @@ export async function installPluginFromNpm(
 
     return { success: false, error: 'Unknown error during installation' };
   }
+}
+
+/** Undo a swap: remove the new copy and put the previous one back. */
+async function rollBack(pluginDir: string, previousDir: string, hadPrevious: boolean): Promise<void> {
+  await fs.rm(pluginDir, { recursive: true, force: true });
+  if (hadPrevious) {
+    await fs.rename(previousDir, pluginDir);
+  }
+  logger.debug('Rolled back plugin swap', {
+    context: 'PluginInstaller.rollBack',
+    pluginDir,
+    restoredPrevious: hadPrevious,
+  });
+}
+
+/**
+ * Hot-load provider capabilities so they are available at once. Returns true
+ * when any of them loaded.
+ */
+function hotLoadInstalledPlugin(installedPath: string, manifest: PluginManifest, packageName: string): boolean {
+  const context = 'PluginInstaller.hotLoadInstalledPlugin';
+  let hotLoaded = false;
+
+  if (manifest.capabilities.includes('LLM_PROVIDER') && hotLoadProviderPlugin(installedPath, manifest)) {
+    hotLoaded = true;
+    logger.info('LLM provider plugin hot-loaded successfully', { context, packageName });
+  }
+
+  if (manifest.capabilities.includes('SEARCH_PROVIDER') && hotLoadSearchProviderPlugin(installedPath, manifest)) {
+    hotLoaded = true;
+    logger.info('Search provider plugin hot-loaded successfully', { context, packageName });
+  }
+
+  if (manifest.capabilities.includes('MODERATION_PROVIDER') && hotLoadModerationProviderPlugin(installedPath, manifest)) {
+    hotLoaded = true;
+    logger.info('Moderation provider plugin hot-loaded successfully', { context, packageName });
+  }
+
+  return hotLoaded;
 }
 
 // ============================================================================

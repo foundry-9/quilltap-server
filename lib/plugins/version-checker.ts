@@ -2,13 +2,22 @@
  * Plugin Version Checker
  *
  * Checks npm registry for available updates to installed plugins.
- * Uses semver to determine if updates are breaking (major) or non-breaking (minor/patch).
+ * Uses semver to determine if updates are breaking (major) or non-breaking (minor/patch),
+ * and reads each offered version's manifest to tell whether this Quilltap can
+ * run it. The check only reads: it never installs anything. Startup runs it
+ * once to say that updates exist; the user installs from Settings > Plugins.
  */
 
 import { logger } from '@/lib/logger';
 import { parseVersion, compareVersions } from '@/lib/utils/semver';
+import { safeValidatePluginManifest } from '@/lib/schemas/plugin-manifest';
 import { getInstalledPlugins } from './installer';
-import { getLatestVersion as getLatestVersionFromRegistry } from './registry-client';
+import { isPluginCompatible } from './manifest-loader';
+import {
+  getLatestVersion as getLatestVersionFromRegistry,
+  readPublishedManifest,
+} from './registry-client';
+import packageJson from '@/package.json';
 
 // ============================================================================
 // TYPES
@@ -23,6 +32,24 @@ export interface PluginUpdateInfo {
   latestVersion: string;
   /** True if update is minor/patch (non-breaking per semver) */
   isNonBreaking: boolean;
+  /**
+   * Set when the offered version fails this Quilltap's compatibility check:
+   * the Quilltap version range its manifest asks for. Such a version is shown,
+   * not installed.
+   */
+  needsQuilltapVersion?: string;
+}
+
+/**
+ * What the startup update check found, kept for the startup notice.
+ */
+export interface PluginUpdateCheck {
+  /** When the check finished (ISO) */
+  checkedAt: string;
+  /** Updates this Quilltap can install */
+  available: PluginUpdateInfo[];
+  /** Updates whose newest version needs a newer Quilltap */
+  needsNewerQuilltap: PluginUpdateInfo[];
 }
 
 /**
@@ -89,16 +116,55 @@ export { getLatestVersion } from './registry-client';
 // ============================================================================
 
 /**
- * Check all npm-installed (site) plugins for available updates
+ * Read an offered version's manifest and say which Quilltap it needs, when
+ * this one fails the compatibility check. Undefined when it passes, or when
+ * the manifest cannot be read (the install's own checks will judge it then).
+ */
+async function findQuilltapRequirement(packageName: string, version: string): Promise<string | undefined> {
+  const raw = await readPublishedManifest(packageName, version);
+  if (raw === null) {
+    logger.debug('Could not read the offered manifest; leaving compatibility to the install', {
+      context: 'VersionChecker.findQuilltapRequirement',
+      packageName,
+      version,
+    });
+    return undefined;
+  }
+
+  const validation = safeValidatePluginManifest(raw);
+  if (!validation.success) {
+    logger.debug('Offered manifest does not validate; leaving it to the install', {
+      context: 'VersionChecker.findQuilltapRequirement',
+      packageName,
+      version,
+    });
+    return undefined;
+  }
+
+  const manifest = validation.data;
+  if (isPluginCompatible(manifest, packageJson.version)) {
+    return undefined;
+  }
+
+  const { quilltapVersion, quilltapMaxVersion } = manifest.compatibility;
+  const requirement = quilltapMaxVersion ? `${quilltapVersion}, ${quilltapMaxVersion}` : quilltapVersion;
+  logger.debug('Offered version needs a different Quilltap', {
+    context: 'VersionChecker.findQuilltapRequirement',
+    packageName,
+    version,
+    requirement,
+    current: packageJson.version,
+  });
+  return requirement;
+}
+
+/**
+ * Check all npm-installed (site) plugins for available updates. Reads only;
+ * installs nothing.
  *
  * @returns Array of plugins with available updates and their version info
  */
 export async function checkForUpdates(): Promise<PluginUpdateInfo[]> {
-  // Check if auto-update is disabled via environment variable
-  if (process.env.PLUGIN_AUTO_UPDATE === 'false') {
-    return [];
-  }
-
   const updates: PluginUpdateInfo[] = [];
 
   try {
@@ -106,6 +172,9 @@ export async function checkForUpdates(): Promise<PluginUpdateInfo[]> {
     const sitePlugins = await getInstalledPlugins('site');
 
     if (sitePlugins.length === 0) {
+      logger.debug('No npm-installed plugins to check for updates', {
+        context: 'VersionChecker.checkForUpdates',
+      });
       return [];
     }
 
@@ -129,6 +198,11 @@ export async function checkForUpdates(): Promise<PluginUpdateInfo[]> {
             isNonBreaking: isNonBreakingUpdate(currentVersion, latestVersion),
           };
 
+          const requirement = await findQuilltapRequirement(packageName, latestVersion);
+          if (requirement) {
+            updateInfo.needsQuilltapVersion = requirement;
+          }
+
           updates.push(updateInfo);
 
           logger.info('Update available for plugin', {
@@ -137,6 +211,7 @@ export async function checkForUpdates(): Promise<PluginUpdateInfo[]> {
             currentVersion,
             latestVersion,
             isNonBreaking: updateInfo.isNonBreaking,
+            needsQuilltapVersion: updateInfo.needsQuilltapVersion ?? null,
           });
         }
       } catch (error) {
@@ -158,6 +233,18 @@ export async function checkForUpdates(): Promise<PluginUpdateInfo[]> {
     );
     return [];
   }
+}
+
+/**
+ * Sort a check's updates into the ones this Quilltap can install and the
+ * ones that need a newer Quilltap, stamped with the time of the check.
+ */
+export function summarizeUpdateCheck(updates: PluginUpdateInfo[], checkedAt: Date = new Date()): PluginUpdateCheck {
+  return {
+    checkedAt: checkedAt.toISOString(),
+    available: updates.filter(u => !u.needsQuilltapVersion),
+    needsNewerQuilltap: updates.filter(u => !!u.needsQuilltapVersion),
+  };
 }
 
 // ============================================================================

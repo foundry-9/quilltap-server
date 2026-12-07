@@ -210,6 +210,18 @@ async function settleDeferredEnablement(): Promise<void> {
 }
 
 /**
+ * Record a plugin module that failed to load in the initialization result,
+ * so a caller that just installed the plugin (the installer's rollback) can
+ * see it.
+ */
+function recordModuleLoadError(result: PluginInitializationResult, plugin: string, error: unknown): void {
+  result.errors.push({
+    plugin,
+    error: `Failed to load plugin module: ${error instanceof Error ? error.message : String(error)}`,
+  });
+}
+
+/**
  * Perform the actual initialization
  */
 async function performInitialization(): Promise<PluginInitializationResult> {
@@ -233,6 +245,19 @@ async function performInitialization(): Promise<PluginInitializationResult> {
     // use to identify themselves in API calls. A plugin creates its logger at
     // module load, so this has to come first.
     provideHostServicesToPlugins();
+
+    // Put back any plugin whose install or upgrade was interrupted mid-swap,
+    // and clear leftover staging folders, before the scan reads the folders.
+    // Runs at startup and at every forced rescan.
+    try {
+      const { recoverInterruptedPluginInstalls } = await import('@/lib/plugins/installer');
+      await recoverInterruptedPluginInstalls();
+    } catch (recoveryError) {
+      logger.warn('Could not recover interrupted plugin installs, continuing', {
+        context: 'performInitialization',
+        error: recoveryError instanceof Error ? recoveryError.message : String(recoveryError),
+      });
+    }
 
     // Scan for plugins
     const scanResult = await scanPlugins();
@@ -385,6 +410,7 @@ async function performInitialization(): Promise<PluginInitializationResult> {
             plugin: loadedPlugin.manifest.name,
             error: error instanceof Error ? error.message : String(error),
           });
+          recordModuleLoadError(result, loadedPlugin.manifest.name, error);
         }
       }
 
@@ -434,6 +460,7 @@ async function performInitialization(): Promise<PluginInitializationResult> {
             plugin: loadedPlugin.manifest.name,
             error: error instanceof Error ? error.message : String(error),
           });
+          recordModuleLoadError(result, loadedPlugin.manifest.name, error);
         }
       }
 
@@ -472,6 +499,7 @@ async function performInitialization(): Promise<PluginInitializationResult> {
             plugin: loadedPlugin.manifest.name,
             error: error instanceof Error ? error.message : String(error),
           });
+          recordModuleLoadError(result, loadedPlugin.manifest.name, error);
         }
       }
 
@@ -514,6 +542,7 @@ async function performInitialization(): Promise<PluginInitializationResult> {
             plugin: loadedPlugin.manifest.name,
             error: error instanceof Error ? error.message : String(error),
           });
+          recordModuleLoadError(result, loadedPlugin.manifest.name, error);
         }
       }
 
@@ -555,6 +584,7 @@ async function performInitialization(): Promise<PluginInitializationResult> {
             plugin: loadedPlugin.manifest.name,
             error: error instanceof Error ? error.message : String(error),
           });
+          recordModuleLoadError(result, loadedPlugin.manifest.name, error);
         }
       }
 

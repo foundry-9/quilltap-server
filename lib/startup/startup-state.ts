@@ -7,7 +7,8 @@
  * The startup sequence is:
  * 1. 'pending' - Server just started
  * 2. 'migrations' - Running startup migrations (CRITICAL - must complete)
- * 3. 'plugin-updates' - Auto-upgrading npm-installed plugins (non-blocking)
+ * 3. 'plugin-updates' - Scheduling the update check for npm-installed plugins
+ *    (it runs after plugin init, in the background, and installs nothing)
  * 4. 'plugins' - Plugin initialization in progress
  * 5. 'file-storage' - File storage initialization in progress
  * 6. 'seeding' - Seeding initial data (first startup only, non-blocking;
@@ -22,7 +23,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import type { UpgradeResults } from '@/lib/plugins/upgrader';
+import type { PluginUpdateCheck } from '@/lib/plugins/version-checker';
 import type { DbKeyState } from './dbkey';
 import type { InstanceLockErrorKind } from '@/lib/database/backends/sqlite/instance-lock';
 
@@ -85,9 +86,11 @@ interface StartupStateData {
   startTime: number;
   readyTime: number | null;
   error: string | null;
-  /** Plugin upgrade results from startup */
-  pluginUpgrades: UpgradeResults | null;
-  /** Whether upgrade notifications have been sent to the client */
+  /** What the startup plugin update check found (null until it finishes) */
+  pluginUpdateCheck: PluginUpdateCheck | null;
+  /** True while the startup plugin update check is running */
+  pluginUpdateCheckPending: boolean;
+  /** Whether the update notice has been shown to the client */
   upgradesNotified: boolean;
   /** Database key state */
   pepperState: DbKeyState;
@@ -133,7 +136,8 @@ function getGlobalState(): StartupStateData {
       startTime: Date.now(),
       readyTime: null,
       error: null,
-      pluginUpgrades: null,
+      pluginUpdateCheck: null,
+      pluginUpdateCheckPending: false,
       upgradesNotified: false,
       pepperState: isTest ? 'resolved' : 'needs-setup',
       isLockedMode: false,
@@ -291,22 +295,52 @@ export const startupState = {
   },
 
   /**
-   * Store plugin upgrade results
+   * Note that the startup plugin update check ended without a result (it
+   * failed, or there was no npm-installed plugin to check)
    */
-  setPluginUpgrades(results: UpgradeResults): void {
+  clearPluginUpdateCheckPending(): void {
+    getGlobalState().pluginUpdateCheckPending = false;
+  },
+
+  /**
+   * Note that the startup plugin update check has begun (it runs in the
+   * background, so the notice knows to look again)
+   */
+  markPluginUpdateCheckStarted(): void {
+    getGlobalState().pluginUpdateCheckPending = true;
+  },
+
+  /**
+   * Whether the startup plugin update check is still running
+   */
+  isPluginUpdateCheckPending(): boolean {
+    return getGlobalState().pluginUpdateCheckPending;
+  },
+
+  /**
+   * Store what the startup plugin update check found
+   */
+  setPluginUpdateCheck(check: PluginUpdateCheck): void {
     const state = getGlobalState();
-    state.pluginUpgrades = results;
+    state.pluginUpdateCheck = check;
+    state.pluginUpdateCheckPending = false;
+    logger.debug('Plugin update check recorded', {
+      context: 'startup-state.setPluginUpdateCheck',
+      checkedAt: check.checkedAt,
+      available: check.available.length,
+      needsNewerQuilltap: check.needsNewerQuilltap.length,
+    });
   },
 
   /**
-   * Get plugin upgrade results
+   * Get what the startup plugin update check found (null until it finishes)
    */
-  getPluginUpgrades(): UpgradeResults | null {
-    return getGlobalState().pluginUpgrades;
+  getPluginUpdateCheck(): PluginUpdateCheck | null {
+    return getGlobalState().pluginUpdateCheck;
   },
 
   /**
-   * Mark that upgrade notifications have been sent to the client
+   * Mark that the update notice has been shown to the client
    */
   markUpgradesNotified(): void {
     const state = getGlobalState();
@@ -314,19 +348,15 @@ export const startupState = {
   },
 
   /**
-   * Check if there are un-notified upgrades
+   * Whether the startup check found updates this Quilltap can install that
+   * the client has not been told about yet
    */
-  hasUnnotifiedUpgrades(): boolean {
+  hasUnnotifiedPluginUpdates(): boolean {
     const state = getGlobalState();
     if (state.upgradesNotified) {
       return false;
     }
-    const upgrades = state.pluginUpgrades;
-    if (!upgrades) {
-      return false;
-    }
-    // Has un-notified upgrades if there are any upgraded or failed plugins
-    return upgrades.upgraded.length > 0 || upgrades.failed.length > 0;
+    return (state.pluginUpdateCheck?.available.length ?? 0) > 0;
   },
 
   /**
@@ -545,7 +575,8 @@ export const startupState = {
       startTime: Date.now(),
       readyTime: null,
       error: null,
-      pluginUpgrades: null,
+      pluginUpdateCheck: null,
+      pluginUpdateCheckPending: false,
       upgradesNotified: false,
       pepperState: 'needs-setup',
       isLockedMode: false,

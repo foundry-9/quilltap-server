@@ -2,7 +2,21 @@
  * Unit tests for plugin version checker
  */
 
-import { isNonBreakingUpdate } from '@/lib/plugins/version-checker';
+import { isNonBreakingUpdate, checkForUpdates, summarizeUpdateCheck } from '@/lib/plugins/version-checker';
+
+jest.mock('@/lib/plugins/installer', () => ({
+  getInstalledPlugins: jest.fn(),
+  installPlugin: jest.fn(),
+}));
+
+jest.mock('@/lib/plugins/registry-client', () => ({
+  getLatestVersion: jest.fn(),
+  readPublishedManifest: jest.fn(),
+  installPackageFromRegistry: jest.fn(),
+}));
+
+import { getInstalledPlugins, installPlugin } from '@/lib/plugins/installer';
+import { getLatestVersion, readPublishedManifest, installPackageFromRegistry } from '@/lib/plugins/registry-client';
 
 describe('Plugin Version Checker', () => {
   describe('isNonBreakingUpdate', () => {
@@ -96,6 +110,76 @@ describe('Plugin Version Checker', () => {
         expect(isNonBreakingUpdate('100.200.300', '100.201.0')).toBe(true);
         expect(isNonBreakingUpdate('100.200.300', '101.0.0')).toBe(false);
       });
+    });
+  });
+
+  describe('checkForUpdates (the startup check)', () => {
+    const baseManifest = {
+      title: 'Fixture',
+      description: 'A fixture plugin',
+      author: { name: 'Test Author' },
+      license: 'MIT',
+      capabilities: ['TOOL_PROVIDER'],
+      category: 'TOOLS',
+      main: 'index.js',
+    };
+
+    function installed(name: string, version: string) {
+      return {
+        name,
+        version,
+        source: 'site' as const,
+        manifest: { ...baseManifest, name, version, compatibility: { quilltapVersion: '>=1.0.0' } },
+      };
+    }
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      jest.mocked(getInstalledPlugins).mockResolvedValue([
+        installed('qtap-plugin-fits', '1.0.0'),
+        installed('qtap-plugin-too-new', '1.0.0'),
+      ] as never);
+      jest.mocked(getLatestVersion).mockResolvedValue('1.1.0');
+      jest.mocked(readPublishedManifest).mockImplementation(async (name: string, version: string) => ({
+        ...baseManifest,
+        name,
+        version,
+        compatibility: { quilltapVersion: name === 'qtap-plugin-too-new' ? '>=999.0.0' : '>=1.0.0' },
+      }));
+    });
+
+    it('installs nothing', async () => {
+      const updates = await checkForUpdates();
+
+      expect(updates).toHaveLength(2);
+      expect(installPlugin).not.toHaveBeenCalled();
+      expect(installPackageFromRegistry).not.toHaveBeenCalled();
+    });
+
+    it('marks a version that needs a newer Quilltap and sorts it apart', async () => {
+      const check = summarizeUpdateCheck(await checkForUpdates(), new Date('2026-12-07T12:00:00Z'));
+
+      expect(check.checkedAt).toBe('2026-12-07T12:00:00.000Z');
+      expect(check.available.map(u => u.packageName)).toEqual(['qtap-plugin-fits']);
+      expect(check.needsNewerQuilltap).toEqual([
+        expect.objectContaining({ packageName: 'qtap-plugin-too-new', latestVersion: '1.1.0', needsQuilltapVersion: '>=999.0.0' }),
+      ]);
+    });
+
+    it('offers a version whose manifest cannot be read, leaving the judgement to the install', async () => {
+      jest.mocked(readPublishedManifest).mockResolvedValue(null);
+
+      const check = summarizeUpdateCheck(await checkForUpdates());
+
+      expect(check.available).toHaveLength(2);
+      expect(check.needsNewerQuilltap).toHaveLength(0);
+    });
+
+    it('checks nothing when no npm plugin is installed', async () => {
+      jest.mocked(getInstalledPlugins).mockResolvedValue([]);
+
+      expect(await checkForUpdates()).toEqual([]);
+      expect(getLatestVersion).not.toHaveBeenCalled();
     });
   });
 });

@@ -17,6 +17,8 @@ export interface PluginUpgrade {
   repository?: string
   npmUrl: string
   changelogUrl?: string
+  /** Set when this version needs a newer Quilltap: the range its manifest asks for */
+  needsQuilltapVersion?: string
 }
 
 /**

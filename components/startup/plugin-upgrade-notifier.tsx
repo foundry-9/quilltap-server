@@ -1,77 +1,93 @@
 'use client'
 
 import { useEffect } from 'react'
-import { showSuccessToast, showWarningToast } from '@/lib/toast'
+import { showInfoToast } from '@/lib/toast'
 import { createStartupNotifier } from './startup-notices'
 
-/**
- * Interface matching UpgradeResult from lib/plugins/upgrader.ts
- */
-interface UpgradeResult {
+/** Matches PluginUpdateInfo from lib/plugins/version-checker.ts */
+interface PluginUpdateInfo {
   packageName: string
-  success: boolean
-  fromVersion: string
-  toVersion?: string
-  error?: string
-  requiresRestart: boolean
+  currentVersion: string
+  latestVersion: string
+  isNonBreaking: boolean
+  needsQuilltapVersion?: string
 }
 
-interface UpgradeResults {
-  upgraded: UpgradeResult[]
-  failed: UpgradeResult[]
-  totalChecked: number
+/** Matches PluginUpdateCheck from lib/plugins/version-checker.ts */
+interface PluginUpdateCheck {
+  checkedAt: string
+  available: PluginUpdateInfo[]
+  needsNewerQuilltap: PluginUpdateInfo[]
 }
 
-interface UpgradesResponse {
+interface UpdateCheckResponse {
   success: boolean
   ready: boolean
-  results: UpgradeResults | null
+  /** The startup check is still running */
+  pending: boolean
+  /** Installable updates the client has not been told about */
+  notify: boolean
+  check: PluginUpdateCheck | null
   message?: string
   error?: string
 }
 
-const notifyPluginUpgrades = createStartupNotifier<UpgradesResponse>({
+/** The startup check runs in the background; look again this often while it does. */
+const RECHECK_DELAY_MS = 15000
+/** Give up looking after this many further reads. */
+const MAX_RECHECKS = 8
+
+let recheckCount = 0
+
+/** The one toast: how many updates there are, and where to install them. */
+function pluginUpdateNotice(count: number): string {
+  const parcel = count === 1 ? 'A plugin update has' : `${count} plugin updates have`
+  return `${parcel} arrived by the evening post. Settings › Plugins › Upgrades, at your leisure.`
+}
+
+const notifyPluginUpdates = createStartupNotifier<UpdateCheckResponse>({
   initialDelayMs: 1000,
   url: '/api/v1/system/plugins?action=upgrades',
   markNotifiedUrl: '/api/v1/system/plugins?action=mark-upgrades-notified',
-  label: 'plugin upgrades',
+  label: 'plugin updates',
   toNotices: (data) => {
     if (!data.success) {
-      console.error('Error response from upgrades API', { error: data.error })
+      console.error('Error response from the plugin update check', { error: data.error })
       return null
     }
 
-    // Server not ready yet, or no upgrades to notify
-    if (!data.ready || !data.results) return null
+    // The check has not finished yet: look again shortly.
+    if (!data.ready || data.pending) {
+      if (recheckCount < MAX_RECHECKS) {
+        recheckCount++
+        setTimeout(() => {
+          void notifyPluginUpdates()
+        }, RECHECK_DELAY_MS)
+      }
+      return null
+    }
 
-    const { upgraded, failed } = data.results
-    return [
-      // Success toasts for upgraded plugins
-      ...upgraded.map((result) => () => {
-        const message = result.requiresRestart
-          ? `Plugin ${result.packageName} upgraded to v${result.toVersion} (restart required)`
-          : `Plugin ${result.packageName} upgraded to v${result.toVersion}`
-        showSuccessToast(message, 5000)
-      }),
-      // Warning toasts for failed upgrades
-      ...failed.map((result) => () => {
-        showWarningToast(`Failed to upgrade ${result.packageName}: ${result.error || 'Unknown error'}`, 7000)
-      }),
-    ]
+    if (!data.notify || !data.check) return null
+
+    const count = data.check.available.length
+    return [() => showInfoToast(pluginUpdateNotice(count), 8000)]
   },
 })
 
 /**
- * Component that shows toast notifications for plugin upgrades that occurred during startup.
+ * Says once, after startup, that plugin updates are waiting. Startup only
+ * checks for updates; it installs nothing. The user installs them from
+ * Settings > Plugins > Upgrades.
  *
  * This component:
- * 1. Reads GET /api/v1/system/plugins?action=upgrades once, shortly after mount
- * 2. If there are un-notified upgrades, shows sequential toast notifications
- * 3. Marks upgrades as notified to prevent re-notification on page refresh
+ * 1. Reads GET /api/v1/system/plugins?action=upgrades shortly after mount, and
+ *    again while the background check is still running
+ * 2. If there are installable updates not yet announced, shows one toast
+ * 3. Marks the notice as shown so a refresh does not repeat it
  */
 export function PluginUpgradeNotifier() {
   useEffect(() => {
-    void notifyPluginUpgrades()
+    void notifyPluginUpdates()
   }, [])
 
   // Component doesn't render anything

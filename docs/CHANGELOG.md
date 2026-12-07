@@ -4,6 +4,15 @@
 
 ### 4.17-dev
 
+#### Plugins: safe install and upgrade; startup only checks for updates (#477)
+
+- **A failed or refused plugin install or upgrade no longer removes the working copy** (#477). The installer used to delete the plugin folder before downloading and again on every failure, including "requires a newer Quilltap", so a failed upgrade, including the one startup ran by itself, left the plugin uninstalled. Install and upgrade are now one function, `installPlugin(packageName, { version? })`: it extracts into `<npm>/.staging/`, checks the package there (name, manifest, Quilltap compatibility, main file), swaps it in by rename with the old copy held in `<npm>/.previous/`, and reloads the plugin system. If the new version fails to load, the old copy is restored and the error reads "Kept version X: …". A swap left half-done by a crash is restored, and leftover staging folders are deleted, at the start of every plugin load (startup and forced rescans; not in the job child). Installs run one at a time.
+- **Install takes a version.** `POST /api/v1/plugins?action=install` passes `version` through (it was accepted and ignored); without it the registry's `latest` is installed. The Upgrades view installs the version it showed.
+- **Startup no longer upgrades plugins.** The `plugin-updates` phase now schedules a read-only update check that runs after plugins load, in the background, and only when npm-installed plugins exist. `GET /api/v1/system/plugins?action=upgrades` returns `{ ready, pending, notify, check: { checkedAt, available, needsNewerQuilltap } }`, and the client shows one notice that updates are waiting, pointing to Settings > Plugins > Upgrades.
+- **The Upgrades view marks versions that need a newer Quilltap.** The update check reads each offered version's `manifest.json` from its tarball and applies the current compatibility check; a failing version shows "Needs a newer Quilltap" with the range it asks for, and its Upgrade button is disabled.
+- **`PLUGIN_AUTO_UPDATE` is removed**, with no replacement. Nothing installs by itself any more.
+- A plugin module that fails to load is now recorded in the plugin initialization result's `errors`, not only logged; the installer's rollback reads it.
+
 #### Docs: the 4.16.0 changelog moved to `docs/changes/`
 
 - The `### 4.16.0` section is now `docs/changes/CHANGELOG_V4.16.md`, unchanged. `docs/CHANGELOG.md` holds 4.17-dev only.

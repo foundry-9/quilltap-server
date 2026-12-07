@@ -36,14 +36,24 @@ function urlOf(input: RequestInfo | URL): string {
   return typeof input === 'string' ? input : input instanceof URL ? input.toString() : (input as Request).url
 }
 
-function stubPluginRoutes() {
+const UPGRADE = {
+  packageName: 'qtap-plugin-demo',
+  currentVersion: '1.0.0',
+  latestVersion: '1.1.0',
+  isNonBreaking: true,
+  pluginTitle: 'Demo Plugin',
+  npmUrl: 'https://www.npmjs.com/package/qtap-plugin-demo',
+}
+
+function stubPluginRoutes(upgrades: unknown[] = []) {
   let enabled = true
   return jest
     .spyOn(global as unknown as { fetch: typeof fetch }, 'fetch')
     .mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const url = urlOf(input)
       if (url === '/api/v1/system/deployment') return json({ isHosted: false })
-      if (url === '/api/v1/plugins?action=check-upgrades') return json({ upgrades: [], lastChecked: '2026-11-27T00:00:00Z' })
+      if (url === '/api/v1/plugins?action=check-upgrades') return json({ upgrades, lastChecked: '2026-11-27T00:00:00Z' })
+      if (url === '/api/v1/plugins?action=install' && init?.method === 'POST') return json({ message: 'Plugin installed successfully' })
       if (url === '/api/v1/plugins') {
         return json({ plugins: [{ ...PLUGIN, enabled }], stats: { total: 1, enabled: enabled ? 1 : 0, disabled: enabled ? 0 : 1, errors: 0, initialized: true } })
       }
@@ -77,5 +87,30 @@ describe('PluginsTab', () => {
     await waitFor(() => expect(screen.getByRole('switch', { name: `Enable ${PLUGIN.name}` })).toHaveAttribute('aria-checked', 'false'))
     expect(callsTo(spy, '/api/v1/plugins')).toBeGreaterThan(listReads)
     expect(callsTo(spy, '/api/v1/plugins?action=check-upgrades')).toBe(1)
+  })
+
+  it('upgrades to the version the check offered', async () => {
+    const spy = stubPluginRoutes([UPGRADE])
+    renderWithQuery(<PluginsTab />)
+
+    fireEvent.click(await screen.findByRole('button', { name: /Upgrades \(1\)/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Upgrade' }))
+
+    await waitFor(() => expect(callsTo(spy, '/api/v1/plugins?action=install')).toBe(1))
+    const installCall = spy.mock.calls.find((call) => urlOf(call[0]) === '/api/v1/plugins?action=install')
+    expect(JSON.parse(String((installCall?.[1] as RequestInit).body))).toEqual({
+      packageName: 'qtap-plugin-demo',
+      version: '1.1.0',
+    })
+  })
+
+  it('shows a version that needs a newer Quilltap without offering it', async () => {
+    stubPluginRoutes([{ ...UPGRADE, needsQuilltapVersion: '>=99.0.0' }])
+    renderWithQuery(<PluginsTab />)
+
+    fireEvent.click(await screen.findByRole('button', { name: /Upgrades \(1\)/ }))
+
+    expect(await screen.findByText(/Needs a newer Quilltap \(>=99\.0\.0\)/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Upgrade' })).toBeDisabled()
   })
 })

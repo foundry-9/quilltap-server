@@ -242,13 +242,13 @@ export default function PluginsTab() {
         body: JSON.stringify({ query, type: 'all' }),
       }),
   })
-  // Install, upgrade and uninstall all answer `{ message? }`.
+  // Install, upgrade and uninstall all answer `{ message? }`. An upgrade names the version it offered.
   const packageMutation = useMutation({
-    mutationFn: ({ action, packageName }: { action: 'install' | 'uninstall'; packageName: string }) =>
+    mutationFn: ({ action, packageName, version }: { action: 'install' | 'uninstall'; packageName: string; version?: string }) =>
       apiFetch<{ message?: string }>(`/api/v1/plugins?action=${action}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ packageName }),
+        body: JSON.stringify({ packageName, version }),
       }),
   })
 
@@ -330,7 +330,7 @@ export default function PluginsTab() {
   const upgradePlugin = async (upgrade: PluginUpgrade) => {
     setUpgradeInProgress(upgrade.packageName)
     try {
-      await packageMutation.mutateAsync({ action: 'install', packageName: upgrade.packageName })
+      await packageMutation.mutateAsync({ action: 'install', packageName: upgrade.packageName, version: upgrade.latestVersion })
 
       showSuccessToast(`${upgrade.pluginTitle} upgraded to v${upgrade.latestVersion}`)
 
@@ -628,6 +628,8 @@ export default function PluginsTab() {
             <div className="qt-card-grid-auto">
               {availableUpgrades.map((upgrade) => {
                 const isUpgrading = upgradeInProgress === upgrade.packageName
+                // A version this Quilltap cannot run is shown, not offered.
+                const needsNewerQuilltap = !!upgrade.needsQuilltapVersion
 
                 // Build badges array
                 const badges: SettingsCardBadge[] = [
@@ -645,7 +647,7 @@ export default function PluginsTab() {
                     headerExtra={
                       <button
                         onClick={() => handleUpgradeClick(upgrade)}
-                        disabled={isUpgrading || upgradeInProgress !== null}
+                        disabled={needsNewerQuilltap || isUpgrading || upgradeInProgress !== null}
                         className={`qt-button-sm ${upgrade.isNonBreaking ? 'qt-button-primary' : 'qt-button-warning'}`}
                       >
                         {isUpgrading ? 'Upgrading...' : 'Upgrade'}
@@ -660,6 +662,12 @@ export default function PluginsTab() {
                         v{upgrade.latestVersion}
                       </span>
                     </div>
+
+                    {needsNewerQuilltap && (
+                      <p className="qt-text-small qt-text-warning mt-2">
+                        Needs a newer Quilltap ({upgrade.needsQuilltapVersion}); it waits in the vestibule until then.
+                      </p>
+                    )}
 
                     {/* Description */}
                     {upgrade.pluginDescription && (

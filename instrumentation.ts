@@ -557,51 +557,51 @@ export async function register() {
       }
 
       // ================================================================
-      // PHASE 1.5: Auto-upgrade npm-installed plugins
+      // PHASE 1.5: Check npm-installed plugins for updates
       // ================================================================
+      // Startup only checks and says so; it installs nothing (the user
+      // upgrades from Settings > Plugins > Upgrades). The check waits for the
+      // plugin load below, runs in the background without holding startup,
+      // and only when an npm-installed plugin exists.
       startupState.setPhase('plugin-updates');
       startupProgress.setCurrent('subsystem:plugin-updates:start', { prettyLabel: 'Polishing the plugin brass' });
+      startupState.markPluginUpdateCheckStarted();
 
-      try {
-        const { checkForUpdates } = await import('./lib/plugins/version-checker');
-        const { upgradePlugins } = await import('./lib/plugins/upgrader');
+      void (async () => {
+        try {
+          // Waits for the plugin load (the same one PHASE 2 runs: initializePlugins
+          // is idempotent, so this never loads twice).
+          const { initializePlugins: awaitPluginLoad } = await import('./lib/startup/plugin-initialization');
+          await awaitPluginLoad();
 
-        const updates = await checkForUpdates();
-        const nonBreakingUpdates = updates.filter(u => u.isNonBreaking);
+          const { getInstalledPlugins } = await import('./lib/plugins/installer');
+          const npmPlugins = await getInstalledPlugins('site');
+          if (npmPlugins.length === 0) {
+            logger.debug('No npm-installed plugins; skipping the update check', {
+              context: 'instrumentation.register',
+            });
+            startupState.clearPluginUpdateCheckPending();
+            return;
+          }
 
-        if (nonBreakingUpdates.length > 0) {
-          logger.info('Non-breaking plugin updates available, upgrading', {
+          const { checkForUpdates, summarizeUpdateCheck } = await import('./lib/plugins/version-checker');
+          const check = summarizeUpdateCheck(await checkForUpdates());
+          startupState.setPluginUpdateCheck(check);
+
+          logger.info('Plugin update check complete', {
             context: 'instrumentation.register',
-            count: nonBreakingUpdates.length,
-            plugins: nonBreakingUpdates.map(u => `${u.packageName}@${u.currentVersion} -> ${u.latestVersion}`),
+            checked: npmPlugins.length,
+            available: check.available.map(u => `${u.packageName}@${u.currentVersion} -> ${u.latestVersion}`),
+            needsNewerQuilltap: check.needsNewerQuilltap.map(u => `${u.packageName}@${u.latestVersion} (${u.needsQuilltapVersion})`),
           });
-
-          const results = await upgradePlugins(nonBreakingUpdates);
-          startupState.setPluginUpgrades(results);
-
-          logger.info('Plugin auto-upgrade complete', {
+        } catch (pluginUpdateError) {
+          startupState.clearPluginUpdateCheckPending();
+          logger.warn('Plugin update check failed; nothing was changed', {
             context: 'instrumentation.register',
-            upgraded: results.upgraded.length,
-            failed: results.failed.length,
-          });
-        } else if (updates.length > 0) {
-          // Only breaking updates available
-          logger.info('Only breaking plugin updates available, skipping auto-upgrade', {
-            context: 'instrumentation.register',
-            breakingUpdates: updates.filter(u => !u.isNonBreaking).map(u => `${u.packageName}@${u.currentVersion} -> ${u.latestVersion}`),
-          });
-        } else {
-          logger.info('No plugin updates available', {
-            context: 'instrumentation.register',
+            error: pluginUpdateError instanceof Error ? pluginUpdateError.message : String(pluginUpdateError),
           });
         }
-      } catch (pluginUpdateError) {
-        // Plugin updates failing should not block startup
-        logger.warn('Error during plugin auto-upgrade, continuing startup', {
-          context: 'instrumentation.register',
-          error: pluginUpdateError instanceof Error ? pluginUpdateError.message : String(pluginUpdateError),
-        });
-      }
+      })();
 
       // ================================================================
       // PHASE 2: Initialize Plugins (MongoDB support removed)
