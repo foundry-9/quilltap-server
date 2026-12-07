@@ -1,6 +1,6 @@
 # Refactor 4.17 — Workspace navigation: titles, address bar, search, narrow screens, shortcuts
 
-**Status:** In progress (Phase 1 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Gives a workspace tab and the browser one title door, makes the address bar follow the active tab without routing, ranks search by type with keyboard use, adds a narrow layout for the Salon, Home and the chat list, and puts every shortcut behind one chord door with a registry. Fixes #470, #471, #472, #473, #517, #518 and #519.
+**Status:** In progress (Phases 1 and 3 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Gives a workspace tab and the browser one title door, makes the address bar follow the active tab without routing, ranks search by type with keyboard use, adds a narrow layout for the Salon, Home and the chat list, and puts every shortcut behind one chord door with a registry. Fixes #470, #471, #472, #473, #517, #518 and #519.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -341,3 +341,16 @@ Departures and findings:
 - A reducer test that expected an explicit `title` to rename a re-opened settings tab now expects the title derived from the link (§5.1). Tabs carry `aria-keyshortcuts="Delete Backspace"`.
 - Not checked by hand: the Mac chords themselves (Cmd+Option+W, +digits, +\\, the delete key), left for Phase 4's manual matrix.
 - Found, not fixed: a chat's tab and browser title show its title even when quick hide hides its character, as `useDocumentTitle` did; whether quick hide should cover titles is a question for later.
+
+### Phase 3 (S12.P3), 2026-12-07
+
+Landed as §6 Phase 3 describes, with the owner's confirmed choices (fixed group order, 5 per group, 20 per page for one type, `perType` capped at 50, `limit` and the flat `results` gone). `rankMatch` gives four ranks (exact name or title, name or title contains, body contains, body by token); each type sorts by rank then newest. The response is `{ query, groups, totalCount, countsByType }`; `offset` with more than one type, or with none named, is a 400. Both search inputs are comboboxes over a grouped `listbox`: Up and Down wrap, Home and End jump, Enter opens the active row, or with none active the first shown row, and searches only when the term's results are not shown. The only callers of the API were the bar and the dialog. #472's probe (a chat-title hit buried under 56 memory hits) and #517's (ArrowDown then Enter opened nothing) failed on `HEAD`. Live on V4test: "coffee" returned chats first with the matching chat title on top; ArrowDown highlighted it (`aria-activedescendant`) and Enter opened it, its tab and browser title taking the chat's name.
+
+Departures and findings:
+
+- **A document path ranks 1, not 2** (during the run, 2026-12-07). §5.3 calls a document path body text, but also keeps `document-text-search.ts`'s own 0/1/2 ranks, where a path hit is 1; the second rule was followed and `help/search.md` says so.
+- Matches inside the open chat are rows too, listed first, so Enter with nothing highlighted reveals the newest in-chat match; they are no longer Tab stops.
+- The active row is marked with `.qt-hover-accent[data-keyboard-active="true"]`, not `aria-selected`, which `qt-hover-accent` already styles for the selected model in two pickers.
+- Chip counts show only on chips that are on, since the route counts only the types asked for; the help says so. `search-dialog.tsx` passes `dirty={false}` and leaves the modal-draft baseline.
+- `typecheck:tests` fell to 1,376 errors in 258 files: the rewritten route test drops 16 errors.
+- `resolveActiveSalon` in `use-open-document-from-search.ts` read the focused pane by hand, against Phase 1's rule; it now calls `focusedActiveTab` (the title fence does not catch reads).

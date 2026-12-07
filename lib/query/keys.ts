@@ -664,14 +664,15 @@ export const queryKeys = {
     messages: (chatId: string) => ['calliope', 'messages', chatId] as const,
   },
   /**
-   * The global search dialog (`GET /api/v1/ui/search`), paged as an infinite
-   * query. The term and the type filter are the key, so a slow answer for an
-   * earlier term or filter is never the one on screen.
+   * The global search dialog (`GET /api/v1/ui/search`), an infinite query:
+   * one page of groups for several types, or one type paged. The term and the
+   * type filter are the key, so a slow answer for an earlier term or filter is
+   * never the one on screen.
    */
   uiSearch: {
     all: ['ui-search'] as const,
     results: (query: string, types: readonly string[]) => ['ui-search', query, [...types].sort()] as const,
-    /** The toolbar's inline dropdown: one page of every type (`limit=20`). */
+    /** The toolbar's inline dropdown: every type's best few (`perType=5`). */
     inline: (query: string) => ['ui-search', 'inline', query] as const,
   },
   home: {

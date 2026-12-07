@@ -6,15 +6,24 @@ url: *
 
 > **[Open this page in Quilltap](/)**
 
-The search bar at the top of Quilltap finds chats, characters, messages, documents, tags and memories from one place. When a Salon chat (Quilltap's chat screen) is open, it also searches inside that chat first and highlights your words in the transcript. Use it to find something you remember saying, jump to a character, or open a document without browsing.
+The search bar at the top of Quilltap finds chats, characters, documents, tags, messages and memories from one place. When a Salon chat (Quilltap's chat screen) is open, it also searches inside that chat first and highlights your words in the transcript. Use it to find something you remember saying, jump to a character, or open a document without browsing.
 
 ## Start a search
 
 - Click the search bar and type, or press **Cmd+K** (Mac) or **Ctrl+K** (Windows and Linux) from anywhere in Quilltap.
-- Type at least 2 characters. Results appear after a short pause. Press **Enter** to search immediately.
+- Type at least 2 characters. Results appear after a short pause.
 - On a narrow screen (a phone, for example), the bar becomes a search icon. Tap it to open a full-screen search.
 - Press **Escape** once to close the results, and again to clear the search. The **×** at the end of the bar clears it too.
-- Use the arrow keys to move through results, and **Enter** to open one.
+
+## Use the keyboard
+
+The search bar and the search dialog work the same way from the keyboard:
+
+- **Down arrow** and **Up arrow** move the highlight through the results. Moving past the last result goes back to the first, and the reverse.
+- **Home** and **End** jump to the first and last result while the results are showing.
+- **Enter** opens the highlighted result, as a click would.
+- **Enter** with nothing highlighted opens the first result, if the results for what you typed are already showing. If they are not showing yet, Enter searches right away instead of waiting for the pause.
+- The highlight moves over every row you could click: matches in the open chat, results, and each category's **Show all** line.
 
 ## What each category searches
 
@@ -22,18 +31,33 @@ The search bar at the top of Quilltap finds chats, characters, messages, documen
 |---|---|
 | **Chats** | Chat titles. |
 | **Characters** | Character names and descriptions. |
-| **Messages** | The words of messages you and your characters wrote, in any chat. |
 | **Documents** | Document names, folders and the text inside them, across your document stores. |
 | **Tags** | Tag names. |
+| **Messages** | The words of messages you and your characters wrote, in any chat. |
 | **Memories** | The summaries of memories in every character's Commonplace Book (long-term memory). |
 
 Search is not case-sensitive: "alice" finds "Alice". It matches words and phrases you type, not meanings. It finds "manifesto" but not "declaration of principles". Searching by meaning is something your characters do with their own tools; see [The Scriptorium](scriptorium.md).
 
 ## Read the results
 
-The dropdown shows up to 20 results, grouped by category, with a count for each category. Results are ordered by how closely they match: a result whose whole text is exactly what you typed comes first, then results that contain your text as typed, then looser matches. Within each group the most recently updated comes first. Click a category's count to see everything in that category.
+Results are grouped by category, always in the same order: **Chats**, **Characters**, **Documents**, **Tags**, **Messages**, **Memories**. Things you open by name come first, so a chat whose title matches is never pushed out of sight by dozens of memories that mention the same word. A category with no matches is left out. Each category's heading shows how many matches it has.
 
-Choose **See all results →** to open the full search dialog. It has a chip for each category; click a chip to turn that category off or on, so you search only where you want. The dialog loads more results as you scroll.
+The dropdown shows up to 5 results in each category. When a category has more, its last line reads **Show all** with the count, for example **Show all 56 memories →**. Choose it to open the search dialog with only that category.
+
+Within a category, the best matches come first:
+
+1. A name or title that is exactly what you typed.
+2. A name or title that contains what you typed. For a document, this includes its folder.
+3. Other text (a description, a message, a memory, the text inside a document) that contains what you typed.
+4. A message that matched your words without containing them exactly as typed (for example, `cafe` finding "café").
+
+Results that match equally well are listed newest first.
+
+## Use the full search dialog
+
+Choose **See all results →** at the bottom of the dropdown to open the full search dialog. It shows up to 5 results in each category, with the same **Show all** lines.
+
+The dialog has a chip for each category. A chip that is on shows how many matches its category has. Click a chip to turn that category off or on, so you search only where you want. When only one category is on, the dialog lists all of its results, 20 at a time, and loads more as you scroll. Choosing a **Show all** line turns on only that category and turns off **This conversation**.
 
 Click a result to open it:
 
@@ -112,6 +136,9 @@ Documents in the vault of an archived character are not searched.
 
 **The shortcut does nothing on my Mac.**
 On macOS the shortcut is **Cmd+K**, not **Ctrl+K**.
+
+**I searched for a word and the chat I wanted is not in the list.**
+Look under **Chats**, the first category. Only chat titles are searched there. If the word is in the chat's messages but not its title, look under **Messages**, and choose **Show all** if the message is not among the first 5.
 
 **Clicking a message result did not highlight the right place.**
 The highlight is on the top of the message. For a long message, scroll down to the passage.

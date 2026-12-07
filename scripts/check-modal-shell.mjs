@@ -125,7 +125,6 @@ export const MODAL_DRAFT_BASELINE = new Set([
   'components/scenario-builder/ScenarioBuilderDialog.tsx',
   'components/scenario/ScenarioBrowserDialog.tsx',
   'components/scenarios/ScenarioEditorModal.tsx',
-  'components/search/search-dialog.tsx',
   'components/settings/api-keys/ApiKeyModal.tsx',
   'components/settings/api-keys/ExportKeysDialog.tsx',
   'components/settings/api-keys/ImportKeysDialog.tsx',

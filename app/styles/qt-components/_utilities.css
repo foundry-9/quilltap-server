@@ -726,7 +726,8 @@
 
   /**
    * Hoverable accent surface — for list rows, menu items, and option cards
-   * that should highlight on hover. On hover it paints the accent background
+   * that should highlight on hover, or while a keyboard list marks them active
+   * (`data-keyboard-active="true"`, the search results). On hover it paints the accent background
    * AND forces the accent foreground onto the row and every descendant, so the
    * whole row stays legible even on themes where --color-accent is a bold
    * colour (e.g. Madman's Box amber). Without the descendant flip, children
@@ -740,11 +741,13 @@
   .qt-hover-accent {
     transition: background-color 0.15s ease, color 0.15s ease;
   }
-  .qt-hover-accent:hover {
+  .qt-hover-accent:hover,
+  .qt-hover-accent[data-keyboard-active="true"] {
     background-color: var(--color-accent);
     color: var(--color-accent-foreground);
   }
-  .qt-hover-accent:hover :where(*) {
+  .qt-hover-accent:hover :where(*),
+  .qt-hover-accent[data-keyboard-active="true"] :where(*) {
     color: var(--color-accent-foreground);
   }
 

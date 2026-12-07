@@ -24,6 +24,7 @@
  * @module lib/hooks/use-open-document-from-search
  */
 
+import { focusedActiveTab } from '@/lib/workspace/workspace-reducer'
 import { useCallback, useMemo, type MouseEvent } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { useWorkspaceOptional } from '@/components/providers/workspace-provider'
@@ -53,8 +54,7 @@ export function resolveActiveSalon(
   pathname: string | null,
 ): ActiveSalon | null {
   if (state) {
-    const activeTabId = state.panes[state.focusedPane]?.activeTabId ?? null
-    const tab = activeTabId ? state.tabs[activeTabId] : undefined
+    const tab = focusedActiveTab(state)
     if (tab && tab.kind === 'salon') {
       const chatId = (tab.payload as { chatId?: unknown } | undefined)?.chatId
       if (typeof chatId === 'string' && chatId.length > 0) {

@@ -2,8 +2,9 @@
 
 import Link from 'next/link'
 import { useOpenDocumentFromSearch } from '@/lib/hooks/use-open-document-from-search'
+import { searchOptionId } from './use-result-navigation'
 import type {
-  SearchResult,
+  SearchGroup,
   SearchType,
   CharacterSearchResult,
   ChatSearchResult,
@@ -15,20 +16,37 @@ import type {
 import { TYPE_ICONS, TYPE_LABELS, TYPE_LABELS_PLURAL } from './types'
 
 interface SearchResultsProps {
-  results: SearchResult[]
+  /** One group per type, in the order the route returned them. */
+  groups: SearchGroup[]
   query: string
   isLoading?: boolean
   onResultClick?: () => void
-  /** Total counts per type (from API, before pagination) */
-  countsByType?: Partial<Record<SearchType, number>>
-  /** Callback when clicking on a type's count to filter by that type */
-  onTypeCountClick?: (type: SearchType) => void
+  /** The listbox these rows belong to; option ids are built from it. */
+  listboxId: string
+  /** The option the keyboard has made active, or null. */
+  activeOptionId?: string | null
+  /**
+   * Called by a group's "Show all N" row. Without it, no such row is drawn
+   * (the dialog's one-type view pages instead).
+   */
+  onShowAll?: (type: SearchType) => void
+}
+
+/** What a result row spreads onto its root element to be a listbox option. */
+interface OptionProps {
+  id: string
+  role: 'option'
+  'aria-selected': boolean
+  /** Paints the row as `qt-hover-accent` does on hover. */
+  'data-keyboard-active': boolean | undefined
+  tabIndex: -1
 }
 
 // Individual result card components
-function CharacterResultCard({ result, query, onResultClick }: { result: CharacterSearchResult; query: string; onResultClick?: () => void }) {
+function CharacterResultCard({ result, query, onResultClick, option }: { result: CharacterSearchResult; query: string; onResultClick?: () => void; option: OptionProps }) {
   return (
     <Link
+      {...option}
       href={result.url}
       onClick={() => {
         onResultClick?.()
@@ -79,11 +97,12 @@ function CharacterResultCard({ result, query, onResultClick }: { result: Charact
   )
 }
 
-function ChatResultCard({ result, query, onResultClick }: { result: ChatSearchResult; query: string; onResultClick?: () => void }) {
+function ChatResultCard({ result, query, onResultClick, option }: { result: ChatSearchResult; query: string; onResultClick?: () => void; option: OptionProps }) {
   const isRelatedResult = result.matchedViaCharacter
 
   return (
     <Link
+      {...option}
       href={result.url}
       onClick={() => {
         onResultClick?.()
@@ -141,13 +160,12 @@ function ChatResultCard({ result, query, onResultClick }: { result: ChatSearchRe
   )
 }
 
-function TagResultCard({ result, query, onResultClick }: { result: TagSearchResult; query: string; onResultClick?: () => void }) {
+function TagResultCard({ result, query, onResultClick, option }: { result: TagSearchResult; query: string; onResultClick?: () => void; option: OptionProps }) {
   return (
     <Link
+      {...option}
       href={result.url}
-      onClick={(e) => {
-        // For tags, we want to show items with this tag
-        // This will be handled by the SearchDialog to show expanded results
+      onClick={() => {
         onResultClick?.()
       }}
       className="block p-3 qt-hover-accent rounded-lg transition-colors"
@@ -179,9 +197,10 @@ function TagResultCard({ result, query, onResultClick }: { result: TagSearchResu
   )
 }
 
-function MemoryResultCard({ result, query, onResultClick }: { result: MemorySearchResult; query: string; onResultClick?: () => void }) {
+function MemoryResultCard({ result, query, onResultClick, option }: { result: MemorySearchResult; query: string; onResultClick?: () => void; option: OptionProps }) {
   return (
     <Link
+      {...option}
       href={result.url}
       onClick={() => {
         onResultClick?.()
@@ -242,9 +261,10 @@ function MemoryResultCard({ result, query, onResultClick }: { result: MemorySear
   )
 }
 
-function MessageResultCard({ result, query, onResultClick }: { result: MessageSearchResult; query: string; onResultClick?: () => void }) {
+function MessageResultCard({ result, query, onResultClick, option }: { result: MessageSearchResult; query: string; onResultClick?: () => void; option: OptionProps }) {
   return (
     <Link
+      {...option}
       href={result.url}
       onClick={() => {
         onResultClick?.()
@@ -292,11 +312,12 @@ function MessageResultCard({ result, query, onResultClick }: { result: MessageSe
  * intercepted by {@link useOpenDocumentFromSearch}, which upgrades to an
  * in-chat open when a Salon is focused.
  */
-function DocumentResultCard({ result, query, onResultClick }: { result: DocumentSearchResultItem; query: string; onResultClick?: () => void }) {
+function DocumentResultCard({ result, query, onResultClick, option }: { result: DocumentSearchResultItem; query: string; onResultClick?: () => void; option: OptionProps }) {
   const openDocument = useOpenDocumentFromSearch()
 
   return (
     <a
+      {...option}
       href={result.url}
       onClick={(e) => {
         openDocument(result, e)
@@ -356,7 +377,7 @@ export function HighlightedText({ text, query }: { text: string; query: string }
   )
 }
 
-export function SearchResults({ results, query, isLoading, onResultClick, countsByType, onTypeCountClick }: SearchResultsProps) {
+export function SearchResults({ groups, query, isLoading, onResultClick, listboxId, activeOptionId, onShowAll }: SearchResultsProps) {
   if (isLoading) {
     return (
       <div className="p-6 text-center">
@@ -366,7 +387,7 @@ export function SearchResults({ results, query, isLoading, onResultClick, counts
     )
   }
 
-  if (results.length === 0) {
+  if (groups.length === 0) {
     return (
       <div className="p-6 text-center">
         <p className="qt-text-small">
@@ -379,62 +400,61 @@ export function SearchResults({ results, query, isLoading, onResultClick, counts
     )
   }
 
-  // Group results by type for better organization
-  const groupedResults = results.reduce((acc, result) => {
-    if (!acc[result.type]) {
-      acc[result.type] = []
-    }
-    acc[result.type].push(result)
-    return acc
-  }, {} as Record<SearchType, SearchResult[]>)
+  const optionFor = (id: string): OptionProps => ({
+    id,
+    role: 'option',
+    'aria-selected': id === activeOptionId,
+    'data-keyboard-active': id === activeOptionId || undefined,
+    tabIndex: -1,
+  })
 
   return (
     <div className="divide-y qt-divide-default">
-      {Object.entries(groupedResults).map(([type, typeResults]) => {
-        const searchType = type as SearchType
-        // Use total count from API if available, otherwise fall back to displayed count
-        const totalForType = countsByType?.[searchType] ?? typeResults.length
-        const displayedCount = typeResults.length
-        const hasMore = totalForType > displayedCount
+      {groups.map((group) => {
+        const { type, total, results } = group
+        const headingId = searchOptionId(listboxId, 'heading', type)
+        const pluralLower = TYPE_LABELS_PLURAL[type].toLowerCase()
+        const showAllId = searchOptionId(listboxId, 'show-all', type)
 
         return (
-        <div key={type} className="py-2">
-          <div className="px-3 py-1 qt-text-xs font-semibold uppercase tracking-wider flex items-center gap-1">
-            <span>{TYPE_ICONS[searchType]} {TYPE_LABELS_PLURAL[searchType]}</span>
-            {onTypeCountClick && hasMore ? (
-              <button
-                onClick={() => onTypeCountClick(searchType)}
-                className="qt-text-brand hover:underline cursor-pointer"
-                aria-label={`Show all ${totalForType} ${TYPE_LABELS_PLURAL[searchType].toLowerCase()}`}
-                title={`Show all ${totalForType} ${TYPE_LABELS_PLURAL[searchType].toLowerCase()}`}
-              >
-                ({displayedCount}/{totalForType})
-              </button>
-            ) : (
-              <span>({totalForType})</span>
-            )}
+        <div key={type} className="py-2" role="group" aria-labelledby={headingId}>
+          <div id={headingId} className="px-3 py-1 qt-text-xs font-semibold uppercase tracking-wider flex items-center gap-1">
+            <span>{TYPE_ICONS[type]} {TYPE_LABELS_PLURAL[type]}</span>
+            <span>({total})</span>
           </div>
           <div className="space-y-1">
-            {typeResults.map((result) => {
+            {results.map((result) => {
               // Use composite key to ensure uniqueness across types
               const key = `${result.type}-${result.id}`
+              const option = optionFor(searchOptionId(listboxId, result.type, result.id))
               switch (result.type) {
                 case 'characters':
-                  return <CharacterResultCard key={key} result={result as CharacterSearchResult} query={query} onResultClick={onResultClick} />
+                  return <CharacterResultCard key={key} result={result as CharacterSearchResult} query={query} onResultClick={onResultClick} option={option} />
                 case 'chats':
-                  return <ChatResultCard key={key} result={result as ChatSearchResult} query={query} onResultClick={onResultClick} />
+                  return <ChatResultCard key={key} result={result as ChatSearchResult} query={query} onResultClick={onResultClick} option={option} />
                 case 'tags':
-                  return <TagResultCard key={key} result={result as TagSearchResult} query={query} onResultClick={onResultClick} />
+                  return <TagResultCard key={key} result={result as TagSearchResult} query={query} onResultClick={onResultClick} option={option} />
                 case 'memories':
-                  return <MemoryResultCard key={key} result={result as MemorySearchResult} query={query} onResultClick={onResultClick} />
+                  return <MemoryResultCard key={key} result={result as MemorySearchResult} query={query} onResultClick={onResultClick} option={option} />
                 case 'messages':
-                  return <MessageResultCard key={key} result={result as MessageSearchResult} query={query} onResultClick={onResultClick} />
+                  return <MessageResultCard key={key} result={result as MessageSearchResult} query={query} onResultClick={onResultClick} option={option} />
                 case 'documents':
-                  return <DocumentResultCard key={key} result={result as DocumentSearchResultItem} query={query} onResultClick={onResultClick} />
+                  return <DocumentResultCard key={key} result={result as DocumentSearchResultItem} query={query} onResultClick={onResultClick} option={option} />
                 default:
                   return null
               }
             })}
+            {onShowAll && total > results.length && (
+              // A div, not a <button>: two bundled themes set every <button>
+              // in tracked capitals. Reached by the arrow keys as an option.
+              <div
+                {...optionFor(showAllId)}
+                onClick={() => onShowAll(type)}
+                className="block px-3 py-2 qt-text-small qt-text-brand qt-hover-accent rounded-lg transition-colors cursor-pointer"
+              >
+                Show all {total} {pluralLower} →
+              </div>
+            )}
           </div>
         </div>
         )

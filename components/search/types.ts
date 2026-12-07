@@ -4,20 +4,31 @@ export type SearchType = 'chats' | 'characters' | 'tags' | 'memories' | 'message
 
 /**
  * Every search type, in the order the filter chips and result groups show
- * them. The single source of truth: the search dialog's chips and the route's
- * accepted `types` values both read this, so a new type can't be half-added.
+ * them. The single source of truth: the search dialog's chips, the route's
+ * accepted `types` values and the order of the response's `groups` all read
+ * this, so a new type can't be half-added. Things opened by name come first;
+ * the types matched on body text come last.
  */
 export const ALL_SEARCH_TYPES: SearchType[] = [
   'chats',
   'characters',
-  'messages',
   'documents',
   'tags',
+  'messages',
   'memories',
 ]
 
-// Match priority: 0=exact phrase, 1=all terms AND, 2=single term match
-export type MatchPriority = 0 | 1 | 2
+/**
+ * How closely a result matched, best first; results inside one type are
+ * sorted by it, then by `updatedAt`, newest first.
+ *
+ * 0 — a name or title that is exactly the query;
+ * 1 — a name or title that contains the query;
+ * 2 — a body (description, message, memory, document text) that contains the query;
+ *     a document's path ranks 1 with its name (`searchDocumentText`);
+ * 3 — a body matched by token only (a message search hit without the literal phrase).
+ */
+export type MatchPriority = 0 | 1 | 2 | 3
 
 export interface BaseSearchResult {
   id: string
@@ -95,15 +106,34 @@ export interface DocumentSearchResultItem extends BaseSearchResult {
 
 export type SearchResult = ChatSearchResult | CharacterSearchResult | TagSearchResult | MemorySearchResult | MessageSearchResult | DocumentSearchResultItem
 
-export interface SearchResponse {
+/** One type's share of a search: its best results and how many there are. */
+export interface SearchGroup {
+  type: SearchType
+  /** Every match of this type, before the per-type bound and the offset. */
+  total: number
+  /** At most `perType` results, best first. */
   results: SearchResult[]
-  totalCount: number
-  query: string
-  types: SearchType[]
+  /** More results of this type follow this page. */
   hasMore: boolean
-  /** Total count of results per type (before pagination) */
-  countsByType?: Partial<Record<SearchType, number>>
 }
+
+/** `GET /api/v1/ui/search`. */
+export interface SearchResponse {
+  query: string
+  /** Types with at least one match, in {@link ALL_SEARCH_TYPES} order. */
+  groups: SearchGroup[]
+  /** Matches across every searched type. */
+  totalCount: number
+  /** Matches per searched type, before the per-type bound. */
+  countsByType: Partial<Record<SearchType, number>>
+}
+
+/** Results per type in the search bar and the dialog's all-types view. */
+export const SEARCH_PER_TYPE_PREVIEW = 5
+/** Results per page when the dialog shows one type. */
+export const SEARCH_PER_TYPE_PAGE = 20
+/** The route's ceiling on `perType`. */
+export const SEARCH_PER_TYPE_MAX = 50
 
 // Type icons for display
 export const TYPE_ICONS: Record<SearchType, string> = {

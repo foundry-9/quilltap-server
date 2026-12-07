@@ -91,9 +91,6 @@
   "__tests__/unit/app/api/v1/tools/route-run-custom.test.ts": {
     "TS2554": 2
   },
-  "__tests__/unit/app/api/v1/ui/search/route.test.ts": {
-    "TS2554": 16
-  },
   "__tests__/unit/app/api/v1/wardrobe/[itemId]/images/route.test.ts": {
     "TS2554": 2
   },

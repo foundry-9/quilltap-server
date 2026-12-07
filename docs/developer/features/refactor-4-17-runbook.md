@@ -105,7 +105,7 @@ Every other filed bug whose fix needs nothing built first, Medium severity befor
 | S1.P2 | The plugin on/off switch applies at once | | B | #476 | 2026-12-07 |
 | S1.P3 | Fixes for plugin authors: the dev folder, lent `zod`, the guides, the wizard's provider badges | | B | #478, #481, #482 | 2026-12-07 |
 | S12.P1 | Tab and browser titles from what is shown; the Mac keys | | B | #470, #471, (#519) | 2026-12-07 |
-| S12.P3 | Search: ranked, grouped, with arrow keys and Enter | | B | #472, #517 | |
+| S12.P3 | Search: ranked, grouped, with arrow keys and Enter | | B | #472, #517 | 2026-12-07 |
 | S3.P3 | A per-version server cache for the CLI, in its own folder | | B | #507 | |
 | S5.P3 | Turn-time tool support and the text-tool retry | | B | #513 | |
 | S9.P1 | A character's Conversations tab pages and searches by query; deleting a chat attachment | | B | #523, #524 | |
@@ -420,6 +420,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-07 — S12.P3 landed.
 - 2026-12-07 — CI: with the type-check and focus fixes in, the coverage run on `main` still failed: the Jest parent ran out of its 8 GB heap merging coverage at the end. Raised to 12 GB (`test:coverage`, with the workflow comment); sharding is the next step if it recurs.
 - 2026-12-07 — S12.P1 landed (#519 part-fixed; closes at S12.P4).
 - 2026-12-07 — S1.P3 landed, with the fix for two CI failures on `main` (an environment-dependent `typecheck:tests` count; a focus race in confirmations under coverage). From here the owner asked the job to push `main` after each commit and watch CI.

@@ -6,28 +6,31 @@
  * Query parameters:
  * - q: search query (required, min 2 chars)
  * - types: comma-separated list of types to search (optional, defaults to all):
- *   chats, characters, tags, memories, messages, documents
- * - limit: max results to return (optional, default 20, max 50)
- * - offset: number of results to skip for pagination (optional, default 0)
+ *   chats, characters, documents, tags, messages, memories
+ * - perType: results per type (optional, default 5, clamped to 1–50)
+ * - offset: results of the one requested type to skip (optional, default 0);
+ *   allowed only when exactly one type is searched, else 400
  *
- * Returns results in the SearchResponse format expected by the frontend:
- * - results: flat array of SearchResult objects
- * - totalCount: total number of matching results
- * - query: the search query
- * - types: array of result types found
- * - hasMore: whether there are more results to load
+ * Returns a SearchResponse (components/search/types.ts): one group per type
+ * with at least one match, in ALL_SEARCH_TYPES order, each holding its best
+ * `perType` results (name and title hits before body hits, then newest
+ * first), its total and whether more follow; plus `totalCount` and
+ * `countsByType` over the whole match set.
  */
 
 import { createContextHandler } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
-import { readPagination } from '@/lib/api/query-params';
 import {
   badRequest,
   serverError,
   successResponse,
 } from '@/lib/api/responses';
-import type { SearchResult, SearchType, MatchPriority } from '@/components/search/types';
-import { ALL_SEARCH_TYPES } from '@/components/search/types';
+import type { SearchGroup, SearchResponse, SearchResult, SearchType, MatchPriority } from '@/components/search/types';
+import {
+  ALL_SEARCH_TYPES,
+  SEARCH_PER_TYPE_MAX,
+  SEARCH_PER_TYPE_PREVIEW,
+} from '@/components/search/types';
 import { searchDocumentText } from '@/lib/mount-index/document-text-search';
 import { tokenizeLikeUnicode61 } from '@/lib/database/repositories/fts-query';
 import { isListedInGlobalSearch } from '@/lib/schemas/chat.types';
@@ -44,17 +47,51 @@ const VALID_TYPES: SearchType[] = ALL_SEARCH_TYPES;
  */
 const DOCUMENT_SEARCH_LIMIT = 100;
 
-// Helper to determine match priority
-function getMatchPriority(value: string, query: string): MatchPriority {
+/**
+ * How closely one field matched the query — the one ranking rule for every
+ * type the route matches itself (documents bring their own 0/1/2 from
+ * `searchDocumentText`, on the same scale).
+ *
+ * A `name` field (a chat title, a character or tag name) ranks 0
+ * when it is the query and 1 when it contains it. A `body` field (a
+ * description, message or memory summary) ranks 2 when
+ * it contains the query and 3 when it matched by token only, as a message
+ * search hit can without the literal phrase. Case is ignored.
+ */
+function rankMatch(field: 'name' | 'body', value: string, query: string): MatchPriority {
   const lowerValue = value.toLowerCase();
   const lowerQuery = query.toLowerCase();
+  const contains = lowerValue.includes(lowerQuery);
 
-  // Exact phrase match
-  if (lowerValue === lowerQuery) return 0;
-  // Contains exact phrase
-  if (lowerValue.includes(lowerQuery)) return 1;
-  // Partial match
-  return 2;
+  if (field === 'name') {
+    if (lowerValue === lowerQuery) return 0;
+    return contains ? 1 : 3;
+  }
+  return contains ? 2 : 3;
+}
+
+/** Best match first, then the most recently updated. */
+function compareResults(a: SearchResult, b: SearchResult): number {
+  if (a.matchPriority !== b.matchPriority) {
+    return a.matchPriority - b.matchPriority;
+  }
+  return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+}
+
+/**
+ * `perType`: an integer clamped to [1, SEARCH_PER_TYPE_MAX]; missing or not a
+ * number means the default.
+ */
+function readPerType(raw: string | null): number {
+  const parsed = parseInt(raw ?? '', 10);
+  if (!Number.isFinite(parsed)) return SEARCH_PER_TYPE_PREVIEW;
+  return Math.min(Math.max(parsed, 1), SEARCH_PER_TYPE_MAX);
+}
+
+/** `offset`: a non-negative integer; anything else is 0. */
+function readOffset(raw: string | null): number {
+  const parsed = parseInt(raw ?? '', 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
 }
 
 /**
@@ -145,7 +182,9 @@ export const GET = createContextHandler(async (req, context) => {
     const { searchParams } = req.nextUrl;
     const query = searchParams.get('q')?.trim();
     const typesParam = searchParams.get('types');
-    const { limit, offset } = readPagination(req, { defaultLimit: 20, maxLimit: 50 });
+    const perType = readPerType(searchParams.get('perType'));
+    const offsetParam = searchParams.get('offset');
+    const offset = readOffset(offsetParam);
 
     // Parse and validate types filter
     let requestedTypes: SearchType[] = VALID_TYPES;
@@ -164,9 +203,23 @@ export const GET = createContextHandler(async (req, context) => {
 
     if (query.length < 2) {
       return badRequest('Search query must be at least 2 characters');
-    }const { repos, user } = context;
+    }
+
+    // Paging is per type: an offset into several groups at once would mean a
+    // different thing in each, so it is refused rather than guessed at.
+    if (offsetParam !== null && requestedTypes.length !== 1) {
+      return badRequest('offset is allowed only when exactly one type is searched');
+    }
+
+    logger.debug('[UI Search v1] Search requested', {
+      query,
+      types: requestedTypes,
+      perType,
+      offset,
+    });
+
+    const { repos, user } = context;
     const allResults: SearchResult[] = [];
-    const typesFound = new Set<SearchType>();
     const lowerQuery = query.toLowerCase();
 
     // Search characters (if requested)
@@ -192,13 +245,12 @@ export const GET = createContextHandler(async (req, context) => {
           matchedValue: matchedValue.substring(0, 200),
           snippet: createSnippet(matchedValue, query),
           url: `/aurora/${char.id}`,
-          matchPriority: getMatchPriority(matchedValue, query),
+          matchPriority: rankMatch(nameMatch ? 'name' : 'body', matchedValue, query),
           createdAt: char.createdAt || new Date().toISOString(),
           updatedAt: char.updatedAt || new Date().toISOString(),
           title: char.title || null,
           isFavorite: char.isFavorite || false,
         });
-        typesFound.add('characters');
       }
     } else {
       // Still need characters for chat lookups
@@ -242,13 +294,12 @@ export const GET = createContextHandler(async (req, context) => {
           matchedValue: chat.title || '',
           snippet: createSnippet(chat.title || '', query),
           url: `/salon/${chat.id}`,
-          matchPriority: getMatchPriority(chat.title || '', query),
+          matchPriority: rankMatch('name', chat.title || '', query),
           createdAt: chat.createdAt || new Date().toISOString(),
           updatedAt: chat.updatedAt || new Date().toISOString(),
           characterNames: getCharacterNamesForChat(chat),
           messageCount: chat.messageCount || 0,
         });
-        typesFound.add('chats');
       }
     }
 
@@ -270,7 +321,7 @@ export const GET = createContextHandler(async (req, context) => {
           matchedValue: msg.content.substring(0, 200),
           snippet: createSnippet(msg.content, query, 120),
           url: `/salon/${msg.chatId}?msg=${msg.messageId}`,
-          matchPriority: getMatchPriority(msg.content, query),
+          matchPriority: rankMatch('body', msg.content, query),
           createdAt: msg.createdAt || new Date().toISOString(),
           updatedAt: msg.createdAt || new Date().toISOString(),
           chatId: msg.chatId,
@@ -279,7 +330,6 @@ export const GET = createContextHandler(async (req, context) => {
           role: msg.role as 'USER' | 'ASSISTANT',
           messageId: msg.messageId,
         });
-        typesFound.add('messages');
       }
     }
 
@@ -296,7 +346,7 @@ export const GET = createContextHandler(async (req, context) => {
             matchedValue: memory.summary,
             snippet: createSnippet(memory.summary, query),
             url: `/aurora/${character.id}?tab=memories`,
-            matchPriority: getMatchPriority(memory.summary, query),
+            matchPriority: rankMatch('body', memory.summary, query),
             createdAt: memory.createdAt || new Date().toISOString(),
             updatedAt: memory.updatedAt || new Date().toISOString(),
             characterId: memory.characterId,
@@ -304,8 +354,7 @@ export const GET = createContextHandler(async (req, context) => {
             importance: memory.importance || 5,
             source: memory.source || 'AUTO',
           });
-          typesFound.add('memories');
-        }
+          }
       }
     }
 
@@ -341,7 +390,6 @@ export const GET = createContextHandler(async (req, context) => {
           storeType: doc.storeType,
           relativePath: doc.relativePath,
         });
-        typesFound.add('documents');
       }
     }
 
@@ -383,53 +431,45 @@ export const GET = createContextHandler(async (req, context) => {
           // There is no page that lists what carries a tag; the tag's own
           // settings card is the one place a tag has.
           url: '/settings?section=tags',
-          matchPriority: getMatchPriority(tag.name, query),
+          matchPriority: rankMatch('name', tag.name, query),
           createdAt: tag.createdAt || new Date().toISOString(),
           updatedAt: tag.updatedAt || new Date().toISOString(),
           usageCount: usageByTag.get(tag.id) ?? 0,
           quickHide: tag.quickHide || false,
         });
-        typesFound.add('tags');
       }
     }
 
-    // Sort results by match priority, then by updated date
-    allResults.sort((a, b) => {
-      if (a.matchPriority !== b.matchPriority) {
-        return a.matchPriority - b.matchPriority;
-      }
-      return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
-    });
-
-    // Calculate counts by type before pagination
+    // One group per type that matched, in the fixed order, each sorted on
+    // its own: a type's best hits are never crowded out by a more numerous one.
+    const groups: SearchGroup[] = [];
     const countsByType: Partial<Record<SearchType, number>> = {};
-    for (const result of allResults) {
-      countsByType[result.type] = (countsByType[result.type] || 0) + 1;
+    for (const type of ALL_SEARCH_TYPES) {
+      const ofType = allResults.filter((r) => r.type === type);
+      if (ofType.length === 0) continue;
+      ofType.sort(compareResults);
+      const results = ofType.slice(offset, offset + perType);
+      countsByType[type] = ofType.length;
+      groups.push({
+        type,
+        total: ofType.length,
+        results,
+        hasMore: offset + results.length < ofType.length,
+      });
     }
-
-    // Apply pagination
     const totalCount = allResults.length;
-    const paginatedResults = allResults.slice(offset, offset + limit);
-    const hasMore = offset + paginatedResults.length < totalCount;
 
     logger.info('[UI Search v1] Search completed', {
       query,
       totalCount,
-      returnedCount: paginatedResults.length,
+      perType,
       offset,
-      hasMore,
-      types: Array.from(typesFound),
+      returnedCount: groups.reduce((n, g) => n + g.results.length, 0),
       countsByType,
     });
 
-    return successResponse({
-      results: paginatedResults,
-      totalCount,
-      query,
-      types: Array.from(typesFound),
-      hasMore,
-      countsByType,
-    });
+    const response: SearchResponse = { query, groups, totalCount, countsByType };
+    return successResponse(response);
   } catch (error) {
     logger.error(
       '[UI Search v1] Error during search',

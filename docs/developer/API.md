@@ -7159,29 +7159,46 @@ returned **unwrapped** (no `{ data }` envelope).
 **Query Parameters**:
 - `q` — search query (required, minimum 2 characters; shorter → `400`)
 - `types` — comma-separated list of types to search. Valid values:
-  `chats`, `characters`, `messages`, `documents`, `tags`, `memories`.
+  `chats`, `characters`, `documents`, `tags`, `messages`, `memories`.
   Unrecognised names are ignored; an empty or absent list searches all types.
-- `limit` — results per page (default `20`, capped at `50`)
-- `offset` — results to skip (default `0`)
+- `perType` — results per type (default `5`, clamped to `1`–`50`; a value
+  that is not a number means the default)
+- `offset` — results of the one requested type to skip (default `0`). Allowed
+  only when exactly one type is searched; with several types, or none named,
+  any `offset` is `400`.
+
+`limit` is not read (it was removed in 4.17 with the flat `results` list).
 
 **Response**: `200 OK`
 
 ```json
 {
-  "results": [ { "id": "...", "type": "documents", "name": "manifesto.md", "url": "...", "...": "..." } ],
-  "totalCount": 42,
   "query": "manifesto",
-  "types": ["documents", "chats"],
-  "hasMore": true,
-  "countsByType": { "documents": 40, "chats": 2 }
+  "groups": [
+    { "type": "chats", "total": 1, "hasMore": false, "results": [ { "id": "...", "type": "chats", "name": "A manifesto", "url": "...", "...": "..." } ] },
+    { "type": "documents", "total": 40, "hasMore": true, "results": [ "... up to perType ..." ] }
+  ],
+  "totalCount": 41,
+  "countsByType": { "chats": 1, "documents": 40 }
 }
 ```
 
+`groups` holds one entry per type with at least one match, in the fixed
+order `chats`, `characters`, `documents`, `tags`, `messages`, `memories`
+(`ALL_SEARCH_TYPES`). Each group's `results` are at most `perType` long, from
+`offset`; `total` counts every match of that type and `hasMore` says more
+follow. `totalCount` and `countsByType` count the whole match set, before the
+per-type bound.
+
 Every result carries `id`, `type`, `name`, `matchedField`, `matchedValue`,
-`snippet`, `url`, `matchPriority` (`0` exact, `1` substring, `2` weaker),
-`createdAt` and `updatedAt`, plus per-type extras. Results are sorted by
-`matchPriority` then by `updatedAt` descending, across all types together;
-`countsByType` counts the whole match set, before pagination.
+`snippet`, `url`, `matchPriority`, `createdAt` and `updatedAt`, plus per-type
+extras. `matchPriority` is `0` a name or title equal to the query, `1` a name
+or title containing it, `2` a body (description, message, memory summary,
+document text) containing it, `3` a body matched by token only (a message
+search hit without the literal phrase). Chat titles and character, tag and
+document file names are names; a document's relative path ranks `1` with its
+name (`lib/mount-index/document-text-search.ts`). Inside a group, results sort by
+`matchPriority`, then `updatedAt` descending.
 
 **Type notes**:
 - `messages` searches message content and links back to `/salon/<chatId>?msg=<id>`.

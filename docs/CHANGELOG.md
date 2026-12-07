@@ -4,6 +4,14 @@
 
 ### 4.17-dev
 
+#### Search: ranked, grouped, with arrow keys and Enter (#472, #517)
+
+- **Search results come in groups by type, in a fixed order** (fixes #472): Chats, Characters, Documents, Tags, Messages, Memories. Each type shows its own best 5, so a chat whose title matches is no longer buried under dozens of newer memories. Inside a type, an exact name or title ranks first, then a name or title containing the term, then body text containing it, then a message matched by token only; ties go to the newest. A group with more matches ends in a "Show all N" row, which opens the dialog on that type, paged 20 at a time. The dialog's filter chips show each type's count.
+- **The arrow keys, Home, End and Enter work in the search bar and the dialog** (fixes #517). Both inputs are comboboxes over a listbox (`components/search/use-result-navigation.ts`). Enter opens the highlighted row; with none highlighted it opens the first row when the term's results are shown, and otherwise searches. In-chat matches and "Show all" rows are rows too. The search dialog passes `dirty={false}` and leaves the modal-shell baseline.
+- **API change: `GET /api/v1/ui/search` returns `groups`.** The response is `{ query, groups: [{ type, total, results, hasMore }], totalCount, countsByType }`. `limit` and the flat `results`, `hasMore` and `types` fields are gone; `perType` (default 5, 1–50) bounds each group, and `offset` is accepted only with exactly one type (400 otherwise). `matchPriority` gains a fourth rank (`3`). The search bar and dialog were the only callers.
+- Tests: `route.test.ts` (grouping, order, `perType`, the `offset` rule, ranks), new `search-keyboard.test.tsx`, `search-dialog-stale.test.tsx` updated. The #472 and #517 cases failed on the previous commit.
+- Docs: `help/search.md`, `API.md`.
+
 #### CI: the coverage run's parent gets 12 GB
 
 - **`npm run test:coverage` runs with a 12 GB heap**, up from 8 GB. With about 2,000 test files the Jest parent ran out of memory while merging coverage at the end of the run, so the Test job on `main` failed after every test had passed.
