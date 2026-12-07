@@ -21,6 +21,7 @@
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { sha256OfString } from '@/lib/utils/sha256';
 import { ThemeFontSchema, ThemeManifestSchema, type ThemeFont } from '../engine';
 import { normaliseBundlePath } from '../engine/css-text';
@@ -130,19 +131,8 @@ interface DraftContext {
   detail: DraftDetail;
 }
 
-const queues = new Map<string, Promise<unknown>>();
-
 /** Run one operation on a draft after any already running on it. */
-function serialised<T>(id: string, run: () => Promise<T>): Promise<T> {
-  const previous = queues.get(id) ?? Promise.resolve();
-  const next = previous.then(run, run);
-  const settled = next.catch(() => undefined);
-  queues.set(id, settled);
-  void settled.then(() => {
-    if (queues.get(id) === settled) queues.delete(id);
-  });
-  return next;
-}
+const serialised = createKeyedLock('themes.drafts.operations');
 
 /** Load the draft and hold the caller's manifest revision to it. */
 async function open(id: string, revision: string): Promise<DraftContext> {

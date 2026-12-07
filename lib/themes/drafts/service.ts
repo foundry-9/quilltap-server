@@ -20,6 +20,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { sha256OfString } from '@/lib/utils/sha256';
 import { getThemesDir } from '@/lib/paths';
 import { resolveInside, resolveInsideSync } from '@/lib/paths/resolve-inside';
@@ -622,7 +623,8 @@ function freeId(base: string, taken: ReadonlySet<string>): string {
 }
 
 /** Creates are serialised so two at once cannot pick the same free id. */
-let createChain: Promise<unknown> = Promise.resolve();
+const serialiseCreate = createKeyedLock('themes.drafts.create');
+const CREATE_KEY = 'create';
 
 /**
  * Create a draft named `name`: blank (an empty tokens document — the default
@@ -630,9 +632,7 @@ let createChain: Promise<unknown> = Promise.resolve();
  * id and name at version 0.1.0. The copy keeps no link to its source.
  */
 export function createDraft(input: { name: string; from?: string }): Promise<DraftDetail> {
-  const run = createChain.then(() => createDraftNow(input));
-  createChain = run.catch(() => undefined);
-  return run;
+  return serialiseCreate(CREATE_KEY, () => createDraftNow(input));
 }
 
 async function createDraftNow({ name, from }: { name: string; from?: string }): Promise<DraftDetail> {
@@ -713,9 +713,7 @@ async function writeNewDraft(
  * temporary directory is removed whatever happens.
  */
 export function importDraft(upload: { fileName: string; bytes: Buffer }): Promise<DraftImportResult> {
-  const run = createChain.then(() => importDraftNow(upload));
-  createChain = run.catch(() => undefined);
-  return run;
+  return serialiseCreate(CREATE_KEY, () => importDraftNow(upload));
 }
 
 async function importDraftNow(upload: { fileName: string; bytes: Buffer }): Promise<DraftImportResult> {

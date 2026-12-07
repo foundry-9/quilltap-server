@@ -8,13 +8,14 @@
  * A failed task never jams the queue for the tasks behind it.
  */
 
-let tail: Promise<unknown> = Promise.resolve()
+import { createKeyedLock } from '@/lib/utils/keyed-lock'
+
+const renderLock = createKeyedLock('diagrams.render-queue')
+const RENDER_KEY = 'render'
 let renderSerial = 0
 
 export function enqueueRender<T>(task: () => Promise<T>): Promise<T> {
-  const run = tail.then(task, task)
-  tail = run.catch(() => undefined)
-  return run
+  return renderLock(RENDER_KEY, task)
 }
 
 /** A DOM-safe id that is unique for the life of the page. */

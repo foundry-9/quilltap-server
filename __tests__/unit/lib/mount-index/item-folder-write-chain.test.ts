@@ -5,7 +5,7 @@
  * module-level `Map` is one lock per copy: a Wardrobe or Inventory write made
  * through one bundle's copy of `item-folder-ops` would not wait for a write to
  * the same folder made through another's. The chain must live in a process
- * singleton (`createKeyedWriteChain`, bug 235), which every copy shares.
+ * singleton (`createKeyedLock`, bug 235), which every copy shares.
  */
 
 type RunSerialized = <T>(key: string, fn: () => Promise<T>) => Promise<T>

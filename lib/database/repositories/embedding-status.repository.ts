@@ -13,10 +13,10 @@ import {
 } from '@/lib/schemas/types';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
 import { isUniqueConstraintError } from '../sqlite-errors';
-import { createKeyedWriteChain } from './keyed-write-chain';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { rawQuery } from '../manager';
 
-const upsertChain = createKeyedWriteChain('embedding-status.upsert');
+const upsertChain = createKeyedLock('embedding-status.upsert');
 
 /**
  * Embedding Status Repository

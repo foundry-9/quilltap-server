@@ -36,6 +36,12 @@ Read before adding a dependency or native module, changing the build, the standa
 
 **ESLint** reads the same two files and generates one `no-restricted-imports` block per layer below ui, plus one forbidding `@/app/**` outside `app/`; each ignores the files the baseline still lists. It sees only static `@/` imports at directory granularity, so it is the editor's quick signal; the Jest test is the gate.
 
+## Shared helpers (`lib/utils/`)
+
+Each helper the tree used to write again in every file has one home here and one signature ([refactor-4-17-shared-utilities.md](../features/refactor-4-17-shared-utilities.md) §5). Use it; never hand-roll a copy beside it. Every concurrency and cache helper takes a required name, unique per family, and keeps its state in a `processSingleton` under `<helper>.<name>`, so a caller never has to know whether its module is compiled into more than one bundle.
+
+- **One at a time per key: `createKeyedLock(name)`** (`lib/utils/keyed-lock.ts`) returns `(key, fn) => Promise`. `fn` runs after every earlier call for the same key has settled; different keys run in parallel; a failed call never jams the key, and each caller gets its own result or rejection; the entry is deleted when the finished call was the key's tail, so the map is empty when nothing is pending. A single-key queue (plugin installs, theme-draft creates, diagram renders) passes a constant key. `fn` must never re-enter the same key: it would wait on itself. Never write a `Map<…, Promise<…>>` of tails or a `tail = run.catch(() => undefined)` chain; `withPersistLock` and `withAdmissionLock` are exported one-line wrappers over it. The grep gate (`keyed-lock` block of `utility-chokepoints.test.ts`) arrives with Phase 11 of the spec.
+
 ## Next.js 16
 
 **Next.js (16+) — don't reach for old-version patterns:** App Router only (`app/`, no `pages/` dir). There's no `middleware.ts`; cross-cutting request handling lives in `proxy.ts` — the request-origin gate (*not* auth, which is single-user); static security headers (CSP and friends) live in `next.config.js` `headers()`. Request APIs are async: `await cookies()` / `await headers()`, and route `params` / `searchParams` are Promises (`await params`). Don't write the old synchronous forms or look for conventions that moved.

@@ -12,9 +12,9 @@ import { DEFAULT_CONCIERGE_SETTINGS } from '@/lib/services/dangerous-content/res
 import { AbstractBaseRepository } from './base.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { isUniqueConstraintError } from '../sqlite-errors';
-import { createKeyedWriteChain } from './keyed-write-chain';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
 
-const settingsChain = createKeyedWriteChain('chat-settings.updateForUser');
+const settingsChain = createKeyedLock('chat-settings.updateForUser');
 
 /**
  * A fresh user's chat settings. Also the value a refused stored field is

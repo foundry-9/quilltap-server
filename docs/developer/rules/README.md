@@ -147,6 +147,7 @@ Read before adding a dependency or native module, changing the build, the standa
 
 - Technology stack
 - The filesystem boundary
+- Shared helpers (`lib/utils/`): `createKeyedLock`
 - Next.js 16
 - Plugin on/off state
 

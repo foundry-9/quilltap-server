@@ -13,8 +13,8 @@ jest.mock('@/lib/mount-index/character-vault', () => ({
   ensureCharacterVault: jest.fn(async () => ({ mountPointId: 'vault-1', created: false })),
 }));
 jest.mock('@/lib/mount-index/item-folder-ops', () => {
-  const { createKeyedWriteChain } = jest.requireActual('@/lib/database/repositories/keyed-write-chain');
-  return { runSerialized: createKeyedWriteChain('held-mail-release-test') };
+  const { createKeyedLock } = jest.requireActual('@/lib/utils/keyed-lock');
+  return { runSerialized: createKeyedLock('held-mail-release-test') };
 });
 jest.mock('../mailbox', () => ({
   deliverLetter: jest.fn(),

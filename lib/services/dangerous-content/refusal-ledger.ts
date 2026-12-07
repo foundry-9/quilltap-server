@@ -31,6 +31,7 @@
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import { getRepositories } from '@/lib/repositories/factory'
+import { createKeyedLock } from '@/lib/utils/keyed-lock'
 import { getConciergeState, isClassifierOnDuty } from './chat-override'
 import { applyConciergeFlip } from './manual-flip'
 import type { RefusalEvidence } from './refusal'
@@ -89,7 +90,7 @@ function isJobChild(): boolean {
  * read the chat as Moderated before either flip lands and announce twice;
  * chaining them means the second reads the first's outcome.
  */
-const switchChecks = new Map<string, Promise<unknown>>()
+const serialiseSwitchCheck = createKeyedLock('dangerous-content.refusal-ledger.switchChecks')
 
 /**
  * Record one moderation refusal on its chat, and — in the parent — ask
@@ -161,14 +162,7 @@ export async function maybeAutoSwitchAfterRefusal(
     return { switched: false }
   }
 
-  const previous = switchChecks.get(chatId) ?? Promise.resolve()
-  const current = previous.catch(() => undefined).then(() => runAutoSwitchCheck(chatId, lastRefusal))
-  switchChecks.set(chatId, current)
-  try {
-    return await current
-  } finally {
-    if (switchChecks.get(chatId) === current) switchChecks.delete(chatId)
-  }
+  return serialiseSwitchCheck(chatId, () => runAutoSwitchCheck(chatId, lastRefusal))
 }
 
 async function runAutoSwitchCheck(

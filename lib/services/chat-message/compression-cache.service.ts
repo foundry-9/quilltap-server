@@ -14,6 +14,7 @@
  */
 
 import { logger } from '@/lib/logger'
+import { createKeyedLock } from '@/lib/utils/keyed-lock'
 import {
   ContextCompressionResult,
   ContextCompressionOptions,
@@ -75,10 +76,10 @@ export interface AsyncCompressionOptions {
 // Value: CompressionCacheEntry
 const compressionCache = new Map<string, CompressionCacheEntry>()
 
-// Per-chat persistence locks. Serializes load-modify-save of `chat.compressionCache`
+// Per-chat persistence lock. Serializes load-modify-save of `chat.compressionCache`
 // so two finalizers writing different participantId keys can't clobber each other.
 // Parent-process only — child handlers never call persistToDatabase/clearFromDatabase.
-const persistLocks = new Map<string, Promise<unknown>>()
+const persistLock = createKeyedLock('chat-message.compression-cache.persist')
 
 /**
  * Serialize a load-modify-save block on `chat.compressionCache` for a given chat.
@@ -93,17 +94,7 @@ const persistLocks = new Map<string, Promise<unknown>>()
  * @internal exported for tests
  */
 export function withPersistLock<T>(chatId: string, fn: () => Promise<T>): Promise<T> {
-  const prev = persistLocks.get(chatId) ?? Promise.resolve()
-  // Run fn whether prev settled successfully or threw — one bad write must not
-  // jam the queue. The .then(fn, fn) form invokes fn in either case.
-  const next = prev.then(fn, fn)
-  persistLocks.set(chatId, next)
-  return (next as Promise<T>).finally(() => {
-    // Drop the map entry only if nothing newer chained on top.
-    if (persistLocks.get(chatId) === next) {
-      persistLocks.delete(chatId)
-    }
-  })
+  return persistLock(chatId, fn)
 }
 
 /**

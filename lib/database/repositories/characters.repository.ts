@@ -33,7 +33,7 @@ import {
   type LocatedItem,
 } from '@/lib/characters/vault/items';
 import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
-import { createKeyedWriteChain } from './keyed-write-chain';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { readVaultFileStrict } from '@/lib/characters/vault/readers';
 import { parseVaultMetadata } from '@/lib/characters/vault/parsers';
 
@@ -53,7 +53,7 @@ export type CharacterUpdate = Partial<Omit<Character, 'systemPrompts' | 'scenari
  * One write chain per key, process-wide. Run `fn` after every earlier write
  * queued on `key`; never re-enter the same key from `fn`.
  */
-const runSerialized = createKeyedWriteChain('characters.repository.writeChains');
+const runSerialized = createKeyedLock('characters.repository.writeChains');
 
 /**
  * A key-level fact-sheet patch found `metadata.json` present but not a JSON

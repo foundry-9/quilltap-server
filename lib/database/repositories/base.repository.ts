@@ -11,7 +11,7 @@ import { getDatabaseAsync, ensureCollection } from '../manager';
 import { logger } from '@/lib/logger';
 import { safeQuery as standaloneSafeQuery, extractErrorMessage } from './safe-query';
 import { isUniqueConstraintError } from '../sqlite-errors';
-import { createKeyedWriteChain } from './keyed-write-chain';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
 
 // ============================================================================
 // Types
@@ -98,7 +98,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
   protected readonly schema: z.ZodType;
   private collectionInitialized = false;
   /** Built on first use by {@link upsertChain}. */
-  private upsertChainRunner?: ReturnType<typeof createKeyedWriteChain>;
+  private upsertChainRunner?: ReturnType<typeof createKeyedLock>;
 
   constructor(collectionName: string, schema: z.ZodType) {
     this.collectionName = collectionName;
@@ -492,7 +492,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
    * singleton).
    */
   private upsertChain() {
-    this.upsertChainRunner ??= createKeyedWriteChain(`upsert-by-key.${this.collectionName}`);
+    this.upsertChainRunner ??= createKeyedLock(`upsert-by-key.${this.collectionName}`);
     return this.upsertChainRunner;
   }
 

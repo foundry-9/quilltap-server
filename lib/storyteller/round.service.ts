@@ -20,7 +20,7 @@
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { publishRealtime } from '@/lib/realtime/bus';
-import { processSingleton } from '@/lib/utils/process-singleton';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { mapLimited } from '@/lib/utils/map-limited';
 import { loadRoomCharacters } from '@/lib/chat/turn-manager/room-characters';
 import { calculateTurnStateFromHistory } from '@/lib/chat/turn-manager/state';
@@ -51,18 +51,12 @@ export const STORYTELLER_CONCURRENCY_PER_PROFILE = 4;
 
 type Repos = ReturnType<typeof getRepositories>;
 
-/** Serialises writes to one round's row (bids land concurrently). */
-const roundLocks = processSingleton('storyteller.roundLocks', () => new Map<string, Promise<unknown>>());
-
-function withRoundLock<T>(roundId: string, fn: () => Promise<T>): Promise<T> {
-  const previous = roundLocks.get(roundId) ?? Promise.resolve();
-  const next = previous.catch(() => undefined).then(fn);
-  roundLocks.set(roundId, next);
-  void next.finally(() => {
-    if (roundLocks.get(roundId) === next) roundLocks.delete(roundId);
-  });
-  return next;
-}
+/**
+ * Serialises writes to one round's row (bids land concurrently). The shared
+ * lock also handles a failed write's promise; the hand-rolled copy left a
+ * derived promise unhandled, so one failed round write took the server down.
+ */
+const withRoundLock = createKeyedLock('storyteller.roundLocks');
 
 function nowIso(): string {
   return new Date().toISOString();

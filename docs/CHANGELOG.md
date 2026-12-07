@@ -4,6 +4,17 @@
 
 ### 4.17-dev
 
+#### One keyed lock (S11.P3)
+
+- New `createKeyedLock(name)` in `lib/utils/keyed-lock.ts`: one call at a time per key, parallel across keys, a failure does not block the next caller, and the map empties when nothing is pending. Its state is a process singleton (`keyed-lock.<name>`).
+- `createKeyedWriteChain` moved there as `createKeyedLock`; `lib/database/repositories/keyed-write-chain.ts` is deleted. Its eight importers updated.
+- Private lock copies moved onto it: the document-store overlay, memory admission (`withAdmissionLock`), theme-draft operations and creates, the refusal ledger's auto-switch check, the compression cache (`withPersistLock`), the TF-IDF refit queue, the plugin install queue and the diagram render queue.
+- Behavior: the refusal-ledger, compression-cache, theme-draft (operations and creates) and diagram render-queue locks are now one per process (one per page for the render queue) instead of one per copy of the module, and the document-store overlay has one lock per entity type instead of one per factory call. Nothing else changes.
+- Fix: the storyteller round lock moved onto it too. Its copy left a derived promise unhandled, so a failed round write (a bid, closing or starting a round) raised an unhandled rejection, and the process handler closed the databases and exited the server. The shared lock handles that promise.
+- Ten copies in all: the plugin install queue arrived after the spec's count of nine.
+- Rules: a new "Shared helpers (`lib/utils/`)" section in `docs/developer/rules/platform.md`.
+- Tests: new `__tests__/unit/lib/utils/keyed-lock.test.ts`.
+
 #### Every list of names or titles ignores a leading "The" (S11.P2)
 
 - Lists of names a person wrote now sort with `compareTitles` (case-insensitive, a leading "The" ignored), so "The Doctor" files under D. Covered: the Aurora shelf and the Home portrait wall's tail, the character pickers and Add Character, mail and announcement recipients, tags, connection, image and embedding profiles, API keys, plugins, themes and theme images, roleplay templates, custom-tools destinations and library, document stores and destinations, photo albums, operator-form choices and tool presets. 56 lines in 37 files.

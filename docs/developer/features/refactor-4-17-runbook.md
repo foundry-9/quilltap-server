@@ -125,7 +125,7 @@ Dead weight out, then spec 11's helpers in, so that later rows are written on th
 |---|---|---|---|---|---|
 | S14.P6 | Dead scripts, unused dependencies and the bug form's stale fields go | S14.P4 | | | 2026-12-07 |
 | S11.P2 | Title order in every list a person reads | S11.P1 | B | | 2026-12-07 |
-| S11.P3 | One keyed lock | | n | | |
+| S11.P3 | One keyed lock | | n | | 2026-12-07 |
 | S11.P4 | One single-flight and one cache | | | | |
 | S11.P5 | One atomic file write | | n | | |
 | S11.P6 | `truncateText` for text a model reads | | | | |
@@ -420,6 +420,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-07 — S11.P3 landed: ten copies (the plugin install queue arrived after the count). The storyteller round lock's copy left a derived promise unhandled, so a failed round write crashed the server through `handleUnhandledRejection`; moving it onto the helper fixes that inside the row (regression case in `keyed-lock.test.ts`, which fails on the old pattern). Not neutral in that one failure path.
 - 2026-12-07 — S11.P2 landed: 48 of the spec's 49 lines, plus 8 lines (4 files) that use other field names (`groupName`, `mountPointName`, workbench destinations, the New Chat picker). S11.P11's title-sort gate must widen its pattern to `\w*(name|title|label)\w*` to see them. Left: `ApiKeyModal`'s provider names (shipped by the code).
 - 2026-12-07 — S14.P6 landed. `node-fetch`, `ts-node` and `@types/adm-zip` removed; the Google plugin keeps its own bundled `node-fetch`.
 - 2026-12-07 — Stage 4 checkpoint answered: as written (S14.P6 deletes all seven scripts; S11.P2 includes character names). Standing instruction: commit each stage 4 row on `main` when its checks pass, push, and watch CI. Bugs filed on the owner's word: #533 (`logs` default hint), #534 (`archives --json` text), #535 (`themes` global flags), #536 (picker's "General" label).

@@ -57,7 +57,7 @@ The 37-file cycle has one hub: `lib/repositories/factory.ts` statically imports 
 - #474 and #475 reproduced on a scratch instance; root causes read in `watcher.ts` and `file.ts`.
 - The job child already forwards log records to the parent: `child-entry.ts` calls `installChildLoggerTransport()`, which swaps in `ParentChannelTransport`, and `processor-host.ts` replays each `log` message through the parent's logger. But `lib/logger.ts` builds its transports when the module is evaluated, so the child constructs a `FileTransport` first (it runs `mkdir`, the stray-file purge and two `stat`s on the parent's log directory) and writes any record logged while `child-entry.ts`'s imports evaluate.
 - Every count in §1 and in the tables below.
-- `lib/database/repositories/keyed-write-chain.ts` already keeps its chains in `processSingleton`, so the per-copy repository containers are not a locking problem.
+- `lib/database/repositories/keyed-write-chain.ts` (now `lib/utils/keyed-lock.ts`, shared-utilities Phase 3) already keeps its chains in `processSingleton`, so the per-copy repository containers are not a locking problem.
 - The edge-safety test (`__tests__/unit/instrumentation-edge-safety.test.ts`) requires every dynamic import in `instrumentation.ts` to sit under the literal `process.env.NEXT_RUNTIME === 'nodejs'` test.
 - A synchronous `require()` of an async module in the bundler's server graph returns an unpopulated exports object, and `migrations/lib/database-utils` became async by importing `instance-lock.ts` (bug 65, `CHANGELOG_V4.8.md`). The repository container reaches `instance-lock.ts` through the SQLite backend, so it is treated as async too; that last step is inferred, not measured.
 

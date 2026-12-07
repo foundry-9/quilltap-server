@@ -19,6 +19,7 @@ import { hotLoadModerationProviderPlugin } from './moderation-provider-registry'
 import { getNpmPluginsDir } from '@/lib/paths';
 import { installPackageFromRegistry } from './registry-client';
 import { processSingleton } from '@/lib/utils/process-singleton';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import packageJson from '@/package.json';
 
 // ============================================================================
@@ -129,14 +130,14 @@ const PREVIOUS_DIR_NAME = '.previous';
  */
 const installState = processSingleton('plugins.installer.state', () => ({
   inFlight: new Set<string>(),
-  queue: Promise.resolve() as Promise<unknown>,
 }));
+
+const installLock = createKeyedLock('plugins.installer.install');
+const INSTALL_KEY = 'install';
 
 /** Run installs one at a time in this process. */
 function serializeInstall<T>(task: () => Promise<T>): Promise<T> {
-  const run = installState.queue.then(task, task);
-  installState.queue = run.catch(() => undefined);
-  return run;
+  return installLock(INSTALL_KEY, task);
 }
 
 async function pathExists(target: string): Promise<boolean> {

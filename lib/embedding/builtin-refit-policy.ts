@@ -33,7 +33,7 @@
 import { logger } from '@/lib/logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import type { EmbeddingProfile } from '@/lib/schemas/types'
-import { processSingleton } from '@/lib/utils/process-singleton'
+import { createKeyedLock } from '@/lib/utils/keyed-lock'
 import { isLexicalEmbeddingProvider } from './cosine-scale'
 // Direct module, not the index-store barrel (it imports the embedding service).
 import { LEXICAL_TEXT_SHAPE_VERSION } from '@/lib/memory/index-store/embedding-text'
@@ -123,8 +123,9 @@ export interface RefitDecision {
   heldBy?: 'nothing-to-fit' | RefitInHand
 }
 
-/** The tail of the check-then-enqueue chain (process-wide, so concurrent callers queue). */
-const refitChain = processSingleton('embedding.builtinRefitChain', () => ({ tail: Promise.resolve() as Promise<unknown> }))
+/** The check-then-enqueue queue (process-wide, so concurrent callers queue). One key. */
+const refitLock = createKeyedLock('embedding.builtinRefitChain')
+const REFIT_KEY = 'refit'
 
 /**
  * Enqueue a refit-with-reindex for `profile` when one is due — or always,
@@ -166,9 +167,7 @@ export async function enqueueRefitIfDue(
     log.info('TF-IDF vocabulary refit enqueued', { profileId: profile.id, reason, source: opts.source })
     return { reason, enqueued: true }
   }
-  const result = refitChain.tail.then(run, run)
-  refitChain.tail = result.catch(() => undefined)
-  return result
+  return refitLock(REFIT_KEY, run)
 }
 
 export interface BuiltinRefitCheck {

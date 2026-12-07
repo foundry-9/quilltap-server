@@ -41,7 +41,7 @@ import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { assertBasePathAvailable, BasePathUnavailableError } from '@/lib/mount-index/base-path-availability';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
-import { createKeyedWriteChain } from '@/lib/database/repositories/keyed-write-chain';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
 
 const logger = createServiceLogger('DocEdit:PathResolver');
 
@@ -975,7 +975,7 @@ export async function deleteResolvedFile(resolved: ResolvedPath): Promise<void> 
  * {@link writeFileWithMtimeCheck}: its mtime check and its write must not
  * interleave with another writer's.
  */
-const runFileWriteSerialized = createKeyedWriteChain('doc-edit.fileWriteChains');
+const runFileWriteSerialized = createKeyedLock('doc-edit.fileWriteChains');
 
 /**
  * Write a file with optional mtime-based concurrency check.

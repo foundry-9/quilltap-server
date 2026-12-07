@@ -57,6 +57,7 @@ import { admissionInserted } from './outcome'
 import { recordAdmissionInsert } from './rate-ledger'
 import type { AdmissionAction, AdmissionOutcome, AdmissionRow, AdmissionTrace } from './types'
 import { processSingleton } from '@/lib/utils/process-singleton'
+import { createKeyedLock } from '@/lib/utils/keyed-lock'
 
 const log = logger.child({ module: 'memory:admission' })
 
@@ -244,28 +245,13 @@ export async function admitRow(row: AdmissionRow, opts: AdmitOptions): Promise<A
 // Parent-side guards
 // ---------------------------------------------------------------------------
 
-/** Tail of each character's admission chain. */
-const characterLocks = processSingleton('memory.admission.characterLocks', () => new Map<string, Promise<void>>())
-
 /**
  * Run `fn` after every earlier admission for this character has finished.
- * Exported as {@link withAdmissionLock} for the other parent-side writer that
- * folds rows together (maintenance's near-duplicate fold).
+ * Exported as {@link withAdmissionLock} for the other parent-side writers that
+ * fold rows together (maintenance's near-duplicate fold, consolidation and
+ * staleness writes).
  */
-async function withCharacterLock<T>(characterId: string, fn: () => Promise<T>): Promise<T> {
-  const prior = characterLocks.get(characterId) ?? Promise.resolve()
-  let release!: () => void
-  const mine = new Promise<void>((resolve) => { release = resolve })
-  const tail = prior.then(() => mine)
-  characterLocks.set(characterId, tail)
-  await prior
-  try {
-    return await fn()
-  } finally {
-    release()
-    if (characterLocks.get(characterId) === tail) characterLocks.delete(characterId)
-  }
-}
+const withCharacterLock = createKeyedLock('memory.admission.characterLocks')
 
 export const withAdmissionLock = withCharacterLock
 
@@ -292,7 +278,6 @@ function recordAdmission(key: string, outcome: AdmissionOutcome, now: number): v
 
 /** Test hook. */
 export function resetAdmissionStateForTests(): void {
-  characterLocks.clear()
   admissionLedger.clear()
 }
 
