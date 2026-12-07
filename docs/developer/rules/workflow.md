@@ -48,6 +48,20 @@ New defects are **GitHub issues** filed with the Bug issue form
 
 Linting, testing, type-checking, and version bumps are handled by the [/commit](../../../.claude/commands/commit.md) command. The `.githooks/pre-commit` hook kills the dev server, cleans `.next`, stops watchman, and stages dependency artifacts.
 
+## Gates
+
+Every check that has to pass before work lands has one row here, saying what runs it and where. A spec or change that adds a gate adds its row and wires it where the row says, in the same pull request. A generator's `--check` goes into the `npm run lint` chain.
+
+| Gate | Command | Runs in | Cost measured 2026-12-07 |
+|---|---|---|---|
+| ESLint, spelling, CSS, modal, theme gates, CLI theme-engine and migrations `--check` | `npm run lint` (one `&&` chain) | `/commit`; CI Lint (pull request and push); release verify | 44.8 s |
+| Application type-check | `npx tsc` | `/commit`; CI Lint; release verify and deps | 15.7 s cold, 3.2 s warm |
+| Unit suite | `npm run test:unit` / `npm run test:coverage` | `/commit`; CI pull request (plain), push (coverage); release tests, verify, deps | 33.4 s locally (plain) |
+| Integration suites | `npm run test:integration` | `/commit`; CI pull request and push; release tests, verify, deps | 1.8 s |
+| Build | `npm run build:plugins && npx next build --webpack` | CI Build | not measured |
+
+CI (`.github/workflows/ci.yml`) runs on pushes to and pull requests into `main` and `bugfix`, and its CI Summary needs Lint, Build and Test all to succeed. A pull request whose changed files are all under `docs/` or are `.md` files outside `help/` and `plugins/` skips the unit and integration suites inside the Test job, which still reports success; pushes never skip. The integration suites are every `__tests__/integration/**/*.test.*` and every `*.integration.test.*` (`jest.integration.config.ts`); the unit config ignores the latter, so each suite runs under one config.
+
 ## Planning large changes
 
 **Planning large changes:** plan with your most capable model and aggressively delegate well-specified subtasks to cheaper agent models (e.g. plan in Opus, delegate to Haiku). Don't use `git stash` or worktrees with agents — it tends to make a mess.

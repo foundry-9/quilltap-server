@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [ main, bugfix, master, develop ]
+    branches: [ main, bugfix ]
   pull_request:
-    branches: [ main, bugfix, master, develop ]
+    branches: [ main, bugfix ]
 
 # Nothing in CI writes to the repo. Jobs that need more say so themselves.
 permissions:
@@ -36,8 +36,14 @@ jobs:
         uses: actions/checkout@v6
 
       - uses: ./.github/actions/setup
-      - name: Run ESLint and the spelling sweep
+      - name: Run the lint chain
         run: npm run lint
+
+      # next build type-checks through tsconfig.build.json, which excludes every
+      # test, so this is the only CI check of the application's types and the
+      # tests colocated under lib/, components/ and app/.
+      - name: Type-check the application and colocated tests
+        run: npx tsc
 
   build:
     name: Build
@@ -70,18 +76,61 @@ jobs:
           fi
           echo "✅ Build directory created ($(du -sh .next/ | cut -f1))"
 
-  # The full suite runs only for commits that land on the protected branches
-  # (a push to main or bugfix). Pull requests and pushes to any other branch
-  # get lint and build only; the suite runs once the work is merged.
+  # Pushes to main and bugfix run the unit suite under coverage; pull requests
+  # into them run it without coverage. Both run the integration suites, even
+  # when the unit run failed. A pull request that changes only docs (files
+  # under docs/, or .md files outside help/ and plugins/) skips the suites; the
+  # job still
+  # succeeds.
   test:
     name: Test
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'bugfix')
     steps:
+      # A pull request's scope is found by diffing its head against the merge
+      # base with the target branch, so the checkout needs both histories.
       - name: Checkout code
         uses: actions/checkout@v6
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+
+      # Help pages and plugin prompt files ship in the app and have tests, so a
+      # .md file under help/ or plugins/
+      # is not docs-only. Pushes never skip. The base ref comes through the
+      # environment, never through ${{ }} interpolation into the shell.
+      - name: Detect a docs-only pull request
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          merge_base=$(git merge-base "origin/$BASE_REF" HEAD)
+          changed=$(git diff --name-only "$merge_base" HEAD)
+          docs_only=true
+          if [ -z "$changed" ]; then
+            docs_only=false
+          fi
+          while IFS= read -r file; do
+            [ -z "$file" ] && continue
+            case "$file" in
+              docs/*) ;;
+              help/*) docs_only=false ;;
+              plugins/*) docs_only=false ;;
+              *.md) ;;
+              *) docs_only=false ;;
+            esac
+          done <<< "$changed"
+          echo "Changed files:"
+          printf '%s\n' "$changed"
+          echo "docs_only=$docs_only"
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
 
       - uses: ./.github/actions/setup
+        if: steps.scope.outputs.docs_only != 'true'
 
       # The CLI's completion suite hands the zsh template to `zsh -n`, and the
       # ubuntu runner image ships without zsh. Absent it the test skips itself
@@ -93,6 +142,7 @@ jobs:
       # before a single test ran. Retry a few times; if the mirror is still
       # down, warn loudly and let the suite run with that one check skipped.
       - name: Install zsh (for the completion-template parse check)
+        if: steps.scope.outputs.docs_only != 'true'
         run: |
           for attempt in 1 2 3; do
             if sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 update \
@@ -110,10 +160,27 @@ jobs:
       # coverage plus its original and transformed source, and the parent holds
       # all of it until the run ends — at ~1,300 test files that outgrew the
       # default ~4 GB. The runner has 16 GB; if this bites again, shard the run.
-      - name: Run tests with coverage
+      - name: Run unit tests with coverage
+        if: github.event_name == 'push' && steps.scope.outputs.docs_only != 'true'
         run: npm run test:coverage
 
+      - name: Run unit tests
+        if: github.event_name == 'pull_request' && steps.scope.outputs.docs_only != 'true'
+        run: npm run test:unit
+
+      # !cancelled() keeps this step running after a failed unit run, so one
+      # red run reports both; it still skips when the run is cancelled.
+      - name: Run integration tests
+        if: ${{ !cancelled() && steps.scope.outputs.docs_only != 'true' }}
+        run: npm run test:integration
+
+      - name: Docs-only pull request
+        if: steps.scope.outputs.docs_only == 'true'
+        run: |
+          echo "Docs-only pull request: suites skipped"
+
       - name: Upload coverage report
+        if: github.event_name == 'push' && steps.scope.outputs.docs_only != 'true'
         uses: actions/upload-artifact@v7
         with:
           name: coverage-report
@@ -123,6 +190,7 @@ jobs:
       # A green suite that produced no coverage summary means the jest config
       # is broken, which is a failure and not a warning — treat it as one.
       - name: Coverage summary
+        if: github.event_name == 'push' && steps.scope.outputs.docs_only != 'true'
         run: |
           if [ ! -f coverage/coverage-summary.json ]; then
             echo "❌ Tests passed but coverage/coverage-summary.json is missing — check the jest config"
@@ -256,12 +324,9 @@ jobs:
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
 
-          # Test is skipped by design off main/bugfix, so skipped counts as
-          # passing for it; lint and build must always succeed.
-          test_result='${{ needs.test.result }}'
           if [ "${{ needs.lint.result }}" != "success" ] \
             || [ "${{ needs.build.result }}" != "success" ] \
-            || { [ "$test_result" != "success" ] && [ "$test_result" != "skipped" ]; }; then
+            || [ "${{ needs.test.result }}" != "success" ]; then
             echo "❌ **CI Pipeline Failed**" >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi

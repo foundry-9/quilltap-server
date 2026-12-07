@@ -4,6 +4,15 @@
 
 ### 4.17-dev
 
+#### Gates: the integration suites run; pull requests run the tests (#526, #529)
+
+- **The integration suites run in every gate** (#526). `npm run test:integration` (29 suites, 296 tests, migrations among them) was run by nothing: not CI, `/commit` or the release checklist. `/commit` step 7, the release checklist's `tests`, `verify` and `deps` steps, and CI's Test job now run it.
+- **Pull requests into `main` and `bugfix` run the tests** (#529). The Test job had been limited to pushes, so a failing test first showed after the merge. A pull request now runs `npm run test:unit` and `npm run test:integration`; a push runs `npm run test:coverage` and the integration suites. The integration step runs even when the unit step failed. A pull request whose changed files are all under `docs/` or are `.md` files outside `help/` and `plugins/` skips the suites inside the job, which still succeeds. CI Summary now requires Lint, Build and Test all to succeed.
+- **CI runs `npx tsc`.** `next build` type-checks through `tsconfig.build.json`, which excludes every test, so nothing in CI checked the application's types with the colocated tests. The Lint job now does.
+- **CI's triggers are `main` and `bugfix` only.** `master` and `develop` do not exist.
+- **`jest.integration.config.ts` matches `*.integration.test.*` anywhere**, not only under `__tests__/unit/`, so a colocated one is no longer ignored by both configs. It skips `.claude/` worktree copies, as the unit config does. Same 29 suites today.
+- Docs: a "Gates" table in `docs/developer/rules/workflow.md`; `DEVELOPMENT.md` release checklist item 14.
+
 #### A store's watcher stops with its store; one log file transport per process (#474, #475)
 
 - **Disabling or deleting a folder-backed store now stops its watcher** (#474). `lib/mount-index/watcher.ts` kept its running watchers, and its database-store debounce, in plain module-level maps. Start-up started the watchers in one bundle copy of the module and the Scriptorium's routes stopped and restarted them through another, whose map was empty, so the old watcher kept indexing a disabled store and a refresh could start a second one. Both maps are now `processSingleton`s (`mount-index.watcher.watchers`, `mount-index.watcher.databaseStoreDebouncers`).

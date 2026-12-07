@@ -32,7 +32,7 @@ Walking the checklist does not release anything. [/tag-for-release](tag-for-rele
 | 8 | `plugins` | [plugins.md](../release-checklist/plugins.md) | subagent | Audit in parallel, fix in series. |
 | 9 | `backup-restore` | [backup-restore.md](../release-checklist/backup-restore.md) | subagent | Audit in parallel, fix in series. |
 | 10 | `cli` | [cli.md](../release-checklist/cli.md) | subagent | Audit in parallel, fix in series. |
-| 11 | `tests` | [tests.md](../release-checklist/tests.md) | subagent | Coverage and regression tests; first full run of the unit suite. |
+| 11 | `tests` | [tests.md](../release-checklist/tests.md) | subagent | Coverage and regression tests; first full run of the unit and integration suites. |
 | 12 | `packages` | [packages.md](../release-checklist/packages.md) | coordinator | May **stop for the human** to `npm publish`. |
 | 13 | `ui` | [ui.md](../release-checklist/ui.md) | coordinator | Live browser pass; the static contrast table may go to a subagent. |
 | 14 | `verify` | [verify.md](../release-checklist/verify.md) | subagent | The verification gate: lint, type-check, full suite, GitHub Actions. |
@@ -82,7 +82,7 @@ Run `bug-hunt` if it was asked for, exactly as its brief says, and carry its lis
 
 ### Dependencies (step 2)
 
-`deps`, in a subagent, in `whole` mode, alone — nothing else writes while it runs. It follows [/npm-update-deps](npm-update-deps.md) and then runs `npx tsc` and the full unit suite, so a break is pinned on the update and not found ten steps later. Commit it on its own (rebuilt `plugins/dist/` bundles included). If it reports a hand-published package waiting on `npm publish`, tell the human now and carry on with the audits; the `packages` step finishes it. Pass the majors it left behind to the human in the final report.
+`deps`, in a subagent, in `whole` mode, alone — nothing else writes while it runs. It follows [/npm-update-deps](npm-update-deps.md) and then runs `npx tsc`, the full unit suite and the integration suites, so a break is pinned on the update and not found ten steps later. Commit it on its own (rebuilt `plugins/dist/` bundles included). If it reports a hand-published package waiting on `npm publish`, tell the human now and carry on with the audits; the `packages` step finishes it. Pass the majors it left behind to the human in the final report.
 
 ### Audits (steps 3–10)
 
@@ -100,7 +100,7 @@ In series. `tests` is told what the bug fixes and audit fixes changed, so it wri
 
 ### The gate (step 14)
 
-`verify`, in a subagent, in `whole` mode: it runs lint, `npx tsc` and the full unit suite, fixes what fails, and checks GitHub Actions. Record the commit the gate passed on. **From here on, any change to anything but docs means the gate runs again at wrap-up.**
+`verify`, in a subagent, in `whole` mode: it runs lint, `npx tsc`, the full unit suite and the integration suites, fixes what fails, and checks GitHub Actions. Record the commit the gate passed on. **From here on, any change to anything but docs means the gate runs again at wrap-up.**
 
 ### Startup test (step 15)
 

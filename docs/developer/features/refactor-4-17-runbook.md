@@ -1,6 +1,6 @@
 # Refactor 4.17: the runbook
 
-**Status:** In progress (stage 1 done; stage 2 next). Written 2026-12-07 against `HEAD` = db061c67a (4.17.0-dev.0).
+**Status:** In progress (stage 2). Written 2026-12-07 against `HEAD` = db061c67a (4.17.0-dev.0).
 
 This is the order in which the [4.17 refactor set](refactor-4-17.md) is carried out. The fourteen specs hold 134 phases; here they are one queue, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, when it stops and asks) is in the [`/refactor-4-17`](../../../.claude/commands/refactor-4-17.md) command.
 
@@ -82,11 +82,11 @@ The High bug, and the three fixes for lost work or lost files. Each stands alone
 
 ### Stage 2: gates
 
-Cheap, and every later row is safer for them. The integration suites join `/commit` and CI, the tests are type-checked, the grep-tests share one file walker, and the layer ratchet stops new debts. From S14.P1 on, a row's gate includes `npm run test:integration`. From S10.P2 on, a row that adds a top-level entry under `lib/` gives it a layer in `architecture/layers.json` in the same change; the architecture test fails until it does.
+Cheap, and every later row is safer for them. The integration suites join `/commit` and CI, the tests are type-checked, the grep-tests share one file walker, and the layer ratchet stops new debts. From S14.P1 on, a row's gate includes `npm run test:integration`, and from S14.P4 on, `npm run typecheck:tests`. From S10.P2 on, a row that adds a top-level entry under `lib/` gives it a layer in `architecture/layers.json` in the same change; the architecture test fails until it does.
 
 | Row | Phase | Needs | Flags | Closes | Done |
 |---|---|---|---|---|---|
-| S14.P1 | Integration suites in `/commit` and CI; unit and integration tests on pull requests | | n H | #526, #529 | |
+| S14.P1 | Integration suites in `/commit` and CI; unit and integration tests on pull requests | | n H | #526, #529 | 2026-12-07 |
 | S14.P2 | One version stamp for the app, the CLI and the README badge | | n R | #527 | |
 | S14.P3 | One file walker under the 42 grep-tests | | n | | |
 | S14.P4 | Type-check `__tests__/` and `scripts/` against a baseline that only shrinks | | n | #525 | |
@@ -311,9 +311,9 @@ Each spec's §8 lists the choices it made, with the phase each must be overruled
 |---|---|---|
 | S1.P1 | `PLUGIN_AUTO_UPDATE` is removed with no replacement. Startup only checks for updates, and only when an npm plugin is installed. | The variable stays as an opt-in to automatic upgrades. |
 | S13.P1 | A dialog holding typed work ignores a click outside it. Escape and × ask first. Its own Cancel closes without asking. | Cancel asks too, or the outside click asks. |
-| S14.P1 | Every pull request runs the unit and integration suites, docs-only ones included. `master` and `develop` leave the workflow triggers. | Docs-only pull requests skip the suites. |
-| S14.P2 | `build-quilltap-package.ts`, the `build:package` script and `tag-release.sh` are deleted. `update_version.sh --set` is the only version stamp. | One of them stays, calling the stamp. |
-| S14.P4 | The test type-check runs inside `npm run lint`. | It is a separate command, named in `/commit` and CI. |
+| S14.P1 | ~~Every pull request runs the unit and integration suites, docs-only ones included.~~ Owner, 2026-12-07: docs-only pull requests (`docs/`, `.md` outside `help/` and `plugins/`) skip the suites. `master` and `develop` leave the workflow triggers. | Docs-only pull requests skip the suites. |
+| S14.P2 | `build-quilltap-package.ts` and the `build:package` script are deleted; ~~`tag-release.sh` too~~ owner, 2026-12-07: `tag-release.sh` stays. `update_version.sh --set` is the only version stamp. | One of them stays, calling the stamp. |
+| S14.P4 | ~~The test type-check runs inside `npm run lint`.~~ Owner, 2026-12-07: it is a separate command, named in `/commit` and CI. | It is a separate command, named in `/commit` and CI. |
 | S10.P2 | The layer map and its baseline live in a new root folder, `architecture/`. Type-only and lazy imports count as crossings. | The files go under `__tests__/`, or type-only imports pass. |
 | S4.P1 | `-i` means `--instance` in every command. `memories` keeps ignore-case as `-I` and `--ignore-case`. | `memories -i` stays ignore-case and #488 is fixed another way. |
 | S1.P3 | Development plugins load only from `<data>/plugins/dev/`, the one folder where symlinks are followed. The scan of the checkout's `plugins/` folder goes in S1.P4. | That scan stays as well. |
@@ -413,12 +413,14 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 ## 9. Waiting on the owner
 
-Nothing.
+- **S14.P1 docs-only CI check.** After the owner pushes `main` (with S14.P1), a docs-only pull request should show Test green with the suites skipped. The job can open and close it on the owner's word.
 
 ## 10. Log
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-07 — S14.P1 landed. CI proof on throwaway PR #531 (closed unmerged). `plugins/` added to the docs-only exclusion during the run.
+- 2026-12-07 — Stage 2 checkpoint answered, with three changes: S14.P1, docs-only pull requests skip the suites; S14.P2, `tag-release.sh` stays (`build:package` and `build-quilltap-package.ts` still go); S14.P4, the test type-check is its own command, not in `npm run lint`. Gates spec §5.1, §5.3, §5.7, §5.9, §6 and §8 rewritten; S10.P2 as written. Standing instruction: commit each stage 2 row on `main` when its checks pass. The job may push a throwaway branch and open and close S14.P1's proof pull request.
 - 2026-12-07 — S10.P1 landed. Stage 1 complete. Its commit also steadies two S13.P1 focus assertions that raced under load (test-only).
 - 2026-12-07 — S13.P1 landed.
 - 2026-12-07 — S3.P1 landed. The S1.P1 live round trip was run on V4test with `@quilltap/qtap-plugin-wavespeed` (the owner named it); it passed.

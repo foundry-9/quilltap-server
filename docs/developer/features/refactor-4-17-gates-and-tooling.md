@@ -1,6 +1,6 @@
 # Refactor 4.17 — Gates and tooling
 
-**Status:** Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every test suite and both type-checks into the gates that are supposed to run them, makes one script the only stamp for the three version fields, gives the grep-tests one file walker, and removes scripts and dependencies nothing uses. Fixes #525, #526, #527 and #529, and wires the check that [the first-party plugins spec](refactor-4-17-first-party-plugins.md) designs for #528.
+**Status:** In progress (Phase 1 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every test suite and both type-checks into the gates that are supposed to run them, makes one script the only stamp for the three version fields, gives the grep-tests one file walker, and removes scripts and dependencies nothing uses. Fixes #525, #526, #527 and #529, and wires the check that [the first-party plugins spec](refactor-4-17-first-party-plugins.md) designs for #528.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -103,7 +103,7 @@ At the repository root:
 4. The check passes only when the counts equal the baseline. Above it, the script prints, for each file and code that rose, `baseline N, now M` and every diagnostic of that code in that file, then: "Fix the new error. The baseline only shrinks." Below it, the script lists what fell and says to run `npm run typecheck:tests -- --update` and commit the baseline. Both exit 1.
 5. `--update` rewrites the baseline with lowered counts and removed entries, and refuses (exit 1, nothing written) if any count would rise or a new file or code would appear. Raising an entry means editing the JSON by hand, visible in review; the only accepted reason is a moved test file, whose entry moves with it in the same commit.
 
-The check joins the end of `npm run lint` (after the generated-file checks), so `/commit`, CI's Lint job and the release checklist's verify step run it without new instructions. Cost on the measuring machine: about 23 seconds cold, as in CI, and about 4 seconds warm.
+The check is its own command, not part of `npm run lint` (owner decision, 2026-12-07): `/commit` step 7, CI's Lint job (a step after `npx tsc`) and the release checklist's verify step each name `npm run typecheck:tests`. Cost on the measuring machine: about 23 seconds cold, as in CI, and about 4 seconds warm.
 
 ### 5.2 Burning the baseline down
 
@@ -147,13 +147,13 @@ Burn-down rule: one pull request per directory (or per pair of small ones), fixi
 | Part | Before | After |
 |---|---|---|
 | Triggers | `push` and `pull_request` on `[ main, bugfix, master, develop ]` | `push` and `pull_request` on `[ main, bugfix ]` |
-| Lint job | one step, "Run ESLint and the spelling sweep": `npm run lint` | the step renamed "Run the lint chain": `npm run lint`; new step "Type-check the application and colocated tests": `npx tsc` |
+| Lint job | one step, "Run ESLint and the spelling sweep": `npm run lint` | the step renamed "Run the lint chain": `npm run lint`; new step "Type-check the application and colocated tests": `npx tsc`; from Phase 4, new step "Type-check tests and scripts against the baseline": `npm run typecheck:tests` |
 | Test job `if` | `github.event_name == 'push' && (github.ref_name == 'main' \|\| github.ref_name == 'bugfix')` | none: the triggers already limit the workflow to pushes to and pull requests into `main` and `bugfix` |
-| Test job steps | zsh install; `npm run test:coverage`; upload coverage; coverage summary | zsh install; "Run unit tests with coverage" `if: github.event_name == 'push'`, `npm run test:coverage`; "Run unit tests" `if: github.event_name == 'pull_request'`, `npm run test:unit`; "Run integration tests" `if: ${{ !cancelled() }}`, `npm run test:integration`; upload and summary `if: github.event_name == 'push'` |
-| Comment above Test | "The full suite runs only for commits that land on the protected branches … the suite runs once the work is merged." | "Pushes to main and bugfix run the unit suite under coverage; pull requests into them run it without coverage. Both run the integration suites, even when the unit run failed." |
+| Test job steps | zsh install; `npm run test:coverage`; upload coverage; coverage summary | first, "Detect a docs-only pull request" (`id: scope`): on `pull_request` only, lists the changed files against the base (`git diff --name-only` over the merge base; checkout with enough history to reach it) and sets `docs_only=true` when every one is under `docs/` or ends in `.md` outside `help/` and `plugins/`; then zsh install and the test steps, each also `if: steps.scope.outputs.docs_only != 'true'`: "Run unit tests with coverage" `if: github.event_name == 'push'`, `npm run test:coverage`; "Run unit tests" `if: github.event_name == 'pull_request'`, `npm run test:unit`; "Run integration tests" `if: ${{ !cancelled() }}`, `npm run test:integration`; upload and summary `if: github.event_name == 'push'`. A docs-only run ends with a step that prints "Docs-only pull request: suites skipped", so the job still reports `success` |
+| Comment above Test | "The full suite runs only for commits that land on the protected branches … the suite runs once the work is merged." | "Pushes to main and bugfix run the unit suite under coverage; pull requests into them run it without coverage. Both run the integration suites, even when the unit run failed. A pull request that changes only docs (files under docs/, or .md files outside help/ and plugins/) skips the suites; the job still succeeds." |
 | CI Summary | Test may be `success` or `skipped` | Lint, Build and Test must all be `success`; the "skipped by design" comment goes |
 
-A docs-only pull request is not skipped: the Lint job sweeps docs for the project's spelling anyway, the CI Summary would have to treat a skipped Test as passing again, and a path filter would be one more list to keep up to date. `concurrency` already cancels a superseded pull-request run.
+A docs-only pull request skips the suites (owner decision, 2026-12-07). The skip is a step inside the Test job, not a workflow `paths-ignore` or a job-level `if`, so the Test check always reports and CI Summary keeps requiring `success`. Docs-only means every changed file is under `docs/` or is a `.md` file outside `help/` and `plugins/`: help pages and the plugins' prompt files ship in the app and have tests (`plugins/` added during the run, 2026-12-07: the default-system-prompts plugin reads `prompts/*.md` at run time and a unit test checks them). Pushes to `main` and `bugfix` never skip. The Lint job runs on every pull request and still sweeps docs for the project's spelling. `concurrency` already cancels a superseded pull-request run.
 
 `.claude/commands/commit.md` step 7, before:
 
@@ -164,9 +164,10 @@ A docs-only pull request is not skipped: the Lint job sweeps docs for the projec
 
 After:
 
-> 7. If you have not already done so, run these before the commit. **In a cloud session, run what the change calls for** — the spelling sweep alone for docs; `npx tsc`, `npm run typecheck:tests` and the related tests for a contained change. The pull request's CI then runs lint, both type-checks, the whole unit suite and the integration suites before it can merge; coverage runs after the merge.
-> - `npm run lint` - this must run for all the source; it ends with the type-check of `__tests__/` and `scripts/` against its baseline. Fix all warnings and errors that you find, regardless of whether you think you caused them. If it says the baseline is stale, run `npm run typecheck:tests -- --update` and commit the baseline.
+> 7. If you have not already done so, run these before the commit. **In a cloud session, run what the change calls for** — the spelling sweep alone for docs; `npx tsc`, `npm run typecheck:tests` and the related tests for a contained change. The pull request's CI then runs lint, both type-checks, the whole unit suite and the integration suites before it can merge (a docs-only pull request skips the suites); coverage runs after the merge.
+> - `npm run lint` - this must run for all the source. Fix all warnings and errors that you find, regardless of whether you think you caused them.
 > - `npx tsc`
+> - `npm run typecheck:tests` - the type-check of `__tests__/` and `scripts/` against its baseline, which may only shrink. If it says the baseline is stale, run `npm run typecheck:tests -- --update` and commit the baseline.
 > - `npm run test:unit` - this must run for all the testable source. Fix all test failures, regardless of whether you think you caused them.
 > - `npm run test:integration` - the real-SQLite suites, migrations among them.
 
@@ -175,9 +176,9 @@ The release checklist:
 | File | Before | After |
 |---|---|---|
 | `.claude/release-checklist/tests.md` step 3 | `npm run test:unit` | `npm run test:unit` and `npm run test:integration`; the Report ends with both results |
-| `.claude/release-checklist/verify.md` step 1 | `npm run lint`, `npx tsc`, `npm run test:unit` | the same plus `npm run test:integration`; the Goal names "the integration suites" |
+| `.claude/release-checklist/verify.md` step 1 | `npm run lint`, `npx tsc`, `npm run test:unit` | the same plus `npm run test:integration` (and, from Phase 4, `npm run typecheck:tests`); the Goal names "the integration suites" |
 | `.claude/release-checklist/deps.md` step 2 | `npx tsc`, `npm run test:unit` | the same plus `npm run test:integration` |
-| `.claude/commands/release-checklist.md` | table row 11: "first full run of the unit suite"; `verify` paragraph: "it runs lint, `npx tsc` and the full unit suite" | "first full run of the unit and integration suites"; "it runs lint (which includes the test type-check), `npx tsc`, the full unit suite and the integration suites" |
+| `.claude/commands/release-checklist.md` | table row 11: "first full run of the unit suite"; `verify` paragraph: "it runs lint, `npx tsc` and the full unit suite" | "first full run of the unit and integration suites"; "it runs lint, `npx tsc`, the test type-check, the full unit suite and the integration suites" |
 | `docs/developer/DEVELOPMENT.md` checklist item 14 | "Run lint, the type-check and the full unit suite" | "Run lint, both type-checks, the full unit suite and the integration suites" |
 
 ### 5.4 One stamp for the version
@@ -245,7 +246,7 @@ Tests that walk a temporary directory (`sync/walk-disk`, `store-write-guard-entr
 | Plugin manifest schema current (new, Phase 5) | `tsx scripts/generate-plugin-manifest-schema.ts --check` | lint chain; the pre-commit hook still regenerates it | under 1 s |
 | CLI core bundle current ([instance core](refactor-4-17-instance-core.md)) | `node scripts/build-cli-core.mjs --check` | lint chain | set by that spec |
 | API reference current ([API contract](refactor-4-17-api-contract.md)) | `tsx scripts/generate-api-reference.ts --check` | lint chain | set by that spec |
-| Tests and scripts type-check (§5.1) | `npm run typecheck:tests` | last in the lint chain | 23 s cold, 4 s warm |
+| Tests and scripts type-check (§5.1) | `npm run typecheck:tests` | `/commit` step 7; CI Lint job; release checklist verify | 23 s cold, 4 s warm |
 | Application type-check | `npx tsc` | `/commit`; CI Lint (new step); release verify and deps | 15.7 s cold, 3.2 s warm |
 | Layer ratchet ([layering](refactor-4-17-layering.md)) | ESLint `no-restricted-imports` rule; a Jest architecture test on `source-tree.ts` | inside `npm run lint` and `npm run test:unit` | part of those |
 | Unit suite | `npm run test:unit` / `npm run test:coverage` | `/commit`; CI PR (plain), push (coverage); release tests, verify, deps | 33.4 s locally (plain) |
@@ -263,7 +264,7 @@ Callers searched with `git grep` over the whole tree outside the changelogs, rel
 
 | Script | Callers | Decision |
 |---|---|---|
-| `scripts/tag-release.sh` | none | Delete. It tags `HEAD` with the root version and pushes the tag, with none of `tag-for-release.md`'s steps; a `-dev.N` tag starts the whole release workflow. |
+| `scripts/tag-release.sh` | the owner, by hand | Kept (owner decision, 2026-12-07). It tags `HEAD` with the root version and pushes the tag; it is how the owner chooses which dev commits start the release workflow. `release.yml`'s "Validate tag" (§5.4) catches a tag whose three version fields disagree. |
 | `scripts/build-help-index.ts` | none | Delete. `@deprecated` since 2.15 and does not compile (2 of the 6 script errors). |
 | `scripts/cleanup-old-files.ts` + `oneoff:cleanup-old-files-v1.6` | the npm script only | Delete both. A 1.6 storage cleanup. |
 | `scripts/migrate-to-single-user.ts` | the startup error in `lib/startup/enforce-single-user.ts` | Delete, and drop the two lines of that error that name it. It was the 2.8 upgrade step and reads `api_keys` columns current databases no longer have. |
@@ -298,7 +299,7 @@ CLAUDE.md's "Filing bugs" names no form fields and needs no change.
 
 | File | Change |
 |---|---|
-| CLAUDE.md, "Before committing" | Before: "Check TypeScript with **`npx tsc`**, not `npm run build`. Lint with **`npm run lint`**." After: "Check TypeScript with **`npx tsc`**, not `npm run build`. Lint with **`npm run lint`**; it also type-checks `__tests__/` and `scripts/` against a baseline that may only shrink." |
+| CLAUDE.md, "Before committing" | Before: "Check TypeScript with **`npx tsc`**, not `npm run build`. Lint with **`npm run lint`**." After: "Check TypeScript with **`npx tsc`**, not `npm run build`, and `__tests__/` and `scripts/` with **`npm run typecheck:tests`** (against a baseline that may only shrink). Lint with **`npm run lint`**." |
 | `TESTING_GUIDE.md` | Overview: drop "CI integration via pre-commit hooks that run tests"; say what `/commit` and CI run. NPM Scripts: `npm test` runs unit and integration, not "all unit tests"; add `test:unit`. Replace "Pre-commit Hook" with what `.githooks/pre-commit` does (four steps) and a pointer to `/commit` and the Gates table. New sections: "Type-checking tests" (§5.1, the update command, the moved-file rule), "Grep-tests" (§5.5), "Hand-run scripts" (§5.7). |
 | `DEVELOPMENT.md` | "Type Checking" adds `npm run typecheck:tests`; "Testing Your Changes" and "Contributing" step 5 add `npm run test:integration`; checklist item 14 per §5.3. |
 | `next.config.js` comment | "`npx tsc` against tsconfig.json is what checks them" becomes: colocated tests by `npx tsc`, `__tests__/` and `scripts/` by `npm run typecheck:tests`. |
@@ -311,10 +312,10 @@ No help page changes: nothing here is visible to a Quilltap user. Each phase add
 
 Phases 1–3 are cheap and should land before the large refactors start; Phase 3 must land before the layering and shared-utilities specs write their grep-tests. Phase 7 runs alongside everything else and blocks nothing. No phase changes a schema or a plugin; Phase 2 changes the CLI's `package.json` version only, which publishes at release (the CLAUDE.md `packages/quilltap` exception).
 
-1. **Integration suites and pull-request tests** (#526, #529). `ci.yml` per §5.3, including the `npx tsc` step; `jest.integration.config.ts`; `commit.md` step 7 (without the `typecheck:tests` mentions); the four checklist files and `DEVELOPMENT.md` item 14; the "Gates" section in `workflow.md` with the rows that exist. Before: nothing. Verified by `npm run test:integration` green locally, and by a pull request to `main` whose CI shows the Test job running `test:unit` and `test:integration`; the same pull request carrying, on a throwaway commit, a failing assertion in one integration suite shows Test and CI Summary red. Behaviour-neutral for the app.
-2. **One version stamp** (#527). `update_version.sh --set`; `tag-for-release.md`; `release.yml` "Validate tag"; delete `build-quilltap-package.ts`, `build:package` and `tag-release.sh`; the new test. Its own commit on `main` runs `update_version.sh`, which brings `packages/quilltap/package.json` back to the root version. Verified by the test, by a dry read of `tag-for-release.md` with `--set`, and after the next release by `git show <tag>:packages/quilltap/package.json`. Behaviour-neutral.
+1. **Integration suites and pull-request tests** (#526, #529). `ci.yml` per §5.3, including the `npx tsc` step and the docs-only skip; `jest.integration.config.ts`; `commit.md` step 7 (without the `typecheck:tests` mentions); the four checklist files and `DEVELOPMENT.md` item 14; the "Gates" section in `workflow.md` with the rows that exist. Before: nothing. Verified by `npm run test:integration` green locally, and by a pull request to `main` whose CI shows the Test job running `test:unit` and `test:integration`; the same pull request carrying, on a throwaway commit, a failing assertion in one integration suite shows Test and CI Summary red; and a docs-only change shows Test green with the suites skipped. Behaviour-neutral for the app.
+2. **One version stamp** (#527). `update_version.sh --set`; `tag-for-release.md`; `release.yml` "Validate tag"; delete `build-quilltap-package.ts` and `build:package` (`tag-release.sh` stays, owner decision 2026-12-07); the new test. Its own commit on `main` runs `update_version.sh`, which brings `packages/quilltap/package.json` back to the root version. Verified by the test, by a dry read of `tag-for-release.md` with `--set`, and after the next release by `git show <tag>:packages/quilltap/package.json`. Behaviour-neutral.
 3. **Shared walker**. `__tests__/helpers/source-tree.ts` and its test; the 42 grep-tests moved onto it; `TESTING_GUIDE.md` "Grep-tests". Before deleting each old walker, the implementer prints both file lists once and confirms the new one is equal, or a superset that still passes; a test whose list would shrink keeps its scope through `exclude`/`roots` until it matches. Verified by the full unit suite and, for three fences chosen at random, a deliberate violation that still fails. Behaviour-neutral.
-4. **Type-check tests and scripts** (#525). `tsconfig.tests.json`, `types/jest-dom-globals.d.ts`, `scripts/typecheck-tests.mjs`, the baseline, `typecheck:tests` at the end of the lint chain; delete `scripts/build-help-index.ts` and fix `scripts/theme-probe/run.ts`, so `scripts/` has no entry in the baseline; CLAUDE.md, `commit.md`, `TESTING_GUIDE.md`, `DEVELOPMENT.md`, `next.config.js` per §5.9. Verified: `npx tsc -p tsconfig.tests.json --listFilesOnly | ggrep -c '/__tests__/unit/'` reports 1,748 on `HEAD` (the same count for `tsconfig.json` is 1); adding a wrong argument count to a test under `__tests__/unit/` fails `npm run lint` with the message in §5.1; fixing one error and running lint reports a stale baseline; the check gives the same result with and without `plugins/dist/*/node_modules`. Behaviour-neutral.
+4. **Type-check tests and scripts** (#525). `tsconfig.tests.json`, `types/jest-dom-globals.d.ts`, `scripts/typecheck-tests.mjs`, the baseline, `typecheck:tests` as its own command, named in `commit.md` step 7, CI's Lint job and `verify.md`; delete `scripts/build-help-index.ts` and fix `scripts/theme-probe/run.ts`, so `scripts/` has no entry in the baseline; CLAUDE.md, `commit.md`, `TESTING_GUIDE.md`, `DEVELOPMENT.md`, `next.config.js` per §5.9. Verified: `npx tsc -p tsconfig.tests.json --listFilesOnly | ggrep -c '/__tests__/unit/'` reports 1,748 on `HEAD` (the same count for `tsconfig.json` is 1); adding a wrong argument count to a test under `__tests__/unit/` fails `npm run typecheck:tests` with the message in §5.1; fixing one error and running it reports a stale baseline; the check gives the same result with and without `plugins/dist/*/node_modules`. Behaviour-neutral.
 5. **Generated-file checks**. `--check` for `generate-icon-css.ts` and `generate-plugin-manifest-schema.ts` in the style of `build-cli-migrations.mjs` (compare, print which file is stale and the command that refreshes it, exit 1; write nothing); both join the lint chain; Gates rows. Verified by editing `_icons.css` by hand and seeing lint fail. Behaviour-neutral.
 6. **Dead weight**. §5.7 deletions (except the three Phases 2 and 4 already made), §5.8 dependency changes with the lockfile, the bug form, `workflow.md`, the native-port leftovers, `DEAD_CODE_REPORT.md`. Before: Phase 4, so the baseline has no `scripts/` entries for the deleted files. Verified: `git grep` for each deleted name returns only changelogs and release notes; with `ts-node` uninstalled both Jest configs run; `npm run build` passes without `node-fetch`; `npm run lint`, `npx tsc`, both suites. Touches `lib/` (two files) and root dependencies, so the commit on `main` bumps the version.
 7. **Burn-down**, one pull request per directory per §5.2, each with `--update`. Behaviour-neutral; each is verified by the unit suite passing with the same test count.
@@ -334,6 +335,9 @@ The plugin-bundle, CLI-core, API-reference, layer and plugin-validate gates are 
 
 **Decided by the owner (2026-12-07):**
 
+- (At the stage 2 checkpoint, 2026-12-07.) The test type-check is its own command, `npm run typecheck:tests`, named in `/commit`, CI's Lint job and the release checklist; it is not part of `npm run lint`. Replaces settled point 3.
+- (At the stage 2 checkpoint, 2026-12-07.) A docs-only pull request (every changed file under `docs/` or a `.md` file outside `help/` and `plugins/`) skips the test suites, by a step inside the one Test job so the check still reports `success`. Replaces the docs-only part of settled point 5.
+- (At the stage 2 checkpoint, 2026-12-07.) `scripts/tag-release.sh` stays: it is how the owner chooses which commits are tagged for the release workflow. `build-quilltap-package.ts` and `build:package` are still deleted, since no CI job uses them. Amends settled point 6.
 - Pull requests into `main` or `bugfix` run the unit and integration tests without coverage; the coverage run stays on pushes to `main` and `bugfix`; `/commit` and the release checklist also run the integration suites. This brings back the cheaper run that commit `2aca093c0` took off pull requests, not the coverage run.
 - No npm workspaces.
 
@@ -341,10 +345,10 @@ The plugin-bundle, CLI-core, API-reference, layer and plugin-validate gates are 
 
 1. The second project is `tsconfig.tests.json` with the contents in §5.1, including the `@quilltap/plugin-*` paths, `moduleDetection: "force"` and the jest-dom globals declaration: it checks what Jest runs, and those settings remove 574 errors that come from configuration, not from test drift. Overrule before Phase 4.
 2. The baseline is per file and per error code, must equal the tree exactly, and counts only `__tests__/` and `scripts/`: a per-directory count lets a new error hide behind a fixed one, and exactness stops a stale higher count from absorbing a regression. Overrule before Phase 4.
-3. The test type-check runs inside `npm run lint`, and CI gains a separate `npx tsc` step: lint is the gate every flow already runs, and CI type-checked no test file before. Overrule before Phase 4.
+3. *(Overruled by the owner, 2026-12-07: a separate command; see above.)* CI gains a separate `npx tsc` step: CI type-checked no file before.
 4. Two commands (`test:unit`, `test:integration`), not one: it keeps `test:unit -- <path>` working and keeps the integration suites out of the coverage run. Overrule before Phase 1.
-5. One Test job with event-conditioned steps, no job-level `if`, no docs-only skip, and `master`/`develop` dropped from the triggers: one check name, one zsh install, and no path list to maintain. Overrule before Phase 1.
-6. `scripts/update_version.sh --set` is the one stamp, and `build-quilltap-package.ts` is deleted rather than adopted: the shell script already stamps all three fields and the badge colour on every commit. Overrule before Phase 2.
+5. One Test job with event-conditioned steps, no job-level `if`, and `master`/`develop` dropped from the triggers: one check name and one zsh install. *(The docs-only skip was overruled by the owner, 2026-12-07; see above.)* Overrule before Phase 1.
+6. `scripts/update_version.sh --set` is the one stamp, and `build-quilltap-package.ts` is deleted rather than adopted (`tag-release.sh` kept, owner decision above): the shell script already stamps all three fields and the badge colour on every commit. Overrule before Phase 2.
 7. The release workflow also checks the README badge: it costs one `grep`, and the badge is one of the three stamped fields. Overrule before Phase 2.
 8. The shared walker lists files through `git ls-files --cached --others --exclude-standard`: `.gitignore` becomes the one ignore list, untracked new files are still scanned, and four lint scripts already do it. Overrule before Phase 3.
 9. A tolerant grep-test keeps its baseline as a literal in the test file and must match the tree exactly, the same rule as the type-check baseline. The one exception is a baseline that another tool reads as well: the layering spec keeps its in `architecture/baseline.json`, because its ESLint blocks are generated from the same list. The equality rule is the same. Overrule before Phase 3 (the layering spec depends on it).
@@ -356,4 +360,14 @@ The plugin-bundle, CLI-core, API-reference, layer and plugin-validate gates are 
 
 ## 9. Outcome
 
-_Not started._
+### Phase 1 (S14.P1), 2026-12-07
+
+Landed as §5.3 describes, with the owner's docs-only skip (§8). `ci.yml`: triggers `main` and `bugfix`; the Lint job's `npx tsc` step; one Test job with a `scope` step that skips the suites for a docs-only pull request and still reports success; unit (coverage on push, plain on pull requests) and integration steps; CI Summary requires Lint, Build and Test. `jest.integration.config.ts` matches colocated `*.integration.test.*` files and ignores agent worktrees. `/commit` step 7, the four checklist files, `DEVELOPMENT.md` item 14 and a Gates section in `workflow.md` name the integration suites. Locally, `npm run test:integration` ran 29 suites, 296 tests, green.
+
+CI proof: throwaway pull request #531, from `origin/main` plus only `ci.yml`, `jest.integration.config.ts` and one deliberately failing integration test. Its Test job detected `docs_only=false`, ran `test:unit` (27,162 passed) and `test:integration`, which failed on the throwaway test; Test and CI Summary were red, Lint and Build green. Closed unmerged, branch deleted. The third check, a docs-only pull request showing Test green with the suites skipped, can only run once the new `ci.yml` is on `main` on GitHub (a pull request runs the base branch merged with its head); it waits on the owner's push (runbook §9).
+
+Departures:
+
+- **`plugins/` is not docs-only either** (during the run, 2026-12-07). The default-system-prompts plugin reads `plugins/dist/qtap-plugin-default-system-prompts/prompts/*.md` at run time and a unit test checks them, the same reason the owner gave for excluding `help/`.
+- The Gates section lists only the rows that exist after this phase; the `typecheck:tests` row arrives with Phase 4.
+- `.claude/commands/release-checklist.md`'s `deps` paragraph and `verify.md`'s wording were brought in line with the new steps, beyond the rows §5.3 names.

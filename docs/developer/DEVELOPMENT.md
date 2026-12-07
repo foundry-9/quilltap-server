@@ -435,7 +435,7 @@ Walk this before every release. In Claude Code, `/release-checklist` walks it: a
 11. **tests** — Create unit tests to expand coverage for any new functionality, and test specifically for the bugs that were fixed when we apply bugfixes (to ensure there are no regression issues going forward). This comes after the steps above so that it covers what they changed.
 12. **packages** — If we updated any packages (in `packages/`), make sure that those are published to npmjs and properly installed in any NPM package.json files that exist throughout the application, including other packages, plugins, and the primary one at the root level
 13. **ui** — Take a fresh look at the whole UI and its look-and-feel under every bundled theme, in light and dark mode, and verify it meets WCAG 2.2 Level AA (contrast, keyboard and focus, accessible names, reflow, colour-only cues)
-14. **verify** — Run lint, the type-check and the full unit suite on the result of everything above, and make sure that lint/test/build in Github Actions are working
+14. **verify** — Run lint, `npx tsc`, the full unit suite and the integration suites on the result of everything above, and make sure that lint/test/build in Github Actions are working
 15. **startup** — Start a brand-new instance and use it end to end in the browser — first-run setup, the setup wizard with real API keys, a first chat, memory, character creation, tools, projects, images, backup/restore and a restart — and fix whatever a new user would trip over
 16. **docs** — Check the following files to be sure they are up-to-date:
     - [README](../../README.md)

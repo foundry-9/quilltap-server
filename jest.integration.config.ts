@@ -10,6 +10,12 @@ const createJestConfig = nextJest({
   dir: './',
 })
 
+// Same reasoning as the unit config: inside a Claude Code agent worktree every
+// path contains "/.claude/", so the worktree-exclusion patterns below would
+// ignore the whole tree. They exist only to keep the main checkout from picking
+// up worktree copies.
+const isAgentWorktree = process.cwd().includes('/.claude/worktrees/')
+
 // Jest configuration for integration tests
 const config: Config = {
   coverageProvider: 'v8',
@@ -31,16 +37,24 @@ const config: Config = {
   transformIgnorePatterns: [
     'node_modules/(?!(@openrouter/sdk)/)',
   ],
+  // Any `*.integration.test.*` belongs here wherever it sits, colocated under
+  // lib/ included; the unit config ignores the same pattern, so each suite has
+  // exactly one owner.
   testMatch: [
     '**/__tests__/integration/**/*.test.{js,jsx,ts,tsx}',
-    '**/__tests__/unit/**/*.integration.test.{js,jsx,ts,tsx}',
+    '**/*.integration.test.{js,jsx,ts,tsx}',
   ],
   testPathIgnorePatterns: [
     '/node_modules/',
     '/.next/',
+    // Claude Code agent worktrees are full repo checkouts; their copies of the
+    // suites must not run here. Skipped when jest itself runs inside a worktree.
+    ...(isAgentWorktree ? [] : ['/\\.claude/']),
   ],
   modulePathIgnorePatterns: [
     '/.next/',
+    // Keeps worktree copies of packages/* and plugins/* out of the Haste map.
+    ...(isAgentWorktree ? [] : ['/\\.claude/']),
   ],
   // Integration tests may take longer
   testTimeout: 30000,

@@ -7,10 +7,11 @@ A step brief for [/release-checklist](../commands/release-checklist.md). The coo
 ## Steps
 
 1. Follow [/npm-update-deps](../commands/npm-update-deps.md) from its first step to its last, exactly as written. Its rules on what is and is not bumped are the ones that apply — above all, the hand-published packages (`packages/plugin-types`, `packages/plugin-utils`) are **not** bumped for a dependency update.
-2. Prove the update broke nothing. This step is one of the few that runs the full suite, because a failure found later could not be traced back to the update:
+2. Prove the update broke nothing. This step is one of the few that runs the full suites, because a failure found later could not be traced back to the update:
    ```bash
    npx tsc
    npm run test:unit
+   npm run test:integration
    ```
    A failure here is caused by a dependency that moved. Find which one (`git diff` on the `package.json` and lockfile it lives in), then fix our code if the new version is right and we were relying on old behavior, or hold that one dependency at its previous version and say why. A crashed Jest worker or an ABI error after a native module moved is a finding, not a flake.
 3. List what is still behind after the update — the major versions the ranges do not allow:
@@ -28,4 +29,4 @@ A step brief for [/release-checklist](../commands/release-checklist.md). The coo
 
 ## Report
 
-The notable version changes (root, CLI, each plugin); which plugins were bumped and that `npm run build:plugins` ran clean; the result of `npx tsc` and the unit suite (pass/fail counts); any dependency held back, and why; the majors left behind; and either "no package needs publishing" or the package that is waiting on `npm publish`, with its old and new version.
+The notable version changes (root, CLI, each plugin); which plugins were bumped and that `npm run build:plugins` ran clean; the result of `npx tsc`, the unit suite and the integration suites (pass/fail counts); any dependency held back, and why; the majors left behind; and either "no package needs publishing" or the package that is waiting on `npm publish`, with its old and new version.
