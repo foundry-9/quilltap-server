@@ -1,0 +1,281 @@
+# Refactor 4.17 — One instance-settings store; one inheritance rule
+
+**Status:** Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Folds the `chat_settings` row into `instance_settings` keys behind one reader and one writer, makes the Instance Settings export carry every setting with profiles matched by name, puts every inherited chat setting on one declared ladder, and gives the characters' Log its own retention. Fixes #514.
+
+Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
+
+## 1. The problem
+
+**Two stores hold the same kind of setting.** Instance-wide settings live in two places:
+
+| Store | Shape | Holds | Read through |
+|---|---|---|---|
+| `chat_settings` | one row per `userId`, 37 setting columns plus `id`, `userId`, timestamps and 2 deprecated columns (`uncensoredImageDescriptionProfileId`, `dangerousContentSettings`) | theme, time zone, the Concierge, cheap LLM, composer switches, auto-lock, agent mode, Core whisper, story backgrounds, wardrobe images, token display, context compression, LLM logging, custom tools, dynamic backgrounds … | `ChatSettingsRepository` (`lib/database/repositories/chat-settings.repository.ts`, 341 lines) |
+| `instance_settings` | key/value, one JSON value per key | memory (5 keys), `dataRetention`, `taboo`, `webSearch`, `brahmaConsole`, `calliope`, `characterGeneration`, `chatParallelCalls`, `maxConcurrentJobs`, three store pointers, timing state, one-shot flags | 31 typed get/set functions in `lib/instance-settings/index.ts` (597 lines) |
+
+Which store a new setting lands in is chance: 4.14 `dynamicBackgrounds` and 4.15 `timezone` went to the row; 4.16 `characterGeneration`, `chatParallelCalls` and `webSearch` went to keys. The memory settings were moved from the row to keys in 4.4 and 4.10, one at a time.
+
+The row costs code and correctness. The table's `UNIQUE("userId")` lets it keep rows for retired user ids (closed issues #120 and #207), so the repository reads newest-valid-first, repairs refused fields in memory, and serializes writes by hand. Callers reach it 81 times as `chatSettings.findByUserId(userId)` (65 lines under `lib/`, 11 of them in job handlers; 16 under `app/`), 4 times as `findForInstance()` (the schedulers and the memory calendar), and write it 4 times through `updateForUser` (`lib/auth/single-user.ts`, `app/api/v1/settings/chat/route.ts`, `app/api/v1/user/profile/route.ts` twice). `docs/developer/rules/data-and-jobs.md` names `findForInstance()` as the door; most callers do not use it.
+
+**The Instance Settings export leaves most settings behind** (#514). The export type `'instance-settings'` is built from `listPortableInstanceSettings()`, which reads only the key/value table. No export or import code reads or writes `chat_settings`. The help sells the type as "your overall setup, for moving to another instance" (`help/system-import-export.md`). After importing it, a second instance has the memory, taboo and web-search settings but not the time zone, theme, Concierge settings or any other row column. The export also has two smaller faults: portability is "every key not on a deny list", so three one-shot startup flags travel today (`headshoulders_backfill_enqueued_v1`, `shared_wardrobe_moved_to_general_v1`, `wardrobe_folder_migrated_v1`, all present on V4test), and the two profile ids already inside exported keys (`brahmaConsole.inlineConnectionProfileId`, `calliope.connectionProfileId`) are written to the receiving instance unchanged, where they name nothing.
+
+**Inherited chat settings have one ladder each.** A per-chat setting that inherits is resolved by code written for that setting alone. Read and checked:
+
+| Setting | Resolver | Order today |
+|---|---|---|
+| Agent mode | `resolveAgentModeSetting` (`lib/services/chat-message/agent-mode-resolver.service.ts`) | chat → project → character → instance |
+| Answer confirmation | `isAnswerConfirmationActive` + its caller (`answer-confirmation.service.ts`) | chat → project → instance |
+| Core whisper | `resolveCoreWhisperConfig` (`lib/services/aurora-notifications/core-whisper.ts`) | chat → character → instance |
+| Web search provider | `resolveSearchProvider` (`lib/tools/handlers/web-search-handler.ts`) | chat → project → instance → automatic |
+| Lantern image announcements | `isLanternImageAlertEnabled` (`lib/services/lantern-notifications/resolver.ts`) | chat → project → off |
+| Story background image profile | `resolveImageProfileForChat` (`lib/image-gen/profile-resolution.ts`) | chat → **instance → project** → instance default |
+| Freshness window | `autonomous-room.service.ts` and `autonomous-room-schedule-tick.ts`, two copies | chat → instance → 12 h |
+| Thinking shown | inline in `SalonView.tsx` | chat → instance → on |
+| New-chat defaults | `resolveCastingDefaults` (`lib/chat/opening/defaults.ts`) | per field, see §5.7 |
+
+The story background profile is the one ladder where an instance setting beats the project. Two resolvers duplicate one ladder. The chat sidebar's "Inherit" options do not show the value they inherit, and most do not say where it comes from. Two project-page options (Avatar Generation and Lantern announcements) say "Inherit from global" where no global setting exists.
+
+**The characters' Log shares the LLM logs' retention.** `log_entries` is story content that characters write with `log_create_entry` and read back, but `LLM_LOG_CLEANUP` prunes it on `llmLoggingSettings.retentionDays` (default 30). `help/the-log.md` says lines are removed even when LLM logging is off. The scheduler (`runScheduledCleanup`, `lib/background-jobs/scheduled-cleanup.ts`) enqueues the job only when LLM logging is on, so with logging off nothing is pruned and the help is wrong in the other direction.
+
+## 2. Goal
+
+- `instance_settings` is the only store of instance-wide settings. Each key has a Zod schema, a default and a class in one registry. One reader, `getInstanceSettings()`, and one writer, `updateInstanceSettings(patch)`, replace `ChatSettingsRepository`. `chat_settings` is dropped one release after the fold.
+- The Instance Settings export carries every portable setting, and only declared settings. Ids inside settings are matched by name on import. A missing target leaves that field at its default with a warning.
+- Every per-chat setting that inherits is a row in one table in `lib/settings/chat-ladder.ts`, resolved by `resolveChatSetting(name, ctx)`, which returns the value and its source. The rule is chat, then project, then character, then instance, resolved at use. Values shown and edited on the chat are copied at creation. The chat sidebar shows where an inherited value comes from. A grep-test keeps a second ladder from appearing.
+- The Log has its own retention setting, `characterLog.retentionDays`, unlimited by default, and stays in the logs database.
+
+## 3. Non-goals
+
+- Removing `userId` from schemas and repositories, the doubled chat schema, the never-read `characters.defaultRoleplayTemplateId`, the unread `chats.showSystemEventsOverride` and the unread `projects.storyBackgroundsEnabled` (declared "null = inherit from global", read by nothing): [the data-model leftovers spec](refactor-4-17-data-model-leftovers.md). The ladder does not wire up either unread field.
+- Profiles themselves, their name rule and the import of profiles: [the profile-kernel spec](refactor-4-17-profile-kernel.md).
+- File identity and the general stores: [the file-identity spec](refactor-4-17-file-identity-and-library.md).
+- The CLI's `settings get` verb: [the CLI-surface spec](refactor-4-17-cli-surface.md), which reads the registry defined here.
+- `DDL.md` documenting `log_entries` under the main database: a schema lead for the data-model leftovers spec.
+- The Concierge's per-chat state (`conciergeMode`). It is copied at creation and changed only through the Concierge's own door (`getConciergeState` and its writers, [concierge-and-images.md](../rules/concierge-and-images.md)). It does not join the ladder.
+
+## 4. Known state
+
+**Verified** (read in the code on 2026-12-07 unless marked "run"):
+
+- The call-site counts in §1, by grep of `lib/`, `app/`, `components/` and `hooks/` outside `__tests__/`. No client code reads `id`, `userId`, `createdAt` or `updatedAt` from the settings object; the one server reader is `delete-service.ts`.
+- #514: the export path never reads `chat_settings`; `importInstanceSettings` writes each archived key with `writeInstanceSetting`, unvalidated.
+- `listPortableInstanceSettings` filters only `NON_PORTABLE_INSTANCE_SETTING_KEYS` (three store pointers, `lastMaintenanceSweepAt`, `highest_app_version`). Run: V4test holds the three one-shot flags named in §1 and one `chat_settings` row, for the single user's id.
+- Backups write the row to `data/chat-settings.json` (`backup-service.ts`) and every key to the instance-settings dump. Restore translates legacy Concierge, impersonation-voice and memory-maintenance values from archived rows (`withConciergeSettingsFromLegacy`, `withImpersonationVoiceModeFromLegacy`, `withMemoryMaintenanceFromLegacy`), creates the row, and upserts every key last. Replace mode deletes the row first (`delete-service.ts`) and leaves `instance_settings` alone.
+- Restore in new-account mode remaps the profile ids on the row through `ID_FIELDS` (11 `chatSettings` entries in `lib/backup/id-fields.ts`) and the two in keys through a separate map, `PROFILE_BEARING_JSON_SETTINGS` (`lib/backup/restore/uuid-remap.ts`).
+- Instance-setting getters already run inside job handlers: they read through `rawQuery`, which uses the child's read-only connection. No job handler writes a setting.
+- Every resolver in §1 and every row of the table in §5.7, read at the named function. `getRoleplayTemplate` (`participant-resolver.service.ts`) reads only the chat's own template; #368 removed the turn-time fallback. `help/project-settings.md` still says a chat with no template "takes the project's default the next time a character speaks", which is false.
+- `context-builder.service.ts` falls back from `chat.timestampConfig` to the instance `defaultTimestampConfig` at turn time.
+- The New Chat dialog sends `avatarGenerationEnabled` only when the operator changed it; the sidebar toggle flips `null`/`false` to `true` and has no Inherit choice.
+- `runScheduledCleanup` enqueues `LLM_LOG_CLEANUP` only when `llmLoggingSettings.enabled` and `retentionDays > 0`; `triggerUserCleanup` has no caller.
+
+**Traced, not reproduced** (each gets a failing test before its fix; strike it if the test passes on `HEAD`):
+
+- T-a. With LLM logging off, no Log line is ever pruned (§1).
+- T-b. An Instance Settings export carries the one-shot flags, and importing one makes the receiving instance skip the work the flag records.
+- T-c. A new-account restore into an instance that has its own settings row fails the row's create on `UNIQUE("userId")`, reports it as a failed row, and leaves the instance's own values.
+- T-d. A new-account restore leaves `tagStyles` keyed by the backup's tag ids and `memoryMaintenance.perCharacterCapOverrides` keyed by the backup's character ids, so tag colours and per-character caps stop applying. Neither path appears in `ID_FIELDS` or `uuid-remap.ts`.
+
+## 5. Design
+
+### 5.1 The key registry
+
+`lib/instance-settings/keys.ts` declares every key as a total record: `INSTANCE_SETTING_KEYS: Record<InstanceSettingKey, { schema, default, class, idFields? }>`. The Zod schemas stay in `lib/schemas/settings.types.ts`. `class` is one of:
+
+| Class | Keys | Travels in export | Restore, replace mode | Restore, new-account mode |
+|---|---|---|---|---|
+| `preference` | the 25 keys folded from the row | yes | cleared, then written from the archive | written only where the key is absent |
+| `setting` | today's portable keys: `memoryExtractionLimits`, `memoryRecall`, `memoryConsolidation`, `memoryExtractionMode`, `memoryMaintenance`, `dataRetention`, `brahmaConsole`, `calliope`, `taboo`, `characterGeneration`, `chatParallelCalls`, `webSearch`, `maxConcurrentJobs`, `characterLog` (§5.8) | yes | upserted | upserted |
+| `state` | the three store pointers, `lastMaintenanceSweepAt`, `highest_app_version`, `builtInRoleplayTemplateRekeys`, every one-shot flag | no | upserted (pointers remapped, as today) | upserted (pointers remapped, as today) |
+
+The two restore columns reproduce today: the row's values are replaced by a replace restore and kept by a new-account restore; keys are upserted in both. A key that is not in the registry is treated as `state`.
+
+The fold maps the 37 row columns onto 25 keys. A JSON column becomes a key of the same name, value unchanged. A scalar with a meaning of its own becomes a key of the same name holding a JSON scalar. Switch families become three group keys whose fields keep their column names:
+
+| Key | Columns it absorbs |
+|---|---|
+| 19 keys, one per JSON column, same name | `tagStyles`, `cheapLLMSettings`, `themePreference`, `dynamicBackgrounds`, `defaultTimestampConfig`, `memoryCascadePreferences`, `autonomousRoomSettings`, `tokenDisplaySettings`, `contextCompressionSettings`, `llmLoggingSettings`, `agentModeSettings`, `coreWhisper`, `thinkingDisplay`, `answerConfirmationSettings`, `smartTypographySettings`, `storyBackgroundsSettings`, `wardrobeImageSettings`, `conciergeSettings`, `autoLockSettings` |
+| `timezone` | `timezone` (string or null) |
+| `defaultRoleplayTemplateId` | `defaultRoleplayTemplateId` (UUID or null) |
+| `imageDescriptionProfileId` | `imageDescriptionProfileId` (UUID or null) |
+| `display` | `avatarDisplayMode`, `avatarDisplayStyle`, `autoScrollOnResponseComplete` |
+| `composer` | `compositionModeDefault`, `composerSpellcheck`, `composerEmoji`, `composerUnicode`, `composerSlashCommands`, `composerDocReferences`, `textReplacementsEnabled`, `impersonationVoiceMode` |
+| `pascal` | `autoDetectRng`, `customTools`, `customToolTriggers`, `customToolIntervention` |
+
+None of the 25 names is in use as a key today. The two deprecated columns and `id`, `userId`, `createdAt`, `updatedAt` are not carried. The three new group schemas (`DisplaySettingsSchema`, `ComposerSettingsSchema`, `PascalSettingsSchema`) take each field's current default. `InstanceSettingsSchema`, the flat object the reader returns, is composed from the registry and has exactly the 37 fields and defaults of today's `ChatSettingsSchema` without its four identity fields; it replaces `ChatSettingsSchema` and the `ChatSettings` type.
+
+`idFields` lists, per key, every field that names another row: `cheapLLMSettings.{userDefinedProfileId, defaultCheapProfileId, outfitSelectionProfileId}`, `imageDescriptionProfileId`, `conciergeSettings.{uncensoredTextProfileId, uncensoredVisionProfileId, imagePromptProfileId}` and `brahmaConsole.inlineConnectionProfileId`, `calliope.connectionProfileId` (connection profiles); `storyBackgroundsSettings.defaultImageProfileId`, `wardrobeImageSettings.imageProfileId`, `conciergeSettings.uncensoredImageProfileId` (image profiles); `defaultRoleplayTemplateId` (roleplay template); the keys of `tagStyles` (tags); the keys of `memoryMaintenance.perCharacterCapOverrides` (characters). These become `ID_FIELDS` entries for a new entity kind `instanceSetting` with path `<key>.<field>`, replacing the 11 `chatSettings` entries and `PROFILE_BEARING_JSON_SETTINGS`, so new-account restore remaps all of them through `remapEntity` (fixes T-d). `id-fields-guard.test.ts` walks the registry's schemas for UUID fields as it walks the exported entities.
+
+### 5.2 The reader and the writer
+
+In `lib/instance-settings/index.ts`:
+
+```ts
+getInstanceSettings(): Promise<InstanceSettings>             // every key, defaults filled; never null
+updateInstanceSettings(patch: InstanceSettingsPatch): Promise<InstanceSettings>
+```
+
+The reader runs one `SELECT "key", "value" FROM "instance_settings" WHERE "key" IN (…)` over the preference keys and assembles the object; a stored value that fails its schema reads as that key's default with a warning, as `readJsonSetting` does today. It takes no `userId` and returns defaults rather than null before anything is saved, so the callers' null branches go (on a fresh instance the row exists anyway: `getOrCreateSingleUser` writes it). It reads fresh on every call, with no cache: the job child must see the parent's writes.
+
+The writer splits the patch by key. A JSON key is replaced whole (the `PUT /api/v1/settings/chat` contract today); a group key is merged field by field. It validates each new value with its schema, writes every touched key in one transaction through `runAtomicallyOnMainDb`, one write at a time per instance (`createKeyedWriteChain`, as `updateForUser` does now), and returns the new view. The 31 typed getters and setters stay as thin bindings over the same internal `readKey` / `writeKey`, so their callers do not change.
+
+**In the job child**, the reader works unchanged over the child's read-only connection. The writer is parent-only: it throws `InstanceSettingsWriteInChildError` before touching the database when called in the child. It detects the child the way the code does today and moves to the runtime-role module when [the layering spec](refactor-4-17-layering.md) lands. No handler writes settings today; the test in §7 keeps it so.
+
+Call sites: the 81 `findByUserId` lines and 4 `findForInstance` calls become `getInstanceSettings()`; the 4 `updateForUser` calls become `updateInstanceSettings(patch)`; `lib/auth/single-user.ts` stops writing settings (defaults come from the schemas). `scheduled-cleanup.ts` enqueues with `SINGLE_USER_ID` instead of the row's `userId`. `GET /api/v1/settings/chat` answers the 37 fields without the four identity fields; the PUT schema is unchanged in content (`patchSchemaOf(InstanceSettingsSchema …).strict()`). `useChatSettingsQuery` and `useChatSettingsMutation` keep their names and routes.
+
+### 5.3 The fold migration
+
+`fold-chat-settings-into-instance-settings-v1` (4.17.0), depending on `create-instance-settings-table-v1` and every migration that adds a `chat_settings` column.
+
+- **Which row.** Only rows whose `userId` is `SINGLE_USER_ID`, newest `updatedAt` first; the first row that passes the row schema wins; if none passes, the newest is repaired field by field to defaults, as `hydrateTolerantly` does today. This is exactly what `findForInstance()` reads now, so the move is behaviour-neutral. Rows for any other `userId` are never read, and there is never an unordered `LIMIT 1`. With no `SINGLE_USER_ID` row, nothing is written and every reader gets the defaults it gets today. The row-picking and repair code moves out of the repository into `lib/instance-settings/legacy-row.ts` (`pickInstanceRow(rows)`, `legacyRowToKeys(row)`), shared by the migration and restore.
+- **Writes.** The 25 keys with `ON CONFLICT("key") DO NOTHING`, inside one synchronous `db.transaction`. An existing key is never overwritten, so a rerun does nothing.
+- **Progress.** No `reportProgress`: the only loop is over at most 25 keys inside one synchronous transaction, where progress cannot reach the screen (the exception in `commit.md` step 3b). Say so in the migration's header comment.
+- **Label** in `lib/startup/prettify.ts`: `'Gathering the household’s standing orders into one ledger…'`.
+- `shouldRun`: the table exists and holds a `SINGLE_USER_ID` row and the `display` key is absent.
+
+The table stays for one release, frozen: nothing reads or writes it after the fold except the drop migration. `drop-chat-settings-table-v1` (4.18.0, Phase 7) drops it and its two indexes; label `'Clearing out the old orders-book now the ledger holds everything'`. `users.repository.ts` stops listing `chat_settings` in `migrateUserId` in the same phase.
+
+### 5.4 Backup and restore
+
+- **Backup** writes the preference keys in the instance-settings dump and stops writing `data/chat-settings.json`. `backupFormat` becomes 5 (documented in `lib/backup/types.ts` as "settings folded into `instance_settings`"). An older Quilltap restoring a format-5 archive skips the unknown keys and keeps its own preferences, as older restorers skip any newer file.
+- **Restore of an archive with `chat-settings.json`** (formats 1–4): apply the three existing legacy translations, choose the row with `pickInstanceRow` (prefer `SINGLE_USER_ID` rows; an archive holds one user's settings, so otherwise all its rows), turn it into keys with `legacyRowToKeys`, and apply them under the `preference` rules of §5.1. `withMemoryMaintenanceFromLegacy` keeps reading the archived rows.
+- **An archive with both shapes** (written by no released build, but possible by hand): a key in the instance-settings dump wins over the same field from the row.
+- **Replace mode:** `delete-service.ts` deletes the preference keys where it deleted the row. **New-account mode:** preference keys are written only where absent, which keeps today's outcome and drops T-c's spurious failed-row warning (fixes T-c).
+- The restore writes keys through a module function, `restoreInstanceSettingRows(rows, { mode, remapper })`, not raw SQL in `restore.ts`.
+
+### 5.5 The complete Instance Settings export
+
+Fixes #514.
+
+- **What travels:** every key of class `preference` or `setting` that has a stored value. Keys of class `state`, and keys not in the registry, never travel. This replaces `NON_PORTABLE_INSTANCE_SETTING_KEYS` and fixes T-b. The entity picker and `streamInstanceSettings` both list from one function, `listPortableInstanceSettings()`, which now reads the registry.
+- **Ids travel with names.** Each exported record gains `refs?: Array<{ path: string; kind: 'connectionProfile' | 'imageProfile' | 'roleplayTemplate' | 'tag' | 'character'; name: string }>`: for every `idFields` entry with a value, the name of the row it pointed at when exported. `ExportedInstanceSetting`, `QtapInstanceSettingRecord` and `public/schemas/qtap-export.schema.json` gain the field.
+- **Import** (`importInstanceSettings`): skip a key not of class `preference`/`setting` (counted as skipped, debug log). Parse the value with the key's schema; a value that fails is skipped with a warning. For each `idFields` path with a value:
+  - a built-in roleplay template id (`builtInRoleplayTemplateId`) is kept;
+  - otherwise the receiving instance's row of that kind whose name matches the `refs` name, compared trimmed and case-insensitively (`normalizeProfileName` today; the profile-kernel spec's name rule once it lands), supplies the id;
+  - with no match, the field is set to null (its default) and the import warns: `Instance setting "conciergeSettings": the connection profile "Night Desk" is not on this instance, so that choice was left at its default. Import your profiles first, then import the settings again.`;
+  - `tagStyles` entries are re-keyed by tag name and dropped when the tag is missing; `perCharacterCapOverrides` entries are kept only for character ids that exist on the receiving instance; each drop is counted in one warning per key.
+  - An old archive (no `refs`) keeps an id that exists on the receiving instance and nulls one that does not, with the same warning. Old archives never carried the row's settings, so nothing else changes for them.
+  Then the value is written through `writeKey`. Values still overwrite the receiving instance's; the conflict strategy still does not apply.
+- **Help:** `help/system-import-export.md` lists what the type carries (every setting on the Settings page, with profile, template and tag choices matched by name), what it leaves out (pointers to this instance's stores, version and timing records, one-time upgrade markers, API keys), and the order for a second instance: profiles and templates first, then Instance Settings.
+
+### 5.6 DDL.md, the CLI, the rules files
+
+- `DDL.md`: the `instance_settings` known-keys list gains the 25 keys (with the columns each absorbed and its class), `characterLog`, and the class column replaces the portability paragraph. The `chat_settings` section says "folded into `instance_settings` by `fold-chat-settings-into-instance-settings-v1` (4.17); frozen; dropped by `drop-chat-settings-table-v1` (4.18)", then is deleted in Phase 7. The `text_replacement_rules` note that names `chat_settings` follows.
+- CLI: `packages/quilltap/lib/db-commands.js` lists `chat_settings` in its "Chats & messages" table group; remove it in Phase 7. Nothing else in `packages/quilltap` reads the table. The CLI publishes at release, so no hard stop.
+- `docs/developer/rules/data-and-jobs.md`: the "Instance-wide settings are `chatSettings.findForInstance()`" bullet becomes the reader/writer rule and the registry. `docs/developer/rules/salon-turn.md` gains the ladder rule (§5.7). `docs/developer/API.md`: the settings-chat response and the new `character-log` route.
+
+### 5.7 The chat-setting ladder
+
+The rule (owner decision 11): **chat, then project, then character, then instance, resolved at use.** Values shown and edited on the chat itself are copied at creation and are then the chat's own. The rule fixes order and timing; it adds no rung a setting lacks. "Character" is the responding character for per-turn settings and the primary (first LLM-controlled) character elsewhere, as each caller passes today.
+
+| # | Setting | Today: rungs in order (absent rungs) | Timing today | After | Outcome changes |
+|---|---|---|---|---|---|
+| 1 | Agent mode on/off | chat `agentModeEnabled` → project `defaultAgentModeEnabled` → character `defaultAgentModeEnabled` → instance `agentModeSettings.defaultEnabled` | live | same | no |
+| 2 | Answer confirmation | chat `answerConfirmationOverride` → project `answerConfirmationOverride` → instance `answerConfirmationSettings.enabled` (no character) | live | same | no |
+| 3 | Core whisper offered | chat `coreWhisperEnabled` → character `coreWhisperEnabled` → instance `coreWhisper.enabled` (no project) | live | same | no |
+| 4 | Core whisper cadence | chat `coreWhisperInterval` → instance `coreWhisper.interval` (no project, no character) | live | same | no |
+| 5 | Web search provider | chat → project `webSearchProviderName` → instance `webSearch.providerName` → automatic (no character); falls through past a provider that cannot run | live | same | no |
+| 6 | Lantern image announcements | chat `alertCharactersOfLanternImages` → project `defaultAlertCharactersOfLanternImages` → off (no character, no instance setting) | live | same | no |
+| 7 | Thinking shown | chat `showThinking` → instance `thinkingDisplay.defaultVisible` → on | live, in the client | same | no |
+| 8 | Turn skipping | chat `turnSkippingEnabled` (NULL = on) → on | live | same | no |
+| 9 | Autonomous room freshness window | chat `scheduleFreshnessWindowMs` → instance `autonomousRoomSettings.defaultFreshnessWindowMs` → 12 h | live, two copies | same, one copy | no |
+| 10 | Story background image profile | chat `imageProfileId` → instance `storyBackgroundsSettings.defaultImageProfileId` → project `defaultImageProfileId` → instance default image profile; each must have a key, else the next | live | chat → project → instance story-background profile → instance default | **yes** |
+| 11 | Inline `@Brahma` profile | project `brahmaConnectionProfileId` → instance `brahmaConsole.inlineConnectionProfileId` → default connection profile (no chat, no character) | live | same | no |
+| 12 | Timestamp format | request → character `defaultTimestampConfig` → instance `defaultTimestampConfig` (no project); at use, a chat with none falls back to the instance | copied at creation | same | no |
+| 13 | Image profile | request → project → character `defaultImageProfileId` → instance default image profile | copied at creation | same | no |
+| 14 | Roleplay template | request → project → instance `defaultRoleplayTemplateId` (character field never read) | copied at creation | same | no |
+| 15 | Avatar generation | request → project `defaultAvatarGenerationEnabled` → off; autonomous rooms always off | copied at creation | same | no |
+| 16 | Disabled tools and tool groups | project `defaultDisabledTools` / `defaultDisabledToolGroups` → none | copied at creation | same | no |
+| 17 | Composition mode | instance `composer.compositionModeDefault` | copied at creation | same | no |
+
+A first count on 2026-12-07 found ten of these; rows 4, 7–11 and 17 were added on checking the code, and row 6 turned out to have a chat rung and no instance rung. Left out as not ladders: `runVisibility` (NULL reads as owner-only; the instance `visibilityDefault` only filters the chat list), the destructive-tools policy (an instance ceiling over a per-room flag), `timelineMode` (chat only), and the Concierge state (§3).
+
+**The one change, in words a user would recognise (row 10):** a chat in a project that has a default image profile, but whose own image profile is empty, now paints story backgrounds with the project's profile rather than the one picked on the Story Backgrounds card. No migration preserves the old choice (owner: a changed default reaches existing chats).
+
+**The module.** `lib/settings/chat-ladder.ts`, pure and client-safe:
+
+```ts
+type Rung = 'chat' | 'project' | 'character' | 'instance' | 'default'
+interface ChatSettingContext { chat?: ChatLike | null; project?: ProjectLike | null; character?: CharacterLike | null;
+  instance: InstanceSettings; instanceDefaultImageProfileId?: string | null; request?: Partial<CreateChatInput> }
+resolveChatSetting<N extends ChatSettingName>(name: N, ctx: ChatSettingContext, opts?: { skip?: Rung[] })
+  : { value: ChatSettingValue<N>; source: Rung }
+chatSettingCandidates<N>(name: N, ctx): Array<{ value: ChatSettingValue<N>; source: Rung }>   // every set rung, in order
+```
+
+`CHAT_SETTING_LADDER` is a total record over the 17 names; each entry lists its rungs in rule order (only the rungs the table shows), a fallback, and `timing: 'live' | 'creation'`. At creation the request takes the chat rung. Rows 5, 10, 11 and 13 need a usable candidate (installed, keyed), so their callers walk `chatSettingCandidates`. `lib/settings/chat-ladder-context.ts` (server-only) loads the context for a chat: its project, the named character, `getInstanceSettings()`, and the instance default image profile on request. `resolveAgentModeSetting`, `isAnswerConfirmationActive`, `resolveCoreWhisperConfig`, `isLanternImageAlertEnabled`, the order inside `resolveSearchProvider` and `resolveImageProfileForChat`, the freshness-window pair, the Brahma inline-profile order, the thinking fallback in `SalonView.tsx`, and the per-field chains in `resolveCastingDefaults` all become calls into it. The flavour logic of agent mode and the non-ladder knobs of Core whisper (`silenceThreshold`, `packetTokenBudget`) stay where they are.
+
+**Codecs.** The rung readers go through codecs over the existing columns; no column changes: `answerConfirmationOverride` `'ON' | 'OFF' | NULL` ↔ `true | false | unset`; the nullable booleans (`agentModeEnabled`, `coreWhisperEnabled`, `showThinking`, `alertCharactersOfLanternImages`, and the project and character fields) map NULL to unset; `turnSkippingEnabled` NULL is unset with fallback on. A new tri-state column is a nullable boolean.
+
+**Where the source shows.** The chat GET (`app/api/v1/chats/[id]/handlers/get.ts`) returns `inheritedSettings: Record<LiveChatSettingName, { value; source; sourceName? }>`, computed with `skip: ['chat']` (what Inherit would give), replacing `resolvedAgentModeEnabled` and `agentModeSource`. The chat sidebar's Inherit options read it: "Inherit (on, from project Harbour Lights)", "Inherit (off, from Settings)", "Inherit (off, default)". Copied values show no source. The two project-page options that name a global setting that does not exist (Avatar Generation, Lantern announcements) say "Not set (off)".
+
+### 5.8 The Log's retention
+
+- Key `characterLog`, class `setting`, schema `CharacterLogSettingsSchema = { retentionDays: integer 0–3650, default 0 }`, 0 = keep every line. Accessors `getCharacterLogSettings` / `setCharacterLogSettings`; route `GET/PUT /api/v1/settings/character-log` through `createInstanceSettingHandlers`.
+- Card `character-log` in `lib/settings/registry.ts`: group `context-memory`, after `data-retention`; title "The Log"; description "How long the characters' Log keeps its lines"; keywords `['log', 'ledger', 'log entries', 'retention', 'keep']`; `help: 'the-log'`; persona `commonplace-book`; body in `components/settings/cards/context-memory-cards.tsx`.
+- The sweep: `runScheduledCleanup` enqueues `LLM_LOG_CLEANUP` when either LLM logging is on with `retentionDays > 0`, or `characterLog.retentionDays > 0`, with payload `{ userId, llmRetentionDays?, logRetentionDays? }`. The handler prunes `log_entries` on `logRetentionDays` whether or not LLM logging is on (fixes T-a), and prunes `llm_logs` on `llmRetentionDays` only when logging is on. The Log stays in the LLM-logs database.
+- The LLM Logging card's retention field is relabelled "Keep LLM logs for", and its help text stops mentioning the Log.
+- No migration: an instance with no `characterLog` key keeps every line, which is the new default. Lines already pruned are gone.
+
+### 5.9 CHANGELOG and help, by phase
+
+| Phase | CHANGELOG line (plain voice) | Help pages |
+|---|---|---|
+| 1 | The characters' Log has its own retention setting and keeps every line by default; it was pruned with the LLM logs. | `the-log.md`, `system-llm-logs.md`, `data-retention.md`; `project-settings.md` (drop the false roleplay-template sentence); `system-import-export.md` (say which settings travel today) |
+| 3 | Instance-wide settings are stored in one table. No visible change. | none |
+| 4 | Instance Settings exports carry every setting, with profile, template and tag choices matched by name on import; upgrade markers no longer travel. Fixes #514. | `system-import-export.md` |
+| 6 | Story backgrounds in a project chat with no image profile of its own use the project's default image profile before the Story Backgrounds card's. The chat sidebar's Inherit options show what they inherit and from where. | `story-backgrounds.md`, `image-generation-profiles.md`, `project-settings.md`, and each page that describes a chat-sidebar Inherit option (`agent-mode.md`, `answer-confirmation.md`, `core-whisper.md`, `lantern.md`, `web-search-provider.md`, `thinking-display.md`) |
+
+## 6. Phases
+
+The fold (2–3, 7) and the ladder (5–6) are independent; the fold goes first so the ladder's instance rung is written once, against the new reader. The tree is green and releasable after each phase.
+
+1. **The Log's retention and three help corrections.** §5.8; T-a's failing test first. Files: `lib/instance-settings/index.ts`, `lib/schemas/settings.types.ts`, `lib/background-jobs/scheduled-cleanup.ts`, `handlers/llm-log-cleanup.ts`, the new route, `lib/settings/registry.ts`, `components/settings/cards.tsx`, `context-memory-cards.tsx`, `LLMLoggingSettings.tsx`, `DDL.md`, the help pages of §5.9. Not behaviour-neutral (Log lines kept).
+2. **Registry, reader and writer, backed by the row.** `keys.ts`, `legacy-row.ts`, `getInstanceSettings` / `updateInstanceSettings` implemented over `findForInstance()` and `updateForUser(SINGLE_USER_ID, …)`; all 89 read and write call sites moved; the store chokepoint test (§7) with `chat-settings.repository.ts` and `lib/instance-settings/` as its only allowed users. Behaviour-neutral.
+3. **The fold.** Migration (§5.3); reader and writer switched to keys; backup, restore and `delete-service.ts` (§5.4); T-c's and T-d's tests first; `single-user.ts`; `InstanceSettingsSchema` replaces `ChatSettingsSchema`; `ID_FIELDS` entity `instanceSetting`; `DDL.md`; `data-and-jobs.md`. **Migration hard stop:** pretty label, the progress note, `npm run build:cli-migrations`. Behaviour-neutral for reads; restore loses only T-c's warning and gains T-d's remaps.
+4. **The complete export** (§5.5), T-b's test first. Files: `lib/instance-settings`, `lib/export/ndjson-writer.ts`, `quilltap-export-service.ts`, `lib/export/types.ts`, `lib/import/quilltap-import/import-configuration.ts`, `preview.ts`, `qtap-export.schema.json`, `system-import-export.md`. Fixes #514.
+5. **The ladder, today's orders.** `chat-ladder.ts`, `chat-ladder-context.ts`, the codecs; every resolver in §5.7 moved onto it with row 10 still in today's order; the ladder grep-test. Behaviour-neutral: the existing resolver tests pass unchanged.
+6. **The rule and the source.** Row 10 in rule order; `inheritedSettings` on the chat GET; the sidebar and project-page labels; help and CHANGELOG per §5.9. Not behaviour-neutral.
+7. **Drop `chat_settings`** (4.18, the first release after Phase 3 ships). `drop-chat-settings-table-v1`; delete `chat-settings.repository.ts` and its `getRepositories()` entry; `users.repository.ts`; the CLI table group; `DDL.md`. The store chokepoint test loses its row allowance. **Migration hard stop.**
+
+## 7. Tests and gates
+
+- Phase 1: `__tests__/unit/lib/background-jobs/llm-log-cleanup.test.ts` (logging off with Log retention 7 prunes Log lines and no LLM logs; default keeps every line; the scheduler enqueues for Log retention alone); `__tests__/unit/lib/instance-settings/character-log.test.ts`; `registry.test.ts` covers the new card.
+- Phase 2: `__tests__/unit/lib/instance-settings/key-registry.test.ts` (the record is total; every `InstanceSettingsSchema` field maps to exactly one key; defaults equal today's `defaultChatSettings()`); `__tests__/unit/lib/instance-settings/settings-store-chokepoint.test.ts` (no `chatSettings.` repository call and no `ChatSettingsRepository` outside the allowed files; SQL naming `instance_settings` only in `lib/instance-settings/**`, `migrations/**` and `lib/startup/version-guard.ts`, which runs before the backend exists; the startup flag writers, `phase1-premises.ts` and the backup dump move onto the module); a test that `updateInstanceSettings` throws in the child.
+- Phase 3: `__tests__/unit/migrations/fold-chat-settings-into-instance-settings.test.ts` on real SQLite: a retired user's row newer than the single user's is ignored; an invalid newest single-user row loses to an older valid one; all invalid repairs the newest; no single-user row writes nothing; an existing key is kept; a rerun does nothing. `__tests__/unit/lib/backup/restore-folded-settings.test.ts`: format-4 archive to keys in both modes, both shapes, new-account keeps existing preferences with no failed row (T-c), tag styles and cap overrides remapped (T-d). `id-fields-guard.test.ts` extended.
+- Phase 4: `__tests__/unit/lib/import/instance-settings-portability.test.ts`: a state key and an unregistered key are not exported (T-b); a profile matched by name across instances; a missing profile gives null and the warning; a built-in template id kept; an old archive without `refs`; an invalid value skipped. `portable-settings.test.ts` updated.
+- Phase 5: `__tests__/unit/lib/settings/chat-ladder.test.ts`, table-driven from §5.7: for each row, each rung set alone and every pair, expecting the rule's winner. `__tests__/unit/lib/settings/chat-ladder-chokepoint.test.ts`: the rung fields the module exports (`LADDER_RUNG_FIELDS`: the project, character and instance fields of §5.7) are read only in `lib/settings/chat-ladder*.ts`, the editors that write them (settings cards, the project and character pages, the chat sidebar), `lib/schemas/`, and export, import and backup.
+- Phase 6: row 10's expectation flips in `chat-ladder.test.ts`; a component test for the sidebar's Inherit label.
+- Integration suites do not yet run in CI (#526); run the Phase 3 migration test and `npx jest __tests__/unit/migrations` by hand until [the gates spec](refactor-4-17-gates-and-tooling.md) lands.
+- By hand on V4test, after Phase 3: start, check the loading-screen label, then `node packages/quilltap/bin/quilltap.js db --instance V4test 'SELECT "key" FROM "instance_settings"'` lists the 25 keys and the Settings page shows the same values as before. After Phase 4: set a time zone and a Concierge profile, export Instance Settings, unzip, and find `timezone` and the profile's name. After Phase 6: a project chat with no image profile and a Story Backgrounds card profile draws with the project's.
+
+## 8. Decisions
+
+**Decided by the owner (2026-12-07):**
+
+- Decision 11: one rule for every inherited chat setting: chat, then project, then character, then instance, resolved at use, so a changed default reaches existing chats. Only values shown and edited on the chat itself (roleplay template, image profile, timestamps) are copied at creation. The chat shows "inherited from …".
+- Decision 12: the characters' Log gets its own retention setting, unlimited by default, and stays in the logs database.
+
+**Settled in this spec:**
+
+1. The `chat_settings` row folds into `instance_settings` keys and the Instance Settings export becomes complete, with profile ids remapped by name (a default of the 4.17 set). Before Phase 2.
+2. Key layout of §5.1: column names kept as key and field names, three group keys for switch families. Reason: readers, exports and `DDL.md` stay greppable by the names they use today. Before Phase 3.
+3. `getInstanceSettings()` and `updateInstanceSettings(patch)`, no `userId`, never null. Reason: one instance, one settings object; the null branches guarded an empty table that start-up already fills. Before Phase 2.
+4. Fold and ladder are independent; the fold goes first. Reason: the ladder's instance rung is then written once. Before Phase 2.
+5. The fold reads only `SINGLE_USER_ID` rows, newest valid first, else the newest repaired. Reason: that is what every instance reader sees today, so nothing a user set changes. Before Phase 3.
+6. `chat_settings` stays one release, frozen, and is dropped in 4.18. Reason: a release of the old data beside the new for inspection, at no read cost. Before Phase 7.
+7. No progress reporting in the fold migration; label as in §5.3. Reason: one synchronous transaction over 25 keys. Before Phase 3.
+8. Restore classes (§5.1): preference keys are replaced by a replace restore and kept by a new-account restore; setting keys are upserted in both. Reason: reproduces today's two behaviours exactly. Before Phase 3.
+9. Backups stop writing `chat-settings.json`; `backupFormat` 5; an archive with both shapes prefers the key. Before Phase 3.
+10. Portability by declaration: only `preference` and `setting` keys travel; import validates each value and skips the rest. Reason: three one-shot flags travel today. Before Phase 4.
+11. On import, a missing profile, template or tag leaves the field at its default with a warning that says to import profiles first; built-in template ids are kept; character-keyed cap overrides are kept only for characters present. Before Phase 4.
+12. Avatar generation (row 15) stays copied at creation. Reason: it is shown and edited on the chat (New Chat checkbox and sidebar toggle) and has no Inherit choice; making it live would start paid avatar generation in existing chats when a project default changes. Before Phase 5.
+13. Disabled tools and composition mode stay copied; the Concierge state stays out of the ladder. Reason: each is shown and changed on the chat; the Concierge state has its own door. Before Phase 5.
+14. Tri-state columns keep their encodings behind codecs; new ones are nullable booleans; no rung is added that a setting lacks (defaults of the 4.17 set). Before Phase 5.
+15. No migration preserves row 10's old outcome. Reason: owner decision 11; the order is computed live, so there is no stored value to preserve. Before Phase 6.
+16. The inherited source is shown on the chat sidebar only, not on the project or character pages. Reason: decision 11 names the chat. Before Phase 6.
+17. Log retention: key `characterLog.retentionDays`, 0–3650, default 0; card `character-log` under Context & Memory; pruning independent of LLM logging. Reason: the Log is story content like memories, and both today's 30-day default and its tie to LLM logging surprise users. Before Phase 1.
+18. The reader caches nothing; the writer refuses in the job child. Reason: the child must see the parent's writes, and the parent is the only writer. Before Phase 2.
+
+## 9. Outcome
+
+_Not started._

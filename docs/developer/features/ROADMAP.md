@@ -12,7 +12,7 @@ This document tracks planned features and improvements for Quilltap.
 ### Plugin architecture (The Foundry)
 
 - [ ] Ability to have simplified architecture for:
-  - [ ] connection profiles/images/embedding
+  - [ ] connection profiles/images/embedding (design: [refactor-4-17-profile-kernel.md](refactor-4-17-profile-kernel.md))
   - [ ] API
 
 ### Chat & Conversation (The Salon)
@@ -67,6 +67,21 @@ This document tracks planned features and improvements for Quilltap.
 
 ### Refactor programmes
 
+- [ ] Refactor 4.17 — fourteen specs from the deep-refactor audit of 2026-12-07, with the owner's sixteen decisions, a suggested order, the 61 bugs filed (#470–#530) and what was examined and left alone (index: [refactor-4-17.md](refactor-4-17.md); order and ledger: [refactor-4-17-runbook.md](refactor-4-17-runbook.md), run with `/refactor-4-17`) — proposed 2026-12-07
+  - [ ] one plugin SDK, one contract, one loader
+  - [ ] first-party plugins built in-tree; the provider kit
+  - [ ] one instance core for the server and the CLI
+  - [ ] the CLI as a tool for agents and people
+  - [ ] profiles: three tables, one code path
+  - [ ] one instance-settings store; one inheritance rule
+  - [ ] one identity for a stored file; one Library browser
+  - [ ] data-model leftovers
+  - [ ] the API's contract as data
+  - [ ] server layering and process state
+  - [ ] shared utilities
+  - [ ] workspace navigation: titles, address bar, search, narrow screens, shortcuts
+  - [ ] dialogs, feedback and wording
+  - [ ] gates and tooling
 - [x] Refactor 4.12 — seven deep-refactor specs for what the 4.12-dev cycle touched, ranked and with the things examined and left alone — complete 2026-11-29
   - [x] one document core for the operator routes and the `doc_*` tools
   - [X] one image transport budget on the way to a provider

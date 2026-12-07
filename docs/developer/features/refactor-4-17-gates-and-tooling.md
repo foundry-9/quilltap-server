@@ -1,0 +1,359 @@
+# Refactor 4.17 — Gates and tooling
+
+**Status:** Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every test suite and both type-checks into the gates that are supposed to run them, makes one script the only stamp for the three version fields, gives the grep-tests one file walker, and removes scripts and dependencies nothing uses. Fixes #525, #526, #527 and #529, and wires the check that [the first-party plugins spec](refactor-4-17-first-party-plugins.md) designs for #528.
+
+Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
+
+## 1. The problem
+
+A developer or a cloud session is told the gates check more than they do. The tree is green, and five things are missing from what "green" means.
+
+| Gate | What the docs say | What runs (verified 2026-12-07) |
+|---|---|---|
+| `npx tsc` | "checks tests" (`next.config.js:6-8`, `docs/changes/CHANGELOG_V4.11.md:27`) | `tsconfig.json` excludes `__tests__` and `scripts`. The program has 6,992 files: the 228 test files colocated in `__tests__/` folders under `lib/` (204), `components/` (22) and `app/` (2), 4 helper files from the root `__tests__/`, none from `scripts/`. The 1,765 `.ts`/`.tsx` files under the root `__tests__/` are checked by nothing; Jest's SWC transform strips types without checking them. |
+| CI | — | No workflow runs `npx tsc`. `next build` uses `tsconfig.build.json`, which excludes every test. So even the 228 colocated test files are type-checked only on a developer's machine. |
+| Integration suites | `TESTING_GUIDE.md` lists `npm run test:integration` | 29 suites (296 tests, 14 of them migration suites) are matched only by `jest.integration.config.ts`. CI's Test job runs `npm run test:coverage` (unit config), `/commit` step 7 runs `npm run test:unit`, the release checklist runs `npm run test:unit`. Nothing runs the integration config (#526). |
+| Pull requests | `/commit` step 7: "CI runs the full suite on the PR" | The Test job carries `if: github.event_name == 'push' && (…main… \|\| …bugfix…)` since commit `2aca093c0` (2026-11-20). A pull request runs lint and build only; a failing test first shows on `main` after the merge (#529). Pushes to any other branch start no workflow at all: the push trigger lists `main, bugfix, master, develop`, and `master` and `develop` do not exist. |
+| CLI version | `scripts/update_version.sh` stamps root, CLI and README badge | Only `/commit` calls it. The release procedure (`.claude/commands/tag-for-release.md`) edits root `package.json` and the badge by hand and stages a list without `packages/quilltap/package.json`. Tag `4.16.0` holds CLI `4.16.0-dev.66`; tag `4.15.0` holds `4.15.0-dev.177`; `main` today holds root `4.17.0-dev.0` beside CLI `4.16.0-dev.66`. The Docker image copies `packages/quilltap` from the tagged tree, so its `quilltap --version` reports the dev string (#527). `release.yml` checks only the root version. |
+| Pre-commit hook | `TESTING_GUIDE.md` "Pre-commit Hook": runs ESLint, all unit tests, `npx tsc`, builds plugins, runs a full Next.js build | `.githooks/pre-commit` has four steps: stop the repo's Node processes, remove `.next`, stop watchman, and a last step that regenerates the plugin manifest schema, rebuilds the plugins and stages the lock, version and plugin files. No lint, test or type-check. `.githooks/README.md` and `workflow.md` say so correctly. |
+
+Two committed generated files have no check: `app/styles/qt-components/_icons.css` (from `scripts/generate-icon-css.ts`) and `public/schemas/plugin-manifest.schema.json` (from `scripts/generate-plugin-manifest-schema.ts`, kept fresh only by the local hook). Both are in sync today (regenerated into a scratch folder and compared).
+
+**The grep-tests each walk the tree their own way.** 42 test files under `__tests__/unit/` list repository files themselves to assert that a door has no second copy: 39 with a private recursive walk, 2 with a one-directory listing, 1 (`lib/navigation/single-source.test.ts`) through `git ls-files`. Their skip lists differ: some skip `__tests__` and `node_modules`, some only `node_modules`, some also `.next` or `dist`, some skip dot-directories, some strip comments before matching and most do not. A fence with a narrower walk is weaker than the next one, and nothing shows it. [The layering spec](refactor-4-17-layering.md) and [the shared-utilities spec](refactor-4-17-shared-utilities.md) each add more grep-tests.
+
+**Dead weight.** Twelve scripts have no caller but an npm script, a startup message or a person running them by hand (§5.7). Root `dependencies` carry `node-fetch`, whose only import (`lib/images-v2.ts:7`) is unused. `ts-node` and `@types/adm-zip` serve nothing. The Bug issue form requires two answers, "Provenance" and "v5 status", about a native port that was cancelled on 2026-11-30, and `workflow.md` tells people to fill them in.
+
+## 2. Goal
+
+- `npm run lint` type-checks `__tests__/` and `scripts/` through a second TypeScript project, `tsconfig.tests.json`, against a baseline that may only shrink. CI also runs `npx tsc`.
+- `/commit`, the release checklist and CI run the integration suites. Pull requests into `main` or `bugfix` run the unit and integration suites without coverage; pushes to `main` and `bugfix` keep the coverage run.
+- `scripts/update_version.sh` is the only thing that writes the version into root `package.json`, `packages/quilltap/package.json` and the README badge, at every commit and in every release step. `release.yml` refuses a tag that any of the three disagrees with.
+- `__tests__/helpers/source-tree.ts` is the one file walker for grep-tests, with one ignore rule and one baseline shape for fences that tolerate known violations.
+- Every gate, including the ones sibling specs add, has one row in one table (`docs/developer/rules/workflow.md`, "Gates") that says what runs it and where.
+- The scripts, dependencies and form fields in §5.7 and §5.8 are gone, and the docs describe what the tooling does.
+
+## 3. Non-goals
+
+- How plugins are built, locked and rebuilt: [the first-party plugins spec](refactor-4-17-first-party-plugins.md). This spec wires its drift check only.
+- The layer rule and its baseline: [the layering spec](refactor-4-17-layering.md). The generated CLI core: [the instance-core spec](refactor-4-17-instance-core.md). The generated API reference: [the API contract spec](refactor-4-17-api-contract.md). `quilltap plugins validate`: [the plugin contract spec](refactor-4-17-plugin-contract.md). Each owns its design; §5.6 owns where it runs.
+- npm workspaces: settled, not adopted.
+- A single runner for the custom lint scripts that reports every failure instead of stopping at the first. The ten non-ESLint gates take about 3.5 seconds together; the `&&` chain stays.
+- A shared repository-mock kit for tests (`makeRepos` is redefined in 69 files). A follow-up, not part of the baseline burn-down.
+- Tests for `scripts/last-release-tag.sh`.
+
+## 4. Known state
+
+**Verified** (read, or run on 2026-12-07 on a 14-core Mac):
+
+- The `tsconfig.json` and `tsconfig.build.json` exclusions and the file counts in §1 (`npx tsc --listFilesOnly`, `git ls-files`).
+- A scratch config adding `__tests__/**`, `scripts/**`, `jest.setup.ts` and `types/*.d.ts` reports 1,974 errors in 301 files in 24.3 seconds, as first measured. With the configuration in §5.1 it reports **1,400 errors in 262 files**, all in `__tests__/` and `scripts/`: cold 22.8 s, warm (incremental, nothing changed) 3.6 s. The difference of 574: 494 errors were jest-dom matchers missing from `@jest/globals`'s `expect`, 72 came from test files without an `import` or `export` sharing one script scope, 4 from not loading `lib/themes/*.d.ts`, and 4 went with the `@quilltap/plugin-*` path mapping.
+- The 1,400 are identical, file by file and code by code, in a copy of the tree without any `plugins/dist/*/node_modules` (rsync to a scratch folder, root `node_modules` linked). The copy adds 6 errors inside `plugins/dist/*` sources (unresolved `@anthropic-ai/sdk`, `@google/genai`, `html-to-text`), which §5.1 does not count.
+- 6 of the errors are in `scripts/`: 2 in `scripts/build-help-index.ts` (`HelpBundle` no longer exported from `lib/help-search.types`), 4 in `scripts/theme-probe/run.ts` (`playwright-core` is loaded from outside the repository on purpose, so its type and three callback parameters are untyped).
+- Timings: `npm run test:integration` 1.8 s wall, 29 suites, 296 tests; `npm run test:unit` 33.4 s wall, 1,979 suites (1 skipped), 27,164 tests; `npm run lint` 44.8 s; `npx tsc` 3.2 s warm, 15.7 s cold. CI runner times were not measured.
+- `scripts/update_version.sh` on a branch named `release` sets the base version and a green badge, and it already writes all three files. `scripts/build-quilltap-package.ts` does the root-to-CLI copy again and has no caller but the `build:package` npm script.
+- Both Jest configs load under Node 24's native type stripping (`node -e "import('./jest.config.ts')"`); `jest-config` uses `ts-node` only as a fallback when that fails.
+- `jest.integration.config.ts` matches `__tests__/unit/**/*.integration.test.*` and `__tests__/integration/**`, so an `*.integration.test.ts` colocated under `lib/` would be ignored by both configs (none exists today), and it has none of the unit config's agent-worktree exclusions.
+- `openai` (35 MB in `node_modules`) is imported today by tests (mapped to `__mocks__/openai.ts`), by `plugins/dist/qtap-plugin-{grok,nanogpt,z-ai}/image-provider.ts` as `openai/resources` types, and by `scripts/build-help-index.ts`; no host source imports it. It stays in `dependencies`: [the first-party plugins spec](refactor-4-17-first-party-plugins.md) makes the host lend it to plugins at run time.
+- `scripts/migrate-to-single-user.ts` and `scripts/fix-api-keys.ts` read `api_keys.ciphertext`, `iv` and `authTag`, columns that migration `drop-api-key-encryption-columns-v1` renames or drops. `lib/startup/enforce-single-user.ts` prints `npx ts-node scripts/migrate-to-single-user.ts` in its startup error.
+
+**Traced, not reproduced** (each gets its check in the phase named, and leaves the spec if the check shows otherwise):
+
+- Removing `ts-node` leaves both Jest configs loading (Phase 6: uninstall, run both suites).
+- Each grep-test scans the same files through the shared walker as through its own (Phase 3 compares the two lists per test before deleting the old walker).
+- With agent worktrees present, `npm run test:integration` in the main checkout picks up their copies (Phase 1 adds the exclusions either way; they are harmless when nothing is there).
+
+## 5. Design
+
+### 5.1 `tsconfig.tests.json` and the baseline
+
+At the repository root:
+
+```json
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "incremental": true,
+    "tsBuildInfoFile": "./tsconfig.tests.tsbuildinfo",
+    "plugins": [],
+    "moduleDetection": "force",
+    "paths": {
+      "@/*": ["./*"],
+      "@quilltap/plugin-utils": ["./packages/plugin-utils/src/index.ts"],
+      "@quilltap/plugin-utils/*": ["./packages/plugin-utils/src/*"],
+      "@quilltap/plugin-types": ["./packages/plugin-types/src/index.ts"],
+      "@quilltap/plugin-types/*": ["./packages/plugin-types/src/*"]
+    }
+  },
+  "include": ["next-env.d.ts", "jest.setup.ts", "types/**/*.d.ts", "lib/**/*.d.ts",
+              "__tests__/**/*.ts", "__tests__/**/*.tsx", "scripts/**/*.ts"],
+  "exclude": ["node_modules"]
+}
+```
+
+- `paths` repeats `@/*` because an extending config replaces the base's `paths`. The two `@quilltap/plugin-*` entries are the ones Jest's `moduleNameMapper` already uses, so tests are checked against the SDK source they run against. Third-party SDKs are not mapped to `__mocks__`: tried, it breaks the types of `lib/` code that imports `better-sqlite3`.
+- `moduleDetection: "force"` treats every test file as a module. It changes nothing at runtime (SWC compiles each file on its own).
+- `tsconfig.tests.tsbuildinfo` is covered by the existing `*.tsbuildinfo` ignore.
+- New `types/jest-dom-globals.d.ts`, one line: `import '@testing-library/jest-dom/jest-globals'`. It declares on `@jest/globals`'s `expect` the matchers `jest.setup.ts` already installs at runtime. It is also in the main program (`types/**` is not excluded) and changes nothing there.
+
+`scripts/typecheck-tests.mjs`, run as `npm run typecheck:tests`:
+
+1. Runs `node_modules/typescript/bin/tsc -p tsconfig.tests.json --pretty false` and parses each `file(line,col): error TSnnnn: message` line.
+2. Keeps the diagnostics in files under `__tests__/` and `scripts/`. Others are printed under a "not counted" heading and do not fail: `lib/` is `npx tsc`'s job, and plugin sources are checked by `npm run build:plugins` and resolve differently with and without plugin installs (§4).
+3. Counts by file and code and compares with `scripts/typecheck-tests.baseline.json`: an object of `{ "<repo-relative file>": { "TSnnnn": count } }`, keys sorted, no line numbers (they drift).
+4. The check passes only when the counts equal the baseline. Above it, the script prints, for each file and code that rose, `baseline N, now M` and every diagnostic of that code in that file, then: "Fix the new error. The baseline only shrinks." Below it, the script lists what fell and says to run `npm run typecheck:tests -- --update` and commit the baseline. Both exit 1.
+5. `--update` rewrites the baseline with lowered counts and removed entries, and refuses (exit 1, nothing written) if any count would rise or a new file or code would appear. Raising an entry means editing the JSON by hand, visible in review; the only accepted reason is a moved test file, whose entry moves with it in the same commit.
+
+The check joins the end of `npm run lint` (after the generated-file checks), so `/commit`, CI's Lint job and the release checklist's verify step run it without new instructions. Cost on the measuring machine: about 23 seconds cold, as in CI, and about 4 seconds warm.
+
+### 5.2 Burning the baseline down
+
+Starting baseline: the 1,400 above minus the 6 fixed in Phase 4, so about 1,394 errors in 260 files (re-measured when written). They are concentrated: the 10 worst files hold 424 errors, the worst 50 hold 963.
+
+| Code | Count | What it is, and the usual fix |
+|---|---|---|
+| TS2345 | 361 | Argument type: untyped `jest.fn()` passed where a typed function is wanted (`UnknownFunction` 47, `never` 31, `Mock<UnknownFunction>` 13); plain strings where a UUID template type is wanted (39); `Float32Array<ArrayBufferLike>` (43). Type the mock (`jest.fn<typeof fn>()`), build fixtures with the factories. |
+| TS2554 | 216 | Wrong argument count, mostly route handlers called with three arguments where they take two: `wardrobe-route-factory.test.ts` 68, `scenario-item-route-factory.test.ts` 29, `documents/route.test.ts` 37. Call the current signature. |
+| TS2322 | 209 | Assigned value: plain strings for literal unions (54 in one backup test), stale fixture shapes. |
+| TS2339 | 120 | Property missing: `mockResolvedValue` on a function not typed as a mock, fields that were removed. |
+| TS2352 | 117 | A cast between unrelated types. Fix the fixture; `as unknown as` only where the test means it. |
+| TS2741 / 2739 / 2740 / 2353 | 177 | Fixture objects with missing or extra fields (`intervalMinutes` missing 24 times). |
+| Other (33 codes) | 200 | Mostly single digits. |
+
+| Directory under `__tests__/unit/` | Errors | Files | Leading codes |
+|---|---|---|---|
+| `app/` | 153 | 31 | TS2554 87, TS2345 30, TS2698 17 |
+| `lib/services/` | 143 | 23 | TS2339 45, TS2345 33, TS2322 21 |
+| `lib/mount-index/` | 141 | 11 | TS2352 60, TS2345 44, TS2554 34 |
+| `lib/backup/` | 129 | 11 | TS2322 55, TS2345 40, TS2300 16 |
+| `lib/wardrobe/` | 121 | 20 | TS2554 71, TS2322 19, TS2345 16 |
+| top-level `*.test.ts` | 98 | 22 | TS18046 17, TS2741 14, TS2345 13 |
+| `lib/api/` | 59 | 5 | TS2322 48 |
+| `components/` | 54 | 24 | TS2353 15, TS2345 11, TS2741 9 |
+| `lib/background-jobs/` | 53 | 8 | TS2352 20, TS2345 17 |
+| `lib/tools/` | 52 | 8 | TS2345 34 |
+| `lib/chat/` | 47 | 12 | TS2741 25 |
+| the other 35, with `__tests__/eval/` and `scripts/` | 350 | 87 | each under 40 |
+
+Burn-down rule: one pull request per directory (or per pair of small ones), fixing every error in it and running `--update`. The tests' behaviour must not change: the same tests pass, and a test that turns out to assert on a mock of a call that no longer exists is rewritten against the real signature, not deleted. Order: the directories the large refactors touch first, so they gain the check before they move code: `app/` and `lib/api/` (the API contract spec), `lib/mount-index/` (file identity), `lib/backup/` (settings and data-model specs), `lib/services/`, `lib/wardrobe/`; then the rest in any order. Nothing in this spec or a sibling waits for the burn-down to finish.
+
+### 5.3 The integration suites and the pull-request test run
+
+`test:unit` stays the unit config only and the gates call two commands: `npm run test:unit` and `npm run test:integration`. One command running both configs would break `npm run test:unit -- <path>` (the second config would get the path too), and Jest `projects` would fold the integration suites into the coverage run. `npm test` (both, through `test:all`) is unchanged.
+
+`jest.integration.config.ts`: `testMatch` becomes `'**/__tests__/integration/**/*.test.{js,jsx,ts,tsx}'` and `'**/*.integration.test.{js,jsx,ts,tsx}'`; it gains the unit config's `isAgentWorktree`-aware `/\\.claude/` entries in `testPathIgnorePatterns` and `modulePathIgnorePatterns`.
+
+`.github/workflows/ci.yml`, before and after:
+
+| Part | Before | After |
+|---|---|---|
+| Triggers | `push` and `pull_request` on `[ main, bugfix, master, develop ]` | `push` and `pull_request` on `[ main, bugfix ]` |
+| Lint job | one step, "Run ESLint and the spelling sweep": `npm run lint` | the step renamed "Run the lint chain": `npm run lint`; new step "Type-check the application and colocated tests": `npx tsc` |
+| Test job `if` | `github.event_name == 'push' && (github.ref_name == 'main' \|\| github.ref_name == 'bugfix')` | none: the triggers already limit the workflow to pushes to and pull requests into `main` and `bugfix` |
+| Test job steps | zsh install; `npm run test:coverage`; upload coverage; coverage summary | zsh install; "Run unit tests with coverage" `if: github.event_name == 'push'`, `npm run test:coverage`; "Run unit tests" `if: github.event_name == 'pull_request'`, `npm run test:unit`; "Run integration tests" `if: ${{ !cancelled() }}`, `npm run test:integration`; upload and summary `if: github.event_name == 'push'` |
+| Comment above Test | "The full suite runs only for commits that land on the protected branches … the suite runs once the work is merged." | "Pushes to main and bugfix run the unit suite under coverage; pull requests into them run it without coverage. Both run the integration suites, even when the unit run failed." |
+| CI Summary | Test may be `success` or `skipped` | Lint, Build and Test must all be `success`; the "skipped by design" comment goes |
+
+A docs-only pull request is not skipped: the Lint job sweeps docs for the project's spelling anyway, the CI Summary would have to treat a skipped Test as passing again, and a path filter would be one more list to keep up to date. `concurrency` already cancels a superseded pull-request run.
+
+`.claude/commands/commit.md` step 7, before:
+
+> 7. If you have not already done so, it is worth running the following commands before the commit just to be sure it won't trip you up. **In a cloud session, run what the change calls for** — you decide how far-reaching the tests are (the spelling sweep alone for docs, `npx tsc` plus the related tests for a contained change); CI runs the full suite on the PR:
+> - `npm run lint` - …
+> - `npx tsc`
+> - `npm run test:unit` - …
+
+After:
+
+> 7. If you have not already done so, run these before the commit. **In a cloud session, run what the change calls for** — the spelling sweep alone for docs; `npx tsc`, `npm run typecheck:tests` and the related tests for a contained change. The pull request's CI then runs lint, both type-checks, the whole unit suite and the integration suites before it can merge; coverage runs after the merge.
+> - `npm run lint` - this must run for all the source; it ends with the type-check of `__tests__/` and `scripts/` against its baseline. Fix all warnings and errors that you find, regardless of whether you think you caused them. If it says the baseline is stale, run `npm run typecheck:tests -- --update` and commit the baseline.
+> - `npx tsc`
+> - `npm run test:unit` - this must run for all the testable source. Fix all test failures, regardless of whether you think you caused them.
+> - `npm run test:integration` - the real-SQLite suites, migrations among them.
+
+The release checklist:
+
+| File | Before | After |
+|---|---|---|
+| `.claude/release-checklist/tests.md` step 3 | `npm run test:unit` | `npm run test:unit` and `npm run test:integration`; the Report ends with both results |
+| `.claude/release-checklist/verify.md` step 1 | `npm run lint`, `npx tsc`, `npm run test:unit` | the same plus `npm run test:integration`; the Goal names "the integration suites" |
+| `.claude/release-checklist/deps.md` step 2 | `npx tsc`, `npm run test:unit` | the same plus `npm run test:integration` |
+| `.claude/commands/release-checklist.md` | table row 11: "first full run of the unit suite"; `verify` paragraph: "it runs lint, `npx tsc` and the full unit suite" | "first full run of the unit and integration suites"; "it runs lint (which includes the test type-check), `npx tsc`, the full unit suite and the integration suites" |
+| `docs/developer/DEVELOPMENT.md` checklist item 14 | "Run lint, the type-check and the full unit suite" | "Run lint, both type-checks, the full unit suite and the integration suites" |
+
+### 5.4 One stamp for the version
+
+`scripts/update_version.sh` is the door. It gains one form, `scripts/update_version.sh --set <version>`, accepting `X.Y.Z`, `X.Y.Z-dev.N` or `X.Y.Z-bugfix.N` (anything else exits 1 having written nothing). It writes that version into root `package.json` and `packages/quilltap/package.json` and the README badge (green for `X.Y.Z`, yellow otherwise), skipping the branch and commit-count logic. The no-argument form is unchanged. Neither form touches `package-lock.json`; the release steps keep their `npm install`, and the pre-commit hook keeps `npm install --package-lock-only`. `scripts/build-quilltap-package.ts` and the `build:package` npm script are deleted: a second writer is what let the CLI drift.
+
+`.claude/commands/tag-for-release.md`:
+
+| Step | Before | After |
+|---|---|---|
+| top note | do not `sed` with backreferences; "use the Edit tool to modify `package.json`, `README.md`" | the same warning; version fields are written only by `scripts/update_version.sh --set`, everything else with the Edit tool |
+| main 1, bugfix 1 | "Edit `package.json`: change … to `X.Y.0`"; `npm install`; "Edit `README.md`: change the badge … green" | `scripts/update_version.sh --set NEWRELEASE && npm install` (after NEWRELEASE is worked out from the dev or bugfix version) |
+| main 6 | edit `package.json` to `X.(Y+1).0-dev.0`, `npm install`, edit badge | `scripts/update_version.sh --set NEWDEVVERSION-dev.0 && npm install` |
+| main 9, bugfix 6 | edit `package.json` to `X.Y.(Z+1)-bugfix.0`, `npm install`, edit badge | `scripts/update_version.sh --set X.Y.(Z+1)-bugfix.0 && npm install` |
+| every `git add` (main 4, 8, 9; bugfix 4, 6) | `package.json package-lock.json README.md …` | adds `packages/quilltap/package.json` |
+
+`.github/workflows/release.yml`, job `build-app`, step "Validate tag": after the format check it compares the tag with `package.json` and with `packages/quilltap/package.json`, and checks that `README.md` holds `badge/version-<tag with - written as -->-`. Any disagreement fails with `::error::Tag '<tag>' does not match <file> ('<version>'). Run scripts/update_version.sh --set <tag> and re-tag.` The existing comment block gains one sentence: the Docker image copies `packages/quilltap` from the tagged tree, so its version must be the tag too. `publish-npm`'s `npm version "$GITHUB_REF_NAME" --allow-same-version` stays, now a no-op.
+
+New test `__tests__/unit/scripts/update-version.test.ts`: in a temporary directory with `git init` and fixture copies of the three files, `--set 4.2.0-dev.0` writes all three with a yellow badge; `--set 4.1.0` writes a green badge; `--set 4.1` and `--set v4.1.0` exit non-zero and leave the files byte-identical; the no-argument form on a branch named `release` writes the base version.
+
+### 5.5 One walker for the grep-tests
+
+`__tests__/helpers/source-tree.ts`:
+
+```ts
+export const REPO_ROOT: string
+export interface SourceQuery {
+  roots: readonly string[]                  // repo-relative dirs or files: ['lib', 'app', 'server.ts']
+  extensions?: readonly string[]            // default ['.ts', '.tsx']
+  includeTests?: boolean                    // default false
+  exclude?: readonly (string | RegExp)[]    // repo-relative prefixes, or patterns tested against the path
+}
+export interface SourceFile { rel: string; abs: string; text: string }
+export function listSourceFiles(q: SourceQuery): string[]           // sorted, repo-relative, '/' separators
+export function readSourceFiles(q: SourceQuery): SourceFile[]
+export function stripComments(text: string): string
+export function compareWithBaseline(
+  found: Record<string, number>, baseline: Record<string, number>,
+): { added: string[]; grown: string[]; shrunk: string[]; gone: string[] }
+```
+
+- **Listing:** one `git ls-files -z --cached --others --exclude-standard` per Jest worker, memoized, filtered to the roots and extensions and to files that exist on disk. The ignore rules are `.gitignore`'s, so `node_modules`, `.next`, `coverage`, plugin installs and agent worktrees never appear, and a new file that is not yet staged is still scanned. This is what `lib/navigation/single-source.test.ts` and four of the lint scripts already do.
+- **Tests:** with `includeTests: false` a path is dropped if a segment is `__tests__` or `__mocks__`, or the name matches `*.test.*` or `*.spec.*`.
+- **`stripComments`:** removes `//` and `/* */` comments outside string and template literals, replacing them with spaces and keeping newlines, so a failure can still cite a line number.
+- **`compareWithBaseline`:** the one shape for a fence that tolerates known violations. The test computes `{ file: count }`, keeps its baseline as a literal object in the test file, and fails on any non-empty list, with a message naming the files: new or grown violations are fixed; shrunk or gone ones are removed from the baseline in the same commit. Like §5.1, the baseline always equals the tree.
+
+All 42 tests in §1 move onto the helper and keep only their roots, allowlists and patterns:
+
+| Where (under `__tests__/unit/`) | Files |
+|---|---|
+| top level, `app/`, `components/`, `background-jobs/`, `plugins/` | `api-route-versioning`, `app/aurora/character-page-save-model`, `components/theme-editor/container-layout`, `background-jobs/job-lanes-guard`, `background-jobs/schedulers-instance-settings`, `plugins/host-services-contract`, `plugins/plugin-utils-sdk-free-entries`, `plugins/openrouter-no-callmodel` |
+| `lib/` top level and `lib/{agent-runs,api,brahma-console,characters,dynamic-backgrounds,memory,navigation,pascal,paths,process,repositories,wardrobe}/` | `fs-boundary-chokepoint`, `share-chokepoint`, `toast-stacking`, `agent-runs/no-silent-loop-chokepoint`, `api/content-disposition-chokepoint`, `api/delete-action-dispatch`, `api/file-op-failure`, `brahma-console/never-invents`, `characters/kind-chokepoint`, `characters/vault-chokepoint`, `dynamic-backgrounds/dangerous-chat-exception`, `memory/memory-index-and-retire`, `memory/scoring/scoring-chokepoint`, `navigation/single-source`, `pascal/custom-tool-definition`, `paths/containment-chokepoint`, `process/child-env-chokepoint`, `repositories/job-write-return-chokepoint`, `repositories/method-classification-guard`, `wardrobe/equip-chokepoint-fence`, `wardrobe/outfit-history-fence` |
+| `lib/chat/`, `lib/database/`, `lib/documents/`, `lib/mount-index/` | `chat/labelled-transcript`, `chat/opening/opening-chokepoints`, `chat/stream-frames-chokepoint`, `chat/tool-permit-chokepoint`, `database/backends/sqlite/journal-mode-chokepoint`, `database/retired-path-overrides`, `documents/core-chokepoint`, `mount-index/{blob-facade,delete-path,mount-chunk-text,reach,store-ref,store-write-guard}-chokepoint` |
+
+Tests that walk a temporary directory (`sync/walk-disk`, `store-write-guard-entry-points` and the like) are not grep-tests and stay as they are. The helper's own test, `__tests__/unit/helpers/source-tree.test.ts`, carries the grep-test that keeps the walker single: no file under `__tests__/unit/` other than the helper may both call `readdirSync` and read a path under `lib/`, `app/`, `components/`, `hooks/`, `migrations/`, `packages/` or `plugins/` with `readFileSync`, except an allowlist of the temporary-directory tests above. `TESTING_GUIDE.md` gains a "Grep-tests" section: name the file `*-chokepoint.test.ts`, `*-fence.test.ts` or `*-guard.test.ts`, list files through `source-tree.ts`, strip comments with its `stripComments` when a comment could match, and use `compareWithBaseline` for a ratchet.
+
+### 5.6 The gates, in one table
+
+`docs/developer/rules/workflow.md` gets a "Gates" section (after "The commit command and the pre-commit hook") holding this table. A spec or change that adds a gate adds its row and wires it where the row says, in the same pull request. A generator's `--check` goes into the `npm run lint` chain before `typecheck:tests`, which stays last.
+
+| Gate | Command | Runs in | Cost measured 2026-12-07 |
+|---|---|---|---|
+| ESLint, spelling, CSS, modal, theme gates, CLI theme-engine and migrations `--check` | `npm run lint` (existing chain) | `/commit`; CI Lint (PR and push); release verify | 44.8 s |
+| Icon CSS current (new, Phase 5) | `tsx scripts/generate-icon-css.ts --check` | lint chain | under 1 s |
+| Plugin manifest schema current (new, Phase 5) | `tsx scripts/generate-plugin-manifest-schema.ts --check` | lint chain; the pre-commit hook still regenerates it | under 1 s |
+| CLI core bundle current ([instance core](refactor-4-17-instance-core.md)) | `node scripts/build-cli-core.mjs --check` | lint chain | set by that spec |
+| API reference current ([API contract](refactor-4-17-api-contract.md)) | `tsx scripts/generate-api-reference.ts --check` | lint chain | set by that spec |
+| Tests and scripts type-check (§5.1) | `npm run typecheck:tests` | last in the lint chain | 23 s cold, 4 s warm |
+| Application type-check | `npx tsc` | `/commit`; CI Lint (new step); release verify and deps | 15.7 s cold, 3.2 s warm |
+| Layer ratchet ([layering](refactor-4-17-layering.md)) | ESLint `no-restricted-imports` rule; a Jest architecture test on `source-tree.ts` | inside `npm run lint` and `npm run test:unit` | part of those |
+| Unit suite | `npm run test:unit` / `npm run test:coverage` | `/commit`; CI PR (plain), push (coverage); release tests, verify, deps | 33.4 s locally (plain) |
+| Integration suites | `npm run test:integration` | `/commit`; CI PR and push; release tests, verify, deps | 1.8 s |
+| Build | `npm run build:plugins && npx next build --webpack` | CI Build | not measured |
+| Plugin bundles match the committed ones ([first-party plugins](refactor-4-17-first-party-plugins.md), #528) | `tsx scripts/build-plugins.ts --check` | lint chain; `release.yml` `build-app` before "Build plugins" | set by that spec |
+| Plugins validate ([plugin contract](refactor-4-17-plugin-contract.md)) | `quilltap plugins validate` on the bundled plugins and the sample | CI Build, from that spec's Phase 9 | set by that spec |
+| Tag matches all three versions (§5.4) | "Validate tag" step | `release.yml` `build-app` | seconds |
+
+The plugin-bundle row lands in the first-party plugins spec's in-tree build phase, not before: on today's unlocked per-plugin installs a rebuild could differ from the committed bundle because of a registry release nobody chose. That spec also adds the plugins' SDKs to the root `devDependencies` and removes `plugins/dist/*/node_modules`, which leaves the test type-check's counts unchanged (§4).
+
+### 5.7 Scripts nothing calls
+
+Callers searched with `git grep` over the whole tree outside the changelogs, release notes and finished specs.
+
+| Script | Callers | Decision |
+|---|---|---|
+| `scripts/tag-release.sh` | none | Delete. It tags `HEAD` with the root version and pushes the tag, with none of `tag-for-release.md`'s steps; a `-dev.N` tag starts the whole release workflow. |
+| `scripts/build-help-index.ts` | none | Delete. `@deprecated` since 2.15 and does not compile (2 of the 6 script errors). |
+| `scripts/cleanup-old-files.ts` + `oneoff:cleanup-old-files-v1.6` | the npm script only | Delete both. A 1.6 storage cleanup. |
+| `scripts/migrate-to-single-user.ts` | the startup error in `lib/startup/enforce-single-user.ts` | Delete, and drop the two lines of that error that name it. It was the 2.8 upgrade step and reads `api_keys` columns current databases no longer have. |
+| `scripts/fix-api-keys.ts` | none | Delete. Same columns. |
+| `scripts/ecs-logs.sh` | none | Delete. Reads a CloudWatch log group for hosting that no longer exists. |
+| `scripts/audit-mount-blob-sha256.mjs` | none | Delete. A one-off check of migration `repair-mount-blob-sha256-from-bytes-v1`, which has its own integration suite, now in every gate. |
+| `scripts/theme-fit-report.ts` | none | Delete. It produced the tables of a finished Calliope spec. |
+| `scripts/upgrade-dependencies.sh` + `update:npm` | the npm script only | Delete both. It runs `npm upgrade` in the hand-published packages, which `/npm-update-deps` forbids. |
+| `scripts/build-quilltap-package.ts` + `build:package` | the npm script only | Delete both (§5.4). |
+| `scripts/concierge-three-state-test.sh`, `scripts/delete-test-characters.sh` | none (run by hand) | Keep. Listed in `TESTING_GUIDE.md` under a new "Hand-run scripts" heading so the next sweep finds a caller. |
+| `scripts/theme-probe/run.ts` | `knip.json`, its README | Keep; fix its 4 type errors with a local type for the part of `playwright-core` it uses, in place of `typeof import('playwright-core')`. |
+
+`build:docker`, `start:docker` and their scripts stay (`DEVELOPMENT.md`, `CLI.md`, `DOCKER_TEST_PLAN.md`).
+
+### 5.8 Dependencies, the bug form and native-port leftovers
+
+| Item | Change |
+|---|---|
+| `openai` | Unchanged, in `dependencies` (§4). |
+| `node-fetch` | Delete `import fetch from 'node-fetch'` in `lib/images-v2.ts` and the dependency. The function uses `safeFetch`. |
+| `ts-node` | Delete the devDependency, the `"ts-node"` block in `tsconfig.json`, the `knip.json` ignore entry; the usage comment in `migrations/scripts/reencrypt-api-keys.ts` says `npx tsx`. |
+| `@types/adm-zip` | Delete; nothing imports `adm-zip`. |
+| `docs/developer/DEAD_CODE_REPORT.md` | Its dependency section records the three removals. |
+| `.github/ISSUE_TEMPLATE/bug.yml` | Remove the `provenance-class` and `v5-status` dropdowns. The "How it was found" hint becomes "e.g. using Quilltap, code reading, a test, a spec review." Issues already filed keep their text. |
+| `docs/developer/rules/workflow.md`, "Filing bugs" | Before: "…writing the form's headings into the body: Severity, Who it bites, Provenance (Original to v4 / Pinned / Faithful / Inert), How it was found, v5 status, Symptom, Root cause (file and line), Why it survived, Fix site, How to verify." After: "…writing the form's headings into the body: Severity, Who it bites, How it was found, Symptom, Root cause (file and line), Why it survived, Fix site, How to verify." |
+| `.qt-oracle-mirror` | Remove its entries from `eslint.config.mjs`, `jest.config.ts` (both pattern lists) and `.gitignore`. |
+| `lib/char-insert/**` ESLint contract | Keep the rule; reword the three comments in `eslint.config.mjs` so they no longer cite v5. Same for the `v1` file-name comments in `scripts/generate-emoji-index.ts` and `scripts/generate-unicode-index.ts` (file names unchanged). |
+
+CLAUDE.md's "Filing bugs" names no form fields and needs no change.
+
+### 5.9 Documents
+
+| File | Change |
+|---|---|
+| CLAUDE.md, "Before committing" | Before: "Check TypeScript with **`npx tsc`**, not `npm run build`. Lint with **`npm run lint`**." After: "Check TypeScript with **`npx tsc`**, not `npm run build`. Lint with **`npm run lint`**; it also type-checks `__tests__/` and `scripts/` against a baseline that may only shrink." |
+| `TESTING_GUIDE.md` | Overview: drop "CI integration via pre-commit hooks that run tests"; say what `/commit` and CI run. NPM Scripts: `npm test` runs unit and integration, not "all unit tests"; add `test:unit`. Replace "Pre-commit Hook" with what `.githooks/pre-commit` does (four steps) and a pointer to `/commit` and the Gates table. New sections: "Type-checking tests" (§5.1, the update command, the moved-file rule), "Grep-tests" (§5.5), "Hand-run scripts" (§5.7). |
+| `DEVELOPMENT.md` | "Type Checking" adds `npm run typecheck:tests`; "Testing Your Changes" and "Contributing" step 5 add `npm run test:integration`; checklist item 14 per §5.3. |
+| `next.config.js` comment | "`npx tsc` against tsconfig.json is what checks them" becomes: colocated tests by `npx tsc`, `__tests__/` and `scripts/` by `npm run typecheck:tests`. |
+| `docs/changes/CHANGELOG_V4.11.md` | Unchanged: it records what was believed at 4.11. |
+| `.claude/commands/update-documentation.md` | Lists the new TESTING_GUIDE sections if it lists sections. |
+
+No help page changes: nothing here is visible to a Quilltap user. Each phase adds its `docs/CHANGELOG.md` entry.
+
+## 6. Phases
+
+Phases 1–3 are cheap and should land before the large refactors start; Phase 3 must land before the layering and shared-utilities specs write their grep-tests. Phase 7 runs alongside everything else and blocks nothing. No phase changes a schema or a plugin; Phase 2 changes the CLI's `package.json` version only, which publishes at release (the CLAUDE.md `packages/quilltap` exception).
+
+1. **Integration suites and pull-request tests** (#526, #529). `ci.yml` per §5.3, including the `npx tsc` step; `jest.integration.config.ts`; `commit.md` step 7 (without the `typecheck:tests` mentions); the four checklist files and `DEVELOPMENT.md` item 14; the "Gates" section in `workflow.md` with the rows that exist. Before: nothing. Verified by `npm run test:integration` green locally, and by a pull request to `main` whose CI shows the Test job running `test:unit` and `test:integration`; the same pull request carrying, on a throwaway commit, a failing assertion in one integration suite shows Test and CI Summary red. Behaviour-neutral for the app.
+2. **One version stamp** (#527). `update_version.sh --set`; `tag-for-release.md`; `release.yml` "Validate tag"; delete `build-quilltap-package.ts`, `build:package` and `tag-release.sh`; the new test. Its own commit on `main` runs `update_version.sh`, which brings `packages/quilltap/package.json` back to the root version. Verified by the test, by a dry read of `tag-for-release.md` with `--set`, and after the next release by `git show <tag>:packages/quilltap/package.json`. Behaviour-neutral.
+3. **Shared walker**. `__tests__/helpers/source-tree.ts` and its test; the 42 grep-tests moved onto it; `TESTING_GUIDE.md` "Grep-tests". Before deleting each old walker, the implementer prints both file lists once and confirms the new one is equal, or a superset that still passes; a test whose list would shrink keeps its scope through `exclude`/`roots` until it matches. Verified by the full unit suite and, for three fences chosen at random, a deliberate violation that still fails. Behaviour-neutral.
+4. **Type-check tests and scripts** (#525). `tsconfig.tests.json`, `types/jest-dom-globals.d.ts`, `scripts/typecheck-tests.mjs`, the baseline, `typecheck:tests` at the end of the lint chain; delete `scripts/build-help-index.ts` and fix `scripts/theme-probe/run.ts`, so `scripts/` has no entry in the baseline; CLAUDE.md, `commit.md`, `TESTING_GUIDE.md`, `DEVELOPMENT.md`, `next.config.js` per §5.9. Verified: `npx tsc -p tsconfig.tests.json --listFilesOnly | ggrep -c '/__tests__/unit/'` reports 1,748 on `HEAD` (the same count for `tsconfig.json` is 1); adding a wrong argument count to a test under `__tests__/unit/` fails `npm run lint` with the message in §5.1; fixing one error and running lint reports a stale baseline; the check gives the same result with and without `plugins/dist/*/node_modules`. Behaviour-neutral.
+5. **Generated-file checks**. `--check` for `generate-icon-css.ts` and `generate-plugin-manifest-schema.ts` in the style of `build-cli-migrations.mjs` (compare, print which file is stale and the command that refreshes it, exit 1; write nothing); both join the lint chain; Gates rows. Verified by editing `_icons.css` by hand and seeing lint fail. Behaviour-neutral.
+6. **Dead weight**. §5.7 deletions (except the three Phases 2 and 4 already made), §5.8 dependency changes with the lockfile, the bug form, `workflow.md`, the native-port leftovers, `DEAD_CODE_REPORT.md`. Before: Phase 4, so the baseline has no `scripts/` entries for the deleted files. Verified: `git grep` for each deleted name returns only changelogs and release notes; with `ts-node` uninstalled both Jest configs run; `npm run build` passes without `node-fetch`; `npm run lint`, `npx tsc`, both suites. Touches `lib/` (two files) and root dependencies, so the commit on `main` bumps the version.
+7. **Burn-down**, one pull request per directory per §5.2, each with `--update`. Behaviour-neutral; each is verified by the unit suite passing with the same test count.
+
+The plugin-bundle, CLI-core, API-reference, layer and plugin-validate gates are wired in their own specs' phases, following §5.6. The layering spec asks for its architecture tests in the unit suite and its ESLint blocks in `npm run lint`, both of which run on pull requests and in `/commit` after Phase 1.
+
+## 7. Tests and gates
+
+- Phase 2: `__tests__/unit/scripts/update-version.test.ts`.
+- Phase 3: `__tests__/unit/helpers/source-tree.test.ts` (listing honours roots, extensions, `includeTests`, `exclude` and `.gitignore`; sees an untracked file; `stripComments` keeps strings like `'http://x'` and line count; `compareWithBaseline` reports each of the four lists), plus the grep-test in §5.5 that keeps the walker single.
+- Phase 4: the `typecheck:tests` gate itself; a small test, `__tests__/unit/scripts/typecheck-tests.test.ts`, feeding the parser and comparer canned `tsc` output (rise, fall, equal, a diagnostic outside `__tests__/` and `scripts/`, `--update` refusing a rise).
+- Phase 5: the two `--check`s, exercised on every lint run.
+- What keeps things single afterwards: `release.yml`'s three-way version check (one stamp), the source-tree grep-test (one walker), the lint-chain baseline (no new type errors), the CI Summary requiring Test on every pull request.
+- Nothing to check by hand on V4test: no phase changes what a running instance does, apart from the startup error text in Phase 6, which appears only with `AUTH_DISABLED=false`.
+
+## 8. Decisions
+
+**Decided by the owner (2026-12-07):**
+
+- Pull requests into `main` or `bugfix` run the unit and integration tests without coverage; the coverage run stays on pushes to `main` and `bugfix`; `/commit` and the release checklist also run the integration suites. This brings back the cheaper run that commit `2aca093c0` took off pull requests, not the coverage run.
+- No npm workspaces.
+
+**Settled in this spec:**
+
+1. The second project is `tsconfig.tests.json` with the contents in §5.1, including the `@quilltap/plugin-*` paths, `moduleDetection: "force"` and the jest-dom globals declaration: it checks what Jest runs, and those settings remove 574 errors that come from configuration, not from test drift. Overrule before Phase 4.
+2. The baseline is per file and per error code, must equal the tree exactly, and counts only `__tests__/` and `scripts/`: a per-directory count lets a new error hide behind a fixed one, and exactness stops a stale higher count from absorbing a regression. Overrule before Phase 4.
+3. The test type-check runs inside `npm run lint`, and CI gains a separate `npx tsc` step: lint is the gate every flow already runs, and CI type-checked no test file before. Overrule before Phase 4.
+4. Two commands (`test:unit`, `test:integration`), not one: it keeps `test:unit -- <path>` working and keeps the integration suites out of the coverage run. Overrule before Phase 1.
+5. One Test job with event-conditioned steps, no job-level `if`, no docs-only skip, and `master`/`develop` dropped from the triggers: one check name, one zsh install, and no path list to maintain. Overrule before Phase 1.
+6. `scripts/update_version.sh --set` is the one stamp, and `build-quilltap-package.ts` is deleted rather than adopted: the shell script already stamps all three fields and the badge colour on every commit. Overrule before Phase 2.
+7. The release workflow also checks the README badge: it costs one `grep`, and the badge is one of the three stamped fields. Overrule before Phase 2.
+8. The shared walker lists files through `git ls-files --cached --others --exclude-standard`: `.gitignore` becomes the one ignore list, untracked new files are still scanned, and four lint scripts already do it. Overrule before Phase 3.
+9. A tolerant grep-test keeps its baseline as a literal in the test file and must match the tree exactly, the same rule as the type-check baseline. The one exception is a baseline that another tool reads as well: the layering spec keeps its in `architecture/baseline.json`, because its ESLint blocks are generated from the same list. The equality rule is the same. Overrule before Phase 3 (the layering spec depends on it).
+10. `openai` stays in `dependencies`, against the first reading that it was unused: the first-party plugins spec lends it to plugins at run time, and tests resolve it today. Overrule with that spec.
+11. `migrate-to-single-user.ts`, `fix-api-keys.ts`, `audit-mount-blob-sha256.mjs`, `theme-fit-report.ts`, `ecs-logs.sh`, `cleanup-old-files.ts` and `upgrade-dependencies.sh` are deleted; the two acceptance scripts and the theme probe stay. Overrule before Phase 6.
+12. The bug form loses both v5 fields, its example list names no instance, and filed issues keep their text. Overrule before Phase 6.
+13. The `lib/char-insert/**` framework-free rule stays with reworded comments; the `.qt-oracle-mirror` ignores go. Overrule before Phase 6.
+14. `CHANGELOG_V4.11.md` is left as written. Overrule before Phase 4.
+
+## 9. Outcome
+
+_Not started._

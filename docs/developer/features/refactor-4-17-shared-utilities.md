@@ -1,0 +1,328 @@
+# Refactor 4.17 — Shared utilities
+
+**Status:** Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Gives each helper the tree keeps re-writing (title sort, keyed lock, single-flight, small cache, error to message, truncation, atomic file write, JSON parsing, slugs and name folds) one home and one signature, moves the copies in bounded batches, and puts a gate behind each so no new copy appears. Fixes #515.
+
+Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
+
+## 1. The problem
+
+A helper that exists is often bypassed, and a helper that should exist is written inline again in every file. Each copy is small and works; the copies disagree, and the disagreement is what users and developers meet:
+
+- **Title order.** `compareTitles` (`lib/utils/title-sort.ts`) is "the one rule for alphabetising display titles": case-insensitive, a leading "The" ignored. Five files use it. The outfit pull-down, the garment groups of the wardrobe reference picker, the subprompt list and the custom-tools roster still use plain `localeCompare`, so "The Gala Gown" files under T there and under G in the Wardrobe browser (#515). The subprompt sort also sets the order of the **Additional Instructions** section of the prompt (`resolveSelectedSubprompts` keeps the listing order).
+- **Locks.** Nine private "chain on the previous promise" locks sit beside the shared `createKeyedWriteChain`, which is filed under `lib/database/repositories/` although mount-index and doc-edit use it. Four of the nine keep their map in a plain module-level `Map`, not a `processSingleton`, so a module evaluated once per server bundle has one lock per copy.
+- **Model output.** Nine sites strip code fences and call `JSON.parse` themselves, skipping the control-character and truncation repairs of `parseLLMJson`; a reply that `parseLLMJson` would have read is dropped. Tool-call JSON uses a second repair library (`jsonrepair`) that nothing else uses.
+- **Truncation.** 65 one-line `slice(0, n)` + ellipsis sites and about fifteen named private `clip` / `truncate` helpers. None checks whether the cut lands inside a surrogate pair, so an emoji at the boundary becomes a lone surrogate, which `JSON.stringify` sends to a provider as `\ud83d` (reproduced with `node -e`). They also disagree on whether the ellipsis counts against the cap, and on `…` versus `...`.
+- **File writes.** The plugin registry (`lib/plugins/installer.ts`), the installed-theme index (`lib/themes/bundle-loader.ts`), the theme sources and registry cache (`lib/themes/registry-client.ts`) and the optimize state (`lib/startup/daily-db-optimize.ts`) are written in place. The installer reads an unparseable registry as empty, so a write cut short by a crash loses every registered plugin at the next install. Three mount-index modules each hand-roll write-to-temporary-then-rename, with different temporary names and fsync rules.
+- **Error text.** 1,120 inline `e instanceof Error ? e.message : String(e)` and 238 more with a literal fallback, beside `getErrorMessage` (153 importers) and seven private re-definitions, one of them also named `getErrorMessage`. A thrown plain object prints `[object Object]`.
+
+Measured on 2026-12-07 over `lib app components hooks instrumentation.ts first-startup`, tests excluded, with:
+
+```bash
+q() { ggrep -rnP --include='*.ts' --include='*.tsx' --exclude-dir=__tests__ --exclude-dir=__mocks__ \
+  --exclude='*.test.ts' --exclude='*.test.tsx' "$1" lib app components hooks instrumentation.ts first-startup; }
+```
+
+| # | Family | Pattern given to `q` | Today | Home today |
+|---|---|---|---|---|
+| 1 | Name or title sort | `\.(name\|title\|label\|displayName)\??\.localeCompare\(` | 77 lines, 54 files | `compareTitles`, 5 users |
+| 2a | Keyed lock | `\.get\([^)]*\)\s*\?\?\s*Promise\.resolve\(\)` and `(\w+) = \w+\.catch\(\(\) => (undefined\|\{\})\)` | 9 copies (7 + 9 lines, home included) | `createKeyedWriteChain`, 8 importers |
+| 2b | Keyed single-flight | read by hand: a module-level `Map<…, Promise<…>>` of calls in flight | 6 copies | none (`lazyAsync` is unkeyed) |
+| 2c | Bounded or timed cache | `\.keys\(\)\.next\(\)\.value`; files with a `*TTL*` constant and their own expiry check | 5 bounded + 1 clear-when-full; 13 files | none |
+| 3 | Error to message | `(\w+) instanceof Error \? \1\.message : String\(\1\)` / `… \1\.message\s*:` | 1,120 in 479 files / 1,358 in 596 | `getErrorMessage`, 153 importers |
+| 3b | Error to logger | `(\w+) instanceof Error \? \1 : undefined` | 300 | none |
+| 4 | Truncation | ``\.(slice\|substring)\(0,[^)]*\).*(…\|\.\.\.['"`])`` | 65 lines + ~15 named helpers | none |
+| 5 | Atomic write | hand-rolled temp + rename; ``writeFile(Sync)?\([^,]+,\s*(`\$\{)?JSON\.stringify`` | 3 variants; 12 direct JSON writes | none |
+| 6a | Safe JSON parse | `try { … JSON.parse … } catch { return null\|undefined\|[]\|{}\|<name> }` (multi-line; script below) | 30 in 27 files | `fromJsonSafe`, 6 references |
+| 6b | Model JSON | `stripCodeFences\(` outside `lib/llm/llm-json.ts` | 9 + 2 hand-written strippers + `jsonrepair` | `parseLLMJson`, 10 files |
+| 7a | Slug | `\.replace\(/\[\^a-z0-9\]\+/g` | 9 | none |
+| 7b | Locale-dependent fold | `\.toLocaleLowerCase\(\)` | 20 | `foldItemName` (4.13) |
+| 8 | Busy-wait sleep | `while \(Date\.now\(\) <` | 1 | `lib/utils/sleep.ts` |
+
+The multi-line count for 6a is a 12-line Node script over the same file list with the regex `try\s*\{([^{}]{0,240}?)JSON\.parse\(([^{}]{0,240}?)\}\s*catch\s*(\([^)]*\))?\s*\{\s*(\/\/[^\n]*\n\s*)*return\s*(null|undefined|\[\]|\{\}|[A-Za-z_]\w*)?\s*;?\s*\}`; the gate in §7 runs that regex.
+
+## 2. Goal
+
+- One module per helper under `lib/utils/` (or `lib/files/` for disk), client-safe unless it touches the disk, each with a unit test.
+- Every display list of things a person named sorts with `compareTitles`.
+- Every "one at a time per key", "share the call in flight" and "remember for a while" goes through `createKeyedLock`, `createSingleFlight` and `createCache`, which keep their state in a `processSingleton` by name, so a caller never has to know whether its module is bundled twice.
+- Model JSON is parsed only through `parseLLMJson` / `parseLLMJsonObject`; stored JSON with a fallback through `parseJsonOr`.
+- Text sent to a model or shown in the UI is cut by `truncateText`, never mid-surrogate.
+- Persistent state files are written by `writeFileAtomic`.
+- One gate per family: a grep-test with a baseline that may only shrink, or an ESLint rule once a family reaches zero.
+
+## 3. Non-goals
+
+- The process-state rule and the inventory of module-level state: [the layering spec](refactor-4-17-layering.md) (spec 10). This spec supplies the helpers that spec migrates onto.
+- API error body shapes, the client's response-to-message helper (`apiErrorMessage`, the `extractErrorMessage` wrappers in components) and renaming `safeJsonParse(Response)` in `lib/fetch-helpers.ts`: [the API contract spec](refactor-4-17-api-contract.md) (spec 9).
+- Plugin code, including the three plugin copies of the network-address classifier and the plugin-side `host-rewrite`: [the first-party plugins spec](refactor-4-17-first-party-plugins.md) (spec 2).
+- CLI code (`packages/quilltap/lib`), the instance lock (`instance-lock.ts`, its own `sleepSync` and temp-file write) and the key-file writers (`lib/startup/dbkey.ts`, `patchDbKeyFileVersion` in `version-guard.ts`): [the instance-core spec](refactor-4-17-instance-core.md) (spec 3) and [the CLI spec](refactor-4-17-cli-surface.md) (spec 4). They may call `writeFileAtomicSync` and `sleepSync` from here.
+- The shared grep-test file walker: [the gates spec](refactor-4-17-gates-and-tooling.md) (spec 14).
+- `migrations/scripts/` copies (frozen snapshots by design), and `lib/char-insert/`, `lib/slash-commands/`, `lib/smart-typography/`, `lib/punctuation-lint/`, which may not import `@/lib/*` (`eslint.config.mjs`).
+- Examined and left alone: race-against-deadline (5 clones), `escapeRegex` (5 private copies), inline `sha256`, the nine extension-to-MIME tables, `plural`, retry and backoff, duration formatters, markdown strippers. None has a known bug; each is fixed when its file is touched, with no gate.
+
+## 4. Known state
+
+**Verified** (read in the code on 2026-12-07 unless marked "run"):
+
+- #515: `selectComposedOutfits` (`lib/wardrobe/composed-outfits.ts:32`, doc comment "title-sorted for the pull-down"), `wardrobe-reference-picker.tsx:108`, `listSubpromptsInVault` (`lib/subprompts/subprompts.ts:247`) and the custom-tools roster (`app/api/v1/chats/[id]/custom-tools/route.ts:334`) sort with `localeCompare`. `resolveSelectedSubprompts` uses the listing order for the prompt; `help/character-subprompts.md:72` says "in alphabetical order by title".
+- All nine lock copies let the next caller run after a failed predecessor (`.then(fn, fn)` and `.catch(() => {}).then(fn)` behave the same here); they differ only in whether the entry is cleared and in `processSingleton`. Plain module maps: `compression-cache.service.ts:81`, `refusal-ledger.ts:92`, `themes/drafts/operations.ts:133`; `document-store-overlay.ts:110` keeps one per factory call. Single-key tails: `themes/drafts/service.ts:634,717`, `embedding/builtin-refit-policy.ts:169`, `components/chat/diagrams/render-queue.ts:15`.
+- Keyed single-flight copies: `lib/llm/output-ceiling.ts`, `cheap-model-resolver.ts`, `local-reachability.ts`, `model-catalog.ts`, `lib/chat/opening/run.ts` (also `waitForOpening` peeks), `lib/chat/context-summary.ts` (also `isContextSummaryFoldInFlight`). `VectorStoreManager.getStore` (`lib/embedding/vector-store.ts`) checks load identity against unloads and stays as it is. `ensureHelpDocsSynced` and the Graphviz and Mermaid loaders are the `lazyAsync` shape written by hand.
+- Bounded caches: `memory/recall/archive.ts:170` (LRU), `memory/recall/replay.ts:61`, `dynamic-backgrounds/index.ts:89`, `dangerous-content/gatekeeper.service.ts:80` (FIFO with a 5-minute TTL), `components/chat/diagrams/DiagramBlock.tsx:76` (FIFO), `database/backends/sqlite/regexp-function.ts:61` (clear when full).
+- `getErrorMessage` (`lib/error-utils.ts`) returns the fallback for `null`, `undefined` and objects that stringify to `[object Object]`. Private copies: `database-protection.ts:112`, `safe-query.ts:26` (`extractErrorMessage`, exported), `process-lifecycle.ts:103`, `tools/handlers/self-inventory/helpers.ts:27` (`getErrorMessage`, no fallback), `files/recursive-watcher.ts:95`, `provider-failover.service.ts:308`, `hooks/usePersistentState.ts:32`. `refusal.ts:128` (`messageOf`) also reads a plain object's `message` and returns `''`; `inventory-handler-shared.ts:155` treats a refusal class specially. The logger's `error(message, context?, error?: Error)` (`lib/logger.ts:92`) is why 300 sites write `e instanceof Error ? e : undefined`.
+- `lib/llm/llm-json.ts` already has `parseLLMJsonObject` (a fence anywhere, then first `{` to last `}`); `lib/wardrobe/proposal/parse.ts` (`extractJson`) re-implements it and `components/characters/ai-wizard/types.ts:97` strips fences by hand. The fence strips at `image-scene-tasks.ts:736,965` are plain text, not JSON. `jsonrepair` is imported only by `lib/tools/simple-json-parser.ts`.
+- `fromJsonSafe(value, default)` exists in `lib/database/backends/sqlite/json-columns.ts:37`.
+- Hand-rolled atomic writes: `mount-index/file-ops.ts:797` (random `.qtwrite` name, `wx`, checksum re-read, no fsync), `sync/apply-disk.ts:77` (`DISK_TEMP_SUFFIX` = `.quilltap-tmp`, fsync; `walk-disk.ts:67` skips names ending in it), `sync/manifest.ts:103` (`.tmp`, fsync). `installer.ts` reads an unparseable registry as `{ plugins: [] }` and writes it back with the new plugin only.
+- Slugs: nine sites. `subprompts.ts:110` and `themes/blank-bundle.ts:39` fold accents (NFKD); the rest turn "Éloïse" into `loise`. `slugifyWardrobeTitle` is re-derived from the title on every read (`lib/wardrobe/vault-readers.ts:115`) and is the identity of composed-outfit component references, so its output can never change for an existing title. `themeIdFromName` is compiled into the CLI's generated theme engine.
+- The host has one network-address classifier, `lib/net/ip-classifier.ts`; no other host module defines `parseIPv4`, `parseIPv6`, `normalizeHost` or `isNonPublicAddress` (run). The other three copies are in bundled plugins.
+- `sleepSync` in `lib/utils/sleep.ts` busy-waits; callers `cold-open-retry.ts:55` and `db-encryption-state.ts:76`. `instance-lock.ts:884` has its own `Atomics.wait` version.
+- `validateFolderPath` (`lib/files/folder-utils.ts:181`) refuses any path containing `..` as a substring, so a folder named `Hmm..` is refused. Its only caller is the files upload action; the UI always sends `/`.
+
+**Traced, not reproduced:**
+
+- That any provider rejects a request body carrying a lone surrogate. The truncation work does not depend on it; no failing test is owed.
+- That the four plain-map locks are actually evaluated in two bundles. Spec 10 owns that proof; moving them onto `createKeyedLock` is correct either way.
+
+## 5. Design
+
+All new modules are pure and client-safe except §5.5. Every new or touched backend path keeps its debug logging.
+
+### 5.1 Title sort
+
+No new code. **Rule:** a list shown to a person (rendered, or returned by a route the UI renders in order) whose entries are names or titles a person wrote — characters, items, outfits, subprompts, tools, scenarios, projects, groups, stores, tags, profiles, keys, templates, themes, albums — sorts with `compareTitles` (as primary key or as the name part of a compound key). Exempt, by category:
+
+| Category | Files today |
+|---|---|
+| `model` — text a model reads (order is part of the prompt) | `lib/research/{outline,documents,records}.ts`, `lib/tools/almanack/*`, `lib/tools/handlers/self-inventory/builders.ts`, `lib/memory/recall/inner-circle.ts`, `lib/chat/context/standing-instructions.ts`, `lib/services/{host,aurora,prospero}-notifications/*` |
+| `canonical` — order for hashing or stable output | `lib/tools/canonicalize.ts`, `lib/themes/schemas.ts` |
+| `path` — file and folder names sort as on disk | `lib/folder-browser/view.ts`, `app/api/v1/system/directories/handler.ts` |
+| `vocabulary` — names the code ships | `lib/slash-commands/ranking.ts` |
+
+That leaves 53 display lines in 38 files: the four of #515 and 49 more in 34 files. Two behaviour notes: `lib/photos/photo-album-options.ts` marks the first option default when none is, so a different album can become the default; `lib/services/home-data.service.ts` orders the Home portrait wall's tail.
+
+Gate: `title-sort` block in the utility gate (§7), scanning the four source roots; a hit in a file not on the exemption table fails, and the table carries its category per file.
+
+### 5.2 Keyed lock, single-flight, cache
+
+```ts
+// lib/utils/keyed-lock.ts — replaces lib/database/repositories/keyed-write-chain.ts
+export function createKeyedLock(name: string): <T>(key: string, fn: () => Promise<T>) => Promise<T>
+
+// lib/utils/single-flight.ts
+export interface SingleFlight<T> {
+  run(key: string, call: () => Promise<T>): Promise<T>   // joins a call in flight for key
+  peek(key: string): Promise<T> | undefined             // for waitForOpening-style readers
+}
+export function createSingleFlight<T>(name: string): SingleFlight<T>
+
+// lib/utils/cache.ts
+export interface Cache<V> {
+  get(key: string): V | undefined        // undefined when absent or expired; a hit refreshes LRU order
+  set(key: string, value: V): void
+  delete(key: string): void
+  clear(): void
+  readonly size: number
+}
+export function createCache<V>(name: string, options: {
+  maxEntries?: number                           // least recently used is evicted beyond this
+  ttlMs?: number | ((value: V) => number)       // per value, for "success 12 h, failure 5 min"
+}): Cache<V>
+```
+
+Each keeps its state in `processSingleton('<helper>.' + name, …)`. The lock is today's `createKeyedWriteChain` body: the next caller runs after a failed predecessor, the entry is deleted when it is the tail, and `fn` must not re-enter the same key. A single-key queue passes a constant key. The single-flight forgets a call when it settles, success or failure. `lazyAsync` stays for state local to a closure or an instance (its two users today); module-level "once per process" uses `createSingleFlight` with a fixed key.
+
+Moves (sweep): the nine locks (`withPersistLock` and `withAdmissionLock` stay as exported one-line wrappers because tests and other modules import them); the eight importers of `createKeyedWriteChain` (including the `jest.requireActual` in `lib/post-office/__tests__/held-mail-release.test.ts`), after which `keyed-write-chain.ts` is deleted; the six keyed single-flights (their entry maps go onto `createCache` in the same edit); `ensureHelpDocsSynced`; the five bounded caches and `regexp-function.ts`. The Graphviz and Mermaid loaders (client, one bundle) move onto `lazyAsync`.
+
+Fix on touch: the other timed caches (`model-catalog.ts`'s entries, `pricing-fetcher.ts`, `themes/registry-client.ts`, `memory/time/calendar.ts`, `embedding/search-degradation-log.ts`, `share-utils.ts` and the rest of the 13-file list). Each works and keeps its own TTL constant; the gate holds the list.
+
+Behaviour: the three plain-map locks and the overlay's per-factory map become one per process (named `document-store-overlay.<entityLabel>` for the overlay). FIFO and clear-when-full caches become LRU. Nothing else.
+
+### 5.3 Error to message
+
+Keep the door that exists, `getErrorMessage(error, fallback = 'Unknown error')` in `lib/error-utils.ts`, and add its logging companion beside it:
+
+```ts
+export function getErrorMessage(error: unknown, fallback?: string): string
+// new: a non-Error object with a string `message` returns that message
+export function toError(error: unknown): Error
+// the Error itself, else new Error(getErrorMessage(error))
+```
+
+Before → after: `error: e instanceof Error ? e.message : String(e)` → `error: getErrorMessage(e)`; `e instanceof Error ? e.message : 'Failed to save'` → `getErrorMessage(e, 'Failed to save')`; `logger.error('…', ctx, e instanceof Error ? e : undefined)` → `logger.error('…', ctx, toError(e))`.
+
+The private copies listed in §4 are deleted (`refusal.ts`'s `messageOf` becomes `getErrorMessage(e, '')`; `inventory-handler-shared.ts` keeps its refusal branch and calls `getErrorMessage` for the rest).
+
+Behaviour changes, all in what text is shown or logged: `null` and `undefined` throws read "Unknown error" instead of `null` / `undefined`; a plain object reads its `message` or the fallback instead of `[object Object]`; a thrown string replaces a literal fallback; a non-Error throw now reaches the logger's error field instead of being dropped.
+
+**Codemod.** `scripts/codemods/error-message.ts` (tsx), added in Phase 11 and deleted in Phase 12's last batch. It rewrites the three spellings above, adds `import { getErrorMessage, toError } from '@/lib/error-utils'` (only the names used), and skips a file that defines its own `getErrorMessage`. It runs on one batch of directories at a time:
+
+| Batch | Directories | Sites (strict form) | Files |
+|---|---|---|---|
+| 12a | `lib/database`, `lib/startup`, `lib/backup`, `lib/import`, `lib/export` | 298 | 82 |
+| 12b | `lib/services`, `lib/memory`, `lib/tools`, `lib/background-jobs` | 253 | 131 |
+| 12c | the rest of `lib/` | 339 | 169 |
+| 12d | `app/`, `instrumentation.ts`, `first-startup/` | 169 | 57 |
+| 12e | `components/`, `hooks/`; then the ESLint rule | 61 | 40 |
+
+A batch is generated on the tip of `main` and is never rebased: if it conflicts, it is thrown away and the script is run again.
+
+### 5.4 `truncateText`
+
+```ts
+// lib/utils/truncate-text.ts
+export function truncateText(
+  text: string | null | undefined,
+  max: number,                       // UTF-16 units, as `.length` counts today; includes the ellipsis
+  options?: { ellipsis?: string; wordBoundary?: boolean; trimEnd?: boolean },  // ellipsis default '…'
+): string                            // '' for null or undefined
+```
+
+If `text.length <= max` it is returned unchanged. Otherwise the cut is at `max - ellipsis.length`, moved back one unit if it would end on a high surrogate, back to the last whitespace when `wordBoundary` is set, trimmed when `trimEnd` is set, and the ellipsis appended. The result is always well-formed UTF-16 and never longer than `max`. It does not keep grapheme clusters whole: a cut may split a joined emoji sequence into valid shorter emoji.
+
+Before → after: `` text.length > max ? `${text.slice(0, max)}…` : text `` → `truncateText(text, max)`; `content.substring(0, 500) + '...'` → `truncateText(content, 500, { ellipsis: '...' })`; `lore-draft/parse.ts`'s `clip` (no ellipsis) → `truncateText(text, max, { ellipsis: '', trimEnd: true })`.
+
+Each site keeps its own ellipsis string, so the only changes are the one this helper exists for (no lone surrogate) and, at sites that appended the ellipsis after `max` characters, a result one character shorter. Order of the moves: text a model reads (Phase 6), then text the UI shows (Phase 7). A site whose text only reaches a log line (`file-storage/watcher.ts`, `characters/archive-service.ts`, `import/ndjson-reader.ts`, `character-rename.service.ts`, `mount-index/folder-ops.ts`, `mount-index/sync/apply-store.ts`) moves when its file is touched. The token-budget truncators (`truncateToTokenLimit`, `truncateToTokenBudget`) call `truncateText` with `ellipsis: ''` for their final cut in Phase 6.
+
+### 5.5 `writeFileAtomic`
+
+```ts
+// lib/files/atomic-write.ts (disk infrastructure; added to the fs-boundary allowlist)
+export interface AtomicWriteOptions {
+  fsync?: boolean            // default true
+  mode?: number
+  tempSuffix?: string        // default '.qtwrite'
+  expectSha256?: string      // re-read the temporary file and refuse to rename on mismatch
+}
+export function writeFileAtomic(target: string, data: string | Uint8Array, options?: AtomicWriteOptions): Promise<void>
+export function writeFileAtomicSync(target: string, data: string | Uint8Array, options?: AtomicWriteOptions): void
+```
+
+The temporary file is `.<basename>.<randomUUID()><tempSuffix>` in the target's directory, created with `wx`, removed on any failure, renamed over the target on success. Moves: `file-ops.ts`'s replace (`fsync: false`, `expectSha256`, keeps its `FileOpError('VERIFY_FAILED')`), `apply-disk.ts` (`tempSuffix: DISK_TEMP_SUFFIX`, so `walk-disk.ts` still skips it), `manifest.ts`, `installer.ts` (both registry writes), `registry-client.ts:159,303`, `bundle-loader.ts:163`, `daily-db-optimize.ts:81` (sync). If [the plugin-contract spec](refactor-4-17-plugin-contract.md) has already rewritten the installer's registry writer, the change goes to its successor.
+
+Behaviour: a crash during one of these writes leaves the old file and a stray temporary file instead of a truncated file; `apply-disk.ts`'s temporary name gains a dot prefix and a random part. The remaining direct JSON writes are on the gate's baseline with a reason: `instance-lock.ts` and `version-guard.ts` (spec 3), `backup-service.ts:576` (a staging directory), `themes/convert-images.ts` (2) and `convert-fonts.ts` (one-shot conversion output).
+
+### 5.6 JSON
+
+**Stored JSON.** `lib/utils/safe-json.ts`:
+
+```ts
+export function parseJsonOr<T>(raw: string | null | undefined, fallback: T, guard?: (value: unknown) => value is T): T
+```
+
+Empty or unparseable input, or a value the guard rejects, returns `fallback`. `fromJsonSafe` is removed and its callers use `parseJsonOr`. The name avoids `safeJsonParse`, which `lib/fetch-helpers.ts` uses for something else (spec 9 renames that). The 30 private try-parse blocks move when their file is touched; the gate holds the count.
+
+**Model JSON.** `lib/llm/llm-json.ts` stays the door and becomes layered:
+
+```ts
+export type LLMJsonStage = 'strict' | 'escaped' | 'closed' | 'repaired'
+export function parseLLMJsonDetailed<T>(text: string): { value: T; stage: LLMJsonStage }
+export function parseLLMJson<T>(text: string): T            // = parseLLMJsonDetailed(text).value
+export function parseLLMJsonObject<T>(text: string): T      // unchanged: fence anywhere, outermost object
+```
+
+Stages in order: fences stripped (now case-insensitive, `` ```JSON `` included) then `JSON.parse`; control characters inside strings escaped; the hand-written truncation closer; `jsonrepair` last. Today's successes take the same stage they take now; only input that throws today can reach the new stage.
+
+Moves (sweep): the nine `stripCodeFences` + `JSON.parse` sites (`memory/recall/query.ts`, `cheap-llm-tasks/outfit-selection.ts`, `inventory-selection.ts`, `image-scene-tasks.ts` ×3, `title-verdict.ts`, `memory/extraction/parse.ts`, `gatekeeper.service.ts`) to `parseLLMJson`; `wardrobe/proposal/parse.ts`'s `extractJson` to `parseLLMJsonObject`; `ai-wizard/types.ts`'s scenario parse to `parseLLMJson`. `simple-json-parser.ts` keeps its three tiers and its tier names, and calls `parseLLMJsonDetailed` instead of `JSON.parse` and `jsonrepair` (stage `strict` → tier `strict`, any other → `repaired`; tier 3 is unchanged apart from the call). Behaviour: a reply that failed to parse before may now parse; tool-call JSON gets the escape and closer stages before `jsonrepair`.
+
+### 5.7 Slugs and name folds
+
+```ts
+// lib/utils/slug.ts
+export function slugify(text: string, options?: {
+  separator?: '-' | '_'          // default '-'
+  maxLength?: number
+  fallback?: string              // default ''
+  foldAccents?: boolean          // default true (NFKD, combining marks dropped)
+  leadingLetter?: string         // prefix when the slug does not start with a letter
+}): string
+
+// lib/utils/fold-name.ts — the identity fold, moved from lib/mount-index/item-rules.ts
+export function foldName(name: string): string   // name.normalize('NFC').trim().toLowerCase()
+```
+
+`item-rules.ts` re-exports `foldName` as `foldItemName` so the 4.13 chokepoint keeps its name. All nine slug sites call `slugify` with options that reproduce their ASCII output exactly (separator, cap, fallback, leading-letter rule). Folding applies where the slug is made once and stored or offered: new subprompt, mail, photo and Brahma-output file names, new custom-tool slugs, new progression ids, theme ids (already folded). Existing identifiers are never rewritten. `slugifyWardrobeTitle` passes `foldAccents: false`, because its output is re-derived from the title on every read and must not change. `themes/blank-bundle.ts` feeds the CLI's generated theme engine: run `node scripts/build-cli-theme-engine.mjs` and commit the regenerated file in the same phase (`packages/quilltap` publishes at release; no publish stop).
+
+Identity folds move to `foldName`: alias de-duplication in `lib/schemas/atlas.types.ts`, `disguise.types.ts`, `lib/disguises/item-mutations.ts`, and the `fold` helpers in `components/atlas/atlas-alias-input.tsx`, `atlas-entry-editor.tsx`, `components/disguises/disguise-name-check.ts`, `disguise-outfit-field.tsx`, `components/chat/ChatConceptsNamed.tsx`. Search-matching folds (`mention-typeahead.ts`, `trigger-phrases.ts`, `custom-tool.types.ts:1757`, `app/api/v1/chats/route.ts`) are not identity and stay. The profile name rule in [the profile-kernel spec](refactor-4-17-profile-kernel.md) uses `foldName`.
+
+### 5.8 Small items
+
+- **`sleepSync`** in `lib/utils/sleep.ts` becomes `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)` (the `instance-lock.ts` form). It blocks as long as before without spinning a core. `instance-lock.ts` drops its private copy in spec 3's lock-core phase.
+- **`validateFolderPath`** refuses a path only when one of its segments (split on `/` or `\`) is exactly `..`, so `Notes/Hmm..` and `v1..v2` are accepted. Unreachable from the UI today; a correctness fix with a unit test.
+- **Network-address classifier.** Nothing to remove on the host side: `lib/net/ip-classifier.ts` is the only host copy. The gate keeps it so; spec 2 makes the plugin copies callers of a host service and deletes them.
+
+### 5.9 Documentation
+
+A new section, "Shared helpers (`lib/utils/`)", in `docs/developer/rules/platform.md` lists each helper, its rule and its gate, and `docs/developer/rules/README.md` gains the bullet. `title-sort.ts`'s doc comment drops its list of users. CHANGELOG entries per phase; help changes only where noted in §6.
+
+## 6. Phases
+
+Each phase is one PR, green and releasable on its own. No phase changes a schema, an export, a backup or `packages/` beyond the generated theme engine in Phase 9; none needs a plugin rebuild.
+
+1. **#515.** `compareTitles` at the four sites (tie-breakers on `id` and `characterLabel` kept). Tests: a `selectComposedOutfits` case with "Evening Coat", "Gown of Dusk", "The Gala Gown" in `__tests__/unit/lib/wardrobe/composed-outfits.test.ts`; a listing-order case in `lib/subprompts/__tests__/subprompts.test.ts`. Help: `help/character-subprompts.md:72` says the order ignores capitals and a leading "The". User-visible; CHANGELOG cites the issue.
+2. **Title sort everywhere it is a display list.** The 49 remaining lines (§5.1). Help pages that call a now-changed list "alphabetical" gain "ignoring capitals and a leading "The"" (`grep -n alphabetical help/*.md`). User-visible ordering change.
+3. **Keyed lock.** `lib/utils/keyed-lock.ts` and its test (serial per key, parallel across keys, a failure does not jam the key, the map empties); the nine copies; the eight importers; `keyed-write-chain.ts` deleted. Neutral apart from §5.2's one-per-process note.
+4. **Single-flight and cache.** `single-flight.ts`, `cache.ts` and tests (TTL by value, LRU order, `peek`); the six keyed single-flights, `ensureHelpDocsSynced`, the two diagram loaders, the six bounded caches. Medium risk: eviction order changes; the existing tests of each moved module are the proof.
+5. **Atomic write.** `lib/files/atomic-write.ts` and its test (temporary file removed on failure, target untouched on a checksum mismatch, nothing beside the target after success); the moves in §5.5; the fs-boundary allowlist entry under "Generic file provider". Neutral except crash behaviour.
+6. **`truncateText`, text a model reads.** Helper and test (surrogate at the cut, ellipsis counted, word boundary, null). Moves in `lib/memory/`, `lib/tools/handlers/`, `lib/research/text.ts`, `lib/chat/` (`speaker-names.ts`, `file-attachment-fallback.ts`), `context-builder.service.ts`, `character-wizard.service.ts`, `ai-import.service.ts`, `calliope/system-prompt-builder.ts`, `themes/assist/`, `wardrobe/instruction-design/brief.ts`, `atlas/lore-draft/parse.ts`, `tools/almanack/phase6-wire-records.ts`, the two token-budget truncators. Prompt text changes by at most one character at a cut.
+7. **`truncateText`, text the UI shows.** `components/`, `app/`, `lib/agent-runs/`, `lib/chat-utils.ts`, `dangerous-content/{refusal,image-failover}.ts`, `route-trail.ts`, `tools/operator-form/resolve.ts`, `photos/user-gallery-service.ts`, `scenarios/everywhere.ts`.
+8. **JSON.** `safe-json.ts` and test; `fromJsonSafe` removed; `llm-json.ts` layered with `parseLLMJsonDetailed` (tests: `` ```JSON `` fence, a preamble, a reply only `jsonrepair` can read, every current fixture keeps its stage); the eleven moves; `simple-json-parser.ts` (its existing tests must pass unchanged).
+9. **Slugs and name folds.** `slug.ts`, `fold-name.ts` and tests (each site's ASCII output unchanged, "Éloïse" → `eloise`, an all-CJK title → fallback); the nine slug sites; the identity folds; regenerate the CLI theme engine.
+10. **Small items and the error door.** `sleepSync`, `validateFolderPath` (tests: `a/b..c` valid, a `..` segment invalid), `getErrorMessage`'s plain-object case, `toError`, the seven private copies deleted. Tests extend `__tests__/unit/lib/error-utils.test.ts`.
+11. **Gates.** Needs spec 14's shared walker. Adds `__tests__/unit/lib/utils/utility-chokepoints.test.ts` (§7) and the codemod script. If the walker landed before an earlier phase started, that phase adds its own block to this file instead and Phase 11 adds the rest.
+12. **Error-message codemod**, five PRs (12a–12e, §5.3), each lowering the ratchet's baseline. 12e also deletes the codemod script, removes the ratchet block and adds the ESLint rule. Run after the other 4.17 specs' phases that edit the same directories, since a batch touches most files in them.
+
+## 7. Tests and gates
+
+Unit tests per helper are named in §6. The grep gates live in one file, `__tests__/unit/lib/utils/utility-chokepoints.test.ts`, built on spec 14's walker over `lib app components hooks instrumentation.ts first-startup` with comments stripped. Each block holds a per-file baseline written into the test, in the style of `fs-boundary-chokepoint.test.ts`: a count above baseline fails (use the helper), a count below fails too (lower the baseline), so it can only shrink.
+
+| Block | Fails on | Baseline after its phase |
+|---|---|---|
+| `title-sort` | §1 row 1 in a file not on the §5.1 exemption table | 0 outside the table |
+| `keyed-lock` | row 2a's two patterns; a module-level or `processSingleton` `Map<…, Promise<…>>` | `vector-store.ts`, `components/chat/diagrams/export-png.ts` |
+| `cache` | `.keys().next().value`; a new file with a `*TTL*` constant and its own expiry check | 0 / the 13-file list minus those moved |
+| `error-message` | row 3's loose form and row 3b | per-file counts, to 0 by 12e; then ESLint |
+| `truncate` | row 4; a function named `clip`, `cut`, `truncate*` with a `slice(0,` body | the log-only files of §5.4 |
+| `atomic-write` | row 5's direct JSON write; a `.tmp` / `.qtwrite` / `DISK_TEMP_SUFFIX` temp name outside `atomic-write.ts` and `sync/types.ts` | the five reasons in §5.5 |
+| `safe-json` | §1 row 6a | 30 in 27 files, shrinking on touch |
+| `llm-json` | `stripCodeFences`, `repairTruncatedJson`, `escapeControlCharsInStrings` or `from 'jsonrepair'` outside `llm-json.ts` | 0 |
+| `slug` | row 7a outside `slug.ts` | 0 |
+| `name-fold` | row 7b | the four search-matching files |
+| `sleep` | row 8; `function sleepSync` outside `sleep.ts` | `instance-lock.ts` until spec 3 |
+| `ip-classifier` | `function (parseIPv4\|parseIPv6\|normalizeHost\|isNonPublicAddress)` outside `lib/net/ip-classifier.ts` | 0 |
+| `singleton-names` | two `createKeyedLock` / `createSingleFlight` / `createCache` / `processSingleton` calls with the same literal name | 0 |
+
+The ESLint rule (Phase 12e) is a second selector in the existing `no-restricted-syntax` array of `eslint.config.mjs` (the bug-65 block — flat config replaces a rule's options per block, so a separate block would drop the bug-65 selector), with `instrumentation.ts` and `first-startup/**` added to that block's `files`:
+`ConditionalExpression[test.operator='instanceof'][test.right.name='Error'][consequent.property.name='message']`, message "Use getErrorMessage(e, fallback?) from @/lib/error-utils."
+
+By hand on V4test: after Phase 1, the outfit pull-down and the Wardrobe browser list "The …" items in the same place; after Phase 2, the Home portrait wall, the connection-profile list and the tag list; after Phase 5, install and remove a plugin and confirm `registry.json` is whole.
+
+## 8. Decisions
+
+**Decided by the owner (2026-12-07):**
+
+- Grep-tests share one file walker (spec 14); a ratchet baseline may only shrink.
+- Module-level mutable state in a module compiled into more than one server bundle goes through `processSingleton` (spec 10 owns the rule; the helpers here obey it).
+- `safeFetch`-style network helpers are one host service, not copies in plugins (spec 2).
+- Deletes stay permanent; nothing here adds an undo.
+
+**Settled in this spec:**
+
+1. The error door keeps its name, `getErrorMessage`, rather than a new `errorMessage`: 153 files import it, and a rename adds churn for no behaviour. Before Phase 10.
+2. `getErrorMessage` reads a plain object's string `message`, and `toError` is the logger companion; the logger's signature is spec 10's and does not change. Before Phase 10.
+3. The error-message family is a full sweep by codemod, run last, batch by batch on the tip of `main`; the cost (596 files) is mechanical and the gate turns into a lint rule at zero. Before Phase 11.
+4. Every concurrency and cache helper takes a required name and always uses `processSingleton`; no per-caller choice. Before Phase 3.
+5. `createKeyedWriteChain` moves to `lib/utils/keyed-lock.ts` as `createKeyedLock` with no re-export left behind. Before Phase 3.
+6. One cache eviction policy, LRU; the FIFO and clear-when-full caches change to it. Before Phase 4.
+7. Timed caches beyond the six bounded ones, the 30 try-parse blocks and the log-only truncations are fixed when their file is touched, with the gate holding the count; they carry no known bug. Before Phase 11.
+8. `compareTitles` applies to every display list of person-written names, character names included ("The Doctor" files under D), with four exempt categories. Before Phase 2.
+9. The title-sort gate is a grep-test, not ESLint: the scope needs per-file exemptions with reasons, and a second `no-restricted-syntax` block would override bug 65's. Before Phase 11.
+10. `truncateText` counts UTF-16 units so every cap keeps its meaning, includes the ellipsis in the cap, keeps each site's ellipsis string, and is surrogate-safe, not grapheme-safe. Before Phase 6.
+11. `writeFileAtomic` fsyncs by default; `file-ops.ts` opts out to keep its current speed. Before Phase 5.
+12. `parseLLMJson` layers `jsonrepair` after the hand-written closer, and the tool-call parser goes through it while keeping its tiers, so `jsonrepair` has one importer. Before Phase 8.
+13. Slug folding applies to new names only; the wardrobe slug never folds. Before Phase 9.
+14. `foldName` lives in `lib/utils/fold-name.ts`, re-exported as `foldItemName`. Before Phase 9.
+15. The host-side classifier item is a guard only, because the host has one copy. Before Phase 11.
+16. The rules go in a new section of `platform.md`, not a new rules file. Before Phase 1.
+
+## 9. Outcome
+
+_Not started._

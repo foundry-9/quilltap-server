@@ -1,0 +1,311 @@
+# Refactor 4.17 — One instance core for the server and the CLI
+
+**Status:** Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). The npm CLI stops re-implementing the server's instance decisions by hand: it takes them from one generated bundle of the server's own source, decides "which instance" in one place, and no longer writes to document stores while the server is down. Fixes #502, #505, #507 and #508, and six smaller drifts between the two copies: #503, #504, #506, #530, #509 and #510.
+
+Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
+
+## 1. The problem
+
+The CLI (`packages/quilltap`) is plain CommonJS with no build step. It is 17,791 lines in `bin/` and `lib/`, 1,249 of them generated. It shares exactly two files with the server, both generated and checked in `npm run lint`: the theme engine (`lib/themes/cli/index.ts` → `theme-engine.generated.js`, by `scripts/build-cli-theme-engine.mjs`) and the migration list (`migrations.generated.js`, by `scripts/build-cli-migrations.mjs`). Everything else the CLI decides about an instance it decides with its own copy of the rule. Two copies are pinned to the server by cross-tests (the lock verdict and the `.dbkey` format) and agree. The unpinned copies have drifted, and the drift is what users meet:
+
+| Decision | CLI copy | Server copy | Where they disagree |
+|---|---|---|---|
+| Copy, move, write, delete, mkdir in a folder-backed store with the server down | `directFsFileOp`, the direct branches of `handleWrite` / `handleDelete` / `handleMkdir` (`docs-commands.js:1690-2252`, about 225 lines) | `lib/mount-index/file-ops.ts` | A copy is a hard link; `copy --force` onto the same file or a case variant deletes it (#502). No store-state rule (disabled, mid-conversion), and a forced write rewrites the file in place rather than writing a temporary file and renaming it. |
+| Which instance | `resolveDataDirAndPassphrase` (`db-helpers.js:43-81`), the server-start block (`bin/quilltap.js:377-392`), `resolveBaseDir` (`theme-commands.js:51-61`) | `getBaseDataDirWithSource` (`lib/paths.ts:218-265`) | `themes` ignores the registered default (#505). A `~` in `QUILLTAP_DATA_DIR` is expanded by the server and not by the CLI. |
+| OS default folder | `platform-paths.js`, `instances.js:22-31` | `getPlatformDefaultBaseDir` (`lib/paths.ts:174-197`) | Same paths today; three spellings. |
+| Opening a database | `openEncryptedDb` (`db-helpers.js:177-215`) | `prepareConnection` (`prepare-connection.ts`) | The CLI never registers `REGEXP`, which the server promises on the LLM-logs database. |
+| `qt_text` decoding | `text-codec.js` (90 lines) | `lib/database/text-compression.ts` | None today. |
+| `qtap://` addresses | `qtap-uri.js` (171 lines), `rowQtapUri` (`docs-commands.js:454`) | `lib/doc-edit/qtap-uri.ts` | The CLI prints a store's name for a store called "General", "Project" or "Self"; the server prints its id, because those names are reserved scopes. |
+| Which store a name means | `requireMount` (`docs-commands.js:393`), `sync-command.js:179` (SQL `LOWER(name) = LOWER(?)`) | `matchStoreRef` (`lib/mount-index/store-ref.ts`) | SQLite's `LOWER` folds ASCII only and nothing trims, so "émile notes" does not find "Émile Notes". |
+| Stale-chat window | `STALE_CHAT_RETENTION_DAYS = 30` (`maintenance-commands.js:42`) | `resolveStaleChatDays` (`retention-constants.ts`) | `maintenance status` ignores the instance's `dataRetention.staleChatDays`. |
+| Which database holds a table | `DB_DOMAINS` / `TABLE_DB` (`db-commands.js:24-54`) | `sqlite_master` of each file | Lists `wardrobe_items`, misses `group_doc_mount_links` and `group_character_members`; `openDbForTable` (`:168-173`) has no caller. |
+| Instance lock | `lock-helpers.js` (878 lines) | `instance-lock.ts` (1,667 lines) | Verdict pinned by `instance-lock-verdicts.fixture.json`; no drift found. |
+| `.dbkey` | `dbkey.js` (188 lines) | `lib/startup/dbkey.ts` (660 lines) | Format pinned by `dbkey-cli-format.test.ts`. The CLI keeps fields it does not own across a rewrap; the server's `changePassphrase` drops them, losing `minServerVersion` (#508). |
+| Archived character bundle | `tryDecryptArchiveBundle` (`db-commands.js:1219`) | `decryptArchive` (`lib/characters/archive-crypto.ts`) | None found; a third hand copy of the PBKDF2 and AES-GCM steps. |
+| Server download cache | `download-manager.js` | the desktop shell's own downloader | One directory and one `.version` for both programs, each deleting it before extracting its own version (#507). |
+
+## 2. Goal
+
+- One generated bundle, `packages/quilltap/lib/cli-core.generated.js`, built from `lib/cli-core/index.ts`, which re-exports pure server modules where they already live. Its inputs are a fixed list, and two grep-tests keep it pure and keep hand copies from coming back.
+- One "which instance" resolver, `resolveInstanceRoot`, in the core. Every CLI command, `themes` and the server start included, goes through the CLI's one wrapper of it.
+- The CLI writes to document stores only through the running server. Reads stay offline.
+- The lock and `.dbkey` rules are one source each: a pure core module beside each server module, bundled into the CLI. The fixture and round-trip tests stay and keep passing unchanged.
+- The CLI's server cache is `<root>/<version>/`, extracted atomically and pruned, in a root the desktop shell does not use. A contract document tells the shell how to do the same in its own root.
+
+## 3. Non-goals
+
+- Flag parsing, `--json` envelopes, exit-code tables, the server client (port lookup and identity check, #490), the command catalogue, new verbs and help-text wording are [the CLI-surface spec](refactor-4-17-cli-surface.md). This spec removes duplicated logic under the commands; that spec reshapes the commands. The first-run download's time limit (#498) is also that spec's, though it lives in the file Phase 3 edits.
+- Stamping the CLI version at release (#527) is [the gates spec](refactor-4-17-gates-and-tooling.md).
+- One instance registry shared with the desktop shell, and the shell's own copies of the OS default folder, are not proposed. The shell is a separate repository.
+- The shell's Docker mode binds only the data directory, so folder-backed stores are not visible in the container. That is a bug in the shell's repository and is to be filed there. Its fix is to run the CLI's existing `quilltap docs docker-mounts` planner, as `scripts/start-quilltap-docker.ts` does. Nothing in this repository changes for it.
+- No schema change, migration, export, import or backup change.
+
+## 4. Known state
+
+**Verified** (2026-12-07, by reading unless marked "run"):
+
+- #502, run: a throwaway script that called `docsCommand` against a scratch instance and folder store, with `--port 59871` so nothing answered. The plain copy reported `fs-link`, the two files had the same inode with link count 2, and an append to the copy showed in the original. `copy --force a.md a.md` and `copy --force a.md A.md` exited 1 with `ENOENT` and left the folder empty. `move a.md A.md` exited 2, "Destination already exists".
+- Store-state rules and atomic writes (#530): none of the direct branches calls `assertStoreWritable` (`lib/mount-index/capabilities.ts`); they read `basePath` and go to `fs`. A forced direct write is `fs.writeFileSync` over the file (`docs-commands.js:1898`).
+- #505: `resolveBaseDir` and the `--instance` block in `themesCommand` (`theme-commands.js:1085-1100`) never consult the registry's default. A bare `quilltap` (start the server) also ignores it, but `help/cli-instances.md:119` documents that, and it stays.
+- Tilde in `QUILLTAP_DATA_DIR` (#506), run: with `QUILLTAP_DATA_DIR='~/qt-b5-example'`, the CLI's resolver returned `~/qt-b5-example/data` (relative to the working directory), and the server's `getBaseDataDir()` returned `$HOME/qt-b5-example`.
+- `REGEXP` on CLI connections (#503), run: a scratch database opened with `openEncryptedDb` answered "no such function: REGEXP" to a `REGEXP` query; `qt_text` worked.
+- Reserved store names in printed addresses (#504), run: the CLI's `formatDocStoreUri` produced `qtap://General/folder/a.md` and `qtap://project/folder/a.md`; the server's `parseQtapUri` read them as the general and project scopes. The server's producer returned the store id for all three reserved names.
+- Non-ASCII store names (#510), run on a throwaway mount-index database with a store named "Émile Notes": `docs show "Émile Notes"` found it; `docs show "émile notes"` and `docs show " Émile Notes "` printed "No mount point found".
+- Stale-chat window (#509): the four CLI literals at `maintenance-commands.js:40-43`; `STALE_CHAT_RETENTION_DAYS` is used at `:168` and `:224`; the server reads `dataRetention.staleChatDays` (default 30, bounds 1–3650 in `DataRetentionSettingsSchema`).
+- #507: CLI `getCacheDir` and the shell's cache constant (read in the shell's repository) name the same directory on macOS, Windows and Linux; CLI `ensureStandalone` calls `rmSync(cacheDir)` after the download and accepts only an exact `.version` match; both download to `os.tmpdir()/quilltap-standalone-<version>.tar.gz`. The CLI symlinks its own `better-sqlite3`, `sharp` and (where needed) `node-pty` into the tree's `node_modules`.
+- #508: `changePassphrase` (`lib/startup/dbkey.ts:513-568`) writes the object `encryptPepper` returns, which has only the ten wrapper fields; `minServerVersion` is added by `patchDbKeyFileVersion` (`version-guard.ts:235-250`) only at startup.
+- Table list: `openDbForTable` has no caller; `schemaForTable` tries all three databases anyway. On V4test (run, read-only `db schema --json`) the main database has 50 tables, the logs 4, the mount index 12; no table name except `sqlite_stat1` / `sqlite_stat4` is in two files; `wardrobe_items` is still present in main (its drop migration waits on two startup flags). `docs/developer/DDL.md` puts `### log_entries` (`:2113`) under the main-database heading, though the table is in the LLM-logs database (`log-entries.repository.ts:39`, `dbTarget: 'llmLogs'`).
+- Purity, run: a throwaway esbuild bundle of the candidate modules (text compression, `qt_text`, the key pragma, `prepareConnection`, `REGEXP` with `safe-regex`, `qtap-uri`, `store-ref`, `store-names`, `pepper-crypto`) came to 9,296 bytes minified, and its inputs were those files and `unique-mount-point-name.ts` only.
+
+**Traced, not reproduced:**
+
+- A re-extract deleting the tree a running server is using breaks that server once it loads a chunk it had not loaded yet. Not run. Phase 3's test covers the mechanism instead: a version directory in use is never deleted.
+
+## 5. Design
+
+### 5.1 The core bundle
+
+`lib/cli-core/index.ts` holds only `export … from` lines. The modules stay where they are, so no server import moves. `lib/cli-core/inputs.json` lists every file the bundle may contain, as repository-relative paths. `scripts/build-cli-core.mjs` bundles the entry with esbuild (CommonJS, `platform: 'node'`, `target: 'node20'`, minified with `keepNames`, `better-sqlite3` external, `@/` resolved to the root as the theme script does). It writes `packages/quilltap/lib/cli-core.generated.js` with the same "GENERATED FILE — DO NOT EDIT BY HAND" header. With `--check` it fails when the file is stale, and in both modes it fails when esbuild's metafile inputs differ from `inputs.json`. `package.json` gains `build:cli-core`, and `npm run lint` gains `node scripts/build-cli-core.mjs --check` after the two existing checks. The esbuild plugin and the write-or-check tail of the theme script move to `scripts/lib/cli-bundle.mjs`, used by both scripts. There is no logger stub: nothing in the core imports a logger. A module that logs takes a `log` argument, and when it is left out nothing is logged.
+
+| Module (in `inputs.json`) | Today | Seam needed first | Phase |
+|---|---|---|---|
+| `lib/database/text-compression.ts` | pure (`zlib`) | none | 4 |
+| `lib/database/backends/sqlite/text-codec-function.ts` | pure | none | 4 |
+| `lib/database/backends/sqlite/sqlcipher-key.ts` | reads `process.env.ENCRYPTION_MASTER_PEPPER` | `applySqlcipherKey(db, pepper = process.env.ENCRYPTION_MASTER_PEPPER ?? null)`; the CLI always passes a string or `null` | 4 |
+| `lib/database/backends/sqlite/prepare-connection.ts` | pure | `prepareConnection(db, spec, pepper?)` passes the pepper through; gains `MOUNT_INDEX_CONNECTION` and `LLM_LOGS_CONNECTION` (`sqlFunctions: [registerRegexpFunction]`), which `sibling-database.ts` then spreads into its two specs | 4 |
+| `lib/database/backends/sqlite/regexp-function.ts`, `lib/utils/safe-regex.ts` | pure | none | 4 |
+| `lib/doc-edit/qtap-uri.ts` | pure (type-only import of `./path-resolver`) | none | 5 |
+| `lib/mount-index/store-ref.ts`, `store-names.ts`, `unique-mount-point-name.ts` | pure | none | 5 |
+| `lib/background-jobs/maintenance/retention-windows.ts` (new) | — | split from `retention-constants.ts`, which imports `@/lib/instance-settings`. The new file holds the constants, `DAY_MS`, `retentionCutoff` and `staleChatDaysFromSetting(raw: string \| null): number` (parses the `dataRetention` row; an integer 1–3650 or the 30-day default). `retention-constants.ts` re-exports it and keeps `resolveStaleChatDays` | 5 |
+| `lib/paths/instance-root.ts` (new) | — | see 5.3; `lib/paths.ts` imports `platformAppDir` and `expandHome` from it | 6 |
+| `lib/database/backends/sqlite/instance-lock-core.ts` (new) | — | split from `instance-lock.ts`; cut `@/lib/logger`, `@/lib/process/child-env` and every `globalThis` slot (5.6) | 8 |
+| `lib/startup/pepper-crypto.ts` | pure (`crypto`) | none | 9 |
+| `lib/startup/dbkey-file.ts` (new) | — | split from `dbkey.ts`; cut `migrations/lib/logger`, `@/lib/paths`, `./passphrase-cache` and the module state (5.7) | 9 |
+| `lib/characters/archive-format.ts` (new) | — | split from `archive-crypto.ts`; cut `@/lib/startup/dbkey` (state) and `@/lib/startup/passphrase-cache` (5.7) | 9 |
+
+The write-side store modules (`file-ops.ts`, `capabilities.ts`, `store-write-guard.ts`, `store-path-fold.ts`) are not in the core, because nothing in the CLI writes to a store any more (5.4).
+
+The CLI requires the bundle lazily, as it requires everything else, so commands that need none of it load none of it.
+
+### 5.2 Gates for the core
+
+- **Purity:** `__tests__/unit/cli/cli-core-purity.test.ts` walks the static imports from `lib/cli-core/index.ts`, resolving `@/` and relative paths. It fails when a reached file imports anything other than a Node built-in, a type, or another reached file, or names one of `@/lib/logger`, `@/lib/repositories`, `@/lib/instance-settings`, `next`, `react` or `zod`. It also fails when the reached set differs from `inputs.json`. The build script's metafile check catches the same drift at lint time.
+- **No hand twins:** `__tests__/unit/cli/cli-no-hand-twins.test.ts` scans `packages/quilltap/bin` and `packages/quilltap/lib` (`*.js`, excluding `*.generated.js` and `__tests__/`), with comments stripped, and fails on any of these. Each row is added in the phase that removes its last match:
+
+| Phase | Pattern | Last seen in |
+|---|---|---|
+| 1 | `function directFsFileOp`, `function requireServerForDb`, `function fsAbsolute` | `docs-commands.js` |
+| 4 | a `pragma(` call that sets `key`; `brotliDecompress`; a `.function(` call registering `qt_text` or `regexp` | `db-helpers.js`, `text-codec.js` |
+| 5 | `'qtap://'` as a string literal, `/LOWER\(\s*name\s*\)\s*=\s*LOWER/`, `/_RETENTION_DAYS\s*=/` | `qtap-uri.js`, `docs-commands.js`, `sync-command.js`, `maintenance-commands.js` |
+| 6 | `'Application Support'`, a read of `process.env.QUILLTAP_DATA_DIR` | `platform-paths.js`, `instances.js`, `db-helpers.js`, `theme-commands.js` |
+| 7 | `TABLE_DB`, `DB_DOMAINS` | `db-commands.js` |
+| 8 | `/HEARTBEAT_FRESH_MS\s*=/`, `/CLAIM_MUTEX_(WAIT\|POLL)_MS\s*=/`, `/QUILLTAP_PROCESS_PATTERN\s*=/`, `function linkFileIntoPlace` | `lock-helpers.js` |
+| 9 | `pbkdf2Sync(`, `createCipheriv(`, `createDecipheriv(`, `__quilltap_no_passphrase__` | `dbkey.js`, `db-commands.js` |
+
+- **Existing scans:** `journal-mode-chokepoint.test.ts`, `scoring-chokepoint.test.ts` and `blob-facade-chokepoint.test.ts` scan `packages/quilltap/lib`. They skip `*.generated.js` from Phase 4 on. A generated file's source is scanned where it lives.
+
+### 5.3 One instance resolver
+
+`lib/paths/instance-root.ts` (pure):
+
+```ts
+export type InstanceRootSource =
+  'data-dir-flag' | 'instance-flag' | 'environment' | 'registered-default' | 'platform-default';
+export type InstanceFallbacks = 'all' | 'no-registered-default' | 'explicit-only';
+export interface RegisteredInstance { name: string; path: string; passphrase?: string }
+export interface InstanceRoot {
+  root: string;                 // absolute; holds data/, files/, logs/, themes/
+  dataDir: string;              // root + '/data'
+  source: InstanceRootSource;
+  instance: RegisteredInstance | null;
+  unusableDefault?: { name: string; reason: string };
+}
+export function resolveInstanceRoot(req: {
+  dataDir?: string; instance?: string; fallbacks: InstanceFallbacks;
+  env: Readonly<Record<string, string | undefined>>; homedir: string;
+  platform: NodeJS.Platform; inDocker: boolean;
+  lookupInstance(name: string): RegisteredInstance;   // throws for an unknown name
+  defaultInstanceName(): string | null;
+}): InstanceRoot;
+export function platformAppDir(platform: NodeJS.Platform, env: Readonly<Record<string, string | undefined>>, homedir: string): string;
+export function expandHome(p: string, homedir: string): string;  // a leading '~' → homedir, as lib/paths.ts does today
+export class InstanceRootError extends Error {}
+```
+
+Order, first match wins, matching `help/cli-instances.md`:
+
+1. Both `dataDir` and `instance`: throw `InstanceRootError('Specify either --instance or --data-dir, not both.')`.
+2. `--data-dir`: `path.resolve(expandHome(dataDir))`.
+3. `--instance`: `lookupInstance(name)`, its path expanded and resolved.
+4. With `fallbacks: 'explicit-only'` and neither flag: throw a usage error.
+5. `QUILLTAP_DATA_DIR`, non-empty and not `inDocker`: expanded and resolved. The server ignores the variable inside Docker (`lib/paths.ts:228-235`), so the CLI ignores it there too.
+6. With `fallbacks: 'all'`: the registered default. If its lookup throws, fall through and set `unusableDefault`.
+7. The platform default: `/app/quilltap` when `inDocker`, else `platformAppDir(...)`: macOS `~/Library/Application Support/Quilltap`, Windows `%APPDATA%\Quilltap` (else `~/AppData/Roaming/Quilltap`), anything else `~/.quilltap`.
+
+The CLI's one door is `resolveDataDirAndPassphrase` in `db-helpers.js`. It keeps its name, so the eleven callers that already use it do not change. It becomes a wrapper that supplies the registry (`instances.js`), `process.env`, `os.homedir()`, `process.platform` and the CLI's Docker test (`DOCKER_CONTAINER === 'true'` or `/.dockerenv`). It returns `{ root, dataDir, passphrase, instanceName, source, usedPlatformDefault }`. On `unusableDefault` it prints one line to stderr: the registered default could not be used, the reason, and the folder used instead. Today it falls through silently.
+
+| Call site | Today | After |
+|---|---|---|
+| `docs`, `memories`, `sync`, `maintenance`, `migrations`, `file-verify`, `logs`, `memory-diff`, `db` (both pre-flights in `bin/quilltap.js`), `resolveServerPort` | `resolveDataDirAndPassphrase` | the same name, `fallbacks: 'all'` |
+| `themes` (`resolveBaseDir`, `getThemesDir`, the `--instance` block at `theme-commands.js:1085-1100`) | its own chain without the default | `fallbacks: 'all'`, using `root` (#505) |
+| Server start (`bin/quilltap.js:377-392`) | flags only | `fallbacks: 'no-registered-default'`; `QUILLTAP_DATA_DIR` is still set for the child only when the source is a flag, so the server's own Docker rule keeps deciding otherwise |
+| `instances restore-key` (`dbkey-restore.js` `resolveTarget`) | name or `--data-dir`, required | `fallbacks: 'explicit-only'`; still accepts a path ending in `data/` |
+| Registry location (`instances.js` `getAppDir`) | its own OS switch | `platformAppDir(...)`, which is not Docker-aware, as today |
+
+`platform-paths.js` and `resolveDataDir` (`db-helpers.js:11-23`) are deleted. On the server, `getPlatformDefaultBaseDir` takes its three non-Docker branches from `platformAppDir`, and `getBaseDataDirWithSource` expands the variable with `expandHome`. The server keeps its own `isDockerEnvironment`, which also treats an existing `/app` directory as Docker. The CLI's comment on why it does not (`platform-paths.js:12-14`) moves to the wrapper.
+
+Help: in `help/cli-instances.md`, "Which instance a command uses" names `themes` among the commands. It keeps the note that starting the server skips the registered default, and adds that `~` works in `QUILLTAP_DATA_DIR`, that the variable is ignored inside the Docker image, and the new warning line. The README's "Resolution precedence" line gets the same changes.
+
+### 5.4 Store writes need the server
+
+The owner decided that the CLI's offline ("direct mode") writes go. With no server answering, `docs write`, `delete`, `mkdir`, `move` and `copy` change nothing on disk and stop:
+
+```
+Cannot reach the Quilltap server at localhost:<port>. 'docs <verb>' changes a document store, and only the running server writes to stores.
+Start Quilltap first (quilltap, or quilltap --instance <name>), then run the command again. Pass --port if it runs on another port.
+```
+
+The exit status is **6**, "server needed but unreachable" in the CLI-surface spec's exit-code table. Every `docs` path that needs the server and finds none goes through one helper in `docs-commands.js`, `exitServerUnreachable(verb, port)`. That covers the five verbs above, `write --base64`, `read --base64`, `link`, `rmdir`, `mvdir`, `scan`, `reindex`, `embed` and semantic `grep`, so all of `docs` answers 6 for this one case. The CLI-surface spec's server client replaces the helper when it lands. With a server answering, nothing changes.
+
+Deleted from `docs-commands.js`: `requireServerForDb`, `loadMountBasePath`, `fsAbsolute`, `directFsFileOp`, the direct branches after the HTTP attempt in `handleWrite`, `handleDelete`, `handleMkdir` and `handleFileOp`, and every `mode: 'direct'` result. `tryFetch` and `isConnectionRefused` stay.
+
+Documentation, same phase:
+
+- `docs --help` (`docs-commands.js:150-154`): reads open the mount index directly; anything that changes a store, or uses the search index, needs the running server and exits 6 without it. The "Write subcommands (server required for database-backed mounts)" heading loses its qualifier.
+- `help/cli-docs.md`, "When the server is needed": delete the paragraph about writing folder stores directly (`:20`); the second bullet names `write`, `delete`, `mkdir`, `move` and `copy` among the server verbs; add exit status 6 where the page lists exit statuses.
+- `packages/quilltap/README.md` (`:256`): add that the server verbs exit 6 when it is down.
+- `docs/developer/CLI.md` (`:52`): "`docs write` on a database store already requires the server" becomes "every `docs` write requires the server".
+- `docs/developer/rules/document-stores.md`: one sentence: the CLI writes to stores only through `file-ops.ts`, over HTTP.
+
+### 5.5 What else the CLI takes from the core
+
+- **Connections (Phase 4):** `openEncryptedDb` calls `prepareConnection(db, spec, pepper)` with `MAIN_DATABASE_CONNECTION`, `LLM_LOGS_CONNECTION` or `MOUNT_INDEX_CONNECTION`, picked by `openMainDb` / `openLlmLogsDb` / `openMountIndexDb`. It wraps the thrown error in today's friendly message. `text-codec.js` is deleted. `decodeCompressedTextInRows` moves into `db-helpers.js` over the core's `blobToText`. The try/catch around the `qt_text` registration goes (the CLI depends on `better-sqlite3-multiple-ciphers` `^13.2.0`, which has `db.function`). `data-and-jobs.md`'s `prepareConnection` paragraph adds the CLI to the openers.
+- **Stores and addresses (Phase 5):** one `findStore(db, spec)` in `db-helpers.js` loads `doc_mount_points` and returns the match from `matchStoreRef` (name, then id, then former name). It first reports an ambiguous name, as today, when two rows fold equal under `foldStoreName`. `requireMount` and `sync-command.js` call it; `findMountByFormerName` is deleted. `rowQtapUri` calls the core's `formatDocStoreUri({ mountPointName, mountPointId, path, nameIsAmbiguous })`. `qtap-uri.js` is deleted and `sync-command.js` imports the parser from the core. `document-stores.md`'s `matchStoreRef` bullet drops "the CLI cannot import it and mirrors the last step in SQL", and the CLI clause of `store-ref-chokepoint.test.ts` asserts `matchStoreRef` instead of `findMountByFormerName`.
+- **Retention (Phase 5):** `maintenance-commands.js` imports the windows and computes the stale cutoff from `staleChatDaysFromSetting` over the `instance_settings` row `dataRetention`. It reads that table already (`:122`). The README line "Retention windows mirror …" says they come from the server's source.
+
+### 5.6 The lock core
+
+`lib/database/backends/sqlite/instance-lock-core.ts` holds what both sides need and nothing with process lifetime:
+
+- types `LockFileContent`, `LockHistoryEntry`, `LockEvent`, `EnvironmentType`, `LockFileRead`, `LockClaimFacts`, `LockClaimDecision`;
+- constants `HEARTBEAT_INTERVAL_MS`, `HEARTBEAT_FRESH_MS`, `CORRUPT_LOCK_SETTLE_MS`, `CLAIM_MUTEX_WAIT_MS`, `CLAIM_MUTEX_POLL_MS`, `MAX_HISTORY_ENTRIES`, `MAX_ACQUIRE_ATTEMPTS`;
+- `decideLockClaim`, `readLockFile`, `writeLockFile`, `linkFileIntoPlace`, `createLockFileExclusive`, `createLockFileWithoutHardLinks`, `addHistoryEntry`, `detectEnvironmentType`, `isPidAlive`, `pidLooksLikeNode(pid, { env, log })`;
+- `buildLockRecord({ pid, hostname, environment, processTitle, processArgv0, port, now })`;
+- the claim mutex: `claimMutexPathFor`, `createFileExclusive`, `claimMutexIsOurs`, `breakAbandonedClaimMutex`, `waitForClaimMutex`, `replaceLockUnderClaimMutex`, and `removeLockUnderClaimMutex`, which moves in from the CLI (the server has no copy).
+
+Every function that logs takes an optional `log` (`{ debug, info, warn, error }`). The process probe's environment is an argument: the server passes `childProcessEnv()` and the CLI passes what it passes today, so the move changes nothing.
+
+Server lifecycle stays in `instance-lock.ts`: the `globalThis` slots (active path, owner, heartbeat interval and failure count, shutdown handler), `startLockHeartbeat` with its shutdown on lock loss, `registerInstanceLockShutdownHandler`, `acquireInstanceLock` / `releaseInstanceLock` / `releaseActiveInstanceLock`, the listening-port rules, and the `describe*` messages. `instance-lock.ts` re-exports the core's public names, so its importers do not change.
+
+CLI lifecycle stays in `lock-helpers.js`: `acquireWriteLock` / `releaseWriteLock`, its unref'd heartbeat that stops beating on loss, exit handlers, `getLockStatus`, `--lock-clean` / `--lock-override`, and `resolveServerPort` (the CLI-surface spec's to change). `assessLockRecord` becomes an adapter over `decideLockClaim`. It maps `held` with `heldBy: 'unrecognised-process'` to `suspect`, any other `held` to `active`, `stale` to `stale`, and a `reentrant` answer for the asker's own PID number to `stale` ("whoever wrote the lock is gone"), keeping today's reason strings. `verifyPidIsNode` becomes the core's `pidLooksLikeNode`.
+
+The gate is unchanged: `instance-lock-verdicts.fixture.json` runs against `decideLockClaim` (`instance-lock.test.ts`) and against `assessLockRecord` (`__tests__/unit/packages/quilltap/lock-helpers.test.js`), together with `instance-lock-file-states.test.ts`, `suspend-keeps-instance-lock.test.ts`, `lock-commands-output.test.ts` and `lock-clean-refusal.test.ts`. Not one of those files is edited in Phase 8. The fixture's `about` text and the `data-and-jobs.md` lock paragraph are rewritten afterwards, in the same PR, to say the CLI's verdict is the server's function behind a vocabulary adapter.
+
+### 5.7 The key-file core
+
+`lib/startup/dbkey-file.ts`: `DBKEY_FILENAME`, `INTERNAL_PASSPHRASE`, the write parameters (AES-256-GCM, 32/16/32 bytes, PBKDF2 600,000 × SHA-256), `DbKeyFileData` (the ten wrapper fields plus `[field: string]: unknown`), `KEY_WRAPPER_FIELDS`, `dbKeyPathFor(dataDir)`, `readDbKeyFile(path, log?)` (with today's legacy-field rewrite), `writeDbKeyFile(path, data)` (mode 0600, creates the folder), `wrapPepper(pepper, passphrase)`, `unwrapPepper(data, passphrase): string | null` (reads the parameters from the file and checks `pepperHash`), and `rewrapDbKey(existing, pepper, passphrase)`. The last returns a fresh wrapping with every field outside `KEY_WRAPPER_FIELDS` copied across from `existing`.
+
+`lib/startup/dbkey.ts` keeps the state machine, `process.env`, the passphrase cache and `getDataDir()`, and calls the core for every read, write, wrap and unwrap. `setupDbKey`, `changePassphrase` and `storeEnvPepperInDbKey` all write through `rewrapDbKey`. `patchDbKeyFileVersion` (`version-guard.ts`) reads and writes through the core. `packages/quilltap/lib/dbkey.js` keeps its `dataDir`-based signatures as a thin wrapper, so `instances.js`, `dbkey-restore.js` and `db-helpers.loadDbKey` do not change. `dbkey-cli-format.test.ts` is the gate and is not edited.
+
+`lib/characters/archive-format.ts` takes the archive bundle's magic, header parsing, key derivation, `encryptArchive(plaintext, passphrase)` and `decryptArchive(data, passphrase)` with the passphrase required, and the four error classes. `archive-crypto.ts` keeps `resolveArchivePassphrase` and its two wrappers with the optional passphrase, and re-exports the rest, so its callers do not change. The CLI's `tryDecryptArchiveBundle` becomes a call to the core's `decryptArchive` that turns `ArchivePassphraseMismatchError` into `null`.
+
+### 5.8 The standalone cache
+
+The CLI's cache root moves to a directory the desktop shell never touches:
+
+| OS | Root |
+|---|---|
+| macOS | `~/Library/Caches/Quilltap/cli-standalone/` |
+| Windows | `%LOCALAPPDATA%\Quilltap\cli-standalone\` (else `~/AppData/Local/…`) |
+| Linux | `$XDG_CACHE_HOME/quilltap/cli-standalone/` (else `~/.cache/…`) |
+
+The CLI never reads, writes or deletes the old shared `…/standalone/` folder again. It is the shell's. A user without the desktop app may delete it by hand; the README says so.
+
+`download-manager.js`:
+
+- `getCacheRoot()` returns the root; `versionDir(root, version)` is `<root>/<version>/`. A version directory is complete when it holds `server.js` and a `.version` file whose content equals its name.
+- `ensureStandalone(version, root, { force })` downloads to `<root>/.download-<version>-<pid>.tar.gz`, not to a shared temporary name. It extracts to `<root>/.extract-<version>-<pid>/`, writes `.version` last, and renames the folder to `<root>/<version>/`. If the rename finds a complete directory (another process won), it deletes its own extract and uses that one. If it finds an incomplete one, it renames that aside to `.stale-<version>-<pid>`, renames its own in, and deletes the aside copy.
+- **In use:** after spawning the server, `bin/quilltap.js` writes `<root>/<version>/.in-use/<childPid>` and touches `<root>/<version>/.last-started`. It removes the marker when the child exits. A version is in use while any marker names a live PID (`isPidAlive`).
+- **Pruning,** after a successful start: keep the version just started and the two most recently started others (by `.last-started` mtime), and delete the rest that are not in use. Also delete any `.download-*`, `.extract-*` or `.stale-*` entry whose PID is not alive.
+- `--update` builds a fresh extract and swaps it in by the same rename. If the version is in use it refuses: "Quilltap <version> is running from this cache (PID n); stop it before --update."
+- Native-module injection (`linkNativeModules`) is unchanged. It runs on the final `<root>/<version>/` at each start, and because the root is the CLI's alone, its links never meet the shell's copies.
+
+The contract goes in `docs/developer/features/standalone-cache-shell-contract.md`, beside the existing share contract, and is listed in `.claude/commands/update-documentation.md`. Its wording:
+
+> **Standalone cache contract.** The npm CLI and the desktop shell each run the Quilltap server from the release asset `quilltap-standalone-<version>.tar.gz`. Each keeps its own cache root and follows these rules.
+> 1. **One root per program.** A program reads, writes and deletes only inside its own root. The CLI's is `<OS cache>/Quilltap/cli-standalone` (`quilltap/cli-standalone` on Linux). The shell chooses its own; it must not be the CLI's.
+> 2. **One directory per version.** `<root>/<version>/` holds the extracted tree. It is complete when it holds `server.js` and `.version`, and `.version` equals the directory name. Nothing else counts as a cached version.
+> 3. **Atomic install.** Download to `<root>/.download-<version>-<pid>.tar.gz`. Extract to `<root>/.extract-<version>-<pid>/`. Write `.version` last, then rename the extract to `<root>/<version>/`. If a complete directory is already there, keep it and delete your extract. If an incomplete one is there, rename it to `.stale-<version>-<pid>`, rename yours in, then delete the stale copy.
+> 4. **Never remove what is running.** Before starting a server from `<root>/<version>/`, create `<root>/<version>/.in-use/<server pid>` and touch `.last-started`; remove the marker when that server exits. Never delete or replace a version directory while one of its markers names a live process.
+> 5. **Prune after a successful start.** Keep the version just started and the two most recently started others. Delete other versions that are not in use, and any `.download-*`, `.extract-*` or `.stale-*` entry whose PID is not alive.
+> 6. **Native modules are yours.** A program may replace modules under `<root>/<version>/node_modules/` with builds for its own runtime. Roots are not shared, so these replacements never reach the other program.
+> 7. **Forced re-download** builds a fresh extract and swaps it in by rule 3, and refuses while the version is in use.
+
+The shell's work, in its own repository: move from `…/standalone/` to a root of its own under these rules, then delete the old `…/standalone/` folder once.
+
+### 5.9 The hand table list
+
+`DB_DOMAINS`, `TABLE_DB` and `openDbForTable` are deleted from `db-commands.js`. `db schema` with no table lists each database's tables from `sqlite_master`, sorted, with `sqlite_*` left out. `--json` gives `{ databases }` without `domains`. `db schema <table>` looks in main, then the LLM logs, then the mount index, and reports the first that holds the table, with its `DDL.md` anchor as today. `DDL.md` moves the `log_entries` section under "LLM Logs Database Schema". The README's "Tables grouped by domain" comment becomes "Tables in each database".
+
+### 5.10 Publishing and versions
+
+`packages/quilltap` publishes `bin/`, `lib/` and `README.md` (`files`), automatically at release (`release.yml`). No human publish step applies to any phase. Every phase that changes `packages/quilltap/bin` or `lib` changes what the package publishes: Phases 1, 2 (the `themes` half), 3 and 4–9. Each gets its version bump from `scripts/update_version.sh` when committed on `main` or `bugfix`, and none on a feature branch. Every new generated file is under `lib/`, so it ships. No phase changes the CLI's `dependencies`, `engines` or `files`. No plugin is touched.
+
+## 6. Phases
+
+Each phase is one PR, leaves `npm run lint`, `npx tsc` and the unit suite green, and records itself in `docs/CHANGELOG.md` under 4.17-dev.
+
+1. **Store writes need the server** (#502, #530). 5.4 in full: `docs-commands.js`, `help/cli-docs.md`, the README, `CLI.md`, `document-stores.md`. Test: `packages/quilltap/lib/__tests__/docs-writes-need-server.test.js` (5.2's Phase 1 patterns go in with Phase 4's test file; until then this test asserts them). Not behaviour-neutral: offline writes stop.
+2. **Two twin fixes.** #508: `changePassphrase`, `setupDbKey` and `storeEnvPepperInDbKey` copy every field outside the ten wrapper fields from the file on disk into the new one (inline, the CLI's `preserveExtraFields` rule). Test: `__tests__/unit/lib/startup/dbkey-keeps-extra-fields.test.ts`. #505: `theme-commands.js` takes its root from today's `resolveDataDirAndPassphrase` (`path.dirname(dataDir)`). Test: a case in `packages/quilltap/lib/__tests__/theme-commands.test.js` with a scratch registry whose default is set. Help: `help/cli-instances.md` names `themes`.
+3. **Per-version standalone cache** (#507). 5.8: `download-manager.js`, `bin/quilltap.js`, the contract document, `update-documentation.md`, the README's cache table and `--update` text. Test: `packages/quilltap/lib/__tests__/download-manager-cache.test.js`, with `HOME` and `XDG_CACHE_HOME` pointed at a temporary folder and the downloader and extractor stubbed. Version A survives installing B. A failed extract leaves no `<root>/<version>/`. Two installs racing on one version end with one complete directory. Pruning keeps three and never an in-use one. `--update` refuses on an in-use version. `…/standalone/` is never touched.
+4. **The core pipeline, with connections.** 5.1 (the build script, `scripts/lib/cli-bundle.mjs`, the entry and `inputs.json` with Phase 4's rows, the lint step), 5.2's two tests, the generated-file skip in the three scans, and 5.5's connection change. Fixes #503. Tests: `prepare-connection.test.ts` gains the explicit-pepper cases; `packages/quilltap/lib/__tests__/llm-logs-regexp.test.js` opens a plaintext temporary database through `openLlmLogsDb` with the real driver and runs a `REGEXP` query.
+5. **Addresses, store names, retention.** The Phase 5 rows of 5.1 and 5.5. Fixes #504, #510 and #509. Tests: `find-store.test.js` replaces `find-mount-by-former-name.test.js` and adds the non-ASCII, padded and ambiguous cases; `qtap-uri.test.js` imports from the core and adds "a store named Project prints its id"; `__tests__/unit/lib/background-jobs/maintenance/retention-windows.test.ts` pins `staleChatDaysFromSetting` to `DataRetentionSettingsSchema` over a table of rows; `maintenance-status-window.test.js` uses a 90-day setting.
+6. **One instance resolver.** 5.3. Fixes #506. Tests: `__tests__/unit/lib/paths/instance-root.test.ts`, a table over the seven steps, the three fallback modes, Docker and the three platforms; `packages/quilltap/lib/__tests__/instance-resolution.test.js` drives the wrapper, the server-start path and `restore-key`; `platform-paths.test.js` retargets to `platformAppDir`. The existing `lib/paths` tests pass unchanged (server behaviour is unchanged). Help and README per 5.3.
+7. **Retire the hand table list.** 5.9: `db-commands.js`, `DDL.md`, the README. Test: `packages/quilltap/lib/__tests__/db-schema-locate.test.js` with three temporary databases. Not neutral: `db schema` loses its domain groups.
+8. **The lock core.** 5.6. Behaviour-neutral; the gate is the existing lock tests, unedited. The highest-risk phase: review the diff of `instance-lock.ts` for any change to the order of claim steps, and keep each function's body as it is today.
+9. **The key-file and archive-bundle core.** 5.7. Behaviour-neutral apart from Phase 2's merge, which now runs through `rewrapDbKey`. Gate: `dbkey-cli-format.test.ts`, `archive-crypto.test.ts` and `dbkey-restore.test.js`, unedited, plus Phase 2's test.
+
+Order with the CLI-surface spec, which edits the same package: that spec needs Phases 1 and 6 before its global-flag and catalogue phases. Phases 7 and 8 edit `db-commands.js` and `lock-helpers.js`, which that spec also edits. Each lands between that spec's phases, never in parallel with one. Within this spec, Phases 1–3 stand alone and Phases 5–9 need Phase 4.
+
+No phase is a migration. CLAUDE.md's `packages/` hard stop does not apply (the CLI publishes at release). The plugin hard stop does not apply.
+
+## 7. Tests and gates
+
+- New: the tests named in each phase; `cli-core-purity.test.ts` and `cli-no-hand-twins.test.ts` (5.2); `scripts/build-cli-core.mjs --check` in `npm run lint`. If the gates spec's shared grep-test file walker has landed, the two new tests use it.
+- Kept as gates and not edited: `instance-lock-verdicts.fixture.json` with both suites, `dbkey-cli-format.test.ts`, `archive-crypto.test.ts`, and the CLI suites under `__tests__/unit/packages/quilltap/` and `packages/quilltap/lib/__tests__/`.
+- By hand on V4test, with `node packages/quilltap/bin/quilltap.js`:
+  - After Phase 1: `docs write --instance V4test --port 59871 <store> probe.md` exits 6 with the message, and the store's folder is unchanged. With the V4test server up on its port, the same write succeeds.
+  - After Phase 4: `db --instance V4test --llm-logs "SELECT count(*) FROM log_entries WHERE message REGEXP 'e'"` answers.
+  - After Phase 6: with `HOME` pointed at a scratch folder holding a registry whose default is V4test's path, `themes list` and `db schema` address the same instance. `QUILLTAP_DATA_DIR='~/…'` resolves under `$HOME`.
+  - After Phase 3: start `quilltap --instance V4test --port 3005` from two CLI versions one after the other. Both version directories remain under `cli-standalone/`, and the shell's `standalone/` folder is untouched.
+
+## 8. Decisions
+
+**Decided by the owner (2026-12-07):**
+
+- Decision 5, store writes need the server: offline writes to document stores are removed, reads stay offline, and `docs write/delete/copy/move/mkdir` with the server down stop with a clear "start Quilltap first" message.
+- Decision 8, `--json` shapes and exit codes: one envelope and one exit-code table in one release, owned by the CLI-surface spec. This spec uses its code 6 for "server needed but unreachable".
+
+**Settled in this spec:**
+
+- One bundle, `cli-core.generated.js`, rather than one per area, because it is about 9 KB and is loaded lazily. Overrule before Phase 4.
+- `lib/cli-core/` holds only the entry and `inputs.json`, and the modules stay at their server paths, so no server import moves. Overrule before Phase 4.
+- Purity is an exact input list checked by the build script and by a Jest test, with no logger stub; modules that log take a `log` argument. A stub would let a module that imports the logger in, and the logger is the usual way a module reaches process state. Overrule before Phase 4.
+- The three chokepoint scans that include the CLI skip `*.generated.js`, because the generated code is scanned at its source path. Overrule before Phase 4.
+- Every `docs` verb that needs the server exits 6 through one helper, not only the five that lost their offline path, so `docs` has one answer for one condition. Overrule before Phase 1.
+- `resolveDataDirAndPassphrase` keeps its name as the CLI's one door, to spare eleven call sites the CLI-surface spec will touch again. Overrule before Phase 6.
+- A registered default that cannot be used now prints one warning line before falling through. Today the fallback is silent, and a deleted instance folder then opens the platform default with no word. Overrule before Phase 6.
+- The CLI ignores `QUILLTAP_DATA_DIR` inside the Docker image, as the server does, so the two never disagree there. Overrule before Phase 6.
+- `restore-key` still needs an explicit target (`fallbacks: 'explicit-only'`), because it rebuilds a key file. Overrule before Phase 6.
+- The server keeps its `/app` heuristic in `isDockerEnvironment`, and the core shares only the OS default folders. Changing the server's Docker test reaches `host-rewrite.ts`, `persistent-target.ts` and the Almanack, which is outside this spec. Overrule before Phase 6.
+- Bare `quilltap` does not use the registered default, as `help/cli-instances.md` documents today, and `themes` follows the subcommand rule. Both are defaults of the 4.17 set.
+- `db schema` drops its hand-made domain groups rather than generating them from `DDL.md`. The per-table `DDL.md` anchor already points at the documentation. Overrule before Phase 7.
+- Lock and key-file orchestration stays separate on each side. Only the records, the verdict, the file primitives and the claim mutex are shared, because the server's heartbeat shuts the server down on lock loss and the CLI's does not, by design. The CLI keeps its active / suspect / stale wording as an adapter. Overrule before Phase 8.
+- The archived-bundle decryption joins the key-file core. It is a third hand copy of the same PBKDF2 and AES-GCM steps. Overrule before Phase 9.
+- The CLI's cache moves to its own root, `cli-standalone`, and keeps three versions. A version is in use while a marker names the live server PID. Moving the root fixes #507 on the CLI side without waiting for the shell, and the shared single directory could not hold both programs' native modules anyway. Overrule before Phase 3.
+- The stale-chat bounds are pinned to `DataRetentionSettingsSchema` by a test, not by an import, so `lib/schemas` does not import from `lib/background-jobs`. Overrule before Phase 5.
+- Defaults of the 4.17 set applied here: generated bundles from `lib/cli-core/` with `--check` in lint; no npm workspaces and no new published package; the cache is `<cache>/<version>/` with an atomic extract.
+
+## 9. Outcome
+
+_Not started._

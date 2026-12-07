@@ -1,0 +1,422 @@
+# Refactor 4.17: the runbook
+
+**Status:** Not started. Written 2026-12-07 against `HEAD` = db061c67a (4.17.0-dev.0).
+
+This is the order in which the [4.17 refactor set](refactor-4-17.md) is carried out. The fourteen specs hold 134 phases; here they are one queue, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, when it stops and asks) is in the [`/refactor-4-17`](../../../.claude/commands/refactor-4-17.md) command.
+
+## 1. Starting the job
+
+In a session opened on this repository, run `/refactor-4-17`. It reads this file, finds the first open row, and posts the checkpoint for that row's stage: the rows it is about to run, the choices that come due in them, and the stops inside. Nothing changes until the owner answers. `/refactor-4-17 status` reports where the queue stands and changes nothing.
+
+The job is one coordinator working one row at a time. It hands each row to a subagent, checks what comes back against the spec, and then stops or carries on as the row's flags say. A session can end at any point; the next `/refactor-4-17` resumes from this ledger.
+
+## 2. Reading the queue
+
+**A row is one phase of one spec.** `S3.P4` is spec 3, Phase 4. The spec's §6 entry for that phase is the row's brief.
+
+| | Spec | | Spec |
+|---|---|---|---|
+| S1 | [Plugin contract](refactor-4-17-plugin-contract.md) | S8 | [Data-model leftovers](refactor-4-17-data-model-leftovers.md) |
+| S2 | [First-party plugins](refactor-4-17-first-party-plugins.md) | S9 | [API contract](refactor-4-17-api-contract.md) |
+| S3 | [Instance core](refactor-4-17-instance-core.md) | S10 | [Layering](refactor-4-17-layering.md) |
+| S4 | [CLI surface](refactor-4-17-cli-surface.md) | S11 | [Shared utilities](refactor-4-17-shared-utilities.md) |
+| S5 | [Profile kernel](refactor-4-17-profile-kernel.md) | S12 | [Workspace navigation](refactor-4-17-workspace-navigation.md) |
+| S6 | [Settings and inheritance](refactor-4-17-settings-and-inheritance.md) | S13 | [Dialogs, feedback and wording](refactor-4-17-dialogs-feedback-wording.md) |
+| S7 | [File identity and the Library](refactor-4-17-file-identity-and-library.md) | S14 | [Gates and tooling](refactor-4-17-gates-and-tooling.md) |
+
+**The order rule.** The next row is the first row, reading down the queue, that is not done and whose Needs are all done. A row that is waiting (on a release, on the owner) is passed over and picked up when its wait ends.
+
+**Needs** lists the rows that must have landed first. `shipped` after a row means a release containing it must be out: its commit is an ancestor of the tag that `scripts/last-release-tag.sh` prints.
+
+**Flags.**
+
+| Flag | Meaning |
+|---|---|
+| `B` | Changes what a user, an API caller or a CLI caller sees. It needs its CHANGELOG entry and help pages, and the checkpoint says what changes. |
+| `n` | Behaviour-neutral. The proof is the existing tests passing unedited. |
+| `M` | A migration. It runs on the next start of every instance on the build, the one behind the owner's dev server included, so the owner gives the go-ahead before the row starts. |
+| `P` | Rebuilds plugin bundles (`npm run build:plugins`). Until S2.P3 lands, each changed plugin's patch version is bumped first. |
+| `H` | Has a step only the owner can take ([§6](#6-steps-only-the-owner-can-take)). |
+| `R` | Tied to a release ([§7](#7-releases)). |
+| `!` | High risk, by the spec's own account. It gets a second review and the owner's look at the diff before it lands. |
+
+**Closes** lists the issues the row's commit closes with `Fixes #N`. An issue in parentheses is worked on in the row and closed by a later one.
+
+**Done** is blank, or the date the row landed. A row marked *(parts)* lands as several changes; each part is noted there. A row that turns out not to be needed is marked `struck`, with the reason in [the log](#10-log).
+
+**Changing the order.** Stages 1 to 3 come first, in that order. From stage 4 on, the owner can take the stages in another order; the Needs column is what binds. The queue is written for one job on one checkout. Two jobs on two branches can work two stages at once only where neither stage's rows appear in the other's Needs, and nothing else here plans for that.
+
+## 3. The stages
+
+| # | Stage | Rows | Issues closed | Stops inside, besides the checkpoint and the commits |
+|---|---|---|---|---|
+| 1 | Urgent fixes | 4 | 6 | none |
+| 2 | Gates | 6 | 4 | a throwaway pull request (S14.P1) |
+| 3 | Fixes in place | 17 | 36 | one migration (S5.P2) |
+| 4 | Shared helpers | 11 | 0 | none |
+| 5 | Plugins: the loader, the SDK, the in-tree build | 13 | 2 | local plugin `node_modules` deleted (S2.P3); a desktop-shell run (S2.P6); one high-risk row (S2.P9) |
+| 6 | The API registry and the instance core | 10 | 6 | one high-risk row (S3.P8) |
+| 7 | The two breaks: the CLI's surface and the plugin SDK | 11 | 3 | `npm publish` and `npm deprecate` (S1.P8); two high-risk rows (S4.P2, S4.P3); two release rules |
+| 8 | Data: leftovers, the settings fold, `userId` | 15 | 1 | four migrations |
+| 9 | Stored files, step A | 5 | 0 | two migrations, one of them high-risk (S7.P4) |
+| 10 | The interface | 13 | 3 | none |
+| 11 | The profile kernel | 9 | 0 | one migration |
+| 12 | Structure: the rest of the API contract, then layering | 12 | 0 | one high-risk row (S10.P12) |
+| 13 | Last sweeps | 2 | 0 | none |
+| 14 | Later releases | 6 | 0 | three migrations; two high-risk rows (S7.P10, S7.P11); each wait is a release |
+
+All 61 issues are closed by the end of stage 10. The one High bug closes in the first row, and 46 of the 61 are closed by the end of stage 3.
+
+## 4. The queue
+
+### Stage 1: urgent fixes
+
+The High bug, and the three fixes for lost work or lost files. Each stands alone.
+
+| Row | Phase | Needs | Flags | Closes | Done |
+|---|---|---|---|---|---|
+| S1.P1 | Safe plugin install and upgrade; startup notifies instead of upgrading | | B | #477 | |
+| S3.P1 | The CLI's store writes need the running server | | B | #502, #530 | |
+| S13.P1 | A dialog keeps typed work: the `dirty` guard and the confirm options | | B | #516 | |
+| S10.P1 | A store's watcher stops with its store; one log file transport per process | | B | #474, #475 | |
+
+### Stage 2: gates
+
+Cheap, and every later row is safer for them. The integration suites join `/commit` and CI, the tests are type-checked, the grep-tests share one file walker, and the layer ratchet stops new debts. From S14.P1 on, a row's gate includes `npm run test:integration`. From S10.P2 on, a row that adds a top-level entry under `lib/` gives it a layer in `architecture/layers.json` in the same change; the architecture test fails until it does.
+
+| Row | Phase | Needs | Flags | Closes | Done |
+|---|---|---|---|---|---|
+| S14.P1 | Integration suites in `/commit` and CI; unit and integration tests on pull requests | | n H | #526, #529 | |
+| S14.P2 | One version stamp for the app, the CLI and the README badge | | n R | #527 | |
+| S14.P3 | One file walker under the 42 grep-tests | | n | | |
+| S14.P4 | Type-check `__tests__/` and `scripts/` against a baseline that only shrinks | | n | #525 | |
+| S14.P5 | `--check` for the generated icon CSS and the plugin-manifest schema | | n | | |
+| S10.P2 | The layer map and its ratchet | S14.P1, S14.P3 | n | | |
+
+### Stage 3: fixes in place
+
+Every other filed bug whose fix needs nothing built first, Medium severity before Low. Three issues are only part-fixed here and close later: #484 at S2.P4, #490 at S4.P5, #519 at S12.P4.
+
+| Row | Phase | Needs | Flags | Closes | Done |
+|---|---|---|---|---|---|
+| S4.P1 | The CLI's bug fixes in place | | B | #488, #489, #491, #492, #493, #494, #495, #496, #497, #498, #499, #500, #501, (#490) | |
+| S2.P1 | Plugin bug fixes in place: Google's key check, Serper's dates, the OpenAI embeddings header, Z.AI thinking | | B P | #483, #485, #486, #487 | |
+| S2.P2 | A time limit on every non-chat provider call | | B P | (#484) | |
+| S1.P2 | The plugin on/off switch applies at once | | B | #476 | |
+| S1.P3 | Fixes for plugin authors: the dev folder, lent `zod`, the guides, the wizard's provider badges | | B | #478, #481, #482 | |
+| S12.P1 | Tab and browser titles from what is shown; the Mac keys | | B | #470, #471, (#519) | |
+| S12.P3 | Search: ranked, grouped, with arrow keys and Enter | | B | #472, #517 | |
+| S3.P3 | A per-version server cache for the CLI, in its own folder | | B | #507 | |
+| S5.P3 | Turn-time tool support and the text-tool retry | | B | #513 | |
+| S9.P1 | A character's Conversations tab pages and searches by query; deleting a chat attachment | | B | #523, #524 | |
+| S9.P2 | `API.md` corrected by hand (docs only) | | | #522 | |
+| S3.P2 | The key file keeps its fields through a passphrase change; `themes` honours the default instance | | B | #505, #508 | |
+| S5.P1 | The embedding provider list opens to plugins | | B | #511 | |
+| S5.P2 | Imports never arrive as the default; double defaults repaired | | B M | #512 | |
+| S11.P1 | Title order at the four listed sites | | B | #515 | |
+| S7.P1 | Names for the instance stores; the Files row in the help | | B | #520 | |
+| S6.P1 | The Log gets its own retention setting; three help corrections | | B | | |
+
+### Stage 4: shared helpers
+
+Dead weight out, then spec 11's helpers in, so that later rows are written on them. With the walker from S14.P3 in place, each helper row adds its own block to the gate file, and S11.P11 adds the rest.
+
+| Row | Phase | Needs | Flags | Closes | Done |
+|---|---|---|---|---|---|
+| S14.P6 | Dead scripts, unused dependencies and the bug form's stale fields go | S14.P4 | | | |
+| S11.P2 | Title order in every list a person reads | S11.P1 | B | | |
+| S11.P3 | One keyed lock | | n | | |
+| S11.P4 | One single-flight and one cache | | | | |
+| S11.P5 | One atomic file write | | n | | |
+| S11.P6 | `truncateText` for text a model reads | | | | |
+| S11.P7 | `truncateText` for text the UI shows | S11.P6 | | | |
+| S11.P8 | One safe JSON parse; `parseLLMJson` layered | | | | |
+| S11.P9 | Slugs and name folds | | | | |
+| S11.P10 | Small helpers and the error door | | | | |
+| S11.P11 | Gates for the helpers; the error-message codemod script | S14.P3, S11.P2, S11.P3, S11.P4, S11.P5, S11.P6, S11.P7, S11.P8, S11.P9, S11.P10 | n | | |
+
+### Stage 5: plugins (the loader, the SDK and the in-tree build)
+
+Spec 1 up to its error codes, and all of spec 2. From S2.P3 on, a plugin row rebuilds the bundles and bumps no version. S5.P4 sits here because S1.P5 deletes the `colors` field that the last provider badges still read.
+
+| Row | Phase | Needs | Flags | Closes | Done |
+|---|---|---|---|---|---|
+| S1.P4 | One plugin loader | S1.P1, S1.P2 | n | | |
+| S2.P3 | The in-tree plugin build | | n P H | #528 | |
+| S2.P4 | `@openrouter/sdk` out; dead plugin code | S2.P3 | B P | #484 | |
+| S2.P5 | One query stop-word list (host only) | | B | | |
+| S5.P4 | One provider badge | S1.P3 | B | | |
+| S1.P5 | The SDK in the tree; the host on the contract | S1.P3, S1.P4, S5.P4, S14.P5 | n | (#479, #480) | |
+| S1.P6 | Reserved tool names and error codes | S1.P5 | B | | |
+| S2.P6 | The lent runtime; batch A: Default System Prompts, built-in embeddings, Brave, Serper | S2.P3, S1.P5 | n P H | | |
+| S2.P7 | `safeFetch` as a host service; batch B: curl, MCP | S2.P6, S1.P6 | n P | | |
+| S2.P8 | `defineProvider`; batch C: llama.cpp, Ollama | S2.P7 | n P | | |
+| S2.P9 | One stream loop; batch D: OpenAI-compatible, DeepSeek, NanoGPT, Z.AI | S2.P8 | B P ! | | |
+| S2.P10 | Batch E: OpenAI, Grok, OpenRouter, Anthropic, Google | S2.P9 | n P | | |
+| S2.P11 | `@google/genai` weighed against recorded fixtures | S2.P10 | n P | | |
+
+### Stage 6: the API registry and the instance core
+
+The registry goes in before the stages that add routes, so those routes are born on it and `API.md` is generated from then on. Spec 3 is finished before spec 4 resumes, so only one row at a time edits `packages/quilltap`.
+
+| Row | Phase | Needs | Flags | Closes | Done |
+|---|---|---|---|---|---|
+| S9.P3 | The action registry, typed dispatch, and a 400 for an unknown action | S9.P1, S9.P2 | B | #521 | |
+| S9.P4 | The status endpoint | S9.P3 | | | |
+| S9.P5 | Registry metadata: summaries, effects, schemas | S9.P3 | n | | |
+| S9.P6 | The generated API reference and the schema endpoint | S9.P5 | n | | |
+| S3.P4 | The `lib/cli-core` pipeline, with database connections | S3.P1 | B | #503 | |
+| S3.P5 | Addresses, store names and retention from the core | S3.P4 | B | #504, #509, #510 | |
+| S3.P6 | One instance resolver | S3.P4 | B | #506 | |
+| S3.P7 | `db schema` finds a table itself; the hand table list goes | S3.P4 | B | | |
+| S3.P8 | The lock core | S3.P4 | n ! | | |
+| S3.P9 | The key-file and archive-bundle core | S3.P2, S3.P4 | n | | |
+
+### Stage 7: the two breaks (the CLI's surface and the plugin SDK)
+
+These change things outside the repository: every `--json` shape and exit code of the CLI, and the package a plugin author builds against. They sit together so one release can carry both ([§7](#7-releases)). S1.P7 follows S4.P4 so the plugin commands are born on the catalogue and the output envelope.
+
+| Row | Phase | Needs | Flags | Closes | Done |
+|---|---|---|---|---|---|
+| S4.P2 | The command catalogue, one parser, one dispatcher | S4.P1, S3.P1, S3.P6 | B R ! | | |
+| S4.P3 | The output envelope and the exit codes | S4.P2 | B R ! | | |
+| S4.P4 | The command tree and the write guards | S4.P3, S3.P7 | B R | | |
+| S1.P7 | The plugin kit: `plugins create`, `validate`, `link` | S1.P6, S3.P4, S4.P4 | | | |
+| S1.P8 | `@quilltap/plugin-sdk` published; the clean break | S1.P7 | B H R | #479, #480 | |
+| S1.P9 | The transition removed: the two old packages and the legacy path | S1.P8, S2.P10 | n | | |
+| S4.P5 | The server client, `status` and `doctor` | S4.P4, S9.P4 | B | #490 | |
+| S4.P6 | Read verbs: `chats`, `characters`, `settings get`, `jobs`, `profiles ls`, `logs` | S4.P4, S3.P4 | | | |
+| S4.P7 | Generated shell completions | S4.P6 | n | | |
+| S4.P8 | `quilltap mcp` | S4.P7 | | | |
+| S1.P10 | `plugins ls`, `check` and `upgrade`, over the API | S1.P7, S4.P5 | | | |
+
+### Stage 8: data (leftovers, the settings fold, `userId`)
+
+Small deletions first, then the fold of `chat_settings` into instance settings, then the removal of `userId`. S6.P3 starts a clock: `chat_settings` is dropped one release later (S6.P7).
+
+| Row | Phase | Needs | Flags | Closes | Done |
+|---|---|---|---|---|---|
+| S8.P1 | One chat schema | | n | | |
+| S8.P2 | The sample-prompts loader goes; `DDL.md` caught up | | n | | |
+| S8.P3 | The roster default | | B | | |
+| S8.P4 | No `context-summary` rows | | n M | | |
+| S8.P5 | Dead fields and columns dropped | | B M | | |
+| S8.P6 | A subprompt keeps its identity through a rename | | B | | |
+| S6.P2 | The settings registry, one reader and one writer, still backed by the row | S6.P1 | n | | |
+| S6.P3 | The fold: the `chat_settings` row becomes `instance_settings` keys | S6.P2 | n M R | | |
+| S6.P4 | The complete Instance Settings export | S6.P3 | B | #514 | |
+| S6.P5 | The inheritance ladder, in today's orders | S6.P3 | n | | |
+| S6.P6 | The rule (chat, project, character, instance) and the source shown | S6.P5 | B | | |
+| S8.P7 | Rows under a retired user id are re-homed | | B M | | |
+| S8.P8 | The user-scoped repository layer goes | S8.P7 | n | | |
+| S8.P9 | `userId` leaves the schemas and the repositories *(parts)* | S8.P8, S6.P3 | n | | |
+| S8.P10 | Unused `userId` parameters go *(parts)* | S8.P9 | n | | |
+
+### Stage 9: stored files, step A
+
+Every stored reference becomes a link id, and the browser the six file screens will share gets its core. Step B waits for a release (stage 14).
+
+| Row | Phase | Needs | Flags | Closes | Done |
+|---|---|---|---|---|---|
+| S7.P2 | The `folders` table is dropped | | n M | | |
+| S7.P3 | One resolver; new references are link ids | S7.P1 | B | | |
+| S7.P4 | Existing references rewritten to link ids; the alias table | S7.P3 | M ! | | |
+| S7.P5 | The old reference shape is refused | S7.P4 | B R | | |
+| S7.P6 | The Library browser's core | S7.P1 | n | | |
+
+### Stage 10: the interface
+
+Spec 13 from its second phase, and the rest of spec 12. The last three open issues close here.
+
+| Row | Phase | Needs | Flags | Closes | Done |
+|---|---|---|---|---|---|
+| S13.P2 | One door for destructive confirmation | S13.P1 | B | | |
+| S13.P3 | What a delete takes with it | S13.P2 | B | | |
+| S13.P4 | Toasts and the inline turn error | S13.P1 | B | | |
+| S12.P2 | The address bar follows the active tab | S12.P1 | B | | |
+| S12.P4 | One door for keyboard chords; the shortcuts list | S12.P1 | B | #518, #519 | |
+| S12.P5 | The narrow shell | S12.P1 | B | (#473) | |
+| S12.P6 | The narrow Salon and Return on a touch keyboard | S12.P4, S12.P5 | B | #473 | |
+| S13.P5 | Labels: plain first, the house name after | S13.P1, S12.P1 | B | | |
+| S13.P6 | Help links | S13.P5 | B | | |
+| S13.P7 | One name per concept | S13.P5, S7.P6 | B | | |
+| S13.P8 | The New Chat dialog folds its options | S13.P1 | B | | |
+| S13.P9 | Activity chips | S13.P1 | B | | |
+| S13.P10 | First run | S13.P1 | B | | |
+
+### Stage 11: the profile kernel
+
+One code path under the three profile tables. Its name index must follow S8.P7's re-home.
+
+| Row | Phase | Needs | Flags | Closes | Done |
+|---|---|---|---|---|---|
+| S5.P5 | The provider catalogue | S5.P4 | n | | |
+| S5.P6 | Keyless providers and the default pick | S5.P5 | n | | |
+| S5.P7 | One door for model lists and probes | S5.P5 | | | |
+| S5.P8 | One repository base, the name rule, make-default | S5.P2, S8.P7 | B M | | |
+| S5.P9 | The profile route factory | S5.P8, S9.P3 | n | | |
+| S5.P10 | Import, restore and key association | S5.P8 | B | | |
+| S5.P11 | One editor shell | S5.P7 | | | |
+| S5.P12 | The order model facts are read in; the hand-written image options panel goes | S5.P5, S2.P10 | B | | |
+| S5.P13 | `runsLocally` read from the manifest | S5.P5, S1.P5, S2.P8 | n | | |
+
+### Stage 12: structure (the rest of the API contract, then layering)
+
+Neutral work that the ratchet from S10.P2 has kept from growing. S10.P11 follows S10.P10 directly: nothing that edits `instrumentation.ts` may land between the trace and the table it proves. S10.P12 is best taken when nothing else is in flight.
+
+| Row | Phase | Needs | Flags | Closes | Done |
+|---|---|---|---|---|---|
+| S9.P7 | One shape for error bodies | S9.P3 | B | | |
+| S9.P8 | Typed responses, a resource at a time *(parts)* | S9.P5 | n | | |
+| S10.P3 | The runtime-role module | S10.P1, S10.P2 | n | | |
+| S10.P4 | Process-wide state through `processSingleton` | S10.P2, S11.P3, S11.P4 | n | | |
+| S10.P5 | The logger's level module and two renames | S10.P3 | n | | |
+| S10.P6 | The UI cut, part 1: `lib` stops importing UI | S10.P2 | n | | |
+| S10.P7 | The UI cut, part 2: shared `app/` files move to `components/` | S10.P6 | n | | |
+| S10.P8 | `TabView` gets its views from a map | S10.P7 | n | | |
+| S10.P9 | `lib/services` and the Concierge readers | S10.P2 | n | | |
+| S10.P10 | The start-up trace | S10.P3 | n | | |
+| S10.P11 | The start-up phase table | S10.P10 | n | | |
+| S10.P12 | The repository knot | S10.P2, S8.P8 | n ! | | |
+
+### Stage 13: last sweeps
+
+S11.P12 touches most files in `lib/`, `app/` and `components/`, so it runs after every other row of stages 1 to 12. S14.P7 blocks nothing and can be taken early, a directory at a time, whenever the queue is waiting on the owner or on a release.
+
+| Row | Phase | Needs | Flags | Closes | Done |
+|---|---|---|---|---|---|
+| S11.P12 | The error-message codemod, batches 12a to 12e *(parts)* | S11.P11 | n | | |
+| S14.P7 | The test type-error burn-down, a directory at a time *(parts)* | S14.P4 | n | | |
+
+### Stage 14: later releases
+
+Each of these waits for a release to be out ([§7](#7-releases)).
+
+| Row | Phase | Needs | Flags | Closes | Done |
+|---|---|---|---|---|---|
+| S6.P7 | The `chat_settings` table is dropped | S6.P3 shipped | M R | | |
+| S7.P7 | Link metadata beside the link | S7.P5 shipped | n M R | | |
+| S7.P8 | Readers on the metadata; writers stop writing `files` rows | S7.P7 | n | | |
+| S7.P9 | Library views for pictures | S7.P6, S7.P8 | B | | |
+| S7.P10 | Export, import, backup and restore on the new shape | S7.P8 | B ! | | |
+| S7.P11 | The `files` table is retired | S7.P8 shipped, S7.P10 shipped | M R ! | | |
+
+One commitment is not a row: the CLI's hidden aliases from S4.P4 stay through 4.18.x and are removed in 4.19.0 (spec 4, §8).
+
+## 5. Choices to put to the owner
+
+Each spec's §8 lists the choices it made, with the phase each must be overruled before. At a stage's checkpoint the coordinator lists every one that comes due in the stage. The ones below are the ones it asks about outright, because they change what a user sees, remove something, or cannot be taken back cheaply. The spec's choice is the recommendation in each case; the reasons are in the spec's §8.
+
+| Before | The spec's choice | If the owner says no |
+|---|---|---|
+| S1.P1 | `PLUGIN_AUTO_UPDATE` is removed with no replacement. Startup only checks for updates, and only when an npm plugin is installed. | The variable stays as an opt-in to automatic upgrades. |
+| S13.P1 | A dialog holding typed work ignores a click outside it. Escape and × ask first. Its own Cancel closes without asking. | Cancel asks too, or the outside click asks. |
+| S14.P1 | Every pull request runs the unit and integration suites, docs-only ones included. `master` and `develop` leave the workflow triggers. | Docs-only pull requests skip the suites. |
+| S14.P2 | `build-quilltap-package.ts`, the `build:package` script and `tag-release.sh` are deleted. `update_version.sh --set` is the only version stamp. | One of them stays, calling the stamp. |
+| S14.P4 | The test type-check runs inside `npm run lint`. | It is a separate command, named in `/commit` and CI. |
+| S10.P2 | The layer map and its baseline live in a new root folder, `architecture/`. Type-only and lazy imports count as crossings. | The files go under `__tests__/`, or type-only imports pass. |
+| S4.P1 | `-i` means `--instance` in every command. `memories` keeps ignore-case as `-I` and `--ignore-case`. | `memories -i` stays ignore-case and #488 is fixed another way. |
+| S1.P3 | Development plugins load only from `<data>/plugins/dev/`, the one folder where symlinks are followed. The scan of the checkout's `plugins/` folder goes in S1.P4. | That scan stays as well. |
+| S12.P1 | The browser title is `<tab title> — Quilltap`, and `Quilltap` alone on Home. | The product name comes first. |
+| S12.P3 | Search results come in fixed groups (chats, characters, documents, tags, messages, memories), five to a group. The search API drops `limit` and the flat `results` list. | The flat list stays in the API. |
+| S3.P3 | The CLI's server cache moves to its own folder, `cli-standalone`, and keeps the last three versions. | Another count. |
+| S5.P3 | On Auto, a model that refuses native tools is switched to Simple JSON, and that is remembered for an hour. | Another period. |
+| S9.P1 | The Conversations search matches user and character lines only, ignoring ASCII case, through the indexed query. | Today's wider match stays, with its cost. |
+| S5.P2 | A migration clears existing double defaults, keeping the profile that acts as the default today. An overwriting import leaves the existing default alone. | Existing rows are left; only new imports are fixed. |
+| S6.P1 | The Log's retention is `characterLog.retentionDays`, 0 to 3650, default 0 (keep everything), on its own card under Context & Memory. | Another range or place. |
+| S14.P6 | Seven scripts are deleted (`migrate-to-single-user.ts`, `fix-api-keys.ts`, `audit-mount-blob-sha256.mjs`, `theme-fit-report.ts`, `ecs-logs.sh`, `cleanup-old-files.ts`, `upgrade-dependencies.sh`), unused dependencies go, and the bug form loses its two v5 fields. | The owner names what stays. |
+| S11.P2 | Title order (ignoring capitals and a leading "The") applies to every list of names a person wrote, character names included: "The Doctor" files under D. | Character names are exempt. |
+| S2.P3 | Bundled plugins lose their own `package.json` and version and take the host's. The per-plugin bump rule leaves CLAUDE.md. Vendor SDKs become root `devDependencies`. `npm run lint` checks the committed bundles. | Plugins keep their own versions and the bump rule stays. |
+| S1.P5 | `TextProviderPlugin` is reshaped into `text`, `image` and `embedding` parts in the same break as the new SDK. The SDK the host lends is a committed build under `plugins/dist/_sdk/`. | The flat provider shape stays, and a later break reshapes it. |
+| S1.P6 | A plugin tool whose name is a built-in tool's is refused. | Today's handling of the collision stays. |
+| S2.P6 | Call budgets by kind: 15 s for key checks and model lists, 30 s for search, 60 s for image downloads, 120 s for embeddings, 300 s for images. A budgeted call is not retried. | Other numbers. |
+| S2.P9 | A streamed tool call that arrives with no name is dropped, in every OpenAI-style provider. | Each provider keeps its current handling. |
+| S9.P6 | Once the generated region of `API.md` lands, the hand-written per-endpoint listings are deleted. | They stay for a release. |
+| S3.P6 | A registered default instance that cannot be used prints a warning before the CLI falls back. Inside the Docker image the CLI ignores `QUILLTAP_DATA_DIR`, as the server does. | The CLI stops instead of falling back. |
+| S3.P7 | `db schema` stops printing its hand-made domain groups. | The groups are generated from `DDL.md`. |
+| S4.P2 | A command's flags go after its command words; only global flags may go anywhere. A usage error exits 2. | Command flags are accepted anywhere. |
+| S4.P3 | One JSON envelope, which also names the command and the instance. One default limit of 50 (`docs find` was 100). Long text is cut at 2,000 characters in lists. | Other limits. |
+| S4.P4 | `stores delete`, `stores rmdir` and `--force` overwrites need `--write`. Off a terminal, a guarded command without `--write` or `--dry-run` exits 2. `--read-only` also refuses exports and `db backup`. `-y` and `--yes` mean `--write`. Old spellings stay as hidden aliases through 4.18.x. | The owner names the guard to loosen. |
+| S1.P8 | React is no longer lent to plugins. Third-party plugins built on the two old packages stop loading in this release. | React stays lent. |
+| S4.P5 | No port is ever guessed. The server is found by `--port`, `--server-url`, `QUILLTAP_URL` or the instance's lock, and its identity is checked. | Port 3000 is tried when no instance is named. |
+| S4.P6 | `chats show` and `chats grep` list character-authored lines by default; `--staff` and `--all` widen. | Everything is shown by default. |
+| S4.P8 | `quilltap mcp` never serves destructive commands, needs an explicit instance, and has no MCP runtime dependency. | Destructive commands are served under `--allow-writes`. |
+| S8.P3 | A project with no roster setting is open to any character. | It is closed. |
+| S8.P5 | Dead columns are dropped from their tables, not just unmapped. An API request that still sends a dropped field gets a 400. | The columns stay and the fields are ignored. |
+| S6.P3 | Backups stop writing `chat-settings.json`, and the backup format becomes 5. | Both shapes are written for a release. |
+| S6.P5 | Avatar generation, disabled tools and composition mode stay copied onto a chat when it is made; they are not read live. | Avatar generation is read live. |
+| S6.P6 | For the story-background image profile the project now wins over the Story Backgrounds card, and existing chats follow at once. Where a value comes from is shown on the chat sidebar only. | The old outcome is kept for existing chats. |
+| S8.P7 | Rows stored under a retired user id are re-homed, so they become visible again. On a name collision a profile or tag is renamed, and a plugin config is deleted. | The rows are deleted. |
+| S7.P4 | The table that maps old file ids to link ids is permanent. A file whose link was never recorded is matched by store, content, name and time. | The table is dropped after a few releases. |
+| S7.P5 | Request bodies take `linkId` only. A `fileId` is a 400. | Both are accepted for a release. |
+| S13.P2 | Red means "this click deletes". A red button outside the three confirmation components fails a gate, and the control that opens a delete is quiet. | Delete triggers stay red. |
+| S13.P3 | In the character delete dialog the cascade boxes start unticked, and the button names what will go. | The boxes start ticked, as today. |
+| S13.P4 | Toasts last 4 s for success, 5 s for information and 8 s for a warning; errors stay until dismissed. At most five show, and duplicates merge. | Other timings. |
+| S12.P2 | The address is `/workspace?open=…`, not a path per screen. Back and Forward change no tab. | Per-screen paths. |
+| S12.P4 | Terminal Mode moves to Ctrl+` and tab stepping to Primary+Alt+brackets. The old chords stay in the desktop app. `?` opens the shortcuts list. | Other chords. |
+| S12.P6 | On a touch keyboard Return adds a new line and the Send button sends. On by default, remembered per browser. | Off by default. |
+| S13.P5 | Rail labels that are house names become plain: Console, Atlas, Custom Tools, Theme Editor. | The owner names what stays. |
+| S13.P7 | Terms: "a character you play" and **Played by you**; "document store"; "vault" only for a character's store; "the Scriptorium" only for the store screen; "recovery key". | The owner changes a term. |
+| S13.P8 | New Chat shows four fields: the character, the connection profile, Play As and the project. Everything else is under More options, remembered per browser. | Another split. |
+| S5.P8 | Image and embedding profile names become unique, ignoring capitals and spaces. Among duplicates the oldest keeps its name and the rest get "(2)", "(3)". API keys stay on the connection-profile repository. | Duplicates are refused from now on and existing names are left. |
+| S5.P12 | Grok's prompt guidance moves from 1,000 to 1,200 characters. | It stays at 1,000. |
+| S7.P9 | The avatar picker lists the character's album and Avatar Rolls, with an "All photos" choice, not every picture in the instance. | Every picture is listed, as today. |
+
+## 6. Steps only the owner can take
+
+| When | What |
+|---|---|
+| Every row, on `main` or `bugfix` | The word to commit. The pre-commit hook stops the dev server and clears `.next`, so the owner picks the moment. At a checkpoint the owner may instead give a standing instruction for that stage. |
+| After commits | Pushing. An issue closes when its `Fixes #N` commit reaches GitHub; the closing comment on each issue is added afterwards, with the owner's go-ahead. |
+| Every `M` row | The go-ahead before it starts, and the dev-server restart that runs the migration on the owner's own instance. |
+| S14.P1 | Its CI proof is a throwaway pull request carrying one deliberately failing commit, closed unmerged. The owner opens it, or says the job may push the branch and open it. |
+| S2.P3 | Deleting the local `plugins/dist/*/node_modules` folders. The new build refuses to run while they exist. |
+| S2.P6 | Running the desktop shell on this row's tarball and confirming the four moved plugins load. |
+| S1.P8 | Mid-row, the first `npm publish` of `@quilltap/plugin-sdk` 1.0.0. At the row's end, `npm deprecate` for `@quilltap/plugin-types` and `@quilltap/plugin-utils`, with a message naming the new package. |
+| A live pass on V4test | Next allows one dev server per checkout. If the owner's is running from this one, V4test's cannot start: the owner stops theirs for the pass, or says to defer it. |
+| A new bug | The go-ahead to file each one. |
+| Releases | Cutting them. The job never tags, never pushes a protected branch and never starts a release. |
+| Outside this repository | The two desktop-shell changes described in spec 3 (a cache folder of its own, and document-store binds in its Docker mode) are filed and done in the shell's repository. |
+
+## 7. Releases
+
+1. **S4.P2 and S4.P3 ship in one release** (owner decision 8). Once S4.P2 lands, no release is cut until S4.P3 has landed.
+2. **The two breaks ship together if they can.** The CLI's output and exit codes (S4.P2 to S4.P4) and the plugin contract (S1.P8) are the first five rows of stage 7. When S4.P2 lands, the coordinator asks whether the next release should wait for S1.P8, so there is one upgrade note. The CHANGELOG says at the top of that release that third-party plugins must be rebuilt.
+3. **`chat_settings` is dropped one release after the fold.** S6.P7 waits for the first release that contains S6.P3.
+4. **Stored files move in two steps that ship apart.** S7.P7 waits for a release that contains S7.P5. S7.P11 waits for a release that contains S7.P8 and S7.P10, so every instance has written its metadata before the table goes.
+5. **Two migrations keep their order.** S8.P7's re-home runs before S5.P8's unique-name index. If both ship in one release, S5.P8's migration depends on `rehome-retired-user-rows-v1`.
+6. **After the first release that follows S14.P2**, check that `git show <tag>:packages/quilltap/package.json` carries the release version. It is that row's last proof.
+
+When a release is near, `/refactor-4-17 status` lists the rows landed since the last one, with the `B` rows marked for the release notes, and any rule above that is in play.
+
+## 8. Where two specs touch the same thing
+
+The second row to arrive finds the work partly done. Each brief names the ones that apply.
+
+- **Plugin `colors`.** S1.P3 moves the six wizard and Quick Setup badges; S5.P4 moves the rest; S1.P5 then deletes the field. `GET /api/v1/providers` stops returning it at that point, so the "every existing field" that S5.P5 keeps no longer includes it.
+- **The manifest-schema generator's `--check`.** S14.P5 adds it. S1.P5 rewrites the generator and keeps the check.
+- **`scripts/migrate-to-single-user.ts`.** S14.P6 deletes it; S8.P5 finds it gone.
+- **`lib/repositories/user-scoped.ts`.** S8.P8 deletes it; S10.P12 skips the part that names it.
+- **`lib/workspace/tab-meta.ts`.** S12.P1 edits it first; S13.P5 extends what it finds.
+- **Locks and single-flights.** S11.P3 and S11.P4 move most of them onto the shared helpers; S10.P4 converts what is left and adds the rule and its gate.
+- **`sleepSync` in `instance-lock.ts`.** S3.P8 lands before S11.P10, so S11.P10 either moves the private copy onto `lib/utils/sleep.ts` or leaves it on the gate's baseline with the reason.
+- **The plugin kit's bundle.** S3.P4's generator exists by S1.P7, so the kit uses it; no `scripts/build-cli-plugin-kit.mjs` is written.
+- **`settings get` in the CLI.** S4.P6 reads the `chat_settings` row's columns; S6.P3 switches it to keys only.
+- **The CLI's table group for `chat_settings`.** S3.P7 removes the hand table list, so S6.P7 should find no group left to edit.
+- **Profile names on import.** S6.P4 matches by today's rule; S5.P8 moves that importer onto the name rule.
+- **`failedByKind` in `API.md`.** S9.P6 has generated the reference by S13.P9, so the row adds registry metadata, not prose.
+- **The runtime role.** S6.P2's writer detects the job child the way the code does today; S10.P3's sweep moves it with the others.
+- **Start-up.** S10.P11 turns `instrumentation.ts` into a phase table. S7.P11 arrives later and removes its subsystem from the table.
+- **Image option schemas.** S2.P10 gives Google, Grok and Z.AI an options schema; S5.P12 then deletes the host's hand-written panel.
+- **`runsLocally`.** S2.P8 declares it in the two manifests; S5.P13 reads it and deletes `LOCAL_PROVIDERS`, with no plugin change of its own.
+- **Generated files.** A row that moves a module the CLI core bundles, or changes slugs the CLI theme engine uses, regenerates; `npm run lint` says which.
+
+## 9. Waiting on the owner
+
+Nothing yet.
+
+## 10. Log
+
+Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
+
+Nothing yet.

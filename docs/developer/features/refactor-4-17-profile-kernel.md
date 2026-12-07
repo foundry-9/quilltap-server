@@ -1,0 +1,322 @@
+# Refactor 4.17 — Profiles: three tables, one code path
+
+**Status:** Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Keeps `connection_profiles`, `image_profiles` and `embedding_profiles` and puts one repository base, one route factory, one editor shell, one name rule, one "make default", one import/restore helper and one key-association loop under all three; asks plugins, through one catalogue and one model/probe door, for every provider fact the host now spells by name; and gives model metadata one order. Fixes #511, #512 and #513, and finishes #481, which the plugin-contract spec fixes first.
+
+Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
+
+## 1. The problem
+
+A *profile kind* here is one of the three saved-settings families: a connection profile (a chat model), an image profile and an embedding profile. They share eleven columns (`id`, `userId`, `name`, `provider`, `apiKeyId`, `baseUrl`, `modelName`, `isDefault`, `tags`, `createdAt`, `updatedAt`) and one Settings page (Providers, "By provider" and "By kind"). Their code was written three times, and the copies disagree.
+
+What a user or a developer meets:
+
+- A third-party plugin that provides embeddings is listed in the embedding editor, its models load, and Save answers 400. The provider is a closed six-name `z.enum` (`EmbeddingProfileProviderEnum`, `lib/schemas/common.types.ts:35`) on the request, the stored entity, the export JSON schema, the client type and `first-startup/index.ts:289`; text and image providers are open strings (#511).
+- Importing a bundle, or restoring a backup with **Import as New Data**, writes the bundle's `isDefault` back without clearing the instance's own default, so two profiles of a kind say "Default" and `findDefault` returns whichever row SQLite reads first (#512).
+- On **Tool format: Auto**, a model without native tool calling on any provider but OpenRouter is sent native tools, the provider refuses, and the retry drops every tool, every turn (#513).
+- The provider tiles in Quick Setup and the setup wizard are uncoloured for most providers: four build a `qt-badge-provider-<id>` class that exists for five providers, two put plugin `colors` (Tailwind class names) into an inline `backgroundColor` (#481).
+- A plugin whose image provider needs no key cannot be used: "usable image profile" is spelled "has an `apiKeyId`" in every image path. This is a missing feature, not a defect (the help page says local image engines are not supported), and the owner has opened it.
+
+The copies, measured on 2026-12-07:
+
+| Decision | Connection | Image | Embedding |
+|---|---|---|---|
+| Repository | `ConnectionProfilesRepository extends TaggableBaseRepository` (449 lines; own `findDefault`; also every `api_keys` method) | `extends DefaultableProfileRepository` (20 lines) | `extends DefaultableProfileRepository` (36 lines) |
+| Name uniqueness | trimmed, case-insensitive (`normalizeProfileName`), unique index `idx_connection_profiles_userId_name` | exact `findByName`, no index | exact `findByName`, no index |
+| Make default | loop of `update(isDefault:false)` in the route, on POST and PUT | `unsetAllDefaults` | `unsetAllDefaults` |
+| Provider check on create | none | `createImageProvider` must not throw | closed enum |
+| Named key check | exists and saved for the same provider (`checkConnectionProfileReferences`) | exists (`apiKeyExists`) | exists |
+| Item enrichment | hand-rolled `enrichProfile` in `[id]/route.ts` | middleware `enrichProfile` | middleware `enrichProfile` |
+| "Needs a key" on the client | `configRequirements` via `providerRequiresApiKey` | always required (`ImageProfileForm.tsx`) | hand table `PROVIDER_METADATA` (`useEmbeddingProfiles.ts`) and a literal `['OPENAI','OPENROUTER','NANOGPT']` (`ProfileList.tsx:177`) |
+| Provider list | `GET /api/v1/providers` + a hard-coded 7-option fallback (`ProfileModal.tsx:487-495`) | `?action=list-providers` + `FALLBACK_PROVIDERS` (`ImageProfileForm.tsx:43-50`) | `?action=list-providers` (names only) + `PROVIDER_METADATA` |
+| Model list | `POST /api/v1/models`, called twice (`ProfileModal.tsx`, `useProfileForm.ts`), plus a stale `getModelSuggestions` (gpt-3.5-turbo, claude-2, grok-beta) | `GET ?action=list-models` | `GET ?action=list-models` (static) and `?action=fetch-models` (live) |
+| Probe | `?action=test-connection`, `?action=test-message` | `?action=validate-key` | `?action=test` |
+| Import | `importConnectionProfiles` (renames on name clash) | `importImageProfiles` | `importEmbeddingProfiles` (identical to image but for the repository) |
+| Restore | one loop with name claiming (`restore.ts:224-256`) | one loop | one loop |
+| Key auto-association | `lib/api-keys/auto-associate.ts`: one loop, written six times (three kinds × `autoAssociateAllKeys` / `autoAssociateApiKeys`) | | |
+| Badge | `ProviderIcon` with host `PROVIDER_DEFAULTS` and `ProviderBadge` with host `PROVIDER_BADGES` (`components/image-profiles/ProviderIcon.tsx`, including `ETERNAL_AI`, a provider no plugin has), the embedding `ProviderBadge` + `PROVIDER_BADGE_CLASSES`, six wizard spans | | |
+| Default pick on the client | `resolveDefaultConnectionProfileId` (six dialogs) and 15 hand spellings in 11 files (§5.9) | | |
+
+What differs for a reason, and stays kind-specific: the connection profile's Courier transport, sampling parameters, thinking and prefill rules, fallback understudy, tool and web-search switches, vision caps, sort order and patch-only usage counters; the image profile's open `parameters` bag, LoRAs, per-model options schema and the Concierge's uncensored flag; the embedding profile's `dimensions` / `truncateToDimensions` / `normalizeL2`, its reindex, refit and reapply on change, and the built-in TF-IDF provider's fitted vocabulary.
+
+Provider facts the host decides by name instead of asking the plugin are listed in §5.10. Model metadata has seven sources consulted in different orders by different callers (§5.11).
+
+## 2. Goal
+
+- `lib/profiles/` holds the kernel: a descriptor per kind, one repository base for all three, one route factory, one name rule, one `makeDefault`, one import/restore helper, one key-association loop, one usability predicate and one client default pick.
+- `lib/plugins/provider-catalogue.ts` is the one door for provider facts (which kinds a provider serves, whether it needs a key, whether it runs locally, its badge, its models); `GET /api/v1/providers?capability=` serves it. The three editor fallbacks and the attachment mirror are gone.
+- `lib/plugins/provider-door.ts` lists models and probes a provider for every kind, through `resolveProviderTarget`.
+- One editor shell, opened by one host that both Settings views use.
+- One model-metadata order, and a turn-time tool decision that reads it; a refused native tool call is retried with text tools.
+
+## 3. Non-goals
+
+- **No table merge**, and no "default stack": the three defaults stay independent (owner decision 9).
+- The plugin SDK package and manifest schema, including the `runsLocally` field this spec reads: [the plugin-contract spec](refactor-4-17-plugin-contract.md). Bundled plugin code (image options schemas for Google, Grok and Z.AI; moving Ollama's `num_ctx` or OpenRouter's pricing into plugins): [the first-party-plugins spec](refactor-4-17-first-party-plugins.md).
+- Settings that point at profiles by id (`chat_settings` JSON, characters, chats, projects) and their export: [the settings spec](refactor-4-17-settings-and-inheritance.md). The unique name per kind this spec adds is what lets that spec remap profile ids by name unambiguously.
+- The action registry, unknown-action handling and the generated API reference: [the API-contract spec](refactor-4-17-api-contract.md). Phase 9's factory takes its route specs from that spec's `profileRoutes(kind, extra)` and writes the profile response types it leaves to this spec.
+- `api_keys` stay on `ConnectionProfilesRepository` (§8).
+- The built-in TF-IDF embedder's `BUILTIN` checks, pricing order, `PREFILL_HOSTILE_PROVIDERS`: kept, reasons in §5.10.
+
+## 4. Known state
+
+**Verified** (read in the code on 2026-12-07 unless marked run):
+
+- #511: run with `npx tsx` — `EmbeddingProfileCreateSchema.safeParse({ name:'x', provider, modelName:'m' })` passes for `OPENAI` and fails for `VOYAGE`.
+- #512: `sanitizeProfile` (`lib/export/ndjson-writer.ts`) keeps `isDefault`; `profileFields` (`lib/import/quilltap-import/import-profiles.ts`) strips id, owner, timestamps and key only; the three importers and the three `new-account` restore loops write `isDefault` without clearing; an overwrite of the current default with a non-default copy leaves no default.
+- #513: `checkModelSupportsTools` (`lib/tools/pseudo-tool-support.ts`) reads the OpenRouter pricing cache (OpenRouter only), then `FALLBACK_PRICING` (empty for `OLLAMA` and `OPENAI_COMPATIBLE`), then answers `true`. The retry in `runPrimaryStream` (`lib/services/chat-message/primary-stream.service.ts`) resends the same `formattedMessages` with `tools: []`; text-tool instructions enter the system prompt only through the slate's `toolInstructions` (`resolveTurnToolSlate` → `buildMessageContext`), so the retry carries none.
+- The Ollama plugin's live catalog (`plugins/dist/qtap-plugin-ollama/model-catalog.ts`) sets `supportsTools` from each model's `/api/show` capabilities, keyed by the tagged name `/api/tags` returns (`mistral:latest`). Its static table uses bare names (`mistral`). `findModelEntry` (`lib/llm/model-catalog.ts`) matches exact, case-folded, then vendor-bare; it does not equate `mistral` with `mistral:latest`.
+- #481: five `qt-badge-provider-*` classes exist (`app/styles/qt-components/_content.css`); the four wizard and Quick Setup spans and the two inline-style spans are as described; every bundled plugin's `colors.bg` is a Tailwind class.
+- `ImageProfileParameters.tsx` is not only a fallback: only the OpenAI and NanoGPT plugins implement `getImageProviderOptionsSchema`, so it is the live options panel for Google, Grok and Z.AI.
+- The six auto-associate loops; `isLocalProvider` has 10 call sites in 4 files (`cheap-llm.ts`, `output-ceiling.ts`, `local-reachability.ts`, `pricing-fetcher.ts`); `ToolRegistry.toProviderFormat` has no caller.
+- Image paths that gate on `apiKeyId`: `lib/image-gen/profile-resolution.ts` (8 checks), `lib/tools/handlers/image-generation-handler.ts` (the tool, `validateImageProfile` — exported, no caller — and `getDefaultImageProfile`), `lib/background-jobs/handlers/story-background.ts`, `character-avatar.ts`, `lib/wardrobe/item-image-generation.ts`, `lib/wardrobe/routes/preview-avatar.ts`, `lib/mount-index/item-family-images.ts`, `lib/services/dangerous-content/understudy.ts`, `components/image-profiles/ImageProfilePicker.tsx`.
+- Response shapes, read from the routes: in table form in §5.4.
+- Run (read-only, `quilltap db --instance V4test`): V4test has no image or embedding names that differ only by case, and one default of each kind.
+
+**Traced, not reproduced** (each gets a failing test before its fix, and is struck if the test passes on `HEAD`):
+
+- Which of two defaults wins: `findOne` with `LIMIT 1` and no order uses `idx_*_userId`, so the lowest rowid (Phase 2 test pins it).
+- #513 end to end against a live provider (Phase 3 test uses a stub provider that refuses tools).
+- Key auto-association attaches a key to a Courier connection profile (`auto-associate.ts` never reads `transport`).
+- A `GOOGLE_IMAGEN` row gets no constraints or LoRA support, because the registry never reads the manifest's `legacyNames`.
+- #481 was not viewed in a browser.
+
+## 5. Design
+
+### 5.1 Module layout and the kind descriptor
+
+| File | Holds | Side |
+|---|---|---|
+| `lib/profiles/kinds.ts` | `ProfileKind = 'connection' \| 'image' \| 'embedding'`, `PROFILE_KINDS`, per kind: noun, label, API base path, `queryKeys` namespace, catalogue capability (`chat` / `image` / `embedding`) | client-safe |
+| `lib/profiles/names.ts` | `normalizeProfileName`, `makeUniqueProfileName` (moved from `lib/llm/connection-profile-names.ts`; importers updated, no re-export) | client-safe |
+| `lib/profiles/pick.ts` | `pickProfileId` (§5.9) | client-safe |
+| `lib/profiles/usability.ts` | `profileNeedsKey`, `isProfileUsable` (pure); `resolveProfileApiKey` (server) | split by export |
+| `lib/profiles/descriptors.ts` | `connectionProfileKind`, `imageProfileKind`, `embeddingProfileKind` | server |
+| `lib/profiles/route-factory.ts` | `createProfileCollectionRoutes`, `createProfileItemRoutes` | server |
+| `lib/profiles/transfer.ts` | `importProfilesOfKind`, `restoreProfilesOfKind`, `associateKeysOfKind` | server |
+| `lib/plugins/provider-catalogue.ts` | `getProviderFacts`, `listProviderFacts`, `providerServes` | server |
+| `lib/plugins/provider-door.ts` | `listProviderModels`, `probeProvider` | server |
+| `components/profiles/` | `ProfileEditorShell`, `ProfileEditorHost`, `useProfileEditor`, kind bodies | client |
+| `components/providers/ProviderIcon.tsx` | `ProviderIcon`, `ProviderBadge` | client |
+
+The descriptor:
+
+```ts
+interface ProfileKindDescriptor<P extends DefaultableProfile, C, U> {
+  kind: ProfileKind
+  repo: (repos: RepositoryContainer) => DefaultableProfileRepository<P>
+  createSchema: z.ZodType<C>
+  updateSchema: z.ZodType<U>
+  /** Refuse an unknown provider on create/update (image, embedding: yes; connection: no, as today). */
+  requireServedProvider: boolean
+  /** Kind-only reference rules beyond the shared one (connection: Courier, base URL, fallback target). */
+  checkReferences?: (input: C | U, ctx: RequestContext, existing?: P) => Promise<Refusal | null>
+  /** Build the row to create (connection: sort index, counters, Courier forcing, prefill and vision defaults). */
+  prepareCreate: (input: C, ctx: RequestContext, existing: P[]) => Promise<NewRow<P>>
+  /** Side effects after a write, and extra response fields (embedding: reindex/refit/reapply, `reembeddingTriggered`). */
+  afterWrite?: (profile: P, before: P | null, ctx: RequestContext) => Promise<Record<string, unknown> | void>
+  listOrder: (a: P, b: P) => number
+  /** Query-string filters and per-row extras (connection `imageCapable`; image `sortByCharacter`; embedding vocabulary and status stats). */
+  listView?: (rows: EnrichedProfile<P>[], req: NextRequest, ctx: RequestContext) => Promise<unknown[]>
+  shapes: ResponseShapes            // §5.4, data not branches
+  actions: { collection: VerbActions; item: VerbActions }   // name → handler, per verb
+  /** Bundle seeding on import/restore (connection: seedLegacyConnectionProfileFields). */
+  seedImported?: (row: P) => P
+  /** A row that needs no key whatever its provider says (connection: Courier). */
+  keyless?: (profile: P) => boolean
+}
+```
+
+The "test" and "model source" of a kind are not descriptor fields: both come from the kind's catalogue capability through `provider-door.ts`.
+
+### 5.2 Repository base
+
+`ConnectionProfilesRepository` extends `DefaultableProfileRepository` with `{ noun: 'connection profile', onFinderFailure: 'null' }` (its own `findDefault` answers null today) and drops its `findDefault`. It keeps its `create` / `update` (sampling sanitizing), `delete` (fallback release), counters and the `api_keys` methods.
+
+The base gains:
+
+- `findByName(userId, name)`: matches by `normalizeProfileName` (reads the user's rows and compares; the tables are small). `isNameTaken(userId, name, exceptId?)`.
+- `makeDefault(userId, id)`: one statement in `runAtomicallyOnMainDb`: `UPDATE <table> SET isDefault = (id = ?), updatedAt = ? WHERE userId = ? AND (isDefault = 1 OR id = ?)`. It replaces the route loop and the six `unsetAllDefaults` sites; `unsetAllDefaults` is deleted once Phase 9 lands. Both new methods get a `METHOD_OVERRIDES` entry or a parent-only listing in the method-classification guard test.
+
+No unique index on `isDefault` (§8).
+
+### 5.3 One name rule
+
+Trimmed, case-insensitive, unique per kind (`normalizeProfileName`, `lower(trim(name))` in SQL). Migration `add-profile-unique-name-indexes-v1` (introduced 4.17.0), modelled on `add-connection-profile-unique-name-index-v1`: for `image_profiles` and then `embedding_profiles`, read rows `ORDER BY createdAt ASC, id ASC`; the oldest keeps its name, a later collision becomes `name (2)`, `name (3)` (`makeUniqueProfileName`, scoped by `userId`); then `CREATE UNIQUE INDEX idx_image_profiles_userId_name ON image_profiles (userId, lower(trim(name)))` and `idx_embedding_profiles_userId_name` likewise. So "Flux" (older) and "flux" become "Flux" and "flux (2)". Nothing references an image or embedding profile by name. SQLite's `lower()` folds ASCII only; the application check folds all case and runs first, the index is the backstop, as for connection profiles today. Pretty label in `lib/startup/prettify.ts`, `reportProgress` per table, `npm run build:cli-migrations`, DDL.md gains both indexes. The 409 sentence is one string for all kinds: `A <noun> named "<name>" already exists`.
+
+### 5.4 Route factory and response shapes
+
+`createProfileCollectionRoutes(descriptor)` returns `{ GET, POST }`; `createProfileItemRoutes(descriptor)` returns `{ GET, PUT, DELETE, POST }`. The factory owns: list (repository read, enrichment through the middleware's `enrichProfile`, `listView`, `listOrder`), create and update (schema parse; `providerServes` when `requireServedProvider`; the shared reference check — the named key exists and is saved for the profile's provider, the rule connection profiles already apply — then `checkReferences`; base URL required when the catalogue says so; `isNameTaken` → 409; write; `makeDefault` when `isDefault`; `afterWrite`), item GET, DELETE, and action dispatch with the descriptor's tables. A route file is then the factory call plus its `dynamic` / `revalidate` exports.
+
+The action tables are declared once, in the API-contract spec's registry: that spec's `profileRoutes(kind, extra)` (`lib/api/contract/families/profiles.ts`, its §5.11) returns the two route specs for a kind, the descriptor's `actions` is the `extra` it is given, and the factory passes each verb's spec to that spec's typed dispatch primitives. The factory writes the per-kind response types of the table below into `lib/api/contract/responses/profiles.ts`.
+
+**No response shape changes** (the API defaults: no wrapper, no renames). The shapes are descriptor data:
+
+| Response | Connection | Image | Embedding |
+|---|---|---|---|
+| List | `{ profiles, count }` | same (+ `matchingTags`, `matchingTagCount` with `sortByCharacter`) | same (+ `vocabularyStats`, `embeddingStats` per row) |
+| Create (201), item GET, PUT | `{ profile }` | flat profile + `apiKey` | flat profile + `apiKey`; PUT adds `reembeddingTriggered` |
+| DELETE | `{ success: true }` | `{ message }` | `{ message }` |
+
+Because nothing changes shape, no caller changes.
+
+### 5.5 Provider catalogue
+
+`getProviderFacts(name)` resolves a legacy name through the plugin's `metadata.legacyNames` (the registry's lookup does the same, so `createImageProvider`'s hand map `GOOGLE_IMAGEN → GOOGLE` in `lib/llm/plugin-factory.ts` and the cast in `image-generation-handler.ts:530` go; stored rows are not rewritten). `ProviderFacts` = the fields `/api/v1/providers` already returns plus `kinds: ('chat' | 'image' | 'embedding' | 'search')[]`, `runsLocally`, `legacyNames`, `attachmentSupport`, `imageModels` (from `getImageGenerationModels`) and `embeddingModels`. `runsLocally` comes from the host's `LOCAL_PROVIDERS` set until Phase 13 and from the manifest after; `isLocalProvider` becomes a reader of the catalogue and keeps its 10 call sites.
+
+`GET /api/v1/providers` is built from `listProviderFacts`, accepts `?capability=`, and keeps every existing field; the new fields are additions. Client readers use `useProvidersQuery` with `select`. Deleted: the `ProfileModal.tsx` option fallback and `getModelSuggestions`; `FALLBACK_PROVIDERS`; `PROVIDER_METADATA`, `toEmbeddingProviderInfo`'s guessed `requiresApiKey: true`, the `ProfileList.tsx:177` list and `useEmbeddingProviderNamesQuery`; `PROVIDER_ATTACHMENT_CAPABILITIES` (`lib/llm/attachment-support.ts`: server readers — the connection create default for `supportsImageUpload`, `image-transport.ts`, `connection-profile-utils.ts`, `file-attachment-fallback.ts` — read the registry; client readers read the payload's `attachmentSupport`); `ToolRegistry.toProviderFormat`. When the providers request fails an editor shows `ErrorAlert` with Retry. The image and embedding `?action=list-providers` handlers become one-line adapters over the catalogue with their current shapes; with no UI caller left they are kept and marked agent-only (API defaults).
+
+### 5.6 One badge
+
+`components/providers/ProviderIcon.tsx` (moved from `components/image-profiles/`): `ProviderIcon` draws the plugin's `icon`; without one, the plugin's `abbreviation` on a neutral `qt-badge-secondary` tile. `ProviderBadge` is the pill (icon + `displayName`). Both take `provider` and read the catalogue through `useProviders()`. Every surface uses them: the six wizard and Quick Setup spans, the image and embedding lists, `ImageProfilePicker`, `ProviderModelBadge`, the By-provider cards. Deleted: `PROVIDER_DEFAULTS`, `PROVIDER_BADGES`, `components/settings/embedding-profiles/ProviderBadge.tsx`, `PROVIDER_BADGE_CLASSES`, the five `.qt-badge-provider-*` rules (both blocks in `_content.css`; no theme overrides them). After this the host reads plugin `colors` nowhere, which the plugin-contract spec needs before it deletes the field.
+
+### 5.7 One model-list and probe door
+
+`provider-door.ts`, both functions resolving the target with `resolveProviderTarget(repos, userId, target, { baseUrlOptional: capability === 'embedding' })`, which gains an optional unsaved key (`apiKey` in the input, used instead of a stored key, as `?action=test-connection` accepts today for the setup wizard):
+
+- `listProviderModels({ capability, provider, apiKeyId?, baseUrl? })` → `{ provider, models, modelsWithInfo, count, source, fetchError?, loraSupport?, supportedModels? }`. Chat: today's `POST /api/v1/models` body. Image: today's `list-models` (live with a key, else the plugin's list; LoRA support resolved). Embedding: live `getAvailableModels`, else the plugin's static list. Each writes `provider_models` with its `modelType`, as now.
+- `probeProvider({ capability, provider, apiKeyId?, apiKey?, baseUrl?, modelName?, parameters? })`. Chat without a model: `testProviderConnection`. Chat with a model: one short "Hello" message (today's `test-message`). Image: a live model list with the key (today's `validate-key`). Embedding: embed one short string (today's `test`; the built-in provider answers that it needs no connection).
+
+HTTP: `POST /api/v1/models` gains an optional `capability` (default `chat`, so the chat response is unchanged) and `POST /api/v1/models?action=probe`. `test-connection`, `test-message`, `validate-key`, image `list-models`, embedding `list-models` / `fetch-models` / `test` become adapters over the door with their current shapes, marked agent-only. Client: `useProviderModels(capability, target)` and `useProviderProbe(capability)` in `lib/hooks/use-provider-models.ts` (keys in `queryKeys.providerModels`); the three editors and `components/setup-wizard/wizard-api.ts` use them. This removes four model-list handlers and four probe handlers' worth of duplicated code.
+
+### 5.8 Keyless providers and usability
+
+`profileNeedsKey(profile, facts, descriptor)` = not `descriptor.keyless?.(profile)` and `facts.requiresApiKey`. `isProfileUsable` = provider known to the catalogue and (`apiKeyId` or not needed). `resolveProfileApiKey(repos, userId, profile)` → `{ ok: true, apiKey }` (`''` for a provider that needs none) or `{ ok: false, reason: 'no-key' | 'key-missing' | 'provider-missing' }`. Every image site in §4 uses them; `validateImageProfile` (no caller) is deleted. The image editor shows the key field per `configRequirements`, as the connection editor does. Every bundled image plugin requires a key, so bundled behaviour is unchanged. A keyless plugin receives `''` as its `apiKey`; the plugin-contract spec states that in the contract.
+
+### 5.9 Default resolution on the client
+
+`pickProfileId(profiles, { preferredId?, usable?, lastResort: 'first' | 'none' })`: the preferred id if present and usable, else the default if usable, else (with `'first'`) the first usable, else null. `resolveDefaultConnectionProfileId` becomes a binding (`lastResort: 'none'`). The hand spellings it replaces: `useAIImport.ts:70`, `useAIWizard.ts:60`, `BrahmaConsolePanel.tsx:386`, `pick-tool-profile.ts:18` (its `allowToolUse` becomes `usable`), `app/aurora/[id]/components/ExternalPromptDialog.tsx:57`, `AvatarGenerationPane.tsx:54`, `WardrobeItemImageSection.tsx:155`, `WardrobeImageSettings.tsx:44`, `ImageProfilePicker.tsx:60` (its `p.apiKey` becomes `isProfileUsable`), `ProviderWizard.tsx:100/112/118`, `save-configuration.ts:64/66/67`. Each keeps its present last resort. `QuickSetup.tsx:339` asks a different question (is the built-in embedder the default) and stays.
+
+### 5.10 Provider-name leaks
+
+Host code that branches on a provider's name, by kind:
+
+| Kind | Site | Outcome |
+|---|---|---|
+| Embedding | `EmbeddingProfileProviderEnum` and its four restatements | Deleted (Phase 1) |
+| Embedding | `PROVIDER_METADATA`, `ProfileList.tsx:177` list, `EmbeddingProvider` union | Plugin fact via catalogue (Phases 1, 5) |
+| Embedding | about 20 `provider === 'BUILTIN'` checks; `LEXICAL_EMBEDDING_PROVIDERS` (`cosine-scale.ts`) | Stay: the TF-IDF embedder is a host feature with its own vocabulary table and refit job |
+| Image | `apiKeyId` as "usable" (§4 list) | Plugin fact `requiresApiKey` (Phase 6) |
+| Image | `FALLBACK_PROVIDERS` | Deleted (Phase 5) |
+| Image | `ImageProfileParameters.tsx` switch (`OPENAI`, `GOOGLE`, `GOOGLE_IMAGEN`, `Z_AI`, `NANOGPT`, `GROK`); `image-generation-dialog.tsx` quality/style only for `OPENAI`, aspect ratio only for `GOOGLE` | Plugin fact (`getImageProviderOptionsSchema`, constraints). Stays until the first-party-plugins spec gives Google, Grok and Z.AI options schemas; then deleted (Phase 12) |
+| Image | "under 1000 characters for Grok" (`image-scene-tasks.ts:927`) against the plugin's `maxPromptBytes: 8000` | Plugin fact: `min(1200, constraints.maxPromptBytes)` (Phase 12) |
+| Image | `GOOGLE_IMAGEN` hand map (`plugin-factory.ts:88`) and cast | Plugin fact `legacyNames` (Phase 5) |
+| All | `PROVIDER_DEFAULTS`, `PROVIDER_BADGES` (with `ETERNAL_AI`), `PROVIDER_BADGE_CLASSES`, wizard class names | Deleted (Phase 4) |
+| Chat | `ProfileModal.tsx` options fallback, `getModelSuggestions` | Deleted (Phase 5) |
+| Chat | `PROVIDER_ATTACHMENT_CAPABILITIES` | Plugin fact `attachmentSupport` (Phase 5) |
+| Chat | `LOCAL_PROVIDERS = {OLLAMA, LLAMA_CPP}` | Plugin fact `runsLocally` (Phases 5, 13) |
+| Chat | `ToolRegistry.toProviderFormat` switch | Deleted, no caller (Phase 5) |
+| Chat | Ollama `num_ctx` injection (`cheap-llm.ts:111`) | Stays: an option only Ollama's API has; moving it into the plugin is the first-party-plugins spec's |
+| Chat | `PREFILL_HOSTILE_PROVIDERS = {ANTHROPIC}` | Stays: documented, deliberate, paired with a model-name rule gateways need |
+| Chat | `OPENROUTER` in `pseudo-tool-support.ts`, `model-catalog.ts:314-319`, `cost-estimation.service.ts` (×3), `pricing-fetcher.ts:410`, `PROVIDER_TO_OPENROUTER_SLUG` | Stay: OpenRouter's public catalogue is a host reference dataset, and its route capabilities are evidence only for OpenRouter |
+| Chat | `DEFAULT_CONTEXT_BY_PROVIDER`, `MODEL_CONTEXT_OVERRIDES`, `FALLBACK_PRICING`, `LEGACY_FALLBACK_PRICING`, `LEGACY_CHEAPEST_MODEL_MAP` | Stay as last-resort host tables, after plugin facts (§5.11) |
+| Chat | `LEGACY_IMAGE_CAPABLE_PROVIDERS` | Stays: frozen history that seeds columns an old archive lacks |
+
+### 5.11 Model metadata
+
+The seven sources: (1) the profile's own fields (`maxContext`, `maxTokens`, `supportsImageUpload`, `pseudoToolMode`); (2) observed evidence (tool reliability from the LLM logs); (3) the provider's live catalog (`getModelCatalog`, cached an hour); (4) the plugin's model table (`getModelInfo`); (5) OpenRouter's public catalogue and pricing cache; (6) host tables (`MODEL_CONTEXT_OVERRIDES`, `FALLBACK_PRICING`, `DEFAULT_CONTEXT_BY_PROVIDER`, `LEGACY_*`); (7) hard defaults (8192 tokens; "native tools").
+
+Orders today:
+
+| Fact, caller | Order |
+|---|---|
+| Context, request time (`getModelContextLimit`) | profile → host overrides → plugin table (substring match both ways) → `FALLBACK_PRICING` (substring) → plugin `defaultContextWindow` unless it equals 8192 → host per-provider → 8192 |
+| Context and tools, Auto-Configure (`lookupModelFacts`) | observed (tools) → live catalog → plugin table (exact, folded, vendor-bare) → OpenRouter public |
+| Output | profile → defaults; clamped at send time by live catalog and manifest ceiling (`output-ceiling.ts`) |
+| Tools, turn time | OpenRouter cache (OpenRouter only) → `FALLBACK_PRICING` (exact) → native |
+| Cheap model | profile → plugin `cheapModels` → `LEGACY_CHEAPEST_MODEL_MAP` |
+
+The single order afterwards, for every fact: **profile → observed → live catalog → plugin model table → OpenRouter public (limits for any provider, capabilities for OpenRouter only) → host per-model tables → plugin provider-wide declaration (`defaultContextWindow`, `maxOutputTokens`, `cheapModels`) → host per-provider table → hard default.** Model-specific beats provider-wide; within a level the plugin beats the host. Model lookup everywhere is `findModelEntry`, which gains one rule: `name` and `name:latest` are the same model (Ollama's default tag). No substring matching, no 8192 sentinel. Synchronous readers (`getModelContextLimit`) skip the asynchronous sources (observed, live catalog, OpenRouter public); the live window keeps reaching requests through `output-ceiling.ts`, as now. Pricing keeps its own order: a cost estimate whose provenance is stored on every message (`priceSource`), with no duplicate or defect found in it.
+
+Turn-time tool support (`resolveNativeToolSupport` in `lib/llm/model-catalog.ts`; `checkModelSupportsTools` becomes its reader): profile override → a learned refusal (below) → live catalog (`lookupLiveModelEntry`, `timeoutMs: CATALOG_LOOKUP_TIMEOUT_MS`) → plugin table → OpenRouter cache (OpenRouter only) → `FALLBACK_PRICING` → native. The live catalog needs the key: `buildTools` options gain `apiKey?`, passed from `streamingState.effectiveApiKey`; without it the step runs only for providers that need no key. Log-observed reliability is not read per turn (up to 50 log rows); the learned refusal stands in for it.
+
+**The retry.** When the provider refuses native tools (`isToolUnsupportedError`) and the turn's mode is native, `runPrimaryStream` records a refusal for (provider, base URL, model) in a `processSingleton` map (`llm.nativeToolRefusals`, one hour; the local TTL `output-ceiling.ts` uses for local providers) and returns `{ retryWithTextTools: true }`. The orchestrator re-resolves the slate with a new `TurnToolSlateParams.nativeToolsUnavailable: true` (forcing `modelSupportsNativeTools = false`, so `resolveToolMode` gives `simple-json` unless the profile says `text-block`), re-runs `buildMessageContext` with the new `toolInstructions`, and calls `runPrimaryStream` once more; the text-tool passes and the fallback chain run as on any Simple JSON turn. The status line reads `Retrying with text tools for <name>...`. The `tools: []` retry is deleted. The next turn reads the learned refusal and sends text tools first.
+
+### 5.12 Import, restore and key association
+
+`importProfilesOfKind(descriptor, rows, options, idMaps, repos, warnings)` replaces the three importers, through `insertUnderPolicy` as now: bundle fields without id, owner, timestamps, key or `isDefault`; `seedImported`; the name claimed with `makeUniqueProfileName` (after the `(imported)` suffix on the duplicate strategy). A created row has `isDefault: false`; an overwrite leaves the existing row's `isDefault` alone. `restoreProfilesOfKind(descriptor, rows, mode, ctx)` replaces the three restore loops: `archivedTimestamps`, names claimed, `isDefault: false` in `new-account` mode, the archive's own flags in `replace` mode (the destination was emptied first). `associateKeysOfKind(descriptor, keys, profiles)` is the one loop both `autoAssociateAllKeys` and `autoAssociateApiKeys` run over `PROFILE_KINDS`, deciding "needs a key" with `profileNeedsKey`, so a Courier connection profile is skipped.
+
+### 5.13 One editor shell and one editor host
+
+`ProfileEditorShell` is one component: name, provider picker (catalogue filtered by the kind's capability), key picker (shown and required per the provider's facts, filtered to that provider's keys, preselected when exactly one exists), base URL (shown when required or accepted, default from facts), model picker (`useProviderModels`, free text allowed), the default box, and a Test button (`useProviderProbe`). The draft is held in `useDraft`; the modal is `BaseModal`. The kind body is a child: `ConnectionProfileFields` (the present `ProfileModal.tsx` body without the shared fields — Courier, sampling, options panel, tools, vision, fallback, prefill, Auto-Configure), `ImageProfileFields` (options panel, LoRAs, uncensored), `EmbeddingProfileFields` (dimensions, truncation, normalisation, reindex warning).
+
+`ProfileEditorHost` with `useProfileEditor()` exposes `openNew(kind, { provider? })` and `openEdit(kind, profile)` and invalidates through `useInvalidateProfileLists`. The "By provider" view (`providers-by-provider.tsx`) needs only that: it drops its three modal mounts, its embedding-catalogue query and its `offers()` computation (which kinds a provider can add is `facts.kinds`). The three "By kind" lists use the same host. `ImageProfileModal`, the embedding `ProfileModal` and `useConnectionProfileModal`'s modal are replaced.
+
+## 6. Phases
+
+Each phase is one PR; the tree is green and releasable after each. CHANGELOG, help and DDL.md as noted.
+
+1. **#511 Open the embedding provider.** `common.types.ts` (`EmbeddingProfileProviderEnum` → `z.string().trim().min(1, 'Embedding provider is required')`), `embedding-service.ts`, `components/settings/embedding-profiles/types.ts` (`string`), `first-startup/index.ts`, `public/schemas/qtap-export.schema.json` (`{"type":"string","minLength":1}`); create, update and `?action=test` in the embedding routes refuse a provider `getEmbeddingProviders()` lacks with `Provider <name> is not available`. Update the bundled-name assertion in `embedding-api-key.test.ts`. Help: `embedding-profiles.md` (an installed plugin that provides embeddings is listed too). Neutral for bundled providers.
+2. **#512 Imports never arrive as default.** `import-profiles.ts` (drop `isDefault` from `profileFields`; create with `false`; overwrite leaves it), `restore.ts` (`new-account` → `false`). Migration `repair-duplicate-default-profiles-v1`: per table and `userId`, among `isDefault = 1` rows keep the lowest rowid (the row `findDefault` returns today) and clear the rest; pretty label, progress, `build:cli-migrations`. Help: `system-import-export.md`, `system-backup-restore.md`. DDL.md notes one default per kind.
+3. **#513 Turn-time tool support and the text-tool retry** (§5.11): `model-catalog.ts`, `pseudo-tool-support.ts`, `streaming.service.ts`, `turn-tools.service.ts`, `primary-stream.service.ts`, `orchestrator.service.ts`. Help: `connection-profiles.md` (Auto switches to Simple JSON after a refusal and remembers it for an hour). Not neutral by design.
+4. **One provider badge** (§5.6). #481 belongs to the plugin-contract spec's Phase 3, which moves the six wizard and Quick Setup sites onto `ProviderIcon` because it deletes plugin `colors`. If this phase is reached first, it makes that move itself and closes the issue. Either way this phase does the rest (the move to `components/providers/`, every other surface, the host tables and the CSS). Not neutral: badges gain colour or icons.
+5. **Provider catalogue** (§5.5), legacy-name resolution, the attachment mirror, `toProviderFormat`. API.md: `/api/v1/providers` filter and fields. Neutral except an editor's error state replacing a stale list.
+6. **Keyless providers and the default pick** (§5.8, §5.9). Help: `image-generation-profiles.md` (a plugin that needs no key works without one; Quilltap ships none). Neutral for bundled providers.
+7. **Model-list and probe door** (§5.7): `provider-target.ts`, `provider-door.ts`, `app/api/v1/models/route.ts`, the six adapters, the hooks, three editors, `wizard-api.ts`. API.md: `/api/v1/models` `capability` and `?action=probe`.
+8. **Repository base, name rule, make default** (§5.2, §5.3): repositories, `lib/profiles/names.ts` and its importers (including the 4.7 migration script), the six default sites, image/embedding import and restore name claiming (needed before the index), the migration. Help: `image-generation-profiles.md`, `embedding-profiles.md` (names unique, ignoring capitals and spaces). DDL.md. A migration phase.
+9. **Route factory** (§5.1, §5.4): `lib/profiles/descriptors.ts`, `route-factory.ts`, the six route files, `lib/api/contract/families/profiles.ts` (filled in), `lib/api/contract/responses/profiles.ts`. Before: the API-contract spec's Phase 3 (registry, typed dispatch, families) has merged. Neutral: shapes unchanged; the shared reference check now also applies to image and embedding profiles.
+10. **Import, restore and key association** (§5.12): `transfer.ts`, `import-profiles.ts`, `restore.ts`, `auto-associate.ts`. Courier skip lands after its failing test.
+11. **Editor shell and host** (§5.13): `components/profiles/`, the three editors, `providers-by-provider.tsx`, the By-kind lists. Help: screenshots and field names in the three profile pages if labels moved.
+12. **Model metadata order** (§5.11): `model-context-data.ts`, `findModelEntry`, `image-scene-tasks.ts`; then, once the first-party-plugins spec has shipped options schemas for Google, Grok and Z.AI, delete the `ImageProfileParameters.tsx` switch and the quick dialog's name checks. Not neutral for profiles without Max Context whose model only substring-matched a table entry.
+13. **`runsLocally` from the manifest.** Needs the plugin-contract spec's contract version with `runsLocally?: boolean` (default false). Ollama and llama.cpp manifests declare `true`; the catalogue reads it; `LOCAL_PROVIDERS` goes. If it lands with that spec's contract rebuild, no separate bump; alone, it is a plugin patch bump and `npm run build:plugins` (CLAUDE.md hard stop).
+
+No phase changes `packages/`. Phases 2 and 8 are migrations. Only Phase 13 touches plugin manifests. Phases 1–8 and 10–12 depend on no sibling (Phase 12's second half waits on the first-party-plugins spec); Phase 9 waits on the API-contract spec's Phase 3; Phase 13 on the plugin-contract spec's contract version.
+
+## 7. Tests and gates
+
+| Phase | New tests |
+|---|---|
+| 1 | `__tests__/unit/lib/embedding/embedding-profile-input.test.ts` (open string); route test with a fake `VOYAGE` embedding plugin → 201 |
+| 2 | `__tests__/unit/lib/import/profile-import-default.test.ts` (pre-existing default + default in bundle, all three kinds, create and overwrite); restore `new-account` case; `findDefault` returns the lowest rowid; migration test for the repair |
+| 3 | `__tests__/unit/lib/tools/pseudo-tool-support.test.ts` (plugin table `false` → false; `mistral:latest` matches `mistral`; learned refusal wins); `__tests__/unit/lib/services/chat-message/primary-stream-text-tool-retry.test.ts` (stub provider refuses tools → second attempt carries Simple JSON instructions, next turn starts in Simple JSON) |
+| 4 | `__tests__/unit/components/providers/provider-icon.test.tsx` |
+| 5 | `__tests__/unit/lib/plugins/provider-catalogue.test.ts` (capability filter, legacy names, `runsLocally`) |
+| 6 | `__tests__/unit/lib/image-gen/profile-resolution-keyless.test.ts`; `__tests__/unit/lib/profiles/pick.test.ts` |
+| 7 | `__tests__/unit/lib/plugins/provider-door.test.ts` (each capability's list and probe; unsaved key) |
+| 8 | migration test (case collision renamed, index present); route test: "Flux" then "flux" → 409 for image and embedding |
+| 9 | `__tests__/unit/lib/profiles/route-factory.test.ts` (each kind's shapes match §5.4 byte for byte against recorded fixtures) |
+| 10 | `__tests__/unit/lib/profiles/transfer.test.ts`; Courier skip |
+| 12 | `__tests__/unit/lib/llm/model-context-order.test.ts` |
+
+Grep-tests (on the shared walker from [the gates spec](refactor-4-17-gates-and-tooling.md) once it exists):
+
+- `__tests__/unit/lib/profiles/profile-kernel-chokepoints.test.ts`: `normalizeProfileName` / `makeUniqueProfileName` imported only from `lib/profiles/names.ts`; no `unsetAllDefaults` and no `isDefault` write in `app/api/v1/*-profiles/`; each profile route file calls the factory; no `findApiKeyById` in those routes.
+- `__tests__/unit/lib/profiles/default-pick-chokepoint.test.ts`: no `.find(… .isDefault …)` in `components/` or `app/` outside `lib/profiles/pick.ts`, with a reasoned allowlist for non-profile lists (themes, albums, system prompts, `QuickSetup.tsx:339`).
+- `__tests__/unit/lib/plugins/provider-name-leaks.test.ts`: quoted upper-snake provider names in `===`, `!==`, `case` and `new Set([` in `lib/`, `app/`, `components/` must match `provider-name-leaks.allowlist.json` (file → reason, from §5.10's "Stays" rows); the list may only shrink.
+- `__tests__/unit/components/providers/provider-badge-chokepoint.test.ts`: no `qt-badge-provider-` and no `colors.bg` outside the plugin manifest schema.
+- `__tests__/unit/lib/plugins/provider-door-chokepoint.test.ts`: `getAvailableModels(`, `validateApiKey(` and `testProviderConnection(` are called only from `provider-door.ts`, the registry and `lib/plugins/`.
+
+By hand on V4test: Quick Setup and the wizard's six steps show a coloured tile or icon for every provider; importing V4test's own export leaves one default per kind; "Flux" then "flux" is refused; with an Ollama profile on a model without tool support, the first turn shows "Retrying with text tools" once and the next turn does not.
+
+Size: Large. Risk: Medium — in Phase 3 (the turn path), Phase 8 (a renaming migration) and Phase 11 (replacing a 1,285-line modal's frame).
+
+## 8. Decisions
+
+**Decided by the owner (2026-12-07):**
+
+- Profiles: three tables, one code path. Keep `connection_profiles`, `image_profiles` and `embedding_profiles`; one repository base, one route factory, one editor shell, one name rule and one import/restore helper under all three. No table merge (decision 9).
+- From the settled defaults: third-party plugins may provide embeddings and images (open the provider type, honour `requiresApiKey`); one case-insensitive, trimmed, unique name rule per kind; imported or merge-restored profiles never arrive as default; three independent defaults stay; stale offline provider and model fallbacks in editors are deleted; "runs locally" is a plugin-declared fact; no `{data}` wrapper and no URL renames; actions with no UI caller are kept and marked agent-only.
+
+**Settled in this spec:**
+
+1. Module layout and descriptor as in §5.1; test and model source come from the capability, not the descriptor — the probe door already keys on it. Before Phase 9.
+2. Response shapes stay per kind (§5.4); converging them would change callers for no user-visible gain. Before Phase 9.
+3. The old per-kind list, model and probe actions stay as adapters, agent-only, per the API default. Before Phase 5.
+4. Name migration: the oldest row keeps its name, later ones get `(2)`, `(3)`, matching the 4.7 connection migration. Before Phase 8.
+5. Existing double defaults are repaired, keeping the row `findDefault` already returns, so nothing in use changes. Before Phase 2.
+6. An overwrite import leaves the existing row's `isDefault` alone, so it can neither add a default nor remove the only one. Before Phase 2.
+7. Turn-time tool support reads a one-hour learned refusal instead of the log-observed reliability, which costs a 50-row read per turn. Before Phase 3.
+8. Ollama names: only `name` ≡ `name:latest`, not tag stripping, because `mistral:7b` and `mistral` can differ in tool support. Before Phase 3.
+9. The retry re-runs `buildMessageContext`, the one door for the turn's prompt, rather than splicing the system message. Before Phase 3.
+10. Badge fallback is the plugin's abbreviation on `qt-badge-secondary`, the neutral class the plugin-contract spec also uses, since that spec deletes `colors`. Before Phase 4.
+11. Legacy provider names resolve at lookup; rows are not rewritten. Before Phase 5.
+12. Connection create still accepts an unserved provider (`requireServedProvider: false`), so a profile for a removed plugin stays editable. Before Phase 9.
+13. No unique index on `isDefault`: SQLite checks it row by row during the `makeDefault` update; the door and its grep-test hold the rule. Before Phase 8.
+14. Courier connection profiles are skipped by key association. Before Phase 10.
+15. One editor component with kind bodies; the connection body keeps its sub-components. Before Phase 11.
+16. Metadata order: model-specific before provider-wide, plugin before host; pricing keeps its order. Before Phase 12.
+17. Grok's prompt guidance becomes `min(1200, maxPromptBytes)` characters, so Grok moves from 1000 to 1200. Before Phase 12.
+18. `api_keys` stay on `ConnectionProfilesRepository`: moving them renames 52 call sites in 36 files and buys nothing for the three kinds.
+
+## 9. Outcome
+
+_Not started._

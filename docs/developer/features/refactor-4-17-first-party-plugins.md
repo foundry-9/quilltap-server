@@ -1,0 +1,325 @@
+# Refactor 4.17 — First-party plugins built in-tree; the provider kit
+
+**Status:** Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Builds the 17 bundled plugins with one script from one lockfile, moves them onto the SDK runtime the host lends, and replaces the per-provider boilerplate, the four OpenAI-style stream loops, the five embedding clients, the two search plugins' shared copy and the plugins' own URL fetchers with one kit. Fixes #484, #485, #486, #487, #483 and #528.
+
+Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
+
+## 1. The problem
+
+A user whose provider stops answering waits: an image request, an embedding job, a web search or a "Test connection" click has no time limit, or the SDK's ten minutes per attempt (#484). A valid Google key is reported invalid when one hard-coded model fails, and every check spends a generation (#485). Serper results reach the model as "(Published: Invalid Date)" (#486). A developer who changes one provider behaviour edits up to eleven copies of it, bumps a version, and waits on seventeen separate `npm install`s; the release then ships bundles rebuilt from an unlocked install that nobody compared with the committed ones (#528).
+
+Measured on 2026-12-07:
+
+| What | Copies | How they differ |
+|---|---|---|
+| Build configuration | 17 `esbuild.config.mjs` (95–116 lines), 17 `tsconfig.json` | None. One hash across all 17 configs once comments and the plugin name are stripped; the 17 `tsconfig.json` are byte-identical. The `'@'` alias in each is dead: no plugin source imports `@/`. |
+| Dependencies | 17 `package.json`, 17 `npm install`s, lockfiles ignored (`.gitignore` `plugins/**/package-lock.json`) | 548 MB of `plugins/dist/*/node_modules`. `scripts/build-plugins.ts` installs wherever `node_modules` is missing, which on a CI runner is everywhere (#528). Typechecking per plugin needs `scripts/lib/plugin-resolution-guard.ts` to catch a plugin that compiled against the root's copy of a package instead of its own. |
+| Provider `index.ts` boilerplate (11 plugins) | 8 members, 1,143 lines | `formatTools`: 7 variants for 3 tool formats. `parseToolCalls`: 5 variants. `hasTextToolMarkers` / `stripTextToolMarkers`: identical in 10 of 11. `validateApiKey`, `getAvailableModels`, `createProvider`: wrappers around the provider class, in groups of 4 and 3 identical copies. |
+| OpenAI-style chat stream loop | 4: `packages/plugin-utils/src/openai-compatible.ts`, and the `sendMessage` / `streamMessage` overrides in `qtap-plugin-deepseek/provider.ts`, `qtap-plugin-nanogpt/provider.ts`, `qtap-plugin-z-ai/provider.ts` | The base class reads no reasoning field. It drops streamed tool calls with no name; the three copies keep them. Each copy computes cache-adjusted usage itself. Z.AI does not extend the base at all. |
+| Embedding HTTP clients | 5 (`openai`, `nanogpt`, `ollama`, `llamacpp`, `openrouter`) | OpenAI and NanoGPT are 181 of 199 lines alike. The User-Agent is sent on OpenAI's batch request only (#487). Only llama.cpp has a request timeout. `assertFiniteEmbedding` is called by two of the five. |
+| Search plugins | 2 (`search-brave`, `search-serper`), 141 of 251 lines alike | The date guard exists in Brave's copy only (#486). |
+| Address classifier | 5: `lib/net/ip-classifier.ts`, `qtap-plugin-curl/url-validator.ts`, `qtap-plugin-nanogpt/remote-image.ts`, `qtap-plugin-z-ai/remote-image.ts` (199 of 200 lines alike), and an unused one in `qtap-plugin-mcp/security.ts` | Three fetch loops beside the host's `safeFetch` (`lib/net/safe-fetch.ts`): `curl/pinned-fetch.ts` with `curl-handler.ts`, and the two `remote-image.ts`. |
+| Image helpers | `toXImageModerationError` ×3 (OpenAI, Grok, Z.AI) plus OpenRouter's and Google's lists; `decodeBase64Text` ×2 (Anthropic, Grok) | Same bodies, different names. |
+| Stop-word lists | 4: the built-in embeddings plugin's `STOP_WORDS` (126 words), `lib/embedding/embedding-service.ts` `extractSearchTerms` (126), `lib/memory/recall/gather.ts` `TEXT_SEARCH_STOP_WORDS` (76), `lib/memory/admission/novel-details.ts` (134) | 69–109 words shared between any two. |
+| The `openai` SDK | Bundled into 6 plugins, 986 KB each | Of 12.4 MB of committed `index.js`: `openai` 5.9 MB, `@openrouter/sdk` 2.0 MB (97% of that plugin, for six `models.list` / `embeddings` calls), `@google/genai` and its transport 1.6 MB. |
+
+Two plugin-level bugs sit outside those families: Google's key check (#485) and Z.AI declaring no thinking rule, so the profile editor never shows its reasoning-model warning under the `[Name]` prefill box for a Z.AI profile (#483).
+
+## 2. Goal
+
+- One build: `npm run build:plugins` typechecks every bundled plugin once, bundles all of them in one esbuild call from the root `node_modules`, stamps their manifests, and has a `--check` mode in `npm run lint` and the release job. A rebuild from a clean `npm ci` matches the committed bundles byte for byte.
+- A bundled plugin directory holds its manifest, its TypeScript sources, its built `index.js` and its README. No `package.json`, build config, `node_modules` or version bump.
+- Each bundled plugin compiles against `packages/plugin-sdk` source and takes `@quilltap/plugin-sdk`, `/runtime`, `/openai-compatible` and `zod` from the host at load (spec 1's lending). No plugin bundles the SDK or `openai`.
+- The kit in the SDK: `defineProvider`, one OpenAI-style client and stream loop, one embedding client, one search skeleton, image helpers, one table of call budgets. A provider `index.ts` holds data and the code that is really that provider's.
+- Plugins fetch URLs they did not choose through one host service, `safeFetch`, backed by `lib/net/safe-fetch.ts`. One address classifier remains, the host's.
+- `@openrouter/sdk` is gone from the tree; `@google/genai` stays or goes by a stated test.
+
+## 3. Non-goals
+
+- The SDK package, its entry points, the contract version, `stampManifest`, `HOST_PROVIDED_MODULES`, the lending resolver, the `plugins/dist/_sdk/` host copy and its build script, the loader and capability table, install and upgrade, the `quilltap plugins` kit and the plugin developer guides: [the plugin contract spec](refactor-4-17-plugin-contract.md) (spec 1). §5.13 lists what this spec takes from it.
+- Rewriting the `openai` or `@anthropic-ai/sdk` wire protocols on `fetch`. Sharing one lent `openai` (§5.7) removes the bundle weight without re-owning the Responses event stream.
+- Manifest-only chat providers (a settled default: none) and a declarative search manifest; the search skeleton is code (§5.8).
+- The manifest `providerConfig` mirror, `compatibility` floors and `permissions`: spec 1's manifest. The provider badge colours: spec 1 (#481) and the [profile kernel spec](refactor-4-17-profile-kernel.md).
+- Ollama image attachments (a feature) and NanoGPT's cache subtraction on Anthropic-routed models (an unconfirmed lead).
+- Typechecking `__tests__/` and `scripts/`, the shared grep-test walker and the other dead root dependencies (`node-fetch`, `ts-node`): the [gates and tooling spec](refactor-4-17-gates-and-tooling.md). That spec must not remove `openai` from the root `dependencies`: the lent `/openai-compatible` needs it at run time (§5.4).
+
+## 4. Known state
+
+**Verified** (read in the code, or run, on 2026-12-07):
+
+- The config hashes above (`md5` over the 17 files, comments and names stripped); the 548 MB (`du`); the bundle composition (attributing each bundle's bytes by esbuild's `// node_modules/…` markers).
+- Every vendor package a plugin installs resolves to one version across plugins and, where the root has it, to the root's: `openai` 7.71.0, `@openrouter/sdk` 1.5.184, `esbuild` 0.28.2, `zod` 4.6.7; `@anthropic-ai/sdk` 1.17.0, `@google/genai` 2.32.0, `@modelcontextprotocol/sdk` 1.32.2, `html-to-text` 10.0.1 exist only in plugin `node_modules`. `packages/plugin-utils/src` and `packages/plugin-types/src` have no commits since the 3.1.0 and 2.16.0 version bumps, so their sources are what the plugins install.
+- The loader reads a plugin's `package.json` only for a display version, falling back to `manifest.version` (`lib/plugins/registry.ts:223`, `lib/tools/almanack/phase2-machinery.ts`), and for the npm package name, which only the npm upgrader uses. `determinePluginSource` returns `'included'` from the path before it reads `package.json`. The Default System Prompts plugin reads its own `package.json` at run time for its version (`index.ts:61`, pinned by `__tests__/unit/plugins/default-system-prompts-version.test.ts`).
+- The tarball copies `plugins/dist/` whole (`scripts/build-standalone-tarball.mjs`, then `pruneRedundantPluginModules`); `Dockerfile` and `Dockerfile.ci` copy it and then `rm -rf /app/plugins/dist/*/node_modules`. Docker's production `node_modules` is `npm ci --omit=dev`. `outputFileTracingIncludes` in `next.config.js` lists `zod` and `@openrouter/**` but not `openai`, and no host code imports `openai`.
+- The host imports the built-in embeddings plugin directly, without the plugin loader: `lib/background-jobs/handlers/embedding-refit.ts` (`import('@/plugins/dist/qtap-plugin-builtin-embeddings')`). Its sources import only types from the SDK today.
+- The host uses `@openrouter/sdk` itself: `fetchOpenRouterPricing` in `lib/llm/pricing-fetcher.ts` imports it dynamically, beside a `fetch`-based public price fetch in the same file. It is a root devDependency, listed in `serverExternalPackages` and traced into the standalone tree.
+- `qtap-plugin-mcp/sse-parser.ts` (168 lines) is imported by nothing; `isPrivateHost` in `qtap-plugin-mcp/security.ts` has no caller; Ollama's `createImageProvider` only throws, behind `imageGeneration: false`.
+- The bug sites: `qtap-plugin-google/provider.ts` `validateApiKey` calls `generateContent` on `gemini-2.5-flash` and maps every error to `false`; `qtap-plugin-search-serper/index.ts` `formatResults` formats `new Date(publishedDate)` unguarded (`new Date('2 days ago')` is an invalid date, run on Node 24); `qtap-plugin-openai/embedding-provider.ts` `generateEmbedding` sends no User-Agent; `qtap-plugin-z-ai` declares no `thinkingTurnRule` and no `thinksByDefault`, and its static model list has no GLM-5.x chat model; every SDK client constructor and `fetch` named in #484 carries no timeout or signal.
+- Correction to the audit's figure: the 11 provider `index.ts` files have 4,530 lines including blank lines, 4,180 without.
+
+**Traced, not reproduced** (each gets a failing test before its fix; strike it if the test passes on `HEAD`):
+
+- How long a hung non-chat call waits (#484): ten minutes per SDK attempt with two retries, unbounded on a bare `fetch`.
+- That OpenRouter's `/embeddings` answers in the OpenAI shape, which the shared embedding client assumes (§5.8). A recorded response settles it.
+- That the Gemini wire stream can be reproduced on `fetch` (§5.10). Phase 11 decides by test.
+- That dropping nameless streamed tool calls in DeepSeek, NanoGPT and Z.AI changes nothing a user sees: a call with no name cannot be executed.
+- Z.AI's server-side thinking default per model is taken from the plugin's own option help and `help/connection-profiles.md`, not from Z.AI.
+
+## 5. Design
+
+### 5.1 One build script
+
+`scripts/build-plugins.ts` (the CLI: `npm run build:plugins`, `--check`, `--only <dir>…`) calls `buildBundledPlugins()` in a new `scripts/lib/plugin-build.ts`, which owns every esbuild and TypeScript option for bundled plugins. Per run:
+
+1. Discover plugins: every `plugins/dist/qtap-plugin-*` directory with `manifest.json` and `index.ts` (the manifest `typescript` flag is not read; contract 1 deletes it).
+2. Refuse to build if any `plugins/dist/*/node_modules` exists, naming the command that removes them. esbuild resolves from the importing file's directory first, so a stale per-plugin tree would silently win over the root.
+3. Typecheck once: `tsc -p plugins/tsconfig.json`, which replaces `plugins/tsconfig.base.json`, keeps its compiler options (`ES2022`, `useDefineForClassFields: false`, `types: ["node"]`, `moduleResolution: "bundler"`), adds `include: ["dist/*/*.ts"]` (every plugin source is one level deep), and maps SDK names to source through `paths` (below). The root `tsconfig.json` keeps excluding `plugins/`: its ES2017 target and class-field semantics differ.
+4. Stamp each manifest: `version` becomes the root `package.json` version without its prerelease suffix (`4.17.0` on `main` all cycle); from Phase 6, a moved plugin's manifest also goes through spec 1's `stampManifest`.
+5. Bundle: one `esbuild.build()` per SDK mode (two during the transition, one after Phase 10), each with every plugin of that mode as `entryPoints: [{ in: 'plugins/dist/<dir>/index.ts', out: '<dir>/index' }]`, `outdir: 'plugins/dist'`, `absWorkingDir` the repository root, `tsconfig: 'plugins/tsconfig.json'` (so SDK sources compile with the plugins' class-field setting), and today's options carried over exactly: `bundle`, `platform: 'node'`, `target: 'node18'`, `format: 'cjs'`, `treeShaking`, no minify, no source map. `platform: 'node'` leaves Node built-ins external, so the hand list of built-ins goes; checked with esbuild 0.28.2 that `external: ['zod']` also covers `zod/v4`.
+6. Import guard (an esbuild `onResolve` plugin): a bare import from a plugin's own source must be a host-provided module, an SDK name, or listed for that plugin in `VENDOR_PACKAGES`; a relative import must stay inside the plugin's directory. Imports made by SDK or vendor code are not checked. This replaces the release checklist's grep for reach-ins and makes the resolution guard unnecessary.
+7. `--check` builds into a temporary directory and compares every `index.js` and stamped `manifest.json` with the tree; any difference exits 1 and names the files.
+
+SDK modes. **Legacy** (Phases 3–5, and unmoved plugins until Phase 10): externals as today (`react`, `react-dom`, `react/jsx-runtime`, `react/jsx-dev-runtime`, `next`, `next-auth`, `zod`); `@quilltap/plugin-types` and `@quilltap/plugin-utils` (and `/tools`, `/openai-compatible`) are bundled from their frozen in-tree sources by esbuild `alias` and tsconfig `paths`, the same mapping `jest.config.ts` uses, never to the new SDK (spec 1 §5.11). **Contract 1**: externals are `HOST_PROVIDED_MODULES`, imported from the SDK source; nothing from the SDK is bundled. A plugin's mode is read from its imports; a plugin importing both sets of names fails the build. After Phase 10 the legacy mode, its aliases and its `paths` entries go.
+
+`builtin-embeddings` is loaded by the host without the lending resolver, so the build fails if its bundle contains `require("@quilltap/plugin-sdk`. It keeps type-only SDK imports.
+
+### 5.2 Vendor dependencies at the root
+
+Two options, against the five things that matter:
+
+| | Root `devDependencies` | Per-plugin `package.json` + committed lockfiles |
+|---|---|---|
+| Standalone tarball, Electron | Unchanged: vendor code is inlined in `index.js`; the tarball's per-plugin prune has nothing left to do | Unchanged, plus the prune |
+| Docker | Unchanged: the builder already runs a full `npm ci`; `--omit=dev` keeps devDependencies out of the image | 17 installs in the builder |
+| CI time | The one cached `npm ci` the setup action already runs | 17 uncached installs per build |
+| `/npm-update-deps` | One `npm update` and one lockfile | 17 updates, 17 lockfiles, 17 version bumps |
+| Isolation | One version of each vendor package for every plugin and the host | Per-plugin versions; today they are identical anyway |
+
+Choice: root `devDependencies`. The isolation per-plugin installs buy is not used (every shared package resolves to one version), and its cost is the resolution guard, 548 MB and #528. The import guard (§5.1) keeps a plugin from reaching a host package by accident. No npm workspaces.
+
+`VENDOR_PACKAGES` in `scripts/lib/plugin-build.ts`: anthropic `@anthropic-ai/sdk`; google `@google/genai`; deepseek, grok, nanogpt, openai, openai-compatible, z-ai `openai` (until Phases 9–10, then type-only); openrouter `@openrouter/sdk` (until Phase 4); mcp `@modelcontextprotocol/sdk`; curl `html-to-text`. A test holds every listed package equal to a root `dependencies` or `devDependencies` entry.
+
+Files that change in Phase 3:
+
+| File | Change |
+|---|---|
+| `package.json` | devDependencies gain `@anthropic-ai/sdk` `^1.17.0`, `@google/genai` `^2.32.0`, `@modelcontextprotocol/sdk` `^1.32.2`, `html-to-text` `^10.0.1`, `@types/html-to-text` `^9.0.4` (the ranges the plugins declare). `openai` stays in `dependencies`. `lint` gains `tsx scripts/build-plugins.ts --check`. |
+| `package-lock.json` | Regenerated by `npm install`; the resolved versions must equal §4's. |
+| `scripts/build-plugins.ts`, new `scripts/lib/plugin-build.ts` | §5.1. `--install` and `--parallel` go. |
+| `plugins/tsconfig.json` (new), `plugins/tsconfig.base.json` (deleted) | §5.1. |
+| 17 × `plugins/dist/*/package.json`, `esbuild.config.mjs`, `tsconfig.json` | Deleted. |
+| `scripts/lib/plugin-resolution-guard.ts`, `__tests__/unit/scripts/plugin-resolution-guard.test.ts` | Deleted. |
+| `.gitignore` | `!plugins/tsconfig.base.json` becomes `!plugins/tsconfig.json`; `plugins/**/package-lock.json` goes; `plugins/**/node_modules/` stays. |
+| `scripts/build-standalone-tarball.mjs` | `pruneRedundantPluginModules` and `packageNameOf` deleted. |
+| `Dockerfile`, `Dockerfile.ci` | The `rm -rf /app/plugins/dist/*/node_modules` steps and their comments deleted. |
+| `.github/workflows/release.yml` | `build-app` runs `tsx scripts/build-plugins.ts --check` before "Build plugins", so the shipped bundles are the committed ones. `ci.yml` needs nothing: its lint job runs `npm run lint`. |
+| `plugins/dist/qtap-plugin-default-system-prompts/index.ts`, `default-system-prompts-version.test.ts` | Version read from `manifest.json`; the test compares with the manifest and the root version. |
+| `.claude/commands/npm-update-deps.md` | The plugin discovery, bump and per-plugin update steps go; after the root update, `npm run build:plugins` and commit the bundles. |
+| `.claude/release-checklist/plugins.md` | Goal, the reach-in grep (now the build's guard), "must bundle plugin-utils", and the version-match step rewritten. |
+| `CLAUDE.md` (Hard stops), `docs/developer/rules/workflow.md` ("Plugin changes"), `docs/developer/DEVELOPMENT.md` ("Building Plugins") | The rule becomes: change the source, run `npm run build:plugins`, commit the bundle; no version bump; lint fails on a stale bundle. |
+
+### 5.3 A bundled plugin directory afterwards
+
+`manifest.json`, `index.ts` and its other `*.ts` files, `index.js` (built, committed), `README.md` where one exists, plus `prompts/*.md` (Default System Prompts) and `LICENSE` (Z.AI). The per-plugin `types.ts` re-export blocks (12 files, 23–37 lines) go as each plugin moves to the SDK; curl's and MCP's `types.ts` hold real types and stay.
+
+`package.json` goes. Nothing in the host needs it for a bundled plugin (§4). Spec 1's `stampPackageJson` exists so a registry listing can be judged without a download, which never applies to a bundled plugin; spec 1's `plugins validate` must therefore skip the `package.json` stamp comparison when the directory has no `package.json`.
+
+Versions: a bundled plugin ships with the host and is never update-checked (`version-checker.ts` reads npm plugins only), so it carries the host's `X.Y.Z`, stamped by the build. The per-plugin patch-bump rule is retired in Phase 3. Settings > Plugins shows `4.17.0` for every bundled plugin; `help/plugins.md` says so.
+
+### 5.4 The lent runtime in every channel
+
+Spec 1 writes the host copy of the three SDK entries to `plugins/dist/_sdk/{index,runtime,openai-compatible}.js` and resolves `HOST_PROVIDED_MODULES` to it before normal resolution, for every plugin. Where that copy is found:
+
+| Channel | Bundled plugins found at | `_sdk` | `zod` | `openai` (required by `_sdk/openai-compatible.js`) |
+|---|---|---|---|---|
+| Dev (`tsx server.ts`) | `<cwd>/plugins/dist` | committed, beside them | root `node_modules` | root `node_modules` |
+| Standalone tarball, and the Electron shell, which runs the tarball's `server.js` with the same layout | copied whole by `build-standalone-tarball.mjs` | copied with them | traced (`./node_modules/zod/**/*` is listed) | **not traced today** |
+| Docker (both images) | `COPY … plugins/dist` | copied with them | production `node_modules` | production `node_modules`, because `openai` is a `dependencies` entry |
+
+The resolver must derive the `_sdk` path from the same constant the scanner uses for bundled plugins (`PLUGINS_DIST_DIR` in `lib/plugins/manifest-loader.ts` today), so it is found wherever they are. One addition is needed in `next.config.js` `outputFileTracingIncludes['/*']`: `'./node_modules/openai/**/*.js'` and `'./node_modules/openai/**/package.json'` (3.6 MB of the package's 35 MB; the rest is type declarations and source maps; `openai` has no dependencies of its own). It lands in Phase 6, the first phase that loads a plugin through the lent copy, so the tarball check there covers all three entries. Nothing else is added.
+
+### 5.5 Call budgets (#484)
+
+The chat path keeps `LLMParams.requestTimeoutMs`. Every other provider call gets its budget from one table in `/runtime` (beside spec 1's request-budget helpers, which move there from `packages/plugin-utils/src/providers/request-budget.ts`):
+
+| Kind | Budget | Why this number |
+|---|---|---|
+| `keyCheck` (`validateApiKey`) | 15 s | Equals `NANOGPT_CHECK_TIMEOUT_MS`, `OLLAMA_METADATA_TIMEOUT_MS` and `OPENAI_MODERATION_TIMEOUT_MS` |
+| `modelList` (model lists, catalogs, image model lists) | 15 s | Same |
+| `embedding` (one text or a batch) | 120 s | Equals llama.cpp's `EMBEDDING_TIMEOUT_MS`; covers local servers |
+| `image` (generation) | 300 s | Equals `DEFAULT_REQUEST_TIMEOUT_MS` |
+| `search` | 30 s | Equals `safeFetch`'s default |
+| `imageDownload` | 60 s | Equals `remote-image.ts`'s `TIMEOUT_MS` |
+
+```ts
+type CallKind = 'keyCheck' | 'modelList' | 'embedding' | 'image' | 'search' | 'imageDownload';
+callBudgetMs(kind: CallKind, overrideMs?: number): number
+callSignal(kind: CallKind, outer?: AbortSignal): AbortSignal          // for fetch
+sdkCallOptions(kind: CallKind): { timeout: number; maxRetries: 0 }    // for SDK clients
+```
+
+A budget is a ceiling, so SDK retries are off for budgeted calls (the existing rule in `buildSdkRequestOptions`); a failed embedding job is retried by the job queue (`maxAttempts` defaults to 3 in `queue-service.ts`). A plugin may pass a shorter override (llama.cpp's 10 s metadata limit stays). `ImageGenParams` and `EmbeddingOptions` gain no budget field: no host caller has a budget to pass.
+
+Phase 2 fixes #484 before the SDK exists and without touching the frozen packages: every unbounded non-chat call in the plugins gets the existing published helpers with the existing default, `buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS })` (300 s, no retries) on SDK clients, `httpOptions.timeout` on `GoogleGenAI`, and `signal: buildRequestAbortSignal({})` on `fetch`. OpenRouter's SDK calls are bounded when the SDK goes (Phase 4). Each batch phase then moves its plugins onto `callSignal` / `sdkCallOptions`, which shortens key checks and model lists to 15 s.
+
+### 5.6 `defineProvider` and the derived tool hooks
+
+In `/runtime`. Takes spec 1's contract-1 `ProviderPlugin` with the boilerplate members optional and returns a complete one:
+
+```ts
+defineProvider<P extends TextProvider>(spec: {
+  pluginName: string;                       // logger name, e.g. 'qtap-plugin-deepseek'
+  metadata; config; icon?;
+  provider: (baseUrl?: string) => P;        // becomes text.createProvider
+  staticModelIds?: readonly string[];       // merged into getAvailableModels; returned when the call fails
+  validateApiKey?: ProviderPlugin['validateApiKey'];   // override
+  text: Omit<ProviderPlugin['text'], 'createProvider' | 'getAvailableModels' | 'tools'> & {
+    getAvailableModels?: …;                 // override
+    tools: { format: ToolFormatType; textMarkers?: 'xml' | 'tool-use'; /* optional overrides of each hook */ };
+  };
+  image?; embedding?;
+}): ProviderPlugin
+```
+
+Filled in: `validateApiKey(key, baseUrl)` calls `provider(baseUrl).validateApiKey(key)`, logs and returns `false` on a throw; `text.getAvailableModels` unions the provider's list with `staticModelIds` and falls back to them; `text.tools.formatTools` and `parseToolCalls` come from `format` (`openai`: pass through definitions that have `function`; `anthropic` and `google`: `/runtime`'s converters and parsers), and the three text-marker hooks from `textMarkers` (`xml`, the default, is the 10-plugin family; `tool-use` is Google's). The derivation lives in the kit, not the host: the converters and parsers are runtime code, which the host does not import (spec 1), and a host copy would be a second one. A provider that omits the hooks without the kit still gets the host's existing fallback (OpenAI shape, with a warning).
+
+DeepSeek, before and after: `index.ts` is 265 lines; lines 165–200 (three wrappers), 203–262 (five tool hooks) and 13 import lines go, `provider: () => new DeepSeekProvider()` and `staticModelIds: STATIC_MODEL_IDS` come in. Expected about 160 lines, and its 23-line `types.ts` goes. Across the 11 providers the eight members measured 1,143 lines; about 1,000 go.
+
+### 5.7 One OpenAI-style client and stream loop
+
+In `/openai-compatible`, the one SDK entry that may import a third-party package:
+
+- `openAIClient({ apiKey, baseURL?, call, headers? })`, where `call` is a `CallKind` or `{ requestTimeoutMs }`: the only `new OpenAI(` in the tree. It sets the budget, the retries and the Quilltap User-Agent. Plugins import `openai` for types only, so the six plugins stop bundling it (§1: 986 KB each) and the host lends one copy.
+- `OpenAICompatibleProvider` gains the hooks its subclasses now get by overriding `sendMessage` and `streamMessage` whole: `reasoningFields: readonly string[]` (default none; DeepSeek and Z.AI `['reasoning_content']`; NanoGPT `['reasoning', 'reasoning_content']`), `cacheReadsFrom(usage): number` (default `prompt_tokens_details.cached_tokens`; DeepSeek `prompt_cache_hit_tokens`; NanoGPT its two dialects), `assistantWireMessage(msg, wire)` (the `reasoning_content` echo on tool-call turns), and `extraRequestTools(params)` (Z.AI's web search). The existing `profileParamAllowlist`, `normalizeProfileParam`, `applyProfileParams` and `buildRequestBody` stay. One stream loop and one `sendMessage` serve all four; streamed tool calls with no name are dropped everywhere, with a debug log.
+- `normalizeCacheUsage({ prompt, completion, cacheReads, cacheWrites? })` goes in `/runtime` (pure arithmetic), and the Responses-API (OpenAI, Grok) and `fetch`-based (OpenRouter, llama.cpp) providers call it too, so the subtraction exists once.
+- Z.AI moves onto the base class; its own client, message conversion and usage arithmetic go.
+
+### 5.8 Embedding, image and search helpers
+
+All in `/runtime`, `fetch`-based, no third-party imports:
+
+- `createOpenAIStyleEmbeddingProvider({ providerName, baseUrl, embeddingsPath = '/embeddings', listModels?: { path, filter? }, extraHeaders? }): EmbeddingProvider`. Sends `Content-Type`, `Authorization` and the Quilltap User-Agent on every request (#487 cannot recur), bounds each call with `callSignal('embedding')`, runs `assertFiniteEmbedding` on every vector, and maps 401, 429, 404 and network failures to spec 1's `pluginError` codes. OpenAI, NanoGPT and OpenRouter use it. llama.cpp (55 of 199 lines alike) and Ollama (`/api/embed`) keep their own files and take the budget and the finiteness check.
+- `toModerationRejection(error, { providerName, codes?, phrases?, patterns? })` returns spec 1's `ModerationRejectionError` when the error matches, else the error unchanged; it replaces the three `toXImageModerationError` copies and OpenRouter's and Google's lists. NanoGPT keeps mapping nothing. `decodeBase64Text(data)` replaces the Anthropic and Grok copies.
+- `downloadImage(url, { label, maxBytes = 25 MiB, maxRedirects = 3, timeoutMs = callBudgetMs('imageDownload') })` returns `{ data, mimeType }` through `hostFetch` (§5.9) with `schemes: ['https:']`. The two `remote-image.ts` files go.
+- `defineSearchProvider({ pluginName, metadata, config, icon?, request(query, maxResults, apiKey): { url, method, headers, body? }, parse(json): SearchResult[], statusMessages: Record<number, string> })` fills `executeSearch` (with `callSignal('search')` and the shared error envelope `{ success: false, error, totalFound: 0, query }`), `validateApiKey` (a one-result search) and `formatResults` from `formatSearchResults(results)`. The date rule: a parseable date prints as `toLocaleDateString()`; any other non-empty text prints as given ("Published: 2 days ago"); none prints no label. Brave and Serper become about 60 lines each.
+
+### 5.9 `safeFetch` as a host service
+
+Removes the plugin copies of the address classifier and fetch loop (five classifiers, three loops; §1) in favour of the host's.
+
+- **Contract** (spec 1's host-services module in the SDK): `QuilltapHostServices` gains `safeFetch: HostFetch` under the key `__quilltap_safe_fetch` (a new field and key, per the wire-format rule).
+
+```ts
+type HostFetch = (url: string, options: {
+  maxBytes: number; method?: string; headers?: Record<string, string>; body?: string | Uint8Array;
+  timeoutMs?: number; signal?: AbortSignal;
+  redirect?: 'follow' | 'manual'; maxRedirects?: number;
+  allowUrl?: (url: string) => string | null;   // per hop; a string refuses with that message
+  overflow?: 'error' | 'truncate'; schemes?: Array<'http:' | 'https:'>;
+}) => Promise<{ url: string; status: number; statusText: string; ok: boolean;
+  headers: Headers; body: Uint8Array; truncated: boolean; redirected: boolean }>;
+```
+
+- **Host**: `lib/plugins/host-services.ts` provides it as an adapter over `safeFetch` in `lib/net/safe-fetch.ts`, which gains the four options curl and the image download need (`redirect: 'manual'` returns a 3xx unfollowed; `allowUrl`; `overflow: 'truncate'`; `schemes`). The adapter always sends `Accept-Encoding: identity`, as `safeFetch` does when the caller sets none, so no decoder is needed in a plugin. Failures reject with an `Error` whose `code` is the `SafeFetchErrorCode`, or `REFUSED` from `allowUrl`. `docs/developer/rules/api-and-security.md` adds that a plugin reaches `safeFetch` through this service.
+- **Plugin**: `hostFetch(url, options)` in `/runtime` reads the service. The single fallback: outside a host it rejects with code `HOST_SERVICE_MISSING`. Tests pass a fake through spec 1's `createTestHost({ safeFetch })` in `/testing`. A contract-1 plugin never runs under a host without the service, because the host loads only contract 1.
+- **Callers**: curl (`url-validator.ts` keeps `parseUrlPatterns` and `urlMatchesPatterns`, passed as `allowUrl`; `pinned-fetch.ts`, the classifier half of `url-validator.ts` and curl's redirect loop and capped reader go; `location: false` maps to `redirect: 'manual'`, `MAX_READ_BYTES` to `overflow: 'truncate'`); NanoGPT and Z.AI image downloads (`downloadImage`). MCP talks to operator-configured servers through its SDK transports and is not a caller; only its unused function goes.
+
+### 5.10 `@openrouter/sdk` out; `@google/genai` evaluated
+
+**OpenRouter** (Phase 4). The plugin's eight `new OpenRouter(` sites (`embedding-provider.ts` ×3, `image-provider.ts` ×2, `provider.ts` ×2, `pricing-fetcher.ts`) become `fetch` calls against `/api/v1/models` and `/api/v1/embeddings` with `buildRequestAbortSignal`; chat is already `fetch`. The host's `fetchOpenRouterPricing` reuses the file's existing `fetch` path with the key's `Authorization` header. Removed with it: the root devDependency, `'^@openrouter/sdk$'` in `jest.config.ts` `moduleNameMapper` and its `transformIgnorePatterns` entry, `__mocks__/@openrouter/sdk.ts`, `'@openrouter/sdk'` in `serverExternalPackages` and `'./node_modules/@openrouter/**/*'` in `outputFileTracingIncludes`. `openrouter-text-provider.test.ts`, `openrouter-image-provider.test.ts` and `openrouter-no-callmodel.test.ts` move to `fetch` mocks. The bundle loses 2.0 MB.
+
+**Google** (Phase 11). Replace `@google/genai` (1.6 MB with its transport) with `fetch` against `streamGenerateContent?alt=sse`, `generateContent` and `models` if, and only if, recorded fixtures for five paths (streamed text, streamed thought parts, function calls, a safety block, usage) replay through the `fetch` client to the same `StreamChunk`s and `LLMResponse`s as through the SDK. The SSE reader it needs, `readServerSentEvents(body)`, goes in `/runtime`. If any path differs, the SDK stays and §9 records which path and why. The image provider is already `fetch` and is not touched.
+
+### 5.11 One query stop-word list
+
+`lib/text/stop-words.ts` exports `QUERY_STOP_WORDS`, the built-in embeddings plugin's 126-word list verbatim. `extractSearchTerms` (`lib/embedding/embedding-service.ts`) and `TEXT_SEARCH_STOP_WORDS` (`lib/memory/recall/gather.ts`) use it. The plugin keeps its own copy because that list decides the vocabulary of every stored built-in vector and must never change by accident; a test holds the two sets equal, so a change to either fails. `novel-details.ts` keeps its 134-word list: it filters capitalised words out of proper-noun detection, a different job. Not behaviour-neutral: keyword fallback search loses 17 stop words and gains 17; text recall's list goes from 76 words to 126, 3 of its current words dropped.
+
+### 5.12 Dead code in plugins
+
+`qtap-plugin-mcp/sse-parser.ts` and its `SSEEvent` type; `isPrivateHost` in `qtap-plugin-mcp/security.ts`; Ollama's throwing `createImageProvider`; the `'@'` alias (with the configs); the twelve `types.ts` re-export blocks (as plugins move).
+
+### 5.13 What this spec needs from spec 1
+
+| Needed | Spec 1 phase | Needed before this spec's phase |
+|---|---|---|
+| `packages/plugin-sdk` with `.`, `/runtime`, `/openai-compatible`, `/testing`; `HOST_PROVIDED_MODULES`; `stampManifest`; `createTestHost`; the request-budget helpers in `/runtime`; `ModerationRejectionError` and `pluginError` | 5 | 6 |
+| The `_sdk` host copy, the lending resolver for every plugin, `jest.config.ts` and root `tsconfig.json` mappings for the SDK, contract-0 and contract-1 bundled plugins loading side by side | 5 | 6 |
+| `packages/plugin-types` and `packages/plugin-utils` kept in the tree, frozen, until this spec's Phase 10 | 5–9 | 3–10 |
+| `isReservedToolName` in `/runtime` (MCP stops using `BUILTIN_TOOL_NAMES`) | 6 | 7 |
+| `plugins validate` skipping the `package.json` stamp when a directory has none (§5.3) | 7 or 9 | none (its Phase 9 runs `validate` on bundled plugins) |
+
+This spec gives spec 1: OpenRouter's manifest gains `EMBEDDING_PROVIDER` when it moves (Phase 10), and MCP's `disconnectAll` is wired to `dispose` (Phase 7), as spec 1 §5.11 asks. Spec 1's Phase 9 (deleting the old packages, the legacy path and the aliases) can run once Phase 10 here has landed.
+
+### 5.14 Docs, help and the CHANGELOG
+
+Every phase records its change in `docs/CHANGELOG.md`. Help: #485, #486 and #483 in Phase 1 (`help/connection-profiles.md`, the reasoning-model warning now covers Z.AI; `help/web-search-provider.md` if it describes result dates); #484 in Phase 2 (`help/image-generation-profiles.md`, `help/embedding-profiles.md`, `help/web-search-provider.md`, `help/api-keys-settings.md`: a provider that does not answer fails after a stated time); Phase 3 (`help/plugins.md`: the bundled version badge shows the Quilltap version; its "use the bundled plugins as examples" line points at the developer documents instead); the later batches change only what is visible (Phase 6 search dates, Phase 10 the 15-second key check). No schema, migration, export or backup change in any phase. `docs/developer/rules/workflow.md` and `CLAUDE.md` change in Phase 3; `api-and-security.md` in Phase 7; `.claude/commands/update-documentation.md` needs no new entry.
+
+## 6. Phases
+
+Phases 1–5 need nothing from spec 1. Phases 6–10 move the plugins in five batches, smallest risk first, each releasable on its own: a moved plugin loads through the lent copy, an unmoved one keeps its bundled legacy copy, and spec 1's loader accepts both. Phases 1 and 2 follow today's plugin rule (patch bump in `package.json` and `manifest.json`, then `npm run build:plugins`); from Phase 3 every phase that touches a plugin runs `npm run build:plugins` and commits the bundles, with no version bump. Changes to `packages/plugin-sdk` (Phases 6–11) publish at release under spec 1's rule; no phase edits `packages/plugin-types` or `packages/plugin-utils`.
+
+1. **Plugin bug fixes in place** (#485, #486, #487, #483). `qtap-plugin-google/provider.ts` `validateApiKey` lists models (`ai.models.list()`, first page) and returns `false` on a throw, as Anthropic, OpenAI and Grok do. `qtap-plugin-search-serper/index.ts` `formatResults` applies §5.8's date rule. `qtap-plugin-openai/embedding-provider.ts` `generateEmbedding` sends the User-Agent. `qtap-plugin-z-ai/index.ts` declares `thinkingTurnRule: { optionKey: 'thinking', enabledValues: ['enabled'], disabledValues: ['disabled'] }`, and `models.ts` sets `thinksByDefault: true` on the hybrid-reasoning text models its option help names (`glm-4.6`, `glm-4.5`, `glm-4.5-x`, `glm-4.5-air`, `glm-4.5-airx`, `glm-4.5-flash`); a GLM-5.x chat model has no static entry, so its "(model default)" case waits for a model metadata source (profile kernel spec). Version bumps: google, search-serper, openai, z-ai. Not neutral (four fixes). Small.
+2. **Bound every non-chat call** (#484, except OpenRouter's SDK calls). §5.5's interim helpers at every site #484 names and any the grep-test finds. Version bumps for each plugin whose source changes (anthropic, google, grok, nanogpt, ollama, openai, openrouter for its `fetch` catalog, search-brave, search-serper, z-ai). Not neutral: a hung call now fails after five minutes. Small.
+3. **The in-tree build** (#528). §5.1–§5.3, every file in §5.2's table. Legacy mode only. **Needs the human once:** delete the local `plugins/dist/*/node_modules` (the build refuses until they are gone). Verified by `npm run build:plugins` from a clean `npm ci`, `--check` passing in CI, the full unit suite, and V4test. Behaviour-neutral for users except the version badges; the bundles differ from today's in path comments and in plugin-utils compiled from source instead of its published build (the same source, §4). Medium.
+4. **`@openrouter/sdk` out; dead plugin code** (finishes #484 for OpenRouter). §5.10 first half, §5.12 except the `types.ts` blocks. Not neutral at the edges: OpenRouter's embeddings and model lists are now bounded. Small–Medium.
+5. **One query stop-word list.** §5.11. Host only. Not neutral (recall margins). Small.
+6. **Lent runtime; batch A: Default System Prompts, built-in embeddings, Brave, Serper.** Contract-1 mode in the build; the four plugins import `@quilltap/plugin-sdk` and `/runtime` and are stamped; `/runtime` gains the call-budget table, `defineSearchProvider` and `formatSearchResults`; Brave and Serper move onto them; the `openai` tracing lines (§5.4). The smallest plugins prove the lending path in every channel: build the tarball and both Docker images and load all four from each. **Needs the human:** run the Electron shell on this phase's tarball. Needs spec 1 Phase 5. Neutral except Brave's date label. Medium.
+7. **`safeFetch` host service; batch B: curl, MCP.** §5.9; `lib/net/safe-fetch.ts`, `lib/plugins/host-services.ts`, the contract's host services, `/runtime` `hostFetch`, `createTestHost`; curl rewritten over it; MCP moves, uses `isReservedToolName`, wires `dispose`. Needs spec 1 Phase 6. Neutral for curl's results, which the existing curl tests prove. Medium.
+8. **`defineProvider`; batch C: llama.cpp, Ollama.** §5.6 lands with the two `fetch`-based local providers; `callSignal` replaces their local constants where the table's value is not shorter. Both manifests declare `providerConfig.runsLocally: true`, the fact spec 1's contract adds for the profile-kernel spec. Neutral (parity tests). Medium.
+9. **One stream loop; batch D: OpenAI-compatible, DeepSeek, NanoGPT, Z.AI.** First, stream-parity fixtures recorded from today's code (§7). Then §5.7, `openAIClient`, the embedding client for NanoGPT, `toModerationRejection` and `downloadImage`; Z.AI onto the base class; the two `remote-image.ts` go. Not neutral at one edge (nameless tool calls). Large; the highest-risk phase, because the Salon depends on the exact chunk sequence.
+10. **Batch E: OpenAI, Grok, OpenRouter, Anthropic, Google.** `defineProvider` for all five; `openAIClient` for OpenAI and Grok (no plugin bundles `openai` after this); the embedding client for OpenAI and OpenRouter; the image helpers; `normalizeCacheUsage` in the Responses-API and `fetch` providers; OpenRouter's manifest gains `EMBEDDING_PROVIDER`. Google, Grok and Z.AI gain `image.getOptionsSchema`, built from the fields the host's hand-written image options panel renders for them today, so [the profile-kernel spec](refactor-4-17-profile-kernel.md) can retire that panel. The legacy build mode, its aliases and `paths` go. Unblocks spec 1 Phase 9. Neutral (parity tests). Large.
+11. **`@google/genai` evaluated.** §5.10 second half: fixtures first, then the decision rule. Neutral if adopted (the fixtures are the proof). Medium.
+
+## 7. Tests and gates
+
+- Phase 1: `__tests__/unit/plugins/google-validate-key.test.ts` (mocked SDK: `generateContent` rejects with 404, `models.list` resolves, the key is valid; `generateContent` is never called); `search-serper.test.ts` gains the relative-date case; `__tests__/unit/plugins/openai-embedding-user-agent.test.ts`; `__tests__/unit/plugins/z-ai-thinking-turn-rule.test.ts` (`evaluateThinkingTurn` with Z.AI's rule and model facts).
+- Phase 2: `__tests__/unit/plugins/plugin-call-budgets.test.ts`, a grep-test over plugin sources using the TypeScript parser: every `new OpenAI(`, `new Anthropic(`, `new GoogleGenAI(` passes a timeout and every `fetch(` passes a `signal` (OpenRouter's SDK sites allowed until Phase 4; from Phase 6, moved plugins must use `callSignal` / `sdkCallOptions` / `openAIClient`). `metadata-fetch-timeouts.test.ts` grows a hanging-call case per kind: key check, model list, embedding, image, search.
+- Phase 3: `__tests__/unit/scripts/plugin-build.test.ts`: the import guard refuses an undeclared package and a relative escape; `VENDOR_PACKAGES` entries are root dependencies; `plugins/tsconfig.json` `paths` equal the `jest.config.ts` mappings; no `plugins/dist/*` holds `package.json`, `esbuild.config.mjs` or `tsconfig.json`. The `--check` gate runs in `npm run lint` and in `release.yml`. `default-system-prompts-version.test.ts` reads the manifest.
+- Phase 4: a grep-test that `@openrouter/sdk` appears in no `package.json`, `jest.config.ts`, `next.config.js` or source file.
+- Phase 5: `__tests__/unit/lib/text/stop-words.test.ts` (equal to the plugin's set); the existing recall and fallback-search tests, updated where a word moved.
+- Phase 6: `search-provider-skeleton.test.ts` (date rule, error envelope, key check); `__tests__/unit/plugins/bundled-plugin-sdk-imports.test.ts`, whose list of moved plugins grows each batch, fails if a moved plugin imports an old SDK name or bundles a host-provided module (after Phase 10 it covers all 17, which is the grep-test spec 1's Phase 9 needs); the build's built-in-embeddings guard.
+- Phase 7: `host-services-contract.test.ts` pins the new key; `__tests__/unit/plugins/host-fetch.test.ts` (fake host, missing host); `safe-fetch.test.ts` covers the four new options; curl's tests move to the fake host (`curl-pinned-fetch.test.ts` deleted, `curl-url-validator.test.ts` keeps the pattern cases, the classifier cases already live in `ip-classifier.test.ts`); a grep-test that no plugin source imports `dns`, `node:dns`, `net` or `node:net`.
+- Phase 8: `__tests__/unit/plugins/provider-tool-hooks-parity.test.ts`, written before the hooks are deleted: each provider's old `formatTools`, `parseToolCalls` and text-marker outputs on a fixed set of inputs, compared with `defineProvider`'s. A grep-test that a moved provider's `index.ts` defines none of the eight members (Google's `textMarkers: 'tool-use'` is data, not an override).
+- Phase 9: `__tests__/unit/plugins/openai-compatible-stream-parity.test.ts` with fixtures in `__tests__/fixtures/plugins/openai-stream/<provider>-<case>.json` (plain text, reasoning, tool call, nameless tool call, usage with cache reads), recorded from today's code before the refactor and replayed after; `embedding-client.test.ts`; `remote-image-download.test.ts` becomes `download-image.test.ts`; a grep-test that `new OpenAI(` appears only in the SDK's `/openai-compatible` source.
+- Phase 10: the Phase 8 and 9 parity tests extended to the batch; the `openai` grep-test now also requires type-only imports of `openai` in plugin sources.
+- Phase 11: `__tests__/unit/plugins/google-stream-parity.test.ts` over the five recorded paths.
+- New grep-tests use the shared file walker from the gates and tooling spec once it exists.
+- By hand on V4test: Phase 1, a Google key check and the Z.AI warning; Phases 3 and 6–11, Settings > Plugins lists all 17, and a streamed chat on every provider V4test has a key for, a web search, and a curl call; Phase 9, a thinking turn with a tool call on DeepSeek, NanoGPT and Z.AI where keys exist.
+
+Size: Large. Risk: Medium overall; High in Phase 9 (stream chunk sequence) and Medium in Phase 6 (the lending path in four channels).
+
+## 8. Decisions
+
+**Decided by the owner (2026-12-07):**
+
+1. Bundled plugins are built in-tree against the SDK source and get the SDK runtime from the host at load; no publish step for first-party work. A sample plugin built against the published package and `quilltap plugins validate` in CI keep the public contract honest (spec 1).
+2. One `@quilltap/plugin-sdk` with contract, runtime, testing and `openai-compatible` entries; `@quilltap/plugin-types` and `@quilltap/plugin-utils` deprecated at once; the host accepts only the new contract version.
+
+**Settled in this spec:**
+
+- The settled defaults stand as given: one build script owning esbuild and TypeScript configuration; committed bundles with a CI check; the network helper as one host service; `@openrouter/sdk` dropped first and `@google/genai` evaluated second; no manifest-only chat providers. (Before Phase 3.)
+- Vendor packages are root `devDependencies` with one lockfile, because per-plugin isolation is unused and costs 548 MB, the resolution guard and #528. (Before Phase 3.)
+- `openai` stays in root `dependencies`, because the lent `/openai-compatible` requires it at run time in Docker and the tarball. (Before Phase 6.)
+- Bundled plugins lose `package.json`; their version is the host's `X.Y.Z`, stamped by the build; the per-plugin bump rule is retired, because a bundled plugin ships only with the host. (Before Phase 3.)
+- One esbuild call per SDK mode for all plugins, and one `tsc` run over `plugins/tsconfig.json`; the root `tsconfig.json` keeps excluding plugins, because its target and class-field semantics differ. (Before Phase 3.)
+- The bundle gate is `build-plugins --check` in `npm run lint` and in `release.yml`, on the pattern of the CLI's generated files, so it runs locally and on every PR. (Before Phase 3.)
+- The build refuses to run with stale `plugins/dist/*/node_modules` instead of deleting them. (Before Phase 3.)
+- The only tracing addition is `openai`'s CommonJS files and `package.json`s (3.6 MB), not the whole 35 MB package. (Before Phase 6.)
+- Phase 2 bounds every call at the existing 300-second default to fix #484 without editing the frozen packages; the per-kind table (15 s key checks and model lists, 120 s embeddings, 300 s images, 30 s search, 60 s image downloads) arrives with the batches. (Before Phase 2.)
+- No budget field is added to `ImageGenParams` or `EmbeddingOptions`, and budgeted SDK calls do not retry. (Before Phase 6.)
+- `defineProvider` derives the tool hooks from `text.tools.format`; the host derives nothing new, because the parsers are runtime code the host does not import. (Before Phase 8.)
+- Plugins reach `openai` only through `openAIClient` in the lent `/openai-compatible`, instead of a `fetch` rewrite of the OpenAI wire protocols. (Before Phase 9.)
+- Streamed tool calls with no name are dropped in every OpenAI-style provider. (Before Phase 9.)
+- The shared embedding client serves OpenAI, NanoGPT and OpenRouter; llama.cpp and Ollama keep their own. (Before Phase 9.)
+- A search date that does not parse is shown as written, for Serper now and for both plugins once they share the formatter. (Before Phase 1.)
+- Google's key check lists models and returns `false` on any throw, as the other three SDK providers do. (Before Phase 1.)
+- Z.AI's `thinksByDefault` is set only on the hybrid-reasoning static models; no GLM-5.x entry is invented. (Before Phase 1.)
+- `safeFetch`'s plugin service has the options its three callers need, sends `Accept-Encoding: identity`, and rejects with `HOST_SERVICE_MISSING` outside a host; tests use `createTestHost`. (Before Phase 7.)
+- The search skeleton is code, not a declarative manifest. (Before Phase 6.)
+- The query stop-word list lives in the host and is held equal to the built-in embeddings plugin's by a test, because that plugin's list fixes stored vectors; `novel-details.ts` keeps its own. (Before Phase 5.)
+- The plugins move in five batches (A: prompts, built-in embeddings, search; B: tools; C: local providers; D: the OpenAI-compatible family; E: the rest), each releasable, with the old in-tree packages kept frozen until the last. (Before Phase 6.)
+- `@google/genai` is replaced only if all five recorded Gemini paths replay identically on `fetch`. (Before Phase 11.)
+
+## 9. Outcome
+
+_Not started._

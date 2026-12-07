@@ -1,0 +1,323 @@
+# Refactor 4.17 — The API's contract as data
+
+**Status:** Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Every route's verbs and `?action=` names become one registry that the dispatcher, the type checker, a grep-test, the generated reference in `API.md` and a new `GET /api/v1/system/api-schema` all read; an unknown action answers 400 on every verb. Adds a status endpoint that proves which instance a server holds, settles the error body and the one client helper that reads it, and gives shared response types to the endpoints that cross a process boundary. Fixes #521, #522 and #523, and tests #524.
+
+Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
+
+## 1. The problem
+
+A script, the CLI or an agent that guesses an action name on a route that takes none gets a success instead of an error. `POST /api/v1/tags?action=merge` creates a tag; `POST /api/v1/projects?action=import` creates a project named by the body; `POST /api/v1/system/backup?action=anything` writes a backup (#521). A developer or agent who writes a client from `docs/developer/API.md` meets a rate limiter that does not exist, a chat tag filter the server ignores and a files action that was removed (#522). Both come from one gap: the API's action list exists only inside the handlers, built per request, so nothing can read it without running a request.
+
+Measured on 2026-12-07 (171 `route.ts` files, 167 under `/api/v1/`, 391 exported verb handlers):
+
+| What | Where it lives today | How it is held |
+|---|---|---|
+| Which actions a verb answers | object literals passed to `dispatchAction` (88 calls outside `lib/api/middleware/`), `withActionDispatch` (65) and `withCollectionActionDispatch` (20), in 76 `route.ts` files, 19 `handlers/<verb>.ts` files and 8 route factories in `lib/`; about 58 of the 173 calls pass an empty table | nothing outside the call; 583 action entries by the inventory script |
+| That an unknown action is a 400 | the dispatchers (`lib/api/middleware/actions.ts`), only for verbs that call one | `__tests__/unit/lib/api/delete-action-dispatch.test.ts`, for `DELETE` only |
+| Verbs that never consult `?action=` | 139 of the 382 v1 verb handlers by the inventory script's heuristic (GET 86, POST 28, PUT 24, PATCH 1); a second reading confirmed eight POST/PUT handlers | nothing |
+| What each route does, for a person | `docs/developer/API.md`, 8,840 lines, written by hand | nothing compares it to the routes |
+| What a response looks like, for the client | 250 `apiFetch<T>` call sites where the caller writes `T`; 134 types named `*Response`, `*Payload` or `*Result` in `app/` (outside `app/api/`), `components/` and `hooks/` | nothing; the server exports no response type |
+| Which server answered | the CLI reads the port from the instance's lock and trusts whatever answers on it | nothing; no endpoint reports the server's version or its lock |
+
+The rule file already says the right thing (`docs/developer/rules/api-and-security.md`, "Action dispatch": an unknown action "must never fall through to a default that deletes, creates or restores", and a verb with no actions wraps its handler as `withActionDispatch({}, handler)`). Issue #219 fixed three POST routes one at a time; the rest were never found, because finding them means reading every handler.
+
+Two more defects sit in the same routes. `GET /api/v1/characters/[id]?action=chats` reads every message of every chat of the character before it sorts and slices ten rows (#523). `DELETE /api/v1/chat-files/[id]` takes the first id-shaped entry of `linkedTo` as the chat id and answers 401 when it is not one (#524, traced).
+
+## 2. Goal
+
+- One registry, `lib/api/contract/`, declares every route, every verb, every action and its metadata. It is data and types only and sits in the data layer, the lowest layer that may import `lib/schemas`, so the server, the client, the generator and the schema endpoint all import it.
+- The dispatch primitives take the registry's entry for their verb, and the type checker fails when a dispatch table and its entry disagree. The request wrappers answer an undeclared `?action=` with the existing 400 before any handler runs, on every verb.
+- `API.md`'s endpoint reference is generated from the registry and checked in `npm run lint`; the hand-written parts are named, short, and checked for paths and action names that do not exist.
+- `GET /api/v1/system/api-schema` serves the same data as JSON. `GET /api/v1/system/status` reports the version and the lock record this process holds, with no file-system paths.
+- One error body shape, one function that turns it into the sentence shown to a person, and shared response types for the endpoints the CLI and the busiest client hooks call.
+
+## 3. Non-goals
+
+- The CLI's server client, its identity check and its command catalogue are [the CLI-surface spec](refactor-4-17-cli-surface.md) (spec 4). This spec provides the status endpoint it calls (§5.7) and the error-body fixture its parser runs against (§5.8).
+- The profile route factory is [the profile-kernel spec](refactor-4-17-profile-kernel.md) (spec 5). §5.11 states the registry shape it emits.
+- The layer map and its ratchet are [the layering spec](refactor-4-17-layering.md) (spec 10). It places `lib/api/contract/` in the data layer by a path rule, because the registry imports `lib/schemas`; routes, client code and the generators may all import from there.
+- The generic thrown-value-to-string helper is [the shared-utilities spec](refactor-4-17-shared-utilities.md) (spec 11). §5.8 covers only reading an HTTP error body.
+- The chat-files route is rewritten by [the file-identity spec](refactor-4-17-file-identity-and-library.md) (spec 7). The #524 fix lands first, in place.
+- Settled for the 4.17 set, not reopened: no OpenAPI document, no `{data}` wrapper around success bodies, no URL renames (`mount-points` stays; §5.6 documents the name mapping), no `/api/v2`. Success bodies keep their per-route shapes (`{success:true}`, `{message}`, keyed bodies).
+- Not designed here, named as later additions to the registry when the CLI needs them: a settings write for `settings set`, a job retry for `jobs retry`, a profile test for `profiles test`, and a non-streaming chat turn (owner decision 6 puts sending later).
+- The console-conversation route factory, the memories route split, one tag handler and the pagination clean-up the API pass also proposed are left for a later set.
+
+## 4. Known state
+
+**Verified** (read in the code, or run read-only, on 2026-12-07):
+
+- `createContextHandler` and `createContextParamsHandler` (`lib/api/middleware/context.ts`) never read `?action=`. `dispatchAction` is the one reader (`getActionParam`, `actions.ts`); its rules are: no `action` → fallback, or 400 "Action parameter required"; known → its thunk; anything else, a bare `?action=` included → 400 `{ error: 'Unknown action: <name>', availableActions }`.
+- Every v1 route reaches a handler through `createContextHandler` (99 calls) or `createContextParamsHandler` (179 calls), directly, through `./handlers`, or through one of eight factories in `lib/` (wardrobe, inventory, disguises, atlas, scenario items, owner mount links, item images, instance settings). Eight v1 route files export bare `async function` handlers: `themes`, `themes/[themeId]`, `system/unlock`, `system/pepper-vault`, `system/startup-status`, `system/navigation`, `system/migration-warnings`, `system/deployment`. `withContext` has no route caller.
+- Unwrapped POST/PUT handlers that run the default on an unknown action, each read: `projects` POST, `tags` POST, `tags/[id]` PUT, `prompt-templates` POST, `memories/[id]` PUT, `photos` POST, `scenarios` POST, `system/backup` POST.
+- #522 items, each checked against the route: the "Rate Limiting" section (`API.md:196-224`) describes limits and headers that no code sets; the "Error Handling" example (`:225-240`) shows `message` on every error; `GET /api/v1/chats` (`:2755-2793`) lists a `tagId` filter and a `count` field, and `app/api/v1/chats/route.ts` reads only `excludeTagIds`, `limit`, `includeAutonomous` and `q` and answers `{ chats }`; `POST /api/v1/files?action=write` (`:5502`) is documented and `app/api/v1/files/actions/` holds only `upload.ts`; `POST /api/v1/tags` (`:5436-5446`) shows `color` and `quickHide`, the schema takes `name` only, and an existing name answers 200 with that tag; seven character actions (`cascade-preview`, `default-partner`, `toggle-controlled-by`, `toggle-carina`, `optimize-stream`, `generate-external-prompt`, `refresh-archive`) appear nowhere in the file. One more found while checking: `GET /api/v1/characters` (`API.md:1596`) lists a `tagId` filter, and `app/api/v1/characters/handlers/get.ts` reads only `archived`, `npc` and `controlledBy`. The audit's group `add`/`remove` item was wrong: the file says `addMember`/`removeMember`.
+- #523: `handlers/get.ts`, the `chats` action, calls `repos.chats.getMessages(chat.id)` for every chat of the character before `byChatActivityDesc` sorts on chat metadata, before the search and before `slice(offset, offset + limit)`. The page uses messages only for its own rows (a count and the last three).
+- The lock record (`LockFileContent`, `lib/database/backends/sqlite/instance-lock.ts`) holds `pid`, `hostname`, `startedAt`, `lastHeartbeat`, `environment`, `processTitle`, `processArgv0`, `port` and `history`. The server remembers what it wrote as `{ pid, hostname, startedAt }` (`getLockOwner()`, not exported). The CLI reads the same file (`readLockRecord`, `packages/quilltap/lib/lock-helpers.js`). No route returns the app version.
+- Error bodies: `errorResponse` sends `{ error, details? }`; `validationError` sends `{ error: 'Validation error', message: <summary of the issues>, details: <issues> }`; the plugin route dispatcher sends `{ error: 'Not Found' | 'Method Not Allowed', message, … }`. In every body that carries `message`, `error` is a category label. `apiErrorMessage` (`lib/query/fetcher.ts`, 160 calls) returns `error` first; `readErrorMessage` (`lib/fetch-helpers.ts`, behind `fetchJson` and two direct callers) returns `message` when `error` is `'Validation error'`; `__tests__/unit/lib/query/api-error-message.test.ts` pins "prefers error over message".
+- Nine actions have no caller in `components/`, `app/` (outside `app/api/`), `hooks/`, `lib/`, the CLI or `plugins/` (grep for the quoted name and for `action=<name>`): `POST characters?action=quick-create` (only a doc comment in `actions.ts`), `GET chats/[id]?action=get-avatars`, `POST chats/[id]?action=reclassify-danger`, `GET projects/[id]?action=list-characters`, `POST projects/[id]?action=add-chat` and `add-file`, `POST settings/text-replacements?action=bulk-replace`, `POST themes?action=install-from-url`, `GET characters/[id]?action=default-partner`.
+- Zod is 4.6.7; `z.toJSONSchema` is already used (`lib/tools/zod-to-openai-schema.ts`, `lib/themes/schemas.ts`). No `basePath` or `trailingSlash` is set in `next.config.js`.
+
+**Traced, not reproduced:**
+
+- #524: `app/api/v1/chat-files/[id]/route.ts`, DELETE and the tag action, pick `linkedTo.find(id => id.startsWith('chat-') || id.length === 36)`; every UUID is 36 characters, and `linkedTo` may hold message ids (`lib/files/get-file-associations.ts`). A miss returns `unauthorized()`. The common writers put the chat id first; no real row with a message id or a deleted chat's id first was produced. The test in Phase 1 fails on `HEAD` by construction (a synthetic row); the fix stands even if no real row exists, because 401 is the wrong status for a missing chat in an app with no login.
+- The audit's form-level symptom of the error helper: a form showing "Validation error" instead of the field sentence. The helper's order is verified; no form was found whose client check is looser than the server schema (five checked: taboo, auto-lock, compose mail, plugin config, compression settings). §5.8 fixes the helper as part of the one rule; the failing helper test is in Phase 7. If a form is later shown to display the category, file it then.
+- The count of 53 POST/PUT/PATCH verbs without a dispatcher is a heuristic (it cannot see a handler that dispatches inside a helper). §5.3 does not depend on it.
+
+## 5. Design
+
+### 5.1 The registry
+
+`lib/api/contract/` holds data and types only. It may import `zod`, `lib/schemas/**` (type-only where it can) and itself; nothing in it touches the database, the file system or Next.js. Files:
+
+| File | Holds |
+|---|---|
+| `define.ts` | the types below; `defineResource`; the helpers `read`, `write`, `destructive` |
+| `resources/<name>.ts` | one per top-level resource (`chats`, `characters`, `mount-points`, `system`, `settings`, …), each a `defineResource` call |
+| `families/<family>.ts` | route-shape helpers for routes a factory builds (`atlasCollectionRoute(extra)`, `ownerMountLinkRoutes()`, `instanceSettingRoute()`, and spec 5's `profileRoutes(kind)`) |
+| `schemas/<name>.ts` | request body and query schemas moved out of route files when their entry gains `input` or `query` |
+| `responses/<name>.ts` | shared response types (§5.9) |
+| `errors.ts` | `ErrorResponse` and `errorSentence` (§5.8) |
+| `index.ts` | `API`, the merged map of every route; `matchRoute`; `buildApiSchema` (§5.5) |
+
+```ts
+export type Verb = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+export type Effect = 'read' | 'write' | 'destructive'
+
+export interface OperationSpec {
+  summary: string            // one line, present tense, says if it calls a provider
+  effect: Effect
+  agentOnly?: true           // kept for scripts and agents; no caller in the UI
+  returns?: 'json' | 'sse' | 'bytes'   // default 'json'
+  input?: z.ZodType          // the JSON body
+  query?: z.ZodType          // query parameters other than `action`
+  response?: string          // a type exported from lib/api/contract/responses
+}
+
+export interface VerbSpec {
+  default?: OperationSpec    // absent: the verb takes only actions
+  actions?: Record<string, OperationSpec>
+}
+```
+
+`read`: changes no stored state (it may call a provider). `write`: creates or changes stored state. `destructive`: deletes, overwrites without history, restores, or cannot be undone by another call. The CLI catalogue (spec 4) uses the same three words.
+
+`defineResource({ name, houseName?, summary, routes })` keeps the route paths and action names as literal types. `API` is the spread of every resource's `routes`; `API['/api/v1/tags/[id]'].PUT` is a typed `VerbSpec`. A path is the route file's directory under `app/`, with its bracket segments as written.
+
+One resource, before (today it exists only in the handlers) and after:
+
+```ts
+// lib/api/contract/resources/tags.ts
+export const tags = defineResource({
+  name: 'tags',
+  summary: 'Tags on characters, chats, profiles and files',
+  routes: {
+    '/api/v1/tags': {
+      GET:  { default: read('List tags with usage counts', { query: listTagsQuery }) },
+      POST: { default: write('Create a tag; answers 200 with the existing tag when the name is taken', { input: createTagBody }) },
+    },
+    '/api/v1/tags/[id]': {
+      GET:    { default: read('Get one tag with usage counts') },
+      PUT:    { default: write('Rename a tag or change its quick-hide flag and style', { input: updateTagBody }) },
+      DELETE: { default: destructive('Delete a tag and remove it from everything it marks') },
+    },
+  },
+})
+```
+
+The route file, before:
+
+```ts
+export const PUT = createContextParamsHandler<{ id: string }>(async (req, { user, repos }, { id }) => { … })
+// No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
+export const DELETE = createContextParamsHandler<{ id: string }>(withActionDispatch<{ id: string }>({}, async (req, { user, repos }, { id }) => { … }))
+```
+
+after (the 400 now comes from the wrapper, §5.3; the empty dispatch goes):
+
+```ts
+export const PUT = createContextParamsHandler<{ id: string }>(async (req, { user, repos }, { id }) => { … })
+export const DELETE = createContextParamsHandler<{ id: string }>(async (req, { user, repos }, { id }) => { … })
+```
+
+A route with actions, in the registry:
+
+```ts
+'/api/v1/characters/[id]': {
+  GET:  { default: read('Get one character'), actions: { 'cascade-preview': read('What deleting this character would take with it'), 'default-partner': read('The character\'s default partner', { agentOnly: true }), … } },
+  POST: { actions: { favorite: write('Toggle the favourite mark'), 'optimize-stream': write('Stream an optimisation of the character', { returns: 'sse' }), 'repair-vault': write('Seed missing vault files; never touches a present one'), … } },
+  …
+}
+```
+
+### 5.2 Dispatch primitives typed by the registry
+
+The three primitives take the verb's spec first:
+
+```ts
+dispatchAction(request, API['/api/v1/characters/[id]'].POST, { favorite: () => …, …, 'repair-vault': () => … })
+withActionDispatch(API['/api/v1/characters'].POST, { import: handleImport, … }, handleCreate)
+withCollectionActionDispatch(spec, actions, defaultHandler?)
+```
+
+The table's type is `H & { [K in Exclude<keyof H, ActionsOf<S>>]: never }` with `H extends Record<ActionsOf<S>, Handler>`, so a missing action and an extra one (spread-in included) are both type errors. Overloads make the fallback required when the spec has a `default` and forbidden when it has none. `S` must have at least one action; a dispatch with an empty table does not compile. Behaviour at run time is unchanged (§4's rules). Route factories take their `RouteSpec` from the caller (`createAtlasCollectionHandlers({ …, contract: API['/api/v1/characters/[id]/atlas'] })`), and the registry builds those entries with the family helper, so a family's action names are written once.
+
+### 5.3 The unknown-action 400 at the wrapper
+
+`checkDeclaredAction(request)` in `lib/api/contract/check.ts`:
+
+1. No `action` parameter: pass.
+2. `matchRoute(pathname)` finds the registry route (static segment before `[param]` before `[...rest]`, the order Next.js uses), and the request's verb. If the action is declared on that verb, pass.
+3. Otherwise answer the existing unknown-action body, `{ error: 'Unknown action: <name>', availableActions }` with 400, listing the verb's declared names (`[]` when it has none). `unknownActionResponse` moves from `actions.ts` to the contract module so there is one body.
+4. A pathname that matches no route passes, with a `debug` log. Next.js routes a request only to a file whose pattern matches it, and the completeness test (§7) holds every route file to an entry, so in a running server this branch is reached only by unit tests that build a request with an invented URL.
+
+`createContextHandler` and `createContextParamsHandler` call it first, before the start-up wait. The eight bare v1 routes listed in §4 wrap their verbs in `createContextFreeHandler(handler)`, which runs the check and then the handler, with no request context, so those routes still answer before start-up finishes. `/api/health` is in the registry for the reference and is not wrapped. `/api/plugin-routes/[...path]` and the two theme byte routes stay outside the registry and are documented by hand.
+
+**How a handler declares "no actions":** it does not. Its verb's entry has a `default` and no `actions`, and the wrapper refuses every `?action=`. `withActionDispatch({}, handler)` is removed everywhere, and the rule-file sentence that asks for it is rewritten.
+
+**How the verbs without a dispatcher are found and moved:** they are not moved one by one. Phase 3 writes the first registry with a one-off extraction script (not committed). It walks every `route.ts` with the TypeScript compiler API, takes each exported verb, and follows it to the dispatch calls it reaches by three rules: a call inside that export's own initializer in `route.ts`; a call in `handlers/<verb>.ts` beside it; a call in one of the eight factories, attributed by the verb constant it defines. A verb that reaches none is written as `default` only. A call the script cannot attribute, or a spread it cannot resolve to literal keys, stops the script with its location, and the implementer writes that entry by reading the handler (the audit resolved the same cases by hand: the chat turn actions, the folder actions, the families' extra actions). The same change removes the calls with an empty table, converts every other dispatch call to the typed form of §5.2 and deletes the untyped signatures, so any action the script missed is a `tsc` error, not a silent 400. The PR description lists every POST, PUT and PATCH verb the registry records with no actions; that list is the answer to "which handlers ran the default", produced, not guessed.
+
+### 5.4 Metadata
+
+Phase 3's registry carries names only (`summary` and `effect` optional in its types). Phase 5 makes both required; `tsc` lists every entry without them. Summaries start from each route file's header comment, which most files have (`GET /api/v1/themes?action=registry - Browse registry themes`). `agentOnly` is set on the nine actions in §4 and on any later action added for scripts or agents; nothing derives it, and nothing deletes an agent-only action. `returns` is set for every SSE and byte-serving operation. `input` and `query` are filled for every operation whose schema is already a Zod constant: it moves to `lib/api/contract/schemas/` (or is imported from a module the layer map places as low), and the route imports it from there, so the route and the registry parse with one object. `houseName` is set per resource: `mount-points` = The Scriptorium, `brahma-console` = Brahma, `calliope` = Calliope, `atlas` = The Atlas, `inventory` = the Inventory, and so on through CLAUDE.md's table; `documents` is noted as Document Mode operations on chat-open documents, not stores, and `chat-files`, `files`, `images` and `photos` as four views of stored files.
+
+### 5.5 `GET /api/v1/system/api-schema`
+
+`buildApiSchema()` in `lib/api/contract/index.ts` is a pure function; the route and the generator both call it. The route builds it once per process and answers it with no query parameters and no actions.
+
+```ts
+interface ApiSchema {
+  schemaVersion: 1
+  quilltapVersion: string
+  hash: string                          // sha256 of the canonical JSON of `resources`
+  conventions: {
+    actionParameter: 'action'
+    effects: Record<Effect, string>     // the definitions in §5.1
+    error: JsonSchema                   // ErrorResponse (§5.8)
+  }
+  resources: Array<{
+    name: string; houseName: string | null; summary: string
+    routes: Array<{ path: string; verbs: Partial<Record<Verb, { default: Operation | null; actions: Record<string, Operation> }>> }>
+  }>
+}
+interface Operation {
+  summary: string; effect: Effect; agentOnly: boolean; returns: 'json' | 'sse' | 'bytes'
+  input: JsonSchema | null; query: JsonSchema | null; response: string | null
+}
+```
+
+Schemas convert with `z.toJSONSchema(schema, { target: 'draft-7', io: 'input', unrepresentable: 'any' })`, so a transform or refinement never makes the build throw. The route is itself in the registry (`system` resource, `read`).
+
+### 5.6 The generated reference in `API.md`
+
+`API.md` stays one file. The region between `<!-- api-reference:start -->` and `<!-- api-reference:end -->` replaces today's "Endpoints" section (lines 269–8763) and is generated by `scripts/generate-api-reference.ts` from `buildApiSchema()`: first a table of resources with their house names (the URL-to-house-name mapping), then per resource one table per route (verb, action, effect, summary, agent-only, returns) and, under it, each operation's body and query fields as a compact list (name, type, required) and its response type name.
+
+Hand-written, outside the region: how to call the API (base URL, the `?action=` convention, JSON bodies, what happens on an unknown action); the compatibility statement (the bundled web app and CLI are the clients; shapes may change with a CHANGELOG line; no v2); the error body and the status codes in use (§5.8); streaming (SSE frames, `lib/chat/stream-frames.ts`); paging (`readPagination`, the total key per list); the routes outside the registry (`/api/health`, plugin routes, theme assets and fonts, the realtime WebSocket); the status and schema endpoints; and "Notes by resource", which keeps prose from the old per-endpoint sections only where it says something the tables cannot (side effects, ordering, examples of a stream or a multipart upload). The twelve "Freshness note" blocks at the top and "SDK Examples" go; the CHANGELOG holds that history.
+
+`npm run lint` runs `tsx scripts/generate-api-reference.ts --check`, which fails when the region differs from what the script would write, and also fails when hand-written text in `API.md` or `help/*.md` names a `VERB /api/v1/…` path that is not a registry route, or an `?action=` that route's verb does not declare. That second check is what keeps #522-style drift from returning in the prose.
+
+### 5.7 `GET /api/v1/system/status`
+
+A bare route under `createContextFreeHandler`, answering as soon as the HTTP server listens, whatever start-up phase it is in, with `Cache-Control: no-store`:
+
+```json
+{
+  "service": "quilltap",
+  "version": "4.17.0",
+  "uptimeSeconds": 512,
+  "ready": true,
+  "locked": false,
+  "lock": { "pid": 4312, "startedAt": "2026-12-07T14:02:11.418Z" }
+}
+```
+
+`version` is `package.json`'s, read the way the Almanack reads it. `ready` is `startupState.isReady()`. `locked` is true while the database waits for its passphrase (`getPepperState() === 'needs-passphrase'`). `lock` is the record this process wrote, from a new export `getInstanceLockOwnership(): { pid, startedAt } | null` in `instance-lock.ts` over the existing owner slot; it is `null` until the process holds a lock. Nothing else: no path, no hostname, no port, no job or migration counts.
+
+A client that has read the instance's lock file compares two values: the file's `pid` equals `lock.pid`, and its `startedAt` equals `lock.startedAt` as strings. Both equal: this server holds that lock. Either differs: another process answers on that port. `lock: null`: not yet confirmed; retry until the client's own time limit. A 404: a server older than this endpoint. The values are compared, never sent; they are the same pair the server's heartbeat uses to recognise its own record. What the CLI does with each outcome is spec 4's §5.6. `/api/health` does not change.
+
+### 5.8 Error bodies and the sentence a person sees
+
+`lib/api/contract/errors.ts`:
+
+```ts
+export interface ErrorResponse {
+  error: string                  // always present, never empty
+  message?: string               // present only when `error` is a category label; then it is the sentence
+  details?: unknown              // machine data only (Zod issues for a validation failure)
+  code?: string                  // a stable machine code where a route has one (EMBEDDING_FAILED, file-op codes, …)
+  availableActions?: string[]    // on the unknown-action and action-required 400s
+}
+export function errorSentence(body: unknown): string | undefined   // message, else error, else undefined
+```
+
+The rule for routes: `error` is the sentence a person reads, unless the response is one of the category answers (`validationError`, the plugin dispatcher's 404 and 405), which put the sentence in `message`. Route-specific extra keys stay (`unlockUrl`, `pepperState`, `projectId`). `errorResponse(message, status, opts?)` gains `{ code, details, extra }`; the hand-built `NextResponse.json({ error … })` bodies (33 by the inventory script) in `app/api/v1/` and the `lib/**/routes` factories move onto it (the 423 and 503 bodies in `context.ts` included). `ErrorResponse` moves from `lib/api/responses.ts` to the contract module and is re-exported.
+
+Client: `apiErrorMessage(err, fallback)` returns `errorSentence(err.info) ?? fallback` for an `ApiFetchError`; `readErrorMessage` becomes `errorSentence` and its two direct callers and `fetchJson` use it. A grep-test keeps a second reader of `.error`/`.message` on a response body out of `lib/query/` and `lib/fetch-helpers.ts`. `__tests__/unit/lib/api/error-body-cases.fixture.json` lists bodies and the expected sentence; the web helper's test runs it now and the CLI's parser (spec 4) runs it when it is built, the way `instance-lock-verdicts.fixture.json` pins the lock rule on both sides.
+
+### 5.9 Typed responses
+
+A response type is shared when the CLI calls the operation, or when three or more client call sites read it. On 2026-12-07 the client count (URL literals in `app/`, `components/`, `hooks/`, `lib/`) gives 41 operations with three or more sites, 36 after removing the five that serve bytes (`files/[id]` and its thumbnail, `mount-points/[id]/blobs/[...path]`, theme assets); the CLI adds about a dozen (`memories` actions `search`, `maintain`, `repair`, `maintenance-status`, `anchor-gate-probe`, `memories/[id]` PUT, `mount-points?action=semantic-search`, `system/jobs/[id]`, `chats/[id]`, `characters/[id]`). Rerun both counts at the start of each batch; the rule, not this list, decides.
+
+Each shared type is exported from `lib/api/contract/responses/<resource>.ts` and named in the operation's `response`. The handler builds its body as `successResponse<ChatListResponse>({ chats })` (or `created<…>`), so the server is checked against it; the client calls `apiFetch<ChatListResponse>(url)` and deletes its own declaration. Entity types are imported from `lib/schemas/` with `import type`. Profile responses are written by spec 5 into `responses/profiles.ts` when it builds the factory; this spec's batches skip them.
+
+### 5.10 #523 and #524
+
+#523, in `app/api/v1/characters/[id]/handlers/get.ts`, the `chats` action: filter and sort the chat rows on metadata (`byChatActivityDesc`), slice the page, and only then call `getMessages` for the page's chats (at most `limit`, capped at 200). With a `search` term: title matches come from the rows; message matches come from one query, `findChatIdsWithMessageText(likeText, { chatIds })`, a new optional scope on the existing method in `chats-search.ops.ts`, so no messages are loaded to search. That query matches user and character lines and folds ASCII case only, where today's loop matched any message row and folded all case; §8 records the change. `messageCount` and `recentMessages` keep their current computation for the page's rows.
+
+#524, in `app/api/v1/chat-files/[id]/route.ts`, DELETE and the tag action: try each `linkedTo` entry with `repos.chats.findById` and use the first that resolves; when none does, answer `notFound('Chat')`. The two `unauthorized()` calls go.
+
+### 5.11 What the profile route factory emits (spec 5)
+
+`lib/api/contract/families/profiles.ts` exports `profileRoutes(kind, extra)`, returning the two `RouteSpec`s for `/api/v1/<kind>-profiles` and `/api/v1/<kind>-profiles/[id]`: the shared CRUD verbs with their defaults, plus the kind's own actions passed in as `extra` (`test-connection`, `list-models`, …) with full metadata. The three resource files spread its result into their `routes`. The factory takes those two specs as a parameter and passes each verb's spec to the dispatch primitives (§5.2), so its action names are declared once and checked by `tsc`.
+
+## 6. Phases
+
+1. **#523 and #524.** §5.10. Files: `app/api/v1/characters/[id]/handlers/get.ts`, `lib/database/repositories/chats-search.ops.ts` and `chats.repository.ts` (the scope option), `app/api/v1/chat-files/[id]/route.ts`. Tests first: `__tests__/unit/api/characters-chats-action.test.ts` (a character with 50 chats and `limit=10` calls `getMessages` at most 10 times; page order and contents equal today's for a fixture without a search; a search term reaches the scoped query and loads no messages) and `__tests__/unit/api/chat-files-chat-resolution.test.ts` (`linkedTo = [messageId, chatId]`: DELETE removes the file; no entry resolves: 404). `help/character-editing.md` says what the Conversations search matches. CHANGELOG: Fixed, citing both. Not neutral: the search change in §5.10.
+2. **#522 by hand.** `docs/developer/API.md` only: delete "Rate Limiting" and its contents entry; rewrite the error example to §5.8's shape; remove `tagId` and `count` from `GET /chats` and `tagId` from `GET /characters`; delete `POST /files?action=write`; give `POST /tags` its real body and the 200-on-existing answer; add the seven character actions and check the rest of `characters/[id]`'s actions against `handlers/get.ts` and `post.ts`. CHANGELOG cites the issue. Docs only.
+3. **The registry, typed dispatch and the 400 (#521).** §5.1–§5.3 with names only. New: `lib/api/contract/{define,check,index}.ts`, `resources/*.ts`, `families/*.ts`. Edited: `lib/api/middleware/{actions,context,index}.ts`, the 173 dispatch calls (route files, `handlers/*.ts`, the eight factories), the eight bare routes. `__tests__/unit/lib/api/middleware/actions.test.ts` and `context.test.ts` move to the typed signatures and gain the wrapper cases. Deleted: `delete-action-dispatch.test.ts` (superseded). Rules: the "Action dispatch" paragraph of `api-and-security.md` names the registry, the typed primitives and the wrapper check. Before: Phases 1–2 merged. Verify: `npx tsc`, the full unit suite, the new tests in §7, and on V4test the eight routes of §4 answer 400 to `?action=zzz` while the Salon, Aurora, Prospero and the Scriptorium work as before. Not neutral: an undeclared action is a 400 on every verb. CHANGELOG: Fixed, citing #521.
+4. **The status endpoint.** §5.7. Files: `app/api/v1/system/status/route.ts`, `getInstanceLockOwnership` in `instance-lock.ts`, the `system` resource, `API.md`'s hand-written part. Test: `__tests__/unit/api/system-status.test.ts` (fields, `lock: null` before acquisition, no key holds a path-like string, answers while start-up is not ready). Before: Phase 3. Unblocks spec 4's server-client phase. New endpoint only.
+5. **Metadata.** §5.4. Types make `summary` and `effect` required; summaries, effects, `agentOnly`, `returns`, `houseName`; `input` and `query` where a schema exists, moved into `schemas/`. Test: the query-drift test (§7). Behaviour-neutral.
+6. **The generated reference and the schema endpoint.** §5.5–§5.6. Files: `lib/api/contract/index.ts` (`buildApiSchema`), `app/api/v1/system/api-schema/route.ts`, `scripts/generate-api-reference.ts`, `package.json` (`lint`), `API.md` rewritten into region and hand-written parts, `.claude/commands/update-documentation.md` (say the region is generated). Before: Phase 5. Neutral for the app.
+7. **Error bodies.** §5.8. Files: `lib/api/contract/errors.ts`, `lib/api/responses.ts`, the 33 hand-built bodies, `lib/query/fetcher.ts`, `lib/fetch-helpers.ts`, the fixture, `docs/developer/rules/frontend.md` (the `apiErrorMessage` sentence). Test first: a case in `api-error-message.test.ts`, "a validation failure shows what was wrong", which fails on `HEAD`; the "prefers error over message" case is rewritten. CHANGELOG: changed (a form can now show the field sentence). Not neutral for that one case.
+8. **Typed responses, by resource, one PR each.** §5.9. Chats and characters first, then memories, the Scriptorium, system, settings, the rest. Each batch: the types, the `response` names, the server `successResponse<T>` calls, the client imports, the deleted client declarations. Behaviour-neutral.
+
+No phase changes `packages/`, a plugin or the schema: no publish, plugin rebuild or migration hard stop applies, and nothing touches export, import, backups or `DDL.md`. Phases 1 and 3 need the full unit suite; Phase 3 also needs a manual pass on V4test.
+
+## 7. Tests and gates
+
+- **Completeness** (`__tests__/unit/lib/api/contract/registry-completeness.test.ts`, Phase 3): every `app/api/v1/**/route.ts` and `app/api/health/route.ts` has a registry route whose path is its directory, with exactly its exported verbs (inline, `export const { … }` from a factory, or `export async function`); every registry route has a file; every v1 verb export is built by `createContextHandler`, `createContextParamsHandler`, `createContextFreeHandler` or a listed factory (the resolution logic of today's DELETE test, generalised); for every route, `matchRoute` maps its canonical URL (each parameter filled with `x`) to itself.
+- **The 400** (`__tests__/unit/lib/api/contract/unknown-action.test.ts`, Phase 3): over the whole registry, `checkDeclaredAction` answers 400 with the verb's names for an undeclared action and passes a declared one; end to end through `createContextHandler` with mocked repositories, `POST /api/v1/tags?action=zzz` is a 400 and `repos.tags.create` is not called; the same for `PUT /api/v1/memories/m1?action=zzz` and `POST /api/v1/system/backup?action=zzz`.
+- **Client literals** (`__tests__/unit/lib/api/contract/client-action-literals.test.ts`, Phase 3): every literal `/api/v1/…?action=<name>` in `app/` (outside `app/api/`), `components/`, `hooks/`, `lib/`, `plugins/` and `packages/quilltap/lib/` names a declared action of a registry route. Template-literal action names are listed in the test with the file that builds them.
+- **Typed dispatch:** `npx tsc` is the gate for action names; there is no separate name test.
+- **Query drift** (`__tests__/unit/lib/api/contract/query-params.test.ts`, Phase 5): for a route with `query` declared, the names passed to `searchParams.get('…')` in its `route.ts`, `handlers/` and `actions/` equal the schema's keys (plus `limit`/`offset` where `readPagination` is called). A route that reads query parameters must declare `query`.
+- **Reference** (Phase 6): `generate-api-reference.ts --check` in `npm run lint` (region and prose checks, §5.6); `__tests__/unit/api/system-api-schema.test.ts` checks the endpoint returns `buildApiSchema()` and that every operation's `input` converts.
+- **Responses** (`__tests__/unit/lib/api/contract/responses.test.ts`, Phase 8): every `response` name is exported from `lib/api/contract/responses/`; no file outside that folder declares a type with that name.
+- **Error helper** (Phase 7): the fixture runs in `api-error-message.test.ts`; `__tests__/unit/lib/api/error-body-chokepoint.test.ts` fails on a `NextResponse.json({ error` outside `lib/api/responses.ts` in `app/api/v1/` or `lib/**/routes/`, and on a second body reader in `lib/query/` or `lib/fetch-helpers.ts`.
+- New grep-tests use the shared file walker of [the gates spec](refactor-4-17-gates-and-tooling.md) once it exists.
+- On V4test after Phase 3: an action from each of the Salon, Aurora, Prospero, the Scriptorium, the Foundry and the Lantern works; `curl` with an invented action on `tags`, `projects` and `chats/[id]` answers 400. After Phase 4: `curl /api/v1/system/status` while locked and after unlock; compare with V4test's lock file.
+
+## 8. Decisions
+
+**Decided by the owner (2026-12-07):**
+
+- 4: pull requests into `main` or `bugfix` run the unit and integration suites, so every test above runs before a merge.
+- 5: the CLI's store writes go through the running server, which is why the status endpoint's identity check matters.
+- 6: sending a chat message from the CLI is later work; no non-streaming turn form is designed here.
+- 7: MCP is a thin layer over the CLI's catalogue; the api-schema endpoint is for HTTP clients, not an MCP server.
+
+**Settled in this spec:**
+
+- No OpenAPI, no `{data}` wrapper, no URL renames, no v2, and actions with no UI caller are kept and marked `agentOnly`: defaults of the 4.17 set, not reopened.
+- The registry lives in `lib/api/contract/`, not beside each route: Next.js refuses non-verb exports from a route file, and the client, the generator and the schema endpoint must import it without loading handlers. Overrule before Phase 3.
+- The wrapper finds its route by matching the URL against the registry rather than each route file naming its path: no route file changes for the 400, and the completeness test proves the matcher picks each route's own URL. Overrule before Phase 3.
+- Agreement between dispatch tables and the registry is held by `tsc` through typed primitives, not by a parser in a test: the 173 calls change once by script, and spreads are checked too. Overrule before Phase 3.
+- The 400 runs before the start-up wait and the 423: an invented action is the caller's error whatever state the server is in. Overrule before Phase 3.
+- `withActionDispatch({}, handler)` and the DELETE grep-test are removed, since the wrapper now does what they did: one door. Overrule before Phase 3.
+- The status endpoint sends `pid` and `startedAt`, not a new random token in the lock: the lock format stays as the instance-core spec moves it, and that pair already identifies a record. Overrule before Phase 4.
+- `API.md` stays one file with a generated region, rather than a separate generated reference: CLAUDE.md and the rules link to one place. Overrule before Phase 6.
+- The old per-endpoint request and response listings are deleted once the region lands, keeping only prose the tables cannot carry: two descriptions of one endpoint drift. Overrule before Phase 6.
+- An error body's `message`, when present, wins over `error` in the client: every body that sends both uses `error` as a category. Overrule before Phase 7.
+- Which responses get shared types is decided by a rule (CLI-called, or three or more client sites), not by a list: the list changes as the client does. Overrule before Phase 8.
+- The Conversations-tab search matches user and character lines with ASCII case folding, the rule of the existing message-text query, instead of loading every message to keep today's looser match. Overrule before Phase 1.
+
+## 9. Outcome
+
+_Not started._

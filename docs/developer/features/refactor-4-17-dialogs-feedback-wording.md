@@ -1,0 +1,326 @@
+# Refactor 4.17 — Dialogs, feedback and wording
+
+**Status:** Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every destructive confirmation behind one helper with a plain red verb and Cancel focused, guards typed work in dialogs with a `dirty` prop on the modal shell, gives toasts a close button, durations and an action slot, and makes each destination's rail label, tab title and page heading come from one table. Fixes #516.
+
+Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
+
+## 1. The problem
+
+**Dialogs throw typed work away.** `BaseModal` (`components/ui/BaseModal.tsx`) closes on a backdrop click and on Escape unless the caller passes `closeOnClickOutside={false}` / `closeOnEscape={false}`. The prop's own comment says "A form the user is typing into opts out"; nothing checks it. 121 files render a `BaseModal`; 79 of them have an input, select, textarea or editor in the same file; 55 of those never mention `closeOnClickOutside`; 17 files pass the literal `false`. Eight form dialogs were traced from close handler to draft state and each loses the draft (#516): the character system-prompt editor (`closeModal` resets to `INITIAL_FORM_DATA`), the connection profile (`handleClose` → `form.resetForm()`), settings prompt templates (`closeModal` → `form.resetForm()`), the subprompt editor (unmounted on close), the scenario editor on the character page, the wardrobe item editor, the whisper dialog (each mounted only while open) and Create NPC (an effect clears every field on close). A ninth, `app/prospero/components/CreateProjectDialog.tsx`, holds its fields as uncontrolled inputs, and `BaseModal` renders nothing while closed, so they go too. `components/custom-tools/WorkbenchEditor.tsx` hand-rolls its own "Unsaved changes will be lost" ask.
+
+**Destructive confirmations say "Confirm".** `showConfirmation(message)` (`lib/alert.tsx`) always draws Cancel and Confirm, and `components/alert-dialog.tsx` paints the last button `qt-button-primary`. Today:
+
+| Path | Sites | Button | Focus on open |
+|---|---|---|---|
+| `showConfirmation(message)` direct | 31 calls in 27 files; 28 are destructive | "Confirm", primary colour | the dialog element |
+| `requestConfirmation(message)` passed down the item families (Wardrobe, Inventory, Atlas, Disguises, folder delete, outfit history, staged outfits, fitting room) and resolved by `showConfirmation` in `ItemControlDialogShell.tsx` and `WardrobeCard.tsx` | 9 calls | "Confirm" | the dialog element |
+| Bespoke dialogs: `character-delete-dialog.tsx`, `MemoryCascadeDialog.tsx`, `DeleteProjectDialog.tsx`, `DeleteDocumentStoreDialog.tsx`, `FileDeleteConfirmation.tsx`, `delete-data-card.tsx`, the Brahma and Calliope delete dialogs | 8 | "Delete Character", "Delete Message", "Delete", "Delete", "Delete Anyway", "Delete Everything", "Delete" with "Keep it", "Delete" | the dialog element |
+| `DeleteConfirmPopover` via `components/ui/SettingsCard.tsx` `deleteConfig` (connection, image and embedding profiles, API keys, prompt and roleplay templates) and `tags-tab.tsx` | 7 lists | "Delete", red | Cancel |
+| Hand-rolled inline rows: `ProgressionsSection.tsx`, `SubpromptsSection.tsx`, `app/aurora/[id]/cards/ScenariosCard.tsx`; a click-twice arm in `embedded-gallery/GalleryImage.tsx` | 4 | "Delete", red, before Cancel | nothing moves |
+
+The body text ranges from "Are you sure you want to delete this chat?" to "Strike this errand from the queue?" under the same "Confirm". Three flows hide what they take: the character delete dialog starts with **Delete exclusive chats** and **Delete exclusive images** ticked (`useState(true)`, `character-delete-dialog.tsx`); deleting a message deletes every swipe in its group (`app/api/v1/messages/[id]/route.ts`) while the first confirm says only "Are you sure you want to delete this message?" (`useMessageActions.ts`); and the chat card's delete trigger is a filled red 40×40 button (`ChatCard.tsx`, `qt-bg-destructive`), the loudest control on the card, while the button that deletes is a primary "Confirm".
+
+**Feedback disappears.** `lib/toast.tsx` removes every toast after 3,000 ms unless the caller passes a number, has no close button, no hover pause and no action. 379 `showErrorToast` calls exist; one error passes a duration (`SEND_FAILURE_TOAST_MS = 8000`); six other callers pass one for success, info or warning (4 s to 30 s). A failed model call is reported only by a toast (`read-turn-stream.ts` `error` frame, `useSSEStreaming.ts` `onError` and the empty-response path); nothing stays in the transcript beside the Resend button.
+
+**One destination, three names.** The rail label (`lib/navigation/registry.ts`), the tab title (`DEFAULT_TAB_META`, `lib/workspace/tab-meta.ts`) and the page `<h1>` are written separately:
+
+| Clicked | Tab title | Page heading |
+|---|---|---|
+| Settings | The Foundry (deep link: "The Foundry · Connections") | The Foundry |
+| Scenarios | Scenarios | General Scenarios |
+| Wardrobe / Inventory | The Wardrobe / The Inventory | none in a tab |
+| The Atelier | Calliope's Atelier | Calliope's Atelier |
+| Theme Gallery | Calliope's Specimens | Calliope's Specimens |
+
+**One concept, several names.** In `help/*.md` (case-insensitive counts, 2026-12-07; they include unrelated senses of the same word): the user's own character is "your character" (58 hits), "persona" (130, which also covers the Settings staff lenses), "user-controlled" (10), "player character" (10), "your own character" (9), "user character" (2), "operator" (3); the UI adds a **User-controlled** badge and filter. "The Scriptorium" names the document-store screen (`help/mount-points.md`, "The Scriptorium: Document Stores") and also conversation recording and search (`help/scriptorium.md`, "The Scriptorium: Conversations and Search"; 39 links to it under five titles; the chat card's index badge tooltips start "Scriptorium:"). "Mount point" survives in three help sentences.
+
+**Smaller gaps.** The New Chat dialog shows about twelve controls at once, and its date-and-time card is headed "Reality Injection Mode". The five activity chips (`components/layout/queue-status-badges.tsx`, "Mem", "Emb", "Sum", "Dgr", "Img") are `<span>`s with only a `title`; failures show nowhere but a chip on the Settings page. Every settings card names a help page (`help:` in `lib/settings/registry.ts`, 65 cards), and nothing reads it but a test; the help provider has no way to open a given page (`RefusedThemes.tsx`'s "Read the Themes help page" opens the Help dialog at its front page). The first-run screen titled **Setup Complete** (`app/setup/page.tsx`) comes before the profile and AI-setup steps.
+
+## 2. Goal
+
+- One confirmation helper, `showConfirmation`, with an options form (`confirmLabel`, `tone: 'danger'`). Danger confirms draw a red verb ("Delete chat") with Cancel focused; one footer component, `DestructiveActions`, draws those two buttons in every bespoke dialog; `DeleteConfirmPopover` is the one inline form. A grep-test keeps a delete off the plain form and keeps red buttons inside those three.
+- `<BaseModal dirty={…}>`: a backdrop click never discards typed work; Escape and the close button ask first. A lint rule makes every input-bearing modal declare `dirty`.
+- Toasts with a close button, per-type durations (errors stay until dismissed), hover pause and an action slot. No toast offers "Undo". A failed turn leaves an inline error on the user's message beside Resend.
+- One label table, `DEFAULT_TAB_META` in `lib/workspace/tab-meta.ts`: rail label, tab title and page heading for every destination, "plain first, house name after".
+- One term per concept in help and UI; the New Chat dialog folded to four fields; five clickable activity chips with a failure state; help links on settings cards and page headers; the first-run key screen retitled "Save your recovery key".
+
+## 3. Non-goals
+
+- **No soft delete, undo or trash** (owner decision 16). Deletes stay permanent; only the confirmations change.
+- Tab titles from entities, the browser title, the address bar, search ranking and keys (#517), the narrow layout, keyboard shortcuts (#518, #519): [the workspace-navigation spec](refactor-4-17-workspace-navigation.md). It takes its static labels from §5.5's table.
+- The Library browser, the names of its saved views (Files, My Photos, the Scriptorium as a view) and of the three general stores, and the Files help fix (#520): [the file-identity spec](refactor-4-17-file-identity-and-library.md).
+- The generated API reference: [the API-contract spec](refactor-4-17-api-contract.md). Grep-test file walking: [the gates spec](refactor-4-17-gates-and-tooling.md).
+- Not part of this set: bulk select (chats, characters, memories), branching from a message, continuing a cut-off reply, deleting a single swipe, message edit history, a shortcut sheet, project-page autosave, Cmd/Ctrl+F routed to in-chat search, a print stylesheet.
+- The memory-cascade second ask when a deleted message has memories stays as it is.
+
+## 4. Known state
+
+**Verified** (by reading, 2026-12-07):
+- `BaseModal` defaults both close flags to true; `useDialogFocus` focuses the dialog element unless something inside (an `autoFocus` control) already holds focus, so `autoFocus` on Cancel works without changing the shell.
+- `AlertDialog` already passes `role="alertdialog"` for every alert and confirmation; only the labels, colour and focus are missing.
+- `DeleteConfirmPopover` already focuses Cancel and handles Escape. The "SettingsCard" that uses it is `components/ui/SettingsCard.tsx` (a profile or key row), not the registry card on the Settings page, which is `CollapsibleCard` rendered by `app/settings/SettingsView.tsx`. The toggle button of `CollapsibleCard` contains the badge and title, so a help button must be its sibling.
+- The 31 direct `showConfirmation` calls and 9 `requestConfirmation` calls listed in §5.2; 27 test files reference `showConfirmation`.
+- Swipe totals are on the client: `swipeStates[groupId].total` (`useChatData.ts`).
+- The jobs endpoint (`GET /api/v1/system/jobs`) returns `activeByKind` and `startedByKind`, not failures. `JOB_TYPE_ACTIVITY` (`lib/background-jobs/activity-kinds.ts`) maps each job type to a chip kind; the Tasks Queue card (`components/tools/tasks-queue/`) has no kind filter. The settings deep link already threads one extra field, `provider`, from `SettingsTabPayload` to a card body.
+- `usePersistentState` with `booleanCodec` (`hooks/usePersistentState.ts`) is the house way to remember a UI toggle.
+- `MessageRow` is memoised with a hand-written comparator; a new prop must be added there.
+- The first-run routes are `/setup` (key), `/setup/profile`, then `/setup/providers` (the wizard) or `/setup/quick`.
+
+**Traced, not reproduced:** the eight #516 dialogs and `CreateProjectDialog` (each gets a failing test in Phase 1 before its fix). `components/disguises/DisguiseDialog.tsx` was read: it holds a search box and picks, no typed prose; it opts out (§5.3).
+
+## 5. Design
+
+### 5.1 The confirmation helper
+
+In `lib/alert.tsx`:
+
+```ts
+export type ConfirmTone = 'default' | 'danger'
+export interface ConfirmOptions {
+  body: string          // what happens, in the house voice
+  confirmLabel: string  // plain verb (+ noun): "Delete chat". Never "Confirm" or "OK".
+  cancelLabel?: string  // default "Cancel"
+  tone?: ConfirmTone    // default 'default'
+}
+export function showConfirmation(message: string): Promise<boolean>   // unchanged; non-destructive asks
+export function showConfirmation(options: ConfirmOptions): Promise<boolean>
+export type ConfirmFn = (options: ConfirmOptions) => Promise<boolean>
+```
+
+Resolves true only when the confirm button is pressed; Escape, the backdrop and Cancel resolve false. `AlertDialog` gains `confirmLabel` / `cancelLabel` / `tone`; with `tone: 'danger'` it renders `DestructiveActions`.
+
+`components/ui/DestructiveActions.tsx` (new): `{ confirmLabel, onConfirm, onCancel, cancelLabel = 'Cancel', busy?, busyLabel?, confirmDisabled? }`. Cancel is `qt-button-secondary` with `autoFocus`; the verb is `qt-button-destructive` with `aria-busy`. Existing classes only.
+
+`DeleteConfirmPopover` gets a required `confirmLabel` (replacing its fixed "Delete") and `role="alertdialog"`; `SettingsCardDeleteConfig` gains a required `confirmLabel`.
+
+The item families' `requestConfirmation: (message: string) => Promise<boolean>` props become `ConfirmFn`, so every pass-through carries a label by type.
+
+### 5.2 Who joins, and the verbs
+
+Every destructive flow, after Phase 2–3 (`danger` unless noted):
+
+| Flow (site) | Confirm button |
+|---|---|
+| Chat (`confirmAndDeleteChat`, `lib/chat-utils.ts`) | Delete chat |
+| Rebuild a chat's memories (`confirmAndReextractChatMemories`) | Rebuild memories |
+| Message (`useMessageActions.ts`) | Delete message; Delete all N swipes when its group holds N > 1 |
+| Message with memories (`MemoryCascadeDialog`) | Delete message |
+| A chat's extracted memories (`useMemoryActions.ts`) | Delete memories |
+| Memory (`memory-list.tsx`) | Delete memory |
+| Document in Document Mode (`DocumentPane.tsx`) | Delete document |
+| Running summary (`useSummaryActions.ts`) | Rebuild summary |
+| Participant (`useChatControls.ts`) | Remove from chat |
+| Character group (`confirm-delete-group.ts`) | Delete group |
+| Stray files (`StrayFilesNotice.tsx`) | Discard files |
+| Album photo (`PhotosView.tsx`) | Remove from album |
+| Local model (`ModelManagerModal.tsx`) | Remove model |
+| Item picture (`WardrobeItemImageSection.tsx`, `ItemPicturesSection.tsx`) | Delete picture |
+| Capabilities report | Delete report |
+| Task (`useTasksQueue.ts`) | Delete task |
+| Search and replace run (`useGlobalSearchReplace.ts`) | Replace all |
+| Custom tool (`WorkbenchLibrary.tsx`) / its parameter (`BuilderForm.tsx`) | Delete tool / Delete parameter |
+| Leave the Workbench editor with changes (`WorkbenchEditor.tsx`) | Discard changes |
+| Photo or image (`ImageModal.tsx`, `PhotoGalleryModal.tsx`, `image-gallery.tsx`, `GalleryImage.tsx` arm) | Delete photo / Delete image |
+| Missing-image reference (`DeletedImagePlaceholder.tsx`) | Remove reference |
+| Store files (`DocumentStoreBrowser.tsx`) | Delete file; Delete N files |
+| Scenario (`ScenariosManager.tsx`, `ScenariosCard.tsx`) | Delete scenario |
+| Held letters (`disguise-held-mail.tsx`) | Discard letter; Discard all letters |
+| File (`useFileActions.ts`) / file in use (`FileDeleteConfirmation.tsx`) | Delete file |
+| Wardrobe item / Inventory object / Atlas entry / Disguise | Delete item / Delete object / Delete entry / Delete disguise |
+| Item folder (`useFolderBrowserState.ts`) | Remove folder |
+| Staged outfit changes (`outfit-history-tab.tsx`, `useStagedLiveOutfits.ts`) | Discard changes |
+| Fitting-room replace (`useFittingRoom.ts`) | Replace outfit |
+| Inventory reset (`inventory-control-dialog.tsx`) | Start over |
+| Character (`character-delete-dialog.tsx`) | §5.4 |
+| Project / document store | Delete project / Delete document store |
+| Profile, API key, template, tag rows (popover) | Delete profile / Delete key / Delete template / Delete tag |
+| Progression / subprompt rows (popover) | Delete progression / Delete subprompt |
+| Brahma or Calliope conversation | Delete conversation (Cancel replaces "Keep it") |
+| Delete All Data (`delete-data-card.tsx`) | Delete everything (typed-word step unchanged) |
+
+Non-destructive asks move to the options form with `tone` left default: "Save anyway" (`WorkbenchEditor.tsx`, invalid save), "Detach" (Inventory archetype).
+
+`DeleteProjectDialog` and `DeleteDocumentStoreDialog` hold only a message and two buttons; they become `showConfirmation` calls and the two files are deleted. The character, memory-cascade, file-in-use, delete-data, Brahma and Calliope dialogs carry content the helper does not (checkboxes, lists, typed words, a special overlay layer), so they keep their own `BaseModal` and use `DestructiveActions`. The three hand-rolled rows move onto `DeleteConfirmPopover`; the gallery's click-twice arm becomes a `showConfirmation` call.
+
+New body text, where a flow has none worth keeping, must say what is removed and that it cannot be undone; the implementer writes it in the house voice. Existing house-voice bodies stay.
+
+**Gate:** `__tests__/unit/lib/destructive-confirmation-chokepoint.test.ts` fails when (1) `showConfirmation(` is called with anything but a string or object literal, outside `ItemControlDialogShell.tsx` and `WardrobeCard.tsx` (which forward a `ConfirmFn` value); (2) a string-literal call contains a destructive word (`delete`, `remove`, `discard`, `strike`, `clear`, `burn`, `dissolve`, `for good`, `cannot be undone`, `permanently`); (3) an options literal whose `confirmLabel` starts with Delete, Remove, Discard, Replace, Rebuild or Start over lacks `tone: 'danger'`; (4) `qt-button-destructive` appears outside `DestructiveActions.tsx`, `DeleteConfirmPopover.tsx` and a baseline allowlist kept in the test (each entry with a reason; the list may only shrink, and a stale entry fails); (5) a toast `action` is labelled "Undo". Use the shared grep-test walker from the gates spec if it has landed; otherwise `git ls-files` as the other chokepoint tests do.
+
+### 5.3 `BaseModal` `dirty`
+
+`dirty?: boolean` on `BaseModalProps`. While `dirty` is true:
+
+| Close path | Behaviour |
+|---|---|
+| Backdrop click | Ignored. Nothing happens. |
+| Escape (when `closeOnEscape`) | `showConfirmation({ body, confirmLabel: 'Discard changes', cancelLabel: 'Keep editing', tone: 'danger' })`; Discard calls `onClose`, Keep editing leaves the dialog open with focus inside it. |
+| Header close button | Same as Escape. |
+| The dialog's own Cancel / footer buttons | Not the shell's; unchanged (Cancel means discard). |
+| `busy` | Wins: nothing closes. |
+
+While the discard confirm is open it is the topmost `alertdialog`, so the stack rule already routes Escape and clicks to it. `dirty` false or absent: today's behaviour. A dialog with `dirty` never needs `closeOnClickOutside={false}`; Phase 1 removes that prop from the dialogs it converts. Each dialog computes `dirty` from its draft against its opening value (`jsonEqual` from `lib/hooks/use-draft.ts`, or `useDraft`'s own `dirty`); `CreateProjectDialog` tracks an `onInput` flag. `dirty={false}` is the explicit opt-out for a modal whose inputs hold nothing worth guarding (a picker, a search, a confirmation); `DisguiseDialog` takes it.
+
+**Lint:** `scripts/check-modal-shell.mjs` gains a second rule. A file under `app/` or `components/` that renders `<BaseModal` (or a named variant) and contains `<input`, `<textarea`, `<select` or a `…Editor` element must pass a `dirty` prop to it. Files failing on 2026-12-07 go into `MODAL_DRAFT_BASELINE` in the script; an entry that now passes fails as stale, so the list only shrinks. The rule is a pure `findDraftViolations(files, read)` beside `findViolations`; no Jest test loads these `.mjs` scripts today, so `npm run lint` is its check.
+
+### 5.4 The three flows that hide what they take
+
+- **Character delete:** both cascade boxes start **unticked**. The button names what will go: "Delete character", "Delete character and 3 chats", "Delete character and 12 images", "Delete character, 3 chats and 12 images" (counts from the cascade preview). The always-deleted memories stay in the body text. Footer is `DestructiveActions`.
+- **Message delete:** the first confirm reads the group's total from `swipeStates` (passed into `useMessageActions`) and uses "Delete all N swipes" with a body that says every swipe in the group goes.
+- **Chat card:** the trigger becomes a quiet icon button (`qt-button-icon qt-button-ghost` with the destructive hover form already defined in `app/styles/qt-components/_utilities.css`, as `ProgressionsSection` uses), keeping the 40×40 hit area, `aria-label="Delete chat"` and the `chat-card__action` class.
+
+### 5.5 Labels: one table
+
+`DEFAULT_TAB_META` (`lib/workspace/tab-meta.ts`) becomes the label table, pure data and client-safe as today:
+
+```ts
+export interface TabMeta {
+  label: string       // rail text and the first part of every title
+  houseName?: string  // shown after: "Settings · The Foundry"
+  title: string       // derived: label, or label + TITLE_SEPARATOR + houseName
+  icon: string        // canonical icon name, as today
+  help?: string       // help slug for the page header's help link (§5.7)
+}
+export const TITLE_SEPARATOR = ' · '
+export const DEFAULT_TAB_META: Record<TabKind, TabMeta>   // built by a small `meta(label, icon, extra?)` helper
+```
+
+The table stays where it is, `DEFAULT_TAB_META` in `lib/workspace/tab-meta.ts`, which [the workspace-navigation spec](refactor-4-17-workspace-navigation.md) makes the one source of a tab's static label; this spec adds `label`, `houseName` and `help` to each entry and derives `title`. `settingsTabTitle` uses `DEFAULT_TAB_META.settings.label`. Destination items in `lib/navigation/registry.ts` read `label` from `DEFAULT_TAB_META[tabKind]` (the registry already imports `TabKind` from `lib/workspace/`). `components/layout/PageTitle.tsx` (new) takes a `kind` and renders `<h1>` with the label and, when present, `<span className="qt-page-title-house">· {houseName}</span>`; it takes a `className` so each page keeps its current heading class. The workspace-navigation spec owns the entity kinds (`salon`, `character`, `document`, `terminal`) and `browserTitle`; their rows here are fallbacks only. A house suffix is added only where the destination is the house feature itself.
+
+| Kind | Rail before → after | Tab before → after | Heading before → after | `help` |
+|---|---|---|---|---|
+| home | Home | Home | greeting (unchanged) | homepage |
+| aurora | Characters | Characters → Characters · Aurora | Characters → Characters · Aurora | characters |
+| salon-list | Chats | Chats → Chats · The Salon | Chats → Chats · The Salon | chats |
+| scenarios | Scenarios | Scenarios | General Scenarios → Scenarios | general-scenarios |
+| brahma | Brahma Console → Console | Brahma Console → Console · Brahma | none | brahma-console |
+| wardrobe | Wardrobe | The Wardrobe → Wardrobe | none | wardrobe |
+| inventory | Inventory | The Inventory → Inventory | none | inventory |
+| atlas | The Atlas → Atlas | The Atlas → Atlas | none | atlas |
+| custom-tools | Pascal's Workbench → Custom Tools | → Custom Tools · Pascal's Workbench | Pascal's Workbench → Custom Tools · Pascal's Workbench | pascals-workbench |
+| prospero | Projects | Projects → Projects · Prospero | Projects → Projects · Prospero | projects |
+| files, photos, scriptorium | set by the file-identity spec; this rule applies | | | files / photo-gallery / mount-points |
+| search-replace | Search & Replace | Search & Replace | Search & Replace | search-and-replace |
+| generate-image | Generate Image | Generate Image | Generate Image | none |
+| theme-editor | The Atelier → Theme Editor | Calliope's Atelier → Theme Editor · Calliope's Atelier | same as tab | theme-editor |
+| theme-specimens | Theme Gallery | Calliope's Specimens → Theme Gallery · Calliope's Specimens | same as tab | theme-editor |
+| settings | Settings | The Foundry → Settings · The Foundry; deep link "The Foundry · Connections" → "Settings · Connections" | The Foundry → Settings · The Foundry | settings |
+| profile / about | Profile / About | unchanged | unchanged | profile / none |
+
+Unchanged rows not listed (`character-new`, `settings-wizard`, `document-standalone`) keep their titles. `qt-page-title-house` is defined in `app/styles/qt-components/_typography.css` (muted, normal weight); run `npm run generate:theme-styled-by`.
+
+### 5.6 Toasts
+
+`lib/toast.tsx`:
+
+```ts
+export interface ToastAction { label: string; onClick: () => void }
+export interface ToastOptions { type?: ToastType; duration?: number | 'sticky'; action?: ToastAction }
+export function showToast(message: string, options?: ToastOptions): string
+export function dismissToast(id: string): void
+// show{Success,Error,Warning,Info}Toast(message, durationOrOptions?: number | Omit<ToastOptions, 'type'>)
+```
+
+| Type | Default | Close button | Action |
+|---|---|---|---|
+| success | 4 s | yes | optional |
+| info | 5 s | yes | optional |
+| warning | 8 s | yes | optional |
+| error | stays until dismissed | yes | optional |
+
+An explicit `duration` wins (the six existing timed callers keep theirs); `SEND_FAILURE_TOAST_MS` is deleted so the send failure follows the error rule. The timer pauses while the pointer is over the region or focus is inside it, and resumes with the time left. A toast with the same type and text as a visible one restarts that one's timer instead of stacking. At most five show; a sixth removes the oldest timed toast, else the oldest. The close button is `aria-label="Dismiss"`; an action runs `onClick`, then dismisses. Roles are unchanged (polite region; errors `role="alert"`). New classes `qt-toast-close` and `qt-toast-action` in `app/styles/qt-components/_interactive.css`.
+
+First action users: **Retry** on the four "Please try again" toasts in `useTurnManagement.ts` and the document-close failure in `useDocumentMode.ts`; **Open settings** on the theme fallback warning (`ThemeProvider.tsx`, Appearance card); **Open Tasks Queue** on the "queued" toasts in `useChatControls.ts` (story background), `useSalonAvatars.ts`, `SalonListView.tsx` and `character-conversations-tab.tsx`, filtered by kind (§5.9). Actions navigate through `useWorkspaceNavigate`, never a route change.
+
+**Inline turn error.** The send path's `onError` and the empty-response path in `useSSEStreaming.ts` record `{ userMessageId, message }` for the user message that Resend is offered on after `fetchChat()`. `VirtualizedMessageList` passes it to that `MessageRow` as `turnError` (added to the memo comparator), which draws one line under the message, beside Resend, in `qt-message-turn-error` (new, `app/styles/qt-components/_chat.css`), with no live-region role (the toast already announces). It clears on Resend, on the next send and when the chat changes; it is client state and does not survive a reload. A send that never reached the database restores the composer as today and gets the toast only. The `error` frame of a concurrent turn (`read-turn-stream.ts`) keeps the toast only.
+
+### 5.7 Help links
+
+`HelpChatProvider` gains `openHelpTopic(slug: string)`: opens the dialog on the Guide tab and shows that page (a requested slug plus nonce that `HelpChatDialog` and `HelpGuideTab` consume). `CollapsibleCard` gains `helpSlug?`, rendered as an icon button (`help` icon, `qt-button-icon qt-button-ghost`, `aria-label="Help: <card title>"`) beside, not inside, its toggle; `SettingsView` passes `card.help`. `PageTitle` renders the same button when its table row has `help`. `RefusedThemes.tsx` calls `openHelpTopic('themes')`.
+
+### 5.8 One name per concept
+
+| Concept | Term in help and UI | Retired (help prose, UI labels) | Where |
+|---|---|---|---|
+| A character the user writes lines for | "a character you play"; badge and Aurora filter **Played by you**; the **Play As** control unchanged. First mention on a help page: "a character you play (some apps call this a persona)". | user-controlled, user character, player character, your own character, operator (in this sense), persona (in this sense) | `help/*.md` (find with `ggrep -rniE 'user-controlled\|user character\|player character\|your own character\|persona'`), `CharacterHeader.tsx`, `AbilitiesSection.tsx`, `ChatDefaultsSection.tsx`, `ReverseUserDialog.tsx`, `TemplateTools.tsx`, `BulkCharacterReplaceModal.tsx`, `InsertAnnouncementDialog.tsx`, the Aurora filter label. URL values (`?filter=user-controlled`) and `controlledBy` stay. "Persona" stays for the Settings staff lenses. |
+| A searchable collection of files | "document store" | mount point; "shelf" or "shelves" used as the name of a store | `help/mount-points.md` and two other pages; the Scriptorium page subtitle (`ScriptoriumView.tsx`), which must say it manages document stores, both folder-backed and kept inside Quilltap |
+| A character's own store | "the character's vault", defined on first use as the document store Quilltap keeps for that character; never for other stores | vault for project or general stores | help pages |
+| The Scriptorium | the screen that lists document stores (`/scriptorium`) and nothing else | the Scriptorium as the name of conversation recording and search | `help/scriptorium.md` retitled "Conversation Records and Search" (file name kept, opening rewritten, the 39 links retitled); `ChatCard.tsx` badge tooltips start "Search index:"; `ComposerDocReferencesSettings.tsx` and `WorkbenchLibrary.tsx` keep "Scriptorium" (they mean the store screen) |
+| The first-run key | "recovery key"; the environment variable name stays as written | "encryption pepper" as the key's name | `app/setup/page.tsx`, `help/startup-wizard.md`, `help/database-protection.md` |
+| Library views, the three general stores | set by the file-identity spec | | |
+
+### 5.9 New Chat fold, activity chips, first run
+
+**New Chat** (`components/new-chat/NewChatForm.tsx`): shown always are the character picker, **Connection Profile**, **Play As** and the project picker. A **More options** disclosure button (`aria-expanded`, chevron icon, existing classes) holds, in this order: **Make this an autonomous room**, System Prompt, Subprompts, Roleplay Template, Image Generation Profile, The Concierge, Starting Scenario, the outfit and disguise selectors, **Auto-generate character avatars**, and the date-and-time card, whose heading becomes **Date and time**. Open state: `usePersistentState('quilltap:new-chat:more-options-open', false, booleanCodec)`; it is forced open (without writing the stored value) while the autonomous box is ticked.
+
+**Activity chips:** five `<button>`s. Visible text stays the short label; plain names **Memory**, **Indexing**, **Summaries**, **Content checks**, **Images** go in `ACTIVITY_CHIPS` as `name`, in the accessible name ("Memory: 2 running, 1 failed") and in a `Tooltip` (which opens on keyboard focus). A click opens `/settings?section=tasks-queue&kind=<kind>` through `useWorkspaceNavigate`; on touch the Tasks Queue's filter shows the plain name. Server: `getFailedCountsByKind` beside `getActiveCountsByKind` (`FAILED` status, attempts left; not `DEAD`, which is unlisted and kept 30 days), returned as `failedByKind` from `GET /api/v1/system/jobs`. A chip with failures adds `qt-queue-badge-failed` (new, beside the `qt-queue-badge-*` rules in `_content.css`) and an alert icon. Deep link: `kind` joins `SettingsTabPayload`, the settings address and `parseHrefToIntent` the way `provider` does; `tasksQueueHref(kind?)` in `lib/settings/hrefs.ts`. The Tasks Queue card gains a kind select (All, then the five names), filtering by `JOB_TYPE_ACTIVITY`.
+
+**First run** (`app/setup/page.tsx`, generated-key branch): heading **Save your recovery key**; a line **Step 1 of 3**; one plain sentence that says what the key is for, taken from what the current screen and `help/startup-wizard.md` already say, with the environment-variable sentence behind a **Details** disclosure; **Copy** and **Download as file** (a client-side `.txt` named `quilltap-recovery-key.txt` holding the key); an **I've saved it** checkbox that enables **Continue to Quilltap** (and **Continue Anyway** in the restart case). `/setup/profile` shows **Step 2 of 3**; `/setup/providers` and `/setup/quick` show **Step 3 of 3** above their own content.
+
+## 6. Phases
+
+Each phase is one PR, green and releasable. None touches `packages/`, plugins or the schema.
+
+1. **Guard typed work (#516).** `ConfirmOptions` / `ConfirmFn` and the options form of `showConfirmation`; `AlertDialog` labels and tone; `DestructiveActions`; `BaseModal` `dirty`; `dirty` on the eight traced dialogs and `CreateProjectDialog`, `dirty={false}` on `DisguiseDialog`; the draft rule and baseline in `check-modal-shell.mjs`. Help: new `help/dialogs-and-messages.md` ("Dialogs, Confirmations and Messages", `url: *`, Getting Started in `lib/help-guide/categories.ts`), `help/roleplay-templates-settings.md`. Rules: `frontend.md` (the `dirty` rule). Not behaviour-neutral.
+2. **One door for destructive confirmation.** Every row of §5.2 except the character dialog; `ConfirmFn` through the item families; delete the project and store dialog files; popover `confirmLabel`; inline rows onto the popover; the 27 affected test files; the grep-test. Help: every page naming a confirm button (`ggrep -l '\*\*Confirm\*\*\|\*\*Delete\*\*' help/*.md`, at least `chats.md`, `chat-message-actions.md`, `projects.md`, `mount-points.md`, `search-and-replace.md`, `system-tasks-queue.md`), plus the confirmation section of `dialogs-and-messages.md`. Rules: `frontend.md`. Not behaviour-neutral.
+3. **What a delete takes.** §5.4. Help: `character-management.md` (boxes start unticked, button names), `chat-message-actions.md` (swipe count), `chats.md` (the quiet trigger).
+4. **Toasts and the inline turn error.** §5.6. Help: `dialogs-and-messages.md` (messages section), `chats.md` and `chat-message-actions.md` (the error line beside Resend).
+5. **Labels.** The extended `DEFAULT_TAB_META`, rail labels read from it, `PageTitle` on every heading in §5.5, `qt-page-title-house`. Both specs edit `tab-meta.ts`; whichever lands second rebases onto the other. Help: `navigation.md` (menu rows), every page whose menu directions name a renamed row (`navigation-phrases.test.ts` lists them), `settings.md`, `brahma-console.md`, `pascals-workbench.md`, `theme-editor.md`, `atlas.md`. Rules: `frontend.md` ("a destination's label lives in `DEFAULT_TAB_META`").
+6. **Help links.** §5.7. Help: `settings.md` and `help-chat.md` (the help button).
+7. **One name per concept.** §5.8. Needs the file-identity spec's view and store names for its last row. Help: the pages the greps in §5.8 find. `docs/developer/GLOSSARY.md` row for the Scriptorium.
+8. **New Chat fold.** §5.9. Help: `chats.md` (field list), `chat-settings.md` ("Date and time" card).
+9. **Activity chips.** §5.9. `docs/developer/API.md` (`failedByKind`), unless the API-contract spec's generated reference has replaced it. Help: `system-tasks-queue.md` (chips are buttons, plain names, failure state, kind filter).
+10. **First run.** §5.9. Help: `startup-wizard.md`, `database-protection.md`.
+
+Phases 8, 9 and 10 depend only on Phase 1 (none on each other) and may land in any order after it. Every phase adds a `docs/CHANGELOG.md` entry.
+
+## 7. Tests and gates
+
+Component tests use scoped queries (`within(dialog)`) and `{ timeout: 4000 }` on multi-step waits.
+
+| Phase | Test file | Asserts |
+|---|---|---|
+| 1 | `__tests__/unit/components/ui/BaseModal-dirty.test.tsx` | dirty: backdrop mousedown leaves it open; Escape and × show "Discard changes"; Keep editing keeps it; Discard calls `onClose`; busy wins; not dirty closes as today |
+| 1 | one test per converted dialog under `__tests__/unit/components/` (system prompt, connection profile, settings prompt, subprompt, scenario card, wardrobe item, whisper, Create NPC, Create Project) | type, mousedown on the overlay, the text is still there; each written failing first |
+| 1 | `__tests__/unit/alert.test.tsx` (extend) | danger tone: red verb, Cancel focused, resolves false on Escape |
+| 1 | `npm run lint` | the draft rule passes with the baseline; removing `dirty` from a converted dialog fails it, and so does a stale baseline entry |
+| 2 | `__tests__/unit/lib/destructive-confirmation-chokepoint.test.ts` | §5.2 gate rules 1–5 |
+| 3 | `character-delete-dialog.test.tsx` (extend), `useMessageActions` test | unticked defaults and counted labels; "Delete all 3 swipes" |
+| 4 | `__tests__/unit/lib/toast-options.test.tsx` (with the two existing toast tests updated) | per-type durations with fake timers, sticky errors, hover pause, dedupe, cap of five, action runs then dismisses |
+| 4 | `MessageRow` / `VirtualizedMessageList` test | the error line beside Resend and its clearing |
+| 5 | `__tests__/unit/lib/workspace/tab-meta-labels.test.ts` | every `TabKind` has a row; `title` follows the rule; registry destination labels equal the table; `help` slugs exist in `help/` |
+| 6 | `CollapsibleCard.test.tsx` (extend), help provider test | the button calls `openHelpTopic` with the card's slug |
+| 8 | `components/new-chat/__tests__/NewChatForm.test.tsx` (extend) | four fields shown; fold remembered; forced open by autonomous |
+| 9 | `queue-status-badges` test; repository test for `getFailedCountsByKind` | button, accessible name, failure class; kind filter |
+| 10 | `__tests__/unit/app/setup/setup-page-recovery-key.test.tsx` | Continue disabled until the box is ticked; download produces a file |
+
+After every phase: `npx jest __tests__/unit/help __tests__/unit/lib/help`, `npx tsc`, `npm run lint`.
+
+By hand on the V4test instance: type in the system-prompt dialog and click the backdrop (Phase 1); delete a chat and a message with swipes, check focus lands on Cancel (Phases 2–3); kill a provider key and send, check the error line and the sticky toast (Phase 4); click each rail row and compare tab and heading with §5.5 (Phase 5); click a chip with a failed task (Phase 9).
+
+## 8. Decisions
+
+**Decided by the owner (2026-12-07):**
+- **15. Labels: plain first, house name after.** A tab and page title starts with the label that was clicked, with the house name after it ("Settings · The Foundry"), as the Help window already does. Destructive buttons carry a plain red verb ("Delete chat") with Cancel focused; the dialog's body text keeps the house voice.
+- **16. Deletes stay permanent.** No undo toast and no Trash; only the confirmation dialogs are improved.
+
+**Settled in this spec:**
+- `showConfirmation` keeps its string form and gains an options overload; `ConfirmFn` takes options only, so pass-throughs always carry a label. No `title` field: the button carries the verb (Phase 1).
+- Project and store delete dialogs join the helper; the six richer dialogs keep their shells with `DestructiveActions`; the popover stays as the inline form. One footer component is enough to make them agree (Phase 2).
+- A red button outside the three confirmation components is a gate failure, and delete triggers are quiet; red means "this click deletes" (Phase 2).
+- Character delete cascades start unticked and the button names what goes: with no undo, the extra loss should be the user's own act (Phase 3).
+- Message groups are counted as "swipes", the word the help pages and the swipe arrows already use (Phase 3).
+- `dirty`: backdrop ignored, Escape and × ask, the dialog's own Cancel does not ask, `busy` wins, `dirty={false}` is the opt-out; a stray click is the accident, a Cancel is a choice (Phase 1).
+- The draft lint starts with a baseline that may only shrink, so Phase 1 stays one reviewable change (Phase 1).
+- Toast durations: success 4 s, info 5 s, warning 8 s, errors until dismissed; explicit numbers still win; at most five; duplicates merge; `SEND_FAILURE_TOAST_MS` goes (Phase 4).
+- The inline turn error is client state and sits only where Resend is offered; it is a pointer to a recovery that already exists (Phase 4).
+- The label table is `DEFAULT_TAB_META` in `lib/workspace/tab-meta.ts`, as the workspace-navigation spec has it, keyed by `TabKind`, separator " · ", house suffix only where the destination is the house feature (Phase 5).
+- Rail labels that are house names become plain: Console, Atlas, Custom Tools, Theme Editor; "Scenarios" heading drops "General" (Phase 5).
+- Terms: "a character you play" / **Played by you**; "document store"; "vault" only for a character's store; the Scriptorium only for the store screen, `help/scriptorium.md` keeps its file name; "recovery key" (Phase 7).
+- More options holds everything but the four fields, autonomous toggle included, remembered per browser in `localStorage`, forced open while autonomous (Phase 8).
+- Chip failures count `FAILED` only, matching the Settings attention chip; plain names Memory, Indexing, Summaries, Content checks, Images (Phase 9).
+- First run counts three steps (key, profile, AI setup), matching the help page's first three; the download is a client-side text file (Phase 10).
+- Help for dialogs, confirmations and toasts goes on one new page, `help/dialogs-and-messages.md` (Phase 1).
+
+## 9. Outcome
+
+_Not started._

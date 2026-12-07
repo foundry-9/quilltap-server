@@ -1,0 +1,357 @@
+# Refactor 4.17 — Server layering and process state
+
+**Status:** Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Names six layers for the tree and holds them with a ratchet that can only shrink; breaks the 37-file repository / document-store import cycle and detaches the UI from the server code; puts process-wide state, the "am I the job child" question and the start-up sequence each behind one door. Fixes #474 and #475.
+
+Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
+
+## 1. The problem
+
+**Two bugs come from one cause.** Next compiles a source module into more than one server bundle and evaluates each copy separately in the same Node process: in the dev build of 2026-12-07, 1,173 project modules appear in both the `app-route` and the `instrumentation` chunks. A module-level `Map` is therefore one map per copy. `lib/utils/process-singleton.ts` exists for this (bug 235), but nothing requires it.
+
+- #474: `lib/mount-index/watcher.ts` keeps its running watchers in `const watchers = new Map()` and its database-store debounce in another plain `Map`. Start-up starts the watchers in the instrumentation copy; the Scriptorium's API routes stop and restart them through `lib/mount-index/store-admin.ts` in the route copy, whose map is empty, so `stopWatcherFor` returns at `if (!watcher) return`. Reproduced on a scratch instance: a store disabled through the API keeps indexing and enqueuing embedding jobs.
+- #475: `lib/logging/transports/file.ts` decides to rotate from a private byte counter that is reset only after about a dozen awaited filesystem calls, and `lib/logger.ts` does not await `transport.write`, so lines logged during a rotation each start another. Every bundle copy also builds its own `FileTransport` with its own counter. Reproduced on a scratch instance: after one rotation `combined.0.log` held eight lines and the 2 MB just rotated was in no file.
+
+**Nobody can tell which way an import may point.** `lib/` has 90 directories and 22 loose files and no stated layering. Measured on 2026-12-07 with a TypeScript-AST import graph of every tracked source file (tests excluded):
+
+| Finding | Measure |
+|---|---|
+| Files below the UI that import UI code | 14 file edges (`lib/themes` → `components/theme-editor/model.ts`, five imports of `components/ui/icons/icon-registry.ts`, `lib/documents/open-document-in-chat.ts` → `app/salon/[id]/hooks/documentModeApi.ts`, …) |
+| Files outside `app/` that import `app/` | 37 file edges; 19 of them are `components/workspace/TabView.tsx` naming every workspace view |
+| Static file cycles | 7: 37 files (repositories, character vault, project / group / wardrobe overlays, `lib/mount-index` storage), 9 (`components/providers`), 4 (the logger), 3, 2, 2, 2 |
+| In-function `import()` / `require` of a project file that would close a static cycle if hoisted | 47 sites, 38 file edges; 12 sites in `lib/database`, 11 in `lib/mount-index`, 15 in the two job dispatchers |
+
+The 37-file cycle has one hub: `lib/repositories/factory.ts` statically imports `lib/database/repositories/index.ts`, which constructs every repository; seven repositories import vault and overlay modules; 21 files in the cycle import the factory back (19 store and overlay modules for `getRepositories`, `lib/auth/single-user.ts` for `getRepositoriesSafe`, and `lib/repositories/user-scoped.ts`). The lazy imports in `lib/database/repositories/*.repository.ts` (four of them reach the factory, one reaches `./index`) and the six lazy imports of `./folder-paths` in `lib/mount-index/database-store.ts` exist to dodge it.
+
+**The logger imports itself.** `lib/logger.ts` → `lib/logging/transports/index.ts` → `console.ts` / `file.ts` → `lib/logger.ts` (for the `LogLevel` enum). It works because the enum is read only inside method bodies.
+
+**Process role is sniffed by hand.** `process.env.QUILLTAP_JOB_CHILD` is read on 64 lines in 46 files; 11 files define their own private `isJobChild()` (`lib/agent-runs/registry.ts`, `lib/background-jobs/activity-registry.ts`, `lib/embedding/reapply-profile.ts`, `lib/memory/commonplace-mirror.ts`, `lib/memory/admission/{admit,consolidation-writes,rate-ledger,staleness-writes}.ts`, `lib/memory/maintenance/{fold-near-duplicates,run}.ts`, `lib/services/dangerous-content/refusal-ledger.ts`). Two of them also test `typeof process.send`, which appears on 7 lines in 6 files.
+
+**Start-up is one function.** `instrumentation.ts` is 1,250 lines; `register()` is 1,205 of them, with 73 `await import(...)` calls. Order is carried by position only. The 31 `PHASE` labels do not sort: two are "-1", "-0.5b" runs after "0", "3.2" after "3.25", and five more blocks have no label.
+
+**Smaller leftovers.** `lib/images-v2.ts` and `lib/chat-files-v2.ts` have no v1. `lib/services` (125 files) is imported from 13 domain directories (45 imports; `lib/memory` alone 18), most often for two pure readers of a chat's Concierge state.
+
+## 2. Goal
+
+- A layer map, `architecture/layers.json`: core → data → domain → orchestration → api → ui, every top-level entry of `lib/` plus `app/`, `components/` and `hooks/` assigned. An import may only point to its own layer or a lower one, and nothing outside `app/` imports `app/`.
+- A ratchet: a Jest architecture test against `architecture/baseline.json`, which may only lose entries, and ESLint `no-restricted-imports` blocks generated from the same map.
+- No static file cycle in the repository / document-store code; no UI code reachable from below the UI; `TabView` given its views.
+- Module-level mutable state in server code goes through `processSingleton`, or is on a reviewed allowlist with a reason. One file transport per process.
+- One runtime-role module, `lib/process/runtime.ts`.
+- Start-up as an ordered phase table run by one runner, in the same order as today.
+- No logger cycle; no `-v2` file names.
+
+## 3. Non-goals
+
+- Keyed locks, single-flight and cache helpers: [the shared-utilities spec](refactor-4-17-shared-utilities.md). This spec converts the existing locks to `processSingleton` as they are; that spec may later swap them to its helper, which must itself hold state through `processSingleton`.
+- Wiring the architecture test and lint into CI and `/commit`: [the gates spec](refactor-4-17-gates-and-tooling.md) (§7 says what must run).
+- API request and response types: [the API-contract spec](refactor-4-17-api-contract.md). This spec only places its registry, `lib/api/contract/`, in the data layer by path rule (§5.1), so routes, client code and the CLI generator may all import it. Data is the lowest layer that allows its `lib/schemas` imports.
+- The body of the `plugin-updates` start-up phase and the plugin registries' state (`lib/startup/plugin-initialization.ts` `initializationPromise`, `initialized`): [the plugin-contract spec](refactor-4-17-plugin-contract.md).
+- Tab titles and the address bar: [the workspace-navigation spec](refactor-4-17-workspace-navigation.md). The view map of §5.8 is where a per-kind title resolver would sit; this spec moves rendering only.
+- No internal packages under `packages/`. No sub-order among domain directories. No `onHost` helper for the five "if child, call the host, else run here" forks in `lib/memory`; the predicates of §5.5 make it a later small change.
+- Fixing the 257 layer violations that stay in the baseline. Each later spec that touches a directory removes its own entries.
+
+## 4. Known state
+
+**Verified** (read in the code, or measured on 2026-12-07 by rebuilding the import graph from `HEAD`):
+
+- #474 and #475 reproduced on a scratch instance; root causes read in `watcher.ts` and `file.ts`.
+- The job child already forwards log records to the parent: `child-entry.ts` calls `installChildLoggerTransport()`, which swaps in `ParentChannelTransport`, and `processor-host.ts` replays each `log` message through the parent's logger. But `lib/logger.ts` builds its transports when the module is evaluated, so the child constructs a `FileTransport` first (it runs `mkdir`, the stray-file purge and two `stat`s on the parent's log directory) and writes any record logged while `child-entry.ts`'s imports evaluate.
+- Every count in §1 and in the tables below.
+- `lib/database/repositories/keyed-write-chain.ts` already keeps its chains in `processSingleton`, so the per-copy repository containers are not a locking problem.
+- The edge-safety test (`__tests__/unit/instrumentation-edge-safety.test.ts`) requires every dynamic import in `instrumentation.ts` to sit under the literal `process.env.NEXT_RUNTIME === 'nodejs'` test.
+- A synchronous `require()` of an async module in the bundler's server graph returns an unpopulated exports object, and `migrations/lib/database-utils` became async by importing `instance-lock.ts` (bug 65, `CHANGELOG_V4.8.md`). The repository container reaches `instance-lock.ts` through the SQLite backend, so it is treated as async too; that last step is inferred, not measured.
+
+**Traced, not reproduced** (each gets a failing test before its fix; strike it if the test passes on `HEAD`):
+
+- Per-copy locks that are not shared: `lib/mount-index/store-file.ts` `reservedBlobPaths`, `lib/mount-index/sync/index.ts` `inFlight`, `lib/services/chat-message/compression-cache.service.ts` `persistLocks`, `lib/themes/drafts/operations.ts` `queues`, `lib/themes/drafts/service.ts` `createChain`, `lib/services/dangerous-content/refusal-ledger.ts` `switchChecks`, `lib/embedding/reapply-profile.ts` `inFlight`.
+- Module duplication in a production (`standalone`) build was not inspected. The conversions are correct either way.
+
+## 5. Design
+
+### 5.1 The layer map
+
+`architecture/layers.json` holds the layer order, one entry per top-level name under `lib/`, the path rules and the deliberate lazy imports (§5.3). A file's layer is decided in this order: a path rule, then its `lib/` entry, then its root.
+
+| Layer | May import | Members |
+|---|---|---|
+| core | core | `utils`, `error-utils.ts`, `promise-timeout.ts`, `format-time.ts`, `env.ts`, `paths.ts`, `paths/`, `logger.ts`, `logging/`, `host-rewrite.ts`, `net/`, `encryption.ts`, `process/`, `process-lifecycle.ts`, `char-insert/`, `smart-typography/`, `punctuation-lint/`, `slash-commands/`, `doc-references/`, `constants/`, `templates/`, `autosave/`, `avatar-styles.ts`, `validation/`, `stubs/`, `fetch-helpers.ts`, `icons/` (new) |
+| data | core, data | `schemas/`, `database/`, `repositories/`, `instance-settings/`, `auth/`, `realtime/`, `query/`, and by path rule `lib/api/contract/**` (spec 9) |
+| domain | ≤ domain | `api-keys`, `atlas`, `characters`, `chat-documents`, `concierge` (new, §5.9), `disguises`, `doc-edit`, `documents`, `dynamic-backgrounds`, `embedding`, `file-storage`, `files`, `folder-browser`, `foundry`, `groups`, `help`, `help-guide`, `help-search.ts`, `help-search.types.ts`, `image-gen`, `images.ts`, `chat-files.ts` (both `-v2` until Phase 5), `inventory`, `llm`, `log-entries`, `markdown`, `memory`, `mount-index`, `navigation`, `photos`, `plugins`, `post-office`, `progressions`, `projects`, `prompts`, `research`, `roleplay-templates`, `scenarios`, `scriptorium`, `settings`, `sillytavern`, `state`, `subprompts`, `tags`, `terminal`, `themes`, `tokens`, `wardrobe`, `workspace` |
+| orchestration | ≤ orchestration | `agent-runs`, `background-jobs`, `backup`, `brahma-console`, `calliope`, `cascade-delete.ts`, `chat`, `console-engine`, `export`, `help-chat`, `import`, `pascal`, `progress`, `scenario-builder`, `search-replace`, `services`, `startup`, `storyteller`, `tools` |
+| api | ≤ api | `lib/api/` (except `contract/`), `lib/system-tools/`, `app/api/`, and by path rule any `lib/**/routes/**`, `lib/**/*-route.ts`, `lib/**/*-routes.ts`, `lib/**/*-route-factory.ts` |
+| ui | anything | `app/` outside `app/api/`, `components/`, `hooks/`, `lib/hooks/`, `lib/spellcheck/`, `lib/text-replacement/`, `lib/mentions/`, `alert.tsx`, `toast.tsx`, `chat-utils.ts`, `clipboard-utils.ts`, `download-utils.ts`, `share-utils.ts` |
+
+Outside the map, unchecked in both directions: `instrumentation.ts`, `server.ts`, `proxy.ts`, `migrations/`, `scripts/`, `packages/`, `plugins/`, `first-startup/`, `types/`, tests.
+
+Rules: (1) an import of any kind (static, `export … from`, type-only, lazy `import()` or `require`) may not point to a higher layer; (2) nothing outside `app/` imports from `app/`. Domain directories may import each other; their cycles are handled by the cycle list, not by an order. A new top-level entry under `lib/` fails the test until it is assigned. The contested rulings are in §8.
+
+### 5.2 The ratchet
+
+`architecture/baseline.json`, one entry per line, sorted, keyed by file edge (never by line number, which drifts):
+
+```json
+{
+  "$comment": "Import debts measured against architecture/layers.json. Entries may only be removed.",
+  "layer":            [{ "from": "lib/memory/...", "to": "lib/services/...", "fromLayer": "domain", "toLayer": "orchestration" }],
+  "appLeaf":          [{ "from": "components/workspace/TabView.tsx", "to": "app/salon/[id]/SalonView.tsx" }],
+  "staticCycles":     [["lib/logger.ts", "lib/logging/transports/console.ts", "..."]],
+  "lazyCycleDodges":  [{ "from": "lib/mount-index/database-store.ts", "to": "lib/mount-index/folder-paths.ts" }]
+}
+```
+
+Counts on `HEAD`: `layer` 257 file edges from 167 files (187 static, 37 lazy, 33 type-only; by pair: domain → orchestration 140, data → domain 68, data → orchestration 17, domain → api 9, orchestration → api 7, domain → ui 7, orchestration → ui 6, data → api 2, api → ui 1); `appLeaf` 37; `staticCycles` 7; `lazyCycleDodges` 38 file edges (47 sites), less the dispatcher entries of §5.3. Re-measure when Phase 2 lands; these are the starting values, not targets.
+
+**`__tests__/unit/architecture/layering.test.ts`** lists `lib/`, `app/`, `components/` and `hooks/` through the gates spec's shared walker (`__tests__/helpers/source-tree.ts`), parses imports with the TypeScript compiler API in `__tests__/helpers/import-graph.ts` (about 2.5 s for the whole tree), and fails on: a violating edge or `app/` import not in the baseline (naming file, target and both layers); a baseline entry that no longer occurs ("delete this line"); a static strongly-connected component that is not a subset of a baseline cycle; a lazy import that closes a static cycle and is neither in `lazyCycleDodges` nor in `lazyByDesign`; an unassigned `lib/` entry.
+
+**Removing entries.** A phase fixes imports; the test then fails listing the stale entries verbatim; the phase deletes them and commits the shorter baseline with the change. The review sees only deletions. The baseline is a JSON file rather than a literal in the test (the gates spec's usual shape) because ESLint reads it too.
+
+**ESLint.** `eslint.config.mjs` reads `layers.json` and `baseline.json` (`readFileSync` + `JSON.parse`) and generates one block per layer below ui: `files` = the layer's globs, `ignores` = baseline `from` files of that layer, `no-restricted-imports` `patterns` = `@/lib/<entry>` and `@/lib/<entry>/**` of every higher entry plus `@/components/**`, `@/app/**`, `@/hooks/**`; plus one block forbidding `@/app/**` in `components/`, `hooks/` and `lib/`. ESLint sees only static `import` and `export … from` at directory granularity: it is the editor's fast signal; the Jest test is the gate. The generated blocks go **before** the existing `lib/char-insert` and `lib/smart-typography` blocks, so those stricter rules keep winning for their files.
+
+### 5.3 The cycles
+
+**UI ↔ server (Phases 6–8).** Every edge in the two lists of §1, cut by moving code to the layer that uses it:
+
+| Move | Edges removed |
+|---|---|
+| `components/ui/icons/icon-registry.ts` (no imports) → `lib/icons/registry.ts`; update its importers and `scripts/generate-icon-css.ts` | 5 |
+| `components/theme-editor/model.ts` → `lib/themes/editor-model.ts`, with the `ThemePreview` type it imports; `THEME_FEATURE_ATTRIBUTES` → `lib/themes/feature-attributes.ts` | 3 |
+| `ALL_SEARCH_TYPES` and its types (`components/search/types.ts`) → `lib/schemas/search.types.ts` | 1 |
+| The chat PATCH zod schemas (`app/api/v1/chats/[id]/schemas.ts`) → `lib/api/contract/schemas/` if spec 9 has created it, else `lib/schemas/` | 1 (+1 app-leaf) |
+| Types imported by `lib/chat/turn-manager/turn-order.ts`, `lib/services/home-data.service.ts`, `lib/search-replace/search-replace-service.ts` → beside their lib importer | 3 |
+| `lib/chat/use-patch-chat.ts` → `lib/hooks/`; `lib/documents/open-document-in-chat.ts` → `lib/hooks/` | 2 |
+| `lib/query/QueryProvider.tsx` → `components/providers/` | 0 (keeps `lib/query` free of React) |
+| Shared files under `app/salon/[id]/{hooks,components}`, `app/aurora/[id]/{hooks,types.ts}`, `app/salon/[id]/types.ts`, `app/prospero/components` (`CreateProjectDialog`) that `components/` imports → `components/chat/…`, `components/characters/…`, `components/projects/…`; the `RunToolModal` type from `app/api/v1/tools/route.ts` → the same data-layer home | 17 app-leaf |
+| `TabView` view map injected (§5.8) | 19 app-leaf |
+
+Afterwards no file below ui imports ui and `appLeaf` is empty; the ESLint `@/app/**` block loses its `ignores`.
+
+**Repository / document-store knot (Phase 12).** Split the factory into a locator and a composition root:
+
+- `lib/repositories/locator.ts` (new, data): `getRepositories()` and `getRepositoriesSafe()` as they are today (dry-scope wrap, cached container, the child-proxy `require`, the migration wait), building the container with a builder registered by `provideRepositoryBuilder(fn)`. With no builder it throws `RepositoriesNotComposedError` naming the fix. It imports `@/lib/database/repositories` for types only.
+- `lib/repositories/factory.ts` keeps its 552 importers unchanged: it statically imports `@/lib/database/repositories`, registers the builder when evaluated, and re-exports the locator's functions and `user-scoped`'s.
+- The 19 store and overlay modules in the cycle that call `getRepositories()` (`lib/characters/vault/{hydrate,items,scaffold,write}.ts`, `lib/database/document-store-overlay.ts`, `lib/{groups/group-store,projects/project-store}/overlay.ts`, `lib/mount-index/{character-vault,database-store,ensure-official-store,ensure-owner-store,folder-paths,item-folder-ops,mount-chunk-cache,store-write-guard,vault-projection}.ts`, `lib/wardrobe/vault-{readers,sync,writes}.ts`), plus `lib/auth/single-user.ts` and `lib/repositories/user-scoped.ts`, import from the locator.
+- Repository code that reaches the container: `chats.repository.ts` (two sites), `doc-mount-blobs.repository.ts`, `doc-mount-folders.repository.ts:74` and `doc-mount-points.repository.ts` (`./index`) become static imports of the locator.
+- Then hoist to static imports: `database-store.ts` → `./folder-paths` (six sites), `doc-mount-folders.repository.ts` → `database-store`, `wardrobe.repository.ts` → `shared-wardrobe`, `wardrobe/vault-writes.ts` → `general-wardrobe`.
+- `jest.config.ts` and `jest.integration.config.ts` map `@/lib/repositories/locator` to `__mocks__/repositories-locator.ts`, which re-exports both functions from `@/lib/repositories/factory`, so the 357 test files that mock the factory keep driving the store modules unchanged. The locator's own test imports it by relative path.
+
+Simulated on the 2026-12-07 graph: the 37-file cycle and the factory ↔ `user-scoped` pair disappear and no new cycle forms; cycle-dodging lazy sites drop from 47 to 32. The repositories' static imports of vault and overlay modules stay as `layer` baseline entries (data → domain); this spec does not move them.
+
+Not done, and why: an injected overlay port still needs a composition root that imports both sides, which closes the same cycle; a lazy `require` of the container hits bug 65.
+
+**Lazy imports after the cut.** Of the 32: 15 sites in `lib/background-jobs/host/{host-rpc-dispatcher,job-dispatcher}.ts` are load-on-demand switches, and `sqlite/client.ts` → `child-client.ts`, the locator → child proxy and `components/settings/cards.tsx` → `providers-card.tsx` are deliberate; all go into `lazyByDesign` with a reason. `chats.repository.ts` → `console-engine/attachments`, `terminal/pty-manager` and `conversation-summary-vault-bridge` stay lazy with a one-line reason comment (they keep `node-pty` and host-side bridges out of everything that loads repositories). The rest stay in `lazyCycleDodges` for later work.
+
+**Logger (Phase 5).** `lib/logging/level.ts` holds `LogLevel` and `LOG_LEVELS`; the transports and `base.ts` import it; `lib/logger.ts` re-exports `LogLevel`, so none of its 645 import lines in `lib/` change. The 4-file cycle goes.
+
+### 5.4 Process-wide state
+
+**Rule.** In server code (every `lib/` file outside the ui layer and without `'use client'`), module-level mutable state is held through `processSingleton(key, create)`, keyed `'<area>.<name>'`. It covers top-level `let`; top-level `Map`, `Set`, `WeakMap`, `WeakSet`, `EventEmitter` or array values that the file mutates; and top-level instances of project classes. The rule applies to all server code, not only to modules shown to be compiled twice: 1,173 are, and which ones changes with every import.
+
+**Held by** `__tests__/unit/architecture/module-state.test.ts` and `architecture/module-state-allowlist.json` (`{ file, name, reason, note }`, reasons: `constant-after-init`, `memo-cache`, `job-child-only`, `already-process-wide`, `per-copy-by-design`, `owned-by:<spec file>`). A new item fails until it goes through `processSingleton` or is listed with a reason; a stale entry fails.
+
+**Inventory on `HEAD`:** 71 items in 50 files.
+
+| Disposition | Items |
+|---|---|
+| Phase 1 | `mount-index/watcher.ts` `watchers`, `databaseStoreDebouncers` (#474); the file transport (#475, §5.6) |
+| Phase 4: locks, single-flights, debounces, watchers | `file-storage/watcher.ts` `watcher`, `pendingUnlinks`; `mount-index/store-file.ts` `reservedBlobPaths`; `mount-index/sync/index.ts` `inFlight`; `compression-cache.service.ts` `compressionCache`, `persistLocks`; `refusal-ledger.ts` `switchChecks`; `embedding/reapply-profile.ts` `inFlight`; `help/help-doc-sync.ts` `reconcilePromise`; `themes/drafts/operations.ts` `queues`; `themes/drafts/service.ts` `createChain`; `scriptorium/cold-chunk-reembed.ts` `lastScanAt` |
+| `owned-by:refactor-4-17-plugin-contract.md` | `startup/plugin-initialization.ts` `initializationPromise`, `initialized` |
+| Allowlisted (55) | memo and TTL caches (`llm/pricing-fetcher.ts` ×5, `memory/time/calendar.ts` ×3, `gatekeeper.service.ts` `classificationCache`, `themes/drafts/service.ts` `fontFactsCache`, `servedCache`, `memory/recall/replay.ts`, …); constants built once (`regexp-function.ts`, `validation/qtap-schema-validator.ts`, the dynamic `require` handles, warn-once sets, …); child-only (`child-repositories-proxy.ts`, `plugin-readiness.ts`, `child-client.ts`, `host-rpc-client.ts`); state already on `globalThis` (the six plugin registries, `themeRegistry`, `memoryIndex`); per-copy by design (the repository containers and caches, `fileStorageManager`, `logger`, whose file transport is shared) |
+
+Converting a `let` wraps it: `const state = processSingleton('embedding.reapplyProfile', () => ({ inFlight: Promise.resolve() }))`.
+
+### 5.5 The runtime-role module
+
+`lib/process/runtime.ts` (core, no imports, safe in the browser and the child):
+
+```ts
+export type RuntimeRole = 'server' | 'job-child' | 'browser'
+export function isJobChild(): boolean            // QUILLTAP_JOB_CHILD === '1', read at each call
+export function hasParentChannel(): boolean      // typeof process.send === 'function'
+export function isJobChildWithParent(): boolean  // both; what agent-runs and activity-registry test today
+export function runtimeRole(): RuntimeRole
+export function jobChildEnvironment(): Record<string, string>  // { QUILLTAP_JOB_CHILD: '1' } for the fork
+```
+
+Reads stay at call time, because tests set the variable per case. All 64 lines in 46 files move to it; the 11 private copies are deleted; `processor-host.ts` forks with `{ ...process.env, ...jobChildEnvironment() }`. `typeof process.send` in `child-entry.ts`, `host-rpc-client.ts`, `parent-channel.ts` and `logger.ts` becomes `hasParentChannel()`.
+
+Left alone: `process.env.NEXT_RUNTIME === 'nodejs'` stays literal in `instrumentation.ts` (the bundler drops Edge code only behind that literal), and `typeof window` stays (12 lines; an SSR guard, not a process role).
+
+`__tests__/unit/lib/process/runtime-chokepoint.test.ts` fails on `process.env.QUILLTAP_JOB_CHILD`, `process.env['QUILLTAP_JOB_CHILD']`, a `QUILLTAP_JOB_CHILD:` key or `typeof process.send` in `lib/`, `app/` and the root entry files outside `runtime.ts`. Comments may name the variable.
+
+### 5.6 The log transport (#475)
+
+- `getFileTransport(dir, maxFileSize, maxFiles)` in `file.ts` returns `processSingleton('logging.fileTransport:' + path.resolve(dir), …)`; `initializeTransports()` uses it. One transport per directory per process, whatever the number of bundle copies.
+- Writes go through one serial queue per stem (`combined`, `error`); an error line is queued on both. The logger still does not await; order within each file is kept.
+- Before rotating, the queue `stat`s the active file. If the real size plus the line fits, it resyncs the counter and appends. A rotation request for a file that has just been rotated does nothing.
+- Rotation itself (shift, then rename to `.0`) is unchanged.
+- In the job child, `initializeTransports()` returns only the parent-channel transport (lazily required, as `installChildLoggerTransport` does), so the child never opens or purges the log directory, and records logged while its imports evaluate also go to the parent. `installChildLoggerTransport` stays.
+
+Two processes: only the server parent writes `combined.log` and `error.log`; the child sends records over IPC; the CLI only reads. The design does not make two writing processes safe and does not claim to; the test of §7 asserts the child builds no file transport. `docs/developer/BACKGROUND_JOBS_CHILD.md` already says the parent owns "the only file logger"; Phase 1 makes that true from the child's first line.
+
+### 5.7 Start-up as a phase table
+
+`lib/startup/phases/types.ts`:
+
+```ts
+export interface StartupPhase {
+  id: string                                  // kebab-case, unique
+  roles: readonly ('server' | 'job-child')[]  // required; no default
+  needs?: readonly string[]                   // ids that must come earlier; checked, never used to sort
+  onError: 'propagate' | 'fail-startup' | { level: 'warn' | 'error'; message: string }
+  progress?: { rawLabel: string; prettyLabel?: string; statePhase?: StartupPhaseName }
+  run(ctx: StartupContext): Promise<void | 'halt'>
+}
+```
+
+- `lib/startup/phases/server.ts` exports `SERVER_STARTUP_PHASES`; the array order is the run order. `lib/startup/phases/child.ts` exports the child's two steps (`connect-databases`, `load-plugins`, `roles: ['job-child']`, `onError` error-level with today's messages); `initializeChildRuntime` keeps its signature and runs them.
+- `lib/startup/run-phases.ts`: `runStartupPhases(phases, role)` runs, in order, each phase whose `roles` include `role` (a skipped phase logs at debug); sets the declared progress label and `startupState` phase first; logs `Startup phase started` / `finished` (id, duration) at debug once the logger is loaded, before that to the console; on `'halt'` stops and leaves the server up; on a throw applies `onError`. `fail-startup` is today's bottom `catch`: log "Fatal error initializing services", `setError`, phase `failed`, publish `subsystem:errored`, stop.
+- `StartupContext` carries `logger`, `startupState`, `startupProgress` (set by `boot-progress`) and the two settle promises.
+- `instrumentation.ts` shrinks to `register()` → `if (process.env.NEXT_RUNTIME === 'nodejs') { const { runServerStartup } = await import('./lib/startup/run-phases'); await runServerStartup() }`. `exitAfterFailedStartup` moves to `lib/startup/`. The unlock route keeps calling `register()`.
+- The table module imports types only, and each `run` keeps its `await import()`: `provision-db-key` must finish before the logger and `env` are loaded.
+- Neutrality: one of today's `try` blocks is one phase (never split, never merged), so a throw stops or continues the same work as before. Blocks inside the main `try` with no `catch` of their own split freely, because the runner's `fail-startup` stops the sequence as that `try` did. Fire-and-forget phases start their work and return without awaiting it, as today. `schedulers-and-watchers` stays one phase, because a throw in it skips the rest of that block today.
+
+| # | id (today's label) | Does | needs (reason in today's comments) | onError | progress / state |
+|---|---|---|---|---|---|
+| 1 | `materialize-cloud-files` (-1) | rehydrate `data/` files | — | own catch, console | — |
+| 2 | `provision-db-key` (-0.5a) | `.dbkey`, legacy pepper | 1 | propagate | — |
+| 3 | `boot-progress` | load logger and state; move the pepper state | 2 | propagate | `subsystem:booting` |
+| 4 | `locked-mode-gate` | halt when locked; else log "Server starting" | 3 | propagate | `subsystem:locked` / `locked` |
+| 5 | `enforce-single-user` (-1) | | 4 | propagate | — |
+| 6 | `refuse-retired-db-paths` (-0.9) | | 5 | fail-startup | — |
+| 7 | `ensure-data-directories` (0) | | 6 | fail-startup | — |
+| 8 | `claim-instance-lock` (0) | claim, halt on conflict, `registerStartupTeardown` | 7 | fail-startup | — |
+| 9 | `copy-legacy-data` (0) | | 8 | fail-startup | — |
+| 10 | `encrypt-databases` (-0.5b) | | 8, 9 | fail-startup | — |
+| 11 | `version-guard` (0.5) | halt when blocked | 10 | fail-startup | — |
+| 12 | `daily-db-optimize` (0.75) | | 11 | warn | — |
+| 13 | `run-migrations` (1) | migrate; exit on failure; store version | 11, 12 | fail-startup | `subsystem:migrations:start` / `migrations` |
+| 14 | `repair-text-embeddings` (1.1) | | 13 | warn | — |
+| 15 | `plugin-updates` (1.5) | spec 1 changes the body | 13 | warn | `subsystem:plugin-updates:start`, "Polishing the plugin brass" / `plugin-updates` |
+| 16 | `initialize-plugins` (2) | | 15 | fail-startup | `subsystem:plugins:start` / `plugins` |
+| 17 | `file-storage` (3) | | 13 | fail-startup | `subsystem:file-storage:start` / `file-storage` |
+| 18 | `verify-structural-tables` (3.1) | | 13 | warn | — |
+| 19 | `settle-interrupted-store-work` (3.12) | | 18 | warn | — |
+| 20 | `seed-initial-data` (3.15) | | 17, 18, 19 | warn | `subsystem:seeding` / `seeding` |
+| 21 | `reconcile-filesystem` (3.25) | | 17 | warn | — |
+| 22 | `character-vault-backfill` (3.2) | fire-and-forget chain | 19 | warn | — |
+| 23 | `mount-point-scan` (3.3) | fire-and-forget, two passes | 21 | warn | — |
+| 24 | `reap-orphaned-store-children` (3.3b) | | 13 | warn | — |
+| 25 | `project-store-backfill` (3.4a) | | 19 | warn | — |
+| 26 | `rekey-project-roleplay-templates` | | 25 | warn | — |
+| 27 | `project-scenarios` (3.4) | | 25 | warn | — |
+| 28 | `group-store-backfill` (3.4b) | | 19 | warn | — |
+| 29 | `group-scenarios` (3.4b) | | 28 | warn | — |
+| 30 | `general-scenarios-folder` | | 19 | warn | — |
+| 31 | `general-state-file` | | 19 | warn | — |
+| 32 | `schedulers-and-watchers` (3.5) | schedulers, processor, both watchers, drain | 16, 17 | warn | — |
+| 33 | `reconcile-conversation-rendering` (3.6) | fire-and-forget | 32 | warn | — |
+| 34 | `reconcile-chat-message-fts` (3.65) | | 13 | warn | — |
+| 35 | `reconcile-help-docs` (3.66) | | 13 | warn | — |
+| 36 | `reconcile-embedding-dimensions` (3.7) | fire-and-forget | 35 | warn | — |
+| 37 | `builtin-refit-check` (3.8) | fire-and-forget | 36 | warn | — |
+| 38 | `mark-ready` (4) | | 36 | fail-startup | `subsystem:ready` / `complete` |
+| 39 | `track-background-settling` (4.5) | UI gate, 5-minute cap | 22, 23 | fail-startup | — |
+
+`warn` means `{ level: 'warn', message: <today's message> }`, logged with `context: 'instrumentation.register'` as today. Every `PHASE` comment number is dropped; `docs/developer/` and code comments that cite "Phase 3.3" and the like (for example `lib/mount-index/watcher.ts`) name the id instead.
+
+### 5.8 `TabView` takes its views
+
+`components/workspace/view-map.ts` declares `type WorkspaceViewMap = { [K in TabKind]: (tab: WorkspaceTab) => ReactNode }` and a `WorkspaceViewsProvider` context. `app/workspace/views.tsx` builds `WORKSPACE_VIEWS` (today's `renderView` switch, `CharacterTab` with it); `app/workspace/page.tsx` wraps `WorkspaceHost` in the provider. `TabView` renders `views[tab.kind](tab)`. The mapped type makes a missing kind a compile error, where today's `default` returns `null`. `components/` then names `app/` nowhere.
+
+### 5.9 `lib/services` is orchestration
+
+Stated in `docs/developer/rules/platform.md`: `lib/services` composes domains; a domain directory never imports it. The first cut: `lib/services/dangerous-content/resolver.service.ts` and `chat-override.ts` import only schemas and are what most domain code wants from it; they move to `lib/concierge/` (domain). That removes 11 `layer` entries (measured on `HEAD`'s graph). Later work moves `turn-transcript.ts`, `llm-logging.service.ts` and the host-notification kinds the same way.
+
+### 5.10 Renames
+
+`lib/images-v2.ts` → `lib/images.ts`; `lib/chat-files-v2.ts` → `lib/chat-files.ts`; their tests drop `-v2` from their names; the six `jest.mock` paths and the `DDL.md` mention follow. Migration scripts (`align-about-character-id-v2.ts`) keep their names: migration ids are ledgered.
+
+### 5.11 Documentation
+
+- `docs/developer/rules/platform.md` gains "Layers", "Process-wide state", "Runtime role" and "Start-up phases".
+- The CLAUDE.md table row for `platform.md` names them.
+- `BACKGROUND_JOBS_CHILD.md` gets the runtime module and the child's transport.
+- `rules/themes.md`, `THEME_DEVELOPMENT.md` and `ICON_INVENTORY.md` get the icon registry's path.
+- No schema, migration, export, backup or help-page change: nothing user-visible moves except the two bug fixes, which restore documented behaviour (`help/mount-points.md`: "the store is switched off").
+
+## 6. Phases
+
+Every phase is one PR and leaves the tree releasable. The neutral phases are proven by `npx tsc`, `npm run lint`, the full unit and integration suites, and the architecture test, where the only baseline change is deleted lines. No phase touches `packages/`, `plugins/` or `migrations/`; no hard stop applies. If [the instance-core spec](refactor-4-17-instance-core.md)'s generated CLI core includes a moved module, its `--check` (in lint) says to regenerate.
+
+1. **#474 and #475.**
+   - What: §5.4's two watcher maps through `processSingleton`, and §5.6. Files: `lib/mount-index/watcher.ts`, `lib/logging/transports/file.ts`, `lib/logger.ts`. The logger's child check reads the variable directly here; Phase 3 moves it.
+   - Verify: tests in §7, then on V4test (disable a folder-backed store, change a file, expect "Mount watcher stopped" and no follow-up; run with a small `LOG_FILE_MAX_SIZE` and debug logging and check every backup is close to the limit).
+   - Not neutral. CHANGELOG, citing both issues.
+2. **Layer map and ratchet** (§5.1–5.2).
+   - Files: `architecture/{layers,baseline}.json`, `__tests__/helpers/import-graph.ts`, `__tests__/unit/architecture/layering.test.ts`, `eslint.config.mjs`, `platform.md` "Layers".
+   - Before: the gates spec's Phase 3 (the shared walker); and its Phase 1, so the test runs on pull requests.
+   - Neutral: no runtime file changes.
+3. **Runtime-role module** (§5.5). The 46 files, the chokepoint test, `BACKGROUND_JOBS_CHILD.md`. Neutral.
+4. **Process-wide state** (§5.4). The 12 conversions, the allowlist and its test, `platform.md` "Process-wide state". Each traced lock first gets a two-copy test (§7). Neutral except where two copies used to diverge.
+5. **Logger level and renames** (§5.3 logger, §5.10). `lib/logging/level.ts`, the transports, `lib/logger.ts`, the two renames and their importers. `staticCycles` loses the logger. Neutral.
+6. **UI cut, part 1.** The `lib` → ui moves in §5.3's table: icons, theme-editor model, search types, chat PATCH schema, type moves, the two client helpers, `QueryProvider`. The docs that name the icon registry. Deletes the 14 `layer` entries whose target is ui, the `patch-chat` → route-schema entry, and 1 `appLeaf`. Neutral.
+7. **UI cut, part 2.** The shared `app/` files → `components/`, and the `RunToolModal` type. Deletes 17 `appLeaf` entries. Neutral.
+8. **`TabView` view map** (§5.8). Deletes the last 19 `appLeaf` entries; the ESLint `@/app/**` block loses its `ignores`. Neutral; check every tab kind opens on V4test.
+9. **`lib/services` and the Concierge readers** (§5.9). Deletes 11 entries. Neutral.
+10. **Start-up trace.** A `startupTrace('<id>')` debug line at the start of each of the 39 blocks in today's `instrumentation.ts`, nothing else. On V4test with `LOG_LEVEL=debug`, record the ordered trace ids, the progress events (`recentEvents` from `GET /api/v1/system/startup-status` once start-up is done) and every `context: 'instrumentation.register'` message. Do this for a normal start, a locked start followed by unlock, and a start with a deliberately failing optional phase. Neutral.
+11. **Phase table** (§5.7). `lib/startup/phases/*`, `run-phases.ts`, `instrumentation.ts`, `child-startup.ts`, `platform.md` "Start-up phases". Proof: the three recordings from Phase 10 repeat exactly, with each trace line replaced by the runner's `Startup phase started` line for the same id; the edge-safety test passes unchanged. Neutral.
+12. **The repository knot** (§5.3). `lib/repositories/{locator,factory,user-scoped}.ts`, the 19 store modules, `single-user.ts`, the five repository sites, the four hoists, `__mocks__/repositories-locator.ts`, both Jest configs. `staticCycles` loses the 37-file entry; `lazyCycleDodges` shrinks to §5.3's remainder. Neutral.
+    - Risk: a bundle copy that reaches a store module without having loaded the factory would throw `RepositoriesNotComposedError`. Every caller found by reading imports the factory.
+    - Extra check: on V4test with a production build (`npm run build`, then start), open a chat, edit a character, write and delete a document in a database store, run a background job.
+
+## 7. Tests and gates
+
+| Test | Phase | Asserts |
+|---|---|---|
+| `__tests__/unit/lib/mount-index/watcher-process-wide.test.ts` | 1 | two `jest.isolateModules` copies of `watcher.ts`: start in one, `detachMountPoint` / `refreshMountPoint` in the other closes the first's watcher; the database-store debounce fires once (pattern: `db-store-events-process-wide.test.ts`) |
+| `__tests__/unit/lib/logging/file-transport-rotation.test.ts` | 1 | a few hundred un-awaited writes across the limit, through two module copies on one temp directory: one new backup, near the limit, every line present once; a second rotate request on a just-rotated file does nothing; in a job-child role `initializeTransports()` holds no `FileTransport` |
+| `__tests__/unit/architecture/layering.test.ts` | 2 | §5.2 |
+| `__tests__/unit/lib/process/runtime-chokepoint.test.ts` | 3 | §5.5; plus the predicates read the environment at call time |
+| `__tests__/unit/architecture/module-state.test.ts` | 4 | §5.4 |
+| one two-copy test per traced lock (`store-file`, `sync`, `compression-cache`, `themes/drafts`, `refusal-ledger`, `reapply-profile`) | 4 | both copies serialise on one lock |
+| `__tests__/unit/lib/startup/phase-table.test.ts` | 11 | ids unique; order equals the frozen list of §5.7; every `needs` id is earlier; every server phase has `roles: ['server']`, every child phase `['job-child']`; with mocked bodies, `'halt'` stops, each `onError` behaves as specified, fire-and-forget phases do not block |
+| `__tests__/unit/lib/repositories/locator.test.ts` | 12 | throws `RepositoriesNotComposedError` before a builder; the factory registers one on import; dry scope and child proxy paths unchanged |
+
+Existing tests that must keep passing unchanged: `instrumentation-edge-safety.test.ts`, `method-classification-guard.test.ts`, `child-env-chokepoint.test.ts`, the `child-proxy-*` tests, `watcher-native.test.ts`, `logging-transports.test.ts`.
+
+The gates spec must run, on pull requests and in `/commit`: the unit suite (which includes `__tests__/unit/architecture/`), the integration suites (Phase 12 changes their Jest config), and `npm run lint` (the generated ESLint blocks).
+
+By hand on V4test: Phase 1's two checks; Phase 8's tab check; Phases 10–11's recordings; Phase 12's production-build check.
+
+## 8. Decisions
+
+**Decided by the owner (2026-12-07):**
+
+- Pull requests into `main` or `bugfix` run unit and integration tests without coverage; `/commit` and the release checklist also run the integration suites. The architecture tests ride in the unit suite.
+- Plugin updates: start-up only checks, and the user upgrades on click. That changes the body of the `plugin-updates` phase (spec 1), not its place in the table.
+
+**Settled in this spec:**
+
+1. **Layer rulings for contested directories** (overrule before Phase 2):
+   - `lib/services`, `pascal`, `backup`, `import`, `export` and `search-replace` are orchestration, because each composes several domains.
+   - `lib/memory` stays domain; its 50 upward edges are real debt.
+   - `realtime`, `query` and `auth` are data: the bus sits under the database writers, and the fetcher and query keys are client-safe data access.
+   - `workspace`, `navigation`, `settings` and `foundry` are domain: pure registries read by both sides.
+   - `markdown` is domain, because it imports a schema type.
+   - `templates`, `constants`, `autosave`, `validation` and `doc-references` are core.
+   - `system-tools` and route-factory files under `lib/` are api, because they are route handlers.
+   - `hooks`, `spellcheck`, `text-replacement`, `mentions` and the six loose client files are ui.
+2. **Six layers with no order among domain directories** (overrule before Phase 2): an order would add hundreds of entries that no planned work removes.
+3. **Type-only and lazy imports count** (overrule before Phase 2): both still couple the importer to the higher layer.
+4. **"`app/` is a leaf" is a second rule** (overrule before Phase 2): `components` → `app` is ui → ui and the layer rule cannot see it.
+5. **Map and baseline at a new root folder `architecture/`, as JSON, keyed by file edge** (overrule before Phase 2): ESLint and Jest both read JSON, line numbers drift, and the files are not runtime code. This departs from the gates spec's settled point 9 (baseline as a literal in the test) for this one ratchet, because the ESLint config needs the same list.
+6. **ESLint generated from the map; the Jest test is the gate** (overrule before Phase 2): ESLint misses `import()` and `require`.
+7. **Module-state rule covers all server code, with a reasoned allowlist; only locks, single-flights, debounces and watchers convert now** (overrule before Phase 4): which modules are duplicated changes with every import, and memo caches are correct per copy.
+8. **One file transport per directory per process; the child never builds one; no cross-process file locking** (overrule before Phase 1): the instance lock already keeps a second server off the directory, and the child already has an IPC channel.
+9. **`runtime.ts` covers the job-child variable and `process.send` only** (overrule before Phase 3): `NEXT_RUNTIME` must stay a literal for the bundler, and `typeof window` is an SSR guard.
+10. **Start-up order is the array order; `needs` is checked, not sorted; `roles` is required; one `try` block is one phase; the child's two steps use the same runner** (overrule before Phase 11): explicit order is what the neutrality proof compares.
+11. **Neutrality proven by a trace phase added to today's code first** (overrule before Phase 10): progress labels are not logged today, so there is nothing else to compare.
+12. **Knot cut by a locator / composition split with a Jest mapper shim; not an injected overlay port, not a lazy `require`** (overrule before Phase 12): the port still closes the cycle at its composition root, the `require` hits bug 65, and the shim keeps the existing factory mocks working.
+13. **`TabView` gets its views through a context provider from `app/workspace/`, typed as a mapped type over `TabKind`** (overrule before Phase 8): one small registry makes "components never import app" mechanical.
+14. **`-v2` files become `lib/images.ts` and `lib/chat-files.ts` where they are** (overrule before Phase 5): a pure rename; [the file-identity spec](refactor-4-17-file-identity-and-library.md) may move them later.
+15. **The Concierge readers move to a new `lib/concierge/`** (overrule before Phase 9): they import only schemas and are a domain of their own.
+16. **`lib/api/contract/` is data, not core** (overrule before Phase 2): the API-contract spec asks for "the lowest layer", but the registry imports `lib/schemas`, and only data may.
+
+## 9. Outcome
+
+_Not started._

@@ -1,0 +1,492 @@
+# Refactor 4.17 — The CLI as a tool for agents and people
+
+**Status:** Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every `quilltap` subcommand behind one flag parser, one output module with one JSON envelope and one exit-code table, one server client that checks it reached the right instance, and one command catalogue that generates help, completions, `quilltap commands --json` and, last, `quilltap mcp`. Adds read verbs for chats, characters, settings, jobs and profiles, plus `start`, `status` and `doctor`. Fixes #488, #489, #490, #491, #492, #493, #494, #495, #496, #497, #498, #499, #500 and #501.
+
+Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
+
+## 1. The problem
+
+Someone who scripts `quilltap` gets wrong answers that look like right ones, and so does an LLM agent driving it from a shell. `quilltap memories grep foo -i Sandbox` searches the default instance, case-insensitively, and exits 0 (#488). `db optimize --help` runs VACUUM on every database (#489). `db find character --json Lorian` prints every character as a table, also with exit 0 (#491). `docs`, `sync` and `db characters` call port 3000 whatever `--instance` says (#490). None of this is one bug. Each subcommand parses its own flags, prints its own output and makes its own HTTP calls.
+
+**Parsing.** `packages/quilltap/bin/quilltap.js` (1,331 lines) finds the first bare word (`locateSubcommand`), keeps the leading flags, and hands everything to the subcommand. The subcommand then parses the line again with its own parser:
+
+| Parser | Unknown flag | `-i` | `-p` | Boolean followed by a word |
+|---|---|---|---|---|
+| `db` verbs, `db-commands.js` `parseSubArgs` | kept, never checked | stripped in bin | not stripped; `--port 3005 db schema` fails (#494) | the word becomes the flag's value (#491) |
+| `db` legacy loop, bin `dbCommand` | exit 1 | stripped | rejected | n/a |
+| `docs-commands.js` `parseFlags` | exit 1 | instance | rejected (#494) | correct |
+| `memories-commands.js` `parseFlags` | exit 1 | **ignore-case** (#488) | port | correct |
+| `sync-command.js` | exit 1 | instance | port; a bad value becomes 3000 | correct |
+| `logs-commands.js` | **silently ignored** (#496) | instance | n/a | correct |
+| `maintenance-commands.js` | prints "unknown flag" and **continues** | instance | n/a | correct |
+| `migrations`, `file-verify`, `instances`, `themes`, the three diagnostics | exit 1 | instance (`instances`: n/a) | n/a | correct |
+
+`--help` exists per namespace only; no `db` verb has its own, and a `db` verb given `--help` runs (#489).
+
+**Output.** About 50 `JSON.stringify(…, null, 2)` sites and 948 direct `console.*` / `process.std*.write` calls in `lib/`, 225 `process.exit` calls (all counted on 2026-12-07). The JSON shapes differ: `db messages` gives `{chat,total,returned,messages}`, `db memories` `{holder,total,returned,memories}`, `memories ls` `{sort,count,memories}`, `db find`/`chats`/`logs` bare arrays, `docs grep` `{pattern,results}`. `db integrity|optimize|backup --json` print text before the JSON (#493). Only two verbs say whether more rows exist. Raw SQL writes an embedding BLOB as a byte array, one byte per line: 20 KB for one `memories` row. `memories status` printed 64 KB and `docs status --top 3` 51 KB on the scratch instance. Twelve files print ANSI escapes; only `logs`, `memories` and `sync` check `isTTY` throughout; no hand-written file reads `NO_COLOR` (#495). Exit codes: "not found", "locked", "server down" and SQL errors are all 1; ambiguous, destination-exists, sync conflict and an integrity open failure are all 2.
+
+**Server calls.** 15 `fetch` calls in 8 files build `http://localhost:<port>/api/v1/…` by hand, none with a timeout. `resolveServerPort` (`lock-helpers.js`) reads the port from the instance's lock, but only `memories-server.js` and the three diagnostics use it; `docs-commands.js`, `sync-command.js` and `db-commands.js` default to 3000 (#490). Nothing checks that the server that answered holds the named instance.
+
+**Surface.** Help text, three completion templates (`lib/completion/{bash,zsh,fish}.template`, 1,553 lines) and `packages/quilltap/README.md` are written by hand; `completion-coverage.test.js` catches some drift. Nothing reads chats, settings, jobs or profiles without raw SQL. Finding the chat in which a phrase was said needs `qt_text()`, which `db --help` never mentions. There is no way to ask whether a server is running except `db --lock-status`, in coloured prose. The help examples, the README and five `help/cli-*.md` pages use the owner's real instance names.
+
+## 2. Goal
+
+- **One parser.** `lib/cli/args.js` reads the whole line once against the catalogue. Global flags mean the same thing in every position and under every command. Unknown flags and unknown words exit 2 and name the nearest match. `--help` at any depth prints help and runs nothing.
+- **One output module.** `lib/cli/output.js` is the only code that writes a result, an error or colour. With `--json`, stdout carries exactly one envelope. Lists are bounded and say whether more exists. One exit-code table (§5.4).
+- **One server client.** `lib/cli/server-client.js` is the only code that calls the server. It finds the server from flags or the instance's lock, never guesses a port, checks the server's identity, and times out.
+- **One catalogue.** `lib/cli/catalogue/` lists every command as data. Help, the completion scripts, `quilltap commands --json` and the MCP tool list are generated from it, and a test fails when a command exists outside it.
+- **One classification.** Every command is `read`, `write` or `destructive`. Destructive work needs `--write`; `--read-only` (or `QUILLTAP_READONLY=1`) refuses all writes.
+- **Read verbs** for chats, characters, settings, jobs and profiles; `start`, `status`, `doctor`; `logs --level/--since`.
+- **`quilltap mcp`**, last, serving the catalogue's read verbs over stdio for one instance.
+
+## 3. Non-goals
+
+- The shared core, the instance resolver, the removal of offline document-store writes (owner decision 5), the lock and key-file cores and the standalone cache layout belong to [the instance-core spec](refactor-4-17-instance-core.md). This spec calls its resolver and its generated `lib/cli-core/` bundles; it does not design them. `themes` and the registered default instance (#505) are that spec's.
+- The server's status endpoint and API schema endpoint belong to [the API-contract spec](refactor-4-17-api-contract.md). §5.6 states what the server client needs from the status endpoint.
+- Writes that need new server routes (`settings set`, `jobs retry`) and `profiles test` get catalogue entries in §5.8 and nothing else.
+- Sending a message or running a turn (owner decision 6) is a later spec. Nothing here prepares for it.
+- The CLI version stamp at release (#527) and the shared grep-test file walker are [the gates spec](refactor-4-17-gates-and-tooling.md)'s.
+- Lock semantics (`assessLockRecord`, the claim mutex) do not change; only where the lock commands live and how they print.
+
+## 4. Known state
+
+**Verified.**
+
+- Run read-only on V4test (lock stale, recording port 3005): `db chats --help` prints 50 rows; `db find character --json Lorian` prints all characters; `db chats --limt 3` returns 50 rows; `db --count memories` fails with "Unknown db subcommand: --count"; `db integrity --json` starts with text; `docs list -p 3005` and `--port 3005 db schema` fail with "Unknown option"; `db --lock-status` piped carries `ESC[31m`; `memories ls --since yesterday` matches nothing and exits 0.
+- `memories-commands.js` `parseFlags(["grep","foo","-i","V4test"])` returns `instance ""`, `ignoreCase true`, positional `["grep","foo","V4test"]` (run with `node -e`).
+- Read: the hard-coded 3000 in `docs-commands.js` (`parseFlags` default and the semantic-search path), `sync-command.js` (default and the bad-value fallback), and `db-commands.js` (`cmdCharactersArchiveVerb`, `cmdCharactersExport`). `maintenance-commands.js` `parseFlags` warns about an unknown flag and continues.
+- Read: the server knows its own lock record (`getLockOwner()` in `lib/database/backends/sqlite/instance-lock.ts`, `{ pid, hostname, startedAt }`, not exported today), and the lock file records `port` (`LockFileContent.port`).
+- Read: `chat_messages_fts` is contentless and indexes only character-authored rows (`chatMessageFtsEligibilitySql`); the server's search builds its `MATCH` with `buildFtsMatchExpression` (`lib/database/repositories/fts-query.ts`) and falls back to `qt_text(content) LIKE ? ESCAPE '\'` when no token is two characters long.
+- Measured on V4test: 3,508 `chat_messages` rows (1.05 MB stored, 1,137 compressed), 1,073 indexed. A `qt_text(content) LIKE '%chronometer%'` scan of all rows took about 40 ms over the 80 ms process baseline and found 8 rows; the index found 4. The other 4 are 2 Staff rows and 2 `TOOL` rows, which the index excludes by design.
+- Read: `POST /api/v1/connection-profiles?action=test-connection` exists and takes `{ provider, apiKeyId, baseUrl }`. `POST /api/v1/system/jobs/[id]` has `pause` and `resume` actions and no `retry`.
+- Read: callers that print CLI commands: `lib/database/backends/sqlite/instance-lock.ts` (`db --lock-status`, `db --lock-override`), `components/startup/instance-lock-gate.tsx` (the same two), `components/startup/version-guard-gate.tsx` (`db --write "UPDATE …"`). `scripts/start-quilltap-docker.ts` parses `instances list --json` and `docs docker-mounts --format json`. `lib/terminal/shell-init.ts` reads `quilltap -v` as a bare version string.
+- `@modelcontextprotocol/sdk` 1.32.2 exists in the tree only under `plugins/dist/qtap-plugin-mcp/node_modules` (a client); it has 17 runtime dependencies, including `express` and `hono`. Its supported protocol versions are `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05` (and `2024-10-07`).
+
+**Traced, not reproduced** (each gets a failing test before its fix; strike the item if the test passes on `HEAD`):
+
+- `db optimize --help` takes the lock and VACUUMs; `db backup --help` writes a snapshot (#489; read, not run).
+- `optimizeOneDb` and `backupOneDb` print text before the JSON (#493; read).
+- `docs`, `sync` and `db characters` reach port 3000 when the lock records another (#490; read).
+- `logs --grep` filters only the last 100 lines (#496; read).
+- A stalled download hangs first run (#498; read: `downloadFile` sets no timeout).
+- `docs scan <name>` is answered "Mount point not found" (#500; read: `handleScan` sends the raw argument and `scanStore` uses `findById`).
+
+## 5. Design
+
+### 5.1 Layout
+
+All new code is plain CommonJS under `packages/quilltap/lib/cli/`, with no new runtime dependency:
+
+| File | Holds |
+|---|---|
+| `args.js` | the parser: global flags, command resolution, per-command flag specs, value types, nearest-match |
+| `time.js` | `parseTimeArg(value, { now })`: ISO date or time, `today`, `yesterday`, `<n>m`, `<n>h`, `<n>d` |
+| `output.js` | the envelope, the text renderers, the compact table, colour, truncation, BLOB rendering, the sink |
+| `colour.js` | `useColour(stream, globals)`: TTY, `NO_COLOR`, `--no-color`, `--json` (Phase 1; `output.js` uses it) |
+| `errors.js` | `CliError(code, message, { hint, candidates, details })` and the exit-code table |
+| `server-client.js` | server lookup, identity check, `request()` with timeouts (replaces `lib/memories-server.js`) |
+| `catalogue/index.js`, `catalogue/<namespace>.js` | the entries (§5.3) |
+| `catalogue/schemas.js` | the output schemas the entries name |
+| `dispatch.js` | runs one parsed command: guards, instance resolution, handler, output |
+| `completion.js` | renders the three completion scripts from the catalogue |
+| `mcp-server.js` | the stdio MCP server (Phase 8) |
+
+`bin/quilltap.js` keeps the server launcher and becomes `parse → dispatch → exit`. The `db` legacy path and `handleLockCommand` leave bin for `lib/db-raw.js` and `lib/lock-commands.js`. Command modules export handlers `(input, ctx) → result` that return data or throw `CliError`; they do not print, exit or read `process.argv`.
+
+### 5.2 The parser
+
+**Global flags**, valid before, between or after the command words:
+
+| Flag | Meaning |
+|---|---|
+| `-i, --instance <name>` | the registered instance; always this, under every command |
+| `-d, --data-dir <path>` | an instance directory; exclusive with `-i` |
+| `--passphrase <pass>` | unchanged |
+| `-p, --port <n>` | `start`: the port to listen on. Every other command: the port of the server to call |
+| `--server-url <url>` | the server to call; `QUILLTAP_URL` when the flag is absent |
+| `--json` | the envelope on stdout (§5.4) |
+| `--no-color` | no colour; `NO_COLOR` set to any non-empty value does the same |
+| `--no-input` | never prompt; implied when stdin is not a TTY and in `mcp` |
+| `--read-only` | refuse every `write` and `destructive` command; `QUILLTAP_READONLY=1` does the same |
+| `-q, --quiet` | no notes or progress on stderr |
+| `--full` | no text truncation |
+| `--blobs base64\|hex` | print BLOB bytes |
+| `-h, --help` | help for the deepest command named; runs nothing |
+| `-v, --version` | prints the bare version string (the terminal's `shell-init.ts` depends on it) |
+
+**Class flags** exist only on the commands they apply to: `--write` (aliases `--yes`, `-y`) and `--dry-run` on `write` and `destructive` entries; `--limit <n>`, `--offset <n>` and `--all` on list entries.
+
+**Rules.** The parser walks the line once. Global flags and their values are taken wherever they are. Bare words are matched against the command tree, greedily, until a word is not a child of the current node; the rest are arguments. A command's own flags must come after its command words; one placed before them exits 2 with "`--character` belongs to `chats ls`; put it after the command". `--flag=value` and `--flag value` are equal. A boolean flag never takes the next word, and `--bool=x` exits 2. Short flags do not cluster. `--` ends flags, so a pattern or SQL string may start with `-`. A value is checked against its declared type (integer with a range, number with a range, enum, time, string); a bad value exits 2 and names the accepted forms. That check replaces #497's string comparison and `sync`'s fallback to 3000.
+
+**Unknown input** exits 2 with code `UNKNOWN_FLAG` or `UNKNOWN_COMMAND`. The message names the nearest match (edit distance at most 2, or a unique prefix) and lists the node's children. A bare word that is no command at the top level exits 2; it no longer reaches the launcher. Bare `quilltap`, with no command words, is `start`.
+
+**`--help` and `help`.** `quilltap help chats grep`, `quilltap chats grep --help` and `quilltap chats grep -h` print the same text and exit 0. The parser detects help before dispatch. Help never resolves an instance, reads a lock, opens a database, loads a handler module or contacts a server (#489).
+
+**Flags whose meaning or position changes:**
+
+| Flag | Where | Today | After |
+|---|---|---|---|
+| `-i` | `memories` | `--ignore-case` | `--instance`; ignore-case is `--ignore-case` or `-I` (#488) |
+| `-I` | `memories grep`, `docs grep` | absent | `--ignore-case` |
+| `-p` | `docs` | rejected | `--port` (#494) |
+| `--port`, `-i`, `-d` before `db` | `db` | `--port` rejected, its value taken as the verb | accepted (#494) |
+| `--port` default | `docs`, `sync`, `db characters` | 3000 | the server lookup (§5.6) (#490) |
+| `--port <bad>` | `sync` | becomes 3000 | exit 2 |
+| any flag before the subcommand | `memories` | its value became the verb | global flags work there; command flags exit 2 |
+| unknown flags | `db` verbs, `logs`, `maintenance` | kept or ignored | exit 2 (#491, #496) |
+| `--json` followed by a word | `db` verbs | took the word | boolean (#491) |
+| `--json` | `logs`, `instances show`, `themes`, `lock status` | ignored or rejected | the envelope |
+| `--format json` | `docs docker-mounts` | its own array | hidden alias of `--json` (envelope) |
+| `-y`, `--yes` | `instances` | skip a confirmation | global alias of `--write` |
+| `--llm-logs`, `--mount-points` | raw `db` | pick a database | hidden aliases of `--database logs`, `--database mounts` |
+| `--count`, `--tables`, `--repl`, `--lock-*` | `db` | flags | verbs (§5.7); old spellings are hidden aliases (#492) |
+| `--since`, `--until` | `memories` | any string | `parseTimeArg`; invalid exits 2 (#497) |
+| `-o` | `start` / `themes export` | `--open` / `--output` | unchanged; `-o` is not global |
+
+### 5.3 The catalogue
+
+One file per namespace under `lib/cli/catalogue/`, assembled by `index.js`. An entry:
+
+```js
+{
+  name: 'chats grep',                       // full command path
+  group: 'data',                            // help grouping: everyday | data | maintenance | developer
+  summary: 'Find messages that contain a phrase',
+  args: [{ name: 'phrase', required: true, summary: 'Words to find (whole words and word prefixes)' }],
+  flags: [
+    { name: 'character', value: 'name|id', type: 'string', summary: 'Only chats with this character' },
+    { name: 'since', value: 'time', type: 'time', summary: 'Only messages at or after this time' },
+    { name: 'staff', type: 'boolean', summary: 'Also search Staff messages (scans; slower)' },
+    { name: 'by-chat', type: 'boolean', summary: 'One row per chat with a hit count' },
+  ],
+  effect: 'read',                           // read | write | destructive
+  raises: {},                               // flag → class it raises to, e.g. { out: 'write' }, { force: 'destructive' }
+  needsServer: 'never',                     // never | optional | always; may be raised by a flag (e.g. { semantic: 'always' })
+  list: true,                               // takes --limit/--offset/--all and fills `page`
+  stream: false, interactive: false,        // either one keeps a command out of `mcp`
+  output: 'ChatGrepHits',                   // a name in catalogue/schemas.js
+  examples: ['quilltap chats grep "brass key" --instance Sandbox --json'],
+  aliases: [],                              // [{ spelling: 'db chats', hidden: true, until: '4.19.0', inject: [...] }]
+  handler: ['chats-commands', 'grep'],      // module under lib/, export name; required lazily
+}
+```
+
+Generated from it:
+
+- **Help.** `quilltap --help` groups commands as Everyday (`start`, `status`, `doctor`, `logs`, `instances`), Your data (`chats`, `characters`, `memories`, `stores`, `settings`, `jobs`, `profiles`), Maintenance (`db`, `lock`, `migrations`, `maintenance`, `file-verify`, `themes`) and Developer (`dev`, `commands`, `completion`, `mcp`). A namespace's help lists its verbs. A verb's help shows its grammar, arguments, flags, effect, whether it needs the server, and its examples. Hidden aliases are not shown.
+- **Completions.** The three templates keep their shell plumbing (line scanning, live store and instance names through the hidden `--names-only` flags) and lose their hand-written tables. `completion.js` fills the verbs, flags and value-taking flags per command from the catalogue when `quilltap completion <shell>` runs.
+- **`quilltap commands [--json]`.** `data` is `{ version, globalFlags, exitCodes, commands }`, with the entries minus `handler`. Text mode prints the grouped list.
+- **The MCP tool list** (§5.9).
+
+`catalogue/schemas.js` holds a small JSON Schema per output name. `commands --json` and the MCP `outputSchema` both use it.
+
+### 5.4 Output, the envelope and exit codes
+
+**Streams.** Text mode writes the result to stdout and everything else (errors as `Error: …` plus `Hint: …`, warnings, notes, progress) to stderr. With `--json`, stdout carries exactly one envelope and nothing else, errors included; stderr carries only progress and notes, and nothing under `--quiet`. A `stream: true` command with `--json` (`logs --follow`) writes NDJSON, one `data` item per line, without an envelope.
+
+**Success:**
+
+```json
+{
+  "ok": true,
+  "command": "characters show",
+  "instance": { "name": "Sandbox", "source": "instance-flag" },
+  "data": { "id": "6f1e…", "name": "Lorian", "aliases": [], "pronouns": "he/him" },
+  "warnings": []
+}
+```
+
+**A list:**
+
+```json
+{
+  "ok": true,
+  "command": "chats grep",
+  "instance": { "name": "Sandbox", "source": "instance-flag" },
+  "data": [
+    {
+      "chat": { "id": "cf51…", "title": "Sunday Coffee" },
+      "message": { "id": "9a0c…", "createdAt": "2026-12-06T05:09:12.000Z", "speaker": "Lorian", "role": "ASSISTANT" },
+      "snippet": "…wound the brass chronometer twice before…"
+    }
+  ],
+  "page": { "limit": 50, "offset": 0, "returned": 1, "total": 1, "more": false, "next": null },
+  "warnings": []
+}
+```
+
+`page.next` is `{ "offset": 50 }` when `more` is true. `total` is `null` where counting costs a second full query (raw SQL, scans).
+
+**An error:**
+
+```json
+{
+  "ok": false,
+  "command": "characters show",
+  "instance": { "name": "Sandbox", "source": "instance-flag" },
+  "error": {
+    "code": "AMBIGUOUS",
+    "message": "2 characters match \"r\".",
+    "hint": "Pass a full name or an id.",
+    "candidates": [{ "id": "6f1e…", "name": "Lorian" }, { "id": "1b2c…", "name": "Riya" }]
+  },
+  "warnings": []
+}
+```
+
+`instance.source` is the instance-core resolver's `source` (`data-dir-flag`, `instance-flag`, `environment`, `registered-default`, `platform-default`). When it is `registered-default` or `platform-default`, `warnings` carries `{ "code": "DEFAULT_INSTANCE", … }`, so a reader of the output can tell no instance was named. A warning is `{ code, message }`. `instance` is `null` for commands that address none (`help`, `commands`, `completion`, `instances list`).
+
+**Exit codes** (`lib/cli/errors.js`; `error.code` names the case):
+
+| Exit | Meaning | Codes | Example |
+|---|---|---|---|
+| 0 | ok, including an explicit `--dry-run` | | `quilltap chats ls --instance Sandbox` |
+| 1 | unexpected error, database or server failure | `ERROR`, `SQL_ERROR`, `DB_OPEN_FAILED`, `SERVER_ERROR` | `quilltap db sql "SELEC 1"` |
+| 2 | usage | `UNKNOWN_COMMAND`, `UNKNOWN_FLAG`, `BAD_VALUE`, `MISSING_ARGUMENT`, `FLAG_POSITION`, `READ_ONLY`, `WRITE_REQUIRED`, `INPUT_REQUIRED`, `BAD_REQUEST` (server 400) | `quilltap chats lss` → "did you mean `ls`?" |
+| 3 | not found | `NOT_FOUND` | `quilltap characters show Nobody -i Sandbox` |
+| 4 | ambiguous; candidates in the error | `AMBIGUOUS` | `quilltap characters show r -i Sandbox` |
+| 5 | the instance lock is held | `LOCKED` | `quilltap db optimize --write -i Sandbox` while the server runs |
+| 6 | server needed and unavailable, or the wrong one | `SERVER_NOT_RUNNING`, `SERVER_UNREACHABLE`, `WRONG_INSTANCE` | `quilltap stores scan Notes -i Sandbox` with the server stopped |
+| 7 | conflict | `DEST_EXISTS`, `SYNC_CONFLICT`, `CONFLICT` (server 409) | `quilltap stores copy Notes a.md Notes b.md` when `b.md` exists |
+| 8 | problems found | `PROBLEMS_FOUND` | `quilltap db integrity` finding an issue; `memories validate` finding a dangling link; `doctor` with a failed check |
+
+A server 404 maps to 3, 423 to 5, 5xx to 1.
+
+**Bounds.** List commands default to `--limit 50` (`chats show`: 20; `--last` stays as its alias) and always fill `page`; `--all` lifts the cap; `--limit 0` returns no rows and still fills `page.total`. In a list response, any string field longer than 2,000 characters is cut to 2,000 with `… [+N chars]` appended, and one `TRUNCATED_TEXT` warning counts the cut fields. Table cells are cut at 120 characters. `--full` lifts both. Single records and transcripts (`db message`, `db log`, `stores read`, `chats export`) are never cut. Per-file bounds stay as they are (`stores grep --max`, `stores tree --max-nodes`, `logs --tail`). `stores status` and `memories status` without `--mount` / `--character` print one summary row per store or holder; the per-file and per-memory detail needs the filter.
+
+**BLOBs.** Compressed text is decoded first (`decodeCompressedTextInRows`, as today). Any other Buffer prints as `{ "blob": { "bytes": 5287 } }` in JSON and `<blob 5287 bytes>` in a table. With `--blobs base64|hex` the object gains a `base64` or `hex` field, which is never cut.
+
+**Tables and colour.** The compact table has aligned columns, no `(index)` column and no quotes. Colour is on only when the target stream is a TTY, `NO_COLOR` is unset or empty, `--no-color` is absent and `--json` is off (#495). The first-run progress bar is drawn only on a TTY.
+
+### 5.5 Effect classes and guards
+
+| Class | Meaning | Guard |
+|---|---|---|
+| `read` | changes nothing in the instance and writes no file | none |
+| `write` | changes data through a server route, or writes a file (`--out`, an export directory, a backup) | refused by `--read-only` |
+| `destructive` | removes or overwrites stored data, rewrites a database file, or forces a lock | needs `--write`; refused by `--read-only` |
+
+`destructive`: `db sql` with a non-read statement, `db repl --write`, `db optimize`, `maintenance run`, `lock override`, `instances restore-key`, `stores delete`, `stores rmdir`, and `stores write` / `stores copy` raised by `--force`. Four `write` commands keep the `--write` guard they have today, so nothing guarded becomes unguarded: `memories keystone`, `memories validate --repair`, `characters archive`, `characters rehydrate`.
+
+Without `--write`, a guarded command runs its dry run. On a terminal (stdin and stdout TTYs, no `--json`, no `--no-input`) it then asks `Apply? [y/N]`, which replaces the confirmation prompts `instances restore-key` has today. Otherwise it prints the dry run and exits 2 with `WRITE_REQUIRED` ("nothing was changed; add --write to apply, or --dry-run to preview"), with the dry run's result in `error.details`. A command that was asked to change something and did not must not exit 0: a script that checks only the exit status would take it for done. With an explicit `--dry-run` the same preview is the result: exit 0 and `data.dryRun: true`. Every guarded command therefore has a dry run. Raw SQL runs the statement in a transaction, reports `changes` and rolls back; it needs the lock, as `--write` does. `db optimize` lists the targets and their file sizes. `maintenance run` prints what `maintenance status` prints. The archive verbs resolve the character and report what would happen. `--read-only` wins over `--write`. A refusal exits 2 with `READ_ONLY`. `--no-input` turns any prompt (passphrase, confirmation, `instances add` questions, the archive passphrase in `characters export`) into exit 2 with `INPUT_REQUIRED`, and `db repl` is refused under it.
+
+### 5.6 The server client
+
+`findServer(globals, instance)` returns `{ baseUrl, source, identity, lock }`. The lookup order:
+
+1. `--server-url`, else `QUILLTAP_URL`.
+2. `--port <n>` → `http://localhost:<n>`.
+3. The resolved instance's lock, when `assessLock` calls it `active` and it records a port.
+4. Otherwise there is no server. A command with `needsServer: 'always'` exits 6 with `SERVER_NOT_RUNNING`. `optional` ones carry on and warn. No port is ever guessed; 3000 remains only `start`'s default listen port.
+
+**Identity check.** Before the first request in a process, the client calls the status endpoint and compares its `lock.pid` and `lock.startedAt` with the instance's lock record (`readLockRecord`). Equal means `identity: 'confirmed'`. Different means exit 6, `WRONG_INSTANCE`. A 404 (a server older than the endpoint) means `identity: 'unsupported'`, an `IDENTITY_UNCHECKED` warning, and the call proceeds. When no lock can be read (a remote `--server-url`) and no instance was named, the result is `identity: 'unchecked'` with a warning.
+
+**What the status endpoint must provide** (owned by [the API-contract spec](refactor-4-17-api-contract.md)): an unauthenticated `GET` under `/api/v1/system/` answering JSON with `lock.pid` (number) and `lock.startedAt` (string), exactly as in the lock record this process wrote (`getLockOwner()`); `version` (the app version); `uptimeSeconds`; `ready` (start-up finished). It must answer as soon as the HTTP server listens, and it contains no file-system paths. The client compares values it already holds; it sends nothing.
+
+**Messages** (exit 6):
+
+- Not running: `No Quilltap server is running for instance "Sandbox" (its lock is stale: process 4312 has exited). Start it with "quilltap start --instance Sandbox" or the desktop app.`
+- Running, unreachable: `Instance "Sandbox" is held by a running server (process 4312, port 3005), but nothing answered at http://localhost:3005 within 5 seconds. It may still be starting. Check "quilltap status --instance Sandbox".`
+- Another instance answered: `The server at http://localhost:3005 is not the one holding instance "Sandbox" (it reports process 5120, started 2026-12-07T09:12:44Z; the lock records process 4312). Pass --port or --server-url for Sandbox's server, or start it.`
+
+**Requests.** `request(method, path, { body, timeoutMs = 30000, why, action })` uses `AbortSignal.timeout`; the identity probe uses 5 seconds; `--wait` paths pass their own. One error vocabulary: the exit-code table, plus the existing "is the server older than this CLI?" note on an unknown `?action=`. Every hand-built URL goes, including the 15 `fetch` calls, `tryFetch` in `docs-commands.js`, the instance-core spec's interim `exitServerUnreachable` helper, and `memories-server.js`, which is deleted. Owner decision 5 removes the offline write fallback in the instance-core spec, so the client has no fallback to protect.
+
+### 5.7 Command tree, aliases and removals
+
+```
+quilltap [start] [-p N] [--host H] [-o] [--update]       bare `quilltap` = start
+quilltap status | doctor | commands [--json] | help [cmd…]
+quilltap instances list|show|path|add|remove|default|rename|set-passphrase|restore-key
+quilltap chats ls|show|grep|export
+quilltap characters ls|show|status|archives|archive|rehydrate|export
+quilltap memories ls|find|grep|show|tree|status|validate|keystone|maintain
+quilltap stores list|show|files|ls|tree|read|export|find|grep|status|scan|reindex|embed|
+               write|delete|mkdir|move|copy|link|rmdir|mvdir|sync|docker-mounts   (alias: docs)
+quilltap settings get [key]
+quilltap jobs ls|show
+quilltap profiles ls
+quilltap logs [--stream] [--level] [--since] [--until] [--grep] [--tail] [-f]
+quilltap db schema|find|messages|message|logs|log|memories|sql|tables|count|repl|backup|integrity|optimize
+quilltap lock status|clean|override
+quilltap migrations status|pending   ·   quilltap maintenance status|run
+quilltap file-verify   ·   quilltap themes …   ·   quilltap completion bash|zsh|fish
+quilltap dev memory-diff|recall-replay|anchor-probe
+quilltap mcp
+```
+
+`start -o` waits for the status endpoint to answer (up to 120 seconds) instead of a fixed 2-second timer. `start` still does not use the registered default instance, as its help says. `db count <table>` finds the table's database the way `db schema <table>` does after the instance-core spec retires `TABLE_DB` (main, then LLM logs, then the mount index). `db sql` takes `--database main|logs|mounts`. A `db` word that is neither a verb nor SQL exits 2 with the nearest verb. A word is SQL when it contains whitespace or is a single SQL keyword (`VACUUM`, `ANALYZE`, `REINDEX`, …). `db schema <table>` links the DDL on GitHub instead of a repository path (#499). `db memories` prints a one-line pointer to `memories ls`.
+
+**Hidden aliases, kept through 4.18.x and removed in 4.19.0.** Each prints `"<old>" is now "<new>"` on stderr (a `DEPRECATED_ALIAS` warning under `--json`; nothing under `--quiet`):
+
+| Old | New |
+|---|---|
+| `db "<SQL>"`, `db --tables`, `db --count T`, `db --repl` | `db sql`, `db tables`, `db count T`, `db repl` |
+| `db --lock-status`, `--lock-clean`, `--lock-override` | `lock status`, `lock clean`, `lock override --write` |
+| `db chats --character/--project` | `chats ls --character/--project` |
+| `db characters status/archives/archive/rehydrate/export` | `characters …` |
+| `sync <store> <dir>` | `stores sync <store> <dir>` |
+| `memory-diff`, `recall-replay`, `anchor-probe` | `dev …` |
+| `migrations run --dry-run` | `migrations pending` |
+| `docs docker-mounts --format json` | `stores docker-mounts --json` |
+
+The server-side strings that print these commands (`instance-lock.ts`, `instance-lock-gate.tsx`, `version-guard-gate.tsx`) move to the new spellings in Phase 4, long before the aliases go.
+
+**Permanent aliases, never announced:** `docs` for `stores`; `docs ls`'s `dir`; the `instances` synonyms (`ls`, `where`, `create`, `rm`, `delete`, `passphrase`, `rebuild-key`).
+
+**Removed outright:** `-i` as ignore-case in `memories`; `migrations run` without `--dry-run`, which only ever printed a refusal (it now exits 2 pointing at `pending`); silent acceptance of unknown flags; free-text dates; every default port for client commands.
+
+### 5.8 New read verbs
+
+All are `read`, `needsServer: 'never'`, and work while the server runs (read-only connections, as every CLI read does today).
+
+| Command | Reads | Default bound | `data` (one item) |
+|---|---|---|---|
+| `chats ls [query] [--character] [--project] [--type salon\|autonomous\|brahma\|calliope] [--since]` | `chats`, participants by `json_each`, names from `characters` and `projects` | 50, `lastMessageAt DESC, id` | `{ id, title, chatType, messageCount, lastMessageAt, project: {id,name}\|null, participants: [{ name, controlledBy }] }` |
+| `chats show <chat> [--staff\|--all]` | the chat card, then its messages | 20 newest, printed oldest first | `{ chat: { id, title, chatType, participants: [{ name, controlledBy, connectionProfile: {id,name}\|null }] }, messages: [{ id, createdAt, speaker, role, kind, content }] }` |
+| `chats grep <phrase> [--chat] [--character] [--project] [--since] [--until] [--staff\|--all] [--by-chat]` | below | 50, `createdAt DESC` | as in §5.4; with `--by-chat`: `{ chat: {id,title}, hits, lastHitAt }` |
+| `chats export <chat> [--format md\|txt\|json] [--out <file>] [--staff\|--all]` | the whole chat | none | stdout text; with `--json`, `data` is the `chats show` object for every message. `--out` raises it to `write` |
+| `characters ls [query] [--archived]` | `characters`, vault aliases | 50, by name | `{ id, name, aliases, controlledBy, archived }` |
+| `characters show <name\|id> [--vault]` | the row, the vault's `properties.json` (through `readVaultAliases`' reader), the vault store's name, chat and memory counts, the default connection profile's name | one | `{ id, name, aliases, pronouns, controlledBy, defaultConnectionProfile, vault: { storeId, storeName }, chats: { count, lastAt }, memories: { count } }`; `--vault` prints only the store name, for piping into `stores` |
+| `settings get [key]` | `instance_settings`, and the `chat_settings` row's columns until [the settings spec](refactor-4-17-settings-and-inheritance.md) folds it in (`id`, `userId`, `createdAt`, `updatedAt` skipped; JSON columns parsed; `instance_settings` wins a clash, with a warning) | all keys | `{ key, value, source }` |
+| `jobs ls [--status S[,S]\|all] [--type T] [--since]` | `background_jobs` | 50, `createdAt DESC, id`; without `--status`, everything but `COMPLETED` | `{ id, type, status, attempts, maxAttempts, lastError, createdAt, completedAt }` |
+| `jobs show <id\|prefix>` | one job, `payload` parsed | one | the row |
+| `profiles ls [--kind chat\|image\|embedding]` | `connection_profiles`, `image_profiles`, `embedding_profiles` | 50 per page | `{ id, kind, name, provider, modelName, isDefault, hasKey }` (`hasKey` from `apiKeyId IS NOT NULL`) |
+| `logs --level L --since T --until T` | `combined.log` and the rolled `combined.N.log` files, newest first by modification time, each line's `timestamp` and `level` | `--tail 100` of the matches | one parsed log object per line, or `{ raw }` |
+
+**Which messages count.** `chats show` and `chats grep` use one rule with three levels. The default is the search index's eligibility (character-authored rows: `type='message'`, role `USER` or `ASSISTANT`, no `systemSender`, no `customAnnouncer`). `--staff` adds Staff and announcer lines. `--all` adds every row, including `TOOL` and `SYSTEM` rows and the `type='system'` bookkeeping events (memory extraction, scene tracking, title generation). The rule is one function, `chatMessageVisibilitySql(alias, level)`. Phase 6 moves it into a pure module beside `chatMessageFtsEligibilitySql`, which becomes its `'conversation'` level, so the index triggers, the server search and the CLI read the same text. `speaker` is the participant's character name, the Staff sender for Staff rows, or `user` for a `USER` row with no participant. `kind` is `message`, `staff`, `tool` or `event`.
+
+**`chats grep`: index first, scan on request.** At the default level, `chats grep` probes `chat_messages_fts` with the server's own `buildFtsMatchExpression` plan and joins back with the eligibility filter re-applied, exactly as `chats-search.ops.ts` does. Results then match the Salon's search: whole words and prefixes, accents folded. A query with no token of two or more characters uses the server's `LIKE` fallback. `--staff` and `--all` reach rows the index does not hold, so they scan `qt_text(content) LIKE ? ESCAPE '\'` over the rows the other filters leave. That is substring matching, and each candidate row is decompressed. On V4test a whole-table scan cost about 40 ms for 1.05 MB; the cost grows with the stored text. A scan adds a `SCAN` warning with the row count. Snippets are built in JavaScript, because the contentless index has no `snippet()`. The CLI gets `buildFtsMatchExpression` and the visibility rule from a `lib/cli-core/` entry through the instance-core spec's generator, not from a copy.
+
+**`status`.** `data`: `{ instance: { name, dataDir }, lock: { state, pid, port, startedAt, heartbeatAgeSeconds, environment }, server: { url, reachable, identity, version, uptimeSeconds } | null, cli: { version } }`. It exits 0 whatever the state.
+
+**`doctor`.** Each check is `{ id, status: ok|warn|fail|skip, message, hint }`; any `fail` exits 8.
+
+| Check | What it does |
+|---|---|
+| `node` | Node version against `engines` (≥ 24): fail if lower |
+| `instance` | resolves; the data directory exists; how it was chosen |
+| `native-driver` | `ensureDatabaseNativeModule` loads the SQLite driver |
+| `key` | the key file loads (`loadDbKey`, no prompt under `--no-input`) |
+| `databases` | each of the three databases opens read-only and answers `SELECT count(*) FROM sqlite_master` (the hint names `db integrity` for the full check) |
+| `lock` | `active`, `stale` (warn; hint `lock clean`), `suspect` (warn), `corrupt` (fail) |
+| `server` | when the lock is active: reachable and identity confirmed (fail otherwise) |
+| `versions` | CLI version against `instance_settings.highest_app_version` (warn when the instance is newer) and against the running server's version (warn when they differ) |
+| `migrations` | pending count from this CLI's migration list (warn when more than zero) |
+| `cloud-files` | macOS only: `isDatalessStat` from `file-verify-commands.js` over the database files (fail when evicted; hint `file-verify`) |
+| `disk` | `fs.statfsSync` on the data directory: warn below 1 GiB free |
+
+**Follow-ups, catalogue entries only** (each `hidden: true` until its route exists):
+
+| Command | Class | Needs |
+|---|---|---|
+| `settings set <key> <value>` | write, `needsServer: always` | a `PATCH /api/v1/settings?action=set { key, value }` over the single instance-settings store the settings spec creates |
+| `jobs retry <id>` | write, `needsServer: always` | `POST /api/v1/system/jobs/[id]?action=retry` (only `pause` and `resume` exist) |
+| `profiles test <name>` | read (calls a provider), `needsServer: always` | no new route: `POST /api/v1/connection-profiles?action=test-connection` exists. Waits for [the profile-kernel spec](refactor-4-17-profile-kernel.md)'s probe door, which may change that body |
+
+### 5.9 `quilltap mcp`
+
+`quilltap mcp --instance <name> [--allow-writes]` (or `--data-dir`). It refuses to start (exit 2) without an explicit instance. It resolves the instance once with the resolver's `explicit-only` fallbacks, loads the key once, never prompts, and serves until stdin closes.
+
+- **Transport.** stdio, newline-delimited JSON-RPC 2.0. stdout carries protocol messages only; logs go to stderr.
+- **Methods.** `initialize` (answers the client's `protocolVersion` when it is one of `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`, else `2025-11-25`; capabilities `{ tools: {} }`; `serverInfo { name: 'quilltap', version }`), `notifications/initialized`, `ping`, `tools/list`, `tools/call`. Anything else gets JSON-RPC error `-32601`; bad params get `-32602`.
+- **Tools.** One per catalogue entry that is `read` (plus `write` under `--allow-writes`), not `destructive`, not `stream`, not `interactive`, and not in `start`, `mcp`, `help`, `commands`, `completion`, `dev` or `lock`. The name is the command path with `_` for spaces and hyphens (`chats_grep`). `inputSchema` comes from `args` and the command's own flags; class and list flags are included where they apply, global flags never. `outputSchema` is the envelope wrapping the entry's output schema. Annotations: `readOnlyHint` for `read`, `destructiveHint: false`, `openWorldHint: false`.
+- **Calls** run the handler in-process through `dispatch.js` with globals pinned: the instance, `json`, `noInput`, `quiet`, and `readOnly` unless `--allow-writes`. The result is `content: [{ type: 'text', text: <envelope JSON> }]`, `structuredContent: <envelope>` and `isError: !ok`. Calls run one at a time. Server-backed tools go through the same server client and identity check.
+- **No runtime dependency.** The SDK brings 17 packages, including two HTTP frameworks, for a transport this mode does not use, and the stdio subset is small. The SDK goes into the root `devDependencies` (pinned to 1.32.2, the version already in the tree) for the conformance test only.
+
+### 5.10 Observable changes (for the CHANGELOG)
+
+Phases 2 and 3 change exit codes and every JSON shape; owner decision 8 has them ship in one release with no legacy mode. The CHANGELOG entries, in the release each phase lands in, list:
+
+1. Every `--json` output is the envelope (§5.4); the old shapes are gone, including `instances list --json` and `docs docker-mounts --format json`.
+2. Exit codes follow §5.4. Ambiguous moves from 2 to 4; destination-exists and sync conflict from 2 to 7; integrity issues and `memories validate` problems from 1 to 8; an integrity open failure from 2 to 1; not found from 1 to 3; locked from 1 to 5; server down from 1 to 6; usage errors from 1 to 2.
+3. Unknown flags and commands exit 2 everywhere; `db` verbs, `logs` and `maintenance` stop ignoring them.
+4. `-i` is `--instance` in `memories`; ignore-case is `--ignore-case` or `-I`.
+5. Client commands never default to port 3000; they use the lock's port and check the server's identity.
+6. Lists stop at 50 by default (`docs find` was 100, `db characters status` unbounded); long text is cut at 2,000 characters; BLOBs print as sizes.
+7. No colour when piped or with `NO_COLOR`.
+8. `stores delete`, `stores rmdir`, `--force` overwrites, `db optimize` and `maintenance run` need `--write`. Without it, and without `--dry-run`, a guarded command off a terminal prints its dry run and exits 2 (`WRITE_REQUIRED`); `memories keystone`, `memories validate --repair` and the archive verbs exited 0 in that case before.
+9. New commands and the hidden aliases of §5.7, with their removal in 4.19.0.
+
+### 5.11 Docs and help
+
+`packages/quilltap/README.md` stays the full reference. Its per-command sections are regenerated from the catalogue where they list flags. It gains "Output and exit codes", "Read-only mode" and "MCP" sections, and it fixes the #501 statements. `docs/developer/CLI.md` describes the parser, the catalogue, the output module, the server client and the guards. The completion-internals section changes to "templates are plumbing; data comes from the catalogue". The `help/cli-*.md` pages keep their file names (help pages are keyed by file name). `cli-docs.md` and `cli-sync.md` document `stores` with `docs` as its alias. A new `help/cli-reading-data.md` covers `chats`, `characters`, `settings`, `jobs` and `profiles`, a new `help/cli-status.md` covers `status`, `doctor` and `lock`, and a new `help/cli-scripting.md` covers `--json`, exit codes, `--read-only`, `--no-input` and `mcp`. All follow [help-docs.md](../rules/help-docs.md). Every example uses the invented instance names `Sandbox` and `Novel`, and the help characters for character names.
+
+## 6. Phases
+
+Each phase is one PR, with the tree green and releasable after it, except that Phases 2 and 3 must reach `main` before the same release is cut (owner decision 8). `packages/quilltap` publishes at release, so no hard stop applies. No migration, no plugin and no other `packages/` change. The instance-core spec edits the same package: each of its phases lands between this spec's phases, never beside one (in particular its Phases 7 and 8, which edit `db-commands.js` and `lock-helpers.js`). Phase 1 here depends on nothing.
+
+1. **Bug fixes in place.** #488: `-i` means instance in `memories`, `-I` ignore-case, a stray positional exits 1. #489: `runVerb` prints per-verb usage on `-h`/`--help` before opening anything. #491: `parseSubArgs` gets a boolean list and rejects unknown flags. #492: the verb finder skips `--count`'s value, and the help example says `chat_messages`. #493: the per-database helpers print only without `--json`. #494: `dbCommand` strips `--port`/`-p`; `docs` accepts `-p`. #490 (port only): the six 3000 sites call `resolveServerPort`, and `sync` rejects a bad port. #495: `lib/cli/colour.js` (`isTTY`, `NO_COLOR`, `--no-color`), used at every escape site. #496: filter, then tail; unknown `logs` flags exit 1. #497: `memories --since/--until` go through `lib/cli/time.js`. #498: a 30-second inactivity timeout on request and response, at most 5 redirects, and the bar only on a TTY. #499: the `npm run dev` texts and the DDL path. #500: `handleScan` resolves with `requireMount`. #501: the six statements. Exit codes stay as today. Touches `bin/quilltap.js`, `db-commands.js`, `docs-commands.js`, `memories-commands.js`, `sync-command.js`, `logs-commands.js`, `lock-helpers.js`, `download-manager.js` (only `downloadFile`; the cache layout is the instance-core spec's), the colour sites and README. Not behaviour-neutral: each change is a fix.
+2. **Catalogue, parser, dispatcher.** Before: the instance-core spec's Phase 1 (store writes need the server) and Phase 6 (one instance resolver), so `dispatch.js` hands `globals` to `resolveDataDirAndPassphrase` and nothing else resolves an instance. Every existing command gets an entry; `args.js` and `dispatch.js` replace the twelve parsers and bin's dispatch; help is generated, with examples using invented names; `quilltap help` and `quilltap commands`. Command modules stop reading flags themselves. Not neutral: stricter parsing, usage exit 2.
+3. **Output module and exit codes.** `output.js`, `errors.js`, the envelope, bounds, BLOBs and tables, converted for every namespace. It may be built as several commits but lands as one PR. `process.exit` and direct writes leave `lib/`. `scripts/start-quilltap-docker.ts` reads `.data`. CHANGELOG per §5.10. Not neutral.
+4. **Command tree and guards.** `start`, `lock`, `db sql|tables|count|repl` (`lib/db-raw.js`, `lib/lock-commands.js`), `stores` with `stores sync`, `characters`, `dev`, the aliases and their notices, effect classes, `--write`/`--dry-run`/`--read-only`/`--no-input`, and the raw-SQL transaction dry run. The server-side strings in `instance-lock.ts` and the two startup gates move to the new spellings. Not neutral.
+5. **Server client, `status`, `doctor`, `start -o` waiting.** Before: the API-contract spec's status-endpoint phase and the instance-core spec's Phase 1 (offline writes removed). `server-client.js` replaces `memories-server.js` and every hand-built URL; the identity check. Not neutral: #490 fully closed.
+6. **Read verbs.** Before: the instance-core spec's Phase 4 (the `lib/cli-core` pipeline). `chats`, `characters ls|show`, `settings get`, `jobs`, `profiles ls`, `logs --level/--since/--until` with rolled files; `chatMessageVisibilitySql` moves to a pure module, and the FTS plan is exported through `lib/cli-core/`. The follow-up entries are added hidden. Additive.
+7. **Generated completions.** `completion.js` and the slimmed templates; `completion-coverage.test.js` is replaced (§7). Behaviour-neutral apart from completing the new commands.
+8. **`quilltap mcp`.** `mcp-server.js`; the SDK as a root devDependency. Additive.
+
+## 7. Tests and gates
+
+All files are under `packages/quilltap/lib/__tests__/` unless named otherwise. They run in the root Jest run.
+
+- **Phase 1:** `memories-instance-flag.test.js`, `db-verb-help.test.js` (spies on `openEncryptedDb` and `acquireWriteLock`; neither is called for `optimize --help` or `backup --help`), `db-subargs.test.js`, `db-count-verb-table.test.js`, `db-json-purity.test.js` (integrity, optimize and backup on a temporary plain SQLite instance; stdout parses), extended `server-port-resolution.test.js` (docs, sync and `db characters` take the lock's port), `logs-grep-before-tail.test.js`, `time-arg.test.js`, `download-stall.test.js` (a local server that accepts and sends nothing; the download fails and retries), `docs-scan-resolves-name.test.js`, `colour.test.js`.
+- **Phase 2:** `args.test.js` (every row of the §5.2 table; nearest match; `--`; flag position), `help-runs-nothing.test.js` (for every catalogue entry, `--help` loads no handler module and opens nothing), `catalogue-coverage.test.js` (every handler named exists; every handler a command module exports is named by an entry; bin has no command-name switch; no file in `lib/` reads `process.argv`), `help-example-names.test.js` (every `--instance`/`-i` value in the catalogue examples, the README and `help/cli-*.md` is `Sandbox`, `Novel` or a `<placeholder>`).
+- **Phase 3:** `envelope.test.js` (shape, streams, truncation, BLOBs, `page`), `exit-codes.test.js` (one case per row of the exit table), `output-schemas.test.js` (each read command's `data` on the fixture instance matches its schema, checked by a validator of about 60 lines in the test helpers). The chokepoint grep-test `cli-chokepoints.test.js` (moved onto the shared walker when the gates spec lands it) holds the line. `process.exit` appears only in `bin/quilltap.js`, and `\x1b[` only in `lib/cli/output.js` and `colour.js` (generated bundles excepted). `console.log(JSON.stringify` and `process.stdout.write` appear only in `output.js`. The literal `3000` appears only as `start`'s default.
+- **Phase 4:** `guards.test.js` (each guarded command without `--write` changes nothing and exits 2 with its dry run in the error, and exits 0 with `--dry-run`; `--read-only` and `QUILLTAP_READONLY=1` refuse every write; `--no-input` refuses prompts), `aliases.test.js` (each alias maps to its target and warns).
+- **Phase 5:** `server-client.test.js`. It uses stub HTTP servers and a temporary lock for the lookup order, a confirmed identity, `WRONG_INSTANCE`, a 404 (warning), "running but unreachable", "not running" and timeouts. A grep-test asserts `fetch(` and `localhost:` appear only in `server-client.js` (`theme-commands.js`'s registry downloads and `download-manager.js` excepted).
+- **Phase 6:** `chats-commands.test.js` and `acceptance-walkthroughs.test.js`. These spawn the CLI with `--data-dir` against a fixture instance built in a temporary directory with the real driver. Its FTS schema comes from `ensureChatMessageFtsSchema` in the server module, never a copy; `qt_text` is registered from `text-codec.js`. A unit test beside `fts-query.ts` asserts that the CLI bundle and the server use the same `chatMessageVisibilitySql`.
+- **Phase 7:** `completion-coverage.test.js` becomes "every catalogue entry and flag appears in each generated script"; `completion-behavior.test.js` keeps driving bash.
+- **Phase 8:** `mcp-server.test.js` (framing, every method, `-32601`, tool eligibility with and without `--allow-writes`) and `mcp-conformance.test.js`, which drives `quilltap mcp` with the SDK's `Client` and `StdioClientTransport` against the fixture instance.
+
+**Acceptance walkthroughs** (from the 2026-12-07 tasks; each row is a case in `acceptance-walkthroughs.test.js`):
+
+| Task | Today | After | Calls |
+|---|---|---|---|
+| Find the chat where a phrase was said; show its last 20 messages | raw SQL with `qt_text`, then `db messages` padded by bookkeeping rows | `chats grep "chronometer" --by-chat --json`; `chats show <id> --json` | 2 |
+| Show a character's vault files and read one | guess the store name | `characters show Lorian --vault`; `stores ls "<store>"`; `stores read "<store>" properties.json` | 3 |
+| Why did the last background job fail? | raw SQL | `jobs ls --status DEAD,FAILED --limit 1 --json` | 1 |
+| What settings does this instance have? | find two tables, raw SQL | `settings get --json` | 1 |
+| Which connection profile does a chat use? | `json_each` SQL | `chats show <chat> --limit 0 --json` (`data.chat.participants[].connectionProfile`) | 1 |
+| Show today's errors from the log | `logs --stream error --tail 0 --grep <date>` | `logs --level error --since today --json` | 1 |
+| A table's schema and its database | `db schema background_jobs` | unchanged, in the envelope | 1 |
+| Is a server running for this instance? | `db --lock-status`, coloured prose | `status --json` | 1 |
+
+`--limit 0` returns the card with no messages.
+
+**By hand on V4test:** `doctor` and `status` with the server stopped and running on 3005; `memories ls -i V4test` against the default; `db optimize --help` leaves the files untouched; `chats grep` on a known phrase; `quilltap mcp --instance V4test` registered in a local MCP client, then `chats_grep` called.
+
+## 8. Decisions
+
+**Decided by the owner (2026-12-07):**
+
+- **5. Store writes need the server.** Offline document-store writes are removed (the instance-core spec). Reads stay offline. The server client here is the only route for writes.
+- **6. Chats in the CLI: read now, send later.** `chats ls/show/grep/export`, names resolved, bookkeeping rows hidden. Sending a message is a later spec.
+- **7. MCP: CLI first, thin MCP last.** `quilltap mcp --instance X` is the last phase. It serves the catalogue's read verbs over stdio, pinned to one instance, and is read-only unless started with `--allow-writes`.
+- **8. `--json` shapes change now.** One envelope (`ok`, `data`, `page`, `warnings`, or `error` with a code and a hint) and one exit-code table, in one release, noted in the CHANGELOG. No `--json=legacy`.
+
+**Settled in this spec:**
+
+0. The set's CLI defaults, adopted as given: `quilltap start` is added and a bare `quilltap` still starts the server without using the registered default instance; `-i` always means `--instance`, and `memories` keeps `--ignore-case` long-only with `-I`; the server is found by `--port`/`--server-url`/`QUILLTAP_URL`, else the lock's port plus an identity check; dev diagnostics move under `quilltap dev` with hidden aliases; commands are classified read/write/destructive in one catalogue; raw SQL writes and destructive maintenance need `--write`; `--read-only`/`QUILLTAP_READONLY=1` refuses every write; `stores` is the main name with `docs` as an alias; help examples use invented names. Item 7 below goes one step further than "no guess at 3000 when an instance was named".
+1. Command flags go after the command words; only global flags go anywhere. One-pass parsing cannot know a command's flags before it knows the command. (Phase 2.)
+2. Usage errors exit 2 instead of 1. A script can tell a typo from a failure. (Phase 2.)
+3. The envelope also carries `command` and `instance`. After #488, output that names the instance it read is worth two fields. (Phase 3.)
+4. `page` is `{ limit, offset, returned, total, more, next: { offset } | null }`. An object serves MCP and shells alike, where a flag string would need parsing. (Phase 3.)
+5. Text cut at 2,000 characters in list responses and 120 in table cells; single records never cut. A 50-row page with one long field per row then stays near 100 KB, and records stay whole. (Phase 3.)
+6. One default limit of 50, including `docs find` (was 100); `stores status` and `memories status` summarise without a filter. One number is easier to state than four, and `page.more` says when to widen. (Phase 3.)
+7. No port is ever guessed, even when no instance was named. The platform default instance has a lock too, and a guess is what #490 was. (Phase 5.)
+8. Identity is `pid` plus `startedAt` from the lock record. Both sides already hold those values, and no path is sent. A 404 from an older server warns and proceeds rather than refusing, so a 4.17 CLI still works with a 4.16 desktop app. (Phase 5.)
+9. `stores delete`, `stores rmdir` and `--force` overwrites are `destructive` and need `--write`. They remove data the CLI cannot restore, and owner decision 16 keeps deletes permanent. (Phase 4.)
+10. A guarded command without `--write` runs its dry run and asks to apply on a terminal. Off a terminal it exits 2 with `WRITE_REQUIRED` unless `--dry-run` was given, so a command that changed nothing never reports success to a script that reads only the exit status. This changes `memories keystone`, `memories validate --repair` and the archive verbs, which exit 0 today. (Phase 4.)
+11. `--read-only` also refuses file-writing commands (exports, `--out`, `db backup`). An agent harness's one switch should mean "nothing on disk changes". (Phase 4.)
+12. `-y`/`--yes` become global aliases of `--write`. `instances` already uses them for the same purpose. (Phase 4.)
+13. `file-verify` stays at the top level; it is not moved under `dev`. It is a user recovery tool with its own help page, and `doctor` points at it. (Phase 4.)
+14. `stores sync` is the main spelling, with `sync` a hidden alias; `docs` is a permanent alias. Sync is a store operation, and `docs` appears in scripts and help across the repository. (Phase 4.)
+15. Hidden aliases last through 4.18.x and go in 4.19.0. That gives one full release of notices after the server-side strings change. (Phase 4.)
+16. `chats show` and `chats grep` default to character-authored rows (the index's rule), with `--staff` and `--all` widening. This matches the Salon's search and keeps 719 bookkeeping rows and 1,285 Staff rows (V4test) out of a transcript. (Phase 6.)
+17. `chats grep` uses the full-text index by default and scans decoded text only for `--staff`/`--all` or untokenisable queries. The scan's cost grows with stored text, while the index answers in about the time a process takes to start. (Phase 6.)
+18. `doctor` warns below 1 GiB free. A first-run download is 150–250 MB and `db backup` copies whole databases. (Phase 5.)
+19. `quilltap mcp` is hand-written JSON-RPC with no runtime dependency, never serves destructive commands, and requires an explicit instance. An MCP client may call tools no person reads on a command line. (Phase 8.)
+20. `profiles test` needs no new route (`test-connection` exists). It waits for the profile kernel's probe door rather than binding to today's body. (Follow-up.)
+
+## 9. Outcome
+
+_Not started._

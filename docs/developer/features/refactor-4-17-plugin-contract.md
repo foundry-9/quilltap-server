@@ -1,0 +1,324 @@
+# Refactor 4.17 — One plugin SDK, one contract, one loader
+
+**Status:** Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Replaces `@quilltap/plugin-types` and `@quilltap/plugin-utils` with one `@quilltap/plugin-sdk` whose contract entry is the only thing the host imports, derives the manifest type from the host's Zod schema, gives every plugin an integer contract version, and puts startup load, install, upgrade and the on/off switch on one loader. Fixes #476, #477, #478, #479, #480, #481 and #482.
+
+Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
+
+## 1. The problem
+
+A user turns a plugin off and it keeps running (#476). An upgrade that fails, including the one Quilltap runs by itself at every start, leaves the plugin uninstalled (#477). A plugin author who follows the guides gets a plugin that never appears (#478), a manifest the installer rejects although it type-checks (#480), a moderation shape the host never loads (#479), or a bundle that cannot find its own helper library once installed from npm (#482). All of these come from one cause: the contract between Quilltap and its plugins has several sources, and none of them is checked against the others.
+
+| Fact | Where it is stated today | Disagreement |
+|---|---|---|
+| Manifest shape | Zod `PluginManifestSchema` (`lib/schemas/plugin-manifest.ts`, 857 lines, authoritative at load and install); generated `public/schemas/plugin-manifest.schema.json`; hand-written `PluginManifest` in `packages/plugin-types/src/plugins/manifest.ts` (289 lines) | The SDK type allows `UTILITY`, `AUTH_PROVIDER`, `category: 'UI'`, `status: 'EXPERIMENTAL'`, `fileSystem: true`, all rejected by Zod; it cannot express `EMBEDDING_PROVIDER`, `IMAGE_PROVIDER` or `API_ROUTES`, which Zod accepts. |
+| Plugin interfaces | `packages/plugin-types/src/plugins/*.ts`; host copies in `lib/plugins/interfaces/` (5 files, 731 lines) | `tool-plugin.ts` and `search-provider-plugin.ts` are hand copies with their own `UniversalTool`, icon type and effect type; the host type-checks tool and search plugins against them. |
+| Does a provider do images or embeddings? | Manifest flags; `capabilities.imageGeneration` / `embeddings` on the plugin object; presence of `createImageProvider` / `createEmbeddingProvider` | Nothing reads the `IMAGE_PROVIDER` flag. Ollama and the built-in embeddings plugin define a `createImageProvider` that throws. OpenRouter sets `embeddings: true` and defines `createEmbeddingProvider`, but its manifest does not declare `EMBEDDING_PROVIDER`. |
+| Which Quilltap a plugin needs | `compatibility.quilltapVersion` in each manifest | All 17 bundled manifests say `>=1.7.0` to `>=2.10.0`; the curl plugin's code needs `ToolCallEffect` (4.14+). No contract version exists. |
+| How a plugin module is loaded | Five require-and-extract blocks in `lib/startup/plugin-initialization.ts`; `loadPluginModule` in `lib/plugins/dynamic-loader.ts`; hot-load in `abstract-provider-registry.ts` and `moderation-provider-registry.ts` | Two copies of `loadExternalPluginModule`; "external" means `source === 'npm'` in one and "path contains `node_modules`, not `plugins/dist`" in the other. |
+| Which modules the host lends to a plugin | `PEER_DEPENDENCIES` in both loader copies: `react`, `react-dom`, `react/jsx-runtime`, `react/jsx-dev-runtime` | The bundled esbuild template marks `zod` external as "provided by the main app"; the guides mark `@quilltap/plugin-utils` external. Neither is lent. |
+| Reserved tool names | `BUILTIN_TOOL_NAMES` in `packages/plugin-utils/src/builtin-tools.ts` (22 names) | The host has 89 built-in tools in `BUILT_IN_TOOL_EFFECTS` (`lib/tools/effects.ts`) plus 1 entry in `FORMER_TOOL_NAMES`. The MCP plugin checks collisions against the 22. |
+| Error classification | `classifyFallbackTrigger` (`lib/llm/fallback/engine.ts`) tests `APIKeyError`, `RateLimitError`, `NetworkError`, `ModelNotFoundError` from `lib/llm/errors.ts` | None of the four, nor `InvalidRequestError`, is constructed anywhere in `lib/`, `app/`, `components/` or the bundled plugins. The regexes below them do the work. Moderation refusals are already read by string code (`MODERATION_REJECTED`, `lib/services/dangerous-content/refusal.ts`). |
+
+The published SDK also carries surface the host never loads: `ThemePlugin` (457 lines; THEME plugins are refused by `lib/themes/theme-registry.ts`), the roleplay-template types and builder (665 lines; the capability was removed in 4.2 and the builder is not even reachable from the package `exports`), the scoring types, 13 manifest capabilities that are accepted and never acted on, `renderIcon`, three legacy tool methods, eight error classes and Tailwind `colors`. With `splitting: false` in both `tsup.config.ts` files, every entry point carries its own copy of the shared code, so `PluginError` from `/common` is a different class from the root's.
+
+The lifecycle has its own gaps. `installPluginFromNpm` (`lib/plugins/installer.ts`) runs `fs.rm` on the working install before downloading, and again on every later failure, including "requires a newer Quilltap"; `upgradePlugin` (`lib/plugins/upgrader.ts`) is that same call. `instrumentation.ts` upgrades every same-major update at each start, before plugins load. Install always takes `dist-tags.latest` and ignores the `version` its request schema accepts (`app/api/v1/plugins/route.ts`). The PUT toggle (`app/api/v1/plugins/[name]/route.ts`) only sets `plugin.enabled`; the capability registries were filled once from `getEnabledByCapability` and never look again, and `performInitialization` skips a registry's `initialize` when its list is empty, so even a forced rescan leaves a registry holding plugins that are all now off. The background-job child builds its own registries and is told about none of this.
+
+## 2. Goal
+
+- One package, `@quilltap/plugin-sdk`, with four entry points: `.` (the contract), `/runtime`, `/openai-compatible`, `/testing`. The host imports `.` only.
+- One manifest definition: the Zod schema in the contract. `PluginManifest` is inferred from it; the JSON schema is generated from it.
+- One integer, `CONTRACT_VERSION`, stamped into `manifest.json` at build with the SDK version the plugin was built against. The host refuses a plugin whose contract is missing or different, with a message that says to rebuild against `@quilltap/plugin-sdk`.
+- The SDK runtime and `zod` are lent by the host to every plugin through one list, `HOST_PROVIDED_MODULES`.
+- One loader, `lib/plugins/loader.ts`, with one capability table. Startup, install, upgrade, uninstall and the on/off switch all end in the same `reloadPlugins()`, and the job child is told to do the same.
+- Install and upgrade never remove a working copy. Startup checks for updates and says so; the user upgrades with a click.
+- One door each for reserved tool names and for error classification.
+- `quilltap plugins create / validate / link`, sharing their checks with the host loader.
+- Guides that match the code, and a third-party migration table.
+
+## 3. Non-goals
+
+- How the 17 bundled plugins are built, the in-tree build of their bundles, provider boilerplate, shared provider helpers, the network helper as a host service, per-call time limits and bundle weight: [the first-party plugins spec](refactor-4-17-first-party-plugins.md) (spec 2). This spec defines the package, the contract and the host; spec 2 moves the bundled plugins onto them. The seam is §5.11.
+- The per-provider badge and default tables in `components/image-profiles/ProviderIcon.tsx` (`PROVIDER_BADGES`, `PROVIDER_DEFAULTS`) and other provider-name leaks: [the profile-kernel spec](refactor-4-17-profile-kernel.md). This spec fixes #481 only by moving the six badge sites onto the existing component.
+- The generated-bundle machinery under `lib/cli-core/`, the CLI's instance resolver: [the instance-core spec](refactor-4-17-instance-core.md). The CLI's server client, `--json` envelope and command catalogue: [the CLI-surface spec](refactor-4-17-cli-surface.md).
+- The `instrumentation.ts` phase table: [the layering spec](refactor-4-17-layering.md). This spec changes the body of the `plugin-updates` phase only.
+- Manifest `permissions` stay what they are today: a declaration the plugin makes, shown to the user. This spec changes where they are shown, not what they do.
+
+## 4. Known state
+
+**Verified** (by reading on 2026-12-07 unless marked run):
+
+- The five load blocks, the two `loadExternalPluginModule` copies, their two "external" rules and the two identical `PEER_DEPENDENCIES` sets.
+- `installer.ts` removes the install directory before the download and on each failure branch; `upgrader.ts` calls it unchanged; `registry-client.ts` always takes `dist-tags.latest`; the install route never passes `version`; `checkForUpdates` reads no compatibility; the startup upgrade runs before plugin init. A failed startup upgrade shows a 7-second warning toast (`components/startup/plugin-upgrade-notifier.tsx`) that does not say the plugin was removed.
+- The PUT toggle only flips the flag; the provider, tool, search, moderation and system-prompt registries hold no `enabled` check; only `findPluginRoute` (`lib/plugins/route-loader.ts`) reads the flag at use. `performInitialization` guards each registry's `initialize` with `length > 0`. `resetPluginSystem` resets neither the provider nor the moderation registry.
+- `scanPlugins` scans `<cwd>/plugins/`, `<cwd>/plugins/dist/` and `<data>/plugins/npm/`, and skips any entry where `Dirent.isDirectory()` is false. Run on Node 24: a symlink to a directory reports `isDirectory() false, isSymbolicLink() true`. The guides name `plugins/installed` (`TOOL_`, `TEMPLATE_`, `SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md`) and `plugins/site/` (`PROVIDER_`, `SEARCH_PLUGIN_DEVELOPMENT.md`).
+- Run (2026-12-07): `safeValidatePluginManifest` rejects each of the four SDK-legal values in #480 applied to the curl manifest. Run: Node resolution from a directory laid out like an npm install fails for `@quilltap/plugin-utils` and `zod/v4` (#482). `@quilltap/plugin-utils` is not in the host's `node_modules`.
+- The host imports `@quilltap/plugin-types` in 33 non-test files and never imports plugin-utils. Jest maps both names to `packages/*/src` (`jest.config.ts`).
+- The host reads `getMultipleToolDefinitions` (`lib/plugins/tool-registry.ts`, `app/api/v1/tools/route.ts`), `getToolDefinition` / `execute` (`tool-registry.ts`) and `renderIcon` (only `hasIcon` in `tool-registry.ts`'s exported state). No host code reads a plugin's `defaultBaseUrl` (the `cheap-llm.ts` hit is a local variable). `metadata.legacyNames` is read by `app/api/v1/image-profiles/route.ts` and stays.
+- `qtap-plugin-mcp` has `disconnectAll()` (`connection-manager.ts`); nothing calls it when the plugin is turned off.
+- There is no `quilltap plugins` command. `lib/themes/cli/index.ts` → `packages/quilltap/lib/theme-engine.generated.js` (`scripts/build-cli-theme-engine.mjs`, `--check` in `npm run lint`) is the precedent for sharing host code with the CLI.
+- Install and uninstall reseed built-in prompt templates after the rescan (`reseedBuiltInPrompts`, `app/api/v1/plugins/route.ts`); the toggle does not.
+
+**Traced, not reproduced** (each gets a failing test before its fix; strike it here if the test passes on `HEAD`):
+
+- #477: a failed or incompatible upgrade leaves no install directory (every branch read, never run).
+- #476: a toggled-off tool is still offered in a new chat; disabling both tool plugins and forcing a rescan leaves both in the tool registry.
+- An upgrade's hot-load keeps the old module ("already registered, skipping" in `hotLoadProviderPluginBase`); masked today by the forced rescan that follows.
+- The npm registry's full packument (`Accept: application/json`, as `registry-client.ts` sends) carries custom `package.json` fields of every version. §5.6 relies on it; check against the registry before Phase 8, and fall back to reading each candidate's tarball manifest if it does not.
+
+## 5. Design
+
+### 5.1 The package
+
+`packages/plugin-sdk/`, published as `@quilltap/plugin-sdk`, version `1.0.0`. Built for publishing with tsup (CJS + ESM + `.d.ts`), as the two packages it replaces are. Peer dependencies: `zod` `^4` (required), `openai` `^7` (optional, for `/openai-compatible` only). The three non-contract entries import shared code from the contract **by the package name** (`import … from '@quilltap/plugin-sdk'`), never by a relative path, and tsup marks the name external; so there is one copy of the contract in a process, and the `splitting: false` duplication goes.
+
+| Entry | Exports | Who imports it |
+|---|---|---|
+| `.` (the contract) | Every plugin interface (§5.3); the provider, LLM-message and tool types; `PluginManifestSchema`, `PluginManifest` (`z.output`), `PluginManifestInput` (`z.input`), `validateManifest`, `safeValidateManifest`; `CONTRACT_VERSION`, `SDK_VERSION`, `stampManifest`, `stampPackageJson`, `assessContract`; `HOST_PROVIDED_MODULES`; `CAPABILITY_EXPORTS` and `checkExportShape`; `PLUGIN_ERROR_CODES`; the host-services contract (`QuilltapHostServices`, `provideHostServices`, `readHostServices`, `withdrawHostServices`); `isLocalEmbeddingProvider`. No React, no Tailwind, no Node built-ins. | The host (only this entry), plugins, the kit |
+| `/runtime` | `createPluginLogger`, `createConsoleLogger`, `createNoopLogger`, `getQuilltapVersion`, `getQuilltapUserAgent`, request budgets and transport helpers, tool parsers and converters, text-tool parsers, `createSystemPromptPlugin`, `validateSystemPromptPlugin`, `rewriteLocalhostUrl`, `ModerationRejectionError`, `pluginError(code, message, options)`, `isReservedToolName` (§5.8), `assertFiniteEmbedding` | Plugins |
+| `/openai-compatible` | `OpenAICompatibleProvider` (the only file that may import a third-party package, as today's rule in `workflow.md` says of plugin-utils) | Plugins |
+| `/testing` | `createTestHost()` (provides and withdraws fake host services, captures log lines, answers `isReservedToolName`), `checkExportShape` re-exported, `loadManifest(dir)` | Plugin tests, the kit |
+
+`.` is the contract; there is no `./contract` alias, so it has one spelling. `SDK_VERSION` is generated from `package.json` by `scripts/generate-version.mjs` (moved from plugin-utils). A unit test holds the package major equal to `CONTRACT_VERSION`: a breaking change to anything a plugin can import is a new contract.
+
+The host reaches the source, not a published copy: `tsconfig.json` `paths` maps `@quilltap/plugin-sdk` to `packages/plugin-sdk/src/index.ts`, and `jest.config.ts` maps the name the same way. An ESLint `no-restricted-imports` rule forbids `@quilltap/plugin-sdk/*` (any subpath) and the two old names in `lib/`, `app/`, `components/`, `proxy.ts` and `instrumentation.ts`.
+
+### 5.2 `HOST_PROVIDED_MODULES` and the lent copy
+
+```ts
+export const HOST_PROVIDED_MODULES = [
+  '@quilltap/plugin-sdk', '@quilltap/plugin-sdk/runtime', '@quilltap/plugin-sdk/openai-compatible',
+  'zod',            // and every 'zod/…' subpath
+] as const;
+```
+
+Lent today: `react`, `react-dom`, `react/jsx-runtime`, `react/jsx-dev-runtime`. Contract 1 has no React surface (`renderIcon` goes), so React leaves the list at the clean break (Phase 8); until then it stays lent to contract-0 plugins. `/testing` is never lent.
+
+One rule for every plugin, bundled or installed: a request for a listed module resolves to the host's copy **before** normal resolution, not as a fallback. The host's copy of the three SDK entries is a generated CommonJS build at `plugins/dist/_sdk/{index,runtime,openai-compatible}.js`, written by `scripts/build-plugin-sdk-host-copy.mjs` (esbuild from the root, `zod` and the SDK name external, unminified) and checked by `--check` in `npm run lint`, on the theme-engine pattern. It lives under `plugins/dist/` because that directory already ships in the standalone tarball and both Docker images, and the scanner ignores names that are not `qtap-plugin-*`. `/openai-compatible` resolves `openai` from the app's `node_modules`. `zod` resolves to the app's own. The host's compiled-in contract and the lent `index.js` are two copies in one process; nothing needs their identity, because host services travel on `globalThis` and errors are classified by string code.
+
+The create template's esbuild config marks `HOST_PROVIDED_MODULES` and Node built-ins external. `validate` warns when a bundle contains the runtime inline (the runtime entry carries a unique marker constant).
+
+### 5.3 What contract 1 keeps and deletes
+
+Each row was re-checked against the host loader on 2026-12-07.
+
+| Surface (contract 0) | Host reads it? | Contract 1 |
+|---|---|---|
+| `TextProviderPlugin`, flat, about 30 members | Yes, through `provider-registry.ts` and five direct sites | Reshaped as `ProviderPlugin` (below) |
+| `LLMProviderPlugin`, `LLMProvider`, `ImageGenProvider` aliases | Type alias only | Deleted |
+| `renderIcon`, `IconProps` (provider, tool) | `hasIcon` in tool-registry state | Deleted; `hasIcon` reads `icon` |
+| `defaultBaseUrl`; `colors` on provider, search and moderation metadata and in manifest `providerConfig` / `searchProviderConfig` / `moderationProviderConfig` | `colors` only by the two wizard steps of #481 | Deleted |
+| `ProviderCapabilities.chat / imageGeneration / embeddings` | Served to the UI by `/api/v1/providers` | Derived by the host from sub-object presence; the API response keeps its shape. `webSearch`, `toolUse`, `samplingParameters` move into `text.capabilities` |
+| `ThemePlugin` and theme types; THEME capability | Refused | Deleted |
+| `RoleplayTemplatePlugin`, its types, plugin-utils builder | No | Deleted |
+| `ScoringProviderPlugin`, `ScoringProvider`, scoring types | No (#479) | Deleted |
+| `ModerationProviderPlugin` (marked deprecated) | Yes, export `moderationPlugin` | Kept, deprecation removed |
+| `getToolDefinition`, `execute`, `getMultipleToolDefinitions` | Yes, legacy branches | Deleted with their host branches |
+| `validateInput(input)` | Yes | `validateInput(input, toolName)`; a multi-tool plugin can tell which tool it is validating |
+| `PluginError`, `ApiKeyError`, `ProviderApiError`, `RateLimitError`, `ConfigurationError`, `ModelNotFoundError`, `AttachmentError`, `ToolExecutionError` | No | Deleted; `PLUGIN_ERROR_CODES` (§5.9) |
+| `ModerationRejectionError` | By code and name | Kept, in `/runtime` |
+| `BUILTIN_TOOL_NAMES`, `getBuiltinToolNames` | No | Deleted; `isReservedToolName` (§5.8) |
+| `__injectCoreLoggerFactory`, `__clearCoreLoggerFactory`, `__injectQuilltapVersion`, `__clearQuilltapVersion`, `convertOpenAIToAnthropicFormat`, `convertOpenAIToGoogleFormat` | No | Deleted |
+| `PLUGIN_TYPES_VERSION`, `PLUGIN_UTILS_VERSION` | No | `SDK_VERSION` |
+| 22 manifest capabilities | 8 loaded | `LLM_PROVIDER`, `EMBEDDING_PROVIDER`, `IMAGE_PROVIDER`, `TOOL_PROVIDER`, `SEARCH_PROVIDER`, `MODERATION_PROVIDER`, `SYSTEM_PROMPT`, `API_ROUTES` |
+| Manifest `compatibility` (whole object), `functionality`, `frontend`, `styling`, `typescript`, `hooks`, `components`, `models`, `authProviderConfig`, `themeConfig`, `sandboxed`, `requires`, `peerDependencies`, `requiresRestart` | `compatibility`, `typescript`, `requiresRestart` and one log line | Deleted; `contract` and `sdkVersion` added (§5.4) |
+| A plugin may add optional `dispose(): Promise<void>` | — | New on every capability export: called when the plugin leaves a registry (off, uninstalled, replaced) |
+
+**`TextProviderPlugin` is reshaped now.** Every third-party plugin rebuilds at this break anyway, so splitting it later would cost a second break. The split also settles "does this provider do images" with one answer: a sub-object is present or it is not, and the manifest flag must agree.
+
+```ts
+interface ProviderPlugin {
+  metadata: ProviderMetadata;          // contract-0 members minus colors
+  config: ProviderConfigRequirements;
+  icon?: PluginIconData;
+  validateApiKey(apiKey: string, baseUrl?: string): Promise<boolean>;
+  dispose?(): Promise<void>;
+  text?: {                             // LLM_PROVIDER
+    createProvider; capabilities; attachmentSupport; getAvailableModels;
+    getModelInfo?; getModelCatalog?; messageFormat?; charsPerToken?; defaultContextWindow?;
+    cheapModels?; thinkingTurnRule?; getProviderOptionsSchema?; modelManagement?;
+    tools?: { format?; formatTools?; parseToolCalls?; hasTextToolMarkers?; parseTextToolCalls?; stripTextToolMarkers? };
+  };
+  image?: { createProvider; getModels?; getConstraints?; getOptionsSchema? };   // IMAGE_PROVIDER
+  embedding?: { createProvider; getModels? };                                    // EMBEDDING_PROVIDER
+}
+```
+
+Member types are unchanged from contract 0; only their place and the image and embedding names (`createImageProvider` → `image.createProvider`, `getImageGenerationModels` → `image.getModels`, `getImageProviderConstraints` → `image.getConstraints`, `getImageProviderOptionsSchema` → `image.getOptionsSchema`, `getEmbeddingModels` → `embedding.getModels`, `toolFormat` → `text.tools.format`) change. The `providerRegistry` function names and the `/api/v1/providers` and `/api/v1/image-profiles` response shapes do not change; their bodies read the new places. The direct readers that move: `lib/tools/almanack/phase2-machinery.ts`, `lib/tools/plugin-tool-builder.ts`, `lib/plugins/abstract-provider-registry.ts`, `lib/plugins/provider-validation.ts`, `lib/services/chat-message/turn-tools.service.ts`.
+
+Two provider facts are stated in contract 1 because [the profile-kernel spec](refactor-4-17-profile-kernel.md) reads them. The manifest's `providerConfig` gains `runsLocally?: boolean` (default `false`); the Ollama and llama.cpp manifests declare `true` when spec 2 moves them, and the host's list of local provider names goes in that spec. And a provider whose `requiresApiKey` is `false` is called with `''` as its key by every host caller: text, image, embedding and key check alike.
+
+Export names stay as they are: `plugin` for provider, tool, search and system-prompt plugins, `moderationPlugin` for moderation (so OpenAI and NanoGPT can carry both). One module provides one of the families provider, tool, search or system prompt; `validate` reports a module that declares two.
+
+### 5.4 The contract version and the stamps
+
+`CONTRACT_VERSION = 1` lives in `packages/plugin-sdk/src/contract/version.ts`. At build, a plugin's build script calls `stampManifest(manifest)` and `stampPackageJson(pkg)`, which write:
+
+- `manifest.json`: `"contract": 1`, `"sdkVersion": "<SDK_VERSION it compiled against>"`.
+- `package.json`: `"quilltap": { "contract": 1, "sdkVersion": "…" }`, so a registry listing can be judged without downloading a tarball (§5.6).
+
+`assessContract(manifest, hostSdkVersion = SDK_VERSION)` answers `{ ok: true }` or one of:
+
+| Code | When | Message (the wording may take the house voice; the package name and contract number must appear) |
+|---|---|---|
+| `CONTRACT_MISSING` | no `contract` | "`<name>` was built for an older Quilltap plugin contract. Rebuild it against @quilltap/plugin-sdk (contract 1)." |
+| `CONTRACT_MISMATCH` | `contract !== CONTRACT_VERSION` | "`<name>` was built for plugin contract N; this Quilltap loads contract 1. Rebuild it against @quilltap/plugin-sdk 1.x." (or "Update Quilltap." when N is higher) |
+| `SDK_TOO_NEW` | `sdkVersion` above the host's within the same major | "`<name>` needs @quilltap/plugin-sdk X; this Quilltap provides Y. Update Quilltap." |
+
+The scan, the installer, the update check and `validate` all call it; the message is shown on the plugin's card as its load error. `compatibility.quilltapVersion`, `quilltapMaxVersion`, `isPluginCompatible` and its three callers go.
+
+### 5.5 One loader and the capability table
+
+`lib/plugins/loader.ts` owns every plugin `require`. Module loading with lending lives in `lib/cli-core/plugins/load-module.ts` so the CLI kit bundles the same code (§5.10). The table:
+
+| Capability | Export | Shape check | Registry (always re-initialised, empty list included) | Hot-loadable |
+|---|---|---|---|---|
+| `LLM_PROVIDER` | `plugin` | `text` present | `providerRegistry` | yes |
+| `EMBEDDING_PROVIDER` | `plugin` | `embedding` present | `providerRegistry` | yes |
+| `IMAGE_PROVIDER` | `plugin` | `image` present | `providerRegistry` | yes |
+| `TOOL_PROVIDER` | `plugin` | `getToolDefinitions`, `executeByName`, `validateInput`, `formatResults` | `toolRegistry` | yes |
+| `SEARCH_PROVIDER` | `plugin` | `executeSearch`, `formatResults` | `searchProviderRegistry` | yes |
+| `MODERATION_PROVIDER` | `moderationPlugin` | `moderate` | `moderationProviderRegistry` | yes |
+| `SYSTEM_PROMPT` | `plugin` | `prompts` | `systemPromptRegistry`, then `reseedBuiltInPrompts` | yes |
+| `API_ROUTES` | none (manifest `apiRoutes`) | handler files exist | `pluginRouteRegistry` | yes |
+
+`CAPABILITY_EXPORTS` and `checkExportShape` (the first three columns) are contract facts and live in the SDK; the registry column is host-only. A provider sub-object present without its flag is ignored with a warning; a flag without its sub-object is a load error.
+
+Functions:
+
+- `loadPluginModule(plugin)`: the one require. External rule: every plugin except `source === 'included'` gets the require-cache cleared before load; every plugin gets the lending resolver. Modules are cached by `pluginPath` + version, so a toggle re-uses a loaded module and an upgrade loads the new one.
+- `syncRegistries()`: for each row, collect the exports of enabled plugins that declare it, call the registry's `initialize(list)` even when empty, call `dispose()` on modules that left, and return per-plugin load errors.
+- `reloadPlugins()`: recover interrupted installs (§5.6), scan, `applyStoredPluginEnablement`, `pluginRegistry.initialize`, `syncRegistries`, then tell the job child. `initializePlugins()` stays the idempotent startup entry and calls the same code; `initializePlugins(true)` callers move to `reloadPlugins()`.
+
+Deleted: the five blocks, `lib/plugins/dynamic-loader.ts`, `hotLoadProviderPluginBase` and the three `hotLoad*` functions, the installer's hot-load calls, `pluginRequiresRestart`, the `requiresRestart` result field and the UI's "restart required" text, and `validatePluginSecurity`'s startup warnings (the declared `permissions` are shown on the plugin's card and in the install result instead).
+
+**The on/off switch** (#476): the PUT handler saves through `persistPluginEnablement`, then calls `reloadPlugins()`. `settleDeferredPluginEnablement` ends in `syncRegistries()`. The job child gets a new parent-to-child message, `{ type: 'plugins-changed' }` (`lib/background-jobs/ipc-types.ts`), sent through the processor host after every reload; the child answers it with its own `reloadPlugins()` behind its existing readiness gate. Install, upgrade and uninstall send it too (today the child never learns of an install). The rule in `platform.md` ("Plugin on/off state") gains one sentence: a switch takes effect through `reloadPlugins()`, in both processes.
+
+**Plugin sources** become `'included'` (`plugins/dist/`), `'npm'` (`<data>/plugins/npm/`) and `'linked'` (`<data>/plugins/dev/`, new, `getDevPluginsDir()` in `lib/paths.ts`). In the dev folder only, an entry that is a symlink to a directory counts (#478). The legacy scan of `<cwd>/plugins/` top level and the `'git'` / `'manual'` sources go; `registry.ts`'s `scope`, derived from a `plugins/site` path that no longer exists, goes with them.
+
+### 5.6 Install, upgrade and update checks
+
+Install and upgrade are one function, `installPlugin(packageName, { version? })` in `installer.ts`:
+
+1. Read the packument. Pick `version` if given, else the newest version whose `package.json` `quilltap` stamp passes `assessContract`. Newer versions that fail are reported, not offered.
+2. Download the tarball and extract it into `<npm>/.staging/<dir>-<random>/node_modules/<pkg>/`.
+3. In staging: the package name matches, `manifest.json` parses, `safeValidateManifest` passes, `assessContract` passes, the main file exists. Any failure deletes the staging folder and returns the error. The working install is untouched.
+4. Swap: rename `<npm>/<dir>` to `<npm>/.previous/<dir>` (if present), then rename staging to `<npm>/<dir>`. Both are renames in one directory.
+5. `reloadPlugins()`. If the plugin has a load error, roll back: remove the new folder, rename `.previous/<dir>` back, `reloadPlugins()` again, return "Kept version X: <error>".
+6. On success delete `.previous/<dir>`, update `registry.json`, return the version.
+
+At the start of every `reloadPlugins()`, a leftover `.previous/<dir>` means a swap was interrupted: it is restored over whatever is at `<dir>`, and leftover `.staging/` folders are deleted. The scanner already ignores both (names must start `qtap-plugin-` or `@`).
+
+`registry-client.ts`'s `installPackageFromRegistry` takes the version and a target folder; the install route passes `version` through. Until Phase 8 the stamp does not exist, so step 1 takes `version` or `latest` and step 3's check is today's `isPluginCompatible`; the safe swap and rollback apply from Phase 1.
+
+**Notify, upgrade on click.** The `plugin-updates` startup phase stops installing. It runs `checkForUpdates()` once, after plugin init and without holding startup, and only when npm-installed plugins exist. `startupState.setPluginUpgrades` becomes `setPluginUpdateCheck({ checkedAt, available, needsNewerQuilltap })`; `GET /api/v1/system/plugins?action=upgrades` returns it; the notifier shows one toast that updates are available, linking to Settings > Plugins > Upgrades. The Upgrades view (`components/settings/plugins-tab.tsx`) already lists updates and installs on click; it gains a "needs a newer Quilltap" line for versions that fail the stamp. `PLUGIN_AUTO_UPDATE` is removed: nothing installs by itself any more, and the check is the same read the Upgrades view makes.
+
+### 5.7 The legacy path, and only for the transition
+
+`lib/plugins/legacy-contract.ts` holds, frozen: a copy of today's Zod schema, `isPluginCompatible`, and `adaptFlatProviderPlugin(flat): ProviderPlugin`. The scan sends a manifest with no `contract` field there. From Phase 5 to Phase 8 it accepts any source; from Phase 8 only `'included'`; Phase 9 deletes the file. Nothing else in the host may import it (grep-test).
+
+### 5.8 Reserved tool names
+
+`lib/tools/reserved-names.ts` exports `RESERVED_TOOL_NAMES` as a plain list and `isReservedToolName(name)`. A unit test holds the list equal to the keys of `BUILT_IN_TOOL_EFFECTS` plus the keys of `FORMER_TOOL_NAMES`; keeping it a plain list keeps the CLI kit's bundle small. The tool registry drops any plugin tool whose name is reserved, when it gathers definitions, and records it as that plugin's registry error (shown on the card). The host also provides `isReservedToolName` as a new host service (a new field and key on `QuilltapHostServices`, per the wire-format rule in `workflow.md`), which `/runtime` exposes so a plugin with dynamic tools (MCP) can rename before it collides. `tools-and-consoles.md` gets the rule.
+
+### 5.9 Error classification by code
+
+`PLUGIN_ERROR_CODES = { MODERATION_REJECTED, AUTH, RATE_LIMIT, MODEL_NOT_FOUND, NETWORK }` in the contract. `pluginError(code, message, { cause, retryAfterMs })` in `/runtime` makes an `Error` carrying `.code`. `classifyFallbackTrigger` reads `.code` first (after the refusal check), then the existing patterns. `APIKeyError`, `RateLimitError`, `NetworkError`, `ModelNotFoundError` and `InvalidRequestError` leave `lib/llm/errors.ts`. `refusal.ts` takes its constant from the contract. Plugins that set no code are classified as today.
+
+### 5.10 The `quilltap plugins` kit
+
+Shared code in `lib/cli-core/plugins/`: `load-module.ts` (lending resolver), `check.ts` (manifest, contract, export shape per capability, tool definitions and effects), `templates/`. The host loader imports it; the CLI gets it as `packages/quilltap/lib/plugin-kit.generated.js`, through spec 3's generator if that has landed, otherwise through `scripts/build-cli-plugin-kit.mjs` on the theme-engine pattern (with `--check` in lint), which spec 3 then absorbs. Commands are registered in `packages/quilltap/bin/quilltap.js` beside `themes`, in `packages/quilltap/lib/plugin-commands.js`.
+
+| Verb | Does |
+|---|---|
+| `plugins create <tool\|provider\|search\|moderation\|system-prompt> [dir] [--name x]` | Writes `package.json` (devDependencies `@quilltap/plugin-sdk`, `zod`, `esbuild`, `typescript`; scripts `build`, `test`, `validate`), `manifest.json`, `tsconfig.json`, `build.mjs` (esbuild with `HOST_PROVIDED_MODULES` and Node built-ins external, then both stamps), `src/index.ts` (the minimal export of that kind; a tool declares `getToolEffects`), `test/plugin.test.mjs` (`node --test` against the built bundle with `/testing`'s `createTestHost`), `README.md`. |
+| `plugins validate [dir]` | Errors: manifest against the schema (with paths); `assessContract`; `package.json` stamp equals the manifest's (skipped when the directory has no `package.json`, as a bundled plugin has none after the first-party plugins spec); main file exists; load through `load-module.ts`, lending from the plugin's own `node_modules` (inside a Quilltap checkout, from `plugins/dist/_sdk/` and the root `node_modules`); `checkExportShape` per declared capability; provider flags agree with sub-objects; one family per module; a tool plugin's `getToolDefinitions(defaultConfig)` returns definitions with unique, non-reserved names. Warnings: a tool with no declared effect (it counts as `write` and is withheld from read-only turns); the runtime bundled inline. Prints the declared permissions. Exit 1 on any error. |
+| `plugins link <dir> [--force]` / `plugins unlink <name>` | Validates first, then makes `<data>/plugins/dev/<dir-name>` a symlink (a junction on Windows) to the folder, for the instance the CLI resolves. If that instance's server is running, asks it to reload (`POST /api/v1/plugins?action=reload`, a new action calling `reloadPlugins()`); otherwise it loads at the next start. A Docker instance needs the folder bind-mounted into `plugins/dev/` instead; the guides say so. |
+| `plugins ls`, `plugins check`, `plugins upgrade [name] [--version v]` | Server verbs over the API (list, update check, the §5.6 install). Added in Phase 10, on spec 4's server client and catalogue. |
+
+### 5.11 The seam with spec 2, and how the tree stays green
+
+- Spec 2 can start once **Phase 5** has landed: the SDK source is in the tree, the lent copy exists, and the host loads a stamped contract-1 bundled plugin and an unstamped contract-0 one side by side.
+- Until a bundled plugin moves, it keeps building against `@quilltap/plugin-types` 2.16.0 and `@quilltap/plugin-utils` 3.1.0 from its own `node_modules`. `packages/plugin-types` and `packages/plugin-utils` stay in the tree, frozen (no edits, no bumps, no publishes) only because Jest maps the old names to their sources for the bundled plugins' tests. If spec 2 replaces per-plugin installs before every plugin has moved, its `scripts/build-plugins.ts` aliases the old names to those frozen sources, never to the SDK, whose surface differs.
+- Host-service keys do not change, so a contract-0 bundle's own copy of plugin-utils keeps finding the host logger and version.
+- Spec 2 adds `EMBEDDING_PROVIDER` to OpenRouter's manifest when it moves it, and wires MCP's `disconnectAll` into `dispose`.
+- **Phase 9** waits for spec 2's last plugin move.
+
+### 5.12 Documentation, CLAUDE.md and the human's steps
+
+- Guides rewritten for contract 1 and pointed at the kit: `PROVIDER_`, `TOOL_`, `SEARCH_`, `SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md`, `PLUGIN_MANIFEST.md` (generated tables from the schema where possible), `PLUGIN_INITIALIZATION.md` (no "Transpile" step; THEME refused), `plugins/README.md`, `plugins/LLM-PROVIDER-GUIDE.md`, `lib/plugins/README.md`, `lib/plugins/SUMMARY.md`. `TEMPLATE_PLUGIN_DEVELOPMENT.md` is deleted. The tool guide documents `getToolEffects`. `packages/plugin-sdk/README.md` carries the migration table below. `.claude/commands/update-documentation.md` follows.
+- `CLAUDE.md`, Hard stops: the `packages/` bullet becomes "bump the version (the SDK by semver when what it publishes changes, a new major only with a new `CONTRACT_VERSION`; the CLI is synced by `update_version.sh`); both publish at release; never `npm publish` by hand". `workflow.md`: "`packages/` changes" says the same; "plugin-utils keeps third-party SDKs behind one entry point" becomes the SDK's `/openai-compatible` rule; "What the host gives a plugin" names the SDK paths and adds the contract rules (version, stamps, lent modules, capability table).
+- `release.yml` gains a job that builds `packages/plugin-sdk` and publishes it when its version is not yet on npm.
+- **Human-only:** the first `npm publish` of `@quilltap/plugin-sdk` (claiming the name), and `npm deprecate @quilltap/plugin-types` / `@quilltap/plugin-utils` with a message naming the new package.
+
+**Moving a third-party plugin to contract 1** (for the guides):
+
+| Was | Now |
+|---|---|
+| `@quilltap/plugin-types` (types) and `@quilltap/plugin-utils` (helpers) | `@quilltap/plugin-sdk` as a devDependency; import from `@quilltap/plugin-sdk` and `/runtime` |
+| Bundle your own copy, or mark the packages external and hope | Mark `HOST_PROVIDED_MODULES` external; Quilltap lends them. `zod` is now lent, so hand-written input validation can use it |
+| `compatibility.quilltapVersion` | Delete it; the build stamps `contract` and `sdkVersion` (`stampManifest`, `stampPackageJson`) |
+| A tool's `validateInput(input)` | `validateInput(input, toolName)` |
+| `renderIcon`, `colors` | `icon` (`PluginIconData`) |
+| Legacy tool methods (`getToolDefinition`, `execute`, `getMultipleToolDefinitions`) | `getToolDefinitions` + `executeByName` |
+| Undeclared tool effects | `getToolEffects` for every tool |
+| Copying into `plugins/installed` or `plugins/site` | `quilltap plugins link <dir>` |
+| Hand-rolled tests | `node --test` with `@quilltap/plugin-sdk/testing`, then `quilltap plugins validate` |
+
+## 6. Phases
+
+1. **Safe install and upgrade; notify instead of auto-upgrade** (#477). `installer.ts`, `registry-client.ts`, `upgrader.ts`, `version-checker.ts`, `instrumentation.ts` (`plugin-updates` body), `lib/startup/startup-state.ts`, `app/api/v1/system/plugins/handlers.ts`, `components/startup/plugin-upgrade-notifier.tsx`, `app/api/v1/plugins/route.ts` (`version`), `components/settings/plugins-tab.tsx`. §5.6 with today's compatibility check; rollback uses `initializePlugins(true)` until Phase 4. Verified by the installer tests (§7) and on V4test. Not behaviour-neutral. CHANGELOG (`PLUGIN_AUTO_UPDATE` removed), `help/plugins.md` (Upgrades, startup notice).
+2. **The switch applies at once** (#476). `[name]/route.ts`, `plugin-initialization.ts` (always initialise every registry; `resetPluginSystem` also resets the provider and moderation registries), `enablement.ts`, `ipc-types.ts`, `child-entry.ts`, the processor host. Uses `initializePlugins(true)` plus the reseed and the child message; Phase 4 replaces the mechanism. `help/plugins.md:49` becomes true. Not neutral.
+3. **Author-facing fixes that need no SDK** (#478, #482, #481). `manifest-loader.ts` and `lib/paths.ts` (dev folder, symlinks there); one lent-module constant in `dynamic-loader.ts` used by both loader copies, with `zod` added; the five guides' local-test step and esbuild externals (bundle `@quilltap/plugin-utils`); `getToolEffects` in the tool guide; the six badge sites (`EmbeddingProviderStep.tsx`, `ImageProviderStep.tsx`, `ProviderSelectionStep.tsx`, `ApiKeyEntryStep.tsx`, `ModelSelectionStep.tsx`, `QuickSetup.tsx`) onto `ProviderIcon` with plugin icon data and a neutral `qt-*` badge class. Not neutral.
+4. **One loader** (§5.5). New `lib/plugins/loader.ts`, `lib/cli-core/plugins/load-module.ts`; delete `dynamic-loader.ts`, the five blocks, the hot-load functions; the installer, toggle, child and settle paths call `reloadPlugins()`; sources become three; the `<cwd>/plugins/` scan goes. Needs Phases 1–2. Behaviour-neutral except the legacy scan root and `dispose`; the existing plugin tests are the proof.
+5. **The SDK in the tree; the host on the contract** (§5.1–§5.4, §5.7). New `packages/plugin-sdk/`, `scripts/build-plugin-sdk-host-copy.mjs`, `plugins/dist/_sdk/`; `lib/schemas/plugin-manifest.ts` and `scripts/generate-plugin-manifest-schema.ts` read the contract (the generator gains `--check` in lint); delete `lib/plugins/interfaces/`; `DeclaredToolCallEffect` becomes an alias of `ToolCallEffect`; the 33 importers move; `tsconfig.json`, `jest.config.ts`, the ESLint rule; `legacy-contract.ts`; the provider reshape in `provider-registry.ts` and the five direct readers; legacy tool branches out of `tool-registry.ts` and `app/api/v1/tools/route.ts`. Fixes #479 and #480 in source (published in Phase 8). Neutral for every plugin in the tree: all load through the legacy path. **Unblocks spec 2.**
+6. **Reserved names and error codes** (§5.8, §5.9). `lib/tools/reserved-names.ts`, `tool-registry.ts`, `lib/plugins/host-services.ts`, `engine.ts`, `lib/llm/errors.ts`, `refusal.ts`. Not neutral: a colliding plugin tool is now refused. `tools-and-consoles.md`.
+7. **The kit** (§5.10, first three verbs). `lib/cli-core/plugins/`, the generated bundle, `packages/quilltap/lib/plugin-commands.js`, `bin/quilltap.js`, the `reload` action, `packages/quilltap/README.md`. The CLI version is synced, not hand-published.
+8. **Publish and break cleanly.** **Stop for the human:** first `npm publish` of `@quilltap/plugin-sdk` 1.0.0, then continue. `release.yml` job; the legacy path narrowed to `'included'`; React leaves the lent set; `version-checker.ts` and step 1 of §5.6 read the stamp (confirm the packument item in §4 first); a CI job runs `plugins create tool`, installs the published SDK, builds, runs the template's tests and `plugins validate`; guides, migration table, `CLAUDE.md`, `workflow.md`, `platform.md`, `help/plugins.md`. **Stop for the human** again: `npm deprecate` of the two old names. Not neutral: every third-party plugin must be rebuilt (owner decision 2); the CHANGELOG says so at the top of the release.
+9. **Remove the transition** (needs spec 2 finished). Delete `legacy-contract.ts`, `packages/plugin-types/`, `packages/plugin-utils/`, the root dependency on `@quilltap/plugin-types`, the Jest mappings and any alias spec 2 added; CI runs `plugins validate` on every bundled plugin. Neutral.
+10. **Server verbs** (needs spec 4's server client and catalogue). `plugins ls / check / upgrade`, write-classed in the catalogue.
+
+No phase touches the database schema, exports or backups: `plugin_configs` is unchanged.
+
+## 7. Tests and gates
+
+- Phase 1: `__tests__/unit/lib/plugins/installer-staged.test.ts` — each failure step leaves the install directory as it was; a load failure after the swap rolls back; an interrupted swap is restored; an explicit `version` is installed. `version-checker.test.ts`: the startup check installs nothing. `upgrader.test.ts` drops its installer mock for the real staged path.
+- Phase 2: `__tests__/unit/lib/plugins/plugin-toggle-live.test.ts` — the PUT handler turns curl off and the tool registry loses it; turning off both tool plugins empties the registry; a plugin off at start turned on registers; the child is sent `plugins-changed`.
+- Phase 3: `manifest-loader` test with a symlinked plugin in a temp dev folder; a lent-module test that a plugin at an npm-shaped path resolves `zod`; a component test that every badge site renders with a class, not an inline style.
+- Phase 4: `__tests__/unit/lib/plugins/loader.test.ts` (table rows, cache by version, `dispose`); grep-test `plugin-loader-chokepoint.test.ts`: only `load-module.ts` touches `Module._resolveFilename`, and only `loader.ts` calls `getEnabledByCapability` or a registry's `initialize`.
+- Phase 5: SDK tests move from `__tests__/unit/plugins/plugin-utils-sdk-free-entries.test.ts` and `host-services-contract.test.ts` to the SDK's rules; new `sdk-surface.test.ts` (export list per entry, snapshot), `sdk-version-major.test.ts`, a grep-test that non-contract SDK entries import the contract by name only, a test that every manifest the inferred type accepts passes the schema (the #480 regression), a fixture exporting only `scoringPlugin` fails `checkExportShape` (the #479 regression), `legacy-contract.test.ts` (flat provider adapts; stamped manifest bypasses it); `generate-plugin-manifest-schema.ts --check` and `build-plugin-sdk-host-copy.mjs --check` in lint; the ESLint import rule.
+- Phase 6: `reserved-names.test.ts` (list equals effects ∪ former names); tool-registry refuses a colliding name; `engine` tests classify each code.
+- Phase 7: `packages/quilltap/lib/__tests__/plugin-commands.test.js` against fixtures in `__tests__/fixtures/plugins/` (one good plugin per kind, plus the #479, #480, undeclared-effect, two-family and inline-runtime cases); `plugin-kit.generated.js --check` in lint.
+- Phase 8: `assessContract` cases; the CI sample-plugin job. Phase 9: a grep-test that `@quilltap/plugin-types` and `@quilltap/plugin-utils` appear nowhere outside `docs/` and the CHANGELOG.
+- By hand on V4test after Phases 2, 5 and 8: turn curl off and on and watch `GET /api/v1/tools`; turn a provider off and watch `GET /api/v1/providers`; link a `plugins create` output and see it load; after Phase 8, link an unstamped build and read the refusal on its card.
+
+## 8. Decisions
+
+**Decided by the owner (2026-12-07):**
+
+1. Bundled plugins are built in-tree against the SDK source and get the SDK runtime from the host at load. The SDK publishes at release, like the CLI. One sample plugin built against the published package, and `quilltap plugins validate` in CI, keep the public contract honest.
+2. One `@quilltap/plugin-sdk` with `contract`, `runtime`, `testing` and `openai-compatible` entry points. `@quilltap/plugin-types` and `@quilltap/plugin-utils` are deprecated on npm at once, with no shim major; the host accepts only the new contract version, so every third-party plugin must be rebuilt.
+3. Plugin updates: startup only checks; Settings > Plugins shows an update and the user installs it with a click (or `quilltap plugins upgrade`). The failed-upgrade bug is fixed regardless.
+
+**Settled in this spec:**
+
+- The contract is the package root `.`, with no `./contract` alias: one spelling for the only entry the host imports. (Before Phase 5.)
+- `TextProviderPlugin` is reshaped into `text` / `image` / `embedding` now, because a later split would be a second break for every third-party provider. (Before Phase 5.)
+- `CONTRACT_VERSION` equals the SDK's major version, held by a test, because the runtime is lent and any runtime break is a plugin break. (Before Phase 5.)
+- The lent SDK is a committed, lint-checked build under `plugins/dist/_sdk/`, because that directory already ships everywhere and dev needs no build step. (Before Phase 5.)
+- `HOST_PROVIDED_MODULES` is the SDK's three runtime entries and `zod`; React leaves at the clean break because contract 1 has no React surface. (Before Phase 8.)
+- Export names stay `plugin` and `moderationPlugin`, one family per module, to avoid a rename every plugin would have to make. (Before Phase 5.)
+- Every capability hot-loads and the switch runs a full `reloadPlugins()` over cached modules instead of per-plugin register and unregister, because one path is simpler and a scan of a few dozen manifests is cheap. (Before Phase 4.)
+- Capability exports gain an optional `dispose()`, so turning MCP off closes its connections. (Before Phase 5.)
+- `runsLocally` is a manifest fact (`providerConfig.runsLocally`), and a provider that needs no key is called with an empty string, so the host stops keeping its own list of local providers and its own idea of which image providers need a key. (Before Phase 5.)
+- Local development plugins live in `<data>/plugins/dev/`, the only folder where symlinks are followed; the `<cwd>/plugins/` top-level scan is removed. (Before Phase 3.)
+- `PLUGIN_AUTO_UPDATE` is removed with no replacement switch; the startup check runs only when npm plugins are installed and does not hold startup. (Before Phase 1.)
+- The registry refuses a reserved tool name, and the host also lends `isReservedToolName` as a host service so dynamic-tool plugins can rename first. (Before Phase 6.)
+- Error codes are `MODERATION_REJECTED`, `AUTH`, `RATE_LIMIT`, `MODEL_NOT_FOUND`, `NETWORK`; `ModerationRejectionError` stays as a runtime helper because five bundled plugins throw it. (Before Phase 6.)
+- Kit code lives in `lib/cli-core/plugins/`; `validate` lends from the plugin's own `node_modules`, so it checks against the SDK the author built with. (Before Phase 7.)
+- #481 is fixed here with the existing `ProviderIcon`; the per-provider badge tables are left to spec 5. (Before Phase 3.)
+- During the transition, contract-0 plugins load through one frozen legacy file: any source until Phase 8, bundled only until Phase 9. (Before Phase 5.)
+- The settled defaults that touch this spec stand as given: `ModerationProviderPlugin` kept and scoring deleted; the capability list shrunk to what the host loads; the dead SDK surface dropped in contract 1; the integer contract stamped at build replacing `compatibility.quilltapVersion`; the runtime host-provided for every plugin with its minimum SDK version stamped and checked; `permissions` shown as declarations; the host owns reserved tool names; errors classified by string code with the host's unused classes deleted.
+
+## 9. Outcome
+
+_Not started._
