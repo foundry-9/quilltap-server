@@ -17,6 +17,7 @@
 
 import fs from 'fs'
 import path from 'path'
+import { readSourceFiles } from '../../../helpers/source-tree'
 
 jest.unmock('@/lib/embedding/vector-store')
 
@@ -411,25 +412,13 @@ describe('MemoriesRepository.delete', () => {
 const ROOT = process.cwd()
 const SOURCE_DIRS = ['lib', 'app', 'components', 'hooks', 'migrations', 'packages/quilltap/src', 'scripts']
 
-function sourceFiles(): string[] {
-  const out: string[] = []
-  const walk = (dir: string) => {
-    if (!fs.existsSync(dir)) return
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (entry.name === 'node_modules' || entry.name === '__tests__' || entry.name.startsWith('.')) continue
-      const full = path.join(dir, entry.name)
-      if (entry.isDirectory()) walk(full)
-      else if (/\.(ts|tsx|mjs|js)$/.test(entry.name) && !/\.test\./.test(entry.name)) out.push(full)
-    }
-  }
-  for (const dir of SOURCE_DIRS) walk(path.join(ROOT, dir))
-  return out
-}
+const sourceFiles = () =>
+  readSourceFiles({ roots: SOURCE_DIRS, extensions: ['.ts', '.tsx', '.mjs', '.js'] })
 
 function filesMatching(pattern: RegExp): string[] {
   return sourceFiles()
-    .filter((file) => pattern.test(fs.readFileSync(file, 'utf8')))
-    .map((file) => path.relative(ROOT, file).split(path.sep).join('/'))
+    .filter(({ text }) => pattern.test(text))
+    .map(({ rel }) => rel)
     .sort()
 }
 
@@ -444,10 +433,9 @@ describe('chokepoint grep-tests', () => {
   })
 
   it('only index-store writes an embedding through updateForCharacter', () => {
-    const offenders = sourceFiles().filter((file) => {
-      const src = fs.readFileSync(file, 'utf8')
-      return /updateForCharacter\([^)]*\{[^}]*\bembedding\b/s.test(src)
-    }).map((file) => path.relative(ROOT, file).split(path.sep).join('/'))
+    const offenders = sourceFiles()
+      .filter(({ text }) => /updateForCharacter\([^)]*\{[^}]*\bembedding\b/s.test(text))
+      .map(({ rel }) => rel)
     expect(offenders).toEqual([])
     // The index's own write builds the patch first; it is the one writer.
     const index = fs.readFileSync(path.join(ROOT, 'lib/memory/index-store/memory-index.ts'), 'utf8')

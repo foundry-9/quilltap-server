@@ -17,14 +17,11 @@
 
 import fs from 'fs'
 import path from 'path'
+import { readSourceFiles, stripComments as code } from '../../../helpers/source-tree'
 
 const ROOT = process.cwd()
 
-/** Source with comments removed, so a docstring may name what it replaced. */
-function code(text: string): string {
-  return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
-}
-
+// Comments are stripped (`code`), so a docstring may name what it replaced.
 function read(rel: string): string {
   return code(fs.readFileSync(path.join(ROOT, rel), 'utf8'))
 }
@@ -91,21 +88,6 @@ const MAY_WRITE_WHEN_DISABLED = [
   'lib/mount-index/database-store.ts',
 ]
 
-function walk(dir: string, out: string[]): void {
-  let entries: fs.Dirent[]
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true })
-  } catch {
-    return
-  }
-  for (const entry of entries) {
-    if (entry.name === 'node_modules' || entry.name === '__tests__' || entry.name === 'dist' || entry.name === '.next') continue
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) walk(full, out)
-    else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) out.push(full)
-  }
-}
-
 describe('the writers\' guard', () => {
   it.each(
     Object.entries(GUARDED).flatMap(([file, names]) => names.map(name => [file, name] as const)),
@@ -137,24 +119,21 @@ describe('the writers\' guard', () => {
   })
 
   it('only the sanctioned writers may write to a disabled store', () => {
-    const files: string[] = []
-    for (const dir of ['lib', 'app', 'migrations']) walk(path.join(ROOT, dir), files)
+    const files = readSourceFiles({ roots: ['lib', 'app', 'migrations'] })
     expect(files.length).toBeGreaterThan(100)
 
     const claimants = files
-      .filter(file => /\ballowDisabled(Store)?\s*:\s*true\b/.test(code(fs.readFileSync(file, 'utf8'))))
-      .map(file => path.relative(ROOT, file).split(path.sep).join('/'))
+      .filter(({ text }) => /\ballowDisabled(Store)?\s*:\s*true\b/.test(code(text)))
+      .map(({ rel }) => rel)
       .sort()
 
     expect(claimants).toEqual(MAY_WRITE_WHEN_DISABLED)
   })
 
   it('no route passes the bypass at all', () => {
-    const files: string[] = []
-    walk(path.join(ROOT, 'app'), files)
-    const offenders = files
-      .filter(file => /\ballowDisabled(Store)?\b/.test(code(fs.readFileSync(file, 'utf8'))))
-      .map(file => path.relative(ROOT, file))
+    const offenders = readSourceFiles({ roots: ['app'] })
+      .filter(({ text }) => /\ballowDisabled(Store)?\b/.test(code(text)))
+      .map(({ rel }) => rel)
     expect(offenders).toEqual([])
   })
 

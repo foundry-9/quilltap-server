@@ -22,6 +22,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
+import { REPO_ROOT, listSourceFiles } from '../../helpers/source-tree'
 
 const PACKAGE_ROOT = path.resolve(__dirname, '../../../packages/plugin-utils')
 const SRC = path.join(PACKAGE_ROOT, 'src')
@@ -37,15 +38,6 @@ function isAllowedEverywhere(specifier: string): boolean {
   )
 }
 
-function walk(dir: string, out: string[] = []): string[] {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) walk(full, out)
-    else if (/\.ts$/.test(entry.name)) out.push(full)
-  }
-  return out
-}
-
 /**
  * Module specifiers a file really imports or re-exports. The compiler's own
  * scanner, so an `import` inside a doc-comment example is not mistaken for one.
@@ -55,7 +47,11 @@ function importsOf(file: string): string[] {
   return importedFiles.map((imported) => imported.fileName)
 }
 
-const sourceFiles = walk(SRC)
+const sourceFiles = listSourceFiles({
+  roots: ['packages/plugin-utils/src'],
+  extensions: ['.ts'],
+  includeTests: true,
+}).map((rel) => path.join(REPO_ROOT, rel))
 
 describe('plugin-utils keeps third-party SDKs behind one entry point', () => {
   it('finds the package source', () => {

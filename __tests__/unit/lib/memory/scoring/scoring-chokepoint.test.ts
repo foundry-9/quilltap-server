@@ -8,13 +8,11 @@
  * mentions it, nor the deleted modules that computed it.
  */
 
-import fs from 'fs'
-import path from 'path'
+import { readSourceFiles } from '../../../../helpers/source-tree'
 
-const ROOT = process.cwd()
 const SCAN_DIRS = ['lib', 'app', 'components', 'hooks', 'migrations', 'packages/quilltap/lib', 'packages/quilltap/bin']
-const EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.mjs'])
-const ALLOWED_DIR = path.join('lib', 'memory', 'scoring') + path.sep
+const EXTENSIONS = ['.ts', '.tsx', '.js', '.mjs']
+const ALLOWED_DIR = 'lib/memory/scoring/'
 
 const FORBIDDEN = [
   /\beffectiveWeight\b/,
@@ -24,32 +22,18 @@ const FORBIDDEN = [
   /memory\/reinforced-importance['"]/,
 ]
 
-function walk(dir: string, out: string[]): void {
-  let entries: fs.Dirent[]
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true })
-  } catch {
-    return
-  }
-  for (const entry of entries) {
-    if (entry.name === 'node_modules' || entry.name === '__tests__' || entry.name.startsWith('.')) continue
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) walk(full, out)
-    else if (EXTENSIONS.has(path.extname(entry.name))) out.push(full)
-  }
-}
+// Colocated tests are scanned too, as they always were; only `__tests__` folders are skipped.
+const scan = (roots: string[]) =>
+  readSourceFiles({ roots, extensions: EXTENSIONS, includeTests: true, exclude: [/(^|\/)__tests__\//] })
 
 describe('scoring chokepoint', () => {
   it('no source file outside lib/memory/scoring/ computes or names the floored weight', () => {
-    const files: string[] = []
-    for (const dir of SCAN_DIRS) walk(path.join(ROOT, dir), files)
+    const files = scan(SCAN_DIRS)
     expect(files.length).toBeGreaterThan(100)
 
     const offenders: string[] = []
-    for (const file of files) {
-      const rel = path.relative(ROOT, file)
+    for (const { rel, text } of files) {
       if (rel.startsWith(ALLOWED_DIR)) continue
-      const text = fs.readFileSync(file, 'utf8')
       for (const pattern of FORBIDDEN) {
         if (pattern.test(text)) offenders.push(`${rel}: ${pattern}`)
       }
@@ -60,12 +44,11 @@ describe('scoring chokepoint', () => {
   it('no timestamp under lib/memory/ is printed by slicing its first ten characters (#187)', () => {
     // That is the UTC day; a date printed to a model is `memoryDateStamp` on the
     // instance calendar (lib/memory/time/clock.ts).
-    const files: string[] = []
-    walk(path.join(ROOT, 'lib', 'memory'), files)
+    const files = scan(['lib/memory'])
     expect(files.length).toBeGreaterThan(20)
     const offenders = files
-      .filter((file) => /\.(slice|substring)\(\s*0\s*,\s*10\s*\)/.test(fs.readFileSync(file, 'utf8')))
-      .map((file) => path.relative(ROOT, file))
+      .filter(({ text }) => /\.(slice|substring)\(\s*0\s*,\s*10\s*\)/.test(text))
+      .map(({ rel }) => rel)
     expect(offenders).toEqual([])
   })
 })

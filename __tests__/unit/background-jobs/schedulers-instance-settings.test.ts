@@ -23,8 +23,7 @@
  * over an in-memory table.
  */
 
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { readSourceFiles } from '../../helpers/source-tree';
 import { runScheduledCleanup } from '@/lib/background-jobs/scheduled-cleanup';
 import {
   scheduleAutonomousRooms,
@@ -313,27 +312,14 @@ describe('ChatSettingsRepository.findForInstance', () => {
 });
 
 describe('one door for the instance settings', () => {
-  const ROOT = join(__dirname, '..', '..', '..');
-
-  function sourceFiles(dir: string): string[] {
-    const out: string[] = [];
-    for (const name of readdirSync(dir)) {
-      if (name === 'node_modules' || name === '__tests__' || name === '__mocks__') continue;
-      const full = join(dir, name);
-      if (statSync(full).isDirectory()) out.push(...sourceFiles(full));
-      else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name)) out.push(full);
-    }
-    return out;
-  }
-
   it('nothing under lib/ or app/ enumerates the chat_settings table', () => {
-    const files = [...sourceFiles(join(ROOT, 'lib')), ...sourceFiles(join(ROOT, 'app'))];
+    const files = readSourceFiles({ roots: ['lib', 'app'] });
     expect(files.length).toBeGreaterThan(500);
     // A row is not a user. Read `chatSettings.findForInstance()` (or
     // `findByUserId` with the request's user) instead.
     const offending = files
-      .filter((full) => /chatSettings\s*\.\s*findAll\s*\(/.test(readFileSync(full, 'utf-8')))
-      .map((full) => full.slice(ROOT.length + 1));
+      .filter(({ text }) => /chatSettings\s*\.\s*findAll\s*\(/.test(text))
+      .map(({ rel }) => rel);
     expect(offending).toEqual([]);
   });
 });

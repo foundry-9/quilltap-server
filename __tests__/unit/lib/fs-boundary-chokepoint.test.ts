@@ -21,14 +21,12 @@
  * (`packages/quilltap/`), tests, and build output.
  */
 
-import fs from 'fs'
-import path from 'path'
+import { readSourceFiles } from '../../helpers/source-tree'
 
-const ROOT = path.resolve(__dirname, '../../..')
-
-const SCAN_ROOTS = ['lib', 'app', 'packages']
-const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', '.next', '__tests__'])
-const SKIP_PREFIXES = ['packages/quilltap/']
+const SCAN = {
+  roots: ['lib', 'app', 'packages'],
+  exclude: ['packages/quilltap/', /\.d\.ts$/, /(^|\/)(dist|build)\//],
+}
 
 const FS_IMPORT =
   /from\s+['"](node:)?fs(\/promises)?['"]|require\(\s*['"](node:)?fs(\/promises)?['"]\s*\)|import\(\s*['"](node:)?fs(\/promises)?['"]\s*\)/
@@ -139,33 +137,10 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/tools/handlers/self-inventory/builders.ts',
 ])
 
-function isSourceFile(name: string): boolean {
-  return (
-    /\.(ts|tsx)$/.test(name) &&
-    !name.endsWith('.d.ts') &&
-    !/\.(test|spec)\.(ts|tsx)$/.test(name)
-  )
-}
-
-function walk(relDir: string, out: string[]): void {
-  const abs = path.join(ROOT, relDir)
-  if (!fs.existsSync(abs)) return
-  for (const entry of fs.readdirSync(abs, { withFileTypes: true })) {
-    const rel = `${relDir}/${entry.name}`
-    if (SKIP_PREFIXES.some((p) => `${rel}/`.startsWith(p))) continue
-    if (entry.isDirectory()) {
-      if (!SKIP_DIRS.has(entry.name)) walk(rel, out)
-    } else if (entry.isFile() && isSourceFile(entry.name)) {
-      out.push(rel)
-    }
-  }
-}
-
 function findFsImporters(): string[] {
-  const files: string[] = []
-  for (const root of SCAN_ROOTS) walk(root, files)
-  return files
-    .filter((rel) => FS_IMPORT.test(fs.readFileSync(path.join(ROOT, rel), 'utf-8')))
+  return readSourceFiles(SCAN)
+    .filter(({ text }) => FS_IMPORT.test(text))
+    .map(({ rel }) => rel)
     .sort()
 }
 

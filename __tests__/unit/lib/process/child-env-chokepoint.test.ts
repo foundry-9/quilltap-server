@@ -14,9 +14,6 @@
  *   tries to hand one on.
  */
 
-import fs from 'fs'
-import path from 'path'
-
 jest.mock('@/lib/logger', () => {
   const l = { child: jest.fn(), debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
   l.child.mockReturnValue(l)
@@ -24,11 +21,10 @@ jest.mock('@/lib/logger', () => {
 })
 
 import { childProcessEnv, CHILD_ENV_WITHHELD_KEYS } from '@/lib/process/child-env'
+import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
 
-const ROOT = path.resolve(__dirname, '../../../..')
 const SCAN_ROOTS = ['lib', 'app']
 const ROOT_FILES = ['proxy.ts', 'instrumentation.ts', 'instrumentation-node.ts']
-const SKIP_DIRS = new Set(['node_modules', '.next', '__tests__', 'dist', 'build'])
 
 /** Full environment on purpose: the job child opens the databases. */
 const EXEMPT = new Set(['lib/background-jobs/host/processor-host.ts'])
@@ -40,34 +36,18 @@ const PROCESS_CALL =
   /(?<![.\w])(?:spawn|spawnSync|exec|execSync|execFile|execFileSync|fork|ptySpawn|execAsync|execFileAsync)\s*\(/g
 const ENV_SPREAD = /\.\.\.\s*process\.env\b/
 
-function walk(dir: string, out: string[]): void {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.isDirectory()) {
-      if (!SKIP_DIRS.has(entry.name)) walk(path.join(dir, entry.name), out)
-    } else if (/\.(ts|tsx|js|mjs|cjs)$/.test(entry.name) && !/\.test\.(ts|tsx)$/.test(entry.name)) {
-      out.push(path.join(dir, entry.name))
-    }
-  }
-}
-
-function sourceFiles(): string[] {
-  const out: string[] = []
-  for (const root of SCAN_ROOTS) walk(path.join(ROOT, root), out)
-  for (const file of ROOT_FILES) {
-    const full = path.join(ROOT, file)
-    if (fs.existsSync(full)) out.push(full)
-  }
-  return out
-}
-
-/** Comments out of the way, so a mention in prose is not a call. */
-function code(text: string): string {
-  return text.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:])\/\/[^\n]*/g, '$1')
+/** Comments are stripped, so a mention in prose is not a call. */
+function sourceFiles() {
+  return readSourceFiles({
+    roots: [...SCAN_ROOTS, ...ROOT_FILES],
+    extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
+    includeTests: true,
+    exclude: [/(^|\/)(dist|build|__tests__)\//, /\.test\.tsx?$/],
+  }).map(({ rel, text }) => ({ rel, text: stripComments(text) }))
 }
 
 describe('child process environment chokepoint', () => {
   const starters = sourceFiles()
-    .map((full) => ({ rel: path.relative(ROOT, full).split(path.sep).join('/'), text: code(fs.readFileSync(full, 'utf8')) }))
     .filter(({ text }) => PROCESS_IMPORT.test(text))
 
   it('finds the modules that start processes (the scan is not empty)', () => {

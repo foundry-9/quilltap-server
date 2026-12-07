@@ -1,6 +1,6 @@
 # Refactor 4.17 — Gates and tooling
 
-**Status:** In progress (Phases 1–2 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every test suite and both type-checks into the gates that are supposed to run them, makes one script the only stamp for the three version fields, gives the grep-tests one file walker, and removes scripts and dependencies nothing uses. Fixes #525, #526, #527 and #529, and wires the check that [the first-party plugins spec](refactor-4-17-first-party-plugins.md) designs for #528.
+**Status:** In progress (Phases 1–3 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every test suite and both type-checks into the gates that are supposed to run them, makes one script the only stamp for the three version fields, gives the grep-tests one file walker, and removes scripts and dependencies nothing uses. Fixes #525, #526, #527 and #529, and wires the check that [the first-party plugins spec](refactor-4-17-first-party-plugins.md) designs for #528.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -383,3 +383,13 @@ Departures:
 - **`update_version.sh` refuses any argument other than `--set`.** It used to ignore arguments, so `update_version.sh 4.1.0` silently did a dev bump. `/commit` passes none.
 - `tag-for-release.md`: bugfix step 5's conflict list names `packages/quilltap/package.json`; the hand-escaping note for the badge went, since the script escapes.
 - **`DEVELOPMENT.md`'s "Git and Github release instructions"** (a site §5.4 missed) held a second, stale hand-run release procedure that wrote the version with `sed` and never touched `packages/quilltap/package.json`, the same drift as #527. Its body is replaced by a pointer to `/tag-for-release`, the stamp rule, and what `tag-release.sh` is for.
+
+### Phase 3 (S14.P3), 2026-12-07
+
+Landed as §5.5 describes: `__tests__/helpers/source-tree.ts` lists files once per worker with `git ls-files --cached --others --exclude-standard`, with `roots`, extensions, `includeTests`, `exclude`, `stripComments` and `compareWithBaseline`; its own test also holds the single-walker fence. Before each old walker was deleted, its file list was compared with the new one as sets: every test's list was equal (none shrank, none grew), several keeping their scope through `exclude` or `includeTests`. No assertion or baseline changed; a few `expect` lines changed only to read the helper's `{ rel, text }` shape. A deliberate violation still failed `blob-facade-chokepoint`, `store-ref-chokepoint` and `host-services-contract`.
+
+Departures:
+
+- **43 grep-tests, not 42.** `__tests__/unit/lib/mount-index/sync/disk-boundary.test.ts` walked `lib/mount-index/sync/*.ts` and was missed by §4's list; it moved too, same 9 files.
+- Eleven tests that carried their own comment-stripping regex use `stripComments`; four that read named files (containment, delete-path, mount-chunk-text, store-ref) keep their own stripper, so a named-file check sees exactly what it saw.
+- The single-walker fence allowlists four tests that walk non-source directories (a temp lock directory, built plugin bundles, a temp output directory, the default-system-prompts Markdown files), each with its reason.

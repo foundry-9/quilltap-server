@@ -20,9 +20,9 @@
  * `syntheticWriteResult` assumes of a buffered `create*`.
  */
 
-import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
+import { readSourceFiles } from '../../../helpers/source-tree';
 import { createRepositories, getRepositories } from '@/lib/database/repositories';
 import {
   METHOD_OVERRIDES,
@@ -114,10 +114,15 @@ interface ClassFacts {
 
 function readClassFacts(): Map<string, ClassFacts> {
   const classes = new Map<string, ClassFacts>();
-  for (const file of fs.readdirSync(REPOSITORY_DIR)) {
-    if (!file.endsWith('.ts')) continue;
-    const fullPath = path.join(REPOSITORY_DIR, file);
-    const source = ts.createSourceFile(fullPath, fs.readFileSync(fullPath, 'utf8'), ts.ScriptTarget.Latest, true);
+  // The repositories sit directly in the directory; its subfolders are not scanned.
+  const repositoryFiles = readSourceFiles({
+    roots: ['lib/database/repositories'],
+    extensions: ['.ts'],
+    exclude: [/^lib\/database\/repositories\/[^/]+\//],
+  });
+  for (const { rel, abs, text } of repositoryFiles) {
+    const file = path.basename(rel);
+    const source = ts.createSourceFile(abs, text, ts.ScriptTarget.Latest, true);
     const visit = (node: ts.Node): void => {
       if (ts.isClassDeclaration(node) && node.name) {
         const className = node.name.text;

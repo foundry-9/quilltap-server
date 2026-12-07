@@ -15,51 +15,34 @@
 
 import fs from 'fs'
 import path from 'path'
+import { readSourceFiles, stripComments as code } from '../../../helpers/source-tree'
 
 const ROOT = process.cwd()
 const SOURCE_DIRS = ['lib', 'app', 'migrations', 'packages/quilltap/lib', 'scripts']
 
 /** The one caller the facade is kept for. */
-const FACADE_CALLERS = [path.join('lib', 'import', 'quilltap-import', 'import-document-stores.ts')]
+const FACADE_CALLERS = ['lib/import/quilltap-import/import-document-stores.ts']
 
-function walk(dir: string, out: string[]): void {
-  let entries: fs.Dirent[]
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true })
-  } catch {
-    return
-  }
-  for (const entry of entries) {
-    if (entry.name === 'node_modules' || entry.name === '__tests__' || entry.name === 'dist' || entry.name === '.next') continue
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) walk(full, out)
-    else if (/\.(tsx?|m?js)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) out.push(full)
-  }
-}
-
-/** Source with comments removed, so a docstring may name what it replaced. */
-function code(text: string): string {
-  return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
-}
+// Comments are stripped (`code`), so a docstring may name what it replaced.
+const scan = (roots: string[]) =>
+  readSourceFiles({ roots, extensions: ['.ts', '.tsx', '.js', '.mjs'], exclude: [/(^|\/)dist\//] })
 
 describe('the legacy blob facade (docMountBlobs.create)', () => {
   it('is called only by the importer', () => {
-    const files: string[] = []
-    for (const dir of SOURCE_DIRS) walk(path.join(ROOT, dir), files)
+    const files = scan(SOURCE_DIRS)
     expect(files.length).toBeGreaterThan(100)
 
     const callers = files
-      .filter(file => /\bdocMountBlobs\s*\.\s*create\s*\(/.test(code(fs.readFileSync(file, 'utf8'))))
-      .map(file => path.relative(ROOT, file))
+      .filter(({ text }) => /\bdocMountBlobs\s*\.\s*create\s*\(/.test(code(text)))
+      .map(({ rel }) => rel)
       .sort()
 
     expect(callers).toEqual(FACADE_CALLERS)
   })
 
   it('the doc tool handlers store bytes through the pipeline, never the link writers or the transcode', () => {
-    const files: string[] = []
-    walk(path.join(ROOT, 'lib', 'tools', 'handlers', 'doc-edit'), files)
-    expect(files.map(f => path.basename(f))).toContain('blob-handlers.ts')
+    const files = scan(['lib/tools/handlers/doc-edit'])
+    expect(files.map(({ rel }) => rel.split('/').pop())).toContain('blob-handlers.ts')
 
     const forbidden = [
       /\blinkBlobContent\b/,
@@ -69,10 +52,10 @@ describe('the legacy blob facade (docMountBlobs.create)', () => {
       /\bnormalizeLinkBlobImage\b/,
     ]
     const offenders: string[] = []
-    for (const file of files) {
-      const text = code(fs.readFileSync(file, 'utf8'))
+    for (const { rel, text } of files) {
+      const body = code(text)
       for (const pattern of forbidden) {
-        if (pattern.test(text)) offenders.push(`${path.relative(ROOT, file)}: ${pattern}`)
+        if (pattern.test(body)) offenders.push(`${rel}: ${pattern}`)
       }
     }
     expect(offenders).toEqual([])

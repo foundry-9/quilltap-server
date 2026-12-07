@@ -14,40 +14,26 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { readSourceFiles } from '../../../../../helpers/source-tree'
 
 const ROOT = path.resolve(__dirname, '../../../../../..')
 const SCAN_DIRS = ['app', 'lib', 'migrations', 'scripts', 'packages/quilltap/lib', 'packages/quilltap/bin']
 const ALLOWED = new Set([
-  path.join('lib', 'database', 'backends', 'sqlite', 'journal-mode.ts'),
-  path.join('lib', 'startup', 'db-encryption-converter.ts'),
+  'lib/database/backends/sqlite/journal-mode.ts',
+  'lib/startup/db-encryption-converter.ts',
 ])
-
-function walk(dir: string, out: string[] = []): string[] {
-  if (!fs.existsSync(dir)) return out
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) {
-      if (entry.name === 'node_modules' || entry.name === '__tests__' || entry.name.startsWith('.')) continue
-      walk(full, out)
-    } else if (/\.(ts|tsx|js|mjs|cjs)$/.test(entry.name) && !/\.test\./.test(entry.name)) {
-      out.push(full)
-    }
-  }
-  return out
-}
 
 describe('journal-mode chokepoint', () => {
   it('no file but the door sets journal_mode', () => {
     const offenders: string[] = []
-    for (const dir of SCAN_DIRS) {
-      for (const file of walk(path.join(ROOT, dir))) {
-        const rel = path.relative(ROOT, file)
-        if (ALLOWED.has(rel)) continue
-        const lines = fs.readFileSync(file, 'utf8').split('\n')
-        lines.forEach((line, i) => {
-          if (/journal_mode\s*=/i.test(line)) offenders.push(`${rel}:${i + 1}`)
-        })
-      }
+    for (const { rel, text } of readSourceFiles({
+      roots: SCAN_DIRS,
+      extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
+    })) {
+      if (ALLOWED.has(rel)) continue
+      text.split('\n').forEach((line, i) => {
+        if (/journal_mode\s*=/i.test(line)) offenders.push(`${rel}:${i + 1}`)
+      })
     }
     expect(offenders).toEqual([])
   })

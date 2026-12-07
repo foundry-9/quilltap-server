@@ -10,10 +10,8 @@
  * @jest-environment node
  */
 
-import fs from 'fs'
-import path from 'path'
+import { readSourceFiles } from '../../../helpers/source-tree'
 
-const ROOT = process.cwd()
 const SCAN_DIRS = ['lib', 'app', 'components', 'hooks']
 const CHOKEPOINT = 'lib/characters/kind.ts'
 
@@ -21,27 +19,12 @@ const CHOKEPOINT = 'lib/characters/kind.ts'
 const KIND_COMPARISON =
   /\bkind\s*[!=]==?\s*['"](?:roleplay|assistant)['"]|['"](?:roleplay|assistant)['"]\s*[!=]==?\s*[\w.?]*\bkind\b/
 
-function walk(dir: string, out: string[]): void {
-  if (!fs.existsSync(dir)) return
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name === '__tests__') continue
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) walk(full, out)
-    else if (/\.(ts|tsx)$/.test(entry.name)) out.push(full)
-  }
-}
-
 describe('character kind chokepoint', () => {
   it('compares a kind literal only in lib/characters/kind.ts', () => {
-    const files: string[] = []
-    for (const dir of SCAN_DIRS) walk(path.join(ROOT, dir), files)
-
     const offenders: string[] = []
-    for (const file of files) {
-      const rel = path.relative(ROOT, file).split(path.sep).join('/')
+    for (const { rel, text } of readSourceFiles({ roots: SCAN_DIRS, includeTests: true, exclude: [/(^|\/)__tests__\//] })) {
       if (rel === CHOKEPOINT) continue
-      const lines = fs.readFileSync(file, 'utf8').split('\n')
-      lines.forEach((line, i) => {
+      text.split('\n').forEach((line, i) => {
         if (KIND_COMPARISON.test(line)) offenders.push(`${rel}:${i + 1}: ${line.trim()}`)
       })
     }

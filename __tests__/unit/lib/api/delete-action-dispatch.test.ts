@@ -15,18 +15,16 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { listSourceFiles } from '../../../helpers/source-tree'
 
 const ROOT = path.resolve(__dirname, '../../../..')
-const API_ROOT = path.join(ROOT, 'app', 'api', 'v1')
 const DISPATCH = /\b(dispatchAction|withActionDispatch|withCollectionActionDispatch)\b/
 
-function walk(dir: string, out: string[] = []): string[] {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) walk(full, out)
-    else if (entry.name === 'route.ts') out.push(full)
-  }
-  return out
+/** Every v1 `route.ts`, as an absolute path. */
+function routeFiles(): string[] {
+  return listSourceFiles({ roots: ['app/api/v1'], extensions: ['.ts'], includeTests: true })
+    .filter((rel) => rel.endsWith('/route.ts'))
+    .map((rel) => path.join(ROOT, rel))
 }
 
 /** The text from `start` to the next top-level `export` (or the end). */
@@ -80,7 +78,7 @@ function problemWith(routeFile: string): string | null {
 }
 
 describe('v1 DELETE action dispatch', () => {
-  const routes = walk(API_ROOT).filter((file) =>
+  const routes = routeFiles().filter((file) =>
     /export (const|async function) DELETE\b|export const \{[^}]*\bDELETE\b/.test(fs.readFileSync(file, 'utf8')),
   )
 

@@ -17,6 +17,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { readSourceFiles } from '../../../helpers/source-tree';
 
 import type * as ConfigModule from '@/lib/database/config';
 
@@ -160,39 +161,22 @@ describe('assertNoRetiredDatabasePathOverrides', () => {
 
 describe('the retirement holds everywhere', () => {
   const ROOT = path.resolve(__dirname, '../../../..');
-  const DOOR = path.join('lib', 'database', 'config.ts');
-
-  function walk(dir: string, out: string[] = []): string[] {
-    if (!fs.existsSync(dir)) return out;
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (entry.name === 'node_modules' || entry.name.startsWith('.') || entry.name === '__tests__') continue;
-        walk(full, out);
-      } else if (/\.(ts|tsx|js|mjs|cjs)$/.test(entry.name) && !/\.test\./.test(entry.name)) {
-        out.push(full);
-      }
-    }
-    return out;
-  }
+  const DOOR = 'lib/database/config.ts';
 
   it('no code but lib/database/config.ts reads the retired variables', () => {
-    const files = [
-      ...['lib', 'app', 'migrations', 'scripts', 'packages/quilltap/lib', 'packages/quilltap/bin'].flatMap((dir) =>
-        walk(path.join(ROOT, dir)),
-      ),
-      path.join(ROOT, 'instrumentation.ts'),
-      path.join(ROOT, 'server.ts'),
-    ];
+    const files = readSourceFiles({
+      roots: [
+        'lib', 'app', 'migrations', 'scripts', 'packages/quilltap/lib', 'packages/quilltap/bin',
+        'instrumentation.ts', 'server.ts',
+      ],
+      extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
+    });
     const offenders: string[] = [];
-    for (const file of files) {
-      const rel = path.relative(ROOT, file);
+    for (const { rel, text } of files) {
       if (rel === DOOR) continue;
-      fs.readFileSync(file, 'utf8')
-        .split('\n')
-        .forEach((line, i) => {
-          if (/\bSQLITE_(PATH|LLM_LOGS_PATH|MOUNT_INDEX_PATH)\b/.test(line)) offenders.push(`${rel}:${i + 1}`);
-        });
+      text.split('\n').forEach((line, i) => {
+        if (/\bSQLITE_(PATH|LLM_LOGS_PATH|MOUNT_INDEX_PATH)\b/.test(line)) offenders.push(`${rel}:${i + 1}`);
+      });
     }
     expect(offenders).toEqual([]);
   });

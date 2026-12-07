@@ -4,6 +4,13 @@
 
 ### 4.17-dev
 
+#### One file walker for the grep-tests
+
+- **Grep-tests share one walker.** `__tests__/helpers/source-tree.ts` lists source files with `git ls-files --cached --others --exclude-standard`, so `.gitignore` is the one ignore list and an untracked new file is still scanned. It exports `listSourceFiles` and `readSourceFiles` (roots, extensions, `includeTests`, `exclude`), `stripComments` and `compareWithBaseline` (for a fence that tolerates known violations, with its baseline as a literal in the test).
+- **43 grep-tests moved onto it** from their own `readdirSync` walkers, each scanning the same files as before (checked by comparing the old and new file lists per test). No assertion changed. The 43rd is `__tests__/unit/lib/mount-index/sync/disk-boundary.test.ts`, which the plan had not listed.
+- **A grep-test keeps the walker single.** `__tests__/unit/helpers/source-tree.test.ts` fails if another test both walks a directory and reads source under `lib/`, `app/`, `components/`, `hooks/`, `migrations/`, `packages/` or `plugins/`, with a short allowlist of tests that walk a temporary or non-source directory.
+- Docs: a "Grep-tests" section in `docs/developer/TESTING_GUIDE.md`.
+
 #### One version stamp for the app, the CLI and the README badge (#527)
 
 - **Release tags now carry the release version in the CLI package** (#527). The release procedure edited root `package.json` and the README badge by hand and never staged `packages/quilltap/package.json`, so tags `4.15.0` and `4.16.0` shipped a CLI (and a Docker image whose `quilltap --version` reads it) stamped with a dev version.

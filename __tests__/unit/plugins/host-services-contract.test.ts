@@ -29,6 +29,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
+import { listSourceFiles } from '../../helpers/source-tree'
 import {
   provideHostServices,
   readHostServices,
@@ -173,28 +174,15 @@ const DEFINITION = path.join('packages', 'plugin-types', 'src', 'common', 'host-
 const HOST_DOOR = path.join('lib', 'plugins', 'host-services.ts')
 const HOST_DIRS = ['app', 'components', 'hooks', 'lib']
 
-function walk(dir: string, out: string[] = []): string[] {
-  if (!fs.existsSync(dir)) return out
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) {
-      if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue
-      walk(full, out)
-    } else if (/\.tsx?$/.test(entry.name)) {
-      out.push(full)
-    }
-  }
-  return out
-}
+// Tests are scanned too: a key written in a test would still be a second holder.
+const absolute = (roots: string[]) =>
+  listSourceFiles({ roots, includeTests: true }).map((rel) => path.join(ROOT, rel))
 
-const hostFiles = HOST_DIRS.flatMap((dir) => walk(path.join(ROOT, dir)))
-const sdkFiles = [
-  ...walk(path.join(ROOT, 'packages', 'plugin-types', 'src')),
-  ...walk(path.join(ROOT, 'packages', 'plugin-utils', 'src')),
-]
+const hostFiles = absolute(HOST_DIRS)
+const sdkFiles = absolute(['packages/plugin-types/src', 'packages/plugin-utils/src'])
 // Plugin sources only; the built `index.js` bundles carry an inlined copy of
 // the SDK and are not `.ts`.
-const pluginFiles = walk(path.join(ROOT, 'plugins', 'dist'))
+const pluginFiles = absolute(['plugins/dist'])
 
 function relative(file: string): string {
   return path.relative(ROOT, file)
