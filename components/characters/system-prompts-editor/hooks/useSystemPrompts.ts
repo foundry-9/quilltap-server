@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { usePromptTemplatesQuery } from '@/lib/hooks/use-profiles'
+import { jsonEqual } from '@/lib/hooks/use-draft'
 import {
   CharacterSystemPrompt,
   PromptTemplate,
@@ -30,6 +31,8 @@ export interface UseSystemPromptsReturn {
   isModalOpen: boolean
   editingPrompt: CharacterSystemPrompt | null
   formData: PromptFormData
+  /** The open dialog's form differs from what it opened with (#516). */
+  isDirty: boolean
   previewPrompt: CharacterSystemPrompt | null
   deleteConfirm: string | null
   showImportModal: boolean
@@ -67,6 +70,10 @@ export function useSystemPrompts(
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingPrompt, setEditingPrompt] = useState<CharacterSystemPrompt | null>(null)
   const [formData, setFormData] = useState<PromptFormData>(INITIAL_FORM_DATA)
+  // What the dialog opened with, so a stray click cannot throw away the
+  // difference (#516).
+  const [openingFormData, setOpeningFormData] = useState<PromptFormData>(INITIAL_FORM_DATA)
+  const isDirty = isModalOpen && !jsonEqual(formData, openingFormData)
 
   // Import modal state
   const [showImportModal, setShowImportModal] = useState(false)
@@ -111,16 +118,19 @@ export function useSystemPrompts(
     setEditingPrompt(null)
     // The server makes a character's first prompt the default.
     setFormData(INITIAL_FORM_DATA)
+    setOpeningFormData(INITIAL_FORM_DATA)
     setIsModalOpen(true)
   }
 
   const openEditModal = (prompt: CharacterSystemPrompt) => {
-    setEditingPrompt(prompt)
-    setFormData({
+    const opening = {
       name: prompt.name,
       content: prompt.content,
       isDefault: prompt.isDefault,
-    })
+    }
+    setEditingPrompt(prompt)
+    setFormData(opening)
+    setOpeningFormData(opening)
     setIsModalOpen(true)
   }
 
@@ -128,10 +138,13 @@ export function useSystemPrompts(
     setIsModalOpen(false)
     setEditingPrompt(null)
     setFormData(INITIAL_FORM_DATA)
+    setOpeningFormData(INITIAL_FORM_DATA)
   }
 
   const handleImport = (content: string, suggestedName: string) => {
-    setFormData({ name: suggestedName, content, isDefault: false })
+    const opening = { name: suggestedName, content, isDefault: false }
+    setFormData(opening)
+    setOpeningFormData(opening)
     setShowImportModal(false)
     setIsModalOpen(true)
   }
@@ -272,6 +285,7 @@ export function useSystemPrompts(
     isModalOpen,
     editingPrompt,
     formData,
+    isDirty,
     previewPrompt,
     deleteConfirm,
     showImportModal,

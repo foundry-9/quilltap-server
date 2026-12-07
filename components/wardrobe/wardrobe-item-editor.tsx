@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '@/components/ui/icon'
 import { BaseModal } from '@/components/ui/BaseModal'
+import { jsonEqual } from '@/lib/hooks/use-draft'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { useFormState } from '@/hooks/useFormState'
 import { useAsyncOperation } from '@/hooks/useAsyncOperation'
@@ -179,6 +180,22 @@ export function WardrobeItemEditor({
   const [showKeepResetPrompt, setShowKeepResetPrompt] = useState(false)
 
   const { loading: saving, execute: executeSave, clearError } = useAsyncOperation<void>()
+
+  // Everything the form holds, against what it opened with: a stray click
+  // must not throw away what was typed or picked (#516).
+  const draftNow = {
+    formData,
+    selectedTypes,
+    folder,
+    componentItemIds,
+    replace,
+    pronounGuidance,
+    bundleDesignatedTypes,
+    editorMode,
+    createScope,
+  }
+  const [openingDraft] = useState(() => draftNow)
+  const dirty = !jsonEqual(draftNow, openingDraft)
 
   // Adapter so MarkdownLexicalEditor's (value: string) => void onChange feeds
   // useFormState's event-based handleChange.
@@ -469,6 +486,7 @@ export function WardrobeItemEditor({
         onClose={onClose}
         title={isEditing ? 'Edit Wardrobe Item' : 'New Wardrobe Item'}
         showCloseButton
+        dirty={dirty}
         maxWidth="wide"
         bodyClassName="qt-dialog-body-default space-y-4 flex-1 overflow-y-auto"
         footerClassName="qt-dialog-footer-default flex-shrink-0"

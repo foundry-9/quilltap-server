@@ -39,7 +39,7 @@ Copying a built-in is the easiest way to start your own. Novel is built entirely
 
 ## Creating a template
 
-1. In **My Templates**, click **Create Template**. The form opens in a window. Clicking outside the window does not close it, so you will not lose your work by accident.
+1. In **My Templates**, click **Create Template**. The form opens in a window. Clicking outside the window does not close it, so a stray click will not lose your work. Pressing Escape closes the form without asking and discards what you typed. See Dialogs, Confirmations and Messages for how dialogs treat unsaved work.
 2. Fill in the fields described below.
 3. Click **Create Template**.
 
@@ -156,3 +156,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [The Composer and Your Typing](chat-settings-composer.md) — the toolbar buttons your delimiters create
 - [Project Settings](project-settings.md) — a project's own default template
 - [Themes](themes.md) — the style classes that built-in styles use
+- [Dialogs, Confirmations and Messages](dialogs-and-messages.md) — closing dialogs and keeping unsaved work

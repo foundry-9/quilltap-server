@@ -1,6 +1,6 @@
 'use client'
 
-import { useId } from 'react'
+import { useId, useState } from 'react'
 /**
  * Create Project Dialog
  *
@@ -21,6 +21,16 @@ const FORM_ID = 'create-project-form'
 
 export function CreateProjectDialog({ open, onClose, onSubmit }: CreateProjectDialogProps) {
   const fieldId = useId()
+  // The fields are uncontrolled, so the dialog notes that something was typed
+  // instead of comparing values; a stray click must not throw it away (#516).
+  // Each opening starts clean: BaseModal renders nothing while closed, so the
+  // fields themselves are new every time.
+  const [typed, setTyped] = useState(false)
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) setTyped(false)
+  }
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     const formData = new FormData(e.currentTarget)
@@ -36,6 +46,7 @@ export function CreateProjectDialog({ open, onClose, onSubmit }: CreateProjectDi
       onClose={onClose}
       title="Create Project"
       maxWidth="md"
+      dirty={typed}
       footer={
         <>
           <button type="button" onClick={onClose} className="qt-button-secondary">
@@ -47,7 +58,7 @@ export function CreateProjectDialog({ open, onClose, onSubmit }: CreateProjectDi
         </>
       }
     >
-      <form id={FORM_ID} onSubmit={handleSubmit}>
+      <form id={FORM_ID} onSubmit={handleSubmit} onInput={() => setTyped(true)}>
         <div className="mb-4">
           <label htmlFor={`${fieldId}-f0`} className="qt-label mb-2 block">Name</label>
           <input

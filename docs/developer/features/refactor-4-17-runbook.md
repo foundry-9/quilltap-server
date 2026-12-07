@@ -77,7 +77,7 @@ The High bug, and the three fixes for lost work or lost files. Each stands alone
 |---|---|---|---|---|---|
 | S1.P1 | Safe plugin install and upgrade; startup notifies instead of upgrading | | B | #477 | 2026-12-07 |
 | S3.P1 | The CLI's store writes need the running server | | B | #502, #530 | 2026-12-07 |
-| S13.P1 | A dialog keeps typed work: the `dirty` guard and the confirm options | | B | #516 | |
+| S13.P1 | A dialog keeps typed work: the `dirty` guard and the confirm options | | B | #516 | 2026-12-07 |
 | S10.P1 | A store's watcher stops with its store; one log file transport per process | | B | #474, #475 | |
 
 ### Stage 2: gates
@@ -419,6 +419,7 @@ Nothing.
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-07 — S13.P1 landed.
 - 2026-12-07 — S3.P1 landed. The S1.P1 live round trip was run on V4test with `@quilltap/qtap-plugin-wavespeed` (the owner named it); it passed.
 - 2026-12-07 — S1.P1 landed.
 - 2026-12-07 — Stage 1 checkpoint answered: as written. S1.P1 removes `PLUGIN_AUTO_UPDATE` with no replacement; S13.P1 keeps the spec's `dirty` behaviour (outside click ignored, Escape and × ask, Cancel does not). Standing instruction: commit each Stage 1 row on `main` when its checks pass.

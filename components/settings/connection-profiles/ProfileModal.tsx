@@ -25,6 +25,7 @@ import { evaluateThinkingTurn } from '@/lib/llm/thinking-turn'
 import { providerAcceptsApiKey } from '@/lib/llm/api-key-support'
 import { MAX_IMAGES_PER_REQUEST_CEILING, TOOL_RESULT_VERBATIM_TURNS_CEILING } from '@/lib/schemas/profile.types'
 import { COURIER_PROVIDER_GROUP } from '@/components/settings/cards/provider-groups'
+import { jsonEqual } from '@/lib/hooks/use-draft'
 
 interface ProfileModalProps {
   isOpen: boolean
@@ -106,6 +107,18 @@ export function ProfileModal({
   const [modelManagerOpen, setModelManagerOpen] = useState(false)
 
   // No state reset effect: the host keys the modal per opening, so it remounts fresh (#294)
+
+  // What the dialog opened with, so a stray click cannot throw away the
+  // difference (#516). A provider preselected on opening is part of that
+  // value, so the baseline is taken on the first render after the preselect
+  // effect below has applied it.
+  const preselects = !profile?.id && !!initialProvider
+  const [preselectApplied, setPreselectApplied] = useState(false)
+  const [openingFormData, setOpeningFormData] = useState<ProfileFormData | null>(null)
+  if (isOpen && openingFormData === null && (!preselects || preselectApplied)) {
+    setOpeningFormData(form.formData)
+  }
+  const dirty = openingFormData !== null && !jsonEqual(form.formData, openingFormData)
 
   // A stored row can carry a base URL its provider does not take — every
   // profile saved before Bug 73 was fixed, and any import. Reading the
@@ -369,13 +382,16 @@ export function ProfileModal({
     // The Courier's card opens a Courier profile, not a provider-backed one.
     if (initialProvider === COURIER_PROVIDER_GROUP) {
       form.setField('transport', 'courier')
-      return
+    } else {
+      handleProviderChange(initialProvider)
+      const keysForProvider = apiKeys.filter((k) => k.provider === initialProvider)
+      if (keysForProvider.length === 1) {
+        form.setField('apiKeyId', keysForProvider[0].id)
+      }
     }
-    handleProviderChange(initialProvider)
-    const keysForProvider = apiKeys.filter((k) => k.provider === initialProvider)
-    if (keysForProvider.length === 1) {
-      form.setField('apiKeyId', keysForProvider[0].id)
-    }
+    // Batched with the fields above, so the opening value is taken with them.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- marks the preselect applied in the same batch as the form fields it set, once per opening
+    setPreselectApplied(true)
     // Once per opening: re-running on every render would undo the user's own choice.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per opening; handleProviderChange, form and apiKeys omitted so re-renders do not undo the user's choice
   }, [isOpen, initialProvider, profile?.id])
@@ -416,6 +432,7 @@ export function ProfileModal({
       onClose={handleClose}
       title={profile?.id ? 'Edit Connection Profile' : 'Create Connection Profile'}
       maxWidth="3xl"
+      dirty={dirty}
       footer={footer}
     >
       <div className="space-y-4">

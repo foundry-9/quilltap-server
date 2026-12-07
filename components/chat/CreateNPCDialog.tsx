@@ -20,6 +20,7 @@ import { orderProfilesByChatUse, resolveDefaultConnectionProfileId } from '@/lib
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { Icon } from '@/components/ui/icon'
 import { BaseModal } from '@/components/ui/BaseModal'
+import { jsonEqual } from '@/lib/hooks/use-draft'
 import MarkdownLexicalEditor from '@/components/markdown-editor/MarkdownLexicalEditor'
 import { Spinner } from '@/components/ui/Spinner'
 
@@ -31,6 +32,17 @@ interface ConnectionProfile {
 }
 
 const EMPTY_PROFILES: ConnectionProfile[] = []
+
+/** The form as it opens: every field blank, no profile picked, no avatar. */
+const BLANK_FORM = {
+  name: '',
+  description: '',
+  physicalDescription: '',
+  scenario: '',
+  systemPrompt: '',
+  pickedProfileId: null,
+  avatarFileName: null,
+}
 
 interface CreateNPCDialogProps {
   isOpen: boolean
@@ -61,6 +73,20 @@ export default function CreateNPCDialog({
 
   const { data: profilesData, isLoading } = useConnectionProfilesQuery<ConnectionProfile>({ enabled: isOpen, select: orderProfilesByChatUse })
   const connectionProfiles = profilesData ?? EMPTY_PROFILES
+
+  // A stray click must not throw away what was typed (#516).
+  const dirty = !jsonEqual(
+    {
+      name,
+      description,
+      physicalDescription,
+      scenario,
+      systemPrompt,
+      pickedProfileId,
+      avatarFileName: avatarFile?.name ?? null,
+    },
+    BLANK_FORM,
+  )
 
   const selectedConnectionProfileId =
     pickedProfileId ?? resolveDefaultConnectionProfileId(null, connectionProfiles) ?? connectionProfiles[0]?.id ?? null
@@ -236,17 +262,10 @@ export default function CreateNPCDialog({
       title="Create Ad-hoc NPC"
       maxWidth="2xl"
       busy={isCreating}
-     
-      headerActions={
-        <button
-          aria-label="Close"
-          onClick={onClose}
-          className="qt-button qt-button-ghost p-2"
-          disabled={isCreating}
-        >
-          <Icon name="close" className="w-6 h-6" />
-        </button>
-      }
+      dirty={dirty}
+      // The shell's close button, so it asks before discarding a draft as
+      // Escape does.
+      showCloseButton
       footerClassName="qt-dialog-footer-default flex items-center justify-end gap-3"
       footer={
         <>

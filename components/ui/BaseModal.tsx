@@ -1,7 +1,8 @@
 'use client'
 
-import { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState, ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { showConfirmation } from '@/lib/alert'
 import { useClickOutside } from '@/hooks/useClickOutside'
 import { useDialogFocus } from '@/hooks/useDialogFocus'
 import { Icon } from '@/components/ui/icon'
@@ -48,6 +49,17 @@ export interface BaseModalProps {
    */
   busy?: boolean
   /**
+   * The dialog holds typed work that closing would throw away — its draft
+   * differs from what it opened with. While true, a backdrop click is ignored,
+   * and Escape and the header close button ask "Discard changes" / "Keep
+   * editing" first. The dialog's own Cancel is not the shell's and still
+   * discards; `busy` wins over this. Absent or false: the dialog closes as
+   * before. Pass `dirty={false}` to say a modal's inputs hold nothing worth
+   * guarding (a picker, a search); `npm run lint` holds every modal with an
+   * input to one or the other.
+   */
+  dirty?: boolean
+  /**
    * The modal draws its own header. The shell renders no header strip; put a
    * `<ModalTitle>` somewhere in the children so `aria-labelledby` resolves.
    */
@@ -75,7 +87,8 @@ export interface BaseModalProps {
   showCloseButton?: boolean
   /**
    * Whether a click on the backdrop (anywhere outside the dialog) closes it -
-   * defaults to true. A form the user is typing into opts out.
+   * defaults to true. A form the user is typing into passes `dirty` instead,
+   * which ignores the backdrop only while there is something to lose.
    */
   closeOnClickOutside?: boolean
   /** Whether pressing Escape should close the modal - defaults to true */
@@ -191,7 +204,9 @@ function anotherDialogOwns(modal: HTMLElement | null, target: EventTarget | null
  * - the stack: only the topmost dialog answers Escape or an outside click, so
  *   a child dialog (Summon from Lore over Add Character) is never "outside"
  *   its parent;
- * - the backdrop, the `busy` guard and the one z-index (`qt-dialog-overlay`).
+ * - the backdrop, the `busy` guard and the one z-index (`qt-dialog-overlay`);
+ * - the `dirty` guard: typed work survives a stray click, and Escape or the
+ *   close button asks before discarding it (#516).
  *
  * @example
  * <BaseModal
@@ -222,6 +237,7 @@ export function BaseModal({
   maxWidth = 'lg',
   role = 'dialog',
   busy = false,
+  dirty = false,
   headerless = false,
   className = '',
   bodyClassName = 'qt-dialog-body-default flex-1 overflow-y-auto',
@@ -246,23 +262,62 @@ export function BaseModal({
   const subtitleId = useId()
   const handleFocusKeyDown = useDialogFocus(modalRef, shown)
 
+  // The discard question is asked once at a time, and its answer closes with
+  // the caller's latest onClose.
+  const askingRef = useRef(false)
+  const onCloseRef = useRef(onClose)
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
+
+  // Escape and the close button: a busy dialog stays, a clean one closes, a
+  // dirty one asks first (#516).
+  const requestClose = useCallback(() => {
+    if (busy) return
+    if (!dirty) {
+      onClose()
+      return
+    }
+    if (askingRef.current) return
+    askingRef.current = true
+    void showConfirmation({
+      body: DISCARD_BODY,
+      confirmLabel: 'Discard changes',
+      cancelLabel: 'Keep editing',
+      tone: 'danger',
+    }).then((discard) => {
+      askingRef.current = false
+      if (discard) {
+        onCloseRef.current()
+        return
+      }
+      // Keep editing: the confirmation hands focus back to what held it; if
+      // that was nothing inside this dialog, the dialog itself takes it.
+      const modal = modalRef.current
+      if (modal && !modal.contains(document.activeElement)) modal.focus()
+    })
+  }, [busy, dirty, onClose])
+
   // Only the dialog on top answers an outside click or Escape, and a busy one
   // answers neither.
   const closeIfOnTop = useCallback(
     (event?: Event) => {
       if (busy) return
       if (anotherDialogOwns(modalRef.current, event?.target ?? null)) return
-      onClose()
+      requestClose()
     },
-    [busy, onClose],
+    [busy, requestClose],
   )
+  // A dirty dialog ignores the backdrop: a stray click is the accident the
+  // guard is for.
+  const backdropCloses = closeOnClickOutside && !dirty
   useClickOutside(modalRef, closeIfOnTop, {
-    enabled: shown && closeOnClickOutside,
+    enabled: shown && backdropCloses,
     onEscape: closeOnEscape ? closeIfOnTop : undefined,
   })
   // Escape still needs a listener when outside clicks are off.
   useClickOutside(modalRef, noop, {
-    enabled: shown && !closeOnClickOutside && closeOnEscape,
+    enabled: shown && !backdropCloses && closeOnEscape,
     onEscape: closeIfOnTop,
   })
 
@@ -293,7 +348,7 @@ export function BaseModal({
   const closeButton = showCloseButton ? (
     <button
       type="button"
-      onClick={() => { if (!busy) onClose() }}
+      onClick={requestClose}
       disabled={busy}
       className="qt-dialog-close qt-text-secondary hover:qt-text transition-colors disabled:opacity-50"
       aria-label="Close"
@@ -349,5 +404,9 @@ export function BaseModal({
 }
 
 function noop() {}
+
+/** The discard question's body: what is lost, and that it stays lost. */
+const DISCARD_BODY =
+  'There are changes here not yet saved. Close this dialog now and they are lost for good; there is no fetching them back.'
 
 export default BaseModal

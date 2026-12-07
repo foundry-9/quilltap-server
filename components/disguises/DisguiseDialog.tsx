@@ -246,6 +246,8 @@ export function DisguiseDialog({
       subtitle={current ? `${seat.name}, presently going about as ${current.name}` : `${seat.name}, as themself`}
       maxWidth="3xl"
       busy={busy}
+      // A search box and picks, no typed prose: nothing for the discard guard to keep.
+      dirty={false}
       showCloseButton
       footer={footer}
       data-testid="disguise-dialog"

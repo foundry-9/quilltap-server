@@ -13,6 +13,7 @@
 
 import { useId, useState } from 'react'
 import { BaseModal } from '@/components/ui/BaseModal'
+import { jsonEqual } from '@/lib/hooks/use-draft'
 import { Icon } from '@/components/ui/icon'
 import MarkdownLexicalEditor from '@/components/markdown-editor/MarkdownLexicalEditor'
 import { PROMPT_FIELD_HINTS } from '@/components/prompt-fields/field-hints'
@@ -51,8 +52,13 @@ function ScenarioEditorModal({
   onSave: (title: string, content: string) => Promise<boolean>
 }) {
   const titleId = useId()
-  const [title, setTitle] = useState(editing === 'new' ? '' : editing.title)
-  const [content, setContent] = useState(editing === 'new' ? '' : editing.content)
+  const [opening] = useState(() =>
+    editing === 'new' ? { title: '', content: '' } : { title: editing.title, content: editing.content },
+  )
+  const [title, setTitle] = useState(opening.title)
+  const [content, setContent] = useState(opening.content)
+  // A stray click must not throw away what was typed (#516).
+  const dirty = !jsonEqual({ title, content }, opening)
   const [saving, setSaving] = useState(false)
   const canSave = title.trim().length > 0 && content.trim().length > 0 && !saving
 
@@ -62,6 +68,7 @@ function ScenarioEditorModal({
       onClose={onClose}
       title={editing === 'new' ? 'Add scenario' : `Edit scenario: ${editing.title}`}
       maxWidth="2xl"
+      dirty={dirty}
       footer={
         <>
           <button type="button" onClick={onClose} className="qt-button-secondary">

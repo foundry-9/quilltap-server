@@ -18,6 +18,15 @@
  * allowlist below. The allowlist is the only exception, and each entry says
  * why it is not a dialog the shell should own.
  *
+ * SECOND RULE (refactor 4.17, "A dialog keeps typed work"; #516). A file under
+ * `app/` or `components/` that renders `<BaseModal` (or `<WizardModal`) and
+ * holds an `<input`, `<textarea`, `<select` or a `…Editor` element must pass a
+ * `dirty` prop to every such modal: the draft against its opening value, or
+ * `dirty={false}` for a modal whose inputs hold nothing worth guarding (a
+ * picker, a search). Files that failed when the rule arrived are listed in
+ * `MODAL_DRAFT_BASELINE`; an entry that now passes fails as stale, so the list
+ * only shrinks.
+ *
  * Run standalone with `node scripts/check-modal-shell.mjs`; `npm run lint` runs
  * it alongside the other repo-wide guards.
  */
@@ -57,6 +66,181 @@ export function findViolations(files, read) {
   return violations
 }
 
+/** The shells themselves: they forward `dirty`, they do not hold a draft. */
+const DRAFT_RULE_SHELLS = new Set(['components/ui/BaseModal.tsx', 'components/ui/WizardModal.tsx'])
+
+/**
+ * Files that rendered an input-bearing modal without `dirty` when the rule
+ * arrived (2026-12-07). Each converts by passing `dirty` (its draft against
+ * its opening value, or `false`); then its entry must go. The list only
+ * shrinks: an entry that passes, or names a file that no longer exists or no
+ * longer renders an input-bearing modal, fails as stale.
+ */
+export const MODAL_DRAFT_BASELINE = new Set([
+  'app/aurora/AuroraView.tsx',
+  'app/aurora/[id]/cards/MetadataCard.tsx',
+  'app/aurora/[id]/components/ExternalPromptDialog.tsx',
+  'app/aurora/[id]/components/ReverseUserDialog.tsx',
+  'app/photos/PhotosView.tsx',
+  'app/prospero/[id]/components/FilesCard.tsx',
+  'app/salon/[id]/components/DocumentPickerModal.tsx',
+  'app/salon/[id]/components/SaveImageDialog.tsx',
+  'app/scriptorium/components/CreateDocumentStoreDialog.tsx',
+  'app/scriptorium/components/EditDocumentStoreDialog.tsx',
+  'components/atlas/AtlasLoreWizard.tsx',
+  'components/atlas/atlas-entry-editor.tsx',
+  'components/brahma-console/ConsoleContextDialog.tsx',
+  'components/character-delete-dialog.tsx',
+  'components/characters/ai-wizard/steps/DescriptionSourceStep.tsx',
+  'components/characters/optimizer/CharacterOptimizerModal.tsx',
+  'components/characters/progressions/ProgressionEditorModal.tsx',
+  'components/chat/AddCharacterDialog.tsx',
+  'components/chat/BulkCharacterReplaceModal.tsx',
+  'components/chat/ChatProjectModal.tsx',
+  'components/chat/ChatRenameModal.tsx',
+  'components/chat/CustomToolInterventionDialog.tsx',
+  'components/chat/CustomToolRunDialog.tsx',
+  'components/chat/LLMLogViewerModal.tsx',
+  'components/chat/MergeConversationModal.tsx',
+  'components/chat/RunToolModal.tsx',
+  'components/chat/SelectLLMProfileDialog.tsx',
+  'components/chat/StandaloneGenerateImageDialog.tsx',
+  'components/custom-tools/WorkbenchEditor.tsx',
+  'components/disguises/CopyFromCharacterDialog.tsx',
+  'components/disguises/disguise-editor.tsx',
+  'components/document-browser/DocumentFileDialogs.tsx',
+  'components/images/image-generation-dialog.tsx',
+  'components/images/image-upload-dialog.tsx',
+  'components/import/import-wizard.tsx',
+  'components/inventory/inventory-item-editor.tsx',
+  'components/inventory/inventory-reference-picker.tsx',
+  'components/item-browser/DestinationPickerDialog.tsx',
+  'components/item-browser/ItemControlDialogShell.tsx',
+  'components/memory/maintenance-dialog.tsx',
+  'components/memory/memory-editor.tsx',
+  'components/memory/memory-list.tsx',
+  'components/new-chat/EditEnclaveModal.tsx',
+  'components/prompt-dialog.tsx',
+  'components/scenario-builder/SaveScenarioDialog.tsx',
+  'components/scenario-builder/ScenarioBuilderDialog.tsx',
+  'components/scenario/ScenarioBrowserDialog.tsx',
+  'components/scenarios/ScenarioEditorModal.tsx',
+  'components/search/search-dialog.tsx',
+  'components/settings/api-keys/ApiKeyModal.tsx',
+  'components/settings/api-keys/ExportKeysDialog.tsx',
+  'components/settings/api-keys/ImportKeysDialog.tsx',
+  'components/settings/connection-profiles/ModelManagerModal.tsx',
+  'components/settings/embedding-profiles/ProfileModal.tsx',
+  'components/settings/plugins/PluginConfigModal.tsx',
+  'components/settings/roleplay-templates/index.tsx',
+  'components/state/StateEditorModal.tsx',
+  'components/theme-editor/DraftDialogs.tsx',
+  'components/theme-editor/PrimitivesPanel.tsx',
+  'components/theme-editor/assets/FontsSection.tsx',
+  'components/theme-editor/assets/IconsSection.tsx',
+  'components/theme-editor/assets/shared.tsx',
+  'components/theme-editor/calliope/CalliopePanel.tsx',
+  'components/tools/backup-dialog.tsx',
+  'components/tools/delete-data-card.tsx',
+  'components/tools/restore/RestoreDialog.tsx',
+  'components/ui/MemoryCascadeDialog.tsx',
+  'components/wardrobe/ImportFromInstructionsModal.tsx',
+  'components/wardrobe/image-prompt-optimizer-modal.tsx',
+  'components/wardrobe/import-from-image-modal.tsx',
+  'components/wardrobe/wardrobe-reference-picker.tsx',
+])
+
+const MODAL_TAG = /<(BaseModal|WizardModal)\b/g
+const DRAFT_INPUT = /<(input|textarea|select)\b|<[A-Z][A-Za-z0-9]*Editor\b/
+
+/**
+ * The attribute text of the JSX opening tag starting at `start` (the `<`),
+ * with the contents of every `{…}` expression, string and comment removed, so
+ * only the prop names at the top level of the tag remain.
+ */
+function openingTagProps(source, start) {
+  let depth = 0
+  let quote = null
+  let out = ''
+  for (let i = start; i < source.length; i++) {
+    const ch = source[i]
+    if (quote) {
+      if (ch === '\\') i++
+      else if (ch === quote) quote = null
+      continue
+    }
+    // Comments between props (`// Wide enough…`) can hold an apostrophe.
+    if (ch === '/' && source[i + 1] === '/') {
+      const end = source.indexOf('\n', i)
+      i = end === -1 ? source.length : end
+      continue
+    }
+    if (ch === '/' && source[i + 1] === '*') {
+      const end = source.indexOf('*/', i + 2)
+      i = end === -1 ? source.length : end + 1
+      continue
+    }
+    if (depth > 0) {
+      if (ch === '{') depth++
+      else if (ch === '}') depth--
+      else if (ch === '"' || ch === "'" || ch === '`') quote = ch
+      continue
+    }
+    if (ch === '{') {
+      depth = 1
+      out += ' '
+      continue
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch
+      continue
+    }
+    if (ch === '>') return out
+    out += ch
+  }
+  return out
+}
+
+/**
+ * Every input-bearing modal tag in `source` that passes no `dirty` prop, by
+ * line. A file that renders no modal, or holds no input, has none.
+ */
+function modalTagsWithoutDirty(source) {
+  if (!DRAFT_INPUT.test(source)) return []
+  const missing = []
+  for (const match of source.matchAll(MODAL_TAG)) {
+    const props = openingTagProps(source, match.index)
+    if (/(^|\s)dirty(\s|=|\/|$)/.test(props)) continue
+    missing.push(source.slice(0, match.index).split('\n').length)
+  }
+  return missing
+}
+
+/**
+ * The draft rule, pure: `files` are repo-relative `.tsx` paths, `read` returns
+ * a file's source. Returns the modals missing `dirty` outside the baseline,
+ * and the baseline entries that are stale.
+ */
+export function findDraftViolations(files, read, baseline = MODAL_DRAFT_BASELINE) {
+  const violations = []
+  const stale = []
+  const seen = new Set()
+  for (const file of files) {
+    if (DRAFT_RULE_SHELLS.has(file)) continue
+    const lines = modalTagsWithoutDirty(read(file))
+    if (baseline.has(file)) {
+      seen.add(file)
+      if (lines.length === 0) stale.push(file)
+      continue
+    }
+    for (const line of lines) violations.push({ file, line })
+  }
+  for (const file of baseline) {
+    if (!seen.has(file)) stale.push(file)
+  }
+  return { violations, stale }
+}
+
 function main() {
   // Tracked files plus new ones not yet added, minus any deleted in the working
   // tree: the gate judges what is on disk, before as well as after staging.
@@ -78,7 +262,25 @@ function main() {
     for (const { file, line } of violations) console.error(`  ${file}:${line}`)
     process.exit(1)
   }
-  console.log(`check-modal-shell: ${files.length} files, every dialog on the shell.`)
+  const draft = findDraftViolations(files, (file) => readFileSync(path.join(REPO_ROOT, file), 'utf8'))
+  if (draft.violations.length > 0 || draft.stale.length > 0) {
+    if (draft.violations.length > 0) {
+      console.error('Modals with inputs that do not say whether they hold typed work (#516). Pass `dirty`')
+      console.error('to the BaseModal: the draft against what the dialog opened with (jsonEqual or')
+      console.error("useDraft's own `dirty`), or `dirty={false}` when its inputs hold nothing worth keeping.\n")
+      for (const { file, line } of draft.violations) console.error(`  ${file}:${line}`)
+    }
+    if (draft.stale.length > 0) {
+      if (draft.violations.length > 0) console.error('')
+      console.error('Stale MODAL_DRAFT_BASELINE entries in scripts/check-modal-shell.mjs: these files now pass')
+      console.error('(or are gone). Remove them; the list only shrinks.\n')
+      for (const file of draft.stale) console.error(`  ${file}`)
+    }
+    process.exit(1)
+  }
+  console.log(
+    `check-modal-shell: ${files.length} files, every dialog on the shell; ${MODAL_DRAFT_BASELINE.size} modal drafts left to guard.`,
+  )
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

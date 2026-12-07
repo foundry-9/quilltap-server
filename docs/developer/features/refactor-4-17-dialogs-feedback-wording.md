@@ -1,6 +1,6 @@
 # Refactor 4.17 — Dialogs, feedback and wording
 
-**Status:** Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every destructive confirmation behind one helper with a plain red verb and Cancel focused, guards typed work in dialogs with a `dirty` prop on the modal shell, gives toasts a close button, durations and an action slot, and makes each destination's rail label, tab title and page heading come from one table. Fixes #516.
+**Status:** In progress (Phase 1 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every destructive confirmation behind one helper with a plain red verb and Cancel focused, guards typed work in dialogs with a `dirty` prop on the modal shell, gives toasts a close button, durations and an action slot, and makes each destination's rail label, tab title and page heading come from one table. Fixes #516.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -323,4 +323,17 @@ By hand on the V4test instance: type in the system-prompt dialog and click the b
 
 ## 9. Outcome
 
-_Not started._
+### Phase 1 (S13.P1), 2026-12-07
+
+Landed as §5.1 and §5.3 describe: the options form of `showConfirmation`, `AlertDialog` labels and tone, `DestructiveActions`, `BaseModal` `dirty`, the nine dialogs guarded, `DisguiseDialog` opted out, and the draft rule in `check-modal-shell.mjs` with a baseline of 71 files (78 modal tags). All nine traced dialogs failed their "keeps the draft" test on `HEAD`; none is struck. Owner confirmed the `dirty` behaviour as written at the stage 1 checkpoint.
+
+Departures:
+
+- None of the nine dialogs passed `closeOnClickOutside={false}`, so none was removed; the 18 files that pass it are in the baseline.
+- Create Ad-hoc NPC drew its own header ×, which called `onClose` directly and would have skipped the discard question; it now uses the shell's `showCloseButton`.
+- `WizardModal` forwards `dirty`, so the six wizard files can leave the baseline.
+- The connection-profile dialog takes its opening value after a provider preselected on opening has been applied, so opening from a provider card is not dirty at once.
+- The lint rule is a text scan of `<BaseModal` / `<WizardModal` opening tags, skipping strings, expressions and comments inside the tag; an `<input` or `<BaseModal` inside a comment elsewhere in the file still counts.
+- `help/dialogs-and-messages.md` describes toasts as they are today; Phase 4 rewrites that section.
+- Found, left for later: the roleplay-template form closes on Escape without asking and resets (in the baseline); the subprompt and system-prompt editors pass no `busy` while saving, so Escape can close them mid-save, as before.
+- Live pass on V4test: the character system-prompt dialog kept a typed name through a backdrop click; Escape asked, Keep editing kept it, Discard changes closed it.

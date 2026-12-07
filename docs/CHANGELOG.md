@@ -4,6 +4,14 @@
 
 ### 4.17-dev
 
+#### Dialogs keep typed work; confirmations can name their button (#516)
+
+- **A stray click no longer throws away a dialog's draft** (#516). `BaseModal` takes `dirty`: while it is true, a backdrop click is ignored, and Escape and the header close button ask "Discard changes" / "Keep editing" (a danger confirmation) before calling `onClose`. The dialog's own Cancel is unchanged and still discards; `busy` wins; without `dirty` a dialog closes as before. `WizardModal` forwards it.
+- **Nine dialogs pass `dirty`**, computed from the draft against its opening value: the character system-prompt editor, the connection profile editor (a provider preselected on opening counts as part of the opening value), the Settings prompt-template editor, the subprompt editor, the character page's scenario editor, the wardrobe item editor, the whisper dialog, Create Ad-hoc NPC and Create Project (an `onInput` flag, its fields being uncontrolled). Each lost its draft on a backdrop click before. Create Ad-hoc NPC's hand-built header close button is now the shell's, so it asks too. `DisguiseDialog` passes `dirty={false}`.
+- **`showConfirmation` has an options form**: `{ body, confirmLabel, cancelLabel?, tone? }` (`ConfirmOptions`; `ConfirmFn` and `ConfirmTone` are exported from `lib/alert.tsx`). The string form is unchanged. `AlertDialog` takes `confirmLabel`, `cancelLabel` and `tone`; `tone: 'danger'` draws the new `DestructiveActions` footer (`components/ui/DestructiveActions.tsx`): Cancel focused, the verb in `qt-button-destructive` with `aria-busy`. Existing callers move onto it in a later phase.
+- **Lint: a modal with an input must declare `dirty`.** `scripts/check-modal-shell.mjs` gains `findDraftViolations`: a file under `app/` or `components/` that renders `<BaseModal` or `<WizardModal` and holds an `<input`, `<textarea`, `<select` or `…Editor` element must pass `dirty` to every such modal. The 71 files failing today are listed in `MODAL_DRAFT_BASELINE`; an entry that passes or is gone fails as stale.
+- Docs: new `help/dialogs-and-messages.md` (Getting Started), `help/roleplay-templates-settings.md`, `docs/developer/rules/frontend.md`. Tests: `BaseModal-dirty.test.tsx`, one backdrop test per converted dialog, and the danger tone in `alert.test.tsx`.
+
 #### CLI: store writes need the running server (#502, #530)
 
 - **`quilltap docs` no longer writes to folder-backed stores while the server is down.** The offline fallback for `write`, `delete`, `mkdir`, `move` and `copy` went to `fs` directly: a copy was a hard link, `copy --force` onto the same file or a case variant deleted it (#502), and no store-state rule or atomic write applied (#530). It is removed (`requireServerForDb`, `loadMountBasePath`, `fsAbsolute`, `directFsFileOp`, every `mode: 'direct'` result). With no server answering, these verbs change nothing and exit with status 6.
