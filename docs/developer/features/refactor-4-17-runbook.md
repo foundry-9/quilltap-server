@@ -421,6 +421,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-07 — Follow-up: S5.P3's commit went out with one unit failure the gate had reported (a flaky S10.P1 test whose cleanup raced the log transport creating its directory); fixed in the next commit. The job now checks every gate result before committing.
 - 2026-12-07 — S5.P3 landed.
 - 2026-12-07 — S3.P3 landed; its two-version hand check waits for a release.
 - 2026-12-07 — S12.P3 landed.

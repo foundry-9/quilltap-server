@@ -102,12 +102,16 @@ describe('file transport rotation', () => {
     expect(errors).toEqual([0, 50, 100, 150, 200, 250]);
   });
 
-  it('gives every copy of the module the same transport for one directory', () => {
+  it('gives every copy of the module the same transport for one directory', async () => {
     const dir = path.join(root, 'shared');
     const a = freshCopy<FileModule>('@/lib/logging/transports/file');
     const b = freshCopy<FileModule>('@/lib/logging/transports/file');
     expect(typeof a.getFileTransport).toBe('function');
-    expect(a.getFileTransport(dir, 1024, 3)).toBe(b.getFileTransport(path.join(dir, '.'), 1024, 3));
+    const transport = a.getFileTransport(dir, 1024, 3);
+    expect(transport).toBe(b.getFileTransport(path.join(dir, '.'), 1024, 3));
+    // The constructor creates the directory without waiting; let it finish so
+    // afterEach's removal does not race it (ENOTEMPTY).
+    await (transport as unknown as { initPromise: Promise<void> }).initPromise;
   });
 
   it('does nothing on a second rotate request for a file it has just rotated', async () => {

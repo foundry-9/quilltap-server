@@ -4,6 +4,10 @@
 
 ### 4.17-dev
 
+#### Tests: a flaky log-transport test
+
+- `file-transport-rotation.test.ts` ("gives every copy of the module the same transport") returned before the transport finished creating its directory, so the test's cleanup could fail with `ENOTEMPTY`. It now waits for the transport to start.
+
 #### Tools: Auto finds a model without native tool calling, and a refused call is retried with text tools (#513)
 
 - **On Tool format Auto, the turn now reads what the plugins know about the model** (fixes #513). The native-or-text decision (`resolveNativeToolSupport`, `lib/llm/model-catalog.ts`; `checkModelSupportsTools` reads it) goes: the profile's Tool format, a refusal learned in the last hour, the provider's live catalog (with the turn's key, or for a keyless provider; 5 s cap, cached an hour), the plugin's model table, the OpenRouter cache, `FALLBACK_PRICING`, then native. Before, only the last three were read, so every Ollama and OpenAI-compatible model was sent native tools. The LLM logs are not read per turn.
