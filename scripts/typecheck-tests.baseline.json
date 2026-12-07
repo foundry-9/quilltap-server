@@ -44,9 +44,6 @@
   "__tests__/unit/app/api/v1/embedding-profiles/fetch-models-action.test.ts": {
     "TS2345": 1
   },
-  "__tests__/unit/app/api/v1/embedding-profiles/test-action.test.ts": {
-    "TS2698": 1
-  },
   "__tests__/unit/app/api/v1/files/[id]/actions/delete.test.ts": {
     "TS2683": 1
   },
@@ -269,7 +266,7 @@
     "TS7024": 1
   },
   "__tests__/unit/lib/background-jobs/handlers/embedding-generate-extended.test.ts": {
-    "TS2345": 10,
+    "TS2345": 3,
     "TS2352": 15
   },
   "__tests__/unit/lib/background-jobs/handlers/scene-state-tracking.test.ts": {
@@ -301,8 +298,7 @@
   },
   "__tests__/unit/lib/backup/backup-parser.test.ts": {
     "TS2322": 1,
-    "TS2741": 1,
-    "TS2820": 1
+    "TS2741": 1
   },
   "__tests__/unit/lib/backup/chat-informs-backup.test.ts": {
     "TS2554": 2
@@ -559,9 +555,6 @@
   "__tests__/unit/lib/mount-index/document-search.test.ts": {
     "TS2345": 28,
     "TS2352": 28
-  },
-  "__tests__/unit/lib/mount-index/embedding-scheduler-running-job.test.ts": {
-    "TS2352": 1
   },
   "__tests__/unit/lib/mount-index/embedding-scheduler.test.ts": {
     "TS2345": 3,

@@ -111,7 +111,7 @@ Every other filed bug whose fix needs nothing built first, Medium severity befor
 | S9.P1 | A character's Conversations tab pages and searches by query; deleting a chat attachment | | B | #523, #524 | 2026-12-07 |
 | S9.P2 | `API.md` corrected by hand (docs only) | | | #522 | 2026-12-07 |
 | S3.P2 | The key file keeps its fields through a passphrase change; `themes` honours the default instance | | B | #505, #508 | 2026-12-07 |
-| S5.P1 | The embedding provider list opens to plugins | | B | #511 | |
+| S5.P1 | The embedding provider list opens to plugins | | B | #511 | 2026-12-07 |
 | S5.P2 | Imports never arrive as the default; double defaults repaired | | B M | #512 | |
 | S11.P1 | Title order at the four listed sites | | B | #515 | |
 | S7.P1 | Names for the instance stores; the Files row in the help | | B | #520 | |
@@ -421,6 +421,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-07 — S5.P1 landed. Enum names kept (definitions opened); PUT checks the provider only when the body names one, so a profile whose plugin was removed stays editable.
 - 2026-12-07 — S3.P2 landed. `validate` and `create` no longer resolve an instance (they work on given paths). Found on the way, not fixed: `themes` rejects leading global `--passphrase` / `-p` flags (CLI-surface spec).
 - 2026-12-07 — S9.P2 landed.
 - 2026-12-07 — S9.P1 landed; #524 (traced) reproduced. The spec's "user and character lines" corrected: the kept query matches staff announcements too.

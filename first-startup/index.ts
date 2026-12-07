@@ -286,7 +286,7 @@ export function getSeedAvatars(): SeedAvatarData[] {
  */
 export interface SeedEmbeddingProfileData {
   name: string;
-  provider: 'OPENAI' | 'OLLAMA' | 'LLAMA_CPP' | 'OPENROUTER' | 'NANOGPT' | 'BUILTIN';
+  provider: string;
   modelName: string;
   dimensions?: number | null;
   isDefault: boolean;

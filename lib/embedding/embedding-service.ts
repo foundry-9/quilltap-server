@@ -12,7 +12,7 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { providerRegistry } from '@/lib/plugins/provider-registry'
 import { isLocalEmbeddingProvider } from '@quilltap/plugin-types'
 import { providerAcceptsApiKey } from '@/lib/llm/api-key-support'
-import type { EmbeddingProfile, EmbeddingProfileProvider } from '@/lib/schemas/types'
+import type { EmbeddingProfile } from '@/lib/schemas/types'
 import { trackActivity } from '@/lib/background-jobs/activity-registry'
 import { processSingleton } from '@/lib/utils/process-singleton'
 
@@ -31,7 +31,7 @@ export interface EmbeddingResult {
   /** Number of dimensions */
   dimensions: number
   /** Provider used */
-  provider: EmbeddingProfileProvider
+  provider: string
 }
 
 /**

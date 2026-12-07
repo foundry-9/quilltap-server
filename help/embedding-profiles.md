@@ -34,6 +34,10 @@ Quilltap remembers your choice of view in this browser. A link to this page open
 
 Embedding prices are separate from chat prices and are usually very small. The provider's own price list has the current rates.
 
+### Providers from plugins
+
+A plugin can add a provider that does embeddings. When you install one, its provider is listed too, in the **Provider** list of the embedding profile form next to the providers above, and you set up a profile for it the same way. The plugin's own documentation says what it needs, such as an API key or a server address. See [Plugins](plugins.md) for installing one.
+
 The models Quilltap lists out of the box:
 
 - **OpenAI**: Text Embedding 3 Small (1536 dimensions, the cheaper choice), Text Embedding 3 Large (3072 dimensions, more accurate) and Ada 002 (an older model; 3 Small is the better choice).
@@ -164,6 +168,8 @@ Deleting is only done from the **By kind** list. Make another profile the defaul
 
 **An OpenAI key does not work.** Use **Test** on the key row. An invalid result usually means a typo, a revoked key, or an account with no credit. Embeddings are billed separately from chat, so confirm that your OpenAI account has credit.
 
+**Saving says "Provider NAME is not available".** No installed plugin offers embeddings under that provider name. This happens when the plugin that supplied the provider was removed or failed to load. Reinstall or turn on the plugin (see [Plugins](plugins.md)), or choose another provider in the profile.
+
 **Memory search returns poor results.** The usual causes are the Built-in profile (weak matching), a small model, or a re-embed that has not finished. Check the **Emb** badge for pending work. Switching to a stronger model makes the biggest difference.
 
 **An embedding task fails with a timeout error.** The provider accepted the request but did not answer within five minutes, so Quilltap stopped waiting. The task is retried on its own while it has attempts left (see [Managing Tasks](system-tasks-queue.md)). If it keeps failing, check that the provider, or your local server, is running and answering.
@@ -193,3 +199,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Chat Settings — The Staff Behind the Scenes](chat-settings-ai-services.md) — the Cheap LLM and other background-task settings
 - [Memory Maintenance](memory-maintenance.md) — consolidation settings, including the Built-in threshold
 - [Provider Recommendations](provider-recommendations.md) — which provider to pick for each job
+- [Plugins](plugins.md) — install a plugin that adds an embedding provider

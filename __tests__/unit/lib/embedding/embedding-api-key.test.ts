@@ -69,7 +69,8 @@ describe('embedding API key resolution', () => {
   const keySent = () => generate.mock.calls[0][2]
 
   it('accepts llama.cpp as an embedding provider', () => {
-    expect(EmbeddingProfileProviderEnum.options).toContain('LLAMA_CPP')
+    // The provider is an open string now (#511); a bundled name still parses.
+    expect(EmbeddingProfileProviderEnum.safeParse('LLAMA_CPP')).toMatchObject({ success: true, data: 'LLAMA_CPP' })
   })
 
   it('sends the key a llama.cpp profile names', async () => {

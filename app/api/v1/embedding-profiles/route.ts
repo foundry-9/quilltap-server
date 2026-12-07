@@ -19,6 +19,7 @@ import {
   getEmbeddingProviders,
   getEmbeddingModels,
   getAllEmbeddingModels,
+  embeddingProviderRefusal,
 } from '@/lib/plugins/provider-validation';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { resolveProviderTarget } from '@/lib/plugins/provider-target';
@@ -272,6 +273,13 @@ async function handleListModels(req: NextRequest, context: RequestContext) {
 async function handleCreateEmbeddingProfile(req: NextRequest, { user, repos }: RequestContext) {
   // A malformed body is the middleware's 400.
   const input = EmbeddingProfileCreateSchema.parse(await req.json());
+  logger.debug('[Embedding Profiles v1] Create requested', { provider: input.provider, modelName: input.modelName });
+
+  // The schema takes any name (#511); an installed plugin must provide it.
+  const providerRefusal = embeddingProviderRefusal(input.provider);
+  if (providerRefusal) {
+    return badRequest(providerRefusal);
+  }
 
   if (!(await apiKeyExists(input.apiKeyId, repos))) {
     return notFound('API key');
@@ -328,6 +336,12 @@ async function handleCreateEmbeddingProfile(req: NextRequest, { user, repos }: R
  */
 async function handleTestEmbedding(req: NextRequest, { user, repos }: RequestContext) {
   const input = EmbeddingProfileTestSchema.parse(await req.json());
+  logger.debug('[Embedding Profiles v1] Test requested', { provider: input.provider, modelName: input.modelName });
+
+  const providerRefusal = embeddingProviderRefusal(input.provider);
+  if (providerRefusal) {
+    return badRequest(providerRefusal);
+  }
 
   if (input.provider === 'BUILTIN') {
     return successResponse({ success: true, message: 'Built-in embeddings need no connection.' });

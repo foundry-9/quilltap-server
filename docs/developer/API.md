@@ -1075,7 +1075,7 @@ List embedding profiles.
 
 Create an embedding profile.
 
-**Supported Providers**: `OPENAI`, `OLLAMA`, `OPENROUTER`, `NANOGPT`, `BUILTIN` (`EmbeddingProfileProviderEnum`; any other value is a `400`).
+**Providers**: any provider an installed plugin offers embeddings for (`getEmbeddingProviders()`): the bundled `OPENAI`, `OLLAMA`, `LLAMA_CPP`, `OPENROUTER`, `NANOGPT` and `BUILTIN`, and any third-party plugin. The schema takes any non-empty name; create, `PUT` (when the body names a provider) and `?action=test` answer `400` `Provider <name> is not available` for one no installed plugin offers.
 
 **Validation.** The body is `EmbeddingProfileCreateSchema` (`lib/embedding/embedding-profile-input.ts`), strict: `name`, `provider`, `modelName` (trimmed, required), `apiKeyId` and `baseUrl` (`''` or `null` clears), `dimensions` (positive or `null`), `truncateToDimensions` (positive integer or `null`), `normalizeL2` (default `true`), `isDefault`. `PUT` takes any subset (`patchSchemaOf`): an absent key is left alone, `null` clears.
 
@@ -1126,7 +1126,7 @@ Embed one short text with the settings of a profile that has not been saved (the
 
 List the providers that support embeddings.
 
-**Response**: `{ "providers": ["OPENAI", "OLLAMA", "OPENROUTER", "NANOGPT", "BUILTIN"] }`
+**Response**: `{ "providers": ["OPENAI", "OLLAMA", "LLAMA_CPP", "OPENROUTER", "NANOGPT", "BUILTIN"] }`
 
 #### `GET /api/v1/embedding-profiles?action=list-models`
 

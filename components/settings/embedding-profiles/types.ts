@@ -4,7 +4,8 @@
 
 import type { ApiKeyRow } from '@/lib/hooks/use-profiles'
 
-export type EmbeddingProvider = 'OPENAI' | 'OLLAMA' | 'LLAMA_CPP' | 'OPENROUTER' | 'NANOGPT' | 'BUILTIN'
+/** A provider name: a bundled one or any installed plugin that provides embeddings (#511). */
+export type EmbeddingProvider = string
 
 /** An API key row, as every settings list reads it. */
 export type ApiKey = ApiKeyRow

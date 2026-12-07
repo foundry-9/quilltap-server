@@ -1,6 +1,6 @@
 # Refactor 4.17 — Profiles: three tables, one code path
 
-**Status:** In progress (Phase 3 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Keeps `connection_profiles`, `image_profiles` and `embedding_profiles` and puts one repository base, one route factory, one editor shell, one name rule, one "make default", one import/restore helper and one key-association loop under all three; asks plugins, through one catalogue and one model/probe door, for every provider fact the host now spells by name; and gives model metadata one order. Fixes #511, #512 and #513, and finishes #481, which the plugin-contract spec fixes first.
+**Status:** In progress (Phases 1 and 3 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Keeps `connection_profiles`, `image_profiles` and `embedding_profiles` and puts one repository base, one route factory, one editor shell, one name rule, one "make default", one import/restore helper and one key-association loop under all three; asks plugins, through one catalogue and one model/probe door, for every provider fact the host now spells by name; and gives model metadata one order. Fixes #511, #512 and #513, and finishes #481, which the plugin-contract spec fixes first.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -318,6 +318,21 @@ Size: Large. Risk: Medium — in Phase 3 (the turn path), Phase 8 (a renaming mi
 18. `api_keys` stay on `ConnectionProfilesRepository`: moving them renames 52 call sites in 36 files and buys nothing for the three kinds.
 
 ## 9. Outcome
+
+### Phase 1 (S5.P1), 2026-12-07
+
+Landed as §6 Phase 1 describes. `EmbeddingProfileProviderEnum` is `z.string().trim().min(1, 'Embedding provider is required')`, so the request schemas and the stored entity take any name; the restatements are gone (`embedding-service.ts`'s `EmbeddingResult.provider` is `string`, the editor's `EmbeddingProvider` is `string`, the first-startup seed's `provider` is `string`, the export schema's `provider` is `{"type":"string","minLength":1}`). Create, update and `?action=test` refuse a provider `getEmbeddingProviders()` lacks with a 400 `Provider <name> is not available`, the status the collection route's `list-models` and `fetch-models` already give an unknown provider. #511 confirmed: 5 of 11 cases in `embedding-profile-input.test.ts` and 7 of 9 in `app/api/v1/embedding-profiles/provider-availability.test.ts` (a fake `VOYAGE` plugin in the real registry) failed on `HEAD`. No migration: every stored value already fits the wider type.
+
+Departures and findings:
+
+- **The name stays.** `EmbeddingProfileProviderEnum` and its type `EmbeddingProfileProvider` keep their names (now a string schema and `string`), as §6 reads, so `profile.types.ts`, `types.ts` and `embedding-profile-input.ts` change nothing; renaming them is left to the route factory (Phase 9), which replaces the schemas' callers anyway.
+- **The check is one function, `embeddingProviderRefusal`** in `lib/plugins/provider-validation.ts`, beside `getEmbeddingProviders`; it is the stand-in for `providerServes` until Phase 5 builds the catalogue.
+- **Update checks only a provider the body names.** A PUT without `provider` is not refused, so a profile whose plugin was removed can still be renamed or made non-default (the reason decision 12 gives for connection profiles).
+- **`?action=test` checks before the Built-in shortcut**, so `BUILTIN` passes only while its bundled plugin is registered, as it always is.
+- `docs/developer/API.md`'s embedding create entry listed five providers and the enum; it now states the rule, and the `list-providers` example gains `LLAMA_CPP`.
+- `test-action.test.ts` imported `jest` from `@jest/globals`, which stops its `jest.mock` calls hoisting; it now uses the global `jest` and mocks `embeddingProviderRefusal`.
+- `image-and-embedding-input.test.ts` pinned the closed enum (`provider: 'ACME'` refused); that case is now a blank provider.
+- `packages/quilltap/lib/theme-engine.generated.js` bundles `common.types.ts`, so it was regenerated (`npm run build:cli-theme-engine`); the CLI publishes at release, so no publish stop. The `typecheck:tests` baseline fell by 10 errors in four test files, all from the wider provider type.
 
 ### Phase 3 (S5.P3), 2026-12-07
 

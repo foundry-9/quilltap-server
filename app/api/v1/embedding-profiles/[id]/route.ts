@@ -16,6 +16,7 @@ import { logger } from '@/lib/logger';
 import { z } from 'zod';
 import { EmbeddingProfileUpdateSchema } from '@/lib/embedding/embedding-profile-input';
 import { apiKeyExists } from '@/lib/schemas/profile-input';
+import { embeddingProviderRefusal } from '@/lib/plugins/provider-validation';
 import { invalidateAllEmbeddings } from '@/lib/embedding/embedding-service';
 import {
   enqueueEmbeddingRefit,
@@ -64,6 +65,17 @@ export const PUT = createContextParamsHandler<{ id: string }>(
       // A malformed body is the middleware's 400 (rethrown below).
       const patch = EmbeddingProfileUpdateSchema.parse(await req.json());
       const { provider, modelName, dimensions, truncateToDimensions, isDefault } = patch;
+      logger.debug('[Embedding Profiles v1] Update requested', { profileId: id, provider, modelName });
+
+      // The schema takes any name (#511); a provider the body names must be one
+      // an installed plugin provides. A body without one leaves a profile for a
+      // removed plugin editable.
+      if (provider !== undefined) {
+        const providerRefusal = embeddingProviderRefusal(provider);
+        if (providerRefusal) {
+          return badRequest(providerRefusal);
+        }
+      }
 
       if (patch.name !== undefined) {
         const duplicateProfile = await repos.embeddingProfiles.findByName(user.id, patch.name);

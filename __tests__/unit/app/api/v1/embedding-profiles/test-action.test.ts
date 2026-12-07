@@ -5,8 +5,17 @@
  * alone. Nothing is stored.
  */
 
-import { describe, it, expect, beforeEach, jest } from '@jest/globals'
+import { describe, it, expect, beforeEach } from '@jest/globals'
 
+// Every provider named here is installed; the refusal of one that is not is
+// provider-availability.test.ts's.
+jest.mock('@/lib/plugins/provider-validation', () => ({
+  acceptsApiKey: jest.fn(() => true),
+  requiresApiKey: jest.fn(() => true),
+  requiresBaseUrl: jest.fn(() => false),
+  getDefaultBaseUrl: jest.fn(() => undefined),
+  embeddingProviderRefusal: jest.fn(() => null),
+}))
 jest.mock('@/lib/embedding/embedding-service', () => ({
   ...jest.requireActual('@/lib/embedding/embedding-service'),
   generateEmbedding: jest.fn(),
@@ -30,7 +39,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   jest.mocked(getRepositories).mockReturnValue(mockRepos)
   jest.mocked(getRepositoriesSafe).mockResolvedValue(mockRepos)
-  setupAuthMocks(jest.mocked(getServerSession) as jest.Mock, mockRepos)
+  setupAuthMocks(getServerSession as unknown as Parameters<typeof setupAuthMocks>[0], mockRepos)
   mockRepos.connections.findApiKeyById.mockImplementation(async (id: string) =>
     id === KEY_ID ? { id, provider: 'OPENAI', label: 'k', isActive: true } : null,
   )

@@ -4,6 +4,12 @@
 
 ### 4.17-dev
 
+#### Embedding profiles take a provider from any installed plugin (#511)
+
+- **A third-party plugin that provides embeddings can be saved** (fixes #511). The embedding provider was a closed six-name enum (`EmbeddingProfileProviderEnum`) on the request, the stored entity, the export JSON schema, the editor's type and the first-startup seed, so the editor listed such a plugin and Save answered 400. The provider is now a trimmed, non-empty string, as for text and image providers. Create, update (when the body names a provider) and `?action=test` in `/api/v1/embedding-profiles` instead refuse a provider that no installed plugin offers embeddings for, with a 400 `Provider <name> is not available` (`embeddingProviderRefusal` in `lib/plugins/provider-validation.ts`). An update that names no provider leaves a profile for a removed plugin editable. Bundled providers behave as before. `qtap-export.schema.json` takes any non-empty provider string; no migration. The CLI's bundled theme engine is regenerated, since it carries `common.types.ts`.
+- Help: `embedding-profiles.md` says a plugin's embedding provider is listed too, and what the new refusal means.
+- Tests: new `__tests__/unit/lib/embedding/embedding-profile-input.test.ts` (5 of 11 failed on the previous commit) and `__tests__/unit/app/api/v1/embedding-profiles/provider-availability.test.ts` (7 of 9 failed on the previous commit).
+
 #### CLI and key file: a passphrase change keeps `minServerVersion`; `themes` uses the registered default instance (#508, #505)
 
 - **Rewrapping the key keeps the key file's other fields** (fixes #508). `changePassphrase`, `setupDbKey` and `storeEnvPepperInDbKey` in `lib/startup/dbkey.ts` wrote only the ten wrapper fields, so a passphrase change dropped `minServerVersion` until the next startup. They now copy every field outside the wrapping from the file on disk into the new one, the rule the CLI's `restore-key` already used (`KEY_WRAPPER_FIELDS`). The other writers, `patchDbKeyFileVersion` and both `readDbKeyFile` legacy-field strips, already kept every field.

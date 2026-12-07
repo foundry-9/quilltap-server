@@ -245,6 +245,33 @@ export function getEmbeddingProviders(): string[] {
 }
 
 /**
+ * Why an embedding profile may not use this provider, or null when it may.
+ *
+ * The profile schemas take any provider name (#511), so the embedding routes
+ * ask here instead: a name is usable when an installed plugin provides
+ * embeddings under it, bundled or third-party.
+ *
+ * @param provider The provider name from the request
+ * @returns The refusal message, or null
+ */
+export function embeddingProviderRefusal(provider: string): string | null {
+  const available = getEmbeddingProviders();
+  if (available.includes(provider)) {
+    logger.debug('Embedding provider is available', {
+      provider,
+      context: 'provider-validation.embeddingProviderRefusal',
+    });
+    return null;
+  }
+  logger.debug('Embedding provider is not available', {
+    provider,
+    available,
+    context: 'provider-validation.embeddingProviderRefusal',
+  });
+  return `Provider ${provider} is not available`;
+}
+
+/**
  * Get embedding models for a specific provider
  *
  * Queries the provider plugin for its embedding model information.
