@@ -3,7 +3,7 @@
  * Provides consistent logging format across the application
  */
 
-import { LogTransport, ConsoleTransport, FileTransport } from '@/lib/logging/transports';
+import { LogTransport, ConsoleTransport, getFileTransport } from '@/lib/logging/transports';
 import { env } from '@/lib/env';
 import { getLogsDir, isDockerEnvironment } from '@/lib/paths';
 
@@ -37,8 +37,19 @@ interface LogContext {
  *
  * Uses centralized path resolution from lib/paths.ts for log directory,
  * with fallback to LOG_FILE_PATH env var if explicitly set to a custom value.
+ *
+ * The file transport is the process's one transport for its directory
+ * (`getFileTransport`), however many bundle copies of this module build a
+ * logger (#475). In the background-job child the only transport is the
+ * parent channel: the parent owns the only file logger, so the child never
+ * opens or purges the log directory, and a record logged while the child's
+ * imports are still evaluating already goes to the parent.
  */
 function initializeTransports(): LogTransport[] {
+  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+    return [createParentChannelTransport()];
+  }
+
   const transports: LogTransport[] = [];
   const output = env.LOG_OUTPUT || 'console';
 
@@ -56,7 +67,7 @@ function initializeTransports(): LogTransport[] {
       ? env.LOG_FILE_PATH
       : getLogsDir();
 
-    transports.push(new FileTransport(
+    transports.push(getFileTransport(
       logPath,
       maxFileSize,
       maxFiles
@@ -64,6 +75,17 @@ function initializeTransports(): LogTransport[] {
   }
 
   return transports;
+}
+
+/**
+ * The job child's transport. Lazily required, so the parent process never
+ * loads child-only code.
+ */
+function createParentChannelTransport(): LogTransport {
+  const { ParentChannelTransport } = require('@/lib/logging/transports/parent-channel') as {
+    ParentChannelTransport: new () => LogTransport;
+  };
+  return new ParentChannelTransport();
 }
 
 class Logger {
@@ -255,16 +277,17 @@ export { Logger };
  * (including from `child` loggers spun off via `.child(...)`) is forwarded
  * to the parent process for unified file writing.
  *
+ * In the child, `initializeTransports()` already starts the singleton on
+ * the parent channel; this swap also covers a logger module evaluated before
+ * the job-child variable was set, and gives the child a fresh channel
+ * transport whatever it started with.
+ *
  * Safe no-op if `process.send` is unavailable (i.e. running standalone).
  */
 export function installChildLoggerTransport(): void {
   if (typeof process.send !== 'function') return;
 
-  // Lazy import keeps the parent process from loading child-only code.
-  const { ParentChannelTransport } = require('@/lib/logging/transports/parent-channel') as {
-    ParentChannelTransport: new () => LogTransport;
-  };
-  const transport = new ParentChannelTransport();
+  const transport = createParentChannelTransport();
 
   // Cast through unknown — we are intentionally mutating the singleton's
   // private `transports` field. Child loggers created via `.child(...)`

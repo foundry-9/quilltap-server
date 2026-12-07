@@ -337,3 +337,4 @@ Departures:
 - `help/dialogs-and-messages.md` describes toasts as they are today; Phase 4 rewrites that section.
 - Found, left for later: the roleplay-template form closes on Escape without asking and resets (in the baseline); the subprompt and system-prompt editors pass no `busy` while saving, so Escape can close them mid-save, as before.
 - Live pass on V4test: the character system-prompt dialog kept a typed name through a backdrop click; Escape asked, Keep editing kept it, Discard changes closed it.
+- Follow-up in S10.P1's commit: the Cancel-focus checks in `BaseModal-dirty.test.tsx` and `alert.test.tsx` asserted focus the moment the confirmation appeared and failed under load (one miss left the confirmation open and failed the next six cases); they now wait, with `{ timeout: 4000 }`.

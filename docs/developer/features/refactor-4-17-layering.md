@@ -1,6 +1,6 @@
 # Refactor 4.17 — Server layering and process state
 
-**Status:** Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Names six layers for the tree and holds them with a ratchet that can only shrink; breaks the 37-file repository / document-store import cycle and detaches the UI from the server code; puts process-wide state, the "am I the job child" question and the start-up sequence each behind one door. Fixes #474 and #475.
+**Status:** In progress (Phase 1 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Names six layers for the tree and holds them with a ratchet that can only shrink; breaks the 37-file repository / document-store import cycle and detaches the UI from the server code; puts process-wide state, the "am I the job child" question and the start-up sequence each behind one door. Fixes #474 and #475.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -354,4 +354,13 @@ By hand on V4test: Phase 1's two checks; Phase 8's tab check; Phases 10–11's r
 
 ## 9. Outcome
 
-_Not started._
+### Phase 1 (S10.P1), 2026-12-07
+
+Landed as §5.4 (Phase 1 row) and §5.6 describe. `watchers` and `databaseStoreDebouncers` go through `processSingleton`; `getFileTransport` gives one transport per directory per process, with a serial queue per stem, a stat before rotating, and no second rotation of a just-rotated file; the job child builds only the parent-channel transport. The two new test files failed 9 of 10 cases on `HEAD`. The one that passed, the database-store debounce firing once across two copies, already held because the event-bridge subscription was a `processSingleton`; it stays as a regression guard. None of the named existing tests was edited.
+
+Departures:
+
+- "Just rotated" means rotated with nothing appended since (a per-stem flag), not "the active file is empty": an existing `logging-transports` test needs rotation to go ahead when `stat` fails.
+- The parent-channel transport is required lazily as §5.6 asks, but `lib/logging/transports/index.ts` already re-exports it statically, so the parent loads the module anyway. Left as found.
+- `lib/logging/README.md` gained four lines on the shared transport; it described the transport and was now incomplete.
+- Live pass on V4test, with `LOG_FILE_MAX_SIZE=300000` and debug logging: the two backups written were 299,862 and 299,837 bytes (before the fix the same directory held backups of 1,198 and 664 bytes beside 2 MB ones). Disabling the folder-backed store logged "Mount watcher stopped", and a file written into its folder afterwards drew no follow-up.

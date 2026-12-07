@@ -130,7 +130,7 @@ describe('showConfirmation with options', () => {
     const cancel = within(dialog).getByRole('button', { name: 'Cancel' })
     expect(verb).toHaveClass('qt-button-destructive')
     expect(cancel).toHaveClass('qt-button-secondary')
-    expect(cancel).toHaveFocus()
+    await waitFor(() => expect(cancel).toHaveFocus(), { timeout: 4000 })
     expect(within(dialog).queryByRole('button', { name: 'Confirm' })).toBeNull()
 
     await act(async () => {

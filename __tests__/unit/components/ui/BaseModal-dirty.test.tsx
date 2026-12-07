@@ -42,7 +42,7 @@ describe('BaseModal dirty', () => {
 
     const confirm = await findDiscardConfirm()
     expect(within(confirm).getByRole('button', { name: 'Discard changes' })).toHaveClass('qt-button-destructive')
-    expect(within(confirm).getByRole('button', { name: 'Keep editing' })).toHaveFocus()
+    await waitFor(() => expect(within(confirm).getByRole('button', { name: 'Keep editing' })).toHaveFocus(), { timeout: 4000 })
     expect(onClose).not.toHaveBeenCalled()
 
     // Answer it, so the confirmation's own root is gone before the next test.
@@ -62,7 +62,7 @@ describe('BaseModal dirty', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull(), { timeout: 4000 })
     const dialog = screen.getByRole('dialog', { name: 'Edit scene' })
     expect(within(dialog).getByLabelText('Scene')).toHaveValue('Rain on the quay')
-    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true))
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true), { timeout: 4000 })
     expect(onClose).not.toHaveBeenCalled()
   })
 

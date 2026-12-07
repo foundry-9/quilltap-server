@@ -4,6 +4,13 @@
 
 ### 4.17-dev
 
+#### A store's watcher stops with its store; one log file transport per process (#474, #475)
+
+- **Disabling or deleting a folder-backed store now stops its watcher** (#474). `lib/mount-index/watcher.ts` kept its running watchers, and its database-store debounce, in plain module-level maps. Start-up started the watchers in one bundle copy of the module and the Scriptorium's routes stopped and restarted them through another, whose map was empty, so the old watcher kept indexing a disabled store and a refresh could start a second one. Both maps are now `processSingleton`s (`mount-index.watcher.watchers`, `mount-index.watcher.databaseStoreDebouncers`).
+- **Log rotation no longer cascades** (#475). The file transport decided to rotate from a byte counter that was reset only after the rotation's filesystem calls finished, and the logger does not await writes, so every line logged during a rotation started another one; each bundle copy also built its own transport with its own counter. Now `getFileTransport(dir, maxFileSize, maxFiles)` (`lib/logging/transports/file.ts`) returns one transport per directory per process; each file (`combined`, `error`) has one serial write queue, so lines keep their order; before rotating, the queue checks the file's real size and appends without rotating if the line fits; and a rotation request for a file with nothing written since its last rotation does nothing. Rotation itself is unchanged.
+- **The job child never builds a file transport.** In the child, `initializeTransports()` returns only the parent-channel transport, so the child no longer creates or purges the log directory at import time, and records logged while its imports load go to the parent. `installChildLoggerTransport` stays.
+- Tests: `__tests__/unit/lib/mount-index/watcher-process-wide.test.ts`, `__tests__/unit/lib/logging/file-transport-rotation.test.ts`.
+
 #### Dialogs keep typed work; confirmations can name their button (#516)
 
 - **A stray click no longer throws away a dialog's draft** (#516). `BaseModal` takes `dirty`: while it is true, a backdrop click is ignored, and Escape and the header close button ask "Discard changes" / "Keep editing" (a danger confirmation) before calling `onClose`. The dialog's own Cancel is unchanged and still discards; `busy` wins; without `dirty` a dialog closes as before. `WizardModal` forwards it.

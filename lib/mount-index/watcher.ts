@@ -79,7 +79,16 @@ interface MountWatcher {
   publishTimer: NodeJS.Timeout | null;
 }
 
-const watchers = new Map<string, MountWatcher>();
+/**
+ * Running watchers by mount point id, one map per process (#474): start-up
+ * starts them in one bundle copy of this module and the Scriptorium's routes
+ * stop and restart them through another, so a per-copy map would leave a
+ * disabled or deleted store's watcher running.
+ */
+const watchers = processSingleton(
+  'mount-index.watcher.watchers',
+  () => new Map<string, MountWatcher>(),
+);
 
 /** Per-mount-point debounce — batches embedding enqueue after a burst of edits */
 const EMBEDDING_DEBOUNCE_MS = 2000;
@@ -113,7 +122,11 @@ interface DatabaseStoreDebouncer {
   timer: NodeJS.Timeout | null;
   pending: boolean;
 }
-const databaseStoreDebouncers = new Map<string, DatabaseStoreDebouncer>();
+/** One debounce per database-backed store per process, whichever copy schedules it. */
+const databaseStoreDebouncers = processSingleton(
+  'mount-index.watcher.databaseStoreDebouncers',
+  () => new Map<string, DatabaseStoreDebouncer>(),
+);
 
 function scheduleDatabaseStoreFollowUp(mountPointId: string): void {
   let state = databaseStoreDebouncers.get(mountPointId);
@@ -415,7 +428,10 @@ async function snapshotStore(mountPoint: DocMountPoint): Promise<Map<string, Pol
 
 function stopWatcherFor(mountPointId: string): void {
   const watcher = watchers.get(mountPointId);
-  if (!watcher) return;
+  if (!watcher) {
+    logger.debug('No mount watcher running to stop', { mountPointId });
+    return;
+  }
 
   if (watcher.embeddingTimer) clearTimeout(watcher.embeddingTimer);
   if (watcher.publishTimer) clearTimeout(watcher.publishTimer);
