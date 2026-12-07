@@ -4,6 +4,13 @@
 
 ### 4.17-dev
 
+#### CLI and key file: a passphrase change keeps `minServerVersion`; `themes` uses the registered default instance (#508, #505)
+
+- **Rewrapping the key keeps the key file's other fields** (fixes #508). `changePassphrase`, `setupDbKey` and `storeEnvPepperInDbKey` in `lib/startup/dbkey.ts` wrote only the ten wrapper fields, so a passphrase change dropped `minServerVersion` until the next startup. They now copy every field outside the wrapping from the file on disk into the new one, the rule the CLI's `restore-key` already used (`KEY_WRAPPER_FIELDS`). The other writers, `patchDbKeyFileVersion` and both `readDbKeyFile` legacy-field strips, already kept every field.
+- **`quilltap themes` picks its instance like every other subcommand** (fixes #505). It resolved `--data-dir`, `QUILLTAP_DATA_DIR`, then the platform default, and never read the registered default. It now takes its root from `resolveDataDirAndPassphrase`. `validate` and `create` resolve no instance.
+- Tests: new `__tests__/unit/lib/startup/dbkey-keeps-extra-fields.test.ts` (4 of 6 failed on the previous commit) and five cases in `packages/quilltap/lib/__tests__/theme-commands.test.js` with a scratch registry (2 failed on the previous commit).
+- Docs: `help/cli-instances.md`, `help/themes.md`, `help/database-protection.md`.
+
 #### Docs: `API.md` corrected against the routes (#522)
 
 - Removed the "Rate Limiting" section: no limiter exists, and the only 429 is the failed-passphrase throttle on `POST /api/v1/system/unlock`. The error example now shows the real shapes: `{ error: <sentence> }`, and for validation failures `{ error: "Validation error", message, details }`.

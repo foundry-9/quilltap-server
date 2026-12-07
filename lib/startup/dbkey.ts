@@ -83,6 +83,13 @@ interface DbKeyFileData {
   authTag: string;
   /** SHA-256 hash of the plaintext pepper for verification (hex-encoded) */
   pepperHash: string;
+  /**
+   * Fields outside the wrapping, put there by other subsystems — e.g.
+   * `minServerVersion`, written by `version-guard.ts` for the desktop shell's
+   * pre-launch check. They belong to the instance, not to one wrapping, so
+   * every rewrap carries them across (see `KEY_WRAPPER_FIELDS`).
+   */
+  [field: string]: unknown;
 }
 
 // ============================================================================
@@ -128,6 +135,25 @@ export const INTERNAL_PASSPHRASE = '__quilltap_no_passphrase__';
 const DBKEY_FILENAME = 'quilltap.dbkey';
 
 const log = migrationLogger.child({ context: 'dbkey' });
+
+/**
+ * The fields that make up the wrapped key itself — exactly what
+ * `encryptPepper` produces. Anything else in the file is carried across a
+ * rewrap. Same list and rule as `KEY_WRAPPER_FIELDS` / `preserveExtraFields`
+ * in the CLI's `packages/quilltap/lib/dbkey.js`.
+ */
+const KEY_WRAPPER_FIELDS: ReadonlySet<string> = new Set([
+  'version',
+  'algorithm',
+  'kdf',
+  'kdfIterations',
+  'kdfDigest',
+  'salt',
+  'iv',
+  'ciphertext',
+  'authTag',
+  'pepperHash',
+]);
 
 // ============================================================================
 // Module State (stored on global to survive Next.js HMR reloads)
@@ -186,6 +212,31 @@ function encryptPepper(pepper: string, passphrase: string): DbKeyFileData {
     ...bundle,
     pepperHash: hashPepper(pepper),
   };
+}
+
+/**
+ * Wrap the pepper afresh, copying every field outside `KEY_WRAPPER_FIELDS`
+ * from the file on disk (if any) so a rewrap never drops `minServerVersion`
+ * or any other field another subsystem put there.
+ */
+function rewrapPepper(
+  existing: DbKeyFileData | null,
+  pepper: string,
+  passphrase: string
+): DbKeyFileData {
+  const fresh = encryptPepper(pepper, passphrase);
+  if (!existing) {
+    return fresh;
+  }
+  const kept: string[] = [];
+  for (const [field, value] of Object.entries(existing)) {
+    if (!KEY_WRAPPER_FIELDS.has(field)) {
+      fresh[field] = value;
+      kept.push(field);
+    }
+  }
+  log.debug('Rewrapped pepper, keeping fields outside the wrapping', { kept });
+  return fresh;
 }
 
 /**
@@ -425,9 +476,9 @@ export function setupDbKey(passphrase: string): { pepper: string } {
   const pepper = generatePepper();
   const hasUserPassphrase = passphrase.length > 0;
   const actualPassphrase = hasUserPassphrase ? passphrase : INTERNAL_PASSPHRASE;
-  const fileData = encryptPepper(pepper, actualPassphrase);
-
   const dbKeyPath = getDbKeyPath();
+  const fileData = rewrapPepper(readDbKeyFile(dbKeyPath), pepper, actualPassphrase);
+
   writeDbKeyFile(dbKeyPath, fileData);
 
   // Set in process.env so the app can use it immediately
@@ -503,8 +554,8 @@ export function unlockDbKey(passphrase: string): boolean {
  * (the actual DB encryption key) in a new .dbkey file with new PBKDF2
  * parameters derived from the new passphrase.
  *
- * Both the main and LLM logs .dbkey files are updated atomically (same
- * pepper, new passphrase wrapping) to keep them in sync.
+ * Fields outside the wrapping (`minServerVersion` and anything else) are
+ * carried across from the old file.
  *
  * @param oldPassphrase - The current passphrase (empty string = no passphrase set)
  * @param newPassphrase - The desired new passphrase (empty string = remove passphrase)
@@ -550,7 +601,7 @@ export function changePassphrase(
   // Re-encrypt with the new passphrase
   const hasNewUserPassphrase = newPassphrase.length > 0;
   const actualNewPassphrase = hasNewUserPassphrase ? newPassphrase : INTERNAL_PASSPHRASE;
-  const newFileData = encryptPepper(pepper, actualNewPassphrase);
+  const newFileData = rewrapPepper(fileData, pepper, actualNewPassphrase);
 
   // One pepper per instance, one .dbkey file. All three databases (main, LLM
   // logs, mount index) open with the same key, unwrapped from this file alone —
@@ -594,9 +645,9 @@ export function storeEnvPepperInDbKey(passphrase: string): void {
   }
 
   const actualPassphrase = passphrase.length > 0 ? passphrase : INTERNAL_PASSPHRASE;
-  const fileData = encryptPepper(pepper, actualPassphrase);
-
   const dbKeyPath = getDbKeyPath();
+  const fileData = rewrapPepper(readDbKeyFile(dbKeyPath), pepper, actualPassphrase);
+
   writeDbKeyFile(dbKeyPath, fileData);
 
   global.__quilltapHasUserPassphrase = passphrase.length > 0;

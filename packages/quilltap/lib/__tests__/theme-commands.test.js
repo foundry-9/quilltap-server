@@ -239,3 +239,130 @@ describe('icon overrides', () => {
     expect(result.errors.join(' ')).toContain(message);
   });
 });
+
+describe('which instance `themes` addresses (#505)', () => {
+  let scratchHome;
+  let homedirSpy;
+  let savedEnv;
+
+  /** Run a themes subcommand with exactly these arguments (no --data-dir added). */
+  async function runBare(args) {
+    const lines = [];
+    const log = jest.spyOn(console, 'log').mockImplementation((...a) => lines.push(a.join(' ')));
+    const err = jest.spyOn(console, 'error').mockImplementation((...a) => lines.push(a.join(' ')));
+    const exit = jest.spyOn(process, 'exit').mockImplementation((code) => {
+      throw Object.assign(new Error('exit'), { exitCode: code });
+    });
+    let code = 0;
+    try {
+      await themesCommand(args);
+    } catch (e) {
+      if (e.exitCode === undefined) throw e;
+      code = e.exitCode;
+    } finally {
+      log.mockRestore();
+      err.mockRestore();
+      exit.mockRestore();
+    }
+    return { code, output: lines.join('\n').replace(/\x1b\[[0-9;]*m/g, '') };
+  }
+
+  beforeEach(() => {
+    savedEnv = {
+      QUILLTAP_DATA_DIR: process.env.QUILLTAP_DATA_DIR,
+      APPDATA: process.env.APPDATA,
+      HOME: process.env.HOME,
+    };
+    delete process.env.QUILLTAP_DATA_DIR;
+    scratchHome = path.join(tempDir, 'home');
+    fs.mkdirSync(scratchHome, { recursive: true });
+    process.env.HOME = scratchHome;
+    process.env.APPDATA = path.join(scratchHome, 'AppData', 'Roaming');
+    // Under Jest on macOS os.homedir() ignores a test's HOME, so the registry
+    // (and the platform default) are pointed at the scratch folder directly.
+    homedirSpy = jest.spyOn(os, 'homedir').mockReturnValue(scratchHome);
+
+    const { getInstancesPath } = require('../instances');
+    const { getDefaultBaseDir } = require('../platform-paths');
+    for (const p of [getInstancesPath(), getDefaultBaseDir()]) {
+      if (!path.resolve(p).startsWith(tempDir + path.sep)) {
+        throw new Error(`Refusing to run: ${p} is outside the test folder ${tempDir}`);
+      }
+    }
+  });
+
+  afterEach(() => {
+    homedirSpy.mockRestore();
+    for (const [key, value] of Object.entries(savedEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  function registerScratchInstances() {
+    const { upsertInstance, setDefaultInstance } = require('../instances');
+    const alpha = path.join(tempDir, 'alpha');
+    const beta = path.join(tempDir, 'beta');
+    fs.mkdirSync(alpha, { recursive: true });
+    fs.mkdirSync(beta, { recursive: true });
+    upsertInstance('Alpha', { instancePath: alpha });
+    upsertInstance('Beta', { instancePath: beta });
+    setDefaultInstance('Alpha');
+    return { alpha, beta };
+  }
+
+  it('installs into and lists the registered default instance when no flag names one', async () => {
+    const { alpha, beta } = registerScratchInstances();
+    const bundle = await makeBundle();
+
+    const installed = await runBare(['install', bundle]);
+    expect(installed.code).toBe(0);
+    expect(fs.existsSync(path.join(alpha, 'themes', MANIFEST.id, 'theme.json'))).toBe(true);
+    expect(fs.existsSync(path.join(beta, 'themes'))).toBe(false);
+    expect(fs.existsSync(path.join(scratchHome, 'Library', 'Application Support', 'Quilltap', 'themes'))).toBe(false);
+    expect(fs.existsSync(path.join(scratchHome, '.quilltap', 'themes'))).toBe(false);
+
+    const listed = await runBare(['list']);
+    expect(listed.code).toBe(0);
+    expect(listed.output).toContain(MANIFEST.id);
+  });
+
+  it('agrees with the resolver every other subcommand uses', async () => {
+    registerScratchInstances();
+    const { resolveDataDirAndPassphrase } = require('../db-helpers');
+    const { dataDir: resolvedData } = resolveDataDirAndPassphrase({});
+    const bundle = await makeBundle();
+
+    expect((await runBare(['install', bundle])).code).toBe(0);
+    expect(fs.existsSync(path.join(path.dirname(resolvedData), 'themes', MANIFEST.id))).toBe(true);
+  });
+
+  it('--instance and --data-dir still win over the default', async () => {
+    const { alpha, beta } = registerScratchInstances();
+    const bundle = await makeBundle();
+
+    expect((await runBare(['install', bundle, '--instance', 'Beta'])).code).toBe(0);
+    expect(fs.existsSync(path.join(beta, 'themes', MANIFEST.id))).toBe(true);
+
+    expect((await runBare(['install', bundle, '--data-dir', dataDir])).code).toBe(0);
+    expect(fs.existsSync(path.join(dataDir, 'themes', MANIFEST.id))).toBe(true);
+    expect(fs.existsSync(path.join(alpha, 'themes'))).toBe(false);
+  });
+
+  it('QUILLTAP_DATA_DIR still wins over the default', async () => {
+    const { alpha } = registerScratchInstances();
+    process.env.QUILLTAP_DATA_DIR = dataDir;
+    const bundle = await makeBundle();
+
+    expect((await runBare(['install', bundle])).code).toBe(0);
+    expect(fs.existsSync(path.join(dataDir, 'themes', MANIFEST.id))).toBe(true);
+    expect(fs.existsSync(path.join(alpha, 'themes'))).toBe(false);
+  });
+
+  it('refuses --instance together with --data-dir', async () => {
+    registerScratchInstances();
+    const result = await runBare(['list', '--instance', 'Beta', '--data-dir', dataDir]);
+    expect(result.code).toBe(1);
+    expect(result.output).toContain('not both');
+  });
+});

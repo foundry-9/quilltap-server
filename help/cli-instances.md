@@ -100,7 +100,7 @@ With a name, it makes that instance the default. With no argument, it prints the
 
 ## Which instance a command uses
 
-For the `quilltap` commands that read or change an instance (`db`, `docs`, `memories`, `logs`, `sync` and the others), the choice is made in this order. The first match wins:
+For the `quilltap` commands that read or change an instance (`db`, `docs`, `memories`, `logs`, `sync`, `themes` and the others), the choice is made in this order. The first match wins:
 
 1. `--data-dir <path>` (or `-d`)
 2. `--instance <name>` (or `-i`)

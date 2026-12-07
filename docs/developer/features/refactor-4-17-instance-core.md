@@ -1,6 +1,6 @@
 # Refactor 4.17 — One instance core for the server and the CLI
 
-**Status:** In progress (Phases 1 and 3 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). The npm CLI stops re-implementing the server's instance decisions by hand: it takes them from one generated bundle of the server's own source, decides "which instance" in one place, and no longer writes to document stores while the server is down. Fixes #502, #505, #507 and #508, and six smaller drifts between the two copies: #503, #504, #506, #530, #509 and #510.
+**Status:** In progress (Phases 1, 2 and 3 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). The npm CLI stops re-implementing the server's instance decisions by hand: it takes them from one generated bundle of the server's own source, decides "which instance" in one place, and no longer writes to document stores while the server is down. Fixes #502, #505, #507 and #508, and six smaller drifts between the two copies: #503, #504, #506, #530, #509 and #510.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -318,6 +318,16 @@ Departures:
 - **Only a refused connection is "unreachable".** `scan`, `grep --semantic`, `reindex` and `embed` now go through `tryFetch` like the write verbs; any other fetch error is an ordinary error (exit 1), where before any fetch error was reported as an unreachable server.
 - `help/cli-docs.md` has no exit-status list, so status 6 went into its troubleshooting entry, which merges the two old "cannot reach" entries.
 - Live pass on V4test: with `--port 59871`, `docs write` exited 6 with the message and the folder store was unchanged; with the server up, the same write and a delete succeeded. `docs scan` by name answered 404 there, which is #500 (S4.P1), not this row.
+
+### Phase 2 (S3.P2), 2026-12-07
+
+Landed as §6 Phase 2 describes. #508: `rewrapPepper(existing, pepper, passphrase)` in `lib/startup/dbkey.ts`, with a private `KEY_WRAPPER_FIELDS`, is the one wrap all three writers use; `DbKeyFileData` gained the `[field: string]: unknown` index signature §5.7 gives it. `dbkey-keeps-extra-fields.test.ts` (6 tests, real temp files) failed 4 of 6 against `HEAD`'s `dbkey.ts`; the two that passed are controls (a failed change leaves the file byte-for-byte; the wrapping itself is never copied). #505: `themesCommand` takes its root from `resolveDataDirAndPassphrase` (`path.dirname(dataDir)`); `resolveBaseDir` and the hand `--instance` block are gone. Five cases in `theme-commands.test.js`, with `os.homedir()` spied to a scratch folder holding the registry, failed 2 of 5 against `HEAD` (the three precedence controls passed).
+
+Key-file writers found: on the server, `setupDbKey`, `changePassphrase`, `storeEnvPepperInDbKey` (all three dropped extra fields), `patchDbKeyFileVersion` (`version-guard.ts`, read-modify-write, kept them) and `readDbKeyFile`'s legacy `hasPassphrase` strip (kept them); in the CLI, `instances restore-key` (`preserveExtraFields`, kept them; its backup restore copies the old file back whole) and `dbkey.js`'s own legacy strip (kept them).
+
+Departures:
+
+- `validate` and `create` resolve no instance, so a bad registry cannot stop them; before, `--instance` was resolved for every verb.
 
 ### Phase 3 (S3.P3), 2026-12-07
 

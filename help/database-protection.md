@@ -48,7 +48,7 @@ You can choose a passphrase during first-run setup (optional; 8 characters or mo
    - **Confirm New Passphrase**: type the new one again. The button stays disabled until the two match.
 3. Click **Change Passphrase**.
 
-Changing the passphrase rewraps the key inside a new `.dbkey` file. It does not re-encrypt the databases, so it is quick. The new passphrase is required the next time Quilltap starts.
+Changing the passphrase rewraps the key inside a new `.dbkey` file. It does not re-encrypt the databases, so it is quick. Anything else the file records, such as the newest Quilltap version that has opened the instance, is kept. The new passphrase is required the next time Quilltap starts.
 
 If you have archived characters (characters packed into encrypted bundles), their bundles are sealed with your passphrase. The card tells you how many there are and rewrites each one to open with the new passphrase. If one cannot be rewritten, the card names it and says it still expects the old passphrase.
 

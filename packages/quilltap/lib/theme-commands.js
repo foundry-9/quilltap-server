@@ -24,7 +24,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const engine = require('./theme-engine.generated');
-const { getDefaultBaseDir } = require('./platform-paths');
+const { resolveDataDirAndPassphrase } = require('./db-helpers');
 
 // ============================================================================
 // COLOR HELPERS
@@ -41,35 +41,30 @@ const e = palette(process.stderr);
 // ============================================================================
 
 /**
- * Resolve the base data directory
+ * The instance root `themes` works in, decided by the resolver every other
+ * subcommand uses: --data-dir, --instance, QUILLTAP_DATA_DIR, the registered
+ * default instance, then the platform default. Throws when both --data-dir
+ * and --instance are given.
  */
-function resolveBaseDir(overrideDir) {
-  if (overrideDir) {
-    const resolved = overrideDir.startsWith('~')
-      ? path.join(os.homedir(), overrideDir.slice(1))
-      : overrideDir;
-    return resolved;
-  }
-  if (process.env.QUILLTAP_DATA_DIR) {
-    return process.env.QUILLTAP_DATA_DIR;
-  }
-  return getDefaultBaseDir();
+function resolveInstanceRoot(dataDirOverride, instanceName) {
+  const { dataDir } = resolveDataDirAndPassphrase({ dataDir: dataDirOverride, instance: instanceName });
+  return path.dirname(dataDir);
 }
 
-function getThemesDir(overrideDir) {
-  return path.join(resolveBaseDir(overrideDir), 'themes');
+function getThemesDir(instanceRoot) {
+  return path.join(instanceRoot, 'themes');
 }
 
-function getIndexPath(overrideDir) {
-  return path.join(getThemesDir(overrideDir), 'themes-index.json');
+function getIndexPath(instanceRoot) {
+  return path.join(getThemesDir(instanceRoot), 'themes-index.json');
 }
 
 // ============================================================================
 // INDEX MANAGEMENT
 // ============================================================================
 
-async function readIndex(overrideDir) {
-  const indexPath = getIndexPath(overrideDir);
+async function readIndex(instanceRoot) {
+  const indexPath = getIndexPath(instanceRoot);
   try {
     const data = await fsp.readFile(indexPath, 'utf-8');
     return JSON.parse(data);
@@ -78,8 +73,8 @@ async function readIndex(overrideDir) {
   }
 }
 
-async function writeIndex(index, overrideDir) {
-  const indexPath = getIndexPath(overrideDir);
+async function writeIndex(index, instanceRoot) {
+  const indexPath = getIndexPath(instanceRoot);
   await fsp.mkdir(path.dirname(indexPath), { recursive: true });
   await fsp.writeFile(indexPath, JSON.stringify(index, null, 2), 'utf-8');
 }
@@ -1087,11 +1082,11 @@ async function themesCommand(args) {
     console.error('Error: Specify either --instance or --data-dir, not both.');
     process.exit(1);
   }
-  if (instanceName) {
+  // `validate` and `create` work on paths given to them, not on an instance.
+  let instanceRoot = '';
+  if (command !== 'validate' && command !== 'create') {
     try {
-      const { resolveInstance } = require('./instances');
-      const inst = resolveInstance(instanceName);
-      dataDirOverride = inst.path;
+      instanceRoot = resolveInstanceRoot(dataDirOverride, instanceName);
     } catch (err) {
       console.error(`Error: ${err.message}`);
       process.exit(1);
@@ -1100,7 +1095,7 @@ async function themesCommand(args) {
 
   switch (command) {
     case 'list':
-      await listThemes(dataDirOverride);
+      await listThemes(instanceRoot);
       break;
 
     case 'validate': {
@@ -1120,7 +1115,7 @@ async function themesCommand(args) {
         console.error('Usage: quilltap themes install <file.qtap-theme>');
         process.exit(1);
       }
-      const installed = await installTheme(positional[0], dataDirOverride);
+      const installed = await installTheme(positional[0], instanceRoot);
       process.exit(installed ? 0 : 1);
       break;
     }
@@ -1131,7 +1126,7 @@ async function themesCommand(args) {
         console.error('Usage: quilltap themes uninstall <theme-id>');
         process.exit(1);
       }
-      const uninstalled = await uninstallTheme(positional[0], dataDirOverride);
+      const uninstalled = await uninstallTheme(positional[0], instanceRoot);
       process.exit(uninstalled ? 0 : 1);
       break;
     }
@@ -1142,7 +1137,7 @@ async function themesCommand(args) {
         console.error('Usage: quilltap themes export <theme-id> [--output <path>]');
         process.exit(1);
       }
-      const exported = await exportTheme(positional[0], outputPath, dataDirOverride);
+      const exported = await exportTheme(positional[0], outputPath, instanceRoot);
       process.exit(exported ? 0 : 1);
       break;
     }
@@ -1160,15 +1155,15 @@ async function themesCommand(args) {
 
     case 'registry':
       // Pass all args after 'registry' (including flags) to the sub-dispatcher
-      await registryCommand(positional, dataDirOverride);
+      await registryCommand(positional, instanceRoot);
       break;
 
     case 'search':
-      await searchThemes(positional[0], dataDirOverride);
+      await searchThemes(positional[0], instanceRoot);
       break;
 
     case 'update':
-      await updateThemes(positional[0] || null, dataDirOverride);
+      await updateThemes(positional[0] || null, instanceRoot);
       break;
 
     default:
