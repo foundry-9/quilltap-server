@@ -45,7 +45,6 @@ API reference for Quilltap v4.3 and later.
 
 - [API Versioning](#api-versioning)
 - [Authentication](#authentication)
-- [Rate Limiting](#rate-limiting)
 - [Error Handling](#error-handling)
 - [Providers](#providers)
 - [Endpoints](#endpoints)
@@ -193,46 +192,29 @@ fetch('/api/v1/characters', {
 });
 ```
 
-## Rate Limiting
-
-Rate limits are enforced on all endpoints:
-
-| Endpoint Type | Limit | Window |
-|--------------|-------|--------|
-| Chat streaming | 20 messages | 60 seconds |
-| API endpoints | 100 requests | 10 seconds |
-| General | 100 requests | 60 seconds |
-
-### Rate Limit Headers
-
-```
-X-RateLimit-Limit: 100
-X-RateLimit-Remaining: 95
-X-RateLimit-Reset: 1642584000
-```
-
-### Rate Limit Exceeded Response
-
-```json
-{
-  "error": "Too many requests",
-  "message": "Rate limit exceeded. Please try again later."
-}
-```
-
-Status code: `429 Too Many Requests`
-
 ## Error Handling
 
 ### Error Response Format
 
+Most errors are a single key: `error` holds the sentence a person reads (`lib/api/responses.ts`, `errorResponse`).
+
 ```json
 {
-  "error": "Error Type",
-  "message": "Human-readable error message",
-  "details": {}
+  "error": "Character not found"
 }
 ```
+
+`details` is added only when a route passes it (machine data, not a sentence). A body that fails its schema answers `400` with `error` as the category label `"Validation error"`, `message` as the readable summary of the issues (`name: Name is required; maxContext: …`) and `details` as the Zod issues:
+
+```json
+{
+  "error": "Validation error",
+  "message": "name: Name is required",
+  "details": [{ "path": ["name"], "message": "Name is required" }]
+}
+```
+
+An unknown or missing `?action=` answers `400` with `error` and `availableActions` where the route lists them. Some routes add their own keys (a `code`, an `unlockUrl`); read `error` first.
 
 ### Common HTTP Status Codes
 
@@ -242,7 +224,7 @@ Status code: `429 Too Many Requests`
 - `401` - Unauthorized
 - `403` - Forbidden
 - `404` - Not Found
-- `429` - Too Many Requests
+- `429` - Too Many Requests (only the failed-passphrase throttle on `POST /api/v1/system/unlock`; there is no general rate limiter)
 - `500` - Internal Server Error
 - `503` - Service Unavailable
 
@@ -1593,7 +1575,6 @@ List all characters.
 **Query Parameters**:
 - `npc=true|false` - Filter by NPC status (omit for regular characters)
 - `controlledBy=llm|user` - Filter by control mode (LLM-controlled or user-controlled)
-- `tagId` - Filter by tag
 - `archived=exclude|include|only` - Archived-character filter (default `exclude`). Every picker uses the default, so archived characters never appear as chat/group/mail/image candidates; the Aurora roster's "Show Archived" opts into `include`. Each row carries `archivedAt` (null for live characters).
 
 **Response**: `200 OK`
@@ -1768,11 +1749,13 @@ keeps it. A character's first prompt is its default. Scenario bodies take
 
 #### `DELETE /api/v1/characters/[id]`
 
-Delete a character.
+Delete a character. Any `?action=` is a `400`; this verb has no actions.
 
 **Query Parameters**:
 - `cascadeChats=true` - Also delete exclusive chats
 - `cascadeImages=true` - Also delete exclusive images
+
+**Response**: `200 OK` — `{ success: true, deletedChats, deletedImages, deletedMemories }`. `404` for an unknown character; `500` when the cascade fails. A character with a broken vault can still be deleted (the check reads the raw row).
 
 #### `GET /api/v1/characters/[id]?action=export`
 
@@ -1782,6 +1765,18 @@ Export character in SillyTavern-compatible format.
 - `format=json|png` - Export format (JSON for data, PNG for character card image)
 
 Returns `400` for an archived character — a tombstone export would carry only the pruned vault, and the full bundle already exists as an `ARCHIVE` file. Rehydrate first, or use `quilltap db characters export`.
+
+#### `GET /api/v1/characters/[id]?action=cascade-preview`
+
+What deleting the character would take with it, for the delete dialog. No parameters. **Response**: `200 OK` — `{ characterId, characterName, exclusiveChats: [{ id, title, messageCount, lastMessageAt }], exclusiveCharacterImageCount, exclusiveChatImageCount, totalExclusiveImageCount, memoryCount }`. `exclusiveChats` are the chats where this character is the only LLM-controlled character (user-controlled seats do not count); the image counts are images linked only to the character, or only to those chats. `500` when the preview cannot be built. Pass the matching `cascadeChats` / `cascadeImages` flags to `DELETE` to remove them.
+
+#### `GET /api/v1/characters/[id]?action=default-partner`
+
+The character's default partner. **Response**: `200 OK` — `{ partnerId }`, the partner's character id or `null`. Set it with `POST ?action=set-default-partner`.
+
+#### `GET /api/v1/characters/[id]?action=get-tags`
+
+The character's tags, in the shape the tag editor reads (`resolveEditorTags`). **Response**: `200 OK` — `{ tags }`; tag ids that no longer resolve are left out.
 
 #### `GET /api/v1/characters/[id]?action=stats`
 
@@ -1857,7 +1852,72 @@ The character's Rename / Replace (`runCharacterRename`, `lib/services/character-
 
 #### `POST /api/v1/characters/[id]?action=favorite`
 
-Toggle character favorite status.
+Toggle character favorite status. No body. **Response**: `{ character }`.
+
+#### `POST /api/v1/characters/[id]?action=toggle-controlled-by`
+
+Flip who plays the character: `user` becomes `llm`, anything else becomes `user`. No body. **Response**: `200 OK` — `{ character }` with the new `controlledBy`. `500` on failure.
+
+#### `POST /api/v1/characters/[id]?action=toggle-carina`
+
+Flip whether the character may answer Carina inline queries (`canBeCarina`; an unset value counts as off, so the first toggle turns it on). No body. **Response**: `200 OK` — `{ character }`. `500` on failure.
+
+#### `POST /api/v1/characters/[id]?action=set-default-partner`
+
+Set or clear the character's default partner.
+
+**Request Body**: `{ "partnerId": "char-uuid" }` — a UUID, or `null` to clear.
+
+**Response**: `200 OK` — `{ partnerId, success: true }`. `404` when the partner does not exist; `400` when the partner is not user-controlled or is the character itself.
+
+#### `POST /api/v1/characters/[id]?action=optimize-stream`
+
+Run the character optimizer (the refinement the Aurora page offers) and stream its progress as Server-Sent Events (`Content-Type: text/event-stream`, `Cache-Control: no-cache`). Each event is a `data: {...}` line; the stream closes when the run ends.
+
+**Request Body** (`connectionProfileId` required, the rest optional):
+
+```json
+{
+  "connectionProfileId": "profile-uuid",
+  "maxMemories": 30,
+  "searchQuery": "",
+  "useSemanticSearch": true,
+  "sinceDate": null,
+  "beforeDate": null,
+  "outputMode": "apply",
+  "useMemories": true,
+  "instructions": ""
+}
+```
+
+`maxMemories` is an integer from 5 to 200 (default 30); `searchQuery` at most 500 characters; `outputMode` is `apply` (default) or `suggestions-file`; `instructions` is the author's free-text direction, at most 8000 characters. With `useMemories: false` the run needs non-blank `instructions`, or the body fails validation (`400`).
+
+**Events**: each carries `type`, one of `start`, `step_start`, `step_complete`, `substep_start`, `substep_complete`, `suggestions_file_written`, `done` and `error`, plus whichever of `step` (`loading`, `analyzing`, `generating`), `subStep` (`{ kind, label, index, total }`), `analysis`, `suggestions`, `partialSuggestions`, `suggestionsFilePath`, `memoryCount`, `filteredCount` and `error` apply to it (`OptimizerProgressEvent`, `lib/services/character-optimizer.service.ts`). A failure during the run arrives as an `error` event on the open stream, not as an HTTP error status.
+
+#### `POST /api/v1/characters/[id]?action=generate-external-prompt`
+
+Have a model write a standalone system prompt from the character, for use in another tool.
+
+**Request Body**:
+
+```json
+{
+  "connectionProfileId": "profile-uuid",
+  "systemPromptId": "prompt-uuid",
+  "scenarioId": "scenario-uuid",
+  "maxTokens": 4000
+}
+```
+
+`connectionProfileId` and `systemPromptId` are UUIDs and required; `scenarioId` is an optional UUID; `maxTokens` is an integer from 1000 to 20000, required.
+
+**Response**: `200 OK` — `{ prompt, tokensUsed }`. `500` with the reason in `error` when generation fails.
+
+#### `POST /api/v1/characters/[id]?action=refresh-archive`
+
+Queue a full re-render and re-embed of the conversation archive for every chat the character is in (`fullReembed`, on the backfill lane). No body. A chat that already has a pending render job is skipped.
+
+**Response**: `200 OK` — `{ queued, total }` (`total` is the number of chats; a character with no chats answers `{ queued: 0 }`). `500` on failure.
 
 #### `POST /api/v1/characters/[id]?action=avatar`
 
@@ -1886,6 +1946,8 @@ Add a tag to a character.
 }
 ```
 
+`tagId` must be a UUID. **Response**: `201 Created` — `{ success: true, tag }`; `404` when the tag does not exist.
+
 #### `POST /api/v1/characters/[id]?action=remove-tag`
 
 Remove a tag from a character.
@@ -1897,6 +1959,8 @@ Remove a tag from a character.
   "tagId": "tag-uuid"
 }
 ```
+
+`tagId` must be a UUID. **Response**: `200 OK` — `{ success: true }`.
 
 #### `GET /api/v1/characters/[id]?action=depiction-guidelines`
 
@@ -2756,7 +2820,6 @@ Arrivals: `POST /api/v1/chats` takes `disguiseSelections`, `?action=add-particip
 List all chats for authenticated user.
 
 **Query Parameters**:
-- `tagId` - Filter by tag
 - `excludeTagIds` - Comma-separated tag ids to leave out
 - `includeAutonomous=true` - Include every autonomous room (otherwise only household / open ones)
 - `q` - Only chats whose title contains this text (case-insensitive); used by the Brahma Console's context dialog
@@ -2788,8 +2851,7 @@ List all chats for authenticated user.
       "createdAt": "2025-01-19T10:00:00.000Z",
       "updatedAt": "2025-01-19T12:00:00.000Z"
     }
-  ],
-  "count": 1
+  ]
 }
 ```
 
@@ -5440,17 +5502,17 @@ List all tags.
 
 #### `POST /api/v1/tags`
 
-Create a tag.
+Create a tag. The body takes `name` only (1 to 50 characters); a new tag starts with `quickHide: false`. Other fields (`quickHide`, `visualStyle`) are set afterward with `PUT /api/v1/tags/[id]`.
 
 **Request Body**:
 
 ```json
 {
-  "name": "Fantasy",
-  "color": "#ff6b6b",
-  "quickHide": false
+  "name": "Fantasy"
 }
 ```
+
+**Response**: `201 Created` — `{ tag }` for a new tag. If a tag with that name already exists (matched case-insensitively), nothing is created and the answer is `200 OK` — `{ tag }` with the existing tag.
 
 #### `GET /api/v1/tags/[id]`
 
@@ -5504,24 +5566,6 @@ List files for the authenticated user.
   ]
 }
 ```
-
-#### `POST /api/v1/files?action=write`
-
-Create a file from text content. Requires file write permission. If a file with the same name already exists in the same scope (user + project + folder), the existing file is overwritten and the original file ID is preserved.
-
-**Request Body**:
-
-```json
-{
-  "filename": "notes.txt",
-  "content": "File content here",
-  "mimeType": "text/plain",
-  "projectId": "project-uuid",
-  "folderPath": "/documents/"
-}
-```
-
-**Response**: `201 Created` (new file) or `200 OK` (overwrite)
 
 #### `POST /api/v1/files?action=upload`
 

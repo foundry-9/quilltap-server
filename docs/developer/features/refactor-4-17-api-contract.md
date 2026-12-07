@@ -1,6 +1,6 @@
 # Refactor 4.17 — The API's contract as data
 
-**Status:** In progress (Phase 1 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Every route's verbs and `?action=` names become one registry that the dispatcher, the type checker, a grep-test, the generated reference in `API.md` and a new `GET /api/v1/system/api-schema` all read; an unknown action answers 400 on every verb. Adds a status endpoint that proves which instance a server holds, settles the error body and the one client helper that reads it, and gives shared response types to the endpoints that cross a process boundary. Fixes #521, #522 and #523, and tests #524.
+**Status:** In progress (Phases 1–2 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Every route's verbs and `?action=` names become one registry that the dispatcher, the type checker, a grep-test, the generated reference in `API.md` and a new `GET /api/v1/system/api-schema` all read; an unknown action answers 400 on every verb. Adds a status endpoint that proves which instance a server holds, settles the error body and the one client helper that reads it, and gives shared response types to the endpoints that cross a process boundary. Fixes #521, #522 and #523, and tests #524.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -331,3 +331,9 @@ Departures and findings:
 - The raw term goes to the query (lowercasing first would stop an accented capital matching itself); only the title match lowercases.
 - A file with an empty `linkedTo` now answers 404, not 400 ("File is not associated with a chat"), per §5.10.
 - Found, not fixed: `handleTag` in `chat-files/[id]/route.ts` has no try/catch, and `updatedFileEntry` is assigned and never used.
+
+### Phase 2 (S9.P2), 2026-12-07
+
+Landed as §6 Phase 2 lists, docs only; every §4 item matched the code. "Rate Limiting" is gone (the one 429, the failed-passphrase throttle on `POST /system/unlock`, is named under the status codes); the error examples show today's shapes from `lib/api/responses.ts` and the action middleware (§5.8's shape arrives with Phase 7, so it is not described yet); `GET /chats` and `GET /characters` lost `tagId` (and the chats `count`); `POST /files?action=write` is deleted; `POST /tags` takes `name` only and answers 200 with an existing tag. Every `characters/[id]` action was checked against its handler: the seven §4 names were added, with `get-tags` and `set-default-partner`, also missing, and `DELETE`, `favorite`, `add-tag` and `remove-tag` gained their responses.
+
+Found, not fixed: the header comment in `characters/[id]/route.ts` omits `toggle-carina`, `vault-health` and `depiction-guidelines`, and `post.ts` still says rehydrate "refuses until WP B4"; `POST /characters?action=quick-create` is documented in one line with no body or response (Phase 6's generated reference covers it).

@@ -4,6 +4,12 @@
 
 ### 4.17-dev
 
+#### Docs: `API.md` corrected against the routes (#522)
+
+- Removed the "Rate Limiting" section: no limiter exists, and the only 429 is the failed-passphrase throttle on `POST /api/v1/system/unlock`. The error example now shows the real shapes: `{ error: <sentence> }`, and for validation failures `{ error: "Validation error", message, details }`.
+- `GET /api/v1/chats` and `GET /api/v1/characters` no longer list a `tagId` filter (neither reads it); `GET /api/v1/chats` no longer lists a `count` field. Removed `POST /api/v1/files?action=write`, which has no handler. `POST /api/v1/tags` now shows its real body (`name` only) and the 200 answer for an existing name.
+- Added the character actions the file lacked: `cascade-preview`, `default-partner`, `get-tags`, `toggle-controlled-by`, `toggle-carina`, `set-default-partner`, `optimize-stream`, `generate-external-prompt` and `refresh-archive`, plus the response bodies of `favorite`, `add-tag`, `remove-tag` and `DELETE`. Docs only; no code changed.
+
 #### Characters: the Conversations tab reads only its page; a chat attachment can be deleted when its first link is a message (#523, #524)
 
 - **`GET /api/v1/characters/[id]?action=chats` reads the transcripts of the page's chats only** (fixes #523). It read every message of every chat the character was in before it sorted and sliced the page. Now it sorts the chat rows by stored activity, filters, slices, and reads messages for the page's rows (at most `limit`, capped at 200) to build `_count.messages` and the last three lines, as before. Page order and contents are unchanged without a search.
