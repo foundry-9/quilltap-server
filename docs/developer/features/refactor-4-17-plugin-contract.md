@@ -1,6 +1,6 @@
 # Refactor 4.17 — One plugin SDK, one contract, one loader
 
-**Status:** In progress (Phases 1–2 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Replaces `@quilltap/plugin-types` and `@quilltap/plugin-utils` with one `@quilltap/plugin-sdk` whose contract entry is the only thing the host imports, derives the manifest type from the host's Zod schema, gives every plugin an integer contract version, and puts startup load, install, upgrade and the on/off switch on one loader. Fixes #476, #477, #478, #479, #480, #481 and #482.
+**Status:** In progress (Phases 1–3 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Replaces `@quilltap/plugin-types` and `@quilltap/plugin-utils` with one `@quilltap/plugin-sdk` whose contract entry is the only thing the host imports, derives the manifest type from the host's Zod schema, gives every plugin an integer contract version, and puts startup load, install, upgrade and the on/off switch on one loader. Fixes #476, #477, #478, #479, #480, #481 and #482.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -347,3 +347,14 @@ Departures and findings:
 - The wrapper is `reloadPluginSystem()`, leaving `reloadPlugins()` for Phase 4's loader. Install still reseeds in its route after `installPlugin`.
 - Two cases beyond §7: a provider switched off, and the forced-rescan claim of §4 on its own.
 - Found, left as planned or as found: MCP keeps its connections open when switched off (`dispose()` arrives in Phase 5); switching off the system-prompt plugin falls back to the filesystem prompts without pruning retired built-ins, as uninstall already did; the rebuild after an unlock settle and the child's message handler have no direct test (the handler file runs at load).
+
+### Phase 3 (S1.P3), 2026-12-07
+
+Landed as §6 Phase 3 lists, with the owner's confirmation of the dev folder: `<data>/plugins/dev/` (`getDevPluginsDir()`, created at start) is scanned last and is the only folder where a symlink to a directory is followed (a dangling link is skipped with a warning); `HOST_LENT_MODULES` (React's four entries and `zod` with its subpaths) is the one list, read by the startup copy through `isHostLentModule`; the five guides name the dev folder, what is lent and what a plugin must bundle; the six wizard and Quick Setup badges draw through a new `ProviderTile` (`ProviderIcon` on `qt-badge-secondary`, no inline style). Every issue's test failed on `HEAD` (#478 4 of 5, #482 5 of 5, #481 6 of 6). The checkout's `plugins/` scan stays until Phase 4.
+
+Departures and findings:
+
+- The lent-module test loads a plugin in a plain Node child (`tsx`), because Jest replaces Node's module system and a patched `Module._resolveFilename` is invisible in-process; the startup copy is held to the shared predicate by a source check.
+- Lending stays a fallback after normal resolution, not first as §5.2 says; lent-first belongs to Phase 4's loader.
+- Dev-folder plugins are reported as `source: 'manual'` (no Uninstall button acting on the npm folder), and lending covers every source but `included`.
+- Found, not fixed: `ProviderIcon` never falls back to the abbreviation (`if (customIcon)` tests a JSX element, always truthy), invisible today because every bundled plugin sends paths (spec 5); a dev copy of a plugin with the same name replaces the bundled or npm one, since the dev folder is scanned last.

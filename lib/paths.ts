@@ -16,7 +16,8 @@
  * ├── files/       - User file storage (default mount point)
  * ├── logs/        - Application logs
  * ├── plugins/
- * │   └── npm/     - npm-installed plugins
+ * │   ├── npm/     - npm-installed plugins
+ * │   └── dev/     - local development plugins (symlinks followed)
  * └── themes/       - Theme bundles (.qtap-theme)
  *     └── .cache/   - Registry cache
  *
@@ -393,6 +394,18 @@ export function getNpmPluginsDir(): string {
 }
 
 /**
+ * Get the development plugins directory path
+ *
+ * A plugin author links (or copies) a built plugin folder here to try it in
+ * this instance. It is the only plugin folder where symlinks are followed.
+ *
+ * @returns Development plugins directory path (<base>/plugins/dev)
+ */
+export function getDevPluginsDir(): string {
+  return path.join(getPluginsDir(), 'dev');
+}
+
+/**
  * Get the host-side data directory path for display purposes
  *
  * In Docker, QUILLTAP_HOST_DATA_DIR preserves the original host path
@@ -428,6 +441,7 @@ export function getHostDataDir(): string {
  * - <base>/files
  * - <base>/logs
  * - <base>/plugins/npm
+ * - <base>/plugins/dev
  *
  * @throws {Error} If directory creation fails
  */
@@ -437,6 +451,7 @@ export function ensureDataDirectoriesExist(): void {
     getFilesDir(),
     getLogsDir(),
     getNpmPluginsDir(),
+    getDevPluginsDir(),
     getThemesDir(),
   ];
 

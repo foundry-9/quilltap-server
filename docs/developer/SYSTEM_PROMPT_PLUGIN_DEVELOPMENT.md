@@ -146,27 +146,15 @@ import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-// Packages that should NOT be bundled - they're provided by the main app at runtime
+// The modules Quilltap lends to every plugin. Everything else is bundled,
+// @quilltap/plugin-utils included. Node.js built-ins are left out of the
+// bundle by `platform: 'node'`.
 const EXTERNAL_PACKAGES = [
-  // Quilltap plugin packages (provided by main app or resolved from node_modules)
-  '@quilltap/plugin-types',
-  '@quilltap/plugin-utils',
-  // React (provided by main app)
   'react',
   'react-dom',
   'react/jsx-runtime',
   'react/jsx-dev-runtime',
-  // Next.js (provided by main app)
-  'next',
-  'next-auth',
-  // Other main app dependencies
-  'zod',
-  // Node.js built-ins
-  'fs', 'path', 'crypto', 'http', 'https', 'url', 'util',
-  'stream', 'events', 'buffer', 'querystring', 'os', 'child_process',
-  'node:fs', 'node:path', 'node:crypto', 'node:http', 'node:https',
-  'node:url', 'node:util', 'node:stream', 'node:events', 'node:buffer',
-  'node:querystring', 'node:os', 'node:child_process', 'node:module',
+  'zod', // and its subpaths, such as zod/v4
 ];
 
 async function build() {
@@ -179,7 +167,7 @@ async function build() {
       format: 'cjs',  // CRITICAL: Must be 'cjs', NOT 'iife' — see warning below
       outfile: resolve(__dirname, 'index.js'),
 
-      // Don't bundle these - they're available at runtime from the main app
+      // Don't bundle these - Quilltap lends them at runtime
       external: EXTERNAL_PACKAGES,
 
       sourcemap: false,
@@ -497,20 +485,29 @@ qtap-plugin-my-prompts/
 
 ### Test Locally in Quilltap
 
-1. In your Quilltap installation, create a symlink:
+Quilltap loads plugins you are developing from the `plugins/dev/` folder in its data directory. It is the only plugin folder where symlinks are followed, so link your project folder (the one holding `manifest.json`) into it. The link's name must start with `qtap-plugin-` (`@scope--qtap-plugin-…` for a scoped package).
 
-```bash
-cd /path/to/quilltap/plugins/installed
-ln -s /path/to/qtap-plugin-my-prompts qtap-plugin-my-prompts
-```
+1. Build the plugin, then link it into the data directory's `plugins/dev/` folder:
 
-2. Restart Quilltap
+   ```bash
+   # macOS. On Linux the data directory is ~/.quilltap; on Windows it is
+   # %APPDATA%\Quilltap (use `mklink /D` there). With --data-dir,
+   # QUILLTAP_DATA_DIR or a named instance, use that directory instead.
+   mkdir -p ~/Library/Application\ Support/Quilltap/plugins/dev
+   ln -s /path/to/qtap-plugin-my-prompts ~/Library/Application\ Support/Quilltap/plugins/dev/qtap-plugin-my-prompts
+   ```
 
-3. Go to Aurora (Characters) and create or edit a character
+   In Docker, a link to a folder on the host does not resolve inside the container; copy the project folder into `plugins/dev/` in the mounted data directory instead.
 
-4. In the character's system prompt section, check that your prompts appear as importable templates
+2. Restart Quilltap. After each rebuild, restart again to load the new code.
 
-5. Import a prompt and verify it populates correctly with `{{char}}` and `{{user}}` replaced
+3. Go to Settings > Plugins and verify your plugin appears, marked **Manual**. Turn it on there unless the manifest sets `"enabledByDefault": true`.
+
+4. Go to Aurora (Characters) and create or edit a character
+
+5. In the character's system prompt section, check that your prompts appear as importable templates
+
+6. Import a prompt and verify it populates correctly with `{{char}}` and `{{user}}` replaced
 
 ### Validate Your Manifest
 
@@ -914,7 +911,7 @@ When your plugin is installed and enabled, its prompts appear alongside all othe
 ### Build Errors
 
 1. Ensure `@quilltap/plugin-types` and `@quilltap/plugin-utils` are installed
-2. Check that `esbuild.config.mjs` marks them as external
+2. Check that `esbuild.config.mjs` marks only the lent modules as external, so `@quilltap/plugin-utils` (and its `createSystemPromptPlugin`) is bundled
 3. Verify TypeScript configuration is correct
 4. Make sure `format` is `'cjs'` and NOT `'iife'`
 

@@ -146,11 +146,14 @@ await esbuild.build({
   target: 'node18',
   format: 'cjs',  // CRITICAL: Must be 'cjs' or 'esm', NOT 'iife'
   outfile: 'index.js',
+  // Quilltap lends these to every plugin; everything else is bundled,
+  // @quilltap/plugin-utils included
   external: [
-    '@quilltap/plugin-types',
-    '@quilltap/plugin-utils',
     'react',
     'react-dom',
+    'react/jsx-runtime',
+    'react/jsx-dev-runtime',
+    'zod', // and its subpaths, such as zod/v4
   ],
   sourcemap: false,
   minify: false,
@@ -158,6 +161,10 @@ await esbuild.build({
 
 console.log('Build complete: index.js');
 ```
+
+> **What Quilltap lends, and what you bundle**
+>
+> When a user installs your plugin from npm, Quilltap downloads your package's tarball only; it does not install your `dependencies`. So the build must bundle everything your code needs at run time, except the modules Quilltap lends to every plugin: `react`, `react-dom`, `react/jsx-runtime`, `react/jsx-dev-runtime` and (from Quilltap 4.17) `zod`, with its subpaths such as `zod/v4`. Mark exactly those as external. **Bundle `@quilltap/plugin-utils`**; it is not lent, and a plugin that marks it external fails to load with "Cannot find module '@quilltap/plugin-utils'". Imports from `@quilltap/plugin-types` are types and vanish at build (use `import type`). The lent `zod` is the host's Zod 4; if your plugin needs Zod 3, or must run on a Quilltap older than 4.17, leave `zod` out of `external` so it is bundled.
 
 > **⚠️ CRITICAL: Module Format**
 >
@@ -386,11 +393,16 @@ interface ToolPlugin {
   formatResults(result: ToolExecutionResult): string;
 
   // Optional methods
+  getToolEffects?(
+    config: Record<string, unknown>
+  ): Record<string, ToolEffect | ToolCallEffect> | Promise<Record<string, ToolEffect | ToolCallEffect>>;
   isConfigured?(config: Record<string, unknown>): boolean;
   getDefaultConfig?(): Record<string, unknown>;
   onConfigurationChange?(config: Record<string, unknown>): Promise<void>;
 }
 ```
+
+Declare every tool's effect with `getToolEffects` (see [Declaring Tool Effects](#declaring-tool-effects)). It is optional, but a tool without a declared effect counts as `write`.
 
 ### Tool Definition (Zod schema as source of truth)
 
@@ -489,6 +501,43 @@ export const myToolInputSchema = z
   );
 ```
 
+### Declaring Tool Effects
+
+Quilltap decides which tools a turn may use by what each tool does to the world, so declare it. `getToolEffects(config)` returns a map from each tool name (as `getToolDefinitions` returns it) to a `ToolEffect` (`@quilltap/plugin-types` 2.9.0 or later):
+
+| Effect | Meaning |
+|---|---|
+| `'none'` | Nothing beyond its own return value (a calculator, a text transform) |
+| `'read'` | Reads stores, the web, a terminal's screen; changes nothing |
+| `'write'` | Changes stored state |
+| `'destroy'` | A write that cannot be undone from inside Quilltap (deletion) |
+
+Quilltap uses the effect for a storyteller bid's tier and an autonomous room's destructive-tool policy. A tool missing from the map, and every tool of a plugin without the method, counts as `write`, so it is held back from turns that may not change things. Declare honestly. Quilltap refuses a call whose effect exceeds the turn's allowance, and an understated effect lets a change through where the user asked for none.
+
+```typescript
+import type { ToolEffect } from '@quilltap/plugin-types';
+
+getToolEffects(_config: Record<string, unknown>): Record<string, ToolEffect> {
+  return { calculator: 'none' };
+},
+```
+
+When a tool's calls differ (an HTTP tool whose GET reads and whose POST writes), return a `ToolCallEffect` for it instead (`@quilltap/plugin-types` 2.12.0 or later; Quilltap 4.14 or later, and an older host counts the tool as `write`):
+
+```typescript
+import type { ToolCallEffect } from '@quilltap/plugin-types';
+
+const httpEffect: ToolCallEffect = {
+  max: 'write',
+  // Synchronous and pure; called before validation, so treat anything
+  // unexpected as the highest effect
+  of: (input) => (input.method === 'GET' ? 'read' : 'write'),
+  notes: { read: 'Only GET requests are allowed this turn.' },
+};
+```
+
+`max` is the highest effect any call can have, `of` judges one call from the model's input, and `notes` adds a line to the tool's description on a turn whose allowance is below `max`. A throw from `of`, or an answer that is not an effect, counts as `write`. A plugin whose tools are discovered at run time (an MCP bridge) may return a promise.
+
 ### Execution Handler
 
 Implement the core logic:
@@ -534,6 +583,7 @@ function safeMathEval(expression: string): number {
 // index.ts
 import type {
   ToolPlugin,
+  ToolEffect,
   ToolExecutionContext,
   ToolExecutionResult,
   UniversalTool,
@@ -598,6 +648,11 @@ export const plugin: ToolPlugin = {
       return result.formattedText;
     }
     return JSON.stringify(result.result, null, 2);
+  },
+
+  // Declare what each tool does to the world (undeclared tools count as 'write')
+  getToolEffects(_config: Record<string, unknown>): Record<string, ToolEffect> {
+    return { calculator: 'none' };
   },
 
   // Optional: Check if tool is properly configured
@@ -727,16 +782,23 @@ qtap-plugin-calculator/
 
 ### Test Locally in Quilltap
 
-1. In your Quilltap installation, create a symlink:
+Quilltap loads plugins you are developing from the `plugins/dev/` folder in its data directory. It is the only plugin folder where symlinks are followed, so link your project folder (the one holding `manifest.json`) into it. The link's name must start with `qtap-plugin-` (`@scope--qtap-plugin-…` for a scoped package).
 
-```bash
-cd /path/to/quilltap/plugins/installed
-ln -s /path/to/qtap-plugin-calculator qtap-plugin-calculator
-```
+1. Build the plugin, then link it into the data directory's `plugins/dev/` folder:
 
-2. Restart Quilltap
+   ```bash
+   # macOS. On Linux the data directory is ~/.quilltap; on Windows it is
+   # %APPDATA%\Quilltap (use `mklink /D` there). With --data-dir,
+   # QUILLTAP_DATA_DIR or a named instance, use that directory instead.
+   mkdir -p ~/Library/Application\ Support/Quilltap/plugins/dev
+   ln -s /path/to/qtap-plugin-calculator ~/Library/Application\ Support/Quilltap/plugins/dev/qtap-plugin-calculator
+   ```
 
-3. Go to Settings > Plugins and verify your tool appears
+   In Docker, a link to a folder on the host does not resolve inside the container; copy the project folder into `plugins/dev/` in the mounted data directory instead.
+
+2. Restart Quilltap. After each rebuild, restart again to load the new code.
+
+3. Go to Settings > Plugins and verify your plugin appears, marked **Manual**. Turn it on there unless the manifest sets `"enabledByDefault": true`.
 
 4. If it requires configuration, configure it in Settings
 
@@ -1019,7 +1081,7 @@ function formatCurlOutput(output: CurlToolOutput): string {
 ### Build Errors
 
 1. Ensure `@quilltap/plugin-types` is at version 1.16.1+
-2. Check that esbuild.config.mjs marks dependencies as external
+2. Check that esbuild.config.mjs marks only the lent modules as external (see Step 6). A plugin that loads from `plugins/dev/` but fails with "Cannot find module" once installed from npm has marked something external that Quilltap does not lend
 3. Verify TypeScript configuration is correct
 
 ---

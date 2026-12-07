@@ -21,6 +21,7 @@ import type { ToolPlugin } from '@/lib/plugins/interfaces/tool-plugin';
 import type { SearchProviderPlugin } from '@/lib/plugins/interfaces/search-provider-plugin';
 import type { ModerationProviderPlugin } from '@/lib/plugins/interfaces/moderation-provider-plugin';
 import { provideHostServicesToPlugins, withdrawHostServicesFromPlugins } from '@/lib/plugins/host-services';
+import { isHostLentModule, lendsHostModules } from '@/lib/plugins/dynamic-loader';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { getRepositories } from '@/lib/repositories/factory';
 import packageJson from '@/package.json';
@@ -64,21 +65,14 @@ if (typeof __non_webpack_require__ !== 'undefined') {
 // Get the app's node_modules path for peer dependency resolution
 const appNodeModules = join(process.cwd(), 'node_modules');
 
-// Peer dependencies that external plugins can use from the host app
-const PEER_DEPENDENCIES = new Set([
-  'react',
-  'react/jsx-runtime',
-  'react/jsx-dev-runtime',
-  'react-dom',
-]);
-
 /**
- * Load an external plugin module with peer dependency resolution.
+ * Load an external plugin module with the lent modules available.
  *
- * External npm-installed plugins need to be able to use React and other
- * peer dependencies from the host app's node_modules. This function
- * temporarily patches Module._resolveFilename to fall back to the app's
- * node_modules when the plugin can't find a peer dependency.
+ * A plugin outside the app (npm-installed, or in the dev folder) needs React,
+ * zod and the other modules the host lends (`HOST_LENT_MODULES` in
+ * lib/plugins/dynamic-loader.ts) from the host app's node_modules. This
+ * function temporarily patches Module._resolveFilename to fall back to the
+ * app's node_modules when the plugin can't find a lent module itself.
  */
 function loadExternalPluginModule(modulePath: string): unknown {
   // Store original _resolveFilename
@@ -98,15 +92,17 @@ function loadExternalPluginModule(modulePath: string): unknown {
     try {
       return originalResolveFilename.call(this, request, parent, isMain, options);
     } catch (error) {
-      // If it's a peer dependency and we're loading from an external plugin, try the app's node_modules
-      if (PEER_DEPENDENCIES.has(request) && parent?.filename && !parent.filename.includes(join('plugins', 'dist'))) {
+      // If it's a lent module and we're loading from an external plugin, try the app's node_modules
+      if (isHostLentModule(request) && parent?.filename && !parent.filename.includes(join('plugins', 'dist'))) {
         try {
           // Create a fake parent with paths pointing to the app's node_modules
           const fakeParent = {
             filename: join(appNodeModules, 'react', 'index.js'),
             paths: appModulePaths,
           };
-          return originalResolveFilename.call(this, request, fakeParent, isMain, options);
+          const lent = originalResolveFilename.call(this, request, fakeParent, isMain, options);
+          logger.debug('Lent host module to plugin', { request, parent: parent.filename });
+          return lent;
         } catch {
           // Fall through to throw original error
         }
@@ -462,9 +458,9 @@ async function performInitialization(): Promise<PluginInitializationResult> {
         const mainFile = loadedPlugin.manifest.main || 'index.js';
         const modulePath = _resolve(process.cwd(), loadedPlugin.pluginPath, mainFile);
 
-        // Use external loader for npm-installed plugins to resolve peer dependencies
+        // Use the external loader for plugins outside the app so they get the lent modules
         // Bundled plugins (in plugins/dist) can use dynamicRequire directly
-        const isExternalPlugin = loadedPlugin.source === 'npm';
+        const isExternalPlugin = lendsHostModules(loadedPlugin.source);
         const pluginModule = isExternalPlugin
           ? loadExternalPluginModule(modulePath)
           : dynamicRequire(modulePath);
@@ -509,8 +505,8 @@ async function performInitialization(): Promise<PluginInitializationResult> {
         const mainFile = loadedPlugin.manifest.main || 'index.js';
         const modulePath = _resolve(process.cwd(), loadedPlugin.pluginPath, mainFile);
 
-        // Use external loader for npm-installed plugins to resolve peer dependencies
-        const isExternalPlugin = loadedPlugin.source === 'npm';
+        // Use the external loader for plugins outside the app so they get the lent modules
+        const isExternalPlugin = lendsHostModules(loadedPlugin.source);
         const pluginModule = isExternalPlugin
           ? loadExternalPluginModule(modulePath)
           : dynamicRequire(modulePath);
@@ -545,8 +541,8 @@ async function performInitialization(): Promise<PluginInitializationResult> {
         const mainFile = loadedPlugin.manifest.main || 'index.js';
         const modulePath = _resolve(process.cwd(), loadedPlugin.pluginPath, mainFile);
 
-        // Use external loader for npm-installed plugins to resolve peer dependencies
-        const isExternalPlugin = loadedPlugin.source === 'npm';
+        // Use the external loader for plugins outside the app so they get the lent modules
+        const isExternalPlugin = lendsHostModules(loadedPlugin.source);
         const pluginModule = isExternalPlugin
           ? loadExternalPluginModule(modulePath)
           : dynamicRequire(modulePath);
@@ -583,8 +579,8 @@ async function performInitialization(): Promise<PluginInitializationResult> {
         const mainFile = loadedPlugin.manifest.main || 'index.js';
         const modulePath = _resolve(process.cwd(), loadedPlugin.pluginPath, mainFile);
 
-        // Use external loader for npm-installed plugins to resolve peer dependencies
-        const isExternalPlugin = loadedPlugin.source === 'npm';
+        // Use the external loader for plugins outside the app so they get the lent modules
+        const isExternalPlugin = lendsHostModules(loadedPlugin.source);
         const pluginModule = isExternalPlugin
           ? loadExternalPluginModule(modulePath)
           : dynamicRequire(modulePath);
@@ -622,8 +618,8 @@ async function performInitialization(): Promise<PluginInitializationResult> {
         const mainFile = loadedPlugin.manifest.main || 'index.js';
         const modulePath = _resolve(process.cwd(), loadedPlugin.pluginPath, mainFile);
 
-        // Use external loader for npm-installed plugins to resolve peer dependencies
-        const isExternalPlugin = loadedPlugin.source === 'npm';
+        // Use the external loader for plugins outside the app so they get the lent modules
+        const isExternalPlugin = lendsHostModules(loadedPlugin.source);
         const pluginModule = isExternalPlugin
           ? loadExternalPluginModule(modulePath)
           : dynamicRequire(modulePath);

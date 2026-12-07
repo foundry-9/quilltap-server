@@ -304,7 +304,7 @@ await transpileAllPlugins();
 
 ### Step 4: Plugin Scanning
 
-The system scans the `plugins/` and `plugins/dist/` directories:
+The system scans the app's `plugins/` and `plugins/dist/` directories and the data directory's `plugins/npm/` (npm installs) and `plugins/dev/` (local development plugins). `plugins/dev/` is the only one where symlinks are followed; what is found there is reported with source `manual`. Every plugin outside `plugins/dist/` is loaded with the modules the host lends (`HOST_LENT_MODULES` in `lib/plugins/dynamic-loader.ts`: React and `zod`):
 
 ```typescript
 const scanResult = await scanPlugins();

@@ -14,7 +14,7 @@ import {
   type PluginCapability,
 } from '@/lib/schemas/plugin-manifest';
 import { isSitePluginEnabled } from './site-plugins';
-import { getNpmPluginsDir } from '@/lib/paths';
+import { getNpmPluginsDir, getDevPluginsDir } from '@/lib/paths';
 import { parseVersion } from '@/lib/utils/semver';
 
 // ============================================================================
@@ -71,6 +71,14 @@ async function pathExists(filePath: string): Promise<boolean> {
  */
 function getPluginsNpmDir(): string {
   return getNpmPluginsDir();
+}
+
+/**
+ * Get the development plugins directory path (<data>/plugins/dev).
+ * The only plugin folder where symlinks are followed.
+ */
+function getPluginsDevDir(): string {
+  return getDevPluginsDir();
 }
 
 /**
@@ -281,8 +289,29 @@ async function isPluginDirectory(dirPath: string): Promise<boolean> {
 }
 
 /**
+ * Checks whether a symlink resolves to a directory. A dangling link, or a
+ * link to a file, is logged and skipped.
+ * @param linkPath - Path of the symlink
+ */
+async function isSymlinkToDirectory(linkPath: string): Promise<boolean> {
+  try {
+    const target = await fs.stat(linkPath);
+    if (target.isDirectory()) return true;
+    logger.debug('Skipping development plugin symlink that is not a directory', { linkPath });
+    return false;
+  } catch (error) {
+    logger.warn('Skipping development plugin symlink whose target cannot be read', {
+      linkPath,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return false;
+  }
+}
+
+/**
  * Scans plugin directories for all installed plugins
- * Searches in the plugins/dist directory and data directory plugins/npm
+ * Searches in the plugins/dist directory, data directory plugins/npm and
+ * data directory plugins/dev (the only folder where symlinks are followed)
  * @param pluginsDir - Base plugins directory (defaults to ./plugins)
  * @returns Scan results with loaded plugins and errors
  */
@@ -296,7 +325,13 @@ export async function scanPlugins(
 
   // Helper function to scan a single directory
   // isNpmInstalled indicates if plugins in this directory are npm-installed (manifest in node_modules)
-  const scanDirectory = async (dirPath: string, isNpmInstalled: boolean = false) => {
+  // isDevFolder marks the development folder: symlinks are followed there, and
+  // what is found is reported as 'manual' (an author's build, never uninstalled from Settings)
+  const scanDirectory = async (
+    dirPath: string,
+    isNpmInstalled: boolean = false,
+    isDevFolder: boolean = false,
+  ) => {
     try {
       // Check if directory exists, create only for standard directories
       const dirExists = await pathExists(dirPath);
@@ -314,9 +349,14 @@ export async function scanPlugins(
 
       // Process each potential plugin directory
       for (const entry of entries) {
-        if (!entry.isDirectory()) continue;
         // Skip non-plugin directories (handles both unscoped and scoped directory names)
         if (!isPluginDirectoryName(entry.name)) continue;
+        // A Dirent for a symlink reports isDirectory() false. Symlinks are
+        // followed in the dev folder only, and only to a directory.
+        if (!entry.isDirectory()) {
+          if (!isDevFolder || !entry.isSymbolicLink()) continue;
+          if (!(await isSymlinkToDirectory(path.join(dirPath, entry.name)))) continue;
+        }
         // Skip special directories
         if (entry.name === 'registry.json') continue;
 
@@ -368,7 +408,14 @@ export async function scanPlugins(
         const capabilities = [...manifest.capabilities];
 
         // Determine plugin source and get package info
-        const source = await determinePluginSource(pluginPath);
+        const source = isDevFolder ? 'manual' : await determinePluginSource(pluginPath);
+        if (isDevFolder) {
+          logger.debug('Development plugin found', {
+            plugin: manifest.name,
+            pluginPath,
+            symlink: entry.isSymbolicLink(),
+          });
+        }
         const [packageVersion, npmPackageName] = await Promise.all([
           getPackageVersion(pluginPath),
           getPackageName(pluginPath),
@@ -402,6 +449,9 @@ export async function scanPlugins(
 
   // Scan data directory plugins/npm (site-wide npm-installed plugins)
   await scanDirectory(getPluginsNpmDir(), true);
+
+  // Scan data directory plugins/dev (local development plugins, symlinks followed)
+  await scanDirectory(getPluginsDevDir(), false, true);
 
   return result;
 }
@@ -449,18 +499,23 @@ export async function loadPlugin(
     return null;
   };
 
-  // Search order: dist (bundled) > site > top-level (legacy)
-  const searchPaths: Array<{ path: string; isNpm: boolean }> = [
-    { path: PLUGINS_DIST_DIR, isNpm: false },
-    { path: getPluginsNpmDir(), isNpm: true },
-    { path: pluginsDir, isNpm: false },
+  // Search order: dist (bundled) > npm > top-level (legacy) > dev
+  const searchPaths: Array<{ path: string; isNpm: boolean; isDev: boolean }> = [
+    { path: PLUGINS_DIST_DIR, isNpm: false, isDev: false },
+    { path: getPluginsNpmDir(), isNpm: true, isDev: false },
+    { path: pluginsDir, isNpm: false, isDev: false },
+    { path: getPluginsDevDir(), isNpm: false, isDev: true },
   ];
 
   let foundPath: { pluginPath: string; manifestPath: string } | null = null;
+  let foundInDevFolder = false;
 
-  for (const { path: searchPath, isNpm } of searchPaths) {
+  for (const { path: searchPath, isNpm, isDev } of searchPaths) {
     foundPath = await tryLoadFromPath(searchPath, isNpm);
-    if (foundPath) break;
+    if (foundPath) {
+      foundInDevFolder = isDev;
+      break;
+    }
   }
 
   if (!foundPath) {
@@ -486,7 +541,7 @@ export async function loadPlugin(
   const capabilities = [...manifest.capabilities];
 
   // Determine plugin source and get package version
-  const source = await determinePluginSource(pluginPath);
+  const source: PluginSource = foundInDevFolder ? 'manual' : await determinePluginSource(pluginPath);
   const packageVersion = await getPackageVersion(pluginPath);
 
   return {
@@ -582,5 +637,6 @@ export {
   PLUGINS_DIR,
   PLUGINS_DIST_DIR,
   getPluginsNpmDir,
+  getPluginsDevDir,
   MANIFEST_FILENAME,
 };

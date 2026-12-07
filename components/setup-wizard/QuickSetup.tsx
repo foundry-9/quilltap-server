@@ -38,6 +38,7 @@ import {
   quickSetupProviders,
   type EmbeddingOption,
 } from './quick-setup-plan'
+import { ProviderTile } from './ProviderTile'
 
 interface QuickSetupProps {
   /** Called once everything is saved and the embedding jobs are under way. */
@@ -494,12 +495,7 @@ export function QuickSetup({ onComplete }: QuickSetupProps) {
               return (
                 <div key={provider.id}>
                   <div className="flex items-center gap-3">
-                    <span
-                      className={`qt-badge-provider-${provider.id.toLowerCase()} inline-flex items-center justify-center w-8 h-8 rounded-lg text-xs font-bold flex-shrink-0`}
-                      aria-hidden="true"
-                    >
-                      {provider.abbreviation}
-                    </span>
+                    <ProviderTile provider={provider} />
                     <label htmlFor={`${id}-key-${provider.id}`} className="w-32 flex-shrink-0 font-medium">
                       {provider.displayName}
                     </label>

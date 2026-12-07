@@ -227,9 +227,6 @@
     "TS2741": 4,
     "TS2769": 1
   },
-  "__tests__/unit/env.test.ts": {
-    "TS2540": 2
-  },
   "__tests__/unit/hooks/useAvatarDisplay.test.tsx": {
     "TS2345": 1
   },

@@ -4,6 +4,20 @@
 
 ### 4.17-dev
 
+#### CI: two failures on `main` since the 4.17 gates landed
+
+- **`typecheck:tests` gives the same count on every machine.** Two `NODE_ENV` assignments in `__tests__/unit/env.test.ts` were type errors only where the gitignored `next-env.d.ts` exists, so CI always reported the baseline as stale. They now type-check either way; the baseline is 1,392 errors in 259 files.
+- **A confirmation's Cancel button gets focus reliably.** `useDialogFocus` moves focus to a `[data-autofocus]` control (Cancel in `DestructiveActions`) before falling back to the dialog itself, because React's one-time `autoFocus` can run before the dialog is in the document. `BaseModal-dirty.test.tsx` failed this way under CI's coverage run.
+
+#### Plugins: fixes for plugin authors (#478, #481, #482)
+
+- **Local development plugins go in `<data>/plugins/dev/`, and symlinks there are followed** (fixes #478). The guides told authors to link a plugin into `plugins/installed` or copy it to `plugins/site/`, folders the loader never scans, and a symlink in a scanned folder was skipped because a `Dirent` for a link reports `isDirectory()` false. `scanPlugins` now scans `getDevPluginsDir()` (`lib/paths.ts`, created with the other data folders), follows a link there when `stat` says it points to a directory, logs and skips a dangling one, and reports what it finds as `manual` (no Uninstall button). Links elsewhere are still skipped. `loadPlugin` searches the dev folder last.
+- **Plugins outside the app can use the host's `zod`** (fixes #482). `HOST_LENT_MODULES` in `lib/plugins/dynamic-loader.ts` (React as before, plus `zod` with every `zod/…` subpath) is the one list both loader copies read through `isHostLentModule`. Every plugin not under `plugins/dist/` (npm, dev folder, hand-placed) now loads with the lent modules (`lendsHostModules`); before, only `source === 'npm'` did. The provider, tool, template, system-prompt and search guides now mark exactly the lent modules external and bundle `@quilltap/plugin-utils`, which is not lent, and say what Quilltap lends and why.
+- **Setup wizard and Quick Setup provider tiles are drawn by `ProviderIcon`** (fixes #481). The six tiles (`ProviderSelectionStep`, `ApiKeyEntryStep`, `ModelSelectionStep`, `EmbeddingProviderStep`, `ImageProviderStep`, `QuickSetup`) used plugin `colors` (Tailwind class names) in an inline `backgroundColor`, or a `qt-badge-provider-<id>` class that exists for five providers. They now share `components/setup-wizard/ProviderTile.tsx`: the plugin's icon, or its abbreviation, on a neutral `qt-badge-secondary` tile. `ProviderInfo` carries the `icon` the providers API already returned.
+- The tool guide documents `getToolEffects`, `ToolEffect` and `ToolCallEffect`.
+- Tests: `manifest-loader-dev-folder`, `lent-modules` (loads in a plain Node child, since Jest replaces the module system), `provider-tiles`. All failed on the previous commit.
+- Docs: the five plugin development guides, `PLUGIN_INITIALIZATION.md`, `help/plugins.md`, `help/data-directory.md`.
+
 #### Plugins: the on/off switch applies at once (#476)
 
 - **Turning a plugin off or on in Settings > Plugins now takes effect without a restart** (fixes #476). The switch used to save the choice and set a flag nothing read, so a disabled curl or provider plugin stayed in use, and a plugin off at startup stayed unloaded, until a restart or an unrelated install. The PUT handler now saves the choice and calls `reloadPluginSystem()`: a forced rescan, then the built-in prompt templates re-seeded (as install and uninstall already did).

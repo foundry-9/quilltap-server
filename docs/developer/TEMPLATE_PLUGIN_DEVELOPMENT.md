@@ -147,13 +147,25 @@ await esbuild.build({
   target: 'node18',
   format: 'cjs',  // CRITICAL: Must be 'cjs' or 'esm', NOT 'iife'
   outfile: 'index.js',
-  external: ['@quilltap/plugin-types', '@quilltap/plugin-utils'],
+  // Quilltap lends these to every plugin; everything else is bundled,
+  // @quilltap/plugin-utils included
+  external: [
+    'react',
+    'react-dom',
+    'react/jsx-runtime',
+    'react/jsx-dev-runtime',
+    'zod', // and its subpaths, such as zod/v4
+  ],
   sourcemap: false,
   minify: false,
 });
 
 console.log('Build complete: index.js');
 ```
+
+> **What Quilltap lends, and what you bundle**
+>
+> When a user installs your plugin from npm, Quilltap downloads your package's tarball only; it does not install your `dependencies`. So the build must bundle everything your code needs at run time, except the modules Quilltap lends to every plugin: `react`, `react-dom`, `react/jsx-runtime`, `react/jsx-dev-runtime` and (from Quilltap 4.17) `zod`, with its subpaths such as `zod/v4`. Mark exactly those as external. **Bundle `@quilltap/plugin-utils`**; it is not lent, and a plugin that marks it external fails to load with "Cannot find module '@quilltap/plugin-utils'". Imports from `@quilltap/plugin-types` are types and vanish at build (use `import type`). The lent `zod` is the host's Zod 4; if your plugin needs Zod 3, or must run on a Quilltap older than 4.17, leave `zod` out of `external` so it is bundled.
 
 > **⚠️ CRITICAL: Module Format**
 >
@@ -391,20 +403,29 @@ qtap-plugin-template-screenplay/
 
 ### Test Locally in Quilltap
 
-1. In your Quilltap installation, create a symlink:
+Quilltap loads plugins you are developing from the `plugins/dev/` folder in its data directory. It is the only plugin folder where symlinks are followed, so link your project folder (the one holding `manifest.json`) into it. The link's name must start with `qtap-plugin-` (`@scope--qtap-plugin-…` for a scoped package).
 
-```bash
-cd /path/to/quilltap/plugins/installed
-ln -s /path/to/qtap-plugin-template-screenplay qtap-plugin-template-screenplay
-```
+1. Build the plugin, then link it into the data directory's `plugins/dev/` folder:
 
-2. Restart Quilltap
+   ```bash
+   # macOS. On Linux the data directory is ~/.quilltap; on Windows it is
+   # %APPDATA%\Quilltap (use `mklink /D` there). With --data-dir,
+   # QUILLTAP_DATA_DIR or a named instance, use that directory instead.
+   mkdir -p ~/Library/Application\ Support/Quilltap/plugins/dev
+   ln -s /path/to/qtap-plugin-template-screenplay ~/Library/Application\ Support/Quilltap/plugins/dev/qtap-plugin-template-screenplay
+   ```
 
-3. Go to Settings > Roleplay Templates and verify your template appears
+   In Docker, a link to a folder on the host does not resolve inside the container; copy the project folder into `plugins/dev/` in the mounted data directory instead.
 
-4. Create or edit a chat and select your template
+2. Restart Quilltap. After each rebuild, restart again to load the new code.
 
-5. Send messages and verify the AI follows your formatting rules
+3. Go to Settings > Plugins and verify your plugin appears, marked **Manual**. Turn it on there unless the manifest sets `"enabledByDefault": true`.
+
+4. Go to Settings > Roleplay Templates and verify your template appears
+
+5. Create or edit a chat and select your template
+
+6. Send messages and verify the AI follows your formatting rules
 
 ### Validate Your Plugin
 
@@ -740,7 +761,7 @@ When providing multiple templates, the `roleplayTemplateConfig` in manifest.json
 ### Build Errors
 
 1. Ensure `@quilltap/plugin-types` and `@quilltap/plugin-utils` are installed
-2. Check that esbuild.config.mjs marks them as external
+2. Check that esbuild.config.mjs marks only the lent modules as external (see Step 6), so `@quilltap/plugin-utils` is bundled
 3. Verify TypeScript configuration is correct
 
 ---

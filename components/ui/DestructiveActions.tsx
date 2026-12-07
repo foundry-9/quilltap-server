@@ -45,7 +45,10 @@ export function DestructiveActions({
         disabled={busy}
         className="qt-button-secondary"
         // Cancel takes focus on open, so Enter never deletes by accident.
+        // `data-autofocus` lets useDialogFocus put it back there if React's
+        // one-shot autoFocus ran before the dialog was attached.
         autoFocus
+        data-autofocus=""
       >
         {cancelLabel}
       </button>

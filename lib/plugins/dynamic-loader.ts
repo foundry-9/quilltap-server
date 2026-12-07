@@ -2,8 +2,11 @@
  * Dynamic Plugin Loader
  *
  * Shared utilities for dynamically loading external plugin modules at runtime.
- * Handles peer dependency resolution (React, etc.) so external npm-installed
- * plugins can use the host app's copies of shared dependencies.
+ * Handles the modules the host lends (React, zod) so a plugin outside the app
+ * (npm-installed, or in the dev folder) can use the host app's copies.
+ *
+ * HOST_LENT_MODULES is the one list of lent modules; the startup loader copy
+ * in lib/startup/plugin-initialization.ts reads it through isHostLentModule.
  *
  * Used by both provider-registry.ts and search-provider-registry.ts.
  *
@@ -14,6 +17,7 @@ import { logger } from '@/lib/logger';
 import { join, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 import type { PluginManifest } from '@/lib/schemas/plugin-manifest';
+import type { PluginSource } from './manifest-loader';
 
 // ============================================================================
 // DYNAMIC REQUIRE BOOTSTRAP
@@ -47,13 +51,43 @@ if (typeof __non_webpack_require__ !== 'undefined') {
 // Get the app's node_modules path for peer dependency resolution
 const appNodeModules = join(/*turbopackIgnore: true*/ process.cwd(), 'node_modules');
 
-// Peer dependencies that external plugins can use from the host app
-const PEER_DEPENDENCIES = new Set([
+// ============================================================================
+// LENT MODULES
+// ============================================================================
+
+/**
+ * Modules the host lends to plugins outside the app. A plugin that requires
+ * one of these and cannot resolve it from its own folder gets the app's copy.
+ * `zod` is lent with every `zod/…` subpath. Anything else (for example
+ * `@quilltap/plugin-utils`) a plugin must bundle.
+ */
+export const HOST_LENT_MODULES = [
   'react',
   'react/jsx-runtime',
   'react/jsx-dev-runtime',
   'react-dom',
-]);
+  'zod',
+] as const;
+
+/** Packages lent together with every subpath (`zod/v4`, `zod/mini`, …). */
+const LENT_WITH_SUBPATHS: readonly string[] = ['zod'];
+
+const LENT_EXACT = new Set<string>(HOST_LENT_MODULES);
+
+/** Whether the host lends this module request to plugins. */
+export function isHostLentModule(request: string): boolean {
+  if (LENT_EXACT.has(request)) return true;
+  return LENT_WITH_SUBPATHS.some((name) => request.startsWith(`${name}/`));
+}
+
+/**
+ * Whether a plugin from this source is loaded with the lent modules. Every
+ * plugin outside the app's own plugins/dist (npm-installed, the dev folder,
+ * a hand-placed one) is; a bundled one resolves through the app already.
+ */
+export function lendsHostModules(source: PluginSource): boolean {
+  return source !== 'included';
+}
 
 function clearRequireCache(modulePath: string): void {
   try {
@@ -65,7 +99,7 @@ function clearRequireCache(modulePath: string): void {
 }
 
 function isExternalPluginPath(pluginPath: string): boolean {
-  return pluginPath.includes('node_modules') && !pluginPath.includes(join('plugins', 'dist'));
+  return !pluginPath.includes(join('plugins', 'dist'));
 }
 
 // ============================================================================
@@ -73,11 +107,12 @@ function isExternalPluginPath(pluginPath: string): boolean {
 // ============================================================================
 
 /**
- * Load an external plugin module with peer dependency resolution.
+ * Load an external plugin module with the lent modules available.
  *
  * Temporarily patches Module._resolveFilename so that when an external plugin
- * (installed via npm) tries to `require('react')` etc., it resolves to the
- * host app's copy rather than failing with MODULE_NOT_FOUND.
+ * (installed via npm, or in the dev folder) tries to `require('react')`,
+ * `require('zod')` etc. and cannot resolve it itself, it gets the host app's
+ * copy rather than failing with MODULE_NOT_FOUND.
  *
  * @param modulePath - Absolute path to the plugin's main JS file
  * @returns The loaded module exports
@@ -95,13 +130,19 @@ export function loadExternalPluginModule(modulePath: string): unknown {
     try {
       return originalResolveFilename.call(this, request, parent, isMain, options);
     } catch (error) {
-      if (PEER_DEPENDENCIES.has(request) && parent?.filename && !parent.filename.includes(join('plugins', 'dist'))) {
+      if (isHostLentModule(request) && parent?.filename && !parent.filename.includes(join('plugins', 'dist'))) {
         try {
           const fakeParent = {
             filename: join(appNodeModules, 'react', 'index.js'),
             paths: appModulePaths,
           };
-          return originalResolveFilename.call(this, request, fakeParent, isMain, options);
+          const lent = originalResolveFilename.call(this, request, fakeParent, isMain, options);
+          logger.debug('Lent host module to plugin', {
+            context: 'dynamic-loader',
+            request,
+            parent: parent.filename,
+          });
+          return lent;
         } catch {
           // Fall through
         }
@@ -147,8 +188,14 @@ export function loadPluginModule(pluginPath: string, manifest: PluginManifest): 
     return null;
   }
 
-  // External plugins have paths containing node_modules but not in plugins/dist
+  // External plugins are any outside plugins/dist (npm-installed or the dev folder)
   const isExternalPlugin = isExternalPluginPath(pluginPath);
+  logger.debug('Loading plugin module', {
+    context: 'dynamic-loader',
+    plugin: manifest.name,
+    modulePath,
+    lendsHostModules: isExternalPlugin,
+  });
 
   if (isExternalPlugin) {
     return loadExternalPluginModule(modulePath);

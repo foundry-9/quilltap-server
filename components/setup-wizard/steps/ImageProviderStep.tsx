@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useId } from 'react'
 import { providersWithCapability, type WizardState, type WizardAction } from '../useProviderWizardState'
 import { fetchImageModels } from '../wizard-api'
+import { ProviderTile } from '../ProviderTile'
 
 interface StepProps {
   state: WizardState
@@ -97,12 +98,7 @@ export function ImageProviderStep({ state, dispatch }: StepProps) {
               }`}
             >
               <div className="flex items-center gap-3">
-                <span
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold"
-                  style={{ backgroundColor: provider.colors.bg, color: provider.colors.text }}
-                >
-                  {provider.abbreviation}
-                </span>
+                <ProviderTile provider={provider} />
                 <div>
                   <span className="font-medium qt-text-primary">{provider.displayName}</span>
                   <p className="qt-text-small qt-text-muted mt-0.5">{provider.description}</p>

@@ -39,7 +39,7 @@ This view lists every plugin Quilltap found, sorted by name. Each card shows:
 - A **Settings** button, if the plugin has options.
 - An **Uninstall** button, if the plugin can be removed.
 
-The source badge tells you where the plugin came from: **Bundled** (shipped with Quilltap), **Installed** or **NPM** (installed from npm), **Git** or **Manual** (files placed in the plugins folder).
+The source badge tells you where the plugin came from: **Bundled** (shipped with Quilltap), **Installed** or **NPM** (installed from npm), **Git** or **Manual** (placed by hand, such as in the `plugins/dev` folder described below).
 
 ### Turn a plugin on or off
 
@@ -113,15 +113,25 @@ On a hosted Quilltap, plugins that supply authentication or database backends ar
 
 ## Where plugin files live
 
-Plugins installed from npm are stored in the `plugins/npm` folder inside your Quilltap data directory, so they survive upgrades of Quilltap. Bundled plugins ship inside the application. If you place a plugin's files into the plugins folder by hand, it shows up as **Manual**.
+Plugins installed from npm are stored in the `plugins/npm` folder inside your Quilltap data directory (see [Data Directory](data-directory.md)), so they survive upgrades of Quilltap. Bundled plugins ship inside the application.
 
-To write your own plugin, see the developer documents on plugin manifests and initialization in the Quilltap repository (`docs/developer`), and use the bundled plugins as examples.
+A plugin you are writing yourself, or one you have as a folder rather than on npm, goes in the `plugins/dev` folder inside the data directory:
+
+1. Put the plugin's folder (the one that holds its `manifest.json`) in `plugins/dev`, or put a symbolic link to it there. The name must start with `qtap-plugin-`. `plugins/dev` is the only plugin folder where Quilltap follows symbolic links.
+2. Restart Quilltap.
+3. Open the **Installed** view. The plugin is listed with the **Manual** badge. Turn it on if it is off.
+
+Quilltap never upgrades or removes a plugin in `plugins/dev`, and it has no **Uninstall** button. To remove it, delete its folder or link and restart. If you run Quilltap in Docker, a link to a folder outside the container does not work there; copy the folder into `plugins/dev` instead.
+
+To write your own plugin, see the plugin development guides in the Quilltap repository (`docs/developer`), and use the bundled plugins as examples.
 
 ## If something goes wrong
 
 **A provider I expect is missing from the Providers card or the key form.** Its plugin may be off or missing. Open the **Installed** view and check that the provider's plugin is on. If a plugin was turned off earlier, the choice is saved and stays in force after a restart.
 
 **Settings shows "N plugins need attention", or the Errors count is above 0.** A plugin failed to load, usually because of a bad file, a missing dependency or an incompatible Quilltap version. Try upgrading it, or uninstall it and reinstall. Check the Quilltap logs for the error.
+
+**A plugin I put in `plugins/dev` does not appear.** Check that its folder or link name starts with `qtap-plugin-`, that the folder holds a `manifest.json`, and that a link points to a folder that still exists. Then restart Quilltap. If the plugin is listed but shows an error, the Quilltap logs say why it failed to load.
 
 **I installed a plugin but nothing changed.** Restart Quilltap. Then check that the plugin is on and that you finished its setup, such as adding a key or opening its **Settings**.
 
@@ -154,6 +164,7 @@ Characters with help tools enabled can navigate directly to this page:
 - [API Keys](api-keys-settings.md) — keys for providers and search plugins
 - [Connection Profiles](connection-profiles.md) — profiles for provider plugins
 - [Themes](themes.md) — themes are installed separately from plugins
+- [Data Directory](data-directory.md) — where the `plugins/npm` and `plugins/dev` folders are
 - [Tools Usage](tools-usage.md) — turn tools on or off per chat
 - [Tools Settings](tools-settings.md) — tool options, including web search and curl
 - [Web Search Provider](web-search-provider.md) — choosing which search plugin web search uses

@@ -405,6 +405,7 @@ Departures:
 - The first baseline was written by a one-off call to the script's own functions, since `--update` refuses to add entries.
 - `TESTING_GUIDE.md` got the whole §5.9 row (Overview, NPM Scripts, the Pre-commit Hook section rewritten from `.githooks/pre-commit`, which runs no tests). `DEVELOPMENT.md`'s "Testing Your Changes" and "Contributing" name `npm run test:integration` (missed in Phase 1) and `npm run typecheck:tests`.
 - §2 Goal still described the check as part of `npm run lint`; corrected to the owner's decision.
+- Follow-up in S1.P3's commit: the count depended on the gitignored `next-env.d.ts` (it makes `process.env.NODE_ENV` read-only), so CI saw two errors fewer than a dev checkout and called the baseline stale. The two assignments in `__tests__/unit/env.test.ts` now type-check either way; baseline 1,392 errors in 259 files.
 
 ### Phase 5 (S14.P5), 2026-12-07
 
