@@ -1,6 +1,6 @@
 # Refactor 4.17 — Shared utilities
 
-**Status:** Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Gives each helper the tree keeps re-writing (title sort, keyed lock, single-flight, small cache, error to message, truncation, atomic file write, JSON parsing, slugs and name folds) one home and one signature, moves the copies in bounded batches, and puts a gate behind each so no new copy appears. Fixes #515.
+**Status:** In progress (Phase 1 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Gives each helper the tree keeps re-writing (title sort, keyed lock, single-flight, small cache, error to message, truncation, atomic file write, JSON parsing, slugs and name folds) one home and one signature, moves the copies in bounded batches, and puts a gate behind each so no new copy appears. Fixes #515.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -325,4 +325,9 @@ By hand on V4test: after Phase 1, the outfit pull-down and the Wardrobe browser 
 
 ## 9. Outcome
 
-_Not started._
+### Phase 1 (S11.P1), 2026-12-07
+
+- `compareTitles` now orders the four sites of #515: `selectComposedOutfits` (the outfit pull-down), the garment groups in `wardrobe-reference-picker.tsx`, `listSubpromptsInVault` (and with it the Additional Instructions section, which keeps the listing order), and the custom-tools roster. The `id` and `characterLabel` tie-breakers are kept.
+- Tests: the "Evening Coat" / "Gown of Dusk" / "The Gala Gown" case in `composed-outfits.test.ts`, and a listing-order case in `subprompts.test.ts`. Both failed on the previous commit. The subprompt case uses "usage notes" against "The Weather", because plain `localeCompare` already ignores case in the default locale; only the leading "The" tells the two rules apart.
+- Help: `help/character-subprompts.md`.
+- No departures.

@@ -73,6 +73,7 @@ import { collectToolVocabulary, type ToolVocabulary } from '@/lib/pascal/tool-vo
 import { runCustomTool } from '@/lib/pascal/run-service';
 import { resolveToolPresetPool } from '@/lib/pascal/tool-preset-pool';
 import { postProsperoCustomToolError } from '@/lib/services/prospero-notifications/writer';
+import { compareTitles } from '@/lib/utils/title-sort';
 import {
   handleInterventionPreview,
   handleInterventionReask,
@@ -331,7 +332,7 @@ async function handleList(
 
   // Sorted by what the popup shows, not by the identity behind it — a list
   // ordered on a key the reader cannot see reads as unordered.
-  tools.sort((a, b) => a.title.localeCompare(b.title) || (a.characterLabel ?? '').localeCompare(b.characterLabel ?? ''));
+  tools.sort((a, b) => compareTitles(a.title, b.title) || (a.characterLabel ?? '').localeCompare(b.characterLabel ?? ''));
 
   const errors = [...errorsByKey.values()];
 

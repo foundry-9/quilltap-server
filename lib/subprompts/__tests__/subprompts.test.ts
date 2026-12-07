@@ -187,6 +187,13 @@ describe('listCharacterSubprompts', () => {
     const list = await listCharacterSubprompts(CHAR);
     expect(list.map((s) => s.id)).toEqual(['alpha', 'zed']);
   });
+  it('orders the listing by title, ignoring capitals and a leading "The" (#515)', async () => {
+    vault(VAULT).set(`${SUBPROMPTS_FOLDER}/the-weather.md`, composeSubpromptContent('The Weather', 'w'));
+    vault(VAULT).set(`${SUBPROMPTS_FOLDER}/usage.md`, composeSubpromptContent('usage notes', 'u'));
+    vault(VAULT).set(`${SUBPROMPTS_FOLDER}/brevity.md`, composeSubpromptContent('Brevity', 'b'));
+    const list = await listCharacterSubprompts(CHAR);
+    expect(list.map((s) => s.id)).toEqual(['brevity', 'usage', 'the-weather']);
+  });
 });
 
 describe('createCharacterSubprompt', () => {

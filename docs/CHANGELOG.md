@@ -4,6 +4,11 @@
 
 ### 4.17-dev
 
+#### Title order at four more places ignores a leading "The" (#515)
+
+- The outfit pull-down, the garment groups of the wardrobe reference picker, the subprompt list (and so the order of the prompt's Additional Instructions section) and the custom-tools roster now sort with `compareTitles`, like the Wardrobe browser: case-insensitive, a leading "The" ignored. Fixes #515.
+- Tests: a case in `composed-outfits.test.ts` and one in `subprompts.test.ts`; both failed on the previous commit.
+
 #### Imported and merge-restored profiles never arrive as the default (#512)
 
 - **An import or an Import as New Data restore no longer adds a second default profile** (fixes #512). The `.qtap` importers and the `new-account` restore wrote the bundle's `isDefault` back without clearing the instance's own default, so two connection, image or embedding profiles could both be default, and an overwrite of the current default with a non-default copy left none. `profileFields` (`import-profiles.ts`) now drops `isDefault`: a created or duplicated profile is written with `false`, and an overwrite leaves the existing row's flag alone. The `new-account` restore writes `false`; `replace` keeps the archive's flags (the destination was emptied first).

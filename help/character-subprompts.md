@@ -69,7 +69,7 @@ Editing or deleting a subprompt on the character's page also reaches every chat 
 
 ## What the character receives
 
-When a chat has active subprompts, the character's prompt gets an **Additional Instructions** section directly after the system prompt. Each subprompt appears under its own title, in alphabetical order by title (not the order you ticked them):
+When a chat has active subprompts, the character's prompt gets an **Additional Instructions** section directly after the system prompt. Each subprompt appears under its own title, in alphabetical order by title (not the order you ticked them). The order ignores capitals and a leading "The", so "The Weather" comes after "Usage Notes":
 
 ```
 ## Additional Instructions

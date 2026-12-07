@@ -35,6 +35,7 @@ import {
 import { parseFrontmatter, serializeFrontmatter } from '@/lib/doc-edit/markdown-parser';
 import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
+import { compareTitles } from '@/lib/utils/title-sort';
 
 const logger = createServiceLogger('Subprompts');
 
@@ -244,7 +245,7 @@ export async function listSubpromptsInVault(vaultId: string): Promise<Subprompt[
     }
   }
 
-  out.sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+  out.sort((a, b) => compareTitles(a.title, b.title) || a.id.localeCompare(b.id));
   logger.debug('Listed subprompts', { vaultId, count: out.length });
   return out;
 }
