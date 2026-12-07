@@ -218,6 +218,18 @@ export async function restore(
         repos.tags.create({ ...tagData, nameLower: tagData.nameLower || tagData.name.toLowerCase() }, { id: tag.id, ...archivedTimestamps(tag) }));
     }
 
+    // A restored profile's default flag (#512). Replace mode emptied the
+    // destination first, so the archive's own flags stand; Import as New Data
+    // (new-account) restores beside the instance's own profiles, which keep
+    // their defaults, so nothing it brings arrives as the default.
+    const restoredDefaultFlag = (profile: { id: string; isDefault?: boolean }): { isDefault?: boolean } => {
+      if (mode !== 'new-account') return {};
+      if (profile.isDefault) {
+        moduleLogger.debug('Restored profile arrives as not default (new-account)', { profileId: profile.id });
+      }
+      return { isDefault: false };
+    };
+
     // 2. Connection profiles (no entity dependencies, but have tag refs).
     // Names are unique per user (DB index). Pre-migration backups can carry
     // duplicate names, and merge restores can collide with existing profiles —
@@ -252,7 +264,7 @@ export async function restore(
           });
         }
         takenConnectionNames.add(normalizeProfileName(uniqueName));
-        await repos.connections.create({ ...profileData, name: uniqueName, apiKeyId: null }, { id: profile.id, ...archivedTimestamps(profile) });
+        await repos.connections.create({ ...profileData, ...restoredDefaultFlag(profile), name: uniqueName, apiKeyId: null }, { id: profile.id, ...archivedTimestamps(profile) });
       });
     }
 
@@ -261,7 +273,7 @@ export async function restore(
     for (const profile of data.imageProfiles) {
       const { userId, createdAt, updatedAt, apiKeyId, ...profileData } = profile;
       await restoreRow(imageProfilesTally, 'image profile', profile.name, profile.id, () =>
-        repos.imageProfiles.create({ ...profileData, apiKeyId: null }, { id: profile.id, ...archivedTimestamps(profile) }));
+        repos.imageProfiles.create({ ...profileData, ...restoredDefaultFlag(profile), apiKeyId: null }, { id: profile.id, ...archivedTimestamps(profile) }));
     }
 
     // 4. Embedding profiles
@@ -269,7 +281,7 @@ export async function restore(
     for (const profile of data.embeddingProfiles) {
       const { userId, createdAt, updatedAt, apiKeyId, ...profileData } = profile;
       await restoreRow(embeddingProfilesTally, 'embedding profile', profile.name, profile.id, () =>
-        repos.embeddingProfiles.create({ ...profileData, apiKeyId: null }, { id: profile.id, ...archivedTimestamps(profile) }));
+        repos.embeddingProfiles.create({ ...profileData, ...restoredDefaultFlag(profile), apiKeyId: null }, { id: profile.id, ...archivedTimestamps(profile) }));
     }
 
     // 5. Files — DEFERRED to step 22a-bis (after doc-store mounts exist).

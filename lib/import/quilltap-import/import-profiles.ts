@@ -20,11 +20,20 @@ import { type ImportOptions, type IdMappingState, type ImportCounts, countsFrom,
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
 
-/** The profile columns a bundle carries: no id, owner, timestamps or key. */
-function profileFields<P extends { id: string; userId?: string; createdAt?: string; updatedAt?: string; apiKeyId?: string | null }>(
+/**
+ * The profile columns a bundle carries: no id, owner, timestamps, key or
+ * `isDefault`. An imported profile never arrives as the default (#512): a
+ * created row is written with `isDefault: false`, and an overwrite leaves the
+ * existing row's flag as it was, so an import can neither add a second
+ * default nor take away the only one.
+ */
+function profileFields<P extends { id: string; userId?: string; createdAt?: string; updatedAt?: string; apiKeyId?: string | null; isDefault?: boolean }>(
   profile: P
-): Omit<P, 'id' | 'userId' | 'createdAt' | 'updatedAt' | 'apiKeyId'> {
-  const { id: _id, userId: _userId, createdAt: _c, updatedAt: _u, apiKeyId: _key, ...fields } = profile;
+): Omit<P, 'id' | 'userId' | 'createdAt' | 'updatedAt' | 'apiKeyId' | 'isDefault'> {
+  const { id: _id, userId: _userId, createdAt: _c, updatedAt: _u, apiKeyId: _key, isDefault: _default, ...fields } = profile;
+  if (_default) {
+    moduleLogger.debug('Imported profile arrives as not default', { profileId: _id, name: (profile as { name?: string }).name });
+  }
   return fields;
 }
 
@@ -87,6 +96,7 @@ export async function importConnectionProfiles(
         {
           ...fields,
           apiKeyId: null, // Don't restore API keys
+          isDefault: false, // Never arrives as the default (#512)
           name: claimName(duplicate ? `${fields.name} (imported)` : fields.name),
         },
         id ? { id } : undefined
@@ -127,6 +137,7 @@ export async function importImageProfiles(
         {
           ...fields,
           apiKeyId: null, // Don't restore API keys
+          isDefault: false, // Never arrives as the default (#512)
           ...(duplicate ? { name: `${fields.name} (imported)` } : {}),
         },
         id ? { id } : undefined
@@ -161,6 +172,7 @@ export async function importEmbeddingProfiles(
         {
           ...fields,
           apiKeyId: null, // Don't restore API keys
+          isDefault: false, // Never arrives as the default (#512)
           ...(duplicate ? { name: `${fields.name} (imported)` } : {}),
         },
         id ? { id } : undefined

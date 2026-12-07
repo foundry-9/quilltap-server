@@ -1075,5 +1075,9 @@ module.exports = [
   {
     "id": "reset-default-multi-character-prefill-v1",
     "description": "reset-default-multi-character-prefill-v1"
+  },
+  {
+    "id": "repair-duplicate-default-profiles-v1",
+    "description": "Profiles: one default per kind, the one already in use (#512)"
   }
 ];

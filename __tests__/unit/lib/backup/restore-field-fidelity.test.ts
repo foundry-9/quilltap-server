@@ -242,6 +242,9 @@ function buildRepoMocks() {
   const imageProfilesCreate = jest.fn().mockImplementation((data: Record<string, unknown>, opts?: { id?: string }) =>
     Promise.resolve({ ...data, id: opts?.id ?? 'generated-image-profile-id' })
   )
+  const embeddingProfilesCreate = jest.fn().mockImplementation((data: Record<string, unknown>, opts?: { id?: string }) =>
+    Promise.resolve({ ...data, id: opts?.id ?? 'generated-embedding-profile-id' })
+  )
 
   const userRepos = new Proxy({} as Record<string, unknown>, {
     get(_t, prop: string) {
@@ -249,6 +252,7 @@ function buildRepoMocks() {
         return repoStub({ create: chatsCreate, addMessage, getLastPlayedMessageAt, update: chatsUpdate })
       if (prop === 'connections') return repoStub({ create: connectionsCreate, findAll: jest.fn().mockResolvedValue([]) })
       if (prop === 'imageProfiles') return repoStub({ create: imageProfilesCreate })
+      if (prop === 'embeddingProfiles') return repoStub({ create: embeddingProfilesCreate })
       if (prop === 'files') return repoStub({ create: filesCreate })
       return repoStub()
     },
@@ -283,6 +287,7 @@ function buildRepoMocks() {
     tfidfCreate,
     connectionsCreate,
     imageProfilesCreate,
+    embeddingProfilesCreate,
     filesCreate,
   }
 }
@@ -1636,5 +1641,55 @@ describe('restore field fidelity — 4.16 data-model additions', () => {
     expect(parked.archivedFromStatus).toBe('silent')
     const plain = stored.participants.find((p) => p.characterId === PRESENT_CHAR_ID)!
     expect(plain.archivedFromStatus).toBeUndefined()
+  })
+})
+
+describe('restore of default profiles (#512)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  function defaultsArchive() {
+    const profile = (id: string, extra: Record<string, unknown>) => ({
+      id,
+      userId: 'old-user',
+      name: `Profile ${id}`,
+      provider: 'OPENAI',
+      modelName: 'some-model',
+      isDefault: true,
+      ...ARCHIVED_AT,
+      ...extra,
+    })
+    primeArchive(
+      makeBackupData({
+        connectionProfiles: [profile('11111111-1111-4111-8111-111111111111', {})],
+        imageProfiles: [profile('22222222-2222-4222-8222-222222222222', { parameters: {} })],
+        embeddingProfiles: [profile('33333333-3333-4333-8333-333333333333', {})],
+      })
+    )
+  }
+
+  it('Import as New Data (new-account) brings no profile in as the default', async () => {
+    const { connectionsCreate, imageProfilesCreate, embeddingProfilesCreate } = buildRepoMocks()
+    defaultsArchive()
+
+    await restore('/tmp/backup.zip', { mode: 'new-account', targetUserId: 'user-1' })
+
+    for (const create of [connectionsCreate, imageProfilesCreate, embeddingProfilesCreate]) {
+      expect(create).toHaveBeenCalledTimes(1)
+      expect(create.mock.calls[0][0]).toHaveProperty('isDefault', false)
+    }
+  })
+
+  it('replace mode keeps the archive\'s own default flags (the destination was emptied first)', async () => {
+    const { connectionsCreate, imageProfilesCreate, embeddingProfilesCreate } = buildRepoMocks()
+    defaultsArchive()
+
+    await restore('/tmp/backup.zip', { mode: 'replace', targetUserId: 'user-1' })
+
+    for (const create of [connectionsCreate, imageProfilesCreate, embeddingProfilesCreate]) {
+      expect(create).toHaveBeenCalledTimes(1)
+      expect(create.mock.calls[0][0]).toHaveProperty('isDefault', true)
+    }
   })
 })

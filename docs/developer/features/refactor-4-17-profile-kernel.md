@@ -1,6 +1,6 @@
 # Refactor 4.17 — Profiles: three tables, one code path
 
-**Status:** In progress (Phases 1 and 3 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Keeps `connection_profiles`, `image_profiles` and `embedding_profiles` and puts one repository base, one route factory, one editor shell, one name rule, one "make default", one import/restore helper and one key-association loop under all three; asks plugins, through one catalogue and one model/probe door, for every provider fact the host now spells by name; and gives model metadata one order. Fixes #511, #512 and #513, and finishes #481, which the plugin-contract spec fixes first.
+**Status:** In progress (Phases 1, 2 and 3 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Keeps `connection_profiles`, `image_profiles` and `embedding_profiles` and puts one repository base, one route factory, one editor shell, one name rule, one "make default", one import/restore helper and one key-association loop under all three; asks plugins, through one catalogue and one model/probe door, for every provider fact the host now spells by name; and gives model metadata one order. Fixes #511, #512 and #513, and finishes #481, which the plugin-contract spec fixes first.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -11,7 +11,7 @@ A *profile kind* here is one of the three saved-settings families: a connection 
 What a user or a developer meets:
 
 - A third-party plugin that provides embeddings is listed in the embedding editor, its models load, and Save answers 400. The provider is a closed six-name `z.enum` (`EmbeddingProfileProviderEnum`, `lib/schemas/common.types.ts:35`) on the request, the stored entity, the export JSON schema, the client type and `first-startup/index.ts:289`; text and image providers are open strings (#511).
-- Importing a bundle, or restoring a backup with **Import as New Data**, writes the bundle's `isDefault` back without clearing the instance's own default, so two profiles of a kind say "Default" and `findDefault` returns whichever row SQLite reads first (#512).
+- Importing a bundle, or restoring a backup with **Import as New Data**, writes the bundle's `isDefault` back without clearing the instance's own default, so two profiles of a kind say "Default" and `findDefault` returns whichever row the query plan reads first (#512).
 - On **Tool format: Auto**, a model without native tool calling on any provider but OpenRouter is sent native tools, the provider refuses, and the retry drops every tool, every turn (#513).
 - The provider tiles in Quick Setup and the setup wizard are uncoloured for most providers: four build a `qt-badge-provider-<id>` class that exists for five providers, two put plugin `colors` (Tailwind class names) into an inline `backgroundColor` (#481).
 - A plugin whose image provider needs no key cannot be used: "usable image profile" is spelled "has an `apiKeyId`" in every image path. This is a missing feature, not a defect (the help page says local image engines are not supported), and the owner has opened it.
@@ -74,7 +74,7 @@ Provider facts the host decides by name instead of asking the plugin are listed 
 
 **Traced, not reproduced** (each gets a failing test before its fix, and is struck if the test passes on `HEAD`):
 
-- Which of two defaults wins: `findOne` with `LIMIT 1` and no order uses `idx_*_userId`, so the lowest rowid (Phase 2 test pins it).
+- Which of two defaults wins: `findOne` with `LIMIT 1` and no order returns the first row of whichever index the planner picks. For image and embedding profiles that is `idx_*_userId`, so the lowest rowid. For connection profiles the planner can pick the unique `(userId, lower(trim(name)))` index instead (no statistics on the real table; or statistics and several user ids), and then the default whose name sorts first wins (found during Phase 2; the Phase 2 migration asks the same query rather than assuming an order).
 - #513 end to end against a live provider (Phase 3 test uses a stub provider that refuses tools).
 - Key auto-association attaches a key to a Courier connection profile (`auto-associate.ts` never reads `transport`).
 - A `GOOGLE_IMAGEN` row gets no constraints or LoRA support, because the registry never reads the manifest's `legacyNames`.
@@ -246,7 +246,7 @@ Turn-time tool support (`resolveNativeToolSupport` in `lib/llm/model-catalog.ts`
 Each phase is one PR; the tree is green and releasable after each. CHANGELOG, help and DDL.md as noted.
 
 1. **#511 Open the embedding provider.** `common.types.ts` (`EmbeddingProfileProviderEnum` → `z.string().trim().min(1, 'Embedding provider is required')`), `embedding-service.ts`, `components/settings/embedding-profiles/types.ts` (`string`), `first-startup/index.ts`, `public/schemas/qtap-export.schema.json` (`{"type":"string","minLength":1}`); create, update and `?action=test` in the embedding routes refuse a provider `getEmbeddingProviders()` lacks with `Provider <name> is not available`. Update the bundled-name assertion in `embedding-api-key.test.ts`. Help: `embedding-profiles.md` (an installed plugin that provides embeddings is listed too). Neutral for bundled providers.
-2. **#512 Imports never arrive as default.** `import-profiles.ts` (drop `isDefault` from `profileFields`; create with `false`; overwrite leaves it), `restore.ts` (`new-account` → `false`). Migration `repair-duplicate-default-profiles-v1`: per table and `userId`, among `isDefault = 1` rows keep the lowest rowid (the row `findDefault` returns today) and clear the rest; pretty label, progress, `build:cli-migrations`. Help: `system-import-export.md`, `system-backup-restore.md`. DDL.md notes one default per kind.
+2. **#512 Imports never arrive as default.** `import-profiles.ts` (drop `isDefault` from `profileFields`; create with `false`; overwrite leaves it), `restore.ts` (`new-account` → `false`). Migration `repair-duplicate-default-profiles-v1`: per table and `userId`, keep the row `findDefault`'s own query returns today (same SQL, no ORDER BY, no ANALYZE) and clear `isDefault` on the rest; pretty label, progress, `build:cli-migrations`. Help: `system-import-export.md`, `system-backup-restore.md`. DDL.md notes one default per kind.
 3. **#513 Turn-time tool support and the text-tool retry** (§5.11): `model-catalog.ts`, `pseudo-tool-support.ts`, `streaming.service.ts`, `turn-tools.service.ts`, `primary-stream.service.ts`, `orchestrator.service.ts`. Help: `connection-profiles.md` (Auto switches to Simple JSON after a refusal and remembers it for an hour). Not neutral by design.
 4. **One provider badge** (§5.6). #481 belongs to the plugin-contract spec's Phase 3, which moves the six wizard and Quick Setup sites onto `ProviderIcon` because it deletes plugin `colors`. If this phase is reached first, it makes that move itself and closes the issue. Either way this phase does the rest (the move to `components/providers/`, every other surface, the host tables and the CSS). Not neutral: badges gain colour or icons.
 5. **Provider catalogue** (§5.5), legacy-name resolution, the attachment mirror, `toProviderFormat`. API.md: `/api/v1/providers` filter and fields. Neutral except an editor's error state replacing a stale list.
@@ -266,7 +266,7 @@ No phase changes `packages/`. Phases 2 and 8 are migrations. Only Phase 13 touch
 | Phase | New tests |
 |---|---|
 | 1 | `__tests__/unit/lib/embedding/embedding-profile-input.test.ts` (open string); route test with a fake `VOYAGE` embedding plugin → 201 |
-| 2 | `__tests__/unit/lib/import/profile-import-default.test.ts` (pre-existing default + default in bundle, all three kinds, create and overwrite); restore `new-account` case; `findDefault` returns the lowest rowid; migration test for the repair |
+| 2 | `__tests__/unit/lib/import/profile-import-default.test.ts` (pre-existing default + default in bundle, all three kinds, create and overwrite); restore `new-account` case; migration test for the repair: real SQLite with the real index set, several user ids, the surviving default is the row `findDefault` returned before the run |
 | 3 | `__tests__/unit/lib/tools/pseudo-tool-support.test.ts` (plugin table `false` → false; `mistral:latest` matches `mistral`; learned refusal wins); `__tests__/unit/lib/services/chat-message/primary-stream-text-tool-retry.test.ts` (stub provider refuses tools → second attempt carries Simple JSON instructions, next turn starts in Simple JSON) |
 | 4 | `__tests__/unit/components/providers/provider-icon.test.tsx` |
 | 5 | `__tests__/unit/lib/plugins/provider-catalogue.test.ts` (capability filter, legacy names, `runsLocally`) |
@@ -302,7 +302,7 @@ Size: Large. Risk: Medium — in Phase 3 (the turn path), Phase 8 (a renaming mi
 2. Response shapes stay per kind (§5.4); converging them would change callers for no user-visible gain. Before Phase 9.
 3. The old per-kind list, model and probe actions stay as adapters, agent-only, per the API default. Before Phase 5.
 4. Name migration: the oldest row keeps its name, later ones get `(2)`, `(3)`, matching the 4.7 connection migration. Before Phase 8.
-5. Existing double defaults are repaired, keeping the row `findDefault` already returns, so nothing in use changes. Before Phase 2.
+5. Existing double defaults are repaired, keeping the row `findDefault` already returns, so nothing in use changes. Before Phase 2. (during the run, 2026-12-07) For connection profiles the planner's choice of index decides which row `findDefault` returns, so the migration asks the same query rather than keeping the lowest rowid.
 6. An overwrite import leaves the existing row's `isDefault` alone, so it can neither add a default nor remove the only one. Before Phase 2.
 7. Turn-time tool support reads a one-hour learned refusal instead of the log-observed reliability, which costs a 50-row read per turn. Before Phase 3.
 8. Ollama names: only `name` ≡ `name:latest`, not tag stripping, because `mistral:7b` and `mistral` can differ in tool support. Before Phase 3.
@@ -333,6 +333,18 @@ Departures and findings:
 - `test-action.test.ts` imported `jest` from `@jest/globals`, which stops its `jest.mock` calls hoisting; it now uses the global `jest` and mocks `embeddingProviderRefusal`.
 - `image-and-embedding-input.test.ts` pinned the closed enum (`provider: 'ACME'` refused); that case is now a blank provider.
 - `packages/quilltap/lib/theme-engine.generated.js` bundles `common.types.ts`, so it was regenerated (`npm run build:cli-theme-engine`); the CLI publishes at release, so no publish stop. The `typecheck:tests` baseline fell by 10 errors in four test files, all from the wider provider type.
+
+### Phase 2 (S5.P2), 2026-12-07
+
+Landed as §6 Phase 2 describes, with the migration's tie-break changed by the owner during the run. `profileFields` (`import-profiles.ts`) drops `isDefault`; the three importers create with `isDefault: false` (the duplicate strategy too), and an overwrite's patch carries no `isDefault`. `restore.ts` writes `isDefault: false` for all three kinds in `new-account` mode and keeps the archive's flags in `replace` mode. #512 confirmed: 12 of 12 cases in `profile-import-default.test.ts` and the `new-account` restore case failed on `HEAD`.
+
+Departures and findings:
+
+- **The migration does not keep the lowest rowid.** §4 assumed `findDefault` uses `idx_*_userId`. On the real `connection_profiles` table without planner statistics, SQLite picks the later unique `(userId, lower(trim(name)))` index, and `findDefault` returns the default whose trimmed, lower-cased name sorts first; after `PRAGMA optimize` (run at shutdown) a single-user table is scanned in rowid order, and with several user ids the name index can win again. The choice also depends on the table's row width, so a narrow test table plans differently from the real one. The owner chose to keep decision 5 as written: per table and user the migration runs `findDefault`'s own query (`SELECT * … WHERE "userId" = ? AND "isDefault" = ? LIMIT 1`, no ORDER BY) on the migration connection, keeps that row and clears the rest. It runs no ANALYZE, so it sees the plan the server sees. Image and embedding profiles have only the `userId` index and keep the lowest rowid either way.
+- **No ORDER BY was added to `findDefault`.** Once the repair and the import fix are in, each user has at most one default per kind, so the order no longer matters.
+- **§7's test is "the migration keeps the row `findDefault` returns"**, not "`findDefault` returns the lowest rowid". `repair-duplicate-default-profiles.test.ts` creates the three tables with DDL.md's full column lists and indexes in the real order, builds `findDefault`'s SQL with `buildSelectQuery`, and checks the survivor with and without statistics across three user ids; one case pins that the connection survivor is the name-first row, not the lowest rowid.
+- `shouldRun` is true whenever a profile table with `userId` and `isDefault` exists, so the pass runs once and is recorded; `dependsOn` names `add-connection-profile-unique-name-index-v1`, because that index changes the plan. `introducedInVersion` is `4.17.0`, the first migration of this release (the 4.16 migrations used `4.16.0` during 4.16 development).
+- No export schema or backup change: `sanitizeProfile` still exports `isDefault`, which `replace` restores rely on; the import side ignores it.
 
 ### Phase 3 (S5.P3), 2026-12-07
 

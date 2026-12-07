@@ -421,6 +421,8 @@ import { addAutonomousRunSpendMigration } from './add-autonomous-run-spend-v1';
 import { addChatSettingsTimezoneMigration } from './add-chat-settings-timezone-v1';
 import { addChatWebSearchProviderMigration } from './add-chat-web-search-provider-v1';
 import { resetDefaultMultiCharacterPrefillMigration } from './reset-default-multi-character-prefill-v1';
+// Profiles: one default per kind, the one already in use (#512)
+import { repairDuplicateDefaultProfilesMigration } from './repair-duplicate-default-profiles-v1';
 // Message route trail: routeTrail column on chat_messages (every model tried, in order)
 import { addRouteTrailMessageColumnMigration } from './add-route-trail-message-column-v1';
 // Fixed rotation: cycleOrderParticipantIds column on chats (the cycle's drawn speaking order)
@@ -1063,6 +1065,8 @@ export const migrations: Migration[] = [
   addChatWebSearchProviderMigration,
   // Connection profiles: clear the [Name] prefill the old on-by-default rule stored (#455)
   resetDefaultMultiCharacterPrefillMigration,
+  // Profiles: one default per kind, the one already in use (#512)
+  repairDuplicateDefaultProfilesMigration,
 ];
 
 export {
@@ -1558,5 +1562,6 @@ export {
   rekeyAvatarRollsPromptOnlyMigration,
   addChatWebSearchProviderMigration,
   resetDefaultMultiCharacterPrefillMigration,
+  repairDuplicateDefaultProfilesMigration,
 };
 

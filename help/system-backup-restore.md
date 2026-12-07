@@ -81,11 +81,13 @@ Archives that contain symbolic links, or an unreasonable number of entries or am
 - Use it to recover from corruption or to move to a new computer.
 - It cannot be undone. You must tick **I understand this action cannot be undone** before **Start Restore** becomes available.
 - Anything you created after the backup was made is lost.
+- Default profiles are restored as they were in the backup.
 
 **Import as New Data** keeps what you have and adds the backup's contents alongside it, with new internal IDs.
 
 - Use it to merge data from another instance, or to try a backup out safely.
 - Existing data is left untouched. Items from the backup become additional copies.
+- Your default connection, image and embedding profiles stay the defaults. Profiles from the backup arrive as ordinary profiles, even if they were the defaults where the backup was made. To use one as a default, edit it in **Settings** and tick the default box (for a connection profile, **Set as default profile**).
 
 ## Archived characters and Replace mode
 

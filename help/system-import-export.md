@@ -70,6 +70,12 @@ The conflict strategy decides what happens when an item in the file matches one 
 - **Overwrite existing entities.** The imported version replaces yours. Use it to update something with a newer copy. The item keeps its identity, so chats, memories, projects and groups that refer to it still find it. A profile keeps the API key it already had. Built-in roleplay templates are never overwritten, and a file's copy of one is passed over.
 - **Import as duplicates.** Quilltap creates a copy even if the item exists. Names get " (imported)" added, for example a character "Alice" becomes "Alice (imported)", and a chat gets the same suffix after its title. The copy is complete, and references inside the import are updated to point at the copies.
 
+## Imported profiles and your defaults
+
+An import never changes which connection, image or embedding profile is your default. A profile that was the default where it was exported arrives here as an ordinary profile. If you overwrite one of your profiles with an imported copy, it keeps whether it was your default. To make an imported profile the default, edit it in **Settings** and tick the default box (for a connection profile, **Set as default profile**).
+
+If an earlier version of Quilltap left you with two default profiles of the same kind after an import, the upgrade fixes it. It keeps the profile Quilltap was already using as the default and turns the default off on the others.
+
 ## Document stores and settings on import
 
 - **Document stores from folders arrive disabled.** A store that points at a folder on the exporting computer (a filesystem or Obsidian store) is imported switched off. The preview shows the folder path. Check that the folder is one you recognize, then enable the store in the Scriptorium. Overwriting never changes an existing store's folder or type.

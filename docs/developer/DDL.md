@@ -1386,6 +1386,11 @@ CREATE TABLE "connection_profiles" (
   "baseUrl" TEXT,
   "modelName" TEXT NOT NULL,
   "parameters" TEXT DEFAULT '{}',
+  -- At most one row per userId has isDefault = 1, in each of the three
+  -- profile tables (connection, image, embedding). No index enforces it: the
+  -- make-default paths clear the others first, imports and Import as New Data
+  -- restores always write 0 (an overwrite import leaves the flag alone), and
+  -- repair-duplicate-default-profiles-v1 cleared older doubles (#512).
   "isDefault" INTEGER DEFAULT 0,
   "isCheap" INTEGER DEFAULT 0,
   "allowWebSearch" INTEGER DEFAULT 0,
@@ -1889,6 +1894,7 @@ CREATE TABLE "embedding_profiles" (
   "dimensions" INTEGER,
   "truncateToDimensions" INTEGER DEFAULT NULL,
   "normalizeL2" INTEGER DEFAULT 1,
+  -- At most one default per userId; see connection_profiles.
   "isDefault" INTEGER DEFAULT 0,
   "tags" TEXT DEFAULT '[]',
   "createdAt" TEXT NOT NULL,
@@ -1934,6 +1940,7 @@ CREATE TABLE "image_profiles" (
   "baseUrl" TEXT,
   "modelName" TEXT NOT NULL,
   "parameters" TEXT DEFAULT '{}',
+  -- At most one default per userId; see connection_profiles.
   "isDefault" INTEGER DEFAULT 0,
   "tags" TEXT DEFAULT '[]',
   "createdAt" TEXT NOT NULL,
