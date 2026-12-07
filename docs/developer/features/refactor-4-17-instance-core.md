@@ -1,6 +1,6 @@
 # Refactor 4.17 — One instance core for the server and the CLI
 
-**Status:** In progress (Phase 1 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). The npm CLI stops re-implementing the server's instance decisions by hand: it takes them from one generated bundle of the server's own source, decides "which instance" in one place, and no longer writes to document stores while the server is down. Fixes #502, #505, #507 and #508, and six smaller drifts between the two copies: #503, #504, #506, #530, #509 and #510.
+**Status:** In progress (Phases 1 and 3 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). The npm CLI stops re-implementing the server's instance decisions by hand: it takes them from one generated bundle of the server's own source, decides "which instance" in one place, and no longer writes to document stores while the server is down. Fixes #502, #505, #507 and #508, and six smaller drifts between the two copies: #503, #504, #506, #530, #509 and #510.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -318,3 +318,20 @@ Departures:
 - **Only a refused connection is "unreachable".** `scan`, `grep --semantic`, `reindex` and `embed` now go through `tryFetch` like the write verbs; any other fetch error is an ordinary error (exit 1), where before any fetch error was reported as an unreachable server.
 - `help/cli-docs.md` has no exit-status list, so status 6 went into its troubleshooting entry, which merges the two old "cannot reach" entries.
 - Live pass on V4test: with `--port 59871`, `docs write` exited 6 with the message and the folder store was unchanged; with the server up, the same write and a delete succeeded. `docs scan` by name answered 404 there, which is #500 (S4.P1), not this row.
+
+### Phase 3 (S3.P3), 2026-12-07
+
+Landed as §5.8 describes, with the contract in `standalone-cache-shell-contract.md`. `download-manager-cache.test.js` (15 tests) failed 15 of 15 against `HEAD`'s `download-manager.js`; the race is simulated in one process (the other process's complete copy appears during this one's extract), since two installs of one version in one process would share a PID.
+
+Departures:
+
+- **The launcher holds the version too.** `bin/quilltap.js` writes `.in-use/<launcher pid>` as soon as `ensureStandalone` returns and swaps it for the server's PID after the fork, so a pruning launcher of another version cannot remove the folder in the moment before the server's marker exists. Both markers are cleared on the launcher's `exit`.
+- **Pruning renames before it deletes.** A version being pruned is renamed to `.stale-<version>-<pid>` first, so no process sees it half deleted.
+- **`getCacheRoot` reads `$HOME` itself** on macOS and Linux before falling back to `os.homedir()`. In a real process the two agree; under Jest `os.homedir()` reads the real environment, not the test's copy, so without this the tests would reach the real cache.
+- `isPidAlive` is now exported from `lock-helpers.js` for the in-use check rather than copied.
+- `download-stall.test.js`'s last assertion now checks that the root holds nothing after a failed download, instead of that the root does not exist (it is created for the `.download-*` file).
+- No help page describes the CLI's download cache, so none changed; the CLI README is that documentation.
+
+- During the work a test run wrote fake versions into the real `~/Library/Caches/Quilltap/cli-standalone/` (under Jest, `os.homedir()` ignores a test's `HOME`); the folder was new and was deleted, and the desktop app's `standalone/` was untouched. `getCacheRoot` now reads `$HOME` first on macOS and Linux, and the test refuses to run unless the cache root is inside its temp folder.
+- `help/cli-instances.md` gained "Where the command-line tool keeps the server".
+- The hand check with two CLI versions waits for a release: version B must be a published tag that contains this change (runbook §9).

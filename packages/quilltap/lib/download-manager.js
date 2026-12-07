@@ -3,11 +3,13 @@
 /**
  * Download manager for the Quilltap standalone tarball.
  *
- * On first run (or version mismatch), downloads the pre-built standalone
- * output from GitHub Releases and caches it locally. Subsequent runs
- * start instantly from the cache.
- *
- * Uses only Node.js built-ins — no external dependencies.
+ * The first run of each version downloads the pre-built standalone output
+ * from GitHub Releases into `<root>/<version>/`, under a cache root that
+ * belongs to the CLI alone (`getCacheRoot`); later runs start from the cache.
+ * A version is installed by extracting beside it and renaming it into place,
+ * three versions are kept, and a version a server is running from is never
+ * removed. The rules are written down for the desktop shell in
+ * docs/developer/features/standalone-cache-shell-contract.md.
  */
 
 const https = require('https');
@@ -16,6 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { extractTarGz } = require('./tar-extract');
+const { isPidAlive } = require('./lock-helpers');
 
 const MAX_RETRIES = 3;
 const PROGRESS_THROTTLE_MS = 250;
@@ -24,48 +27,247 @@ const DOWNLOAD_INACTIVITY_MS = 30_000;
 const MAX_REDIRECTS = 5;
 const GITHUB_REPO = 'foundry-9/quilltap-server';
 
+// The CLI's own cache root, beside the desktop shell's `standalone` (#507).
+const CACHE_ROOT_NAME = 'cli-standalone';
+// The version just started plus the two most recently started others.
+const KEEP_VERSIONS = 3;
+const IN_USE_DIR = '.in-use';
+const LAST_STARTED_FILE = '.last-started';
+// `.download-<version>-<pid>.tar.gz[.tmp]`, `.extract-<version>-<pid>`,
+// `.stale-<version>-<pid>`: in-progress or abandoned work of process <pid>.
+const TEMP_ENTRY_PATTERN = /^\.(?:download|extract|stale)-.+-(\d+)(?:\.tar\.gz(?:\.tmp)?)?$/;
+// What renaming a folder onto an existing non-empty one fails with (POSIX
+// gives ENOTEMPTY or EEXIST; Windows gives EPERM or EACCES).
+const TARGET_EXISTS_CODES = new Set(['ENOTEMPTY', 'EEXIST', 'EPERM', 'EACCES']);
+const MAX_INSTALL_ATTEMPTS = 5;
+const VERSION_IN_USE = 'QUILLTAP_VERSION_IN_USE';
+
 /**
- * Get the platform-specific cache directory for standalone files.
- * Follows the same conventions as the Electron app.
+ * The root of the CLI's own server cache. The desktop shell keeps its copy in
+ * the sibling `standalone` folder; the CLI never reads, writes or deletes that
+ * folder (#507). Each version lives in `<root>/<version>/` (see
+ * docs/developer/features/standalone-cache-shell-contract.md).
+ * @returns {string}
  */
-function getCacheDir() {
+function getCacheRoot() {
   const platform = process.platform;
+  // On macOS and Linux `os.homedir()` is `$HOME` when it is set; reading the
+  // variable here as well lets a caller (or a test, whose `process.env` Jest
+  // copies) point the cache at another home.
+  const home = (platform !== 'win32' && process.env.HOME) || os.homedir();
 
   if (platform === 'darwin') {
-    return path.join(os.homedir(), 'Library', 'Caches', 'Quilltap', 'standalone');
+    return path.join(home, 'Library', 'Caches', 'Quilltap', CACHE_ROOT_NAME);
   }
 
   if (platform === 'win32') {
     const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-    return path.join(localAppData, 'Quilltap', 'standalone');
+    return path.join(localAppData, 'Quilltap', CACHE_ROOT_NAME);
   }
 
   // Linux and others: XDG_CACHE_HOME or ~/.cache
-  const cacheHome = process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache');
-  return path.join(cacheHome, 'quilltap', 'standalone');
+  const cacheHome = process.env.XDG_CACHE_HOME || path.join(home, '.cache');
+  return path.join(cacheHome, 'quilltap', CACHE_ROOT_NAME);
 }
 
 /**
- * Check if the cached standalone matches the expected version.
- * @param {string} cacheDir - The cache directory
- * @param {string} version - Expected version
- * @returns {boolean} true if cache is valid and matches version
+ * The folder one version is kept in.
+ * @param {string} root
+ * @param {string} version
+ * @returns {string}
  */
-function isCacheValid(cacheDir, version) {
-  const versionFile = path.join(cacheDir, '.version');
-  const serverJs = path.join(cacheDir, 'server.js');
+function versionDir(root, version) {
+  return path.join(root, version);
+}
 
-  if (!fs.existsSync(serverJs)) {
+/**
+ * Is this version folder complete: it holds `server.js` and a `.version` file
+ * whose content is the folder's own name. Nothing else counts as cached.
+ * @param {string} dir
+ * @returns {boolean}
+ */
+function isVersionComplete(dir) {
+  if (!fs.existsSync(path.join(dir, 'server.js'))) {
     return false;
   }
-
   try {
-    const cachedVersion = fs.readFileSync(versionFile, 'utf-8').trim();
-    return cachedVersion === version;
+    return fs.readFileSync(path.join(dir, '.version'), 'utf-8').trim() === path.basename(dir);
   } catch {
-    // No version file — cache is invalid
     return false;
   }
+}
+
+/**
+ * Record that process `pid` runs a server from this version folder, and touch
+ * `.last-started`, which pruning orders versions by.
+ * @param {string} dir
+ * @param {number} pid
+ */
+function markInUse(dir, pid) {
+  const markers = path.join(dir, IN_USE_DIR);
+  fs.mkdirSync(markers, { recursive: true });
+  fs.writeFileSync(path.join(markers, String(pid)), '');
+  const lastStarted = path.join(dir, LAST_STARTED_FILE);
+  const now = new Date();
+  try {
+    fs.utimesSync(lastStarted, now, now);
+  } catch {
+    fs.writeFileSync(lastStarted, '');
+  }
+}
+
+/**
+ * Remove process `pid`'s marker from this version folder. Never throws: it
+ * runs while the launcher exits.
+ * @param {string} dir
+ * @param {number} pid
+ */
+function clearInUse(dir, pid) {
+  try {
+    fs.unlinkSync(path.join(dir, IN_USE_DIR, String(pid)));
+  } catch {
+    // Already gone, or the folder was never marked.
+  }
+}
+
+/**
+ * The PIDs named by this version's markers that are still alive. A version is
+ * in use while this list is not empty.
+ * @param {string} dir
+ * @returns {number[]}
+ */
+function livePidsInUse(dir) {
+  let names;
+  try {
+    names = fs.readdirSync(path.join(dir, IN_USE_DIR));
+  } catch {
+    return [];
+  }
+  return names
+    .filter((name) => /^\d+$/.test(name))
+    .map((name) => parseInt(name, 10))
+    .filter((pid) => isPidAlive(pid));
+}
+
+/** The `.last-started` time of a version folder, 0 when it was never started. */
+function lastStartedMs(dir) {
+  try {
+    return fs.statSync(path.join(dir, LAST_STARTED_FILE)).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Remove a folder or file in the cache root. A folder is first renamed to a
+ * `.stale-*` name so that no other process ever sees it half deleted.
+ * @param {string} root
+ * @param {string} name
+ */
+function removeEntry(root, name) {
+  const full = path.join(root, name);
+  let target = full;
+  if (!name.startsWith('.')) {
+    target = path.join(root, `.stale-${name}-${process.pid}`);
+    fs.renameSync(full, target);
+  }
+  fs.rmSync(target, { recursive: true, force: true });
+}
+
+/**
+ * Prune the cache after a successful start of `keepVersion`: keep it and the
+ * two most recently started other versions, delete the rest that are not in
+ * use, and delete any `.download-*`, `.extract-*` or `.stale-*` entry whose
+ * process is no longer alive.
+ *
+ * @param {string} root
+ * @param {string} keepVersion - the version just started
+ * @returns {string[]} the names of the versions removed
+ */
+function pruneCache(root, keepVersion) {
+  let entries;
+  try {
+    entries = fs.readdirSync(root, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+
+  for (const entry of entries) {
+    const match = TEMP_ENTRY_PATTERN.exec(entry.name);
+    if (!match) continue;
+    if (isPidAlive(parseInt(match[1], 10))) continue;
+    fs.rmSync(path.join(root, entry.name), { recursive: true, force: true });
+  }
+
+  const others = entries
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== keepVersion)
+    .map((entry) => ({ name: entry.name, startedMs: lastStartedMs(path.join(root, entry.name)) }))
+    .sort((a, b) => b.startedMs - a.startedMs);
+
+  const removed = [];
+  for (const candidate of others.slice(KEEP_VERSIONS - 1)) {
+    if (livePidsInUse(path.join(root, candidate.name)).length > 0) continue;
+    try {
+      removeEntry(root, candidate.name);
+      removed.push(candidate.name);
+    } catch (err) {
+      console.error(`  Could not remove cached Quilltap ${candidate.name}: ${err.message}`);
+    }
+  }
+  return removed;
+}
+
+/** The error for `--update` on a version a server is running from. */
+function inUseError(version, pids) {
+  const err = new Error(`Quilltap ${version} is running from this cache (PID ${pids.join(', ')}); stop it before --update.`);
+  err.code = VERSION_IN_USE;
+  return err;
+}
+
+/**
+ * Rename a finished extract into `<root>/<version>/`.
+ *
+ * If a complete folder is already there (another process won), the extract is
+ * deleted and that folder is used, unless `replace` is set (`--update`). An
+ * incomplete folder, or a complete one being replaced, is renamed aside to
+ * `.stale-<version>-<pid>`, the extract is renamed in, and the aside copy is
+ * deleted.
+ *
+ * @param {string} extractDir
+ * @param {string} target
+ * @param {string} version
+ * @param {boolean} replace
+ */
+function installExtract(extractDir, target, version, replace) {
+  const root = path.dirname(target);
+  const stale = path.join(root, `.stale-${version}-${process.pid}`);
+
+  for (let attempt = 0; attempt < MAX_INSTALL_ATTEMPTS; attempt++) {
+    try {
+      fs.renameSync(extractDir, target);
+      return;
+    } catch (err) {
+      if (!TARGET_EXISTS_CODES.has(err.code) || !fs.existsSync(target)) throw err;
+    }
+
+    if (isVersionComplete(target) && !replace) {
+      fs.rmSync(extractDir, { recursive: true, force: true });
+      return;
+    }
+    if (replace) {
+      const pids = livePidsInUse(target);
+      if (pids.length > 0) throw inUseError(version, pids);
+    }
+    try {
+      fs.renameSync(target, stale);
+    } catch (err) {
+      // Another process moved it first; try again with whatever is there now.
+      if (err.code !== 'ENOENT') throw err;
+      continue;
+    }
+    fs.rmSync(stale, { recursive: true, force: true });
+  }
+  throw new Error(`Could not put Quilltap ${version} in place at ${target}: another process kept replacing it.`);
 }
 
 /**
@@ -257,23 +459,36 @@ function downloadFile(url, destPath, options = {}) {
 }
 
 /**
- * Download and extract the standalone tarball for the given version.
- * Retries with exponential backoff on failure.
+ * Make sure `<root>/<version>/` holds a complete copy of the standalone server,
+ * downloading and extracting it if not. Retries with exponential backoff on
+ * failure.
+ *
+ * The tarball goes to `<root>/.download-<version>-<pid>.tar.gz` and is
+ * extracted to `<root>/.extract-<version>-<pid>/`; `.version` is written last
+ * and the folder is renamed into place (see `installExtract`), so no other
+ * process ever sees a half-written version and no other version is touched.
  *
  * @param {string} version - The version to download
- * @param {string} cacheDir - The cache directory
+ * @param {string} root - The cache root (`getCacheRoot()`)
  * @param {object} [options]
- * @param {boolean} [options.force] - Force re-download even if cache is valid
+ * @param {boolean} [options.force] - Download again and swap the fresh copy in
+ *   (`--update`); refused while a server runs from this version
  * @param {number} [options.inactivityMs] - Passed to downloadFile (tests)
- * @returns {Promise<string>} Path to the standalone directory
+ * @returns {Promise<string>} Path to the version's folder
  */
-async function ensureStandalone(version, cacheDir, options = {}) {
-  if (!options.force && isCacheValid(cacheDir, version)) {
-    return cacheDir;
+async function ensureStandalone(version, root, options = {}) {
+  const target = versionDir(root, version);
+
+  if (options.force) {
+    const pids = livePidsInUse(target);
+    if (pids.length > 0) throw inUseError(version, pids);
+  } else if (isVersionComplete(target)) {
+    return target;
   }
 
   const url = getDownloadUrl(version);
-  const tarballPath = path.join(os.tmpdir(), `quilltap-standalone-${version}.tar.gz`);
+  const tarballPath = path.join(root, `.download-${version}-${process.pid}.tar.gz`);
+  const extractDir = path.join(root, `.extract-${version}-${process.pid}`);
 
   console.log('');
   console.log(`  Quilltap v${version} — first-run setup`);
@@ -282,38 +497,44 @@ async function ensureStandalone(version, cacheDir, options = {}) {
   console.log('  happens once per version and takes about a minute.');
   console.log('');
 
+  fs.mkdirSync(root, { recursive: true });
+
   let lastError;
 
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
     try {
       await downloadFile(url, tarballPath, { inactivityMs: options.inactivityMs });
 
-      // Clean existing cache
-      if (fs.existsSync(cacheDir)) {
-        fs.rmSync(cacheDir, { recursive: true, force: true });
-      }
-      fs.mkdirSync(cacheDir, { recursive: true });
+      fs.rmSync(extractDir, { recursive: true, force: true });
+      fs.mkdirSync(extractDir);
 
-      // Extract
       console.log('  Extracting...');
-      await extractTarGz(tarballPath, cacheDir);
+      await extractTarGz(tarballPath, extractDir);
 
-      // Write version sidecar
-      fs.writeFileSync(path.join(cacheDir, '.version'), version, 'utf-8');
+      // The version sidecar last: until it is written the folder is incomplete.
+      fs.writeFileSync(path.join(extractDir, '.version'), version, 'utf-8');
 
-      // Clean up tarball
       try { fs.unlinkSync(tarballPath); } catch { /* ignore */ }
+
+      installExtract(extractDir, target, version, Boolean(options.force));
 
       console.log('  Ready!');
       console.log('');
 
-      return cacheDir;
+      return target;
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err));
-      console.error(`  Download attempt ${attempt}/${MAX_RETRIES} failed: ${lastError.message}`);
 
-      // Clean up partial downloads
+      // Clean up this attempt's download and extract
       try { fs.unlinkSync(tarballPath); } catch { /* ignore */ }
+      fs.rmSync(extractDir, { recursive: true, force: true });
+
+      // A server started from this version meanwhile: retrying cannot help.
+      if (lastError.code === VERSION_IN_USE) {
+        throw lastError;
+      }
+
+      console.error(`  Download attempt ${attempt}/${MAX_RETRIES} failed: ${lastError.message}`);
 
       if (attempt < MAX_RETRIES) {
         const delayMs = Math.pow(2, attempt) * 1000;
@@ -334,8 +555,13 @@ async function ensureStandalone(version, cacheDir, options = {}) {
 }
 
 module.exports = {
-  getCacheDir,
-  isCacheValid,
+  getCacheRoot,
+  versionDir,
+  isVersionComplete,
+  markInUse,
+  clearInUse,
+  livePidsInUse,
+  pruneCache,
   ensureStandalone,
   getDownloadUrl,
   downloadFile,

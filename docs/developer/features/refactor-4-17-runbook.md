@@ -106,7 +106,7 @@ Every other filed bug whose fix needs nothing built first, Medium severity befor
 | S1.P3 | Fixes for plugin authors: the dev folder, lent `zod`, the guides, the wizard's provider badges | | B | #478, #481, #482 | 2026-12-07 |
 | S12.P1 | Tab and browser titles from what is shown; the Mac keys | | B | #470, #471, (#519) | 2026-12-07 |
 | S12.P3 | Search: ranked, grouped, with arrow keys and Enter | | B | #472, #517 | 2026-12-07 |
-| S3.P3 | A per-version server cache for the CLI, in its own folder | | B | #507 | |
+| S3.P3 | A per-version server cache for the CLI, in its own folder | | B | #507 | 2026-12-07 |
 | S5.P3 | Turn-time tool support and the text-tool retry | | B | #513 | |
 | S9.P1 | A character's Conversations tab pages and searches by query; deleting a chat attachment | | B | #523, #524 | |
 | S9.P2 | `API.md` corrected by hand (docs only) | | | #522 | |
@@ -414,12 +414,14 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 ## 9. Waiting on the owner
 
 - **Two bugs to file (found in S4.P1).** `quilltap logs` never prints the default-instance hint its help page promises; `db characters archives --json` prints a text line on a database from before archiving. The owner says whether to file each (Bug form).
+- **S3.P3 hand check, after a release.** Start two published CLI versions that both contain S3.P3 on V4test one after the other; both version folders stay under `cli-standalone/`, and the desktop app's `standalone/` is unchanged.
 - **Release rule 6 (S14.P2).** After the first release cut from here, check that `git show <tag>:packages/quilltap/package.json` carries the release version.
 
 ## 10. Log
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-07 — S3.P3 landed; its two-version hand check waits for a release.
 - 2026-12-07 — S12.P3 landed.
 - 2026-12-07 — CI: with the type-check and focus fixes in, the coverage run on `main` still failed: the Jest parent ran out of its 8 GB heap merging coverage at the end. Raised to 12 GB (`test:coverage`, with the workflow comment); sharding is the next step if it recurs.
 - 2026-12-07 — S12.P1 landed (#519 part-fixed; closes at S12.P4).

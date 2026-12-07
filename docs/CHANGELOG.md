@@ -4,6 +4,14 @@
 
 ### 4.17-dev
 
+#### CLI: its own server cache, one folder per version (#507)
+
+- **The CLI keeps the server it downloads in `…/Quilltap/cli-standalone/<version>/`** (fixes #507, the CLI's half). It used `…/Quilltap/standalone/`, the desktop shell's folder, with one `.version` file, and deleted the folder before extracting, so switching between the CLI and the desktop app re-downloaded every time and could delete the files of a running server. The CLI no longer reads, writes or deletes `standalone/`; the desktop shell keeps its own folder and will move to its own root under the new contract (`docs/developer/features/standalone-cache-shell-contract.md`). The first start after upgrading downloads once into the new folder.
+- **Installs are atomic.** `ensureStandalone` downloads to `<root>/.download-<version>-<pid>.tar.gz`, extracts to `<root>/.extract-<version>-<pid>/`, writes `.version` last and renames the folder into place. A failed or interrupted extract leaves no version folder; a complete one another process put in place first is kept.
+- **Three versions are kept, and a running one is never removed.** `bin/quilltap.js` marks the version with `.in-use/<pid>` (the launcher's, then the server's) and touches `.last-started`. After each start `pruneCache` keeps the version just started and the two most recently started others, skips any in use, and clears leftovers of dead processes. `--update` refuses while the version is running.
+- Tests: new `download-manager-cache.test.js` (15 tests, all failed on the previous commit); `download-stall.test.js` checks the new layout after a failed download.
+- Docs: the CLI README's cache section, `CLI.md`.
+
 #### Search: ranked, grouped, with arrow keys and Enter (#472, #517)
 
 - **Search results come in groups by type, in a fixed order** (fixes #472): Chats, Characters, Documents, Tags, Messages, Memories. Each type shows its own best 5, so a chat whose title matches is no longer buried under dozens of newer memories. Inside a type, an exact name or title ranks first, then a name or title containing the term, then body text containing it, then a message matched by token only; ties go to the newest. A group with more matches ends in a "Show all N" row, which opens the dialog on that type, paged 20 at a time. The dialog's filter chips show each type's count.

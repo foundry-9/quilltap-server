@@ -138,6 +138,35 @@ Never edit the generated file. After adding, removing or renaming a migration, r
 `npm run build:cli-migrations`; `npm run lint` runs it with `--check` and fails while the file is
 stale. CLI tests: `packages/quilltap/lib/__tests__/migrations-source-ids.test.js`.
 
+## The server cache (`lib/download-manager.js`)
+
+Bare `quilltap` runs the server from the release tarball, cached per version under the CLI's own
+root: `~/Library/Caches/Quilltap/cli-standalone/` on macOS, `%LOCALAPPDATA%\Quilltap\cli-standalone\`
+on Windows, `$XDG_CACHE_HOME/quilltap/cli-standalone/` (else `~/.cache/…`) on Linux
+(`getCacheRoot`). The sibling `standalone/` folder is the desktop shell's; the CLI never reads,
+writes or deletes it (#507).
+
+- **One folder per version**, `<root>/<version>/`, complete when it holds `server.js` and a
+  `.version` equal to its name (`isVersionComplete`).
+- **Atomic install** (`ensureStandalone`): download to `<root>/.download-<version>-<pid>.tar.gz`,
+  extract to `<root>/.extract-<version>-<pid>/`, write `.version` last, rename into place. A complete
+  folder that another process put there first wins; an incomplete one is renamed aside to
+  `.stale-<version>-<pid>` and deleted.
+- **In use:** bin marks the version with `.in-use/<launcher pid>` as soon as it is ready, swaps that
+  for `.in-use/<server pid>` once the server is forked, and removes its markers on exit. Each mark
+  touches `.last-started`. A version is in use while a marker names a live PID (`isPidAlive`, from
+  `lock-helpers.js`).
+- **Pruning** (`pruneCache`, after each start): keep the version just started and the two most
+  recently started others, never one in use; versions are renamed to `.stale-*` before deletion.
+  Leftover `.download-*`, `.extract-*` and `.stale-*` entries of dead PIDs go too.
+- `--update` refuses while the version is in use; otherwise it swaps a fresh extract in.
+- `linkNativeModules` runs on `<root>/<version>/` at every start, as before.
+
+The shell follows the same rules in its own root:
+[standalone-cache-shell-contract.md](features/standalone-cache-shell-contract.md). Tests:
+`packages/quilltap/lib/__tests__/download-manager-cache.test.js` (the cache) and
+`download-stall.test.js` (the download itself).
+
 ## Shell-completion internals
 
 User-facing install instructions are in the package README. What follows is for whoever edits the

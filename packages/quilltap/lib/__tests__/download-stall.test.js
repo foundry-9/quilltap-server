@@ -135,6 +135,8 @@ describe('ensureStandalone', () => {
       ensureStandalone('0.0.0-stall-test', cacheDir, { force: true, inactivityMs: 200 })
     ).rejects.toThrow(/Failed to download/);
     expect(requests.length).toBe(3);
-    expect(fs.existsSync(cacheDir)).toBe(false);
+    // No version folder, and no partial download or extract left in the root.
+    expect(fs.existsSync(path.join(cacheDir, '0.0.0-stall-test'))).toBe(false);
+    expect(fs.readdirSync(cacheDir)).toEqual([]);
   }, 20000);
 });

@@ -150,6 +150,18 @@ Run it with Quilltap stopped. The command refuses while the instance's lock is h
 
 Saved character archives are not covered. Archive bundles are encrypted with the passphrase, not the pepper, and only the **Encryption Passphrase** card (**Settings**, **Security** group) re-encrypts them. A bundle made under a passphrase you have since replaced still needs the old one.
 
+## Where the command-line tool keeps the server
+
+The first time you run `npx quilltap` (or after an upgrade), it downloads the Quilltap server for that version and keeps it on your computer:
+
+| Platform | Folder |
+|---|---|
+| macOS | `~/Library/Caches/Quilltap/cli-standalone/` |
+| Linux | `~/.cache/quilltap/cli-standalone/` (or `$XDG_CACHE_HOME/quilltap/cli-standalone/`) |
+| Windows | `%LOCALAPPDATA%\Quilltap\cli-standalone\` |
+
+Each version gets its own folder inside. The tool keeps the version it just started and the two most recently started others, and deletes older ones, but never one that a running Quilltap server is using. The folder named `standalone/` next to it belongs to the Quilltap desktop app; the command-line tool never touches it. If you do not use the desktop app, you can delete `standalone/`.
+
 ## If something goes wrong
 
 **"Unknown instance".** The name is not in the registry. The message lists the names that are. Run `quilltap instances list`.

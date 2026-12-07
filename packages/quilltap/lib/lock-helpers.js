@@ -866,6 +866,7 @@ function releaseWriteLock(dataDir) {
 module.exports = {
   HEARTBEAT_FRESH_MS,
   CORRUPT_LOCK_SETTLE_MS,
+  isPidAlive,
   claimMutexPathFor,
   getLockStatus,
   assessLock,

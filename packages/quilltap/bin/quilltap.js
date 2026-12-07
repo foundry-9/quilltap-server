@@ -4,7 +4,13 @@
 const { fork, exec, execSync } = require('child_process');
 const path = require('path');
 const fs = require('fs');
-const { getCacheDir, isCacheValid, ensureStandalone } = require('../lib/download-manager');
+const {
+  getCacheRoot,
+  ensureStandalone,
+  markInUse,
+  clearInUse,
+  pruneCache,
+} = require('../lib/download-manager');
 const {
   resolveDataDir,
   resolveDataDirAndPassphrase,
@@ -288,7 +294,7 @@ function linkNativeModules(standaloneDir) {
   // — `@img/sharp-darwin-arm64` from inside `@img/sharp` — so the binary has to
   // sit in the same node_modules the wrapper was resolved from. It cannot be
   // inherited: the standalone tree lives in the download cache
-  // (~/Library/Caches/Quilltap/standalone and friends), far outside this
+  // (~/Library/Caches/Quilltap/cli-standalone/<version> and friends), far outside this
   // package's node_modules, so Node's upward walk never reaches the copy npm
   // installed for us. Linking the wrapper without its siblings therefore
   // produces a wrapper that resolves and then throws at first use.
@@ -342,17 +348,27 @@ async function main(args) {
     process.exit(0);
   }
 
-  // Ensure standalone files are downloaded and cached
-  const cacheDir = getCacheDir();
+  // Ensure this version's server files are downloaded into the CLI's own
+  // per-version cache (<root>/<version>/; see lib/download-manager.js).
+  const cacheRoot = getCacheRoot();
   let standaloneDir;
 
   try {
-    standaloneDir = await ensureStandalone(version, cacheDir, { force: opts.update });
+    standaloneDir = await ensureStandalone(version, cacheRoot, { force: opts.update });
   } catch (err) {
     console.error('');
     console.error(err.message);
     process.exit(1);
   }
+
+  // Hold the version with this launcher's PID until the server's own marker
+  // is written, so a pruning launcher of another version cannot remove it in
+  // between. Every marker this process wrote goes when it exits.
+  const inUsePids = [process.pid];
+  markInUse(standaloneDir, process.pid);
+  process.once('exit', () => {
+    for (const pid of inUsePids) clearInUse(standaloneDir, pid);
+  });
 
   const serverJs = path.join(standaloneDir, 'server.js');
 
@@ -427,6 +443,21 @@ async function main(args) {
     env,
     stdio: 'inherit',
   });
+
+  // The version is in use while the server runs: mark it with the server's
+  // PID, then prune the versions this start leaves unused.
+  if (child.pid) {
+    markInUse(standaloneDir, child.pid);
+    inUsePids.push(child.pid);
+    clearInUse(standaloneDir, process.pid);
+    try {
+      for (const removed of pruneCache(cacheRoot, version)) {
+        console.log(`  Removed the cached files of Quilltap ${removed}.`);
+      }
+    } catch (err) {
+      console.error(`  Could not tidy the server cache: ${err.message}`);
+    }
+  }
 
   // Open browser once server is listening
   if (opts.open) {

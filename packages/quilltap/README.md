@@ -103,11 +103,15 @@ The `quilltap` npm package is a lightweight CLI launcher (~10 KB). On first run,
 
 | Platform | Cache Directory |
 | --- | --- |
-| macOS | `~/Library/Caches/Quilltap/standalone/` |
-| Linux | `~/.cache/quilltap/standalone/` |
-| Windows | `%LOCALAPPDATA%\Quilltap\standalone\` |
+| macOS | `~/Library/Caches/Quilltap/cli-standalone/` |
+| Linux | `$XDG_CACHE_HOME/quilltap/cli-standalone/` (default `~/.cache/quilltap/cli-standalone/`) |
+| Windows | `%LOCALAPPDATA%\Quilltap\cli-standalone\` |
 
-When you upgrade to a new version (`npm update -g quilltap`), the next run detects the version mismatch and downloads the matching application files automatically.
+Each version gets its own folder inside, such as `cli-standalone/4.17.0/`. When you upgrade (`npm update -g quilltap`), the next run downloads the new version into a new folder and leaves the old one alone. After each start the CLI keeps the version it just started and the two most recently started others, and deletes older ones. It never deletes a version that a running Quilltap server was started from. A download is unpacked beside the cache and moved into place only when it is complete, so an interrupted download never leaves a broken version behind.
+
+`--update` downloads the current version again and swaps the fresh copy in. It refuses while a server started from that version is running: stop it first.
+
+The folder named `standalone/` beside `cli-standalone/` belongs to the Quilltap desktop app, and the CLI never reads, writes or deletes it. Older versions of the CLI shared it with the desktop app. If you do not use the desktop app, you may delete it.
 
 ## Data Directory
 
