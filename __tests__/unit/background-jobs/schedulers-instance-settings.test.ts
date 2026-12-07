@@ -159,7 +159,7 @@ describe('LLM log cleanup scheduler', () => {
     expect(enqueueLLMLogCleanup).toHaveBeenCalledTimes(1);
     expect(enqueueLLMLogCleanup).toHaveBeenCalledWith(SINGLE_USER_ID, {
       userId: SINGLE_USER_ID,
-      retentionDays: 90,
+      llmRetentionDays: 90,
     });
     expect(result).toEqual({ usersProcessed: 1, jobsEnqueued: 1 });
   });
@@ -178,7 +178,7 @@ describe('LLM log cleanup scheduler', () => {
     expect(enqueueLLMLogCleanup).toHaveBeenCalledTimes(1);
     expect(enqueueLLMLogCleanup).toHaveBeenCalledWith(SINGLE_USER_ID, {
       userId: SINGLE_USER_ID,
-      retentionDays: 90,
+      llmRetentionDays: 90,
     });
   });
 

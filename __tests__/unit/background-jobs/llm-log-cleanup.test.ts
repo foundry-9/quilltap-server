@@ -71,7 +71,7 @@ describe('LLM Log Cleanup Job Handler', () => {
       expect(mockLogEntriesRepo.cleanupOldEntries).not.toHaveBeenCalled();
     });
 
-    it('should skip LLM log cleanup but still prune log entries if logging is disabled', async () => {
+    it('should skip LLM log cleanup if logging is disabled, and keep Log lines by default', async () => {
       const mockChatSettingsRepo = {
         findByUserId: jest.fn().mockResolvedValue({
           userId: 'user-123',
@@ -114,7 +114,8 @@ describe('LLM Log Cleanup Job Handler', () => {
       await handleLLMLogCleanup(job);
 
       expect(mockLLMLogsRepo.cleanupOldLogs).not.toHaveBeenCalled();
-      expect(mockLogEntriesRepo.cleanupOldEntries).toHaveBeenCalledWith(30);
+      // The Log has its own retention (default: keep every line), not the LLM logs'.
+      expect(mockLogEntriesRepo.cleanupOldEntries).not.toHaveBeenCalled();
     });
 
     it('should cleanup old logs with specified retention days', async () => {
@@ -160,10 +161,10 @@ describe('LLM Log Cleanup Job Handler', () => {
       await handleLLMLogCleanup(job);
 
       expect(mockLLMLogsRepo.cleanupOldLogs).toHaveBeenCalledWith('user-123', 30);
-      expect(mockLogEntriesRepo.cleanupOldEntries).toHaveBeenCalledWith(30);
+      expect(mockLogEntriesRepo.cleanupOldEntries).not.toHaveBeenCalled();
     });
 
-    it('should use override retention days from payload if provided', async () => {
+    it('reads a pre-4.17 payload retentionDays as the LLM logs\' retention only', async () => {
       const mockChatSettingsRepo = {
         findByUserId: jest.fn().mockResolvedValue({
           userId: 'user-123',
@@ -207,7 +208,7 @@ describe('LLM Log Cleanup Job Handler', () => {
       await handleLLMLogCleanup(job);
 
       expect(mockLLMLogsRepo.cleanupOldLogs).toHaveBeenCalledWith('user-123', 7);
-      expect(mockLogEntriesRepo.cleanupOldEntries).toHaveBeenCalledWith(7);
+      expect(mockLogEntriesRepo.cleanupOldEntries).not.toHaveBeenCalled();
     });
 
     it('should skip cleanup gracefully if chat settings not found', async () => {

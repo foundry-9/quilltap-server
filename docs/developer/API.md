@@ -556,6 +556,30 @@ Update the retention window. Merges with the current value and validates (intege
 }
 ```
 
+#### `GET /api/v1/settings/character-log`
+
+Read how long the characters' Log keeps its lines (`instance_settings['characterLog']`). `retentionDays: 0` (the default) keeps every line. Read daily by the cleanup scheduler, which prunes `log_entries` on it whether or not LLM logging is on.
+
+**Response:**
+
+```json
+{
+  "retentionDays": 0
+}
+```
+
+#### `PUT /api/v1/settings/character-log`
+
+Update the Log's retention. Merges with the current value and validates (integer, 0–3650 days).
+
+**Request Body:**
+
+```json
+{
+  "retentionDays": 365
+}
+```
+
 #### `GET /api/v1/settings/character-generation`
 
 Read the instance-wide character-generation settings (`instance_settings['characterGeneration']`). `maxParallelCalls` caps how many independent model calls an AI Wizard run, a Refine from Memories and Instructions run or a Summon From Lore run has in flight at once.

@@ -74,7 +74,7 @@ When it is on, Quilltap checks answers a character looked up against what the ch
 
 ### Default Roleplay Template
 
-A roleplay template sets the formatting rules for a chat, such as how actions and speech are marked. Choose one from **Default Roleplay Template**, or leave it on **Inherit from global default**. New chats in the project use the project's template first, then your global default (open **Settings**, go to the **Characters & Prompts** group and find the **Roleplay Templates** card), then none. A chat that was made before you set the project's default and has no template takes the project's default the next time a character speaks. See Roleplay Templates.
+A roleplay template sets the formatting rules for a chat, such as how actions and speech are marked. Choose one from **Default Roleplay Template**, or leave it on **Inherit from global default**. New chats in the project use the project's template first, then your global default (open **Settings**, go to the **Characters & Prompts** group and find the **Roleplay Templates** card), then none. See Roleplay Templates.
 
 ### Inline Brahma Engine
 

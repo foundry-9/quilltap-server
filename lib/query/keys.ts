@@ -225,6 +225,7 @@ export const queryKeys = {
     generalState: ['settings', 'general-state'] as const,
     taboo: ['settings', 'taboo'] as const,
     dataRetention: ['settings', 'data-retention'] as const,
+    characterLog: ['settings', 'character-log'] as const,
     brahmaConsole: ['settings', 'brahma-console'] as const,
     calliope: ['settings', 'calliope'] as const,
     characterGeneration: ['settings', 'character-generation'] as const,

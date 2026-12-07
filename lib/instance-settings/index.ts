@@ -27,6 +27,8 @@ import {
   type CalliopeSettings,
   CharacterGenerationSettingsSchema,
   type CharacterGenerationSettings,
+  CharacterLogSettingsSchema,
+  type CharacterLogSettings,
   ChatParallelCallsSettingsSchema,
   type ChatParallelCallsSettings,
   DEFAULT_CALLIOPE_MAX_AGENT_TURNS,
@@ -65,6 +67,7 @@ const KEY_TABOO = 'taboo';
 const KEY_CHARACTER_GENERATION = 'characterGeneration';
 const KEY_CHAT_PARALLEL_CALLS = 'chatParallelCalls';
 const KEY_WEB_SEARCH = 'webSearch';
+const KEY_CHARACTER_LOG = 'characterLog';
 
 /** Key the version guard writes (see `lib/startup/version-guard.ts`). */
 const KEY_HIGHEST_APP_VERSION = 'highest_app_version';
@@ -119,6 +122,7 @@ const DEFAULT_CHARACTER_GENERATION_SETTINGS: CharacterGenerationSettings =
 const DEFAULT_CHAT_PARALLEL_CALLS_SETTINGS: ChatParallelCallsSettings =
   ChatParallelCallsSettingsSchema.parse({});
 const DEFAULT_WEB_SEARCH_SETTINGS: WebSearchSettings = { providerName: null };
+const DEFAULT_CHARACTER_LOG_SETTINGS: CharacterLogSettings = CharacterLogSettingsSchema.parse({});
 const DEFAULT_TABOO_SETTINGS: TabooSettings = {
   phrases: [],
 };
@@ -318,6 +322,36 @@ export async function setDataRetentionSettings(
   value: DataRetentionSettings,
 ): Promise<DataRetentionSettings> {
   return writeJsonSetting(KEY_DATA_RETENTION, DataRetentionSettingsSchema, value);
+}
+
+/**
+ * Read the characters' Log retention (`instance_settings['characterLog']`):
+ * how many days a Log line is kept, 0 = every line. Returns the default
+ * (keep every line) when the setting hasn't been written yet. Read by the
+ * daily cleanup scheduler (`runScheduledCleanup`), and by the cleanup job
+ * (`LLM_LOG_CLEANUP`) when its payload names no retention.
+ */
+export async function getCharacterLogSettings(): Promise<CharacterLogSettings> {
+  const settings = await readJsonSetting(
+    KEY_CHARACTER_LOG,
+    CharacterLogSettingsSchema,
+    DEFAULT_CHARACTER_LOG_SETTINGS,
+  );
+  logger.debug('[InstanceSettings] Read character log settings', {
+    retentionDays: settings.retentionDays,
+  });
+  return settings;
+}
+
+/** Persist the characters' Log retention; returns exactly what was stored. */
+export async function setCharacterLogSettings(
+  value: CharacterLogSettings,
+): Promise<CharacterLogSettings> {
+  const validated = await writeJsonSetting(KEY_CHARACTER_LOG, CharacterLogSettingsSchema, value);
+  logger.debug('[InstanceSettings] Wrote character log settings', {
+    retentionDays: validated.retentionDays,
+  });
+  return validated;
 }
 
 /**
@@ -571,6 +605,7 @@ export {
   BrahmaConsoleSettingsSchema,
   CalliopeSettingsSchema,
   CharacterGenerationSettingsSchema,
+  CharacterLogSettingsSchema,
   ChatParallelCallsSettingsSchema,
   DataRetentionSettingsSchema,
   MemoryConsolidationSettingsSchema,
@@ -585,6 +620,7 @@ export type {
   BrahmaConsoleSettings,
   CalliopeSettings,
   CharacterGenerationSettings,
+  CharacterLogSettings,
   ChatParallelCallsSettings,
   DataRetentionSettings,
   MemoryConsolidationSettings,

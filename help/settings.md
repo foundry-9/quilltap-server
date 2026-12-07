@@ -66,7 +66,7 @@ How you write in the Salon and how conversations appear. Cards: **Composition Mo
 
 ### Context & Memory
 
-What characters remember and how much history each reply gets. Cards: **Context Compression**, **Memory Cascade**, **Data Retention**, **Extraction Grain**, **Recall Relevance** and **Maintenance**. Under **Advanced**: **Repair Missing Embeddings**, **Regenerate Memories** and **Regenerate Conversation Summaries**. See [Memory Maintenance](memory-maintenance.md), [Recall Relevance](memory-recall-relevance.md) and [Data Retention](data-retention.md).
+What characters remember and how much history each reply gets. Cards: **Context Compression**, **Memory Cascade**, **Data Retention**, **The Log**, **Extraction Grain**, **Recall Relevance** and **Maintenance**. Under **Advanced**: **Repair Missing Embeddings**, **Regenerate Memories** and **Regenerate Conversation Summaries**. See [Memory Maintenance](memory-maintenance.md), [Recall Relevance](memory-recall-relevance.md), [Data Retention](data-retention.md) and [The Log](the-log.md).
 
 ### Characters & Prompts
 

@@ -4,6 +4,12 @@
 
 ### 4.17-dev
 
+#### The Log keeps its own retention
+
+- The characters' Log has its own retention setting and keeps every line by default; it was pruned with the LLM logs. New card **The Log** under **Context & Memory** (`/settings?section=character-log`, `GET/PUT /api/v1/settings/character-log`, instance setting `characterLog.retentionDays`, 0–3650, default 0). The nightly cleanup prunes the Log on it whether or not LLM logging is on; before, it pruned the Log on the LLM logs' days and only while LLM logging was on. The LLM Logging card's retention field is now **Keep LLM logs for**. No migration; lines already pruned are gone.
+- `LLM_LOG_CLEANUP` payload is `{ userId, llmRetentionDays?, logRetentionDays? }`; a job queued with the old `retentionDays` applies it to the LLM logs only.
+- Help: `the-log.md`, `system-llm-logs.md`, `data-retention.md` describe the two retentions; `project-settings.md` drops the false claim that a chat with no roleplay template takes the project's default later; `system-import-export.md` lists which settings an Instance Settings export carries today; `settings.md`, `chat-settings.md` and `chat-settings-ai-services.md` name the new card and label.
+
 #### "General shelves" retired for Quilltap Uploads (#520)
 
 - The Files page, its help pages and the developer rules call the store Quilltap Uploads instead of "the general shelves", which was easily confused with Quilltap General. The Library table in `help/navigation.md` now says Files shows files that belong to no project. Comment and wording changes only. Fixes #520.

@@ -31,6 +31,7 @@ The rest of the chat-related settings are described on this page.
 | Cheap LLM Settings | Connections | [Background Models and Chat Services](chat-settings-ai-services.md) |
 | Context Compression, Memory Cascade | Context & Memory | [Background Models and Chat Services](chat-settings-ai-services.md) |
 | Data Retention | Context & Memory | [Data Retention](data-retention.md) |
+| The Log | Context & Memory | [The Log](the-log.md) |
 | Taboo | Characters & Prompts | [Taboo](taboo.md) |
 | Story Backgrounds | Images | [Story Backgrounds](story-backgrounds.md) |
 | Image Description | Images | [Background Models and Chat Services](chat-settings-ai-services.md) |

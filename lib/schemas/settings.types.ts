@@ -358,6 +358,28 @@ export const DataRetentionSettingsSchema = z.object({
 export type DataRetentionSettings = z.infer<typeof DataRetentionSettingsSchema>;
 
 // ============================================================================
+// THE LOG (characters' ledger retention)
+// ============================================================================
+
+/**
+ * How long the characters' Log (`log_entries`, written by `log_create_entry`
+ * and a custom tool's `log` effect) keeps its lines. The Log is story content,
+ * so it has its own retention, apart from the LLM logs', and is pruned whether
+ * or not LLM logging is on. `retentionDays: 0` (the default) keeps every line.
+ *
+ * Stored instance-wide in `instance_settings['characterLog']`. Accessors:
+ * `getCharacterLogSettings` / `setCharacterLogSettings` in
+ * `lib/instance-settings`. Read by the daily cleanup scheduler
+ * (`runScheduledCleanup`), which passes it to `LLM_LOG_CLEANUP`.
+ */
+export const CharacterLogSettingsSchema = z.object({
+  /** Days a Log line is kept; 0 = keep every line. */
+  retentionDays: z.number().int().min(0).max(3650).default(0),
+});
+
+export type CharacterLogSettings = z.infer<typeof CharacterLogSettingsSchema>;
+
+// ============================================================================
 // CHARACTER GENERATION (parallel model calls)
 // ============================================================================
 

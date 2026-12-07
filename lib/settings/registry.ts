@@ -342,6 +342,15 @@ export const SETTINGS_CARDS: readonly SettingsCard[] = [
     help: 'data-retention',
   },
   {
+    id: 'character-log',
+    group: 'context-memory',
+    title: 'The Log',
+    description: "How long the characters' Log keeps its lines",
+    persona: 'commonplace-book',
+    keywords: ['log', 'ledger', 'log entries', 'retention', 'keep'],
+    help: 'the-log',
+  },
+  {
     id: 'memory-extraction-grain',
     group: 'context-memory',
     title: 'Extraction Grain',

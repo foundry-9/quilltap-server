@@ -43,11 +43,12 @@ If a conversation seems to be missing from search results, for example after an 
 
 ## Other things Quilltap tidies automatically
 
-These run on fixed schedules and are not settings:
+These run on their own schedules, apart from the setting on this page:
 
 - Finished background tasks are removed after 7 days, and tasks that failed every attempt after 30 days. See [Managing Tasks](system-tasks-queue.md).
 - Closed terminal sessions and their transcripts are removed after 30 days.
-- LLM request logs follow their own retention setting, 30 days by default. Change it in the **LLM Logging** card in the **Data & Maintenance** group. See [LLM Logs](system-llm-logs.md).
+- LLM request logs follow their own retention setting, **Keep LLM logs for**, 30 days by default. Change it in the **LLM Logging** card in the **Data & Maintenance** group. See [LLM Logs](system-llm-logs.md).
+- The Log (the shared book characters write lines in) keeps every line by default. To have old lines removed, set **Keep Log lines for** on **The Log** card in the **Context & Memory** group. See [The Log](the-log.md).
 
 ## Get the disk space back
 
@@ -98,3 +99,4 @@ Characters with help tools enabled can navigate directly to this setting:
 - [Memory Maintenance](memory-maintenance.md) — the Commonplace Book's own tidying
 - [The Scriptorium](scriptorium.md) — semantic search over documents and conversations
 - [Data Directory](data-directory.md) — where the database files live
+- [The Log](the-log.md) — the characters' shared book and how long it keeps its lines

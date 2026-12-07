@@ -1,6 +1,6 @@
 # Refactor 4.17 — One instance-settings store; one inheritance rule
 
-**Status:** Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Folds the `chat_settings` row into `instance_settings` keys behind one reader and one writer, makes the Instance Settings export carry every setting with profiles matched by name, puts every inherited chat setting on one declared ladder, and gives the characters' Log its own retention. Fixes #514.
+**Status:** In progress (Phase 1 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Folds the `chat_settings` row into `instance_settings` keys behind one reader and one writer, makes the Instance Settings export carry every setting with profiles matched by name, puts every inherited chat setting on one declared ladder, and gives the characters' Log its own retention. Fixes #514.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -278,4 +278,16 @@ The fold (2–3, 7) and the ladder (5–6) are independent; the fold goes first 
 
 ## 9. Outcome
 
-_Not started._
+### Phase 1 (S6.P1), 2026-12-07
+
+Landed as §5.8 specifies. `CharacterLogSettingsSchema` (`retentionDays`, integer 0–3650, default 0) in `settings.types.ts`; `getCharacterLogSettings` / `setCharacterLogSettings` in `lib/instance-settings/index.ts` (the module has no key classes yet, so `characterLog` is a plain key until Phase 2's registry gives it class `setting`); `GET/PUT /api/v1/settings/character-log` through `createInstanceSettingHandlers`; card `character-log` after `data-retention` with the spec's title, description, keywords, help and persona, its body (`CharacterLogCard`, a `BoundedNumberInstanceSetting`) in `context-memory-cards.tsx` and `queryKeys.settings.characterLog`. `runScheduledCleanup` reads `characterLog` beside `llmLoggingSettings` and enqueues one `LLM_LOG_CLEANUP` with `{ userId, llmRetentionDays?, logRetentionDays? }` when either is set; the handler prunes `log_entries` on `logRetentionDays` alone and `llm_logs` on `llmRetentionDays` only while logging is on. The LLM Logging card's field reads "Keep LLM logs for". T-a reproduced on `HEAD`: all three cases of `__tests__/unit/lib/background-jobs/llm-log-cleanup.test.ts` failed (the scheduler enqueued nothing for Log retention alone; the handler pruned the Log on the LLM logs' 30 days) and pass after.
+
+Export, import and backups need no list change: the export carries every key not in `NON_PORTABLE_INSTANCE_SETTING_KEYS` and backups dump and upsert every key, so `characterLog` travels with the others (a test in `character-log.test.ts` holds the export side).
+
+Departures and additions:
+
+- **The old payload.** `LLMLogCleanupPayload` keeps a deprecated `retentionDays`: a job queued before the upgrade applies it to the LLM logs only, so the Log keeps its lines as the new default says. A payload that names no retention at all (what `triggerUserCleanup` sends without an override) has the job read both retentions from settings, as the old handler read the LLM one. `triggerUserCleanup` with an override sets both fields. The handler and `queue-service.ts` now share one payload type.
+- **With no settings row**, the scheduler enqueues for Log retention alone under `SINGLE_USER_ID`.
+- **More help pages.** Besides §5.9's five, `chat-settings-ai-services.md` (the relabelled field), `settings.md` and `chat-settings.md` (the new card in their Context & Memory lists) changed, since each named the old label or listed the group's cards. `docs/developer/API.md` gained the route, ahead of §5.6.
+- **Generated files.** The new card id regenerates `docs/developer/THEME_HOOKS.md` and `packages/quilltap/lib/theme-engine.generated.js` (the `data-card` hook list); `npm run lint` fails until both are rebuilt.
+- **Existing tests updated** for the new semantics: `__tests__/unit/background-jobs/llm-log-cleanup.test.ts` (the Log is no longer pruned on the LLM logs' days; the old `retentionDays` is read as the LLM logs'), `schedulers-instance-settings.test.ts` (payload field `llmRetentionDays`) and `llm-logging-retention.test.tsx` (the field's accessible name).

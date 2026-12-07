@@ -125,7 +125,7 @@ Chats from before release 4.14.2 undercount these calls, so their totals are too
 LLM logging saves a record of each request sent to a provider and each reply, so you can debug problems and see where tokens go. The **LLM Logging** card (titled **LLM Request Logging**) is in the **Data & Maintenance** group.
 
 - **Enable Logging**: on by default.
-- **Log Retention**: how many days logs are kept, from 0 to 365, default 30. Use 0 to keep logs forever. The number saves when you leave the field or press Enter. If you empty the field, the previous value stays.
+- **Keep LLM logs for**: how many days LLM logs are kept, from 0 to 365, default 30. Use 0 to keep them forever. The number saves when you leave the field or press Enter. If you empty the field, the previous value stays.
 
 Logs contain your conversations. They are stored in your own database and are included in backups. If privacy matters, turn logging off or shorten the retention. To read logs, see [LLM Logs](system-llm-logs.md).
 

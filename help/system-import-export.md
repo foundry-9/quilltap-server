@@ -23,7 +23,7 @@ Each export contains exactly one kind of thing. The list in the dialog is:
 - **Files & Folders**: the general file library, with the files themselves.
 - **Provider Models**: the catalogue of models. This is useful only for an instance that cannot reach the provider to fetch it, since Quilltap rebuilds it whenever you refresh models.
 - **Plugin Settings**: any setting a plugin marks as a password is left out.
-- **Instance Settings**: your overall setup, for moving to another instance.
+- **Instance Settings**: some of your instance-wide settings, for moving to another instance. See "Which settings an Instance Settings export carries" below for the list.
 
 ## How to export
 
@@ -79,8 +79,23 @@ If an earlier version of Quilltap left you with two default profiles of the same
 ## Document stores and settings on import
 
 - **Document stores from folders arrive disabled.** A store that points at a folder on the exporting computer (a filesystem or Obsidian store) is imported switched off. The preview shows the folder path. Check that the folder is one you recognize, then enable the store in the Scriptorium. Overwriting never changes an existing store's folder or type.
-- **Instance settings overwrite on purpose.** That is the point of "move my setup". A few keys never travel, because they describe things that exist only on the original instance, such as the pointers to its own document stores and its version records.
+- **Instance settings overwrite on purpose.** That is the point of "move my setup". The settings in the file replace the same settings here. See the next section for which settings are in the file.
 - **Files are re-filed.** File contents come across in full but receive new storage locations here. Attachments that refer to characters or chats not present on this instance are unhooked, and the warnings say how many.
+
+## Which settings an Instance Settings export carries
+
+An Instance Settings export does not yet carry every setting on the Settings page. It carries these:
+
+- In **Context & Memory**: **Data Retention**, **The Log**, **Extraction Grain**, **Recall Relevance** and **Maintenance**, including the memory extraction limits and the consolidation settings.
+- In **Characters & Prompts**: **Taboo** and **Character Generation**.
+- In **Connections**: **Parallel Calls in Chats**.
+- In **Games & Tools**: **Brahma Console** and **Web Search Provider**.
+- In **Appearance**: **Calliope**.
+- How many background tasks run at once, set on the **Tasks Queue** card.
+
+It does not carry the other settings, such as your theme, time zone, the Concierge, cheap LLM, composer, story backgrounds, LLM logging and the other chat settings. Set those again by hand on the new instance, or use Backup & Restore, which carries everything. It also never carries the links to this instance's own document stores, its version records, or API keys.
+
+The engine chosen on the **Brahma Console** and **Calliope** cards is saved as a reference to one connection profile. If the new instance does not have that same profile, check those two cards after importing.
 
 ## Relationships
 
@@ -140,7 +155,7 @@ Stores that point at folders arrive disabled. Enable them in the Scriptorium aft
 
 - **Moving everything, or protecting against disaster:** use Backup & Restore.
 - **Sharing one character or a few chats:** use Export Data.
-- **Setting up a second Quilltap with the same configuration:** export Connection Profiles, Image Profiles, Embedding Profiles, Plugin Settings and Instance Settings, import them there, and enter API keys again.
+- **Setting up a second Quilltap with the same configuration:** export Connection Profiles, Image Profiles, Embedding Profiles, Plugin Settings and Instance Settings, import them there, and enter API keys again. Then set the settings that Instance Settings does not carry (see "Which settings an Instance Settings export carries" above).
 - **Collaborating:** share exports and import with **Skip existing entities** so you do not overwrite each other's work.
 
 ## In-Chat Navigation
