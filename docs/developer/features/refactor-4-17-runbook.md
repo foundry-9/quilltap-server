@@ -107,7 +107,7 @@ Every other filed bug whose fix needs nothing built first, Medium severity befor
 | S12.P1 | Tab and browser titles from what is shown; the Mac keys | | B | #470, #471, (#519) | 2026-12-07 |
 | S12.P3 | Search: ranked, grouped, with arrow keys and Enter | | B | #472, #517 | 2026-12-07 |
 | S3.P3 | A per-version server cache for the CLI, in its own folder | | B | #507 | 2026-12-07 |
-| S5.P3 | Turn-time tool support and the text-tool retry | | B | #513 | |
+| S5.P3 | Turn-time tool support and the text-tool retry | | B | #513 | 2026-12-07 |
 | S9.P1 | A character's Conversations tab pages and searches by query; deleting a chat attachment | | B | #523, #524 | |
 | S9.P2 | `API.md` corrected by hand (docs only) | | | #522 | |
 | S3.P2 | The key file keeps its fields through a passphrase change; `themes` honours the default instance | | B | #505, #508 | |
@@ -421,6 +421,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-07 — S5.P3 landed.
 - 2026-12-07 — S3.P3 landed; its two-version hand check waits for a release.
 - 2026-12-07 — S12.P3 landed.
 - 2026-12-07 — CI: with the type-check and focus fixes in, the coverage run on `main` still failed: the Jest parent ran out of its 8 GB heap merging coverage at the end. Raised to 12 GB (`test:coverage`, with the workflow comment); sharding is the next step if it recurs.

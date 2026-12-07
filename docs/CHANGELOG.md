@@ -4,6 +4,15 @@
 
 ### 4.17-dev
 
+#### Tools: Auto finds a model without native tool calling, and a refused call is retried with text tools (#513)
+
+- **On Tool format Auto, the turn now reads what the plugins know about the model** (fixes #513). The native-or-text decision (`resolveNativeToolSupport`, `lib/llm/model-catalog.ts`; `checkModelSupportsTools` reads it) goes: the profile's Tool format, a refusal learned in the last hour, the provider's live catalog (with the turn's key, or for a keyless provider; 5 s cap, cached an hour), the plugin's model table, the OpenRouter cache, `FALLBACK_PRICING`, then native. Before, only the last three were read, so every Ollama and OpenAI-compatible model was sent native tools. The LLM logs are not read per turn.
+- **`findModelEntry` reads `name` and `name:latest` as one model.** No other tag is dropped: `mistral:7b` is not `mistral`.
+- **A refused native tool call is retried once with text tools.** When the provider rejects native tools (`isToolUnsupportedError`) on a native turn, `runPrimaryStream` records the refusal for the provider, base URL and model (`processSingleton` `llm.nativeToolRefusals`, one hour) and returns `retryWithTextTools`. The orchestrator re-resolves the slate with `nativeToolsUnavailable` (Simple JSON, or Text-block if the profile says so), rebuilds the prompt through `buildMessageContext` in a dry scope reusing the first build's transcript (no second whisper, stamp or announcement), and calls `runPrimaryStream` again. The status line reads "Retrying with text tools for <name>...". The old retry, which re-sent the same messages with `tools: []` and so dropped every tool, is gone. The next turn reads the refusal and starts in Simple JSON.
+- `buildTools` takes `apiKey`; the Salon passes the turn's key. `BuildContextOptions.transcript` / `BuiltContext.transcript` let a rebuild read the chat as the first build did.
+- Tests: new `pseudo-tool-support.test.ts`, `primary-stream-text-tool-retry.test.ts`, `build-tools-native-support.test.ts` (11 of 16 in the first two failed on the previous commit); `primary-stream.service.test.ts` updated for the new hand-back.
+- Docs: `help/connection-profiles.md` (how Auto decides; the retry and the one-hour memory).
+
 #### CLI: its own server cache, one folder per version (#507)
 
 - **The CLI keeps the server it downloads in `…/Quilltap/cli-standalone/<version>/`** (fixes #507, the CLI's half). It used `…/Quilltap/standalone/`, the desktop shell's folder, with one `.version` file, and deleted the folder before extracting, so switching between the CLI and the desktop app re-downloaded every time and could delete the files of a running server. The CLI no longer reads, writes or deletes `standalone/`; the desktop shell keeps its own folder and will move to its own root under the new contract (`docs/developer/features/standalone-cache-shell-contract.md`). The first start after upgrading downloads once into the new folder.

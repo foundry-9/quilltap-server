@@ -206,6 +206,12 @@ function applyEffectCeilingToTools(
 export interface BuildToolsOptions {
   connectionProfile: ConnectionProfile
   userId: string
+  /**
+   * Decrypted key for the profile's provider. Lets the native-tool decision
+   * read the provider's live catalog; without it only a keyless provider's
+   * catalog is read.
+   */
+  apiKey?: string
   imageProfileId?: string | null
   imageProfile?: ImageProfile | null
   /** Project ID if chat is associated with a project (enables project_info tool) */
@@ -369,8 +375,20 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
   const modelSupportsNativeTools = await checkModelSupportsTools(
     connectionProfile.provider,
     connectionProfile.modelName,
-    userId
+    userId,
+    {
+      baseUrl: connectionProfile.baseUrl,
+      apiKey: options.apiKey,
+      pseudoToolMode: connectionProfile.pseudoToolMode,
+    }
   )
+  logger.debug('Native tool support resolved for the build', {
+    profileId: connectionProfile.id,
+    provider: connectionProfile.provider,
+    modelName: connectionProfile.modelName,
+    modelSupportsNativeTools,
+    withKey: !!options.apiKey,
+  })
 
   // Native web search: the profile asks and the provider supports it
   // (`nativeWebSearchSupported`), on a surface that has not shut the web.

@@ -95,6 +95,18 @@ export interface TurnToolSlateParams {
   isMultiCharacter: boolean
   /** A storyteller turn starts at its bid's tier. */
   storytellerCeiling?: ToolEffect
+  /**
+   * Decrypted key for `profile` (`StreamingState.effectiveApiKey`), so the
+   * native-tool decision can read the provider's live catalog.
+   */
+  apiKey?: string
+  /**
+   * The provider has just refused this turn's native tools: resolve the slate
+   * as for a model without native tool calling, so the retry carries text
+   * tools (Simple JSON, or Text-block when the profile asks for it) and their
+   * instructions.
+   */
+  nativeToolsUnavailable?: boolean
 }
 
 /**
@@ -175,7 +187,17 @@ export async function resolveTurnToolSlate(params: TurnToolSlateParams): Promise
     customToolContext: customToolRosterFor(chat, userId, character, chatSettings),
     effectCeiling,
   }
-  const built = await buildTools({ ...buildOptions, connectionProfile: profile })
+  const builtForProfile = await buildTools({ ...buildOptions, connectionProfile: profile, apiKey: params.apiKey })
+  const built = params.nativeToolsUnavailable
+    ? { ...builtForProfile, modelSupportsNativeTools: false }
+    : builtForProfile
+  if (params.nativeToolsUnavailable) {
+    logger.debug('[TurnTools] Native tools refused this turn; resolving the slate for text tools', {
+      chatId,
+      provider: profile.provider,
+      modelName: profile.modelName,
+    })
+  }
 
   const primaryFormat = profileToolFormat(built, profile)
   const { resolvedToolMode, actualTools } = primaryFormat

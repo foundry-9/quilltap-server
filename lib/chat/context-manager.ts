@@ -204,6 +204,12 @@ export interface BuiltContext {
    * other present seats. Null outside a multi-character chat.
    */
   seatNames: SeatNameTerms | null
+  /**
+   * The chat as this build read it (`createTurnTranscript`). A rebuild of the
+   * same turn passes it back (`BuildContextOptions.transcript`) so its gates
+   * and cadences see what this one saw, not the whispers this one posted.
+   */
+  transcript?: TurnTranscript
   /** Warnings generated during context building */
   warnings: string[]
   /** Debug info: the actual memories that were included */
@@ -448,6 +454,14 @@ export interface BuildContextOptions {
    */
   storytellerSection?: string
   /**
+   * A rebuild of a turn already built once (the text-tool retry): the first
+   * build's transcript (`BuiltContext.transcript`). Its gates and cadences
+   * (the timestamp, the Core whisper) then decide as the first build did,
+   * rather than reading the Staff whispers it posted. Absent, the build reads
+   * the chat itself.
+   */
+  transcript?: TurnTranscript
+  /**
    * The document-references note (`doc-references-section.ts`): the documents
    * the operator pointed at with `#`, for a seat that holds the read tool.
    * Built by the caller, which also knows the turn's tool slate; rides as a
@@ -563,7 +577,10 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
   // The scope every per-recipient Staff whisper this turn is addressed to: the
   // responding participant in a multi-character chat, untargeted otherwise.
   const whisperTarget = cast ? cast.respondingParticipant.id : null
-  const transcript = createTurnTranscript(chat.id)
+  const transcript = options.transcript ?? createTurnTranscript(chat.id)
+  if (options.transcript) {
+    logger.debug('[ContextManager] Rebuild reuses the first build\'s transcript', { chatId: chat.id })
+  }
   // The tri-tier mount pool is wanted by the live-wardrobe titles and by
   // knowledge retrieval; resolved at most once, and only if either asks.
   // characterId is REQUIRED for the group tier (keyed on the responder's own
@@ -1027,6 +1044,7 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
     seatNames: outwardCast && respondingParticipant
       ? seatNameTerms(outwardCast, speakerNames, respondingParticipant.id)
       : null,
+    transcript,
     warnings,
     debugMemories: recall.debugMemories,
     debugInterCharacterMemories: recall.debugInterCharacterMemories.length > 0 ? recall.debugInterCharacterMemories : undefined,

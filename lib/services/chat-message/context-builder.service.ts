@@ -8,6 +8,7 @@
 import { isOffSceneMentionIntroduction } from '@/lib/services/host-notifications/off-scene-kinds'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { buildContext, type BuiltContext } from '@/lib/chat/context-manager'
+import type { TurnTranscript } from '@/lib/chat/context/turn-transcript'
 import type { MessageWithParticipant } from '@/lib/chat/context/message-attribution'
 import type { ContextCompressionResult } from '@/lib/chat/context/compression'
 import type { PreRecall } from '@/lib/memory/recall/assemble'
@@ -149,6 +150,12 @@ export interface BuildMessageContextOptions {
   purpose?: 'turn' | 'bid' | 'opening'
   /** The storyteller bid or plan section, appended as the last trailing section. */
   storytellerSection?: string
+  /**
+   * A rebuild of a turn already built once (the text-tool retry): the first
+   * build's `builtContext.transcript`, so the rebuild's gates and cadences
+   * decide as the first build's did. See `BuildContextOptions.transcript`.
+   */
+  transcript?: TurnTranscript
   /**
    * Swipe re-apply: the message being re-rolled plus every id in its swipe
    * group. Passed through to `buildContext`, where it makes the inform block
@@ -1359,6 +1366,8 @@ export async function buildMessageContext(
     // Storyteller: a bid's dry build, and the bid or plan section.
     purpose: options.purpose,
     storytellerSection: options.storytellerSection,
+    // A rebuild reads the chat as the first build did.
+    transcript: options.transcript,
     // Documents the operator pointed at, for a seat that can read them itself.
     docReferencesSection: docReferences.section,
     // Swipe re-apply: deliver the informs the re-rolled line's generation saw.

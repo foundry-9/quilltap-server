@@ -65,7 +65,7 @@ import { buildBidOffer, callForBid } from '@/lib/storyteller/bid-call'
 import { buildBidSection, buildPlanSection } from '@/lib/storyteller/prompts'
 import type { StorytellerBidCallOutcome, StorytellerBidOffer, StorytellerTurnContext } from '@/lib/storyteller/types'
 import type { StorytellerOrder } from '@/lib/schemas/storyteller.types'
-import { runDry } from '@/lib/repositories/dry-scope'
+import { dryRepositories, runDry } from '@/lib/repositories/dry-scope'
 import { sinkController, sharedStreamController } from '@/lib/storyteller/sse-tag'
 import { seatedFrameEncoder } from '@/lib/chat/stream-frames'
 import { finalizeMessageResponse, runStorytellerRoundHousekeeping } from './message-finalizer.service'
@@ -99,7 +99,7 @@ import {
   selectTurnCheapLLM,
   spendFullContextRequest,
 } from './turn-preparation.service'
-import { buildTurnToolContext, resolveTurnToolSlate, runTurnTextToolPasses, type TurnToolSlate } from './turn-tools.service'
+import { buildTurnToolContext, resolveTurnToolSlate, runTurnTextToolPasses, type TurnToolSlate, type TurnToolSlateParams } from './turn-tools.service'
 import { settleTurn } from './turn-outcome.service'
 import { runOpening, waitForOpening } from '@/lib/chat/opening/run'
 import { frameNarrator } from '@/lib/chat/opening/narrator-frames'
@@ -109,6 +109,9 @@ import { processCharacterTemplates } from '@/lib/templates/processor'
 import { DOC_REFERENCE_READ_TOOL } from '@/lib/chat/context/doc-references-section'
 
 const logger = createServiceLogger('ChatMessageOrchestrator')
+
+/** What `buildMessageContext` built for a turn. */
+type TurnBuiltContext = Awaited<ReturnType<typeof buildMessageContext>>['builtContext']
 
 /**
  * Schema for pending tool results (user-initiated tool calls shown in composer)
@@ -814,20 +817,23 @@ async function processMessage(
   // ==========================================================================
   // Tools are always sent with every LLM prompt to ensure consistent availability.
   status('loading_tools', `Loading tools for ${shownName}...`)
-  const slate = await resolveTurnToolSlate({
+  const slateParams: TurnToolSlateParams = {
     repos,
     chat,
     userId,
     chatSettings,
     character,
     profile: streamingState.effectiveProfile,
+    apiKey: streamingState.effectiveApiKey,
     imageProfileId,
     imageProfile,
     compressionEnabled,
     offerSubmitFinalResponse: agentMode.enabled && agentMode.flavor === 'research',
     isMultiCharacter,
     storytellerCeiling: storytellerTurn?.effectCeiling,
-  })
+  }
+  // Reassigned once if the provider refuses native tools (the text-tool retry below).
+  let slate = await resolveTurnToolSlate(slateParams)
   const isEffectiveCourier = streamingState.effectiveProfile.transport === 'courier'
 
   // ==========================================================================
@@ -880,12 +886,13 @@ async function processMessage(
   // the tool schemas and the agent-mode / tool-change system messages —
   // measured now, so the builder holds room for them. The same strings are
   // spliced in below.
-  const turnExtras = collectTurnExtras({
-    tools: slate.actualTools,
+  const turnExtrasFor = (forSlate: TurnToolSlate) => collectTurnExtras({
+    tools: forSlate.actualTools,
     agentMode,
-    toolSettingsChanged: slate.toolSettingsChanged,
+    toolSettingsChanged: forSlate.toolSettingsChanged,
     provider: streamingState.effectiveProfile.provider,
   })
+  let turnExtras = turnExtrasFor(slate)
 
   const { bidOffer, storytellerSection } = buildStorytellerSection({
     chatId,
@@ -897,9 +904,15 @@ async function processMessage(
   })
 
   status('gathering', 'Gathering memories and context...')
-  const { builtContext, formattedMessages } = await buildMessageContext(
+  // The prompt for a slate: built once, and once more (dry) for the text-tool retry.
+  const messageContextFor = (
+    forSlate: TurnToolSlate,
+    extras: ReturnType<typeof collectTurnExtras>,
+    rebuild?: { repos: ReturnType<typeof getRepositories>; transcript: TurnBuiltContext['transcript'] },
+  ) => buildMessageContext(
     {
-      repos,
+      repos: rebuild?.repos ?? repos,
+      transcript: rebuild?.transcript,
       userId,
       chat,
       character,
@@ -913,11 +926,11 @@ async function processMessage(
         cheapLLMSettings: chatSettings.cheapLLMSettings ? {} : undefined,
         defaultTimestampConfig: chatSettings.defaultTimestampConfig,
       } : null,
-      toolInstructions: slate.toolInstructions,
-      whisperToolOffered: slate.toolOffer.kind === 'offered' && slate.toolOffer.names.has('whisper'),
+      toolInstructions: forSlate.toolInstructions,
+      whisperToolOffered: forSlate.toolOffer.kind === 'offered' && forSlate.toolOffer.names.has('whisper'),
       // A `#` document reference is a note to a seat that can open the
       // document itself, and the document handed over to one that cannot.
-      docReadOffered: slate.toolOffer.kind === 'offered' && slate.toolOffer.names.has(DOC_REFERENCE_READ_TOOL),
+      docReadOffered: forSlate.toolOffer.kind === 'offered' && forSlate.toolOffer.names.has(DOC_REFERENCE_READ_TOOL),
       // The operator's words as typed: references are read from these, never
       // from an attached file's inlined text.
       newUserContent: isContinueMode ? undefined : content,
@@ -941,7 +954,7 @@ async function processMessage(
       // Autonomous-room per-turn context cap (tokens). Clamps the model-derived
       // budget so a token-budgeted room paces its run across multiple turns.
       autonomousContextCap: options.autonomousContextCap,
-      reservedOutgoingTokens: turnExtras.reservedTokens,
+      reservedOutgoingTokens: extras.reservedTokens,
       // A storyteller turn's plan section carries its own pass instruction.
       turnSkip: storytellerTurn ? undefined : turnSkip,
       offerYield,
@@ -963,6 +976,7 @@ async function processMessage(
     existingMessages,
     fileProcessing.attachmentsToSend
   )
+  let { builtContext, formattedMessages } = await messageContextFor(slate, turnExtras)
   stopKeepAlive()
 
   // Prevents "Calculating context budget..." from lingering through pre-send setup.
@@ -1000,18 +1014,19 @@ async function processMessage(
     })
   }
 
-  const toolContext = buildTurnToolContext({
+  const toolContextFor = (forSlate: TurnToolSlate, forContext: TurnBuiltContext) => buildTurnToolContext({
     chat,
     userId,
     character,
     characterParticipant,
     imageProfileId,
     browserUserAgent: options.browserUserAgent,
-    builtContext,
-    slate,
+    builtContext: forContext,
+    slate: forSlate,
     emitCarinaAnswer: (msg) => safeEnqueue(controller, encodeCarinaAnswerEvent(encoder, msg)),
     emitPascalResult: (msg) => safeEnqueue(controller, encodePascalResultEvent(encoder, msg)),
   })
+  let toolContext = toolContextFor(slate, builtContext)
 
   spliceTurnExtras(formattedMessages, turnExtras)
   if (turnExtras.toolChangeNotice) {
@@ -1095,7 +1110,7 @@ async function processMessage(
     getToolArtifacts: () => ({ toolMessages, generatedImagePaths }),
   })
 
-  const primaryStreamResult = await runPrimaryStream({
+  const runPrimary = () => runPrimaryStream({
     repos,
     chatId,
     userId,
@@ -1128,6 +1143,32 @@ async function processMessage(
     encoder,
     preservePartialOnError,
   })
+  let primaryStreamResult = await runPrimary()
+
+  // The provider refused native tools (the refusal is now remembered for an
+  // hour). Retry once with text tools: the slate as for a model without native
+  // tool calling, and the prompt rebuilt through `buildMessageContext` so the
+  // text-tool instructions are in the system prompt. The rebuild is dry — the
+  // first build already posted this turn's whispers and spent nothing a second
+  // build should spend again — and reads the chat as the first build did.
+  if (primaryStreamResult.retryWithTextTools) {
+    slate = await resolveTurnToolSlate({ ...slateParams, nativeToolsUnavailable: true })
+    turnExtras = turnExtrasFor(slate)
+    const firstTranscript = builtContext.transcript
+    ;({ builtContext, formattedMessages } = await runDry(`text-tool-retry:${chatId}`, () =>
+      messageContextFor(slate, turnExtras, { repos: dryRepositories(repos), transcript: firstTranscript })))
+    toolContext = toolContextFor(slate, builtContext)
+    spliceTurnExtras(formattedMessages, turnExtras)
+    logger.info('Retrying the turn with text tools after a native-tool refusal', {
+      chatId,
+      characterId: character.id,
+      provider: streamingState.effectiveProfile.provider,
+      model: streamingState.effectiveProfile.modelName,
+      resolvedToolMode: slate.resolvedToolMode,
+      textToolInstructions: !!slate.toolInstructions,
+    })
+    primaryStreamResult = await runPrimary()
+  }
   if (primaryStreamResult.earlyReturn) {
     return primaryStreamResult.earlyReturn
   }

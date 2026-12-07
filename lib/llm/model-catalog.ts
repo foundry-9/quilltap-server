@@ -3,7 +3,9 @@
  *
  * What is *known* about a model as served by a given provider, gathered from
  * structured sources before anything is guessed. Used by connection-profile
- * Auto-Configure, which asks an LLM only for what this cannot answer.
+ * Auto-Configure, which asks an LLM only for what this cannot answer, and by
+ * every turn's native-or-text tool decision (`resolveNativeToolSupport`, at
+ * the end of this file, which has its own order and never reads the logs).
  *
  * Sources, strongest first (a field takes the first source that states it):
  *
@@ -28,13 +30,18 @@
 
 import { createHash } from 'crypto'
 import type { ModelInfo } from '@quilltap/plugin-types'
+import type { Provider } from '@/lib/schemas/types'
 import {
+  getConfigRequirements,
   getProviderMetadata,
   getProviderModelCatalog,
   getStaticModelInfo,
   hasModelCatalog,
 } from '@/lib/plugins/provider-registry'
-import { findOpenRouterPublicModel } from '@/lib/llm/pricing-fetcher'
+import { findOpenRouterPublicModel, getPricingCache } from '@/lib/llm/pricing-fetcher'
+import { FALLBACK_PRICING } from '@/lib/llm/pricing'
+import { providerRequiresApiKey } from '@/lib/llm/api-key-support'
+import { CATALOG_LOOKUP_TIMEOUT_MS } from '@/lib/llm/output-ceiling'
 import { processSingleton } from '@/lib/utils/process-singleton'
 import { describeToolReliability, observeToolReliability, type ToolReliabilitySummary } from '@/lib/llm/tool-reliability'
 import { logger } from '@/lib/logger'
@@ -197,9 +204,19 @@ export async function lookupLiveModelEntry(
 }
 
 /**
+ * A model id without Ollama's default tag: `name:latest` is the model `name`.
+ * Only `:latest` is dropped — `mistral:7b` is not `mistral`, and the two can
+ * differ in what they support.
+ */
+function withoutLatestTag(id: string): string {
+  return id.endsWith(':latest') ? id.slice(0, -':latest'.length) : id
+}
+
+/**
  * Find a model in a list by the id a profile names: exact, then
- * case-insensitive, then the part after a `vendor/` prefix when exactly one
- * entry has it.
+ * case-insensitive, then case-insensitive with `:latest` read as no tag
+ * (`mistral` ≡ `mistral:latest`), then the part after a `vendor/` prefix when
+ * exactly one entry has it.
  */
 export function findModelEntry<T extends { id: string }>(models: readonly T[], modelName: string): T | undefined {
   const exact = models.find(m => m.id === modelName)
@@ -209,7 +226,14 @@ export function findModelEntry<T extends { id: string }>(models: readonly T[], m
   const folded = models.find(m => m.id.toLowerCase() === wanted)
   if (folded) return folded
 
-  const bare = (id: string) => id.toLowerCase().slice(id.lastIndexOf('/') + 1)
+  const wantedUntagged = withoutLatestTag(wanted)
+  const untagged = models.find(m => withoutLatestTag(m.id.toLowerCase()) === wantedUntagged)
+  if (untagged) return untagged
+
+  const bare = (id: string) => {
+    const lower = withoutLatestTag(id.toLowerCase())
+    return lower.slice(lower.lastIndexOf('/') + 1)
+  }
   const wantedBare = bare(wanted)
   const byBare = models.filter(m => bare(m.id) === wantedBare)
   return byBare.length === 1 ? byBare[0] : undefined
@@ -346,4 +370,201 @@ export async function lookupModelFacts(query: ModelFactsQuery): Promise<ModelFac
     toolReliability: facts.toolReliability?.verdict,
   })
   return facts
+}
+
+// ============================================================================
+// Turn-time native tool support
+// ============================================================================
+
+/**
+ * How long a provider's refusal of native tools is remembered for a route.
+ * The same hour the live catalog is cached for: long enough that a refusing
+ * model is not sent native tools turn after turn, short enough that a model
+ * pulled again with tool support (or a server upgraded) is tried again.
+ */
+export const NATIVE_TOOL_REFUSAL_TTL_MS = 60 * 60 * 1000
+
+/** A route that refused native tools: provider, base URL and model. */
+export interface NativeToolRoute {
+  provider: string
+  modelName: string
+  baseUrl?: string | null
+}
+
+// Route key → when the refusal expires. Process-wide: a refusal learned by a
+// turn in one bundle must be read by the next turn in any other.
+const nativeToolRefusals = processSingleton(
+  'llm.nativeToolRefusals',
+  () => new Map<string, number>()
+)
+
+function refusalKey(route: NativeToolRoute): string {
+  // The model as `findModelEntry` reads it: case-folded, `:latest` as no tag.
+  const model = withoutLatestTag(route.modelName.trim().toLowerCase())
+  return `${route.provider}|${(route.baseUrl ?? '').trim()}|${model}`
+}
+
+/**
+ * Remember, for {@link NATIVE_TOOL_REFUSAL_TTL_MS}, that this route refused a
+ * request carrying native tools. Read by {@link resolveNativeToolSupport}, so
+ * the route's next turn sends text tools first.
+ */
+export function recordNativeToolRefusal(route: NativeToolRoute): void {
+  const expiresAt = Date.now() + NATIVE_TOOL_REFUSAL_TTL_MS
+  nativeToolRefusals.set(refusalKey(route), expiresAt)
+  logger.info('[ModelCatalog] Route refused native tools; text tools for the next hour', {
+    provider: route.provider,
+    modelName: route.modelName,
+    baseUrl: route.baseUrl ?? undefined,
+    expiresAt: new Date(expiresAt).toISOString(),
+  })
+}
+
+/** Whether this route refused native tools within the last hour. */
+export function hasLearnedNativeToolRefusal(route: NativeToolRoute): boolean {
+  const key = refusalKey(route)
+  const expiresAt = nativeToolRefusals.get(key)
+  if (expiresAt === undefined) return false
+  if (Date.now() >= expiresAt) {
+    nativeToolRefusals.delete(key)
+    logger.debug('[ModelCatalog] Learned native-tool refusal expired', {
+      provider: route.provider,
+      modelName: route.modelName,
+    })
+    return false
+  }
+  return true
+}
+
+/** Forget every learned refusal (tests). */
+export function clearNativeToolRefusals(): void {
+  nativeToolRefusals.clear()
+}
+
+/** What a turn knows about a route before deciding native or text tools. */
+export interface NativeToolSupportQuery extends NativeToolRoute {
+  userId: string
+  /**
+   * Decrypted key for the profile's provider. Without one, the live catalog
+   * is read only for a provider that needs no key.
+   */
+  apiKey?: string
+  /** The profile's Tool format (`pseudoToolMode`). */
+  pseudoToolMode?: string | null
+}
+
+/** Which step of the order answered. */
+export type NativeToolSupportSource =
+  | 'profile'
+  | 'learned-refusal'
+  | 'provider-catalog'
+  | 'plugin-table'
+  | 'openrouter-cache'
+  | 'fallback-table'
+  | 'default'
+
+export interface NativeToolSupport {
+  supportsNativeTools: boolean
+  source: NativeToolSupportSource
+}
+
+/**
+ * Whether a turn should send this route native tools. The order, first
+ * answer wins:
+ *
+ * 1. The profile: a Tool format of Simple JSON or Text-block asks for no
+ *    native tools, so nothing else is consulted.
+ * 2. A refusal learned in the last hour (`recordNativeToolRefusal`).
+ * 3. The provider's live catalog (`lookupLiveModelEntry`), bounded by
+ *    `CATALOG_LOOKUP_TIMEOUT_MS`; read only with a key or for a keyless
+ *    provider.
+ * 4. The plugin's static model table.
+ * 5. The OpenRouter pricing cache (OpenRouter only).
+ * 6. The host's `FALLBACK_PRICING` table (exact id).
+ * 7. Native.
+ *
+ * The LLM logs' observed reliability is not read here: that costs a read of
+ * up to 50 log rows on every turn, and the learned refusal stands in for it.
+ * Auto-Configure still reads it (`lookupModelFacts`). Never throws.
+ */
+export async function resolveNativeToolSupport(query: NativeToolSupportQuery): Promise<NativeToolSupport> {
+  const answer = (supportsNativeTools: boolean, source: NativeToolSupportSource): NativeToolSupport => {
+    logger.debug('[ModelCatalog] Native tool support resolved', {
+      provider: query.provider,
+      modelName: query.modelName,
+      supportsNativeTools,
+      source,
+    })
+    return { supportsNativeTools, source }
+  }
+
+  // 1. The profile.
+  if (query.pseudoToolMode === 'simple-json' || query.pseudoToolMode === 'text-block') {
+    return answer(false, 'profile')
+  }
+
+  // 2. A learned refusal.
+  if (hasLearnedNativeToolRefusal(query)) {
+    return answer(false, 'learned-refusal')
+  }
+
+  // 3. The provider's live catalog.
+  const apiKey = query.apiKey ?? ''
+  const keyless = !providerRequiresApiKey(getConfigRequirements(query.provider))
+  if (hasModelCatalog(query.provider) && (apiKey || keyless)) {
+    try {
+      const entry = await lookupLiveModelEntry(
+        { provider: query.provider, modelName: query.modelName, apiKey, baseUrl: query.baseUrl ?? undefined },
+        { timeoutMs: CATALOG_LOOKUP_TIMEOUT_MS },
+      )
+      if (typeof entry?.supportsTools === 'boolean') {
+        return answer(entry.supportsTools, 'provider-catalog')
+      }
+    } catch (error) {
+      logger.debug('[ModelCatalog] Live catalog unavailable for the tool decision; going on without it', {
+        provider: query.provider,
+        modelName: query.modelName,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+
+  // 4. The plugin's static table.
+  try {
+    const staticEntry = findModelEntry(getStaticModelInfo(query.provider), query.modelName)
+    if (typeof staticEntry?.supportsTools === 'boolean') {
+      return answer(staticEntry.supportsTools, 'plugin-table')
+    }
+  } catch (error) {
+    logger.debug('[ModelCatalog] Plugin model table unavailable for the tool decision', {
+      provider: query.provider,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
+
+  // 5. OpenRouter's pricing cache.
+  if (query.provider === 'OPENROUTER') {
+    try {
+      const cache = await getPricingCache(query.userId)
+      const model = cache.providers[query.provider]?.models?.find(m => m.modelId === query.modelName)
+      if (model) {
+        return answer(model.supportsTools ?? true, 'openrouter-cache')
+      }
+    } catch (error) {
+      logger.warn('[ModelCatalog] OpenRouter pricing cache unavailable for the tool decision', {
+        modelName: query.modelName,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+    return answer(true, 'default')
+  }
+
+  // 6. The host's fallback table.
+  const fallback = FALLBACK_PRICING[query.provider as Provider]?.find(m => m.modelId === query.modelName)
+  if (fallback) {
+    return answer(fallback.supportsTools ?? true, 'fallback-table')
+  }
+
+  // 7. Native.
+  return answer(true, 'default')
 }

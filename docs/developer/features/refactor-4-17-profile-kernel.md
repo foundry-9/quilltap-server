@@ -1,6 +1,6 @@
 # Refactor 4.17 — Profiles: three tables, one code path
 
-**Status:** Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Keeps `connection_profiles`, `image_profiles` and `embedding_profiles` and puts one repository base, one route factory, one editor shell, one name rule, one "make default", one import/restore helper and one key-association loop under all three; asks plugins, through one catalogue and one model/probe door, for every provider fact the host now spells by name; and gives model metadata one order. Fixes #511, #512 and #513, and finishes #481, which the plugin-contract spec fixes first.
+**Status:** In progress (Phase 3 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Keeps `connection_profiles`, `image_profiles` and `embedding_profiles` and puts one repository base, one route factory, one editor shell, one name rule, one "make default", one import/restore helper and one key-association loop under all three; asks plugins, through one catalogue and one model/probe door, for every provider fact the host now spells by name; and gives model metadata one order. Fixes #511, #512 and #513, and finishes #481, which the plugin-contract spec fixes first.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -319,4 +319,14 @@ Size: Large. Risk: Medium — in Phase 3 (the turn path), Phase 8 (a renaming mi
 
 ## 9. Outcome
 
-_Not started._
+### Phase 3 (S5.P3), 2026-12-07
+
+Landed as §6 Phase 3 describes, with the owner's confirmed choices (one-hour memory, `name` ≡ `name:latest` only, the retry through `buildMessageContext`). `resolveNativeToolSupport` in `model-catalog.ts` decides in this order: the profile's Tool format (Simple JSON or Text-block answers false), a learned refusal, the live catalog, the plugin table, the OpenRouter cache, `FALLBACK_PRICING`, then native; it never reads the logs (the 50-row read per turn is gone). A refused native call records the refusal (`processSingleton('llm.nativeToolRefusals')`, one hour, keyed by provider, base URL and folded model), shows "Retrying with text tools for <name>…", and the orchestrator re-runs the turn once with the slate as for a model without native tools; the `tools: []` retry is deleted. #513 confirmed: 11 of 16 cases in the two main test files, and both cases of `build-tools-native-support.test.ts`, failed on `HEAD`. Live on V4test: a normal Auto turn (Z.AI) resolved native support and ran with 38 tools. The refusal path was not reproduced live: no model on this machine refuses tools.
+
+Departures and findings:
+
+- **The one-hour TTL is its own constant** (`NATIVE_TOOL_REFUSAL_TTL_MS`); §5's mention of output-ceiling.ts's local TTL is two minutes, not an hour.
+- **The retry's prompt is rebuilt dry, on the first build's transcript.** `buildMessageContext` posts whispers, mail, scene state and recall stamps; a plain second run would duplicate them and its gates would drop sections because of the first run's posts. The rebuild runs inside `runDry` with `dryRepositories`, and `buildMessageContext` takes an optional `transcript`.
+- A Native profile still falls through the order (help: "If the model cannot do it, Quilltap falls back to Simple JSON").
+- The orchestrator wiring has no end-to-end unit test (no `processMessage` harness); the retry test stands in for the context build.
+- Found, not fixed: a retry on a turn that also makes a memory recap or an uncached inline compression makes it again inside the dry rebuild (one extra cheap call); the job child learns refusals in its own registry, so autonomous and Salon turns each learn once an hour; Brahma, the one-shot loop and help chat pass no key to `buildTools` and keep their own tool-unsupported handling.

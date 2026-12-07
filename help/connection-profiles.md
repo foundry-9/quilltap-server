@@ -193,12 +193,14 @@ New profiles start ticked or unticked depending on what the provider says it sup
 
 When tool use is allowed, **Tool format** decides how tool calls travel between Quilltap and the model.
 
-- **Auto (recommended)** uses the provider's native tool calling for models that support it and Simple JSON for the rest.
+- **Auto (recommended)** uses the provider's native tool calling for models that support it and Simple JSON for the rest. To decide, Quilltap checks the provider's own list of its models (for Ollama, what each installed model says it can do), then the provider plugin's model table, then its own tables. A model none of them knows is tried with native tool calling.
 - **Native function calling** forces the provider's own tool protocol. If the model cannot do it, Quilltap falls back to Simple JSON.
 - **Simple JSON (<tool_call>…)** has the model write the call inside a `<tool_call>` block. Quilltap then stops the model at the closing tag so it cannot go on to invent a result. This is meant for smaller and local models without native tool calling.
 - **Text-block ([[TOOL ...]]) — legacy** is an older format kept for compatibility. You rarely need it.
 
 If you are unsure, leave it on **Auto**.
+
+If the provider rejects a reply request because the model does not support tools, Quilltap sends the request again at once with Simple JSON, so the character keeps its tools. The status line in the chat reads "Retrying with text tools for" the character's name. This happens on **Auto** and on **Native function calling**. Quilltap then remembers, for one hour, that this model on this provider and server refuses native tool calling, and later replies in that hour start with Simple JSON. After the hour, or after Quilltap restarts, it tries native tool calling again. To skip the retry for good, set **Tool format** to **Simple JSON**.
 
 ## Keep tool results in full for (turns)
 
