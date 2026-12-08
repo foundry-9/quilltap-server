@@ -236,6 +236,8 @@ The database is opened **read-only by default**. Add `--write` to make changes: 
 
 Compressed text columns (`chat_messages.content`, `llm_logs.request` / `response` and friends) are stored as BLOBs. A raw query's output decodes them for display, so `SELECT content …` prints text. Inside SQL — `WHERE`, `LIKE`, `substr`, `json_extract` — wrap the column in `qt_text()` to work on the text: `SELECT json_extract(qt_text(response), '$.error') …`.
 
+On the LLM logs database (`--llm-logs`), `REGEXP` works as it does for the server's own queries, with JavaScript regular expressions: `SELECT count(*) FROM log_entries WHERE message REGEXP 'lock(pick|smith)'`, or `regexp(pattern, value, 'i')` for flags (`i`, `m`, `s`, `u`).
+
 In the REPL, `.cols <table>` and `.find <text>` mirror the subcommand helpers.
 
 ## Locking

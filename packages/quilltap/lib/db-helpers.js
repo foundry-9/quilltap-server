@@ -2,7 +2,13 @@
 
 const path = require('path');
 const fs = require('fs');
-const { registerTextCodecFunction } = require('./text-codec');
+
+// The server's own modules for what the CLI shares with it (`lib/cli-core/`,
+// bundled into cli-core.generated.js by scripts/build-cli-core.mjs). Required
+// on first use, so a command that opens no database loads none of it.
+function cliCore() {
+  return require('./cli-core.generated');
+}
 
 const CTRL_C = String.fromCharCode(3);
 const CTRL_D = String.fromCharCode(4);
@@ -174,9 +180,31 @@ async function loadDbKey(dataDir, passphrase) {
   return decryptDbKey(data, passphrase);
 }
 
-function openEncryptedDb(dbPath, pepper, { readonly = true, friendlyName = 'database' } = {}) {
+// Which of the server's connection specs each database is opened with
+// (`prepare-connection.ts`): the LLM logs promise REGEXP, and every connection
+// carries qt_text.
+const CONNECTION_SPECS = {
+  main: 'MAIN_DATABASE_CONNECTION',
+  'llm-logs': 'LLM_LOGS_CONNECTION',
+  'mount-index': 'MOUNT_INDEX_CONNECTION',
+};
+
+// Open a Quilltap database and prepare the connection as the server does,
+// through the server's own `prepareConnection`: the key first, then qt_text()
+// and the database's own SQL functions, then a read of page 1. qt_text() lets
+// raw SQL and the repl read inside compressed text columns, and is REQUIRED
+// for any --write that touches chat_messages (the message search triggers call
+// it). `connection` is 'main', 'llm-logs' or 'mount-index'. The key is the
+// pepper given, or none: ENCRYPTION_MASTER_PEPPER in the CLI's own environment
+// never decides it.
+function openEncryptedDb(dbPath, pepper, { readonly = true, friendlyName = 'database', connection = 'main' } = {}) {
   if (!fs.existsSync(dbPath)) {
     throw new Error(`${friendlyName} not found: ${dbPath}`);
+  }
+  const core = cliCore();
+  const spec = core[CONNECTION_SPECS[connection]];
+  if (!spec) {
+    throw new Error(`Unknown database connection '${connection}' (expected one of: ${Object.keys(CONNECTION_SPECS).join(', ')})`);
   }
 
   let Database;
@@ -187,43 +215,62 @@ function openEncryptedDb(dbPath, pepper, { readonly = true, friendlyName = 'data
   }
   const db = new Database(dbPath, { readonly });
 
-  if (pepper) {
-    const keyHex = Buffer.from(pepper, 'base64').toString('hex');
-    db.pragma(`key = "x'${keyHex}'"`);
-  }
-
   try {
-    db.prepare('SELECT 1').get();
+    core.prepareConnection(db, spec, pepper || null);
   } catch (err) {
     db.close();
     throw new Error(`Cannot open ${friendlyName}: ${err.message}\n` +
       'The database may be encrypted with a different key, or the .dbkey file may be missing.');
   }
 
-  // Compressed text columns (llm_logs.request/response, chat_messages.content
-  // and friends) are BLOBs; qt_text() lets raw SQL and the repl read inside
-  // them. It is also REQUIRED for any --write that touches chat_messages: the
-  // message search triggers call it, so a connection without it fails the
-  // write loudly rather than letting the index drift.
-  try {
-    registerTextCodecFunction(db);
-  } catch {
-    // An old better-sqlite3 without db.function must not block a read.
-  }
-
   return db;
 }
 
 function openMainDb(dataDir, pepper, opts = {}) {
-  return openEncryptedDb(path.join(dataDir, 'quilltap.db'), pepper, { ...opts, friendlyName: 'main database' });
+  return openEncryptedDb(path.join(dataDir, 'quilltap.db'), pepper, { ...opts, friendlyName: 'main database', connection: 'main' });
 }
 
 function openLlmLogsDb(dataDir, pepper, opts = {}) {
-  return openEncryptedDb(path.join(dataDir, 'quilltap-llm-logs.db'), pepper, { ...opts, friendlyName: 'LLM logs database' });
+  return openEncryptedDb(path.join(dataDir, 'quilltap-llm-logs.db'), pepper, { ...opts, friendlyName: 'LLM logs database', connection: 'llm-logs' });
 }
 
 function openMountIndexDb(dataDir, pepper, opts = {}) {
-  return openEncryptedDb(path.join(dataDir, 'quilltap-mount-index.db'), pepper, { ...opts, friendlyName: 'mount index database' });
+  return openEncryptedDb(path.join(dataDir, 'quilltap-mount-index.db'), pepper, { ...opts, friendlyName: 'mount index database', connection: 'mount-index' });
+}
+
+// ---------- compressed text ----------
+
+/**
+ * A stored text value as text: a compressed BLOB decoded, a plain string as it
+ * is, NULL as null. The server's `blobToText`; never throws.
+ */
+function decodeText(value) {
+  return cliCore().blobToText(value);
+}
+
+/**
+ * Decode every compressed-text value in a set of result rows, in place, for
+ * printing. Raw SQL (`quilltap db "SELECT content …"`, `--repl`) hands BLOBs to
+ * `JSON.stringify` / `console.table` as Buffers, which print as
+ * `{"type":"Buffer","data":[…]}` and read as data loss (bug 173). Only values
+ * carrying the compressed-text header are touched — embedding BLOBs and other
+ * binary columns pass through unchanged, as does anything already text
+ * (including an explicit `qt_text()`). Returns the number of values decoded.
+ */
+function decodeCompressedTextInRows(rows) {
+  let decoded = 0;
+  if (!Array.isArray(rows)) return decoded;
+  const { blobToText, isCompressedTextBlob } = cliCore();
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    for (const key of Object.keys(row)) {
+      if (isCompressedTextBlob(row[key])) {
+        row[key] = blobToText(row[key]);
+        decoded++;
+      }
+    }
+  }
+  return decoded;
 }
 
 // ---------- shared name resolvers ----------
@@ -408,6 +455,8 @@ module.exports = {
   openMainDb,
   openLlmLogsDb,
   openMountIndexDb,
+  decodeText,
+  decodeCompressedTextInRows,
   UUID_RE,
   ambiguous,
   resolveCharacter,

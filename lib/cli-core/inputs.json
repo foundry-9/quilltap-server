@@ -1,0 +1,11 @@
+[
+  "lib/cli-core/index.ts",
+  "lib/database/backends/sqlite/prepare-connection.ts",
+  "lib/database/backends/sqlite/regexp-function.ts",
+  "lib/database/backends/sqlite/sqlcipher-key.ts",
+  "lib/database/backends/sqlite/text-codec-function.ts",
+  "lib/database/text-compression.ts",
+  "lib/utils/cache.ts",
+  "lib/utils/process-singleton.ts",
+  "lib/utils/safe-regex.ts"
+]

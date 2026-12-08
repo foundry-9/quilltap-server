@@ -3,6 +3,7 @@
   "layers": ["core", "data", "domain", "orchestration", "api", "ui"],
   "pathRules": [
     { "glob": "lib/api/contract/**", "layer": "data" },
+    { "glob": "lib/cli-core/index.ts", "layer": "orchestration" },
     { "glob": "lib/**/routes/**", "layer": "api" },
     { "glob": "lib/**/*-route.ts", "layer": "api" },
     { "glob": "lib/**/*-routes.ts", "layer": "api" },

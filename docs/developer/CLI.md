@@ -117,7 +117,7 @@ context, before resolving the instance or reading the key). A new verb needs ent
 `quilltap themes` works without a server, so it cannot call the app — instead it carries the app's
 theme engine. `scripts/build-cli-theme-engine.mjs` bundles `lib/themes/cli/index.ts` (the archive
 module `lib/themes/bundle-archive.ts`, the engine under `lib/themes/engine/`, the refusal rules and
-the hook catalogue) with esbuild into `packages/quilltap/lib/theme-engine.generated.js`, with
+the hook catalogue) with esbuild (through `scripts/lib/cli-bundle.mjs`) into `packages/quilltap/lib/theme-engine.generated.js`, with
 `yauzl` left external (a CLI dependency) and `@/lib/logger` replaced by a stub that is silent unless
 `QUILLTAP_THEME_DEBUG` is set. Validation, extraction (one routine, realpath-aware, refusing links)
 and packing (`zip` run with an argument list) are therefore the app's own, byte for byte.
@@ -125,6 +125,40 @@ and packing (`zip` run with an argument list) are therefore the app's own, byte 
 Never edit the generated file. After any change to what it bundles, run
 `npm run build:cli-theme-engine`; `npm run lint` runs the build with `--check` and fails while the
 file is stale. CLI tests: `packages/quilltap/lib/__tests__/theme-commands.test.js`.
+
+## The core: the server's own modules, bundled
+
+Where the CLI and the server make the same decision about an instance, the CLI runs the server's
+code for it rather than a copy. `lib/cli-core/index.ts` holds only `export … from` lines naming
+server modules where they already live; `scripts/build-cli-core.mjs` bundles it with esbuild into
+`packages/quilltap/lib/cli-core.generated.js` (CommonJS, Node 20, minified with names kept,
+`better-sqlite3` external). The CLI requires the bundle on first use, so a command that needs none
+of it loads none of it. The esbuild setup and the write-or-check step are
+`scripts/lib/cli-bundle.mjs`, shared with the theme-engine script.
+
+Today the core carries the connection steps: `openEncryptedDb` (`db-helpers.js`) opens the driver
+and hands the connection to the server's `prepareConnection` with `MAIN_DATABASE_CONNECTION`,
+`LLM_LOGS_CONNECTION` or `MOUNT_INDEX_CONNECTION` (its `connection` option: `main`, `llm-logs`,
+`mount-index`; `openMainDb`, `openLlmLogsDb` and `openMountIndexDb` pick it), and the pepper it was
+given or `null`, never `ENCRYPTION_MASTER_PEPPER`. So every CLI connection has `qt_text()`, and the
+LLM logs have `REGEXP`, as the server's do. Compressed text is decoded by the core's `blobToText`
+(`decodeText`, `decodeCompressedTextInRows` in `db-helpers.js`).
+
+The core stays pure. `lib/cli-core/inputs.json` lists every file the bundle may contain; the build
+fails, in both modes, when esbuild's inputs differ from it, and
+`__tests__/unit/cli/cli-core-purity.test.ts` walks the imports from the entry and fails on anything
+but a Node built-in, a type or another listed file, and on the logger, the repositories, instance
+settings, Next.js, React or zod. There is no logger stub: a module the core reaches that logs takes
+a `log` argument. To add a module, check that it meets that rule (split the pure part out if it does
+not), add an `export … from` line and its files to `inputs.json`, and rebuild.
+`__tests__/unit/cli/cli-no-hand-twins.test.ts` scans the CLI's own JavaScript and fails when a
+retired copy comes back (the offline store writes, a hand key pragma, a hand text codec, a hand
+`qt_text` / `regexp` registration).
+
+Never edit the generated file. After any change to a file in `inputs.json`, run
+`npm run build:cli-core`; `npm run lint` runs it with `--check` and fails while the file is stale.
+The grep-tests that scan `packages/quilltap/lib` skip `*.generated.js`: a bundle's source is
+scanned where it lives. CLI test: `packages/quilltap/lib/__tests__/llm-logs-regexp.test.js`.
 
 ## Migrations: a generated list for the installed CLI
 

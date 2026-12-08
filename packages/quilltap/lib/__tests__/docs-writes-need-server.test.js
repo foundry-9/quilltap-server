@@ -15,8 +15,8 @@
  * error). The port was just opened and closed, so the connection is refused as
  * it is when the server is down.
  *
- * Until the no-hand-twins gate (`cli-no-hand-twins.test.ts`) lands, this file
- * also holds that the offline write helpers are gone from the CLI.
+ * That the offline write helpers stay gone is held by the no-hand-twins gate
+ * (`__tests__/unit/cli/cli-no-hand-twins.test.ts`).
  *
  * @jest-environment node
  */
@@ -195,46 +195,5 @@ describe('with no server answering', () => {
     expect(fetchedUrls.length).toBe(1);
     expect(fetchedUrls[0]).toContain(`http://localhost:${closedPort}/api/v1/`);
     expect(snapshot(storeDir)).toEqual(before);
-  });
-});
-
-describe('the offline write helpers are gone', () => {
-  const PKG = path.join(__dirname, '..', '..');
-  const GONE = [/function\s+directFsFileOp\b/, /function\s+requireServerForDb\b/, /function\s+fsAbsolute\b/];
-
-  function cliSources() {
-    const files = [];
-    const walk = (dir) => {
-      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        const abs = path.join(dir, entry.name);
-        if (entry.isDirectory()) {
-          if (entry.name === '__tests__' || entry.name === 'node_modules') continue;
-          walk(abs);
-        } else if (entry.name.endsWith('.js') && !entry.name.endsWith('.generated.js')) {
-          files.push(abs);
-        }
-      }
-    };
-    walk(path.join(PKG, 'bin'));
-    walk(path.join(PKG, 'lib'));
-    return files;
-  }
-
-  // Block and line comments out, so a note that names a removed helper is not
-  // a match. String contents are left alone; none of these patterns is one.
-  function stripComments(text) {
-    return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1');
-  }
-
-  it('scans the CLI sources', () => {
-    const files = cliSources();
-    expect(files.some((f) => f.endsWith(path.join('lib', 'docs-commands.js')))).toBe(true);
-  });
-
-  it.each(GONE.map((re) => [re.source, re]))('no CLI source defines %s', (_label, re) => {
-    const offenders = cliSources()
-      .filter((f) => re.test(stripComments(fs.readFileSync(f, 'utf8'))))
-      .map((f) => path.relative(PKG, f));
-    expect(offenders).toEqual([]);
   });
 });

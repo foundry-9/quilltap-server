@@ -29,6 +29,8 @@ describe('journal-mode chokepoint', () => {
     for (const { rel, text } of readSourceFiles({
       roots: SCAN_DIRS,
       extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
+      // A generated CLI bundle's source is scanned where it lives.
+      exclude: [/\.generated\.js$/],
     })) {
       if (ALLOWED.has(rel)) continue
       text.split('\n').forEach((line, i) => {

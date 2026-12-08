@@ -16,13 +16,20 @@ import type { Database as DatabaseType } from 'better-sqlite3';
 /**
  * Apply the SQLCipher key pragma to a freshly opened connection.
  *
+ * The server leaves `pepper` out and keys from `ENCRYPTION_MASTER_PEPPER`.
+ * The CLI, which bundles this module (`lib/cli-core/`), always passes the
+ * pepper it unwrapped from the instance's `.dbkey`, or `null` for a plaintext
+ * database, so its own environment never decides the key.
+ *
  * @returns `true` when the pepper was present and the key was applied,
  *   `false` when no pepper is set (plaintext database).
  */
-export function applySqlcipherKey(db: DatabaseType): boolean {
-  const sqlcipherKey = process.env.ENCRYPTION_MASTER_PEPPER;
-  if (!sqlcipherKey) return false;
-  const keyHex = Buffer.from(sqlcipherKey, 'base64').toString('hex');
+export function applySqlcipherKey(
+  db: DatabaseType,
+  pepper: string | null = process.env.ENCRYPTION_MASTER_PEPPER ?? null,
+): boolean {
+  if (!pepper) return false;
+  const keyHex = Buffer.from(pepper, 'base64').toString('hex');
   db.pragma(`key = "x'${keyHex}'"`);
   return true;
 }

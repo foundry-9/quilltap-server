@@ -1,0 +1,72 @@
+/**
+ * @jest-environment node
+ *
+ * No hand twins in the CLI (refactor-4-17-instance-core.md §5.2).
+ *
+ * The npm CLI used to carry its own copy of rules the server owns. Each copy
+ * that has gone now comes from the server's own source, through the generated
+ * core bundle (`cli-core.generated.js`) or the running server, and this test
+ * keeps it from coming back: it scans the CLI's hand-written JavaScript
+ * (`packages/quilltap/bin` and `lib`, generated bundles and tests excepted),
+ * with comments stripped, for a sign of each copy. A row is added in the phase
+ * that removes the pattern's last match.
+ */
+
+import { readSourceFiles, stripComments } from '../../helpers/source-tree'
+
+interface Twin {
+  phase: number
+  what: string
+  pattern: RegExp
+  /** A line the pattern must match: a guard on the guard. */
+  sample: string
+}
+
+const TWINS: Twin[] = [
+  // Phase 1: store writes need the server.
+  { phase: 1, what: 'the offline store-write helper', pattern: /\bfunction\s+directFsFileOp\b/, sample: 'function directFsFileOp(op) {' },
+  { phase: 1, what: 'the offline database-store refusal', pattern: /\bfunction\s+requireServerForDb\b/, sample: 'function requireServerForDb(mount) {' },
+  { phase: 1, what: 'the offline store path join', pattern: /\bfunction\s+fsAbsolute\b/, sample: 'function fsAbsolute(base, rel) {' },
+  // Phase 4: connections are prepared by the server's prepareConnection, and
+  // compressed text is read by its blobToText.
+  {
+    phase: 4,
+    what: 'a hand-applied key pragma (prepareConnection keys the connection)',
+    pattern: /\.pragma\(\s*[`'"]\s*key\s*=/,
+    sample: 'db.pragma(`key = "x\'${keyHex}\'"`);',
+  },
+  { phase: 4, what: 'a hand-rolled text codec (blobToText decodes)', pattern: /\bbrotliDecompress/, sample: 'zlib.brotliDecompressSync(payload)' },
+  {
+    phase: 4,
+    what: 'a hand-registered SQL function (prepareConnection registers them)',
+    pattern: /\.function\(\s*[`'"](qt_text|regexp)[`'"]/i,
+    sample: "db.function('qt_text', { deterministic: true }, decode);",
+  },
+]
+
+const files = readSourceFiles({
+  roots: ['packages/quilltap/bin', 'packages/quilltap/lib'],
+  extensions: ['.js'],
+  exclude: [/\.generated\.js$/],
+}).map(({ rel, text }) => ({ rel, code: stripComments(text) }))
+
+describe('the CLI keeps no hand twin of a server rule', () => {
+  it('scans the CLI sources and leaves out the generated bundles', () => {
+    const rels = files.map((f) => f.rel)
+    expect(rels).toEqual(expect.arrayContaining([
+      'packages/quilltap/bin/quilltap.js',
+      'packages/quilltap/lib/db-helpers.js',
+      'packages/quilltap/lib/docs-commands.js',
+    ]))
+    expect(rels.filter((r) => r.endsWith('.generated.js') || r.includes('/__tests__/'))).toEqual([])
+  })
+
+  it.each(TWINS.map((t) => [`phase ${t.phase}: ${t.what}`, t] as const))('%s', (_label, twin) => {
+    expect(twin.pattern.test(twin.sample)).toBe(true)
+    const offenders = files
+      .flatMap(({ rel, code }) =>
+        code.split('\n').flatMap((line, i) => (twin.pattern.test(line) ? [`${rel}:${i + 1}`] : [])),
+      )
+    expect(offenders).toEqual([])
+  })
+})

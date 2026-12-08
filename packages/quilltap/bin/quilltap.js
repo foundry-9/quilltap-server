@@ -18,9 +18,9 @@ const {
   promptPassphrase,
   loadDbKey,
   openEncryptedDb,
+  decodeCompressedTextInRows,
 } = require('../lib/db-helpers');
 const { resolveInstance } = require('../lib/instances');
-const { decodeCompressedTextInRows } = require('../lib/text-codec');
 const { resolveModuleDir, ensureNativeModules, ensureDatabaseNativeModule } = require('../lib/native-modules');
 const { palette, disableColour, extractNoColorFlag } = require('../lib/cli/colour');
 
@@ -1079,9 +1079,10 @@ async function dbCommand(args) {
 
   let dbFilename;
   let dbFriendlyName;
-  if (useLlmLogs) { dbFilename = 'quilltap-llm-logs.db'; dbFriendlyName = 'LLM logs database'; }
-  else if (useMountPoints) { dbFilename = 'quilltap-mount-index.db'; dbFriendlyName = 'mount index database'; }
-  else { dbFilename = 'quilltap.db'; dbFriendlyName = 'main database'; }
+  let dbConnection;
+  if (useLlmLogs) { dbFilename = 'quilltap-llm-logs.db'; dbFriendlyName = 'LLM logs database'; dbConnection = 'llm-logs'; }
+  else if (useMountPoints) { dbFilename = 'quilltap-mount-index.db'; dbFriendlyName = 'mount index database'; dbConnection = 'mount-index'; }
+  else { dbFilename = 'quilltap.db'; dbFriendlyName = 'main database'; dbConnection = 'main'; }
   const dbPath = path.join(dataDir, dbFilename);
 
   if (!fs.existsSync(dbPath)) {
@@ -1111,14 +1112,15 @@ async function dbCommand(args) {
     }
   }
 
-  // Open through the one shared opener. It picks the SQLCipher-capable build,
-  // keys the connection, verifies it, and — the reason the low-level path may
-  // not roll its own — registers qt_text(). Without it raw SQL cannot read
-  // inside a compressed text column, and a --write to chat_messages fails
-  // outright because the search-index triggers call it (bug 162).
+  // Open through the one shared opener. It picks the SQLCipher-capable build
+  // and prepares the connection as the server does — the reason the low-level
+  // path may not roll its own: qt_text() on every database (without it raw SQL
+  // cannot read inside a compressed text column, and a --write to
+  // chat_messages fails outright because the search-index triggers call it,
+  // bug 162) and REGEXP on the LLM logs (#503).
   let db;
   try {
-    db = openEncryptedDb(dbPath, pepper, { readonly: !writable, friendlyName: dbFriendlyName });
+    db = openEncryptedDb(dbPath, pepper, { readonly: !writable, friendlyName: dbFriendlyName, connection: dbConnection });
   } catch (err) {
     console.error(err.message);
     process.exit(1);

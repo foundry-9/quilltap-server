@@ -24,6 +24,7 @@ const {
   resolveDataDirAndPassphrase,
   printDefaultInstanceHint,
   loadDbKey,
+  openMainDb,
 } = require('./db-helpers');
 
 
@@ -160,25 +161,11 @@ async function readExistingMemories(flags, chatId) {
     process.exit(1);
   }
 
-  let Database;
+  let db;
   try {
-    Database = require('better-sqlite3-multiple-ciphers');
-  } catch {
-    Database = require('better-sqlite3');
-  }
-  const db = new Database(dbPath, { readonly: true });
-
-  if (pepper) {
-    const keyHex = Buffer.from(pepper, 'base64').toString('hex');
-    db.pragma(`key = "x'${keyHex}'"`);
-  }
-
-  try {
-    db.prepare('SELECT 1').get();
+    db = openMainDb(dataDir, pepper, { readonly: true });
   } catch (err) {
-    db.close();
-    console.error(`Cannot open database: ${err.message}`);
-    console.error('The database may be encrypted with a different key, or the .dbkey file may be missing.');
+    console.error(err.message);
     process.exit(1);
   }
 

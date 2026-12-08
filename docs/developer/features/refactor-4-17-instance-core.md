@@ -1,6 +1,6 @@
 # Refactor 4.17 — One instance core for the server and the CLI
 
-**Status:** In progress (Phases 1, 2 and 3 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). The npm CLI stops re-implementing the server's instance decisions by hand: it takes them from one generated bundle of the server's own source, decides "which instance" in one place, and no longer writes to document stores while the server is down. Fixes #502, #505, #507 and #508, and six smaller drifts between the two copies: #503, #504, #506, #530, #509 and #510.
+**Status:** In progress (Phases 1, 2 and 3 landed 2026-12-07; Phase 4 2026-12-08). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). The npm CLI stops re-implementing the server's instance decisions by hand: it takes them from one generated bundle of the server's own source, decides "which instance" in one place, and no longer writes to document stores while the server is down. Fixes #502, #505, #507 and #508, and six smaller drifts between the two copies: #503, #504, #506, #530, #509 and #510.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -289,7 +289,7 @@ No phase is a migration. CLAUDE.md's `packages/` hard stop does not apply (the C
 **Settled in this spec:**
 
 - One bundle, `cli-core.generated.js`, rather than one per area, because it is about 9 KB and is loaded lazily. Overrule before Phase 4.
-- `lib/cli-core/` holds only the entry and `inputs.json`, and the modules stay at their server paths, so no server import moves. Overrule before Phase 4.
+- `lib/cli-core/` holds the core bundle's entry and `inputs.json`, and the modules stay at their server paths, so no server import moves. The plugin kit's shared code under `lib/cli-core/plugins/` (the plugin-contract spec, §5.10; `load-module.ts` since S1.P4) also lives there and is not part of this bundle. Overrule before Phase 4. (Amended during the run, 2026-12-08, at S3.P4, to agree with the plugin-contract spec.)
 - Purity is an exact input list checked by the build script and by a Jest test, with no logger stub; modules that log take a `log` argument. A stub would let a module that imports the logger in, and the logger is the usual way a module reaches process state. Overrule before Phase 4.
 - The three chokepoint scans that include the CLI skip `*.generated.js`, because the generated code is scanned at its source path. Overrule before Phase 4.
 - Every `docs` verb that needs the server exits 6 through one helper, not only the five that lost their offline path, so `docs` has one answer for one condition. Overrule before Phase 1.
@@ -345,3 +345,17 @@ Departures:
 - During the work a test run wrote fake versions into the real `~/Library/Caches/Quilltap/cli-standalone/` (under Jest, `os.homedir()` ignores a test's `HOME`); the folder was new and was deleted, and the desktop app's `standalone/` was untouched. `getCacheRoot` now reads `$HOME` first on macOS and Linux, and the test refuses to run unless the cache root is inside its temp folder.
 - `help/cli-instances.md` gained "Where the command-line tool keeps the server".
 - The hand check with two CLI versions waits for a release: version B must be a published tag that contains this change (runbook §9).
+
+### Phase 4 (S3.P4), 2026-12-08
+
+Landed as §5.1, §5.2 and §5.5's connection item describe. `lib/cli-core/index.ts` re-exports `prepareConnection`, the three connection specs, `blobToText` and `isCompressedTextBlob`; `cli-core.generated.js` is 4,519 bytes. `scripts/lib/cli-bundle.mjs` holds the `@/` resolver (with the theme engine's logger redirect as an option), the shared esbuild options with a metafile, the header and the write-or-check tail; the theme engine's generated file is byte-for-byte unchanged. `openEncryptedDb` takes a `connection` option (`main`, `llm-logs`, `mount-index`) and passes `pepper || null`. `llm-logs-regexp.test.js` (7 tests, the real driver on temporary databases) failed 3 of 7 against `HEAD`, each with "no such function: REGEXP"; the four that passed are controls (`qt_text`, the friendly wrong-key message, the environment's pepper ignored, `openMainDb`). `prepare-connection.test.ts` gained four explicit-pepper cases and two on the specs.
+
+Departures:
+
+- **`inputs.json` has nine files, not seven.** `regexp-function.ts` has used `createCache` since S11.P4, so `lib/utils/cache.ts` and `lib/utils/process-singleton.ts` are inputs; both are pure. The entry itself is listed, so the list equals esbuild's inputs exactly.
+- **The entry is in the orchestration layer**, by a path rule in `architecture/layers.json`: it re-exports from data now and from domain and orchestration in Phases 5 and 9, while the rest of `lib/cli-core/` stays core.
+- **A third opener.** `memory-diff-command.js` keyed its own connection; it now uses `openMainDb`. The raw `db` path in `bin/quilltap.js` and `db backup`'s snapshot check pass the target's connection.
+- The Phase 1 patterns moved from `docs-writes-need-server.test.js` into `cli-no-hand-twins.test.ts`. The purity test counts lazy imports as imports (esbuild bundles them).
+- `lib/cli-core/plugins/load-module.ts` (S1.P4) stays where it is and is not in this bundle; §5.1's "only the entry and `inputs.json`" does not hold for that folder while it is there.
+- No help page described raw SQL on the LLM logs; `help/database-protection.md`'s "Look inside a database" and the CLI README now give a `REGEXP` example.
+- Coordinator's checks: the full gate. V4test, read-only through the CLI: `db --instance V4test --llm-logs "SELECT count(*) FROM log_entries WHERE message REGEXP 'e'"` answered 4, and the `regexp('^the', message, 'i')` call form answered (0); before this row both failed with "no such function: REGEXP". The main database still opened (`SELECT count(*) FROM characters` answered 76). The open question about `lib/cli-core/plugins/load-module.ts` was settled by amending §8: the folder holds the core bundle's entry and the plugin kit's shared code, which the plugin-contract spec puts there.

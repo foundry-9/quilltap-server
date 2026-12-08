@@ -14,9 +14,9 @@ const {
   readVaultAliases,
   resolveChat,
   resolveProject,
+  decodeText,
 } = require('./db-helpers');
 const { getLockStatus, acquireWriteLock, releaseWriteLock, HEARTBEAT_FRESH_MS, resolveServerPort } = require('./lock-helpers');
-const { decodeText } = require('./text-codec');
 const { palette } = require('./cli/colour');
 
 // Escapes for stderr, where the server-port note goes.
@@ -669,7 +669,7 @@ function cmdMessages(args, ctx) {
     params.push(last);
     const rows = db.prepare(sql).all(...params).reverse(); // oldest first
 
-    // `content` may be a brotli BLOB (see lib/text-codec.js). Decode before
+    // `content` may be a brotli BLOB (see decodeText in lib/db-helpers.js). Decode before
     // anything prints or JSON-serializes it — a raw BLOB prints as binary and
     // JSON.stringify turns it into a byte array.
     for (const r of rows) r.content = decodeText(r.content);
@@ -755,7 +755,7 @@ function cmdMessage(args, ctx) {
     const row = db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(id);
     if (!row) throw new Error(`No chat_message with id ${id}`);
 
-    // The four large text columns may be brotli BLOBs (see lib/text-codec.js).
+    // The four large text columns may be brotli BLOBs (see decodeText in lib/db-helpers.js).
     // Decode before anything prints or JSON-serializes them.
     for (const col of ['content', 'opaqueContent', 'description', 'context']) {
       if (col in row) row[col] = decodeText(row[col]);
@@ -801,7 +801,7 @@ function cmdLog(args, ctx) {
     const row = db.prepare('SELECT * FROM llm_logs WHERE id = ?').get(id);
     if (!row) throw new Error(`No llm_log with id ${id}`);
 
-    // request/response may be brotli BLOBs (see lib/text-codec.js). Decode
+    // request/response may be brotli BLOBs (see decodeText in lib/db-helpers.js). Decode
     // before anything reads, prints or JSON-serializes them — a raw BLOB
     // would print as binary and JSON.stringify as a byte array.
     row.request = decodeText(row.request);
@@ -1825,7 +1825,11 @@ async function backupOneDb(key, sourcePath, destDir, ctx, json = false) {
   // Post-flight: open the snapshot with the same key and run quick_check.
   let verifyDb;
   try {
-    verifyDb = openEncryptedDb(destPath, ctx.pepper, { readonly: true, friendlyName: `snapshot of ${target.label}` });
+    verifyDb = openEncryptedDb(destPath, ctx.pepper, {
+      readonly: true,
+      friendlyName: `snapshot of ${target.label}`,
+      connection: key === 'main' ? 'main' : key === 'llm-logs' ? 'llm-logs' : 'mount-index',
+    });
   } catch (err) {
     say(`  verify failed: ${err.message}`);
     return { target: target.label, source: sourcePath, sourceSize, dest: destPath, destSize, durationMs, ok: false, error: `verify open failed: ${err.message}` };

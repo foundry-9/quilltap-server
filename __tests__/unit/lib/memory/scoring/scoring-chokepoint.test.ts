@@ -23,8 +23,9 @@ const FORBIDDEN = [
 ]
 
 // Colocated tests are scanned too, as they always were; only `__tests__` folders are skipped.
+// A generated CLI bundle's source is scanned where it lives.
 const scan = (roots: string[]) =>
-  readSourceFiles({ roots, extensions: EXTENSIONS, includeTests: true, exclude: [/(^|\/)__tests__\//] })
+  readSourceFiles({ roots, extensions: EXTENSIONS, includeTests: true, exclude: [/(^|\/)__tests__\//, /\.generated\.js$/] })
 
 describe('scoring chokepoint', () => {
   it('no source file outside lib/memory/scoring/ computes or names the floored weight', () => {

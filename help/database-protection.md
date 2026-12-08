@@ -228,6 +228,12 @@ Messages of 512 bytes or more are stored compressed. When a query returns such a
 npx quilltap db "SELECT id FROM chat_messages WHERE qt_text(content) LIKE '%pie%'"
 ```
 
+In the LLM logs database, `REGEXP` matches a regular expression (a text-matching pattern, written in JavaScript syntax), as the `log_grep` tool does for [The Log](the-log.md). Use `regexp(pattern, column, 'i')` to ignore case:
+
+```bash
+npx quilltap db --llm-logs "SELECT count(*) FROM log_entries WHERE message REGEXP 'lock(pick|smith)'"
+```
+
 Commands that write need `--write`, and they refuse while Quilltap is running.
 
 ### Take a snapshot without stopping Quilltap
