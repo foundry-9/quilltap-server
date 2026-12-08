@@ -186,6 +186,21 @@ function getLockOwner(): LockOwnership | null {
   return globalThis.__quilltapInstanceLockOwner ?? null;
 }
 
+/**
+ * The PID and acquisition timestamp of the lock record this process wrote, or
+ * `null` until it holds a lock (and again once it releases it, or after an HMR
+ * boundary left it holding a lock without the snapshot).
+ *
+ * The same pair the heartbeat uses to recognise its own record, served by
+ * `GET /api/v1/system/status` so a client that has read the lock file can tell
+ * whether the server on a port is the one holding it. The hostname is left
+ * out on purpose: it is a label, not identity (see the module header).
+ */
+export function getInstanceLockOwnership(): { pid: number; startedAt: string } | null {
+  const owner = getLockOwner();
+  return owner ? { pid: owner.pid, startedAt: owner.startedAt } : null;
+}
+
 /** Record that `content` is the lock record we just wrote. */
 function rememberLockOwner(content: LockFileContent): void {
   globalThis.__quilltapInstanceLockOwner = {

@@ -116,6 +116,7 @@ API reference for Quilltap v4.3 and later.
   - [System Conversation Summaries](#system-conversation-summaries)
   - [System Image Aesthetics](#system-image-aesthetics)
   - [System Startup Status](#system-startup-status)
+  - [System Status](#system-status)
   - [System Realtime Stream](#system-realtime-stream)
   - [System Plugin Initialization](#system-plugin-initialization)
   - [System Plugin Update Check](#system-plugin-update-check)
@@ -8663,6 +8664,47 @@ Write that file — or, when the body is empty, delete it.
 Return the live state of server startup — coarse phase plus the event stream, current label, and sub-progress — to drive the loading-screen UI.
 
 **Authentication**: Not required. The loading screen runs before any session exists; the only data exposed is generic "what the server is doing right now," so no user data leaks.
+
+---
+
+### System Status
+
+#### `GET /api/v1/system/status`
+
+Say which server answers on this port: that it is Quilltap, its version, whether start-up has finished, whether the database is waiting for its passphrase, and which instance-lock record this process holds. Scripts and the CLI call it to confirm that the server on a port is the one holding an instance's lock before they act on that instance.
+
+**Authentication**: Not required. It answers as soon as the HTTP server listens, whatever the start-up phase, and while the instance is locked (it never answers `423` or `503`). An undeclared `?action=` is a `400`, as on every route.
+
+**Response**: `200 OK`, sent with `Cache-Control: no-store`. These six keys and nothing else — no path, hostname, port, or job or migration counts:
+
+```json
+{
+  "service": "quilltap",
+  "version": "4.17.0",
+  "uptimeSeconds": 512,
+  "ready": true,
+  "locked": false,
+  "lock": { "pid": 4312, "startedAt": "2026-12-07T14:02:11.418Z" }
+}
+```
+
+- `service` — always `"quilltap"`.
+- `version` — the server's `package.json` version.
+- `uptimeSeconds` — whole seconds since the server process started.
+- `ready` — start-up has finished (`startupState.isReady()`).
+- `locked` — the database is waiting for its passphrase. A server that started locked has not taken the instance lock yet, so it answers `lock: null` until it is unlocked; a server locked later (auto-lock or `?action=lock`) keeps its lock and still sends it.
+- `lock` — the `pid` and `startedAt` of the lock record this process wrote to `<instance>/data/quilltap.lock`, or `null` while it holds no lock (before start-up takes it, after a locked start until the unlock, or after an instance-lock conflict).
+
+**Matching a server to a lock file.** A client that has read the instance's lock file compares two values, as they are, never sending them:
+
+| Outcome | Meaning |
+|---|---|
+| The file's `pid` equals `lock.pid` **and** its `startedAt` equals `lock.startedAt` (compared as strings) | This server holds that lock. |
+| Either differs | Another process answers on that port. |
+| `lock` is `null` | Not confirmed yet; retry until the client's own time limit. With `locked: true` it stays `null` until someone unlocks the instance. |
+| `404` | A server older than this endpoint. |
+
+These are the same two fields the server's heartbeat uses to recognise its own record; the record's hostname is a label, not identity, and is left out. `GET /api/health` is unchanged and still answers `503`/`423`/`409` by start-up state.
 
 ---
 

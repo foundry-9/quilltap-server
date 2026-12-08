@@ -4,6 +4,11 @@
 
 ### 4.17-dev
 
+#### A server status endpoint (S9.P4)
+
+- Added `GET /api/v1/system/status`: `{ service, version, uptimeSeconds, ready, locked, lock }`, where `lock` is the `pid` and `startedAt` of the instance-lock record this process wrote (`null` while it holds none). A client that has read an instance's lock file compares the two to tell whether the server on a port is the one holding that lock. It answers during start-up and while the instance is locked, sends `Cache-Control: no-store`, and carries no path, hostname or port. `/api/health` is unchanged.
+- New `getInstanceLockOwnership()` in `lib/database/backends/sqlite/instance-lock.ts` reads the existing owner snapshot.
+
 #### Docker build fix; dead plugin code removed
 
 - Fixed: the full `Dockerfile` failed at `npm run build:plugins` with "Cannot find module", because `.dockerignore` left out `packages/plugin-sdk`, which the host and the bundled plugins have compiled from since S1.P5. It is now in the build context. Release images (built by `Dockerfile.ci` from a tree prebuilt on the runner) were not affected.

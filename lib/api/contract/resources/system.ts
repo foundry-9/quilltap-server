@@ -73,6 +73,9 @@ export const system = defineResource({
     '/api/v1/system/startup-status': {
       GET: { default: {} },
     },
+    '/api/v1/system/status': {
+      GET: { default: {} },
+    },
     '/api/v1/system/tools': {
       GET: { actions: { 'tasks-queue': {}, 'job-concurrency': {}, 'delete-data-preview': {}, 'export-entities': {}, 'export-preview': {}, 'capabilities-report-list': {}, 'capabilities-report-progress': {}, 'capabilities-report-get': {} } },
       POST: { actions: { 'delete-data': {}, 'tasks-queue-start': {}, 'tasks-queue-stop': {}, 'job-concurrency': {}, export: {}, 'import-preview': {}, 'import-execute': {}, 'capabilities-report-generate': {}, 'capabilities-report-delete': {}, 'ai-import-stream': {} } },

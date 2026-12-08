@@ -162,7 +162,7 @@ The registry goes in before the stages that add routes, so those routes are born
 | Row | Phase | Needs | Flags | Closes | Done |
 |---|---|---|---|---|---|
 | S9.P3 | The action registry, typed dispatch, and a 400 for an unknown action | S9.P1, S9.P2 | B | #521 | 2026-12-08 |
-| S9.P4 | The status endpoint | S9.P3 | | | |
+| S9.P4 | The status endpoint | S9.P3 | | | 2026-12-08 |
 | S9.P5 | Registry metadata: summaries, effects, schemas | S9.P3 | n | | |
 | S9.P6 | The generated API reference and the schema endpoint | S9.P5 | n | | |
 | S3.P4 | The `lib/cli-core` pipeline, with database connections | S3.P1 | B | #503 | |
@@ -410,6 +410,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 - **Image option schemas.** S2.P10 gives Google, Grok and Z.AI an options schema; S5.P12 then deletes the host's hand-written panel.
 - **`runsLocally`.** S2.P8 declares it in the two manifests; S5.P13 reads it and deletes `LOCAL_PROVIDERS`, with no plugin change of its own.
 - **Generated files.** A row that moves a module the CLI core bundles, or changes slugs the CLI theme engine uses, regenerates; `npm run lint` says which.
+- **The status endpoint and the CLI's server check.** S9.P4 serves `lock: null` while a server that booted locked waits for its passphrase (`locked: true`); spec 4 §5.6's client should read that pair as "locked, unlock it", not retry until its time limit.
 
 ## 9. Waiting on the owner
 
@@ -420,6 +421,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-08 — S9.P4 landed: `GET /api/v1/system/status` (context-free, `no-store`; `service`, `version`, `uptimeSeconds`, `ready`, `locked`, `lock`), with `getInstanceLockOwnership()` in `instance-lock.ts`. `locked` reads `startupState.getPepperState()`, the `.dbkey` state (the spec named the legacy pepper vault's). For spec 4 §5.6: a server that booted locked answers `locked: true, lock: null` until it is unlocked, because start-up claims the instance lock only after the unlock, so the CLI should treat that pair as its own outcome rather than retrying for a lock.
 - 2026-12-08 — S9.P3 landed (#521): the API registry in `lib/api/contract/` (169 routes, 385 verbs, 580 actions, 46 resource files and nine families); the dispatch primitives are typed by it, and the context wrappers refuse an undeclared `?action=` with a 400 before the start-up wait and the 423. 114 dispatch calls take their verb's entry and 59 empty-table calls are gone; a ninth bare route (`system/plugins`, off the context wrapper since S1.P1) uses the new `createContextFreeHandler`. A client-caller audit found every action a client sends already declared.
 - 2026-12-08 — S2.P6 Docker check done, at `79a8d96af` (all 17 plugins on contract 1): both images built from a clean export and started on scratch data; each loaded 17 of 17 plugins with no errors. Found on the way: the full `Dockerfile` could not build since S1.P5, because `.dockerignore` excluded `packages/plugin-sdk`, which the host and the plugin build compile from; fixed by re-including it. Release images (`Dockerfile.ci`, prebuilt on the runner) were not affected. Filed on the owner's word: #555 (image downloads keep bytes a server compressed anyway).
 - 2026-12-08 — Stage 6 checkpoint answered: as written (S9.P6 deletes the hand listings once the generated region lands; S3.P6 warns, then falls back, and ignores `QUILLTAP_DATA_DIR` in Docker; S3.P7 drops the domain groups). Standing instruction as for stage 5: commit each stage 6 row on `main` when its checks pass, push, and watch CI; S3.P8 still stops for the owner's look at its diff. Filed on the owner's word: #554 (the ESLint layer rule's `allowedInside` exceptions never apply under a forbidden parent), found in S1.P6.
