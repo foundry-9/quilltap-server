@@ -1,0 +1,20 @@
+{
+  "provider": "google",
+  "case": "no-contents",
+  "model": "gemini-2.0-flash",
+  "stream": {
+    "requests": [],
+    "error": {
+      "name": "Error",
+      "message": "contents are required"
+    },
+    "chunks": []
+  },
+  "send": {
+    "requests": [],
+    "error": {
+      "name": "Error",
+      "message": "contents are required"
+    }
+  }
+}

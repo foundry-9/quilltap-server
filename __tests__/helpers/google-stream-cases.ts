@@ -1,27 +1,24 @@
 /**
- * Scripted Gemini exchanges for the Google text provider, and the one way to
- * drive it through them, for the stream-parity test
- * (refactor-4-17-first-party-plugins.md §7 Phase 10; the same fixtures judge
- * Phase 11's move from `@google/genai` to `fetch`).
+ * Scripted Gemini exchanges for the Google text provider, written as the
+ * bytes Gemini's HTTP API sends, and the one way to drive the provider through
+ * them, for the stream-parity test (refactor-4-17-first-party-plugins.md §7
+ * Phases 10 and 11).
  *
- * Each case is a request (`LLMParams`, less the model), the chunks
- * `generateContentStream` yields, and the response `generateContent` answers.
- * Chunks and responses are written as the wire JSON Gemini sends. The runner
- * gives each the SDK's `text` and `functionCalls` getters, computed as
- * `@google/genai` computes them and, like the SDK's prototype getters, left out
- * of a JSON round trip. An object may carry `$getters` to stand in for what the
- * getters return (`null` meaning `undefined`), so the provider's own parts
- * fallback can be reached.
+ * Each case is a request (`LLMParams`, less the model), the events
+ * `streamGenerateContent?alt=sse` streams, and the JSON `generateContent`
+ * answers, in Gemini's wire shapes. The runner replaces `fetch`: it records
+ * every request the provider makes (URL, method, headers, body, whether a
+ * signal bounds it) and answers it with the case's Server-Sent Events, cut
+ * into byte chunks at awkward places (inside lines, inside multi-byte
+ * characters), or with its JSON, or with an HTTP error. Whatever stands
+ * between the provider and `fetch` (the `@google/genai` SDK before spec
+ * Phase 11, the plugin's own client after) is exercised whole: request
+ * building, the SSE reader, response shaping and errors.
  *
- * `runGoogleStreamCase` sends a case through the provider's `streamMessage` and
- * `sendMessage` over a fake `GoogleGenAI` and records what the provider asked
- * for (every client it made, every call and its argument) and what it gave the
- * host (every stream chunk, the response, or the error).
- *
- * The outputs of the provider as it was before it moved onto the plugin SDK
- * were recorded into `__tests__/fixtures/plugins/google-stream/<case>.json`.
- * Changing a case here means recording the fixtures again from code known to
- * be right.
+ * The outputs of the provider as it was on `@google/genai` 2.32.0 were
+ * recorded into `__tests__/fixtures/plugins/google-stream/<case>.json` and
+ * `google-models/<case>.json`. Changing a case here means recording the
+ * fixtures again from code known to be right.
  */
 
 import type { LLMParams, StreamChunk } from '@quilltap/plugin-sdk'
@@ -29,42 +26,67 @@ import type { LLMParams, StreamChunk } from '@quilltap/plugin-sdk'
 /** The model a case is sent to, unless it names its own: a non-thinking model. */
 export const DEFAULT_GOOGLE_MODEL = 'gemini-2.0-flash'
 
-export interface GoogleStreamCase {
+/** The key every case sends. */
+export const GOOGLE_TEST_KEY = 'test-google-key'
+
+/** An HTTP error answer. */
+export interface GoogleHttpError {
+  status: number
+  statusText: string
+  contentType: string
+  body: string
+}
+
+/** One request and its answers: the stream's events and `generateContent`'s JSON. */
+export interface GoogleExchange {
+  /**
+   * The events the stream sends, each written `data: <json>\r\n\r\n`. An
+   * entry `{ raw }` is written as it is; `{ throws, name? }` fails the body
+   * there with an error of that message (and name).
+   */
+  chunks: unknown[]
+  /** What `generateContent` answers. */
+  response: unknown
+  /** Answer the stream request with this HTTP error. */
+  streamHttpError?: GoogleHttpError
+  /** Answer the `generateContent` request with this HTTP error. */
+  sendHttpError?: GoogleHttpError
+  /** Fail the request itself: `fetch` rejects with an error of this message and name (in one half only, when `only` says). */
+  fetchError?: { message: string; name: string; only?: 'stream' | 'send' }
+}
+
+export interface GoogleStreamCase extends GoogleExchange {
   /** The request, less the model. */
   params: Omit<LLMParams, 'model'>
   /** The model, in place of `DEFAULT_GOOGLE_MODEL`. */
   model?: string
-  /** What the stream yields; a `{ throws: message }` entry fails the stream there. */
-  chunks: unknown[]
-  /** What `generateContent` answers. */
-  response: unknown
-  /** Make a call reject with this message instead of answering. */
-  rejects?: { stream?: string; send?: string }
+  /** Answers to a second and later request of the same call (a resumed generation). */
+  later?: GoogleExchange[]
 }
 
-/** What the fake SDK saw during one provider call. */
-export interface GoogleTrace {
-  /** Every `new GoogleGenAI(options)`, in order. */
-  clients: Array<Record<string, unknown>>
-  /** Every `models.generateContent` / `models.generateContentStream`, in order. */
-  calls: Array<{ method: string; args: unknown }>
+/** A request the provider made, as the server would read it. */
+export interface RecordedGoogleRequest {
+  url: string
+  method: string
+  /** Lower-cased names; the Quilltap User-Agent as `Quilltap/<version>`. */
+  headers: Record<string, string>
+  body: unknown
+  hasSignal: boolean
 }
 
-/** What the fake SDK does on the next call. */
-export interface GoogleAnswers {
-  /** What `generateContentStream` resolves to (an async iterable), or throws. */
-  stream: () => unknown
-  /** What `generateContent` resolves to, or throws. */
-  send: () => unknown
+/** What a provider call threw. */
+export interface RecordedGoogleError {
+  name: string
+  message: string
+  status?: number
 }
 
-/** One recorded half: the clients and calls, and the output or the error. */
+/** One recorded half: the requests, and the output or the error. */
 export interface RecordedGoogleHalf {
-  clients: Array<{ apiKey: unknown; timeout: unknown; quilltapUserAgent: boolean }>
-  calls: unknown[]
+  requests: RecordedGoogleRequest[]
   chunks?: unknown[]
   response?: unknown
-  error?: string
+  error?: RecordedGoogleError
 }
 
 export interface RecordedGoogleCase {
@@ -78,56 +100,10 @@ export function plain<T>(value: T): unknown {
 }
 
 // ---------------------------------------------------------------------------
-// The SDK's getters
+// Wire builders
 // ---------------------------------------------------------------------------
 
 type Json = Record<string, any>
-
-function firstParts(response: Json): Json[] | undefined {
-  return response?.candidates?.[0]?.content?.parts
-}
-
-/** `GenerateContentResponse.text`, as `@google/genai` computes it. */
-function sdkText(response: Json): string | undefined {
-  const parts = firstParts(response)
-  if (parts?.length === 0) return undefined
-  let text = ''
-  let any = false
-  for (const part of parts ?? []) {
-    if (typeof part.text === 'string') {
-      if (typeof part.thought === 'boolean' && part.thought) continue
-      any = true
-      text += part.text
-    }
-  }
-  return any ? text : undefined
-}
-
-/** `GenerateContentResponse.functionCalls`, as `@google/genai` computes it. */
-function sdkFunctionCalls(response: Json): unknown[] | undefined {
-  const parts = firstParts(response)
-  if (parts?.length === 0) return undefined
-  const calls = parts?.filter((part) => part.functionCall).map((part) => part.functionCall).filter((c) => c !== undefined)
-  return calls?.length === 0 ? undefined : calls
-}
-
-/**
- * A fresh copy of a scripted wire object, as the SDK hands it over: the wire
- * fields, plus non-enumerable `text` and `functionCalls`.
- */
-export function asSdkResponse(scripted: unknown): Json {
-  const { $getters, ...wire } = JSON.parse(JSON.stringify(scripted)) as Json
-  const overrides = ($getters ?? {}) as Json
-  const text = 'text' in overrides ? (overrides.text ?? undefined) : sdkText(wire)
-  const functionCalls = 'functionCalls' in overrides ? (overrides.functionCalls ?? undefined) : sdkFunctionCalls(wire)
-  Object.defineProperty(wire, 'text', { value: text, enumerable: false })
-  Object.defineProperty(wire, 'functionCalls', { value: functionCalls, enumerable: false })
-  return wire
-}
-
-// ---------------------------------------------------------------------------
-// Wire builders
-// ---------------------------------------------------------------------------
 
 function usage(prompt: number, candidates: number, extra: Json = {}): Json {
   return {
@@ -157,6 +133,15 @@ function answer(parts: Json[], finishReason: string, usageMetadata?: Json, candi
     ...(usageMetadata ? { usageMetadata } : {}),
     modelVersion: 'scripted',
     responseId: 'resp-send-1',
+  }
+}
+
+function jsonError(status: number, statusText: string, code: string, message: string): GoogleHttpError {
+  return {
+    status,
+    statusText,
+    contentType: 'application/json; charset=UTF-8',
+    body: JSON.stringify({ error: { code: status, message, status: code } }, null, 2),
   }
 }
 
@@ -320,33 +305,27 @@ export const GOOGLE_STREAM_CASES: Readonly<Record<string, GoogleStreamCase>> = {
     ),
   },
 
-  // `text` absent (as a no-getter response would be): the parts fallback
-  // gathers the non-thought, non-call text.
-  'text-getter-absent': {
+  // Several text parts beside a thought part (and, answered, a call part):
+  // the text is the non-thought text, joined.
+  'mixed-parts': {
     model: 'gemini-2.5-flash',
     params: shortRequest,
     chunks: [
-      {
-        ...chunk([{ text: 'Hidden.', thought: true }, { text: 'Seen ' }, { text: 'twice.' }], {
-          finishReason: 'STOP',
-          usageMetadata: usage(18, 3),
-        }),
-        $getters: { text: null, functionCalls: null },
-      },
+      chunk([{ text: 'Hidden.', thought: true }, { text: 'Seen ' }, { text: 'twice.' }], {
+        finishReason: 'STOP',
+        usageMetadata: usage(18, 3),
+      }),
     ],
-    response: {
-      ...answer(
-        [
-          { text: 'Hidden.', thought: true },
-          { text: 'Seen ' },
-          { functionCall: { name: 'get_tide', args: { harbour: 'Gullhaven' } } },
-          { text: 'twice.' },
-        ],
-        'STOP',
-        usage(18, 3)
-      ),
-      $getters: { text: null },
-    },
+    response: answer(
+      [
+        { text: 'Hidden.', thought: true },
+        { text: 'Seen ' },
+        { functionCall: { name: 'get_tide', args: { harbour: 'Gullhaven' } } },
+        { text: 'twice.' },
+      ],
+      'STOP',
+      usage(18, 3)
+    ),
   },
 
   // Two calls on the last chunk, the signature on the first call part (Gemini 3).
@@ -704,14 +683,336 @@ export const GOOGLE_STREAM_CASES: Readonly<Record<string, GoogleStreamCase>> = {
     response: answer([{ text: 'Half an answer, whole.' }], 'STOP', usage(18, 5)),
   },
 
+  // Refused before anything streams: an HTTP error with Gemini's JSON body.
   'request-rejected': {
     params: { ...shortRequest, requestTimeoutMs: 1000 },
     chunks: [],
     response: answer([{ text: 'Never seen.' }], 'STOP', usage(18, 3)),
-    rejects: {
-      stream: 'got status: 429 Too Many Requests. Resource has been exhausted (e.g. check quota).',
-      send: 'got status: 400 Bad Request. API key not valid. Please pass a valid API key.',
+    streamHttpError: jsonError(429, 'Too Many Requests', 'RESOURCE_EXHAUSTED', 'Resource has been exhausted (e.g. check quota).'),
+    sendHttpError: jsonError(400, 'Bad Request', 'INVALID_ARGUMENT', 'API key not valid. Please pass a valid API key.'),
+  },
+
+  // An HTTP error whose body is not JSON (a gateway's page).
+  'request-rejected-not-json': {
+    params: shortRequest,
+    chunks: [],
+    response: answer([{ text: 'Never seen.' }], 'STOP', usage(18, 3)),
+    streamHttpError: { status: 503, statusText: 'Service Unavailable', contentType: 'text/html', body: '<html><body>Overloaded</body></html>' },
+    sendHttpError: { status: 502, statusText: 'Bad Gateway', contentType: 'text/plain', body: 'upstream connect error' },
+  },
+
+  // The stream starts, then Gemini reports an error as an event.
+  'stream-error-event': {
+    params: shortRequest,
+    chunks: [
+      chunk([{ text: 'The lamp ' }], { usageMetadata: { promptTokenCount: 18, totalTokenCount: 18 } }),
+      { raw: 'data: {"error": {"code": 500, "message": "An internal error has occurred.", "status": "INTERNAL"}}\r\n\r\n' },
+    ],
+    response: answer([{ text: 'The lamp is trimmed.' }], 'STOP', usage(18, 4)),
+  },
+
+  // The connection closes inside an event.
+  'stream-cut-mid-event': {
+    params: shortRequest,
+    chunks: [
+      chunk([{ text: 'The lamp ' }]),
+      { raw: 'data: {"candidates": [{"content": {"parts": [{"text": "is trim' },
+    ],
+    response: answer([{ text: 'The lamp is trimmed.' }], 'STOP', usage(18, 4)),
+  },
+
+  // Events ended by a bare LF pair, and non-ASCII text cut across byte chunks.
+  'lf-delimiters': {
+    params: shortRequest,
+    chunks: [
+      { raw: `data: ${JSON.stringify(chunk([{ text: 'Dämmerung — ' }]))}\n\n` },
+      { raw: `data: ${JSON.stringify(chunk([{ text: '灯台の時刻 🌊' }], { finishReason: 'STOP', usageMetadata: usage(18, 7) }))}\n\n` },
+    ],
+    response: answer([{ text: 'Dämmerung — 灯台の時刻 🌊' }], 'STOP', usage(18, 7)),
+  },
+
+  // Fields Gemini sends that the SDK did not keep, and a citation list under
+  // the wire's name (`citationSources`), which the SDK renamed `citations`.
+  'response-fields': {
+    params: shortRequest,
+    chunks: [
+      {
+        candidates: [
+          {
+            content: { parts: [{ text: 'Per the almanac.' }], role: 'model' },
+            finishReason: 'STOP',
+            finishMessage: 'Model generated a complete answer.',
+            index: 0,
+            avgLogprobs: -0.25,
+            citationMetadata: { citationSources: [{ startIndex: 0, endIndex: 15, uri: 'https://example.com/almanac' }] },
+            safetyRatings: null,
+          },
+        ],
+        usageMetadata: usage(18, 4),
+        modelVersion: 'scripted',
+        responseId: 'resp-stream-1',
+        modelStatus: { modelStage: 'STABLE' },
+        serverTiming: 'unknown-field',
+      },
+    ],
+    response: {
+      candidates: [
+        {
+          content: { parts: [{ text: 'Per the almanac.' }], role: 'model' },
+          finishReason: 'STOP',
+          finishMessage: 'Model generated a complete answer.',
+          index: 0,
+          citationMetadata: { citationSources: [{ startIndex: 0, endIndex: 15, uri: 'https://example.com/almanac' }] },
+        },
+      ],
+      usageMetadata: usage(18, 4),
+      modelVersion: 'scripted',
+      responseId: 'resp-send-1',
+      serverTiming: 'unknown-field',
     },
+  },
+
+  // Only system messages: there is nothing to send, and no request is made.
+  'no-contents': {
+    params: { messages: [{ role: 'system', content: 'You are a patient lighthouse keeper.' }] },
+    chunks: [],
+    response: answer([{ text: 'Never seen.' }], 'STOP', usage(18, 3)),
+  },
+
+  // Gemini stops at its per-request limit and hands back a continuation
+  // token; the SDK resumed with a second request.
+  'continuation': {
+    params: shortRequest,
+    chunks: [
+      chunk([{ text: 'The first half, ' }], {
+        finishReason: 'CONTINUATION',
+        usageMetadata: usage(18, 4),
+        candidate: { continuationToken: 'Y29udGludWU=' },
+      }),
+    ],
+    response: answer([{ text: 'The first half, ' }], 'CONTINUATION', usage(18, 4), { continuationToken: 'Y29udGludWU=' }),
+    later: [
+      {
+        chunks: [chunk([{ text: 'and the second.' }], { finishReason: 'STOP', usageMetadata: usage(22, 4) })],
+        response: answer([{ text: 'and the second.' }], 'STOP', usage(22, 4)),
+      },
+    ],
+  },
+
+  // Three requests: two continuation stops, then a call. Every request carries
+  // the turn's budget and the tools; usage, safety ratings, citations and
+  // grounding run across the hops.
+  'continuation-two-hops': {
+    model: 'gemini-3-pro-preview',
+    params: { ...toolRequest, requestTimeoutMs: 60000 },
+    chunks: [
+      chunk([{ text: 'Two harbours.', thought: true }]),
+      chunk([{ text: 'Gullhaven first, ', thoughtSignature: 'c2lnLWhvcC0x' }], {
+        finishReason: 'CONTINUATION',
+        usageMetadata: usage(60, 5, { thoughtsTokenCount: 12, cachedContentTokenCount: 40, cacheTokensDetails: [{ modality: 'TEXT', tokenCount: 40 }] }),
+        candidate: { continuationToken: 'dG9rLTE=', safetyRatings: [safetyRatings[0], safetyRatings[2]] },
+      }),
+    ],
+    response: answer(
+      [{ text: 'Two harbours.', thought: true }, { text: 'Gullhaven first, ', thoughtSignature: 'c2lnLWhvcC0x' }],
+      'CONTINUATION',
+      usage(60, 5, { thoughtsTokenCount: 12, cachedContentTokenCount: 40, cacheTokensDetails: [{ modality: 'TEXT', tokenCount: 40 }] }),
+      {
+        continuationToken: 'dG9rLTE=',
+        finishMessage: 'Paused.',
+        tokenCount: 5,
+        safetyRatings: [safetyRatings[0], safetyRatings[2]],
+        citationMetadata: { citationSources: [{ startIndex: 0, endIndex: 5, uri: 'https://example.com/a' }] },
+        groundingMetadata: {
+          webSearchQueries: ['gullhaven tide'],
+          groundingChunks: [{ web: { uri: 'https://example.com/a', title: 'A' } }],
+          groundingSupports: [{ segment: { startIndex: 0, endIndex: 5, text: 'Gull' }, groundingChunkIndices: [0] }],
+        },
+      }
+    ),
+    later: [
+      {
+        chunks: [
+          chunk([{ text: 'then Saltmere.' }], {
+            finishReason: 'CONTINUATION',
+            usageMetadata: usage(70, 3, { promptTokensDetails: [{ modality: 'TEXT', tokenCount: 60 }, { modality: 'IMAGE', tokenCount: 10 }] }),
+            candidate: { continuationToken: 'dG9rLTI=', safetyRatings: [safetyRatings[1]] },
+          }),
+        ],
+        response: answer(
+          [{ text: 'then Saltmere.' }],
+          'CONTINUATION',
+          usage(70, 3, { promptTokensDetails: [{ modality: 'TEXT', tokenCount: 60 }, { modality: 'IMAGE', tokenCount: 10 }] }),
+          {
+            continuationToken: 'dG9rLTI=',
+            tokenCount: 3,
+            safetyRatings: [safetyRatings[1], { category: 'HARM_CATEGORY_HATE_SPEECH', probability: 'LOW' }],
+            citationMetadata: { citationSources: [{ startIndex: 6, endIndex: 9, uri: 'https://example.com/b' }] },
+            groundingMetadata: {
+              webSearchQueries: ['saltmere tide'],
+              groundingChunks: [{ web: { uri: 'https://example.com/b', title: 'B' } }],
+              groundingSupports: [{ segment: { startIndex: 0, endIndex: 4, text: 'then' }, groundingChunkIndices: [0] }],
+            },
+          }
+        ),
+      },
+      {
+        chunks: [
+          chunk([{ functionCall: { name: 'get_tide', args: { harbour: 'Saltmere' } }, thoughtSignature: 'c2lnLWhvcC0z' }], {
+            finishReason: 'STOP',
+            usageMetadata: usage(80, 6),
+          }),
+        ],
+        response: answer(
+          [{ functionCall: { name: 'get_tide', args: { harbour: 'Saltmere' } }, thoughtSignature: 'c2lnLWhvcC0z' }],
+          'STOP',
+          usage(80, 6),
+          { tokenCount: 6 }
+        ),
+      },
+    ],
+  },
+
+  // A checkpoint token arrives mid-stream with no finish reason, then the
+  // connection drops: the stream resumes from the checkpoint. Answered, a
+  // token with no finish reason resumes too.
+  'continuation-checkpoint-then-drop': {
+    params: shortRequest,
+    chunks: [
+      chunk([{ text: 'Trim the wick ' }], { usageMetadata: usage(18, 3), candidate: { continuationToken: 'Y2hlY2stMQ==' } }),
+      chunk([{ text: 'and polish ' }]),
+      { throws: 'terminated', name: 'TypeError' },
+    ],
+    response: answer([{ text: 'Trim the wick ' }], 'CONTINUATION', usage(18, 3), { continuationToken: 'Y2hlY2stMQ==' }),
+    later: [
+      {
+        chunks: [chunk([{ text: 'the lens.' }], { finishReason: 'STOP', usageMetadata: usage(21, 3) })],
+        response: {
+          candidates: [{ content: { parts: [{ text: 'and polish the lens.' }], role: 'model' }, index: 0, finishReason: 'STOP' }],
+          usageMetadata: usage(21, 5),
+        },
+      },
+    ],
+  },
+
+  // The resumed request is refused: the error ends the call.
+  'continuation-hop-rejected': {
+    params: shortRequest,
+    chunks: [
+      chunk([{ text: 'The first half, ' }], {
+        finishReason: 'CONTINUATION',
+        usageMetadata: usage(18, 4),
+        candidate: { continuationToken: 'Y29udGludWU=' },
+      }),
+    ],
+    response: answer([{ text: 'The first half, ' }], 'CONTINUATION', usage(18, 4), { continuationToken: 'Y29udGludWU=' }),
+    later: [
+      {
+        chunks: [],
+        response: null,
+        streamHttpError: jsonError(429, 'Too Many Requests', 'RESOURCE_EXHAUSTED', 'Resource has been exhausted (e.g. check quota).'),
+        sendHttpError: jsonError(429, 'Too Many Requests', 'RESOURCE_EXHAUSTED', 'Resource has been exhausted (e.g. check quota).'),
+      },
+    ],
+  },
+
+  // The resumed stream cannot connect, then connects: it is retried from the
+  // same token. Answered, the failed request ends the call.
+  'continuation-hop-retried': {
+    params: shortRequest,
+    chunks: [
+      chunk([{ text: 'The first half, ' }], {
+        finishReason: 'CONTINUATION',
+        usageMetadata: usage(18, 4),
+        candidate: { continuationToken: 'Y29udGludWU=' },
+      }),
+    ],
+    response: answer([{ text: 'The first half, ' }], 'CONTINUATION', usage(18, 4), { continuationToken: 'Y29udGludWU=' }),
+    later: [
+      { chunks: [], response: null, fetchError: { message: 'fetch failed', name: 'TypeError' } },
+      {
+        chunks: [chunk([{ text: 'and the second.' }], { finishReason: 'STOP', usageMetadata: usage(22, 4) })],
+        response: answer([{ text: 'and the second.' }], 'STOP', usage(22, 4)),
+      },
+    ],
+  },
+
+  // The resumed stream keeps failing before it says anything: after three
+  // retries from the same token the last failure ends the call.
+  'continuation-gives-up': {
+    params: shortRequest,
+    chunks: [
+      chunk([{ text: 'The first half, ' }], {
+        finishReason: 'CONTINUATION',
+        usageMetadata: usage(18, 4),
+        candidate: { continuationToken: 'Y29udGludWU=' },
+      }),
+    ],
+    response: answer([{ text: 'The first half, ' }], 'CONTINUATION', usage(18, 4), { continuationToken: 'Y29udGludWU=' }),
+    later: [1, 2, 3, 4].map((n) => ({
+      chunks: [{ throws: `connection reset ${n}`, name: 'TypeError' }],
+      response: null,
+      fetchError: { message: `fetch failed ${n}`, name: 'TypeError', ...(n === 1 ? { only: 'send' as const } : {}) },
+    })),
+  },
+
+  // The resumed stream closes cleanly with nothing in it, again and again:
+  // after three retries the call ends quietly with what it had. Answered, an
+  // empty answer ends the resumption and loses the first answer's stop.
+  'continuation-empty-hops': {
+    params: shortRequest,
+    chunks: [
+      chunk([{ text: 'The first half, ' }], {
+        finishReason: 'CONTINUATION',
+        usageMetadata: usage(18, 4),
+        candidate: { continuationToken: 'Y29udGludWU=' },
+      }),
+    ],
+    response: answer([{ text: 'The first half, ' }], 'CONTINUATION', usage(18, 4), { continuationToken: 'Y29udGludWU=' }),
+    later: [1, 2, 3, 4].map(() => ({ chunks: [], response: { candidates: [] } })),
+  },
+
+  // A resumed hop is aborted (the call's time limit) after a checkpoint: the
+  // abort ends the call; nothing resumes it.
+  'continuation-hop-aborted': {
+    params: { ...shortRequest, requestTimeoutMs: 30000 },
+    chunks: [
+      chunk([{ text: 'The first half, ' }], {
+        finishReason: 'CONTINUATION',
+        usageMetadata: usage(18, 4),
+        candidate: { continuationToken: 'Y29udGludWU=' },
+      }),
+    ],
+    response: answer([{ text: 'The first half, ' }], 'CONTINUATION', usage(18, 4), { continuationToken: 'Y29udGludWU=' }),
+    later: [
+      {
+        chunks: [
+          chunk([{ text: 'and the ' }], { candidate: { continuationToken: 'bmV4dA==' } }),
+          { throws: 'This operation was aborted', name: 'AbortError' },
+        ],
+        response: null,
+        fetchError: { message: 'This operation was aborted', name: 'AbortError', only: 'send' },
+      },
+    ],
+  },
+
+  // Blocked on the resumed request: promptFeedback stops the resumption.
+  'continuation-hop-blocked': {
+    params: shortRequest,
+    chunks: [
+      chunk([{ text: 'The first half, ' }], {
+        finishReason: 'CONTINUATION',
+        usageMetadata: usage(18, 4),
+        candidate: { continuationToken: 'Y29udGludWU=' },
+      }),
+    ],
+    response: answer([{ text: 'The first half, ' }], 'CONTINUATION', usage(18, 4), { continuationToken: 'Y29udGludWU=' }),
+    later: [
+      {
+        chunks: [{ promptFeedback: { blockReason: 'SAFETY' }, usageMetadata: { promptTokenCount: 22, totalTokenCount: 22 } }],
+        response: { promptFeedback: { blockReason: 'SAFETY' }, usageMetadata: { promptTokenCount: 22, totalTokenCount: 22 } },
+      },
+    ],
   },
 
   'empty-stream': {
@@ -722,90 +1023,276 @@ export const GOOGLE_STREAM_CASES: Readonly<Record<string, GoogleStreamCase>> = {
 }
 
 // ---------------------------------------------------------------------------
-// The runner
+// Model lists (the key check and `getAvailableModels`)
 // ---------------------------------------------------------------------------
 
-function recordHalf(trace: GoogleTrace): RecordedGoogleHalf {
+/** The pages `GET models` answers, in order; an `{ httpError }` page fails that request. */
+export interface GoogleModelListCase {
+  pages: Array<Json | { httpError: GoogleHttpError }>
+}
+
+function model(name: string, methods: string[]): Json {
   return {
-    clients: trace.clients.map((options) => {
-      const httpOptions = (options.httpOptions ?? {}) as Record<string, any>
-      const ua = httpOptions.headers?.['User-Agent']
-      return {
-        apiKey: options.apiKey,
-        timeout: httpOptions.timeout,
-        quilltapUserAgent: typeof ua === 'string' && ua.startsWith('Quilltap/'),
-      }
-    }),
-    calls: trace.calls.map((call) => plain(call)),
+    name: `models/${name}`,
+    version: '001',
+    displayName: name,
+    inputTokenLimit: 1048576,
+    outputTokenLimit: 65536,
+    supportedGenerationMethods: methods,
+    thinking: name.includes('2.5') || name.includes('3'),
   }
 }
 
-/** The provider surface the runner drives. */
-interface GoogleTextProvider {
-  streamMessage(params: LLMParams, apiKey: string): AsyncIterable<StreamChunk>
-  sendMessage(params: LLMParams, apiKey: string): Promise<unknown>
+export const GOOGLE_MODEL_LIST_CASES: Readonly<Record<string, GoogleModelListCase>> = {
+  // Two pages; only generateContent models are listed.
+  'two-pages': {
+    pages: [
+      {
+        models: [
+          model('gemini-2.5-flash', ['generateContent', 'countTokens', 'createCachedContent']),
+          model('embedding-001', ['embedContent']),
+          model('imagen-4.0-generate-001', ['predict']),
+        ],
+        nextPageToken: 'cGFnZS0y',
+      },
+      { models: [model('gemini-3-pro-preview', ['generateContent', 'countTokens'])] },
+    ],
+  },
+
+  // The key is refused.
+  refused: {
+    pages: [{ httpError: jsonError(400, 'Bad Request', 'INVALID_ARGUMENT', 'API key not valid. Please pass a valid API key.') }],
+  },
+
+  // A key that lists nothing.
+  empty: {
+    pages: [{ models: [] }],
+  },
+
+  // The first page loads; the second fails.
+  'second-page-fails': {
+    pages: [
+      { models: [model('gemini-2.5-flash', ['generateContent'])], nextPageToken: 'cGFnZS0y' },
+      { httpError: { status: 500, statusText: 'Internal Server Error', contentType: 'text/plain', body: 'internal' } },
+    ],
+  },
+}
+
+export interface RecordedGoogleModelListCase {
+  keyCheck: { requests: RecordedGoogleRequest[]; result: unknown }
+  modelList: { requests: RecordedGoogleRequest[]; result: unknown }
+}
+
+// ---------------------------------------------------------------------------
+// The fake `fetch`
+// ---------------------------------------------------------------------------
+
+function headersOf(init: Record<string, unknown> | undefined): Record<string, string> {
+  const raw = init?.headers
+  const entries: Array<[string, string]> =
+    raw instanceof Headers
+      ? [...raw.entries()]
+      : Array.isArray(raw)
+        ? (raw as Array<[string, string]>)
+        : Object.entries((raw ?? {}) as Record<string, string>)
+  const headers: Record<string, string> = {}
+  for (const [name, value] of entries.sort(([a], [b]) => a.toLowerCase().localeCompare(b.toLowerCase()))) {
+    const key = name.toLowerCase()
+    // The SDK named itself to Google here; the plugin's own client does not
+    // claim to be the SDK. Nothing the server answers depends on it.
+    if (key === 'x-goog-api-client') continue
+    headers[key] = key === 'user-agent' && String(value).startsWith('Quilltap/') ? 'Quilltap/<version>' : String(value)
+  }
+  return headers
+}
+
+function recordRequest(input: unknown, init: Record<string, unknown> | undefined): RecordedGoogleRequest {
+  const body = init?.body
+  return {
+    url: typeof input === 'string' ? input : input instanceof URL ? input.href : String((input as { url?: string })?.url ?? input),
+    method: String(init?.method ?? 'GET'),
+    headers: headersOf(init),
+    body: typeof body === 'string' ? JSON.parse(body) : body === undefined || body === null ? null : String(body),
+    hasSignal: init?.signal instanceof AbortSignal,
+  }
+}
+
+/** Byte-chunk sizes, cycled, so lines and multi-byte characters are cut mid-way. */
+const CUTS = [7, 13, 1, 29, 3, 64, 2, 41]
+
+/** The SSE body of a list of events: in byte chunks, failing where a `throws` entry stands. */
+function sseBody(events: unknown[]): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder()
+  const pieces: Array<Uint8Array | Error> = []
+  let pending = ''
+  let cut = 0
+  const flush = () => {
+    const bytes = encoder.encode(pending)
+    pending = ''
+    for (let at = 0; at < bytes.length; ) {
+      const size = CUTS[cut++ % CUTS.length]
+      pieces.push(bytes.slice(at, at + size))
+      at += size
+    }
+  }
+  for (const event of events) {
+    const scripted = event as { throws?: unknown; name?: unknown; raw?: unknown }
+    if (typeof scripted.throws === 'string') {
+      flush()
+      const error = new Error(scripted.throws)
+      if (typeof scripted.name === 'string') error.name = scripted.name
+      pieces.push(error)
+      break
+    }
+    pending += typeof scripted.raw === 'string' ? scripted.raw : `data: ${JSON.stringify(event)}\r\n\r\n`
+  }
+  flush()
+  let next = 0
+  return new ReadableStream<Uint8Array>({
+    pull(controller) {
+      const piece = pieces[next++]
+      if (piece === undefined) controller.close()
+      else if (piece instanceof Error) controller.error(piece)
+      else controller.enqueue(piece)
+    },
+  })
+}
+
+function httpError(error: GoogleHttpError): Response {
+  return new Response(error.body, {
+    status: error.status,
+    statusText: error.statusText,
+    headers: { 'Content-Type': error.contentType },
+  })
+}
+
+function streamAnswer(exchange: GoogleExchange): Response {
+  return new Response(sseBody(exchange.chunks), {
+    status: 200,
+    headers: { 'Content-Type': 'text/event-stream', 'X-Scripted': 'stream' },
+  })
+}
+
+function sendAnswer(exchange: GoogleExchange): Response {
+  return new Response(JSON.stringify(exchange.response), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Scripted': 'send' },
+  })
+}
+
+function recordError(error: unknown): RecordedGoogleError {
+  if (!(error instanceof Error)) return { name: typeof error, message: String(error) }
+  const status = (error as { status?: unknown }).status
+  return { name: error.name, message: error.message, ...(typeof status === 'number' ? { status } : {}) }
 }
 
 /**
- * Send one case through the provider, streaming and not, and record both.
- *
- * @param provider The Google text provider under test
- * @param testCase The case
- * @param answer Makes the fake SDK answer the next calls as given, and returns
- *   what it saw once the provider call is made
+ * Replace `global.fetch` for `run`: each request is recorded into `requests`
+ * and answered by `respond(index)`; the real `fetch` is put back afterwards.
  */
+async function withFakeFetch<T>(
+  requests: RecordedGoogleRequest[],
+  respond: (index: number) => Response | Promise<Response>,
+  run: () => Promise<T>
+): Promise<T> {
+  const originalFetch = global.fetch
+  global.fetch = (async (input: unknown, init?: Record<string, unknown>) => {
+    requests.push(recordRequest(input, init))
+    return respond(requests.length - 1)
+  }) as unknown as typeof fetch
+  try {
+    return await run()
+  } finally {
+    global.fetch = originalFetch
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The runners
+// ---------------------------------------------------------------------------
+
+/** The provider surface the runners drive. */
+interface GoogleTextProvider {
+  streamMessage(params: LLMParams, apiKey: string): AsyncIterable<StreamChunk>
+  sendMessage(params: LLMParams, apiKey: string): Promise<unknown>
+  validateApiKey(apiKey: string): Promise<boolean>
+  getAvailableModels(apiKey: string): Promise<string[]>
+}
+
+function exchangeAt(testCase: GoogleStreamCase, index: number): GoogleExchange {
+  const exchange = index === 0 ? testCase : testCase.later?.[index - 1]
+  if (!exchange) throw new Error(`no answer scripted for request ${index + 1}`)
+  return exchange
+}
+
+/** The answer to request `index` of one half: a failed request, an HTTP error, or the scripted body. */
+function answerAt(testCase: GoogleStreamCase, index: number, half: 'stream' | 'send'): Promise<Response> {
+  const exchange = exchangeAt(testCase, index)
+  if (exchange.fetchError && (!exchange.fetchError.only || exchange.fetchError.only === half)) {
+    const error = new TypeError(exchange.fetchError.message)
+    error.name = exchange.fetchError.name
+    return Promise.reject(error)
+  }
+  const httpFailure = half === 'stream' ? exchange.streamHttpError : exchange.sendHttpError
+  if (httpFailure) return Promise.resolve(httpError(httpFailure))
+  return Promise.resolve(half === 'stream' ? streamAnswer(exchange) : sendAnswer(exchange))
+}
+
+/** Send one case through the provider, streaming and not, and record both. */
 export async function runGoogleStreamCase(
   provider: unknown,
-  testCase: GoogleStreamCase,
-  answer: (answers: GoogleAnswers) => () => GoogleTrace
+  testCase: GoogleStreamCase
 ): Promise<RecordedGoogleCase & { model: string }> {
   const google = provider as GoogleTextProvider
   const model = testCase.model ?? DEFAULT_GOOGLE_MODEL
   const params = { ...testCase.params, model } as LLMParams
-  const unanswered = (): never => {
-    throw new Error('unexpected call')
-  }
 
-  const streamTrace = answer({
-    stream: () => {
-      if (testCase.rejects?.stream) throw new Error(testCase.rejects.stream)
-      return (async function* () {
-        for (const scripted of testCase.chunks) {
-          const throws = (scripted as { throws?: string }).throws
-          if (throws !== undefined) throw new Error(throws)
-          yield asSdkResponse(scripted)
-        }
-      })()
-    },
-    send: unanswered,
-  })
+  const stream: RecordedGoogleHalf = { requests: [] }
   const chunks: StreamChunk[] = []
-  let streamError: string | undefined
-  try {
-    for await (const chunk of google.streamMessage(params, 'test-google-key')) chunks.push(chunk)
-  } catch (error) {
-    streamError = error instanceof Error ? error.message : String(error)
-  }
-  const stream: RecordedGoogleHalf = { ...recordHalf(streamTrace()), chunks: plain(chunks) as unknown[] }
-  if (streamError !== undefined) stream.error = streamError
+  await withFakeFetch(
+    stream.requests,
+    (index) => answerAt(testCase, index, 'stream'),
+    async () => {
+      try {
+        for await (const chunk of google.streamMessage(params, GOOGLE_TEST_KEY)) chunks.push(chunk)
+      } catch (error) {
+        stream.error = recordError(error)
+      }
+    }
+  )
+  stream.chunks = plain(chunks) as unknown[]
 
-  const sendTrace = answer({
-    stream: unanswered,
-    send: () => {
-      if (testCase.rejects?.send) throw new Error(testCase.rejects.send)
-      return asSdkResponse(testCase.response)
-    },
-  })
-  let response: unknown
-  let sendError: string | undefined
-  try {
-    response = plain(await google.sendMessage(params, 'test-google-key'))
-  } catch (error) {
-    sendError = error instanceof Error ? error.message : String(error)
-  }
-  const send: RecordedGoogleHalf = { ...recordHalf(sendTrace()) }
-  if (sendError !== undefined) send.error = sendError
-  else send.response = response
+  const send: RecordedGoogleHalf = { requests: [] }
+  await withFakeFetch(
+    send.requests,
+    (index) => answerAt(testCase, index, 'send'),
+    async () => {
+      try {
+        send.response = plain(await google.sendMessage(params, GOOGLE_TEST_KEY))
+      } catch (error) {
+        send.error = recordError(error)
+      }
+    }
+  )
 
   return { model, stream, send }
+}
+
+/** Run the key check and the model list over one case's pages, and record both. */
+export async function runGoogleModelListCase(
+  provider: unknown,
+  testCase: GoogleModelListCase
+): Promise<RecordedGoogleModelListCase> {
+  const google = provider as GoogleTextProvider
+  const respond = (index: number): Response => {
+    const page = testCase.pages[index]
+    if (!page) throw new Error(`no page scripted for request ${index + 1}`)
+    if ('httpError' in page) return httpError(page.httpError as GoogleHttpError)
+    return new Response(JSON.stringify(page), { status: 200, headers: { 'Content-Type': 'application/json; charset=UTF-8' } })
+  }
+  const keyCheck = { requests: [] as RecordedGoogleRequest[], result: undefined as unknown }
+  keyCheck.result = await withFakeFetch(keyCheck.requests, respond, () => google.validateApiKey(GOOGLE_TEST_KEY))
+  const modelList = { requests: [] as RecordedGoogleRequest[], result: undefined as unknown }
+  modelList.result = await withFakeFetch(modelList.requests, respond, () => google.getAvailableModels(GOOGLE_TEST_KEY))
+  return { keyCheck, modelList }
 }

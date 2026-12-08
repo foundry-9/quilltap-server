@@ -3,89 +3,96 @@
   "case": "thinking-legacy-assistant-disables-tools",
   "model": "gemini-2.5-pro",
   "stream": {
-    "clients": [
+    "requests": [
       {
-        "apiKey": "test-google-key",
-        "quilltapUserAgent": true
-      }
-    ],
-    "calls": [
-      {
-        "method": "generateContentStream",
-        "args": {
-          "model": "gemini-2.5-pro",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse",
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key"
+        },
+        "body": {
           "contents": [
             {
-              "role": "user",
               "parts": [
                 {
                   "text": "Good evening."
                 }
-              ]
+              ],
+              "role": "user"
             },
             {
-              "role": "model",
               "parts": [
                 {
                   "text": "Good evening to you."
                 }
-              ]
+              ],
+              "role": "model"
             },
             {
-              "role": "user",
               "parts": [
                 {
                   "text": "When is high water at Gullhaven?"
                 }
-              ]
+              ],
+              "role": "user"
             },
             {
-              "role": "model",
               "parts": [
                 {
                   "text": "Let me see.",
                   "thoughtSignature": "c2lnLWtlcHQ="
                 }
-              ]
+              ],
+              "role": "model"
             },
             {
-              "role": "user",
               "parts": [
                 {
                   "text": "Well?"
                 }
-              ]
+              ],
+              "role": "user"
             }
           ],
-          "config": {
-            "safetySettings": [
+          "systemInstruction": {
+            "parts": [
               {
-                "category": "HARM_CATEGORY_HATE_SPEECH",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_HARASSMENT",
-                "threshold": "BLOCK_NONE"
+                "text": "You are a patient lighthouse keeper."
               }
             ],
+            "role": "user"
+          },
+          "safetySettings": [
+            {
+              "category": "HARM_CATEGORY_HATE_SPEECH",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_HARASSMENT",
+              "threshold": "BLOCK_NONE"
+            }
+          ],
+          "generationConfig": {
             "temperature": 0.7,
-            "maxOutputTokens": 8192,
             "topP": 1,
-            "systemInstruction": "You are a patient lighthouse keeper.",
+            "maxOutputTokens": 8192,
             "thinkingConfig": {
               "thinkingBudget": 4096,
               "includeThoughts": true
             }
           }
-        }
+        },
+        "hasSignal": false
       }
     ],
     "chunks": [
@@ -108,7 +115,6 @@
         "rawResponse": {
           "candidates": [
             {
-              "index": 0,
               "content": {
                 "parts": [
                   {
@@ -117,9 +123,12 @@
                 ],
                 "role": "model"
               },
-              "finishReason": "STOP"
+              "finishReason": "STOP",
+              "index": 0
             }
           ],
+          "modelVersion": "scripted",
+          "responseId": "resp-stream-1",
           "usageMetadata": {
             "promptTokenCount": 70,
             "candidatesTokenCount": 3,
@@ -131,8 +140,12 @@
               }
             ]
           },
-          "modelVersion": "scripted",
-          "responseId": "resp-stream-1"
+          "sdkHttpResponse": {
+            "headers": {
+              "content-type": "text/event-stream",
+              "x-scripted": "stream"
+            }
+          }
         },
         "rawProviderUsage": {
           "promptTokenCount": 70,
@@ -149,90 +162,97 @@
     ]
   },
   "send": {
-    "clients": [
+    "requests": [
       {
-        "apiKey": "test-google-key",
-        "timeout": 300000,
-        "quilltapUserAgent": true
-      }
-    ],
-    "calls": [
-      {
-        "method": "generateContent",
-        "args": {
-          "model": "gemini-2.5-pro",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent",
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key",
+          "x-server-timeout": "300"
+        },
+        "body": {
           "contents": [
             {
-              "role": "user",
               "parts": [
                 {
                   "text": "Good evening."
                 }
-              ]
+              ],
+              "role": "user"
             },
             {
-              "role": "model",
               "parts": [
                 {
                   "text": "Good evening to you."
                 }
-              ]
+              ],
+              "role": "model"
             },
             {
-              "role": "user",
               "parts": [
                 {
                   "text": "When is high water at Gullhaven?"
                 }
-              ]
+              ],
+              "role": "user"
             },
             {
-              "role": "model",
               "parts": [
                 {
                   "text": "Let me see.",
                   "thoughtSignature": "c2lnLWtlcHQ="
                 }
-              ]
+              ],
+              "role": "model"
             },
             {
-              "role": "user",
               "parts": [
                 {
                   "text": "Well?"
                 }
-              ]
+              ],
+              "role": "user"
             }
           ],
-          "config": {
-            "safetySettings": [
+          "systemInstruction": {
+            "parts": [
               {
-                "category": "HARM_CATEGORY_HATE_SPEECH",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_HARASSMENT",
-                "threshold": "BLOCK_NONE"
+                "text": "You are a patient lighthouse keeper."
               }
             ],
+            "role": "user"
+          },
+          "safetySettings": [
+            {
+              "category": "HARM_CATEGORY_HATE_SPEECH",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_HARASSMENT",
+              "threshold": "BLOCK_NONE"
+            }
+          ],
+          "generationConfig": {
             "temperature": 0.7,
-            "maxOutputTokens": 8192,
             "topP": 1,
-            "systemInstruction": "You are a patient lighthouse keeper.",
+            "maxOutputTokens": 8192,
             "thinkingConfig": {
               "thinkingBudget": 4096,
               "includeThoughts": true
             }
           }
-        }
+        },
+        "hasSignal": true
       }
     ],
     "response": {
@@ -244,6 +264,12 @@
         "totalTokens": 73
       },
       "raw": {
+        "sdkHttpResponse": {
+          "headers": {
+            "content-type": "application/json; charset=UTF-8",
+            "x-scripted": "send"
+          }
+        },
         "candidates": [
           {
             "content": {
@@ -258,6 +284,8 @@
             "index": 0
           }
         ],
+        "modelVersion": "scripted",
+        "responseId": "resp-send-1",
         "usageMetadata": {
           "promptTokenCount": 70,
           "candidatesTokenCount": 3,
@@ -268,9 +296,7 @@
               "tokenCount": 70
             }
           ]
-        },
-        "modelVersion": "scripted",
-        "responseId": "resp-send-1"
+        }
       },
       "attachmentResults": {
         "sent": [],

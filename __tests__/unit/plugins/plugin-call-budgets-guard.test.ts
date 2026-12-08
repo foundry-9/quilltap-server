@@ -232,7 +232,7 @@ describe('plugin provider calls carry a time limit (#484)', () => {
     expect(files.length).toBeGreaterThan(60)
     expect(files.map((f) => f.rel)).toContain('plugins/dist/qtap-plugin-openai/image-provider.ts')
     const checked = scans.reduce((n, s) => n + s.scan.checked, 0)
-    expect(checked).toBeGreaterThanOrEqual(38)
+    expect(checked).toBeGreaterThanOrEqual(36)
   })
 
   it('bounds every OpenAI, Anthropic and GoogleGenAI client and every fetch', () => {

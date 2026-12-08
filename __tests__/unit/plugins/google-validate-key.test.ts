@@ -1,51 +1,54 @@
 /**
+ * @jest-environment node
+ *
  * Google key check (#485) — a key is proven by listing models, never by a
  * generation.
  *
  * `validateApiKey` used to call `generateContent` on a hard-coded model and
  * read any failure as a bad key: a retired model, a model the key's project
  * cannot use, or an exhausted quota all reported a valid key as invalid, and
- * every check spent a generation. The SDK is mocked (`__mocks__/@google/genai.ts`
- * via `moduleNameMapper`); nothing here reaches the network.
+ * every check spent a generation. `fetch` is replaced; nothing here reaches
+ * the network.
  */
 
 import { GoogleProvider } from '@/plugins/dist/qtap-plugin-google/provider'
 
-// `moduleNameMapper` points '@google/genai' at the manual mock, which the root
-// cannot type-import (the SDK lives in the plugin's node_modules).
-const MockGoogleGenAI = (jest.requireActual('@google/genai') as { GoogleGenAI: jest.Mock }).GoogleGenAI
+let requests: Array<{ url: string; method: string }>
+let answer: (url: string) => Response
+let originalFetch: typeof fetch
 
-function notFound(): Error {
-  return Object.assign(new Error('models/gemini-2.5-flash is not found for API version v1beta'), {
-    status: 404,
-  })
-}
+beforeEach(() => {
+  requests = []
+  originalFetch = global.fetch
+  global.fetch = (async (input: unknown, init?: RequestInit) => {
+    const url = String(input)
+    requests.push({ url, method: init?.method ?? 'GET' })
+    return answer(url)
+  }) as typeof fetch
+})
+
+afterEach(() => {
+  global.fetch = originalFetch
+})
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
 describe('GoogleProvider.validateApiKey', () => {
-  let generateContent: jest.Mock
-  let list: jest.Mock
-
-  beforeEach(() => {
-    generateContent = jest.fn().mockRejectedValue(notFound())
-    list = jest.fn()
-    MockGoogleGenAI.mockReset()
-    MockGoogleGenAI.mockImplementation(() => ({
-      models: { generateContent, list, generateContentStream: jest.fn(), countTokens: jest.fn() },
-    }))
-  })
-
   it('accepts a key whose model list loads, even when the old probe model is gone', async () => {
-    list.mockResolvedValue({ page: [{ name: 'models/gemini-3-pro' }] })
+    answer = (url) =>
+      url.includes(':generateContent')
+        ? json(404, { error: { code: 404, message: 'models/gemini-2.5-flash is not found for API version v1beta', status: 'NOT_FOUND' } })
+        : json(200, { models: [{ name: 'models/gemini-3-pro', supportedGenerationMethods: ['generateContent'] }] })
 
     await expect(new GoogleProvider().validateApiKey('valid-key')).resolves.toBe(true)
-    expect(list).toHaveBeenCalledTimes(1)
-    expect(generateContent).not.toHaveBeenCalled()
+    expect(requests).toEqual([{ url: 'https://generativelanguage.googleapis.com/v1beta/models', method: 'GET' }])
   })
 
   it('rejects a key when the model list throws', async () => {
-    list.mockRejectedValue(Object.assign(new Error('API key not valid'), { status: 400 }))
+    answer = () => json(400, { error: { code: 400, message: 'API key not valid', status: 'INVALID_ARGUMENT' } })
 
     await expect(new GoogleProvider().validateApiKey('bad-key')).resolves.toBe(false)
-    expect(generateContent).not.toHaveBeenCalled()
+    expect(requests.every((r) => !r.url.includes(':generateContent'))).toBe(true)
   })
 })

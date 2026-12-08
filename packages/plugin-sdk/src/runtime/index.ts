@@ -4,7 +4,7 @@
  * Logging into the host's log, the application version, the reserved
  * tool-name check, the host's guarded fetch (`hostFetch`), request budgets, the call-budget table and the transport
  * helpers, the provider plugin kit (`defineProvider`, `normalizeCacheUsage`, the OpenAI-style embedding client,
- * `downloadImage`, `toModerationRejection`, `decodeBase64Text`), the web-search provider skeleton, tool-call parsers and
+ * `downloadImage`, `toModerationRejection`, `decodeBase64Text`), the Server-Sent Events reader, the web-search provider skeleton, tool-call parsers and
  * converters, the text-tool parsers, the system-prompt plugin builder, the
  * localhost rewrite for containers, and the errors the host classifies by
  * code.
@@ -73,6 +73,11 @@ export {
 } from './providers/download-image';
 export { toModerationRejection, type ModerationRejectionRule } from './providers/moderation-rejection';
 export { decodeBase64Text } from './providers/base64-text';
+export {
+  readServerSentEvents,
+  SSE_INCOMPLETE_EVENT,
+  type ServerSentEvent,
+} from './providers/server-sent-events';
 export {
   defineProvider,
   type ProviderSpec,

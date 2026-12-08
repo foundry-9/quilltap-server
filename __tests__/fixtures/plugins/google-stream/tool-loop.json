@@ -3,28 +3,26 @@
   "case": "tool-loop",
   "model": "gemini-3-pro-preview",
   "stream": {
-    "clients": [
+    "requests": [
       {
-        "apiKey": "test-google-key",
-        "quilltapUserAgent": true
-      }
-    ],
-    "calls": [
-      {
-        "method": "generateContentStream",
-        "args": {
-          "model": "gemini-3-pro-preview",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro-preview:streamGenerateContent?alt=sse",
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key"
+        },
+        "body": {
           "contents": [
             {
-              "role": "user",
               "parts": [
                 {
                   "text": "When is high water at Gullhaven and Saltmere?"
                 }
-              ]
+              ],
+              "role": "user"
             },
             {
-              "role": "model",
               "parts": [
                 {
                   "text": "Looking both up.",
@@ -32,30 +30,30 @@
                 },
                 {
                   "functionCall": {
-                    "name": "get_tide",
                     "args": {
                       "harbour": "Gullhaven"
-                    }
+                    },
+                    "name": "get_tide"
                   }
                 },
                 {
                   "functionCall": {
-                    "name": "get_tide",
                     "args": {
                       "harbour": "Saltmere"
-                    }
+                    },
+                    "name": "get_tide"
                   }
                 },
                 {
                   "functionCall": {
-                    "name": "log_entry",
-                    "args": {}
+                    "args": {},
+                    "name": "log_entry"
                   }
                 }
-              ]
+              ],
+              "role": "model"
             },
             {
-              "role": "user",
               "parts": [
                 {
                   "functionResponse": {
@@ -83,29 +81,29 @@
                     ]
                   }
                 }
-              ]
+              ],
+              "role": "user"
             },
             {
-              "role": "user",
               "parts": [
                 {
                   "text": "Thank you."
                 }
-              ]
+              ],
+              "role": "user"
             },
             {
-              "role": "model",
               "parts": [
                 {
                   "functionCall": {
-                    "name": "ring_bell",
-                    "args": {}
+                    "args": {},
+                    "name": "ring_bell"
                   }
                 }
-              ]
+              ],
+              "role": "model"
             },
             {
-              "role": "user",
               "parts": [
                 {
                   "functionResponse": {
@@ -115,69 +113,78 @@
                     }
                   }
                 }
+              ],
+              "role": "user"
+            }
+          ],
+          "systemInstruction": {
+            "parts": [
+              {
+                "text": "You are a patient lighthouse keeper."
+              }
+            ],
+            "role": "user"
+          },
+          "safetySettings": [
+            {
+              "category": "HARM_CATEGORY_HATE_SPEECH",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_HARASSMENT",
+              "threshold": "BLOCK_NONE"
+            }
+          ],
+          "tools": [
+            {
+              "functionDeclarations": [
+                {
+                  "name": "get_tide",
+                  "description": "The tide table for a harbour",
+                  "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                      "harbour": {
+                        "type": "STRING",
+                        "description": "The harbour"
+                      }
+                    },
+                    "required": [
+                      "harbour"
+                    ]
+                  }
+                },
+                {
+                  "name": "ring_bell",
+                  "description": "Ring the fog bell",
+                  "parameters": {
+                    "type": "OBJECT",
+                    "properties": {},
+                    "required": []
+                  }
+                }
               ]
             }
           ],
-          "config": {
-            "safetySettings": [
-              {
-                "category": "HARM_CATEGORY_HATE_SPEECH",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_HARASSMENT",
-                "threshold": "BLOCK_NONE"
-              }
-            ],
+          "generationConfig": {
             "temperature": 0.7,
-            "maxOutputTokens": 8192,
             "topP": 1,
-            "systemInstruction": "You are a patient lighthouse keeper.",
-            "tools": [
-              {
-                "functionDeclarations": [
-                  {
-                    "name": "get_tide",
-                    "description": "The tide table for a harbour",
-                    "parameters": {
-                      "type": "OBJECT",
-                      "properties": {
-                        "harbour": {
-                          "type": "STRING",
-                          "description": "The harbour"
-                        }
-                      },
-                      "required": [
-                        "harbour"
-                      ]
-                    }
-                  },
-                  {
-                    "name": "ring_bell",
-                    "description": "Ring the fog bell",
-                    "parameters": {
-                      "type": "OBJECT",
-                      "properties": {},
-                      "required": []
-                    }
-                  }
-                ]
-              }
-            ],
+            "maxOutputTokens": 8192,
             "thinkingConfig": {
               "thinkingLevel": "high",
               "includeThoughts": true
             }
           }
-        }
+        },
+        "hasSignal": false
       }
     ],
     "chunks": [
@@ -204,7 +211,6 @@
         "rawResponse": {
           "candidates": [
             {
-              "index": 0,
               "content": {
                 "parts": [
                   {
@@ -213,9 +219,12 @@
                 ],
                 "role": "model"
               },
-              "finishReason": "STOP"
+              "finishReason": "STOP",
+              "index": 0
             }
           ],
+          "modelVersion": "scripted",
+          "responseId": "resp-stream-1",
           "usageMetadata": {
             "promptTokenCount": 220,
             "candidatesTokenCount": 12,
@@ -227,8 +236,12 @@
               }
             ]
           },
-          "modelVersion": "scripted",
-          "responseId": "resp-stream-1"
+          "sdkHttpResponse": {
+            "headers": {
+              "content-type": "text/event-stream",
+              "x-scripted": "stream"
+            }
+          }
         },
         "rawProviderUsage": {
           "promptTokenCount": 220,
@@ -245,29 +258,27 @@
     ]
   },
   "send": {
-    "clients": [
+    "requests": [
       {
-        "apiKey": "test-google-key",
-        "timeout": 300000,
-        "quilltapUserAgent": true
-      }
-    ],
-    "calls": [
-      {
-        "method": "generateContent",
-        "args": {
-          "model": "gemini-3-pro-preview",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro-preview:generateContent",
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key",
+          "x-server-timeout": "300"
+        },
+        "body": {
           "contents": [
             {
-              "role": "user",
               "parts": [
                 {
                   "text": "When is high water at Gullhaven and Saltmere?"
                 }
-              ]
+              ],
+              "role": "user"
             },
             {
-              "role": "model",
               "parts": [
                 {
                   "text": "Looking both up.",
@@ -275,30 +286,30 @@
                 },
                 {
                   "functionCall": {
-                    "name": "get_tide",
                     "args": {
                       "harbour": "Gullhaven"
-                    }
+                    },
+                    "name": "get_tide"
                   }
                 },
                 {
                   "functionCall": {
-                    "name": "get_tide",
                     "args": {
                       "harbour": "Saltmere"
-                    }
+                    },
+                    "name": "get_tide"
                   }
                 },
                 {
                   "functionCall": {
-                    "name": "log_entry",
-                    "args": {}
+                    "args": {},
+                    "name": "log_entry"
                   }
                 }
-              ]
+              ],
+              "role": "model"
             },
             {
-              "role": "user",
               "parts": [
                 {
                   "functionResponse": {
@@ -326,29 +337,29 @@
                     ]
                   }
                 }
-              ]
+              ],
+              "role": "user"
             },
             {
-              "role": "user",
               "parts": [
                 {
                   "text": "Thank you."
                 }
-              ]
+              ],
+              "role": "user"
             },
             {
-              "role": "model",
               "parts": [
                 {
                   "functionCall": {
-                    "name": "ring_bell",
-                    "args": {}
+                    "args": {},
+                    "name": "ring_bell"
                   }
                 }
-              ]
+              ],
+              "role": "model"
             },
             {
-              "role": "user",
               "parts": [
                 {
                   "functionResponse": {
@@ -358,69 +369,78 @@
                     }
                   }
                 }
+              ],
+              "role": "user"
+            }
+          ],
+          "systemInstruction": {
+            "parts": [
+              {
+                "text": "You are a patient lighthouse keeper."
+              }
+            ],
+            "role": "user"
+          },
+          "safetySettings": [
+            {
+              "category": "HARM_CATEGORY_HATE_SPEECH",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_HARASSMENT",
+              "threshold": "BLOCK_NONE"
+            }
+          ],
+          "tools": [
+            {
+              "functionDeclarations": [
+                {
+                  "name": "get_tide",
+                  "description": "The tide table for a harbour",
+                  "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                      "harbour": {
+                        "type": "STRING",
+                        "description": "The harbour"
+                      }
+                    },
+                    "required": [
+                      "harbour"
+                    ]
+                  }
+                },
+                {
+                  "name": "ring_bell",
+                  "description": "Ring the fog bell",
+                  "parameters": {
+                    "type": "OBJECT",
+                    "properties": {},
+                    "required": []
+                  }
+                }
               ]
             }
           ],
-          "config": {
-            "safetySettings": [
-              {
-                "category": "HARM_CATEGORY_HATE_SPEECH",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_HARASSMENT",
-                "threshold": "BLOCK_NONE"
-              }
-            ],
+          "generationConfig": {
             "temperature": 0.7,
-            "maxOutputTokens": 8192,
             "topP": 1,
-            "systemInstruction": "You are a patient lighthouse keeper.",
-            "tools": [
-              {
-                "functionDeclarations": [
-                  {
-                    "name": "get_tide",
-                    "description": "The tide table for a harbour",
-                    "parameters": {
-                      "type": "OBJECT",
-                      "properties": {
-                        "harbour": {
-                          "type": "STRING",
-                          "description": "The harbour"
-                        }
-                      },
-                      "required": [
-                        "harbour"
-                      ]
-                    }
-                  },
-                  {
-                    "name": "ring_bell",
-                    "description": "Ring the fog bell",
-                    "parameters": {
-                      "type": "OBJECT",
-                      "properties": {},
-                      "required": []
-                    }
-                  }
-                ]
-              }
-            ],
+            "maxOutputTokens": 8192,
             "thinkingConfig": {
               "thinkingLevel": "high",
               "includeThoughts": true
             }
           }
-        }
+        },
+        "hasSignal": true
       }
     ],
     "response": {
@@ -432,6 +452,12 @@
         "totalTokens": 232
       },
       "raw": {
+        "sdkHttpResponse": {
+          "headers": {
+            "content-type": "application/json; charset=UTF-8",
+            "x-scripted": "send"
+          }
+        },
         "candidates": [
           {
             "content": {
@@ -447,6 +473,8 @@
             "index": 0
           }
         ],
+        "modelVersion": "scripted",
+        "responseId": "resp-send-1",
         "usageMetadata": {
           "promptTokenCount": 220,
           "candidatesTokenCount": 12,
@@ -457,9 +485,7 @@
               "tokenCount": 220
             }
           ]
-        },
-        "modelVersion": "scripted",
-        "responseId": "resp-send-1"
+        }
       },
       "attachmentResults": {
         "sent": [],

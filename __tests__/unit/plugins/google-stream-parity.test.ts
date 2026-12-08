@@ -1,53 +1,60 @@
 /**
  * @jest-environment node
  *
- * The Google (Gemini) text provider streams, answers and asks exactly as it
- * did before it moved onto the plugin SDK
- * (refactor-4-17-first-party-plugins.md §7 Phase 10).
+ * The Google (Gemini) text provider asks, streams and answers on `fetch`
+ * exactly as it did on `@google/genai` (refactor-4-17-first-party-plugins.md
+ * §5.10, §7 Phase 11).
  *
- * Every case in `__tests__/helpers/google-stream-cases.ts` was sent through
- * `GoogleProvider.streamMessage` and `sendMessage` over a fake `GoogleGenAI`
- * before the move, and what the provider asked for (every client it made: the
- * key, the timeout, whether the User-Agent is Quilltap's; every
- * `generateContent` / `generateContentStream` argument) and what it gave the
- * host (every stream chunk, in order, and the response or the error) recorded
- * in `__tests__/fixtures/plugins/google-stream/<case>.json`. The provider must
- * give the same, compared after a JSON round trip (a key whose value is
- * `undefined` is the same as no key, to every reader of a chunk).
+ * Every case in `__tests__/helpers/google-stream-cases.ts` is a Gemini
+ * exchange written as the bytes the HTTP API sends: Server-Sent Events from
+ * `streamGenerateContent?alt=sse` (cut into byte chunks at awkward places),
+ * JSON from `generateContent`, pages from `models`, and HTTP errors. Before
+ * the SDK was removed, each was sent through `GoogleProvider` running on
+ * `@google/genai` 2.32.0 over a fake `fetch`, and what the provider put on
+ * the wire (URL, method, headers, body, whether a signal bounds it) and gave
+ * the host (every stream chunk in order, the response, the error's name,
+ * message and status; the key check's answer and the model list) was
+ * recorded in `__tests__/fixtures/plugins/google-stream/<case>.json` and
+ * `google-models/<case>.json`. The provider must do the same, compared after
+ * a JSON round trip (a key whose value is `undefined` is no key).
  *
- * There is no intended difference: every case must match exactly.
+ * The five paths the spec names are among the cases: streamed text
+ * (`plain-text`, `lf-delimiters`), streamed thought parts (the `thinking-*`
+ * cases), function calls (`function-call*`, `tool-loop`, `tool-schemas`), a
+ * safety block (`safety-finish`, `prompt-blocked*`) and usage
+ * (`cache-usage*`, `no-usage`).
  *
- * The same fixtures serve spec Phase 11, which replaces `@google/genai` with
- * `fetch`: the cases cover streamed text, streamed thought parts, function
- * calls, a safety block and usage in Gemini's wire shapes, and the fake gives
- * each response the SDK's `text` and `functionCalls` getters, kept out of the
- * JSON the provider passes on, as the SDK's own are.
+ * The recordings leave out one request header: `x-goog-api-client`, where the
+ * SDK named itself. There is no other difference: every case must match
+ * exactly, the `continuation*` cases included. Gemini can stop a generation
+ * at its per-request limit with a `continuationToken`; the SDK resumed it
+ * with further requests and joined the answers, and the plugin's client does
+ * the same (owner, 2026-12-08: port continuation). Those cases were recorded
+ * under plain Node, not Jest: the SDK merged answers only when they were
+ * plain objects of its own realm, which a Jest sandbox is not.
+ *
+ * Google bugs #544 (a function call on an earlier streamed chunk is lost) and
+ * #545 (the thought signature is read from the wrong part) are recorded as
+ * they were: `function-call-early-chunk`, `function-call-signature-after-text`.
  */
 
 import fs from 'node:fs'
 import path from 'node:path'
 
-jest.mock('@google/genai', () => {
-  const GoogleGenAI = jest.fn()
-  return { __esModule: true, GoogleGenAI }
-})
-
 import { GoogleProvider } from '@/plugins/dist/qtap-plugin-google/provider'
 import { REPO_ROOT } from '../../helpers/source-tree'
 import {
   DEFAULT_GOOGLE_MODEL,
+  GOOGLE_MODEL_LIST_CASES,
   GOOGLE_STREAM_CASES,
-  plain,
+  runGoogleModelListCase,
   runGoogleStreamCase,
-  type GoogleAnswers,
-  type GoogleTrace,
   type RecordedGoogleCase,
+  type RecordedGoogleModelListCase,
 } from '../../helpers/google-stream-cases'
 
-// The root cannot type-import the SDK (it lives in the plugin's node_modules).
-const MockGoogleGenAI = (jest.requireMock('@google/genai') as { GoogleGenAI: jest.Mock }).GoogleGenAI
-
 const FIXTURES = path.join(REPO_ROOT, '__tests__/fixtures/plugins/google-stream')
+const MODEL_FIXTURES = path.join(REPO_ROOT, '__tests__/fixtures/plugins/google-models')
 
 interface Fixture extends RecordedGoogleCase {
   provider: 'google'
@@ -55,52 +62,60 @@ interface Fixture extends RecordedGoogleCase {
   model: string
 }
 
-function fixture(name: string): Fixture {
-  return JSON.parse(fs.readFileSync(path.join(FIXTURES, `${name}.json`), 'utf-8')) as Fixture
+interface ModelFixture extends RecordedGoogleModelListCase {
+  provider: 'google'
+  case: string
 }
 
-/** Make the fake SDK answer the next calls as given; returns what it saw. */
-function answer(answers: GoogleAnswers): () => GoogleTrace {
-  const trace: GoogleTrace = { clients: [], calls: [] }
-  MockGoogleGenAI.mockImplementation((options: Record<string, unknown>) => {
-    trace.clients.push(options)
-    return {
-      models: {
-        generateContentStream: jest.fn(async (args: unknown) => {
-          trace.calls.push({ method: 'generateContentStream', args: plain(args) })
-          return answers.stream()
-        }),
-        generateContent: jest.fn(async (args: unknown) => {
-          trace.calls.push({ method: 'generateContent', args: plain(args) })
-          return answers.send()
-        }),
-        countTokens: jest.fn(),
-        list: jest.fn(),
-      },
-    }
-  })
-  return () => trace
+function read<T>(dir: string, name: string): T {
+  return JSON.parse(fs.readFileSync(path.join(dir, `${name}.json`), 'utf-8')) as T
 }
 
 const CASE_NAMES = Object.keys(GOOGLE_STREAM_CASES)
-
-beforeEach(() => {
-  jest.clearAllMocks()
-})
+const MODEL_CASE_NAMES = Object.keys(GOOGLE_MODEL_LIST_CASES)
 
 describe('every case has a recorded fixture', () => {
   it('and no fixture without a case', () => {
     expect(fs.readdirSync(FIXTURES).sort()).toEqual(CASE_NAMES.map((c) => `${c}.json`).sort())
+    expect(fs.readdirSync(MODEL_FIXTURES).sort()).toEqual(MODEL_CASE_NAMES.map((c) => `${c}.json`).sort())
+  })
+
+  it('covers the five paths the spec names, and continuation', () => {
+    for (const name of [
+      'continuation',
+      'continuation-two-hops',
+      'plain-text',
+      'thinking-2-5',
+      'thinking-3',
+      'function-call',
+      'tool-loop',
+      'safety-finish',
+      'prompt-blocked',
+      'cache-usage',
+      'no-usage',
+    ]) {
+      expect(CASE_NAMES).toContain(name)
+    }
   })
 })
 
-describe('google', () => {
-  it.each(CASE_NAMES.map((c) => [c]))('streams, answers and asks as recorded: %s', async (name) => {
-    const recorded = fixture(name)
-    expect(recorded.provider).toBe('google')
+describe('google on fetch', () => {
+  it.each(CASE_NAMES.map((c) => [c]))(
+    'asks, streams and answers as recorded: %s',
+    async (name) => {
+      const recorded = read<Fixture>(FIXTURES, name)
+      expect(recorded.provider).toBe('google')
+      expect(recorded.case).toBe(name)
+      expect(recorded.model).toBe(GOOGLE_STREAM_CASES[name].model ?? DEFAULT_GOOGLE_MODEL)
+      const { stream, send } = await runGoogleStreamCase(new GoogleProvider(), GOOGLE_STREAM_CASES[name])
+      expect({ stream, send }).toEqual({ stream: recorded.stream, send: recorded.send })
+    }
+  )
+
+  it.each(MODEL_CASE_NAMES.map((c) => [c]))('checks the key and lists models as recorded: %s', async (name) => {
+    const recorded = read<ModelFixture>(MODEL_FIXTURES, name)
     expect(recorded.case).toBe(name)
-    expect(recorded.model).toBe(GOOGLE_STREAM_CASES[name].model ?? DEFAULT_GOOGLE_MODEL)
-    const { stream, send } = await runGoogleStreamCase(new GoogleProvider(), GOOGLE_STREAM_CASES[name], answer)
-    expect({ stream, send }).toEqual({ stream: recorded.stream, send: recorded.send })
+    const { keyCheck, modelList } = await runGoogleModelListCase(new GoogleProvider(), GOOGLE_MODEL_LIST_CASES[name])
+    expect({ keyCheck, modelList }).toEqual({ keyCheck: recorded.keyCheck, modelList: recorded.modelList })
   })
 })

@@ -3,56 +3,63 @@
   "case": "thinking-final-text-from-last-response",
   "model": "gemini-pro-latest",
   "stream": {
-    "clients": [
+    "requests": [
       {
-        "apiKey": "test-google-key",
-        "quilltapUserAgent": true
-      }
-    ],
-    "calls": [
-      {
-        "method": "generateContentStream",
-        "args": {
-          "model": "gemini-pro-latest",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-pro-latest:streamGenerateContent?alt=sse",
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key"
+        },
+        "body": {
           "contents": [
             {
-              "role": "user",
               "parts": [
                 {
                   "text": "When does the lamp need trimming?"
                 }
-              ]
+              ],
+              "role": "user"
             }
           ],
-          "config": {
-            "safetySettings": [
+          "systemInstruction": {
+            "parts": [
               {
-                "category": "HARM_CATEGORY_HATE_SPEECH",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_HARASSMENT",
-                "threshold": "BLOCK_NONE"
+                "text": "You are a patient lighthouse keeper."
               }
             ],
+            "role": "user"
+          },
+          "safetySettings": [
+            {
+              "category": "HARM_CATEGORY_HATE_SPEECH",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_HARASSMENT",
+              "threshold": "BLOCK_NONE"
+            }
+          ],
+          "generationConfig": {
             "temperature": 0.7,
-            "maxOutputTokens": 8192,
             "topP": 1,
-            "systemInstruction": "You are a patient lighthouse keeper.",
+            "maxOutputTokens": 8192,
             "thinkingConfig": {
               "thinkingLevel": "high",
               "includeThoughts": true
             }
           }
-        }
+        },
+        "hasSignal": false
       }
     ],
     "chunks": [
@@ -95,6 +102,12 @@
               }
             ],
             "thoughtsTokenCount": 8
+          },
+          "sdkHttpResponse": {
+            "headers": {
+              "content-type": "text/event-stream",
+              "x-scripted": "stream"
+            }
           }
         },
         "rawProviderUsage": {
@@ -114,57 +127,64 @@
     ]
   },
   "send": {
-    "clients": [
+    "requests": [
       {
-        "apiKey": "test-google-key",
-        "timeout": 300000,
-        "quilltapUserAgent": true
-      }
-    ],
-    "calls": [
-      {
-        "method": "generateContent",
-        "args": {
-          "model": "gemini-pro-latest",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-pro-latest:generateContent",
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key",
+          "x-server-timeout": "300"
+        },
+        "body": {
           "contents": [
             {
-              "role": "user",
               "parts": [
                 {
                   "text": "When does the lamp need trimming?"
                 }
-              ]
+              ],
+              "role": "user"
             }
           ],
-          "config": {
-            "safetySettings": [
+          "systemInstruction": {
+            "parts": [
               {
-                "category": "HARM_CATEGORY_HATE_SPEECH",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_HARASSMENT",
-                "threshold": "BLOCK_NONE"
+                "text": "You are a patient lighthouse keeper."
               }
             ],
+            "role": "user"
+          },
+          "safetySettings": [
+            {
+              "category": "HARM_CATEGORY_HATE_SPEECH",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_HARASSMENT",
+              "threshold": "BLOCK_NONE"
+            }
+          ],
+          "generationConfig": {
             "temperature": 0.7,
-            "maxOutputTokens": 8192,
             "topP": 1,
-            "systemInstruction": "You are a patient lighthouse keeper.",
+            "maxOutputTokens": 8192,
             "thinkingConfig": {
               "thinkingLevel": "high",
               "includeThoughts": true
             }
           }
-        }
+        },
+        "hasSignal": true
       }
     ],
     "response": {
@@ -176,6 +196,12 @@
         "totalTokens": 30
       },
       "raw": {
+        "sdkHttpResponse": {
+          "headers": {
+            "content-type": "application/json; charset=UTF-8",
+            "x-scripted": "send"
+          }
+        },
         "candidates": [
           {
             "content": {

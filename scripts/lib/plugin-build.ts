@@ -73,7 +73,6 @@ export const CONTRACT_EXTERNALS: readonly string[] = [...HOST_PROVIDED_MODULES];
  */
 export const VENDOR_PACKAGES: Readonly<Record<string, readonly string[]>> = {
   'qtap-plugin-anthropic': ['@anthropic-ai/sdk'],
-  'qtap-plugin-google': ['@google/genai'],
   'qtap-plugin-mcp': ['@modelcontextprotocol/sdk'],
   'qtap-plugin-curl': ['html-to-text'],
 };

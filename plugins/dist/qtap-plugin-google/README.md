@@ -14,11 +14,7 @@ This plugin provides integration with Google's Generative AI API, enabling Quill
 
 ## Installation
 
-The plugin is included with Quilltap. To ensure you have the latest version of the Google Generative AI SDK:
-
-```bash
-npm install @google/generative-ai@latest
-```
+The plugin is included with Quilltap and needs nothing installed: it talks to the Gemini API directly over HTTPS (`fetch`), with no Google SDK.
 
 ## Configuration
 

@@ -28,6 +28,7 @@ __export(runtime_exports, {
   DEFAULT_REQUEST_TIMEOUT_MS: () => DEFAULT_REQUEST_TIMEOUT_MS,
   ModerationRejectionError: () => ModerationRejectionError,
   SDK_RUNTIME_MARKER: () => SDK_RUNTIME_MARKER,
+  SSE_INCOMPLETE_EVENT: () => SSE_INCOMPLETE_EVENT,
   applyDescriptionLimit: () => applyDescriptionLimit,
   applyProfileParameters: () => applyProfileParameters,
   assertFiniteEmbedding: () => assertFiniteEmbedding,
@@ -84,6 +85,7 @@ __export(runtime_exports, {
   parseToolCalls: () => parseToolCalls,
   parseToolUseFormat: () => parseToolUseFormat,
   pluginError: () => pluginError,
+  readServerSentEvents: () => readServerSentEvents,
   resolveHostGateway: () => resolveHostGateway,
   resolveProfileTimeoutMs: () => resolveProfileTimeoutMs,
   resolveRequestTimeoutMs: () => resolveRequestTimeoutMs,
@@ -602,6 +604,96 @@ function decodeBase64Text(data) {
     return decoded.toString("utf-8");
   }
   return data;
+}
+
+// packages/plugin-sdk/src/runtime/providers/server-sent-events.ts
+var SSE_INCOMPLETE_EVENT = "SSE_INCOMPLETE_EVENT";
+async function* readServerSentEvents(body) {
+  if (!body) {
+    throw new Error("Response body is empty");
+  }
+  const reader = body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+  let skipLeadingLF = false;
+  let data = [];
+  let eventType = "";
+  let lastId = "";
+  let finished = false;
+  function* takeLines(final) {
+    let start = 0;
+    if (skipLeadingLF && buffer.startsWith("\n")) start = 1;
+    skipLeadingLF = false;
+    for (let i = start; i < buffer.length; i++) {
+      const ch = buffer[i];
+      if (ch !== "\n" && ch !== "\r") continue;
+      const line = buffer.slice(start, i);
+      if (ch === "\r") {
+        if (i + 1 < buffer.length) {
+          if (buffer[i + 1] === "\n") i++;
+        } else if (!final) {
+          skipLeadingLF = true;
+        }
+      }
+      start = i + 1;
+      yield line;
+    }
+    buffer = buffer.slice(start);
+  }
+  function applyLine(line) {
+    if (line === "") {
+      const event = data.length > 0 ? { event: eventType || "message", data: data.join("\n"), id: lastId } : void 0;
+      data = [];
+      eventType = "";
+      return event;
+    }
+    if (line.startsWith(":")) return void 0;
+    const colon = line.indexOf(":");
+    const field = colon === -1 ? line : line.slice(0, colon);
+    let value = colon === -1 ? "" : line.slice(colon + 1);
+    if (value.startsWith(" ")) value = value.slice(1);
+    switch (field) {
+      case "data":
+        data.push(value);
+        break;
+      case "event":
+        eventType = value;
+        break;
+      case "id":
+        if (!value.includes("\0")) lastId = value;
+        break;
+      default:
+        break;
+    }
+    return void 0;
+  }
+  try {
+    for (; ; ) {
+      const { done, value } = await reader.read();
+      if (done) {
+        buffer += decoder.decode();
+        for (const line of takeLines(true)) {
+          const event = applyLine(line);
+          if (event) yield event;
+        }
+        finished = true;
+        if (data.length > 0 || buffer.trim() !== "") {
+          throw Object.assign(new Error("The event stream ended inside an event"), { code: SSE_INCOMPLETE_EVENT });
+        }
+        return;
+      }
+      buffer += decoder.decode(value, { stream: true });
+      for (const line of takeLines(false)) {
+        const event = applyLine(line);
+        if (event) yield event;
+      }
+    }
+  } finally {
+    if (!finished) {
+      await reader.cancel().catch(() => void 0);
+    }
+    reader.releaseLock();
+  }
 }
 
 // packages/plugin-sdk/src/runtime/tools/parsers.ts
@@ -1595,6 +1687,7 @@ function rewriteLocalhostUrl(url) {
   DEFAULT_REQUEST_TIMEOUT_MS,
   ModerationRejectionError,
   SDK_RUNTIME_MARKER,
+  SSE_INCOMPLETE_EVENT,
   applyDescriptionLimit,
   applyProfileParameters,
   assertFiniteEmbedding,
@@ -1651,6 +1744,7 @@ function rewriteLocalhostUrl(url) {
   parseToolCalls,
   parseToolUseFormat,
   pluginError,
+  readServerSentEvents,
   resolveHostGateway,
   resolveProfileTimeoutMs,
   resolveRequestTimeoutMs,

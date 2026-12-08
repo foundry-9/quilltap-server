@@ -7,14 +7,13 @@
  * Each SDK is replaced by a client that never answers and fails only the way
  * the real one does: after its `timeout` (the OpenAI and Anthropic SDKs
  * default to ten minutes) on each of `maxRetries + 1` attempts (two retries by
- * default). `@google/genai` has no default timeout and does not retry unless
- * asked. On fake timers the call must still be pending one millisecond before
- * the budget and settled at it. The `fetch`-based sites are in
+ * default). On fake timers the call must still be pending one millisecond
+ * before the budget and settled at it. The `fetch`-based sites, Google's
+ * among them since it left `@google/genai` (spec 2 Phase 11), are in
  * `metadata-fetch-timeouts.test.ts`.
  */
 
 import { callBudgetMs } from '@quilltap/plugin-sdk/runtime'
-import { mockHangingSdkCall } from '../../helpers/hanging-sdk-call'
 import { OpenAIProvider } from '@/plugins/dist/qtap-plugin-openai/provider'
 import { OpenAIImageProvider } from '@/plugins/dist/qtap-plugin-openai/image-provider'
 import { GrokProvider } from '@/plugins/dist/qtap-plugin-grok/provider'
@@ -22,7 +21,6 @@ import { GrokImageProvider } from '@/plugins/dist/qtap-plugin-grok/image-provide
 import { NanoGPTImageProvider } from '@/plugins/dist/qtap-plugin-nanogpt/image-provider'
 import { ZAIImageProvider } from '@/plugins/dist/qtap-plugin-z-ai/image-provider'
 import { AnthropicProvider } from '@/plugins/dist/qtap-plugin-anthropic/provider'
-import { GoogleProvider } from '@/plugins/dist/qtap-plugin-google/provider'
 
 jest.mock('openai', () => {
   const { mockHangingSdkCall } = jest.requireActual('../../helpers/hanging-sdk-call')
@@ -49,16 +47,8 @@ jest.mock('@anthropic-ai/sdk', () => {
   return { __esModule: true, default: MockAnthropic, Anthropic: MockAnthropic }
 })
 
-// `moduleNameMapper` points '@google/genai' at the manual mock, which the root
-// cannot type-import (the SDK lives in the plugin's node_modules).
-const MockGoogleGenAI = (jest.requireActual('@google/genai') as { GoogleGenAI: jest.Mock }).GoogleGenAI
-
 beforeEach(() => {
   jest.useFakeTimers()
-  MockGoogleGenAI.mockReset()
-  MockGoogleGenAI.mockImplementation((options: { httpOptions?: { timeout?: number } } = {}) => ({
-    models: { list: () => mockHangingSdkCall(options.httpOptions?.timeout ?? Infinity, 1) },
-  }))
 })
 
 afterEach(() => {
@@ -87,7 +77,6 @@ describe('key check', () => {
   it('Grok', () => settlesAtBudget(() => new GrokProvider().validateApiKey('k'), callBudgetMs('keyCheck')))
   it('Grok images', () => settlesAtBudget(() => new GrokImageProvider().validateApiKey('k'), callBudgetMs('keyCheck')))
   it('Anthropic', () => settlesAtBudget(() => new AnthropicProvider().validateApiKey('k'), callBudgetMs('keyCheck')))
-  it('Google', () => settlesAtBudget(() => new GoogleProvider().validateApiKey('k'), callBudgetMs('keyCheck')))
 })
 
 describe('model list', () => {
@@ -97,7 +86,6 @@ describe('model list', () => {
   it('Z.AI images', () => settlesAtBudget(() => new ZAIImageProvider().getAvailableModels('k'), callBudgetMs('modelList')))
   it('Anthropic', () => settlesAtBudget(() => new AnthropicProvider().getAvailableModels('k'), callBudgetMs('modelList')))
   it('Anthropic cheap model', () => settlesAtBudget(() => new AnthropicProvider().resolveCheapModel('k'), callBudgetMs('modelList')))
-  it('Google', () => settlesAtBudget(() => new GoogleProvider().getAvailableModels('k'), callBudgetMs('modelList')))
 })
 
 describe('image', () => {

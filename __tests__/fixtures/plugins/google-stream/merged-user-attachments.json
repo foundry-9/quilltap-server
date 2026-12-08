@@ -3,20 +3,18 @@
   "case": "merged-user-attachments",
   "model": "gemini-2.0-flash",
   "stream": {
-    "clients": [
+    "requests": [
       {
-        "apiKey": "test-google-key",
-        "quilltapUserAgent": true
-      }
-    ],
-    "calls": [
-      {
-        "method": "generateContentStream",
-        "args": {
-          "model": "gemini-2.0-flash",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:streamGenerateContent?alt=sse",
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key"
+        },
+        "body": {
           "contents": [
             {
-              "role": "user",
               "parts": [
                 {
                   "text": "Here is the chart.\n\nAnd the logbook pages.\n\nWhat do you make of them?"
@@ -33,18 +31,18 @@
                     "data": "UklGRg=="
                   }
                 }
-              ]
+              ],
+              "role": "user"
             },
             {
-              "role": "model",
               "parts": [
                 {
                   "text": "A fine chart."
                 }
-              ]
+              ],
+              "role": "model"
             },
             {
-              "role": "user",
               "parts": [
                 {
                   "inlineData": {
@@ -52,34 +50,43 @@
                     "data": "R0lGOA=="
                   }
                 }
-              ]
+              ],
+              "role": "user"
             }
           ],
-          "config": {
-            "safetySettings": [
+          "systemInstruction": {
+            "parts": [
               {
-                "category": "HARM_CATEGORY_HATE_SPEECH",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_HARASSMENT",
-                "threshold": "BLOCK_NONE"
+                "text": "You are a patient lighthouse keeper."
               }
             ],
+            "role": "user"
+          },
+          "safetySettings": [
+            {
+              "category": "HARM_CATEGORY_HATE_SPEECH",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_HARASSMENT",
+              "threshold": "BLOCK_NONE"
+            }
+          ],
+          "generationConfig": {
             "temperature": 0.7,
-            "maxOutputTokens": 4096,
             "topP": 1,
-            "systemInstruction": "You are a patient lighthouse keeper."
+            "maxOutputTokens": 4096
           }
-        }
+        },
+        "hasSignal": false
       }
     ],
     "chunks": [
@@ -115,7 +122,6 @@
         "rawResponse": {
           "candidates": [
             {
-              "index": 0,
               "content": {
                 "parts": [
                   {
@@ -124,9 +130,12 @@
                 ],
                 "role": "model"
               },
-              "finishReason": "STOP"
+              "finishReason": "STOP",
+              "index": 0
             }
           ],
+          "modelVersion": "scripted",
+          "responseId": "resp-stream-1",
           "usageMetadata": {
             "promptTokenCount": 1400,
             "candidatesTokenCount": 6,
@@ -138,8 +147,12 @@
               }
             ]
           },
-          "modelVersion": "scripted",
-          "responseId": "resp-stream-1"
+          "sdkHttpResponse": {
+            "headers": {
+              "content-type": "text/event-stream",
+              "x-scripted": "stream"
+            }
+          }
         },
         "rawProviderUsage": {
           "promptTokenCount": 1400,
@@ -156,21 +169,19 @@
     ]
   },
   "send": {
-    "clients": [
+    "requests": [
       {
-        "apiKey": "test-google-key",
-        "timeout": 300000,
-        "quilltapUserAgent": true
-      }
-    ],
-    "calls": [
-      {
-        "method": "generateContent",
-        "args": {
-          "model": "gemini-2.0-flash",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key",
+          "x-server-timeout": "300"
+        },
+        "body": {
           "contents": [
             {
-              "role": "user",
               "parts": [
                 {
                   "text": "Here is the chart.\n\nAnd the logbook pages.\n\nWhat do you make of them?"
@@ -187,18 +198,18 @@
                     "data": "UklGRg=="
                   }
                 }
-              ]
+              ],
+              "role": "user"
             },
             {
-              "role": "model",
               "parts": [
                 {
                   "text": "A fine chart."
                 }
-              ]
+              ],
+              "role": "model"
             },
             {
-              "role": "user",
               "parts": [
                 {
                   "inlineData": {
@@ -206,34 +217,43 @@
                     "data": "R0lGOA=="
                   }
                 }
-              ]
+              ],
+              "role": "user"
             }
           ],
-          "config": {
-            "safetySettings": [
+          "systemInstruction": {
+            "parts": [
               {
-                "category": "HARM_CATEGORY_HATE_SPEECH",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_HARASSMENT",
-                "threshold": "BLOCK_NONE"
+                "text": "You are a patient lighthouse keeper."
               }
             ],
+            "role": "user"
+          },
+          "safetySettings": [
+            {
+              "category": "HARM_CATEGORY_HATE_SPEECH",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_HARASSMENT",
+              "threshold": "BLOCK_NONE"
+            }
+          ],
+          "generationConfig": {
             "temperature": 0.7,
-            "maxOutputTokens": 4096,
             "topP": 1,
-            "systemInstruction": "You are a patient lighthouse keeper."
+            "maxOutputTokens": 4096
           }
-        }
+        },
+        "hasSignal": true
       }
     ],
     "response": {
@@ -245,6 +265,12 @@
         "totalTokens": 1406
       },
       "raw": {
+        "sdkHttpResponse": {
+          "headers": {
+            "content-type": "application/json; charset=UTF-8",
+            "x-scripted": "send"
+          }
+        },
         "candidates": [
           {
             "content": {
@@ -259,6 +285,8 @@
             "index": 0
           }
         ],
+        "modelVersion": "scripted",
+        "responseId": "resp-send-1",
         "usageMetadata": {
           "promptTokenCount": 1400,
           "candidatesTokenCount": 6,
@@ -269,9 +297,7 @@
               "tokenCount": 1400
             }
           ]
-        },
-        "modelVersion": "scripted",
-        "responseId": "resp-send-1"
+        }
       },
       "attachmentResults": {
         "sent": [

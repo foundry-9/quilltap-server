@@ -22,6 +22,7 @@ import { createOpenAIEmbeddingProvider } from '@/plugins/dist/qtap-plugin-openai
 import { createNanoGPTEmbeddingProvider } from '@/plugins/dist/qtap-plugin-nanogpt/embedding-provider'
 import { NanoGPTImageProvider } from '@/plugins/dist/qtap-plugin-nanogpt/image-provider'
 import { GoogleImagenProvider } from '@/plugins/dist/qtap-plugin-google/image-provider'
+import { GoogleProvider } from '@/plugins/dist/qtap-plugin-google/provider'
 import { fetchGoogleModelCatalog } from '@/plugins/dist/qtap-plugin-google/model-catalog'
 import { GrokImageProvider } from '@/plugins/dist/qtap-plugin-grok/image-provider'
 import { OpenRouterImageProvider } from '@/plugins/dist/qtap-plugin-openrouter/image-provider'
@@ -154,12 +155,14 @@ describe('non-chat provider calls settle at their call budget (#484)', () => {
   }
 
   describe('key check', () => {
+    it('Google validateApiKey', () => settlesAtBudget(() => new GoogleProvider().validateApiKey('k'), callBudgetMs('keyCheck')))
     it('Google image validateApiKey', () => settlesAtBudget(() => new GoogleImagenProvider().validateApiKey('k'), callBudgetMs('keyCheck')))
     it('Brave validateApiKey', () => settlesAtBudget(() => bravePlugin.validateApiKey!('k'), callBudgetMs('keyCheck')))
     it('Serper validateApiKey', () => settlesAtBudget(() => serperPlugin.validateApiKey!('k'), callBudgetMs('keyCheck')))
   })
 
   describe('model list', () => {
+    it('Google models', () => settlesAtBudget(() => new GoogleProvider().getAvailableModels('k'), callBudgetMs('modelList')))
     it('Google model catalog', () => settlesAtBudget(() => fetchGoogleModelCatalog('k'), callBudgetMs('modelList')))
     it('Google image models', () => settlesAtBudget(() => new GoogleImagenProvider().getAvailableModels('k'), callBudgetMs('modelList')))
     it('OpenRouter model catalog', () => settlesAtBudget(() => fetchOpenRouterModelCatalog('k'), callBudgetMs('modelList')))

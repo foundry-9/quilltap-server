@@ -3,78 +3,85 @@
   "case": "function-call-signature-after-text",
   "model": "gemini-3-flash-preview",
   "stream": {
-    "clients": [
+    "requests": [
       {
-        "apiKey": "test-google-key",
-        "quilltapUserAgent": true
-      }
-    ],
-    "calls": [
-      {
-        "method": "generateContentStream",
-        "args": {
-          "model": "gemini-3-flash-preview",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:streamGenerateContent?alt=sse",
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key"
+        },
+        "body": {
           "contents": [
             {
-              "role": "user",
               "parts": [
                 {
                   "text": "When is high water at Gullhaven and at Saltmere?"
                 }
+              ],
+              "role": "user"
+            }
+          ],
+          "systemInstruction": {
+            "parts": [
+              {
+                "text": "You are a patient lighthouse keeper."
+              }
+            ],
+            "role": "user"
+          },
+          "safetySettings": [
+            {
+              "category": "HARM_CATEGORY_HATE_SPEECH",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_HARASSMENT",
+              "threshold": "BLOCK_NONE"
+            }
+          ],
+          "tools": [
+            {
+              "functionDeclarations": [
+                {
+                  "name": "get_tide",
+                  "description": "The tide table for a harbour",
+                  "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                      "harbour": {
+                        "type": "STRING",
+                        "description": "The harbour"
+                      }
+                    },
+                    "required": [
+                      "harbour"
+                    ]
+                  }
+                }
               ]
             }
           ],
-          "config": {
-            "safetySettings": [
-              {
-                "category": "HARM_CATEGORY_HATE_SPEECH",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_HARASSMENT",
-                "threshold": "BLOCK_NONE"
-              }
-            ],
+          "generationConfig": {
             "temperature": 0.7,
-            "maxOutputTokens": 8192,
             "topP": 1,
-            "systemInstruction": "You are a patient lighthouse keeper.",
-            "tools": [
-              {
-                "functionDeclarations": [
-                  {
-                    "name": "get_tide",
-                    "description": "The tide table for a harbour",
-                    "parameters": {
-                      "type": "OBJECT",
-                      "properties": {
-                        "harbour": {
-                          "type": "STRING",
-                          "description": "The harbour"
-                        }
-                      },
-                      "required": [
-                        "harbour"
-                      ]
-                    }
-                  }
-                ]
-              }
-            ],
+            "maxOutputTokens": 8192,
             "thinkingConfig": {
               "thinkingLevel": "high",
               "includeThoughts": true
             }
           }
-        }
+        },
+        "hasSignal": false
       }
     ],
     "chunks": [
@@ -97,7 +104,6 @@
         "rawResponse": {
           "candidates": [
             {
-              "index": 0,
               "content": {
                 "parts": [
                   {
@@ -115,9 +121,12 @@
                 ],
                 "role": "model"
               },
-              "finishReason": "STOP"
+              "finishReason": "STOP",
+              "index": 0
             }
           ],
+          "modelVersion": "scripted",
+          "responseId": "resp-stream-1",
           "usageMetadata": {
             "promptTokenCount": 60,
             "candidatesTokenCount": 12,
@@ -129,8 +138,12 @@
               }
             ]
           },
-          "modelVersion": "scripted",
-          "responseId": "resp-stream-1"
+          "sdkHttpResponse": {
+            "headers": {
+              "content-type": "text/event-stream",
+              "x-scripted": "stream"
+            }
+          }
         },
         "rawProviderUsage": {
           "promptTokenCount": 60,
@@ -147,79 +160,86 @@
     ]
   },
   "send": {
-    "clients": [
+    "requests": [
       {
-        "apiKey": "test-google-key",
-        "timeout": 300000,
-        "quilltapUserAgent": true
-      }
-    ],
-    "calls": [
-      {
-        "method": "generateContent",
-        "args": {
-          "model": "gemini-3-flash-preview",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent",
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "Quilltap/<version>",
+          "x-goog-api-key": "test-google-key",
+          "x-server-timeout": "300"
+        },
+        "body": {
           "contents": [
             {
-              "role": "user",
               "parts": [
                 {
                   "text": "When is high water at Gullhaven and at Saltmere?"
                 }
+              ],
+              "role": "user"
+            }
+          ],
+          "systemInstruction": {
+            "parts": [
+              {
+                "text": "You are a patient lighthouse keeper."
+              }
+            ],
+            "role": "user"
+          },
+          "safetySettings": [
+            {
+              "category": "HARM_CATEGORY_HATE_SPEECH",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+              "threshold": "BLOCK_NONE"
+            },
+            {
+              "category": "HARM_CATEGORY_HARASSMENT",
+              "threshold": "BLOCK_NONE"
+            }
+          ],
+          "tools": [
+            {
+              "functionDeclarations": [
+                {
+                  "name": "get_tide",
+                  "description": "The tide table for a harbour",
+                  "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                      "harbour": {
+                        "type": "STRING",
+                        "description": "The harbour"
+                      }
+                    },
+                    "required": [
+                      "harbour"
+                    ]
+                  }
+                }
               ]
             }
           ],
-          "config": {
-            "safetySettings": [
-              {
-                "category": "HARM_CATEGORY_HATE_SPEECH",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
-                "threshold": "BLOCK_NONE"
-              },
-              {
-                "category": "HARM_CATEGORY_HARASSMENT",
-                "threshold": "BLOCK_NONE"
-              }
-            ],
+          "generationConfig": {
             "temperature": 0.7,
-            "maxOutputTokens": 8192,
             "topP": 1,
-            "systemInstruction": "You are a patient lighthouse keeper.",
-            "tools": [
-              {
-                "functionDeclarations": [
-                  {
-                    "name": "get_tide",
-                    "description": "The tide table for a harbour",
-                    "parameters": {
-                      "type": "OBJECT",
-                      "properties": {
-                        "harbour": {
-                          "type": "STRING",
-                          "description": "The harbour"
-                        }
-                      },
-                      "required": [
-                        "harbour"
-                      ]
-                    }
-                  }
-                ]
-              }
-            ],
+            "maxOutputTokens": 8192,
             "thinkingConfig": {
               "thinkingLevel": "high",
               "includeThoughts": true
             }
           }
-        }
+        },
+        "hasSignal": true
       }
     ],
     "response": {
@@ -231,6 +251,12 @@
         "totalTokens": 72
       },
       "raw": {
+        "sdkHttpResponse": {
+          "headers": {
+            "content-type": "application/json; charset=UTF-8",
+            "x-scripted": "send"
+          }
+        },
         "candidates": [
           {
             "content": {
@@ -254,6 +280,8 @@
             "index": 0
           }
         ],
+        "modelVersion": "scripted",
+        "responseId": "resp-send-1",
         "usageMetadata": {
           "promptTokenCount": 60,
           "candidatesTokenCount": 12,
@@ -265,8 +293,6 @@
             }
           ]
         },
-        "modelVersion": "scripted",
-        "responseId": "resp-send-1",
         "functionCalls": [
           {
             "name": "get_tide",

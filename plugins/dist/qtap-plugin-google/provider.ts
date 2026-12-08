@@ -2,19 +2,24 @@
  * Google Provider Implementation for Quilltap Plugin
  *
  * Provides chat completion functionality using Google's Generative AI API
- * Uses the new @google/genai SDK (replacing deprecated @google/generative-ai)
- * Supports Gemini models with multimodal capabilities (text + images)
+ * over `fetch` (`gemini-api.ts`, which does on the wire what `@google/genai`
+ * did). Supports Gemini models with multimodal capabilities (text + images)
  */
 
-import { GoogleGenAI } from '@google/genai';
 import type { TextProvider, LLMParams, LLMResponse, StreamChunk, LLMMessage, ModelMetadata } from '@quilltap/plugin-sdk';
 import {
-  callBudgetMs,
+  buildRequestAbortSignal,
   createPluginLogger,
-  getQuilltapUserAgent,
   normalizeCacheUsage,
   resolveRequestTimeoutMs,
 } from '@quilltap/plugin-sdk/runtime';
+import {
+  checkKeyWithModelList,
+  generateContent,
+  listModels,
+  streamGenerateContent,
+  type GenerateContentConfig,
+} from './gemini-api';
 
 const logger = createPluginLogger('qtap-plugin-google');
 
@@ -260,7 +265,7 @@ export class GoogleProvider implements TextProvider {
    */
   private extractTextFromResponse(response: any, modelName: string): string {
     try {
-      // Try the SDK's text property first (new SDK provides this directly)
+      // Try the response's text getter first (the non-thought text parts)
       if (response?.text) {
         return response.text;
       }
@@ -286,7 +291,7 @@ export class GoogleProvider implements TextProvider {
           finishReason: firstCandidate?.finishReason,
         });
 
-        // Try to extract text if it's directly on content (SDK variation)
+        // Try to extract text if it's directly on content (a response variation)
         if (content?.text) {
           return content.text;
         }
@@ -530,10 +535,6 @@ export class GoogleProvider implements TextProvider {
   }
 
   async sendMessage(params: LLMParams, apiKey: string): Promise<LLMResponse> {
-    // A caller-supplied budget is a ceiling; without one the SDK default would
-    // let a silent endpoint hold a turn open indefinitely.
-    const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': getQuilltapUserAgent() }, timeout: resolveRequestTimeoutMs(params) } });
-
     // Build tools configuration
     const tools: any[] = [];
 
@@ -562,7 +563,7 @@ export class GoogleProvider implements TextProvider {
     const { contents, systemInstruction, shouldDisableTools, attachmentResults } = this.formatMessagesForGoogle(params.messages, params.model, hasTools);
 
     // Build config object
-    const config: any = {
+    const config: GenerateContentConfig = {
       // Safety settings - set to minimum blocking
       safetySettings: SAFETY_CATEGORIES.map(category => ({
         category,
@@ -614,10 +615,17 @@ export class GoogleProvider implements TextProvider {
     }
 
     try {
-      const response = await ai.models.generateContent({
+      // A caller-supplied budget is a ceiling; without one the default (five
+      // minutes) applies, so a silent endpoint cannot hold a turn open
+      // indefinitely. It bounds each request's whole exchange, the answer's
+      // body included (a resumed generation's later requests get it afresh).
+      const response = await generateContent({
+        apiKey,
         model: params.model,
         contents,
         config,
+        makeSignal: () => buildRequestAbortSignal(params),
+        timeoutMs: resolveRequestTimeoutMs(params),
       });
 
       // Extract text using our helper that handles thinking models correctly
@@ -669,7 +677,7 @@ export class GoogleProvider implements TextProvider {
         content: text,
         finishReason,
         usage: tokenUsage,
-        // Convert SDK response class to plain object for Zod validation
+        // The response as a plain object (no getters) for Zod validation
         raw: {
           ...JSON.parse(JSON.stringify(response)),
           functionCalls: response.functionCalls ? response.functionCalls.map((fc: any) => ({ name: fc.name, args: fc.args })) : undefined,
@@ -690,19 +698,6 @@ export class GoogleProvider implements TextProvider {
   }
 
   async *streamMessage(params: LLMParams, apiKey: string): AsyncGenerator<StreamChunk> {
-    // Only an explicit caller budget is honored on the streaming path. Unlike
-    // the OpenAI SDK, whose timeout stops at the response headers, this one is
-    // documented as "timeout for the request" — imposing a default here could
-    // cut off a long generation mid-answer. Background work, which is what the
-    // budget exists for, never streams.
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: { 'User-Agent': getQuilltapUserAgent() },
-        ...(params.requestTimeoutMs ? { timeout: params.requestTimeoutMs } : {}),
-      },
-    });
-
     // Build tools configuration
     const tools: any[] = [];
 
@@ -731,7 +726,7 @@ export class GoogleProvider implements TextProvider {
     const { contents, systemInstruction, shouldDisableTools, attachmentResults } = this.formatMessagesForGoogle(params.messages, params.model, hasTools);
 
     // Build config object
-    const config: any = {
+    const config: GenerateContentConfig = {
       // Safety settings - set to minimum blocking
       safetySettings: SAFETY_CATEGORIES.map(category => ({
         category,
@@ -780,10 +775,19 @@ export class GoogleProvider implements TextProvider {
     }
 
     try {
-      const response = await ai.models.generateContentStream({
+      // Only an explicit caller budget is honored on the streaming path, and
+      // it bounds each request's whole exchange, the streamed body included (a
+      // resumed generation's later requests get it afresh) — imposing a
+      // default here could cut off a long generation mid-answer. Background
+      // work, which is what the budget exists for, never streams.
+      const hasBudget = typeof params.requestTimeoutMs === 'number' && params.requestTimeoutMs > 0;
+      const response = await streamGenerateContent({
+        apiKey,
         model: params.model,
         contents,
         config,
+        makeSignal: () => (hasBudget ? buildRequestAbortSignal(params) : undefined),
+        timeoutMs: hasBudget ? params.requestTimeoutMs : undefined,
       });
 
       let totalStreamedContent = '';
@@ -870,14 +874,14 @@ export class GoogleProvider implements TextProvider {
         done: true,
         usage: tokenUsage,
         attachmentResults,
-        // Convert SDK response class to plain object for Zod validation. A
+        // The response as a plain object (no getters) for Zod validation. A
         // blocked prompt's `promptFeedback` is carried over, and its
         // blockReason stands in as the candidate's finish reason when there
         // is no candidate — the host reads `candidates[0].finishReason`.
         rawResponse: lastResponse
           ? this.withBlockReason(JSON.parse(JSON.stringify(lastResponse)), promptFeedback)
           : undefined,
-        // usage lives in usageMetadata on the Google SDK response — preserve the
+        // usage lives in usageMetadata on the Gemini response — preserve the
         // full provider-shape sub-object (incl. cachedContentTokenCount) for
         // cache-instrumentation diagnostics.
         rawProviderUsage: usage ? JSON.parse(JSON.stringify(usage)) as Record<string, unknown> : null,
@@ -897,10 +901,9 @@ export class GoogleProvider implements TextProvider {
 
   async validateApiKey(apiKey: string): Promise<boolean> {
     try {
-      const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': getQuilltapUserAgent() }, timeout: callBudgetMs('keyCheck') } });
       // Listing models proves the key without naming a model that may retire
       // or be unavailable to the key's project, and costs nothing (#485)
-      await ai.models.list();
+      await checkKeyWithModelList(apiKey);
       return true;
     } catch (error) {
       logger.error('Google API key validation failed', { context: 'GoogleProvider.validateApiKey' }, error instanceof Error ? error : undefined);
@@ -910,13 +913,10 @@ export class GoogleProvider implements TextProvider {
 
   async getAvailableModels(apiKey: string): Promise<string[]> {
     try {
-      const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': getQuilltapUserAgent() }, timeout: callBudgetMs('modelList') } });
-
-      // Use the models.list() API to get available models dynamically
+      // Every page of the models.list API, each within the model-list budget
       const modelList: string[] = [];
-      const pager = await ai.models.list();
 
-      for await (const model of pager) {
+      for await (const model of listModels(apiKey)) {
         // Filter for models that support generateContent
         if (model.supportedActions?.includes('generateContent')) {
           // Extract model ID from the full name (e.g., "models/gemini-2.5-flash" -> "gemini-2.5-flash")
