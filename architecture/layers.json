@@ -13,6 +13,7 @@
       "autosave",
       "avatar-styles.ts",
       "char-insert",
+      "cli-core",
       "constants",
       "doc-references",
       "encryption.ts",

@@ -12,11 +12,8 @@ import fs from 'fs/promises';
 import { randomBytes } from 'crypto';
 import { logger } from '@/lib/logger';
 import { writeFileAtomic } from '@/lib/files/atomic-write';
-import { safeValidatePluginManifest, pluginRequiresRestart, type PluginManifest } from '@/lib/schemas/plugin-manifest';
+import { safeValidatePluginManifest, type PluginManifest } from '@/lib/schemas/plugin-manifest';
 import { isPluginCompatible } from './manifest-loader';
-import { hotLoadProviderPlugin } from './provider-registry';
-import { hotLoadSearchProviderPlugin } from './search-provider-registry';
-import { hotLoadModerationProviderPlugin } from './moderation-provider-registry';
 import { getNpmPluginsDir } from '@/lib/paths';
 import { installPackageFromRegistry } from './registry-client';
 import { processSingleton } from '@/lib/utils/process-singleton';
@@ -32,8 +29,6 @@ export interface InstallResult {
   error?: string;
   manifest?: PluginManifest;
   version?: string;
-  /** Whether the plugin requires a server restart to activate */
-  requiresRestart?: boolean;
 }
 
 export interface UninstallResult {
@@ -296,12 +291,16 @@ function findLoadError(
   return errors.find(e => e.plugin === packageName || e.plugin === safeDirName)?.error;
 }
 
-/** Force a full plugin rescan (the reload of Phase 1; `reloadPlugins()` later). */
-async function reloadPluginSystem(): Promise<Array<{ plugin: string; error: string }>> {
-  const { initializePlugins } = await import('@/lib/startup/plugin-initialization');
-  const result = await initializePlugins(true);
-  logger.debug('Plugin system reloaded after install step', {
-    context: 'PluginInstaller.reloadPluginSystem',
+/**
+ * Reload the plugins (`reloadPlugins()`, which also tells the job child) and
+ * return the load errors. Imported lazily: the loader imports this module for
+ * its install recovery.
+ */
+async function reloadAfterInstallStep(): Promise<Array<{ plugin: string; error: string }>> {
+  const { reloadPlugins } = await import('./loader');
+  const result = await reloadPlugins();
+  logger.debug('Plugins reloaded after install step', {
+    context: 'PluginInstaller.reloadAfterInstallStep',
     success: result.success,
     errors: result.errors.length,
   });
@@ -437,7 +436,7 @@ async function runInstall(packageName: string, options: InstallOptions): Promise
     // Step 5: reload, and roll back on a load error for this plugin
     let loadError: string | undefined;
     try {
-      loadError = findLoadError(await reloadPluginSystem(), packageName, safeDirName);
+      loadError = findLoadError(await reloadAfterInstallStep(), packageName, safeDirName);
     } catch (reloadError) {
       loadError = reloadError instanceof Error ? reloadError.message : String(reloadError);
     }
@@ -452,7 +451,7 @@ async function runInstall(packageName: string, options: InstallOptions): Promise
       await rollBack(pluginDir, previousDir, hadPrevious);
       swapped = false;
       installState.inFlight.delete(safeDirName);
-      await reloadPluginSystem().catch((error) => {
+      await reloadAfterInstallStep().catch((error) => {
         logger.error('Plugin reload after rollback failed', {
           context,
           packageName,
@@ -479,22 +478,14 @@ async function runInstall(packageName: string, options: InstallOptions): Promise
       source: 'npm',
     });
 
-    const installedPath = path.join(pluginDir, 'node_modules', packageName);
-    const hotLoaded = hotLoadInstalledPlugin(installedPath, manifest, packageName);
-
-    // If we hot-loaded the provider, no restart is needed for LLM_PROVIDER capability
-    const requiresRestart = hotLoaded ? false : pluginRequiresRestart(manifest);
-
     logger.info('Plugin installed successfully', {
       context,
       packageName,
       fromVersion: previousVersion,
       version: installedVersion,
-      requiresRestart,
-      hotLoaded,
     });
 
-    return { success: true, manifest, version: installedVersion, requiresRestart };
+    return { success: true, manifest, version: installedVersion };
 
   } catch (error) {
     logger.error(
@@ -544,32 +535,6 @@ async function rollBack(pluginDir: string, previousDir: string, hadPrevious: boo
     pluginDir,
     restoredPrevious: hadPrevious,
   });
-}
-
-/**
- * Hot-load provider capabilities so they are available at once. Returns true
- * when any of them loaded.
- */
-function hotLoadInstalledPlugin(installedPath: string, manifest: PluginManifest, packageName: string): boolean {
-  const context = 'PluginInstaller.hotLoadInstalledPlugin';
-  let hotLoaded = false;
-
-  if (manifest.capabilities.includes('LLM_PROVIDER') && hotLoadProviderPlugin(installedPath, manifest)) {
-    hotLoaded = true;
-    logger.info('LLM provider plugin hot-loaded successfully', { context, packageName });
-  }
-
-  if (manifest.capabilities.includes('SEARCH_PROVIDER') && hotLoadSearchProviderPlugin(installedPath, manifest)) {
-    hotLoaded = true;
-    logger.info('Search provider plugin hot-loaded successfully', { context, packageName });
-  }
-
-  if (manifest.capabilities.includes('MODERATION_PROVIDER') && hotLoadModerationProviderPlugin(installedPath, manifest)) {
-    hotLoaded = true;
-    logger.info('Moderation provider plugin hot-loaded successfully', { context, packageName });
-  }
-
-  return hotLoaded;
 }
 
 // ============================================================================

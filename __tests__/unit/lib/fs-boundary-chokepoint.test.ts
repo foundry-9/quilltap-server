@@ -93,7 +93,6 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
 
   // ── Startup, versioning, logging, bundled content ────────────────────────
   'lib/startup/materialize-cloud-files.ts',
-  'lib/startup/plugin-initialization.ts',
   'lib/startup/version-guard.ts',
   'lib/logging/transports/file.ts',
   'lib/help/help-doc-sync.ts',
@@ -104,8 +103,8 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'app/api/v1/system/directories/handler.ts',
 
   // ── Plugins (install, load, registry) ────────────────────────────────────
-  'lib/plugins/dynamic-loader.ts',
   'lib/plugins/installer.ts',
+  'lib/plugins/loader.ts',
   'lib/plugins/manifest-loader.ts',
   'lib/plugins/registry-client.ts',
   'lib/plugins/route-loader.ts',

@@ -4,6 +4,16 @@
 
 ### 4.17-dev
 
+#### One plugin loader (S1.P4)
+
+- New `lib/plugins/loader.ts` is the only place a plugin module is required and the only place the capability registries are filled, through one table. Start-up, install, upgrade, uninstall, the on/off switch, the unlock settle and the job child all end in `reloadPlugins()`. `initializePlugins()` stays the idempotent start-up entry. Loader state is a `processSingleton`.
+- New `lib/cli-core/plugins/load-module.ts` holds the require and the lending resolver (React and `zod`), so the CLI plugin kit can bundle the same code. Every plugin gets the resolver; plugins outside `plugins/dist/` are read afresh from disk.
+- Removed: `lib/plugins/dynamic-loader.ts`, the five load blocks in `lib/startup/plugin-initialization.ts`, the three `hotLoad*` functions and `hotLoadProviderPluginBase`, the installer's hot-load calls, `pluginRequiresRestart`, `reloadPluginSystem`, and the `scope` field of the plugin list.
+- Plugins load from three folders only: `plugins/dist/` (`included`), `<data>/plugins/npm/` (`npm`) and `<data>/plugins/dev/` (`linked`). The scan of the checkout's top-level `plugins/` folder is gone, and with it the `git` and `manual` sources. Development plugins now show a **Development** badge instead of **Manual**.
+- A plugin module is required once per load, even when it feeds several registries, and kept by plugin path and version, so a reload after a switch re-uses it and an upgrade loads the new one. Development plugins are read afresh at every reload.
+- Capability exports may define `dispose()`; the loader calls it when the export leaves every registry (switched off, uninstalled or replaced), with a 5-second limit. A failure is logged and does not stop the reload.
+- New tests: `loader.test.ts`, `plugin-loader-chokepoint.test.ts`, `cli-core/load-module.test.ts`.
+
 #### Gates for the shared helpers (S11.P11)
 
 - New `__tests__/unit/lib/utils/utility-chokepoints.test.ts` holds each shared helper to its door: title sort, keyed lock, single-flight, cache, atomic write, truncation, stored and model JSON, slugs, name folds, `sleepSync`, the network-address classifier, error text, and unique singleton names. Strict blocks allow no copy outside listed files with reasons; tolerant blocks keep a per-file baseline that must match the tree.

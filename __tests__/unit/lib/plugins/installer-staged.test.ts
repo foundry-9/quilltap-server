@@ -33,23 +33,13 @@ jest.mock('@/lib/plugins/registry-client', () => ({
   getLatestVersion: jest.fn(),
 }));
 
-jest.mock('@/lib/startup/plugin-initialization', () => ({
-  initializePlugins: jest.fn(),
-}));
-
-jest.mock('@/lib/plugins/provider-registry', () => ({
-  hotLoadProviderPlugin: jest.fn(() => false),
-}));
-jest.mock('@/lib/plugins/search-provider-registry', () => ({
-  hotLoadSearchProviderPlugin: jest.fn(() => false),
-}));
-jest.mock('@/lib/plugins/moderation-provider-registry', () => ({
-  hotLoadModerationProviderPlugin: jest.fn(() => false),
+jest.mock('@/lib/plugins/loader', () => ({
+  reloadPlugins: jest.fn(),
 }));
 
 import { getNpmPluginsDir } from '@/lib/paths';
 import { installPackageFromRegistry } from '@/lib/plugins/registry-client';
-import { initializePlugins } from '@/lib/startup/plugin-initialization';
+import { reloadPlugins } from '@/lib/plugins/loader';
 
 const PKG = 'qtap-plugin-staged-fixture';
 
@@ -117,7 +107,7 @@ describe('staged plugin install (#477)', () => {
     jest.clearAllMocks();
     npmDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-staged-install-'));
     jest.mocked(getNpmPluginsDir).mockReturnValue(npmDir);
-    jest.mocked(initializePlugins).mockResolvedValue(okReload());
+    jest.mocked(reloadPlugins).mockResolvedValue(okReload());
     // A working 1.0.0 install is already in place.
     writePackage(path.join(npmDir, PKG), '1.0.0');
   });
@@ -204,7 +194,7 @@ describe('staged plugin install (#477)', () => {
 
   it('a load failure after the swap rolls back to the previous version', async () => {
     registryServes('1.1.0');
-    jest.mocked(initializePlugins)
+    jest.mocked(reloadPlugins)
       .mockResolvedValueOnce({
         ...okReload(),
         errors: [{ plugin: PKG, error: 'Failed to load plugin module: boom' }],
@@ -218,15 +208,15 @@ describe('staged plugin install (#477)', () => {
     expect(installedVersion(npmDir)).toBe('1.0.0');
     expect(fs.existsSync(path.join(npmDir, '.previous', PKG))).toBe(false);
     // Once to load the new version, once more after putting the old one back.
-    expect(initializePlugins).toHaveBeenCalledTimes(2);
-    expect(initializePlugins).toHaveBeenCalledWith(true);
+    expect(reloadPlugins).toHaveBeenCalledTimes(2);
+    expect(reloadPlugins).toHaveBeenCalledWith();
   });
 
   it('the reload during the swap sees the new copy and leaves the previous one alone', async () => {
     registryServes('1.1.0');
     let seenDuringReload: string | null = null;
     let recovered: Awaited<ReturnType<typeof recoverInterruptedPluginInstalls>> | null = null;
-    jest.mocked(initializePlugins).mockImplementationOnce(async () => {
+    jest.mocked(reloadPlugins).mockImplementationOnce(async () => {
       // What a forced rescan does first: recovery must not undo an install in progress.
       recovered = await recoverInterruptedPluginInstalls(npmDir);
       seenDuringReload = installedVersion(npmDir);
@@ -296,7 +286,7 @@ describe('staged plugin install (#477)', () => {
   it('a fresh install that fails to load leaves nothing behind', async () => {
     fs.rmSync(path.join(npmDir, PKG), { recursive: true, force: true });
     registryServes('1.0.0');
-    jest.mocked(initializePlugins)
+    jest.mocked(reloadPlugins)
       .mockResolvedValueOnce({ ...okReload(), errors: [{ plugin: PKG, error: 'Failed to load plugin module: boom' }] })
       .mockResolvedValueOnce(okReload());
 

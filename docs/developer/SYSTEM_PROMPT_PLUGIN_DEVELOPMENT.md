@@ -501,7 +501,7 @@ Quilltap loads plugins you are developing from the `plugins/dev/` folder in its 
 
 2. Restart Quilltap. After each rebuild, restart again to load the new code.
 
-3. Go to Settings > Plugins and verify your plugin appears, marked **Manual**. Turn it on there unless the manifest sets `"enabledByDefault": true`.
+3. Go to Settings > Plugins and verify your plugin appears, marked **Development**. Turn it on there unless the manifest sets `"enabledByDefault": true`.
 
 4. Go to Aurora (Characters) and create or edit a character
 

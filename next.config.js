@@ -262,7 +262,7 @@ const nextConfig = {
     config.ignoreWarnings = config.ignoreWarnings || [];
     // Pattern for "Critical dependency" warnings from dynamic require usage
     config.ignoreWarnings.push({
-      module: /lib\/startup\/plugin-initialization\.ts/,
+      module: /lib\/cli-core\/plugins\/load-module\.ts/,
       message: /Critical dependency/,
     });
     config.ignoreWarnings.push({
@@ -275,7 +275,7 @@ const nextConfig = {
     });
     // createRequire with dynamic argument (process.cwd()) — webpack can't parse it but it works at runtime
     config.ignoreWarnings.push({
-      module: /lib\/startup\/plugin-initialization\.ts/,
+      module: /lib\/cli-core\/plugins\/load-module\.ts/,
       message: /module\.createRequire failed parsing argument/,
     });
     config.ignoreWarnings.push({
@@ -284,7 +284,7 @@ const nextConfig = {
     });
     // Also catch "Can't resolve" patterns
     config.ignoreWarnings.push({
-      module: /lib\/startup\/plugin-initialization\.ts/,
+      module: /lib\/cli-core\/plugins\/load-module\.ts/,
       message: /Can't resolve/,
     });
     config.ignoreWarnings.push({

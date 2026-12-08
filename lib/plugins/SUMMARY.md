@@ -20,6 +20,10 @@ This implementation provides a complete, production-ready schema and tooling for
    - Version compatibility checking
    - Security validation
 
+   **`lib/plugins/loader.ts`**
+   - The one plugin loader: start-up load, `reloadPlugins()`, the capability table
+   - Plugin modules required through `lib/cli-core/plugins/load-module.ts`
+
 3. **`lib/plugins/index.ts`**
    - Main export file for plugin system
    - Clean API surface

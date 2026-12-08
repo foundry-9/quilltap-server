@@ -45,7 +45,6 @@ export {
   loadPlugin,
   isPluginCompatible,
   validatePluginSecurity,
-  PLUGINS_DIR,
   MANIFEST_FILENAME,
 } from './manifest-loader';
 

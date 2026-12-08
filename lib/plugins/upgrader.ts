@@ -25,7 +25,7 @@ export interface UpgradeResult {
   toVersion?: string;
   /** Error message (if failed) */
   error?: string;
-  /** Whether the plugin requires a restart to activate */
+  /** Always false: an upgrade reloads the plugins, so nothing waits for a restart */
   requiresRestart: boolean;
 }
 
@@ -68,7 +68,6 @@ export async function upgradePlugin(updateInfo: PluginUpdateInfo): Promise<Upgra
         packageName,
         fromVersion: currentVersion,
         toVersion: result.version || latestVersion,
-        requiresRestart: result.requiresRestart || false,
       });
 
       return {
@@ -76,7 +75,7 @@ export async function upgradePlugin(updateInfo: PluginUpdateInfo): Promise<Upgra
         success: true,
         fromVersion: currentVersion,
         toVersion: result.version || latestVersion,
-        requiresRestart: result.requiresRestart || false,
+        requiresRestart: false,
       };
     } else {
       logger.warn('Plugin upgrade failed', {

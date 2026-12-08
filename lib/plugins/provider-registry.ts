@@ -21,8 +21,6 @@ type LLMProviderPlugin = TextProviderPlugin;
 import { getErrorMessage } from '@/lib/error-utils';
 import { logger } from '@/lib/logger';
 import { rewriteLocalhostUrl } from '@/lib/host-rewrite';
-import type { PluginManifest } from '@/lib/schemas/plugin-manifest';
-import { extractPluginExport } from './dynamic-loader';
 import { AbstractProviderRegistry, type ProviderRegistryBaseState } from './abstract-provider-registry';
 import { evaluateThinkingTurn } from '@/lib/llm/thinking-turn';
 import { clearOutputCeilingCache, withOutputCeiling } from '@/lib/llm/output-ceiling';
@@ -415,22 +413,6 @@ class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
   }
 
   // =========================================================================
-  // HOT-LOADING (LLM-specific)
-  // =========================================================================
-
-  /**
-   * Hot-load a provider plugin from disk after installation
-   */
-  hotLoadProviderPlugin(pluginPath: string, manifest: PluginManifest): boolean {
-    return this.hotLoadProviderPluginBase(
-      pluginPath,
-      manifest,
-      ['LLM_PROVIDER', 'EMBEDDING_PROVIDER'],
-      (pluginModule) => extractPluginExport(pluginModule) as LLMProviderPlugin | undefined,
-    );
-  }
-
-  // =========================================================================
   // EXPORT (override for LLM-specific fields)
   // =========================================================================
 
@@ -696,11 +678,4 @@ export function profileRunsThinkingTurn(
   parameters: Record<string, unknown> | null | undefined
 ): boolean {
   return providerRegistry.profileRunsThinkingTurn(providerName, modelName, parameters);
-}
-
-/**
- * Hot-load a provider plugin from disk after installation
- */
-export function hotLoadProviderPlugin(pluginPath: string, manifest: PluginManifest): boolean {
-  return providerRegistry.hotLoadProviderPlugin(pluginPath, manifest);
 }

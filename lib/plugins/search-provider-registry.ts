@@ -19,8 +19,6 @@ import type {
   SearchProviderConfigRequirements,
 } from '@quilltap/plugin-types';
 import { AbstractProviderRegistry, type ProviderRegistryBaseState } from './abstract-provider-registry';
-import type { PluginManifest } from '@/lib/schemas/plugin-manifest';
-import { extractPluginExport } from './dynamic-loader';
 
 // ============================================================================
 // TYPES
@@ -66,25 +64,6 @@ class SearchProviderRegistry extends AbstractProviderRegistry<SearchProviderPlug
    */
   isSearchConfigured(): boolean {
     return this.isConfigured();
-  }
-
-  /**
-   * Hot-load a search provider plugin from disk after installation
-   *
-   * Loads a search provider plugin module and registers it with the registry
-   * without requiring a full server restart.
-   *
-   * @param pluginPath Path to the installed plugin directory
-   * @param manifest The validated plugin manifest
-   * @returns true if search provider was loaded and registered, false otherwise
-   */
-  hotLoadSearchProviderPlugin(pluginPath: string, manifest: PluginManifest): boolean {
-    return this.hotLoadProviderPluginBase(
-      pluginPath,
-      manifest,
-      ['SEARCH_PROVIDER'],
-      (pluginModule) => extractPluginExport(pluginModule) as SearchProviderPlugin | undefined,
-    );
   }
 }
 
@@ -229,15 +208,4 @@ export function getSearchProviderRegistryErrors() {
  */
 export function isSearchProviderRegistryInitialized(): boolean {
   return searchProviderRegistry.isInitialized();
-}
-
-/**
- * Hot-load a search provider plugin from disk after installation
- *
- * @param pluginPath Path to the installed plugin directory
- * @param manifest The validated plugin manifest
- * @returns true if search provider was loaded and registered
- */
-export function hotLoadSearchProviderPlugin(pluginPath: string, manifest: PluginManifest): boolean {
-  return searchProviderRegistry.hotLoadSearchProviderPlugin(pluginPath, manifest);
 }

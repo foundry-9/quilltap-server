@@ -33,23 +33,13 @@ jest.mock('@/lib/plugins/registry-client', () => ({
   readPublishedManifest: jest.fn(),
 }));
 
-jest.mock('@/lib/startup/plugin-initialization', () => ({
-  initializePlugins: jest.fn(),
-}));
-
-jest.mock('@/lib/plugins/provider-registry', () => ({
-  hotLoadProviderPlugin: jest.fn(() => false),
-}));
-jest.mock('@/lib/plugins/search-provider-registry', () => ({
-  hotLoadSearchProviderPlugin: jest.fn(() => false),
-}));
-jest.mock('@/lib/plugins/moderation-provider-registry', () => ({
-  hotLoadModerationProviderPlugin: jest.fn(() => false),
+jest.mock('@/lib/plugins/loader', () => ({
+  reloadPlugins: jest.fn(),
 }));
 
 import { getNpmPluginsDir } from '@/lib/paths';
 import { installPackageFromRegistry } from '@/lib/plugins/registry-client';
-import { initializePlugins } from '@/lib/startup/plugin-initialization';
+import { reloadPlugins } from '@/lib/plugins/loader';
 
 function manifestFor(name: string, version: string, quilltapVersion = '>=1.0.0'): Record<string, unknown> {
   return {
@@ -93,7 +83,7 @@ describe('Plugin Upgrader', () => {
     jest.clearAllMocks();
     npmDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-upgrader-'));
     jest.mocked(getNpmPluginsDir).mockReturnValue(npmDir);
-    jest.mocked(initializePlugins).mockResolvedValue({
+    jest.mocked(reloadPlugins).mockResolvedValue({
       success: true,
       stats: { total: 0, enabled: 0, disabled: 0, errors: 0 },
       warnings: [],

@@ -40,15 +40,15 @@ The plugin initialization system automatically scans, validates, transpiles, and
                               │
                               ▼
 ┌─────────────────────────────────────────────────────────────┐
-│     lib/startup/plugin-initialization.ts                     │
-│     initializePlugins()                                      │
+│     lib/plugins/loader.ts                                    │
+│     initializePlugins() / reloadPlugins()                    │
 │  ┌──────────────────────────────────────────────────────┐  │
-│  │ 1. transpileAllPlugins()  ◄── TypeScript → JS        │  │
-│  │ 2. scanPlugins()          ◄── Scan filesystem        │  │
-│  │ 3. Validate compatibility ◄── Check versions         │  │
-│  │ 4. Security validation    ◄── Check permissions      │  │
-│  │ 5. Register providers     ◄── LLM provider plugins   │  │
-│  │ 6. pluginRegistry.initialize()                       │  │
+│  │ 1. scanPlugins()          ◄── Three plugin folders   │  │
+│  │ 2. Validate compatibility ◄── Check versions         │  │
+│  │ 3. Security validation    ◄── Check permissions      │  │
+│  │ 4. Saved on/off choices   ◄── enablement.ts          │  │
+│  │ 5. pluginRegistry.initialize()                       │  │
+│  │ 6. syncRegistries()       ◄── Capability table       │  │
 │  └──────────────────────────────────────────────────────┘  │
 └─────────────────────────────────────────────────────────────┘
                               │
@@ -154,29 +154,31 @@ Returns current plugin system state without triggering initialization.
 
 ### 4. Server-Side Initialization
 
-**File:** `lib/startup/plugin-initialization.ts`
+**File:** `lib/plugins/loader.ts` (the start-up phases and routes reach it through `lib/startup/plugin-initialization.ts`, which also tells the job child after every reload)
 
-Core initialization logic that runs on the server.
+The one plugin loader. Every plugin module is required here, through `loadPluginModuleFile` in `lib/cli-core/plugins/load-module.ts` (the lending resolver), and every capability registry is filled here.
 
-**Main Function:** `initializePlugins()`
+**Main functions:** `initializePlugins()` (idempotent: the first call loads, later calls join or return that load) and `reloadPlugins()` (after a plugin is switched, installed, upgraded or removed: loads again, re-seeds the built-in prompt templates, tells the job child).
 
 **Process:**
 
-1. **Transpile** - Convert TypeScript plugins to JavaScript
-2. **Scan** - Find all plugin directories
-3. **Load** - Read and parse manifest.json files
-4. **Validate** - Check:
+1. **Scan** - Find plugin folders in `plugins/dist/`, `<data>/plugins/npm/` and `<data>/plugins/dev/`, and read each `manifest.json`
+2. **Validate** - Check:
    - Manifest schema validity
    - Version compatibility
    - Security permissions
-5. **Register** - Register plugins with capability-specific registries:
-   - `LLM_PROVIDER` / `EMBEDDING_PROVIDER` → Provider Registry
-   - `THEME` → Theme Registry
-   - `TOOL_PROVIDER` → Tool Registry
-   - `SEARCH_PROVIDER` → Search Provider Registry
-   - `MODERATION_PROVIDER` → Moderation Provider Registry
-   - `SYSTEM_PROMPT` → System Prompt Registry
-6. **Finalize** - Store validated plugins in registry
+3. **Apply choices** - The saved on/off choices override each manifest's default
+4. **Register** - `syncRegistries()` fills every registry from the capability table, an empty list included:
+   - `API_ROUTES` → Plugin Route Registry (from the manifest)
+   - `LLM_PROVIDER` / `EMBEDDING_PROVIDER` → Provider Registry (export `plugin`)
+   - `TOOL_PROVIDER` → Tool Registry (export `plugin`)
+   - `SEARCH_PROVIDER` → Search Provider Registry (export `plugin`)
+   - `MODERATION_PROVIDER` → Moderation Provider Registry (export `moderationPlugin`)
+   - `SYSTEM_PROMPT` → System Prompt Registry (export `plugin`)
+   - `THEME` → recorded as refused by the Theme Registry
+5. **Dispose** - A capability export that left every registry (switched off, uninstalled, replaced by an upgrade) has its optional `dispose()` called
+
+Each enabled plugin's module is required once per load, however many registries it feeds, and a module that fails to load is reported without stopping the others. Modules are kept by plugin path and version, so a reload after a switch re-uses them and an upgrade loads the new one; a development plugin is read afresh at every reload.
 
 **Note:** Data migrations run BEFORE this function is called, in `instrumentation.ts`. By the time plugin initialization runs, all data is guaranteed to be in the correct format.
 
@@ -304,7 +306,7 @@ await transpileAllPlugins();
 
 ### Step 4: Plugin Scanning
 
-The system scans the app's `plugins/` and `plugins/dist/` directories and the data directory's `plugins/npm/` (npm installs) and `plugins/dev/` (local development plugins). `plugins/dev/` is the only one where symlinks are followed; what is found there is reported with source `manual`. Every plugin outside `plugins/dist/` is loaded with the modules the host lends (`HOST_LENT_MODULES` in `lib/plugins/dynamic-loader.ts`: React and `zod`):
+The system scans three folders: the app's `plugins/dist/` (bundled, source `included`) and the data directory's `plugins/npm/` (npm installs, source `npm`) and `plugins/dev/` (local development plugins, source `linked`). `plugins/dev/` is the only one where symlinks are followed. Every plugin is loaded with the modules the host lends (`HOST_LENT_MODULES` in `lib/cli-core/plugins/load-module.ts`: React and `zod`):
 
 ```typescript
 const scanResult = await scanPlugins();

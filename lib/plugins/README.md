@@ -38,10 +38,16 @@ Utilities for loading, validating, and scanning plugins from the filesystem.
 
 #### Key Functions:
 
-- `scanPlugins()` - Scans the plugins directory and loads all valid plugins
+- `scanPlugins()` - Scans the three plugin folders (`plugins/dist/`, `<data>/plugins/npm/`, `<data>/plugins/dev/`) and reads every valid manifest
 - `loadPlugin(name)` - Loads a specific plugin by name
 - `isPluginCompatible(manifest, version)` - Checks version compatibility
 - `validatePluginSecurity(manifest)` - Validates security permissions
+
+### Loader
+
+**Location:** `lib/plugins/loader.ts`
+
+The one plugin loader: `initializePlugins()` (idempotent start-up), `reloadPlugins()` (after any change to the plugins or their switches), `syncRegistries()` (fills every capability registry from its table, disposes what left) and `loadPluginModule(plugin)` (the one require, through `lib/cli-core/plugins/load-module.ts`, which lends the host's modules).
 
 ## Usage
 
@@ -225,3 +231,4 @@ See `plugins/dist/qtap-plugin-ollama/` and `plugins/dist/qtap-plugin-openrouter/
 For detailed API documentation, see the inline TypeScript documentation in:
 - `lib/schemas/plugin-manifest.ts`
 - `lib/plugins/manifest-loader.ts`
+- `lib/plugins/loader.ts`

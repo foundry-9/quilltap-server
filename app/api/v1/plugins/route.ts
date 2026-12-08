@@ -11,7 +11,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { pluginRegistry } from '@/lib/plugins/registry';
-import { initializePlugins, reloadPluginSystem, reseedBuiltInPrompts } from '@/lib/startup/plugin-initialization';
+import { initializePlugins } from '@/lib/startup/plugin-initialization';
+import { reloadPlugins } from '@/lib/plugins/loader';
 import { installPlugin, uninstallPlugin } from '@/lib/plugins/installer';
 import { checkForUpdatesWithMetadata } from '@/lib/plugins/version-checker';
 import { z } from 'zod';
@@ -138,7 +139,8 @@ async function handleInstall(req: NextRequest, context: any) {
   });
 
   // The staged install: the requested version (else latest), swapped in only
-  // once it has loaded. It reloads the plugin system itself.
+  // once it has loaded. It reloads the plugins itself (registries, the
+  // built-in prompts, the job child).
   const result = await installPlugin(validatedData.packageName, { version: validatedData.version });
 
   if (!result.success) {
@@ -155,9 +157,6 @@ async function handleInstall(req: NextRequest, context: any) {
     packageName: validatedData.packageName,
     version: result.version,
   });
-
-  // The installer has already rescanned; re-reconcile the built-in prompts.
-  await reseedBuiltInPrompts();
 
   return created({
     success: true,
@@ -196,8 +195,8 @@ async function handleUninstall(req: NextRequest, context: any) {
     packageName: validatedData.packageName,
   });
 
-  // Reload the plugin system (registries, the job child, built-in prompts)
-  await reloadPluginSystem();
+  // Reload the plugins (registries, the built-in prompts, the job child)
+  await reloadPlugins();
 
   return successResponse({
     success: true,

@@ -39,7 +39,7 @@ This view lists every plugin Quilltap found, sorted by name, ignoring capitals a
 - A **Settings** button, if the plugin has options.
 - An **Uninstall** button, if the plugin can be removed.
 
-The source badge tells you where the plugin came from: **Bundled** (shipped with Quilltap), **Installed** or **NPM** (installed from npm), **Git** or **Manual** (placed by hand, such as in the `plugins/dev` folder described below).
+The source badge tells you where the plugin came from: **Bundled** (shipped with Quilltap), **Installed** or **NPM** (installed from npm), or **Development** (placed by hand in the `plugins/dev` folder described below).
 
 ### Turn a plugin on or off
 
@@ -65,7 +65,7 @@ The curl tool is an example worth knowing about. Its **Allowed URL Patterns** se
 1. Click **Uninstall** on the plugin's card.
 2. The button reads "Removing..." while it works, and a message confirms when it is done.
 
-The button appears only for plugins installed from npm (the **NPM** and **Installed** badges). Bundled plugins cannot be uninstalled, and plugins labelled **Git** or **Manual** have no **Uninstall** button either, because Quilltap did not put their files there. You can turn any of them off.
+The button appears only for plugins installed from npm (the **NPM** and **Installed** badges). Bundled plugins cannot be uninstalled, and plugins labelled **Development** have no **Uninstall** button either, because Quilltap did not put their files there. You can turn any of them off.
 
 ## The Upgrades view
 
@@ -119,7 +119,7 @@ A plugin you are writing yourself, or one you have as a folder rather than on np
 
 1. Put the plugin's folder (the one that holds its `manifest.json`) in `plugins/dev`, or put a symbolic link to it there. The name must start with `qtap-plugin-`. `plugins/dev` is the only plugin folder where Quilltap follows symbolic links.
 2. Restart Quilltap.
-3. Open the **Installed** view. The plugin is listed with the **Manual** badge. Turn it on if it is off.
+3. Open the **Installed** view. The plugin is listed with the **Development** badge. Turn it on if it is off.
 
 Quilltap never upgrades or removes a plugin in `plugins/dev`, and it has no **Uninstall** button. To remove it, delete its folder or link and restart. If you run Quilltap in Docker, a link to a folder outside the container does not work there; copy the folder into `plugins/dev` instead.
 

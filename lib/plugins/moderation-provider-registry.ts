@@ -13,7 +13,6 @@
 import type {
   ModerationProviderPlugin,
 } from '@/lib/plugins/interfaces/moderation-provider-plugin';
-import type { PluginManifest } from '@/lib/schemas/plugin-manifest';
 import { AbstractProviderRegistry, type ProviderRegistryBaseState } from './abstract-provider-registry';
 
 // ============================================================================
@@ -57,37 +56,6 @@ class ModerationProviderRegistry extends AbstractProviderRegistry<ModerationProv
    */
   isModerationConfigured(): boolean {
     return this.isConfigured();
-  }
-
-  /**
-   * Hot-load a moderation provider plugin from disk after installation
-   *
-   * Loads a moderation provider plugin module and registers it with the registry
-   * without requiring a full server restart.
-   *
-   * @param pluginPath Path to the installed plugin directory
-   * @param manifest The validated plugin manifest
-   * @returns true if moderation provider was loaded and registered, false otherwise
-   */
-  hotLoadModerationProviderPlugin(pluginPath: string, manifest: PluginManifest): boolean {
-    return this.hotLoadProviderPluginBase(
-      pluginPath,
-      manifest,
-      ['MODERATION_PROVIDER'],
-      (pluginModule: unknown) => {
-        const moduleObj = pluginModule as Record<string, unknown>;
-
-        if (moduleObj.moderationPlugin && (moduleObj.moderationPlugin as ModerationProviderPlugin).metadata?.providerName) {
-          return moduleObj.moderationPlugin as ModerationProviderPlugin;
-        }
-
-        if (moduleObj.default && (moduleObj.default as Record<string, unknown>).moderationPlugin) {
-          return (moduleObj.default as Record<string, unknown>).moderationPlugin as ModerationProviderPlugin;
-        }
-
-        return undefined;
-      },
-    );
   }
 }
 
@@ -158,11 +126,4 @@ export function getModerationProviderRegistryStats() {
  */
 export function isModerationProviderRegistryInitialized(): boolean {
   return moderationProviderRegistry.isInitialized();
-}
-
-/**
- * Hot-load a moderation provider plugin from disk after installation
- */
-export function hotLoadModerationProviderPlugin(pluginPath: string, manifest: PluginManifest): boolean {
-  return moderationProviderRegistry.hotLoadModerationProviderPlugin(pluginPath, manifest);
 }

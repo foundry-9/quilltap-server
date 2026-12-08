@@ -9,9 +9,9 @@
  * temp directory, where no `node_modules` sits above them: there a plain
  * `require('zod')` can only succeed through the lent copy.
  *
- * Both loader copies lend the same set: `lib/plugins/dynamic-loader.ts` (the
- * hot-load) and the startup copy in `lib/startup/plugin-initialization.ts`,
- * which is held to the shared predicate by a source check.
+ * One module lends: `lib/cli-core/plugins/load-module.ts`, through which the
+ * plugin loader (`lib/plugins/loader.ts`) requires every plugin
+ * (`plugin-loader-chokepoint.test.ts` holds that).
  *
  * @jest-environment node
  */
@@ -32,7 +32,7 @@ jest.mock('@/lib/logger', () => {
   return { logger: makeLogger() };
 });
 
-import { isHostLentModule, lendsHostModules } from '@/lib/plugins/dynamic-loader';
+import { isHostLentModule } from '@/lib/cli-core/plugins/load-module';
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..', '..');
 const TSX = path.join(REPO_ROOT, 'node_modules', '.bin', 'tsx');
@@ -59,16 +59,16 @@ afterAll(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-/** Lay out a plugin folder and load it through `loadPluginModule` in a plain Node child. */
+/** Lay out a plugin folder and load it through `loadPluginModuleFile` in a plain Node child. */
 function loadInChild(pluginPath: string, toolName: string): { ok: boolean; toolName?: string; valid?: boolean; invalid?: boolean; error?: string } {
   fs.mkdirSync(pluginPath, { recursive: true });
   fs.writeFileSync(path.join(pluginPath, 'index.js'), zodToolModule(toolName));
 
   const runner = path.join(root, `run-${toolName}.ts`);
   fs.writeFileSync(runner, `
-import { loadPluginModule } from ${JSON.stringify(path.join(REPO_ROOT, 'lib', 'plugins', 'dynamic-loader'))};
+import { loadPluginModuleFile, resolvePluginMain } from ${JSON.stringify(path.join(REPO_ROOT, 'lib', 'cli-core', 'plugins', 'load-module'))};
 try {
-  const mod = loadPluginModule(${JSON.stringify(pluginPath)}, { name: 'fixture', main: 'index.js' } as never) as
+  const mod = loadPluginModuleFile(resolvePluginMain(${JSON.stringify(pluginPath)}, 'index.js'), { fresh: true }) as
     { plugin: { metadata: { toolName: string }; validateInput: (i: unknown) => boolean } };
   process.stdout.write(JSON.stringify({
     ok: true,
@@ -105,13 +105,6 @@ describe('the lent modules (#482)', () => {
     expect(isHostLentModule('@quilltap/plugin-utils')).toBe(false);
   });
 
-  it('lends to every plugin outside the app, and not to bundled ones', () => {
-    expect(lendsHostModules('npm')).toBe(true);
-    expect(lendsHostModules('manual')).toBe(true);
-    expect(lendsHostModules('git')).toBe(true);
-    expect(lendsHostModules('included')).toBe(false);
-  });
-
   it('a plugin at an npm-installed path resolves zod and zod/v4', () => {
     const pluginPath = path.join(root, 'plugins', 'npm', 'qtap-plugin-lent', 'node_modules', 'qtap-plugin-lent');
     const result = loadInChild(pluginPath, 'lent_npm');
@@ -124,14 +117,5 @@ describe('the lent modules (#482)', () => {
     const result = loadInChild(pluginPath, 'lent_dev');
 
     expect(result).toEqual({ ok: true, toolName: 'lent_dev', valid: true, invalid: false });
-  });
-
-  it('the startup loader copy lends through the same predicate', () => {
-    const source = fs.readFileSync(path.join(REPO_ROOT, 'lib', 'startup', 'plugin-initialization.ts'), 'utf-8');
-
-    expect(source).not.toMatch(/PEER_DEPENDENCIES/);
-    expect(source).toMatch(/isHostLentModule\(request\)/);
-    expect(source).not.toMatch(/source === 'npm'/);
-    expect(source.match(/lendsHostModules\(loadedPlugin\.source\)/g)).toHaveLength(5);
   });
 });

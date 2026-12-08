@@ -277,15 +277,15 @@ async function handleMemoryIndexPatch(
 
 /**
  * The parent's plugins changed (a plugin switched on or off, installed or
- * removed): rebuild this process's registries with a forced rescan, which
+ * removed): rebuild this process's registries with `reloadPlugins()`, which
  * reads the saved on/off choices afresh. Runs behind the readiness gate, so
  * jobs arriving meanwhile wait for it.
  */
 async function reloadChildPlugins(): Promise<void> {
   log.debug('Parent reports the plugins changed; reloading the plugin registry');
   try {
-    const { initializePlugins } = await import('@/lib/startup/plugin-initialization');
-    const result = await initializePlugins(true);
+    const { reloadPlugins } = await import('@/lib/plugins/loader');
+    const result = await reloadPlugins();
     log.info('Plugin registry reloaded in child', {
       total: result.stats.total,
       enabled: result.stats.enabled,

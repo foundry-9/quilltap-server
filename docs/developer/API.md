@@ -7987,7 +7987,7 @@ Get the plugin's current configuration.
 
 #### `PUT /api/v1/plugins/[name]`
 
-Enable or disable the plugin. The choice is saved first (`persistPluginEnablement`), so it survives a restart. The plugin system is then reloaded (`reloadPluginSystem`): every capability registry (providers, tools, search, moderation, system prompts, plugin API routes) is rebuilt from the plugins now on, the background-job child is sent `plugins-changed` and reloads its own, and the built-in prompt templates are re-seeded. The change applies to the next request; no restart is needed.
+Enable or disable the plugin. The choice is saved first (`persistPluginEnablement`), so it survives a restart. The plugins are then reloaded (`reloadPlugins`, `lib/plugins/loader.ts`): every capability registry (providers, tools, search, moderation, system prompts, plugin API routes) is rebuilt from the plugins now on, the background-job child is sent `plugins-changed` and reloads its own, and the built-in prompt templates are re-seeded. The change applies to the next request; no restart is needed.
 
 **Request Body:** `{ "enabled": boolean }`
 

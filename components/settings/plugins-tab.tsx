@@ -13,7 +13,7 @@ import { SettingsCard, SettingsCardBadge } from '@/components/ui/SettingsCard'
 import { Icon } from '@/components/ui/icon'
 import { compareTitles } from '@/lib/utils/title-sort'
 
-type PluginSource = 'included' | 'npm' | 'git' | 'manual' | 'bundled' | 'site'
+type PluginSource = 'included' | 'npm' | 'linked' | 'bundled' | 'site'
 type ActiveTab = 'installed' | 'upgrades' | 'browse'
 
 interface DeploymentInfo {
@@ -51,10 +51,8 @@ const getSourceBadge = (source: PluginSource): SettingsCardBadge => {
       return { text: 'NPM', variant: 'warning' }
     case 'site':
       return { text: 'Installed', variant: 'success' }
-    case 'git':
-      return { text: 'Git', variant: 'warning' }
-    case 'manual':
-      return { text: 'Manual', variant: 'muted' }
+    case 'linked':
+      return { text: 'Development', variant: 'muted' }
     default:
       return { text: 'Unknown', variant: 'muted' }
   }

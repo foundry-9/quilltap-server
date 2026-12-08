@@ -7,7 +7,6 @@
  * Extends AbstractRegistry for HMR-safe global state persistence.
  */
 
-import path from 'path';
 import { logger } from '@/lib/logger';
 import { AbstractRegistry } from './base-registry';
 import type { BaseRegistryState } from './base-registry';
@@ -214,9 +213,6 @@ class PluginRegistry extends AbstractRegistry<PluginRegistryState> {
       initialized: this.state.initialized,
       lastScanTime: this.state.lastScanTime?.toISOString() || null,
       plugins: Array.from(this.state.plugins.entries()).map(([name, plugin]) => {
-        // Determine scope from plugin path (site-installed vs bundled)
-        const scope = plugin.pluginPath.includes(path.join('plugins', 'site')) ? 'site' : undefined;
-
         return {
           name,
           title: plugin.manifest.title,
@@ -225,7 +221,6 @@ class PluginRegistry extends AbstractRegistry<PluginRegistryState> {
           capabilities: plugin.capabilities,
           path: plugin.pluginPath,
           source: plugin.source,
-          scope,
           packageName: plugin.packageName,
           hasConfigSchema: Array.isArray(plugin.manifest.configSchema) && plugin.manifest.configSchema.length > 0,
         };

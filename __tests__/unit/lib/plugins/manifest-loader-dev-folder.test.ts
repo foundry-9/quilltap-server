@@ -2,7 +2,7 @@
  * Local development plugins (#478): `<data>/plugins/dev/` is scanned, and a
  * symlink there to a plugin's build folder is followed. A symlink anywhere
  * else is still skipped. A plugin found in the dev folder is reported as
- * `manual` (no Uninstall button), however its package.json is named.
+ * `linked` (no Uninstall button), however its package.json is named.
  *
  * @jest-environment node
  */
@@ -57,16 +57,13 @@ function writeBuild(dir: string, name: string): void {
 let root: string;
 let npmDir: string;
 let devDir: string;
-let legacyDir: string;
 
 beforeEach(() => {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'qt-dev-plugins-')));
   npmDir = path.join(root, 'data', 'plugins', 'npm');
   devDir = path.join(root, 'data', 'plugins', 'dev');
-  legacyDir = path.join(root, 'legacy-plugins');
   fs.mkdirSync(npmDir, { recursive: true });
   fs.mkdirSync(devDir, { recursive: true });
-  fs.mkdirSync(legacyDir, { recursive: true });
   jest.mocked(paths.getNpmPluginsDir).mockReturnValue(npmDir);
   (paths as unknown as { getDevPluginsDir: jest.Mock }).getDevPluginsDir.mockReturnValue(devDir);
 });
@@ -81,19 +78,19 @@ describe('the dev plugin folder (#478)', () => {
     writeBuild(build, 'qtap-plugin-devlink');
     fs.symlinkSync(build, path.join(devDir, 'qtap-plugin-devlink'), 'dir');
 
-    const result = await scanPlugins(legacyDir);
+    const result = await scanPlugins();
     const found = result.plugins.find((p) => p.manifest.name === 'qtap-plugin-devlink');
 
     expect(found).toBeDefined();
     expect(found?.pluginPath).toBe(path.join(devDir, 'qtap-plugin-devlink'));
-    expect(found?.source).toBe('manual');
+    expect(found?.source).toBe('linked');
     expect(result.errors.filter((e) => e.pluginName === 'qtap-plugin-devlink')).toEqual([]);
   });
 
   it('finds a plugin copied (not linked) into the dev folder', async () => {
     writeBuild(path.join(devDir, 'qtap-plugin-devcopy'), 'qtap-plugin-devcopy');
 
-    const result = await scanPlugins(legacyDir);
+    const result = await scanPlugins();
 
     expect(result.plugins.map((p) => p.manifest.name)).toContain('qtap-plugin-devcopy');
   });
@@ -103,17 +100,17 @@ describe('the dev plugin folder (#478)', () => {
     writeBuild(build, 'qtap-plugin-devlink');
     fs.symlinkSync(build, path.join(devDir, 'qtap-plugin-devlink'), 'dir');
 
-    const loaded = await loadPlugin('qtap-plugin-devlink', legacyDir);
+    const loaded = await loadPlugin('qtap-plugin-devlink');
 
     expect(loaded?.manifest.name).toBe('qtap-plugin-devlink');
-    expect(loaded?.source).toBe('manual');
+    expect(loaded?.source).toBe('linked');
   });
 
   it('skips a dangling symlink in the dev folder without failing the scan', async () => {
     fs.symlinkSync(path.join(root, 'missing'), path.join(devDir, 'qtap-plugin-gone'), 'dir');
     writeBuild(path.join(devDir, 'qtap-plugin-devcopy'), 'qtap-plugin-devcopy');
 
-    const result = await scanPlugins(legacyDir);
+    const result = await scanPlugins();
     const names = result.plugins.map((p) => p.manifest.name);
 
     expect(names).toContain('qtap-plugin-devcopy');
@@ -125,7 +122,7 @@ describe('the dev plugin folder (#478)', () => {
     writeBuild(build, 'qtap-plugin-npmlink');
     fs.symlinkSync(build, path.join(npmDir, 'qtap-plugin-npmlink'), 'dir');
 
-    const result = await scanPlugins(legacyDir);
+    const result = await scanPlugins();
 
     expect(result.plugins.map((p) => p.manifest.name)).not.toContain('qtap-plugin-npmlink');
   });

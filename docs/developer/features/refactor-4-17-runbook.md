@@ -141,7 +141,7 @@ Spec 1 up to its error codes, and all of spec 2. From S2.P3 on, a plugin row reb
 
 | Row | Phase | Needs | Flags | Closes | Done |
 |---|---|---|---|---|---|
-| S1.P4 | One plugin loader | S1.P1, S1.P2 | n | | |
+| S1.P4 | One plugin loader | S1.P1, S1.P2 | n | | 2026-12-07 |
 | S2.P3 | The in-tree plugin build | | n P H | #528 | |
 | S2.P4 | `@openrouter/sdk` out; dead plugin code | S2.P3 | B P | #484 | |
 | S2.P5 | One query stop-word list (host only) | | B | | |
@@ -413,7 +413,6 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 ## 9. Waiting on the owner
 
-- **A bug to file (found in S11.P10).** `normalizeFolderPath` (used by `normalizeAndValidateFolderPath`, `app/api/v1/files/shared.ts`) deletes every `..` substring, so a folder named `Notes/Hmm..` is stored as `/Notes/Hmm/` and `a/b..c` as `/a/bc/`, silently. The owner says whether to file it (Bug form).
 - **S3.P3 hand check, after a release.** Start two published CLI versions that both contain S3.P3 on V4test one after the other; both version folders stay under `cli-standalone/`, and the desktop app's `standalone/` is unchanged.
 - **Release rule 6 (S14.P2).** After the first release cut from here, check that `git show <tag>:packages/quilltap/package.json` carries the release version.
 
@@ -421,6 +420,8 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-07 — S1.P4 landed: `lib/plugins/loader.ts` and `lib/cli-core/plugins/load-module.ts`; every change goes through `reloadPlugins()`; the `<cwd>/plugins/` scan is gone; `cli-core` joins the core layer. The job child hears reloads through a listener. Left for S1.P5: `LoadedPlugin.source` still admits the retired `'git'`/`'manual'` (three test fixtures use `'manual'`). Spec conflict for S3.P4: what `lib/cli-core/` holds. V4test pass: 18 of 18 plugins loaded, 0 errors; Serper toggled off and on through the API, and the job child reloaded each time.
+- 2026-12-07 — Stage 5 checkpoint answered: as written (S2.P3 plugins take the host's version; S1.P5 reshapes now; S1.P6, S2.P6's budgets and S2.P9 as specced). Standing instruction: commit each stage 5 row on `main` when its checks pass, push, and watch CI; S2.P9 still stops for the owner's look at its diff. Bug filed on the owner's word: #537 (folder names lose `..`).
 - 2026-12-07 — S11.P11 landed; stage 4 complete. `utility-chokepoints.test.ts` holds 16 blocks (three §7 rows split in two: keyed-lock/single-flight, cache/cache-ttl, atomic-write/temp names); the error-message block is tolerant at 1,666 sites in 669 files until the codemod batches (S11.P12). Two model-text cuts missed by S11.P6 sit on the truncate baseline (librarian announcement, Atlas entry block), fix-on-touch.
 - 2026-12-07 — S11.P10 landed: the seven private error copies deleted; `getErrorMessage` reads a plain object's `message`; `toError` added; `sleepSync` no longer spins; `validateFolderPath` refuses only a `..` segment. The refusal classifier now sees `String()` text for a thrown number or array (no real provider throws those). Found: `normalizeFolderPath` strips `..` from folder names (§9, to file).
 - 2026-12-07 — S11.P9 landed: nine slug sites and the identity folds; ASCII output pinned against the old code. The wardrobe slug (a lookup) keeps its exact output. `slugify` gained three options to keep each site's ASCII output. Left: `lib/research/text.ts`'s private search fold.
