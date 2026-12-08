@@ -1,10 +1,22 @@
 /**
- * Projects API v1 - Zod Schemas
- *
- * Validation schemas for project route requests
+ * Request schemas for the `/api/v1/projects` routes (Prospero). The routes
+ * parse with these objects and the registry (`../resources/projects.ts`)
+ * declares them, so the two never disagree. Data layer: imports only `zod`.
  */
-
 import { z } from 'zod';
+
+// Nullable-optional fields mirror updateProjectSchema (below): the
+// create dialogs send `description || null` for a blank field, so `null` must
+// validate here too (bug 98) — the handler already coerces falsy to null.
+export const createProjectSchema = z.object({
+  name: z.string().min(1, 'Name is required').max(100),
+  description: z.string().max(2000).nullable().optional(),
+  instructions: z.string().max(10000).nullable().optional(),
+  allowAnyCharacter: z.boolean().prefault(true),
+  characterRoster: z.array(z.uuid()).prefault([]),
+  color: z.string().regex(/^#(?:[0-9a-fA-F]{3}){1,2}$/).nullable().optional(),
+  icon: z.string().max(50).nullable().optional(),
+});
 
 export const updateProjectSchema = z.object({
   name: z.string().min(1).max(100).optional(),
@@ -52,4 +64,20 @@ export const removeFileSchema = z.object({
 export const updateToolSettingsSchema = z.object({
   defaultDisabledTools: z.array(z.string()),
   defaultDisabledToolGroups: z.array(z.string()),
+});
+
+/** Describes what `GET /api/v1/projects/[id]?action=list-chats` reads (`readPagination`); the handler does not parse with it. */
+export const listProjectChatsQuery = z.object({
+  limit: z.string().optional(),
+  offset: z.string().optional(),
+});
+
+/** Describes what `?action=aesthetic` reads (`parseAestheticKind`, `lib/image-gen/aesthetic.ts`); the handlers do not parse with it. */
+export const aestheticKindQuery = z.object({
+  kind: z.string().optional(),
+});
+
+/** Describes what `GET /api/v1/projects/[id]/scenarios` reads (`lib/mount-index/scenario-item-route-factory.ts`); the handler does not parse with it. */
+export const listProjectScenariosQuery = z.object({
+  includeArchived: z.string().optional(),
 });

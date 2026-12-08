@@ -44,6 +44,7 @@ import { renderDocxToHtml } from '@/lib/mount-index/converters/docx-html';
 import type { DocMountLinkLocation } from '@/lib/schemas/mount-index.types';
 import { compareTitles } from '@/lib/utils/title-sort';
 import { API } from '@/lib/api/contract';
+import { readQuerySchema } from '@/lib/api/contract/schemas/mount-points';
 
 type Params = { id: string; path: string[] };
 
@@ -52,13 +53,6 @@ const joinPath = joinMountPath;
 // ============================================================================
 // GET — read file content
 // ============================================================================
-
-const readQuerySchema = z.object({
-  encoding: z.enum(['utf-8', 'base64']).optional(),
-  offset: z.coerce.number().int().min(0).optional(),
-  limit: z.coerce.number().int().min(1).max(100_000).optional(),
-  raw: z.coerce.boolean().optional(),
-});
 
 async function handleRead(req: NextRequest, id: string, path: string[]): Promise<NextResponse> {
   // Raw (still-encoded) join for error-logging context until we can safely

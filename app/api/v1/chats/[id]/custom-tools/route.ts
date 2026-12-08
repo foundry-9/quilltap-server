@@ -56,7 +56,6 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { z } from 'zod';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { withActionDispatch } from '@/lib/api/middleware/actions';
 import { badRequest, notFound, successResponse } from '@/lib/api/responses';
@@ -81,6 +80,7 @@ import {
   handleListInterventions,
 } from './interventions';
 import { API } from '@/lib/api/contract';
+import { customToolRunSchema } from '@/lib/api/contract/schemas/chats';
 
 const HANDLER = 'api.v1.chats.custom-tools';
 
@@ -438,21 +438,12 @@ async function handlePresets(
 // POST ?action=run — the deal
 // ---------------------------------------------------------------------------
 
-const runSchema = z.object({
-  tool: z.string().min(1, 'A tool name is required'),
-  parameters: z.record(z.string(), z.unknown()).nullish(),
-  /** Whisper the run: the operator alone sees it, no character does. */
-  private: z.boolean().optional(),
-  /** Whose perspective to resolve from — required only when a tool has variants. */
-  asCharacterId: z.string().nullish(),
-});
-
 async function handleRun(
   req: NextRequest,
   ctx: RequestContext,
   { id }: { id: string },
 ): Promise<NextResponse> {
-  const body = runSchema.parse(await req.json());
+  const body = customToolRunSchema.parse(await req.json());
 
   const chat = await ctx.repos.chats.findById(id);
   if (!chat) return notFound('Chat');

@@ -12,20 +12,12 @@ import { createContextParamsHandler } from '@/lib/api/middleware';
 import { pluginRegistry } from '@/lib/plugins/registry';
 import { persistPluginEnablement } from '@/lib/plugins/enablement';
 import { reloadPlugins } from '@/lib/plugins/loader';
-import { z } from 'zod';
+import { SetEnabledSchema, setConfigSchema } from '@/lib/api/contract/schemas/plugins';
 import { logger } from '@/lib/logger';
 import { notFound, badRequest, serverError, validationError, successResponse } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { API } from '@/lib/api/contract';
 
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const setConfigSchema = z.object({
-  config: z.record(z.string(), z.unknown()),
-});
 
 // ============================================================================
 // Action Handlers
@@ -266,11 +258,6 @@ export const POST = createContextParamsHandler<{ name: string }>(
 // ============================================================================
 // PUT Handler - Enable/Disable Plugin
 // ============================================================================
-
-/** PUT body: switch the plugin on or off. */
-const SetEnabledSchema = z.object({
-  enabled: z.boolean({ error: 'Missing required field: enabled' }),
-});
 
 export const PUT = createContextParamsHandler<{ name: string }>(
   async (req: NextRequest, context, { name }) => {

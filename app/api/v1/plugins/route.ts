@@ -15,30 +15,12 @@ import { initializePlugins } from '@/lib/startup/plugin-initialization';
 import { getPluginCapabilityErrors, reloadPlugins } from '@/lib/plugins/loader';
 import { installPlugin, uninstallPlugin } from '@/lib/plugins/installer';
 import { checkForUpdatesWithMetadata } from '@/lib/plugins/version-checker';
-import { z } from 'zod';
+import { installPluginSchema, searchPluginsSchema, uninstallPluginSchema } from '@/lib/api/contract/schemas/plugins';
 import { logger } from '@/lib/logger';
 import { badRequest, serverError, successResponse, created } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { API } from '@/lib/api/contract';
 
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const searchPluginsSchema = z.object({
-  query: z.string().min(1, 'Search query is required'),
-  type: z.enum(['provider', 'theme', 'tool', 'all']).prefault('all'),
-});
-
-const installPluginSchema = z.object({
-  packageName: z.string().min(1, 'Package name is required'),
-  version: z.string().optional(),
-});
-
-const uninstallPluginSchema = z.object({
-  packageName: z.string().min(1, 'Package name is required'),
-});
 
 // ============================================================================
 // Action Handlers

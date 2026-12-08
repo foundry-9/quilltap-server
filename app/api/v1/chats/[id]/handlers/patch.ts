@@ -7,7 +7,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { notFound } from '@/lib/api/responses';
-import { persistTurnSchema } from '../schemas';
+import { persistTurnSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 import { API } from '@/lib/api/contract';
 

@@ -50,11 +50,7 @@ import {
 import { runAnchorGateProbe } from '@/lib/memory/anchor-gate-probe';
 import { TOOL_MIN_IMPORTANCE } from '@/lib/memory/scoring';
 import { MemoryCandidateSchema, MEMORY_ENTITY_CAP } from '@/lib/memory/candidate';
-import {
-  MemoryMaintenanceCapSchema,
-  MemoryMaintenanceCapOverridesSchema,
-  MemoryMaintenancePhaseTogglesSchema,
-} from '@/lib/schemas/settings.types';
+import { MemoryConsolidationSettingsSchema, MemoryMaintenanceCapSchema } from '@/lib/schemas/settings.types';
 import { scheduleRefit } from '@/lib/embedding/embedding-job-scheduler';
 import { enqueueMemoryMaintenance, enqueueMemoryMaintenanceForUser, enqueueMemoryRegenerateAll } from '@/lib/background-jobs/queue-service';
 import {
@@ -69,12 +65,6 @@ import {
   getMemoryExtractionModeSettings,
   setMemoryExtractionModeSettings,
 } from '@/lib/instance-settings';
-import {
-  MemoryConsolidationSettingsSchema,
-  MemoryExtractionLimitsSchema,
-  MemoryExtractionModeSettingsSchema,
-  MemoryRecallSettingsSchema,
-} from '@/lib/schemas/settings.types';
 import { patchSchemaOf } from '@/lib/schemas/patch-schema';
 import { KEYSTONES_PER_SUBJECT_MAX, MemoryKindEnum } from '@/lib/schemas/memory.types';
 import { z } from 'zod';
@@ -84,6 +74,19 @@ import { notFound, badRequest, serverError, validationError, successResponse, er
 import type { ChatEvent, MessageEvent, ChatMetadata } from '@/lib/schemas/types';
 import { readConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
 import { API } from '@/lib/api/contract';
+import {
+  anchorGateProbeSchema,
+  backfillStartSchema,
+  consolidationConfigSchema,
+  extractionLimitsConfigSchema,
+  extractionModeConfigSchema,
+  generateEmbeddingsSchema,
+  maintenanceConfigSchema,
+  rebuildIndexSchema,
+  recallConfigSchema,
+  repairSchema,
+  searchMemorySchema,
+} from '@/lib/api/contract/schemas/memories';
 
 // =============================================================================
 // Validation Schemas
@@ -115,15 +118,6 @@ const createMemorySchema = z.object({
   // through the gate. Zod strips both if a caller still sends them.
 });
 
-const searchMemorySchema = z.object({
-  characterId: z.uuid('Character ID is required'),
-  query: z.string().min(1, 'Search query is required'),
-  limit: z.number().min(1).max(100).prefault(20),
-  minImportance: z.number().min(0).max(1).optional(),
-  minScore: z.number().min(0).max(1).optional(),
-  source: z.enum(['AUTO', 'MANUAL', 'CONSOLIDATED']).optional(),
-});
-
 
 /** `?action=maintain`. */
 const maintainSchema = z.object({
@@ -138,52 +132,6 @@ const maintainSchema = z.object({
       cap: MemoryMaintenanceCapSchema.optional(),
     })
     .optional(),
-});
-
-/** `?action=repair`. */
-const repairSchema = z.object({
-  /** One character; omitted, every memory in the instance. */
-  characterId: z.uuid().optional(),
-  dryRun: z.boolean().optional(),
-});
-
-const generateEmbeddingsSchema = z.object({
-  characterId: z.uuid('Character ID is required'),
-});
-
-const rebuildIndexSchema = z.object({
-  characterId: z.uuid('Character ID is required'),
-  confirm: z.literal(true, {
-    error: () => 'Must confirm rebuild with confirm: true',
-  }),
-});
-
-// The maintenance settings validate through their own schema (bounds included,
-// overrides too); unknown keys such as the retired merge knobs are stripped.
-const maintenanceConfigSchema = z.object({
-  enabled: z.boolean().optional(),
-  phases: patchSchemaOf(MemoryMaintenancePhaseTogglesSchema).optional(),
-  perCharacterCap: MemoryMaintenanceCapSchema.optional(),
-  perCharacterCapOverrides: MemoryMaintenanceCapOverridesSchema.optional(),
-});
-
-// Every settings write validates through the façade's own schemas, as a patch:
-// an omitted key stays omitted, so a card that sends one field changes one
-// field (bug 244 — `.partial()` alone re-applies every default).
-const extractionLimitsConfigSchema = patchSchemaOf(MemoryExtractionLimitsSchema);
-
-const recallConfigSchema = patchSchemaOf(MemoryRecallSettingsSchema);
-
-const consolidationConfigSchema = patchSchemaOf(MemoryConsolidationSettingsSchema);
-
-const extractionModeConfigSchema = patchSchemaOf(MemoryExtractionModeSettingsSchema);
-
-
-const backfillStartSchema = z.object({
-  /** Restrict backfill to one character; omit to backfill all of user's characters. */
-  characterId: z.uuid().optional(),
-  /** Batch size per call (caller may poll repeatedly for large backlogs). */
-  batchSize: z.number().int().min(1).max(2000).prefault(500),
 });
 
 // =============================================================================
@@ -669,11 +617,6 @@ async function handleSearch(
     usedEmbedding: searchResults.length > 0 ? searchResults[0].usedEmbedding : false,
   });
 }
-
-const anchorGateProbeSchema = z.object({
-  characterId: z.string().uuid(),
-  limit: z.number().int().min(1).max(200).optional(),
-});
 
 /**
  * POST ?action=anchor-gate-probe — re-embed a character's most recent rows with

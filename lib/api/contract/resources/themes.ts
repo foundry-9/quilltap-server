@@ -2,18 +2,49 @@
  * The `/api/v1/themes` routes: every verb and the `?action=` names it answers.
  * Part of the API contract (`lib/api/contract/`); see `../define.ts`.
  */
-import { defineResource } from '../define';
+import { defineResource, destructive, read, write } from '../define';
+import {
+  addSourceSchema,
+  installFromUrlSchema,
+  installRegistrySchema,
+  registryQuery,
+  removeSourceSchema,
+} from '../schemas/themes';
 
 export const themes = defineResource({
   name: 'themes',
+  houseName: 'Calliope',
+  summary: 'Installed themes, .qtap-theme bundles, and the theme registries they can be installed from',
   routes: {
     '/api/v1/themes': {
-      GET: { default: {}, actions: { registry: {}, 'registry-sources': {}, updates: {} } },
-      POST: { actions: { install: {}, 'install-from-url': {}, 'add-source': {}, 'remove-source': {}, refresh: {}, 'install-registry': {} } },
+      GET: {
+        default: read('List the installed themes, those refused, and counts'),
+        actions: {
+          registry: read('Search the enabled registries\' themes (cached indexes); an empty `q` lists them all', { query: registryQuery }),
+          'registry-sources': read('List the configured registry sources'),
+          updates: read('Check the registries for newer versions of installed themes'),
+        },
+      },
+      POST: {
+        actions: {
+          install: write('Install a .qtap-theme bundle from a multipart upload and load it'),
+          'install-from-url': write('Download and install a .qtap-theme bundle from a URL and load it', { agentOnly: true, input: installFromUrlSchema }),
+          'add-source': write('Add a registry source', { input: addSourceSchema }),
+          'remove-source': write('Remove a registry source by name', { input: removeSourceSchema }),
+          refresh: write('Fetch every registry\'s index again and cache it'),
+          'install-registry': write('Install a theme from a registry and load it', { input: installRegistrySchema }),
+        },
+      },
     },
     '/api/v1/themes/[themeId]': {
-      GET: { default: {}, actions: { tokens: {}, export: {} } },
-      DELETE: { default: {} },
+      GET: {
+        default: read('Get one installed theme\'s metadata'),
+        actions: {
+          tokens: read('Get what the client needs to apply a theme: compiled CSS, choices, features, fonts, icons and images'),
+          export: read('Download a bundle theme as a .qtap-theme archive', { returns: 'bytes' }),
+        },
+      },
+      DELETE: { default: destructive('Uninstall a bundle theme, or forget a refused one') },
     },
   },
 });

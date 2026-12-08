@@ -31,6 +31,7 @@ import { createLLMProvider } from '@/lib/llm';
 import { resolveProviderTarget } from '@/lib/plugins/provider-target';
 import { z } from 'zod';
 import { API } from '@/lib/api/contract';
+import { modelActionSchema, providerTargetSchema } from '@/lib/api/contract/schemas/models';
 
 // ============================================================================
 // GET Handler
@@ -67,15 +68,6 @@ export const GET = createContextHandler(async (req, context) => {
 // ============================================================================
 // POST Handler
 // ============================================================================
-
-// A provider addressed directly: every POST on this route names one.
-const providerTargetSchema = z
-  .object({
-    provider: z.string().min(1, 'Provider is required'),
-    apiKeyId: z.string().nullable().optional(),
-    baseUrl: z.string().nullable().optional(),
-  })
-  .strict();
 
 /**
  * POST /api/v1/models
@@ -174,10 +166,6 @@ async function handleFetchModels(req: NextRequest, { user, repos }: RequestConte
 // ============================================================================
 // Model management (a provider's own server: llama.cpp in router mode)
 // ============================================================================
-
-const modelActionSchema = providerTargetSchema
-  .extend({ model: z.string().trim().min(1, 'Model is required').max(500) })
-  .strict();
 
 type ModelServerTarget = { provider: string; apiKey: string; baseUrl: string | undefined };
 

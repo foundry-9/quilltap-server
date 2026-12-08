@@ -11,26 +11,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { z } from 'zod';
 import type { ChatEvent } from '@/lib/schemas/types';
 import { notFound, badRequest, serverError, successResponse, messageResponse } from '@/lib/api/responses';
 import { enrichParticipantSummary } from '@/lib/services/chat-enrichment.service';
 import { API } from '@/lib/api/contract';
+import { renameSchema, updateContextSchema } from '@/lib/api/contract/schemas/help-chats';
 
 const logger = createServiceLogger('HelpChatsItemRoute');
 
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const renameSchema = z.object({
-  title: z.string().min(1, 'Title is required'),
-});
-
-const updateContextSchema = z.object({
-  pageUrl: z.string().min(1, 'Page URL is required'),
-});
 
 // ============================================================================
 // Helper Functions

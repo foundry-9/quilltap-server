@@ -8042,7 +8042,7 @@ Every field is optional. Also accepted (all nullable): `characterRoster` (array 
 `brahmaConnectionProfileId` (the engine for `@Brahma` in this project's chats), `webSearchProviderName` (the
 `search_web` provider for this project's chats, a search plugin's `providerName`; a name no installed search
 plugin has is a `400`), and `backgroundDisplayMode`
-(`"latest_chat"` / `"theme"`, not nullable). Schema: `app/api/v1/projects/[id]/schemas.ts`.
+(`"latest_chat"` / `"theme"`, not nullable). Schema: `lib/api/contract/schemas/projects.ts`.
 
 Returns the same enriched project as `GET` (roster entries are objects, not ids).
 

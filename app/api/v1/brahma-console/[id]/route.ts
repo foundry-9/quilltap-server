@@ -17,9 +17,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { z } from 'zod';
 import type { ChatMetadata } from '@/lib/schemas/types';
-import { ConsoleContextRefSchema } from '@/lib/schemas/chat.types';
 import { badRequest, conflict, errorResponse, notFound, serverError, successResponse } from '@/lib/api/responses';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { resolveConsoleContext, dedupeContextRefs } from '@/lib/brahma-console/writing-context';
@@ -35,38 +33,9 @@ import { BRAHMA_CONSOLE_PERSONA } from '@/lib/services/brahma-console/orchestrat
 import { resolveConsolePinnedProfile } from '@/lib/services/console-engine/engine';
 import { verifyBrahmaChat, validateConsoleContextRefs } from '../_shared';
 import { API } from '@/lib/api/contract';
+import { renameSchema, saveOutputSchema, setContextSchema, setModelSchema } from '@/lib/api/contract/schemas/brahma-console';
 
 const logger = createServiceLogger('BrahmaConsoleItemRoute');
-
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const renameSchema = z.object({
-  title: z.string().min(1, 'Title is required'),
-});
-
-const setModelSchema = z.object({
-  connectionProfileId: z.string().uuid('A connection profile id is required'),
-});
-
-const setContextSchema = z
-  .object({
-    context: z.array(ConsoleContextRefSchema).max(200),
-  })
-  .strict();
-
-const saveOutputSchema = z
-  .object({
-    messageId: z.string().min(1),
-    mountPointId: z.string().uuid(),
-    /** Folder inside the store; '' is the top. */
-    folderPath: z.string().max(1000).default(''),
-    filename: z.string().min(1).max(255),
-    onConflict: z.enum(['fail', 'overwrite']).optional(),
-  })
-  .strict();
 
 // ============================================================================
 // Handler Functions

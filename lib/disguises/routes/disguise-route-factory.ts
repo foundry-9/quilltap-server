@@ -68,9 +68,7 @@ import { resolveDisguiseLocation, type DisguiseLocation } from '@/lib/disguises/
 import { loadDisguisePool, withOrigin } from '@/lib/disguises/pool';
 import { DISGUISE_ITEM_ERRORS } from '@/lib/disguises/routes/responses';
 import { discardHeldMail, findHeldMail } from '@/lib/post-office/held-mail';
-import { z } from 'zod';
-
-const discardHeldMailSchema = z.object({ ids: z.union([z.literal('all'), z.array(z.string().min(1)).max(500)]) }).strict();
+import { discardHeldMailSchema } from '@/lib/api/contract/schemas/item-families';
 
 type Params = Record<string, string>;
 

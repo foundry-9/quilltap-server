@@ -7,22 +7,8 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler } from '@/lib/api/middleware';
-import { z } from 'zod';
 import { logger } from '@/lib/logger';
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const createTemplateSchema = z.object({
-  name: z.string().min(1, 'Name is required').max(100),
-  content: z.string().min(1, 'Content is required'),
-  description: z.string().max(500).optional(),
-  category: z.string().optional(),
-  modelHint: z.string().optional(),
-});
-
-type CreateTemplateInput = z.infer<typeof createTemplateSchema>;
+import { createTemplateSchema } from '@/lib/api/contract/schemas/prompt-templates';
 
 // ============================================================================
 // GET Handler

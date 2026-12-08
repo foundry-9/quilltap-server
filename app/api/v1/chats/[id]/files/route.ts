@@ -19,13 +19,13 @@ import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
 import { buildAttachDescriptionFromKeptImage } from '@/lib/photos/keep-image-markdown';
 import { nativeTextAttachmentMime } from '@/lib/mount-index/path-utils';
 import type { RepositoryContainer } from '@/lib/database/repositories';
-import { z } from 'zod';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
 import type { FileAttachment } from '@/lib/llm/base';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { resolveMessageAttachmentEntries } from '@/lib/photos/chat-gallery';
 import { RequestBodyParseError } from '@/lib/api/request-body';
 import { API } from '@/lib/api/contract';
+import { AttachMountFileSchema } from '@/lib/api/contract/schemas/chats';
 
 /**
  * POST /api/v1/chats/[id]/files - Upload a file or attach a store file
@@ -35,11 +35,6 @@ import { API } from '@/lib/api/contract';
  *                               (JSON body: { mountPointId, relativePath })
  *   (default)                 - Upload a new file via FormData
  */
-/** `?action=attach-mount-file` body: a file in a document store. A malformed body is the middleware's 400. */
-const AttachMountFileSchema = z.object({
-  mountPointId: z.string({ error: 'mountPointId is required' }).min(1, 'mountPointId is required'),
-  relativePath: z.string({ error: 'relativePath is required' }).min(1, 'relativePath is required'),
-});
 
 export const POST = createContextParamsHandler<{ id: string }>(
   async (req: NextRequest, { user, repos }, { id: chatId }) => {

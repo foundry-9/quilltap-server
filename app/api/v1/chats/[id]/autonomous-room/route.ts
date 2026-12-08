@@ -47,29 +47,9 @@ import {
   updateAutonomousRoomSettings,
 } from '@/lib/services/chat-message/autonomous-room.service';
 import { API } from '@/lib/api/contract';
+import { autonomousRoomSettingsSchema } from '@/lib/api/contract/schemas/chats';
 
 const HANDLER = 'api.v1.chats.autonomous-room';
-
-/**
- * Editable room settings. Mirrors the autonomous block of `createChatSchema`
- * (app/api/v1/chats/route.ts) for field names/types/ranges, but every cap and
- * the cron/visibility are `.nullish()` so the Edit Enclave modal can *clear* a
- * previously-set value (null), not just set or omit it. Values are in the same
- * units as the DB (milliseconds for the windows/caps); the modal converts
- * hours/minutes → ms before posting.
- */
-const updateSettingsSchema = z.object({
-  title: z.string().max(300).optional(),
-  scheduleCron: z.string().max(120).nullish(),
-  scheduleFreshnessWindowMs: z.number().int().positive().nullish(),
-  budgetMaxTurns: z.number().int().positive().nullish(),
-  budgetMaxTokens: z.number().int().positive().nullish(),
-  budgetMaxWallClockMs: z.number().int().positive().nullish(),
-  budgetEstimatedSpendCapUSD: z.number().positive().nullish(),
-  runVisibility: z.enum(['owner_only', 'household', 'open']).nullish(),
-  runDestructiveToolsAllowed: z.boolean().optional(),
-  budgetExcludeCacheHits: z.boolean().optional(),
-});
 
 async function ensureAutonomousChat(
   ctx: RequestContext,
@@ -176,9 +156,9 @@ async function handleUpdateSettings(
   const guard = await ensureAutonomousChat(ctx, id);
   if (!guard.ok) return guard.response;
 
-  let parsed: z.infer<typeof updateSettingsSchema>;
+  let parsed: z.infer<typeof autonomousRoomSettingsSchema>;
   try {
-    parsed = updateSettingsSchema.parse(await req.json());
+    parsed = autonomousRoomSettingsSchema.parse(await req.json());
   } catch (error) {
     if (error instanceof z.ZodError) return validationError(error);
     return badRequest('Invalid request body');

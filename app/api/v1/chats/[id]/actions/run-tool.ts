@@ -9,7 +9,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { z } from 'zod';
+import { runToolRequestSchema } from '@/lib/api/contract/schemas/chats';
 import { randomUUID } from 'node:crypto';
 import { logger } from '@/lib/logger';
 import { badRequest } from '@/lib/api/responses';
@@ -25,19 +25,6 @@ const NON_USER_INVOCABLE_TOOLS = new Set([
   'submit_final_response',
   'request_full_context',
 ]);
-
-/**
- * Schema for run-tool request
- */
-const runToolRequestSchema = z.object({
-  toolName: z.string().min(1, 'Tool name is required'),
-  arguments: z.record(z.string(), z.unknown()).default({}),
-  characterId: z.string().optional(),
-  /** When true, the run is whispered: hidden from the salon UI by default
-   *  (only visible when "show all whispers" is on) and excluded from every
-   *  character's LLM context. */
-  private: z.boolean().default(false),
-});
 
 /**
  * The character a run is attributed to: the one asked for when they are an

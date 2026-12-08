@@ -31,26 +31,11 @@ import {
   EmbeddingError,
 } from '@/lib/embedding/embedding-service';
 import { API } from '@/lib/api/contract';
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const createMountPointSchema = z.object({
-  name: z.string().min(1, 'Name is required').max(200),
-  // basePath is only meaningful for filesystem/obsidian mounts. Database-backed
-  // stores (mountType === 'database') persist everything inside
-  // quilltap-mount-index.db and ignore this value.
-  basePath: z.string().optional().default(''),
-  mountType: z.enum(['filesystem', 'obsidian', 'database']).optional().default('filesystem'),
-  storeType: z.enum(['documents', 'character']).optional().default('documents'),
-  includePatterns: z.array(z.string()).optional(),
-  excludePatterns: z.array(z.string()).optional(),
-  enabled: z.boolean().optional().default(true),
-}).refine(
-  (data) => data.mountType === 'database' || (data.basePath && data.basePath.length > 0),
-  { message: 'Base path is required for filesystem and obsidian mount types', path: ['basePath'] }
-);
+import {
+  createMountPointSchema,
+  semanticSearchSchema,
+  settleStrayFilesSchema,
+} from '@/lib/api/contract/schemas/mount-points';
 
 // ============================================================================
 // GET Handler
@@ -157,10 +142,6 @@ async function handleSearchFiles(req: NextRequest): Promise<NextResponse> {
 // Stray files (loose in the files directory, in no store)
 // ============================================================================
 
-const settleStrayFilesSchema = z.object({
-  mode: z.enum(['file', 'discard']),
-}).strict();
-
 async function handleStrayFilesSurvey({ user, repos }: RequestContext): Promise<NextResponse> {
   try {
     return successResponse(await surveyStrayFiles(repos, user.id));
@@ -183,15 +164,6 @@ async function handleSettleStrayFiles(req: NextRequest, { user, repos }: Request
 // ============================================================================
 // POST Handler
 // ============================================================================
-
-const semanticSearchSchema = z.object({
-  query: z.string().min(1, 'Query is required'),
-  mountPointIds: z.array(z.string()).optional(),
-  projectId: z.string().optional(),
-  pathPrefix: z.string().optional(),
-  top: z.number().int().positive().max(500).optional().default(20),
-  threshold: z.number().min(0).max(1).optional().default(0.5),
-});
 
 async function handleSemanticSearch(req: NextRequest, userId: string) {
   let body: unknown;

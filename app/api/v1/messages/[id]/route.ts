@@ -25,27 +25,12 @@ import {
   assessMessageEditImpact,
   regenerateEditedMessageMemories,
 } from '@/lib/services/chat-message/message-edit-impact';
-import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import type { ChatEvent, MessageEvent, ChatMetadata, ChatParticipant } from '@/lib/schemas/types';
 import { MemoryCascadeActionEnum } from '@/lib/schemas/settings.types';
 import { readJsonBody } from '@/lib/api/request-body';
 import { API } from '@/lib/api/contract';
-
-// Validation schemas
-const editMessageSchema = z.object({
-  content: z.string().min(1, 'Content is required'),
-  /** Retire the memories the old text formed and extract them again from the new. */
-  regenerateMemories: z.boolean().optional(),
-});
-
-const swipeActionSchema = z.object({
-  swipeIndex: z.int().min(0).optional(), // For switching swipes
-});
-
-const reattributeActionSchema = z.object({
-  newParticipantId: z.uuid('New participant ID is required'),
-});
+import { editMessageSchema, reattributeActionSchema, swipeActionSchema } from '@/lib/api/contract/schemas/messages';
 
 // =============================================================================
 // Helper: Find message across user's chats

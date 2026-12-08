@@ -8,13 +8,8 @@
 import { NextResponse } from 'next/server';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
-import { z } from 'zod';
+import { upsertPluginDataSchema } from '@/lib/api/contract/schemas/characters';
 import { notFound, serverError, badRequest, created } from '@/lib/api/responses';
-
-const upsertPluginDataSchema = z.object({
-  pluginName: z.string().min(1).max(200),
-  data: z.unknown(),
-});
 
 // GET /api/v1/characters/[id]/plugin-data
 export const GET = createContextParamsHandler<{ id: string }>(

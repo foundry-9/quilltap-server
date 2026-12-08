@@ -8,18 +8,10 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler } from '@/lib/api/middleware';
-import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { created, successResponse } from '@/lib/api/responses';
 import { compareTitles } from '@/lib/utils/title-sort';
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const createTagSchema = z.object({
-  name: z.string().min(1, 'Tag name is required').max(50),
-});
+import { createTagSchema } from '@/lib/api/contract/schemas/tags';
 
 // ============================================================================
 // GET Handler

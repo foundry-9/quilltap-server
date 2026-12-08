@@ -5,7 +5,7 @@
  */
 
 import { postEstablishedFact } from '@/lib/services/announcer/writer'
-import { insertAnnouncementSchema } from '@/app/api/v1/chats/[id]/schemas'
+import { insertAnnouncementSchema } from '@/lib/api/contract/schemas/chats'
 
 jest.mock('@/lib/logger', () => {
   const logger: Record<string, unknown> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }

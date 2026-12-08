@@ -15,7 +15,7 @@ import {
   addParticipantSchema,
   updateParticipantSchema,
   removeParticipantSchema,
-} from '../schemas';
+} from '@/lib/api/contract/schemas/chats';
 import { enrichParticipant, handleAddParticipant, handleParticipantUpdate, handleRemoveParticipant, resolveParticipantCharacterName, resolveSeatNameInForce } from '../helpers';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';

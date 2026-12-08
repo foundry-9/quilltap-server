@@ -8,27 +8,12 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler } from '@/lib/api/middleware';
-import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { badRequest, errorResponse, notFound, serverError } from '@/lib/api/responses';
 import { scheduleRefit, handleEntityDeletion } from '@/lib/embedding/embedding-job-scheduler';
 import { retireMemories } from '@/lib/memory/retire';
 import { updateMemory } from '@/lib/memory/admission';
-
-// Validation schema for updating a memory
-const updateMemorySchema = z.object({
-  // Trimmed: a blank edit is a 400 (bug 236).
-  content: z.string().trim().min(1).optional(),
-  summary: z.string().trim().min(1).optional(),
-  keywords: z.array(z.string()).optional(),
-  tags: z.array(z.uuid()).optional(),
-  importance: z.number().min(0).max(1).optional(),
-  aboutCharacterId: z.uuid().nullable().optional(),
-  chatId: z.uuid().nullable().optional(),
-  relatedMemoryIds: z.array(z.uuid()).optional(),
-  /** Standing fact: always remembered in full (inner-circle-recall.md Part C). */
-  keystone: z.boolean().optional(),
-});
+import { updateMemorySchema } from '@/lib/api/contract/schemas/memories';
 
 /**
  * GET /api/v1/memories/[id] - Get a specific memory

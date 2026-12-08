@@ -23,20 +23,7 @@ import {
   listUserGallery,
 } from '@/lib/photos/user-gallery-service';
 import { API } from '@/lib/api/contract';
-
-const saveSchema = z
-  .object({
-    fileId: z.string().min(1).optional(),
-    // An album picture (doc_mount_file_links.id) has no FileEntry (#260).
-    linkId: z.string().min(1).optional(),
-    caption: z.string().nullable().optional(),
-    tags: z.array(z.string()).optional(),
-    chatId: z.string().nullable().optional(),
-  })
-  .refine(
-    v => (v.fileId ? 1 : 0) + (v.linkId ? 1 : 0) === 1,
-    { message: 'Provide exactly one of fileId or linkId' }
-  );
+import { saveSchema } from '@/lib/api/contract/schemas/photos';
 
 const listQuerySchema = z.object({
   album: z.string().min(1).optional(),

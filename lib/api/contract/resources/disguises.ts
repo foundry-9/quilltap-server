@@ -8,6 +8,7 @@ import { itemImagesRoute } from '../families/item-images';
 
 export const disguises = defineResource({
   name: 'disguises',
+  summary: 'Disguises at Quilltap General: faces a character can wear in a chat, their folders, portraits and held mail',
   routes: {
     '/api/v1/disguises': disguiseCollectionRoute({ post: ['move-to-tier', 'copy-to-tier'] }),
     '/api/v1/disguises/[disguiseId]': disguiseItemRoute(),

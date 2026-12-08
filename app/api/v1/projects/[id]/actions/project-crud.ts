@@ -11,7 +11,7 @@ import { exists, enrichWithDefaultImage } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
 import { isInstalledSearchProvider, UNKNOWN_SEARCH_PROVIDER_MESSAGE } from '@/lib/tools/web-search-provider-name';
-import { updateProjectSchema } from '../schemas';
+import { updateProjectSchema } from '@/lib/api/contract/schemas/projects';
 import type { RequestContext } from '@/lib/api/middleware';
 
 type Repos = RequestContext['repos'];

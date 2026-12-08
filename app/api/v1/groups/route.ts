@@ -11,24 +11,10 @@ import { NextRequest } from 'next/server';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { handleGroupScenarios } from './actions/scenarios';
-import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { created, successResponse } from '@/lib/api/responses';
 import { API } from '@/lib/api/contract';
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const createGroupSchema = z.object({
-  name: z.string().min(1, 'Name is required').max(100),
-  description: z.string().max(2000).nullable().optional(),
-  // Standing instructions ("the group prompt") — injected into the system
-  // prompt of every member character's turns. Max mirrors GroupSchema.
-  instructions: z.string().max(10000).nullable().optional(),
-  color: z.string().regex(/^#(?:[0-9a-fA-F]{3}){1,2}$/).nullable().optional(),
-  icon: z.string().max(50).nullable().optional(),
-});
+import { createGroupSchema } from '@/lib/api/contract/schemas/groups';
 
 // ============================================================================
 // GET Handler

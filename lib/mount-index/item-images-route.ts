@@ -49,20 +49,20 @@ import { getArchivedCharacterVaultMountPointIds } from '@/lib/mount-index/charac
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { FileEntry } from '@/lib/schemas/file.types';
 import type { ItemImagesRoute } from '@/lib/api/contract/families/item-images';
+import {
+  ItemImagesScopeSchema,
+  itemImageFileIdBodySchema,
+  itemImagesContainerQuerySchema,
+  itemImagesGenerateBodySchema,
+} from '@/lib/api/contract/schemas/item-families';
 
 type Params = { itemId: string };
 
-export const ItemImagesScopeSchema = z.enum(['character', 'project', 'group', 'general']);
 export type ItemImagesScope = z.infer<typeof ItemImagesScopeSchema>;
 
-const containerQuerySchema = z
-  .object({ scope: ItemImagesScopeSchema, id: z.string().min(1).optional() })
-  .refine((q) => q.scope === 'general' || !!q.id, { message: 'id is required for this scope' });
-const generateBodySchema = z.object({ imageProfileId: z.string().min(1).nullable().optional() });
-export const itemImageFileIdBodySchema = z.object({ fileId: z.string().min(1, 'fileId is required') });
 const uploadKindSchema = z.enum(['uploaded', 'imported']).default('uploaded');
 
-export type ItemImagesContainer = z.infer<typeof containerQuerySchema>;
+export type ItemImagesContainer = z.infer<typeof itemImagesContainerQuerySchema>;
 
 /** A home found in its container: the item, and the container the query named. */
 export interface FoundItemHome<H> {
@@ -157,7 +157,7 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
     itemId: string,
   ): Promise<{ ok: true; found: FoundItemHome<H> } | { ok: false; response: NextResponse }> {
     const sp = req.nextUrl.searchParams;
-    const parsed = containerQuerySchema.safeParse({ scope: sp.get('scope') ?? undefined, id: sp.get('id') ?? undefined });
+    const parsed = itemImagesContainerQuerySchema.safeParse({ scope: sp.get('scope') ?? undefined, id: sp.get('id') ?? undefined });
     if (!parsed.success) {
       return { ok: false, response: badRequest(parsed.error.issues.map((i) => i.message).join('; ')) };
     }
@@ -208,7 +208,7 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
         return badRequest(messages.invalidJson);
       }
     }
-    const parsed = generateBodySchema.safeParse(raw);
+    const parsed = itemImagesGenerateBodySchema.safeParse(raw);
     if (!parsed.success) return badRequest(parsed.error.issues.map((i) => i.message).join('; '));
 
     const containerId = found.query.id ?? null;

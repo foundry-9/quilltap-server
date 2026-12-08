@@ -17,7 +17,6 @@
     {"from":"lib/characters/outward/index.ts","to":"lib/chat/speaker-names.ts","fromLayer":"domain","toLayer":"orchestration"},
     {"from":"lib/characters/outward/seat-names.ts","to":"lib/chat/speaker-name-book.ts","fromLayer":"domain","toLayer":"orchestration"},
     {"from":"lib/characters/outward/seat-names.ts","to":"lib/chat/speaker-names.ts","fromLayer":"domain","toLayer":"orchestration"},
-    {"from":"lib/chat/patch-chat.ts","to":"app/api/v1/chats/[id]/schemas.ts","fromLayer":"orchestration","toLayer":"api"},
     {"from":"lib/chat/transcript-projection.ts","to":"lib/api/middleware/file-path.ts","fromLayer":"orchestration","toLayer":"api"},
     {"from":"lib/chat/turn-manager/turn-order.ts","to":"components/chat/ParticipantCard.tsx","fromLayer":"orchestration","toLayer":"ui"},
     {"from":"lib/chat/use-patch-chat.ts","to":"lib/toast.tsx","fromLayer":"orchestration","toLayer":"ui"},
@@ -294,7 +293,6 @@
     {"from":"components/workspace/TabView.tsx","to":"app/search-replace/SearchReplaceView.tsx"},
     {"from":"components/workspace/TabView.tsx","to":"app/settings/SettingsView.tsx"},
     {"from":"components/workspace/TabView.tsx","to":"app/settings/wizard/SettingsWizardView.tsx"},
-    {"from":"lib/chat/patch-chat.ts","to":"app/api/v1/chats/[id]/schemas.ts"},
     {"from":"lib/documents/open-document-in-chat.ts","to":"app/salon/[id]/hooks/documentModeApi.ts"}
   ],
   "staticCycles": [

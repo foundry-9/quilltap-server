@@ -12,7 +12,6 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
-import { z } from 'zod';
 import { exists } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import type { CharacterRow, PhysicalDescription } from '@/lib/schemas/types';
@@ -32,14 +31,7 @@ import {
 import { publishRealtime } from '@/lib/realtime/bus';
 import { recompileCharacterSeats } from '@/lib/services/system-prompt-compiler/character-fanout';
 import { API } from '@/lib/api/contract';
-
-/** `?action=patch-metadata`: keys to set and keys to remove, merged server-side. */
-const patchMetadataSchema = z
-  .object({
-    set: z.record(z.string(), z.unknown()).optional(),
-    unset: z.array(z.string()).optional(),
-  })
-  .strict();
+import { patchMetadataSchema } from '@/lib/api/contract/schemas/characters';
 
 export async function handlePut(
   req: NextRequest,

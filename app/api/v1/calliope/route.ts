@@ -15,7 +15,6 @@
 import { NextRequest } from 'next/server';
 import { createContextHandler, withCollectionActionDispatch, type RequestContext } from '@/lib/api/middleware';
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { z } from 'zod';
 import { badRequest, created, notFound, serverError, successResponse } from '@/lib/api/responses';
 import { byChatActivityDesc } from '@/lib/chat/chat-activity';
 import {
@@ -30,27 +29,9 @@ import { readDraft, ThemeDraftNotFoundError } from '@/lib/themes/drafts';
 import { validateChatFile } from '@/lib/chat-files-v2';
 import { getErrorMessage } from '@/lib/error-utils';
 import { API } from '@/lib/api/contract';
+import { createCalliopeChatSchema, discardUploadSchema, listSchema } from '@/lib/api/contract/schemas/calliope';
 
 const logger = createServiceLogger('CalliopeRoute');
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const DraftIdSchema = z.string().regex(/^[a-z][a-z0-9-]*$/).max(64);
-
-const createCalliopeChatSchema = z
-  .object({
-    /** The theme draft the conversation is about. */
-    draftId: DraftIdSchema,
-    /** Connection profile (model) to start on. Defaults to Calliope's setting, then the default profile. */
-    connectionProfileId: z.string().uuid().optional(),
-  })
-  .strict();
-
-const listSchema = z.object({ draftId: DraftIdSchema });
-
-const discardUploadSchema = z.object({ fileId: z.string().uuid() }).strict();
 
 // ============================================================================
 // Handler Functions

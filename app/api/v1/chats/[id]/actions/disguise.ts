@@ -10,11 +10,10 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { badRequest, notFound, serverError } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
-import { DisguiseRefSchema } from '@/lib/schemas/disguise.types';
+import { disguiseActionSchema } from '@/lib/api/contract/schemas/chats';
 import {
   changeDisguise,
   putOnDisguise,
@@ -24,21 +23,6 @@ import {
   WearRefusal,
 } from '@/lib/disguises/wear';
 import { resolveCharacterAvatar } from '@/lib/photos/resolve-character-avatar';
-
-const AnnounceSchema = z.enum(['swap', 'reveal', 'none']);
-const KnownToSchema = z.union([z.literal('everyone'), z.array(z.string().min(1)).max(100)]);
-
-export const disguiseActionSchema = z
-  .object({
-    participantId: z.string().min(1),
-    op: z.enum(['put-on', 'take-off', 'change', 'refresh', 'set-audience']),
-    disguise: DisguiseRefSchema.optional(),
-    announce: AnnounceSchema.optional(),
-    knownTo: KnownToSchema.optional(),
-    dress: z.boolean().optional(),
-    changeBack: z.boolean().optional(),
-  })
-  .strict();
 
 /** POST ?action=disguise */
 export async function handleDisguise(

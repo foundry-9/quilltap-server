@@ -8,20 +8,9 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
-import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { notFound, successResponse, badRequest } from '@/lib/api/responses';
-import { TagVisualStyleSchema } from '@/lib/schemas/common.types';
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const updateTagSchema = z.object({
-  name: z.string().min(1).max(50).optional(),
-  quickHide: z.boolean().optional(),
-  visualStyle: TagVisualStyleSchema.nullable().optional(),
-});
+import { updateTagSchema } from '@/lib/api/contract/schemas/tags';
 
 // ============================================================================
 // GET Handler

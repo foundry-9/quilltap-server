@@ -13,24 +13,10 @@ import { dispatchAction } from '@/lib/api/middleware/actions';
 import { getFilePath } from '@/lib/api/middleware/file-path';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { logger } from '@/lib/logger';
-import { z } from 'zod';
 import { successResponse, notFound, badRequest, serverError, forbidden } from '@/lib/api/responses';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
 import { API } from '@/lib/api/contract';
-
-// Post-photos-Phase-3: 'CHARACTER' tag is no longer accepted here. Character
-// galleries are sourced from each character's vault `photos/` folder via
-// /api/v1/characters/[id]/photos — tagging an image-v2 row with a character
-// id no longer affects what the Aurora gallery surfaces.
-const addTagSchema = z.object({
-  tagType: z.enum(['CHAT', 'THEME']),
-  tagId: z.string(),
-});
-
-const removeTagSchema = z.object({
-  tagId: z.string(),
-});
-
+import { addTagSchema, removeTagSchema } from '@/lib/api/contract/schemas/images';
 
 type CharacterGalleryLink = { characterId: string; characterName: string; linkId: string };
 

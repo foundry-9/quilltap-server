@@ -12,7 +12,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { notFound, badRequest, serverError } from '@/lib/api/responses';
-import { mergeConversationSchema } from '../schemas';
+import { mergeConversationSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { applyChatMerge } from '@/lib/chat/apply-chat-merge';

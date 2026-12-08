@@ -6,18 +6,12 @@
  * DELETE /api/v1/characters/[id]/prompts/[promptId] - Delete a system prompt
  */
 
-import { z } from 'zod';
+import { updatePromptSchema } from '@/lib/api/contract/schemas/characters';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { notFound, serverError, successResponse } from '@/lib/api/responses';
-
-const updatePromptSchema = z.object({
-  name: z.string().min(1).max(100).optional(),
-  content: z.string().min(1).optional(),
-  isDefault: z.boolean().optional(),
-});
 
 // GET /api/v1/characters/[id]/prompts/[promptId]
 export const GET = createContextParamsHandler<{ id: string; promptId: string }>(

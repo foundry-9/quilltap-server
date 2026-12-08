@@ -17,7 +17,6 @@
  */
 
 import { NextRequest } from 'next/server';
-import { z } from 'zod';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { withActionDispatch } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
@@ -42,6 +41,7 @@ import {
 import { resolveSaveAttribution } from '@/lib/photos/save-attribution';
 import { savedImageResponse, saveImageErrorResponse } from '@/lib/photos/save-image-response';
 import { API } from '@/lib/api/contract';
+import { resolveExternalTurnSchema } from '@/lib/api/contract/schemas/chats';
 
 /**
  * Handle overriding danger flags on a message
@@ -97,10 +97,6 @@ async function handleOverrideDangerFlag(
     return serverError('Failed to override danger flags');
   }
 }
-
-const resolveExternalTurnSchema = z.object({
-  replyContent: z.string().min(1, 'Reply content is required'),
-});
 
 /**
  * Resolve a Courier (manual / clipboard) placeholder turn.

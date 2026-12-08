@@ -18,20 +18,13 @@ import { ptyManager } from '@/lib/terminal/pty-manager';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { RequestContext } from '@/lib/api/middleware';
 import { API } from '@/lib/api/contract';
+import { signalSchema, writeSchema } from '@/lib/api/contract/schemas/terminals';
 
 const terminalLogger = logger.child({ module: 'terminals-api' });
 
 interface RouteParams extends Record<string, string> {
   id: string;
 }
-
-const signalSchema = z.object({
-  signal: z.enum(['SIGINT', 'SIGTERM', 'SIGHUP']),
-});
-
-const writeSchema = z.object({
-  data: z.string(),
-});
 
 /**
  * GET /api/v1/terminals/[id]

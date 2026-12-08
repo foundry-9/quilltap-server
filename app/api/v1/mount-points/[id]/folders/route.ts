@@ -5,7 +5,6 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { z } from 'zod';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { logger } from '@/lib/logger';
@@ -18,10 +17,7 @@ import { BasePathUnavailableError } from '@/lib/mount-index/base-path-availabili
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { isSafeRelativePath, normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { guardStoreWrite } from '@/lib/mount-index/store-write-guard';
-
-const createFolderSchema = z.object({
-  path: z.string().min(1).max(1024),
-});
+import { createFolderSchema } from '@/lib/api/contract/schemas/mount-points';
 
 // No actions on POST: an unknown `?action=` is a 400 and creates nothing.
 export const POST = createContextParamsHandler<{ id: string }>(

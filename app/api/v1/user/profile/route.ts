@@ -14,7 +14,7 @@ import { dispatchAction } from '@/lib/api/middleware/actions';
 import { getFilePath } from '@/lib/api/middleware/file-path';
 import { themeRegistry } from '@/lib/themes/theme-registry';
 import { ThemePreferenceSchema, type ThemePreference } from '@/lib/themes/types';
-import { z } from 'zod';
+import { avatarSchema, themePreferenceUpdateSchema, updateProfileSchema } from '@/lib/api/contract/schemas/user';
 import { logger } from '@/lib/logger';
 import {
   badRequest,
@@ -23,27 +23,6 @@ import {
   successResponse,
 } from '@/lib/api/responses';
 import { API } from '@/lib/api/contract';
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const updateProfileSchema = z.object({
-  // null clears the field: neither is required in a single-user instance.
-  name: z.string().min(1).max(200).nullable().optional(),
-  email: z.email().nullable().optional(),
-  image: z.url().optional().or(z.literal('')),
-});
-
-const avatarSchema = z.object({
-  imageId: z.string().nullable(),
-});
-
-const themePreferenceUpdateSchema = z.object({
-  activeThemeId: z.string().nullable().optional(),
-  colorMode: z.enum(['light', 'dark', 'system']).optional(),
-  customOverrides: z.record(z.string(), z.string()).optional(),
-});
 
 // ============================================================================
 // GET Handler

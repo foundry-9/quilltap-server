@@ -9,7 +9,7 @@ import { logger } from '@/lib/logger';
 import { notFound, serverError } from '@/lib/api/responses';
 import { resolveCharacterAvatar } from '@/lib/photos/resolve-character-avatar';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
-import { avatarOverrideSchema, removeAvatarSchema } from '../schemas';
+import { avatarOverrideSchema, removeAvatarSchema } from '@/lib/api/contract/schemas/chats';
 import { loadAvatarTimeline } from '@/lib/chat/salon-avatar-loader';
 import { clearChatAvatar, setChatAvatar } from '@/lib/chat/chat-avatar';
 import type { RequestContext } from '@/lib/api/middleware';

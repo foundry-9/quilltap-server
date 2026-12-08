@@ -49,12 +49,9 @@ import {
   WardrobeImageGenerationError,
   generateWardrobeItemImage,
 } from '@/lib/wardrobe/item-image-generation';
-import {
-  createItemImagesRoute,
-  itemImageFileIdBodySchema,
-  type ItemImagesAction,
-} from '@/lib/mount-index/item-images-route';
+import { createItemImagesRoute, type ItemImagesAction } from '@/lib/mount-index/item-images-route';
 import { API } from '@/lib/api/contract';
+import { itemImageFileIdBodySchema } from '@/lib/api/contract/schemas/item-families';
 
 const LOG_TAG = '[Wardrobe Images v1]';
 

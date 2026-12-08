@@ -10,7 +10,7 @@ import { dispatchAction } from '@/lib/api/middleware/actions';
 import { enrichParticipantDetail } from '@/lib/services/chat-enrichment.service';
 import { logger } from '@/lib/logger';
 import { notFound, badRequest, serverError, errorResponse } from '@/lib/api/responses';
-import { chatUpdateRequestSchema } from '../schemas';
+import { chatUpdateRequestSchema } from '@/lib/api/contract/schemas/chats';
 import { processChatUpdates } from '../helpers';
 import { isInstalledSearchProvider, UNKNOWN_SEARCH_PROVIDER_MESSAGE } from '@/lib/tools/web-search-provider-name';
 import { handleSetState } from '../actions';

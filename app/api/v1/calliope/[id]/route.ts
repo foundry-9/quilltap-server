@@ -20,7 +20,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { z } from 'zod';
 import type { ChatEvent, ChatMetadata } from '@/lib/schemas/types';
 import { badRequest, conflict, notFound, serverError, successResponse } from '@/lib/api/responses';
 import { deleteConsoleAttachmentsForChat } from '@/lib/console-engine/attachments';
@@ -31,20 +30,9 @@ import { previewProposal } from '@/lib/themes/assist';
 import { readDraft, ThemeDraftNotFoundError } from '@/lib/themes/drafts';
 import { verifyCalliopeChat } from '../_shared';
 import { API } from '@/lib/api/contract';
+import { decisionSchema, renameSchema, setModelSchema } from '@/lib/api/contract/schemas/calliope';
 
 const logger = createServiceLogger('CalliopeItemRoute');
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const renameSchema = z.object({ title: z.string().trim().min(1, 'Title is required').max(200) }).strict();
-
-const setModelSchema = z
-  .object({ connectionProfileId: z.string().uuid('A connection profile id is required') })
-  .strict();
-
-const decisionSchema = z.object({ proposalId: z.string().min(1) }).strict();
 
 // ============================================================================
 // Handler Functions

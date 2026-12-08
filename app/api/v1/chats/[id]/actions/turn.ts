@@ -33,7 +33,7 @@ import {
   isUserDrivenSeat,
 } from '@/lib/chat/turn-manager';
 import { postHostTurnPassAnnouncement } from '@/lib/services/host-notifications/writer';
-import { turnActionSchema } from '../schemas';
+import { turnActionSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types';
 import { isParticipantPresent } from '@/lib/schemas/chat.types';

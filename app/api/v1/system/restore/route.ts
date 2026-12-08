@@ -19,19 +19,8 @@ import { dispatchAction } from '@/lib/api/middleware/actions';
 import { restore, previewRestore } from '@/lib/backup/restore-service';
 import { logger } from '@/lib/logger';
 import { badRequest, serverError } from '@/lib/api/responses';
-import { z } from 'zod';
+import { RestorePreviewSchema, RestoreSchema } from '@/lib/api/contract/schemas/system';
 import { API } from '@/lib/api/contract';
-
-/** `?action=preview` body. */
-const RestorePreviewSchema = z.object({
-  uploadId: z.string({ error: 'uploadId is required' }).min(1, 'uploadId is required'),
-});
-
-/** Restore body. */
-const RestoreSchema = RestorePreviewSchema.extend({
-  mode: z.enum(['replace', 'new-account'], { error: 'mode must be "replace" or "new-account"' }),
-  keepArchivedCharacterBundles: z.boolean().default(true),
-});
 
 // Extend timeout for restore operations
 export const maxDuration = 300; // 5 minutes

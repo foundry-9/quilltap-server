@@ -13,7 +13,6 @@
 import { NextRequest } from 'next/server';
 import { createContextParamsHandler, RequestContext, resolveEditorTags } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
-import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { notFound, forbidden, badRequest, serverError, conflict, successResponse, created } from '@/lib/api/responses';
 import { normalizeProfileName } from '@/lib/llm/connection-profile-names';
@@ -25,19 +24,11 @@ import {
   withoutNullCounters,
 } from '@/lib/llm/connection-profile-input';
 import { API } from '@/lib/api/contract';
+import { addTagSchema, removeTagSchema } from '@/lib/api/contract/schemas/connection-profiles';
 
 // Disable caching
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
-
-// Validation schemas
-const addTagSchema = z.object({
-  tagId: z.uuid(),
-});
-
-const removeTagSchema = z.object({
-  tagId: z.uuid(),
-});
 
 /**
  * Helper to enrich profile with API key info

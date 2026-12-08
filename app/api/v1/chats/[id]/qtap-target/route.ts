@@ -9,7 +9,6 @@
  */
 
 import type { NextRequest } from 'next/server'
-import { z } from 'zod'
 import { promises as fs } from 'fs'
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware'
 import { badRequest, notFound, serverError } from '@/lib/api/responses'
@@ -20,18 +19,13 @@ import { readMountFileBytes } from '@/lib/mount-index/read-file'
 import { mimeForExtension } from '@/lib/mount-index/path-utils'
 import { dispositionFor } from '@/lib/api/content-disposition'
 import { serveStoredBytes } from '@/lib/api/serve-stored-bytes'
+import { qtapTargetQuerySchema } from '@/lib/api/contract/schemas/chats'
 
 type Params = { id: string }
 
-const querySchema = z.object({
-  filePath: z.string().min(1),
-  scope: z.enum(['project', 'document_store', 'general']).default('project'),
-  mountPoint: z.string().optional(),
-})
-
 export const GET = createContextParamsHandler<Params>(
   async (req: NextRequest, ctx: RequestContext, { id: chatId }) => {
-    const parsed = querySchema.safeParse({
+    const parsed = qtapTargetQuerySchema.safeParse({
       filePath: req.nextUrl.searchParams.get('filePath') ?? undefined,
       scope: req.nextUrl.searchParams.get('scope') ?? undefined,
       mountPoint: req.nextUrl.searchParams.get('mountPoint') ?? undefined,

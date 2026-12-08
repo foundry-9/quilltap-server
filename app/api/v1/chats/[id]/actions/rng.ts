@@ -6,25 +6,12 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { z } from 'zod';
+import { rngRequestSchema } from '@/lib/api/contract/schemas/chats';
 import { randomUUID } from 'node:crypto';
 import { logger } from '@/lib/logger';
 import { badRequest } from '@/lib/api/responses';
 import { executeRngTool, formatRngResults, type RngToolContext } from '@/lib/tools/handlers/rng-handler';
 import type { RequestContext } from '@/lib/api/middleware';
-
-/**
- * Schema for RNG request
- */
-const rngRequestSchema = z.object({
-  type: z.union([
-    z.number().int().min(2).max(1000),
-    z.enum(['flip_coin', 'spin_the_bottle']),
-  ]),
-  rolls: z.number().int().min(1).max(100).default(1),
-  /** Preview mode returns result without creating a message */
-  preview: z.boolean().optional().default(false),
-});
 
 /**
  * Execute RNG and add result as a message to the chat

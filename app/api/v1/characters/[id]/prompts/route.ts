@@ -5,17 +5,11 @@
  * POST /api/v1/characters/[id]/prompts - Add a new system prompt to a character
  */
 
-import { z } from 'zod';
+import { createPromptSchema } from '@/lib/api/contract/schemas/characters';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { notFound, serverError, created, successResponse } from '@/lib/api/responses';
-
-const createPromptSchema = z.object({
-  name: z.string().min(1).max(100),
-  content: z.string().min(1),
-  isDefault: z.boolean().prefault(false),
-});
 
 // GET /api/v1/characters/[id]/prompts
 export const GET = createContextParamsHandler<{ id: string }>(

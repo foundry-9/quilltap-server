@@ -13,17 +13,9 @@ import { logger } from '@/lib/logger';
 import { ptyManager } from '@/lib/terminal/pty-manager';
 import { postArielSessionOpenedAnnouncement } from '@/lib/services/ariel-notifications';
 import { getRepositories } from '@/lib/repositories/factory';
+import { spawnTerminalSchema } from '@/lib/api/contract/schemas/terminals';
 
 const terminalLogger = logger.child({ module: 'terminals-api' });
-
-const spawnTerminalSchema = z.object({
-  chatId: z.string().uuid(),
-  label: z.string().nullable().optional(),
-  shell: z.string().optional(),
-  cwd: z.string().optional(),
-  cols: z.number().int().positive().optional(),
-  rows: z.number().int().positive().optional(),
-});
 
 /**
  * POST /api/v1/terminals

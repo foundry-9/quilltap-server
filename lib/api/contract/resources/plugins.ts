@@ -2,19 +2,41 @@
  * The `/api/v1/plugins` routes: every verb and the `?action=` names it answers.
  * Part of the API contract (`lib/api/contract/`); see `../define.ts`.
  */
-import { defineResource } from '../define';
+import { defineResource, destructive, read, write } from '../define';
+import {
+  SetEnabledSchema,
+  installPluginSchema,
+  listPluginsQuery,
+  searchPluginsSchema,
+  setConfigSchema,
+  uninstallPluginSchema,
+} from '../schemas/plugins';
 
 export const plugins = defineResource({
   name: 'plugins',
+  houseName: 'The Foundry',
+  summary: 'Plugins: the registered ones, npm search, install, upgrade, enablement and per-plugin configuration',
   routes: {
     '/api/v1/plugins': {
-      GET: { default: {}, actions: { 'check-upgrades': {} } },
-      POST: { actions: { search: {}, install: {}, uninstall: {} } },
+      GET: {
+        default: read('List registered plugins with stats and load errors, optionally only the enabled ones', { query: listPluginsQuery }),
+        actions: { 'check-upgrades': read('Check installed plugins for newer versions; calls the npm registry') },
+      },
+      POST: {
+        actions: {
+          search: read('Search the npm registry for Quilltap plugins', { input: searchPluginsSchema }),
+          install: write('Install or upgrade a plugin from npm (a version, else the latest) and reload the plugins', { input: installPluginSchema }),
+          uninstall: destructive('Uninstall a plugin and reload the plugins', { input: uninstallPluginSchema }),
+        },
+      },
     },
     '/api/v1/plugins/[name]': {
-      GET: { default: {}, actions: { 'get-config': {} } },
-      POST: { actions: { 'set-config': {} } },
-      PUT: { default: {} },
+      GET: {
+        default: read('Get one plugin\'s manifest facts, enabled flag and capabilities'),
+        actions: { 'get-config': read('Get a plugin\'s config schema and effective configuration') },
+      },
+      POST: { actions: { 'set-config': write('Validate and save a plugin\'s configuration against its config schema', { input: setConfigSchema }) } },
+      PUT: { default: write('Enable or disable a plugin, save the choice and reload the plugins', { input: SetEnabledSchema }) },
     },
   },
 });

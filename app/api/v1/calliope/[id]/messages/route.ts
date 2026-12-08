@@ -10,7 +10,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { z } from 'zod';
 import { badRequest, successResponse } from '@/lib/api/responses';
 import { collectAttachmentIds, describeConsoleAttachments, findConsoleAttachmentLink } from '@/lib/console-engine/attachments';
 import { CALLIOPE_ATTACHMENT_FOLDER, handleCalliopeMessage } from '@/lib/services/calliope/persona';
@@ -18,24 +17,9 @@ import { storedProposals, viewProposal, type ProposalView } from '@/lib/calliope
 import { readDraft, ThemeDraftNotFoundError } from '@/lib/themes/drafts';
 
 import { verifyCalliopeChat } from '../../_shared';
+import { sendMessageSchema } from '@/lib/api/contract/schemas/calliope';
 
 const logger = createServiceLogger('CalliopeMessagesRoute');
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const sendMessageSchema = z
-  .object({
-    content: z.string(),
-    /** Attachment ids (mount-file link ids under Calliope/ in Quilltap General). */
-    fileIds: z.array(z.string().uuid()).max(20).optional(),
-  })
-  .strict()
-  .refine((body) => body.content.trim().length > 0 || (body.fileIds?.length ?? 0) > 0, {
-    message: 'Message content is required',
-    path: ['content'],
-  });
 
 // ============================================================================
 // Handler Functions

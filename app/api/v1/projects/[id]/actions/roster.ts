@@ -10,7 +10,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
-import { addCharacterSchema, removeCharacterSchema } from '../schemas';
+import { addCharacterSchema, removeCharacterSchema } from '@/lib/api/contract/schemas/projects';
 import type { RequestContext } from '@/lib/api/middleware';
 
 /**

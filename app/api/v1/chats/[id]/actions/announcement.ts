@@ -12,7 +12,7 @@ import { logger } from '@/lib/logger';
 import { badRequest, created, notFound } from '@/lib/api/responses';
 import { postAdhocAnnouncement, postEstablishedFact } from '@/lib/services/announcer/writer';
 import { resolveAnnouncementAudience } from '@/lib/services/announcer/audience';
-import { insertAnnouncementSchema } from '../schemas';
+import { insertAnnouncementSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 
 export async function handleInsertAnnouncement(

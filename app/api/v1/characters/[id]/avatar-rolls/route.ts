@@ -10,16 +10,11 @@
  */
 
 import { NextRequest } from 'next/server';
-import { z } from 'zod';
 import { createContextParamsHandler } from '@/lib/api/middleware';
+import { avatarRollsListQuerySchema } from '@/lib/api/contract/schemas/characters';
 import { logger } from '@/lib/logger';
 import { successResponse, badRequest, notFound, serverError } from '@/lib/api/responses';
 import { listAvatarRolls } from '@/lib/photos/avatar-rolls-service';
-
-const listQuerySchema = z.object({
-  limit: z.number().int().min(1).max(200).optional(),
-  offset: z.number().int().min(0).optional(),
-});
 
 export const GET = createContextParamsHandler<{ id: string }>(
   async (req: NextRequest, { user, repos }, { id }) => {
@@ -27,7 +22,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
       if (!id) return badRequest('Missing character id');
 
       const url = new URL(req.url);
-      const parsed = listQuerySchema.safeParse({
+      const parsed = avatarRollsListQuerySchema.safeParse({
         limit: url.searchParams.has('limit')
           ? Number(url.searchParams.get('limit'))
           : undefined,

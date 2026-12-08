@@ -14,6 +14,7 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { createContextParamsHandler } from '@/lib/api/middleware';
+import { photosListQuerySchema } from '@/lib/api/contract/schemas/characters';
 import { logger } from '@/lib/logger';
 import { successResponse, created, badRequest, notFound, serverError } from '@/lib/api/responses';
 import {
@@ -23,18 +24,13 @@ import {
   listCharacterGallery,
 } from '@/lib/photos/character-gallery-service';
 
-const listQuerySchema = z.object({
-  limit: z.number().int().min(1).max(200).optional(),
-  offset: z.number().int().min(0).optional(),
-});
-
 export const GET = createContextParamsHandler<{ id: string }>(
   async (req: NextRequest, { user, repos }, { id }) => {
     try {
       if (!id) return badRequest('Missing character id');
 
       const url = new URL(req.url);
-      const parsed = listQuerySchema.safeParse({
+      const parsed = photosListQuerySchema.safeParse({
         limit: url.searchParams.has('limit')
           ? Number(url.searchParams.get('limit'))
           : undefined,

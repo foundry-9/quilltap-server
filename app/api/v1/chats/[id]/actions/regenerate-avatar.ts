@@ -10,19 +10,7 @@ import { logger } from '@/lib/logger';
 import { badRequest, serverError, successResponse } from '@/lib/api/responses';
 import { triggerAvatarGeneration } from '@/lib/wardrobe/avatar-generation';
 import type { RequestContext } from '@/lib/api/middleware';
-import { EquippedSlotsSchema } from '@/lib/schemas/wardrobe.types';
-
-const regenerateAvatarSchema = z.object({
-  characterId: z.string().min(1, 'characterId is required'),
-  /** One-shot image profile override; does not mutate the chat's default. */
-  imageProfileId: z.string().min(1).optional(),
-  /**
-   * One-shot equipped-slots override (the dialog's "fitting room"). When
-   * provided, the avatar is generated against these slots instead of the
-   * chat's stored `equippedOutfit`. The chat's stored outfit is unchanged.
-   */
-  equippedSlots: EquippedSlotsSchema.optional(),
-});
+import { regenerateAvatarSchema } from '@/lib/api/contract/schemas/chats';
 
 /**
  * Handle regenerate-avatar action

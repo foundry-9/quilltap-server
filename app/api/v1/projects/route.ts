@@ -9,7 +9,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { created, notFound, serverError, badRequest } from '@/lib/api/responses';
-import { createProjectSchema } from './schemas';
+import { createProjectSchema } from '@/lib/api/contract/schemas/projects';
 
 // ============================================================================
 // GET Handler

@@ -2,20 +2,40 @@
  * The `/api/v1/embedding-profiles` routes: every verb and the `?action=` names it answers.
  * Part of the API contract (`lib/api/contract/`); see `../define.ts`.
  */
-import { defineResource } from '../define';
+import { defineResource, destructive, read, write } from '../define';
+import { fetchEmbeddingModelsQuery, listEmbeddingModelsQuery } from '../schemas/embedding-profiles';
 
 export const embeddingProfiles = defineResource({
   name: 'embedding-profiles',
+  summary: 'Embedding profiles: the provider and model that turn memories, documents and help into vectors',
   routes: {
     '/api/v1/embedding-profiles': {
-      GET: { default: {}, actions: { 'list-models': {}, 'fetch-models': {}, 'list-providers': {} } },
-      POST: { default: {}, actions: { test: {} } },
+      GET: {
+        default: read('List embedding profiles with their keys and tags'),
+        actions: {
+          'list-models': write('List the known embedding models, for one provider or all, and cache them', { query: listEmbeddingModelsQuery }),
+          'fetch-models': read('Fetch the models a provider has installed (Ollama and the like); calls the embedding provider', { query: fetchEmbeddingModelsQuery }),
+          'list-providers': read('List the providers that support embeddings'),
+        },
+      },
+      POST: {
+        default: write('Create an embedding profile'),
+        actions: {
+          test: read('Embed one short text with an unsaved profile\'s settings; calls the embedding provider'),
+        },
+      },
     },
     '/api/v1/embedding-profiles/[id]': {
-      GET: { default: {} },
-      POST: { actions: { refit: {}, reindex: {}, reapply: {} } },
-      PUT: { default: {} },
-      DELETE: { default: {} },
+      GET: { default: read('Get one embedding profile') },
+      POST: {
+        actions: {
+          refit: write('Queue a vocabulary refit and re-embedding for a built-in (TF-IDF) profile'),
+          reindex: write('Queue re-embedding of everything, or only rows whose stored dimension differs; the jobs call the embedding provider'),
+          reapply: destructive('Queue slicing and renormalising stored vectors to the profile\'s truncated dimension; backs up each database first'),
+        },
+      },
+      PUT: { default: write('Update an embedding profile; queues re-embedding when the default\'s output changes') },
+      DELETE: { default: destructive('Delete an embedding profile') },
     },
   },
 });

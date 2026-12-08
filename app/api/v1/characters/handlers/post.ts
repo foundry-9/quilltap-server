@@ -13,7 +13,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { importSTCharacter, parseSTCharacterPNG } from '@/lib/sillytavern/character';
 import { runCharacterWizard, runCharacterWizardStreaming, type WizardRequest, type WizardProgressEvent } from '@/lib/services/character-wizard.service';
-import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { badRequest, created, serverError } from '@/lib/api/responses';
 import { executeCascadeDelete } from '@/lib/cascade-delete';
@@ -26,61 +25,7 @@ import { createCharacterSchema } from '@/lib/characters/api-schemas';
 import { BUILTIN_CHARACTER_NAMES, planBuiltinReset } from '@/lib/characters/builtin-reset';
 import { getRepositories } from '@/lib/repositories/factory';
 import { API } from '@/lib/api/contract';
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const quickCreateSchema = z.object({
-  name: z.string().min(1, 'Name is required').max(100),
-  defaultConnectionProfileId: z.uuid().optional(),
-});
-
-const wizardRequestSchema = z.object({
-  primaryProfileId: z.uuid(),
-  visionProfileId: z.uuid().optional(),
-  sourceType: z.enum(['existing', 'upload', 'gallery', 'document', 'skip']),
-  imageId: z.uuid().optional(),
-  documentId: z.uuid().optional(),
-  characterName: z.string(),
-  existingData: z
-    .object({
-      title: z.string().optional(),
-      identity: z.string().optional(),
-      description: z.string().optional(),
-      manifesto: z.string().optional(),
-      personality: z.string().optional(),
-      scenarios: z.array(z.object({ id: z.string(), title: z.string(), content: z.string() })).optional(),
-      exampleDialogues: z.string().optional(),
-      systemPrompt: z.string().optional(),
-      firstMessage: z.string().optional(),
-      pronouns: z
-        .object({ subject: z.string(), object: z.string(), possessive: z.string() })
-        .nullable()
-        .optional(),
-      aliases: z.array(z.string()).optional(),
-    })
-    .optional(),
-  background: z.string(),
-  fieldsToGenerate: z.array(
-    z.enum([
-      'name',
-      'title',
-      'identity',
-      'description',
-      'manifesto',
-      'personality',
-      'scenarios',
-      'exampleDialogues',
-      'firstMessage',
-      'systemPrompt',
-      'properties',
-      'physicalDescription',
-      'wardrobeItems',
-    ])
-  ),
-  characterId: z.uuid().optional(),
-});
+import { quickCreateSchema, wizardRequestSchema } from '@/lib/api/contract/schemas/characters';
 
 // ============================================================================
 // Action List

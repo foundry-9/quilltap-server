@@ -33,7 +33,7 @@ import { lookupScenarioRef } from '@/lib/scenarios/location';
 import { combineScenarioText, recoverPresetBody } from '@/lib/chat/scenario-text';
 import { postHostScenarioRevisionAnnouncement } from '@/lib/services/host-notifications/writer';
 import { compileAllIdentityStacks } from '@/lib/services/system-prompt-compiler/compiler';
-import { setScenarioSchema } from '../schemas';
+import { setScenarioSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { ChatMetadata } from '@/lib/schemas/chat.types';

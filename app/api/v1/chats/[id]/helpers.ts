@@ -17,7 +17,7 @@ import {
   addParticipantSchema,
   chatUpdateRequestSchema,
   withManualRenameFlag,
-} from './schemas';
+} from '@/lib/api/contract/schemas/chats';
 import {
   postHostAddAnnouncement,
   postHostStatusChangeAnnouncement,

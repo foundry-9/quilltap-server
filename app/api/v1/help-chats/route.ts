@@ -10,27 +10,18 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { z } from 'zod';
 import type { ChatParticipantBaseInput, ChatEvent } from '@/lib/schemas/types';
 import { notFound, badRequest, created, successResponse } from '@/lib/api/responses';
 import { enrichParticipantSummary } from '@/lib/services/chat-enrichment.service';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { profileAllowsTools } from '@/lib/llm/profile-tools';
 import { API } from '@/lib/api/contract';
+import { createHelpChatSchema } from '@/lib/api/contract/schemas/help-chats';
 
 const logger = createServiceLogger('HelpChatsRoute');
 
 type Repos = RepositoryContainer;
 
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const createHelpChatSchema = z.object({
-  characterIds: z.array(z.string().uuid()).min(1, 'At least one character is required'),
-  pageUrl: z.string(),
-});
 
 // ============================================================================
 // Handler Functions

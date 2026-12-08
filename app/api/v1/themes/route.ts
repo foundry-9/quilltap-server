@@ -19,6 +19,12 @@ import { logger } from '@/lib/logger';
 import { successResponse, badRequest, serverError, created } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { API } from '@/lib/api/contract';
+import {
+  addSourceSchema,
+  installFromUrlSchema,
+  installRegistrySchema,
+  removeSourceSchema,
+} from '@/lib/api/contract/schemas/themes';
 import { createContextFreeHandler } from '@/lib/api/middleware';
 // Dynamic imports prevent Turbopack from tracing the extensive filesystem
 // operations in the plugin/theme systems into the NFT list
@@ -27,27 +33,9 @@ const getThemeRegistry = () => import('@/lib/themes/theme-registry');
 const getBundleLoader = () => import('@/lib/themes/bundle-loader');
 const getRegistryClient = () => import('@/lib/themes/registry-client');
 
-
 // ============================================================================
 // Request bodies
 // ============================================================================
-
-const requiredString = (field: string) =>
-  z.string({ error: `Missing or invalid "${field}" field` }).min(1, `Missing or invalid "${field}" field`);
-
-const urlString = requiredString('url').refine((value) => URL.canParse(value), 'Invalid URL format');
-
-const installFromUrlSchema = z.object({ url: urlString });
-const addSourceSchema = z.object({
-  url: urlString,
-  name: z.string().optional(),
-  publicKey: z.string().optional(),
-});
-const removeSourceSchema = z.object({ name: requiredString('name') });
-const installRegistrySchema = z.object({
-  themeId: requiredString('themeId'),
-  registryUrl: requiredString('registryUrl'),
-});
 
 /**
  * Read an action's JSON body against its schema. The answer is the parsed

@@ -47,22 +47,14 @@ import { repairCharacterVault } from '@/lib/characters/vault/health';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { API } from '@/lib/api/contract';
-
-const avatarSchema = z.object({
-  imageId: z.string().nullable(),
-});
-
-const addTagSchema = z.object({
-  tagId: z.uuid(),
-});
-
-const removeTagSchema = z.object({
-  tagId: z.uuid(),
-});
-
-const setDefaultPartnerSchema = z.object({
-  partnerId: z.uuid().nullable(),
-});
+import {
+  addTagSchema,
+  avatarSchema,
+  generateExternalPromptSchema,
+  removeTagSchema,
+  renameSchema,
+  setDefaultPartnerSchema,
+} from '@/lib/api/contract/schemas/characters';
 
 const optimizeStreamSchema = z.object({
   connectionProfileId: z.string().uuid(),
@@ -77,25 +69,6 @@ const optimizeStreamSchema = z.object({
 }).refine((v) => v.useMemories || v.instructions.trim().length > 0, {
   message: 'A refinement needs memories to consult, instructions to follow, or both.',
   path: ['instructions'],
-});
-
-const generateExternalPromptSchema = z.object({
-  connectionProfileId: z.string().uuid(),
-  systemPromptId: z.string().uuid(),
-  scenarioId: z.string().uuid().optional(),
-  maxTokens: z.number().int().min(1000).max(20000),
-});
-
-const renameReplacementPairSchema = z.object({
-  oldValue: z.string().min(1, 'Find value is required'),
-  newValue: z.string().min(1, 'Replace value is required'),
-  caseSensitive: z.boolean().default(false),
-});
-
-const renameSchema = z.object({
-  primaryRename: renameReplacementPairSchema.optional(),
-  additionalReplacements: z.array(renameReplacementPairSchema).default([]),
-  dryRun: z.boolean().default(true),
 });
 
 

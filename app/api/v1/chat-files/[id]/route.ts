@@ -11,15 +11,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { withActionDispatch } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
-import { z } from 'zod';
 import { notFound, badRequest, serverError, validationError, successResponse } from '@/lib/api/responses';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { API } from '@/lib/api/contract';
-
-const tagSchema = z.object({
-  tagType: z.literal('CHARACTER'),
-  tagId: z.string(),
-});
+import { tagSchema } from '@/lib/api/contract/schemas/chat-files';
 
 /**
  * The chat a file belongs to: the first `linkedTo` entry that resolves to a

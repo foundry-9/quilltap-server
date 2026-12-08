@@ -17,10 +17,8 @@ import { supportsImageGeneration } from '@/lib/llm/image-capable';
 import { createLLMProvider } from '@/lib/llm';
 import { zeroProfileUsageCounters } from '@/lib/llm/profile-usage';
 import { requiresBaseUrl, testProviderConnection, validateProviderConfig } from '@/lib/plugins/provider-validation';
-import { ProviderEnum } from '@/lib/schemas/types';
 import { supportsMimeType as providerSupportsMimeType } from '@/lib/llm/attachment-support';
 import { logger } from '@/lib/logger';
-import { z } from 'zod';
 import { badRequest, serverError, notFound, successResponse, created, conflict } from '@/lib/api/responses';
 import { normalizeProfileName } from '@/lib/llm/connection-profile-names';
 import { DEFAULT_MULTI_CHARACTER_PREFILL } from '@/lib/llm/multi-character-prefill';
@@ -34,37 +32,11 @@ import {
 import { DEFAULT_MAX_IMAGES_PER_REQUEST, DEFAULT_TOOL_RESULT_VERBATIM_TURNS } from '@/lib/schemas/profile.types';
 import { compareTitles } from '@/lib/utils/title-sort';
 import { API } from '@/lib/api/contract';
+import { autoConfigureSchema, testConnectionSchema, testMessageSchema } from '@/lib/api/contract/schemas/connection-profiles';
 
 // Disable caching
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
-
-// Validation schemas
-const testConnectionSchema = z.object({
-  provider: ProviderEnum,
-  apiKeyId: z.string().optional(),
-  /**
-   * A key that has not been stored yet. The setup wizard tests a key before
-   * saving it, so a mistyped key never becomes a row. Takes precedence over
-   * `apiKeyId`.
-   */
-  apiKey: z.string().trim().min(1).optional(),
-  baseUrl: z.string().optional(),
-});
-
-const testMessageSchema = z.object({
-  provider: ProviderEnum,
-  apiKeyId: z.string().optional(),
-  baseUrl: z.string().optional(),
-  modelName: z.string(),
-  parameters: z
-    .object({
-      temperature: z.number().min(0).max(2).optional(),
-      max_tokens: z.number().min(1).optional(),
-      top_p: z.number().min(0).max(1).optional(),
-    })
-    .optional(),
-});
 
 /**
  * GET /api/v1/connection-profiles
@@ -485,18 +457,6 @@ async function handleResetSort(req: NextRequest, context: RequestContext) {
     return serverError('Failed to reset sort order');
   }
 }
-
-/**
- * Body of `?action=auto-configure`: the profile being edited, unsaved. The
- * base URL and key are the route it reaches the model by, which decides what
- * the provider's own catalog says about it.
- */
-const autoConfigureSchema = z.strictObject({
-  provider: z.string().trim().min(1),
-  modelName: z.string().trim().min(1),
-  baseUrl: z.string().nullish(),
-  apiKeyId: z.string().nullish(),
-});
 
 /**
  * Auto-configure profile suggestions based on provider and model

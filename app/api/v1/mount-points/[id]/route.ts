@@ -48,6 +48,17 @@ import { syncMountPoint, SyncRefusedError } from '@/lib/mount-index/sync';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { ManifestMismatchError } from '@/lib/mount-index/sync/manifest';
 import { API } from '@/lib/api/contract';
+import {
+  copyFileSchema,
+  deconvertSchema,
+  deleteFolderSchema,
+  filePathSchema,
+  moveFileSchema,
+  moveFolderSchema,
+  scopedWorkSchema,
+  syncSchema,
+  updateMountPointSchema,
+} from '@/lib/api/contract/schemas/mount-points';
 
 type IdParams = { id: string };
 
@@ -73,69 +84,6 @@ async function parseActionBody<S extends z.ZodType>(
     response: badRequest(typeof message === 'function' ? message(parsed.error) : message),
   };
 }
-
-const updateMountPointSchema = z.object({
-  name: z.string().min(1).max(200).optional(),
-  // basePath may be empty for a database-backed store.
-  basePath: z.string().optional(),
-  mountType: z.enum(['filesystem', 'obsidian', 'database']).optional(),
-  storeType: z.enum(['documents', 'character']).optional(),
-  includePatterns: z.array(z.string()).optional(),
-  excludePatterns: z.array(z.string()).optional(),
-  enabled: z.boolean().optional(),
-});
-
-const deconvertSchema = z.object({
-  targetPath: z.string().min(1),
-});
-
-/**
- * The single source of truth for the sync's inputs. The CLI is a thin client
- * and does not re-validate — whatever it sends is judged here, as with every
- * other action on this route.
- */
-const syncSchema = z.object({
-  targetPath: z.string().min(1),
-  dryRun: z.boolean().optional().default(false),
-  direction: z.enum(['both', 'to-disk', 'to-store']).optional().default('both'),
-  prefer: z.enum(['newer', 'store', 'disk']).optional().default('newer'),
-  propagateDeletes: z.boolean().optional().default(true),
-  useManifest: z.boolean().optional().default(true),
-});
-
-const moveFileSchema = z.object({
-  sourcePath: z.string().min(1),
-  destMountPointId: z.string().min(1),
-  destPath: z.string().min(1),
-});
-
-const copyFileSchema = moveFileSchema.extend({
-  force: z.boolean().optional(),
-});
-
-const deleteFolderSchema = z.object({
-  path: z.string().min(1),
-  /** Delete everything inside too (each file through the per-file delete). */
-  recursive: z.boolean().optional(),
-});
-
-const moveFolderSchema = z.object({
-  fromPath: z.string().min(1),
-  toPath: z.string().min(1),
-  /** Another store to move (or copy) the folder into; omitted, this one. */
-  destMountPointId: z.string().min(1).optional(),
-});
-
-/** `{ path }`: one store-relative file path. */
-const filePathSchema = z.object({
-  path: z.string().trim().min(1),
-});
-
-/** `reindex` / `embed`: an optional path scope, and whether to redo finished work. */
-const scopedWorkSchema = z.object({
-  path: z.string().optional(),
-  force: z.boolean().optional(),
-});
 
 // ============================================================================
 // GET Handler

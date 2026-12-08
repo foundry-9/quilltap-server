@@ -8,6 +8,7 @@ import { itemImagesRoute } from '../families/item-images';
 
 export const wardrobe = defineResource({
   name: 'wardrobe',
+  summary: 'The Wardrobe at Quilltap General: garments and outfits, their folders and pictures, and the tools that design them',
   routes: {
     '/api/v1/wardrobe': wardrobeCollectionRoute({ get: ['analyze-image', 'design-defaults'], post: ['analyze-image', 'design-from-instructions', 'preview-avatar', 'move-to-tier', 'copy-to-tier'] }),
     '/api/v1/wardrobe/[itemId]': wardrobeItemRoute(),

@@ -4,6 +4,13 @@
 
 ### 4.17-dev
 
+#### API registry metadata (S9.P5)
+
+- Every resource in the API registry (`lib/api/contract/`) now has a summary, and its house name where it has one; every operation has a one-line summary and an effect (`read`, `write` or `destructive`), and `summary` and `effect` are required by the types. Streaming operations are marked `returns: 'sse'` and non-JSON ones `returns: 'bytes'`; the nine actions with no web-client caller are marked `agentOnly`.
+- Operations declare their JSON body (`input`) where the route parses it with one Zod constant, and their query parameters (`query`). The body and query schemas the routes parse with moved verbatim from the route files (and from the item-images, owner mount-link and disguise route factories) into `lib/api/contract/schemas/`, and the routes import them from there; `app/api/v1/chats/[id]/schemas.ts`, `app/api/v1/projects/schemas.ts`, `app/api/v1/projects/[id]/schemas.ts` and `app/api/v1/groups/[id]/schemas.ts` are gone. Schemas built on modules above the data layer stay where they are, undeclared.
+- New tests: `query-params.test.ts` holds each route's declared query parameters to the ones its files (and the listed `lib/` factories) read; `metadata.test.ts` checks summaries, effects and the agent-only list.
+- No request or response changes.
+
 #### A server status endpoint (S9.P4)
 
 - Added `GET /api/v1/system/status`: `{ service, version, uptimeSeconds, ready, locked, lock }`, where `lock` is the `pid` and `startedAt` of the instance-lock record this process wrote (`null` while it holds none). A client that has read an instance's lock file compares the two to tell whether the server on a port is the one holding that lock. It answers during start-up and while the instance is locked, sends `Cache-Control: no-store`, and carries no path, hostname or port. `/api/health` is unchanged.

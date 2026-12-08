@@ -15,7 +15,7 @@ import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge
 import { resolveProjectStore } from '@/lib/mount-index/reach';
 import { detectMimeType } from '@/lib/file-storage/scanner';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
-import { addFileSchema, removeFileSchema } from '../schemas';
+import { addFileSchema, removeFileSchema } from '@/lib/api/contract/schemas/projects';
 import type { RequestContext } from '@/lib/api/middleware';
 
 /**

@@ -24,7 +24,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import type { ActionsOf, OperationSpec } from '@/lib/api/contract/define';
+import type { ActionsOf } from '@/lib/api/contract/define';
 import { checkDeclaredAction, unknownActionBody } from '@/lib/api/contract/check';
 import type { RequestContext } from './context';
 
@@ -39,10 +39,13 @@ export type ActionHandler<P = Record<string, string>> = (
   params: P
 ) => Promise<NextResponse>;
 
-/** A verb entry that declares actions. */
-type SpecWithActions = { readonly actions: { readonly [action: string]: OperationSpec } };
+/**
+ * A verb entry that declares actions. Only the names matter to a dispatch, so
+ * an operation's metadata is not part of the constraint.
+ */
+type SpecWithActions = { readonly actions: { readonly [action: string]: object } };
 /** …and a default (no `?action=`), so the dispatch needs a fallback. */
-type SpecWithDefault = SpecWithActions & { readonly default: OperationSpec };
+type SpecWithDefault = SpecWithActions & { readonly default: object };
 /** …and no default, so the dispatch takes no fallback. */
 type SpecWithoutDefault = SpecWithActions & { readonly default?: undefined };
 

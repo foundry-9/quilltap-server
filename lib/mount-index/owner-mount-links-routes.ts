@@ -21,14 +21,11 @@
  */
 
 import type { NextRequest } from 'next/server';
-import { z } from 'zod';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { badRequest, created, notFound, successResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
+import { linkMountPointSchema } from '@/lib/api/contract/schemas/item-families';
 
-const linkMountPointSchema = z.object({
-  mountPointId: z.string().min(1, 'Mount point ID is required'),
-});
 
 type Repos = RequestContext['repos'];
 

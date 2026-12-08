@@ -163,7 +163,7 @@ The registry goes in before the stages that add routes, so those routes are born
 |---|---|---|---|---|---|
 | S9.P3 | The action registry, typed dispatch, and a 400 for an unknown action | S9.P1, S9.P2 | B | #521 | 2026-12-08 |
 | S9.P4 | The status endpoint | S9.P3 | | | 2026-12-08 |
-| S9.P5 | Registry metadata: summaries, effects, schemas | S9.P3 | n | | |
+| S9.P5 | Registry metadata: summaries, effects, schemas | S9.P3 | n | | 2026-12-08 |
 | S9.P6 | The generated API reference and the schema endpoint | S9.P5 | n | | |
 | S3.P4 | The `lib/cli-core` pipeline, with database connections | S3.P1 | B | #503 | |
 | S3.P5 | Addresses, store names and retention from the core | S3.P4 | B | #504, #509, #510 | |
@@ -421,6 +421,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-08 — S9.P5 landed: every registry operation (916 on 170 routes) has a `summary` and an `effect`; the nine §4 actions are `agentOnly`; 15 SSE and 14 byte-serving operations declare `returns`; 20 resources carry a `houseName`; 162 body schemas and 79 query schemas are declared, with the Zod constants that could move now in `lib/api/contract/schemas/` (33 files) and those that depend on a module above the data layer left in place (spec §9 lists them). Behavior-neutral; the query-drift test is in. `lib/chat/patch-chat.ts` imports the chat schemas from the contract under one `eslint-disable-next-line` that cites #554, and its two old `app/` baseline entries are gone; the fix for #554 should remove that suppression.
 - 2026-12-08 — S9.P4 landed: `GET /api/v1/system/status` (context-free, `no-store`; `service`, `version`, `uptimeSeconds`, `ready`, `locked`, `lock`), with `getInstanceLockOwnership()` in `instance-lock.ts`. `locked` reads `startupState.getPepperState()`, the `.dbkey` state (the spec named the legacy pepper vault's). For spec 4 §5.6: a server that booted locked answers `locked: true, lock: null` until it is unlocked, because start-up claims the instance lock only after the unlock, so the CLI should treat that pair as its own outcome rather than retrying for a lock.
 - 2026-12-08 — S9.P3 landed (#521): the API registry in `lib/api/contract/` (169 routes, 385 verbs, 580 actions, 46 resource files and nine families); the dispatch primitives are typed by it, and the context wrappers refuse an undeclared `?action=` with a 400 before the start-up wait and the 423. 114 dispatch calls take their verb's entry and 59 empty-table calls are gone; a ninth bare route (`system/plugins`, off the context wrapper since S1.P1) uses the new `createContextFreeHandler`. A client-caller audit found every action a client sends already declared.
 - 2026-12-08 — S2.P6 Docker check done, at `79a8d96af` (all 17 plugins on contract 1): both images built from a clean export and started on scratch data; each loaded 17 of 17 plugins with no errors. Found on the way: the full `Dockerfile` could not build since S1.P5, because `.dockerignore` excluded `packages/plugin-sdk`, which the host and the plugin build compile from; fixed by re-including it. Release images (`Dockerfile.ci`, prebuilt on the runner) were not affected. Filed on the owner's word: #555 (image downloads keep bytes a server compressed anyway).

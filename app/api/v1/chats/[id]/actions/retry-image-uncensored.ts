@@ -18,7 +18,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { z } from 'zod';
+import { retryImageSchema } from '@/lib/api/contract/schemas/chats';
 import { logger } from '@/lib/logger';
 import { badRequest, conflict, errorResponse, notFound, successResponse } from '@/lib/api/responses';
 import { executeImageGenerationTool } from '@/lib/tools/handlers/image-generation-handler';
@@ -35,11 +35,6 @@ import type { RouteAttempt } from '@/lib/schemas/chat.types';
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types';
 import type { RequestContext } from '@/lib/api/middleware';
 import { handleRegenerateBackground } from './story-background';
-
-const retryImageSchema = z.union([
-  z.object({ toolMessageId: z.string().min(1) }),
-  z.object({ kind: z.literal('background'), refusalMessageId: z.string().min(1).optional() }),
-]);
 
 interface StoredToolContent {
   toolName?: string;

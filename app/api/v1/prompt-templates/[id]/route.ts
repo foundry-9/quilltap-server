@@ -8,23 +8,9 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
-import { z } from 'zod';
 import { logger } from '@/lib/logger';
+import { updateTemplateSchema } from '@/lib/api/contract/schemas/prompt-templates';
 import { notFound, forbidden, serverError } from '@/lib/api/responses';
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const updateTemplateSchema = z.object({
-  name: z.string().min(1).max(100).optional(),
-  content: z.string().min(1).optional(),
-  description: z.string().max(500).optional(),
-  category: z.string().optional(),
-  modelHint: z.string().optional(),
-});
-
-type UpdateTemplateInput = z.infer<typeof updateTemplateSchema>;
 
 // ============================================================================
 // GET Handler

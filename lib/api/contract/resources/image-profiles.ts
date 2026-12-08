@@ -2,20 +2,40 @@
  * The `/api/v1/image-profiles` routes: every verb and the `?action=` names it answers.
  * Part of the API contract (`lib/api/contract/`); see `../define.ts`.
  */
-import { defineResource } from '../define';
+import { defineResource, destructive, read, write } from '../define';
+import { imageOptionsSchemaQuery, listImageModelsQuery, listImageProfilesQuery } from '../schemas/image-profiles';
 
 export const imageProfiles = defineResource({
   name: 'image-profiles',
+  houseName: 'The Lantern',
+  summary: 'Image profiles: the image provider, model, key and defaults that pictures are generated with',
   routes: {
     '/api/v1/image-profiles': {
-      GET: { default: {}, actions: { 'list-providers': {}, 'list-models': {}, 'options-schema': {} } },
-      POST: { default: {}, actions: { 'validate-key': {}, 'lora-metadata': {} } },
+      GET: {
+        default: read('List image profiles with their keys and tags; `sortByCharacter` puts those matching a character\'s tags first', { query: listImageProfilesQuery }),
+        actions: {
+          'list-providers': read('List the available image providers'),
+          'list-models': write('List a provider\'s image models, live with a key or its built-in list, and cache them; calls the image provider', { query: listImageModelsQuery }),
+          'options-schema': read('Get the option fields and LoRA support the profile editor shows for a provider and model', { query: imageOptionsSchemaQuery }),
+        },
+      },
+      POST: {
+        default: write('Create an image profile'),
+        actions: {
+          'validate-key': read('Check a stored key by listing the provider\'s models; calls the image provider'),
+          'lora-metadata': read('Ask HuggingFace what it knows about a LoRA source; renders no verdict'),
+        },
+      },
     },
     '/api/v1/image-profiles/[id]': {
-      GET: { default: {} },
-      POST: { actions: { generate: {} } },
-      PUT: { default: {} },
-      DELETE: { default: {} },
+      GET: { default: read('Get one image profile with its key information') },
+      POST: {
+        actions: {
+          generate: write('Generate images with this profile and store them; calls the image provider, and the LLM provider to expand placeholders'),
+        },
+      },
+      PUT: { default: write('Update an image profile') },
+      DELETE: { default: destructive('Delete an image profile') },
     },
   },
 });

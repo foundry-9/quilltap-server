@@ -8,7 +8,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { badRequest } from '@/lib/api/responses';
 import { retireMemories } from '@/lib/memory/retire';
-import { bulkReattributeSchema } from '../schemas';
+import { bulkReattributeSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types';
 

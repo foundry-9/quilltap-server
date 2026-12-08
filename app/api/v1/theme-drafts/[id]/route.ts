@@ -36,6 +36,20 @@ import { badRequest, messageResponse, successResponse } from '@/lib/api/response
 import { logger } from '@/lib/logger';
 import { ThemeTokensDocumentSchema } from '@/lib/themes/engine';
 import { API } from '@/lib/api/contract';
+import {
+  ClearIconSchema,
+  ClearStylesFileSchema,
+  RemoveFileSchema,
+  RemoveFontSchema,
+  SetManifestSchema,
+  SetStylesFileSchema,
+  SetSubsystemSchema,
+  UpdateFontSchema,
+  fontDisplay,
+  fontStyle,
+  licence,
+  manifestRevision,
+} from '@/lib/api/contract/schemas/theme-drafts';
 
 const getDrafts = () => import('@/lib/themes/drafts');
 const getDraftErrors = () => import('@/lib/themes/drafts/api-errors');
@@ -58,12 +72,6 @@ const SaveDraftSchema = z.union([
   }),
 ]);
 
-const manifestRevision = z.string().min(1);
-const fontStyle = z.enum(['normal', 'italic', 'oblique']);
-const fontDisplay = z.enum(['auto', 'block', 'swap', 'fallback', 'optional']);
-const fontWeight = z.string().trim().min(1).max(20);
-const licence = z.string().trim().min(1).max(200);
-const bundlePath = z.string().trim().min(1).max(300);
 const optionalText = (max: number) =>
   z
     .string()
@@ -84,48 +92,6 @@ const AddFontFormSchema = z.strictObject({
 });
 const UploadFormSchema = z.strictObject({ manifestRevision });
 const SetIconFormSchema = z.strictObject({ manifestRevision, name: z.string().trim().min(1).max(60) });
-
-const UpdateFontSchema = z.strictObject({
-  manifestRevision,
-  index: z.number().int().min(0),
-  fields: z.strictObject({
-    family: z.string().trim().min(1).max(100).optional(),
-    weight: fontWeight.nullable().optional(),
-    style: fontStyle.nullable().optional(),
-    display: fontDisplay.nullable().optional(),
-    license: licence.optional(),
-    licenseFile: bundlePath.nullable().optional(),
-  }),
-});
-const RemoveFontSchema = z.strictObject({ manifestRevision, index: z.number().int().min(0) });
-const RemoveFileSchema = z.strictObject({ manifestRevision, path: bundlePath });
-const ClearIconSchema = z.strictObject({ manifestRevision, name: z.string().trim().min(1).max(60) });
-const SetSubsystemSchema = z.strictObject({
-  manifestRevision,
-  subsystem: z.string().trim().min(1).max(60),
-  fields: z.strictObject({
-    name: z.string().max(100).optional(),
-    description: z.string().max(500).optional(),
-    thumbnail: z.string().max(300).optional(),
-    backgroundImage: z.string().max(300).optional(),
-  }),
-});
-const AuthorSchema = z.union([
-  z.string().trim().min(1).max(200),
-  z.strictObject({ name: z.string().trim().min(1).max(200), email: z.string().max(200).optional(), url: z.string().max(500).optional() }),
-]);
-const SetManifestSchema = z.strictObject({
-  manifestRevision,
-  fields: z.strictObject({
-    name: z.string().trim().min(1).max(100).optional(),
-    description: z.string().max(500).nullable().optional(),
-    author: AuthorSchema.optional(),
-    license: licence.nullable().optional(),
-    tags: z.array(z.string().max(40)).max(20).optional(),
-    supportsDarkMode: z.boolean().optional(),
-    previewImage: bundlePath.nullable().optional(),
-  }),
-});
 
 /**
  * A multipart upload: the file in `file`, every other field once, held to
@@ -310,9 +276,6 @@ const handleSetManifest: Handler = async (request, _ctx, { id }) => {
   logger.debug('Setting theme draft manifest fields', { context: 'theme-drafts-api', draftId: id, fields: Object.keys(body.fields) });
   return answering(() => setDraftManifestFields(id, { revision: body.manifestRevision, fields: body.fields }), respondDraft);
 };
-
-const SetStylesFileSchema = z.strictObject({ manifestRevision });
-const ClearStylesFileSchema = z.strictObject({ manifestRevision, deleteFile: z.boolean().optional() });
 
 const handleSetStylesFile: Handler = async (request, _ctx, { id }) => {
   const body = SetStylesFileSchema.parse(await request.json());

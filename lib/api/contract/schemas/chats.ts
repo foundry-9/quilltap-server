@@ -1,15 +1,19 @@
 /**
- * Chats API v1 - Zod Schemas
- *
- * Validation schemas for chat route requests
+ * Request body and query schemas for the `/api/v1/chats` routes (the Salon).
+ * The routes parse with these objects and the registry
+ * (`../resources/chats.ts`) declares them, so the two never disagree. The
+ * `…Query` objects that no route parses with describe the parameters a handler
+ * reads one by one. Data layer: imports only `zod` and `lib/schemas/**`.
  */
-
-import { DisguiseSelectionSchema } from '@/lib/schemas/disguise.types';
-import { ScenarioRefSchema } from '@/lib/schemas/chat.types';
 import { z } from 'zod';
-import { OutfitSelectionSchema } from '@/lib/schemas/wardrobe.types';
-import { ConciergeModeSchema } from '@/lib/schemas/chat.types';
+import { DisguiseRefSchema, DisguiseSelectionSchema } from '@/lib/schemas/disguise.types';
+import { ConciergeModeSchema, ScenarioRefSchema } from '@/lib/schemas/chat.types';
+import { EquippedSlotsSchema, OutfitSelectionSchema, WardrobeItemTypeEnum } from '@/lib/schemas/wardrobe.types';
 import { ChatTurnModeSchema } from '@/lib/schemas/storyteller.types';
+
+// ============================================================================
+// /api/v1/chats/[id] — PUT, PATCH and the actions' bodies
+// ============================================================================
 
 /**
  * `PUT` `{ chat }`. `contextSummary` is not here: a summary
@@ -358,4 +362,318 @@ export const sendMailActionSchema = z.object({
   inReplyToPath: z.string().min(1).nullable().optional(),
 }).refine((b) => !!b.toCharacterId !== !!b.toDisguiseId, {
   message: 'A letter wants exactly one recipient: a character or a disguise',
+});
+
+// `actions/disguise.ts`
+
+const AnnounceSchema = z.enum(['swap', 'reveal', 'none']);
+
+const KnownToSchema = z.union([z.literal('everyone'), z.array(z.string().min(1)).max(100)]);
+
+export const disguiseActionSchema = z
+  .object({
+    participantId: z.string().min(1),
+    op: z.enum(['put-on', 'take-off', 'change', 'refresh', 'set-audience']),
+    disguise: DisguiseRefSchema.optional(),
+    announce: AnnounceSchema.optional(),
+    knownTo: KnownToSchema.optional(),
+    dress: z.boolean().optional(),
+    changeBack: z.boolean().optional(),
+  })
+  .strict();
+
+// `actions/tools.ts`
+
+/**
+ * Schema for updating tool settings
+ */
+export const updateToolSettingsSchema = z.object({
+  disabledTools: z.array(z.string()).default([]),
+  disabledToolGroups: z.array(z.string()).default([]),
+});
+
+// `actions/agent-mode.ts`
+
+/**
+ * Schema for toggle agent mode request
+ */
+export const toggleAgentModeSchema = z.object({
+  enabled: z.boolean().nullable().optional(),
+});
+
+// `actions/rng.ts`
+
+/**
+ * Schema for RNG request
+ */
+export const rngRequestSchema = z.object({
+  type: z.union([
+    z.number().int().min(2).max(1000),
+    z.enum(['flip_coin', 'spin_the_bottle']),
+  ]),
+  rolls: z.number().int().min(1).max(100).default(1),
+  /** Preview mode returns result without creating a message */
+  preview: z.boolean().optional().default(false),
+});
+
+// `actions/run-tool.ts`
+
+/**
+ * Schema for run-tool request
+ */
+export const runToolRequestSchema = z.object({
+  toolName: z.string().min(1, 'Tool name is required'),
+  arguments: z.record(z.string(), z.unknown()).default({}),
+  characterId: z.string().optional(),
+  /** When true, the run is whispered: hidden from the salon UI by default
+   *  (only visible when "show all whispers" is on) and excluded from every
+   *  character's LLM context. */
+  private: z.boolean().default(false),
+});
+
+// `actions/run-tool-choices.ts`
+
+/** The query of `?action=run-tool-choices`. `args` is the form's current values, as JSON. */
+export const runToolChoicesQuerySchema = z.object({
+  tool: z.string().min(1).max(200),
+  characterId: z.string().min(1).max(200).optional(),
+  args: z.string().max(20_000).optional(),
+});
+
+// `actions/regenerate-avatar.ts`
+
+export const regenerateAvatarSchema = z.object({
+  characterId: z.string().min(1, 'characterId is required'),
+  /** One-shot image profile override; does not mutate the chat's default. */
+  imageProfileId: z.string().min(1).optional(),
+  /**
+   * One-shot equipped-slots override (the dialog's "fitting room"). When
+   * provided, the avatar is generated against these slots instead of the
+   * chat's stored `equippedOutfit`. The chat's stored outfit is unchanged.
+   */
+  equippedSlots: EquippedSlotsSchema.optional(),
+});
+
+// `actions/storyteller.ts`
+
+export const StorytellerLieRequestSchema = z.object({ roundId: z.string() });
+
+// `actions/retry-image-uncensored.ts`
+
+export const retryImageSchema = z.union([
+  z.object({ toolMessageId: z.string().min(1) }),
+  z.object({ kind: z.literal('background'), refusalMessageId: z.string().min(1).optional() }),
+]);
+
+// `actions/outfit.ts`
+
+export const equipBodySchema = z
+  .object({
+    characterId: z.string().min(1, 'characterId is required'),
+    // `wear` honors the item's `replace` flag; `replace` force-swaps the slots
+    // it covers. `equip` is a deprecated alias for `wear`.
+    mode: z.enum(['wear', 'replace', 'equip', 'add_to_slot', 'remove_from_slot', 'clear_slot', 'set_all']),
+    slot: WardrobeItemTypeEnum.optional(),
+    itemId: z.string().nullable().optional(),
+    /** Required when mode === 'set_all'. Replaces every slot atomically. */
+    slots: EquippedSlotsSchema.optional(),
+    /**
+     * `set_all` only: bundles the client dissolved into `slots` (the dialog
+     * stages bundles as their leaves). A claim, not a fact — the server
+     * validates each against the character's reachable tiers, expands it to
+     * its leaves, and the wear ledger credits it only if one of those leaves
+     * was newly put on.
+     */
+    wornBundleIds: z.array(z.string().min(1)).optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (
+      (value.mode === 'add_to_slot' ||
+        value.mode === 'remove_from_slot' ||
+        value.mode === 'clear_slot') &&
+      !value.slot
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['slot'],
+        message: `slot is required for mode "${value.mode}"`,
+      });
+    }
+    if (
+      (value.mode === 'wear' ||
+        value.mode === 'replace' ||
+        value.mode === 'equip' ||
+        value.mode === 'add_to_slot') &&
+      !value.itemId
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['itemId'],
+        message: `itemId is required for mode "${value.mode}"`,
+      });
+    }
+    if (value.mode === 'set_all' && !value.slots) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['slots'],
+        message: 'slots is required for mode "set_all"',
+      });
+    }
+  });
+
+export const rollbackBodySchema = z.object({
+  characterId: z.string().min(1, 'characterId is required'),
+  index: z.number().int().nonnegative(),
+});
+
+// `actions/documents.ts`
+
+export const renameDocumentSchema = z.object({
+  newTitle: z.string().min(1),
+  /** Row id of the specific open document to rename. Omitted by the legacy
+   * single-pane route, which renames the earliest-opened active document. */
+  chatDocumentId: z.string().optional(),
+});
+
+export const closeDocumentSchema = z.object({
+  /** Row id of the specific open document to close. Omitted by the legacy
+   * single-pane route, which closes the earliest-opened active document. */
+  chatDocumentId: z.string().optional(),
+});
+
+// ============================================================================
+// /api/v1/chats/[id]/messages/[messageId]
+// ============================================================================
+
+export const resolveExternalTurnSchema = z.object({
+  replyContent: z.string().min(1, 'Reply content is required'),
+});
+
+// ============================================================================
+// /api/v1/chats/[id]/custom-tools
+// ============================================================================
+
+export const customToolRunSchema = z.object({
+  tool: z.string().min(1, 'A tool name is required'),
+  parameters: z.record(z.string(), z.unknown()).nullish(),
+  /** Whisper the run: the operator alone sees it, no character does. */
+  private: z.boolean().optional(),
+  /** Whose perspective to resolve from — required only when a tool has variants. */
+  asCharacterId: z.string().nullish(),
+});
+
+// ============================================================================
+// /api/v1/chats/[id]/autonomous-room
+// ============================================================================
+
+/**
+ * Editable room settings. Mirrors the autonomous block of `createChatSchema`
+ * (app/api/v1/chats/route.ts) for field names/types/ranges, but every cap and
+ * the cron/visibility are `.nullish()` so the Edit Enclave modal can *clear* a
+ * previously-set value (null), not just set or omit it. Values are in the same
+ * units as the DB (milliseconds for the windows/caps); the modal converts
+ * hours/minutes → ms before posting.
+ */
+export const autonomousRoomSettingsSchema = z.object({
+  title: z.string().max(300).optional(),
+  scheduleCron: z.string().max(120).nullish(),
+  scheduleFreshnessWindowMs: z.number().int().positive().nullish(),
+  budgetMaxTurns: z.number().int().positive().nullish(),
+  budgetMaxTokens: z.number().int().positive().nullish(),
+  budgetMaxWallClockMs: z.number().int().positive().nullish(),
+  budgetEstimatedSpendCapUSD: z.number().positive().nullish(),
+  runVisibility: z.enum(['owner_only', 'household', 'open']).nullish(),
+  runDestructiveToolsAllowed: z.boolean().optional(),
+  budgetExcludeCacheHits: z.boolean().optional(),
+});
+
+// ============================================================================
+// /api/v1/chats/[id]/files
+// ============================================================================
+
+/** `?action=attach-mount-file` body: a file in a document store. A malformed body is the middleware's 400. */
+export const AttachMountFileSchema = z.object({
+  mountPointId: z.string({ error: 'mountPointId is required' }).min(1, 'mountPointId is required'),
+  relativePath: z.string({ error: 'relativePath is required' }).min(1, 'relativePath is required'),
+});
+
+// ============================================================================
+// /api/v1/chats/[id]/qtap-target
+// ============================================================================
+
+export const qtapTargetQuerySchema = z.object({
+  filePath: z.string().min(1),
+  scope: z.enum(['project', 'document_store', 'general']).default('project'),
+  mountPoint: z.string().optional(),
+});
+
+// ============================================================================
+// Query parameters the handlers read one by one (descriptions only)
+// ============================================================================
+
+/** Describes what `GET /api/v1/chats` reads (`limit` and `offset` through `readPagination`); the handler does not parse with it. */
+export const listChatsQuery = z.object({
+  excludeTagIds: z.string().optional(),
+  includeAutonomous: z.string().optional(),
+  q: z.string().optional(),
+  limit: z.string().optional(),
+  offset: z.string().optional(),
+});
+
+/**
+ * Describes what `GET /api/v1/chats?action=casting-defaults` reads. The handler
+ * parses the whole query with `castingDefaultsQuerySchema`
+ * (`lib/chat/opening/schema.ts`), which sits above the data layer.
+ */
+export const castingDefaultsQuery = z.object({
+  characterIds: z.string().optional(),
+  userCharacterIds: z.string().optional(),
+  projectId: z.string().optional(),
+  continuationFromChatId: z.string().optional(),
+  chatType: z.string().optional(),
+});
+
+/** Describes what `GET /api/v1/chats/[id]?action=cost` reads; the handler does not parse with it. */
+export const chatCostQuery = z.object({
+  detailed: z.string().optional(),
+});
+
+/** Describes what `GET /api/v1/chats/[id]?action=wardrobe-history` reads; the handler does not parse with it. */
+export const wardrobeHistoryQuery = z.object({
+  characterId: z.string().optional(),
+});
+
+/** Describes what `GET /api/v1/chats/[id]?action=mailbox` reads; the handler does not parse with it. */
+export const mailboxQuery = z.object({
+  characterId: z.string().optional(),
+});
+
+/** Describes what `GET /api/v1/chats/[id]?action=accessible-stores` reads; the handler does not parse with it. */
+export const accessibleStoresQuery = z.object({
+  all: z.string().optional(),
+});
+
+/** Describes what `POST /api/v1/chats/[id]?action=extract-memories-dry-run` reads; the handler does not parse with it. */
+export const extractMemoriesDryRunQuery = z.object({
+  concurrency: z.string().optional(),
+});
+
+/** Describes what `POST /api/v1/chats/[id]/messages/[messageId]?action=retry-uncensored` reads; the handler does not parse with it. */
+export const retryUncensoredQuery = z.object({
+  stream: z.string().optional(),
+});
+
+/** Describes what `GET /api/v1/chats/[id]/custom-tools?action=presets` reads; the handler does not parse with it. */
+export const customToolPresetsQuery = z.object({
+  tool: z.string().optional(),
+  asCharacterId: z.string().optional(),
+});
+
+/**
+ * What `GET /api/v1/chats/[id]/qtap-target` reads: the three names the route
+ * parses with `qtapTargetQuerySchema`, and `download`, which `dispositionFor`
+ * reads. The route does not parse with this object.
+ */
+export const qtapTargetQuery = qtapTargetQuerySchema.extend({
+  download: z.string().optional(),
 });

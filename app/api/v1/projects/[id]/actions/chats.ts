@@ -11,7 +11,7 @@ import { exists, enrichWithDefaultImage, getFilePath } from '@/lib/api/middlewar
 import { readPagination } from '@/lib/api/query-params';
 import { logger } from '@/lib/logger';
 import { notFound, serverError, successResponse } from '@/lib/api/responses';
-import { addChatSchema, removeChatSchema } from '../schemas';
+import { addChatSchema, removeChatSchema } from '@/lib/api/contract/schemas/projects';
 import type { RequestContext } from '@/lib/api/middleware';
 import { byChatActivityDesc } from '@/lib/chat/chat-activity';
 import { getConciergeProvenance, getConciergeReason, getConciergeState } from '@/lib/services/dangerous-content/chat-override';

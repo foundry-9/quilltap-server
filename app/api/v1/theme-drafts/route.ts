@@ -8,12 +8,12 @@
  */
 
 import { NextRequest } from 'next/server';
-import { z } from 'zod';
 import { createContextHandler } from '@/lib/api/middleware';
 import { withCollectionActionDispatch } from '@/lib/api/middleware/actions';
 import { badRequest, created, errorResponse, successResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { API } from '@/lib/api/contract';
+import { CreateDraftSchema } from '@/lib/api/contract/schemas/theme-drafts';
 
 const getDrafts = () => import('@/lib/themes/drafts');
 const getDraftErrors = () => import('@/lib/themes/drafts/api-errors');
@@ -24,13 +24,6 @@ async function ensureThemesLoaded() {
   const { isPluginSystemInitialized, initializePlugins } = await getPluginInit();
   if (!isPluginSystemInitialized()) await initializePlugins();
 }
-
-const CreateDraftSchema = z
-  .object({
-    name: z.string().trim().min(1).max(100),
-    from: z.string().min(1).max(64).optional(),
-  })
-  .strict();
 
 async function handleList() {
   await ensureThemesLoaded();

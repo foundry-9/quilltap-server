@@ -8,6 +8,8 @@ import { itemImagesRoute } from '../families/item-images';
 
 export const inventory = defineResource({
   name: 'inventory',
+  houseName: 'the Inventory',
+  summary: 'The Inventory at Quilltap General: objects and archetypes, their folders and pictures',
   routes: {
     '/api/v1/inventory': inventoryCollectionRoute({ post: ['move-to-tier', 'copy-to-tier'] }),
     '/api/v1/inventory/[itemId]': inventoryItemRoute(),

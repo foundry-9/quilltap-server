@@ -23,7 +23,7 @@ import { resolveSelectedSubprompts } from '@/lib/subprompts/subprompts';
 import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override';
 import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
 import { resolveProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service';
-import { impersonationVoicePreviewSchema } from '../schemas';
+import { impersonationVoicePreviewSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { resolveDefaultSystemPromptId } from '@/lib/characters/default-system-prompt';

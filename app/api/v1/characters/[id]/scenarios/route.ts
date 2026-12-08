@@ -13,27 +13,13 @@
  * carries the archived entries.
  */
 
-import { z } from 'zod';
+import { createScenarioSchema, updateScenarioSchema } from '@/lib/api/contract/schemas/characters';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { successResponse, notFound, serverError, badRequest, created } from '@/lib/api/responses';
 import { readIncludeArchived } from '@/lib/api/query-params';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
-
-const createScenarioSchema = z.object({
-  title: z.string().min(1).max(200),
-  content: z.string().min(1),
-  description: z.string().max(500).optional(),
-  archived: z.boolean().optional(),
-});
-
-const updateScenarioSchema = z.object({
-  title: z.string().min(1).max(200).optional(),
-  content: z.string().min(1).optional(),
-  description: z.string().max(500).optional(),
-  archived: z.boolean().optional(),
-});
 
 // GET /api/v1/characters/[id]/scenarios
 export const GET = createContextParamsHandler<{ id: string }>(

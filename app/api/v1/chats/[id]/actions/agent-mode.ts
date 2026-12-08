@@ -5,18 +5,11 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { z } from 'zod';
+import { toggleAgentModeSchema } from '@/lib/api/contract/schemas/chats';
 import { logger } from '@/lib/logger';
 import { notFound, serverError, successResponse } from '@/lib/api/responses';
 import { resolveAgentModeSetting } from '@/lib/services/chat-message/agent-mode-resolver.service';
 import type { RequestContext } from '@/lib/api/middleware';
-
-/**
- * Schema for toggle agent mode request
- */
-const toggleAgentModeSchema = z.object({
-  enabled: z.boolean().nullable().optional(),
-});
 
 /**
  * Toggle agent mode for a chat

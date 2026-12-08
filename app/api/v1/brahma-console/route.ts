@@ -19,10 +19,8 @@
 import { NextRequest } from 'next/server';
 import { createContextHandler, withCollectionActionDispatch, type RequestContext } from '@/lib/api/middleware';
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { z } from 'zod';
 import { badRequest, created, serverError, successResponse } from '@/lib/api/responses';
 import { byChatActivityDesc } from '@/lib/chat/chat-activity';
-import { ConsoleContextRefSchema, ConsoleModeEnum } from '@/lib/schemas/chat.types';
 import { dedupeContextRefs } from '@/lib/brahma-console/writing-context';
 import {
   collectAttachmentIds,
@@ -36,25 +34,9 @@ import { BRAHMA_CONSOLE_PERSONA } from '@/lib/services/brahma-console/orchestrat
 import { resolveConsolePinnedProfile } from '@/lib/services/console-engine/engine';
 import { validateConsoleContextRefs } from './_shared';
 import { API } from '@/lib/api/contract';
+import { createBrahmaChatSchema, discardUploadSchema } from '@/lib/api/contract/schemas/brahma-console';
 
 const logger = createServiceLogger('BrahmaConsoleRoute');
-
-// ============================================================================
-// Schemas
-// ============================================================================
-
-const createBrahmaChatSchema = z
-  .object({
-    /** Connection profile (model) to start on. Defaults to the user's default profile. */
-    connectionProfileId: z.string().uuid().optional(),
-    /** `'writing'` opens a Writing Assistant conversation; fixed for its life. */
-    mode: ConsoleModeEnum.optional(),
-    /** Writing Assistant sources; only with `mode: 'writing'`. */
-    context: z.array(ConsoleContextRefSchema).max(200).optional(),
-  })
-  .strict();
-
-const discardUploadSchema = z.object({ fileId: z.string().uuid() }).strict();
 
 // ============================================================================
 // Handler Functions
