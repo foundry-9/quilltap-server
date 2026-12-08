@@ -71,7 +71,7 @@ These auto-pick the right database, resolve characters/chats/projects by name, a
 
 ```bash
 # Schema (instead of PRAGMA table_info)
-npx quilltap db schema                          # Tables grouped by domain
+npx quilltap db schema                          # Tables in each database
 npx quilltap db schema chat_messages            # Columns, FKs, indexes, DDL link
 npx quilltap db schema --grep memory            # Search tables/columns by substring
 
@@ -2118,31 +2118,6 @@ CREATE TABLE "migrations_metadata" (
 );
 ```
 
-### log_entries
-
-```sql
-CREATE TABLE "log_entries" (
-  "id" TEXT PRIMARY KEY,
-  "message" TEXT NOT NULL,
-  "chatId" TEXT NOT NULL,
-  "characterId" TEXT,
-  "createdAt" TEXT NOT NULL,
-  "updatedAt" TEXT NOT NULL
-);
-
-CREATE INDEX "idx_log_entries_createdAt" ON "log_entries" ("createdAt" DESC);
-CREATE INDEX "idx_log_entries_chatId" ON "log_entries" ("chatId", "createdAt" DESC);
-CREATE INDEX "idx_log_entries_characterId" ON "log_entries" ("characterId", "createdAt" DESC);
-```
-
-The log: short lines written by characters (`log_create_entry`) and by Pascal custom tools (the `log` side effect), readable by characters through `log_grep` and `log_read`. Created by `LogEntriesRepository` from the Zod schema in `lib/schemas/log-entry.types.ts`; there is no migration. The table is instance-wide: every chat and every character reads and writes the same one.
-
-`message` is 1 to 4000 characters, written once and never edited (`updatedAt` equals `createdAt`). It is plain text, not compressed. `chatId` is the chat the line was written from. `characterId` is the calling character, or NULL when the operator ran a tool with no character seat. `createdAt` / `updatedAt` are ISO-8601 text.
-
-Every connection to the LLM logs database, the read-write one and `run_sql`'s read-only one, registers a SQL function `regexp(pattern, value[, flags])` (`lib/database/backends/sqlite/regexp-function.ts`, listed in `LLM_LOGS_DATABASE.sqlFunctions` in `sibling-database.ts` and applied by `prepareConnection`), so `message REGEXP 'pat'` works in this database. It uses JavaScript `RegExp`; flags are `i`, `m`, `s`, `u`. `log_grep` and `searchMessages` use it.
-
-Pruning (4.17+): the `LLM_LOG_CLEANUP` job deletes rows older than the job's `logRetentionDays`, which the cleanup scheduler takes from the `characterLog` instance setting (default 0, which keeps every row and enqueues nothing for this table). It runs whether or not LLM logging is on and is independent of `llmLoggingSettings.retentionDays`. Before 4.17 the table was pruned on the LLM logs' retention, and only while LLM logging was on. The table is not part of `.qtap` exports or logical backups (treated like `llm_logs`); a physical backup of the llm-logs database includes it. In the job child, writes are buffered and land when the job commits.
-
 ### SQLite statistics tables (auto-managed)
 
 ```sql
@@ -2202,6 +2177,31 @@ CREATE INDEX "idx_llm_logs_imageProfileId" ON "llm_logs" ("imageProfileId");
 `autonomousRunId` is stamped on every LLM call made within an autonomous-room turn (the turn plus its agent-mode tool sub-calls), via an `AsyncLocalStorage` context the turn handler establishes. It is `NULL` for all non-autonomous calls. The autonomous-room turn handler sums `usage.totalTokens` for a run by this column to enforce the per-run token budget — superseding the older timestamp-window sum, which double-counted overlapping chat activity and background housekeeping. Added by migration `add-llm-logs-autonomous-run-id-column-v1`.
 
 `storytellerRoundId` is stamped on every LLM call made for a storyteller round — each bid (`type = 'STORYTELLER_BID'`, the only record a losing bid leaves) and each speaking turn the round runs — via the round `AsyncLocalStorage` (`lib/storyteller/round-context.ts`). `NULL` outside a round. The Salon's LLM inspector groups a round by it. Added by migration `add-llm-logs-storyteller-round-id-column-v1`.
+
+### log_entries
+
+```sql
+CREATE TABLE "log_entries" (
+  "id" TEXT PRIMARY KEY,
+  "message" TEXT NOT NULL,
+  "chatId" TEXT NOT NULL,
+  "characterId" TEXT,
+  "createdAt" TEXT NOT NULL,
+  "updatedAt" TEXT NOT NULL
+);
+
+CREATE INDEX "idx_log_entries_createdAt" ON "log_entries" ("createdAt" DESC);
+CREATE INDEX "idx_log_entries_chatId" ON "log_entries" ("chatId", "createdAt" DESC);
+CREATE INDEX "idx_log_entries_characterId" ON "log_entries" ("characterId", "createdAt" DESC);
+```
+
+The log: short lines written by characters (`log_create_entry`) and by Pascal custom tools (the `log` side effect), readable by characters through `log_grep` and `log_read`. Created by `LogEntriesRepository` from the Zod schema in `lib/schemas/log-entry.types.ts`; there is no migration. The table is instance-wide: every chat and every character reads and writes the same one.
+
+`message` is 1 to 4000 characters, written once and never edited (`updatedAt` equals `createdAt`). It is plain text, not compressed. `chatId` is the chat the line was written from. `characterId` is the calling character, or NULL when the operator ran a tool with no character seat. `createdAt` / `updatedAt` are ISO-8601 text.
+
+Every connection to the LLM logs database, the read-write one and `run_sql`'s read-only one, registers a SQL function `regexp(pattern, value[, flags])` (`lib/database/backends/sqlite/regexp-function.ts`, listed in `LLM_LOGS_DATABASE.sqlFunctions` in `sibling-database.ts` and applied by `prepareConnection`), so `message REGEXP 'pat'` works in this database. It uses JavaScript `RegExp`; flags are `i`, `m`, `s`, `u`. `log_grep` and `searchMessages` use it.
+
+Pruning (4.17+): the `LLM_LOG_CLEANUP` job deletes rows older than the job's `logRetentionDays`, which the cleanup scheduler takes from the `characterLog` instance setting (default 0, which keeps every row and enqueues nothing for this table). It runs whether or not LLM logging is on and is independent of `llmLoggingSettings.retentionDays`. Before 4.17 the table was pruned on the LLM logs' retention, and only while LLM logging was on. The table is not part of `.qtap` exports or logical backups (treated like `llm_logs`); a physical backup of the llm-logs database includes it. In the job child, writes are buffered and land when the job commits.
 
 ### SQLite statistics tables (auto-managed)
 

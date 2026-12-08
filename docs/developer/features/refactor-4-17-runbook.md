@@ -168,7 +168,7 @@ The registry goes in before the stages that add routes, so those routes are born
 | S3.P4 | The `lib/cli-core` pipeline, with database connections | S3.P1 | B | #503 | 2026-12-08 |
 | S3.P5 | Addresses, store names and retention from the core | S3.P4 | B | #504, #509, #510 | 2026-12-08 |
 | S3.P6 | One instance resolver | S3.P4 | B | #506 | 2026-12-08 |
-| S3.P7 | `db schema` finds a table itself; the hand table list goes | S3.P4 | B | | |
+| S3.P7 | `db schema` finds a table itself; the hand table list goes | S3.P4 | B | | 2026-12-08 |
 | S3.P8 | The lock core | S3.P4 | n ! | | |
 | S3.P9 | The key-file and archive-bundle core | S3.P2, S3.P4 | n | | |
 
@@ -421,6 +421,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-08 — S3.P7 landed: `db schema` lists each database's tables from `sqlite_master` and finds a table by looking in main, the LLM logs and the mount index in turn; `DB_DOMAINS`, `TABLE_DB` and `openDbForTable` are gone, and `--json` gives `{ databases }` (the stage 6 answer: no domain groups). `DDL.md` moved `log_entries` under the LLM logs schema.
 - 2026-12-08 — S3.P6 landed (#506): one instance resolver, `resolveInstanceRoot` in `lib/paths/instance-root.ts` (in the core bundle, now 17 inputs, 11 KB), behind the CLI's `resolveDataDirAndPassphrase`; `~` in `QUILLTAP_DATA_DIR` resolves under `$HOME` as on the server; a registered default that cannot be used (unknown, or its folder gone) prints one warning and falls back, per the stage 6 answer; inside Docker the CLI ignores `QUILLTAP_DATA_DIR`; `restore-key` needs an explicit target. `platform-paths.js` is gone. Server behaviour unchanged (the `lib/paths` tests pass unedited).
 - 2026-12-08 — S3.P5 landed (#504, #509, #510): the CLI finds stores with the server's `matchStoreRef` (one `findStore`), prints addresses with `formatDocStoreUri` (a store named Project, General or Self prints its id), and computes the stale-chat window from the `dataRetention` setting with `staleChatDaysFromSetting` (new `lib/background-jobs/maintenance/retention-windows.ts`); `maintenance status --json` gains `staleChatDays`. The core bundle has 15 pure inputs (8.9 KB). `qtap-uri.js` and `findMountByFormerName` are gone. Found, not fixed: the CLI's character and project lookups still use ASCII-only `LOWER`, the #510 bug for characters.
 - 2026-12-08 — S3.P4 landed (#503): `packages/quilltap/lib/cli-core.generated.js` (4.5 KB, nine inputs held exact by `inputs.json`, checked in `npm run lint`) gives the CLI the server's `prepareConnection`; the LLM-logs connection now registers REGEXP, so `db --llm-logs` REGEXP queries work. `prepareConnection` takes an explicit pepper; `text-codec.js` and `memory-diff-command.js`'s own key pragma are gone. `lib/cli-core/index.ts` is placed in orchestration by a path rule (it will re-export from `lib/background-jobs` and `lib/startup` in later phases). Spec conflict from S1.P4 settled: the instance-core §8 item now says `lib/cli-core/` holds the core entry and the plugin kit's shared code under `plugins/`.

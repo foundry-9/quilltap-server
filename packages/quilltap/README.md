@@ -158,7 +158,7 @@ The encrypted SQLite databases (main, LLM logs, mount index) can be queried dire
 ### Subcommands
 
 ```bash
-quilltap db schema                          # Tables grouped by domain
+quilltap db schema                          # Tables in each database
 quilltap db schema chat_messages            # Columns, indexes, link to the schema reference
 quilltap db schema --grep memory            # Find tables/columns by substring
 

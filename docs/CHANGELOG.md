@@ -4,6 +4,13 @@
 
 ### 4.17-dev
 
+#### `db schema` lists tables from the databases themselves (S3.P7)
+
+- Changed: `quilltap db schema` no longer prints domain groups ("Characters & memory" and the rest). It lists each database's tables, sorted, from `sqlite_master`, with `sqlite_*` left out, so a new table appears without an edit to the CLI. `--json` gives `{ databases }`; the `domains` key is gone.
+- `quilltap db schema <table>` looks in the main database, then the LLM logs, then the mount index, and reports the first that holds the table, with its `DDL.md` link as before. `--grep` is unchanged.
+- The CLI's hand-kept table lists (`DB_DOMAINS`, `TABLE_DB`, `openDbForTable`) are deleted. `DDL.md` now has `log_entries` under "LLM Logs Database Schema".
+- New test: `db-schema-locate.test.js`.
+
 #### The CLI and the server decide which instance with one resolver (S3.P6)
 
 - Fixed #506: `QUILLTAP_DATA_DIR='~/Quilltap/Sandbox' quilltap db schema` looked for `./~/Quilltap/Sandbox/data` in the working directory, and `themes install` made a folder named `~` there. The CLI now expands a leading `~` in `QUILLTAP_DATA_DIR` as the server does, and makes every `--data-dir` and `QUILLTAP_DATA_DIR` path absolute.

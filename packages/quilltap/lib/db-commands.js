@@ -22,41 +22,6 @@ const { palette } = require('./cli/colour');
 // Escapes for stderr, where the server-port note goes.
 const E = palette(process.stderr);
 
-// Tables grouped by domain for `db schema` (with-no-arg) overview, and for
-// DB-routing when a verb names a specific table. Keep this list short — it's
-// a cheat-sheet, not an exhaustive catalogue.
-const DB_DOMAINS = {
-  main: {
-    'Characters & memory': ['characters', 'wardrobe_items', 'character_plugin_data', 'memories'],
-    'Chats & messages': ['chats', 'chat_messages', 'chat_settings', 'chat_documents', 'terminal_sessions'],
-    'Projects & files': ['projects', 'files', 'folders'],
-    'Connections & templates': ['connection_profiles', 'prompt_templates', 'roleplay_templates'],
-    'System': ['background_jobs', 'migrations_state', 'instance_settings', 'users'],
-  },
-  logs: {
-    'LLM logs': ['llm_logs'],
-    'Log entries': ['log_entries'],
-  },
-  mount: {
-    'Document mount index': [
-      'doc_mount_points', 'doc_mount_folders', 'doc_mount_files',
-      'doc_mount_documents', 'doc_mount_chunks', 'doc_mount_blobs',
-      'doc_mount_file_links', 'project_doc_mount_links',
-    ],
-  },
-};
-
-// Lookup: table name → which DB it lives in
-const TABLE_DB = (() => {
-  const m = {};
-  for (const [db, groups] of Object.entries(DB_DOMAINS)) {
-    for (const tables of Object.values(groups)) {
-      for (const t of tables) m[t] = db;
-    }
-  }
-  return m;
-})();
-
 // The schema reference, as a link that resolves outside a source checkout.
 // GitHub heading anchors: lowercase, spaces → dashes, most punctuation dropped.
 // Underscores are preserved, so `### chat_messages` → `#chat_messages`.
@@ -197,8 +162,9 @@ const VERB_USAGE = {
   schema: `Usage: quilltap db schema [table] [--json]
        quilltap db schema --grep <text> [--json]
 
-With no table, lists the tables of each database grouped by domain. With a
-table, prints its columns, foreign keys and indexes. --grep finds tables and
+With no table, lists the tables of each database. With a table, looks in the
+main database, then the LLM logs, then the mount index, and prints the columns,
+foreign keys and indexes of the first that holds it. --grep finds tables and
 columns whose name contains <text>.`,
   find: `Usage: quilltap db find <character|chat|project> [query] [--limit N] [--json]
 
@@ -339,8 +305,29 @@ function cmdSchema(args, ctx) {
   return schemaForTable(table, { json, ctx });
 }
 
+const DB_ORDER = ['main', 'logs', 'mount'];
+
 function getAllTables(db) {
   return db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map(r => r.name);
+}
+
+/**
+ * Each database's tables, from `sqlite_master`, sorted, `sqlite_*` left out.
+ * A database that cannot be opened is absent from the answer.
+ */
+function listTables(ctx) {
+  const openers = { main: ctx.openMain, logs: ctx.openLogs, mount: ctx.openMounts };
+  const out = {};
+  for (const which of DB_ORDER) {
+    let db;
+    try { db = openers[which](); } catch { continue; }
+    try {
+      out[which] = getAllTables(db).filter(t => !t.startsWith('sqlite_'));
+    } finally {
+      try { db.close(); } catch {}
+    }
+  }
+  return out;
 }
 
 function getTableInfo(db, table) {
@@ -355,20 +342,10 @@ function getIndexes(db, table) {
   return db.prepare(`PRAGMA index_list("${table.replace(/"/g, '""')}")`).all();
 }
 
-function openDbForTable(ctx, table) {
-  const which = TABLE_DB[table] || 'main';
-  if (which === 'logs') return { db: ctx.openLogs(), which };
-  if (which === 'mount') return { db: ctx.openMounts(), which };
-  return { db: ctx.openMain(), which };
-}
-
 function schemaForTable(table, { json, ctx }) {
-  // Try main first, fall back to other DBs if not found
-  const order = (TABLE_DB[table] === 'logs') ? ['logs', 'main', 'mount']
-    : (TABLE_DB[table] === 'mount') ? ['mount', 'main', 'logs']
-    : ['main', 'logs', 'mount'];
-
-  for (const which of order) {
+  // Main, then the LLM logs, then the mount index: the first that holds the
+  // table answers. A database that cannot be opened is skipped.
+  for (const which of DB_ORDER) {
     const opener = which === 'logs' ? ctx.openLogs : which === 'mount' ? ctx.openMounts : ctx.openMain;
     let db;
     try { db = opener(); } catch { continue; }
@@ -417,38 +394,16 @@ function schemaForTable(table, { json, ctx }) {
 }
 
 function schemaOverview({ json, ctx }) {
-  const out = {};
-  for (const [which, opener] of [['main', ctx.openMain], ['logs', ctx.openLogs], ['mount', ctx.openMounts]]) {
-    let db;
-    try { db = opener(); } catch { continue; }
-    try {
-      out[which] = getAllTables(db);
-    } finally {
-      try { db.close(); } catch {}
-    }
-  }
+  const out = listTables(ctx);
 
   if (json) {
-    printJson({ databases: out, domains: DB_DOMAINS });
+    printJson({ databases: out });
     return;
   }
 
-  for (const [whichDb, groups] of Object.entries(DB_DOMAINS)) {
-    if (!out[whichDb]) continue;
-    const present = new Set(out[whichDb]);
-    console.log(`── ${whichDb} database (${out[whichDb].length} tables) ──`);
-    for (const [groupName, tables] of Object.entries(groups)) {
-      const hits = tables.filter(t => present.has(t));
-      if (hits.length === 0) continue;
-      console.log(`  ${groupName}:`);
-      for (const t of hits) console.log(`    ${t}`);
-    }
-    const grouped = new Set(Object.values(groups).flat());
-    const ungrouped = out[whichDb].filter(t => !grouped.has(t) && !t.startsWith('sqlite_'));
-    if (ungrouped.length) {
-      console.log('  Other:');
-      for (const t of ungrouped) console.log(`    ${t}`);
-    }
+  for (const [which, tables] of Object.entries(out)) {
+    console.log(`── ${which} database (${tables.length} tables) ──`);
+    for (const t of tables) console.log(`  ${t}`);
     console.log('');
   }
   console.log("Use `quilltap db schema <table>` for column details, or `quilltap db schema --grep <text>` to search.");
@@ -2043,7 +1998,8 @@ module.exports = {
   wantsHelp,
   splitDbArgs,
   makeCtx,
-  DB_DOMAINS,
-  TABLE_DB,
   ddlAnchor,
+  listTables,
+  schemaForTable,
+  schemaOverview,
 };
