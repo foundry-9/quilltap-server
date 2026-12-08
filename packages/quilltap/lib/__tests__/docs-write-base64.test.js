@@ -31,11 +31,14 @@ jest.mock('../db-helpers', () => ({
   openMountIndexDb: () => ({
     prepare: (sql) => ({
       get: () => (/sqlite_master/.test(sql) ? { ok: 1 } : { id: '11111111-2222-3333-4444-555555555555', name: 'Lore', mountType: 'database' }),
-      all: () => [],
+      all: () => (/FROM doc_mount_points/.test(sql)
+        ? [{ id: '11111111-2222-3333-4444-555555555555', name: 'Lore', mountType: 'database' }]
+        : []),
     }),
     close: () => {},
   }),
-  findMountByFormerName: () => null,
+  findStore: jest.requireActual('../db-helpers').findStore,
+  cliCore: jest.requireActual('../db-helpers').cliCore,
 }));
 
 const { docsCommand } = require('../docs-commands');

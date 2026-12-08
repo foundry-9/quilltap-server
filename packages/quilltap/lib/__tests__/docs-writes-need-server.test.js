@@ -50,11 +50,17 @@ jest.mock('../db-helpers', () => ({
           basePath: storeDir,
         };
       },
-      all: () => [],
+      all: () => (/FROM doc_mount_points/.test(sql)
+        ? [
+            { id: STORE_ID, name: 'Notes', mountType: 'filesystem', basePath: storeDir },
+            { id: OTHER_ID, name: 'Other', mountType: 'filesystem', basePath: storeDir },
+          ]
+        : []),
     }),
     close: () => {},
   }),
-  findMountByFormerName: () => null,
+  findStore: jest.requireActual('../db-helpers').findStore,
+  cliCore: jest.requireActual('../db-helpers').cliCore,
 }));
 
 const { docsCommand } = require('../docs-commands');

@@ -20,6 +20,11 @@ interface Twin {
   pattern: RegExp
   /** A line the pattern must match: a guard on the guard. */
   sample: string
+  /**
+   * Test the whole file rather than each line, for a sign that spans lines
+   * (a SQL statement). An offender is then reported by file.
+   */
+  wholeFile?: boolean
 }
 
 const TWINS: Twin[] = [
@@ -42,6 +47,18 @@ const TWINS: Twin[] = [
     pattern: /\.function\(\s*[`'"](qt_text|regexp)[`'"]/i,
     sample: "db.function('qt_text', { deterministic: true }, decode);",
   },
+  // Phase 5: addresses, store names and retention windows come from the core.
+  { phase: 5, what: "a hand copy of the qtap:// codec (the core's parseQtapUri / formatDocStoreUri)", pattern: /['"`]qtap:\/\/['"`]/, sample: "const QTAP_URI_SCHEME = 'qtap://';" },
+  {
+    phase: 5,
+    what: 'a store name matched by SQL LOWER (findStore folds with foldStoreName)',
+    // Scoped to doc_mount_points: the character and project resolvers fold in
+    // SQL too, and are not store lookups.
+    pattern: /\bdoc_mount_points\b[^;]*?LOWER\(\s*name\s*\)\s*=\s*LOWER/,
+    sample: "db.prepare(`SELECT * FROM doc_mount_points\n     WHERE LOWER(name) = LOWER(?)`).all(spec);",
+    wholeFile: true,
+  },
+  { phase: 5, what: "a hand-set retention window (the core's retention-windows)", pattern: /_RETENTION_DAYS\s*=/, sample: 'const STALE_CHAT_RETENTION_DAYS = 30;' },
 ]
 
 const files = readSourceFiles({
@@ -65,7 +82,9 @@ describe('the CLI keeps no hand twin of a server rule', () => {
     expect(twin.pattern.test(twin.sample)).toBe(true)
     const offenders = files
       .flatMap(({ rel, code }) =>
-        code.split('\n').flatMap((line, i) => (twin.pattern.test(line) ? [`${rel}:${i + 1}`] : [])),
+        twin.wholeFile
+          ? (twin.pattern.test(code) ? [rel] : [])
+          : code.split('\n').flatMap((line, i) => (twin.pattern.test(line) ? [`${rel}:${i + 1}`] : [])),
       )
     expect(offenders).toEqual([])
   })

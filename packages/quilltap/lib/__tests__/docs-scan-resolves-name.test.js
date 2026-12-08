@@ -25,13 +25,14 @@ jest.mock('../db-helpers', () => ({
         if (/sqlite_master/.test(sql)) return { ok: 1 };
         return arg === STORE_ID ? { id: STORE_ID, name: 'My Notes', mountType: 'filesystem' } : undefined;
       },
-      all: (arg) => (String(arg).toLowerCase() === 'my notes'
+      all: () => (/FROM doc_mount_points/.test(sql)
         ? [{ id: STORE_ID, name: 'My Notes', mountType: 'filesystem' }]
         : []),
     }),
     close: () => {},
   }),
-  findMountByFormerName: () => null,
+  findStore: jest.requireActual('../db-helpers').findStore,
+  cliCore: jest.requireActual('../db-helpers').cliCore,
 }));
 
 const { docsCommand } = require('../docs-commands');

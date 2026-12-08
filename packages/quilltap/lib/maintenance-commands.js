@@ -21,8 +21,10 @@
  * the server's daily tick. `maintenance status` reports a stale-chat count so
  * you can see the backlog, but it does not estimate the per-asset reap.
  *
- * Retention windows below MIRROR the TypeScript source of truth at
- * `lib/background-jobs/maintenance/retention-constants.ts`. Keep them in sync.
+ * The retention windows are the server's own
+ * (`lib/background-jobs/maintenance/retention-windows.ts`, from the core
+ * bundle), and `status` reads the stale-chat window from the instance's
+ * `dataRetention` setting with the server's `staleChatDaysFromSetting`.
  */
 
 const fs = require('fs');
@@ -33,20 +35,15 @@ const {
   openMainDb,
   openMountIndexDb,
   loadDbKey,
+  cliCore,
 } = require('./db-helpers');
 const { acquireWriteLock, releaseWriteLock } = require('./lock-helpers');
 
-// Mirror of lib/background-jobs/maintenance/retention-constants.ts
-const COMPLETED_JOB_RETENTION_DAYS = 7;
-const DEAD_JOB_RETENTION_DAYS = 30;
-const STALE_CHAT_RETENTION_DAYS = 30;
-const CLOSED_TERMINAL_RETENTION_DAYS = 30;
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 const LAST_SWEEP_KEY = 'lastMaintenanceSweepAt';
+const DATA_RETENTION_KEY = 'dataRetention';
 
 function cutoffIso(days, now = Date.now()) {
-  return new Date(now - days * DAY_MS).toISOString();
+  return cliCore().retentionCutoff(days, now).toISOString();
 }
 
 // ---------- argument parsing ----------
@@ -127,6 +124,23 @@ function readLastSweep(mainDb) {
   }
 }
 
+/**
+ * The instance's stale-chat window in days: its `dataRetention` setting read
+ * by the server's own rule, 30 when the row is missing or unreadable.
+ */
+function readStaleChatDays(mainDb) {
+  let raw = null;
+  try {
+    const row = mainDb
+      .prepare('SELECT "value" FROM "instance_settings" WHERE "key" = ?')
+      .get(DATA_RETENTION_KEY);
+    raw = row && typeof row.value === 'string' ? row.value : null;
+  } catch {
+    raw = null;
+  }
+  return cliCore().staleChatDaysFromSetting(raw);
+}
+
 function countOrphanedFiles(dataDir, pepper) {
   try {
     const mounts = openMountIndexDb(dataDir, pepper, { readonly: true });
@@ -161,11 +175,17 @@ async function handleStatus(flags) {
     process.exit(1);
   }
 
+  const {
+    COMPLETED_JOB_RETENTION_DAYS,
+    DEAD_JOB_RETENTION_DAYS,
+    CLOSED_TERMINAL_RETENTION_DAYS,
+  } = cliCore();
+  const staleChatDays = readStaleChatDays(mainDb);
   const now = Date.now();
   const completedCutoff = cutoffIso(COMPLETED_JOB_RETENTION_DAYS, now);
   const deadCutoff = cutoffIso(DEAD_JOB_RETENTION_DAYS, now);
   const terminalCutoff = cutoffIso(CLOSED_TERMINAL_RETENTION_DAYS, now);
-  const staleCutoff = cutoffIso(STALE_CHAT_RETENTION_DAYS, now);
+  const staleCutoff = cutoffIso(staleChatDays, now);
 
   const reapableCompleted = mainDb
     .prepare(
@@ -205,6 +225,7 @@ async function handleStatus(flags) {
           closedTerminalSessions: closedTerminals,
           orphanedMountIndexFiles: orphanedFiles,
           staleChats,
+          staleChatDays,
           note:
             'Stale-chat asset collapse runs on the server tick, not the CLI. ' +
             'staleChats is informational.',
@@ -221,7 +242,7 @@ async function handleStatus(flags) {
     console.log(
       `Orphaned mount-index files:    ${orphanedFiles === null ? '(no mount-index db)' : orphanedFiles}`
     );
-    console.log(`Stale chats:                   ${staleChats}  (no activity for ${STALE_CHAT_RETENTION_DAYS}d)`);
+    console.log(`Stale chats:                   ${staleChats}  (no activity for ${staleChatDays}d)`);
     console.log('');
     console.log('Note: the stale-chat asset collapse runs on the server\'s daily tick,');
     console.log('not from this CLI. `maintenance run` reaps jobs, terminals, and orphans.');
@@ -292,6 +313,11 @@ async function handleRun(flags) {
   try {
     mainDb = openMainDb(resolved.dataDir, pepper, { readonly: false });
 
+    const {
+      COMPLETED_JOB_RETENTION_DAYS,
+      DEAD_JOB_RETENTION_DAYS,
+      CLOSED_TERMINAL_RETENTION_DAYS,
+    } = cliCore();
     const now = Date.now();
     const completedCutoff = cutoffIso(COMPLETED_JOB_RETENTION_DAYS, now);
     const deadCutoff = cutoffIso(DEAD_JOB_RETENTION_DAYS, now);

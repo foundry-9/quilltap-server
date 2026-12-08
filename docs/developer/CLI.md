@@ -144,6 +144,16 @@ given or `null`, never `ENCRYPTION_MASTER_PEPPER`. So every CLI connection has `
 LLM logs have `REGEXP`, as the server's do. Compressed text is decoded by the core's `blobToText`
 (`decodeText`, `decodeCompressedTextInRows` in `db-helpers.js`).
 
+It also carries addresses, store names and retention windows. The `qtap://` codec is the server's
+(`parseQtapUri`, `isQtapUri`, and `formatDocStoreUri`, which prints a store by its id when its name
+is ambiguous or is `self`, `project` or `general`); the CLI has no `qtap-uri.js` of its own. A store
+argument is resolved by `findStore(db, spec)` (`db-helpers.js`), which loads `doc_mount_points`,
+reports two stores whose names fold alike under `foldStoreName` as ambiguous, and otherwise returns
+`matchStoreRef`'s answer (name, then id, then a former name); the `docs` verbs and `sync` call it,
+and nothing in the CLI matches a store name in SQL. `maintenance` takes its windows from
+`retention-windows.ts`, and `status` reads the stale-chat window from the `dataRetention` setting
+with `staleChatDaysFromSetting`.
+
 The core stays pure. `lib/cli-core/inputs.json` lists every file the bundle may contain; the build
 fails, in both modes, when esbuild's inputs differ from it, and
 `__tests__/unit/cli/cli-core-purity.test.ts` walks the imports from the entry and fails on anything
@@ -153,12 +163,14 @@ a `log` argument. To add a module, check that it meets that rule (split the pure
 not), add an `export … from` line and its files to `inputs.json`, and rebuild.
 `__tests__/unit/cli/cli-no-hand-twins.test.ts` scans the CLI's own JavaScript and fails when a
 retired copy comes back (the offline store writes, a hand key pragma, a hand text codec, a hand
-`qt_text` / `regexp` registration).
+`qt_text` / `regexp` registration, a `'qtap://'` literal, a store name matched with SQL `LOWER`, a
+hand-set `*_RETENTION_DAYS`).
 
 Never edit the generated file. After any change to a file in `inputs.json`, run
 `npm run build:cli-core`; `npm run lint` runs it with `--check` and fails while the file is stale.
 The grep-tests that scan `packages/quilltap/lib` skip `*.generated.js`: a bundle's source is
-scanned where it lives. CLI test: `packages/quilltap/lib/__tests__/llm-logs-regexp.test.js`.
+scanned where it lives. CLI tests: `llm-logs-regexp.test.js`, `find-store.test.js`,
+`qtap-uri.test.js` and `maintenance-status-window.test.js` in `packages/quilltap/lib/__tests__/`.
 
 ## Migrations: a generated list for the installed CLI
 

@@ -418,34 +418,51 @@ function resolveProject(db, query) {
 }
 
 /**
- * The one document store that used to carry `spec` as its name, or null. A
- * store keeps its former names (`doc_mount_points.formerNames`, JSON) so an
- * address written before a rename still reaches it; this mirrors the last step
- * of the server's `matchStoreRef`. Callers try the current name and the UUID
- * first, since the holder of a name always wins it. Two stores claiming one
- * former name match neither. A database from before the column existed has no
- * former names.
+ * The document store `spec` names, by the server's own rule: `matchStoreRef`
+ * from the core tries the current name (folded by `foldStoreName`, so case
+ * outside ASCII and surrounding space do not matter), then the id, then a
+ * name the store used to carry (`doc_mount_points.formerNames`, JSON), so an
+ * address written before a rename still reaches it.
+ *
+ * Before any match, two or more stores whose names fold to `spec`'s fold are
+ * reported as ambiguous: SQLite's NOCASE index lets "Émile" and "ÉMILE" both
+ * exist, and the server would take whichever it met first.
+ *
+ * Returns `{ store, via }` (`via` is 'name', 'id' or 'former-name'; `store`
+ * is the whole row), `{ ambiguous: rows }`, or null when nothing matches. A
+ * malformed former-names column, or a database from before the column, reads
+ * as no former names.
  */
-function findMountByFormerName(db, spec) {
-  const hasColumn = db
-    .prepare("SELECT 1 FROM pragma_table_info('doc_mount_points') WHERE name = 'formerNames'")
-    .get();
-  if (!hasColumn) return null;
-  const needle = String(spec).trim().toLowerCase();
-  if (!needle) return null;
-  const holders = db.prepare('SELECT * FROM doc_mount_points').all().filter((row) => {
-    try {
-      const former = JSON.parse(row.formerNames || '[]');
-      return Array.isArray(former) && former.some((name) => String(name).trim().toLowerCase() === needle);
-    } catch {
-      return false;
-    }
-  });
-  return holders.length === 1 ? holders[0] : null;
+function findStore(db, spec) {
+  const { foldStoreName, matchStoreRef } = cliCore();
+  const rows = db.prepare('SELECT * FROM doc_mount_points ORDER BY name COLLATE NOCASE').all();
+  const needle = foldStoreName(String(spec == null ? '' : spec));
+  if (needle) {
+    const sameName = rows.filter((row) => foldStoreName(String(row.name || '')) === needle);
+    if (sameName.length > 1) return { ambiguous: sameName };
+  }
+  const targets = rows.map((row) => ({
+    id: row.id,
+    name: String(row.name || ''),
+    formerNames: parseFormerNames(row.formerNames),
+    row,
+  }));
+  const match = matchStoreRef(spec, targets);
+  return match ? { store: match.store.row, via: match.via } : null;
+}
+
+function parseFormerNames(value) {
+  try {
+    const names = JSON.parse(value || '[]');
+    return Array.isArray(names) ? names.filter((name) => typeof name === 'string') : [];
+  } catch {
+    return [];
+  }
 }
 
 module.exports = {
-  findMountByFormerName,
+  cliCore,
+  findStore,
   resolveDataDir,
   resolveDataDirAndPassphrase,
   printDefaultInstanceHint,

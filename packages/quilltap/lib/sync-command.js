@@ -34,9 +34,9 @@ const {
   loadDbKey,
   openMountIndexDb,
   UUID_RE,
-  findMountByFormerName,
+  findStore,
+  cliCore,
 } = require('./db-helpers');
-const { isQtapUri, parseQtapUri } = require('./qtap-uri');
 const { formatActionLines, formatSummary, exitCodeFor } = require('./sync-report');
 const { resolveServerPort } = require('./lock-helpers');
 
@@ -163,6 +163,7 @@ function expandPath(input) {
  * the only thing the verb opens the database for, and it opens it read-only.
  */
 function resolveStoreSpec(spec) {
+  const { isQtapUri, parseQtapUri } = cliCore();
   if (!isQtapUri(spec)) return spec;
   const parsed = parseQtapUri(spec);
   if (parsed.scope !== 'document_store') {
@@ -179,36 +180,27 @@ function resolveStoreSpec(spec) {
   return parsed.mountPoint;
 }
 
-/** Name-first, UUID fallback — the same resolution the `docs` verbs use. */
+/**
+ * The store `spec` names: its name, then its id, then a former name, by the
+ * server's `matchStoreRef` (`findStore`) — the same resolution the `docs`
+ * verbs use.
+ */
 function requireMount(db, spec) {
-  if (UUID_RE.test(spec)) {
-    const row = db.prepare('SELECT * FROM doc_mount_points WHERE id = ?').get(spec);
-    if (!row) {
-      console.error(`No document store found with id ${spec}`);
-      process.exit(1);
-    }
-    return row;
-  }
-  const rows = db.prepare(
-    `SELECT * FROM doc_mount_points WHERE LOWER(name) = LOWER(?) ORDER BY name COLLATE NOCASE`
-  ).all(spec);
-  if (rows.length === 0) {
-    // No store holds the name now; one may have carried it before a rename.
-    const renamed = findMountByFormerName(db, spec);
-    if (renamed) {
-      console.error(`Note: "${spec}" is a former name of "${renamed.name}".`);
-      return renamed;
-    }
-    console.error(`No document store found with name "${spec}"`);
-    process.exit(1);
-  }
-  if (rows.length > 1) {
+  const found = findStore(db, spec);
+  if (found && found.ambiguous) {
     console.error(`Ambiguous store name "${spec}" matches multiple stores:`);
-    for (const r of rows) console.error(`  ${r.id}  ${r.name}  (${r.mountType})`);
+    for (const r of found.ambiguous) console.error(`  ${r.id}  ${r.name}  (${r.mountType})`);
     console.error('Pass the UUID instead.');
     process.exit(1);
   }
-  return rows[0];
+  if (!found) {
+    console.error(UUID_RE.test(spec) ? `No document store found with id ${spec}` : `No document store found with name "${spec}"`);
+    process.exit(1);
+  }
+  if (found.via === 'former-name') {
+    console.error(`Note: "${spec}" is a former name of "${found.store.name}".`);
+  }
+  return found.store;
 }
 
 function isConnectionRefused(err) {

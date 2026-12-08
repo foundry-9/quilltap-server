@@ -26,3 +26,26 @@ export {
 
 // Compressed text columns.
 export { blobToText, isCompressedTextBlob } from '@/lib/database/text-compression';
+
+// Addresses: the `qtap://` codec, with the producer's name-or-id rule.
+export {
+  QtapUriError,
+  formatDocStoreUri,
+  formatQtapUri,
+  isQtapUri,
+  parseQtapUri,
+} from '@/lib/doc-edit/qtap-uri';
+
+// Store references: name, then id, then a former name; the one name fold.
+export { matchStoreRef } from '@/lib/mount-index/store-ref';
+export { foldStoreName } from '@/lib/mount-index/store-names';
+
+// Retention windows, and the stale-chat window from its settings row.
+export {
+  CLOSED_TERMINAL_RETENTION_DAYS,
+  COMPLETED_JOB_RETENTION_DAYS,
+  DEAD_JOB_RETENTION_DAYS,
+  STALE_CHAT_RETENTION_DAYS,
+  retentionCutoff,
+  staleChatDaysFromSetting,
+} from '@/lib/background-jobs/maintenance/retention-windows';

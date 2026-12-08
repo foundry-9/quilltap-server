@@ -14,8 +14,9 @@
  * without leaving its old name behind.
  *
  * Shipped migrations are history and exempt. The CLI (`packages/quilltap/`)
- * cannot import the repositories and mirrors the matcher in SQL
- * (`findMountByFormerName`); it is checked below for doing so.
+ * runs the matcher itself, from its core bundle: `findStore` (`db-helpers.js`)
+ * hands `matchStoreRef` the store rows, and every CLI lookup of a store by
+ * name goes through `findStore`; it is checked below for doing so.
  */
 
 import fs from 'fs'
@@ -130,13 +131,15 @@ describe('store reference chokepoint', () => {
     expect(RAW_RENAME.test(code(path.join('lib', 'database', 'repositories', 'doc-mount-points.repository.ts')))).toBe(true)
   })
 
-  it('the CLI falls back to a former name where it looks a store up by name', () => {
+  it('the CLI looks a store up through matchStoreRef', () => {
+    const helpers = fs.readFileSync(path.join(ROOT, 'packages', 'quilltap', 'lib', 'db-helpers.js'), 'utf8')
+    expect(/\bmatchStoreRef\(spec, targets\)/.test(helpers)).toBe(true)
     for (const rel of [
       path.join('packages', 'quilltap', 'lib', 'docs-commands.js'),
       path.join('packages', 'quilltap', 'lib', 'sync-command.js'),
     ]) {
       const text = fs.readFileSync(path.join(ROOT, rel), 'utf8')
-      expect({ rel, fallsBack: /findMountByFormerName\(db, spec\)/.test(text) }).toEqual({ rel, fallsBack: true })
+      expect({ rel, throughMatcher: /\bfindStore\(db, spec\)/.test(text) }).toEqual({ rel, throughMatcher: true })
     }
   })
 })

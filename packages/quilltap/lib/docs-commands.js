@@ -8,9 +8,9 @@ const {
   printDefaultInstanceHint,
   loadDbKey,
   openMountIndexDb,
-  findMountByFormerName,
+  findStore,
+  cliCore,
 } = require('./db-helpers');
-const { isQtapUri, parseQtapUri, formatDocStoreUri } = require('./qtap-uri');
 const { resolveServerPort } = require('./lock-helpers');
 const { palette } = require('./cli/colour');
 
@@ -356,6 +356,10 @@ function assertDocsSchema(db, dataDir) {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// The server's `qtap://` codec, from the core bundle (loaded on first use).
+const isQtapUri = (value) => cliCore().isQtapUri(value);
+const parseQtapUri = (uri) => cliCore().parseQtapUri(uri);
+
 /**
  * Expand a single `qtap://…` argument into the CLI's `[mountSpec, relPath]`
  * pair. The CLI addresses document stores only, so non-`document_store` scopes
@@ -399,50 +403,36 @@ function requireMount(db, spec) {
     console.error('Error: mount name or id is required');
     process.exit(1);
   }
-  if (UUID_RE.test(spec)) {
-    const row = db.prepare('SELECT * FROM doc_mount_points WHERE id = ?').get(spec);
-    if (!row) {
-      console.error(`No mount point found with id ${spec}`);
-      process.exit(1);
-    }
-    return row;
-  }
-  const rows = db.prepare(
-    `SELECT * FROM doc_mount_points
-     WHERE LOWER(name) = LOWER(?)
-     ORDER BY name COLLATE NOCASE`
-  ).all(spec);
-  if (rows.length === 0) {
-    // No store holds the name now; one may have carried it before a rename.
-    const renamed = findMountByFormerName(db, spec);
-    if (renamed) {
-      console.error(`Note: "${spec}" is a former name of "${renamed.name}".`);
-      return renamed;
-    }
-    console.error(`No mount point found with name "${spec}"`);
-    process.exit(1);
-  }
-  if (rows.length > 1) {
+  const found = findStore(db, spec);
+  if (found && found.ambiguous) {
     console.error(`Ambiguous mount name "${spec}" matches multiple mounts:`);
-    for (const r of rows) {
+    for (const r of found.ambiguous) {
       console.error(`  ${r.id}  ${r.name}  (${r.mountType})`);
     }
     console.error('Pass the UUID instead.');
     process.exit(1);
   }
-  return rows[0];
+  if (!found) {
+    console.error(UUID_RE.test(spec) ? `No mount point found with id ${spec}` : `No mount point found with name "${spec}"`);
+    process.exit(1);
+  }
+  if (found.via === 'former-name') {
+    console.error(`Note: "${spec}" is a former name of "${found.store.name}".`);
+  }
+  return found.store;
 }
 
 /**
- * Lower-cased names that map to more than one enabled mount — i.e. names that
- * are ambiguous and must use the UUID form in a `qtap://` URI. Mirrors the
- * server's `countByName` ambiguity check.
+ * Folded names (`foldStoreName`) that more than one enabled mount carries —
+ * names that are ambiguous, so a `qtap://` address uses the UUID instead.
+ * Mirrors the server's `countByName` ambiguity check.
  */
 function loadAmbiguousMountNames(db) {
+  const { foldStoreName } = cliCore();
   const rows = db.prepare('SELECT name FROM doc_mount_points WHERE enabled = 1').all();
   const counts = new Map();
   for (const r of rows) {
-    const key = String(r.name || '').trim().toLowerCase();
+    const key = foldStoreName(String(r.name || ''));
     counts.set(key, (counts.get(key) || 0) + 1);
   }
   const ambiguous = new Set();
@@ -451,13 +441,20 @@ function loadAmbiguousMountNames(db) {
 }
 
 /**
- * Canonical document-store `qtap://` URI for a CLI result row: the readable
- * store name unless it is ambiguous (then the UUID), matching the resolver's
- * name-first / id-as-fallback rule.
+ * Canonical document-store `qtap://` URI for a CLI result row, by the
+ * server's producer rule (`formatDocStoreUri`): the readable store name,
+ * unless it is ambiguous or a reserved authority (`self`, `project`,
+ * `general`), and then the UUID.
  */
 function rowQtapUri(mountName, mountId, relativePath, ambiguousNames) {
-  const useId = !mountName || ambiguousNames.has(String(mountName).trim().toLowerCase());
-  return formatDocStoreUri(useId ? mountId : mountName, relativePath || '');
+  const { foldStoreName, formatDocStoreUri } = cliCore();
+  const name = String(mountName || '');
+  return formatDocStoreUri({
+    mountPointName: name,
+    mountPointId: mountId,
+    path: relativePath || '',
+    nameIsAmbiguous: !name || ambiguousNames.has(foldStoreName(name)),
+  });
 }
 
 function formatBytes(n) {

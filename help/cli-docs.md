@@ -19,7 +19,7 @@ The verbs work in one of two ways.
 
 ## Naming a store and a file
 
-Wherever a verb takes `<mount>`, give the store's name or its UUID. Names are not case-sensitive and match what the Scriptorium shows. If two stores have the same name, the tool lists them with their UUIDs and exits with an error, so you can try again with the UUID.
+Wherever a verb takes `<mount>`, give the store's name or its UUID. Names are not case-sensitive, accented letters included, and spaces before or after the name are ignored, so `"émile notes"` finds a store named "Émile Notes", as it does in the app. If two stores have the same name, the tool lists them with their UUIDs and exits with an error, so you can try again with the UUID.
 
 A store that has been renamed still answers to its old name, so a script written before the rename keeps working. The command prints a note such as `Note: "Lore" is a former name of "World Lore".` and carries on. An old name stops working once another store is given that name. The UUID never changes, so use it in a script that must not depend on names.
 
@@ -36,7 +36,7 @@ quilltap docs tree <mount> [path]               # an ASCII tree
 quilltap docs status                            # extraction and indexing summary
 ```
 
-Add `--json` to any verb except `read` and `export` for machine-readable output. `read` always prints the file itself, and `export` writes files. In JSON output of `find`, `grep`, `ls`, `files` and `tree`, every row has a `uri` field with its `qtap://` address. Add `--uri` to `find`, `grep` and `files` to print that address instead of separate store and path columns.
+Add `--json` to any verb except `read` and `export` for machine-readable output. `read` always prints the file itself, and `export` writes files. In JSON output of `find`, `grep`, `ls`, `files` and `tree`, every row has a `uri` field with its `qtap://` address. Add `--uri` to `find`, `grep` and `files` to print that address instead of separate store and path columns. An address normally uses the store's name. It uses the store's UUID instead when two stores share the name, or when the store is named `Self`, `Project` or `General` (in any capitalization), because in a chat those words mean a character's own vault, the project's files and the general files. The UUID address still points at the store.
 
 ### ls
 
