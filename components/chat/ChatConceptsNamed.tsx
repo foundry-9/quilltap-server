@@ -25,12 +25,13 @@ import { AbsentCharacterCardView, AtlasCardView } from '@/components/chat/Mentio
 import { requestMessageReveal } from '@/lib/chat/message-navigation'
 import type { ChatAbsentMention } from '@/hooks/useChatMentions'
 import type { AtlasMention } from '@/lib/schemas/atlas.types'
+import { foldName } from '@/lib/utils/fold-name'
 
 const REVEAL_HINT = 'click to go to its first mention'
 
 /** True when the term as written differs from the name (ignoring case). */
 function namedOtherwise(text: string, name: string): boolean {
-  return text.trim().toLocaleLowerCase() !== name.trim().toLocaleLowerCase()
+  return foldName(text) !== foldName(name)
 }
 
 /** One row: a picture, the name, the word it went by; hover for the card, click to go. */

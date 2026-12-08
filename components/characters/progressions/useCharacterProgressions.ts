@@ -26,6 +26,7 @@ import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { parseProgressions } from '@/lib/progressions/engine'
 import { PROGRESSIONS_METADATA_KEY, type Progression } from '@/lib/progressions/schema'
+import { slugify } from '@/lib/utils/slug'
 import { useCharacter } from '@/app/aurora/[id]/hooks/useCharacter'
 
 export interface UseCharacterProgressionsResult {
@@ -117,15 +118,9 @@ export function useCharacterProgressions(characterId: string): UseCharacterProgr
 
 /**
  * Coerce a display name into a progression id, the way the subprompts editor
- * coerces a title into a filename: lowercase, non-identifier runs collapsed to
- * a hyphen, and a leading letter guaranteed because the pattern demands one.
+ * coerces a title into a filename: accents folded, lowercase, non-identifier
+ * runs collapsed to a hyphen, and a leading letter guaranteed because the pattern demands one.
  */
 export function idFromName(name: string): string {
-  const slug = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 64)
-  if (slug === '') return 'progression'
-  return /^[a-z]/.test(slug) ? slug : `p-${slug}`.slice(0, 64)
+  return slugify(name, { maxLength: 64, fallback: 'progression', leadingLetter: 'p-', trimAfterCut: false })
 }

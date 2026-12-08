@@ -36,6 +36,7 @@ import { parseFrontmatter, serializeFrontmatter } from '@/lib/doc-edit/markdown-
 import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { compareTitles } from '@/lib/utils/title-sort';
+import { slugify } from '@/lib/utils/slug';
 
 const logger = createServiceLogger('Subprompts');
 
@@ -104,20 +105,12 @@ export function subpromptPathForId(id: string): string {
 }
 
 /**
- * Derive a file-name slug from a title: lower-case, letters/digits/hyphens
- * only, collapsed, trimmed, capped. A title that yields nothing becomes
+ * Derive a file-name slug from a title: accents folded, lower-case,
+ * letters/digits/hyphens only, collapsed, trimmed, capped. A title that yields nothing becomes
  * `subprompt`.
  */
 export function slugifySubpromptTitle(title: string): string {
-  const slug = title
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60)
-    .replace(/-+$/, '');
-  return slug.length > 0 ? slug : 'subprompt';
+  return slugify(title, { maxLength: 60, fallback: 'subprompt' });
 }
 
 /** Compose the on-disk content: frontmatter + a blank line + the body. */

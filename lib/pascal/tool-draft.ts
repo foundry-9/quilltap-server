@@ -87,6 +87,7 @@ import { foldTriggerText, triggersContainedIn } from './trigger-phrases';
 import { parseProgressKey } from '@/lib/progressions/schema';
 import { parseExpression } from './expressions';
 import { escapeRegex } from '@/lib/utils/regex';
+import { slugify } from '@/lib/utils/slug';
 import { GENERAL_CONTAINER, type WardrobeContainer } from '@/lib/wardrobe/wardrobe-container';
 import type { CustomToolDestinations } from './workbench';
 
@@ -2530,15 +2531,17 @@ export function draftIsValid(draft: ToolDraft): boolean {
 
 /**
  * Derive a slug from a typed title: `Force the Lock` → `force_the_lock` (§4.1).
+ * Apostrophes vanish, accents fold (`Éloïse` → `eloise`), anything before the
+ * first letter is dropped, and the cut at 64 keeps a trailing `_`. Offered
+ * only while a new tool's name is empty, so no stored name is re-derived.
  */
 export function slugFromTitle(title: string): string {
-  return title
-    .toLowerCase()
-    .replace(/['’]/g, '')
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^[^a-z]+/, '')
-    .replace(/_+$/g, '')
-    .slice(0, 64);
+  return slugify(title.replace(/['’]/g, ''), {
+    separator: '_',
+    dropLeadingNonLetters: true,
+    maxLength: 64,
+    trimAfterCut: false,
+  });
 }
 
 /**

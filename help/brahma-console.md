@@ -143,7 +143,7 @@ Each answer is the piece itself, in Markdown, with no greeting, no account of wh
 Each card has these controls:
 
 - **Copy the Markdown** copies the text exactly as stored.
-- **Download** saves a `.md` file named after the conversation. A second piece is named with `-2`, a third with `-3`.
+- **Download** saves a `.md` file named after the conversation, in lowercase letters and digits with hyphens and accents removed ("Crème Brûlée Notes" becomes `creme-brulee-notes.md`). A second piece is named with `-2`, a third with `-3`. A title with no such letters gives `console-output.md`.
 - **Save to a document store** opens a dialog. Choose a store, a folder and a file name, and the piece is saved as a Markdown document. If a file of that name already exists, you can overwrite it or pick another name.
 - **Rendered** and **Source** switch between the formatted piece and the exact Markdown that will be copied and saved.
 

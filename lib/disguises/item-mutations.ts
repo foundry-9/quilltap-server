@@ -87,14 +87,14 @@ function cleanPrompts(prompts: DisguisePhysicalPrompts | null | undefined): Disg
   return out;
 }
 
-/** Outfit references trimmed, empty dropped, de-duplicated case-insensitively. */
+/** Outfit references trimmed, empty dropped, de-duplicated by `foldItemName`. */
 function cleanOutfit(refs: readonly string[] | null | undefined): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const raw of refs ?? []) {
     const ref = raw.trim();
-    if (!ref || seen.has(ref.toLocaleLowerCase())) continue;
-    seen.add(ref.toLocaleLowerCase());
+    if (!ref || seen.has(foldItemName(ref))) continue;
+    seen.add(foldItemName(ref));
     out.push(ref);
   }
   return out;

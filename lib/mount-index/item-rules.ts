@@ -3,8 +3,9 @@
  * share; the client-safe part of the item-store kernel
  * (`lib/mount-index/item-store.ts` re-exports it).
  *
- * {@link foldItemName} is the one fold for comparing Wardrobe titles,
- * Inventory names and titles and Atlas names as identity. Locale-sensitive
+ * {@link foldItemName} (`foldName` from `lib/utils/fold-name.ts`) is the one
+ * fold for comparing Wardrobe titles, Inventory names and titles and Atlas
+ * names as identity. Locale-sensitive
  * folding is never used for identity: under a Turkish locale
  * `toLocaleLowerCase` turns "I" into a dotless "ı", and the uniqueness rule and
  * the matcher could disagree about whether two names are one.
@@ -14,12 +15,14 @@
  * @module lib/mount-index/item-rules
  */
 
+import { foldName as foldItemName } from '@/lib/utils/fold-name';
 import { sameStorePath } from './store-path-fold';
 
-/** NFC, trimmed, lower-cased without a locale. */
-export function foldItemName(name: string): string {
-  return name.normalize('NFC').trim().toLowerCase();
-}
+/**
+ * NFC, trimmed, lower-cased without a locale: `foldName`
+ * (`lib/utils/fold-name.ts`) under the kernel's name.
+ */
+export { foldItemName };
 
 /** Matches a trailing ` (copy)` or ` (copy <N>)` suffix, case-insensitive. */
 const COPY_SUFFIX = /\s*\(copy(?:\s+\d+)?\)\s*$/i;

@@ -41,7 +41,8 @@ import { containerOfDisguiseOrigin, disguiseOriginLabel, GENERAL_DISGUISE_CONTAI
 import { formatDate } from '@/lib/format-time'
 import { DisguisePortrait, DisguisePreview, disguisePortraitUrl } from './disguise-preview'
 import { choiceKey } from './disguise-selector'
-import { checkDisguiseName, foldName, type NameCheckCharacter } from './disguise-name-check'
+import { checkDisguiseName, type NameCheckCharacter } from './disguise-name-check'
+import { foldName } from '@/lib/utils/fold-name'
 
 const ANNOUNCE_OPTIONS: readonly SegmentedOption<DisguiseAnnounce>[] = [
   { value: 'swap', label: 'Slip out, stroll in', title: 'To the room, one person leaves and a stranger arrives' },

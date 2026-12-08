@@ -4,6 +4,13 @@
 
 ### 4.17-dev
 
+#### Slugs and name folds (S11.P9)
+
+- New `slugify(text, options)` in `lib/utils/slug.ts` and `foldName(name)` in `lib/utils/fold-name.ts`; `foldItemName` is now a re-export of `foldName`.
+- Nine slug sites use `slugify`, with the same output as before for every plain-ASCII name: custom-tool names, Brahma Console output file names, mail file names, wardrobe slugs, subprompt file names, kept-photo file names, theme ids, provider card ids and progression ids. The CLI's generated theme engine is rebuilt.
+- Behavior: new names with accents get readable slugs. "Éloïse" now becomes `eloise` instead of losing its accented letters (`lo-se`) in new mail and photo file names, Brahma Console output file names, suggested custom-tool names and new progression ids. Existing files and ids are not renamed. Subprompt file names and theme ids already folded accents and are unchanged. Wardrobe slugs never fold, because they are read back from the title.
+- Atlas and disguise alias lists, disguise outfit references and the client-side name checks compare names with `foldName` instead of `toLocaleLowerCase`, so the comparison no longer depends on the locale and treats two Unicode spellings of the same accented letter as one.
+
 #### JSON parsing (S11.P8)
 
 - New `parseJsonOr(raw, fallback, guard?)` in `lib/utils/safe-json.ts` for stored JSON with a default. `fromJsonSafe` is removed; the SQLite column reader uses `parseJsonOr`.

@@ -53,7 +53,7 @@ The form has these parts, from top to bottom: the tool itself, who may reach for
 
 - **Title** is optional. If you leave it blank, Quilltap shows the name in title case. Up to 80 characters.
 - **Chip label** is optional text that names each run on its chip and in the announcement heading. It can use placeholders such as `{{value}}` and `{{params.name}}`. Up to 160 characters.
-- **Name** is the tool's identity: lowercase, starting with a letter, 1 to 64 characters. Typing a title first suggests a name until you edit the name yourself.
+- **Name** is the tool's identity: lowercase, starting with a letter, 1 to 64 characters. Typing a title first suggests a name until you edit the name yourself. The suggestion drops apostrophes and accents, so "The Baron's Café" suggests `the_barons_cafe`.
 - **Description** (up to 500 characters) says what the tool does in the story. A model reads it to decide when to use the tool, so write it for the model.
 - **Disabled (tombstone)** hides this name from this store and from every farther store. Use it to switch off a tool you inherit from a wider store.
 - **Reveal the odds**: when off, models see only the name, description and parameters, not the numbers behind the table.

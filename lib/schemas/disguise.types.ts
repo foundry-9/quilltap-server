@@ -27,6 +27,7 @@ import { PHYSICAL_PROMPT_LIMITS } from '@/lib/characters/physical-description-li
 import { PronounsSchema } from './character.types';
 import { patchSchemaOf } from './patch-schema';
 import { UUIDSchema, TimestampSchema } from './common.types';
+import { foldName } from '@/lib/utils/fold-name';
 
 export { DISGUISES_FOLDER };
 
@@ -153,17 +154,17 @@ export type DisguiseRef = z.infer<typeof DisguiseRefSchema>;
 
 /**
  * Normalise an alias list: trimmed, empty dropped, de-duplicated
- * case-insensitively (first spelling kept), and any alias equal to the name
+ * by `foldName` (first spelling kept), and any alias equal to the name
  * dropped. Pure.
  */
 export function normalizeDisguiseAliases(name: string, aliases: readonly string[] | null | undefined): string[] {
-  const seen = new Set<string>([name.trim().toLocaleLowerCase()]);
+  const seen = new Set<string>([foldName(name)]);
   const out: string[] = [];
   for (const raw of aliases ?? []) {
     if (typeof raw !== 'string') continue;
     const alias = raw.trim();
     if (!alias) continue;
-    const key = alias.toLocaleLowerCase();
+    const key = foldName(alias);
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(alias);

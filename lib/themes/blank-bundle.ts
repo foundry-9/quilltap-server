@@ -18,6 +18,7 @@
 
 import { HOOK_CATALOGUE_VERSION } from './hooks';
 import { THEME_MANIFEST_SCHEMA_URL, THEME_TOKENS_SCHEMA_URL } from './schemas';
+import { slugify } from '@/lib/utils/slug';
 
 /** The version a new theme starts at. */
 export const BLANK_THEME_VERSION = '0.1.0';
@@ -33,19 +34,11 @@ export interface BlankThemeFile {
 }
 
 /**
- * A theme id from a name, as the Atelier derives one: lowercase, hyphenated,
- * starting with a letter, at most 56 characters.
+ * A theme id from a name, as the Atelier derives one: accents folded,
+ * lowercase, hyphenated, starting with a letter, at most 56 characters.
  */
 export function themeIdFromName(name: string): string {
-  let slug = name
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  if (!slug) slug = 'theme';
-  if (!/^[a-z]/.test(slug)) slug = `theme-${slug}`;
-  return slug.slice(0, 56).replace(/-+$/, '');
+  return slugify(name, { maxLength: 56, fallback: 'theme', leadingLetter: 'theme-' });
 }
 
 function jsonText(value: unknown): string {

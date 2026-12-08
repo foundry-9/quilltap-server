@@ -13,6 +13,8 @@
  * @module lib/brahma-console/writing-output
  */
 
+import { slugify } from '@/lib/utils/slug'
+
 /** The `systemKind` that marks a Writing Assistant output message. */
 export const WRITING_OUTPUT_KIND = 'writing-output'
 
@@ -38,14 +40,9 @@ export function normalizeWritingOutput(text: string): string {
 
 /**
  * The download / save filename for an output: the slug of the conversation
- * title, `-2`, `-3`, … for later outputs by ordinal (1-based), `.md`.
+ * title (accents folded), `-2`, `-3`, … for later outputs by ordinal (1-based), `.md`.
  */
 export function writingOutputFilename(title: string | null | undefined, ordinal: number): string {
-  const slug = (title ?? '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 80)
-    .replace(/-+$/g, '') || 'console-output'
+  const slug = slugify(title ?? '', { maxLength: 80, fallback: 'console-output' })
   return ordinal > 1 ? `${slug}-${ordinal}.md` : `${slug}.md`
 }

@@ -8,11 +8,7 @@
  */
 
 import type { ReachableDisguise } from '@/lib/hooks/use-reachable-disguises'
-
-/** Lower-cased, trimmed: how two names are compared. */
-export function foldName(name: string): string {
-  return name.trim().toLocaleLowerCase()
-}
+import { foldName } from '@/lib/utils/fold-name'
 
 /** Every name a disguise answers to, folded. */
 export function disguiseNames(disguise: Pick<ReachableDisguise, 'name' | 'aliases'>): Set<string> {

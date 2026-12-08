@@ -40,7 +40,7 @@ To change an entry, click its pencil icon, make your edits and click **Save chan
 
 **Name** (up to 80 characters). How the progression is announced, for example "Cannon recharge". You can change it at any time.
 
-**Identifier.** A short token such as `cannon`, made from the name when you create the entry. You can edit it while you create the entry. After you save, it is fixed. Custom tools (see below) use it to find the progression, so it stays the same even if you rename the entry. It must be lowercase, start with a letter and use only letters, digits, `_` and `-`.
+**Identifier.** A short token such as `cannon`, made from the name when you create the entry. Accents are removed, so "Café debt" suggests `cafe-debt`. You can edit it while you create the entry. After you save, it is fixed. Custom tools (see below) use it to find the progression, so it stays the same even if you rename the entry. It must be lowercase, start with a letter and use only letters, digits, `_` and `-`.
 
 **Description** (up to 500 characters). One sentence in the second person, in your own words: "You are carrying a child." It is placed before the default wording so the character knows what the numbers are about.
 

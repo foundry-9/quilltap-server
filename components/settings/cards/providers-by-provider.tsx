@@ -54,6 +54,7 @@ import {
   type ProviderGroup,
   type ProviderProfileKind,
 } from './provider-groups'
+import { slugify } from '@/lib/utils/slug'
 
 /** An image profile as `GET /api/v1/image-profiles` lists it. */
 interface ImageProfile {
@@ -95,7 +96,7 @@ const COURIER_OFFERS: Record<'key' | ProviderProfileKind, boolean> = {
 
 /** The DOM id of a provider's card, so a link (an attention chip) can land on it. */
 export function providerCardDomId(provider: string): string {
-  return `provider-${provider.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+  return `provider-${slugify(provider, { trimSeparators: false })}`
 }
 
 type ModalRequest =
