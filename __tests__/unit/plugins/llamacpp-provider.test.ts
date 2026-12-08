@@ -38,7 +38,7 @@ import {
   LLAMA_CPP_CONTROL_PARAMS,
   LLAMA_CPP_PROFILE_PARAM_ALLOWLIST,
 } from '@/plugins/dist/qtap-plugin-llamacpp/profile-options'
-import type { LLMParams, StreamChunk } from '@/plugins/dist/qtap-plugin-llamacpp/types'
+import type { LLMParams, StreamChunk } from '@quilltap/plugin-sdk'
 
 const { plugin } = require('../../../plugins/dist/qtap-plugin-llamacpp/index.js')
 
@@ -191,7 +191,7 @@ describe('llama.cpp provider', () => {
 
     it('keeps the options schema and the provider lists in step', () => {
       const known = new Set<string>([...LLAMA_CPP_PROFILE_PARAM_ALLOWLIST, ...LLAMA_CPP_CONTROL_PARAMS])
-      const schema = plugin.getProviderOptionsSchema()
+      const schema = plugin.text.getProviderOptionsSchema()
       const keys = schema.groups.flatMap((g: any) => g.fields.map((f: any) => f.key))
       expect(keys.length).toBeGreaterThan(0)
       for (const key of keys) expect(known.has(key)).toBe(true)
@@ -249,7 +249,7 @@ describe('llama.cpp provider', () => {
     })
 
     it('declares the option the host reads to pick the turn anchor', () => {
-      expect(plugin.thinkingTurnRule).toEqual({
+      expect(plugin.text.thinkingTurnRule).toEqual({
         optionKey: 'enable_thinking',
         enabledValues: [true],
         disabledValues: [false],
@@ -447,7 +447,7 @@ describe('llama.cpp provider', () => {
       const chunks = await collect()
       const final = chunks[chunks.length - 1]
       expect((final.rawResponse as any).choices[0].finish_reason).toBe('tool_calls')
-      expect(plugin.parseToolCalls(final.rawResponse)).toEqual([
+      expect(plugin.text.tools.parseToolCalls(final.rawResponse)).toEqual([
         { name: 'roll_dice', arguments: { sides: 20 }, callId: 'TH2V' },
       ])
     })
@@ -706,8 +706,8 @@ describe('llama.cpp provider', () => {
     })
 
     it('declares image transport so the host sends bytes rather than a description', () => {
-      expect(plugin.attachmentSupport.supportsAttachments).toBe(true)
-      expect(plugin.attachmentSupport.supportedMimeTypes).toContain('image/png')
+      expect(plugin.text.attachmentSupport.supportsAttachments).toBe(true)
+      expect(plugin.text.attachmentSupport.supportedMimeTypes).toContain('image/png')
     })
 
     it('agrees with its manifest', () => {
@@ -717,7 +717,7 @@ describe('llama.cpp provider', () => {
       expect(manifest.providerConfig.providerName).toBe(plugin.metadata.providerName)
       expect(manifest.providerConfig.baseUrlDefault).toBe(plugin.config.baseUrlDefault)
       expect(manifest.providerConfig.acceptsApiKey).toBe(plugin.config.acceptsApiKey)
-      expect(manifest.providerConfig.attachmentSupport.mimeTypes).toEqual(plugin.attachmentSupport.supportedMimeTypes)
+      expect(manifest.providerConfig.attachmentSupport.mimeTypes).toEqual(plugin.text.attachmentSupport.supportedMimeTypes)
     })
   })
 })

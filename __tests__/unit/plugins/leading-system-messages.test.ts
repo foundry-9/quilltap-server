@@ -20,7 +20,7 @@ import { OllamaProvider } from '@/plugins/dist/qtap-plugin-ollama/provider'
 import { OpenAICompatibleEndpointProvider } from '@/plugins/dist/qtap-plugin-openai-compatible/provider'
 import { DeepSeekProvider } from '@/plugins/dist/qtap-plugin-deepseek/provider'
 import { collapseLeadingSystemMessages } from '@/packages/plugin-utils/src/providers/system-messages'
-import type { LLMParams } from '@/plugins/dist/qtap-plugin-ollama/types'
+import type { LLMParams } from '@quilltap/plugin-sdk'
 
 jest.mock('openai', () => {
   const create = jest.fn()

@@ -150,9 +150,16 @@ describe('adaptFlatProviderPlugin', () => {
       const bundle = require(path.join(REPO_ROOT, path.dirname(rel), 'index.js')) as { plugin?: { capabilities: Record<string, unknown> } }
       if (manifest.contract !== undefined) {
         // A plugin moved to contract 1 (spec 2 Phase 6 on) is not adapted: its
-        // parts must give what its manifest declares.
-        const derived = deriveProviderCapabilities(bundle.plugin as unknown as ProviderPlugin)
-        expect({ dir, capabilities: derived }).toEqual({ dir, capabilities: manifest.providerConfig?.capabilities })
+        // parts must give what its manifest declares. The manifest states the
+        // four kinds only; `toolUse` and `samplingParameters` live on the text
+        // part and are not part of the comparison.
+        const { chat, imageGeneration, embeddings, webSearch } = deriveProviderCapabilities(
+          bundle.plugin as unknown as ProviderPlugin,
+        )
+        expect({ dir, capabilities: { chat, imageGeneration, embeddings, webSearch } }).toEqual({
+          dir,
+          capabilities: manifest.providerConfig?.capabilities,
+        })
       } else {
         const flat = bundle.plugin!
         expect({ dir, capabilities: deriveProviderCapabilities(adaptFlatProviderPlugin(flat)) }).toEqual({ dir, capabilities: flat.capabilities })

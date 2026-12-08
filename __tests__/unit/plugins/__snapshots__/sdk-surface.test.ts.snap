@@ -32,6 +32,7 @@ exports[`the plugin SDK surface \`/runtime\` 1`] = `
   "createNoopLogger",
   "createPluginLogger",
   "createSystemPromptPlugin",
+  "defineProvider",
   "defineSearchProvider",
   "detectToolCallFormat",
   "formatSearchResults",

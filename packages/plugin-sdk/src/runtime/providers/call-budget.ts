@@ -87,10 +87,12 @@ function anySignal(signals: AbortSignal[]): AbortSignal {
  *
  * @param kind - What the call does
  * @param outer - The caller's signal, if it has one
+ * @param overrideMs - A shorter budget the plugin wants instead, as for
+ *   {@link callBudgetMs}; the table's budget is the ceiling
  * @returns The signal to pass as `fetch`'s `signal`
  */
-export function callSignal(kind: CallKind, outer?: AbortSignal): AbortSignal {
-  const timeout = AbortSignal.timeout(callBudgetMs(kind));
+export function callSignal(kind: CallKind, outer?: AbortSignal, overrideMs?: number): AbortSignal {
+  const timeout = AbortSignal.timeout(callBudgetMs(kind, overrideMs));
   return outer ? anySignal([outer, timeout]) : timeout;
 }
 

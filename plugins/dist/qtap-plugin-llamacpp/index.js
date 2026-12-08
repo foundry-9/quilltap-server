@@ -24,530 +24,13 @@ __export(qtap_plugin_llamacpp_exports, {
   plugin: () => plugin
 });
 module.exports = __toCommonJS(qtap_plugin_llamacpp_exports);
+var import_runtime7 = require("@quilltap/plugin-sdk/runtime");
 
-// packages/plugin-utils/src/tools/parsers.ts
-function parseOpenAIToolCalls(response) {
-  const toolCalls = [];
-  try {
-    const resp = response;
-    let toolCallsArray = resp?.tool_calls;
-    if (!toolCallsArray) {
-      toolCallsArray = resp?.toolCalls;
-    }
-    if (!toolCallsArray) {
-      const choices = resp?.choices;
-      toolCallsArray = choices?.[0]?.message?.tool_calls || choices?.[0]?.message?.toolCalls;
-    }
-    if (!toolCallsArray) {
-      const choices = resp?.choices;
-      toolCallsArray = choices?.[0]?.delta?.tool_calls || choices?.[0]?.delta?.toolCalls;
-    }
-    if (toolCallsArray && Array.isArray(toolCallsArray) && toolCallsArray.length > 0) {
-      for (const toolCall of toolCallsArray) {
-        const tc = toolCall;
-        if (tc.type === "function" && tc.function) {
-          const argsStr = tc.function.arguments || "{}";
-          const trimmed = argsStr.trim();
-          if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
-            continue;
-          }
-          try {
-            toolCalls.push({
-              name: tc.function.name,
-              arguments: JSON.parse(argsStr),
-              callId: tc.id || void 0
-            });
-          } catch {
-            continue;
-          }
-        }
-      }
-    }
-  } catch (error) {
-    console.error("[plugin-utils] Error parsing OpenAI tool calls:", error);
-  }
-  return toolCalls;
-}
-
-// packages/plugin-utils/src/tools/text-parsers.ts
-var TOOL_NAME_ALIASES = {
-  // Direct mappings
-  "search": "search",
-  "generate_image": "generate_image",
-  "search_web": "search_web",
-  // Memory/Search tool aliases
-  "memory": "search",
-  "memory_search": "search",
-  "search_memory": "search",
-  "memories": "search",
-  "search_memories": "search",
-  "search_scriptorium": "search",
-  // Image tool aliases
-  "image": "generate_image",
-  "create_image": "generate_image",
-  "image_generation": "generate_image",
-  "gen_image": "generate_image",
-  // Web search aliases
-  "web_search": "search_web",
-  "websearch": "search_web",
-  "web": "search_web",
-  // Help tool aliases
-  "help_search": "help_search",
-  "helpsearch": "help_search",
-  "search_help": "help_search",
-  "help_navigate": "help_navigate",
-  "helpnavigate": "help_navigate"
-};
-function normalizeToolName(name) {
-  const normalized = name.toLowerCase().trim();
-  return TOOL_NAME_ALIASES[normalized] || name;
-}
-function convertToToolCallRequest(parsed) {
-  switch (parsed.toolName) {
-    case "search":
-      return {
-        name: "search",
-        arguments: {
-          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || "",
-          limit: parsed.arguments.limit
-        }
-      };
-    case "generate_image":
-      return {
-        name: "generate_image",
-        arguments: {
-          prompt: parsed.arguments.prompt || parsed.arguments.description || Object.values(parsed.arguments)[0] || ""
-        }
-      };
-    case "search_web":
-      return {
-        name: "search_web",
-        arguments: {
-          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || ""
-        }
-      };
-    case "help_search":
-      return {
-        name: "help_search",
-        arguments: {
-          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || "",
-          limit: parsed.arguments.limit
-        }
-      };
-    case "help_navigate":
-      return {
-        name: "help_navigate",
-        arguments: {
-          url: parsed.arguments.url || parsed.arguments.path || Object.values(parsed.arguments)[0] || ""
-        }
-      };
-    default:
-      return {
-        name: parsed.toolName,
-        arguments: parsed.arguments
-      };
-  }
-}
-function parseFunctionCallsFormat(response) {
-  const results = [];
-  const functionCallsPattern = /<function_calls>([\s\S]*?)<\/function_calls>/gi;
-  let wrapperMatch;
-  while ((wrapperMatch = functionCallsPattern.exec(response)) !== null) {
-    const wrapperContent = wrapperMatch[1];
-    const wrapperStartIndex = wrapperMatch.index;
-    const contentOffset = wrapperStartIndex + "<function_calls>".length;
-    const invokePattern = /<invoke\s+name=["']([^"']+)["']>([\s\S]*?)<\/invoke>/gi;
-    let invokeMatch;
-    while ((invokeMatch = invokePattern.exec(wrapperContent)) !== null) {
-      const toolName = invokeMatch[1];
-      const paramContent = invokeMatch[2];
-      const invokeStartIndex = contentOffset + invokeMatch.index;
-      const invokeEndIndex = invokeStartIndex + invokeMatch[0].length;
-      const args = {};
-      let format = "claude";
-      const deepseekParamPattern = /<parameter\s+name=["']([^"']+)["']\s+string=["']([^"']*)["'][^>]*>([^<]*)<\/parameter>/gi;
-      let paramMatch;
-      while ((paramMatch = deepseekParamPattern.exec(paramContent)) !== null) {
-        const paramName = paramMatch[1];
-        const stringAttr = paramMatch[2];
-        const value = paramMatch[3].trim();
-        if (stringAttr === "false") {
-          const numVal = Number(value);
-          if (!isNaN(numVal)) {
-            args[paramName] = numVal;
-          } else if (value === "true") {
-            args[paramName] = true;
-          } else if (value === "false") {
-            args[paramName] = false;
-          } else {
-            args[paramName] = value;
-          }
-        } else {
-          args[paramName] = value;
-        }
-        format = "deepseek";
-      }
-      if (Object.keys(args).length === 0) {
-        const claudeParamPattern = /<parameter\s+name=["']([^"']+)["']>([^<]*)<\/parameter>/gi;
-        while ((paramMatch = claudeParamPattern.exec(paramContent)) !== null) {
-          args[paramMatch[1]] = paramMatch[2].trim();
-        }
-      }
-      const antmlParamPattern = /<parameter\s+name=["']([^"']+)["']>([^<]*)<\/antml:parameter>/gi;
-      while ((paramMatch = antmlParamPattern.exec(paramContent)) !== null) {
-        args[paramMatch[1]] = paramMatch[2].trim();
-      }
-      results.push({
-        toolName: normalizeToolName(toolName),
-        arguments: args,
-        fullMatch: invokeMatch[0],
-        startIndex: invokeStartIndex,
-        endIndex: invokeEndIndex,
-        format
-      });
-    }
-  }
-  return results;
-}
-function parseToolCallFormat(response) {
-  const results = [];
-  const toolCallPattern = /<tool_call>([\s\S]*?)<\/tool_call>/gi;
-  let match;
-  while ((match = toolCallPattern.exec(response)) !== null) {
-    const content = match[1];
-    const startIndex = match.index;
-    const nameMatch = /<name>([^<]+)<\/name>/i.exec(content);
-    if (!nameMatch) continue;
-    const toolName = nameMatch[1].trim();
-    const args = {};
-    const argsMatch = /<arguments>([\s\S]*?)<\/arguments>/i.exec(content);
-    if (argsMatch) {
-      const argsContent = argsMatch[1];
-      const argPattern = /<(\w+)>([^<]*)<\/\1>/gi;
-      let argMatch;
-      while ((argMatch = argPattern.exec(argsContent)) !== null) {
-        args[argMatch[1]] = argMatch[2].trim();
-      }
-    }
-    results.push({
-      toolName: normalizeToolName(toolName),
-      arguments: args,
-      fullMatch: match[0],
-      startIndex,
-      endIndex: startIndex + match[0].length,
-      format: "generic"
-    });
-  }
-  return results;
-}
-function parseFunctionCallFormat(response) {
-  const results = [];
-  const functionCallPattern = /<function_call\s+name=["']([^"']+)["']>([\s\S]*?)<\/function_call>/gi;
-  let match;
-  while ((match = functionCallPattern.exec(response)) !== null) {
-    const toolName = match[1];
-    const content = match[2];
-    const startIndex = match.index;
-    const args = {};
-    const paramPattern = /<param\s+name=["']([^"']+)["']>([^<]*)<\/param>/gi;
-    let paramMatch;
-    while ((paramMatch = paramPattern.exec(content)) !== null) {
-      args[paramMatch[1]] = paramMatch[2].trim();
-    }
-    const parameterPattern = /<parameter\s+name=["']([^"']+)["']>([^<]*)<\/parameter>/gi;
-    while ((paramMatch = parameterPattern.exec(content)) !== null) {
-      args[paramMatch[1]] = paramMatch[2].trim();
-    }
-    results.push({
-      toolName: normalizeToolName(toolName),
-      arguments: args,
-      fullMatch: match[0],
-      startIndex,
-      endIndex: startIndex + match[0].length,
-      format: "function_call"
-    });
-  }
-  return results;
-}
-function parseToolUseFormat(response) {
-  const results = [];
-  const toolUsePattern = /<tool_use(?:\s+name=["']([^"']+)["'])?\s*>([\s\S]*?)<\/tool_use>/gi;
-  let match;
-  while ((match = toolUsePattern.exec(response)) !== null) {
-    const attrName = match[1];
-    const content = match[2];
-    const startIndex = match.index;
-    const trimmedContent = content.trim();
-    if (trimmedContent.startsWith("{")) {
-      try {
-        const jsonBlob = JSON.parse(trimmedContent);
-        if (typeof jsonBlob === "object" && jsonBlob !== null && jsonBlob.name) {
-          const args2 = jsonBlob.input || jsonBlob.arguments || jsonBlob.parameters || {};
-          results.push({
-            toolName: normalizeToolName(jsonBlob.name),
-            arguments: typeof args2 === "object" && args2 !== null ? args2 : {},
-            fullMatch: match[0],
-            startIndex,
-            endIndex: startIndex + match[0].length,
-            format: "tool_use"
-          });
-          continue;
-        }
-      } catch {
-      }
-    }
-    let toolName = attrName;
-    if (!toolName) {
-      const nameMatch = /<name>([^<]+)<\/name>/i.exec(content);
-      if (!nameMatch) continue;
-      toolName = nameMatch[1].trim();
-    }
-    const args = {};
-    const argsMatch = /<(?:arguments|input|parameters)>([\s\S]*?)<\/(?:arguments|input|parameters)>/i.exec(content);
-    if (argsMatch) {
-      const argsContent = argsMatch[1].trim();
-      if (argsContent.startsWith("{")) {
-        try {
-          const parsed = JSON.parse(argsContent);
-          if (typeof parsed === "object" && parsed !== null) {
-            Object.assign(args, parsed);
-          }
-        } catch {
-        }
-      }
-      if (Object.keys(args).length === 0) {
-        const argPattern = /<(\w+)>([^<]*)<\/\1>/gi;
-        let argMatch;
-        while ((argMatch = argPattern.exec(argsContent)) !== null) {
-          args[argMatch[1]] = argMatch[2].trim();
-        }
-      }
-    }
-    results.push({
-      toolName: normalizeToolName(toolName),
-      arguments: args,
-      fullMatch: match[0],
-      startIndex,
-      endIndex: startIndex + match[0].length,
-      format: "tool_use"
-    });
-  }
-  return results;
-}
-function parseInvokeFormat(response) {
-  const results = [];
-  const invokePattern = /<invoke\s+name=["']([^"']+)["']>([\s\S]*?)<\/invoke>/gi;
-  let match;
-  while ((match = invokePattern.exec(response)) !== null) {
-    const toolName = match[1];
-    const paramContent = match[2];
-    const startIndex = match.index;
-    const args = {};
-    const paramPattern = /<parameter\s+name=["']([^"']+)["']>([^<]*)<\/parameter>/gi;
-    let paramMatch;
-    while ((paramMatch = paramPattern.exec(paramContent)) !== null) {
-      args[paramMatch[1]] = paramMatch[2].trim();
-    }
-    results.push({
-      toolName: normalizeToolName(toolName),
-      arguments: args,
-      fullMatch: match[0],
-      startIndex,
-      endIndex: startIndex + match[0].length,
-      format: "invoke"
-    });
-  }
-  return results;
-}
-function parseAllXMLFormats(response) {
-  const allResults = [];
-  allResults.push(...parseFunctionCallsFormat(response));
-  allResults.push(...parseToolCallFormat(response));
-  allResults.push(...parseFunctionCallFormat(response));
-  allResults.push(...parseToolUseFormat(response));
-  allResults.push(...parseInvokeFormat(response));
-  const seen = /* @__PURE__ */ new Set();
-  const deduped = allResults.filter((result) => {
-    if (seen.has(result.startIndex)) {
-      return false;
-    }
-    seen.add(result.startIndex);
-    return true;
-  });
-  deduped.sort((a, b) => a.startIndex - b.startIndex);
-  return deduped;
-}
-function parseAllXMLAsToolCalls(response) {
-  return parseAllXMLFormats(response).map(convertToToolCallRequest);
-}
-function hasAnyXMLToolMarkers(response) {
-  return /<function_calls>/i.test(response) || /<tool_call>/i.test(response) || /<function_call\s+/i.test(response) || /<tool_use[\s>]/i.test(response) || /<invoke\s+name=/i.test(response);
-}
-function stripAllXMLToolMarkers(response) {
-  let stripped = response;
-  stripped = stripped.replace(/<function_calls>[\s\S]*?<\/function_calls>/gi, "");
-  stripped = stripped.replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, "");
-  stripped = stripped.replace(/<function_call\s+[^>]*>[\s\S]*?<\/function_call>/gi, "");
-  stripped = stripped.replace(/<tool_use[\s>][\s\S]*?<\/tool_use>/gi, "");
-  stripped = stripped.replace(/<invoke\s+name=["'][^"']*["']>[\s\S]*?<\/invoke>/gi, "");
-  stripped = stripped.replace(/\n{3,}/g, "\n\n").replace(/  +/g, " ").trim();
-  return stripped;
-}
-
-// packages/plugin-types/src/common/host-services.ts
-var HOST_SERVICE_GLOBALS = {
-  createLogger: "__quilltap_logger_factory",
-  appVersion: "__quilltap_app_version"
-};
-var SERVICE_NAMES = Object.keys(HOST_SERVICE_GLOBALS);
-function hostGlobals() {
-  return globalThis;
-}
-function readHostServices() {
-  const globals = hostGlobals();
-  const services = {};
-  const createLogger = globals[HOST_SERVICE_GLOBALS.createLogger];
-  if (typeof createLogger === "function") {
-    services.createLogger = createLogger;
-  }
-  const appVersion = globals[HOST_SERVICE_GLOBALS.appVersion];
-  if (typeof appVersion === "string") {
-    services.appVersion = appVersion;
-  }
-  return services;
-}
-
-// packages/plugin-utils/src/logging/plugin-logger.ts
-function getCoreLoggerFactory() {
-  return readHostServices().createLogger ?? null;
-}
-function createConsoleLoggerWithChild(prefix, minLevel = "debug", baseContext = {}) {
-  const levels = ["debug", "info", "warn", "error"];
-  const shouldLog = (level) => levels.indexOf(level) >= levels.indexOf(minLevel);
-  const formatContext = (context) => {
-    const merged = { ...baseContext, ...context };
-    const entries = Object.entries(merged).filter(([key]) => key !== "context").map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(" ");
-    return entries ? ` ${entries}` : "";
-  };
-  const logger7 = {
-    debug: (message, context) => {
-      if (shouldLog("debug")) {
-        console.debug(`[${prefix}] ${message}${formatContext(context)}`);
-      }
-    },
-    info: (message, context) => {
-      if (shouldLog("info")) {
-        console.info(`[${prefix}] ${message}${formatContext(context)}`);
-      }
-    },
-    warn: (message, context) => {
-      if (shouldLog("warn")) {
-        console.warn(`[${prefix}] ${message}${formatContext(context)}`);
-      }
-    },
-    error: (message, context, error) => {
-      if (shouldLog("error")) {
-        console.error(
-          `[${prefix}] ${message}${formatContext(context)}`,
-          error ? `
-${error.stack || error.message}` : ""
-        );
-      }
-    },
-    child: (additionalContext) => {
-      return createConsoleLoggerWithChild(prefix, minLevel, {
-        ...baseContext,
-        ...additionalContext
-      });
-    }
-  };
-  return logger7;
-}
-function createPluginLogger(pluginName, minLevel = "debug") {
-  const coreFactory = getCoreLoggerFactory();
-  if (coreFactory) {
-    return coreFactory(pluginName);
-  }
-  return createConsoleLoggerWithChild(pluginName, minLevel);
-}
-
-// packages/plugin-utils/src/providers/profile-parameters.ts
-function applyProfileParameters(body, params, allowlist, normalize) {
-  const profile = params.profileParameters;
-  if (!profile || typeof profile !== "object") return;
-  const bag = profile;
-  for (const key of allowlist) {
-    const raw = bag[key];
-    if (raw === void 0 || raw === null) continue;
-    if (typeof raw === "string" && raw === "") continue;
-    const value = normalize ? normalize(key, raw, params, body) : raw;
-    if (value === void 0) continue;
-    body[key] = value;
-  }
-}
-
-// packages/plugin-utils/src/providers/system-messages.ts
-function collapseLeadingSystemMessages(messages) {
-  let runLength = 0;
-  while (runLength < messages.length && messages[runLength].role === "system") {
-    runLength++;
-  }
-  if (runLength < 2) return messages;
-  const run = messages.slice(0, runLength);
-  const merged = {
-    ...run[0],
-    content: run.map((m) => m.content ?? "").filter((c) => c.length > 0).join("\n\n")
-  };
-  return [merged, ...messages.slice(runLength)];
-}
-
-// packages/plugin-utils/src/providers/request-budget.ts
-var DEFAULT_REQUEST_TIMEOUT_MS = 3e5;
-function resolveRequestTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
-  const requested = params.requestTimeoutMs;
-  return typeof requested === "number" && requested > 0 ? requested : defaultMs;
-}
-function buildRequestAbortSignal(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
-  return AbortSignal.timeout(resolveRequestTimeoutMs(params, defaultMs));
-}
-
-// packages/plugin-utils/src/providers/transport.ts
-async function openWithFirstByteTimeout(budgetMs, open, controller = new AbortController()) {
-  const firstByteTimer = setTimeout(() => controller.abort(), budgetMs);
-  try {
-    return await open(controller.signal);
-  } finally {
-    clearTimeout(firstByteTimer);
-  }
-}
-function resolveProfileTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
-  const value = params.profileParameters?.request_timeout_seconds;
-  const n = typeof value === "number" ? value : typeof value === "string" && value !== "" ? Number(value) : NaN;
-  return Number.isFinite(n) && n > 0 ? n * 1e3 : defaultMs;
-}
-function assertFiniteEmbedding(embedding, providerName) {
-  if (!Array.isArray(embedding) || embedding.length === 0) {
-    throw new Error(`No embedding returned from ${providerName}`);
-  }
-  for (let i = 0; i < embedding.length; i++) {
-    if (typeof embedding[i] !== "number" || !Number.isFinite(embedding[i])) {
-      throw new Error(`${providerName} returned a non-finite (NaN/Inf) embedding`);
-    }
-  }
-}
-
-// packages/plugin-utils/src/host-rewrite.ts
-var rewriteLogger = createPluginLogger("host-rewrite");
-
-// packages/plugin-utils/src/version.ts
-function getQuilltapVersion() {
-  return readHostServices().appVersion ?? "unknown";
-}
-function getQuilltapUserAgent() {
-  return `Quilltap/${getQuilltapVersion()}`;
-}
+// plugins/dist/qtap-plugin-llamacpp/provider.ts
+var import_runtime3 = require("@quilltap/plugin-sdk/runtime");
 
 // plugins/dist/qtap-plugin-llamacpp/profile-options.ts
+var import_runtime = require("@quilltap/plugin-sdk/runtime");
 var LLAMA_CPP_PROFILE_PARAM_ALLOWLIST = [
   "chat_template_kwargs",
   "top_k",
@@ -597,7 +80,7 @@ var NUMERIC_PARAMS = /* @__PURE__ */ new Set([
   "id_slot"
 ]);
 var LLAMA_CPP_REASONING_EFFORTS = ["minimal", "low", "medium", "high", "xhigh", "max"];
-var DEFAULT_REQUEST_TIMEOUT_SECONDS = DEFAULT_REQUEST_TIMEOUT_MS / 1e3;
+var DEFAULT_REQUEST_TIMEOUT_SECONDS = (0, import_runtime.resolveProfileTimeoutMs)({}) / 1e3;
 function toFiniteNumber(value) {
   const n = typeof value === "number" ? value : typeof value === "string" && value !== "" ? Number(value) : NaN;
   return Number.isFinite(n) ? n : void 0;
@@ -648,7 +131,7 @@ function applyThinking(body, params) {
   body.chat_template_kwargs = kwargs;
 }
 function applyLlamaCppProfileParameters(body, params) {
-  applyProfileParameters(
+  (0, import_runtime.applyProfileParameters)(
     body,
     params,
     LLAMA_CPP_PROFILE_PARAM_ALLOWLIST,
@@ -658,7 +141,8 @@ function applyLlamaCppProfileParameters(body, params) {
 }
 
 // plugins/dist/qtap-plugin-llamacpp/server-info.ts
-var logger = createPluginLogger("qtap-plugin-llamacpp");
+var import_runtime2 = require("@quilltap/plugin-sdk/runtime");
+var logger = (0, import_runtime2.createPluginLogger)("qtap-plugin-llamacpp");
 var LLAMA_CPP_DEFAULT_BASE_URL = "http://localhost:9931";
 var METADATA_TIMEOUT_MS = 1e4;
 function normalizeBaseUrl(baseUrl) {
@@ -666,7 +150,7 @@ function normalizeBaseUrl(baseUrl) {
   return url.replace(/\/v1$/i, "");
 }
 function buildHeaders(apiKey, json = false) {
-  const headers = { "User-Agent": getQuilltapUserAgent() };
+  const headers = { "User-Agent": (0, import_runtime2.getQuilltapUserAgent)() };
   if (json) headers["Content-Type"] = "application/json";
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
   return headers;
@@ -704,15 +188,19 @@ function describeHttpError(status, bodyText) {
   const detail = body?.message ?? bodyText.slice(0, 500);
   return new Error(`llama.cpp API error: ${status} ${detail}`);
 }
+function shorterBudgetMs(call) {
+  return call === "keyCheck" || call === "modelList" ? METADATA_TIMEOUT_MS : void 0;
+}
 async function llamaCppRequest(baseUrl, path, options = {}) {
-  const { method = "GET", apiKey, body, timeoutMs = METADATA_TIMEOUT_MS, signal, allowErrorStatus = false } = options;
+  const { method = "GET", apiKey, body, call = "modelList", signal, allowErrorStatus = false } = options;
+  logger.debug("llama-server request", { context: "llamaCppRequest", baseUrl, method, path, budget: signal ? "caller" : call });
   let response;
   try {
     response = await fetch(`${baseUrl}${path}`, {
       method,
       headers: buildHeaders(apiKey, body !== void 0),
       ...body !== void 0 ? { body: JSON.stringify(body) } : {},
-      signal: signal ?? AbortSignal.timeout(timeoutMs)
+      signal: signal ?? (0, import_runtime2.callSignal)(call, void 0, shorterBudgetMs(call))
     });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
@@ -733,7 +221,7 @@ async function llamaCppRequest(baseUrl, path, options = {}) {
   return response;
 }
 async function getJson(baseUrl, path, apiKey) {
-  const response = await llamaCppRequest(baseUrl, path, { apiKey });
+  const response = await llamaCppRequest(baseUrl, path, { apiKey, call: "modelList" });
   return await response.json();
 }
 function fetchProps(baseUrl, apiKey) {
@@ -755,7 +243,7 @@ async function listModelIds(baseUrl, apiKey) {
   }
 }
 async function checkConnection(baseUrl, apiKey) {
-  const health = await llamaCppRequest(baseUrl, "/health", { apiKey, allowErrorStatus: true });
+  const health = await llamaCppRequest(baseUrl, "/health", { apiKey, call: "keyCheck", allowErrorStatus: true });
   if (health.status === 503) {
     throw new Error(
       `llama-server at ${baseUrl} is still loading its model. Give it a moment and try again.`
@@ -766,7 +254,7 @@ async function checkConnection(baseUrl, apiKey) {
       `${baseUrl} answered, but not as a llama-server (GET /health returned ${health.status}). Check the address.`
     );
   }
-  const models = await llamaCppRequest(baseUrl, "/v1/models", { apiKey, allowErrorStatus: true });
+  const models = await llamaCppRequest(baseUrl, "/v1/models", { apiKey, call: "keyCheck", allowErrorStatus: true });
   if (models.status === 401 || models.status === 403) return false;
   if (!models.ok) {
     throw describeHttpError(models.status, await models.text());
@@ -775,7 +263,7 @@ async function checkConnection(baseUrl, apiKey) {
 }
 
 // plugins/dist/qtap-plugin-llamacpp/provider.ts
-var logger2 = createPluginLogger("qtap-plugin-llamacpp");
+var logger2 = (0, import_runtime3.createPluginLogger)("qtap-plugin-llamacpp");
 var LLAMA_CPP_SUPPORTED_MIME_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
 var PROGRESS_HEARTBEAT_MS = 5e3;
 function normalizeLlamaCppUsage(usage, timings) {
@@ -862,7 +350,7 @@ var LlamaCppProvider = class {
   buildRequestBody(params, stream) {
     const attachmentResults = { sent: [], failed: [] };
     const mapped = params.messages.filter((m) => !(m.role === "tool" && !m.toolCallId)).map((m) => this.mapMessage(m, attachmentResults));
-    const messages = collapseLeadingSystemMessages(
+    const messages = (0, import_runtime3.collapseLeadingSystemMessages)(
       mapped
     );
     const body = {
@@ -920,7 +408,7 @@ var LlamaCppProvider = class {
         // Non-streaming: the whole exchange is one JSON blob, so bounding the
         // entire request is right. A server that stops answering fails
         // instead of hanging.
-        signal: buildRequestAbortSignal(params, resolveProfileTimeoutMs(params))
+        signal: (0, import_runtime3.buildRequestAbortSignal)(params, (0, import_runtime3.resolveProfileTimeoutMs)(params))
       });
       const data = await response.json();
       const choice = data.choices?.[0];
@@ -957,8 +445,8 @@ var LlamaCppProvider = class {
     });
     try {
       const controller = new AbortController();
-      const response = await openWithFirstByteTimeout(
-        resolveRequestTimeoutMs(params, resolveProfileTimeoutMs(params)),
+      const response = await (0, import_runtime3.openWithFirstByteTimeout)(
+        (0, import_runtime3.resolveRequestTimeoutMs)(params, (0, import_runtime3.resolveProfileTimeoutMs)(params)),
         (signal) => llamaCppRequest(this.baseUrl, "/v1/chat/completions", { method: "POST", apiKey, body, signal }),
         controller
       );
@@ -1113,7 +601,8 @@ var LlamaCppProvider = class {
 };
 
 // plugins/dist/qtap-plugin-llamacpp/model-catalog.ts
-var logger3 = createPluginLogger("qtap-plugin-llamacpp");
+var import_runtime4 = require("@quilltap/plugin-sdk/runtime");
+var logger3 = (0, import_runtime4.createPluginLogger)("qtap-plugin-llamacpp");
 function templateSupportsThinking(template) {
   if (!template) return void 0;
   return /enable_thinking|reasoning_content|<think>|<\|channel\|>/.test(template) ? true : void 0;
@@ -1178,8 +667,8 @@ async function fetchLlamaCppModelCatalog(baseUrl, apiKey) {
 }
 
 // plugins/dist/qtap-plugin-llamacpp/embedding-provider.ts
-var logger4 = createPluginLogger("qtap-plugin-llamacpp");
-var EMBEDDING_TIMEOUT_MS = 12e4;
+var import_runtime5 = require("@quilltap/plugin-sdk/runtime");
+var logger4 = (0, import_runtime5.createPluginLogger)("qtap-plugin-llamacpp");
 var MAX_TRUNCATION_ATTEMPTS = 4;
 var TRUNCATION_SAFETY = 0.9;
 function parseInputTooLarge(message) {
@@ -1203,7 +692,7 @@ var LlamaCppEmbeddingProvider = class {
       method: "POST",
       apiKey,
       body: { model, input: text },
-      timeoutMs: EMBEDDING_TIMEOUT_MS,
+      call: "embedding",
       allowErrorStatus: true
     });
   }
@@ -1260,7 +749,7 @@ var LlamaCppEmbeddingProvider = class {
       }
       const data = await response.json();
       const embedding = Array.isArray(data.data) ? data.data[0]?.embedding : void 0;
-      assertFiniteEmbedding(embedding, "llama.cpp");
+      (0, import_runtime5.assertFiniteEmbedding)(embedding, "llama.cpp");
       const promptTokens = typeof data.usage?.prompt_tokens === "number" ? data.usage.prompt_tokens : void 0;
       logger4.debug("llama.cpp embedding generated", {
         context: "LlamaCppEmbeddingProvider.generateEmbedding",
@@ -1298,7 +787,7 @@ var LlamaCppEmbeddingProvider = class {
     try {
       const response = await llamaCppRequest(this.baseUrl, "/health", {
         apiKey,
-        timeoutMs: METADATA_TIMEOUT_MS,
+        call: "keyCheck",
         allowErrorStatus: true
       });
       logger4.debug("llama.cpp embedding server health", {
@@ -1314,7 +803,8 @@ var LlamaCppEmbeddingProvider = class {
 };
 
 // plugins/dist/qtap-plugin-llamacpp/model-management.ts
-var logger5 = createPluginLogger("qtap-plugin-llamacpp");
+var import_runtime6 = require("@quilltap/plugin-sdk/runtime");
+var logger5 = (0, import_runtime6.createPluginLogger)("qtap-plugin-llamacpp");
 var MANAGEMENT_TIMEOUT_MS = 3e4;
 var PROGRESS_SAMPLE_MS = 1200;
 var KNOWN_STATUSES = ["downloading", "incomplete", "unloaded", "loading", "loaded", "sleeping"];
@@ -1395,7 +885,12 @@ async function sampleDownloadProgress(baseUrl, apiKey, modelIds, sampleMs = PROG
 }
 async function send(method, baseUrl, path, apiKey, body) {
   logger5.debug("llama.cpp management call", { context: "modelManagement.send", baseUrl, method, path });
-  const response = await llamaCppRequest(baseUrl, path, { method, apiKey, body, timeoutMs: MANAGEMENT_TIMEOUT_MS });
+  const response = await llamaCppRequest(baseUrl, path, {
+    method,
+    apiKey,
+    body,
+    signal: AbortSignal.timeout(MANAGEMENT_TIMEOUT_MS)
+  });
   return response.json().catch(() => null);
 }
 async function requireRouter(baseUrl, apiKey) {
@@ -1488,16 +983,11 @@ var modelManagement = {
 };
 
 // plugins/dist/qtap-plugin-llamacpp/index.ts
-var logger6 = createPluginLogger("qtap-plugin-llamacpp");
+var logger6 = (0, import_runtime7.createPluginLogger)("qtap-plugin-llamacpp");
 var metadata = {
   providerName: "LLAMA_CPP",
   displayName: "llama.cpp",
   description: "Local models served by llama.cpp's llama-server",
-  colors: {
-    bg: "bg-orange-100",
-    text: "text-orange-800",
-    icon: "text-orange-600"
-  },
   abbreviation: "LCP"
 };
 var config = {
@@ -1510,9 +1000,6 @@ var config = {
   baseUrlDefault: LLAMA_CPP_DEFAULT_BASE_URL
 };
 var capabilities = {
-  chat: true,
-  imageGeneration: false,
-  embeddings: true,
   webSearch: false,
   // llama-server applies the model's Jinja chat template by default and parses
   // native tool calls out of it. The per-profile "Allow tool use" checkbox
@@ -1672,13 +1159,10 @@ var optionsSchema = {
     }
   ]
 };
-var plugin = {
+var plugin = (0, import_runtime7.defineProvider)({
+  pluginName: "qtap-plugin-llamacpp",
   metadata,
-  /**
-   * Download, load, unload and delete models on a router. Its presence is
-   * what gives the connection-profile editor its Manage Models window.
-   */
-  modelManagement,
+  config,
   icon: {
     viewBox: "0 0 24 24",
     paths: [
@@ -1689,132 +1173,73 @@ var plugin = {
       }
     ]
   },
-  config,
-  capabilities,
-  attachmentSupport,
-  // Runtime configuration
-  messageFormat,
-  charsPerToken: 3.5,
-  toolFormat: "openai",
-  cheapModels,
-  defaultContextWindow: 8192,
-  // Conservative until the catalog reports the real one
-  /**
-   * Connection-profile options schema rendered by the host's profile editor.
-   */
-  getProviderOptionsSchema: () => optionsSchema,
-  /**
-   * Which profile option decides whether a turn will be a thinking turn.
-   * The host needs the answer to pick the multi-character turn anchor:
-   * llama-server continues a trailing assistant message as a prefill, and a
-   * prefilled turn never opens the reasoning block (measured on b12774 — the
-   * reply comes back with no `reasoning_content` at all). No `thinksByDefault`
-   * fallback applies, because an unticked box here means thinking is switched
-   * off on the wire, not left to the model.
-   */
-  thinkingTurnRule: {
-    optionKey: "enable_thinking",
-    enabledValues: [true],
-    disabledValues: [false]
-  },
-  /**
-   * Factory method to create a llama.cpp provider instance
-   */
-  createProvider: (baseUrl) => new LlamaCppProvider(baseUrl),
-  /**
-   * Factory method to create a llama.cpp embedding provider instance. The
-   * address is that of a server started with `--embeddings`, which is a
-   * different server from the one a chat profile uses.
-   */
-  createEmbeddingProvider: (baseUrl) => new LlamaCppEmbeddingProvider(baseUrl),
-  /**
-   * No static list: an embedding server serves the one model it was started
-   * with, which the profile editor reads with Fetch Installed Models.
-   */
-  getEmbeddingModels: () => [],
-  /**
-   * Get the list of models the server offers: one for a single-model server,
-   * every configured model for a router.
-   */
-  getAvailableModels: async (apiKey, baseUrl) => {
-    return new LlamaCppProvider(baseUrl).getAvailableModels(apiKey);
-  },
-  /**
-   * Live, detailed model list (context window, tools, vision, thinking).
-   * Throws on failure so the host does not cache a partial list.
-   */
-  getModelCatalog: async (apiKey, baseUrl) => {
-    const url = normalizeBaseUrl(baseUrl);
-    logger6.debug("Fetching llama.cpp model catalog", { context: "plugin.getModelCatalog", baseUrl: url });
-    return fetchLlamaCppModelCatalog(url, apiKey);
-  },
+  provider: (baseUrl) => new LlamaCppProvider(baseUrl),
   /**
    * Validate the connection. Returns false when the server refuses the key
    * and throws — with a message the profile editor shows — when the server
-   * is unreachable or still loading its model.
+   * is unreachable or still loading its model. Given here because the kit's
+   * own check answers false for every failure, which would hide that message.
    */
   validateApiKey: async (apiKey, baseUrl) => {
+    logger6.debug("Checking llama.cpp connection", { context: "plugin.validateApiKey", baseUrl: normalizeBaseUrl(baseUrl) });
     return new LlamaCppProvider(baseUrl).validateApiKey(apiKey);
   },
-  /**
-   * Tools arrive in OpenAI format, which is what llama-server takes.
-   */
-  formatTools: (tools) => {
-    const formattedTools = [];
-    for (const tool of tools) {
-      if (!("function" in tool)) {
-        logger6.warn("Skipping tool with invalid format", { context: "plugin.formatTools" });
-        continue;
-      }
-      formattedTools.push(tool);
-    }
-    return formattedTools;
+  text: {
+    capabilities,
+    attachmentSupport,
+    messageFormat,
+    charsPerToken: 3.5,
+    cheapModels,
+    defaultContextWindow: 8192,
+    // Conservative until the catalog reports the real one
+    /**
+     * Connection-profile options schema rendered by the host's profile editor.
+     */
+    getProviderOptionsSchema: () => optionsSchema,
+    /**
+     * Which profile option decides whether a turn will be a thinking turn.
+     * The host needs the answer to pick the multi-character turn anchor:
+     * llama-server continues a trailing assistant message as a prefill, and a
+     * prefilled turn never opens the reasoning block (measured on b12774 — the
+     * reply comes back with no `reasoning_content` at all). No `thinksByDefault`
+     * fallback applies, because an unticked box here means thinking is switched
+     * off on the wire, not left to the model.
+     */
+    thinkingTurnRule: {
+      optionKey: "enable_thinking",
+      enabledValues: [true],
+      disabledValues: [false]
+    },
+    /**
+     * Live, detailed model list (context window, tools, vision, thinking).
+     * Throws on failure so the host does not cache a partial list.
+     */
+    getModelCatalog: async (apiKey, baseUrl) => {
+      const url = normalizeBaseUrl(baseUrl);
+      logger6.debug("Fetching llama.cpp model catalog", { context: "plugin.getModelCatalog", baseUrl: url });
+      return fetchLlamaCppModelCatalog(url, apiKey);
+    },
+    /**
+     * Download, load, unload and delete models on a router. Its presence is
+     * what gives the connection-profile editor its Manage Models window.
+     */
+    modelManagement,
+    // llama-server takes tools in the OpenAI format.
+    tools: { format: "openai" }
   },
-  /**
-   * Parse tool calls from a llama-server response (OpenAI format)
-   */
-  parseToolCalls: (response) => {
-    try {
-      return parseOpenAIToolCalls(response);
-    } catch (error) {
-      logger6.error(
-        "Error parsing tool calls from llama.cpp response",
-        { context: "plugin.parseToolCalls" },
-        error instanceof Error ? error : void 0
-      );
-      return [];
-    }
-  },
-  /**
-   * Detect spontaneous XML tool call markers in text responses. Checks all
-   * XML formats, since a model whose template lacks tool support will often
-   * write the call out as text instead.
-   */
-  hasTextToolMarkers(text) {
-    return hasAnyXMLToolMarkers(text);
-  },
-  /**
-   * Parse spontaneous XML tool calls from text responses
-   */
-  parseTextToolCalls(text) {
-    try {
-      return parseAllXMLAsToolCalls(text);
-    } catch (error) {
-      logger6.error(
-        "Error parsing text tool calls",
-        { context: "llamacpp.parseTextToolCalls" },
-        error instanceof Error ? error : void 0
-      );
-      return [];
-    }
-  },
-  /**
-   * Strip spontaneous XML tool call markers from text responses
-   */
-  stripTextToolMarkers(text) {
-    return stripAllXMLToolMarkers(text);
+  embedding: {
+    /**
+     * The address is that of a server started with `--embeddings`, which is
+     * a different server from the one a chat profile uses.
+     */
+    createProvider: (baseUrl) => new LlamaCppEmbeddingProvider(baseUrl),
+    /**
+     * No static list: an embedding server serves the one model it was started
+     * with, which the profile editor reads with Fetch Installed Models.
+     */
+    getModels: () => []
   }
-};
+});
 var qtap_plugin_llamacpp_default = plugin;
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {

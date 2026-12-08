@@ -182,7 +182,10 @@ describe('non-chat provider calls settle at the default budget (#484)', () => {
     it('Ollama', () => {
       // The /api/show lookup answers at once, so only /api/embed is left hanging.
       answer = (url) => (url.endsWith('/api/show') ? ({ ok: false, status: 404 } as Response) : undefined)
-      return settlesAtBudget(() => new OllamaEmbeddings('http://localhost:11434').generateEmbedding('hello', 'nomic-embed-text', ''))
+      return settlesAtBudget(
+        () => new OllamaEmbeddings('http://localhost:11434').generateEmbedding('hello', 'nomic-embed-text', ''),
+        callBudgetMs('embedding'),
+      )
     })
   })
 

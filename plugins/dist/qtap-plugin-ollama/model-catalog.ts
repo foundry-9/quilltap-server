@@ -7,9 +7,8 @@
  * when the server reports a `capabilities` array (older servers omit it).
  */
 
-import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
-import type { ModelInfo } from './types';
-import { OLLAMA_METADATA_TIMEOUT_MS } from './profile-options';
+import { callSignal, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-sdk/runtime';
+import type { ModelInfo } from '@quilltap/plugin-sdk';
 
 const logger = createPluginLogger('qtap-plugin-ollama');
 
@@ -37,7 +36,7 @@ async function showModel(baseUrl: string, name: string): Promise<ModelInfo | nul
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'User-Agent': getQuilltapUserAgent() },
     body: JSON.stringify({ model: name }),
-    signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS),
+    signal: callSignal('modelList'),
   });
   if (!response.ok) {
     throw new Error(`Ollama /api/show failed for ${name}: ${response.status}`);
@@ -68,7 +67,7 @@ export async function fetchOllamaModelCatalog(baseUrl: string): Promise<ModelInf
   const tagsResponse = await fetch(`${baseUrl}/api/tags`, {
     method: 'GET',
     headers: { 'User-Agent': getQuilltapUserAgent() },
-    signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS),
+    signal: callSignal('modelList'),
   });
   if (!tagsResponse.ok) {
     logger.error('Ollama model catalog listing failed', { context: 'getModelCatalog', baseUrl, status: tagsResponse.status });

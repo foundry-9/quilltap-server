@@ -4,6 +4,14 @@
 
 ### 4.17-dev
 
+#### `defineProvider`; llama.cpp and Ollama moved (S2.P8)
+
+- `@quilltap/plugin-sdk/runtime` gains `defineProvider`, the provider kit. A provider gives its identity, a factory for its text provider, its tool format (`openai`, `anthropic` or `google`) and its text markup (`xml` or `tool-use`); the kit fills in `validateApiKey` (false when the provider throws), `text.createProvider`, `text.getAvailableModels` (the provider's list plus any static IDs, or the static IDs when listing fails) and the five tool hooks. Any of them can be given instead. `callSignal` takes an optional shorter budget, as `callBudgetMs` does.
+- llama.cpp and Ollama are on contract 1 and built with `defineProvider`. Their manifests declare `providerConfig.runsLocally: true` and drop `compatibility`, `typescript`, `frontend`, `styling` and `colors`; their `types.ts` re-export files are gone. llama.cpp keeps its own key check, which reports why a server cannot be reached instead of answering "invalid".
+- Call budgets: Ollama's key checks, model lists and `/api/show` lookups take the table's 15 s (the same as before), and llama.cpp's embeddings the table's 120 s (the same). llama.cpp keeps its 10 s limit on metadata lookups, passed as the shorter budget, and its 30 s limit on model-management commands, which have no kind in the table.
+- Behaviour change: an Ollama embedding request now gives up after two minutes instead of five, as llama.cpp's already did. A failed embedding task is retried by the task queue.
+- Tests: `provider-tool-hooks-parity.test.ts` (each provider's tool hooks against outputs recorded from the hand-written hooks before the move), `define-provider.test.ts`, `provider-boilerplate-guard.test.ts` (a moved provider writes none of the members the kit derives) and `local-provider-call-budgets.test.ts`.
+
 #### `safeFetch` host service; curl and MCP moved (S2.P7)
 
 - The plugin contract gains a fourth host service, `safeFetch` (key `__quilltap_safe_fetch`), with the `HostFetch`, `HostFetchOptions`, `HostFetchResponse` and `HostFetchErrorCode` types. `lib/plugins/host-services.ts` provides it as an adapter over `lib/net/safe-fetch.ts`. It never allows private addresses, always sends `Accept-Encoding: identity`, and rejects with an `Error` carrying the failure's code. `@quilltap/plugin-sdk/runtime` gains `hostFetch`, which rejects with `HOST_SERVICE_MISSING` outside a host; `createTestHost` takes a `safeFetch`.

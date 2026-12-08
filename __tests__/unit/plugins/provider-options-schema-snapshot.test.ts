@@ -51,7 +51,7 @@ describe('Provider options schemas', () => {
   })
 
   it('Ollama exposes an options schema', () => {
-    expect(ollamaPlugin.getProviderOptionsSchema?.()).toMatchSnapshot()
+    expect(ollamaPlugin.text.getProviderOptionsSchema?.()).toMatchSnapshot()
   })
 
   it('NanoGPT exposes an options schema', () => {
@@ -65,6 +65,6 @@ describe('Provider options schemas', () => {
   })
 
   it('llama.cpp exposes an options schema', () => {
-    expect(llamacppPlugin.getProviderOptionsSchema?.()).toMatchSnapshot()
+    expect(llamacppPlugin.text.getProviderOptionsSchema?.()).toMatchSnapshot()
   })
 })

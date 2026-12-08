@@ -24,8 +24,13 @@
  *
  * A plugin moved onto the contract-1 SDK (spec 2 Phase 6 on,
  * `MOVED_BUNDLED_PLUGINS`) takes its budgets from the SDK's call-budget
- * table: a `fetch` signal is a `callSignal(…)` call, an SDK client spreads
- * `sdkCallOptions(…)`, and the interim five-minute helpers are not used.
+ * table: a `fetch` signal made at the call is a `callSignal(…)` call, an SDK
+ * client spreads `sdkCallOptions(…)`, and the interim five-minute helpers are
+ * not used. A chat turn keeps its own budget (`LLMParams.requestTimeoutMs`,
+ * spec 2 §5.5), so `buildRequestAbortSignal` given the turn's params is
+ * allowed; given an object literal it is the interim bound. A signal handed
+ * in from elsewhere (a helper's parameter, a first-byte timer's) is judged
+ * where it is made.
  */
 
 import ts from 'typescript'
@@ -139,12 +144,42 @@ function scanSource(rel: string, text: string): Scan {
   return scan
 }
 
-/** The interim helpers a moved plugin no longer calls: its budgets come from the table. */
-const INTERIM_BUDGET_NAMES = new Set(['buildRequestAbortSignal', 'buildSdkClientOptions', 'DEFAULT_REQUEST_TIMEOUT_MS'])
+/** The interim helpers a moved plugin no longer names: its non-chat budgets come from the table. */
+const INTERIM_BUDGET_NAMES = new Set(['buildSdkClientOptions', 'DEFAULT_REQUEST_TIMEOUT_MS'])
 
 function isCallTo(expr: ts.Expression, name: string): boolean {
   const e = unwrap(expr)
   return ts.isCallExpression(e) && ts.isIdentifier(e.expression) && e.expression.text === name
+}
+
+/**
+ * `buildRequestAbortSignal` given the chat turn's params: the turn's own
+ * budget. Given an object literal, or nothing, it is the interim bound.
+ */
+function isChatBudget(expr: ts.Expression): boolean {
+  const e = unwrap(expr)
+  if (!isCallTo(e, 'buildRequestAbortSignal')) return false
+  const first = (e as ts.CallExpression).arguments[0]
+  return first !== undefined && !ts.isObjectLiteralExpression(unwrap(first))
+}
+
+/**
+ * Whether a `fetch` signal is bounded by the table or the chat turn where it
+ * is made: every call in it (both sides of `??` / `||`, both branches of
+ * `?:`) is `callSignal(…)` or the chat budget. A plain name or property is a
+ * signal made elsewhere.
+ */
+function isTableOrChatSignal(expr: ts.Expression): boolean {
+  const e = unwrap(expr)
+  if (ts.isCallExpression(e)) return isCallTo(e, 'callSignal') || isChatBudget(e)
+  if (
+    ts.isBinaryExpression(e) &&
+    (e.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken || e.operatorToken.kind === ts.SyntaxKind.BarBarToken)
+  ) {
+    return isTableOrChatSignal(e.left) && isTableOrChatSignal(e.right)
+  }
+  if (ts.isConditionalExpression(e)) return isTableOrChatSignal(e.whenTrue) && isTableOrChatSignal(e.whenFalse)
+  return true
 }
 
 /** Where a moved plugin's source bounds a call some other way than the call-budget table. */
@@ -157,12 +192,13 @@ function scanMovedSource(rel: string, text: string): string[] {
     if (ts.isIdentifier(node) && INTERIM_BUDGET_NAMES.has(node.text)) {
       found.push(`${where(node)} uses ${node.text}; use the call-budget table (callSignal, sdkCallOptions)`)
     }
+    if (ts.isCallExpression(node) && isCallTo(node, 'buildRequestAbortSignal') && !isChatBudget(node)) {
+      found.push(`${where(node)} uses buildRequestAbortSignal without the turn's params; use the call-budget table (callSignal)`)
+    }
     if (ts.isCallExpression(node) && isFetchCallee(node.expression)) {
       const init = objectArg(node.arguments, 1)
-      const signal = init?.properties.find(
-        (p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && propertyName(p) === 'signal',
-      )
-      if (!signal || !isCallTo(signal.initializer, 'callSignal')) {
+      const signal = init?.properties.find((p) => propertyName(p) === 'signal')
+      if (!signal || (ts.isPropertyAssignment(signal) && !isTableOrChatSignal(signal.initializer))) {
         found.push(`${where(node)} fetch(…) signal is not callSignal(…)`)
       }
     }
@@ -203,8 +239,14 @@ describe('plugin provider calls carry a time limit (#484)', () => {
     it('flags a moved plugin’s call bounded outside the table', () => {
       const flaggedMoved = (code: string) => scanMovedSource('sample.ts', code).length
       expect(flaggedMoved(`await fetch(url, { signal: buildRequestAbortSignal({}) })`)).toBe(2)
-      expect(flaggedMoved(`await fetch(url, { signal })`)).toBe(1)
+      expect(flaggedMoved(`await fetch(url, { headers })`)).toBe(1)
+      expect(flaggedMoved(`await fetch(url, { signal: AbortSignal.timeout(5) })`)).toBe(1)
+      expect(flaggedMoved(`await fetch(url, { signal: signal ?? AbortSignal.timeout(5) })`)).toBe(1)
       expect(flaggedMoved(`await fetch(url, { signal: callSignal('search') })`)).toBe(0)
+      expect(flaggedMoved(`await fetch(url, { signal: signal ?? callSignal('modelList') })`)).toBe(0)
+      expect(flaggedMoved(`await fetch(url, { signal: buildRequestAbortSignal(params, ms) })`)).toBe(0)
+      expect(flaggedMoved(`await fetch(url, { signal })`)).toBe(0)
+      expect(flaggedMoved(`const s = buildRequestAbortSignal()`)).toBe(1)
       expect(flaggedMoved(`new OpenAI({ apiKey, timeout: 5 })`)).toBe(1)
       expect(flaggedMoved(`new OpenAI({ apiKey, ...sdkCallOptions('keyCheck') })`)).toBe(0)
       expect(flaggedMoved(`const t = DEFAULT_REQUEST_TIMEOUT_MS`)).toBe(1)

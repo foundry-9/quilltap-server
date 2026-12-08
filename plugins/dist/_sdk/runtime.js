@@ -48,6 +48,7 @@ __export(runtime_exports, {
   createNoopLogger: () => createNoopLogger,
   createPluginLogger: () => createPluginLogger,
   createSystemPromptPlugin: () => createSystemPromptPlugin,
+  defineProvider: () => defineProvider,
   defineSearchProvider: () => defineSearchProvider,
   detectToolCallFormat: () => detectToolCallFormat,
   formatSearchResults: () => formatSearchResults,
@@ -298,8 +299,8 @@ function anySignal(signals) {
   for (const signal of signals) signal.addEventListener("abort", onAbort);
   return controller.signal;
 }
-function callSignal(kind, outer) {
-  const timeout = AbortSignal.timeout(callBudgetMs(kind));
+function callSignal(kind, outer, overrideMs) {
+  const timeout = AbortSignal.timeout(callBudgetMs(kind, overrideMs));
   return outer ? anySignal([outer, timeout]) : timeout;
 }
 function sdkCallOptions(kind) {
@@ -344,21 +345,6 @@ function applyProfileParameters(body, params, allowlist, normalize) {
     if (value === void 0) continue;
     body[key] = value;
   }
-}
-
-// packages/plugin-sdk/src/runtime/providers/system-messages.ts
-function collapseLeadingSystemMessages(messages) {
-  let runLength = 0;
-  while (runLength < messages.length && messages[runLength].role === "system") {
-    runLength++;
-  }
-  if (runLength < 2) return messages;
-  const run = messages.slice(0, runLength);
-  const merged = {
-    ...run[0],
-    content: run.map((m) => m.content ?? "").filter((c) => c.length > 0).join("\n\n")
-  };
-  return [merged, ...messages.slice(runLength)];
 }
 
 // packages/plugin-sdk/src/runtime/tools/parsers.ts
@@ -952,6 +938,161 @@ function stripInvokeMarkers(response) {
   return response.replace(/<invoke\s+name=["'][^"']*["']>[\s\S]*?<\/invoke>/gi, "");
 }
 
+// packages/plugin-sdk/src/runtime/providers/define-provider.ts
+function asError(error) {
+  return error instanceof Error ? error : void 0;
+}
+function openAITools(tools, log) {
+  const formatted = [];
+  for (const tool of tools) {
+    if (!("function" in tool)) {
+      log().warn("Skipping tool with invalid format", { context: "plugin.formatTools" });
+      continue;
+    }
+    formatted.push(tool);
+  }
+  return formatted;
+}
+function universalTool(tool) {
+  return {
+    type: "function",
+    function: {
+      name: tool.function.name,
+      description: tool.function.description ?? "",
+      parameters: {
+        type: "object",
+        properties: tool.function.parameters?.properties ?? {},
+        required: tool.function.parameters?.required ?? []
+      }
+    }
+  };
+}
+function deriveFormatTools(format, log) {
+  const convert = format === "anthropic" ? (tool) => convertToAnthropicFormat(universalTool(tool)) : format === "google" ? (tool) => convertToGoogleFormat(tool) : (tool) => tool;
+  return (tools) => {
+    try {
+      return openAITools(tools, log).map(convert);
+    } catch (error) {
+      log().error(`Error formatting tools in the ${format} format`, { context: "plugin.formatTools" }, asError(error));
+      return [];
+    }
+  };
+}
+function parseGoogleResponse(response) {
+  const pre = response?.functionCalls;
+  if (Array.isArray(pre)) {
+    return pre.map((fc) => ({ name: fc.name, arguments: fc.args || {} }));
+  }
+  return parseGoogleToolCalls(response);
+}
+function deriveParseToolCalls(format, log) {
+  const parse = format === "anthropic" ? parseAnthropicToolCalls : format === "google" ? parseGoogleResponse : parseOpenAIToolCalls;
+  return (response) => {
+    try {
+      return parse(response);
+    } catch (error) {
+      log().error(`Error parsing tool calls in the ${format} format`, { context: "plugin.parseToolCalls" }, asError(error));
+      return [];
+    }
+  };
+}
+function deriveTextMarkerHooks(markers, log) {
+  const parse = markers === "tool-use" ? (text) => parseToolUseFormat(text).map(convertToToolCallRequest) : (text) => parseAllXMLAsToolCalls(text);
+  return {
+    hasTextToolMarkers: markers === "tool-use" ? hasToolUseMarkers : hasAnyXMLToolMarkers,
+    parseTextToolCalls: (text) => {
+      try {
+        return parse(text);
+      } catch (error) {
+        log().error("Error parsing text tool calls", { context: "plugin.parseTextToolCalls" }, asError(error));
+        return [];
+      }
+    },
+    stripTextToolMarkers: markers === "tool-use" ? (text) => stripToolUseMarkers(text).replace(/\n{3,}/g, "\n\n").replace(/  +/g, " ").trim() : stripAllXMLToolMarkers
+  };
+}
+function defined(value) {
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== void 0));
+}
+function defineProvider(spec) {
+  const log = () => createPluginLogger(spec.pluginName);
+  const { tools, getAvailableModels, ...textRest } = spec.text;
+  const { format, textMarkers = "xml", ...toolOverrides } = tools;
+  const staticModelIds = [...spec.staticModelIds ?? []];
+  const validateApiKey = spec.validateApiKey ?? (async (apiKey, baseUrl) => {
+    try {
+      const valid = await spec.provider(baseUrl).validateApiKey(apiKey);
+      log().debug("API key checked", { context: "plugin.validateApiKey", provider: spec.metadata.providerName, valid });
+      return valid;
+    } catch (error) {
+      log().error(
+        "API key check failed",
+        { context: "plugin.validateApiKey", provider: spec.metadata.providerName, baseUrl },
+        asError(error)
+      );
+      return false;
+    }
+  });
+  const listModels = getAvailableModels ?? (async (apiKey, baseUrl) => {
+    try {
+      const listed = await spec.provider(baseUrl).getAvailableModels(apiKey);
+      const seen = new Set(listed);
+      const models = [...listed, ...staticModelIds.filter((id) => !seen.has(id))];
+      log().debug("Listed models", {
+        context: "plugin.getAvailableModels",
+        provider: spec.metadata.providerName,
+        listed: listed.length,
+        count: models.length
+      });
+      return models;
+    } catch (error) {
+      log().error(
+        "Failed to fetch models; answering the static list",
+        { context: "plugin.getAvailableModels", provider: spec.metadata.providerName, baseUrl, fallback: staticModelIds.length },
+        asError(error)
+      );
+      return [...staticModelIds];
+    }
+  });
+  const plugin = {
+    metadata: spec.metadata,
+    config: spec.config,
+    validateApiKey,
+    text: {
+      ...textRest,
+      createProvider: spec.provider,
+      getAvailableModels: listModels,
+      tools: {
+        format,
+        formatTools: deriveFormatTools(format, log),
+        parseToolCalls: deriveParseToolCalls(format, log),
+        ...deriveTextMarkerHooks(textMarkers, log),
+        ...defined(toolOverrides)
+      }
+    }
+  };
+  if (spec.icon !== void 0) plugin.icon = spec.icon;
+  if (spec.dispose !== void 0) plugin.dispose = spec.dispose;
+  if (spec.image !== void 0) plugin.image = spec.image;
+  if (spec.embedding !== void 0) plugin.embedding = spec.embedding;
+  return plugin;
+}
+
+// packages/plugin-sdk/src/runtime/providers/system-messages.ts
+function collapseLeadingSystemMessages(messages) {
+  let runLength = 0;
+  while (runLength < messages.length && messages[runLength].role === "system") {
+    runLength++;
+  }
+  if (runLength < 2) return messages;
+  const run = messages.slice(0, runLength);
+  const merged = {
+    ...run[0],
+    content: run.map((m) => m.content ?? "").filter((c) => c.length > 0).join("\n\n")
+  };
+  return [merged, ...messages.slice(runLength)];
+}
+
 // packages/plugin-sdk/src/runtime/system-prompts/builder.ts
 function createSystemPromptPlugin(options) {
   const { metadata, prompts, initialize } = options;
@@ -1237,6 +1378,7 @@ var ModerationRejectionError = class extends Error {
   createNoopLogger,
   createPluginLogger,
   createSystemPromptPlugin,
+  defineProvider,
   defineSearchProvider,
   detectToolCallFormat,
   formatSearchResults,

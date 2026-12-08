@@ -3,7 +3,7 @@
  *
  * Logging into the host's log, the application version, the reserved
  * tool-name check, the host's guarded fetch (`hostFetch`), request budgets, the call-budget table and the transport
- * helpers, the web-search provider skeleton, tool-call parsers and
+ * helpers, the provider plugin kit (`defineProvider`), the web-search provider skeleton, tool-call parsers and
  * converters, the text-tool parsers, the system-prompt plugin builder, the
  * localhost rewrite for containers, and the errors the host classifies by
  * code.
@@ -55,6 +55,13 @@ export {
 } from './providers/transport';
 
 export { applyProfileParameters, type ProfileParamNormalizer } from './providers/profile-parameters';
+export {
+  defineProvider,
+  type ProviderSpec,
+  type ProviderTextSpec,
+  type ProviderToolsSpec,
+  type TextToolMarkers,
+} from './providers/define-provider';
 export { collapseLeadingSystemMessages } from './providers/system-messages';
 
 // ============================================================================

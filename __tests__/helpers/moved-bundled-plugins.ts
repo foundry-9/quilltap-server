@@ -18,4 +18,7 @@ export const MOVED_BUNDLED_PLUGINS: readonly string[] = [
   // Phase 7 (batch B)
   'qtap-plugin-curl',
   'qtap-plugin-mcp',
+  // Phase 8 (batch C)
+  'qtap-plugin-llamacpp',
+  'qtap-plugin-ollama',
 ]

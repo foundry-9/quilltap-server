@@ -8,7 +8,7 @@
  * carries sampler keys OpenAI has never heard of.
  */
 
-import type { LLMMessage, LLMParams, LLMResponse, StreamChunk, TextProvider } from './types';
+import type { LLMMessage, LLMParams, LLMResponse, StreamChunk, TextProvider } from '@quilltap/plugin-sdk';
 import {
   buildRequestAbortSignal,
   collapseLeadingSystemMessages,
@@ -16,7 +16,7 @@ import {
   openWithFirstByteTimeout,
   resolveProfileTimeoutMs,
   resolveRequestTimeoutMs,
-} from '@quilltap/plugin-utils';
+} from '@quilltap/plugin-sdk/runtime';
 import {
   applyLlamaCppProfileParameters,
   isThinkingEnabled,
