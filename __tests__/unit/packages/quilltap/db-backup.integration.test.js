@@ -19,6 +19,12 @@ const { randomBytes } = require('crypto');
 
 const QUILLTAP_PKG = path.join(__dirname, '..', '..', '..', '..', 'packages', 'quilltap');
 
+// The backup verb runs in this process. Where the CLI's own node_modules is not
+// installed (CI), its driver lookup falls back to a bare `better-sqlite3`, which
+// Jest would answer with the root __mocks__ stand-in (pragmas return nothing, so
+// the snapshot's quick_check read as "unknown"). Hand it the real driver.
+jest.mock('better-sqlite3', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'better-sqlite3')));
+
 function loadDriver() {
   try {
     return require(path.join(QUILLTAP_PKG, 'node_modules', 'better-sqlite3-multiple-ciphers'));
