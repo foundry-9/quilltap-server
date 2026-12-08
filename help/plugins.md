@@ -61,7 +61,9 @@ To keep a plugin off from startup, an administrator can set the `SITE_PLUGINS_DI
 
 Fields that hold secrets, such as the MCP connector's server list (which can contain tokens), are left out of exports and backups. Enter them again on a new instance.
 
-The curl tool is an example worth knowing about. Its **Allowed URL Patterns** setting is a list, one pattern per line, such as `api.github.com` or `*.example.com`. If it is empty, the tool blocks every request. A pattern without a port allows only the default port for its scheme, and redirects are followed only to allowed addresses that are not private. See [Tools Settings](tools-settings.md).
+The curl tool is an example worth knowing about. Its **Allowed URL Patterns** setting is a list, one pattern per line, such as `api.github.com` or `*.example.com`. If it is empty, the tool blocks every request. A pattern without a port allows only the default port for its scheme. Quilltap itself checks every address curl connects to, including each redirect: a private or local address (such as `localhost`, `127.0.0.1` or `192.168.x.x`) is always refused, even if a pattern allows it, and a redirect is followed only to an allowed address. See [Tools Settings](tools-settings.md).
+
+The MCP connector (a plugin that connects to outside tool servers using the Model Context Protocol) offers each server's tools under their own names. If a server's tool has the same name as one of Quilltap's own tools, or as a tool on another of your servers, the connector puts the server's **name** from its configuration in front: a tool called `search` on a server named `notes` is offered as `notes_search`. If even that name belongs to one of Quilltap's own tools, the connector leaves the tool out. When you turn the MCP connector off, it closes its connections to your servers.
 
 ### Uninstall a plugin
 
@@ -146,11 +148,15 @@ To write your own plugin, see the plugin development guides in the Quilltap repo
 
 **A tool plugin is on but the model does not use it.** Tools are also controlled per chat and per project. See [Tools Usage](tools-usage.md).
 
-**A plugin card says a tool was refused because the name belongs to a built-in Quilltap tool.** A tool plugin offered a tool with the same name as one of Quilltap's own tools (for example `search` or `rng`). Quilltap's tool always wins, so the plugin's tool is left out of every chat and can never be called. The plugin's other tools still work. The message appears once Quilltap has read the plugin's tools, for example when a chat sends a message or a chat's tool settings open. For the MCP connector, the tool comes from one of your MCP servers: rename it on the server or remove that server. For any other plugin, ask its author for a version that uses a different name.
+**A plugin card says a tool was refused because the name belongs to a built-in Quilltap tool.** A tool plugin offered a tool with the same name as one of Quilltap's own tools (for example `search` or `rng`). Quilltap's tool always wins, so the plugin's tool is left out of every chat and can never be called. The plugin's other tools still work. The message appears once Quilltap has read the plugin's tools, for example when a chat sends a message or a chat's tool settings open. The MCP connector renames such tools itself (see above), so this message does not come from it. For any other plugin, ask its author for a version that uses a different name.
 
 **The curl tool refuses a DELETE request.** A DELETE removes something on another service, which Quilltap cannot undo, so it counts as a destructive use. It is refused in an autonomous room that does not allow destructive tools, and in Storyteller mode unless the character's bid was Destroy. Other requests are not affected. See [Autonomous Rooms](autonomous-rooms.md).
 
 **The curl tool blocks every request.** **Allowed URL Patterns** is empty. Add the sites you want to allow in the plugin's **Settings**.
+
+**The curl tool says "Access to private/local addresses is blocked".** The address, or the address a site name points to, is private or local, such as a service on your own computer or home network. curl only reaches public addresses, whatever the patterns say. Use a public address for the service, or reach a local tool server through the MCP connector instead.
+
+**An MCP server's tool has a different name in Quilltap.** The tool's name matched one of Quilltap's own tools or a tool on another of your servers, so the connector put the server's name in front of it. The model sees and calls the new name; the server still receives its own name.
 
 **A new provider shows no models.** Add its API key first (see [API Keys](api-keys-settings.md)), then create a connection profile.
 

@@ -39,6 +39,7 @@ import { listSourceFiles, REPO_ROOT } from '../../helpers/source-tree'
 const LOGGER_KEY = '__quilltap_logger_factory'
 const VERSION_KEY = '__quilltap_app_version'
 const RESERVED_KEY = '__quilltap_is_reserved_tool_name'
+const SAFE_FETCH_KEY = '__quilltap_safe_fetch'
 
 const globals = globalThis as unknown as Record<string, unknown>
 
@@ -61,10 +62,12 @@ describe('SDK host services: wire format', () => {
     expect(typeof globals[LOGGER_KEY]).toBe('function')
     expect(globals[VERSION_KEY]).toBe(packageJson.version)
     expect(typeof globals[RESERVED_KEY]).toBe('function')
+    expect(typeof globals[SAFE_FETCH_KEY]).toBe('function')
     expect(readHostServices()).toEqual({
       createLogger: globals[LOGGER_KEY],
       appVersion: packageJson.version,
       isReservedToolName: globals[RESERVED_KEY],
+      safeFetch: globals[SAFE_FETCH_KEY],
     })
   })
 
@@ -173,7 +176,12 @@ describe('SDK host services: one door', () => {
   it('the key names are written in exactly one SDK source file', () => {
     const holders = listSourceFiles({ roots: ['packages/plugin-sdk/src'] }).filter((rel) => {
       const text = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8')
-      return text.includes(LOGGER_KEY) || text.includes(VERSION_KEY) || text.includes(RESERVED_KEY)
+      return (
+        text.includes(LOGGER_KEY) ||
+        text.includes(VERSION_KEY) ||
+        text.includes(RESERVED_KEY) ||
+        text.includes(SAFE_FETCH_KEY)
+      )
     })
     expect(holders).toEqual(['packages/plugin-sdk/src/contract/host-services.ts'])
   })

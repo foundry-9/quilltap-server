@@ -56,6 +56,79 @@ export type PluginLoggerFactory = (pluginName: string) => PluginLoggerWithChild;
 export type ReservedToolNameCheck = (name: string) => boolean;
 
 /**
+ * Why a {@link HostFetch} call failed: the `code` on the `Error` it rejects
+ * with. Every code but the last two is the host's own refusal or failure
+ * (`lib/net/safe-fetch.ts`); `REFUSED` is the plugin's `allowUrl` answering
+ * with a message; `HOST_SERVICE_MISSING` is `/runtime`'s `hostFetch` running
+ * outside a host that provides the service.
+ */
+export type HostFetchErrorCode =
+  | 'BAD_URL'
+  | 'BAD_SCHEME'
+  | 'BLOCKED_ADDRESS'
+  | 'DNS_FAILED'
+  | 'TOO_MANY_REDIRECTS'
+  | 'TOO_LARGE'
+  | 'TIMEOUT'
+  | 'NETWORK'
+  | 'REFUSED'
+  | 'HOST_SERVICE_MISSING';
+
+/** Options for one {@link HostFetch} call. */
+export interface HostFetchOptions {
+  /** Hard cap on response body bytes (required). */
+  maxBytes: number;
+  /** HTTP method (default `GET`). */
+  method?: string;
+  /** Request headers. The host always sends `Accept-Encoding: identity`, so the body needs no decoding. */
+  headers?: Record<string, string>;
+  /** Request body. */
+  body?: string | Uint8Array;
+  /** Total time for the exchange, redirects and body included (default 30 s). */
+  timeoutMs?: number;
+  /** Aborts the exchange; reported as `TIMEOUT`. */
+  signal?: AbortSignal;
+  /** `follow` (the default) follows redirects, checking each hop; `manual` returns a 3xx as it is. */
+  redirect?: 'follow' | 'manual';
+  /** Redirect hops followed before `TOO_MANY_REDIRECTS` (default 5). */
+  maxRedirects?: number;
+  /**
+   * Asked before every request, the first and each redirect hop, with that
+   * hop's URL. A string refuses the hop: the call rejects with code `REFUSED`
+   * and that string as its message. `null` lets it through to the host's own
+   * address checks.
+   */
+  allowUrl?: (url: string) => string | null;
+  /** At `maxBytes`: `error` (the default) rejects with `TOO_LARGE`; `truncate` keeps what was read. */
+  overflow?: 'error' | 'truncate';
+  /** The schemes allowed (default both). */
+  schemes?: Array<'http:' | 'https:'>;
+}
+
+/** What a {@link HostFetch} call answers. A non-2xx status is an answer, not a rejection. */
+export interface HostFetchResponse {
+  /** The URL that answered, after any redirects. */
+  url: string;
+  status: number;
+  statusText: string;
+  ok: boolean;
+  headers: Headers;
+  body: Uint8Array;
+  /** The body stopped at `maxBytes` (only with `overflow: 'truncate'`). */
+  truncated: boolean;
+  /** At least one redirect was followed. */
+  redirected: boolean;
+}
+
+/**
+ * Fetch a URL the plugin did not choose (one a model or a user gave it)
+ * through the host's guarded fetch: public addresses only, the connection
+ * pinned to the addresses checked, every redirect hop checked again, the body
+ * capped. Rejects with an `Error` carrying a {@link HostFetchErrorCode} `code`.
+ */
+export type HostFetch = (url: string, options: HostFetchOptions) => Promise<HostFetchResponse>;
+
+/**
  * The services the Quilltap host provides to the plugins it loads.
  */
 export interface QuilltapHostServices {
@@ -77,6 +150,12 @@ export interface QuilltapHostServices {
    * run time (MCP) asks first and renames.
    */
   isReservedToolName: ReservedToolNameCheck;
+
+  /**
+   * The host's guarded fetch, for URLs a plugin did not choose. Provider API
+   * calls do not use it.
+   */
+  safeFetch: HostFetch;
 }
 
 /**
@@ -87,6 +166,7 @@ const HOST_SERVICE_GLOBALS: { readonly [Name in keyof QuilltapHostServices]: str
   createLogger: '__quilltap_logger_factory',
   appVersion: '__quilltap_app_version',
   isReservedToolName: '__quilltap_is_reserved_tool_name',
+  safeFetch: '__quilltap_safe_fetch',
 };
 
 const SERVICE_NAMES = Object.keys(HOST_SERVICE_GLOBALS) as Array<keyof QuilltapHostServices>;
@@ -155,6 +235,11 @@ export function readHostServices(): Partial<QuilltapHostServices> {
   const isReservedToolName = globals[HOST_SERVICE_GLOBALS.isReservedToolName];
   if (typeof isReservedToolName === 'function') {
     services.isReservedToolName = isReservedToolName as ReservedToolNameCheck;
+  }
+
+  const safeFetch = globals[HOST_SERVICE_GLOBALS.safeFetch];
+  if (typeof safeFetch === 'function') {
+    services.safeFetch = safeFetch as HostFetch;
   }
 
   return services;

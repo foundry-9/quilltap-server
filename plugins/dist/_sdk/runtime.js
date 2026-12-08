@@ -62,6 +62,7 @@ __export(runtime_exports, {
   hasToolCallMarkers: () => hasToolCallMarkers,
   hasToolCalls: () => hasToolCalls,
   hasToolUseMarkers: () => hasToolUseMarkers,
+  hostFetch: () => hostFetch,
   isReservedToolName: () => isReservedToolName,
   isVMEnvironment: () => isVMEnvironment,
   normalizeToolName: () => normalizeToolName,
@@ -224,6 +225,18 @@ var import_plugin_sdk3 = require("@quilltap/plugin-sdk");
 function isReservedToolName(name) {
   const check = (0, import_plugin_sdk3.readHostServices)().isReservedToolName;
   return check ? check(name) === true : false;
+}
+
+// packages/plugin-sdk/src/runtime/host-fetch.ts
+var import_plugin_sdk4 = require("@quilltap/plugin-sdk");
+function hostFetch(url, options) {
+  const service = (0, import_plugin_sdk4.readHostServices)().safeFetch;
+  if (!service) {
+    const error = new Error("The Quilltap host provides no safeFetch service here");
+    error.code = "HOST_SERVICE_MISSING";
+    return Promise.reject(error);
+  }
+  return service(url, options);
 }
 
 // packages/plugin-sdk/src/runtime/providers/request-budget.ts
@@ -1180,7 +1193,7 @@ function rewriteLocalhostUrl(url) {
 }
 
 // packages/plugin-sdk/src/runtime/errors.ts
-var import_plugin_sdk4 = require("@quilltap/plugin-sdk");
+var import_plugin_sdk5 = require("@quilltap/plugin-sdk");
 function pluginError(code, message, options = {}) {
   const error = new Error(message, options.cause === void 0 ? void 0 : { cause: options.cause });
   error.name = "PluginError";
@@ -1194,7 +1207,7 @@ var ModerationRejectionError = class extends Error {
     this.statusCode = statusCode;
     this.providerReason = providerReason;
     this.pluginName = pluginName;
-    this.code = import_plugin_sdk4.PLUGIN_ERROR_CODES.MODERATION_REJECTED;
+    this.code = import_plugin_sdk5.PLUGIN_ERROR_CODES.MODERATION_REJECTED;
     this.name = "ModerationRejectionError";
   }
 };
@@ -1238,6 +1251,7 @@ var ModerationRejectionError = class extends Error {
   hasToolCallMarkers,
   hasToolCalls,
   hasToolUseMarkers,
+  hostFetch,
   isReservedToolName,
   isVMEnvironment,
   normalizeToolName,

@@ -4,6 +4,14 @@
 
 ### 4.17-dev
 
+#### `safeFetch` host service; curl and MCP moved (S2.P7)
+
+- The plugin contract gains a fourth host service, `safeFetch` (key `__quilltap_safe_fetch`), with the `HostFetch`, `HostFetchOptions`, `HostFetchResponse` and `HostFetchErrorCode` types. `lib/plugins/host-services.ts` provides it as an adapter over `lib/net/safe-fetch.ts`. It never allows private addresses, always sends `Accept-Encoding: identity`, and rejects with an `Error` carrying the failure's code. `@quilltap/plugin-sdk/runtime` gains `hostFetch`, which rejects with `HOST_SERVICE_MISSING` outside a host; `createTestHost` takes a `safeFetch`.
+- `safeFetch` gains four options: `redirect: 'manual'` (return a 3xx unfollowed), `allowUrl` (asked before every hop; a string refuses with the new code `REFUSED`), `overflow: 'truncate'` (return the bytes read up to `maxBytes`, with `truncated: true`) and `schemes`. It also takes a byte body, sends `Content-Length` with a body, and honors a signal that was aborted before the call.
+- curl is on contract 1 and sends every request through `hostFetch`, with its allowlist as `allowUrl`. Its own address classifier, DNS lookup, pinned transport (`pinned-fetch.ts`), redirect loop and capped reader are gone. Its output and error texts are unchanged, except that a URL off the allowlist is now reported as off the allowlist even when it is also a private address (the allowlist is asked first), and curl now asks servers for an uncompressed body.
+- MCP is on contract 1. A server tool named like one of Quilltap's own tools is now offered as `<server>_<tool>`, checked through the host's `isReservedToolName`, instead of being refused by the host. Before, MCP renamed only around the 22 names in plugin-utils' list. A tool whose prefixed name is reserved too is left out. The plugin's `dispose()` closes every server connection when the plugin is turned off, upgraded or uninstalled.
+- Tests: `host-fetch.test.ts`, `curl-host-fetch.test.ts`, `mcp-plugin-contract.test.ts`, `plugin-address-check-guard.test.ts` (no plugin source imports `dns` or `net`; NanoGPT's and Z.AI's image downloads are allowed until Phase 9), and the new `safeFetch` options in `safe-fetch.test.ts`.
+
 #### Lent plugin runtime; first batch of bundled plugins moved (S2.P6)
 
 - Default System Prompts, Built-in Embeddings, Brave Web Search and Serper Web Search now build against `@quilltap/plugin-sdk` (contract 1). Their manifests carry `contract` and `sdkVersion`, they load through the contract-1 path, and the three that call the SDK at run time get it from the host's copy in `plugins/dist/_sdk/`. Built-in Embeddings imports only SDK types, because the host also imports it directly. Its export is now a contract-1 provider with an `embedding` part, and its `types.ts` re-export file is gone.

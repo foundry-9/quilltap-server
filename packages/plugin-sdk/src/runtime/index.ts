@@ -2,7 +2,7 @@
  * @quilltap/plugin-sdk/runtime — the helpers a plugin calls at run time.
  *
  * Logging into the host's log, the application version, the reserved
- * tool-name check, request budgets, the call-budget table and the transport
+ * tool-name check, the host's guarded fetch (`hostFetch`), request budgets, the call-budget table and the transport
  * helpers, the web-search provider skeleton, tool-call parsers and
  * converters, the text-tool parsers, the system-prompt plugin builder, the
  * localhost rewrite for containers, and the errors the host classifies by
@@ -26,6 +26,7 @@ export { createPluginLogger, hasCoreLogger, getLogLevelFromEnv } from './logging
 export { createConsoleLogger, createNoopLogger } from './logging/console';
 export { getQuilltapVersion, getQuilltapUserAgent } from './version';
 export { isReservedToolName } from './reserved-names';
+export { hostFetch } from './host-fetch';
 
 // ============================================================================
 // Request budgets, transport and provider helpers

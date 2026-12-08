@@ -12,7 +12,7 @@ import type {
   ToolExecutionContext,
   ToolExecutionResult,
   UniversalTool,
-} from '@quilltap/plugin-types';
+} from '@quilltap/plugin-sdk';
 import { CURL_NO_DELETE_NOTE, CURL_READ_ONLY_NOTE, curlCallEffect, curlToolDefinition, validateCurlInput } from './curl-tool';
 import { executeCurlRequest } from './curl-handler';
 import type { CurlToolInput, CurlToolConfig, CurlToolOutput } from './types';

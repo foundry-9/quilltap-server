@@ -245,6 +245,10 @@ export type {
   PluginLoggerWithChild,
   PluginLoggerFactory,
   ReservedToolNameCheck,
+  HostFetch,
+  HostFetchOptions,
+  HostFetchResponse,
+  HostFetchErrorCode,
   QuilltapHostServices,
 } from './contract/host-services';
 

@@ -15,4 +15,7 @@ export const MOVED_BUNDLED_PLUGINS: readonly string[] = [
   'qtap-plugin-default-system-prompts',
   'qtap-plugin-search-brave',
   'qtap-plugin-search-serper',
+  // Phase 7 (batch B)
+  'qtap-plugin-curl',
+  'qtap-plugin-mcp',
 ]

@@ -5,7 +5,7 @@
  * and plugin state management.
  */
 
-import type { ToolEffect } from '@quilltap/plugin-types';
+import type { ToolEffect } from '@quilltap/plugin-sdk';
 
 // ============================================================================
 // Configuration Types

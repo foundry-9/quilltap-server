@@ -4,7 +4,7 @@
  * Defines the tool schema and validation for the curl tool.
  */
 
-import type { UniversalTool } from '@quilltap/plugin-types';
+import type { UniversalTool } from '@quilltap/plugin-sdk';
 import type { CurlToolInput } from './types';
 
 /**

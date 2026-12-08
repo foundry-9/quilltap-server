@@ -536,7 +536,8 @@ var PLUGIN_ERROR_CODES = {
 var HOST_SERVICE_GLOBALS = {
   createLogger: "__quilltap_logger_factory",
   appVersion: "__quilltap_app_version",
-  isReservedToolName: "__quilltap_is_reserved_tool_name"
+  isReservedToolName: "__quilltap_is_reserved_tool_name",
+  safeFetch: "__quilltap_safe_fetch"
 };
 var SERVICE_NAMES = Object.keys(HOST_SERVICE_GLOBALS);
 function hostGlobals() {
@@ -570,6 +571,10 @@ function readHostServices() {
   const isReservedToolName = globals[HOST_SERVICE_GLOBALS.isReservedToolName];
   if (typeof isReservedToolName === "function") {
     services.isReservedToolName = isReservedToolName;
+  }
+  const safeFetch = globals[HOST_SERVICE_GLOBALS.safeFetch];
+  if (typeof safeFetch === "function") {
+    services.safeFetch = safeFetch;
   }
   return services;
 }

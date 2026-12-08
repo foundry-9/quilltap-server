@@ -149,7 +149,7 @@ Spec 1 up to its error codes, and all of spec 2. From S2.P3 on, a plugin row reb
 | S1.P5 | The SDK in the tree; the host on the contract | S1.P3, S1.P4, S5.P4, S14.P5 | n | (#479, #480) | 2026-12-07 |
 | S1.P6 | Reserved tool names and error codes | S1.P5 | B | | 2026-12-07 |
 | S2.P6 | The lent runtime; batch A: Default System Prompts, built-in embeddings, Brave, Serper | S2.P3, S1.P5 | n P H | | 2026-12-07 |
-| S2.P7 | `safeFetch` as a host service; batch B: curl, MCP | S2.P6, S1.P6 | n P | | |
+| S2.P7 | `safeFetch` as a host service; batch B: curl, MCP | S2.P6, S1.P6 | n P | | 2026-12-08 |
 | S2.P8 | `defineProvider`; batch C: llama.cpp, Ollama | S2.P7 | n P | | |
 | S2.P9 | One stream loop; batch D: OpenAI-compatible, DeepSeek, NanoGPT, Z.AI | S2.P8 | B P ! | | |
 | S2.P10 | Batch E: OpenAI, Grok, OpenRouter, Anthropic, Google | S2.P9 | n P | | |
@@ -422,6 +422,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-08 — S2.P7 landed: `safeFetch` is a host service (`hostFetch` in `/runtime`, `createTestHost({ safeFetch })`); curl runs every request through it and lost its own address checks; MCP is on contract 1, prefixes around every reserved name with `isReservedToolName`, and closes its servers in `dispose()`. The coordinator applied five design-forced test edits (curl's tests onto the test host; `curl-pinned-fetch.test.ts` deleted as §7 says; the host-services key count; the `/runtime` snapshot). Departure: an MCP tool reserved even with its server prefix is left out with a warning.
 - 2026-12-07 — S2.P6 landed: the owner ran the desktop shell on the tarball and every plugin loaded, the four moved ones at 4.17.0; the Docker check is deferred (§9).
 - 2026-12-07 — S2.P6 built: contract-1 mode in the plugin build; Default System Prompts, built-in embeddings, Brave and Serper on `@quilltap/plugin-sdk` and `/runtime` (stamped `contract: 1`); `/runtime` gains the call-budget table, `defineSearchProvider` and `formatSearchResults`; `openai` traced into the standalone tree. The coordinator made seven test edits the design forced (the deleted `colors` field in the Brave and Serper tests; the 15 s and 30 s budgets in `metadata-fetch-timeouts`; the SDK entries in `plugin-build`'s tsconfig check) and corrected Default System Prompts' `promptCount` (21 → 22). Tarball check: all 17 plugins load from the tarball's `server.js`, the four through the lent `_sdk`. Waiting on the owner: the Electron shell run on the tarball, and the Docker check (the daemon was not running).
 - 2026-12-07 — S1.P6 landed: a plugin tool with a reserved name is dropped and shown in red on its card; `isReservedToolName` is a host service exposed through `/runtime`; `classifyFallbackTrigger` reads `PLUGIN_ERROR_CODES` first; the five typed error classes are gone. The list lives in `lib/constants/reserved-tool-names.ts` (core), not `lib/tools/`, for the layer rules. No bundled or published plugin tool collides; an MCP server tool with one of the 68 names MCP does not yet rename around is now refused (S2.P7 moves MCP onto the check). Found: an ESLint `allowedInside` defect (§9).

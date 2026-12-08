@@ -1,9 +1,7 @@
 "use strict";
-var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
-var __getProtoOf = Object.getPrototypeOf;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
 var __export = (target, all2) => {
   for (var name2 in all2)
@@ -17,14 +15,6 @@ var __copyProps = (to, from, except, desc) => {
   }
   return to;
 };
-var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
-  // If the importer is in node compatibility mode or this is not an ESM
-  // file that has been converted to a CommonJS file using a Babel-
-  // compatible transform (i.e. "__esModule" has not been set), then set
-  // "default" to the CommonJS "module.exports" for node compatibility.
-  isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
-  mod
-));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
 // plugins/dist/qtap-plugin-curl/index.ts
@@ -5462,10 +5452,10 @@ function compile$1(options = {}) {
     }
   );
   return function(html, metadata = void 0) {
-    return process2(html, metadata, options, picker, findBaseElements, limitedWalk);
+    return process(html, metadata, options, picker, findBaseElements, limitedWalk);
   };
 }
-function process2(html, metadata, options, picker, findBaseElements, walk) {
+function process(html, metadata, options, picker, findBaseElements, walk) {
   const maxInputLength = options.limits.maxInputLength;
   if (maxInputLength && html && html.length > maxInputLength) {
     console.warn(
@@ -6186,191 +6176,17 @@ function handleDeprecatedOptions(options) {
   }
 }
 
-// packages/plugin-types/src/common/host-services.ts
-var HOST_SERVICE_GLOBALS = {
-  createLogger: "__quilltap_logger_factory",
-  appVersion: "__quilltap_app_version"
-};
-var SERVICE_NAMES = Object.keys(HOST_SERVICE_GLOBALS);
-function hostGlobals() {
-  return globalThis;
-}
-function readHostServices() {
-  const globals = hostGlobals();
-  const services = {};
-  const createLogger = globals[HOST_SERVICE_GLOBALS.createLogger];
-  if (typeof createLogger === "function") {
-    services.createLogger = createLogger;
-  }
-  const appVersion = globals[HOST_SERVICE_GLOBALS.appVersion];
-  if (typeof appVersion === "string") {
-    services.appVersion = appVersion;
-  }
-  return services;
-}
-
-// packages/plugin-utils/src/logging/plugin-logger.ts
-function getCoreLoggerFactory() {
-  return readHostServices().createLogger ?? null;
-}
-function createConsoleLoggerWithChild(prefix, minLevel = "debug", baseContext = {}) {
-  const levels = ["debug", "info", "warn", "error"];
-  const shouldLog = (level) => levels.indexOf(level) >= levels.indexOf(minLevel);
-  const formatContext = (context) => {
-    const merged = { ...baseContext, ...context };
-    const entries = Object.entries(merged).filter(([key]) => key !== "context").map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(" ");
-    return entries ? ` ${entries}` : "";
-  };
-  const logger = {
-    debug: (message, context) => {
-      if (shouldLog("debug")) {
-        console.debug(`[${prefix}] ${message}${formatContext(context)}`);
-      }
-    },
-    info: (message, context) => {
-      if (shouldLog("info")) {
-        console.info(`[${prefix}] ${message}${formatContext(context)}`);
-      }
-    },
-    warn: (message, context) => {
-      if (shouldLog("warn")) {
-        console.warn(`[${prefix}] ${message}${formatContext(context)}`);
-      }
-    },
-    error: (message, context, error2) => {
-      if (shouldLog("error")) {
-        console.error(
-          `[${prefix}] ${message}${formatContext(context)}`,
-          error2 ? `
-${error2.stack || error2.message}` : ""
-        );
-      }
-    },
-    child: (additionalContext) => {
-      return createConsoleLoggerWithChild(prefix, minLevel, {
-        ...baseContext,
-        ...additionalContext
-      });
-    }
-  };
-  return logger;
-}
-function createPluginLogger(pluginName, minLevel = "debug") {
-  const coreFactory = getCoreLoggerFactory();
-  if (coreFactory) {
-    return coreFactory(pluginName);
-  }
-  return createConsoleLoggerWithChild(pluginName, minLevel);
-}
-
-// packages/plugin-utils/src/host-rewrite.ts
-var rewriteLogger = createPluginLogger("host-rewrite");
-
-// packages/plugin-utils/src/version.ts
-function getQuilltapVersion() {
-  return readHostServices().appVersion ?? "unknown";
-}
-function getQuilltapUserAgent() {
-  return `Quilltap/${getQuilltapVersion()}`;
-}
+// plugins/dist/qtap-plugin-curl/curl-handler.ts
+var import_runtime = require("@quilltap/plugin-sdk/runtime");
 
 // plugins/dist/qtap-plugin-curl/url-validator.ts
-var import_node_net = require("node:net");
-var import_node_dns = require("node:dns");
-function normalizeHost(host) {
+var NOT_IN_ALLOWLIST = "URL not in allowlist. Configure allowed URL patterns in tool settings.";
+function comparableHost(host) {
   let h = host.trim();
   if (h.startsWith("[") && h.endsWith("]")) h = h.slice(1, -1);
   const zone = h.indexOf("%");
   if (zone !== -1) h = h.slice(0, zone);
   return h.toLowerCase().replace(/\.$/, "");
-}
-function parseIPv4(ip) {
-  const parts = ip.split(".");
-  if (parts.length !== 4) return null;
-  const out = [];
-  for (const p of parts) {
-    if (!/^\d{1,3}$/.test(p)) return null;
-    const n = Number(p);
-    if (n > 255) return null;
-    out.push(n);
-  }
-  return out;
-}
-function parseIPv6(ip) {
-  let s = ip;
-  if (s.includes(".")) {
-    const lastColon = s.lastIndexOf(":");
-    const v4 = parseIPv4(s.slice(lastColon + 1));
-    if (!v4) return null;
-    s = `${s.slice(0, lastColon + 1)}${(v4[0] << 8 | v4[1]).toString(16)}:${(v4[2] << 8 | v4[3]).toString(16)}`;
-  }
-  const halves = s.split("::");
-  if (halves.length > 2) return null;
-  const toGroups = (part) => {
-    if (part === "") return [];
-    const groups = [];
-    for (const g of part.split(":")) {
-      if (!/^[0-9a-f]{1,4}$/i.test(g)) return null;
-      groups.push(parseInt(g, 16));
-    }
-    return groups;
-  };
-  const head = toGroups(halves[0]);
-  if (!head) return null;
-  if (halves.length === 1) return head.length === 8 ? head : null;
-  const tail = toGroups(halves[1]);
-  if (!tail) return null;
-  const fill = 8 - head.length - tail.length;
-  if (fill < 1) return null;
-  return [...head, ...new Array(fill).fill(0), ...tail];
-}
-function isPrivateIPv4Bytes(b) {
-  const [a, c, d] = b;
-  if (a === 0 || a === 10 || a === 127) return true;
-  if (a === 100 && c >= 64 && c <= 127) return true;
-  if (a === 169 && c === 254) return true;
-  if (a === 172 && c >= 16 && c <= 31) return true;
-  if (a === 192 && c === 0 && (d === 0 || d === 2)) return true;
-  if (a === 192 && c === 168) return true;
-  if (a === 198 && (c === 18 || c === 19)) return true;
-  if (a === 198 && c === 51 && d === 100) return true;
-  if (a === 203 && c === 0 && d === 113) return true;
-  return a >= 224;
-}
-var v4From = (hi, lo) => [hi >> 8, hi & 255, lo >> 8, lo & 255];
-function isNonPublicAddress(address) {
-  const ip = normalizeHost(address);
-  const family = (0, import_node_net.isIP)(ip);
-  if (family === 4) {
-    const b = parseIPv4(ip);
-    return b === null || isPrivateIPv4Bytes(b);
-  }
-  if (family === 6) {
-    const g = parseIPv6(ip);
-    if (!g) return true;
-    if (g.slice(0, 5).every((x) => x === 0) && g[5] === 65535) return isPrivateIPv4Bytes(v4From(g[6], g[7]));
-    if (g.slice(0, 6).every((x) => x === 0)) {
-      if (g[6] === 0 && g[7] <= 1) return true;
-      return isPrivateIPv4Bytes(v4From(g[6], g[7]));
-    }
-    if (g[0] === 100 && g[1] === 65435 && g.slice(2, 6).every((x) => x === 0)) return isPrivateIPv4Bytes(v4From(g[6], g[7]));
-    if (g[0] === 8194) return isPrivateIPv4Bytes(v4From(g[1], g[2]));
-    if (g[0] === 8193 && (g[1] === 0 || g[1] === 3512)) return true;
-    if (g[0] === 256 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true;
-    if ((g[0] & 65024) === 64512) return true;
-    if ((g[0] & 65472) === 65152 || (g[0] & 65472) === 65216) return true;
-    if ((g[0] & 65280) === 65280) return true;
-    return false;
-  }
-  return true;
-}
-function isPrivateHost(hostname) {
-  const h = normalizeHost(hostname);
-  if (h === "localhost" || h.endsWith(".localhost") || h === "localhost.localdomain" || h === "local") {
-    return true;
-  }
-  if ((0, import_node_net.isIP)(h)) return isNonPublicAddress(h);
-  return false;
 }
 var escapeRegex = (s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
 var globToSegment = (s) => escapeRegex(s).replace(/\*/g, "[^/]*");
@@ -6402,7 +6218,7 @@ function parseUrlPatterns(patternsString) {
       host = portMatch[1];
       port = portMatch[2];
     }
-    host = normalizeHost(host);
+    host = comparableHost(host);
     if (!host) continue;
     out.push({
       pattern,
@@ -6427,7 +6243,7 @@ function urlMatchesPatterns(url, patterns) {
   }
   const scheme = parsed.protocol.replace(":", "");
   if (scheme !== "http" && scheme !== "https") return false;
-  const host = normalizeHost(parsed.hostname);
+  const host = comparableHost(parsed.hostname);
   const defaultPort = scheme === "https" ? "443" : "80";
   const effectivePort = parsed.port || defaultPort;
   return patterns.some((p) => {
@@ -6438,162 +6254,12 @@ function urlMatchesPatterns(url, patterns) {
     return true;
   });
 }
-function validateUrlSecurity(urlString) {
-  try {
-    const url = new URL(urlString);
-    if (!["http:", "https:"].includes(url.protocol)) {
-      return {
-        valid: false,
-        error: `Invalid protocol: ${url.protocol}. Only http and https are allowed.`
-      };
-    }
-    if (isPrivateHost(url.hostname)) {
-      return {
-        valid: false,
-        error: `Access to private/local addresses is blocked: ${url.hostname}`
-      };
-    }
-    if (url.username || url.password) {
-      return {
-        valid: false,
-        error: "URLs with embedded credentials are not allowed."
-      };
-    }
-    return { valid: true };
-  } catch {
-    return {
-      valid: false,
-      error: "Invalid URL format."
-    };
-  }
-}
-function validateUrl(urlString, allowedPatterns) {
-  const securityCheck = validateUrlSecurity(urlString);
-  if (!securityCheck.valid) {
-    return securityCheck;
-  }
-  if (!urlMatchesPatterns(urlString, allowedPatterns)) {
-    return {
-      valid: false,
-      error: `URL not in allowlist. Configure allowed URL patterns in tool settings.`
-    };
-  }
-  return { valid: true };
-}
-async function validateUrlResolved(urlString, allowedPatterns, lookup = (h) => import_node_dns.promises.lookup(h, { all: true, verbatim: true })) {
-  const basic = validateUrl(urlString, allowedPatterns);
-  if (!basic.valid) return basic;
-  const host = normalizeHost(new URL(urlString).hostname);
-  const literalFamily = (0, import_node_net.isIP)(host);
-  if (literalFamily) return { valid: true, addresses: [{ address: host, family: literalFamily }] };
-  let addresses;
-  try {
-    addresses = await lookup(host);
-  } catch {
-    return { valid: false, error: `DNS lookup failed: Could not resolve hostname` };
-  }
-  if (!addresses.length) {
-    return { valid: false, error: `DNS lookup failed: no addresses for ${host}` };
-  }
-  const checked = [];
-  for (const a of addresses) {
-    const family = a.family ?? (0, import_node_net.isIP)(normalizeHost(a.address));
-    if (isNonPublicAddress(a.address) || family !== 4 && family !== 6) {
-      return { valid: false, error: `Access to private/local addresses is blocked: ${host}` };
-    }
-    checked.push({ address: normalizeHost(a.address), family });
-  }
-  return { valid: true, addresses: checked };
-}
-
-// plugins/dist/qtap-plugin-curl/pinned-fetch.ts
-var import_node_http = __toESM(require("node:http"));
-var import_node_https = __toESM(require("node:https"));
-var import_node_stream = require("node:stream");
-var import_node_zlib = __toESM(require("node:zlib"));
-function hostOf(url) {
-  const h = url.hostname;
-  return h.startsWith("[") && h.endsWith("]") ? h.slice(1, -1) : h;
-}
-function toHeaders(raw) {
-  const headers = new Headers();
-  for (const [name2, value] of Object.entries(raw)) {
-    if (value === void 0) continue;
-    for (const v of Array.isArray(value) ? value : [value]) headers.append(name2, v);
-  }
-  return headers;
-}
-function decoded(res) {
-  const encoding = String(res.headers["content-encoding"] ?? "").trim().toLowerCase();
-  switch (encoding) {
-    case "gzip":
-    case "x-gzip":
-      return res.pipe(import_node_zlib.default.createGunzip());
-    case "deflate":
-      return res.pipe(import_node_zlib.default.createInflate());
-    case "br":
-      return res.pipe(import_node_zlib.default.createBrotliDecompress());
-    default:
-      return res;
-  }
-}
-function pinnedFetch(url, init, addresses) {
-  return new Promise((resolve, reject) => {
-    if (addresses.length === 0) {
-      reject(new Error("No validated address to connect to"));
-      return;
-    }
-    const target = new URL(url);
-    const lib = target.protocol === "https:" ? import_node_https.default : import_node_http.default;
-    const lookup = (_hostname, opts, cb) => {
-      if (opts && opts.all) cb(null, [...addresses]);
-      else cb(null, addresses[0].address, addresses[0].family);
-    };
-    const headers = {};
-    init.headers.forEach((value, name2) => {
-      headers[name2] = value;
-    });
-    if (!("accept-encoding" in headers)) headers["accept-encoding"] = "gzip, deflate, br";
-    if (init.body !== void 0) headers["content-length"] = String(Buffer.byteLength(init.body));
-    const req = lib.request(
-      {
-        protocol: target.protocol,
-        hostname: hostOf(target),
-        port: target.port || void 0,
-        path: `${target.pathname}${target.search}`,
-        method: init.method,
-        headers,
-        agent: false,
-        lookup,
-        signal: init.signal
-      },
-      (res) => {
-        const status = res.statusCode ?? 0;
-        const nullBody = init.method === "HEAD" || status === 204 || status === 205 || status === 304;
-        let body = null;
-        if (nullBody) {
-          res.resume();
-        } else {
-          const stream = decoded(res);
-          stream.on("error", () => {
-          });
-          body = import_node_stream.Readable.toWeb(stream);
-        }
-        resolve({
-          status,
-          statusText: res.statusMessage ?? "",
-          headers: toHeaders(res.headers),
-          body
-        });
-      }
-    );
-    req.on("error", reject);
-    if (init.body !== void 0) req.write(init.body);
-    req.end();
-  });
+function allowlistRefusal(url, patterns) {
+  return urlMatchesPatterns(url, patterns) ? null : NOT_IN_ALLOWLIST;
 }
 
 // plugins/dist/qtap-plugin-curl/curl-handler.ts
+var log = (0, import_runtime.createPluginLogger)("qtap-plugin-curl");
 var DEFAULTS = {
   allowedUrlPatterns: "",
   maxResponseSize: 102400,
@@ -6604,29 +6270,6 @@ var DEFAULTS = {
 var MAX_TIMEOUT = 60;
 var MAX_REDIRECT_HOPS = 5;
 var MAX_READ_BYTES = 10 * 1024 * 1024;
-async function readBodyCapped(response, ceiling) {
-  if (!response.body) {
-    return { text: "", exceeded: false };
-  }
-  const reader = response.body.getReader();
-  const chunks = [];
-  let total = 0;
-  let exceeded = false;
-  for (; ; ) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.length;
-    if (total > ceiling) {
-      chunks.push(value.slice(0, value.length - (total - ceiling)));
-      exceeded = true;
-      await reader.cancel();
-      break;
-    }
-    chunks.push(value);
-  }
-  const text = new TextDecoder("utf-8", { fatal: false }).decode(Buffer.concat(chunks));
-  return { text, exceeded };
-}
 function parseHeaders(headerInput) {
   const headers = new Headers();
   if (!headerInput) {
@@ -6666,6 +6309,70 @@ function truncateBody(body, maxSize) {
     originalSize
   };
 }
+function failureCode(error2) {
+  const code = error2?.code;
+  return typeof code === "string" ? code : void 0;
+}
+function messageOf(error2) {
+  return error2 instanceof Error ? error2.message : "Unknown error occurred";
+}
+function firstUrlRefusal(code, url, hostMessage) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return "Invalid URL format.";
+  }
+  if (code === "BAD_SCHEME") {
+    return `Invalid protocol: ${parsed.protocol}. Only http and https are allowed.`;
+  }
+  if (parsed.username || parsed.password) {
+    return "URLs with embedded credentials are not allowed.";
+  }
+  return hostMessage;
+}
+function describeFailure(error2, inputUrl, checkedUrls, timeoutMs) {
+  const code = failureCode(error2);
+  const message = messageOf(error2);
+  const beforeAllowlist = code === "BAD_URL" || code === "BAD_SCHEME";
+  const hop = beforeAllowlist ? checkedUrls.length : checkedUrls.length - 1;
+  const onRedirect = hop > 0;
+  const hopUrl = checkedUrls[hop] ?? inputUrl;
+  const redirectNote = (text) => onRedirect ? `Redirect blocked: ${text}` : text;
+  switch (code) {
+    case "REFUSED":
+      return redirectNote(message);
+    case "BAD_URL":
+    case "BAD_SCHEME":
+      return onRedirect ? redirectNote(message) : firstUrlRefusal(code, inputUrl, message);
+    case "BLOCKED_ADDRESS": {
+      let host = hopUrl;
+      try {
+        host = new URL(hopUrl).hostname;
+      } catch {
+      }
+      return redirectNote(`Access to private/local addresses is blocked: ${host}`);
+    }
+    case "DNS_FAILED":
+      return redirectNote("DNS lookup failed: Could not resolve hostname");
+    case "TOO_MANY_REDIRECTS":
+      return `Too many redirects (limit ${MAX_REDIRECT_HOPS})`;
+    case "TIMEOUT":
+      return `Request timed out after ${timeoutMs / 1e3} seconds`;
+    default:
+      break;
+  }
+  if (message.includes("certificate") || message.includes("SSL")) {
+    return `SSL/TLS error: ${message}. Use --insecure to skip certificate verification (not recommended).`;
+  }
+  if (message.includes("ENOTFOUND") || message.includes("getaddrinfo")) {
+    return "DNS lookup failed: Could not resolve hostname";
+  }
+  if (message.includes("ECONNREFUSED")) {
+    return "Connection refused: Server is not accepting connections";
+  }
+  return message;
+}
 async function executeCurlRequest(input, config, browserUserAgent) {
   const startTime = Date.now();
   const effectiveConfig = {
@@ -6673,83 +6380,51 @@ async function executeCurlRequest(input, config, browserUserAgent) {
     ...config
   };
   const allowedPatterns = parseUrlPatterns(effectiveConfig.allowedUrlPatterns);
-  const urlValidation = await validateUrlResolved(input.url, allowedPatterns);
-  if (!urlValidation.valid) {
-    return {
-      success: false,
-      error: urlValidation.error,
-      timing: { totalMs: Date.now() - startTime }
-    };
-  }
+  const checkedUrls = [];
+  const allowUrl = (url) => {
+    checkedUrls.push(url);
+    return allowlistRefusal(url, allowedPatterns);
+  };
   const method = input.request || "GET";
   const headers = parseHeaders(input.header);
   if (!headers.has("User-Agent")) {
-    headers.set("User-Agent", input.userAgent || browserUserAgent || getQuilltapUserAgent());
+    headers.set("User-Agent", input.userAgent || browserUserAgent || (0, import_runtime.getQuilltapUserAgent)());
   }
   const timeout = Math.min(
     input.maxTime || effectiveConfig.defaultTimeout,
     MAX_TIMEOUT
   ) * 1e3;
   const followRedirects = input.location !== void 0 ? input.location : effectiveConfig.followRedirects;
+  let body;
+  if (input.data && ["POST", "PUT", "PATCH"].includes(method)) {
+    body = input.data;
+    if (!headers.has("Content-Type")) {
+      try {
+        JSON.parse(input.data);
+        headers.set("Content-Type", "application/json");
+      } catch {
+      }
+    }
+  }
+  log.debug("curl request", {
+    method,
+    patterns: allowedPatterns.length,
+    followRedirects,
+    timeoutMs: timeout
+  });
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeout);
-    const fetchOptions = {
+    const response = await (0, import_runtime.hostFetch)(input.url, {
       method,
-      headers,
-      signal: controller.signal
-    };
-    if (input.data && ["POST", "PUT", "PATCH"].includes(method)) {
-      fetchOptions.body = input.data;
-      if (!headers.has("Content-Type")) {
-        try {
-          JSON.parse(input.data);
-          headers.set("Content-Type", "application/json");
-        } catch {
-        }
-      }
-    }
-    let currentUrl = input.url;
-    let response = await pinnedFetch(currentUrl, fetchOptions, urlValidation.addresses ?? []);
-    if (followRedirects) {
-      for (let hop = 0; response.status >= 300 && response.status < 400 && response.headers.get("location"); hop++) {
-        if (hop >= MAX_REDIRECT_HOPS) {
-          clearTimeout(timeoutId);
-          await response.body?.cancel();
-          return {
-            success: false,
-            error: `Too many redirects (limit ${MAX_REDIRECT_HOPS})`,
-            timing: { totalMs: Date.now() - startTime }
-          };
-        }
-        const nextUrl = new URL(response.headers.get("location"), currentUrl).toString();
-        await response.body?.cancel();
-        const hopValidation = await validateUrlResolved(nextUrl, allowedPatterns);
-        if (!hopValidation.valid) {
-          clearTimeout(timeoutId);
-          return {
-            success: false,
-            error: `Redirect blocked: ${hopValidation.error}`,
-            timing: { totalMs: Date.now() - startTime }
-          };
-        }
-        const sameOrigin = new URL(nextUrl).origin === new URL(currentUrl).origin;
-        if (!sameOrigin) {
-          headers.delete("Authorization");
-          headers.delete("Cookie");
-        }
-        if (response.status === 303 || (response.status === 301 || response.status === 302) && fetchOptions.method === "POST") {
-          fetchOptions.method = "GET";
-          delete fetchOptions.body;
-          headers.delete("Content-Type");
-        }
-        currentUrl = nextUrl;
-        response = await pinnedFetch(currentUrl, fetchOptions, hopValidation.addresses ?? []);
-      }
-    }
-    clearTimeout(timeoutId);
-    const bodyRead = await readBodyCapped(response, MAX_READ_BYTES);
-    let bodyText = bodyRead.text;
+      headers: headersToObject(headers),
+      body,
+      timeoutMs: timeout,
+      maxBytes: MAX_READ_BYTES,
+      overflow: "truncate",
+      redirect: followRedirects ? "follow" : "manual",
+      maxRedirects: MAX_REDIRECT_HOPS,
+      allowUrl
+    });
+    let bodyText = new TextDecoder("utf-8", { fatal: false }).decode(response.body);
     if (input.render) {
       const contentType = response.headers.get("content-type") || "";
       if (contentType.includes("text/html")) {
@@ -6768,64 +6443,36 @@ async function executeCurlRequest(input, config, browserUserAgent) {
       bodyText,
       effectiveConfig.maxResponseSize
     );
-    const { body, originalSize } = truncation;
-    const truncated = truncation.truncated || bodyRead.exceeded;
+    const { body: outputBody, originalSize } = truncation;
+    const truncated = truncation.truncated || response.truncated;
     const output = {
       success: true,
       statusCode: response.status,
       statusText: response.statusText,
       headers: headersToObject(response.headers),
-      body,
+      body: outputBody,
       bodyTruncated: truncated,
       timing: { totalMs: Date.now() - startTime }
     };
     if (truncated) {
       output.originalSize = originalSize;
     }
-    if (currentUrl !== input.url) {
-      output.finalUrl = currentUrl;
+    if (response.redirected) {
+      output.finalUrl = response.url;
     }
+    log.debug("curl response", {
+      status: response.status,
+      hops: checkedUrls.length,
+      truncated
+    });
     return output;
   } catch (error2) {
     const totalMs = Date.now() - startTime;
-    if (error2 instanceof Error) {
-      if (error2.name === "AbortError") {
-        return {
-          success: false,
-          error: `Request timed out after ${timeout / 1e3} seconds`,
-          timing: { totalMs }
-        };
-      }
-      if (error2.message.includes("certificate") || error2.message.includes("SSL")) {
-        return {
-          success: false,
-          error: `SSL/TLS error: ${error2.message}. Use --insecure to skip certificate verification (not recommended).`,
-          timing: { totalMs }
-        };
-      }
-      if (error2.message.includes("ENOTFOUND") || error2.message.includes("getaddrinfo")) {
-        return {
-          success: false,
-          error: `DNS lookup failed: Could not resolve hostname`,
-          timing: { totalMs }
-        };
-      }
-      if (error2.message.includes("ECONNREFUSED")) {
-        return {
-          success: false,
-          error: `Connection refused: Server is not accepting connections`,
-          timing: { totalMs }
-        };
-      }
-      return {
-        success: false,
-        error: error2.message,
-        timing: { totalMs }
-      };
-    }
+    const text = describeFailure(error2, input.url, checkedUrls, timeout);
+    log.debug("curl request failed", { code: failureCode(error2), hops: checkedUrls.length, error: text });
     return {
       success: false,
-      error: "Unknown error occurred",
+      error: text,
       timing: { totalMs }
     };
   }

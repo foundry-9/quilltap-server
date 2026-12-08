@@ -9,18 +9,11 @@
     "url": "https://github.com/foundry-9"
   },
   "license": "MIT",
-  "compatibility": {
-    "quilltapVersion": ">=2.7.0",
-    "nodeVersion": ">=18.0.0"
-  },
   "capabilities": [
     "TOOL_PROVIDER"
   ],
   "category": "TOOLS",
   "main": "index.js",
-  "typescript": true,
-  "frontend": "NONE",
-  "styling": "NONE",
   "enabledByDefault": true,
   "status": "BETA",
   "keywords": [
@@ -83,5 +76,7 @@
     "type": "git",
     "url": "https://github.com/foundry-9/quilltap-server.git",
     "directory": "plugins/dist/qtap-plugin-mcp"
-  }
+  },
+  "contract": 1,
+  "sdkVersion": "1.0.0"
 }

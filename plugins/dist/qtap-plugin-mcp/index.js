@@ -7367,189 +7367,10 @@ __export(qtap_plugin_mcp_exports, {
   plugin: () => plugin
 });
 module.exports = __toCommonJS(qtap_plugin_mcp_exports);
+var import_runtime3 = require("@quilltap/plugin-sdk/runtime");
 
-// packages/plugin-types/src/common/host-services.ts
-var HOST_SERVICE_GLOBALS = {
-  createLogger: "__quilltap_logger_factory",
-  appVersion: "__quilltap_app_version"
-};
-var SERVICE_NAMES = Object.keys(HOST_SERVICE_GLOBALS);
-function hostGlobals() {
-  return globalThis;
-}
-function readHostServices() {
-  const globals = hostGlobals();
-  const services = {};
-  const createLogger = globals[HOST_SERVICE_GLOBALS.createLogger];
-  if (typeof createLogger === "function") {
-    services.createLogger = createLogger;
-  }
-  const appVersion = globals[HOST_SERVICE_GLOBALS.appVersion];
-  if (typeof appVersion === "string") {
-    services.appVersion = appVersion;
-  }
-  return services;
-}
-
-// packages/plugin-utils/src/logging/plugin-logger.ts
-function getCoreLoggerFactory() {
-  return readHostServices().createLogger ?? null;
-}
-function createConsoleLoggerWithChild(prefix, minLevel = "debug", baseContext = {}) {
-  const levels = ["debug", "info", "warn", "error"];
-  const shouldLog = (level) => levels.indexOf(level) >= levels.indexOf(minLevel);
-  const formatContext = (context) => {
-    const merged = { ...baseContext, ...context };
-    const entries = Object.entries(merged).filter(([key]) => key !== "context").map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(" ");
-    return entries ? ` ${entries}` : "";
-  };
-  const logger = {
-    debug: (message, context) => {
-      if (shouldLog("debug")) {
-        console.debug(`[${prefix}] ${message}${formatContext(context)}`);
-      }
-    },
-    info: (message, context) => {
-      if (shouldLog("info")) {
-        console.info(`[${prefix}] ${message}${formatContext(context)}`);
-      }
-    },
-    warn: (message, context) => {
-      if (shouldLog("warn")) {
-        console.warn(`[${prefix}] ${message}${formatContext(context)}`);
-      }
-    },
-    error: (message, context, error) => {
-      if (shouldLog("error")) {
-        console.error(
-          `[${prefix}] ${message}${formatContext(context)}`,
-          error ? `
-${error.stack || error.message}` : ""
-        );
-      }
-    },
-    child: (additionalContext) => {
-      return createConsoleLoggerWithChild(prefix, minLevel, {
-        ...baseContext,
-        ...additionalContext
-      });
-    }
-  };
-  return logger;
-}
-function createPluginLogger(pluginName, minLevel = "debug") {
-  const coreFactory = getCoreLoggerFactory();
-  if (coreFactory) {
-    return coreFactory(pluginName);
-  }
-  return createConsoleLoggerWithChild(pluginName, minLevel);
-}
-
-// packages/plugin-utils/src/builtin-tools.ts
-var BUILTIN_TOOL_NAMES = /* @__PURE__ */ new Set([
-  "generate_image",
-  "search",
-  "search_web",
-  "project_info",
-  "request_full_context",
-  "help_search",
-  "help_settings",
-  // Document editing tools (Scriptorium Phase 3.3)
-  "doc_read_file",
-  "doc_write_file",
-  "doc_str_replace",
-  "doc_insert_text",
-  "doc_grep",
-  "doc_list_files",
-  "doc_read_frontmatter",
-  "doc_update_frontmatter",
-  "doc_read_heading",
-  "doc_update_heading",
-  // Document file management tools (Scriptorium Phase 3.4)
-  "doc_move_file",
-  "doc_copy_file",
-  "doc_delete_file",
-  "doc_create_folder",
-  "doc_delete_folder"
-]);
-function getBuiltinToolNames() {
-  return new Set(BUILTIN_TOOL_NAMES);
-}
-
-// packages/plugin-utils/src/host-rewrite.ts
-var import_node_fs = require("node:fs");
-var LOCALHOST_HOSTS = /* @__PURE__ */ new Set([
-  "localhost",
-  "127.0.0.1",
-  "[::1]",
-  "::1"
-]);
-var cachedGatewayHost;
-var rewriteLogger = createPluginLogger("host-rewrite");
-function isDockerEnvironment() {
-  if (process.env.DOCKER_CONTAINER === "true") {
-    return true;
-  }
-  try {
-    if ((0, import_node_fs.existsSync)("/.dockerenv")) {
-      return true;
-    }
-    const appStat = (0, import_node_fs.statSync)("/app");
-    if (appStat.isDirectory()) {
-      return true;
-    }
-  } catch {
-  }
-  return false;
-}
-function isVMEnvironment() {
-  return isDockerEnvironment() || !!process.env.QUILLTAP_HOST_IP;
-}
-function resolveHostGateway() {
-  if (cachedGatewayHost !== void 0) {
-    return cachedGatewayHost;
-  }
-  const envIP = process.env.QUILLTAP_HOST_IP;
-  if (envIP) {
-    rewriteLogger.info("Host gateway from QUILLTAP_HOST_IP", { host: envIP });
-    cachedGatewayHost = envIP;
-    return cachedGatewayHost;
-  }
-  if (isDockerEnvironment()) {
-    rewriteLogger.info("Docker environment detected \u2014 using host.docker.internal as gateway hostname");
-    cachedGatewayHost = "host.docker.internal";
-    return cachedGatewayHost;
-  }
-  rewriteLogger.warn("Could not resolve host gateway \u2014 localhost URLs will not be rewritten");
-  cachedGatewayHost = null;
-  return cachedGatewayHost;
-}
-function rewriteLocalhostUrl(url2) {
-  if (!isVMEnvironment()) {
-    return url2;
-  }
-  let parsed;
-  try {
-    parsed = new URL(url2);
-  } catch {
-    return url2;
-  }
-  if (!LOCALHOST_HOSTS.has(parsed.hostname)) {
-    return url2;
-  }
-  const gatewayHost = resolveHostGateway();
-  if (!gatewayHost) {
-    return url2;
-  }
-  parsed.hostname = gatewayHost;
-  const rewritten = parsed.toString();
-  rewriteLogger.debug("Rewrote localhost URL", {
-    original: url2,
-    rewritten,
-    gatewayHost
-  });
-  return rewritten;
-}
+// plugins/dist/qtap-plugin-mcp/connection-manager.ts
+var import_runtime2 = require("@quilltap/plugin-sdk/runtime");
 
 // node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-compat.js
 var z3rt = __toESM(require("zod/v3"), 1);
@@ -13045,6 +12866,9 @@ var SSEClientTransport = class {
   }
 };
 
+// plugins/dist/qtap-plugin-mcp/mcp-client.ts
+var import_runtime = require("@quilltap/plugin-sdk/runtime");
+
 // plugins/dist/qtap-plugin-mcp/security.ts
 function validateMCPServerUrl(url2) {
   try {
@@ -13190,13 +13014,13 @@ function parseServerConfigs(serversJson) {
 var http = __toESM(require("node:http"));
 var https = __toESM(require("node:https"));
 var import_node_stream = require("node:stream");
-var clientLogger = createPluginLogger("mcp-client");
-var LOCALHOST_HOSTS2 = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+var clientLogger = (0, import_runtime.createPluginLogger)("mcp-client");
+var LOCALHOST_HOSTS = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 function createHostPreservingFetch(targetHostname) {
   return async (input, init) => {
     const url2 = new URL(typeof input === "string" ? input : input.toString());
     const originalHost = url2.host;
-    if (LOCALHOST_HOSTS2.has(url2.hostname)) {
+    if (LOCALHOST_HOSTS.has(url2.hostname)) {
       url2.hostname = targetHostname;
     }
     const reqHeaders = {};
@@ -13353,7 +13177,7 @@ var MCPClient = class {
     }
     this.state.status = "connecting";
     const originalUrl = this.config.url;
-    const resolvedUrl = rewriteLocalhostUrl(originalUrl);
+    const resolvedUrl = (0, import_runtime.rewriteLocalhostUrl)(originalUrl);
     const wasRewritten = resolvedUrl !== originalUrl;
     clientLogger.debug("Connecting to MCP server", {
       serverId: this.config.name,
@@ -13554,7 +13378,7 @@ var MCPClient = class {
 function sanitizeToolName(name) {
   return name.toLowerCase().replace(/[^a-z0-9_]/g, "_").replace(/_+/g, "_").replace(/^_|_$/g, "");
 }
-function convertToolsWithCollisionHandling(serverTools, existingToolNames = /* @__PURE__ */ new Set()) {
+function convertToolsWithCollisionHandling(serverTools, isReserved = () => false) {
   const pendingTools = [];
   const nameUsage = /* @__PURE__ */ new Map();
   for (const [serverId, { displayName, tools: tools2 }] of serverTools) {
@@ -13575,10 +13399,15 @@ function convertToolsWithCollisionHandling(serverTools, existingToolNames = /* @
   }
   const tools = [];
   const mappings = [];
+  const skipped = [];
   for (const pending of pendingTools) {
     const usageList = nameUsage.get(pending.sanitizedName);
-    const hasCollision = usageList.length > 1 || existingToolNames.has(pending.sanitizedName);
+    const hasCollision = usageList.length > 1 || isReserved(pending.sanitizedName);
     const quilltapName = hasCollision ? `${sanitizeToolName(pending.serverId)}_${pending.sanitizedName}` : pending.sanitizedName;
+    if (isReserved(quilltapName)) {
+      skipped.push({ serverId: pending.serverId, mcpName: pending.mcpTool.name, quilltapName });
+      continue;
+    }
     const description = pending.mcpTool.description ? `[${pending.serverDisplayName}] ${pending.mcpTool.description}` : `[${pending.serverDisplayName}] Tool: ${pending.mcpTool.name}`;
     const parameters = {
       type: "object",
@@ -13602,11 +13431,11 @@ function convertToolsWithCollisionHandling(serverTools, existingToolNames = /* @
       definition: pending.mcpTool
     });
   }
-  return { tools, mappings };
+  return { tools, mappings, skipped };
 }
 
 // plugins/dist/qtap-plugin-mcp/connection-manager.ts
-var managerLogger = createPluginLogger("mcp-connection-manager");
+var managerLogger = (0, import_runtime2.createPluginLogger)("mcp-connection-manager");
 var MCPConnectionManager = class {
   constructor() {
     this.clients = /* @__PURE__ */ new Map();
@@ -13716,8 +13545,10 @@ var MCPConnectionManager = class {
         tools: client.getTools()
       });
     }
-    const existingToolNames = getBuiltinToolNames();
-    const { tools, mappings } = convertToolsWithCollisionHandling(serverTools, existingToolNames);
+    const { tools, mappings, skipped } = convertToolsWithCollisionHandling(serverTools, import_runtime2.isReservedToolName);
+    for (const tool of skipped) {
+      managerLogger.warn("MCP tool left out: its name is reserved for a Quilltap tool even with the server prefix", tool);
+    }
     this.allTools = tools;
     for (const mapping of mappings) {
       this.toolIndex.set(mapping.quilltapName, mapping);
@@ -13895,15 +13726,28 @@ var MCPConnectionManager = class {
   }
   /**
    * Disconnect from all servers
+   *
+   * Called through the plugin's `dispose()` when the host unloads the plugin
+   * (turned off, upgraded, uninstalled). One server failing to close does not
+   * keep the others open.
    */
   async disconnectAll() {
-    managerLogger.info("Disconnecting all MCP servers");
+    managerLogger.info("Disconnecting all MCP servers", { servers: Array.from(this.clients.keys()) });
     for (const [serverId, client] of this.clients) {
-      await client.disconnect();
+      try {
+        await client.disconnect();
+        managerLogger.debug("MCP server disconnected", { serverId });
+      } catch (error) {
+        managerLogger.warn("MCP server did not disconnect cleanly", {
+          serverId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
     }
     this.clients.clear();
     this.toolIndex.clear();
     this.allTools = [];
+    this.initialized = false;
   }
   /**
    * Check if any servers are connected and ready
@@ -13977,7 +13821,7 @@ var MCPConnectionManager = class {
 var connectionManager = new MCPConnectionManager();
 
 // plugins/dist/qtap-plugin-mcp/index.ts
-var pluginLogger = createPluginLogger("mcp-plugin");
+var pluginLogger = (0, import_runtime3.createPluginLogger)("mcp-plugin");
 function parseConfig(toolConfig) {
   return {
     servers: typeof toolConfig.servers === "string" ? toolConfig.servers : "[]",
@@ -14167,6 +14011,19 @@ ${output}`;
   async getToolEffects(config) {
     await ensureInitialized(config);
     return connectionManager.getToolEffects();
+  },
+  /**
+   * Close every MCP server connection.
+   *
+   * The host calls this when the plugin leaves the tool registry (turned off,
+   * upgraded or uninstalled). The module may be loaded again from the host's
+   * cache, so the next use connects afresh.
+   */
+  async dispose() {
+    pluginLogger.debug("Disposing MCP plugin: closing server connections");
+    await connectionManager.disconnectAll();
+    initialized = false;
+    lastConfigHash = "";
   }
 };
 var pluginExport = { plugin };

@@ -4,7 +4,8 @@
  *
  * `createTestHost()` provides fake host services (a logger that records every
  * line, an application version, a reserved tool-name check over a list the
- * test gives) the way the host does before it loads a
+ * test gives, and the guarded fetch the test gives) the way the host does
+ * before it loads a
  * plugin, and withdraws them again. `checkExportShape` is the contract's own
  * check, so a test can hold a plugin's module to what the host will ask of
  * it, and `loadManifest` reads and validates a plugin's `manifest.json`.
@@ -22,6 +23,7 @@ import {
   provideHostServices,
   validateManifest,
   withdrawHostServices,
+  type HostFetch,
   type LogContext,
   type LogLevel,
   type PluginLoggerWithChild,
@@ -45,6 +47,11 @@ export interface TestHostOptions {
   appVersion?: string;
   /** The tool names the host reports as reserved (default none). */
   reservedToolNames?: readonly string[];
+  /**
+   * The host's guarded fetch, as `/runtime`'s `hostFetch` will call it
+   * (default none: `hostFetch` then rejects with `HOST_SERVICE_MISSING`).
+   */
+  safeFetch?: HostFetch;
 }
 
 /** A fake host whose services are in place until {@link TestHost.withdraw}. */
@@ -62,8 +69,9 @@ export interface TestHost {
 /**
  * Provide fake host services, as Quilltap does before it loads a plugin. A
  * plugin's `createPluginLogger` then writes into {@link TestHost.log},
- * `getQuilltapVersion` returns the given version and `isReservedToolName`
- * answers from the given list. Call `withdraw()` when the
+ * `getQuilltapVersion` returns the given version, `isReservedToolName`
+ * answers from the given list and `hostFetch` calls the given `safeFetch`.
+ * Call `withdraw()` when the
  * test ends (an `afterEach`).
  */
 export function createTestHost(options: TestHostOptions = {}): TestHost {
@@ -88,6 +96,7 @@ export function createTestHost(options: TestHostOptions = {}): TestHost {
     createLogger: (pluginName: string) => makeLogger(pluginName, { plugin: pluginName, module: 'plugin' }),
     appVersion,
     isReservedToolName: (name: string) => reserved.has(name),
+    safeFetch: options.safeFetch,
   });
 
   return {

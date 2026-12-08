@@ -16,8 +16,8 @@ import type {
   ToolExecutionContext,
   ToolExecutionResult,
   UniversalTool,
-} from '@quilltap/plugin-types';
-import { createPluginLogger } from '@quilltap/plugin-utils';
+} from '@quilltap/plugin-sdk';
+import { createPluginLogger } from '@quilltap/plugin-sdk/runtime';
 import { connectionManager } from './connection-manager';
 import { parseServerConfigs } from './security';
 import type { MCPPluginConfig } from './types';
@@ -288,6 +288,20 @@ export const plugin: ToolPlugin = {
   async getToolEffects(config: Record<string, unknown>): Promise<Record<string, ToolEffect>> {
     await ensureInitialized(config);
     return connectionManager.getToolEffects();
+  },
+
+  /**
+   * Close every MCP server connection.
+   *
+   * The host calls this when the plugin leaves the tool registry (turned off,
+   * upgraded or uninstalled). The module may be loaded again from the host's
+   * cache, so the next use connects afresh.
+   */
+  async dispose(): Promise<void> {
+    pluginLogger.debug('Disposing MCP plugin: closing server connections');
+    await connectionManager.disconnectAll();
+    initialized = false;
+    lastConfigHash = '';
   },
 };
 
