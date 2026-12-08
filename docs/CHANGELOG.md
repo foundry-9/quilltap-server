@@ -11,6 +11,11 @@
 - Behavior change, text recall (used when a query has no usable embedding): the stop list grows from 76 to 126 words. Pronouns ("they", "you", "she", "them", ...), "here", "there" and quantifiers ("all", "some", "more", "each", ...) no longer pull in candidates or count toward word-match scores; "may", "might" and "shall" now count.
 - The same word list decides which lines survive in `survivingLines` (`lib/memory/recall/deliver.ts`) after compression rewrites the recall section, so pronouns no longer count toward a line's word share or its three-word minimum.
 
+#### Recall probe fixture: slot O4 recaptured (S2.P5)
+
+- The recall probe fixture's slot O4 was recaptured: "they" no longer counts in its query, so every row's text score rises and two rows swap places. The gold-at-head total is unchanged.
+- Captured from the S2.P5 code with the owner's sign-off, as the fixture's README requires; only O4's `expected` rows changed.
+
 #### One plugin loader (S1.P4)
 
 - New `lib/plugins/loader.ts` is the only place a plugin module is required and the only place the capability registries are filled, through one table. Start-up, install, upgrade, uninstall, the on/off switch, the unlock settle and the job child all end in `reloadPlugins()`. `initializePlugins()` stays the idempotent start-up entry. Loader state is a `processSingleton`.
