@@ -37,6 +37,12 @@ const RECORDED: Readonly<Record<string, Pick<ProviderToolsSpec, 'format' | 'text
   'qtap-plugin-nanogpt': { format: 'openai', textMarkers: 'xml' },
   'qtap-plugin-openai-compatible': { format: 'openai', textMarkers: 'xml' },
   'qtap-plugin-z-ai': { format: 'openai', textMarkers: 'xml' },
+  // Phase 10 (batch E)
+  'qtap-plugin-anthropic': { format: 'anthropic', textMarkers: 'xml' },
+  'qtap-plugin-google': { format: 'google', textMarkers: 'tool-use' },
+  'qtap-plugin-grok': { format: 'openai', textMarkers: 'xml' },
+  'qtap-plugin-openai': { format: 'openai', textMarkers: 'xml' },
+  'qtap-plugin-openrouter': { format: 'openai', textMarkers: 'xml' },
 }
 
 function recorded(dir: string): ToolHookOutputs {

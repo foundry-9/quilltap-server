@@ -88,7 +88,7 @@ Quilltap asks each provider's plugin which options the chosen model really uses,
 - **A blank option means "let the model decide".** The greyed number you see is the default that will apply.
 - Options you may see include **Default Size**, **Quality**, **Style** (where the provider offers it), and **Inference Steps** and **Guidance Scale** (for open-weight models that use them).
 
-A provider whose plugin does not describe its options yet shows a fixed set of fields instead.
+Some providers have only a few options. Google shows **Default Aspect Ratio** and **Default Negative Prompt**. Z.AI shows **Default Size**, with Z.AI's recommended sizes. Grok has no options here; you steer a Grok picture with the prompt. OpenRouter shows no options.
 
 ### Picture shape: portrait, landscape, square
 

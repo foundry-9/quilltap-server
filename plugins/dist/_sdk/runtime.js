@@ -49,6 +49,7 @@ __export(runtime_exports, {
   createOpenAIStyleEmbeddingProvider: () => createOpenAIStyleEmbeddingProvider,
   createPluginLogger: () => createPluginLogger,
   createSystemPromptPlugin: () => createSystemPromptPlugin,
+  decodeBase64Text: () => decodeBase64Text,
   defineProvider: () => defineProvider,
   defineSearchProvider: () => defineSearchProvider,
   detectToolCallFormat: () => detectToolCallFormat,
@@ -591,6 +592,16 @@ function toModerationRejection(error, rule) {
     code ?? rule.defaultReason,
     rule.pluginName
   );
+}
+
+// packages/plugin-sdk/src/runtime/providers/base64-text.ts
+function decodeBase64Text(data) {
+  const normalize = (s) => s.replace(/\s+/g, "").replace(/=+$/, "");
+  const decoded = Buffer.from(data, "base64");
+  if (normalize(decoded.toString("base64")) === normalize(data)) {
+    return decoded.toString("utf-8");
+  }
+  return data;
 }
 
 // packages/plugin-sdk/src/runtime/tools/parsers.ts
@@ -1605,6 +1616,7 @@ function rewriteLocalhostUrl(url) {
   createOpenAIStyleEmbeddingProvider,
   createPluginLogger,
   createSystemPromptPlugin,
+  decodeBase64Text,
   defineProvider,
   defineSearchProvider,
   detectToolCallFormat,

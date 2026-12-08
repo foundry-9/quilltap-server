@@ -1,0 +1,281 @@
+{
+  "provider": "openai",
+  "case": "explicit-cache-history",
+  "model": "gpt-5.6-mini",
+  "stream": {
+    "requests": [
+      {
+        "body": {
+          "model": "gpt-5.6-mini",
+          "input": [
+            {
+              "type": "message",
+              "role": "developer",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "The archive is in Coppergate.",
+                  "prompt_cache_breakpoint": {
+                    "mode": "explicit"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "Good evening.",
+                  "prompt_cache_breakpoint": {
+                    "mode": "explicit"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "message",
+              "role": "assistant",
+              "content": "Good evening to you."
+            },
+            {
+              "type": "message",
+              "role": "developer",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "The hour is late.",
+                  "prompt_cache_breakpoint": {
+                    "mode": "explicit"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "What is on page nine?",
+                  "prompt_cache_breakpoint": {
+                    "mode": "explicit"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "message",
+              "role": "assistant",
+              "content": "The tithe."
+            },
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "And page ten?"
+                }
+              ]
+            }
+          ],
+          "store": false,
+          "max_output_tokens": 4096,
+          "instructions": "You are a patient archivist.",
+          "prompt_cache_options": {
+            "mode": "explicit"
+          },
+          "stream": true
+        }
+      }
+    ],
+    "client": {
+      "apiKey": "sk-test-key",
+      "timeout": 300000,
+      "maxRetries": 2,
+      "quilltapUserAgent": true
+    },
+    "chunks": [
+      {
+        "content": "A map of Tinmouth.",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 120,
+          "completionTokens": 30,
+          "totalTokens": 150
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        },
+        "rawResponse": {
+          "id": "resp_1",
+          "object": "chat.completion",
+          "created": 1767225600,
+          "model": "model-from-server",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant"
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 120,
+            "completion_tokens": 30,
+            "total_tokens": 150
+          }
+        },
+        "rawProviderUsage": {
+          "input_tokens": 120,
+          "input_tokens_details": {
+            "cached_tokens": 0
+          },
+          "output_tokens": 30,
+          "output_tokens_details": {
+            "reasoning_tokens": 0
+          },
+          "total_tokens": 150
+        }
+      }
+    ]
+  },
+  "send": {
+    "requests": [
+      {
+        "body": {
+          "model": "gpt-5.6-mini",
+          "input": [
+            {
+              "type": "message",
+              "role": "developer",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "The archive is in Coppergate.",
+                  "prompt_cache_breakpoint": {
+                    "mode": "explicit"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "Good evening.",
+                  "prompt_cache_breakpoint": {
+                    "mode": "explicit"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "message",
+              "role": "assistant",
+              "content": "Good evening to you."
+            },
+            {
+              "type": "message",
+              "role": "developer",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "The hour is late.",
+                  "prompt_cache_breakpoint": {
+                    "mode": "explicit"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "What is on page nine?",
+                  "prompt_cache_breakpoint": {
+                    "mode": "explicit"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "message",
+              "role": "assistant",
+              "content": "The tithe."
+            },
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "And page ten?"
+                }
+              ]
+            }
+          ],
+          "store": false,
+          "max_output_tokens": 4096,
+          "instructions": "You are a patient archivist.",
+          "prompt_cache_options": {
+            "mode": "explicit"
+          },
+          "stream": false
+        }
+      }
+    ],
+    "client": {
+      "apiKey": "sk-test-key",
+      "timeout": 300000,
+      "maxRetries": 2,
+      "quilltapUserAgent": true
+    },
+    "response": {
+      "content": "A map of Tinmouth.",
+      "finishReason": "stop",
+      "usage": {
+        "promptTokens": 120,
+        "completionTokens": 30,
+        "totalTokens": 150
+      },
+      "raw": {
+        "id": "resp_1",
+        "object": "chat.completion",
+        "created": 1767225600,
+        "model": "model-from-server",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "A map of Tinmouth."
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 120,
+          "completion_tokens": 30,
+          "total_tokens": 150
+        }
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      }
+    }
+  }
+}

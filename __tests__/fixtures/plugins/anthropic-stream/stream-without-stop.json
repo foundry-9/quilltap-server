@@ -1,0 +1,93 @@
+{
+  "provider": "anthropic",
+  "case": "stream-without-stop",
+  "model": "claude-test-default",
+  "stream": {
+    "clients": [
+      {
+        "apiKey": "sk-ant-test",
+        "timeout": 300000,
+        "maxRetries": 2,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "create": {
+          "model": "claude-test-default",
+          "messages": [
+            {
+              "role": "user",
+              "content": "What is the date on the ledger?"
+            }
+          ],
+          "max_tokens": 4096,
+          "stream": true,
+          "system": "You are a patient archivist."
+        }
+      }
+    ],
+    "chunks": [
+      {
+        "content": "Never finished.",
+        "done": false
+      }
+    ]
+  },
+  "send": {
+    "clients": [
+      {
+        "apiKey": "sk-ant-test",
+        "timeout": 300000,
+        "maxRetries": 2,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "create": {
+          "model": "claude-test-default",
+          "messages": [
+            {
+              "role": "user",
+              "content": "What is the date on the ledger?"
+            }
+          ],
+          "max_tokens": 4096,
+          "system": "You are a patient archivist."
+        }
+      }
+    ],
+    "response": {
+      "content": "The ledger reads the ninth.",
+      "finishReason": "end_turn",
+      "usage": {
+        "promptTokens": 120,
+        "completionTokens": 30,
+        "totalTokens": 150
+      },
+      "raw": {
+        "id": "msg_n1",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-test-served",
+        "content": [
+          {
+            "type": "text",
+            "text": "The ledger reads the ninth."
+          }
+        ],
+        "stop_reason": "end_turn",
+        "stop_sequence": null,
+        "usage": {
+          "input_tokens": 120,
+          "output_tokens": 30
+        }
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      }
+    }
+  }
+}

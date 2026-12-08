@@ -24,6 +24,7 @@ __export(qtap_plugin_openrouter_exports, {
   plugin: () => plugin
 });
 module.exports = __toCommonJS(qtap_plugin_openrouter_exports);
+var import_runtime6 = require("@quilltap/plugin-sdk/runtime");
 
 // plugins/dist/qtap-plugin-openrouter/cache-breakpoints.ts
 var MAX_CLAUDE_CACHE_BREAKPOINTS = 4;
@@ -106,511 +107,9 @@ function applyClaudeCacheBreakpoints(messages, hostMarked, ttl) {
   return placed;
 }
 
-// packages/plugin-utils/src/tools/parsers.ts
-function parseOpenAIToolCalls(response) {
-  const toolCalls = [];
-  try {
-    const resp = response;
-    let toolCallsArray = resp?.tool_calls;
-    if (!toolCallsArray) {
-      toolCallsArray = resp?.toolCalls;
-    }
-    if (!toolCallsArray) {
-      const choices = resp?.choices;
-      toolCallsArray = choices?.[0]?.message?.tool_calls || choices?.[0]?.message?.toolCalls;
-    }
-    if (!toolCallsArray) {
-      const choices = resp?.choices;
-      toolCallsArray = choices?.[0]?.delta?.tool_calls || choices?.[0]?.delta?.toolCalls;
-    }
-    if (toolCallsArray && Array.isArray(toolCallsArray) && toolCallsArray.length > 0) {
-      for (const toolCall of toolCallsArray) {
-        const tc = toolCall;
-        if (tc.type === "function" && tc.function) {
-          const argsStr = tc.function.arguments || "{}";
-          const trimmed = argsStr.trim();
-          if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
-            continue;
-          }
-          try {
-            toolCalls.push({
-              name: tc.function.name,
-              arguments: JSON.parse(argsStr),
-              callId: tc.id || void 0
-            });
-          } catch {
-            continue;
-          }
-        }
-      }
-    }
-  } catch (error) {
-    console.error("[plugin-utils] Error parsing OpenAI tool calls:", error);
-  }
-  return toolCalls;
-}
-
-// packages/plugin-utils/src/tools/text-parsers.ts
-var TOOL_NAME_ALIASES = {
-  // Direct mappings
-  "search": "search",
-  "generate_image": "generate_image",
-  "search_web": "search_web",
-  // Memory/Search tool aliases
-  "memory": "search",
-  "memory_search": "search",
-  "search_memory": "search",
-  "memories": "search",
-  "search_memories": "search",
-  "search_scriptorium": "search",
-  // Image tool aliases
-  "image": "generate_image",
-  "create_image": "generate_image",
-  "image_generation": "generate_image",
-  "gen_image": "generate_image",
-  // Web search aliases
-  "web_search": "search_web",
-  "websearch": "search_web",
-  "web": "search_web",
-  // Help tool aliases
-  "help_search": "help_search",
-  "helpsearch": "help_search",
-  "search_help": "help_search",
-  "help_navigate": "help_navigate",
-  "helpnavigate": "help_navigate"
-};
-function normalizeToolName(name) {
-  const normalized = name.toLowerCase().trim();
-  return TOOL_NAME_ALIASES[normalized] || name;
-}
-function convertToToolCallRequest(parsed) {
-  switch (parsed.toolName) {
-    case "search":
-      return {
-        name: "search",
-        arguments: {
-          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || "",
-          limit: parsed.arguments.limit
-        }
-      };
-    case "generate_image":
-      return {
-        name: "generate_image",
-        arguments: {
-          prompt: parsed.arguments.prompt || parsed.arguments.description || Object.values(parsed.arguments)[0] || ""
-        }
-      };
-    case "search_web":
-      return {
-        name: "search_web",
-        arguments: {
-          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || ""
-        }
-      };
-    case "help_search":
-      return {
-        name: "help_search",
-        arguments: {
-          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || "",
-          limit: parsed.arguments.limit
-        }
-      };
-    case "help_navigate":
-      return {
-        name: "help_navigate",
-        arguments: {
-          url: parsed.arguments.url || parsed.arguments.path || Object.values(parsed.arguments)[0] || ""
-        }
-      };
-    default:
-      return {
-        name: parsed.toolName,
-        arguments: parsed.arguments
-      };
-  }
-}
-function parseFunctionCallsFormat(response) {
-  const results = [];
-  const functionCallsPattern = /<function_calls>([\s\S]*?)<\/function_calls>/gi;
-  let wrapperMatch;
-  while ((wrapperMatch = functionCallsPattern.exec(response)) !== null) {
-    const wrapperContent = wrapperMatch[1];
-    const wrapperStartIndex = wrapperMatch.index;
-    const contentOffset = wrapperStartIndex + "<function_calls>".length;
-    const invokePattern = /<invoke\s+name=["']([^"']+)["']>([\s\S]*?)<\/invoke>/gi;
-    let invokeMatch;
-    while ((invokeMatch = invokePattern.exec(wrapperContent)) !== null) {
-      const toolName = invokeMatch[1];
-      const paramContent = invokeMatch[2];
-      const invokeStartIndex = contentOffset + invokeMatch.index;
-      const invokeEndIndex = invokeStartIndex + invokeMatch[0].length;
-      const args = {};
-      let format = "claude";
-      const deepseekParamPattern = /<parameter\s+name=["']([^"']+)["']\s+string=["']([^"']*)["'][^>]*>([^<]*)<\/parameter>/gi;
-      let paramMatch;
-      while ((paramMatch = deepseekParamPattern.exec(paramContent)) !== null) {
-        const paramName = paramMatch[1];
-        const stringAttr = paramMatch[2];
-        const value = paramMatch[3].trim();
-        if (stringAttr === "false") {
-          const numVal = Number(value);
-          if (!isNaN(numVal)) {
-            args[paramName] = numVal;
-          } else if (value === "true") {
-            args[paramName] = true;
-          } else if (value === "false") {
-            args[paramName] = false;
-          } else {
-            args[paramName] = value;
-          }
-        } else {
-          args[paramName] = value;
-        }
-        format = "deepseek";
-      }
-      if (Object.keys(args).length === 0) {
-        const claudeParamPattern = /<parameter\s+name=["']([^"']+)["']>([^<]*)<\/parameter>/gi;
-        while ((paramMatch = claudeParamPattern.exec(paramContent)) !== null) {
-          args[paramMatch[1]] = paramMatch[2].trim();
-        }
-      }
-      const antmlParamPattern = /<parameter\s+name=["']([^"']+)["']>([^<]*)<\/antml:parameter>/gi;
-      while ((paramMatch = antmlParamPattern.exec(paramContent)) !== null) {
-        args[paramMatch[1]] = paramMatch[2].trim();
-      }
-      results.push({
-        toolName: normalizeToolName(toolName),
-        arguments: args,
-        fullMatch: invokeMatch[0],
-        startIndex: invokeStartIndex,
-        endIndex: invokeEndIndex,
-        format
-      });
-    }
-  }
-  return results;
-}
-function parseToolCallFormat(response) {
-  const results = [];
-  const toolCallPattern = /<tool_call>([\s\S]*?)<\/tool_call>/gi;
-  let match;
-  while ((match = toolCallPattern.exec(response)) !== null) {
-    const content = match[1];
-    const startIndex = match.index;
-    const nameMatch = /<name>([^<]+)<\/name>/i.exec(content);
-    if (!nameMatch) continue;
-    const toolName = nameMatch[1].trim();
-    const args = {};
-    const argsMatch = /<arguments>([\s\S]*?)<\/arguments>/i.exec(content);
-    if (argsMatch) {
-      const argsContent = argsMatch[1];
-      const argPattern = /<(\w+)>([^<]*)<\/\1>/gi;
-      let argMatch;
-      while ((argMatch = argPattern.exec(argsContent)) !== null) {
-        args[argMatch[1]] = argMatch[2].trim();
-      }
-    }
-    results.push({
-      toolName: normalizeToolName(toolName),
-      arguments: args,
-      fullMatch: match[0],
-      startIndex,
-      endIndex: startIndex + match[0].length,
-      format: "generic"
-    });
-  }
-  return results;
-}
-function parseFunctionCallFormat(response) {
-  const results = [];
-  const functionCallPattern = /<function_call\s+name=["']([^"']+)["']>([\s\S]*?)<\/function_call>/gi;
-  let match;
-  while ((match = functionCallPattern.exec(response)) !== null) {
-    const toolName = match[1];
-    const content = match[2];
-    const startIndex = match.index;
-    const args = {};
-    const paramPattern = /<param\s+name=["']([^"']+)["']>([^<]*)<\/param>/gi;
-    let paramMatch;
-    while ((paramMatch = paramPattern.exec(content)) !== null) {
-      args[paramMatch[1]] = paramMatch[2].trim();
-    }
-    const parameterPattern = /<parameter\s+name=["']([^"']+)["']>([^<]*)<\/parameter>/gi;
-    while ((paramMatch = parameterPattern.exec(content)) !== null) {
-      args[paramMatch[1]] = paramMatch[2].trim();
-    }
-    results.push({
-      toolName: normalizeToolName(toolName),
-      arguments: args,
-      fullMatch: match[0],
-      startIndex,
-      endIndex: startIndex + match[0].length,
-      format: "function_call"
-    });
-  }
-  return results;
-}
-function parseToolUseFormat(response) {
-  const results = [];
-  const toolUsePattern = /<tool_use(?:\s+name=["']([^"']+)["'])?\s*>([\s\S]*?)<\/tool_use>/gi;
-  let match;
-  while ((match = toolUsePattern.exec(response)) !== null) {
-    const attrName = match[1];
-    const content = match[2];
-    const startIndex = match.index;
-    const trimmedContent = content.trim();
-    if (trimmedContent.startsWith("{")) {
-      try {
-        const jsonBlob = JSON.parse(trimmedContent);
-        if (typeof jsonBlob === "object" && jsonBlob !== null && jsonBlob.name) {
-          const args2 = jsonBlob.input || jsonBlob.arguments || jsonBlob.parameters || {};
-          results.push({
-            toolName: normalizeToolName(jsonBlob.name),
-            arguments: typeof args2 === "object" && args2 !== null ? args2 : {},
-            fullMatch: match[0],
-            startIndex,
-            endIndex: startIndex + match[0].length,
-            format: "tool_use"
-          });
-          continue;
-        }
-      } catch {
-      }
-    }
-    let toolName = attrName;
-    if (!toolName) {
-      const nameMatch = /<name>([^<]+)<\/name>/i.exec(content);
-      if (!nameMatch) continue;
-      toolName = nameMatch[1].trim();
-    }
-    const args = {};
-    const argsMatch = /<(?:arguments|input|parameters)>([\s\S]*?)<\/(?:arguments|input|parameters)>/i.exec(content);
-    if (argsMatch) {
-      const argsContent = argsMatch[1].trim();
-      if (argsContent.startsWith("{")) {
-        try {
-          const parsed = JSON.parse(argsContent);
-          if (typeof parsed === "object" && parsed !== null) {
-            Object.assign(args, parsed);
-          }
-        } catch {
-        }
-      }
-      if (Object.keys(args).length === 0) {
-        const argPattern = /<(\w+)>([^<]*)<\/\1>/gi;
-        let argMatch;
-        while ((argMatch = argPattern.exec(argsContent)) !== null) {
-          args[argMatch[1]] = argMatch[2].trim();
-        }
-      }
-    }
-    results.push({
-      toolName: normalizeToolName(toolName),
-      arguments: args,
-      fullMatch: match[0],
-      startIndex,
-      endIndex: startIndex + match[0].length,
-      format: "tool_use"
-    });
-  }
-  return results;
-}
-function parseInvokeFormat(response) {
-  const results = [];
-  const invokePattern = /<invoke\s+name=["']([^"']+)["']>([\s\S]*?)<\/invoke>/gi;
-  let match;
-  while ((match = invokePattern.exec(response)) !== null) {
-    const toolName = match[1];
-    const paramContent = match[2];
-    const startIndex = match.index;
-    const args = {};
-    const paramPattern = /<parameter\s+name=["']([^"']+)["']>([^<]*)<\/parameter>/gi;
-    let paramMatch;
-    while ((paramMatch = paramPattern.exec(paramContent)) !== null) {
-      args[paramMatch[1]] = paramMatch[2].trim();
-    }
-    results.push({
-      toolName: normalizeToolName(toolName),
-      arguments: args,
-      fullMatch: match[0],
-      startIndex,
-      endIndex: startIndex + match[0].length,
-      format: "invoke"
-    });
-  }
-  return results;
-}
-function parseAllXMLFormats(response) {
-  const allResults = [];
-  allResults.push(...parseFunctionCallsFormat(response));
-  allResults.push(...parseToolCallFormat(response));
-  allResults.push(...parseFunctionCallFormat(response));
-  allResults.push(...parseToolUseFormat(response));
-  allResults.push(...parseInvokeFormat(response));
-  const seen = /* @__PURE__ */ new Set();
-  const deduped = allResults.filter((result) => {
-    if (seen.has(result.startIndex)) {
-      return false;
-    }
-    seen.add(result.startIndex);
-    return true;
-  });
-  deduped.sort((a, b) => a.startIndex - b.startIndex);
-  return deduped;
-}
-function parseAllXMLAsToolCalls(response) {
-  return parseAllXMLFormats(response).map(convertToToolCallRequest);
-}
-function hasAnyXMLToolMarkers(response) {
-  return /<function_calls>/i.test(response) || /<tool_call>/i.test(response) || /<function_call\s+/i.test(response) || /<tool_use[\s>]/i.test(response) || /<invoke\s+name=/i.test(response);
-}
-function stripAllXMLToolMarkers(response) {
-  let stripped = response;
-  stripped = stripped.replace(/<function_calls>[\s\S]*?<\/function_calls>/gi, "");
-  stripped = stripped.replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, "");
-  stripped = stripped.replace(/<function_call\s+[^>]*>[\s\S]*?<\/function_call>/gi, "");
-  stripped = stripped.replace(/<tool_use[\s>][\s\S]*?<\/tool_use>/gi, "");
-  stripped = stripped.replace(/<invoke\s+name=["'][^"']*["']>[\s\S]*?<\/invoke>/gi, "");
-  stripped = stripped.replace(/\n{3,}/g, "\n\n").replace(/  +/g, " ").trim();
-  return stripped;
-}
-
-// packages/plugin-types/src/common/errors.ts
-var PluginError = class extends Error {
-  constructor(message, code, pluginName) {
-    super(message);
-    this.code = code;
-    this.pluginName = pluginName;
-    this.name = "PluginError";
-  }
-};
-var ProviderApiError = class extends PluginError {
-  constructor(message, statusCode, response, pluginName) {
-    super(message, "PROVIDER_API_ERROR", pluginName);
-    this.statusCode = statusCode;
-    this.response = response;
-    this.name = "ProviderApiError";
-  }
-};
-var ModerationRejectionError = class extends ProviderApiError {
-  constructor(message, statusCode, providerReason, pluginName) {
-    super(message, statusCode, void 0, pluginName);
-    this.providerReason = providerReason;
-    this.code = "MODERATION_REJECTED";
-    this.name = "ModerationRejectionError";
-  }
-};
-
-// packages/plugin-types/src/common/host-services.ts
-var HOST_SERVICE_GLOBALS = {
-  createLogger: "__quilltap_logger_factory",
-  appVersion: "__quilltap_app_version"
-};
-var SERVICE_NAMES = Object.keys(HOST_SERVICE_GLOBALS);
-function hostGlobals() {
-  return globalThis;
-}
-function readHostServices() {
-  const globals = hostGlobals();
-  const services = {};
-  const createLogger = globals[HOST_SERVICE_GLOBALS.createLogger];
-  if (typeof createLogger === "function") {
-    services.createLogger = createLogger;
-  }
-  const appVersion = globals[HOST_SERVICE_GLOBALS.appVersion];
-  if (typeof appVersion === "string") {
-    services.appVersion = appVersion;
-  }
-  return services;
-}
-
-// packages/plugin-utils/src/logging/plugin-logger.ts
-function getCoreLoggerFactory() {
-  return readHostServices().createLogger ?? null;
-}
-function createConsoleLoggerWithChild(prefix, minLevel = "debug", baseContext = {}) {
-  const levels = ["debug", "info", "warn", "error"];
-  const shouldLog = (level) => levels.indexOf(level) >= levels.indexOf(minLevel);
-  const formatContext = (context) => {
-    const merged = { ...baseContext, ...context };
-    const entries = Object.entries(merged).filter(([key]) => key !== "context").map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(" ");
-    return entries ? ` ${entries}` : "";
-  };
-  const logger7 = {
-    debug: (message, context) => {
-      if (shouldLog("debug")) {
-        console.debug(`[${prefix}] ${message}${formatContext(context)}`);
-      }
-    },
-    info: (message, context) => {
-      if (shouldLog("info")) {
-        console.info(`[${prefix}] ${message}${formatContext(context)}`);
-      }
-    },
-    warn: (message, context) => {
-      if (shouldLog("warn")) {
-        console.warn(`[${prefix}] ${message}${formatContext(context)}`);
-      }
-    },
-    error: (message, context, error) => {
-      if (shouldLog("error")) {
-        console.error(
-          `[${prefix}] ${message}${formatContext(context)}`,
-          error ? `
-${error.stack || error.message}` : ""
-        );
-      }
-    },
-    child: (additionalContext) => {
-      return createConsoleLoggerWithChild(prefix, minLevel, {
-        ...baseContext,
-        ...additionalContext
-      });
-    }
-  };
-  return logger7;
-}
-function createPluginLogger(pluginName, minLevel = "debug") {
-  const coreFactory = getCoreLoggerFactory();
-  if (coreFactory) {
-    return coreFactory(pluginName);
-  }
-  return createConsoleLoggerWithChild(pluginName, minLevel);
-}
-
-// packages/plugin-utils/src/providers/request-budget.ts
-var DEFAULT_REQUEST_TIMEOUT_MS = 3e5;
-function resolveRequestTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
-  const requested = params.requestTimeoutMs;
-  return typeof requested === "number" && requested > 0 ? requested : defaultMs;
-}
-function buildRequestAbortSignal(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
-  return AbortSignal.timeout(resolveRequestTimeoutMs(params, defaultMs));
-}
-
-// packages/plugin-utils/src/providers/transport.ts
-async function openWithFirstByteTimeout(budgetMs, open, controller = new AbortController()) {
-  const firstByteTimer = setTimeout(() => controller.abort(), budgetMs);
-  try {
-    return await open(controller.signal);
-  } finally {
-    clearTimeout(firstByteTimer);
-  }
-}
-
-// packages/plugin-utils/src/host-rewrite.ts
-var rewriteLogger = createPluginLogger("host-rewrite");
-
-// packages/plugin-utils/src/version.ts
-function getQuilltapVersion() {
-  return readHostServices().appVersion ?? "unknown";
-}
-function getQuilltapUserAgent() {
-  return `Quilltap/${getQuilltapVersion()}`;
-}
-
 // plugins/dist/qtap-plugin-openrouter/openrouter-api.ts
-var logger = createPluginLogger("qtap-plugin-openrouter");
+var import_runtime = require("@quilltap/plugin-sdk/runtime");
+var logger = (0, import_runtime.createPluginLogger)("qtap-plugin-openrouter");
 var OPENROUTER_API_BASE = "https://openrouter.ai/api/v1";
 function openRouterHeaders(apiKey) {
   return {
@@ -618,7 +117,7 @@ function openRouterHeaders(apiKey) {
     "Authorization": `Bearer ${apiKey}`,
     "HTTP-Referer": process.env.BASE_URL || "http://localhost:3000",
     "X-Title": "Quilltap",
-    "User-Agent": getQuilltapUserAgent()
+    "User-Agent": (0, import_runtime.getQuilltapUserAgent)()
   };
 }
 async function assertOk(response, what) {
@@ -627,11 +126,11 @@ async function assertOk(response, what) {
   logger.error("OpenRouter API error", { context: what, status: response.status, error: errorText });
   throw new Error(`OpenRouter API error: ${response.status} - ${errorText}`);
 }
-async function getModelList(path, apiKey) {
+async function getModelList(path, apiKey, call) {
   const response = await fetch(`${OPENROUTER_API_BASE}${path}`, {
     method: "GET",
     headers: openRouterHeaders(apiKey),
-    signal: buildRequestAbortSignal({})
+    signal: (0, import_runtime.callSignal)(call)
   });
   await assertOk(response, `GET ${path}`);
   const payload = await response.json();
@@ -642,39 +141,13 @@ async function getModelList(path, apiKey) {
   logger.debug("Fetched OpenRouter model list", { context: `GET ${path}`, count: models.length });
   return models;
 }
-function listOpenRouterModels(apiKey) {
-  return getModelList("/models", apiKey);
-}
-function listOpenRouterEmbeddingModels(apiKey) {
-  return getModelList("/embeddings/models", apiKey);
-}
-async function createOpenRouterEmbeddings(apiKey, request) {
-  logger.debug("OpenRouter embeddings request", {
-    context: "POST /embeddings",
-    model: request.model,
-    inputs: Array.isArray(request.input) ? request.input.length : 1,
-    dimensions: request.dimensions
-  });
-  const response = await fetch(`${OPENROUTER_API_BASE}/embeddings`, {
-    method: "POST",
-    headers: openRouterHeaders(apiKey),
-    body: JSON.stringify({
-      input: request.input,
-      model: request.model,
-      ...request.dimensions !== void 0 ? { dimensions: request.dimensions } : {}
-    }),
-    signal: buildRequestAbortSignal({})
-  });
-  await assertOk(response, "POST /embeddings");
-  const payload = await response.json();
-  if (!Array.isArray(payload?.data)) {
-    throw new Error("OpenRouter embeddings response had no data array");
-  }
-  return payload;
+function listOpenRouterModels(apiKey, call = "modelList") {
+  return getModelList("/models", apiKey, call);
 }
 
 // plugins/dist/qtap-plugin-openrouter/provider.ts
-var logger2 = createPluginLogger("qtap-plugin-openrouter");
+var import_runtime2 = require("@quilltap/plugin-sdk/runtime");
+var logger2 = (0, import_runtime2.createPluginLogger)("qtap-plugin-openrouter");
 var CHAT_COMPLETIONS_URL = `${OPENROUTER_API_BASE}/chat/completions`;
 function describeChatCompletionsBody(body) {
   return {
@@ -712,20 +185,23 @@ function isAnthropicRoutedModel(model) {
   return typeof model === "string" && /^~?anthropic\//.test(model);
 }
 function readOpenRouterUsage(raw) {
-  const read = Number(raw?.prompt_tokens_details?.cached_tokens) || 0;
-  const written = Number(raw?.prompt_tokens_details?.cache_write_tokens) || 0;
-  const cacheUsage = read > 0 || written > 0 ? {
-    ...read > 0 ? { cacheReadInputTokens: read, cachedTokens: read } : {},
-    ...written > 0 ? { cacheCreationInputTokens: written } : {}
-  } : void 0;
-  return {
-    usage: {
-      promptTokens: Math.max(0, (raw?.prompt_tokens ?? 0) - read),
-      completionTokens: raw?.completion_tokens ?? 0,
-      totalTokens: Math.max(0, (raw?.total_tokens ?? 0) - read)
-    },
-    ...cacheUsage ? { cacheUsage } : {}
-  };
+  return (0, import_runtime2.normalizeCacheUsage)({
+    prompt: raw?.prompt_tokens,
+    completion: raw?.completion_tokens,
+    total: raw?.total_tokens,
+    cacheReads: Number(raw?.prompt_tokens_details?.cached_tokens) || 0,
+    cacheWrites: Number(raw?.prompt_tokens_details?.cache_write_tokens) || 0
+  });
+}
+function withoutNamelessToolCalls(calls, where) {
+  const named = calls.filter((call) => Boolean(call?.function?.name));
+  if (named.length < calls.length) {
+    logger2.debug("OpenRouter: dropped tool calls with no function name", {
+      context: `OpenRouterProvider.${where}`,
+      dropped: calls.length - named.length
+    });
+  }
+  return named;
 }
 function resolveProviderPrefs(profileParams) {
   if (!profileParams) return void 0;
@@ -941,7 +417,7 @@ var OpenRouterProvider = class {
         body: JSON.stringify(body),
         // Non-streaming: the whole exchange is one JSON blob, so bounding the
         // entire request (headers + body) is correct.
-        signal: buildRequestAbortSignal(params)
+        signal: (0, import_runtime2.buildRequestAbortSignal)(params)
       });
     } catch (error) {
       logger2.error("Error in sendViaChatCompletions", {
@@ -960,6 +436,9 @@ var OpenRouterProvider = class {
     }
     const data = await response.json();
     const choice = data.choices?.[0];
+    if (Array.isArray(choice?.message?.tool_calls)) {
+      choice.message.tool_calls = withoutNamelessToolCalls(choice.message.tool_calls, "sendViaChatCompletions");
+    }
     const content = choice?.message?.content;
     const contentStr = typeof content === "string" ? content : "";
     const finishReason = choice?.finish_reason || "stop";
@@ -1003,8 +482,8 @@ var OpenRouterProvider = class {
       hasImages: attachmentResults.sent.length > 0
     });
     try {
-      const response = await openWithFirstByteTimeout(
-        resolveRequestTimeoutMs(params),
+      const response = await (0, import_runtime2.openWithFirstByteTimeout)(
+        (0, import_runtime2.resolveRequestTimeoutMs)(params),
         (signal) => fetch(CHAT_COMPLETIONS_URL, {
           method: "POST",
           headers: this.chatCompletionsHeaders(apiKey),
@@ -1096,7 +575,7 @@ var OpenRouterProvider = class {
           }
         }
       }
-      const finalToolCalls = toolCalls.filter(Boolean);
+      const finalToolCalls = withoutNamelessToolCalls(toolCalls.filter(Boolean), "streamViaChatCompletions");
       const finalFinishReason = finalToolCalls.length > 0 ? "tool_calls" : refusalText ? "refusal" : streamFinishReason ?? "stop";
       logger2.debug("OpenRouter stream finished", {
         context: "OpenRouterProvider.streamViaChatCompletions",
@@ -1141,7 +620,7 @@ var OpenRouterProvider = class {
   }
   async validateApiKey(apiKey) {
     try {
-      await listOpenRouterModels(apiKey);
+      await listOpenRouterModels(apiKey, "keyCheck");
       return true;
     } catch (error) {
       logger2.error(
@@ -1168,7 +647,8 @@ var OpenRouterProvider = class {
 };
 
 // plugins/dist/qtap-plugin-openrouter/model-catalog.ts
-var logger3 = createPluginLogger("qtap-plugin-openrouter");
+var import_runtime3 = require("@quilltap/plugin-sdk/runtime");
+var logger3 = (0, import_runtime3.createPluginLogger)("qtap-plugin-openrouter");
 var OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models";
 function positiveNumber(value) {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : void 0;
@@ -1202,12 +682,12 @@ function mapOpenRouterEntry(entry) {
 }
 async function fetchOpenRouterModelCatalog(apiKey) {
   const headers = {
-    "User-Agent": getQuilltapUserAgent(),
-    "X-Title": getQuilltapUserAgent(),
+    "User-Agent": (0, import_runtime3.getQuilltapUserAgent)(),
+    "X-Title": (0, import_runtime3.getQuilltapUserAgent)(),
     "HTTP-Referer": process.env.BASE_URL || "http://localhost:3000"
   };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-  const response = await fetch(OPENROUTER_MODELS_URL, { headers, signal: buildRequestAbortSignal({}) });
+  const response = await fetch(OPENROUTER_MODELS_URL, { headers, signal: (0, import_runtime3.callSignal)("modelList") });
   if (!response.ok) {
     throw new Error(`OpenRouter model catalog request failed: HTTP ${response.status}`);
   }
@@ -1227,101 +707,24 @@ async function fetchOpenRouterModelCatalog(apiKey) {
 }
 
 // plugins/dist/qtap-plugin-openrouter/embedding-provider.ts
-var logger4 = createPluginLogger("qtap-plugin-openrouter");
-function decodeEmbedding(embeddingData) {
-  if (typeof embeddingData !== "string") return embeddingData;
-  const buffer = Buffer.from(embeddingData, "base64");
-  return Array.from(new Float32Array(buffer.buffer, buffer.byteOffset, buffer.length / 4));
+var import_runtime4 = require("@quilltap/plugin-sdk/runtime");
+function attributionHeaders() {
+  const { "HTTP-Referer": referer, "X-Title": title } = openRouterHeaders("");
+  return { "HTTP-Referer": referer, "X-Title": title };
 }
-function usageOf(response) {
-  return response.usage ? {
-    promptTokens: response.usage.prompt_tokens,
-    totalTokens: response.usage.total_tokens,
-    cost: response.usage.cost
-  } : void 0;
+function createOpenRouterEmbeddingProvider() {
+  return (0, import_runtime4.createOpenAIStyleEmbeddingProvider)({
+    providerName: "OpenRouter",
+    pluginName: "qtap-plugin-openrouter",
+    baseUrl: OPENROUTER_API_BASE,
+    listModels: { path: "/embeddings/models", fallbackModelIds: [] },
+    extraHeaders: attributionHeaders()
+  });
 }
-var OpenRouterEmbeddingProvider = class {
-  /**
-   * Generate an embedding for the given text
-   *
-   * @param text The text to embed
-   * @param model The model to use (e.g., 'openai/text-embedding-3-small')
-   * @param apiKey The OpenRouter API key
-   * @param options Optional configuration (dimensions, encoding format)
-   * @returns The embedding result
-   */
-  async generateEmbedding(text, model, apiKey, options) {
-    const response = await createOpenRouterEmbeddings(apiKey, {
-      input: text,
-      model,
-      dimensions: options?.dimensions
-    });
-    const embeddingData = response.data[0]?.embedding;
-    if (!embeddingData) {
-      throw new Error("No embedding returned from OpenRouter");
-    }
-    const embedding = decodeEmbedding(embeddingData);
-    return {
-      embedding,
-      model: response.model,
-      dimensions: embedding.length,
-      usage: usageOf(response)
-    };
-  }
-  /**
-   * Generate embeddings for multiple texts in a batch
-   *
-   * @param texts Array of texts to embed
-   * @param model The model to use
-   * @param apiKey The OpenRouter API key
-   * @param options Optional configuration
-   * @returns Array of embedding results
-   */
-  async generateBatchEmbeddings(texts, model, apiKey, options) {
-    const response = await createOpenRouterEmbeddings(apiKey, {
-      input: texts,
-      model,
-      dimensions: options?.dimensions
-    });
-    const usage = usageOf(response);
-    const results = [];
-    for (const data of response.data) {
-      if (!data.embedding) {
-        continue;
-      }
-      const embedding = decodeEmbedding(data.embedding);
-      results.push({
-        embedding,
-        model: response.model,
-        dimensions: embedding.length,
-        usage
-      });
-    }
-    return results;
-  }
-  /**
-   * Get available embedding models from OpenRouter
-   *
-   * @param apiKey The OpenRouter API key
-   * @returns Array of model IDs, empty when the list cannot be read
-   */
-  async getAvailableModels(apiKey) {
-    try {
-      const models = await listOpenRouterEmbeddingModels(apiKey);
-      return models.map((m) => m.id);
-    } catch (error) {
-      logger4.error(
-        "Failed to fetch OpenRouter embedding models",
-        { context: "OpenRouterEmbeddingProvider.getAvailableModels" },
-        error instanceof Error ? error : void 0
-      );
-      return [];
-    }
-  }
-};
 
 // plugins/dist/qtap-plugin-openrouter/image-provider.ts
-var logger5 = createPluginLogger("qtap-plugin-openrouter");
+var import_runtime5 = require("@quilltap/plugin-sdk/runtime");
+var logger4 = (0, import_runtime5.createPluginLogger)("qtap-plugin-openrouter");
 var REFUSAL_PATTERNS = [
   "content moderation",
   "content_policy",
@@ -1335,9 +738,18 @@ var REFUSAL_PATTERNS = [
   "prompt_blocked",
   "image_safety"
 ];
-function isOpenRouterRefusalBody(body) {
-  const lowered = body.toLowerCase();
-  return REFUSAL_PATTERNS.some((p) => lowered.includes(p));
+function httpError(status, body) {
+  const message = `OpenRouter API error: ${status} - ${body}`;
+  const rejection = (0, import_runtime5.toModerationRejection)(
+    { message, status },
+    {
+      pluginName: "qtap-plugin-openrouter",
+      providerName: "OpenRouter",
+      phrases: REFUSAL_PATTERNS,
+      defaultReason: "content refusal"
+    }
+  );
+  return rejection instanceof Error ? rejection : new Error(message);
 }
 var FALLBACK_IMAGE_MODELS = [
   "google/gemini-2.5-flash-preview-native-image",
@@ -1355,7 +767,7 @@ var OpenRouterImageProvider = class {
       throw new Error("OpenRouter provider requires an API key");
     }
     const model = params.model ?? FALLBACK_IMAGE_MODELS[0];
-    logger5.debug("Generating image via OpenRouter", {
+    logger4.debug("Generating image via OpenRouter", {
       context: "OpenRouterImageProvider.generateImage",
       model,
       hasAspectRatio: !!params.aspectRatio,
@@ -1394,28 +806,20 @@ Use a ${params.style} artistic style.`;
         method: "POST",
         headers: openRouterHeaders(apiKey),
         body: JSON.stringify(body),
-        signal: buildRequestAbortSignal({})
+        signal: (0, import_runtime5.callSignal)("image")
       });
       if (!response.ok) {
         const errorText = await response.text();
-        logger5.error("OpenRouter image generation API error", {
+        logger4.error("OpenRouter image generation API error", {
           context: "OpenRouterImageProvider.generateImage",
           status: response.status,
           error: errorText,
           model
         });
-        if (isOpenRouterRefusalBody(errorText)) {
-          throw new ModerationRejectionError(
-            `OpenRouter API error: ${response.status} - ${errorText}`,
-            response.status,
-            "content refusal",
-            "qtap-plugin-openrouter"
-          );
-        }
-        throw new Error(`OpenRouter API error: ${response.status} - ${errorText}`);
+        throw httpError(response.status, errorText);
       }
       const data = await response.json();
-      logger5.debug("OpenRouter image generation raw response structure", {
+      logger4.debug("OpenRouter image generation raw response structure", {
         context: "OpenRouterImageProvider.generateImage",
         model,
         choiceCount: data.choices?.length,
@@ -1424,9 +828,9 @@ Use a ${params.style} artistic style.`;
         contentType: typeof data.choices?.[0]?.message?.content,
         contentIsArray: Array.isArray(data.choices?.[0]?.message?.content)
       });
-      return this.parseImageResponse(data);
+      return await this.parseImageResponse(data);
     } catch (error) {
-      logger5.error("Failed to generate image via OpenRouter", {
+      logger4.error("Failed to generate image via OpenRouter", {
         context: "OpenRouterImageProvider.generateImage",
         model
       }, error instanceof Error ? error : void 0);
@@ -1443,7 +847,7 @@ Use a ${params.style} artistic style.`;
    * - Images in content array (multipart content)
    * - Inline data format (Gemini native passthrough)
    */
-  parseImageResponse(data) {
+  async parseImageResponse(data) {
     const images = [];
     let textContent = "";
     const choices = data.choices || [];
@@ -1482,7 +886,7 @@ Use a ${params.style} artistic style.`;
       }
     }
     if (images.length === 0) {
-      logger5.error("No images in OpenRouter response", {
+      logger4.error("No images in OpenRouter response", {
         context: "OpenRouterImageProvider.parseImageResponse",
         textContent: textContent.slice(0, 500),
         choiceCount: choices.length,
@@ -1490,7 +894,7 @@ Use a ${params.style} artistic style.`;
       });
       if (textContent) {
         const summary = textContent.length > 200 ? textContent.slice(0, 200) + "..." : textContent;
-        throw new ModerationRejectionError(
+        throw new import_runtime5.ModerationRejectionError(
           `Model declined to generate an image: ${summary}`,
           void 0,
           summary,
@@ -1499,7 +903,15 @@ Use a ${params.style} artistic style.`;
       }
       throw new Error("No images returned from OpenRouter API");
     }
-    logger5.debug("Successfully parsed image response", {
+    for (const image of images) {
+      if (!image.data && image.url) {
+        const downloaded = await (0, import_runtime5.downloadImage)(image.url, { label: "OpenRouter" });
+        image.data = downloaded.data;
+        image.mimeType = downloaded.mimeType;
+        delete image.url;
+      }
+    }
+    logger4.debug("Successfully parsed image response", {
       context: "OpenRouterImageProvider.parseImageResponse",
       imageCount: images.length
     });
@@ -1524,10 +936,10 @@ Use a ${params.style} artistic style.`;
   }
   async validateApiKey(apiKey) {
     try {
-      await listOpenRouterModels(apiKey);
+      await listOpenRouterModels(apiKey, "keyCheck");
       return true;
     } catch (error) {
-      logger5.error("OpenRouter API key validation failed for image generation", {
+      logger4.error("OpenRouter API key validation failed for image generation", {
         context: "OpenRouterImageProvider.validateApiKey"
       }, error instanceof Error ? error : void 0);
       return false;
@@ -1543,7 +955,7 @@ Use a ${params.style} artistic style.`;
    */
   async getAvailableModels(apiKey) {
     if (!apiKey) {
-      logger5.debug("No API key provided, returning fallback image models", {
+      logger4.debug("No API key provided, returning fallback image models", {
         context: "OpenRouterImageProvider.getAvailableModels"
       });
       return [...FALLBACK_IMAGE_MODELS];
@@ -1570,7 +982,7 @@ Use a ${params.style} artistic style.`;
     if (imageModels.length === 0) {
       throw new Error("OpenRouter listed no image-output models for this API key");
     }
-    logger5.info("Discovered image generation models from OpenRouter API", {
+    logger4.info("Discovered image generation models from OpenRouter API", {
       context: "OpenRouterImageProvider.getAvailableModels",
       count: imageModels.length,
       models: imageModels.slice(0, 10)
@@ -1580,16 +992,11 @@ Use a ${params.style} artistic style.`;
 };
 
 // plugins/dist/qtap-plugin-openrouter/index.ts
-var logger6 = createPluginLogger("qtap-plugin-openrouter");
+var logger5 = (0, import_runtime6.createPluginLogger)("qtap-plugin-openrouter");
 var metadata = {
   providerName: "OPENROUTER",
   displayName: "OpenRouter",
   description: "OpenRouter provides access to 100+ models including GPT-4, Claude, Gemini, Llama and more with unified pricing",
-  colors: {
-    bg: "bg-orange-100",
-    text: "text-orange-800",
-    icon: "text-orange-600"
-  },
   abbreviation: "ORT"
 };
 var config = {
@@ -1598,9 +1005,6 @@ var config = {
   apiKeyLabel: "OpenRouter API Key"
 };
 var capabilities = {
-  chat: true,
-  imageGeneration: true,
-  embeddings: true,
   webSearch: true,
   toolUse: false
 };
@@ -1679,325 +1083,199 @@ var optionsSchema = {
     }
   ]
 };
-var plugin = {
+var plugin = (0, import_runtime6.defineProvider)({
+  pluginName: "qtap-plugin-openrouter",
   metadata,
+  config,
   icon: {
     viewBox: "0 0 24 24",
     paths: [
       { d: "M12 2L2 12l10 10 10-10L12 2zm0 3.5L19.5 12 12 19.5 4.5 12 12 5.5z", fill: "currentColor", fillRule: "evenodd" }
     ]
   },
-  config,
-  capabilities,
-  attachmentSupport,
-  // Runtime configuration
-  messageFormat,
-  charsPerToken: 3.5,
-  toolFormat: "openai",
-  // OpenRouter uses OpenAI format
-  cheapModels,
-  defaultContextWindow: 128e3,
-  /**
-   * Connection-profile options schema rendered by the host's profile editor.
-   */
-  getProviderOptionsSchema: () => optionsSchema,
-  /**
-   * Factory method to create an OpenRouter LLM provider instance
-   */
-  createProvider: (baseUrl) => {
-    return new OpenRouterProvider();
-  },
-  /**
-   * Factory method to create an OpenRouter image generation provider instance
-   */
-  createImageProvider: (baseUrl) => {
-    return new OpenRouterImageProvider();
-  },
-  /**
-   * Factory method to create an OpenRouter embedding provider instance
-   */
-  createEmbeddingProvider: (baseUrl) => {
-    return new OpenRouterEmbeddingProvider();
-  },
-  /**
-   * Get list of available models from OpenRouter API
-   * Requires a valid API key
-   * Returns 100+ models from various providers
-   */
-  getAvailableModels: async (apiKey, baseUrl) => {
-    try {
-      const provider = new OpenRouterProvider();
-      const models = await provider.getAvailableModels(apiKey);
-      return models;
-    } catch (error) {
-      logger6.error(
-        "Failed to fetch OpenRouter models",
-        { context: "plugin.getAvailableModels" },
-        error instanceof Error ? error : void 0
-      );
-      return [];
-    }
-  },
-  /**
-   * Live, detailed text-model catalog (context, output cap, tools, images,
-   * reasoning) as OpenRouter serves it. Throws on failure; the host caches.
-   */
-  getModelCatalog: async (apiKey, _baseUrl) => {
-    logger6.debug("Fetching OpenRouter model catalog", { context: "plugin.getModelCatalog" });
-    const catalog = await fetchOpenRouterModelCatalog(apiKey);
-    logger6.debug("OpenRouter model catalog ready", {
-      context: "plugin.getModelCatalog",
-      count: catalog.length
-    });
-    return catalog;
-  },
-  /**
-   * Validate an OpenRouter API key
-   */
-  validateApiKey: async (apiKey, baseUrl) => {
-    try {
-      const provider = new OpenRouterProvider();
-      const isValid = await provider.validateApiKey(apiKey);
-      return isValid;
-    } catch (error) {
-      logger6.error(
-        "Error validating OpenRouter API key",
-        { context: "plugin.validateApiKey" },
-        error instanceof Error ? error : void 0
-      );
-      return false;
-    }
-  },
-  /**
-   * Get static model information
-   * Returns cached information about popular OpenRouter models
-   */
-  getModelInfo: () => {
-    return [
-      {
-        id: "openai/gpt-4-turbo",
-        name: "OpenAI GPT-4 Turbo",
-        contextWindow: 128e3,
-        maxOutputTokens: 4096,
-        supportsImages: true,
-        supportsTools: true
-      },
-      {
-        id: "anthropic/claude-3-opus",
-        name: "Anthropic Claude 3 Opus",
-        contextWindow: 2e5,
-        maxOutputTokens: 4096,
-        supportsImages: true,
-        supportsTools: true
-      },
-      {
-        id: "anthropic/claude-3-sonnet",
-        name: "Anthropic Claude 3 Sonnet",
-        contextWindow: 2e5,
-        maxOutputTokens: 4096,
-        supportsImages: true,
-        supportsTools: true
-      },
-      {
-        id: "google/gemini-pro-1.5",
-        name: "Google Gemini 1.5 Pro",
-        contextWindow: 1e6,
-        maxOutputTokens: 8192,
-        supportsImages: true,
-        supportsTools: true
-      },
-      {
-        id: "meta-llama/llama-2-70b-chat",
-        name: "Meta Llama 2 70B Chat",
-        contextWindow: 4096,
-        maxOutputTokens: 2048,
-        supportsImages: false,
-        supportsTools: false
-      },
-      {
-        id: "mistralai/mistral-7b-instruct",
-        name: "Mistral 7B Instruct",
-        contextWindow: 8192,
-        maxOutputTokens: 4096,
-        supportsImages: false,
-        supportsTools: false
-      }
-    ];
-  },
-  /**
-   * Get static embedding model information
-   * Returns cached information about popular OpenRouter embedding models
-   */
-  getEmbeddingModels: () => {
-    return [
-      {
-        id: "openai/text-embedding-3-small",
-        name: "OpenAI Text Embedding 3 Small",
-        dimensions: 1536,
-        description: "OpenAI small embedding model, efficient for most use cases"
-      },
-      {
-        id: "openai/text-embedding-3-large",
-        name: "OpenAI Text Embedding 3 Large",
-        dimensions: 3072,
-        description: "OpenAI large embedding model for highest quality"
-      },
-      {
-        id: "openai/text-embedding-ada-002",
-        name: "OpenAI Ada 002",
-        dimensions: 1536,
-        description: "OpenAI legacy embedding model"
-      },
-      {
-        id: "cohere/embed-english-v3.0",
-        name: "Cohere Embed English v3",
-        dimensions: 1024,
-        description: "Cohere English embedding model"
-      },
-      {
-        id: "cohere/embed-multilingual-v3.0",
-        name: "Cohere Embed Multilingual v3",
-        dimensions: 1024,
-        description: "Cohere multilingual embedding model"
-      },
-      {
-        id: "voyage/voyage-large-2",
-        name: "Voyage Large 2",
-        dimensions: 1536,
-        description: "Voyage AI large embedding model"
-      },
-      {
-        id: "voyage/voyage-code-2",
-        name: "Voyage Code 2",
-        dimensions: 1536,
-        description: "Voyage AI embedding model optimized for code"
-      }
-    ];
-  },
-  /**
-   * Get static image generation model information
-   * Returns cached information about popular OpenRouter image generation models
-   */
-  getImageGenerationModels: () => {
-    const aspectOrientation = {
-      strategy: "aspectRatio",
-      portrait: { aspectRatio: "3:4" },
-      landscape: { aspectRatio: "16:9" },
-      square: { aspectRatio: "1:1" }
-    };
-    return [
-      {
-        id: "google/gemini-2.0-flash-exp:free",
-        name: "Gemini 2.0 Flash Experimental (Free)",
-        supportedAspectRatios: ["1:1", "3:4", "4:3", "9:16", "16:9"],
-        orientationSupport: aspectOrientation,
-        description: "Free experimental Gemini 2.0 model with image generation capabilities"
-      },
-      {
-        id: "google/gemini-2.5-flash-preview-05-20",
-        name: "Gemini 2.5 Flash Preview",
-        supportedAspectRatios: ["1:1", "3:4", "4:3", "9:16", "16:9"],
-        orientationSupport: aspectOrientation,
-        description: "Fast preview model with state-of-the-art image generation"
-      },
-      {
-        id: "google/gemini-2.5-flash-preview-native-image",
-        name: "Gemini 2.5 Flash Native Image",
-        supportedAspectRatios: ["1:1", "3:4", "4:3", "9:16", "16:9"],
-        orientationSupport: aspectOrientation,
-        description: "Native image generation variant of Gemini 2.5 Flash"
-      },
-      {
-        id: "google/gemini-3-pro-image-preview",
-        name: "Nano Banana Pro (Gemini 3 Pro Image)",
-        supportedAspectRatios: ["1:1", "3:4", "4:3", "9:16", "16:9", "21:9"],
-        orientationSupport: aspectOrientation,
-        description: "Advanced image generation with fine-grained creative controls, 2K/4K output support"
-      }
-    ];
-  },
-  /**
-   * Render the OpenRouter icon
-   */
-  /**
-   * Format tools from OpenAI format to OpenAI format
-   * OpenRouter uses OpenAI format, with Grok constraints applied if needed
-   *
-   * @param tools Array of tools in OpenAI format
-   * @returns Array of tools in OpenAI format
-   */
-  formatTools: (tools) => {
-    try {
-      const formattedTools = [];
-      for (const tool of tools) {
-        if (!("function" in tool)) {
-          logger6.warn("Skipping tool with invalid format", {
-            context: "plugin.formatTools"
-          });
-          continue;
+  provider: () => new OpenRouterProvider(),
+  text: {
+    capabilities,
+    attachmentSupport,
+    messageFormat,
+    charsPerToken: 3.5,
+    cheapModels,
+    defaultContextWindow: 128e3,
+    /**
+     * Connection-profile options schema rendered by the host's profile editor.
+     */
+    getProviderOptionsSchema: () => optionsSchema,
+    /**
+     * Live, detailed text-model catalog (context, output cap, tools, images,
+     * reasoning) as OpenRouter serves it. Throws on failure; the host caches.
+     */
+    getModelCatalog: async (apiKey, _baseUrl) => {
+      logger5.debug("Fetching OpenRouter model catalog", { context: "plugin.getModelCatalog" });
+      const catalog = await fetchOpenRouterModelCatalog(apiKey);
+      logger5.debug("OpenRouter model catalog ready", {
+        context: "plugin.getModelCatalog",
+        count: catalog.length
+      });
+      return catalog;
+    },
+    /**
+     * Static information about popular OpenRouter models.
+     */
+    getModelInfo: () => {
+      return [
+        {
+          id: "openai/gpt-4-turbo",
+          name: "OpenAI GPT-4 Turbo",
+          contextWindow: 128e3,
+          maxOutputTokens: 4096,
+          supportsImages: true,
+          supportsTools: true
+        },
+        {
+          id: "anthropic/claude-3-opus",
+          name: "Anthropic Claude 3 Opus",
+          contextWindow: 2e5,
+          maxOutputTokens: 4096,
+          supportsImages: true,
+          supportsTools: true
+        },
+        {
+          id: "anthropic/claude-3-sonnet",
+          name: "Anthropic Claude 3 Sonnet",
+          contextWindow: 2e5,
+          maxOutputTokens: 4096,
+          supportsImages: true,
+          supportsTools: true
+        },
+        {
+          id: "google/gemini-pro-1.5",
+          name: "Google Gemini 1.5 Pro",
+          contextWindow: 1e6,
+          maxOutputTokens: 8192,
+          supportsImages: true,
+          supportsTools: true
+        },
+        {
+          id: "meta-llama/llama-2-70b-chat",
+          name: "Meta Llama 2 70B Chat",
+          contextWindow: 4096,
+          maxOutputTokens: 2048,
+          supportsImages: false,
+          supportsTools: false
+        },
+        {
+          id: "mistralai/mistral-7b-instruct",
+          name: "Mistral 7B Instruct",
+          contextWindow: 8192,
+          maxOutputTokens: 4096,
+          supportsImages: false,
+          supportsTools: false
         }
-        formattedTools.push(tool);
-      }
-      return formattedTools;
-    } catch (error) {
-      logger6.error(
-        "Error formatting tools for OpenRouter",
-        { context: "plugin.formatTools" },
-        error instanceof Error ? error : void 0
-      );
-      return [];
+      ];
+    },
+    /**
+     * OpenRouter uses the OpenAI tool format. It routes to any model, so every
+     * XML form a model might write a tool call in is read.
+     */
+    tools: { format: "openai" }
+  },
+  image: {
+    createProvider: () => new OpenRouterImageProvider(),
+    /**
+     * Static information about popular OpenRouter image generation models.
+     */
+    getModels: () => {
+      const aspectOrientation = {
+        strategy: "aspectRatio",
+        portrait: { aspectRatio: "3:4" },
+        landscape: { aspectRatio: "16:9" },
+        square: { aspectRatio: "1:1" }
+      };
+      return [
+        {
+          id: "google/gemini-2.0-flash-exp:free",
+          name: "Gemini 2.0 Flash Experimental (Free)",
+          supportedAspectRatios: ["1:1", "3:4", "4:3", "9:16", "16:9"],
+          orientationSupport: aspectOrientation,
+          description: "Free experimental Gemini 2.0 model with image generation capabilities"
+        },
+        {
+          id: "google/gemini-2.5-flash-preview-05-20",
+          name: "Gemini 2.5 Flash Preview",
+          supportedAspectRatios: ["1:1", "3:4", "4:3", "9:16", "16:9"],
+          orientationSupport: aspectOrientation,
+          description: "Fast preview model with state-of-the-art image generation"
+        },
+        {
+          id: "google/gemini-2.5-flash-preview-native-image",
+          name: "Gemini 2.5 Flash Native Image",
+          supportedAspectRatios: ["1:1", "3:4", "4:3", "9:16", "16:9"],
+          orientationSupport: aspectOrientation,
+          description: "Native image generation variant of Gemini 2.5 Flash"
+        },
+        {
+          id: "google/gemini-3-pro-image-preview",
+          name: "Nano Banana Pro (Gemini 3 Pro Image)",
+          supportedAspectRatios: ["1:1", "3:4", "4:3", "9:16", "16:9", "21:9"],
+          orientationSupport: aspectOrientation,
+          description: "Advanced image generation with fine-grained creative controls, 2K/4K output support"
+        }
+      ];
     }
   },
-  /**
-   * Parse tool calls from OpenRouter response format
-   * Extracts tool calls from OpenRouter API responses (OpenAI format)
-   *
-   * @param response OpenRouter API response object
-   * @returns Array of tool call requests
-   */
-  parseToolCalls: (response) => {
-    try {
-      const toolCalls = parseOpenAIToolCalls(response);
-      return toolCalls;
-    } catch (error) {
-      logger6.error(
-        "Error parsing tool calls from OpenRouter response",
-        { context: "plugin.parseToolCalls" },
-        error instanceof Error ? error : void 0
-      );
-      return [];
+  embedding: {
+    createProvider: () => createOpenRouterEmbeddingProvider(),
+    /**
+     * Static information about popular OpenRouter embedding models.
+     */
+    getModels: () => {
+      return [
+        {
+          id: "openai/text-embedding-3-small",
+          name: "OpenAI Text Embedding 3 Small",
+          dimensions: 1536,
+          description: "OpenAI small embedding model, efficient for most use cases"
+        },
+        {
+          id: "openai/text-embedding-3-large",
+          name: "OpenAI Text Embedding 3 Large",
+          dimensions: 3072,
+          description: "OpenAI large embedding model for highest quality"
+        },
+        {
+          id: "openai/text-embedding-ada-002",
+          name: "OpenAI Ada 002",
+          dimensions: 1536,
+          description: "OpenAI legacy embedding model"
+        },
+        {
+          id: "cohere/embed-english-v3.0",
+          name: "Cohere Embed English v3",
+          dimensions: 1024,
+          description: "Cohere English embedding model"
+        },
+        {
+          id: "cohere/embed-multilingual-v3.0",
+          name: "Cohere Embed Multilingual v3",
+          dimensions: 1024,
+          description: "Cohere multilingual embedding model"
+        },
+        {
+          id: "voyage/voyage-large-2",
+          name: "Voyage Large 2",
+          dimensions: 1536,
+          description: "Voyage AI large embedding model"
+        },
+        {
+          id: "voyage/voyage-code-2",
+          name: "Voyage Code 2",
+          dimensions: 1536,
+          description: "Voyage AI embedding model optimized for code"
+        }
+      ];
     }
-  },
-  /**
-   * Detect spontaneous XML tool call markers in OpenRouter text responses
-   * Checks all XML formats since OpenRouter routes to any model
-   */
-  hasTextToolMarkers(text) {
-    return hasAnyXMLToolMarkers(text);
-  },
-  /**
-   * Parse spontaneous XML tool calls from OpenRouter text responses
-   */
-  parseTextToolCalls(text) {
-    try {
-      const results = parseAllXMLAsToolCalls(text);
-      return results;
-    } catch (error) {
-      logger6.error(
-        "Error parsing text tool calls",
-        { context: "openrouter.parseTextToolCalls" },
-        error instanceof Error ? error : void 0
-      );
-      return [];
-    }
-  },
-  /**
-   * Strip spontaneous XML tool call markers from OpenRouter text responses
-   */
-  stripTextToolMarkers(text) {
-    return stripAllXMLToolMarkers(text);
   }
-};
+});
 var qtap_plugin_openrouter_default = plugin;
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {

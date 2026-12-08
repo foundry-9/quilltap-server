@@ -1,0 +1,167 @@
+{
+  "provider": "openrouter",
+  "case": "cache-usage",
+  "model": "anthropic/claude-sonnet-4.5",
+  "stream": {
+    "requests": [
+      {
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "method": "POST",
+        "headers": {
+          "authorization": "Bearer sk-or-test",
+          "content-type": "application/json",
+          "http-referer": "https://quilltap.example.test",
+          "user-agent": "Quilltap/<version>",
+          "x-title": "Quilltap"
+        },
+        "body": {
+          "model": "anthropic/claude-sonnet-4.5",
+          "messages": [
+            {
+              "role": "system",
+              "content": "You are a patient archivist."
+            },
+            {
+              "role": "user",
+              "content": "What is the date on the ledger?"
+            }
+          ],
+          "stream": true,
+          "temperature": 0.7,
+          "max_tokens": 4096,
+          "top_p": 1,
+          "reasoning": {
+            "exclude": false
+          }
+        },
+        "hasSignal": true
+      }
+    ],
+    "chunks": [
+      {
+        "content": "Cached.",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 200,
+          "completionTokens": 30,
+          "totalTokens": 230
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        },
+        "rawResponse": {
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "finishReason": "stop",
+              "delta": {}
+            }
+          ],
+          "usage": {
+            "promptTokens": 200,
+            "completionTokens": 30,
+            "totalTokens": 230
+          }
+        },
+        "rawProviderUsage": {
+          "prompt_tokens": 1000,
+          "completion_tokens": 30,
+          "total_tokens": 1030,
+          "cost": 0.0123,
+          "prompt_tokens_details": {
+            "cached_tokens": 800,
+            "cache_write_tokens": 150
+          }
+        },
+        "cacheUsage": {
+          "cacheReadInputTokens": 800,
+          "cachedTokens": 800,
+          "cacheCreationInputTokens": 150
+        }
+      }
+    ]
+  },
+  "send": {
+    "requests": [
+      {
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "method": "POST",
+        "headers": {
+          "authorization": "Bearer sk-or-test",
+          "content-type": "application/json",
+          "http-referer": "https://quilltap.example.test",
+          "user-agent": "Quilltap/<version>",
+          "x-title": "Quilltap"
+        },
+        "body": {
+          "model": "anthropic/claude-sonnet-4.5",
+          "messages": [
+            {
+              "role": "system",
+              "content": "You are a patient archivist."
+            },
+            {
+              "role": "user",
+              "content": "What is the date on the ledger?"
+            }
+          ],
+          "stream": false,
+          "temperature": 0.7,
+          "max_tokens": 4096,
+          "top_p": 1,
+          "reasoning": {
+            "exclude": false
+          }
+        },
+        "hasSignal": true
+      }
+    ],
+    "response": {
+      "content": "Cached.",
+      "finishReason": "stop",
+      "usage": {
+        "promptTokens": 200,
+        "completionTokens": 30,
+        "totalTokens": 230
+      },
+      "raw": {
+        "id": "gen-2",
+        "object": "chat.completion",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "Cached."
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 1000,
+          "completion_tokens": 30,
+          "total_tokens": 1030,
+          "cost": 0.0123,
+          "prompt_tokens_details": {
+            "cached_tokens": 800,
+            "cache_write_tokens": 150
+          }
+        }
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      },
+      "cacheUsage": {
+        "cacheReadInputTokens": 800,
+        "cachedTokens": 800,
+        "cacheCreationInputTokens": 150
+      }
+    }
+  }
+}

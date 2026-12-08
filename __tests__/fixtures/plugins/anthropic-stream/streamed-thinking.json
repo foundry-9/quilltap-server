@@ -1,0 +1,179 @@
+{
+  "provider": "anthropic",
+  "case": "streamed-thinking",
+  "model": "claude-test-thinking-streamed",
+  "stream": {
+    "clients": [
+      {
+        "apiKey": "sk-ant-test",
+        "timeout": 300000,
+        "maxRetries": 2,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "retrieve": "claude-test-thinking-streamed"
+      },
+      {
+        "create": {
+          "model": "claude-test-thinking-streamed",
+          "messages": [
+            {
+              "role": "user",
+              "content": "What is the date on the ledger?"
+            }
+          ],
+          "max_tokens": 4096,
+          "stream": true,
+          "thinking": {
+            "type": "enabled",
+            "budget_tokens": 2048
+          },
+          "system": "You are a patient archivist."
+        }
+      }
+    ],
+    "chunks": [
+      {
+        "content": "",
+        "done": false,
+        "reasoningContent": "The ledger "
+      },
+      {
+        "content": "",
+        "done": false,
+        "reasoningContent": "The ledger is on the desk."
+      },
+      {
+        "content": "The ninth, ",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": false,
+        "reasoningContent": "The ledger is on the desk. A stray thought."
+      },
+      {
+        "content": "by the stamp.",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 120,
+          "completionTokens": 30,
+          "totalTokens": 150
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        },
+        "rawResponse": {
+          "id": "msg_s1",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "The ledger is on the desk.",
+              "signature": "sig-part-1sig-part-2"
+            },
+            null,
+            {
+              "type": "text",
+              "text": "The ninth, by the stamp."
+            }
+          ],
+          "model": "claude-test-served",
+          "stop_reason": "end_turn",
+          "usage": {
+            "input_tokens": 120,
+            "output_tokens": 30
+          }
+        },
+        "rawProviderUsage": {
+          "input_tokens": 120,
+          "output_tokens": 30
+        },
+        "reasoningContent": "The ledger is on the desk. A stray thought."
+      }
+    ]
+  },
+  "send": {
+    "clients": [
+      {
+        "apiKey": "sk-ant-test",
+        "timeout": 300000,
+        "maxRetries": 2,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "create": {
+          "model": "claude-test-thinking-streamed",
+          "messages": [
+            {
+              "role": "user",
+              "content": "What is the date on the ledger?"
+            }
+          ],
+          "max_tokens": 4096,
+          "thinking": {
+            "type": "enabled",
+            "budget_tokens": 2048
+          },
+          "system": "You are a patient archivist."
+        }
+      }
+    ],
+    "response": {
+      "content": "The ninth, by the stamp.",
+      "finishReason": "end_turn",
+      "usage": {
+        "promptTokens": 120,
+        "completionTokens": 30,
+        "totalTokens": 150
+      },
+      "raw": {
+        "id": "msg_n1",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-test-served",
+        "content": [
+          {
+            "type": "thinking",
+            "thinking": "The ledger is on the desk. ",
+            "signature": "sig-n1"
+          },
+          {
+            "type": "thinking",
+            "thinking": "The stamp is clear.",
+            "signature": "sig-n2"
+          },
+          {
+            "type": "text",
+            "text": "The ninth"
+          },
+          {
+            "type": "text",
+            "text": ", by the stamp."
+          }
+        ],
+        "stop_reason": "end_turn",
+        "stop_sequence": null,
+        "usage": {
+          "input_tokens": 120,
+          "output_tokens": 30
+        }
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      },
+      "reasoningContent": "The ledger is on the desk. The stamp is clear."
+    }
+  }
+}

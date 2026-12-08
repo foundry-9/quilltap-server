@@ -27,8 +27,9 @@
  * table: a `fetch` signal made at the call is a `callSignal(…)` call, an SDK
  * client spreads `sdkCallOptions(…)`, and the interim five-minute helpers are
  * not used. A chat turn keeps its own budget (`LLMParams.requestTimeoutMs`,
- * spec 2 §5.5), so `buildRequestAbortSignal` given the turn's params is
- * allowed; given an object literal it is the interim bound. A signal handed
+ * spec 2 §5.5), so `buildRequestAbortSignal` and `buildSdkClientOptions`
+ * given the turn's params are allowed (an Anthropic chat client spreads the
+ * latter); given an object literal, or nothing, each is the interim bound. A signal handed
  * in from elsewhere (a helper's parameter, a first-byte timer's) is judged
  * where it is made.
  */
@@ -38,7 +39,7 @@ import { MOVED_BUNDLED_PLUGINS } from '../../helpers/moved-bundled-plugins'
 import { readSourceFiles } from '../../helpers/source-tree'
 
 const SDK_CLIENTS = new Set(['OpenAI', 'Anthropic'])
-const SDK_OPTION_HELPERS = new Set(['buildSdkClientOptions'])
+const SDK_OPTION_HELPERS = new Set(['buildSdkClientOptions', 'sdkCallOptions'])
 
 interface Scan {
   violations: string[]
@@ -145,7 +146,10 @@ function scanSource(rel: string, text: string): Scan {
 }
 
 /** The interim helpers a moved plugin no longer names: its non-chat budgets come from the table. */
-const INTERIM_BUDGET_NAMES = new Set(['buildSdkClientOptions', 'DEFAULT_REQUEST_TIMEOUT_MS'])
+const INTERIM_BUDGET_NAMES = new Set(['DEFAULT_REQUEST_TIMEOUT_MS'])
+
+/** Helpers that are the chat turn's budget when given the turn's params, and the interim bound otherwise. */
+const TURN_BUDGET_HELPERS = ['buildRequestAbortSignal', 'buildSdkClientOptions'] as const
 
 function isCallTo(expr: ts.Expression, name: string): boolean {
   const e = unwrap(expr)
@@ -153,12 +157,13 @@ function isCallTo(expr: ts.Expression, name: string): boolean {
 }
 
 /**
- * `buildRequestAbortSignal` given the chat turn's params: the turn's own
- * budget. Given an object literal, or nothing, it is the interim bound.
+ * `buildRequestAbortSignal` or `buildSdkClientOptions` given the chat turn's
+ * params: the turn's own budget. Given an object literal, or nothing, it is
+ * the interim bound.
  */
 function isChatBudget(expr: ts.Expression): boolean {
   const e = unwrap(expr)
-  if (!isCallTo(e, 'buildRequestAbortSignal')) return false
+  if (!TURN_BUDGET_HELPERS.some((name) => isCallTo(e, name))) return false
   const first = (e as ts.CallExpression).arguments[0]
   return first !== undefined && !ts.isObjectLiteralExpression(unwrap(first))
 }
@@ -192,8 +197,10 @@ function scanMovedSource(rel: string, text: string): string[] {
     if (ts.isIdentifier(node) && INTERIM_BUDGET_NAMES.has(node.text)) {
       found.push(`${where(node)} uses ${node.text}; use the call-budget table (callSignal, sdkCallOptions)`)
     }
-    if (ts.isCallExpression(node) && isCallTo(node, 'buildRequestAbortSignal') && !isChatBudget(node)) {
-      found.push(`${where(node)} uses buildRequestAbortSignal without the turn's params; use the call-budget table (callSignal)`)
+    for (const name of TURN_BUDGET_HELPERS) {
+      if (ts.isCallExpression(node) && isCallTo(node, name) && !isChatBudget(node)) {
+        found.push(`${where(node)} uses ${name} without the turn's params; use the call-budget table (callSignal, sdkCallOptions)`)
+      }
     }
     if (ts.isCallExpression(node) && isFetchCallee(node.expression)) {
       const init = objectArg(node.arguments, 1)
@@ -204,8 +211,12 @@ function scanMovedSource(rel: string, text: string): string[] {
     }
     if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && SDK_CLIENTS.has(node.expression.text)) {
       const opts = objectArg(node.arguments, 0)
-      const spreadsTable = opts?.properties.some((p) => ts.isSpreadAssignment(p) && isCallTo(p.expression, 'sdkCallOptions'))
-      if (!spreadsTable) found.push(`${where(node)} new ${node.expression.text}(…) does not spread sdkCallOptions(…)`)
+      const spreadsTable = opts?.properties.some(
+        (p) => ts.isSpreadAssignment(p) && (isCallTo(p.expression, 'sdkCallOptions') || isChatBudget(p.expression)),
+      )
+      if (!spreadsTable) {
+        found.push(`${where(node)} new ${node.expression.text}(…) does not spread sdkCallOptions(…) or the turn's buildSdkClientOptions(params)`)
+      }
     }
     ts.forEachChild(node, visit)
   }
@@ -221,7 +232,7 @@ describe('plugin provider calls carry a time limit (#484)', () => {
     expect(files.length).toBeGreaterThan(60)
     expect(files.map((f) => f.rel)).toContain('plugins/dist/qtap-plugin-openai/image-provider.ts')
     const checked = scans.reduce((n, s) => n + s.scan.checked, 0)
-    expect(checked).toBeGreaterThanOrEqual(55)
+    expect(checked).toBeGreaterThanOrEqual(38)
   })
 
   it('bounds every OpenAI, Anthropic and GoogleGenAI client and every fetch', () => {
@@ -250,6 +261,10 @@ describe('plugin provider calls carry a time limit (#484)', () => {
       expect(flaggedMoved(`new OpenAI({ apiKey, timeout: 5 })`)).toBe(1)
       expect(flaggedMoved(`new OpenAI({ apiKey, ...sdkCallOptions('keyCheck') })`)).toBe(0)
       expect(flaggedMoved(`const t = DEFAULT_REQUEST_TIMEOUT_MS`)).toBe(1)
+      expect(flaggedMoved(`new Anthropic({ apiKey, ...buildSdkClientOptions(params) })`)).toBe(0)
+      expect(flaggedMoved(`new Anthropic({ apiKey, ...buildSdkClientOptions({ requestTimeoutMs: 5 }) })`)).toBe(2)
+      expect(flaggedMoved(`new Anthropic({ apiKey, ...sdkCallOptions('modelList') })`)).toBe(0)
+      expect(flaggedMoved(`const o = buildSdkClientOptions()`)).toBe(1)
     })
 
     const flagged = (code: string) => scanSource('sample.ts', code).violations.length

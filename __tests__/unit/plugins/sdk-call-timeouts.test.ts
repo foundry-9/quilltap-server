@@ -1,7 +1,8 @@
 /**
  * Issue #484: every non-chat call a plugin makes through a provider SDK — key
- * checks, model lists and image generation — gives up at the default
- * five-minute budget, with no retries on top.
+ * checks, model lists and image generation — gives up at its kind's budget in
+ * the SDK's call-budget table (15 s for key checks and model lists, 300 s for
+ * an image; spec 2 §5.5), with no retries on top.
  *
  * Each SDK is replaced by a client that never answers and fails only the way
  * the real one does: after its `timeout` (the OpenAI and Anthropic SDKs
@@ -12,7 +13,6 @@
  * `metadata-fetch-timeouts.test.ts`.
  */
 
-import { DEFAULT_REQUEST_TIMEOUT_MS } from '@quilltap/plugin-utils'
 import { callBudgetMs } from '@quilltap/plugin-sdk/runtime'
 import { mockHangingSdkCall } from '../../helpers/hanging-sdk-call'
 import { OpenAIProvider } from '@/plugins/dist/qtap-plugin-openai/provider'
@@ -65,11 +65,8 @@ afterEach(() => {
   jest.useRealTimers()
 })
 
-/**
- * Unsettled one millisecond before the budget, settled at it. A plugin moved
- * onto the SDK's call-budget table passes its kind's budget (spec 2 Phase 9).
- */
-async function settlesAtBudget(run: () => Promise<unknown>, budgetMs: number = DEFAULT_REQUEST_TIMEOUT_MS): Promise<void> {
+/** Unsettled one millisecond before the budget, settled at it. */
+async function settlesAtBudget(run: () => Promise<unknown>, budgetMs: number): Promise<void> {
   let settled = false
   const done = run().then(
     () => { settled = true },
@@ -85,27 +82,27 @@ async function settlesAtBudget(run: () => Promise<unknown>, budgetMs: number = D
 const IMAGE = { prompt: 'a lighthouse at dusk' }
 
 describe('key check', () => {
-  it('OpenAI', () => settlesAtBudget(() => new OpenAIProvider().validateApiKey('k')))
-  it('OpenAI images', () => settlesAtBudget(() => new OpenAIImageProvider().validateApiKey('k')))
-  it('Grok', () => settlesAtBudget(() => new GrokProvider().validateApiKey('k')))
-  it('Grok images', () => settlesAtBudget(() => new GrokImageProvider().validateApiKey('k')))
-  it('Anthropic', () => settlesAtBudget(() => new AnthropicProvider().validateApiKey('k')))
-  it('Google', () => settlesAtBudget(() => new GoogleProvider().validateApiKey('k')))
+  it('OpenAI', () => settlesAtBudget(() => new OpenAIProvider().validateApiKey('k'), callBudgetMs('keyCheck')))
+  it('OpenAI images', () => settlesAtBudget(() => new OpenAIImageProvider().validateApiKey('k'), callBudgetMs('keyCheck')))
+  it('Grok', () => settlesAtBudget(() => new GrokProvider().validateApiKey('k'), callBudgetMs('keyCheck')))
+  it('Grok images', () => settlesAtBudget(() => new GrokImageProvider().validateApiKey('k'), callBudgetMs('keyCheck')))
+  it('Anthropic', () => settlesAtBudget(() => new AnthropicProvider().validateApiKey('k'), callBudgetMs('keyCheck')))
+  it('Google', () => settlesAtBudget(() => new GoogleProvider().validateApiKey('k'), callBudgetMs('keyCheck')))
 })
 
 describe('model list', () => {
-  it('OpenAI', () => settlesAtBudget(() => new OpenAIProvider().getAvailableModels('k')))
-  it('OpenAI images', () => settlesAtBudget(() => new OpenAIImageProvider().getAvailableModels('k')))
-  it('Grok', () => settlesAtBudget(() => new GrokProvider().getAvailableModels('k')))
+  it('OpenAI', () => settlesAtBudget(() => new OpenAIProvider().getAvailableModels('k'), callBudgetMs('modelList')))
+  it('OpenAI images', () => settlesAtBudget(() => new OpenAIImageProvider().getAvailableModels('k'), callBudgetMs('modelList')))
+  it('Grok', () => settlesAtBudget(() => new GrokProvider().getAvailableModels('k'), callBudgetMs('modelList')))
   it('Z.AI images', () => settlesAtBudget(() => new ZAIImageProvider().getAvailableModels('k'), callBudgetMs('modelList')))
-  it('Anthropic', () => settlesAtBudget(() => new AnthropicProvider().getAvailableModels('k')))
-  it('Anthropic cheap model', () => settlesAtBudget(() => new AnthropicProvider().resolveCheapModel('k')))
-  it('Google', () => settlesAtBudget(() => new GoogleProvider().getAvailableModels('k')))
+  it('Anthropic', () => settlesAtBudget(() => new AnthropicProvider().getAvailableModels('k'), callBudgetMs('modelList')))
+  it('Anthropic cheap model', () => settlesAtBudget(() => new AnthropicProvider().resolveCheapModel('k'), callBudgetMs('modelList')))
+  it('Google', () => settlesAtBudget(() => new GoogleProvider().getAvailableModels('k'), callBudgetMs('modelList')))
 })
 
 describe('image', () => {
-  it('OpenAI', () => settlesAtBudget(() => new OpenAIImageProvider().generateImage({ ...IMAGE, model: 'gpt-image-1' }, 'k')))
-  it('Grok', () => settlesAtBudget(() => new GrokImageProvider().generateImage(IMAGE, 'k')))
+  it('OpenAI', () => settlesAtBudget(() => new OpenAIImageProvider().generateImage({ ...IMAGE, model: 'gpt-image-1' }, 'k'), callBudgetMs('image')))
+  it('Grok', () => settlesAtBudget(() => new GrokImageProvider().generateImage(IMAGE, 'k'), callBudgetMs('image')))
   it('NanoGPT', () => settlesAtBudget(() => new NanoGPTImageProvider().generateImage(IMAGE, 'k'), callBudgetMs('image')))
   it('Z.AI', () => settlesAtBudget(() => new ZAIImageProvider().generateImage(IMAGE, 'k'), callBudgetMs('image')))
 })

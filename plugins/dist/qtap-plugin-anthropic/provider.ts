@@ -7,8 +7,14 @@
 
 import Anthropic from '@anthropic-ai/sdk'
 import type { ThinkingTypes } from '@anthropic-ai/sdk/resources/models'
-import type { TextProvider, LLMParams, LLMResponse, StreamChunk, LLMMessage, ImageGenParams, ImageGenResponse } from './types'
-import { DEFAULT_REQUEST_TIMEOUT_MS, buildSdkClientOptions, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils'
+import type { TextProvider, LLMParams, LLMResponse, StreamChunk, LLMMessage } from '@quilltap/plugin-sdk'
+import {
+  buildSdkClientOptions,
+  createPluginLogger,
+  decodeBase64Text,
+  getQuilltapUserAgent,
+  sdkCallOptions,
+} from '@quilltap/plugin-sdk/runtime'
 
 const logger = createPluginLogger('qtap-plugin-anthropic')
 
@@ -37,24 +43,6 @@ const ANTHROPIC_SUPPORTED_MIME_TYPES = [
 ]
 
 type ImageMediaType = 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp'
-
-/**
- * A text-file attachment's `data` may hold either the raw text or a base64
- * encoding of it. `Buffer.from(s, 'base64')` never throws — it silently mangles
- * non-base64 input (`"hello"` → garbage, `"x=1"` → empty) — so a bare try/catch
- * can't tell the two apart. Round-trip instead: decode, re-encode, and compare
- * (normalizing padding/whitespace). A match means the input really was base64,
- * so return the decoded text; a mismatch means it was plain text all along, so
- * return it verbatim.
- */
-function decodeBase64Text(data: string): string {
-  const normalize = (s: string): string => s.replace(/\s+/g, '').replace(/=+$/, '')
-  const decoded = Buffer.from(data, 'base64')
-  if (normalize(decoded.toString('base64')) === normalize(data)) {
-    return decoded.toString('utf-8')
-  }
-  return data
-}
 
 // Cache control type for prompt caching
 // TTL: '5m' = 5 minutes (default, 1.25x write cost), '1h' = 1 hour (2x write cost)
@@ -1016,7 +1004,7 @@ export class AnthropicProvider implements TextProvider {
       const client = new Anthropic({
         apiKey,
         defaultHeaders: clientHeaders(),
-        ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
+        ...sdkCallOptions('keyCheck'),
       })
       // Listing one model proves the key without naming a model that may
       // retire, and costs nothing
@@ -1038,7 +1026,7 @@ export class AnthropicProvider implements TextProvider {
     const client = new Anthropic({
       apiKey,
       defaultHeaders: clientHeaders(),
-      ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
+      ...sdkCallOptions('modelList'),
     })
     const models: string[] = []
     for await (const model of client.models.list({ limit: 100 })) {
@@ -1057,7 +1045,7 @@ export class AnthropicProvider implements TextProvider {
     const client = new Anthropic({
       apiKey,
       defaultHeaders: clientHeaders(),
-      ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
+      ...sdkCallOptions('modelList'),
     })
     for await (const model of client.models.list({ limit: 100, lifecycle: ['active'] })) {
       if (model.line === 'haiku') {

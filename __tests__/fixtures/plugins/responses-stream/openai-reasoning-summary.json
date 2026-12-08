@@ -1,0 +1,171 @@
+{
+  "provider": "openai",
+  "case": "reasoning-summary",
+  "model": "gpt-5",
+  "stream": {
+    "requests": [
+      {
+        "body": {
+          "model": "gpt-5",
+          "input": [
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "What is the date on the ledger?"
+                }
+              ]
+            }
+          ],
+          "store": false,
+          "max_output_tokens": 4096,
+          "instructions": "You are a patient archivist.",
+          "reasoning": {
+            "effort": "medium",
+            "summary": "auto"
+          },
+          "stream": true
+        }
+      }
+    ],
+    "client": {
+      "apiKey": "sk-test-key",
+      "timeout": 300000,
+      "maxRetries": 2,
+      "quilltapUserAgent": true
+    },
+    "chunks": [
+      {
+        "content": "",
+        "done": false,
+        "reasoningContent": "The ledger "
+      },
+      {
+        "content": "",
+        "done": false,
+        "reasoningContent": "The ledger is on the desk."
+      },
+      {
+        "content": "The ninth.",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 120,
+          "completionTokens": 300,
+          "totalTokens": 420
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        },
+        "rawResponse": {
+          "id": "resp_1",
+          "object": "chat.completion",
+          "created": 1767225600,
+          "model": "model-from-server",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant"
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 120,
+            "completion_tokens": 300,
+            "total_tokens": 420
+          }
+        },
+        "rawProviderUsage": {
+          "input_tokens": 120,
+          "input_tokens_details": {
+            "cached_tokens": 0
+          },
+          "output_tokens": 300,
+          "output_tokens_details": {
+            "reasoning_tokens": 0
+          },
+          "total_tokens": 420
+        },
+        "reasoningContent": "The ledger is on the desk."
+      }
+    ]
+  },
+  "send": {
+    "requests": [
+      {
+        "body": {
+          "model": "gpt-5",
+          "input": [
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "What is the date on the ledger?"
+                }
+              ]
+            }
+          ],
+          "store": false,
+          "max_output_tokens": 4096,
+          "instructions": "You are a patient archivist.",
+          "reasoning": {
+            "effort": "medium",
+            "summary": "auto"
+          },
+          "stream": false
+        }
+      }
+    ],
+    "client": {
+      "apiKey": "sk-test-key",
+      "timeout": 300000,
+      "maxRetries": 2,
+      "quilltapUserAgent": true
+    },
+    "response": {
+      "content": "The ninth.",
+      "finishReason": "stop",
+      "usage": {
+        "promptTokens": 120,
+        "completionTokens": 300,
+        "totalTokens": 420
+      },
+      "raw": {
+        "id": "resp_1",
+        "object": "chat.completion",
+        "created": 1767225600,
+        "model": "model-from-server",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "The ninth."
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 120,
+          "completion_tokens": 300,
+          "total_tokens": 420
+        }
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      },
+      "reasoningContent": "Weighing the pages. The binding agrees."
+    }
+  }
+}

@@ -172,7 +172,7 @@ Deleting is only done from the **By kind** list. Make another profile the defaul
 
 **Memory search returns poor results.** The usual causes are the Built-in profile (weak matching), a small model, or a re-embed that has not finished. Check the **Emb** badge for pending work. Switching to a stronger model makes the biggest difference.
 
-**An embedding task fails with a timeout error.** The provider accepted the request but did not answer in time, so Quilltap stopped waiting. Quilltap waits two minutes for NanoGPT or for an Ollama or llama.cpp server, and five minutes for other providers. The task is retried on its own while it has attempts left (see [Managing Tasks](system-tasks-queue.md)). If it keeps failing, check that the provider, or your local server, is running and answering.
+**An embedding task fails with a timeout error.** The provider accepted the request but did not answer in time, so Quilltap stopped waiting. Quilltap waits two minutes for each embedding request, whichever provider does it. Listing a provider's embedding models stops after 15 seconds. The task is retried on its own while it has attempts left (see [Managing Tasks](system-tasks-queue.md)). If it keeps failing, check that the provider, or your local server, is running and answering.
 
 **The embedded count stays at zero.** Check that a default profile exists and that its key is valid. The Embedding Profiles list shows `Embedded: x/y`, with counts of pending and failed items. For Built-in, the vocabulary needs memories to learn from.
 

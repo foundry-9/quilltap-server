@@ -1,0 +1,127 @@
+{
+  "format": "google",
+  "formatTools": {
+    "empty": [],
+    "one": [
+      {
+        "name": "search_web",
+        "description": "Search the web",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "What to look for"
+            }
+          },
+          "required": [
+            "query"
+          ]
+        }
+      }
+    ],
+    "two, one without parameters": [
+      {
+        "name": "search_web",
+        "description": "Search the web",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "What to look for"
+            }
+          },
+          "required": [
+            "query"
+          ]
+        }
+      },
+      {
+        "name": "roll_dice",
+        "description": "",
+        "parameters": {
+          "type": "object",
+          "properties": {},
+          "required": []
+        }
+      }
+    ],
+    "a tool in another shape is skipped": [
+      {
+        "name": "search_web",
+        "description": "Search the web",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "What to look for"
+            }
+          },
+          "required": [
+            "query"
+          ]
+        }
+      }
+    ]
+  },
+  "parseToolCalls": {
+    "OpenAI-style message with one call": [],
+    "two calls, one with empty arguments": [],
+    "arguments that are not JSON": [],
+    "top-level tool_calls (Ollama stream)": [],
+    "object arguments (Ollama native)": [],
+    "no tool calls": [],
+    "empty object": [],
+    "null": [],
+    "undefined": [],
+    "a string": []
+  },
+  "hasTextToolMarkers": {
+    "plain prose": false,
+    "function_calls block": false,
+    "tool_call JSON": false,
+    "function_call JSON": false,
+    "tool_call XML": false,
+    "function_call with params": false,
+    "tool_use block": true,
+    "bare invoke": false,
+    "unclosed marker": false,
+    "marker inside prose": false,
+    "empty": false
+  },
+  "parseTextToolCalls": {
+    "plain prose": [],
+    "function_calls block": [],
+    "tool_call JSON": [],
+    "function_call JSON": [],
+    "tool_call XML": [],
+    "function_call with params": [],
+    "tool_use block": [
+      {
+        "name": "search_web",
+        "arguments": {
+          "query": "gulls"
+        }
+      }
+    ],
+    "bare invoke": [],
+    "unclosed marker": [],
+    "marker inside prose": [],
+    "empty": []
+  },
+  "stripTextToolMarkers": {
+    "plain prose": "The lighthouse keeper looked out over the bay.",
+    "function_calls block": "Let me look that up.\n<function_calls>\n<invoke name=\"search_web\">\n<parameter name=\"query\">lighthouses of Maine</parameter>\n</invoke>\n</function_calls>",
+    "tool_call JSON": "Checking.\n<tool_call>{\"name\": \"search_web\", \"arguments\": {\"query\": \"tides\"}}</tool_call>\nDone.",
+    "function_call JSON": "<function_call>{\"name\": \"roll_dice\", \"arguments\": {\"sides\": 20}}</function_call>",
+    "tool_call XML": "Checking.\n<tool_call><name>search_web</name><arguments><query>tides</query></arguments></tool_call>\nDone.",
+    "function_call with params": "<function_call name=\"roll_dice\"><param name=\"sides\">20</param><parameter name=\"count\">2</parameter></function_call>",
+    "tool_use block": "",
+    "bare invoke": "<invoke name=\"roll_dice\"><parameter name=\"sides\">6</parameter></invoke>",
+    "unclosed marker": "Hmm <tool_call>{\"name\": \"search_web\", \"arguments\":",
+    "marker inside prose": "She said \"<function_calls><invoke name=\"search_web\"><parameter name=\"query\">x</parameter></invoke></function_calls>\" and laughed.",
+    "empty": ""
+  }
+}

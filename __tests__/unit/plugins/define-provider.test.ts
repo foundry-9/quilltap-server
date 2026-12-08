@@ -6,18 +6,13 @@
  *
  * It fills in the members every provider used to write by hand: the key
  * check, `text.createProvider`, the model list and the five tool hooks. A
- * member the spec gives wins over the derived one. The tool hooks for the
- * `anthropic` and `google` formats, which no moved provider uses yet, are
- * held to the hand-written hooks of the Anthropic and Google plugins on the
- * shared cases, so the kit is right before those plugins move (Phase 10).
+ * member the spec gives wins over the derived one. The derived tool hooks of
+ * every format are held to each provider's hand-written ones, recorded before
+ * they were deleted, by `provider-tool-hooks-parity.test.ts`.
  */
 
-import path from 'node:path'
-import type { ProviderPlugin, TextProvider } from '@quilltap/plugin-sdk'
+import type { TextProvider } from '@quilltap/plugin-sdk'
 import { defineProvider, type ProviderSpec } from '@quilltap/plugin-sdk/runtime'
-import { adaptFlatProviderPlugin } from '@/lib/plugins/legacy-contract'
-import { REPO_ROOT } from '../../helpers/source-tree'
-import { runToolHooks } from '../../helpers/tool-hook-cases'
 
 function fakeProvider(overrides: Partial<TextProvider> = {}): TextProvider {
   return {
@@ -178,20 +173,4 @@ describe('defineProvider', () => {
     })
   })
 
-  describe('the derived hooks match the hand-written ones of today’s providers', () => {
-    /** A contract-0 provider as the host holds it. */
-    function hostView(dir: string): ProviderPlugin {
-      const { plugin } = require(path.join(REPO_ROOT, 'plugins/dist', dir, 'index.js')) as { plugin: unknown }
-      return adaptFlatProviderPlugin(plugin)
-    }
-
-    it.each([
-      ['qtap-plugin-anthropic', 'anthropic', 'xml'],
-      ['qtap-plugin-google', 'google', 'tool-use'],
-    ] as const)('%s (%s tools, %s markers)', (dir, format, textMarkers) => {
-      const base = spec()
-      const derived = defineProvider({ ...base, text: { ...base.text, tools: { format, textMarkers } } }).text?.tools
-      expect(runToolHooks(derived)).toEqual(runToolHooks(hostView(dir).text?.tools))
-    })
-  })
 })

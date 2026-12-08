@@ -3,8 +3,8 @@
  * User-Agent, as the batch request and every other OpenAI request do.
  */
 
-import { getQuilltapUserAgent } from '@quilltap/plugin-utils'
-import { OpenAIEmbeddingProvider } from '@/plugins/dist/qtap-plugin-openai/embedding-provider'
+import { getQuilltapUserAgent } from '@quilltap/plugin-sdk/runtime'
+import { createOpenAIEmbeddingProvider } from '@/plugins/dist/qtap-plugin-openai/embedding-provider'
 
 const mockFetch = jest.fn() as jest.MockedFunction<typeof fetch>
 
@@ -17,7 +17,7 @@ function sentHeaders(): Record<string, string> {
   return (init?.headers ?? {}) as Record<string, string>
 }
 
-describe('OpenAIEmbeddingProvider User-Agent', () => {
+describe('OpenAI embedding provider User-Agent', () => {
   const originalFetch = global.fetch
 
   beforeEach(() => {
@@ -32,7 +32,7 @@ describe('OpenAIEmbeddingProvider User-Agent', () => {
   it('sends the Quilltap User-Agent on a single-text embedding', async () => {
     mockFetch.mockResolvedValueOnce(okResponse({ data: [{ embedding: [0.1, 0.2] }] }))
 
-    await new OpenAIEmbeddingProvider().generateEmbedding('hello', 'text-embedding-3-small', 'sk-test')
+    await createOpenAIEmbeddingProvider().generateEmbedding('hello', 'text-embedding-3-small', 'sk-test')
 
     expect(sentHeaders()['User-Agent']).toBe(getQuilltapUserAgent())
   })
@@ -40,7 +40,7 @@ describe('OpenAIEmbeddingProvider User-Agent', () => {
   it('sends the Quilltap User-Agent on a batch embedding', async () => {
     mockFetch.mockResolvedValueOnce(okResponse({ data: [{ embedding: [0.1] }, { embedding: [0.2] }] }))
 
-    await new OpenAIEmbeddingProvider().generateBatchEmbeddings(['a', 'b'], 'text-embedding-3-small', 'sk-test')
+    await createOpenAIEmbeddingProvider().generateBatchEmbeddings!(['a', 'b'], 'text-embedding-3-small', 'sk-test')
 
     expect(sentHeaders()['User-Agent']).toBe(getQuilltapUserAgent())
   })

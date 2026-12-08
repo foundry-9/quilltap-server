@@ -604,6 +604,32 @@ var optionsSchema = {
     }
   ]
 };
+var imageOptionsSchema = {
+  groups: [
+    {
+      title: "Z.AI Image Options",
+      fields: [
+        {
+          key: "size",
+          label: "Default Size",
+          type: "enum",
+          default: "1024x1024",
+          helpText: "Z.AI's recommended sizes for CogView and GLM-Image",
+          enumValues: [
+            { value: "1024x1024", label: "Square (1024x1024)" },
+            { value: "1280x1280", label: "Square (1280x1280)" },
+            { value: "1568x1056", label: "Landscape (1568x1056)" },
+            { value: "1664x928", label: "Wide (1664x928)" },
+            { value: "1472x1104", label: "Landscape (1472x1104)" },
+            { value: "1056x1568", label: "Portrait (1056x1568)" },
+            { value: "928x1664", label: "Tall (928x1664)" },
+            { value: "1104x1472", label: "Portrait (1104x1472)" }
+          ]
+        }
+      ]
+    }
+  ]
+};
 var plugin = (0, import_runtime3.defineProvider)({
   pluginName: "qtap-plugin-z-ai",
   metadata,
@@ -653,7 +679,8 @@ var plugin = (0, import_runtime3.defineProvider)({
   },
   image: {
     createProvider: () => new ZAIImageProvider(),
-    getConstraints: () => Z_AI_IMAGE_CONSTRAINTS
+    getConstraints: () => Z_AI_IMAGE_CONSTRAINTS,
+    getOptionsSchema: () => imageOptionsSchema
   }
 });
 var qtap_plugin_z_ai_default = plugin;

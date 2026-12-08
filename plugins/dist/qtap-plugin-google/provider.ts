@@ -7,8 +7,14 @@
  */
 
 import { GoogleGenAI } from '@google/genai';
-import type { TextProvider, LLMParams, LLMResponse, StreamChunk, LLMMessage, ModelMetadata } from './types';
-import { DEFAULT_REQUEST_TIMEOUT_MS, createPluginLogger, getQuilltapUserAgent, resolveRequestTimeoutMs } from '@quilltap/plugin-utils';
+import type { TextProvider, LLMParams, LLMResponse, StreamChunk, LLMMessage, ModelMetadata } from '@quilltap/plugin-sdk';
+import {
+  callBudgetMs,
+  createPluginLogger,
+  getQuilltapUserAgent,
+  normalizeCacheUsage,
+  resolveRequestTimeoutMs,
+} from '@quilltap/plugin-sdk/runtime';
 
 const logger = createPluginLogger('qtap-plugin-google');
 
@@ -648,22 +654,21 @@ export class GoogleProvider implements TextProvider {
         // Ignore extraction errors
       }
 
-      const cachedTokens = usage?.cachedContentTokenCount
-      const cacheUsage = cachedTokens !== undefined && cachedTokens > 0
-        ? { cacheReadInputTokens: cachedTokens, cachedTokens }
-        : undefined
+      // Gemini folds cachedContentTokenCount into promptTokenCount;
+      // normalizeCacheUsage takes the cache reads out of prompt and total so
+      // cached input is not charged against budgets or cost, and reports them
+      // in cacheUsage for display.
+      const { usage: tokenUsage, cacheUsage } = normalizeCacheUsage({
+        prompt: usage?.promptTokenCount,
+        completion: usage?.candidatesTokenCount,
+        total: usage?.totalTokenCount,
+        cacheReads: usage?.cachedContentTokenCount,
+      });
 
       return {
         content: text,
         finishReason,
-        usage: {
-          // Exclude cache-read tokens from prompt/total so cached input is not
-          // charged against budgets or cost; cacheUsage still reports them for
-          // display. (Gemini folds cachedContentTokenCount into promptTokenCount.)
-          promptTokens: Math.max(0, (usage?.promptTokenCount ?? 0) - (cachedTokens ?? 0)),
-          completionTokens: usage?.candidatesTokenCount ?? 0,
-          totalTokens: Math.max(0, (usage?.totalTokenCount ?? 0) - (cachedTokens ?? 0)),
-        },
+        usage: tokenUsage,
         // Convert SDK response class to plain object for Zod validation
         raw: {
           ...JSON.parse(JSON.stringify(response)),
@@ -849,20 +854,21 @@ export class GoogleProvider implements TextProvider {
         finalContent = this.extractTextFromResponse(lastResponse, params.model);
       }
 
-      const cachedTokens = usage?.cachedContentTokenCount
-      const cacheUsage = cachedTokens !== undefined && cachedTokens > 0
-        ? { cacheReadInputTokens: cachedTokens, cachedTokens }
-        : undefined
+      // Gemini folds cachedContentTokenCount into promptTokenCount;
+      // normalizeCacheUsage takes the cache reads out of prompt and total so
+      // cached input is not charged against budgets or cost, and reports them
+      // in cacheUsage for display.
+      const { usage: tokenUsage, cacheUsage } = normalizeCacheUsage({
+        prompt: usage?.promptTokenCount,
+        completion: usage?.candidatesTokenCount,
+        total: usage?.totalTokenCount,
+        cacheReads: usage?.cachedContentTokenCount,
+      });
 
       yield {
         content: finalContent,
         done: true,
-        usage: {
-          // Cache-read tokens excluded from prompt/total (see sendMessage).
-          promptTokens: Math.max(0, (usage?.promptTokenCount ?? 0) - (cachedTokens ?? 0)),
-          completionTokens: usage?.candidatesTokenCount ?? 0,
-          totalTokens: Math.max(0, (usage?.totalTokenCount ?? 0) - (cachedTokens ?? 0)),
-        },
+        usage: tokenUsage,
         attachmentResults,
         // Convert SDK response class to plain object for Zod validation. A
         // blocked prompt's `promptFeedback` is carried over, and its
@@ -891,7 +897,7 @@ export class GoogleProvider implements TextProvider {
 
   async validateApiKey(apiKey: string): Promise<boolean> {
     try {
-      const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': getQuilltapUserAgent() }, timeout: DEFAULT_REQUEST_TIMEOUT_MS } });
+      const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': getQuilltapUserAgent() }, timeout: callBudgetMs('keyCheck') } });
       // Listing models proves the key without naming a model that may retire
       // or be unavailable to the key's project, and costs nothing (#485)
       await ai.models.list();
@@ -904,7 +910,7 @@ export class GoogleProvider implements TextProvider {
 
   async getAvailableModels(apiKey: string): Promise<string[]> {
     try {
-      const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': getQuilltapUserAgent() }, timeout: DEFAULT_REQUEST_TIMEOUT_MS } });
+      const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': getQuilltapUserAgent() }, timeout: callBudgetMs('modelList') } });
 
       // Use the models.list() API to get available models dynamically
       const modelList: string[] = [];

@@ -1,0 +1,174 @@
+{
+  "provider": "openrouter",
+  "case": "reasoning-details",
+  "model": "google/gemini-3-pro",
+  "stream": {
+    "requests": [
+      {
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "method": "POST",
+        "headers": {
+          "authorization": "Bearer sk-or-test",
+          "content-type": "application/json",
+          "http-referer": "https://quilltap.example.test",
+          "user-agent": "Quilltap/<version>",
+          "x-title": "Quilltap"
+        },
+        "body": {
+          "model": "google/gemini-3-pro",
+          "messages": [
+            {
+              "role": "system",
+              "content": "You are a patient archivist."
+            },
+            {
+              "role": "user",
+              "content": "What is the date on the ledger?"
+            }
+          ],
+          "stream": true,
+          "temperature": 0.7,
+          "max_tokens": 4096,
+          "top_p": 1,
+          "reasoning": {
+            "exclude": false
+          }
+        },
+        "hasSignal": true
+      }
+    ],
+    "chunks": [
+      {
+        "content": "",
+        "done": false,
+        "reasoningContent": "First, "
+      },
+      {
+        "content": "",
+        "done": false,
+        "reasoningContent": "First, the stamp; "
+      },
+      {
+        "content": "",
+        "done": false,
+        "reasoningContent": "First, the stamp; then the ink; "
+      },
+      {
+        "content": "",
+        "done": false,
+        "reasoningContent": "First, the stamp; then the ink; last, the seal."
+      },
+      {
+        "content": "Sealed on the ninth.",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 120,
+          "completionTokens": 30,
+          "totalTokens": 150
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        },
+        "rawResponse": {
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "finishReason": "stop",
+              "delta": {}
+            }
+          ],
+          "usage": {
+            "promptTokens": 120,
+            "completionTokens": 30,
+            "totalTokens": 150
+          }
+        },
+        "rawProviderUsage": {
+          "prompt_tokens": 120,
+          "completion_tokens": 30,
+          "total_tokens": 150
+        },
+        "reasoningContent": "First, the stamp; then the ink; last, the seal."
+      }
+    ]
+  },
+  "send": {
+    "requests": [
+      {
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "method": "POST",
+        "headers": {
+          "authorization": "Bearer sk-or-test",
+          "content-type": "application/json",
+          "http-referer": "https://quilltap.example.test",
+          "user-agent": "Quilltap/<version>",
+          "x-title": "Quilltap"
+        },
+        "body": {
+          "model": "google/gemini-3-pro",
+          "messages": [
+            {
+              "role": "system",
+              "content": "You are a patient archivist."
+            },
+            {
+              "role": "user",
+              "content": "What is the date on the ledger?"
+            }
+          ],
+          "stream": false,
+          "temperature": 0.7,
+          "max_tokens": 4096,
+          "top_p": 1,
+          "reasoning": {
+            "exclude": false
+          }
+        },
+        "hasSignal": true
+      }
+    ],
+    "response": {
+      "content": "Sealed on the ninth.",
+      "finishReason": "stop",
+      "usage": {
+        "promptTokens": 120,
+        "completionTokens": 30,
+        "totalTokens": 150
+      },
+      "raw": {
+        "id": "gen-2",
+        "object": "chat.completion",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "Sealed on the ninth.",
+              "reasoning_details": [
+                {
+                  "type": "reasoning.text",
+                  "text": "The seal."
+                }
+              ]
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 120,
+          "completion_tokens": 30,
+          "total_tokens": 150
+        }
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      }
+    }
+  }
+}

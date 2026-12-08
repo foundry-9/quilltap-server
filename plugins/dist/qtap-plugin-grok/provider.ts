@@ -7,9 +7,10 @@
  * Uses server-side tools for web search (web_search, x_search)
  */
 
-import OpenAI from 'openai';
-import type { TextProvider, LLMParams, LLMResponse, StreamChunk, LLMMessage, ImageGenParams, ImageGenResponse } from './types';
-import { DEFAULT_REQUEST_TIMEOUT_MS, buildSdkClientOptions, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
+import type OpenAI from 'openai';
+import type { TextProvider, LLMParams, LLMResponse, StreamChunk, LLMMessage, TokenUsage, CacheUsage } from '@quilltap/plugin-sdk';
+import { createPluginLogger, decodeBase64Text, normalizeCacheUsage } from '@quilltap/plugin-sdk/runtime';
+import { openAIClient } from '@quilltap/plugin-sdk/openai-compatible';
 
 const logger = createPluginLogger('qtap-plugin-grok');
 
@@ -20,24 +21,6 @@ const GROK_SUPPORTED_MIME_TYPES = [
   'image/gif',
   'image/webp',
 ];
-
-/**
- * A text-file attachment's `data` may hold either the raw text or a base64
- * encoding of it. `Buffer.from(s, 'base64')` never throws — it silently mangles
- * non-base64 input (`"hello"` → garbage, `"x=1"` → empty) — so a bare try/catch
- * can't tell the two apart. Round-trip instead: decode, re-encode, and compare
- * (normalizing padding/whitespace). A match means the input really was base64,
- * so return the decoded text; a mismatch means it was plain text all along, so
- * return it verbatim.
- */
-function decodeBase64Text(data: string): string {
-  const normalize = (s: string): string => s.replace(/\s+/g, '').replace(/=+$/, '');
-  const decoded = Buffer.from(data, 'base64');
-  if (normalize(decoded.toString('base64')) === normalize(data)) {
-    return decoded.toString('utf-8');
-  }
-  return data;
-}
 
 // SDK types for the Responses API
 type ResponsesInputItem = OpenAI.Responses.ResponseInputItem;
@@ -282,8 +265,15 @@ export class GrokProvider implements TextProvider {
       function: { name: string; arguments: string };
     }> = [];
 
+    let nameless = 0;
     for (const item of response.output) {
       if (item.type === 'function_call') {
+        // A call with no function name cannot be executed: dropped, as in
+        // every OpenAI-style provider.
+        if (!item.name) {
+          nameless++;
+          continue;
+        }
         toolCalls.push({
           id: item.call_id,
           type: 'function',
@@ -293,6 +283,13 @@ export class GrokProvider implements TextProvider {
           },
         });
       }
+    }
+
+    if (nameless > 0) {
+      logger.debug('Grok: dropped tool calls with no function name', {
+        context: 'GrokProvider.buildRawResponse',
+        dropped: nameless,
+      });
     }
 
     return {
@@ -357,19 +354,28 @@ export class GrokProvider implements TextProvider {
     return 'stop';
   }
 
+  /**
+   * Quilltap's usage from a Responses API usage block. Grok folds
+   * `cached_tokens` into `input_tokens`; `normalizeCacheUsage` takes the
+   * cache reads out of prompt and total and reports them in `cacheUsage`.
+   */
+  private usageOf(response: ResponsesResponse): { usage: TokenUsage; cacheUsage?: CacheUsage } {
+    return normalizeCacheUsage({
+      prompt: response.usage?.input_tokens,
+      completion: response.usage?.output_tokens,
+      total: response.usage?.total_tokens,
+      cacheReads: response.usage?.input_tokens_details?.cached_tokens,
+    });
+  }
+
   async sendMessage(params: LLMParams, apiKey: string): Promise<LLMResponse> {
     if (!apiKey) {
       throw new Error('Grok provider requires an API key');
     }
 
-    const client = new OpenAI({
-      apiKey,
-      baseURL: this.baseUrl,
-      defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
-      // A caller-supplied budget is a ceiling; without one the SDK's 10-minute
-      // default would let a silent endpoint hold a turn open indefinitely.
-      ...buildSdkClientOptions(params),
-    });
+    // The turn's own budget: a caller-supplied one is a ceiling with no
+    // retries; without one, five minutes and the SDK's two retries.
+    const client = openAIClient({ apiKey, baseURL: this.baseUrl, call: { requestTimeoutMs: params.requestTimeoutMs } });
     const { input, attachmentResults } = this.formatMessagesForResponsesAPI(params.messages);
 
     const requestParams: WithGrokStop<OpenAI.Responses.ResponseCreateParamsNonStreaming> = {
@@ -436,22 +442,12 @@ export class GrokProvider implements TextProvider {
     const finishReason = this.getFinishReason(response);
     const raw = this.buildRawResponse(response);
     const reasoningContent = this.extractReasoningFromResponse(response);
-    const cachedTokens = response.usage?.input_tokens_details?.cached_tokens
-    const cacheUsage = cachedTokens !== undefined && cachedTokens > 0
-      ? { cacheReadInputTokens: cachedTokens, cachedTokens }
-      : undefined
+    const { usage, cacheUsage } = this.usageOf(response);
 
     return {
       content: text,
       finishReason,
-      usage: {
-        // Exclude cache-read tokens from prompt/total so cached input is not
-        // charged against budgets or cost; cacheUsage still reports them for
-        // display. (Grok folds cached_tokens into input_tokens.)
-        promptTokens: Math.max(0, (response.usage?.input_tokens ?? 0) - (cachedTokens ?? 0)),
-        completionTokens: response.usage?.output_tokens ?? 0,
-        totalTokens: Math.max(0, (response.usage?.total_tokens ?? 0) - (cachedTokens ?? 0)),
-      },
+      usage,
       raw,
       attachmentResults,
       ...(cacheUsage ? { cacheUsage } : {}),
@@ -464,14 +460,9 @@ export class GrokProvider implements TextProvider {
       throw new Error('Grok provider requires an API key');
     }
 
-    const client = new OpenAI({
-      apiKey,
-      baseURL: this.baseUrl,
-      defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
-      // A caller-supplied budget is a ceiling; without one the SDK's 10-minute
-      // default would let a silent endpoint hold a turn open indefinitely.
-      ...buildSdkClientOptions(params),
-    });
+    // The turn's own budget: a caller-supplied one is a ceiling with no
+    // retries; without one, five minutes and the SDK's two retries.
+    const client = openAIClient({ apiKey, baseURL: this.baseUrl, call: { requestTimeoutMs: params.requestTimeoutMs } });
     const { input, attachmentResults } = this.formatMessagesForResponsesAPI(params.messages);
 
     const requestParams: WithGrokStop<OpenAI.Responses.ResponseCreateParamsStreaming> = {
@@ -541,20 +532,12 @@ export class GrokProvider implements TextProvider {
     // Build final response
     if (finalResponse) {
       const raw = this.buildRawResponse(finalResponse);
-      const cachedTokens = finalResponse.usage?.input_tokens_details?.cached_tokens
-      const cacheUsage = cachedTokens !== undefined && cachedTokens > 0
-        ? { cacheReadInputTokens: cachedTokens, cachedTokens }
-        : undefined
+      const { usage, cacheUsage } = this.usageOf(finalResponse);
 
       yield {
         content: '',
         done: true,
-        usage: {
-          // Cache-read tokens excluded from prompt/total (see sendMessage).
-          promptTokens: Math.max(0, (finalResponse.usage?.input_tokens ?? 0) - (cachedTokens ?? 0)),
-          completionTokens: finalResponse.usage?.output_tokens ?? 0,
-          totalTokens: Math.max(0, (finalResponse.usage?.total_tokens ?? 0) - (cachedTokens ?? 0)),
-        },
+        usage,
         attachmentResults,
         rawResponse: raw,
         rawProviderUsage: (finalResponse.usage ?? null) as Record<string, unknown> | null,
@@ -580,12 +563,7 @@ export class GrokProvider implements TextProvider {
 
   async validateApiKey(apiKey: string): Promise<boolean> {
     try {
-      const client = new OpenAI({
-        apiKey,
-        baseURL: this.baseUrl,
-        defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
-        ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
-      });
+      const client = openAIClient({ apiKey, baseURL: this.baseUrl, call: 'keyCheck' });
       await client.models.list();
       return true;
     } catch (error) {
@@ -596,12 +574,7 @@ export class GrokProvider implements TextProvider {
 
   async getAvailableModels(apiKey: string): Promise<string[]> {
     try {
-      const client = new OpenAI({
-        apiKey,
-        baseURL: this.baseUrl,
-        defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
-        ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
-      });
+      const client = openAIClient({ apiKey, baseURL: this.baseUrl, call: 'modelList' });
       const models = await client.models.list();
       const grokModels = models.data
         .map((m) => m.id)

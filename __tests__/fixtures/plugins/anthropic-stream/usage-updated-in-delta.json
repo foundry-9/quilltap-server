@@ -1,0 +1,132 @@
+{
+  "provider": "anthropic",
+  "case": "usage-updated-in-delta",
+  "model": "claude-test-default",
+  "stream": {
+    "clients": [
+      {
+        "apiKey": "sk-ant-test",
+        "timeout": 300000,
+        "maxRetries": 2,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "create": {
+          "model": "claude-test-default",
+          "messages": [
+            {
+              "role": "user",
+              "content": "What is the date on the ledger?"
+            }
+          ],
+          "max_tokens": 4096,
+          "stream": true,
+          "system": "You are a patient archivist."
+        }
+      }
+    ],
+    "chunks": [
+      {
+        "content": "Counted late.",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 10,
+          "completionTokens": 64,
+          "totalTokens": 74
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        },
+        "rawResponse": {
+          "id": "msg_s1",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Counted late."
+            }
+          ],
+          "model": "claude-test-served",
+          "stop_reason": "max_tokens",
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 64
+          }
+        },
+        "rawProviderUsage": {
+          "input_tokens": 150,
+          "output_tokens": 64,
+          "cache_creation_input_tokens": 200,
+          "cache_read_input_tokens": 900
+        },
+        "cacheUsage": {
+          "cacheCreationInputTokens": 0,
+          "cacheReadInputTokens": 0
+        }
+      }
+    ]
+  },
+  "send": {
+    "clients": [
+      {
+        "apiKey": "sk-ant-test",
+        "timeout": 300000,
+        "maxRetries": 2,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "create": {
+          "model": "claude-test-default",
+          "messages": [
+            {
+              "role": "user",
+              "content": "What is the date on the ledger?"
+            }
+          ],
+          "max_tokens": 4096,
+          "system": "You are a patient archivist."
+        }
+      }
+    ],
+    "response": {
+      "content": "",
+      "finishReason": "max_tokens",
+      "usage": {
+        "promptTokens": 120,
+        "completionTokens": 30,
+        "totalTokens": 150
+      },
+      "raw": {
+        "id": "msg_n1",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-test-served",
+        "content": [],
+        "stop_reason": "max_tokens",
+        "stop_sequence": null,
+        "usage": {
+          "input_tokens": 120,
+          "output_tokens": 30,
+          "cache_creation_input_tokens": 0
+        }
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      },
+      "cacheUsage": {
+        "cacheCreationInputTokens": 0
+      }
+    }
+  }
+}

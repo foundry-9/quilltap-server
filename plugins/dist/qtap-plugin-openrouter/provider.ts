@@ -21,15 +21,18 @@ import type {
   LLMParams,
   LLMResponse,
   StreamChunk,
-} from './types';
+  TokenUsage,
+  CacheUsage,
+} from '@quilltap/plugin-sdk';
 import { applyClaudeCacheBreakpoints } from './cache-breakpoints';
 import { OPENROUTER_API_BASE, listOpenRouterModels, openRouterHeaders } from './openrouter-api';
 import {
   buildRequestAbortSignal,
   createPluginLogger,
+  normalizeCacheUsage,
   openWithFirstByteTimeout,
   resolveRequestTimeoutMs,
-} from '@quilltap/plugin-utils';
+} from '@quilltap/plugin-sdk/runtime';
 
 const logger = createPluginLogger('qtap-plugin-openrouter');
 
@@ -128,40 +131,42 @@ export function isAnthropicRoutedModel(model: string | undefined): boolean {
   return typeof model === 'string' && /^~?anthropic\//.test(model);
 }
 
-type OpenRouterCacheUsage = {
-  cacheReadInputTokens?: number;
-  cachedTokens?: number;
-  cacheCreationInputTokens?: number;
-};
+type OpenRouterCacheUsage = CacheUsage;
 
 /**
  * The one reader of an OpenRouter Chat Completions `usage` object (send and
  * stream report the same snake_case shape). Cache reads are
  * `prompt_tokens_details.cached_tokens`, writes `cache_write_tokens` (only
- * models with explicit caching and write pricing). Reads are excluded from
- * prompt/total so cached input is not charged against budgets or cost;
- * cacheUsage still reports them for display.
+ * models with explicit caching and write pricing). `normalizeCacheUsage`
+ * takes the reads out of prompt and total, so cached input is not charged
+ * against budgets or cost; cacheUsage still reports them for display.
  */
 export function readOpenRouterUsage(raw: any): {
-  usage: { promptTokens: number; completionTokens: number; totalTokens: number };
+  usage: TokenUsage;
   cacheUsage?: OpenRouterCacheUsage;
 } {
-  const read = Number(raw?.prompt_tokens_details?.cached_tokens) || 0;
-  const written = Number(raw?.prompt_tokens_details?.cache_write_tokens) || 0;
-  const cacheUsage: OpenRouterCacheUsage | undefined = read > 0 || written > 0
-    ? {
-        ...(read > 0 ? { cacheReadInputTokens: read, cachedTokens: read } : {}),
-        ...(written > 0 ? { cacheCreationInputTokens: written } : {}),
-      }
-    : undefined;
-  return {
-    usage: {
-      promptTokens: Math.max(0, (raw?.prompt_tokens ?? 0) - read),
-      completionTokens: raw?.completion_tokens ?? 0,
-      totalTokens: Math.max(0, (raw?.total_tokens ?? 0) - read),
-    },
-    ...(cacheUsage ? { cacheUsage } : {}),
-  };
+  return normalizeCacheUsage({
+    prompt: raw?.prompt_tokens,
+    completion: raw?.completion_tokens,
+    total: raw?.total_tokens,
+    cacheReads: Number(raw?.prompt_tokens_details?.cached_tokens) || 0,
+    cacheWrites: Number(raw?.prompt_tokens_details?.cache_write_tokens) || 0,
+  });
+}
+
+/**
+ * Drop the tool calls that carry no function name: one cannot be executed,
+ * so every OpenAI-style provider drops it, with a debug log.
+ */
+function withoutNamelessToolCalls<T extends { function?: { name?: string } }>(calls: T[], where: string): T[] {
+  const named = calls.filter((call) => Boolean(call?.function?.name));
+  if (named.length < calls.length) {
+    logger.debug('OpenRouter: dropped tool calls with no function name', {
+      context: `OpenRouterProvider.${where}`,
+      dropped: calls.length - named.length,
+    });
+  }
+  return named;
 }
 
 /**
@@ -470,6 +475,9 @@ export class OpenRouterProvider implements TextProvider {
 
     const data = await response.json();
     const choice = data.choices?.[0];
+    if (Array.isArray(choice?.message?.tool_calls)) {
+      choice.message.tool_calls = withoutNamelessToolCalls(choice.message.tool_calls, 'sendViaChatCompletions');
+    }
     const content = choice?.message?.content;
     const contentStr = typeof content === 'string' ? content : '';
     const finishReason = choice?.finish_reason || 'stop';
@@ -646,7 +654,7 @@ export class OpenRouterProvider implements TextProvider {
         }
       }
 
-      const finalToolCalls = toolCalls.filter(Boolean);
+      const finalToolCalls = withoutNamelessToolCalls(toolCalls.filter(Boolean), 'streamViaChatCompletions');
       const finalFinishReason = finalToolCalls.length > 0
         ? 'tool_calls'
         : refusalText
@@ -698,7 +706,7 @@ export class OpenRouterProvider implements TextProvider {
 
   async validateApiKey(apiKey: string): Promise<boolean> {
     try {
-      await listOpenRouterModels(apiKey);
+      await listOpenRouterModels(apiKey, 'keyCheck');
       return true;
     } catch (error) {
       logger.error(

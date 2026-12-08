@@ -1,0 +1,226 @@
+{
+  "provider": "google",
+  "case": "thinking-only-thoughts",
+  "model": "gemini-2.5-flash",
+  "stream": {
+    "clients": [
+      {
+        "apiKey": "test-google-key",
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "method": "generateContentStream",
+        "args": {
+          "model": "gemini-2.5-flash",
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "When does the lamp need trimming?"
+                }
+              ]
+            }
+          ],
+          "config": {
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "temperature": 0.7,
+            "maxOutputTokens": 8192,
+            "topP": 1,
+            "systemInstruction": "You are a patient lighthouse keeper.",
+            "thinkingConfig": {
+              "thinkingBudget": 4096,
+              "includeThoughts": true
+            }
+          }
+        }
+      }
+    ],
+    "chunks": [
+      {
+        "content": "",
+        "done": false,
+        "reasoningContent": "Nothing to add."
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 18,
+          "completionTokens": 0,
+          "totalTokens": 24
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        },
+        "rawResponse": {
+          "candidates": [
+            {
+              "index": 0,
+              "content": {
+                "parts": [
+                  {
+                    "thought": true,
+                    "thoughtSignature": "c2lnLWVtcHR5"
+                  }
+                ],
+                "role": "model"
+              },
+              "finishReason": "STOP"
+            }
+          ],
+          "usageMetadata": {
+            "promptTokenCount": 18,
+            "candidatesTokenCount": 0,
+            "totalTokenCount": 24,
+            "promptTokensDetails": [
+              {
+                "modality": "TEXT",
+                "tokenCount": 18
+              }
+            ],
+            "thoughtsTokenCount": 6
+          },
+          "modelVersion": "scripted",
+          "responseId": "resp-stream-1"
+        },
+        "rawProviderUsage": {
+          "promptTokenCount": 18,
+          "candidatesTokenCount": 0,
+          "totalTokenCount": 24,
+          "promptTokensDetails": [
+            {
+              "modality": "TEXT",
+              "tokenCount": 18
+            }
+          ],
+          "thoughtsTokenCount": 6
+        },
+        "thoughtSignature": "c2lnLWVtcHR5",
+        "reasoningContent": "Nothing to add."
+      }
+    ]
+  },
+  "send": {
+    "clients": [
+      {
+        "apiKey": "test-google-key",
+        "timeout": 300000,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "method": "generateContent",
+        "args": {
+          "model": "gemini-2.5-flash",
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "When does the lamp need trimming?"
+                }
+              ]
+            }
+          ],
+          "config": {
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "temperature": 0.7,
+            "maxOutputTokens": 8192,
+            "topP": 1,
+            "systemInstruction": "You are a patient lighthouse keeper.",
+            "thinkingConfig": {
+              "thinkingBudget": 4096,
+              "includeThoughts": true
+            }
+          }
+        }
+      }
+    ],
+    "response": {
+      "content": "",
+      "finishReason": "STOP",
+      "usage": {
+        "promptTokens": 18,
+        "completionTokens": 0,
+        "totalTokens": 24
+      },
+      "raw": {
+        "candidates": [
+          {
+            "content": {
+              "parts": [
+                {
+                  "text": "Nothing to add.",
+                  "thought": true,
+                  "thoughtSignature": "c2lnLWVtcHR5"
+                }
+              ],
+              "role": "model"
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 18,
+          "candidatesTokenCount": 0,
+          "totalTokenCount": 24,
+          "promptTokensDetails": [
+            {
+              "modality": "TEXT",
+              "tokenCount": 18
+            }
+          ],
+          "thoughtsTokenCount": 6
+        },
+        "modelVersion": "scripted",
+        "responseId": "resp-send-1"
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      },
+      "thoughtSignature": "c2lnLWVtcHR5",
+      "reasoningContent": "Nothing to add."
+    }
+  }
+}

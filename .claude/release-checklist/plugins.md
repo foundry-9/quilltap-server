@@ -2,7 +2,7 @@
 
 A step brief for [/release-checklist](../commands/release-checklist.md). The coordinator's rules on scope, audit and fix modes, testing and commits apply.
 
-**Goal:** Plugins should be self-contained or reach Quilltap internals only through `plugin-types` and `plugin-utils`. Even the distributed plugins in `plugins/dist/` must follow this — they're the reference examples independent plugin developers copy. For the bundled plugins the build enforces the import rule itself: `npm run build:plugins` (and its `--check` in `npm run lint`) refuses a bare import that is not a Node built-in, a module the host lends, an SDK name or a package `VENDOR_PACKAGES` lists for that plugin, and a relative import that leaves the plugin's directory.
+**Goal:** Plugins should be self-contained or reach Quilltap internals only through the plugin SDK (`@quilltap/plugin-sdk` and its `/runtime` and `/openai-compatible` entries). Even the distributed plugins in `plugins/dist/` must follow this — they're the reference examples independent plugin developers copy. For the bundled plugins the build enforces the import rule itself: `npm run build:plugins` (and its `--check` in `npm run lint`) refuses a bare import that is not a Node built-in, a module the host lends (the SDK entries and `zod`) or a package `VENDOR_PACKAGES` lists for that plugin, and a relative import that leaves the plugin's directory.
 
 ## Audit (read-only)
 
@@ -17,7 +17,7 @@ A step brief for [/release-checklist](../commands/release-checklist.md). The coo
    git diff --name-only "${LAST_TAG}"..HEAD -- 'plugins/**' | sort -u
    ```
    A guard refusal names the plugin and the import. A new entry in `VENDOR_PACKAGES` (`scripts/lib/plugin-build.ts`) since the last release is a finding to review: the package must be a root dependency and belong in that plugin.
-3. Confirm each plugin imports Quilltap surfaces via `@quilltap/plugin-types` and `@quilltap/plugin-utils` (or is fully self-contained).
+3. Confirm each plugin imports Quilltap surfaces via `@quilltap/plugin-sdk` names only (or is fully self-contained); the build refuses `@quilltap/plugin-types` and `@quilltap/plugin-utils`.
 4. Check the known pitfalls:
    - Provider plugins must **normalize usage to exclude prompt-cache hits** (see the cache-excluded-tokens convention).
    - New-generation Anthropic model params branch by model-ID prefix — don't regress that.

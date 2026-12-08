@@ -22585,6 +22585,7 @@ __export(qtap_plugin_google_exports, {
   plugin: () => plugin
 });
 module.exports = __toCommonJS(qtap_plugin_google_exports);
+var import_runtime4 = require("@quilltap/plugin-sdk/runtime");
 
 // node_modules/@google/genai/dist/node/index.mjs
 var import_p_retry = __toESM(require_p_retry(), 1);
@@ -47483,321 +47484,9 @@ function getApiKeyFromEnv() {
   return envGoogleApiKey || envGeminiApiKey || void 0;
 }
 
-// packages/plugin-utils/src/tools/parsers.ts
-function parseGoogleToolCalls(response) {
-  const toolCalls = [];
-  try {
-    const resp = response;
-    const candidates = resp?.candidates;
-    const parts = candidates?.[0]?.content?.parts;
-    if (!parts || !Array.isArray(parts)) {
-      return toolCalls;
-    }
-    for (const part of parts) {
-      const p = part;
-      if (p.functionCall) {
-        toolCalls.push({
-          name: p.functionCall.name,
-          arguments: p.functionCall.args || {}
-        });
-      }
-    }
-  } catch (error) {
-    console.error("[plugin-utils] Error parsing Google tool calls:", error);
-  }
-  return toolCalls;
-}
-
-// packages/plugin-utils/src/tools/converters.ts
-function convertToGoogleFormat(tool) {
-  return {
-    name: tool.function.name,
-    description: tool.function.description ?? "",
-    parameters: {
-      type: "object",
-      properties: tool.function.parameters?.properties ?? {},
-      required: tool.function.parameters?.required ?? []
-    }
-  };
-}
-
-// packages/plugin-utils/src/tools/text-parsers.ts
-var TOOL_NAME_ALIASES = {
-  // Direct mappings
-  "search": "search",
-  "generate_image": "generate_image",
-  "search_web": "search_web",
-  // Memory/Search tool aliases
-  "memory": "search",
-  "memory_search": "search",
-  "search_memory": "search",
-  "memories": "search",
-  "search_memories": "search",
-  "search_scriptorium": "search",
-  // Image tool aliases
-  "image": "generate_image",
-  "create_image": "generate_image",
-  "image_generation": "generate_image",
-  "gen_image": "generate_image",
-  // Web search aliases
-  "web_search": "search_web",
-  "websearch": "search_web",
-  "web": "search_web",
-  // Help tool aliases
-  "help_search": "help_search",
-  "helpsearch": "help_search",
-  "search_help": "help_search",
-  "help_navigate": "help_navigate",
-  "helpnavigate": "help_navigate"
-};
-function normalizeToolName(name) {
-  const normalized = name.toLowerCase().trim();
-  return TOOL_NAME_ALIASES[normalized] || name;
-}
-function convertToToolCallRequest(parsed) {
-  switch (parsed.toolName) {
-    case "search":
-      return {
-        name: "search",
-        arguments: {
-          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || "",
-          limit: parsed.arguments.limit
-        }
-      };
-    case "generate_image":
-      return {
-        name: "generate_image",
-        arguments: {
-          prompt: parsed.arguments.prompt || parsed.arguments.description || Object.values(parsed.arguments)[0] || ""
-        }
-      };
-    case "search_web":
-      return {
-        name: "search_web",
-        arguments: {
-          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || ""
-        }
-      };
-    case "help_search":
-      return {
-        name: "help_search",
-        arguments: {
-          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || "",
-          limit: parsed.arguments.limit
-        }
-      };
-    case "help_navigate":
-      return {
-        name: "help_navigate",
-        arguments: {
-          url: parsed.arguments.url || parsed.arguments.path || Object.values(parsed.arguments)[0] || ""
-        }
-      };
-    default:
-      return {
-        name: parsed.toolName,
-        arguments: parsed.arguments
-      };
-  }
-}
-function parseToolUseFormat(response) {
-  const results = [];
-  const toolUsePattern = /<tool_use(?:\s+name=["']([^"']+)["'])?\s*>([\s\S]*?)<\/tool_use>/gi;
-  let match2;
-  while ((match2 = toolUsePattern.exec(response)) !== null) {
-    const attrName = match2[1];
-    const content = match2[2];
-    const startIndex = match2.index;
-    const trimmedContent = content.trim();
-    if (trimmedContent.startsWith("{")) {
-      try {
-        const jsonBlob = JSON.parse(trimmedContent);
-        if (typeof jsonBlob === "object" && jsonBlob !== null && jsonBlob.name) {
-          const args2 = jsonBlob.input || jsonBlob.arguments || jsonBlob.parameters || {};
-          results.push({
-            toolName: normalizeToolName(jsonBlob.name),
-            arguments: typeof args2 === "object" && args2 !== null ? args2 : {},
-            fullMatch: match2[0],
-            startIndex,
-            endIndex: startIndex + match2[0].length,
-            format: "tool_use"
-          });
-          continue;
-        }
-      } catch {
-      }
-    }
-    let toolName = attrName;
-    if (!toolName) {
-      const nameMatch = /<name>([^<]+)<\/name>/i.exec(content);
-      if (!nameMatch) continue;
-      toolName = nameMatch[1].trim();
-    }
-    const args = {};
-    const argsMatch = /<(?:arguments|input|parameters)>([\s\S]*?)<\/(?:arguments|input|parameters)>/i.exec(content);
-    if (argsMatch) {
-      const argsContent = argsMatch[1].trim();
-      if (argsContent.startsWith("{")) {
-        try {
-          const parsed = JSON.parse(argsContent);
-          if (typeof parsed === "object" && parsed !== null) {
-            Object.assign(args, parsed);
-          }
-        } catch {
-        }
-      }
-      if (Object.keys(args).length === 0) {
-        const argPattern = /<(\w+)>([^<]*)<\/\1>/gi;
-        let argMatch;
-        while ((argMatch = argPattern.exec(argsContent)) !== null) {
-          args[argMatch[1]] = argMatch[2].trim();
-        }
-      }
-    }
-    results.push({
-      toolName: normalizeToolName(toolName),
-      arguments: args,
-      fullMatch: match2[0],
-      startIndex,
-      endIndex: startIndex + match2[0].length,
-      format: "tool_use"
-    });
-  }
-  return results;
-}
-function hasToolUseMarkers(response) {
-  return /<tool_use[\s>]/i.test(response);
-}
-function stripToolUseMarkers(response) {
-  return response.replace(/<tool_use[\s>][\s\S]*?<\/tool_use>/gi, "");
-}
-
-// packages/plugin-types/src/common/errors.ts
-var PluginError = class extends Error {
-  constructor(message, code, pluginName) {
-    super(message);
-    this.code = code;
-    this.pluginName = pluginName;
-    this.name = "PluginError";
-  }
-};
-var ProviderApiError = class extends PluginError {
-  constructor(message, statusCode, response, pluginName) {
-    super(message, "PROVIDER_API_ERROR", pluginName);
-    this.statusCode = statusCode;
-    this.response = response;
-    this.name = "ProviderApiError";
-  }
-};
-var ModerationRejectionError = class extends ProviderApiError {
-  constructor(message, statusCode, providerReason, pluginName) {
-    super(message, statusCode, void 0, pluginName);
-    this.providerReason = providerReason;
-    this.code = "MODERATION_REJECTED";
-    this.name = "ModerationRejectionError";
-  }
-};
-
-// packages/plugin-types/src/common/host-services.ts
-var HOST_SERVICE_GLOBALS = {
-  createLogger: "__quilltap_logger_factory",
-  appVersion: "__quilltap_app_version"
-};
-var SERVICE_NAMES = Object.keys(HOST_SERVICE_GLOBALS);
-function hostGlobals() {
-  return globalThis;
-}
-function readHostServices() {
-  const globals = hostGlobals();
-  const services = {};
-  const createLogger = globals[HOST_SERVICE_GLOBALS.createLogger];
-  if (typeof createLogger === "function") {
-    services.createLogger = createLogger;
-  }
-  const appVersion = globals[HOST_SERVICE_GLOBALS.appVersion];
-  if (typeof appVersion === "string") {
-    services.appVersion = appVersion;
-  }
-  return services;
-}
-
-// packages/plugin-utils/src/logging/plugin-logger.ts
-function getCoreLoggerFactory() {
-  return readHostServices().createLogger ?? null;
-}
-function createConsoleLoggerWithChild(prefix, minLevel = "debug", baseContext = {}) {
-  const levels = ["debug", "info", "warn", "error"];
-  const shouldLog = (level) => levels.indexOf(level) >= levels.indexOf(minLevel);
-  const formatContext = (context) => {
-    const merged = { ...baseContext, ...context };
-    const entries = Object.entries(merged).filter(([key]) => key !== "context").map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(" ");
-    return entries ? ` ${entries}` : "";
-  };
-  const logger5 = {
-    debug: (message, context) => {
-      if (shouldLog("debug")) {
-        console.debug(`[${prefix}] ${message}${formatContext(context)}`);
-      }
-    },
-    info: (message, context) => {
-      if (shouldLog("info")) {
-        console.info(`[${prefix}] ${message}${formatContext(context)}`);
-      }
-    },
-    warn: (message, context) => {
-      if (shouldLog("warn")) {
-        console.warn(`[${prefix}] ${message}${formatContext(context)}`);
-      }
-    },
-    error: (message, context, error) => {
-      if (shouldLog("error")) {
-        console.error(
-          `[${prefix}] ${message}${formatContext(context)}`,
-          error ? `
-${error.stack || error.message}` : ""
-        );
-      }
-    },
-    child: (additionalContext) => {
-      return createConsoleLoggerWithChild(prefix, minLevel, {
-        ...baseContext,
-        ...additionalContext
-      });
-    }
-  };
-  return logger5;
-}
-function createPluginLogger(pluginName, minLevel = "debug") {
-  const coreFactory = getCoreLoggerFactory();
-  if (coreFactory) {
-    return coreFactory(pluginName);
-  }
-  return createConsoleLoggerWithChild(pluginName, minLevel);
-}
-
-// packages/plugin-utils/src/providers/request-budget.ts
-var DEFAULT_REQUEST_TIMEOUT_MS = 3e5;
-function resolveRequestTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
-  const requested = params.requestTimeoutMs;
-  return typeof requested === "number" && requested > 0 ? requested : defaultMs;
-}
-function buildRequestAbortSignal(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
-  return AbortSignal.timeout(resolveRequestTimeoutMs(params, defaultMs));
-}
-
-// packages/plugin-utils/src/host-rewrite.ts
-var rewriteLogger = createPluginLogger("host-rewrite");
-
-// packages/plugin-utils/src/version.ts
-function getQuilltapVersion() {
-  return readHostServices().appVersion ?? "unknown";
-}
-function getQuilltapUserAgent() {
-  return `Quilltap/${getQuilltapVersion()}`;
-}
-
 // plugins/dist/qtap-plugin-google/provider.ts
-var logger = createPluginLogger("qtap-plugin-google");
+var import_runtime = require("@quilltap/plugin-sdk/runtime");
+var logger = (0, import_runtime.createPluginLogger)("qtap-plugin-google");
 var GOOGLE_SUPPORTED_MIME_TYPES = [
   "image/jpeg",
   "image/png",
@@ -48191,7 +47880,7 @@ var GoogleProvider = class {
     return { contents, systemInstruction, shouldDisableTools, attachmentResults: { sent, failed } };
   }
   async sendMessage(params, apiKey) {
-    const ai = new GoogleGenAI2({ apiKey, httpOptions: { headers: { "User-Agent": getQuilltapUserAgent() }, timeout: resolveRequestTimeoutMs(params) } });
+    const ai = new GoogleGenAI2({ apiKey, httpOptions: { headers: { "User-Agent": (0, import_runtime.getQuilltapUserAgent)() }, timeout: (0, import_runtime.resolveRequestTimeoutMs)(params) } });
     const tools = [];
     if (params.tools && params.tools.length > 0) {
       tools.push({
@@ -48276,19 +47965,16 @@ var GoogleProvider = class {
         }
       } catch {
       }
-      const cachedTokens = usage?.cachedContentTokenCount;
-      const cacheUsage = cachedTokens !== void 0 && cachedTokens > 0 ? { cacheReadInputTokens: cachedTokens, cachedTokens } : void 0;
+      const { usage: tokenUsage, cacheUsage } = (0, import_runtime.normalizeCacheUsage)({
+        prompt: usage?.promptTokenCount,
+        completion: usage?.candidatesTokenCount,
+        total: usage?.totalTokenCount,
+        cacheReads: usage?.cachedContentTokenCount
+      });
       return {
         content: text,
         finishReason,
-        usage: {
-          // Exclude cache-read tokens from prompt/total so cached input is not
-          // charged against budgets or cost; cacheUsage still reports them for
-          // display. (Gemini folds cachedContentTokenCount into promptTokenCount.)
-          promptTokens: Math.max(0, (usage?.promptTokenCount ?? 0) - (cachedTokens ?? 0)),
-          completionTokens: usage?.candidatesTokenCount ?? 0,
-          totalTokens: Math.max(0, (usage?.totalTokenCount ?? 0) - (cachedTokens ?? 0))
-        },
+        usage: tokenUsage,
         // Convert SDK response class to plain object for Zod validation
         raw: {
           ...JSON.parse(JSON.stringify(response)),
@@ -48312,7 +47998,7 @@ var GoogleProvider = class {
     const ai = new GoogleGenAI2({
       apiKey,
       httpOptions: {
-        headers: { "User-Agent": getQuilltapUserAgent() },
+        headers: { "User-Agent": (0, import_runtime.getQuilltapUserAgent)() },
         ...params.requestTimeoutMs ? { timeout: params.requestTimeoutMs } : {}
       }
     });
@@ -48425,17 +48111,16 @@ var GoogleProvider = class {
       if (isThinking && !totalStreamedContent && lastResponse) {
         finalContent = this.extractTextFromResponse(lastResponse, params.model);
       }
-      const cachedTokens = usage?.cachedContentTokenCount;
-      const cacheUsage = cachedTokens !== void 0 && cachedTokens > 0 ? { cacheReadInputTokens: cachedTokens, cachedTokens } : void 0;
+      const { usage: tokenUsage, cacheUsage } = (0, import_runtime.normalizeCacheUsage)({
+        prompt: usage?.promptTokenCount,
+        completion: usage?.candidatesTokenCount,
+        total: usage?.totalTokenCount,
+        cacheReads: usage?.cachedContentTokenCount
+      });
       yield {
         content: finalContent,
         done: true,
-        usage: {
-          // Cache-read tokens excluded from prompt/total (see sendMessage).
-          promptTokens: Math.max(0, (usage?.promptTokenCount ?? 0) - (cachedTokens ?? 0)),
-          completionTokens: usage?.candidatesTokenCount ?? 0,
-          totalTokens: Math.max(0, (usage?.totalTokenCount ?? 0) - (cachedTokens ?? 0))
-        },
+        usage: tokenUsage,
         attachmentResults,
         // Convert SDK response class to plain object for Zod validation. A
         // blocked prompt's `promptFeedback` is carried over, and its
@@ -48461,7 +48146,7 @@ var GoogleProvider = class {
   }
   async validateApiKey(apiKey) {
     try {
-      const ai = new GoogleGenAI2({ apiKey, httpOptions: { headers: { "User-Agent": getQuilltapUserAgent() }, timeout: DEFAULT_REQUEST_TIMEOUT_MS } });
+      const ai = new GoogleGenAI2({ apiKey, httpOptions: { headers: { "User-Agent": (0, import_runtime.getQuilltapUserAgent)() }, timeout: (0, import_runtime.callBudgetMs)("keyCheck") } });
       await ai.models.list();
       return true;
     } catch (error) {
@@ -48471,7 +48156,7 @@ var GoogleProvider = class {
   }
   async getAvailableModels(apiKey) {
     try {
-      const ai = new GoogleGenAI2({ apiKey, httpOptions: { headers: { "User-Agent": getQuilltapUserAgent() }, timeout: DEFAULT_REQUEST_TIMEOUT_MS } });
+      const ai = new GoogleGenAI2({ apiKey, httpOptions: { headers: { "User-Agent": (0, import_runtime.getQuilltapUserAgent)() }, timeout: (0, import_runtime.callBudgetMs)("modelList") } });
       const modelList = [];
       const pager = await ai.models.list();
       for await (const model of pager) {
@@ -48632,7 +48317,8 @@ var GoogleProvider = class {
 };
 
 // plugins/dist/qtap-plugin-google/model-catalog.ts
-var logger2 = createPluginLogger("qtap-plugin-google");
+var import_runtime2 = require("@quilltap/plugin-sdk/runtime");
+var logger2 = (0, import_runtime2.createPluginLogger)("qtap-plugin-google");
 var MODELS_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
 var PAGE_SIZE = 1e3;
 var MAX_PAGES = 20;
@@ -48650,9 +48336,9 @@ async function fetchGoogleModelCatalog(apiKey) {
       headers: {
         // Key goes in a header so it never lands in a URL or a log line
         "x-goog-api-key": apiKey,
-        "User-Agent": getQuilltapUserAgent()
+        "User-Agent": (0, import_runtime2.getQuilltapUserAgent)()
       },
-      signal: buildRequestAbortSignal({})
+      signal: (0, import_runtime2.callSignal)("modelList")
     });
     if (!response.ok) {
       logger2.error("Google model catalog request failed", {
@@ -48685,11 +48371,20 @@ async function fetchGoogleModelCatalog(apiKey) {
 }
 
 // plugins/dist/qtap-plugin-google/image-provider.ts
-var logger3 = createPluginLogger("qtap-plugin-google");
+var import_runtime3 = require("@quilltap/plugin-sdk/runtime");
+var logger3 = (0, import_runtime3.createPluginLogger)("qtap-plugin-google");
 var GEMINI_IMAGE_SAFETY_FINISH_REASONS = /* @__PURE__ */ new Set(["IMAGE_SAFETY", "SAFETY", "PROHIBITED_CONTENT"]);
-function isGoogleSafetyMessage(message) {
-  const lowered = message.toLowerCase();
-  return lowered.includes("responsible ai") || /safety (filter|system|reasons?|policy)/.test(lowered) || /blocked\b.*\bsafety|\bsafety\b.*\bblocked/.test(lowered);
+function googleImageError(message, status, reason) {
+  const rejection = (0, import_runtime3.toModerationRejection)(
+    { message, status, code: reason },
+    {
+      pluginName: "qtap-plugin-google",
+      providerName: "Google",
+      phrases: ["responsible ai"],
+      patterns: [/safety (filter|system|reasons?|policy)/i, /blocked\b.*\bsafety|\bsafety\b.*\bblocked/i]
+    }
+  );
+  return rejection instanceof Error ? rejection : new Error(message);
 }
 var GEMINI_IMAGE_MODELS = [
   "gemini-2.5-flash-image",
@@ -48759,7 +48454,7 @@ var GoogleImagenProvider = class {
         "Content-Type": "application/json"
       },
       body: JSON.stringify(requestBody),
-      signal: buildRequestAbortSignal({})
+      signal: (0, import_runtime3.callSignal)("image")
     });
     if (!response.ok) {
       const error = await response.json();
@@ -48769,10 +48464,7 @@ var GoogleImagenProvider = class {
         errorMessage: error.error?.message
       });
       const message = error.error?.message || `Gemini API error: ${response.status}`;
-      if (isGoogleSafetyMessage(message)) {
-        throw new ModerationRejectionError(message, response.status, error.error?.status, "qtap-plugin-google");
-      }
-      throw new Error(message);
+      throw googleImageError(message, response.status, error.error?.status);
     }
     const data = await response.json();
     const images = [];
@@ -48800,7 +48492,7 @@ var GoogleImagenProvider = class {
           finishReason,
           blockReason
         });
-        throw new ModerationRejectionError(
+        throw new import_runtime3.ModerationRejectionError(
           `Gemini declined to generate this image (${reason})${textResponse ? `: ${textResponse}` : ""}`,
           void 0,
           reason,
@@ -48848,7 +48540,7 @@ var GoogleImagenProvider = class {
         "Content-Type": "application/json"
       },
       body: JSON.stringify(requestBody),
-      signal: buildRequestAbortSignal({})
+      signal: (0, import_runtime3.callSignal)("image")
     });
     if (!response.ok) {
       const error = await response.json();
@@ -48858,10 +48550,7 @@ var GoogleImagenProvider = class {
         errorMessage: error.error?.message
       });
       const message = error.error?.message || `Google Imagen API error: ${response.status}`;
-      if (isGoogleSafetyMessage(message)) {
-        throw new ModerationRejectionError(message, response.status, error.error?.status, "qtap-plugin-google");
-      }
-      throw new Error(message);
+      throw googleImageError(message, response.status, error.error?.status);
     }
     const data = await response.json();
     const predictions = data.predictions ?? [];
@@ -48875,7 +48564,7 @@ var GoogleImagenProvider = class {
         predictionCount: predictions.length,
         filterReason
       });
-      throw new ModerationRejectionError(
+      throw new import_runtime3.ModerationRejectionError(
         `Google Imagen rejected prompt by content policy${filterReason ? `: ${filterReason}` : ""}`,
         void 0,
         filterReason ?? void 0,
@@ -48897,7 +48586,7 @@ var GoogleImagenProvider = class {
         headers: {
           "x-goog-api-key": apiKey
         },
-        signal: buildRequestAbortSignal({})
+        signal: (0, import_runtime3.callSignal)("keyCheck")
       });
       const isValid = response.ok;
       return isValid;
@@ -48935,7 +48624,7 @@ var GoogleImagenProvider = class {
       const response = await fetch(url.toString(), {
         method: "GET",
         headers: { "x-goog-api-key": apiKey },
-        signal: buildRequestAbortSignal({})
+        signal: (0, import_runtime3.callSignal)("modelList")
       });
       if (!response.ok) {
         throw new Error(`Google models list failed: HTTP ${response.status}`);
@@ -48966,16 +48655,11 @@ var GoogleImagenProvider = class {
 };
 
 // plugins/dist/qtap-plugin-google/index.ts
-var logger4 = createPluginLogger("qtap-plugin-google");
+var logger4 = (0, import_runtime4.createPluginLogger)("qtap-plugin-google");
 var metadata = {
   providerName: "GOOGLE",
   displayName: "Google Gemini",
   description: "Google Gemini models including text and image generation via Generative AI API",
-  colors: {
-    bg: "bg-blue-100",
-    text: "text-blue-800",
-    icon: "text-blue-600"
-  },
   abbreviation: "GGL",
   // Legacy provider names that map to this provider for backward compatibility
   legacyNames: ["GOOGLE_IMAGEN"]
@@ -48986,9 +48670,6 @@ var config = {
   apiKeyLabel: "Google Generative AI API Key"
 };
 var capabilities = {
-  chat: true,
-  imageGeneration: true,
-  embeddings: false,
   webSearch: true,
   toolUse: false
 };
@@ -49008,311 +48689,222 @@ var cheapModels = {
   defaultModel: "gemini-2.5-flash",
   recommendedModels: ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview"]
 };
-var plugin = {
+var imageOptionsSchema = {
+  groups: [
+    {
+      title: "Google Image Options",
+      fields: [
+        {
+          key: "aspectRatio",
+          label: "Default Aspect Ratio",
+          type: "enum",
+          default: "1:1",
+          helpText: "Default aspect ratio for image generation",
+          enumValues: [
+            { value: "1:1", label: "Square (1:1)" },
+            { value: "16:9", label: "Landscape (16:9)" },
+            { value: "9:16", label: "Portrait (9:16)" },
+            { value: "4:3", label: "Standard (4:3)" },
+            { value: "3:2", label: "Photo (3:2)" }
+          ]
+        },
+        {
+          key: "negativePrompt",
+          label: "Default Negative Prompt",
+          type: "string",
+          helpText: "Things to avoid in generated images"
+        }
+      ]
+    }
+  ]
+};
+var plugin = (0, import_runtime4.defineProvider)({
+  pluginName: "qtap-plugin-google",
   metadata,
+  config,
   icon: {
     viewBox: "0 0 24 24",
     paths: [
       { d: "M12 2c0 5.523-4.477 10-10 10 5.523 0 10 4.477 10 10 0-5.523 4.477-10 10-10-5.523 0-10-4.477-10-10z", fill: "currentColor" }
     ]
   },
-  config,
-  capabilities,
-  attachmentSupport,
-  // Runtime configuration
-  messageFormat,
-  charsPerToken: 3.8,
-  // Google uses SentencePiece tokenizer, slightly more efficient
-  toolFormat: "google",
-  cheapModels,
-  defaultContextWindow: 1e6,
-  /**
-   * Factory method to create a Google LLM provider instance
-   */
-  createProvider: (baseUrl) => {
-    return new GoogleProvider();
-  },
-  /**
-   * Factory method to create a Google Imagen image generation provider instance
-   */
-  createImageProvider: (baseUrl) => {
-    return new GoogleImagenProvider();
-  },
-  /**
-   * Get list of available models from Google API
-   * Requires a valid API key
-   */
-  getAvailableModels: async (apiKey, baseUrl) => {
-    try {
-      const provider = new GoogleProvider();
-      const models = await provider.getAvailableModels(apiKey);
-      return models;
-    } catch (error) {
-      logger4.error("Failed to fetch Google models", { context: "plugin.getAvailableModels" }, error instanceof Error ? error : void 0);
-      return [];
-    }
-  },
-  /**
-   * Live, detailed text-model list (context window, output limit, thinking).
-   * Throws on failure so the host does not cache a partial list.
-   */
-  getModelCatalog: async (apiKey, baseUrl) => {
-    logger4.debug("Fetching Google model catalog", { context: "plugin.getModelCatalog" });
-    return fetchGoogleModelCatalog(apiKey);
-  },
-  /**
-   * Validate a Google API key
-   */
-  validateApiKey: async (apiKey, baseUrl) => {
-    try {
-      const provider = new GoogleProvider();
-      const isValid = await provider.validateApiKey(apiKey);
-      return isValid;
-    } catch (error) {
-      logger4.error("Error validating Google API key", { context: "plugin.validateApiKey" }, error instanceof Error ? error : void 0);
-      return false;
-    }
-  },
-  /**
-   * Get static model information
-   * Returns cached information about Google models without needing API calls
-   * Note: Use getAvailableModels() for dynamic listing from API
-   */
-  getModelInfo: () => {
-    return [
-      // Gemini 3 models (latest thinking/reasoning models)
-      {
-        id: "gemini-3-flash-preview",
-        name: "Gemini 3 Flash (Preview)",
-        contextWindow: 1e6,
-        maxOutputTokens: 8192,
-        supportsImages: true,
-        supportsTools: true
-      },
-      {
-        id: "gemini-3-pro-preview",
-        name: "Gemini 3 Pro (Preview)",
-        contextWindow: 1e6,
-        maxOutputTokens: 8192,
-        supportsImages: true,
-        supportsTools: true
-      },
-      // Gemini 2.5 models
-      {
-        id: "gemini-2.5-flash",
-        name: "Gemini 2.5 Flash",
-        contextWindow: 1e6,
-        maxOutputTokens: 8192,
-        supportsImages: true,
-        supportsTools: true
-      },
-      {
-        id: "gemini-2.5-flash-lite",
-        name: "Gemini 2.5 Flash Lite",
-        contextWindow: 1e6,
-        maxOutputTokens: 8192,
-        supportsImages: true,
-        supportsTools: true
-      },
-      {
-        id: "gemini-2.5-pro",
-        name: "Gemini 2.5 Pro",
-        contextWindow: 1e6,
-        maxOutputTokens: 8192,
-        supportsImages: true,
-        supportsTools: true
-      },
-      // Image generation models
-      {
-        id: "gemini-2.5-flash-image",
-        name: "Gemini 2.5 Flash Image",
-        contextWindow: 1e6,
-        maxOutputTokens: 8192,
-        supportsImages: true,
-        supportsTools: false
-      },
-      {
-        id: "gemini-3-pro-image-preview",
-        name: "Gemini 3 Pro Image (Preview)",
-        contextWindow: 65536,
-        maxOutputTokens: 32768,
-        supportsImages: true,
-        supportsTools: false
-      },
-      // Imagen models (use predict API)
-      {
-        id: "imagen-4",
-        name: "Imagen 4",
-        contextWindow: 0,
-        maxOutputTokens: 0,
-        supportsImages: false,
-        supportsTools: false
-      },
-      {
-        id: "imagen-4-fast",
-        name: "Imagen 4 Fast",
-        contextWindow: 0,
-        maxOutputTokens: 0,
-        supportsImages: false,
-        supportsTools: false
-      }
-    ];
-  },
-  /**
-   * Get static image generation model information
-   * Returns cached information about Google image generation models
-   */
-  getImageGenerationModels: () => {
-    const aspectOrientation = {
-      strategy: "aspectRatio",
-      portrait: { aspectRatio: "3:4" },
-      landscape: { aspectRatio: "16:9" },
-      square: { aspectRatio: "1:1" }
-    };
-    return [
-      // Gemini image generation models (use generateContent API)
-      {
-        id: "gemini-2.5-flash-image",
-        name: "Gemini 2.5 Flash Image",
-        supportedAspectRatios: [
-          "1:1",
-          "2:3",
-          "3:2",
-          "3:4",
-          "4:3",
-          "4:5",
-          "5:4",
-          "9:16",
-          "16:9",
-          "21:9"
-        ],
-        orientationSupport: aspectOrientation,
-        description: "Fast, efficient model for general image generation with text rendering"
-      },
-      {
-        id: "gemini-3-pro-image-preview",
-        name: "Gemini 3 Pro Image (Preview)",
-        supportedAspectRatios: [
-          "1:1",
-          "2:3",
-          "3:2",
-          "3:4",
-          "4:3",
-          "4:5",
-          "5:4",
-          "9:16",
-          "16:9",
-          "21:9"
-        ],
-        orientationSupport: aspectOrientation,
-        description: "Advanced image generation with reasoning, fine-grained creative controls, 2K/4K output, up to 14 reference images"
-      },
-      // Imagen models (use predict API via GoogleImagenProvider)
-      {
-        id: "imagen-4",
-        name: "Imagen 4",
-        supportedAspectRatios: ["1:1", "3:4", "4:3", "9:16", "16:9"],
-        orientationSupport: aspectOrientation,
-        description: "High-quality image generation with Imagen 4"
-      },
-      {
-        id: "imagen-4-fast",
-        name: "Imagen 4 Fast",
-        supportedAspectRatios: ["1:1", "3:4", "4:3", "9:16", "16:9"],
-        orientationSupport: aspectOrientation,
-        description: "Faster image generation variant of Imagen 4"
-      }
-    ];
-  },
-  /**
-   * Render the Google icon
-   */
-  /**
-   * Format tools from OpenAI format to Google format
-   * Converts tool definitions to Google's function calling format
-   *
-   * @param tools Array of tools in OpenAI format
-   * @returns Array of tools in Google format
-   */
-  formatTools: (tools) => {
-    try {
-      const formattedTools = [];
-      for (const tool of tools) {
-        if (!("function" in tool)) {
-          logger4.warn("Skipping tool with invalid format", {
-            context: "plugin.formatTools"
-          });
-          continue;
+  provider: () => new GoogleProvider(),
+  text: {
+    capabilities,
+    attachmentSupport,
+    messageFormat,
+    charsPerToken: 3.8,
+    // Google uses SentencePiece tokenizer, slightly more efficient
+    cheapModels,
+    defaultContextWindow: 1e6,
+    /**
+     * Live, detailed text-model list (context window, output limit, thinking).
+     * Throws on failure so the host does not cache a partial list.
+     */
+    getModelCatalog: async (apiKey, _baseUrl) => {
+      logger4.debug("Fetching Google model catalog", { context: "plugin.getModelCatalog" });
+      return fetchGoogleModelCatalog(apiKey);
+    },
+    /**
+     * Static model information, without API calls. Use the live model list
+     * for what a key can reach.
+     */
+    getModelInfo: () => {
+      return [
+        // Gemini 3 models (latest thinking/reasoning models)
+        {
+          id: "gemini-3-flash-preview",
+          name: "Gemini 3 Flash (Preview)",
+          contextWindow: 1e6,
+          maxOutputTokens: 8192,
+          supportsImages: true,
+          supportsTools: true
+        },
+        {
+          id: "gemini-3-pro-preview",
+          name: "Gemini 3 Pro (Preview)",
+          contextWindow: 1e6,
+          maxOutputTokens: 8192,
+          supportsImages: true,
+          supportsTools: true
+        },
+        // Gemini 2.5 models
+        {
+          id: "gemini-2.5-flash",
+          name: "Gemini 2.5 Flash",
+          contextWindow: 1e6,
+          maxOutputTokens: 8192,
+          supportsImages: true,
+          supportsTools: true
+        },
+        {
+          id: "gemini-2.5-flash-lite",
+          name: "Gemini 2.5 Flash Lite",
+          contextWindow: 1e6,
+          maxOutputTokens: 8192,
+          supportsImages: true,
+          supportsTools: true
+        },
+        {
+          id: "gemini-2.5-pro",
+          name: "Gemini 2.5 Pro",
+          contextWindow: 1e6,
+          maxOutputTokens: 8192,
+          supportsImages: true,
+          supportsTools: true
+        },
+        // Image generation models
+        {
+          id: "gemini-2.5-flash-image",
+          name: "Gemini 2.5 Flash Image",
+          contextWindow: 1e6,
+          maxOutputTokens: 8192,
+          supportsImages: true,
+          supportsTools: false
+        },
+        {
+          id: "gemini-3-pro-image-preview",
+          name: "Gemini 3 Pro Image (Preview)",
+          contextWindow: 65536,
+          maxOutputTokens: 32768,
+          supportsImages: true,
+          supportsTools: false
+        },
+        // Imagen models (use predict API)
+        {
+          id: "imagen-4",
+          name: "Imagen 4",
+          contextWindow: 0,
+          maxOutputTokens: 0,
+          supportsImages: false,
+          supportsTools: false
+        },
+        {
+          id: "imagen-4-fast",
+          name: "Imagen 4 Fast",
+          contextWindow: 0,
+          maxOutputTokens: 0,
+          supportsImages: false,
+          supportsTools: false
         }
-        const openaiTool = tool;
-        const googleTool = convertToGoogleFormat(openaiTool);
-        formattedTools.push(googleTool);
-      }
-      return formattedTools;
-    } catch (error) {
-      logger4.error(
-        "Error formatting tools for Google",
-        { context: "plugin.formatTools" },
-        error instanceof Error ? error : void 0
-      );
-      return [];
+      ];
+    },
+    /**
+     * Google's function-declaration format; Gemini sometimes writes a tool
+     * call out as `<tool_use>` text instead.
+     */
+    tools: { format: "google", textMarkers: "tool-use" }
+  },
+  image: {
+    createProvider: () => new GoogleImagenProvider(),
+    getOptionsSchema: () => imageOptionsSchema,
+    /**
+     * Static information about Google's image generation models.
+     */
+    getModels: () => {
+      const aspectOrientation = {
+        strategy: "aspectRatio",
+        portrait: { aspectRatio: "3:4" },
+        landscape: { aspectRatio: "16:9" },
+        square: { aspectRatio: "1:1" }
+      };
+      return [
+        // Gemini image generation models (use generateContent API)
+        {
+          id: "gemini-2.5-flash-image",
+          name: "Gemini 2.5 Flash Image",
+          supportedAspectRatios: [
+            "1:1",
+            "2:3",
+            "3:2",
+            "3:4",
+            "4:3",
+            "4:5",
+            "5:4",
+            "9:16",
+            "16:9",
+            "21:9"
+          ],
+          orientationSupport: aspectOrientation,
+          description: "Fast, efficient model for general image generation with text rendering"
+        },
+        {
+          id: "gemini-3-pro-image-preview",
+          name: "Gemini 3 Pro Image (Preview)",
+          supportedAspectRatios: [
+            "1:1",
+            "2:3",
+            "3:2",
+            "3:4",
+            "4:3",
+            "4:5",
+            "5:4",
+            "9:16",
+            "16:9",
+            "21:9"
+          ],
+          orientationSupport: aspectOrientation,
+          description: "Advanced image generation with reasoning, fine-grained creative controls, 2K/4K output, up to 14 reference images"
+        },
+        // Imagen models (use predict API via GoogleImagenProvider)
+        {
+          id: "imagen-4",
+          name: "Imagen 4",
+          supportedAspectRatios: ["1:1", "3:4", "4:3", "9:16", "16:9"],
+          orientationSupport: aspectOrientation,
+          description: "High-quality image generation with Imagen 4"
+        },
+        {
+          id: "imagen-4-fast",
+          name: "Imagen 4 Fast",
+          supportedAspectRatios: ["1:1", "3:4", "4:3", "9:16", "16:9"],
+          orientationSupport: aspectOrientation,
+          description: "Faster image generation variant of Imagen 4"
+        }
+      ];
     }
-  },
-  /**
-   * Parse tool calls from Google response format
-   * Extracts tool calls from Google Gemini API responses
-   *
-   * @param response Google API response object
-   * @returns Array of tool call requests
-   */
-  parseToolCalls: (response) => {
-    try {
-      if (response && response.functionCalls && Array.isArray(response.functionCalls)) {
-        return response.functionCalls.map((fc) => ({
-          name: fc.name,
-          arguments: fc.args || {}
-        }));
-      }
-      const toolCalls = parseGoogleToolCalls(response);
-      return toolCalls;
-    } catch (error) {
-      logger4.error(
-        "Error parsing tool calls from Google response",
-        { context: "plugin.parseToolCalls" },
-        error instanceof Error ? error : void 0
-      );
-      return [];
-    }
-  },
-  /**
-   * Detect spontaneous tool_use XML markers in Gemini text responses
-   */
-  hasTextToolMarkers(text) {
-    return hasToolUseMarkers(text);
-  },
-  /**
-   * Parse spontaneous tool_use XML from Gemini text responses
-   */
-  parseTextToolCalls(text) {
-    try {
-      const parsed = parseToolUseFormat(text);
-      return parsed.map(convertToToolCallRequest);
-    } catch (error) {
-      logger4.error(
-        "Error parsing text tool calls",
-        { context: "google.parseTextToolCalls" },
-        error instanceof Error ? error : void 0
-      );
-      return [];
-    }
-  },
-  /**
-   * Strip spontaneous tool_use XML markers from Gemini text responses
-   */
-  stripTextToolMarkers(text) {
-    return stripToolUseMarkers(text).replace(/\n{3,}/g, "\n\n").replace(/  +/g, " ").trim();
   }
-};
+});
 var qtap_plugin_google_default = plugin;
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {

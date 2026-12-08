@@ -1,0 +1,110 @@
+{
+  "provider": "google",
+  "case": "request-rejected",
+  "model": "gemini-2.0-flash",
+  "stream": {
+    "clients": [
+      {
+        "apiKey": "test-google-key",
+        "timeout": 1000,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "method": "generateContentStream",
+        "args": {
+          "model": "gemini-2.0-flash",
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "When does the lamp need trimming?"
+                }
+              ]
+            }
+          ],
+          "config": {
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "temperature": 0.7,
+            "maxOutputTokens": 4096,
+            "topP": 1,
+            "systemInstruction": "You are a patient lighthouse keeper."
+          }
+        }
+      }
+    ],
+    "chunks": [],
+    "error": "got status: 429 Too Many Requests. Resource has been exhausted (e.g. check quota)."
+  },
+  "send": {
+    "clients": [
+      {
+        "apiKey": "test-google-key",
+        "timeout": 1000,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "method": "generateContent",
+        "args": {
+          "model": "gemini-2.0-flash",
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "When does the lamp need trimming?"
+                }
+              ]
+            }
+          ],
+          "config": {
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "temperature": 0.7,
+            "maxOutputTokens": 4096,
+            "topP": 1,
+            "systemInstruction": "You are a patient lighthouse keeper."
+          }
+        }
+      }
+    ],
+    "error": "got status: 400 Bad Request. API key not valid. Please pass a valid API key."
+  }
+}

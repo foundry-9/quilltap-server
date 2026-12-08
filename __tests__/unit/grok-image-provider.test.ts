@@ -1,4 +1,5 @@
 
+import { createTestHost } from '@quilltap/plugin-sdk/testing';
 import { GrokImageProvider } from '@/plugins/dist/qtap-plugin-grok/image-provider';
 
 // Mock OpenAI
@@ -164,20 +165,39 @@ describe('GrokImageProvider', () => {
       ).rejects.toThrow('Grok provider requires an API key');
     });
 
-    it('should fall back to url when b64_json is missing', async () => {
+    it('downloads the image through the host when only a url comes back', async () => {
       const mockResponse = {
         data: [{ url: 'https://example.com/image.jpg', revised_prompt: 'revised' }],
       };
 
       const mockClient = { images: { generate: jest.fn().mockResolvedValue(mockResponse) }, models: { list: jest.fn() } };
       (OpenAI as unknown as jest.Mock).mockImplementation(() => mockClient);
+      const safeFetch = jest.fn(async (url: string) => ({
+        url,
+        status: 200,
+        statusText: 'OK',
+        ok: true,
+        headers: new Headers({ 'content-type': 'image/png' }),
+        body: new Uint8Array([1, 2, 3]),
+        truncated: false,
+        redirected: false,
+      }));
+      const host = createTestHost({ safeFetch });
+      try {
+        const result = await provider.generateImage(
+          { prompt: 'test prompt', model: 'grok-imagine-image' },
+          mockApiKey
+        );
 
-      const result = await provider.generateImage(
-        { prompt: 'test prompt', model: 'grok-imagine-image' },
-        mockApiKey
-      );
-
-      expect(result.images[0].data).toBe('https://example.com/image.jpg');
+        expect(safeFetch).toHaveBeenCalledWith('https://example.com/image.jpg', expect.objectContaining({ schemes: ['https:'] }));
+        expect(result.images[0]).toEqual({
+          data: Buffer.from([1, 2, 3]).toString('base64'),
+          mimeType: 'image/png',
+          revisedPrompt: 'revised',
+        });
+      } finally {
+        host.withdraw();
+      }
     });
   });
 

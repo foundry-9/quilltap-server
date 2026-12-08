@@ -1,0 +1,312 @@
+{
+  "provider": "grok",
+  "case": "every-option-non-reasoning",
+  "model": "grok-4",
+  "stream": {
+    "requests": [
+      {
+        "body": {
+          "model": "grok-4",
+          "input": [
+            {
+              "type": "message",
+              "role": "system",
+              "content": "You are a patient archivist."
+            },
+            {
+              "type": "message",
+              "role": "system",
+              "content": "Answer in JSON."
+            },
+            {
+              "type": "message",
+              "role": "assistant",
+              "content": "Good evening."
+            },
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "Read these."
+                },
+                {
+                  "type": "input_image",
+                  "image_url": "data:image/png;base64,iVBORw==",
+                  "detail": "auto"
+                },
+                {
+                  "type": "input_text",
+                  "text": "[File: d.txt]\nCoppergate ledger, page nine.\nThe tithe paid in full."
+                },
+                {
+                  "type": "input_text",
+                  "text": "[File: e.md]\nTinmouth tide table: high water at noon."
+                }
+              ]
+            },
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": ""
+                }
+              ]
+            }
+          ],
+          "store": false,
+          "temperature": 0.2,
+          "max_output_tokens": 2000,
+          "top_p": 0.8,
+          "stream": true,
+          "stop": [
+            "STOP"
+          ],
+          "prompt_cache_key": "qt-character-0123456789",
+          "tools": [
+            {
+              "type": "function",
+              "name": "get_weather",
+              "description": "The weather in a town",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "town": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "town"
+                ]
+              },
+              "strict": false
+            }
+          ]
+        }
+      }
+    ],
+    "client": {
+      "apiKey": "sk-test-key",
+      "baseURL": "https://api.x.ai/v1",
+      "timeout": 300000,
+      "maxRetries": 2,
+      "quilltapUserAgent": true
+    },
+    "chunks": [
+      {
+        "content": "{}",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 120,
+          "completionTokens": 30,
+          "totalTokens": 150
+        },
+        "attachmentResults": {
+          "sent": [
+            "att-1",
+            "att-4",
+            "att-5"
+          ],
+          "failed": [
+            {
+              "id": "att-2",
+              "error": "Unsupported file type: application/zip. Grok supports: image/jpeg, image/png, image/gif, image/webp, text/*"
+            },
+            {
+              "id": "att-3",
+              "error": "File data not loaded"
+            },
+            {
+              "id": "att-6",
+              "error": "PDF and binary document support requires Grok Files API (not yet implemented)"
+            }
+          ]
+        },
+        "rawResponse": {
+          "id": "resp_1",
+          "object": "chat.completion",
+          "created": 1767225600,
+          "model": "model-from-server",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "{}"
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 120,
+            "completion_tokens": 30,
+            "total_tokens": 150
+          }
+        },
+        "rawProviderUsage": {
+          "input_tokens": 120,
+          "input_tokens_details": {
+            "cached_tokens": 0
+          },
+          "output_tokens": 30,
+          "output_tokens_details": {
+            "reasoning_tokens": 0
+          },
+          "total_tokens": 150
+        }
+      }
+    ]
+  },
+  "send": {
+    "requests": [
+      {
+        "body": {
+          "model": "grok-4",
+          "input": [
+            {
+              "type": "message",
+              "role": "system",
+              "content": "You are a patient archivist."
+            },
+            {
+              "type": "message",
+              "role": "system",
+              "content": "Answer in JSON."
+            },
+            {
+              "type": "message",
+              "role": "assistant",
+              "content": "Good evening."
+            },
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "Read these."
+                },
+                {
+                  "type": "input_image",
+                  "image_url": "data:image/png;base64,iVBORw==",
+                  "detail": "auto"
+                },
+                {
+                  "type": "input_text",
+                  "text": "[File: d.txt]\nCoppergate ledger, page nine.\nThe tithe paid in full."
+                },
+                {
+                  "type": "input_text",
+                  "text": "[File: e.md]\nTinmouth tide table: high water at noon."
+                }
+              ]
+            },
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": ""
+                }
+              ]
+            }
+          ],
+          "store": false,
+          "temperature": 0.2,
+          "max_output_tokens": 2000,
+          "top_p": 0.8,
+          "stream": false,
+          "stop": [
+            "STOP"
+          ],
+          "prompt_cache_key": "qt-character-0123456789",
+          "tools": [
+            {
+              "type": "function",
+              "name": "get_weather",
+              "description": "The weather in a town",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "town": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "town"
+                ]
+              },
+              "strict": false
+            }
+          ]
+        }
+      }
+    ],
+    "client": {
+      "apiKey": "sk-test-key",
+      "baseURL": "https://api.x.ai/v1",
+      "timeout": 300000,
+      "maxRetries": 2,
+      "quilltapUserAgent": true
+    },
+    "response": {
+      "content": "{}",
+      "finishReason": "stop",
+      "usage": {
+        "promptTokens": 120,
+        "completionTokens": 30,
+        "totalTokens": 150
+      },
+      "raw": {
+        "id": "resp_1",
+        "object": "chat.completion",
+        "created": 1767225600,
+        "model": "model-from-server",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "{}"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 120,
+          "completion_tokens": 30,
+          "total_tokens": 150
+        }
+      },
+      "attachmentResults": {
+        "sent": [
+          "att-1",
+          "att-4",
+          "att-5"
+        ],
+        "failed": [
+          {
+            "id": "att-2",
+            "error": "Unsupported file type: application/zip. Grok supports: image/jpeg, image/png, image/gif, image/webp, text/*"
+          },
+          {
+            "id": "att-3",
+            "error": "File data not loaded"
+          },
+          {
+            "id": "att-6",
+            "error": "PDF and binary document support requires Grok Files API (not yet implemented)"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,471 @@
+{
+  "provider": "google",
+  "case": "tool-loop",
+  "model": "gemini-3-pro-preview",
+  "stream": {
+    "clients": [
+      {
+        "apiKey": "test-google-key",
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "method": "generateContentStream",
+        "args": {
+          "model": "gemini-3-pro-preview",
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "When is high water at Gullhaven and Saltmere?"
+                }
+              ]
+            },
+            {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "Looking both up.",
+                  "thoughtSignature": "c2lnLWxvb3A="
+                },
+                {
+                  "functionCall": {
+                    "name": "get_tide",
+                    "args": {
+                      "harbour": "Gullhaven"
+                    }
+                  }
+                },
+                {
+                  "functionCall": {
+                    "name": "get_tide",
+                    "args": {
+                      "harbour": "Saltmere"
+                    }
+                  }
+                },
+                {
+                  "functionCall": {
+                    "name": "log_entry",
+                    "args": {}
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "functionResponse": {
+                    "name": "get_tide",
+                    "response": {
+                      "high": "06:12",
+                      "low": "12:30"
+                    }
+                  }
+                },
+                {
+                  "functionResponse": {
+                    "name": "get_tide",
+                    "response": {
+                      "result": "High water 06:40"
+                    }
+                  }
+                },
+                {
+                  "functionResponse": {
+                    "name": "call_3",
+                    "response": [
+                      1,
+                      2
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "Thank you."
+                }
+              ]
+            },
+            {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "name": "ring_bell",
+                    "args": {}
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "functionResponse": {
+                    "name": "ring_bell",
+                    "response": {
+                      "result": "Rung."
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "config": {
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "temperature": 0.7,
+            "maxOutputTokens": 8192,
+            "topP": 1,
+            "systemInstruction": "You are a patient lighthouse keeper.",
+            "tools": [
+              {
+                "functionDeclarations": [
+                  {
+                    "name": "get_tide",
+                    "description": "The tide table for a harbour",
+                    "parameters": {
+                      "type": "OBJECT",
+                      "properties": {
+                        "harbour": {
+                          "type": "STRING",
+                          "description": "The harbour"
+                        }
+                      },
+                      "required": [
+                        "harbour"
+                      ]
+                    }
+                  },
+                  {
+                    "name": "ring_bell",
+                    "description": "Ring the fog bell",
+                    "parameters": {
+                      "type": "OBJECT",
+                      "properties": {},
+                      "required": []
+                    }
+                  }
+                ]
+              }
+            ],
+            "thinkingConfig": {
+              "thinkingLevel": "high",
+              "includeThoughts": true
+            }
+          }
+        }
+      }
+    ],
+    "chunks": [
+      {
+        "content": "Gullhaven at 06:12, ",
+        "done": false
+      },
+      {
+        "content": "Saltmere at 06:40.",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 220,
+          "completionTokens": 12,
+          "totalTokens": 232
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        },
+        "rawResponse": {
+          "candidates": [
+            {
+              "index": 0,
+              "content": {
+                "parts": [
+                  {
+                    "text": "Saltmere at 06:40."
+                  }
+                ],
+                "role": "model"
+              },
+              "finishReason": "STOP"
+            }
+          ],
+          "usageMetadata": {
+            "promptTokenCount": 220,
+            "candidatesTokenCount": 12,
+            "totalTokenCount": 232,
+            "promptTokensDetails": [
+              {
+                "modality": "TEXT",
+                "tokenCount": 220
+              }
+            ]
+          },
+          "modelVersion": "scripted",
+          "responseId": "resp-stream-1"
+        },
+        "rawProviderUsage": {
+          "promptTokenCount": 220,
+          "candidatesTokenCount": 12,
+          "totalTokenCount": 232,
+          "promptTokensDetails": [
+            {
+              "modality": "TEXT",
+              "tokenCount": 220
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "send": {
+    "clients": [
+      {
+        "apiKey": "test-google-key",
+        "timeout": 300000,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "method": "generateContent",
+        "args": {
+          "model": "gemini-3-pro-preview",
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "When is high water at Gullhaven and Saltmere?"
+                }
+              ]
+            },
+            {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "Looking both up.",
+                  "thoughtSignature": "c2lnLWxvb3A="
+                },
+                {
+                  "functionCall": {
+                    "name": "get_tide",
+                    "args": {
+                      "harbour": "Gullhaven"
+                    }
+                  }
+                },
+                {
+                  "functionCall": {
+                    "name": "get_tide",
+                    "args": {
+                      "harbour": "Saltmere"
+                    }
+                  }
+                },
+                {
+                  "functionCall": {
+                    "name": "log_entry",
+                    "args": {}
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "functionResponse": {
+                    "name": "get_tide",
+                    "response": {
+                      "high": "06:12",
+                      "low": "12:30"
+                    }
+                  }
+                },
+                {
+                  "functionResponse": {
+                    "name": "get_tide",
+                    "response": {
+                      "result": "High water 06:40"
+                    }
+                  }
+                },
+                {
+                  "functionResponse": {
+                    "name": "call_3",
+                    "response": [
+                      1,
+                      2
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "Thank you."
+                }
+              ]
+            },
+            {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "name": "ring_bell",
+                    "args": {}
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "functionResponse": {
+                    "name": "ring_bell",
+                    "response": {
+                      "result": "Rung."
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "config": {
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "temperature": 0.7,
+            "maxOutputTokens": 8192,
+            "topP": 1,
+            "systemInstruction": "You are a patient lighthouse keeper.",
+            "tools": [
+              {
+                "functionDeclarations": [
+                  {
+                    "name": "get_tide",
+                    "description": "The tide table for a harbour",
+                    "parameters": {
+                      "type": "OBJECT",
+                      "properties": {
+                        "harbour": {
+                          "type": "STRING",
+                          "description": "The harbour"
+                        }
+                      },
+                      "required": [
+                        "harbour"
+                      ]
+                    }
+                  },
+                  {
+                    "name": "ring_bell",
+                    "description": "Ring the fog bell",
+                    "parameters": {
+                      "type": "OBJECT",
+                      "properties": {},
+                      "required": []
+                    }
+                  }
+                ]
+              }
+            ],
+            "thinkingConfig": {
+              "thinkingLevel": "high",
+              "includeThoughts": true
+            }
+          }
+        }
+      }
+    ],
+    "response": {
+      "content": "Gullhaven at 06:12, Saltmere at 06:40.",
+      "finishReason": "STOP",
+      "usage": {
+        "promptTokens": 220,
+        "completionTokens": 12,
+        "totalTokens": 232
+      },
+      "raw": {
+        "candidates": [
+          {
+            "content": {
+              "parts": [
+                {
+                  "text": "Gullhaven at 06:12, Saltmere at 06:40.",
+                  "thoughtSignature": "c2lnLWxvb3AtYg=="
+                }
+              ],
+              "role": "model"
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 220,
+          "candidatesTokenCount": 12,
+          "totalTokenCount": 232,
+          "promptTokensDetails": [
+            {
+              "modality": "TEXT",
+              "tokenCount": 220
+            }
+          ]
+        },
+        "modelVersion": "scripted",
+        "responseId": "resp-send-1"
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      },
+      "thoughtSignature": "c2lnLWxvb3AtYg=="
+    }
+  }
+}

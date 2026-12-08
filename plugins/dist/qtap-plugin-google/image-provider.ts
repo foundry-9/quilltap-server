@@ -10,9 +10,13 @@ import type {
   ImageProvider,
   ImageGenParams,
   ImageGenResponse,
-} from './types';
-import { buildRequestAbortSignal, createPluginLogger } from '@quilltap/plugin-utils';
-import { ModerationRejectionError } from '@quilltap/plugin-types';
+} from '@quilltap/plugin-sdk';
+import {
+  callSignal,
+  createPluginLogger,
+  ModerationRejectionError,
+  toModerationRejection,
+} from '@quilltap/plugin-sdk/runtime';
 
 const logger = createPluginLogger('qtap-plugin-google');
 
@@ -20,16 +24,23 @@ const logger = createPluginLogger('qtap-plugin-google');
 const GEMINI_IMAGE_SAFETY_FINISH_REASONS = new Set(['IMAGE_SAFETY', 'SAFETY', 'PROHIBITED_CONTENT']);
 
 /**
- * Whether a non-2xx body from Google's image endpoints is a safety refusal
- * (Responsible AI / safety filter) rather than any other failure.
+ * The error for a non-2xx answer from Google's image endpoints: a
+ * `ModerationRejectionError` when the message is a safety refusal
+ * (Responsible AI / safety filter), else a plain error with the message.
+ * Deliberately not a bare "safety": a malformed `safety_settings` value is a
+ * 400 about *our* request, and must not be read as a refusal.
  */
-function isGoogleSafetyMessage(message: string): boolean {
-  const lowered = message.toLowerCase();
-  // Deliberately not a bare "safety": a malformed `safety_settings` value is a
-  // 400 about *our* request, and must not be read as a refusal.
-  return lowered.includes('responsible ai')
-    || /safety (filter|system|reasons?|policy)/.test(lowered)
-    || /blocked\b.*\bsafety|\bsafety\b.*\bblocked/.test(lowered);
+function googleImageError(message: string, status: number, reason: string | undefined): Error {
+  const rejection = toModerationRejection(
+    { message, status, code: reason },
+    {
+      pluginName: 'qtap-plugin-google',
+      providerName: 'Google',
+      phrases: ['responsible ai'],
+      patterns: [/safety (filter|system|reasons?|policy)/i, /blocked\b.*\bsafety|\bsafety\b.*\bblocked/i],
+    },
+  );
+  return rejection instanceof Error ? rejection : new Error(message);
 }
 
 /**
@@ -137,7 +148,7 @@ export class GoogleImagenProvider implements ImageProvider {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(requestBody),
-      signal: buildRequestAbortSignal({}),
+      signal: callSignal('image'),
     });
 
     if (!response.ok) {
@@ -148,10 +159,7 @@ export class GoogleImagenProvider implements ImageProvider {
         errorMessage: error.error?.message,
       });
       const message = error.error?.message || `Gemini API error: ${response.status}`;
-      if (isGoogleSafetyMessage(message)) {
-        throw new ModerationRejectionError(message, response.status, error.error?.status, 'qtap-plugin-google');
-      }
-      throw new Error(message);
+      throw googleImageError(message, response.status, error.error?.status);
     }
 
     const data = await response.json();
@@ -250,7 +258,7 @@ export class GoogleImagenProvider implements ImageProvider {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(requestBody),
-      signal: buildRequestAbortSignal({}),
+      signal: callSignal('image'),
     });
 
     if (!response.ok) {
@@ -261,10 +269,7 @@ export class GoogleImagenProvider implements ImageProvider {
         errorMessage: error.error?.message,
       });
       const message = error.error?.message || `Google Imagen API error: ${response.status}`;
-      if (isGoogleSafetyMessage(message)) {
-        throw new ModerationRejectionError(message, response.status, error.error?.status, 'qtap-plugin-google');
-      }
-      throw new Error(message);
+      throw googleImageError(message, response.status, error.error?.status);
     }
 
     const data = await response.json();
@@ -314,7 +319,7 @@ export class GoogleImagenProvider implements ImageProvider {
         headers: {
           'x-goog-api-key': apiKey,
         },
-        signal: buildRequestAbortSignal({}),
+        signal: callSignal('keyCheck'),
       });
 
       const isValid = response.ok;
@@ -355,7 +360,7 @@ export class GoogleImagenProvider implements ImageProvider {
       const response = await fetch(url.toString(), {
         method: 'GET',
         headers: { 'x-goog-api-key': apiKey },
-        signal: buildRequestAbortSignal({}),
+        signal: callSignal('modelList'),
       });
       if (!response.ok) {
         throw new Error(`Google models list failed: HTTP ${response.status}`);

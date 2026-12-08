@@ -1,0 +1,350 @@
+{
+  "provider": "grok",
+  "case": "tool-call",
+  "model": "grok-4",
+  "stream": {
+    "requests": [
+      {
+        "body": {
+          "model": "grok-4",
+          "input": [
+            {
+              "type": "message",
+              "role": "system",
+              "content": "You are a patient archivist."
+            },
+            {
+              "type": "message",
+              "role": "system",
+              "content": "Weather lookups are allowed."
+            },
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "What is the weather in Coppergate?"
+                }
+              ]
+            },
+            {
+              "type": "message",
+              "role": "assistant",
+              "content": "Let me ask."
+            },
+            {
+              "type": "function_call",
+              "call_id": "call_a1",
+              "name": "get_weather",
+              "arguments": "{\"town\":\"Coppergate\"}"
+            },
+            {
+              "type": "function_call",
+              "call_id": "call_a2",
+              "name": "read_ledger",
+              "arguments": "{\"page\":9}"
+            },
+            {
+              "type": "function_call_output",
+              "call_id": "call_a1",
+              "output": "Fog, 9 degrees"
+            },
+            {
+              "type": "function_call_output",
+              "call_id": "call_a2",
+              "output": "Page nine: the tithe paid."
+            },
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "And in Tinmouth?"
+                }
+              ]
+            }
+          ],
+          "store": false,
+          "temperature": 0.5,
+          "max_output_tokens": 1024,
+          "top_p": 0.9,
+          "stream": true,
+          "tools": [
+            {
+              "type": "function",
+              "name": "get_weather",
+              "description": "The weather in a town",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "town": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "town"
+                ]
+              },
+              "strict": false
+            },
+            {
+              "type": "function",
+              "name": "read_ledger",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "page": {
+                    "type": "number"
+                  }
+                }
+              },
+              "strict": false
+            }
+          ]
+        }
+      }
+    ],
+    "client": {
+      "apiKey": "sk-test-key",
+      "baseURL": "https://api.x.ai/v1",
+      "timeout": 300000,
+      "maxRetries": 2,
+      "quilltapUserAgent": true
+    },
+    "chunks": [
+      {
+        "content": "Asking the service.",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 120,
+          "completionTokens": 30,
+          "totalTokens": 150
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        },
+        "rawResponse": {
+          "id": "resp_1",
+          "object": "chat.completion",
+          "created": 1767225600,
+          "model": "model-from-server",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "Asking the service.",
+                "tool_calls": [
+                  {
+                    "id": "call_b1",
+                    "type": "function",
+                    "function": {
+                      "name": "get_weather",
+                      "arguments": "{\"town\":\"Tinmouth\"}"
+                    }
+                  },
+                  {
+                    "id": "call_b2",
+                    "type": "function",
+                    "function": {
+                      "name": "read_ledger",
+                      "arguments": "{\"page\":10}"
+                    }
+                  }
+                ]
+              },
+              "finish_reason": "tool_calls"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 120,
+            "completion_tokens": 30,
+            "total_tokens": 150
+          }
+        },
+        "rawProviderUsage": {
+          "input_tokens": 120,
+          "input_tokens_details": {
+            "cached_tokens": 0
+          },
+          "output_tokens": 30,
+          "output_tokens_details": {
+            "reasoning_tokens": 0
+          },
+          "total_tokens": 150
+        }
+      }
+    ]
+  },
+  "send": {
+    "requests": [
+      {
+        "body": {
+          "model": "grok-4",
+          "input": [
+            {
+              "type": "message",
+              "role": "system",
+              "content": "You are a patient archivist."
+            },
+            {
+              "type": "message",
+              "role": "system",
+              "content": "Weather lookups are allowed."
+            },
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "What is the weather in Coppergate?"
+                }
+              ]
+            },
+            {
+              "type": "message",
+              "role": "assistant",
+              "content": "Let me ask."
+            },
+            {
+              "type": "function_call",
+              "call_id": "call_a1",
+              "name": "get_weather",
+              "arguments": "{\"town\":\"Coppergate\"}"
+            },
+            {
+              "type": "function_call",
+              "call_id": "call_a2",
+              "name": "read_ledger",
+              "arguments": "{\"page\":9}"
+            },
+            {
+              "type": "function_call_output",
+              "call_id": "call_a1",
+              "output": "Fog, 9 degrees"
+            },
+            {
+              "type": "function_call_output",
+              "call_id": "call_a2",
+              "output": "Page nine: the tithe paid."
+            },
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "And in Tinmouth?"
+                }
+              ]
+            }
+          ],
+          "store": false,
+          "temperature": 0.5,
+          "max_output_tokens": 1024,
+          "top_p": 0.9,
+          "stream": false,
+          "tools": [
+            {
+              "type": "function",
+              "name": "get_weather",
+              "description": "The weather in a town",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "town": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "town"
+                ]
+              },
+              "strict": false
+            },
+            {
+              "type": "function",
+              "name": "read_ledger",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "page": {
+                    "type": "number"
+                  }
+                }
+              },
+              "strict": false
+            }
+          ]
+        }
+      }
+    ],
+    "client": {
+      "apiKey": "sk-test-key",
+      "baseURL": "https://api.x.ai/v1",
+      "timeout": 300000,
+      "maxRetries": 2,
+      "quilltapUserAgent": true
+    },
+    "response": {
+      "content": "Asking the service.",
+      "finishReason": "tool_calls",
+      "usage": {
+        "promptTokens": 120,
+        "completionTokens": 30,
+        "totalTokens": 150
+      },
+      "raw": {
+        "id": "resp_1",
+        "object": "chat.completion",
+        "created": 1767225600,
+        "model": "model-from-server",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "Asking the service.",
+              "tool_calls": [
+                {
+                  "id": "call_b1",
+                  "type": "function",
+                  "function": {
+                    "name": "get_weather",
+                    "arguments": "{\"town\":\"Tinmouth\"}"
+                  }
+                },
+                {
+                  "id": "call_b2",
+                  "type": "function",
+                  "function": {
+                    "name": "read_ledger",
+                    "arguments": "{\"page\":10}"
+                  }
+                }
+              ]
+            },
+            "finish_reason": "tool_calls"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 120,
+          "completion_tokens": 30,
+          "total_tokens": 150
+        }
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      }
+    }
+  }
+}

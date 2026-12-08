@@ -1,0 +1,379 @@
+{
+  "provider": "google",
+  "case": "tool-schemas",
+  "model": "gemini-2.0-flash",
+  "stream": {
+    "clients": [
+      {
+        "apiKey": "test-google-key",
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "method": "generateContentStream",
+        "args": {
+          "model": "gemini-2.0-flash",
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "When does the lamp need trimming?"
+                }
+              ]
+            }
+          ],
+          "config": {
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "temperature": 0.7,
+            "maxOutputTokens": 4096,
+            "topP": 1,
+            "systemInstruction": "You are a patient lighthouse keeper.",
+            "tools": [
+              {
+                "functionDeclarations": [
+                  {
+                    "name": "get_tide",
+                    "description": "The tide table for a harbour",
+                    "parameters": {
+                      "type": "OBJECT",
+                      "properties": {
+                        "harbour": {
+                          "type": "STRING",
+                          "description": "The harbour"
+                        }
+                      },
+                      "required": [
+                        "harbour"
+                      ]
+                    }
+                  },
+                  {
+                    "name": "log_entry",
+                    "description": "Write in the logbook",
+                    "parameters": {
+                      "type": "OBJECT",
+                      "properties": {
+                        "kind": {
+                          "type": "STRING",
+                          "enum": [
+                            "weather",
+                            "ship"
+                          ]
+                        },
+                        "version": {
+                          "type": "INTEGER"
+                        },
+                        "when": {
+                          "description": "A time"
+                        },
+                        "note": {
+                          "type": [
+                            "STRING",
+                            "NULL"
+                          ]
+                        },
+                        "entries": {
+                          "type": "ARRAY",
+                          "items": {
+                            "type": "OBJECT",
+                            "properties": {
+                              "vessel": {
+                                "type": "STRING",
+                                "minLength": 1
+                              },
+                              "flags": {
+                                "type": "ARRAY",
+                                "items": {
+                                  "type": "STRING"
+                                }
+                              }
+                            },
+                            "required": [
+                              "vessel"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    }
+                  },
+                  {
+                    "name": "ring_bell",
+                    "description": "Ring the fog bell",
+                    "parameters": {
+                      "type": "OBJECT",
+                      "properties": {},
+                      "required": []
+                    }
+                  }
+                ]
+              },
+              {
+                "googleSearch": {}
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "chunks": [
+      {
+        "content": "Logged.",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 90,
+          "completionTokens": 2,
+          "totalTokens": 92
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        },
+        "rawResponse": {
+          "candidates": [
+            {
+              "index": 0,
+              "content": {
+                "parts": [
+                  {
+                    "text": "Logged."
+                  }
+                ],
+                "role": "model"
+              },
+              "finishReason": "STOP"
+            }
+          ],
+          "usageMetadata": {
+            "promptTokenCount": 90,
+            "candidatesTokenCount": 2,
+            "totalTokenCount": 92,
+            "promptTokensDetails": [
+              {
+                "modality": "TEXT",
+                "tokenCount": 90
+              }
+            ]
+          },
+          "modelVersion": "scripted",
+          "responseId": "resp-stream-1"
+        },
+        "rawProviderUsage": {
+          "promptTokenCount": 90,
+          "candidatesTokenCount": 2,
+          "totalTokenCount": 92,
+          "promptTokensDetails": [
+            {
+              "modality": "TEXT",
+              "tokenCount": 90
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "send": {
+    "clients": [
+      {
+        "apiKey": "test-google-key",
+        "timeout": 300000,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "method": "generateContent",
+        "args": {
+          "model": "gemini-2.0-flash",
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "When does the lamp need trimming?"
+                }
+              ]
+            }
+          ],
+          "config": {
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "temperature": 0.7,
+            "maxOutputTokens": 4096,
+            "topP": 1,
+            "systemInstruction": "You are a patient lighthouse keeper.",
+            "tools": [
+              {
+                "functionDeclarations": [
+                  {
+                    "name": "get_tide",
+                    "description": "The tide table for a harbour",
+                    "parameters": {
+                      "type": "OBJECT",
+                      "properties": {
+                        "harbour": {
+                          "type": "STRING",
+                          "description": "The harbour"
+                        }
+                      },
+                      "required": [
+                        "harbour"
+                      ]
+                    }
+                  },
+                  {
+                    "name": "log_entry",
+                    "description": "Write in the logbook",
+                    "parameters": {
+                      "type": "OBJECT",
+                      "properties": {
+                        "kind": {
+                          "type": "STRING",
+                          "enum": [
+                            "weather",
+                            "ship"
+                          ]
+                        },
+                        "version": {
+                          "type": "INTEGER"
+                        },
+                        "when": {
+                          "description": "A time"
+                        },
+                        "note": {
+                          "type": [
+                            "STRING",
+                            "NULL"
+                          ]
+                        },
+                        "entries": {
+                          "type": "ARRAY",
+                          "items": {
+                            "type": "OBJECT",
+                            "properties": {
+                              "vessel": {
+                                "type": "STRING",
+                                "minLength": 1
+                              },
+                              "flags": {
+                                "type": "ARRAY",
+                                "items": {
+                                  "type": "STRING"
+                                }
+                              }
+                            },
+                            "required": [
+                              "vessel"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    }
+                  },
+                  {
+                    "name": "ring_bell",
+                    "description": "Ring the fog bell",
+                    "parameters": {
+                      "type": "OBJECT",
+                      "properties": {},
+                      "required": []
+                    }
+                  }
+                ]
+              },
+              {
+                "googleSearch": {}
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "response": {
+      "content": "Logged.",
+      "finishReason": "STOP",
+      "usage": {
+        "promptTokens": 90,
+        "completionTokens": 2,
+        "totalTokens": 92
+      },
+      "raw": {
+        "candidates": [
+          {
+            "content": {
+              "parts": [
+                {
+                  "text": "Logged."
+                }
+              ],
+              "role": "model"
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 90,
+          "candidatesTokenCount": 2,
+          "totalTokenCount": 92,
+          "promptTokensDetails": [
+            {
+              "modality": "TEXT",
+              "tokenCount": 90
+            }
+          ]
+        },
+        "modelVersion": "scripted",
+        "responseId": "resp-send-1"
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      }
+    }
+  }
+}

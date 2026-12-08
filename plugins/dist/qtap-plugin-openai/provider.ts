@@ -9,9 +9,10 @@
  * cache utilization, reasoning model support, and future-proofing.
  */
 
-import OpenAI from 'openai';
-import type { TextProvider, LLMParams, LLMResponse, StreamChunk, LLMMessage } from './types';
-import { DEFAULT_REQUEST_TIMEOUT_MS, buildSdkClientOptions, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
+import type OpenAI from 'openai';
+import type { TextProvider, LLMParams, LLMResponse, StreamChunk, LLMMessage, TokenUsage, CacheUsage } from '@quilltap/plugin-sdk';
+import { createPluginLogger, normalizeCacheUsage } from '@quilltap/plugin-sdk/runtime';
+import { openAIClient } from '@quilltap/plugin-sdk/openai-compatible';
 import {
   isOpenAIChatModel,
   isOpenAIReasoningModel,
@@ -199,8 +200,15 @@ export class OpenAIProvider implements TextProvider {
       function: { name: string; arguments: string };
     }> = [];
 
+    let nameless = 0;
     for (const item of response.output) {
       if (item.type === 'function_call') {
+        // A call with no function name cannot be executed: dropped, as in
+        // every OpenAI-style provider.
+        if (!item.name) {
+          nameless++;
+          continue;
+        }
         toolCalls.push({
           id: item.call_id,
           type: 'function',
@@ -210,6 +218,13 @@ export class OpenAIProvider implements TextProvider {
           },
         });
       }
+    }
+
+    if (nameless > 0) {
+      logger.debug('OpenAI: dropped tool calls with no function name', {
+        context: 'OpenAIProvider.buildRawResponse',
+        dropped: nameless,
+      });
     }
 
     return {
@@ -418,16 +433,28 @@ export class OpenAIProvider implements TextProvider {
   }
 
   /**
+   * Quilltap's usage from a Responses API usage block. OpenAI folds
+   * `cached_tokens` into `input_tokens`; `normalizeCacheUsage` takes the
+   * cache reads out of prompt and total (so cached input is not charged
+   * against budgets or cost) and reports them in `cacheUsage` for display.
+   */
+  private usageOf(response: ResponsesResponse): { usage: TokenUsage; cacheUsage?: CacheUsage } {
+    return normalizeCacheUsage({
+      prompt: response.usage?.input_tokens,
+      completion: response.usage?.output_tokens,
+      total: response.usage?.total_tokens,
+      cacheReads: response.usage?.input_tokens_details?.cached_tokens,
+    });
+  }
+
+  /**
    * Build LLMResponse from a Responses API response
    */
   private buildLLMResponse(
     response: ResponsesResponse,
     attachmentResults: { sent: string[]; failed: { id: string; error: string }[] },
   ): LLMResponse {
-    const cachedTokens = response.usage?.input_tokens_details?.cached_tokens
-    const cacheUsage = cachedTokens !== undefined && cachedTokens > 0
-      ? { cacheReadInputTokens: cachedTokens, cachedTokens }
-      : undefined
+    const { usage, cacheUsage } = this.usageOf(response);
 
     // Extract reasoning summary from the response output (reasoning items with summary text).
     // Raw o-series reasoning is encrypted; the summary is the only capturable surface.
@@ -448,14 +475,7 @@ export class OpenAIProvider implements TextProvider {
     return {
       content: response.output_text,
       finishReason: this.getFinishReason(response),
-      usage: {
-        // Exclude cache-read tokens from prompt/total so cached input is not
-        // charged against budgets or cost; cacheUsage still reports them for
-        // display. (OpenAI folds cached_tokens into input_tokens.)
-        promptTokens: Math.max(0, (response.usage?.input_tokens ?? 0) - (cachedTokens ?? 0)),
-        completionTokens: response.usage?.output_tokens ?? 0,
-        totalTokens: Math.max(0, (response.usage?.total_tokens ?? 0) - (cachedTokens ?? 0)),
-      },
+      usage,
       raw: this.buildRawResponse(response),
       attachmentResults,
       ...(cacheUsage ? { cacheUsage } : {}),
@@ -499,14 +519,9 @@ export class OpenAIProvider implements TextProvider {
   }
 
   async sendMessage(params: LLMParams, apiKey: string): Promise<LLMResponse> {
-    const client = new OpenAI({
-      apiKey,
-      dangerouslyAllowBrowser: process.env.NODE_ENV === 'test',
-      defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
-      // A caller-supplied budget is a ceiling; without one the SDK's 10-minute
-      // default would let a silent endpoint hold a turn open indefinitely.
-      ...buildSdkClientOptions(params),
-    });
+    // The turn's own budget: a caller-supplied one is a ceiling with no
+    // retries; without one, five minutes and the SDK's two retries.
+    const client = openAIClient({ apiKey, call: { requestTimeoutMs: params.requestTimeoutMs } });
     const { input, instructions, attachmentResults } = this.formatMessagesForResponsesAPI(params.messages);
 
     const baseParams = this.buildBaseRequestParams(params, input, instructions);
@@ -534,14 +549,9 @@ export class OpenAIProvider implements TextProvider {
   }
 
   async *streamMessage(params: LLMParams, apiKey: string): AsyncGenerator<StreamChunk> {
-    const client = new OpenAI({
-      apiKey,
-      dangerouslyAllowBrowser: process.env.NODE_ENV === 'test',
-      defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
-      // A caller-supplied budget is a ceiling; without one the SDK's 10-minute
-      // default would let a silent endpoint hold a turn open indefinitely.
-      ...buildSdkClientOptions(params),
-    });
+    // The turn's own budget: a caller-supplied one is a ceiling with no
+    // retries; without one, five minutes and the SDK's two retries.
+    const client = openAIClient({ apiKey, call: { requestTimeoutMs: params.requestTimeoutMs } });
     const { input, instructions, attachmentResults } = this.formatMessagesForResponsesAPI(params.messages);
     const baseParams = this.buildBaseRequestParams(params, input, instructions);
 
@@ -575,20 +585,12 @@ export class OpenAIProvider implements TextProvider {
     // Build final response
     if (finalResponse) {
       const raw = this.buildRawResponse(finalResponse);
-      const cachedTokens = finalResponse.usage?.input_tokens_details?.cached_tokens
-      const cacheUsage = cachedTokens !== undefined && cachedTokens > 0
-        ? { cacheReadInputTokens: cachedTokens, cachedTokens }
-        : undefined
+      const { usage, cacheUsage } = this.usageOf(finalResponse);
 
       yield {
         content: '',
         done: true,
-        usage: {
-          // Cache-read tokens excluded from prompt/total (see buildLLMResponse).
-          promptTokens: Math.max(0, (finalResponse.usage?.input_tokens ?? 0) - (cachedTokens ?? 0)),
-          completionTokens: finalResponse.usage?.output_tokens ?? 0,
-          totalTokens: Math.max(0, (finalResponse.usage?.total_tokens ?? 0) - (cachedTokens ?? 0)),
-        },
+        usage,
         attachmentResults,
         rawResponse: raw,
         rawProviderUsage: (finalResponse.usage ?? null) as Record<string, unknown> | null,
@@ -614,11 +616,7 @@ export class OpenAIProvider implements TextProvider {
 
   async validateApiKey(apiKey: string): Promise<boolean> {
     try {
-      const client = new OpenAI({
-        apiKey,
-        defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
-        ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
-      });
+      const client = openAIClient({ apiKey, call: 'keyCheck' });
       await client.models.list();
       return true;
     } catch (error) {
@@ -629,11 +627,7 @@ export class OpenAIProvider implements TextProvider {
 
   async getAvailableModels(apiKey: string): Promise<string[]> {
     try {
-      const client = new OpenAI({
-        apiKey,
-        defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
-        ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
-      });
+      const client = openAIClient({ apiKey, call: 'modelList' });
       const models = await client.models.list();
       // Responses API-compatible chat models, by family and version (gpt-4 and
       // later, every o-series) so a new generation lists without a code change.

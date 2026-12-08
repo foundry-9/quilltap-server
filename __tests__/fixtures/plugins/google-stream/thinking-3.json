@@ -1,0 +1,254 @@
+{
+  "provider": "google",
+  "case": "thinking-3",
+  "model": "gemini-3-pro-preview",
+  "stream": {
+    "clients": [
+      {
+        "apiKey": "test-google-key",
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "method": "generateContentStream",
+        "args": {
+          "model": "gemini-3-pro-preview",
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "When does the lamp need trimming?"
+                }
+              ]
+            }
+          ],
+          "config": {
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "temperature": 0.7,
+            "maxOutputTokens": 16000,
+            "topP": 1,
+            "systemInstruction": "You are a patient lighthouse keeper.",
+            "stopSequences": [
+              "THE END",
+              "###"
+            ],
+            "thinkingConfig": {
+              "thinkingLevel": "high",
+              "includeThoughts": true
+            }
+          }
+        }
+      }
+    ],
+    "chunks": [
+      {
+        "content": "",
+        "done": false,
+        "reasoningContent": "**Recalling the logbook**\n\n"
+      },
+      {
+        "content": "",
+        "done": false,
+        "reasoningContent": "**Recalling the logbook**\n\nThe log says dusk."
+      },
+      {
+        "content": "Trim it at dusk, ",
+        "done": false
+      },
+      {
+        "content": "and again at midnight.",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 18,
+          "completionTokens": 11,
+          "totalTokens": 93
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        },
+        "rawResponse": {
+          "candidates": [
+            {
+              "index": 0,
+              "content": {
+                "parts": [
+                  {
+                    "thoughtSignature": "c2lnLTMtZmluYWw=",
+                    "text": "and again at midnight."
+                  }
+                ],
+                "role": "model"
+              },
+              "finishReason": "STOP"
+            }
+          ],
+          "usageMetadata": {
+            "promptTokenCount": 18,
+            "candidatesTokenCount": 11,
+            "totalTokenCount": 93,
+            "promptTokensDetails": [
+              {
+                "modality": "TEXT",
+                "tokenCount": 18
+              }
+            ],
+            "thoughtsTokenCount": 64
+          },
+          "modelVersion": "scripted",
+          "responseId": "resp-stream-1"
+        },
+        "rawProviderUsage": {
+          "promptTokenCount": 18,
+          "candidatesTokenCount": 11,
+          "totalTokenCount": 93,
+          "promptTokensDetails": [
+            {
+              "modality": "TEXT",
+              "tokenCount": 18
+            }
+          ],
+          "thoughtsTokenCount": 64
+        },
+        "thoughtSignature": "c2lnLTMtZmluYWw=",
+        "reasoningContent": "**Recalling the logbook**\n\nThe log says dusk."
+      }
+    ]
+  },
+  "send": {
+    "clients": [
+      {
+        "apiKey": "test-google-key",
+        "timeout": 300000,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "method": "generateContent",
+        "args": {
+          "model": "gemini-3-pro-preview",
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "When does the lamp need trimming?"
+                }
+              ]
+            }
+          ],
+          "config": {
+            "safetySettings": [
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ],
+            "temperature": 0.7,
+            "maxOutputTokens": 16000,
+            "topP": 1,
+            "systemInstruction": "You are a patient lighthouse keeper.",
+            "stopSequences": [
+              "THE END",
+              "###"
+            ],
+            "thinkingConfig": {
+              "thinkingLevel": "high",
+              "includeThoughts": true
+            }
+          }
+        }
+      }
+    ],
+    "response": {
+      "content": "Trim it at dusk, and again at midnight.",
+      "finishReason": "STOP",
+      "usage": {
+        "promptTokens": 18,
+        "completionTokens": 11,
+        "totalTokens": 93
+      },
+      "raw": {
+        "candidates": [
+          {
+            "content": {
+              "parts": [
+                {
+                  "text": "**Recalling the logbook**\n\nThe log says dusk.",
+                  "thought": true,
+                  "thoughtSignature": "c2lnLTMtc2VuZA=="
+                },
+                {
+                  "thought": true,
+                  "thoughtSignature": "c2lnLTMtb25seQ=="
+                },
+                {
+                  "text": "Trim it at dusk, and again at midnight."
+                }
+              ],
+              "role": "model"
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 18,
+          "candidatesTokenCount": 11,
+          "totalTokenCount": 93,
+          "promptTokensDetails": [
+            {
+              "modality": "TEXT",
+              "tokenCount": 18
+            }
+          ],
+          "thoughtsTokenCount": 64
+        },
+        "modelVersion": "scripted",
+        "responseId": "resp-send-1"
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      },
+      "thoughtSignature": "c2lnLTMtc2VuZA==",
+      "reasoningContent": "**Recalling the logbook**\n\nThe log says dusk."
+    }
+  }
+}

@@ -31,15 +31,15 @@ const { plugin: llamacppPlugin } = require('../../../plugins/dist/qtap-plugin-ll
 
 describe('Provider options schemas', () => {
   it('Anthropic exposes an options schema', () => {
-    expect(anthropicPlugin.getProviderOptionsSchema?.()).toMatchSnapshot()
+    expect(anthropicPlugin.text.getProviderOptionsSchema?.()).toMatchSnapshot()
   })
 
   it('OpenAI exposes an options schema', () => {
-    expect(openaiPlugin.getProviderOptionsSchema?.()).toMatchSnapshot()
+    expect(openaiPlugin.text.getProviderOptionsSchema?.()).toMatchSnapshot()
   })
 
   it('OpenRouter exposes an options schema', () => {
-    expect(openrouterPlugin.getProviderOptionsSchema?.()).toMatchSnapshot()
+    expect(openrouterPlugin.text.getProviderOptionsSchema?.()).toMatchSnapshot()
   })
 
   it('DeepSeek exposes an options schema', () => {

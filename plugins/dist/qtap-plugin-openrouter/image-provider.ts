@@ -16,9 +16,14 @@ import type {
   ImageProvider,
   ImageGenParams,
   ImageGenResponse,
-} from './types';
-import { buildRequestAbortSignal, createPluginLogger } from '@quilltap/plugin-utils';
-import { ModerationRejectionError } from '@quilltap/plugin-types';
+} from '@quilltap/plugin-sdk';
+import {
+  callSignal,
+  createPluginLogger,
+  downloadImage,
+  ModerationRejectionError,
+  toModerationRejection,
+} from '@quilltap/plugin-sdk/runtime';
 import { OPENROUTER_API_BASE, listOpenRouterModels, openRouterHeaders } from './openrouter-api';
 
 const logger = createPluginLogger('qtap-plugin-openrouter');
@@ -46,6 +51,24 @@ const REFUSAL_PATTERNS = [
 export function isOpenRouterRefusalBody(body: string): boolean {
   const lowered = body.toLowerCase();
   return REFUSAL_PATTERNS.some((p) => lowered.includes(p));
+}
+
+/**
+ * The error for a non-2xx answer: a `ModerationRejectionError` when its body
+ * states a content refusal, else a plain error with the same message.
+ */
+function httpError(status: number, body: string): Error {
+  const message = `OpenRouter API error: ${status} - ${body}`;
+  const rejection = toModerationRejection(
+    { message, status },
+    {
+      pluginName: 'qtap-plugin-openrouter',
+      providerName: 'OpenRouter',
+      phrases: REFUSAL_PATTERNS,
+      defaultReason: 'content refusal',
+    },
+  );
+  return rejection instanceof Error ? rejection : new Error(message);
 }
 
 /**
@@ -116,7 +139,7 @@ export class OpenRouterImageProvider implements ImageProvider {
         method: 'POST',
         headers: openRouterHeaders(apiKey),
         body: JSON.stringify(body),
-        signal: buildRequestAbortSignal({}),
+        signal: callSignal('image'),
       });
 
       if (!response.ok) {
@@ -127,15 +150,7 @@ export class OpenRouterImageProvider implements ImageProvider {
           error: errorText,
           model,
         });
-        if (isOpenRouterRefusalBody(errorText)) {
-          throw new ModerationRejectionError(
-            `OpenRouter API error: ${response.status} - ${errorText}`,
-            response.status,
-            'content refusal',
-            'qtap-plugin-openrouter',
-          );
-        }
-        throw new Error(`OpenRouter API error: ${response.status} - ${errorText}`);
+        throw httpError(response.status, errorText);
       }
 
       const data = await response.json();
@@ -150,7 +165,7 @@ export class OpenRouterImageProvider implements ImageProvider {
         contentIsArray: Array.isArray(data.choices?.[0]?.message?.content),
       });
 
-      return this.parseImageResponse(data);
+      return await this.parseImageResponse(data);
     } catch (error) {
       logger.error('Failed to generate image via OpenRouter', {
         context: 'OpenRouterImageProvider.generateImage',
@@ -170,7 +185,7 @@ export class OpenRouterImageProvider implements ImageProvider {
    * - Images in content array (multipart content)
    * - Inline data format (Gemini native passthrough)
    */
-  private parseImageResponse(data: any): ImageGenResponse {
+  private async parseImageResponse(data: any): Promise<ImageGenResponse> {
     const images: { data?: string; url?: string; mimeType?: string }[] = [];
     let textContent = '';
 
@@ -244,6 +259,16 @@ export class OpenRouterImageProvider implements ImageProvider {
       throw new Error('No images returned from OpenRouter API');
     }
 
+    // An image answered by URL alone is downloaded: every consumer reads base64.
+    for (const image of images) {
+      if (!image.data && image.url) {
+        const downloaded = await downloadImage(image.url, { label: 'OpenRouter' });
+        image.data = downloaded.data;
+        image.mimeType = downloaded.mimeType;
+        delete image.url;
+      }
+    }
+
     logger.debug('Successfully parsed image response', {
       context: 'OpenRouterImageProvider.parseImageResponse',
       imageCount: images.length,
@@ -275,7 +300,7 @@ export class OpenRouterImageProvider implements ImageProvider {
 
   async validateApiKey(apiKey: string): Promise<boolean> {
     try {
-      await listOpenRouterModels(apiKey);
+      await listOpenRouterModels(apiKey, 'keyCheck');
       return true;
     } catch (error) {
       logger.error('OpenRouter API key validation failed for image generation', {

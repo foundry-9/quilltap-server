@@ -1,0 +1,307 @@
+{
+  "provider": "openai",
+  "case": "every-option-non-reasoning",
+  "model": "gpt-4.1",
+  "stream": {
+    "requests": [
+      {
+        "body": {
+          "model": "gpt-4.1",
+          "input": [
+            {
+              "type": "message",
+              "role": "developer",
+              "content": "Answer in JSON."
+            },
+            {
+              "type": "message",
+              "role": "assistant",
+              "content": "Good evening."
+            },
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "Read these."
+                },
+                {
+                  "type": "input_image",
+                  "image_url": "data:image/png;base64,iVBORw==",
+                  "detail": "auto"
+                }
+              ]
+            },
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": ""
+                }
+              ]
+            }
+          ],
+          "store": false,
+          "max_output_tokens": 2000,
+          "instructions": "You are a patient archivist.",
+          "top_p": 0.8,
+          "temperature": 0.2,
+          "tools": [
+            {
+              "type": "function",
+              "name": "get_weather",
+              "description": "The weather in a town",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "town": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "town"
+                ]
+              },
+              "strict": false
+            }
+          ],
+          "text": {
+            "format": {
+              "type": "json_object"
+            }
+          },
+          "prompt_cache_key": "qt-character-0123456789",
+          "stop": [
+            "STOP"
+          ],
+          "stream": true
+        }
+      }
+    ],
+    "client": {
+      "apiKey": "sk-test-key",
+      "timeout": 300000,
+      "maxRetries": 2,
+      "quilltapUserAgent": true
+    },
+    "chunks": [
+      {
+        "content": "{}",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 120,
+          "completionTokens": 30,
+          "totalTokens": 150
+        },
+        "attachmentResults": {
+          "sent": [
+            "att-1"
+          ],
+          "failed": [
+            {
+              "id": "att-2",
+              "error": "Unsupported file type: application/zip. OpenAI supports: image/jpeg, image/png, image/gif, image/webp"
+            },
+            {
+              "id": "att-3",
+              "error": "File data not loaded"
+            },
+            {
+              "id": "att-4",
+              "error": "Unsupported file type: text/plain. OpenAI supports: image/jpeg, image/png, image/gif, image/webp"
+            },
+            {
+              "id": "att-5",
+              "error": "Unsupported file type: text/markdown. OpenAI supports: image/jpeg, image/png, image/gif, image/webp"
+            },
+            {
+              "id": "att-6",
+              "error": "Unsupported file type: application/pdf. OpenAI supports: image/jpeg, image/png, image/gif, image/webp"
+            }
+          ]
+        },
+        "rawResponse": {
+          "id": "resp_1",
+          "object": "chat.completion",
+          "created": 1767225600,
+          "model": "model-from-server",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant"
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 120,
+            "completion_tokens": 30,
+            "total_tokens": 150
+          }
+        },
+        "rawProviderUsage": {
+          "input_tokens": 120,
+          "input_tokens_details": {
+            "cached_tokens": 0
+          },
+          "output_tokens": 30,
+          "output_tokens_details": {
+            "reasoning_tokens": 0
+          },
+          "total_tokens": 150
+        }
+      }
+    ]
+  },
+  "send": {
+    "requests": [
+      {
+        "body": {
+          "model": "gpt-4.1",
+          "input": [
+            {
+              "type": "message",
+              "role": "developer",
+              "content": "Answer in JSON."
+            },
+            {
+              "type": "message",
+              "role": "assistant",
+              "content": "Good evening."
+            },
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "Read these."
+                },
+                {
+                  "type": "input_image",
+                  "image_url": "data:image/png;base64,iVBORw==",
+                  "detail": "auto"
+                }
+              ]
+            },
+            {
+              "type": "message",
+              "role": "user",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": ""
+                }
+              ]
+            }
+          ],
+          "store": false,
+          "max_output_tokens": 2000,
+          "instructions": "You are a patient archivist.",
+          "top_p": 0.8,
+          "temperature": 0.2,
+          "tools": [
+            {
+              "type": "function",
+              "name": "get_weather",
+              "description": "The weather in a town",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "town": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "town"
+                ]
+              },
+              "strict": false
+            }
+          ],
+          "text": {
+            "format": {
+              "type": "json_object"
+            }
+          },
+          "prompt_cache_key": "qt-character-0123456789",
+          "stop": [
+            "STOP"
+          ],
+          "stream": false
+        }
+      }
+    ],
+    "client": {
+      "apiKey": "sk-test-key",
+      "timeout": 300000,
+      "maxRetries": 2,
+      "quilltapUserAgent": true
+    },
+    "response": {
+      "content": "{}",
+      "finishReason": "stop",
+      "usage": {
+        "promptTokens": 120,
+        "completionTokens": 30,
+        "totalTokens": 150
+      },
+      "raw": {
+        "id": "resp_1",
+        "object": "chat.completion",
+        "created": 1767225600,
+        "model": "model-from-server",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "{}"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 120,
+          "completion_tokens": 30,
+          "total_tokens": 150
+        }
+      },
+      "attachmentResults": {
+        "sent": [
+          "att-1"
+        ],
+        "failed": [
+          {
+            "id": "att-2",
+            "error": "Unsupported file type: application/zip. OpenAI supports: image/jpeg, image/png, image/gif, image/webp"
+          },
+          {
+            "id": "att-3",
+            "error": "File data not loaded"
+          },
+          {
+            "id": "att-4",
+            "error": "Unsupported file type: text/plain. OpenAI supports: image/jpeg, image/png, image/gif, image/webp"
+          },
+          {
+            "id": "att-5",
+            "error": "Unsupported file type: text/markdown. OpenAI supports: image/jpeg, image/png, image/gif, image/webp"
+          },
+          {
+            "id": "att-6",
+            "error": "Unsupported file type: application/pdf. OpenAI supports: image/jpeg, image/png, image/gif, image/webp"
+          }
+        ]
+      }
+    }
+  }
+}

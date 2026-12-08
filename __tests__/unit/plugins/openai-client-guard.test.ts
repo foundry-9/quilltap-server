@@ -8,11 +8,11 @@
  * imports `openai` for types only, so the host lends one copy of the SDK.
  *
  * This reads the SDK's sources, the host's, and every bundled plugin's with
- * the TypeScript parser. The two plugins still on the legacy SDK that build
- * their own clients (OpenAI and Grok) are an allowance that spec Phase 10
- * empties; a further case fails when an allowed file no longer needs it. The
- * frozen `packages/plugin-utils` is not read: it is deleted with the legacy
- * build (spec 1 Phase 9).
+ * the TypeScript parser. Since spec Phase 10 no file but the door constructs
+ * a client, and every `openai` import in a plugin source is type-only
+ * (`import type`, or every named binding marked `type`), so no plugin bundles
+ * the package. The frozen `packages/plugin-utils` is not read: it is deleted
+ * with the legacy packages (spec 1 Phase 9).
  */
 
 import ts from 'typescript'
@@ -22,13 +22,33 @@ import { readSourceFiles } from '../../helpers/source-tree'
 /** The one file that may construct an OpenAI client. */
 const THE_DOOR = 'packages/plugin-sdk/src/openai-compatible.ts'
 
-/** Removed in spec Phase 10, when OpenAI and Grok move onto `openAIClient`. */
-const UNTIL_PHASE_10: readonly string[] = [
-  'plugins/dist/qtap-plugin-grok/image-provider.ts',
-  'plugins/dist/qtap-plugin-grok/provider.ts',
-  'plugins/dist/qtap-plugin-openai/image-provider.ts',
-  'plugins/dist/qtap-plugin-openai/provider.ts',
-]
+/** Imports of `openai` (or a subpath) in a source that bring a value in, not only types. */
+function valueImportsOfOpenAI(rel: string, text: string): string[] {
+  const sf = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+  const found: string[] = []
+  for (const statement of sf.statements) {
+    if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) continue
+    const spec = statement.moduleSpecifier
+    if (!spec || !ts.isStringLiteral(spec) || !/^openai(?:\/|$)/.test(spec.text)) continue
+    const line = `${rel}:${sf.getLineAndCharacterOfPosition(statement.getStart(sf)).line + 1}`
+    if (ts.isExportDeclaration(statement)) {
+      if (!statement.isTypeOnly) found.push(line)
+      continue
+    }
+    const clause = statement.importClause
+    if (!clause) {
+      found.push(line) // a side-effect import
+      continue
+    }
+    if (clause.isTypeOnly) continue
+    const bindings = clause.namedBindings
+    const valueNamed =
+      bindings !== undefined &&
+      (ts.isNamespaceImport(bindings) || bindings.elements.some((element) => !element.isTypeOnly))
+    if (clause.name !== undefined || valueNamed) found.push(line)
+  }
+  return found
+}
 
 /** Lines of a source that construct an OpenAI client. */
 function openAIConstructions(rel: string, text: string): string[] {
@@ -60,20 +80,27 @@ describe('one OpenAI client', () => {
     expect(constructions.find((c) => c.rel === THE_DOOR)?.found).toHaveLength(1)
   })
 
-  it('nothing else does, beyond the plugins Phase 10 moves', () => {
-    const elsewhere = constructions
-      .filter((c) => c.rel !== THE_DOOR && !UNTIL_PHASE_10.includes(c.rel))
-      .flatMap((c) => c.found)
+  it('nothing else does', () => {
+    const elsewhere = constructions.filter((c) => c.rel !== THE_DOOR).flatMap((c) => c.found)
     expect(elsewhere).toEqual([])
   })
 
-  it('no moved plugin is in the allowance', () => {
-    expect(UNTIL_PHASE_10.filter((rel) => MOVED_BUNDLED_PLUGINS.includes(rel.split('/')[2]))).toEqual([])
+  it('every bundled plugin imports openai for types only', () => {
+    const plugins = files.filter((f) => f.rel.startsWith('plugins/dist/'))
+    expect(new Set(plugins.map((f) => f.rel.split('/')[2]))).toEqual(new Set(MOVED_BUNDLED_PLUGINS))
+    expect(plugins.flatMap((f) => valueImportsOfOpenAI(f.rel, f.text))).toEqual([])
   })
 
-  it('the allowance names only files that still need it', () => {
-    const stale = UNTIL_PHASE_10.filter((rel) => (constructions.find((c) => c.rel === rel)?.found.length ?? 0) === 0)
-    expect(stale).toEqual([])
+  it('tells a type-only import from a value import', () => {
+    expect(valueImportsOfOpenAI('a.ts', "import type OpenAI from 'openai'")).toEqual([])
+    expect(valueImportsOfOpenAI('a.ts', "import type { Images } from 'openai/resources'")).toEqual([])
+    expect(valueImportsOfOpenAI('a.ts', "import { type Images } from 'openai/resources'")).toEqual([])
+    expect(valueImportsOfOpenAI('a.ts', "import OpenAI from 'openai'")).toEqual(['a.ts:1'])
+    expect(valueImportsOfOpenAI('a.ts', "import { toFile } from 'openai'")).toEqual(['a.ts:1'])
+    expect(valueImportsOfOpenAI('a.ts', "import * as sdk from 'openai'")).toEqual(['a.ts:1'])
+    expect(valueImportsOfOpenAI('a.ts', "import 'openai/shims/node'")).toEqual(['a.ts:1'])
+    expect(valueImportsOfOpenAI('a.ts', "export { toFile } from 'openai'")).toEqual(['a.ts:1'])
+    expect(valueImportsOfOpenAI('a.ts', "import type { X } from 'openai-like'")).toEqual([])
   })
 
   it('catches the forms it is meant to', () => {

@@ -32,7 +32,7 @@ jest.mock('@quilltap/plugin-utils', () => ({
 }))
 
 import { OpenRouterProvider, isAnthropicRoutedModel } from '@/plugins/dist/qtap-plugin-openrouter/provider'
-import type { LLMParams } from '@/plugins/dist/qtap-plugin-openrouter/types'
+import type { LLMParams } from '@quilltap/plugin-sdk'
 
 // 1x1 red PNG.
 const PNG_B64 =

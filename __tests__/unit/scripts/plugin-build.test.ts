@@ -5,7 +5,8 @@
  * §5.1–§5.3, #528): the import guard, the node_modules refusal, `--check`, the
  * manifest stamp, the host-imported plugin's SDK rule, `VENDOR_PACKAGES`
  * against the root dependencies, `plugins/tsconfig.json` against Jest's
- * mapping, and no per-plugin build files left behind.
+ * mapping, and no per-plugin build files left behind. Since spec Phase 10
+ * every plugin builds for contract 1; the legacy SDK mode is gone.
  */
 import fs from 'node:fs'
 import os from 'node:os'
@@ -17,15 +18,12 @@ import {
   CONTRACT_EXTERNALS,
   discoverBundledPlugins,
   hostPluginVersion,
-  LEGACY_SDK_SOURCES,
   PluginBuildError,
-  pluginSdkMode,
   REPO_ROOT,
   stampManifestText,
   VENDOR_PACKAGES,
 } from '../../../scripts/lib/plugin-build'
 import { CONTRACT_VERSION, HOST_PROVIDED_MODULES, SDK_VERSION } from '@quilltap/plugin-sdk'
-import { MOVED_BUNDLED_PLUGINS } from '../../helpers/moved-bundled-plugins'
 
 const silent = () => undefined
 
@@ -62,8 +60,21 @@ describe('the import guard', () => {
   const pluginPath = path.join(REPO_ROOT, 'plugins/dist/qtap-plugin-openai')
 
   it('allows built-ins, lent modules, SDK names and the plugin’s own vendor packages', () => {
-    for (const specifier of ['node:fs', 'fs', 'zod', 'zod/v4', 'react/jsx-runtime', '@quilltap/plugin-utils/tools', 'openai/resources']) {
+    for (const specifier of ['node:fs', 'fs', 'zod', 'zod/v4', '@quilltap/plugin-sdk/runtime']) {
       expect(checkPluginImport('qtap-plugin-openai', specifier, pluginPath, pluginPath)).toBeNull()
+    }
+    expect(checkPluginImport('qtap-plugin-anthropic', '@anthropic-ai/sdk', pluginPath, pluginPath)).toBeNull()
+  })
+
+  it('refuses the retired legacy packages, naming the SDK', () => {
+    for (const specifier of ['@quilltap/plugin-utils', '@quilltap/plugin-utils/tools', '@quilltap/plugin-types']) {
+      expect(checkPluginImport('qtap-plugin-openai', specifier, pluginPath, pluginPath)).toMatch(/retired legacy package.*@quilltap\/plugin-sdk/)
+    }
+  })
+
+  it('refuses a value import of openai from every plugin (types only, since Phase 10)', () => {
+    for (const dir of ['qtap-plugin-openai', 'qtap-plugin-grok', 'qtap-plugin-deepseek']) {
+      expect(checkPluginImport(dir, 'openai', pluginPath, pluginPath)).toMatch(/VENDOR_PACKAGES/)
     }
   })
 
@@ -175,10 +186,6 @@ describe('the build and --check', () => {
     ).rejects.toThrow(/No bundled plugin named: qtap-plugin-c/)
   })
 
-  it('stamps without changing the manifest’s format', () => {
-    const text = manifest('qtap-plugin-x', '1.0.0')
-    expect(stampManifestText(text, '4.17.0')).toBe(text.replace('"1.0.0"', '"4.17.0"'))
-  })
 
   it('takes the host version without its prerelease suffix', () => {
     const root = tree('4.17.0-dev.42', {})
@@ -228,23 +235,17 @@ describe('the tree', () => {
       .sort()
 
     const jestConfig = fs.readFileSync(path.join(REPO_ROOT, 'jest.config.ts'), 'utf-8')
-    const fromJest = [...jestConfig.matchAll(/'\^(@quilltap\/plugin-(?:types|utils|sdk))(\/\(\.\*\)|\/[a-z-]+)?\$': '<rootDir>\/([^']+)'/g)]
-      .map(([, name, subpath, target]) => [
-        subpath === '/(.*)' ? `${name}/*` : `${name}${subpath ?? ''}`,
-        target.replace('$1', '*'),
-      ])
+    const fromJest = [...jestConfig.matchAll(/'\^(@quilltap\/plugin-sdk)(\/[a-z-]+)?\$': '<rootDir>\/([^']+)'/g)]
+      .map(([, name, subpath, target]) => [`${name}${subpath ?? ''}`, target])
       // `/testing` is for a plugin's own tests and never lent, so a plugin's
       // source does not compile against it.
       .filter(([name]) => name !== '@quilltap/plugin-sdk/testing')
       .sort()
 
-    // The legacy names (with subpaths) and the SDK's three lent entries.
-    expect(fromJest).toHaveLength(7)
+    // The SDK's three lent entries, and nothing else: the legacy names went
+    // with the legacy build mode (spec Phase 10).
+    expect(fromJest).toHaveLength(3)
     expect(fromTsconfig).toEqual(fromJest)
-    // esbuild's alias points the same names at the same sources.
-    for (const [name, source] of Object.entries(LEGACY_SDK_SOURCES)) {
-      expect(fromJest).toContainEqual([`${name}/*`, `${source}/*`])
-    }
   })
 
   it('leaves no per-plugin package.json, esbuild.config.mjs or tsconfig.json in plugins/dist', () => {
@@ -257,35 +258,18 @@ describe('the tree', () => {
   })
 })
 
-describe('contract-1 mode (spec 2 Phase 6)', () => {
+describe('contract-1 mode (spec 2 Phase 6; the only mode since Phase 10)', () => {
   const pluginPath = path.join(REPO_ROOT, 'plugins/dist/qtap-plugin-search-brave')
 
-  it('reads a plugin’s mode from its imports, type-only ones included', () => {
+  it('refuses a plugin that imports a legacy package', async () => {
     const root = tree('1.0.0', {
-      'qtap-plugin-new': {
-        'manifest.json': manifest('qtap-plugin-new'),
-        'index.ts': "import type { SearchResult } from '@quilltap/plugin-sdk'\nexport const r: SearchResult[] = []\n",
-      },
       'qtap-plugin-old': {
         'manifest.json': manifest('qtap-plugin-old'),
         'index.ts': "import { createConsoleLogger } from '@quilltap/plugin-utils'\nexport const l = createConsoleLogger\n",
       },
-      'qtap-plugin-none': { 'manifest.json': manifest('qtap-plugin-none'), 'index.ts': 'export const n = 1\n' },
-    })
-    const modes = Object.fromEntries(discoverBundledPlugins(root).map((plugin) => [plugin.dir, pluginSdkMode(plugin)]))
-    expect(modes).toEqual({ 'qtap-plugin-new': 'contract', 'qtap-plugin-none': 'legacy', 'qtap-plugin-old': 'legacy' })
-  })
-
-  it('refuses a plugin that imports both the SDK and a legacy package', async () => {
-    const root = tree('1.0.0', {
-      'qtap-plugin-mixed': {
-        'manifest.json': manifest('qtap-plugin-mixed'),
-        'index.ts': "import { callSignal } from '@quilltap/plugin-sdk/runtime'\nexport const s = callSignal\n",
-        'other.ts': "import type { SearchResult } from '@quilltap/plugin-types'\nexport type R = SearchResult\n",
-      },
     })
     await expect(buildBundledPlugins({ root, skipTypecheck: true, check: true, log: silent })).rejects.toThrow(
-      /qtap-plugin-mixed mixes the plugin SDK and the legacy packages/,
+      /qtap-plugin-old imports "@quilltap\/plugin-utils", a retired legacy package/,
     )
   })
 
@@ -319,27 +303,21 @@ describe('contract-1 mode (spec 2 Phase 6)', () => {
 
   it('allows only host-provided modules, built-ins and vendor packages from a contract-1 plugin', () => {
     const allowed = (specifier: string) =>
-      checkPluginImport('qtap-plugin-search-brave', specifier, pluginPath, pluginPath, 'contract')
+      checkPluginImport('qtap-plugin-search-brave', specifier, pluginPath, pluginPath)
     for (const specifier of ['node:fs', '@quilltap/plugin-sdk', '@quilltap/plugin-sdk/runtime', '@quilltap/plugin-sdk/openai-compatible', 'zod', 'zod/v4']) {
       expect(allowed(specifier)).toBeNull()
     }
     for (const specifier of ['@quilltap/plugin-sdk/testing', '@quilltap/plugin-utils', '@quilltap/plugin-types', 'react', 'openai']) {
       expect(allowed(specifier)).toMatch(/HOST_PROVIDED_MODULES/)
     }
-    expect(checkPluginImport('qtap-plugin-openai', 'openai', pluginPath, pluginPath, 'contract')).toBeNull()
+    expect(checkPluginImport('qtap-plugin-curl', 'html-to-text', pluginPath, pluginPath)).toBeNull()
   })
 
   it('stamps a contract-1 manifest with the contract and SDK version, keeping the format', () => {
     const text = manifest('qtap-plugin-x', '1.0.0')
-    expect(stampManifestText(text, '4.17.0', 'contract')).toBe(
+    expect(stampManifestText(text, '4.17.0')).toBe(
       `${JSON.stringify({ name: 'qtap-plugin-x', version: '4.17.0', main: 'index.js', contract: CONTRACT_VERSION, sdkVersion: SDK_VERSION }, null, 2)}\n`,
     )
   })
 
-  it('builds exactly the moved bundled plugins in contract-1 mode', () => {
-    const contract = discoverBundledPlugins()
-      .filter((plugin) => pluginSdkMode(plugin) === 'contract')
-      .map((plugin) => plugin.dir)
-    expect(contract).toEqual([...MOVED_BUNDLED_PLUGINS].sort())
-  })
 })

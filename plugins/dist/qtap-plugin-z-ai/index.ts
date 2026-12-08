@@ -135,6 +135,38 @@ const optionsSchema: ProviderOptionsSchema = {
   ],
 };
 
+/**
+ * Image-profile options: the default size, with Z.AI's recommended sizes, as
+ * the host's hand-written image panel offered them, so that panel can be
+ * retired. The host lifts `size` onto `ImageGenParams.size`.
+ */
+const imageOptionsSchema: ProviderOptionsSchema = {
+  groups: [
+    {
+      title: 'Z.AI Image Options',
+      fields: [
+        {
+          key: 'size',
+          label: 'Default Size',
+          type: 'enum',
+          default: '1024x1024',
+          helpText: "Z.AI's recommended sizes for CogView and GLM-Image",
+          enumValues: [
+            { value: '1024x1024', label: 'Square (1024x1024)' },
+            { value: '1280x1280', label: 'Square (1280x1280)' },
+            { value: '1568x1056', label: 'Landscape (1568x1056)' },
+            { value: '1664x928', label: 'Wide (1664x928)' },
+            { value: '1472x1104', label: 'Landscape (1472x1104)' },
+            { value: '1056x1568', label: 'Portrait (1056x1568)' },
+            { value: '928x1664', label: 'Tall (928x1664)' },
+            { value: '1104x1472', label: 'Portrait (1104x1472)' },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
 export const plugin = defineProvider({
   pluginName: 'qtap-plugin-z-ai',
   metadata,
@@ -193,6 +225,7 @@ export const plugin = defineProvider({
   image: {
     createProvider: () => new ZAIImageProvider(),
     getConstraints: (): ImageProviderConstraints => Z_AI_IMAGE_CONSTRAINTS,
+    getOptionsSchema: (): ProviderOptionsSchema => imageOptionsSchema,
   },
 });
 

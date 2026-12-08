@@ -6,7 +6,7 @@
  * enabling cost-aware model selection based on current market rates.
  */
 
-import { createPluginLogger } from '@quilltap/plugin-utils';
+import { createPluginLogger } from '@quilltap/plugin-sdk/runtime';
 import { listOpenRouterModels } from './openrouter-api';
 
 const logger = createPluginLogger('qtap-plugin-openrouter');

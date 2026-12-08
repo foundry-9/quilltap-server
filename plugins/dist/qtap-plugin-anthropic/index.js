@@ -322,10 +322,10 @@ ${JSON.stringify(details, null, 2)}` : brackets;
       return UnprocessableEntityError2;
     })();
     RateLimitError = /* @__PURE__ */ (() => {
-      class RateLimitError3 extends APIError {
+      class RateLimitError2 extends APIError {
       }
-      RateLimitError3._errorName = "RateLimitError";
-      return RateLimitError3;
+      RateLimitError2._errorName = "RateLimitError";
+      return RateLimitError2;
     })();
     RequestHeaderFieldsTooLargeError = /* @__PURE__ */ (() => {
       class RequestHeaderFieldsTooLargeError2 extends APIError {
@@ -870,9 +870,9 @@ var init_global_utils = __esm({
 
 // node_modules/@opentelemetry/api/dist/diag/ComponentLogger.mjs
 function logProxy(funcName, namespace, args) {
-  const logger3 = getGlobal("diag");
-  if (!logger3) return;
-  return logger3[funcName](namespace, ...args);
+  const logger2 = getGlobal("diag");
+  if (!logger2) return;
+  return logger2[funcName](namespace, ...args);
 }
 var DiagComponentLogger;
 var init_ComponentLogger = __esm({
@@ -902,13 +902,13 @@ var init_ComponentLogger = __esm({
 });
 
 // node_modules/@opentelemetry/api/dist/diag/internal/logLevelLogger.mjs
-function createLogLevelDiagLogger(maxLevel, logger3) {
+function createLogLevelDiagLogger(maxLevel, logger2) {
   if (maxLevel < 0) maxLevel = 0;
   else if (maxLevel > 9999) maxLevel = 9999;
-  logger3 = logger3 || {};
+  logger2 = logger2 || {};
   function _filterFunc(funcName, theLevel) {
-    const theFunc = logger3[funcName];
-    if (typeof theFunc === "function" && maxLevel >= theLevel) return theFunc.bind(logger3);
+    const theFunc = logger2[funcName];
+    if (typeof theFunc === "function" && maxLevel >= theLevel) return theFunc.bind(logger2);
     return function() {
     };
   }
@@ -946,15 +946,15 @@ var init_diag = __esm({
       constructor() {
         function _logProxy(funcName) {
           return function(...args) {
-            const logger3 = getGlobal("diag");
-            if (!logger3) return;
-            return logger3[funcName](...args);
+            const logger2 = getGlobal("diag");
+            if (!logger2) return;
+            return logger2[funcName](...args);
           };
         }
         const self2 = this;
-        const setLogger = (logger3, optionsOrLogLevel = { logLevel: 60 }) => {
+        const setLogger = (logger2, optionsOrLogLevel = { logLevel: 60 }) => {
           var _optionsOrLogLevel$lo;
-          if (logger3 === self2) {
+          if (logger2 === self2) {
             var _err$stack;
             const err = /* @__PURE__ */ new Error("Cannot use diag as the logger for itself. Please use a DiagLogger implementation like ConsoleDiagLogger or a custom implementation");
             self2.error((_err$stack = err.stack) !== null && _err$stack !== void 0 ? _err$stack : err.message);
@@ -962,7 +962,7 @@ var init_diag = __esm({
           }
           if (typeof optionsOrLogLevel === "number") optionsOrLogLevel = { logLevel: optionsOrLogLevel };
           const oldLogger = getGlobal("diag");
-          const newLogger = createLogLevelDiagLogger((_optionsOrLogLevel$lo = optionsOrLogLevel.logLevel) !== null && _optionsOrLogLevel$lo !== void 0 ? _optionsOrLogLevel$lo : 60, logger3);
+          const newLogger = createLogLevelDiagLogger((_optionsOrLogLevel$lo = optionsOrLogLevel.logLevel) !== null && _optionsOrLogLevel$lo !== void 0 ? _optionsOrLogLevel$lo : 60, logger2);
           if (oldLogger && !optionsOrLogLevel.suppressOverrideMessage) {
             var _Error$stack;
             const stack = (_Error$stack = (/* @__PURE__ */ new Error()).stack) !== null && _Error$stack !== void 0 ? _Error$stack : "<failed to generate stacktrace>";
@@ -1924,34 +1924,34 @@ var init_env = __esm({
 // node_modules/@anthropic-ai/sdk/internal/utils/log.mjs
 function noop() {
 }
-function makeLogFn(fnLevel, logger3, logLevel) {
-  if (!logger3 || levelNumbers[fnLevel] > levelNumbers[logLevel]) {
+function makeLogFn(fnLevel, logger2, logLevel) {
+  if (!logger2 || levelNumbers[fnLevel] > levelNumbers[logLevel]) {
     return noop;
   } else {
-    return logger3[fnLevel].bind(logger3);
+    return logger2[fnLevel].bind(logger2);
   }
 }
-function filterLogger(logger3, logLevel) {
-  const cachedLogger = cachedLoggers.get(logger3);
+function filterLogger(logger2, logLevel) {
+  const cachedLogger = cachedLoggers.get(logger2);
   if (cachedLogger && cachedLogger[0] === logLevel) {
     return cachedLogger[1];
   }
   const levelLogger = {
-    error: makeLogFn("error", logger3, logLevel),
-    warn: makeLogFn("warn", logger3, logLevel),
-    info: makeLogFn("info", logger3, logLevel),
-    debug: makeLogFn("debug", logger3, logLevel)
+    error: makeLogFn("error", logger2, logLevel),
+    warn: makeLogFn("warn", logger2, logLevel),
+    info: makeLogFn("info", logger2, logLevel),
+    debug: makeLogFn("debug", logger2, logLevel)
   };
-  cachedLoggers.set(logger3, [logLevel, levelLogger]);
+  cachedLoggers.set(logger2, [logLevel, levelLogger]);
   return levelLogger;
 }
 function loggerFor(client) {
-  const logger3 = client.logger;
+  const logger2 = client.logger;
   const logLevel = client.logLevel ?? "off";
-  if (!logger3) {
+  if (!logger2) {
     return noopLogger;
   }
-  return filterLogger(logger3, logLevel);
+  return filterLogger(logger2, logLevel);
 }
 function defaultLogger() {
   const envLevel = readEnv("ANTHROPIC_LOG");
@@ -1961,11 +1961,11 @@ function defaultLogger() {
   }
   return cachedDefaultLogger;
 }
-function debugLogRequestDetails(logger3, message, details) {
-  if (logger3.debug === noop) {
+function debugLogRequestDetails(logger2, message, details) {
+  if (logger2.debug === noop) {
     return;
   }
-  logger3.debug(message, formatRequestDetails(details));
+  logger2.debug(message, formatRequestDetails(details));
 }
 var defaultLogLevel, levelNumbers, parseLogLevel, noopLogger, cachedLoggers, lastEnvLevel, cachedDefaultLogger, formatRequestDetails;
 var init_log = __esm({
@@ -1980,14 +1980,14 @@ var init_log = __esm({
       info: 400,
       debug: 500
     };
-    parseLogLevel = (maybeLevel, sourceName, logger3) => {
+    parseLogLevel = (maybeLevel, sourceName, logger2) => {
       if (!maybeLevel) {
         return void 0;
       }
       if (hasOwn(levelNumbers, maybeLevel)) {
         return maybeLevel;
       }
-      logger3.warn(`${sourceName} was set to ${JSON.stringify(maybeLevel)}, expected one of ${JSON.stringify(Object.keys(levelNumbers))}`);
+      logger2.warn(`${sourceName} was set to ${JSON.stringify(maybeLevel)}, expected one of ${JSON.stringify(Object.keys(levelNumbers))}`);
       return void 0;
     };
     noopLogger = {
@@ -2139,7 +2139,7 @@ var init_streaming = __esm({
         }
         static fromSSEResponse(response, controller, client, errorOptions) {
           let consumed = false;
-          const logger3 = client ? loggerFor(client) : console;
+          const logger2 = client ? loggerFor(client) : console;
           async function* iterator() {
             if (consumed) {
               throw new AnthropicError("Cannot iterate over a consumed stream, use `.tee()` to split the stream.");
@@ -2164,8 +2164,8 @@ var init_streaming = __esm({
                   try {
                     yield JSON.parse(sse.data);
                   } catch (e) {
-                    logger3.error(`Could not parse message into JSON:`, sse.data);
-                    logger3.error(`From chunk:`, sse.raw);
+                    logger2.error(`Could not parse message into JSON:`, sse.data);
+                    logger2.error(`From chunk:`, sse.raw);
                     throw e;
                   }
                 }
@@ -7782,8 +7782,8 @@ function toSessionContent(content) {
   return out.length > 0 ? out : [{ type: "text", text: "(no output)" }];
 }
 function sessionLog({ client, sessionId }) {
-  const logger3 = loggerFor(client);
-  return (level, message, fields) => logger3[level](message, { component: "session-tool-runner", session_id: sessionId, ...fields });
+  const logger2 = loggerFor(client);
+  return (level, message, fields) => logger2[level](message, { component: "session-tool-runner", session_id: sessionId, ...fields });
 }
 var _SessionToolRunner_instances, _SessionToolRunner_consumed, _SessionToolRunner_maxConcurrentCalls, _SessionToolRunner_controller, _SessionToolRunner_detachExternal, _SessionToolRunner_requestOptions, _SessionToolRunner_closeTools, _SessionRun_instances, _SessionRun_options, _SessionRun_log, _SessionRun_tools, _SessionRun_running, _SessionRun_countdown, _SessionRun_threadSignals, _SessionRun_stopping, _SessionRun_view, _SessionRun_connected, _SessionRun_reconnectDelayMs, _SessionRun_readAttempts, _SessionRun_handled, _SessionRun_held, _SessionRun_otelContext, _SessionRun_readConnection, _SessionRun_readStream, _SessionRun_reportIdle, _SessionRun_stop, _SessionRun_actOnView, _SessionRun_runCall, _SessionRun_execute, _SessionRun_callTool, _SessionRun_post, _SessionRun_yield, _SessionRun_requestOptions, _SessionView_instances, _SessionView_terminated, _SessionView_seenBefore, _SessionView_seenAt, _SessionView_calls, _SessionView_applyCall, _SessionView_applyResult, _SessionView_applySessionIdle, _SessionView_applyThreadStatus, _SessionView_applyThreadIdleOrTerminated, _SessionView_applyListed, _SessionView_callsAmong, _RunningCalls_limit, _RunningCalls_hooks, _RunningCalls_byThread, _ThreadSignals_byThread, _IdleCountdown_maxIdleMs, _IdleCountdown_activeAt, _IdleCountdown_endsAt, _IdleCountdown_timer, _IdleCountdown_connection, _ResultPoster_instances, _ResultPoster_options, _ResultPoster_beganAt, _ResultPoster_attempts, _ResultPoster_send, _ResultPoster_waitToRetry, STREAM_BACKOFF_START_MS, STREAM_BACKOFF_CAP_MS, TOOL_TIMEOUT_MS, TOOL_RETURN_TIMEOUT_MS, STOPPED_TOOL_TIMEOUT_MS, REQUEST_TIMEOUT_MS, REQUEST_TIMEOUT_CAP_MS, SEND_BACKOFF_START_MS, SEND_BACKOFF_CAP_MS, SEND_RETRY_WINDOW_MS, DRAIN_TIMEOUT_MS, HISTORY_EVENT_TYPES, DEFAULT_MAX_IDLE_MS, SessionToolRunner, SessionRun, SessionView, TrackedCall, RunningCalls, ThreadSignals, IdleCountdown, ResultPoster;
 var init_SessionToolRunner = __esm({
@@ -13860,9 +13860,9 @@ var init_BetaMessageStream = __esm({
           runner._run(() => runner._fromReadableStream(stream2));
           return runner;
         }
-        static createMessage(messages, params, options, { logger: logger3, client } = {}) {
+        static createMessage(messages, params, options, { logger: logger2, client } = {}) {
           const runner = new BetaMessageStream2(params, {
-            logger: logger3,
+            logger: logger2,
             client
           });
           for (const message of params.messages) {
@@ -24763,7 +24763,7 @@ var init_ThreadState = __esm({
     };
     ThreadState = /* @__PURE__ */ (() => {
       class ThreadState2 {
-        constructor({ params, options, threading, logger: logger3 }) {
+        constructor({ params, options, threading, logger: logger2 }) {
           _ThreadState_instances.add(this);
           _ThreadState_fields.set(this, void 0);
           _ThreadState_stored.set(this, []);
@@ -24777,7 +24777,7 @@ var init_ThreadState = __esm({
           this.unsupportedRequestBehavior = unsupportedRequestBehavior ?? "error";
           __classPrivateFieldSet(this, _ThreadState_fields, fields, "f");
           __classPrivateFieldSet(this, _ThreadState_anchor, threading ? { type: "create", replacesLostThread: false } : { type: "never_threaded" }, "f");
-          __classPrivateFieldSet(this, _ThreadState_logger, logger3, "f");
+          __classPrivateFieldSet(this, _ThreadState_logger, logger2, "f");
           this.push(messages ?? []);
         }
         /** Whether turns send a `thread` field at all. */
@@ -26778,8 +26778,8 @@ var init_MessageStream = __esm({
           runner._run(() => runner._fromReadableStream(stream2));
           return runner;
         }
-        static createMessage(messages, params, options, { logger: logger3, client } = {}) {
-          const runner = new MessageStream2(params, { logger: logger3, client });
+        static createMessage(messages, params, options, { logger: logger2, client } = {}) {
+          const runner = new MessageStream2(params, { logger: logger2, client });
           for (const message of params.messages) {
             runner._addMessageParam(message);
           }
@@ -33926,479 +33926,15 @@ __export(qtap_plugin_anthropic_exports, {
   plugin: () => plugin
 });
 module.exports = __toCommonJS(qtap_plugin_anthropic_exports);
+var import_runtime2 = require("@quilltap/plugin-sdk/runtime");
 
 // plugins/dist/qtap-plugin-anthropic/provider.ts
 init_sdk();
-
-// packages/plugin-utils/src/tools/parsers.ts
-function parseAnthropicToolCalls(response) {
-  const toolCalls = [];
-  try {
-    const resp = response;
-    if (!resp?.content || !Array.isArray(resp.content)) {
-      return toolCalls;
-    }
-    for (const block of resp.content) {
-      const b = block;
-      if (b.type === "tool_use" && b.name) {
-        toolCalls.push({
-          name: b.name,
-          arguments: b.input || {},
-          callId: b.id || void 0
-        });
-      }
-    }
-  } catch (error) {
-    console.error("[plugin-utils] Error parsing Anthropic tool calls:", error);
-  }
-  return toolCalls;
-}
-
-// packages/plugin-utils/src/tools/converters.ts
-function convertToAnthropicFormat(tool) {
-  return {
-    name: tool.function.name,
-    description: tool.function.description ?? "",
-    input_schema: {
-      type: "object",
-      properties: tool.function.parameters?.properties ?? {},
-      required: tool.function.parameters?.required ?? []
-    }
-  };
-}
-
-// packages/plugin-utils/src/tools/text-parsers.ts
-var TOOL_NAME_ALIASES = {
-  // Direct mappings
-  "search": "search",
-  "generate_image": "generate_image",
-  "search_web": "search_web",
-  // Memory/Search tool aliases
-  "memory": "search",
-  "memory_search": "search",
-  "search_memory": "search",
-  "memories": "search",
-  "search_memories": "search",
-  "search_scriptorium": "search",
-  // Image tool aliases
-  "image": "generate_image",
-  "create_image": "generate_image",
-  "image_generation": "generate_image",
-  "gen_image": "generate_image",
-  // Web search aliases
-  "web_search": "search_web",
-  "websearch": "search_web",
-  "web": "search_web",
-  // Help tool aliases
-  "help_search": "help_search",
-  "helpsearch": "help_search",
-  "search_help": "help_search",
-  "help_navigate": "help_navigate",
-  "helpnavigate": "help_navigate"
-};
-function normalizeToolName(name) {
-  const normalized = name.toLowerCase().trim();
-  return TOOL_NAME_ALIASES[normalized] || name;
-}
-function convertToToolCallRequest(parsed) {
-  switch (parsed.toolName) {
-    case "search":
-      return {
-        name: "search",
-        arguments: {
-          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || "",
-          limit: parsed.arguments.limit
-        }
-      };
-    case "generate_image":
-      return {
-        name: "generate_image",
-        arguments: {
-          prompt: parsed.arguments.prompt || parsed.arguments.description || Object.values(parsed.arguments)[0] || ""
-        }
-      };
-    case "search_web":
-      return {
-        name: "search_web",
-        arguments: {
-          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || ""
-        }
-      };
-    case "help_search":
-      return {
-        name: "help_search",
-        arguments: {
-          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || "",
-          limit: parsed.arguments.limit
-        }
-      };
-    case "help_navigate":
-      return {
-        name: "help_navigate",
-        arguments: {
-          url: parsed.arguments.url || parsed.arguments.path || Object.values(parsed.arguments)[0] || ""
-        }
-      };
-    default:
-      return {
-        name: parsed.toolName,
-        arguments: parsed.arguments
-      };
-  }
-}
-function parseFunctionCallsFormat(response) {
-  const results = [];
-  const functionCallsPattern = /<function_calls>([\s\S]*?)<\/function_calls>/gi;
-  let wrapperMatch;
-  while ((wrapperMatch = functionCallsPattern.exec(response)) !== null) {
-    const wrapperContent = wrapperMatch[1];
-    const wrapperStartIndex = wrapperMatch.index;
-    const contentOffset = wrapperStartIndex + "<function_calls>".length;
-    const invokePattern = /<invoke\s+name=["']([^"']+)["']>([\s\S]*?)<\/invoke>/gi;
-    let invokeMatch;
-    while ((invokeMatch = invokePattern.exec(wrapperContent)) !== null) {
-      const toolName2 = invokeMatch[1];
-      const paramContent = invokeMatch[2];
-      const invokeStartIndex = contentOffset + invokeMatch.index;
-      const invokeEndIndex = invokeStartIndex + invokeMatch[0].length;
-      const args = {};
-      let format = "claude";
-      const deepseekParamPattern = /<parameter\s+name=["']([^"']+)["']\s+string=["']([^"']*)["'][^>]*>([^<]*)<\/parameter>/gi;
-      let paramMatch;
-      while ((paramMatch = deepseekParamPattern.exec(paramContent)) !== null) {
-        const paramName = paramMatch[1];
-        const stringAttr = paramMatch[2];
-        const value = paramMatch[3].trim();
-        if (stringAttr === "false") {
-          const numVal = Number(value);
-          if (!isNaN(numVal)) {
-            args[paramName] = numVal;
-          } else if (value === "true") {
-            args[paramName] = true;
-          } else if (value === "false") {
-            args[paramName] = false;
-          } else {
-            args[paramName] = value;
-          }
-        } else {
-          args[paramName] = value;
-        }
-        format = "deepseek";
-      }
-      if (Object.keys(args).length === 0) {
-        const claudeParamPattern = /<parameter\s+name=["']([^"']+)["']>([^<]*)<\/parameter>/gi;
-        while ((paramMatch = claudeParamPattern.exec(paramContent)) !== null) {
-          args[paramMatch[1]] = paramMatch[2].trim();
-        }
-      }
-      const antmlParamPattern = /<parameter\s+name=["']([^"']+)["']>([^<]*)<\/antml:parameter>/gi;
-      while ((paramMatch = antmlParamPattern.exec(paramContent)) !== null) {
-        args[paramMatch[1]] = paramMatch[2].trim();
-      }
-      results.push({
-        toolName: normalizeToolName(toolName2),
-        arguments: args,
-        fullMatch: invokeMatch[0],
-        startIndex: invokeStartIndex,
-        endIndex: invokeEndIndex,
-        format
-      });
-    }
-  }
-  return results;
-}
-function parseToolCallFormat(response) {
-  const results = [];
-  const toolCallPattern = /<tool_call>([\s\S]*?)<\/tool_call>/gi;
-  let match;
-  while ((match = toolCallPattern.exec(response)) !== null) {
-    const content = match[1];
-    const startIndex = match.index;
-    const nameMatch = /<name>([^<]+)<\/name>/i.exec(content);
-    if (!nameMatch) continue;
-    const toolName2 = nameMatch[1].trim();
-    const args = {};
-    const argsMatch = /<arguments>([\s\S]*?)<\/arguments>/i.exec(content);
-    if (argsMatch) {
-      const argsContent = argsMatch[1];
-      const argPattern = /<(\w+)>([^<]*)<\/\1>/gi;
-      let argMatch;
-      while ((argMatch = argPattern.exec(argsContent)) !== null) {
-        args[argMatch[1]] = argMatch[2].trim();
-      }
-    }
-    results.push({
-      toolName: normalizeToolName(toolName2),
-      arguments: args,
-      fullMatch: match[0],
-      startIndex,
-      endIndex: startIndex + match[0].length,
-      format: "generic"
-    });
-  }
-  return results;
-}
-function parseFunctionCallFormat(response) {
-  const results = [];
-  const functionCallPattern = /<function_call\s+name=["']([^"']+)["']>([\s\S]*?)<\/function_call>/gi;
-  let match;
-  while ((match = functionCallPattern.exec(response)) !== null) {
-    const toolName2 = match[1];
-    const content = match[2];
-    const startIndex = match.index;
-    const args = {};
-    const paramPattern = /<param\s+name=["']([^"']+)["']>([^<]*)<\/param>/gi;
-    let paramMatch;
-    while ((paramMatch = paramPattern.exec(content)) !== null) {
-      args[paramMatch[1]] = paramMatch[2].trim();
-    }
-    const parameterPattern = /<parameter\s+name=["']([^"']+)["']>([^<]*)<\/parameter>/gi;
-    while ((paramMatch = parameterPattern.exec(content)) !== null) {
-      args[paramMatch[1]] = paramMatch[2].trim();
-    }
-    results.push({
-      toolName: normalizeToolName(toolName2),
-      arguments: args,
-      fullMatch: match[0],
-      startIndex,
-      endIndex: startIndex + match[0].length,
-      format: "function_call"
-    });
-  }
-  return results;
-}
-function parseToolUseFormat(response) {
-  const results = [];
-  const toolUsePattern = /<tool_use(?:\s+name=["']([^"']+)["'])?\s*>([\s\S]*?)<\/tool_use>/gi;
-  let match;
-  while ((match = toolUsePattern.exec(response)) !== null) {
-    const attrName = match[1];
-    const content = match[2];
-    const startIndex = match.index;
-    const trimmedContent = content.trim();
-    if (trimmedContent.startsWith("{")) {
-      try {
-        const jsonBlob = JSON.parse(trimmedContent);
-        if (typeof jsonBlob === "object" && jsonBlob !== null && jsonBlob.name) {
-          const args2 = jsonBlob.input || jsonBlob.arguments || jsonBlob.parameters || {};
-          results.push({
-            toolName: normalizeToolName(jsonBlob.name),
-            arguments: typeof args2 === "object" && args2 !== null ? args2 : {},
-            fullMatch: match[0],
-            startIndex,
-            endIndex: startIndex + match[0].length,
-            format: "tool_use"
-          });
-          continue;
-        }
-      } catch {
-      }
-    }
-    let toolName2 = attrName;
-    if (!toolName2) {
-      const nameMatch = /<name>([^<]+)<\/name>/i.exec(content);
-      if (!nameMatch) continue;
-      toolName2 = nameMatch[1].trim();
-    }
-    const args = {};
-    const argsMatch = /<(?:arguments|input|parameters)>([\s\S]*?)<\/(?:arguments|input|parameters)>/i.exec(content);
-    if (argsMatch) {
-      const argsContent = argsMatch[1].trim();
-      if (argsContent.startsWith("{")) {
-        try {
-          const parsed = JSON.parse(argsContent);
-          if (typeof parsed === "object" && parsed !== null) {
-            Object.assign(args, parsed);
-          }
-        } catch {
-        }
-      }
-      if (Object.keys(args).length === 0) {
-        const argPattern = /<(\w+)>([^<]*)<\/\1>/gi;
-        let argMatch;
-        while ((argMatch = argPattern.exec(argsContent)) !== null) {
-          args[argMatch[1]] = argMatch[2].trim();
-        }
-      }
-    }
-    results.push({
-      toolName: normalizeToolName(toolName2),
-      arguments: args,
-      fullMatch: match[0],
-      startIndex,
-      endIndex: startIndex + match[0].length,
-      format: "tool_use"
-    });
-  }
-  return results;
-}
-function parseInvokeFormat(response) {
-  const results = [];
-  const invokePattern = /<invoke\s+name=["']([^"']+)["']>([\s\S]*?)<\/invoke>/gi;
-  let match;
-  while ((match = invokePattern.exec(response)) !== null) {
-    const toolName2 = match[1];
-    const paramContent = match[2];
-    const startIndex = match.index;
-    const args = {};
-    const paramPattern = /<parameter\s+name=["']([^"']+)["']>([^<]*)<\/parameter>/gi;
-    let paramMatch;
-    while ((paramMatch = paramPattern.exec(paramContent)) !== null) {
-      args[paramMatch[1]] = paramMatch[2].trim();
-    }
-    results.push({
-      toolName: normalizeToolName(toolName2),
-      arguments: args,
-      fullMatch: match[0],
-      startIndex,
-      endIndex: startIndex + match[0].length,
-      format: "invoke"
-    });
-  }
-  return results;
-}
-function parseAllXMLFormats(response) {
-  const allResults = [];
-  allResults.push(...parseFunctionCallsFormat(response));
-  allResults.push(...parseToolCallFormat(response));
-  allResults.push(...parseFunctionCallFormat(response));
-  allResults.push(...parseToolUseFormat(response));
-  allResults.push(...parseInvokeFormat(response));
-  const seen = /* @__PURE__ */ new Set();
-  const deduped = allResults.filter((result) => {
-    if (seen.has(result.startIndex)) {
-      return false;
-    }
-    seen.add(result.startIndex);
-    return true;
-  });
-  deduped.sort((a, b) => a.startIndex - b.startIndex);
-  return deduped;
-}
-function parseAllXMLAsToolCalls(response) {
-  return parseAllXMLFormats(response).map(convertToToolCallRequest);
-}
-function hasAnyXMLToolMarkers(response) {
-  return /<function_calls>/i.test(response) || /<tool_call>/i.test(response) || /<function_call\s+/i.test(response) || /<tool_use[\s>]/i.test(response) || /<invoke\s+name=/i.test(response);
-}
-function stripAllXMLToolMarkers(response) {
-  let stripped = response;
-  stripped = stripped.replace(/<function_calls>[\s\S]*?<\/function_calls>/gi, "");
-  stripped = stripped.replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, "");
-  stripped = stripped.replace(/<function_call\s+[^>]*>[\s\S]*?<\/function_call>/gi, "");
-  stripped = stripped.replace(/<tool_use[\s>][\s\S]*?<\/tool_use>/gi, "");
-  stripped = stripped.replace(/<invoke\s+name=["'][^"']*["']>[\s\S]*?<\/invoke>/gi, "");
-  stripped = stripped.replace(/\n{3,}/g, "\n\n").replace(/  +/g, " ").trim();
-  return stripped;
-}
-
-// packages/plugin-types/src/common/host-services.ts
-var HOST_SERVICE_GLOBALS = {
-  createLogger: "__quilltap_logger_factory",
-  appVersion: "__quilltap_app_version"
-};
-var SERVICE_NAMES = Object.keys(HOST_SERVICE_GLOBALS);
-function hostGlobals() {
-  return globalThis;
-}
-function readHostServices() {
-  const globals = hostGlobals();
-  const services = {};
-  const createLogger = globals[HOST_SERVICE_GLOBALS.createLogger];
-  if (typeof createLogger === "function") {
-    services.createLogger = createLogger;
-  }
-  const appVersion = globals[HOST_SERVICE_GLOBALS.appVersion];
-  if (typeof appVersion === "string") {
-    services.appVersion = appVersion;
-  }
-  return services;
-}
-
-// packages/plugin-utils/src/logging/plugin-logger.ts
-function getCoreLoggerFactory() {
-  return readHostServices().createLogger ?? null;
-}
-function createConsoleLoggerWithChild(prefix, minLevel = "debug", baseContext = {}) {
-  const levels = ["debug", "info", "warn", "error"];
-  const shouldLog = (level) => levels.indexOf(level) >= levels.indexOf(minLevel);
-  const formatContext = (context2) => {
-    const merged = { ...baseContext, ...context2 };
-    const entries = Object.entries(merged).filter(([key]) => key !== "context").map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(" ");
-    return entries ? ` ${entries}` : "";
-  };
-  const logger3 = {
-    debug: (message, context2) => {
-      if (shouldLog("debug")) {
-        console.debug(`[${prefix}] ${message}${formatContext(context2)}`);
-      }
-    },
-    info: (message, context2) => {
-      if (shouldLog("info")) {
-        console.info(`[${prefix}] ${message}${formatContext(context2)}`);
-      }
-    },
-    warn: (message, context2) => {
-      if (shouldLog("warn")) {
-        console.warn(`[${prefix}] ${message}${formatContext(context2)}`);
-      }
-    },
-    error: (message, context2, error) => {
-      if (shouldLog("error")) {
-        console.error(
-          `[${prefix}] ${message}${formatContext(context2)}`,
-          error ? `
-${error.stack || error.message}` : ""
-        );
-      }
-    },
-    child: (additionalContext) => {
-      return createConsoleLoggerWithChild(prefix, minLevel, {
-        ...baseContext,
-        ...additionalContext
-      });
-    }
-  };
-  return logger3;
-}
-function createPluginLogger(pluginName, minLevel = "debug") {
-  const coreFactory = getCoreLoggerFactory();
-  if (coreFactory) {
-    return coreFactory(pluginName);
-  }
-  return createConsoleLoggerWithChild(pluginName, minLevel);
-}
-
-// packages/plugin-utils/src/providers/request-budget.ts
-var DEFAULT_REQUEST_TIMEOUT_MS = 3e5;
-function resolveRequestTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
-  const requested = params.requestTimeoutMs;
-  return typeof requested === "number" && requested > 0 ? requested : defaultMs;
-}
-function buildSdkClientOptions(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
-  const capped = typeof params.requestTimeoutMs === "number" && params.requestTimeoutMs > 0;
-  return {
-    timeout: resolveRequestTimeoutMs(params, defaultMs),
-    maxRetries: capped ? 0 : 2
-  };
-}
-
-// packages/plugin-utils/src/host-rewrite.ts
-var rewriteLogger = createPluginLogger("host-rewrite");
-
-// packages/plugin-utils/src/version.ts
-function getQuilltapVersion() {
-  return readHostServices().appVersion ?? "unknown";
-}
-function getQuilltapUserAgent() {
-  return `Quilltap/${getQuilltapVersion()}`;
-}
-
-// plugins/dist/qtap-plugin-anthropic/provider.ts
-var logger = createPluginLogger("qtap-plugin-anthropic");
+var import_runtime = require("@quilltap/plugin-sdk/runtime");
+var logger = (0, import_runtime.createPluginLogger)("qtap-plugin-anthropic");
 function clientHeaders() {
   return {
-    "User-Agent": getQuilltapUserAgent()
+    "User-Agent": (0, import_runtime.getQuilltapUserAgent)()
   };
 }
 var ANTHROPIC_SUPPORTED_MIME_TYPES = [
@@ -34409,14 +33945,6 @@ var ANTHROPIC_SUPPORTED_MIME_TYPES = [
   "application/pdf",
   "text/plain"
 ];
-function decodeBase64Text(data) {
-  const normalize = (s) => s.replace(/\s+/g, "").replace(/=+$/, "");
-  const decoded = Buffer.from(data, "base64");
-  if (normalize(decoded.toString("base64")) === normalize(data)) {
-    return decoded.toString("utf-8");
-  }
-  return data;
-}
 var AnthropicProvider = class _AnthropicProvider {
   constructor() {
     this.supportsFileAttachments = true;
@@ -34722,7 +34250,7 @@ var AnthropicProvider = class _AnthropicProvider {
         } else if (attachment.mimeType === "text/plain") {
           let textContent = attachment.data;
           if (attachment.data && !attachment.data.includes("\n") && /^[A-Za-z0-9+/=]+$/.test(attachment.data)) {
-            textContent = decodeBase64Text(attachment.data);
+            textContent = (0, import_runtime.decodeBase64Text)(attachment.data);
           }
           content.push({
             type: "document",
@@ -34780,7 +34308,7 @@ var AnthropicProvider = class _AnthropicProvider {
       defaultHeaders: clientHeaders(),
       // A caller-supplied budget is a ceiling; without one the SDK's 10-minute
       // default would let a silent endpoint hold a turn open indefinitely.
-      ...buildSdkClientOptions(params)
+      ...(0, import_runtime.buildSdkClientOptions)(params)
     });
     const systemMessages = params.messages.filter((m) => m.role === "system" && typeof m.content === "string" && m.content.length > 0);
     const profileParams = params.profileParameters;
@@ -34889,7 +34417,7 @@ var AnthropicProvider = class _AnthropicProvider {
       defaultHeaders: clientHeaders(),
       // A caller-supplied budget is a ceiling; without one the SDK's 10-minute
       // default would let a silent endpoint hold a turn open indefinitely.
-      ...buildSdkClientOptions(params)
+      ...(0, import_runtime.buildSdkClientOptions)(params)
     });
     const systemMessages = params.messages.filter((m) => m.role === "system" && typeof m.content === "string" && m.content.length > 0);
     const profileParams = params.profileParameters;
@@ -35109,7 +34637,7 @@ var AnthropicProvider = class _AnthropicProvider {
       const client = new Anthropic({
         apiKey,
         defaultHeaders: clientHeaders(),
-        ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS })
+        ...(0, import_runtime.sdkCallOptions)("keyCheck")
       });
       await client.models.list({ limit: 1 });
       return true;
@@ -35128,7 +34656,7 @@ var AnthropicProvider = class _AnthropicProvider {
     const client = new Anthropic({
       apiKey,
       defaultHeaders: clientHeaders(),
-      ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS })
+      ...(0, import_runtime.sdkCallOptions)("modelList")
     });
     const models = [];
     for await (const model of client.models.list({ limit: 100 })) {
@@ -35146,7 +34674,7 @@ var AnthropicProvider = class _AnthropicProvider {
     const client = new Anthropic({
       apiKey,
       defaultHeaders: clientHeaders(),
-      ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS })
+      ...(0, import_runtime.sdkCallOptions)("modelList")
     });
     for await (const model of client.models.list({ limit: 100, lifecycle: ["active"] })) {
       if (model.line === "haiku") {
@@ -35160,16 +34688,10 @@ var AnthropicProvider = class _AnthropicProvider {
 };
 
 // plugins/dist/qtap-plugin-anthropic/index.ts
-var logger2 = createPluginLogger("qtap-plugin-anthropic");
 var metadata = {
   providerName: "ANTHROPIC",
   displayName: "Anthropic",
   description: "Anthropic Claude models with support for image and PDF analysis",
-  colors: {
-    bg: "bg-purple-100",
-    text: "text-purple-800",
-    icon: "text-purple-600"
-  },
   abbreviation: "ANT"
 };
 var config = {
@@ -35178,9 +34700,6 @@ var config = {
   apiKeyLabel: "Anthropic API Key"
 };
 var capabilities = {
-  chat: true,
-  imageGeneration: false,
-  embeddings: false,
   webSearch: false,
   toolUse: true,
   // API version 2026-10-21 refuses temperature/top_p/top_k on every model.
@@ -35262,151 +34781,35 @@ var optionsSchema = {
     }
   ]
 };
-var plugin = {
+var plugin = (0, import_runtime2.defineProvider)({
+  pluginName: "qtap-plugin-anthropic",
   metadata,
+  config,
   icon: {
     viewBox: "0 0 24 24",
     paths: [
       { d: "M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z", fill: "currentColor" }
     ]
   },
-  config,
-  capabilities,
-  attachmentSupport,
-  // Runtime configuration
-  messageFormat,
-  charsPerToken: 3.5,
-  toolFormat: "anthropic",
-  cheapModels,
-  defaultContextWindow: 2e5,
-  /**
-   * Connection-profile options schema rendered by the host's profile editor.
-   * The `context` argument is currently advisory; the schema is returned
-   * unconditionally.
-   */
-  getProviderOptionsSchema: () => optionsSchema,
-  /**
-   * Factory method to create an Anthropic LLM provider instance
-   */
-  createProvider: (baseUrl) => {
-    return new AnthropicProvider();
-  },
-  /**
-   * Get list of available models from Anthropic's live Models API
-   */
-  getAvailableModels: async (apiKey, baseUrl) => {
-    try {
-      const provider = new AnthropicProvider();
-      const models = await provider.getAvailableModels(apiKey);
-      return models;
-    } catch (error) {
-      logger2.error("Failed to fetch Anthropic models", { context: "plugin.getAvailableModels" }, error instanceof Error ? error : void 0);
-      return [];
-    }
-  },
-  /**
-   * Validate an Anthropic API key
-   */
-  validateApiKey: async (apiKey, baseUrl) => {
-    try {
-      const provider = new AnthropicProvider();
-      const isValid = await provider.validateApiKey(apiKey);
-      return isValid;
-    } catch (error) {
-      logger2.error("Error validating Anthropic API key", { context: "plugin.validateApiKey" }, error instanceof Error ? error : void 0);
-      return false;
-    }
-  },
-  /**
-   * Render the Anthropic icon
-   */
-  /**
-   * Format tools from OpenAI format to Anthropic format
-   * Converts tool definitions to Anthropic's tool_use format
-   *
-   * @param tools Array of tools in OpenAI format
-   * @returns Array of tools in Anthropic format
-   */
-  formatTools: (tools) => {
-    try {
-      const formattedTools = [];
-      for (const tool of tools) {
-        if (!("function" in tool)) {
-          logger2.warn("Skipping tool with invalid format", {
-            context: "plugin.formatTools"
-          });
-          continue;
-        }
-        const openaiTool = tool;
-        const universalTool = {
-          type: "function",
-          function: {
-            name: openaiTool.function.name,
-            description: openaiTool.function.description ?? "",
-            parameters: {
-              type: "object",
-              properties: openaiTool.function.parameters?.properties ?? {},
-              required: openaiTool.function.parameters?.required ?? []
-            }
-          }
-        };
-        const anthropicTool = convertToAnthropicFormat(universalTool);
-        formattedTools.push(anthropicTool);
-      }
-      return formattedTools;
-    } catch (error) {
-      logger2.error(
-        "Error formatting tools for Anthropic",
-        { context: "plugin.formatTools" },
-        error instanceof Error ? error : void 0
-      );
-      return [];
-    }
-  },
-  /**
-   * Parse tool calls from Anthropic response format
-   * Extracts tool use blocks and converts them to standardized ToolCallRequest format
-   *
-   * @param response Anthropic API response object
-   * @returns Array of tool call requests
-   */
-  parseToolCalls: (response) => {
-    try {
-      const toolCalls = parseAnthropicToolCalls(response);
-      return toolCalls;
-    } catch (error) {
-      logger2.error(
-        "Error parsing tool calls from Anthropic response",
-        { context: "plugin.parseToolCalls" },
-        error instanceof Error ? error : void 0
-      );
-      return [];
-    }
-  },
-  /**
-   * Detect spontaneous XML tool markers in response text
-   * Defense-in-depth: native tool calling is preferred, but detect XML fallback if it occurs
-   */
-  hasTextToolMarkers(text) {
-    return hasAnyXMLToolMarkers(text);
-  },
-  parseTextToolCalls(text) {
-    try {
-      const results = parseAllXMLAsToolCalls(text);
-      return results;
-    } catch (error) {
-      logger2.error(
-        "Error parsing text tool calls",
-        { context: "anthropic.parseTextToolCalls" },
-        error instanceof Error ? error : void 0
-      );
-      return [];
-    }
-  },
-  stripTextToolMarkers(text) {
-    return stripAllXMLToolMarkers(text);
+  provider: () => new AnthropicProvider(),
+  text: {
+    capabilities,
+    attachmentSupport,
+    messageFormat,
+    charsPerToken: 3.5,
+    cheapModels,
+    defaultContextWindow: 2e5,
+    /**
+     * Connection-profile options schema rendered by the host's profile editor.
+     */
+    getProviderOptionsSchema: () => optionsSchema,
+    /**
+     * Anthropic's tool format. Native tool calling is preferred; a tool call
+     * a model writes out as XML is read too.
+     */
+    tools: { format: "anthropic" }
   }
-};
+});
 var qtap_plugin_anthropic_default = plugin;
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {

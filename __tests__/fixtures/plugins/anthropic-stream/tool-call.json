@@ -1,0 +1,333 @@
+{
+  "provider": "anthropic",
+  "case": "tool-call",
+  "model": "claude-test-default",
+  "stream": {
+    "clients": [
+      {
+        "apiKey": "sk-ant-test",
+        "timeout": 300000,
+        "maxRetries": 2,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "create": {
+          "model": "claude-test-default",
+          "messages": [
+            {
+              "role": "user",
+              "content": "What is the weather in Coppergate and Brassford?"
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Asking the service."
+                },
+                {
+                  "type": "tool_use",
+                  "id": "toolu_a1",
+                  "name": "get_weather",
+                  "input": {
+                    "town": "Coppergate"
+                  }
+                },
+                {
+                  "type": "tool_use",
+                  "id": "toolu_a2",
+                  "name": "get_weather",
+                  "input": {}
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_a1",
+                  "content": "Fog, 9 degrees"
+                },
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_a2",
+                  "content": "Rain, 12 degrees"
+                }
+              ]
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "tool_use",
+                  "id": "toolu_a3",
+                  "name": "get_weather",
+                  "input": {}
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_a3",
+                  "content": "No town given"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": "And in Tinmouth?"
+            }
+          ],
+          "max_tokens": 1024,
+          "stream": true,
+          "system": [
+            {
+              "type": "text",
+              "text": "You are a patient archivist."
+            },
+            {
+              "type": "text",
+              "text": "Weather lookups are allowed."
+            }
+          ],
+          "tools": [
+            {
+              "name": "get_weather",
+              "description": "The weather in a town",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "town": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "town"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "chunks": [
+      {
+        "content": "the service.",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 120,
+          "completionTokens": 44,
+          "totalTokens": 164
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        },
+        "rawResponse": {
+          "id": "msg_s1",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Asking the service."
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_b1",
+              "name": "get_weather",
+              "input": {
+                "town": "Tinmouth"
+              }
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_b2",
+              "name": "get_weather",
+              "input": {}
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_b3",
+              "name": "get_weather",
+              "input": {}
+            }
+          ],
+          "model": "claude-test-served",
+          "stop_reason": "tool_use",
+          "usage": {
+            "input_tokens": 120,
+            "output_tokens": 44
+          }
+        },
+        "rawProviderUsage": {
+          "input_tokens": 120,
+          "output_tokens": 44
+        }
+      }
+    ]
+  },
+  "send": {
+    "clients": [
+      {
+        "apiKey": "sk-ant-test",
+        "timeout": 300000,
+        "maxRetries": 2,
+        "quilltapUserAgent": true
+      }
+    ],
+    "calls": [
+      {
+        "create": {
+          "model": "claude-test-default",
+          "messages": [
+            {
+              "role": "user",
+              "content": "What is the weather in Coppergate and Brassford?"
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Asking the service."
+                },
+                {
+                  "type": "tool_use",
+                  "id": "toolu_a1",
+                  "name": "get_weather",
+                  "input": {
+                    "town": "Coppergate"
+                  }
+                },
+                {
+                  "type": "tool_use",
+                  "id": "toolu_a2",
+                  "name": "get_weather",
+                  "input": {}
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_a1",
+                  "content": "Fog, 9 degrees"
+                },
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_a2",
+                  "content": "Rain, 12 degrees"
+                }
+              ]
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "tool_use",
+                  "id": "toolu_a3",
+                  "name": "get_weather",
+                  "input": {}
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_a3",
+                  "content": "No town given"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": "And in Tinmouth?"
+            }
+          ],
+          "max_tokens": 1024,
+          "system": [
+            {
+              "type": "text",
+              "text": "You are a patient archivist."
+            },
+            {
+              "type": "text",
+              "text": "Weather lookups are allowed."
+            }
+          ],
+          "tools": [
+            {
+              "name": "get_weather",
+              "description": "The weather in a town",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "town": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "town"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "response": {
+      "content": "Asking the service.",
+      "finishReason": "tool_use",
+      "usage": {
+        "promptTokens": 120,
+        "completionTokens": 30,
+        "totalTokens": 150
+      },
+      "raw": {
+        "id": "msg_n1",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-test-served",
+        "content": [
+          {
+            "type": "text",
+            "text": "Asking the service."
+          },
+          {
+            "type": "tool_use",
+            "id": "toolu_c1",
+            "name": "get_weather",
+            "input": {
+              "town": "Tinmouth"
+            }
+          }
+        ],
+        "stop_reason": "tool_use",
+        "stop_sequence": null,
+        "usage": {
+          "input_tokens": 120,
+          "output_tokens": 30
+        }
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      }
+    }
+  }
+}

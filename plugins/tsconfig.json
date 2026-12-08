@@ -17,9 +17,8 @@
     "@types package it can see. It resolves to the repository root's @types/node.",
     "",
     "paths: the plugin SDK's three run-time entries type-check against its",
-    "source (the bundle leaves them external; the host lends them at load), and",
-    "the legacy SDK names compile from their frozen in-tree sources, the same",
-    "mapping jest.config.ts uses (a test holds the two equal). Every plugin",
+    "source (the bundle leaves them external; the host lends them at load), the",
+    "same mapping jest.config.ts uses (a test holds the two equal). Every plugin",
     "source is one level deep, so `dist/*/*.ts` is all of them."
   ],
   "compilerOptions": {
@@ -39,11 +38,7 @@
     "paths": {
       "@quilltap/plugin-sdk": ["../packages/plugin-sdk/src/index.ts"],
       "@quilltap/plugin-sdk/runtime": ["../packages/plugin-sdk/src/runtime/index.ts"],
-      "@quilltap/plugin-sdk/openai-compatible": ["../packages/plugin-sdk/src/openai-compatible.ts"],
-      "@quilltap/plugin-utils": ["../packages/plugin-utils/src/index.ts"],
-      "@quilltap/plugin-utils/*": ["../packages/plugin-utils/src/*"],
-      "@quilltap/plugin-types": ["../packages/plugin-types/src/index.ts"],
-      "@quilltap/plugin-types/*": ["../packages/plugin-types/src/*"]
+      "@quilltap/plugin-sdk/openai-compatible": ["../packages/plugin-sdk/src/openai-compatible.ts"]
     }
   },
   "include": ["dist/*/*.ts"]

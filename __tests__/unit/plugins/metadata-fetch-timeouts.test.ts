@@ -6,8 +6,8 @@
  *
  * Issue #484: the same holds for every other non-chat `fetch` a plugin makes —
  * key checks, model lists, embeddings, image generation and web search. Those
- * cases run on fake timers and prove the call settles exactly at the default
- * five-minute budget. The SDK-backed sites are in `sdk-call-timeouts.test.ts`.
+ * cases run on fake timers and prove the call settles exactly at its kind's
+ * budget in the SDK's call-budget table (spec 2 §5.5). The SDK-backed sites are in `sdk-call-timeouts.test.ts`.
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals'
 import { callBudgetMs } from '@quilltap/plugin-sdk/runtime'
@@ -18,7 +18,7 @@ import { fetchOllamaModelCatalog } from '@/plugins/dist/qtap-plugin-ollama/model
 import { fetchNanoGPTModelCatalog } from '@/plugins/dist/qtap-plugin-nanogpt/model-catalog'
 import { NANOGPT_CHECK_TIMEOUT_MS } from '@/plugins/dist/qtap-plugin-nanogpt/models'
 import { OllamaEmbeddingProvider as OllamaEmbeddings } from '@/plugins/dist/qtap-plugin-ollama/embedding-provider'
-import { OpenAIEmbeddingProvider } from '@/plugins/dist/qtap-plugin-openai/embedding-provider'
+import { createOpenAIEmbeddingProvider } from '@/plugins/dist/qtap-plugin-openai/embedding-provider'
 import { createNanoGPTEmbeddingProvider } from '@/plugins/dist/qtap-plugin-nanogpt/embedding-provider'
 import { NanoGPTImageProvider } from '@/plugins/dist/qtap-plugin-nanogpt/image-provider'
 import { GoogleImagenProvider } from '@/plugins/dist/qtap-plugin-google/image-provider'
@@ -28,7 +28,6 @@ import { OpenRouterImageProvider } from '@/plugins/dist/qtap-plugin-openrouter/i
 import { fetchOpenRouterModelCatalog } from '@/plugins/dist/qtap-plugin-openrouter/model-catalog'
 import { plugin as bravePlugin } from '@/plugins/dist/qtap-plugin-search-brave/index'
 import { plugin as serperPlugin } from '@/plugins/dist/qtap-plugin-search-serper/index'
-import { DEFAULT_REQUEST_TIMEOUT_MS } from '@quilltap/plugin-utils'
 
 const realTimeout = AbortSignal.timeout.bind(AbortSignal)
 let requestedTimeouts: number[]
@@ -119,7 +118,7 @@ describe('NanoGPT model catalog', () => {
   })
 })
 
-describe('non-chat provider calls settle at the default budget (#484)', () => {
+describe('non-chat provider calls settle at their call budget (#484)', () => {
   beforeEach(() => {
     jest.useFakeTimers()
     // A timeout signal on the fake clock, so the five-minute budget can be
@@ -140,7 +139,7 @@ describe('non-chat provider calls settle at the default budget (#484)', () => {
    * Unsettled one millisecond before the budget, settled at it. A plugin moved
    * onto the SDK's call-budget table passes its kind's budget (S2.P6).
    */
-  async function settlesAtBudget(run: () => Promise<unknown>, budgetMs: number = DEFAULT_REQUEST_TIMEOUT_MS): Promise<void> {
+  async function settlesAtBudget(run: () => Promise<unknown>, budgetMs: number): Promise<void> {
     let settled = false
     const done = run().then(
       () => { settled = true },
@@ -155,28 +154,28 @@ describe('non-chat provider calls settle at the default budget (#484)', () => {
   }
 
   describe('key check', () => {
-    it('Google image validateApiKey', () => settlesAtBudget(() => new GoogleImagenProvider().validateApiKey('k')))
+    it('Google image validateApiKey', () => settlesAtBudget(() => new GoogleImagenProvider().validateApiKey('k'), callBudgetMs('keyCheck')))
     it('Brave validateApiKey', () => settlesAtBudget(() => bravePlugin.validateApiKey!('k'), callBudgetMs('keyCheck')))
     it('Serper validateApiKey', () => settlesAtBudget(() => serperPlugin.validateApiKey!('k'), callBudgetMs('keyCheck')))
   })
 
   describe('model list', () => {
-    it('Google model catalog', () => settlesAtBudget(() => fetchGoogleModelCatalog('k')))
-    it('Google image models', () => settlesAtBudget(() => new GoogleImagenProvider().getAvailableModels('k')))
-    it('OpenRouter model catalog', () => settlesAtBudget(() => fetchOpenRouterModelCatalog('k')))
-    it('Grok image models', () => settlesAtBudget(() => new GrokImageProvider().getAvailableModels('k')))
+    it('Google model catalog', () => settlesAtBudget(() => fetchGoogleModelCatalog('k'), callBudgetMs('modelList')))
+    it('Google image models', () => settlesAtBudget(() => new GoogleImagenProvider().getAvailableModels('k'), callBudgetMs('modelList')))
+    it('OpenRouter model catalog', () => settlesAtBudget(() => fetchOpenRouterModelCatalog('k'), callBudgetMs('modelList')))
+    it('Grok image models', () => settlesAtBudget(() => new GrokImageProvider().getAvailableModels('k'), callBudgetMs('modelList')))
     it('NanoGPT image models', () =>
       settlesAtBudget(() => new NanoGPTImageProvider().getAvailableModels('k'), callBudgetMs('modelList')))
-    it('OpenAI embedding models', () => settlesAtBudget(() => new OpenAIEmbeddingProvider().getAvailableModels('k')))
+    it('OpenAI embedding models', () => settlesAtBudget(() => createOpenAIEmbeddingProvider().getAvailableModels!('k'), callBudgetMs('modelList')))
     it('NanoGPT embedding models', () =>
       settlesAtBudget(() => createNanoGPTEmbeddingProvider().getAvailableModels!('k'), callBudgetMs('modelList')))
   })
 
   describe('embedding', () => {
     it('OpenAI single text', () =>
-      settlesAtBudget(() => new OpenAIEmbeddingProvider().generateEmbedding('hello', 'text-embedding-3-small', 'k')))
+      settlesAtBudget(() => createOpenAIEmbeddingProvider().generateEmbedding('hello', 'text-embedding-3-small', 'k'), callBudgetMs('embedding')))
     it('OpenAI batch', () =>
-      settlesAtBudget(() => new OpenAIEmbeddingProvider().generateBatchEmbeddings(['a', 'b'], 'text-embedding-3-small', 'k')))
+      settlesAtBudget(() => createOpenAIEmbeddingProvider().generateBatchEmbeddings!(['a', 'b'], 'text-embedding-3-small', 'k'), callBudgetMs('embedding')))
     it('NanoGPT single text', () =>
       settlesAtBudget(
         () => createNanoGPTEmbeddingProvider().generateEmbedding('hello', 'text-embedding-3-small', 'k'),
@@ -199,11 +198,11 @@ describe('non-chat provider calls settle at the default budget (#484)', () => {
 
   describe('image', () => {
     it('Google Imagen', () =>
-      settlesAtBudget(() => new GoogleImagenProvider().generateImage({ prompt: 'a lighthouse', model: 'imagen-4' }, 'k')))
+      settlesAtBudget(() => new GoogleImagenProvider().generateImage({ prompt: 'a lighthouse', model: 'imagen-4' }, 'k'), callBudgetMs('image')))
     it('Google Gemini image', () =>
-      settlesAtBudget(() => new GoogleImagenProvider().generateImage({ prompt: 'a lighthouse', model: 'gemini-2.5-flash-image' }, 'k')))
+      settlesAtBudget(() => new GoogleImagenProvider().generateImage({ prompt: 'a lighthouse', model: 'gemini-2.5-flash-image' }, 'k'), callBudgetMs('image')))
     it('OpenRouter', () =>
-      settlesAtBudget(() => new OpenRouterImageProvider().generateImage({ prompt: 'a lighthouse' }, 'k')))
+      settlesAtBudget(() => new OpenRouterImageProvider().generateImage({ prompt: 'a lighthouse' }, 'k'), callBudgetMs('image')))
   })
 
   describe('search', () => {
