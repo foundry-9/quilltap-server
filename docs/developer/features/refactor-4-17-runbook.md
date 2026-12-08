@@ -133,7 +133,7 @@ Dead weight out, then spec 11's helpers in, so that later rows are written on th
 | S11.P8 | One safe JSON parse; `parseLLMJson` layered | | | | 2026-12-07 |
 | S11.P9 | Slugs and name folds | | | | 2026-12-07 |
 | S11.P10 | Small helpers and the error door | | | | 2026-12-07 |
-| S11.P11 | Gates for the helpers; the error-message codemod script | S14.P3, S11.P2, S11.P3, S11.P4, S11.P5, S11.P6, S11.P7, S11.P8, S11.P9, S11.P10 | n | | |
+| S11.P11 | Gates for the helpers; the error-message codemod script | S14.P3, S11.P2, S11.P3, S11.P4, S11.P5, S11.P6, S11.P7, S11.P8, S11.P9, S11.P10 | n | | 2026-12-07 |
 
 ### Stage 5: plugins (the loader, the SDK and the in-tree build)
 
@@ -421,6 +421,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-07 — S11.P11 landed; stage 4 complete. `utility-chokepoints.test.ts` holds 16 blocks (three §7 rows split in two: keyed-lock/single-flight, cache/cache-ttl, atomic-write/temp names); the error-message block is tolerant at 1,666 sites in 669 files until the codemod batches (S11.P12). Two model-text cuts missed by S11.P6 sit on the truncate baseline (librarian announcement, Atlas entry block), fix-on-touch.
 - 2026-12-07 — S11.P10 landed: the seven private error copies deleted; `getErrorMessage` reads a plain object's `message`; `toError` added; `sleepSync` no longer spins; `validateFolderPath` refuses only a `..` segment. The refusal classifier now sees `String()` text for a thrown number or array (no real provider throws those). Found: `normalizeFolderPath` strips `..` from folder names (§9, to file).
 - 2026-12-07 — S11.P9 landed: nine slug sites and the identity folds; ASCII output pinned against the old code. The wardrobe slug (a lookup) keeps its exact output. `slugify` gained three options to keep each site's ASCII output. Left: `lib/research/text.ts`'s private search fold.
 - 2026-12-07 — S11.P8 landed, with a change to §5.6 (settled 12 amended during the run): `jsonrepair` turns prose into strings and lists, so the `repaired` stage runs only on text that starts with `{` or `[` with nothing after its outermost value, and keeps only objects and arrays. The tool-call parser uses a tool-call mode that keeps its old reading exactly. The dangerous-content classifier reads only complete replies (`strict`/`escaped`), so a truncated verdict still fails safe.

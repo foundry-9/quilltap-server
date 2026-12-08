@@ -4,6 +4,13 @@
 
 ### 4.17-dev
 
+#### Gates for the shared helpers (S11.P11)
+
+- New `__tests__/unit/lib/utils/utility-chokepoints.test.ts` holds each shared helper to its door: title sort, keyed lock, single-flight, cache, atomic write, truncation, stored and model JSON, slugs, name folds, `sleepSync`, the network-address classifier, error text, and unique singleton names. Strict blocks allow no copy outside listed files with reasons; tolerant blocks keep a per-file baseline that must match the tree.
+- The title-sort block matches any `…name…`, `…title…` or `…label…` field, so sorts on `groupName` and similar fields are covered.
+- New `scripts/codemods/error-message.ts` rewrites `e instanceof Error ? e.message : String(e)`, the same with a literal fallback, and `e instanceof Error ? e : undefined` to `getErrorMessage` and `toError`, one batch of directories at a time. Not yet run; the `error-message` baseline is 1,666 sites in 669 files.
+- No runtime change.
+
 #### Small items and the error door (S11.P10)
 
 - `getErrorMessage` (`lib/error-utils.ts`) reads the string `message` of a non-Error object, so a thrown or rejected plain object logs its message instead of `[object Object]`. New `toError(error)` beside it returns the error itself or a new `Error` with that message, for the logger's error argument.

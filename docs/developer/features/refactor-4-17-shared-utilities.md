@@ -1,6 +1,6 @@
 # Refactor 4.17 — Shared utilities
 
-**Status:** In progress (Phases 1, 2, 3, 4, 5, 6, 7, 8, 9 and 10 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Gives each helper the tree keeps re-writing (title sort, keyed lock, single-flight, small cache, error to message, truncation, atomic file write, JSON parsing, slugs and name folds) one home and one signature, moves the copies in bounded batches, and puts a gate behind each so no new copy appears. Fixes #515.
+**Status:** In progress (Phases 1–11 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Gives each helper the tree keeps re-writing (title sort, keyed lock, single-flight, small cache, error to message, truncation, atomic file write, JSON parsing, slugs and name folds) one home and one signature, moves the copies in bounded batches, and puts a gate behind each so no new copy appears. Fixes #515.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -470,3 +470,39 @@ By hand on V4test: after Phase 1, the outfit pull-down and the Wardrobe browser 
 - Tests: `__tests__/unit/lib/error-utils.test.ts` gains a plain object with a string `message` (and an empty one, one beside a custom `toString`, a cross-realm Error shape, a non-string `message`), plain objects without one (default, custom and empty fallbacks, a null-prototype object), a caught `null`, `undefined` and string, and `toError` (an Error returned as it is, a string, a plain object with and without `message`, `null`, `undefined`, a number). New `__tests__/unit/lib/utils/sleep.test.ts` (node environment): `sleepSync(50)` takes at least 50 ms, `sleepSync(200)` uses under a quarter of its wall time in CPU (a busy loop uses about all of it), and zero, negative and `NaN` return at once. New `__tests__/unit/lib/files/validate-folder-path.test.ts`: `a/b..c`, `Notes/Hmm..`, `v1..v2`, `...` and `..hidden` pass; a `..` segment fails with `/` or `\` separators. No existing test changed: none pinned the old text for a null, undefined or plain-object throw at a moved site.
 - `lib/error-utils.ts` is compiled into the CLI's theme engine, so `packages/quilltap/lib/theme-engine.generated.js` is regenerated (`npm run build:cli-theme-engine`; lint fails while it is stale).
 - Rules: the error-door and small-items part of "Shared helpers (`lib/utils/`)" in `platform.md`, and the README bullet.
+
+### Phase 11 (S11.P11), 2026-12-07
+
+- `__tests__/unit/lib/utils/utility-chokepoints.test.ts`, on the shared walker over `lib app components hooks instrumentation.ts first-startup`, tests left out, comments stripped. `lib/char-insert/`, `lib/slash-commands/`, `lib/smart-typography/` and `lib/punctuation-lint/` are not scanned: they may not import `@/lib/*` (§3). A strict block fails on a match outside the door's own file and its `allowed` files, and on an allowed file that no longer matches. A tolerant block's per-file baseline is a literal in the test and must equal the tree (gates spec, settled 9). Each failure names the door and `platform.md`'s "Shared helpers" section. Each block also checks its pattern against lines it must catch and lines it must let through.
+- The blocks, with mode and size (allowances and baseline entries carry their reason in the test):
+
+  | Block | Pattern | Mode | Allowed / baseline |
+  |---|---|---|---|
+  | `title-sort` | `\.\w*(name\|title\|label)\w*` field (any case), optionally `.toLowerCase()` / `.toLocaleLowerCase()` / `.trim()`, then `.localeCompare(` | strict | 18 files: §5.1's table (`model` 12, `canonical` 2, `path` 3, `vocabulary` 1) |
+  | `keyed-lock` | row 2a's two patterns | strict | 0 |
+  | `single-flight` | a `Map<…, Promise<…>>` at module level, as a class field, or in a `processSingleton` | strict | 3: `vector-store.ts`, `export-png.ts`, `logging/transports/file.ts` |
+  | `cache` | `.keys().next().value` | strict | 0 |
+  | `cache-ttl` | a module-level `*_TTL_*` constant the file uses other than as `ttlMs:` | tolerant | 17 in 12 files |
+  | `atomic-write` | row 5's direct JSON write | tolerant | 6 in 5 files (§5.5's reasons) |
+  | `atomic-write-temp` | a `.tmp` / `.qtwrite` string, or `DISK_TEMP_SUFFIX` | strict | 4: `sync/types.ts`, `apply-disk.ts`, `walk-disk.ts`, `instance-lock.ts` |
+  | `truncate` | row 4, and a function named `clip`, `cut` or `truncate*` whose body has `slice(0,` / `substring(0,` | tolerant | 12 in 8 files; 2 allowed |
+  | `safe-json` | row 6a | tolerant | 29 in 25 files |
+  | `llm-json` | `stripCodeFences`, `repairTruncatedJson`, `escapeControlCharsInStrings`, a `'jsonrepair'` specifier | strict | 0 |
+  | `slug` | row 7a | strict | 0 |
+  | `name-fold` | `.toLocaleLowerCase(`, and a private `foldName` | strict | 5: the four search folds of §5.7 and `lib/research/text.ts` |
+  | `sleep` | row 8, and `function sleepSync` | strict | 1: `instance-lock.ts` |
+  | `ip-classifier` | a `parseIPv4` / `parseIPv6` / `normalizeHost` / `isNonPublicAddress` definition | strict | 0 |
+  | `error-message` | row 3's loose form and row 3b | tolerant | 1,666 in 669 files |
+  | `singleton-names` | a literal name given to two of `createKeyedLock` / `createSingleFlight` / `createCache` / `processSingleton`, compared as the key each stores under | strict | 0 |
+
+- Departures from §7, each because the pattern as written would miss sites §9 says exist or catch what is not a copy:
+  - `keyed-lock` is two blocks: `keyed-lock` (the tail patterns) and `single-flight` (the map of promises). A `Map<…, Promise<…>>` local to one call is a memo for that call (eleven, in nine files, such as `dynamic-backgrounds/compose.ts`'s `bytes`) and is not caught.
+  - `cache` is two blocks: `cache` (strict) and `cache-ttl` (tolerant). The TTL name must have `TTL` as its own `_` segment, because `\w*TTL\w*` matches `SETTLE`. A constant handed to `createCache` as `ttlMs` is not counted, which takes the gatekeeper off §1's 13-file list (moved in Phase 4).
+  - `atomic-write` is two blocks: the JSON writes (tolerant, §5.5's five reasons) and the temporary names (strict). `apply-disk.ts` and `walk-disk.ts` name `DISK_TEMP_SUFFIX` too (one passes it as `tempSuffix`, the other skips a stray file), so they are allowed beside `sync/types.ts`.
+  - `title-sort` widened as Phase 2 asked. It found one more site, `components/document-browser/DocumentStoreBrowser.tsx` (a store's file names, allowed as `path`, as the folder browser is). `lib/inventory/{prompt-section,image-description}.ts`, which Phase 2 said to add "if its pattern widens", do not match the widened pattern and are not listed.
+  - `error-message` takes whitespace and line breaks between tokens, and `this` or a property chain (`result.error`, `res?.error`) as the subject: 1,666 sites, against 1,659 for the single-line identifier form.
+  - `name-fold` also catches a private `foldName` (Phase 9's note), and `toLocaleLowerCase` with a locale argument.
+  - `truncate`'s named-function pattern found four functions §9 does not list. Allowed: `truncateToTokenLimit` (`tokens/token-counter.ts`, its own word-boundary rule after the `truncateText` cut, Phase 6) and `truncateAtForeignSpeaker` (`llm/message-formatter.ts`, a cut at a matched speaker tag, not at a length). On the baseline, to be decided: `cutAtlasEntryBlock` (`lib/atlas/prompt-section.ts`, a word-boundary `slice(0, n)` inside a token-fit loop) and `truncateForAnnouncement` (`lib/services/librarian-notifications/writer.ts`, a bare `kept.slice(0, ANNOUNCEMENT_MAX_CHARS)` before a `… [truncated …]` note). Both cut text a model reads without surrogate safety, which Phase 6's list missed.
+  - Not widened: `slug` keeps row 7a. Four slug-like sanitizers with other character classes (`/[^a-z0-9-]/g`, `/[^a-z0-9_-]/g`, `/[^a-z0-9]/g`) in `ConsoleContextDialog.tsx`, `BuilderForm.tsx`, `title-verdict.ts` and `tool-presets.ts` are not caught; whether they are copies of `slugify` is not settled here.
+- `scripts/codemods/error-message.ts` (tsx, TypeScript's parser): rewrites the three spellings of §5.3 for an identifier, `this` or a property chain (a `'Unknown error'` literal becomes the default), adds only the names used to the file's `error-utils` import or adds `import { … } from '@/lib/error-utils'` after the last import, skips a file that defines its own `getErrorMessage` (the door among them), leaves the logger form in a file that defines its own `toError`, skips tests and mocks, and reports every other `instanceof Error` conditional as left for hand. `--dry-run` writes nothing; arguments are directories or files. Tested by `__tests__/unit/scripts/error-message-codemod.test.ts` on source strings and a temporary directory (each rewrite, a split and chained form, the import add and merge, the skip rule, an already-converted file, idempotence, tests and mocks left alone). Not run on the tree. Run on a scratch copy of the five batches' directories, it rewrote 1,653 of the 1,666 sites (1,125 `String`, 228 literal, 300 logger) in 662 files, left 66 other `instanceof Error` conditionals (13 of them `.message` forms the gate counts), and the copy passed `tsc`; a second run changed nothing.
+- The batches are runbook row S11.P12 ("The error-message codemod, batches 12a to 12e"). `tsconfig.tests.json` already includes `scripts/**/*.ts`; both new files type-check clean.
