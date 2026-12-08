@@ -1638,12 +1638,6 @@ var plugin = {
     return new OllamaProvider(url);
   },
   /**
-   * Ollama does not support image generation
-   */
-  createImageProvider: (baseUrl) => {
-    throw new Error("Ollama does not support image generation");
-  },
-  /**
    * Factory method to create an Ollama embedding provider instance
    */
   createEmbeddingProvider: (baseUrl) => {

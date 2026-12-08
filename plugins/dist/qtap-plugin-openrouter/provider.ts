@@ -5,8 +5,8 @@
  * Supports 100+ models including GPT-4, Claude, Gemini, Llama and more
  *
  * Every text send and stream speaks Chat Completions over a direct fetch,
- * built by one body builder; the SDK is used only for `models.list` and the
- * key check.
+ * built by one body builder; the model list and the key check are bounded
+ * fetches too (openrouter-api.ts).
  *
  * Prompt caching: the per-character cache key goes out as `session_id` (sticky
  * provider routing from the first request, not only after a hit), as
@@ -15,7 +15,6 @@
  * go on the stable parts of the prompt (cache-breakpoints.ts).
  */
 
-import { OpenRouter } from '@openrouter/sdk';
 import type {
   TextProvider,
   LLMMessage,
@@ -24,17 +23,17 @@ import type {
   StreamChunk,
 } from './types';
 import { applyClaudeCacheBreakpoints } from './cache-breakpoints';
+import { OPENROUTER_API_BASE, listOpenRouterModels, openRouterHeaders } from './openrouter-api';
 import {
   buildRequestAbortSignal,
   createPluginLogger,
-  getQuilltapUserAgent,
   openWithFirstByteTimeout,
   resolveRequestTimeoutMs,
 } from '@quilltap/plugin-utils';
 
 const logger = createPluginLogger('qtap-plugin-openrouter');
 
-const CHAT_COMPLETIONS_URL = 'https://openrouter.ai/api/v1/chat/completions';
+const CHAT_COMPLETIONS_URL = `${OPENROUTER_API_BASE}/chat/completions`;
 
 /**
  * The reasoning text carried by one streamed Chat Completions delta.
@@ -422,13 +421,7 @@ export class OpenRouterProvider implements TextProvider {
   }
 
   private chatCompletionsHeaders(apiKey: string): Record<string, string> {
-    return {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey}`,
-      'HTTP-Referer': process.env.BASE_URL || 'http://localhost:3000',
-      'X-Title': 'Quilltap',
-      'User-Agent': getQuilltapUserAgent(),
-    };
+    return openRouterHeaders(apiKey);
   }
 
   /**
@@ -504,8 +497,8 @@ export class OpenRouterProvider implements TextProvider {
 
   /**
    * Every streaming turn — plain, tool, image — goes through the direct Chat
-   * Completions fetch. The SDK's OpenResponses streaming helper was removed upstream in
-   * @openrouter/sdk 1.5.57 (#145).
+   * Completions fetch. The OpenRouter SDK's OpenResponses streaming helper was
+   * removed upstream in its 1.5.57 release (#145).
    */
   async *streamMessage(
     params: LLMParams,
@@ -705,12 +698,7 @@ export class OpenRouterProvider implements TextProvider {
 
   async validateApiKey(apiKey: string): Promise<boolean> {
     try {
-      const client = new OpenRouter({
-        apiKey,
-        httpReferer: process.env.BASE_URL || 'http://localhost:3000',
-        appTitle: getQuilltapUserAgent(),
-      });
-      await client.models.list();
+      await listOpenRouterModels(apiKey);
       return true;
     } catch (error) {
       logger.error(
@@ -724,23 +712,8 @@ export class OpenRouterProvider implements TextProvider {
 
   async getAvailableModels(apiKey: string): Promise<string[]> {
     try {
-      const client = new OpenRouter({
-        apiKey,
-        httpReferer: process.env.BASE_URL || 'http://localhost:3000',
-        appTitle: getQuilltapUserAgent(),
-      });
-
-      // @openrouter/sdk 0.13 changed models.list() to return a paginated
-      // async-iterable; the model array now lives at page.result.data (was
-      // response.data in 0.12). Iterate pages so we capture every model.
-      const pages = await client.models.list();
-      const models: string[] = [];
-      for await (const page of pages) {
-        for (const m of (page.result?.data ?? []) as Array<{ id: string }>) {
-          models.push(m.id);
-        }
-      }
-      return models;
+      const models = await listOpenRouterModels(apiKey);
+      return models.map((m) => m.id);
     } catch (error) {
       logger.error(
         'Failed to fetch OpenRouter models',

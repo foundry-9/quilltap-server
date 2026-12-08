@@ -143,7 +143,7 @@ Spec 1 up to its error codes, and all of spec 2. From S2.P3 on, a plugin row reb
 |---|---|---|---|---|---|
 | S1.P4 | One plugin loader | S1.P1, S1.P2 | n | | 2026-12-07 |
 | S2.P3 | The in-tree plugin build | | n P H | #528 | 2026-12-07 |
-| S2.P4 | `@openrouter/sdk` out; dead plugin code | S2.P3 | B P | #484 | |
+| S2.P4 | `@openrouter/sdk` out; dead plugin code | S2.P3 | B P | #484 | 2026-12-07 |
 | S2.P5 | One query stop-word list (host only) | | B | | 2026-12-07 |
 | S5.P4 | One provider badge | S1.P3 | B | | |
 | S1.P5 | The SDK in the tree; the host on the contract | S1.P3, S1.P4, S5.P4, S14.P5 | n | (#479, #480) | |
@@ -420,6 +420,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-07 — S2.P4 landed: `@openrouter/sdk` out of the tree (OpenRouter bundle 2.1 MB → 70 KB); model lists, key checks and embeddings are bounded `fetch` calls at the interim 300 s, no retries; the host's keyed price fetch uses its 3 s limit. Dead MCP and Ollama code removed. V4test pass with a real key: 462 chat models and 42 embedding models listed. Two bugs found and filed on the owner's word: #538 (OpenRouter image model discovery), #539 (a failed OpenRouter price fetch is not retried).
 - 2026-12-07 — S2.P3 landed (the owner deleted the local plugin `node_modules` first). Bundled plugins take the host version (4.17.0); vendor SDKs are root devDependencies; lint runs `build-plugins --check`. The first V4test pass caught 16 plugins failing in the job child: under tsx (root `allowJs`), requiring a plugin's `index.js` loaded the sibling `index.ts`, which only worked while per-plugin `node_modules` existed. `load-module.ts` now returns the manifest's main file when tsx resolves it to TypeScript; a forked-tsx regression test covers it. Second V4test pass: 18 of 18, 0 errors. Three version tests the spec did not name (Brave, llama.cpp, MCP) now compare manifests with the host version. Six plugin READMEs still say `npm install <sdk>@latest` (fix on touch).
 - 2026-12-07 — S2.P5 landed: `lib/text/stop-words.ts` (`QUERY_STOP_WORDS`, the plugin's 126 words) for fallback search and text recall; `lib/text` joins the core layer. Owner signed off on recapturing the recall probe fixture's slot O4 ("they" no longer counts; text scores rise, rows 6 and 7 swap), committed on its own right after the row.
 - 2026-12-07 — S1.P4 landed: `lib/plugins/loader.ts` and `lib/cli-core/plugins/load-module.ts`; every change goes through `reloadPlugins()`; the `<cwd>/plugins/` scan is gone; `cli-core` joins the core layer. The job child hears reloads through a listener. Left for S1.P5: `LoadedPlugin.source` still admits the retired `'git'`/`'manual'` (three test fixtures use `'manual'`). Spec conflict for S3.P4: what `lib/cli-core/` holds. V4test pass: 18 of 18 plugins loaded, 0 errors; Serper toggled off and on through the API, and the job child reloaded each time.

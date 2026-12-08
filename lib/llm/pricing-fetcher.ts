@@ -24,9 +24,12 @@ import {
 // Cache TTL: 24 hours
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
 
-// Fail-fast timeout for the public pricing fetch. Cost estimation sits on the
-// critical path of message finalization, so we can't afford to wait on Node's
-// default socket behavior when openrouter.ai is slow or unreachable.
+const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models'
+
+// Fail-fast timeout for both OpenRouter price fetches (the public catalog and
+// an OpenRouter profile's own key). Cost estimation sits on the critical path
+// of message finalization, so we can't afford to wait on Node's default socket
+// behavior when openrouter.ai is slow or unreachable.
 const OPENROUTER_FETCH_TIMEOUT_MS = 3000
 
 // Negative-cache TTL: skip retries for 5 minutes after a failure so repeated
@@ -75,42 +78,57 @@ const PROVIDER_TO_OPENROUTER_SLUG: Partial<Record<Provider, string>> = {
 }
 
 /**
+ * Read OpenRouter's model list (`GET /api/v1/models`) as prices. With an API
+ * key the request carries it; without one it is the public catalog. Bounded
+ * by OPENROUTER_FETCH_TIMEOUT_MS; throws on a network error, a timeout or an
+ * HTTP error.
+ */
+async function requestOpenRouterModels(apiKey?: string): Promise<ModelPricing[]> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`
+
+  logger.debug('Fetching OpenRouter model prices', {
+    context: 'requestOpenRouterModels',
+    authenticated: !!apiKey,
+    timeoutMs: OPENROUTER_FETCH_TIMEOUT_MS,
+  })
+  const response = await fetch(OPENROUTER_MODELS_URL, {
+    method: 'GET',
+    headers,
+    signal: AbortSignal.timeout(OPENROUTER_FETCH_TIMEOUT_MS),
+  })
+
+  if (!response.ok) {
+    throw new Error(`OpenRouter API error: ${response.status}`)
+  }
+
+  const data = await response.json()
+  const models: ModelPricing[] = []
+
+  for (const model of data.data || []) {
+    models.push({
+      modelId: model.id,
+      provider: 'OPENROUTER', // All models stored as OPENROUTER provider
+      name: model.name || model.id,
+      ...parseOpenRouterPricing(model.pricing),
+      contextLength: model.context_length ?? null,
+      maxCompletionTokens: model.top_provider?.max_completion_tokens ?? null,
+      supportsVision: model.architecture?.modality?.includes('image') || false,
+      supportsTools: Array.isArray(model.supported_parameters) &&
+        model.supported_parameters.some((p: string) => p === 'tools' || p === 'tool_choice'),
+      fetchedAt: new Date().toISOString(),
+    })
+  }
+  return models
+}
+
+/**
  * Fetch pricing from OpenRouter's public API (no authentication required)
  * This provides pricing data for models from all major providers
  */
 async function fetchOpenRouterPublicPricing(): Promise<ModelPricing[]> {
   try {
-
-    const response = await fetch('https://openrouter.ai/api/v1/models', {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      signal: AbortSignal.timeout(OPENROUTER_FETCH_TIMEOUT_MS),
-    })
-
-    if (!response.ok) {
-      throw new Error(`OpenRouter API error: ${response.status}`)
-    }
-
-    const data = await response.json()
-    const models: ModelPricing[] = []
-
-    for (const model of data.data || []) {
-      models.push({
-        modelId: model.id,
-        provider: 'OPENROUTER', // All models stored as OPENROUTER provider
-        name: model.name || model.id,
-        ...parseOpenRouterPricing(model.pricing),
-        contextLength: model.context_length ?? null,
-        maxCompletionTokens: model.top_provider?.max_completion_tokens ?? null,
-        supportsVision: model.architecture?.modality?.includes('image') || false,
-        supportsTools: Array.isArray(model.supported_parameters) &&
-          model.supported_parameters.some((p: string) => p === 'tools' || p === 'tool_choice'),
-        fetchedAt: new Date().toISOString(),
-      })
-    }
-
+    const models = await requestOpenRouterModels()
     openRouterPublicFetchFailureAt = null
     return models
   } catch (error) {
@@ -276,52 +294,14 @@ function getUniqueProviders(profiles: ConnectionProfile[]): Provider[] {
 }
 
 /**
- * Fetch pricing from OpenRouter API
- * OpenRouter is the only provider that exposes pricing via API
- * Uses dynamic import to avoid requiring @openrouter/sdk at the top level
+ * Fetch pricing for an OpenRouter profile with its own key: the same request
+ * as the public catalog, carrying the key. Empty on any failure.
  */
 async function fetchOpenRouterPricing(apiKey: string): Promise<ModelPricing[]> {
   try {
-    // Dynamic import to make @openrouter/sdk optional
-    const { OpenRouter } = await import('@openrouter/sdk')
-
-    const client = new OpenRouter({
-      apiKey,
-      httpReferer: process.env.BASE_URL || 'http://localhost:3000',
-      appTitle: 'Quilltap',
-    })
-
-    // @openrouter/sdk 0.13 changed models.list() to return a paginated
-    // async-iterable; the model array now lives at page.result.data (was
-    // response.data in 0.12). Iterate pages so we capture every model.
-    const pages = await client.models.list()
-    const models: ModelPricing[] = []
-
-    for await (const page of pages) {
-      for (const model of page.result?.data || []) {
-        models.push({
-          modelId: model.id,
-          provider: 'OPENROUTER',
-          name: model.name,
-          ...parseOpenRouterPricing(model.pricing as unknown as Record<string, unknown>),
-          contextLength: model.contextLength ?? null,
-          supportsVision: model.architecture?.modality?.includes('image') || false,
-          supportsTools: model.supportedParameters?.some(
-            (p: string) => p === 'tools' || p === 'tool_choice'
-          ) || false,
-          fetchedAt: new Date().toISOString(),
-        })
-      }
-    }
-
-    return sortByCost(models)
+    return sortByCost(await requestOpenRouterModels(apiKey))
   } catch (error) {
-    // Log appropriately - SDK might not be installed
-    if (error instanceof Error && error.message.includes('Cannot find module')) {
-      logger.warn('OpenRouter SDK not installed, skipping pricing fetch', { context: 'fetchOpenRouterPricing' })
-    } else {
-      logger.error('Failed to fetch OpenRouter pricing', { context: 'fetchOpenRouterPricing' }, error instanceof Error ? error : undefined)
-    }
+    logger.error('Failed to fetch OpenRouter pricing', { context: 'fetchOpenRouterPricing' }, error instanceof Error ? error : undefined)
     return []
   }
 }

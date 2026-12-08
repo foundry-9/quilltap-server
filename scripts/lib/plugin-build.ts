@@ -80,7 +80,6 @@ export const VENDOR_PACKAGES: Readonly<Record<string, readonly string[]>> = {
   'qtap-plugin-openai': ['openai'],
   'qtap-plugin-openai-compatible': ['openai'],
   'qtap-plugin-z-ai': ['openai'],
-  'qtap-plugin-openrouter': ['@openrouter/sdk'],
   'qtap-plugin-mcp': ['@modelcontextprotocol/sdk'],
   'qtap-plugin-curl': ['html-to-text'],
 };

@@ -276,13 +276,6 @@ export const plugin: TextProviderPlugin = {
   },
 
   /**
-   * Ollama does not support image generation
-   */
-  createImageProvider: (baseUrl?: string) => {
-    throw new Error('Ollama does not support image generation');
-  },
-
-  /**
    * Factory method to create an Ollama embedding provider instance
    */
   createEmbeddingProvider: (baseUrl?: string) => {

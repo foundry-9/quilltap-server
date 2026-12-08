@@ -3,10 +3,15 @@
  *
  * Provides text embedding functionality using OpenRouter's embeddings API.
  * Supports multiple embedding models from various providers via unified API.
+ * Every request is one bounded fetch (openrouter-api.ts).
  */
 
-import { OpenRouter } from '@openrouter/sdk';
-import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
+import { createPluginLogger } from '@quilltap/plugin-utils';
+import {
+  createOpenRouterEmbeddings,
+  listOpenRouterEmbeddingModels,
+  type OpenRouterEmbeddingsResponse,
+} from './openrouter-api';
 
 const logger = createPluginLogger('qtap-plugin-openrouter');
 
@@ -34,6 +39,29 @@ export interface EmbeddingResult {
  * Wraps OpenRouter's embeddings API for generating text embeddings.
  * Supports multiple embedding models including OpenAI, Cohere, Voyage, etc.
  */
+/** A vector as OpenRouter sends it: a float array, or base64 of float32s. */
+function decodeEmbedding(embeddingData: number[] | string): number[] {
+  if (typeof embeddingData !== 'string') return embeddingData;
+  const buffer = Buffer.from(embeddingData, 'base64');
+  return Array.from(new Float32Array(buffer.buffer, buffer.byteOffset, buffer.length / 4));
+}
+
+function usageOf(response: OpenRouterEmbeddingsResponse): EmbeddingResult['usage'] {
+  return response.usage
+    ? {
+        promptTokens: response.usage.prompt_tokens,
+        totalTokens: response.usage.total_tokens,
+        cost: response.usage.cost,
+      }
+    : undefined;
+}
+
+/**
+ * OpenRouter Embedding Provider
+ *
+ * Wraps OpenRouter's embeddings API for generating text embeddings.
+ * Supports multiple embedding models including OpenAI, Cohere, Voyage, etc.
+ */
 export class OpenRouterEmbeddingProvider {
   /**
    * Generate an embedding for the given text
@@ -52,53 +80,23 @@ export class OpenRouterEmbeddingProvider {
       dimensions?: number;
     }
   ): Promise<EmbeddingResult> {
-    const client = new OpenRouter({
-      apiKey,
-      httpReferer: process.env.BASE_URL || 'http://localhost:3000',
-      appTitle: getQuilltapUserAgent(),
+    const response = await createOpenRouterEmbeddings(apiKey, {
+      input: text,
+      model,
+      dimensions: options?.dimensions,
     });
 
-    const response = await client.embeddings.generate({
-      requestBody: {
-        input: text,
-        model,
-        dimensions: options?.dimensions,
-      },
-    });
-
-    // Handle case where response is a string (error case)
-    if (typeof response === 'string') {
-      throw new Error(`OpenRouter returned an error: ${response}`);
-    }
-
-    // Handle both float array and base64 encoded responses
     const embeddingData = response.data[0]?.embedding;
     if (!embeddingData) {
       throw new Error('No embedding returned from OpenRouter');
     }
 
-    // If embedding is base64 encoded string, decode it
-    let embedding: number[];
-    if (typeof embeddingData === 'string') {
-      // Base64 encoded float array - decode it
-      const buffer = Buffer.from(embeddingData, 'base64');
-      embedding = Array.from(
-        new Float32Array(buffer.buffer, buffer.byteOffset, buffer.length / 4)
-      );
-    } else {
-      embedding = embeddingData;
-    }
+    const embedding = decodeEmbedding(embeddingData);
     return {
       embedding,
       model: response.model,
       dimensions: embedding.length,
-      usage: response.usage
-        ? {
-            promptTokens: response.usage.promptTokens,
-            totalTokens: response.usage.totalTokens,
-            cost: response.usage.cost,
-          }
-        : undefined,
+      usage: usageOf(response),
     };
   }
 
@@ -119,54 +117,24 @@ export class OpenRouterEmbeddingProvider {
       dimensions?: number;
     }
   ): Promise<EmbeddingResult[]> {
-    const client = new OpenRouter({
-      apiKey,
-      httpReferer: process.env.BASE_URL || 'http://localhost:3000',
-      appTitle: getQuilltapUserAgent(),
+    const response = await createOpenRouterEmbeddings(apiKey, {
+      input: texts,
+      model,
+      dimensions: options?.dimensions,
     });
 
-    const response = await client.embeddings.generate({
-      requestBody: {
-        input: texts,
-        model,
-        dimensions: options?.dimensions,
-      },
-    });
-
-    // Handle case where response is a string (error case)
-    if (typeof response === 'string') {
-      throw new Error(`OpenRouter returned an error: ${response}`);
-    }
-
+    const usage = usageOf(response);
     const results: EmbeddingResult[] = [];
-
     for (const data of response.data) {
-      const embeddingData = data.embedding;
-      if (!embeddingData) {
+      if (!data.embedding) {
         continue;
       }
-
-      let embedding: number[];
-      if (typeof embeddingData === 'string') {
-        const buffer = Buffer.from(embeddingData, 'base64');
-        embedding = Array.from(
-          new Float32Array(buffer.buffer, buffer.byteOffset, buffer.length / 4)
-        );
-      } else {
-        embedding = embeddingData;
-      }
-
+      const embedding = decodeEmbedding(data.embedding);
       results.push({
         embedding,
         model: response.model,
         dimensions: embedding.length,
-        usage: response.usage
-          ? {
-              promptTokens: response.usage.promptTokens,
-              totalTokens: response.usage.totalTokens,
-              cost: response.usage.cost,
-            }
-          : undefined,
+        usage,
       });
     }
     return results;
@@ -176,28 +144,12 @@ export class OpenRouterEmbeddingProvider {
    * Get available embedding models from OpenRouter
    *
    * @param apiKey The OpenRouter API key
-   * @returns Array of model IDs
+   * @returns Array of model IDs, empty when the list cannot be read
    */
   async getAvailableModels(apiKey: string): Promise<string[]> {
     try {
-      const client = new OpenRouter({
-        apiKey,
-        httpReferer: process.env.BASE_URL || 'http://localhost:3000',
-        appTitle: getQuilltapUserAgent(),
-      });
-
-      // embeddings.listModels() returns a paginated async-iterable and the
-      // model array lives at page.result.data. This read was left on the
-      // pre-0.13 `response.data`, which is undefined on a PageIterator — so it
-      // silently resolved to an empty list on every call.
-      const pages = await client.embeddings.listModels();
-      const models: string[] = [];
-      for await (const page of pages) {
-        for (const m of page.result?.data ?? []) {
-          models.push(m.id);
-        }
-      }
-      return models;
+      const models = await listOpenRouterEmbeddingModels(apiKey);
+      return models.map((m) => m.id);
     } catch (error) {
       logger.error(
         'Failed to fetch OpenRouter embedding models',

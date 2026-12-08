@@ -67,7 +67,6 @@ const config: Config = {
     '^@quilltap/plugin-types$': '<rootDir>/packages/plugin-types/src/index.ts',
     '^@quilltap/plugin-types/(.*)$': '<rootDir>/packages/plugin-types/src/$1',
     '^openid-client$': '<rootDir>/__mocks__/openid-client.ts',
-    '^@openrouter/sdk$': '<rootDir>/__mocks__/@openrouter/sdk.ts',
     '^better-sqlite3$': '<rootDir>/__mocks__/better-sqlite3.ts',
     '^better-sqlite3-multiple-ciphers$': '<rootDir>/__mocks__/better-sqlite3.ts',
 
@@ -81,7 +80,7 @@ const config: Config = {
   // Lexical went ESM-only in 0.51 and must be transformed; see the export
   // below for the matching change to next/jest's own pattern.
   transformIgnorePatterns: [
-    'node_modules/(?!(@openrouter/sdk|jose|lexical|@lexical/[^/]+|@preact/signals-core)/)',
+    'node_modules/(?!(jose|lexical|@lexical/[^/]+|@preact/signals-core)/)',
   ],
   collectCoverageFrom: [
     'app/**/*.{js,jsx,ts,tsx}',

@@ -138,5 +138,4 @@ npm run build:plugins
 - `mcp-client.ts` - SSE client for single server
 - `connection-manager.ts` - Multi-server management
 - `tool-generator.ts` - Tool definition conversion
-- `sse-parser.ts` - SSE event parsing
 - `security.ts` - URL validation and sanitization

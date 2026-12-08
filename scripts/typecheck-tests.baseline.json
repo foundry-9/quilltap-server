@@ -801,11 +801,7 @@
     "TS2322": 1
   },
   "__tests__/unit/openrouter-image-provider.test.ts": {
-    "TS2305": 1,
     "TS2322": 1
-  },
-  "__tests__/unit/openrouter-text-provider.test.ts": {
-    "TS2305": 1
   },
   "__tests__/unit/plugin-dynamic-routes.test.ts": {
     "TS2741": 2

@@ -16,11 +16,7 @@ This plugin provides integration with OpenRouter's API, enabling Quilltap to acc
 
 ## Installation
 
-The plugin is included with Quilltap. To ensure you have the latest version of the OpenRouter SDK:
-
-```bash
-npm install @openrouter/sdk@latest
-```
+The plugin is included with Quilltap. It has no third-party dependencies: every call to OpenRouter (chat, model lists, embeddings, images) is a direct `fetch` with a time limit.
 
 ## Configuration
 

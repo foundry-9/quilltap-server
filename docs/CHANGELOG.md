@@ -4,6 +4,16 @@
 
 ### 4.17-dev
 
+#### OpenRouter SDK removed (S2.P4)
+
+- The OpenRouter plugin no longer uses `@openrouter/sdk`. Its model list, key check, image model list, embedding model list and embeddings are each one `fetch` to `https://openrouter.ai/api/v1` (`/models`, `/embeddings/models`, `/embeddings`), in the new `openrouter-api.ts`, bounded by `buildRequestAbortSignal({})`: 300 seconds, no retries. Chat, image generation and the model catalog already used `fetch`; every OpenRouter request now sends the same headers.
+- Behavior change: these calls had no time limit, and the SDK retried server errors and connection failures with backoff. A provider that never answers now ends the call after five minutes: Fetch Models shows no models, a key test reports the key invalid, image Fetch Models falls back to the built-in list, the embedding model list is empty, and an embedding task fails with a timeout error and is retried by the job queue. An HTTP error is no longer retried.
+- The host's OpenRouter price fetch for an OpenRouter profile (`fetchOpenRouterPricing` in `lib/llm/pricing-fetcher.ts`) uses the same `GET /api/v1/models` fetch as the public price catalog, with the profile's key and the same 3-second limit. It was unbounded. It now also records each model's output cap.
+- Removed: the root devDependency and its `allowScripts` entry, the Jest mappings and `transformIgnorePatterns` entries, `__mocks__/@openrouter/sdk.ts`, the `serverExternalPackages` and `outputFileTracingIncludes` entries, the `VENDOR_PACKAGES` entry, and "OpenRouter SDK" on the About page. The lockfile only loses the package. The OpenRouter bundle goes from 2,118,692 to 70,262 bytes.
+- Dead plugin code deleted: the MCP plugin's unused `sse-parser.ts` and `SSEEvent` type, its uncalled `isPrivateHost`, and the Ollama plugin's `createImageProvider`, which only threw (Ollama declares no image generation).
+- Tests: `openrouter-fetch-calls.test.ts` (success, HTTP error and five-minute timeout for each call), `pricing-fetcher-openrouter.test.ts`, and the grep-test `openrouter-sdk-removed-guard.test.ts`. `openrouter-text-provider.test.ts`, `openrouter-image-provider.test.ts`, `openrouter-no-callmodel.test.ts` and `plugin-call-budgets-guard.test.ts` no longer refer to the SDK or its mock.
+- #484 is done for OpenRouter.
+
 #### Bundled plugins built in-tree (S2.P3)
 
 - `npm run build:plugins` is rewritten (`scripts/build-plugins.ts`, with the work in the new `scripts/lib/plugin-build.ts`). It refuses to run while any `plugins/dist/*/node_modules` exists, type-checks all 17 bundled plugins once with `tsc -p plugins/tsconfig.json`, stamps each `manifest.json` with the host version without its prerelease suffix, and bundles every plugin in one esbuild call from the root `node_modules`. `--check` compares the bundles and manifests with the tree and writes nothing; `--only <dir>…` builds only the named plugins. `--install` and `--parallel` are gone.

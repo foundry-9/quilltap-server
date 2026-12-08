@@ -18,29 +18,20 @@
  * The options must be an object literal written at the call, so the bound is
  * visible where the call is made.
  *
- * OpenRouter's own SDK (`new OpenRouter(…)`) is bounded when the SDK leaves
- * the tree (refactor 4.17, spec 2 Phase 4). Its sites are held at today's
- * count below; the allowance can only shrink.
+ * OpenRouter's SDK left the tree in refactor 4.17 (spec 2 Phase 4); its calls
+ * are bounded `fetch`es now, held here like every other, and
+ * `openrouter-sdk-removed-guard.test.ts` keeps the package out.
  */
 
 import ts from 'typescript'
-import { compareWithBaseline, readSourceFiles } from '../../helpers/source-tree'
+import { readSourceFiles } from '../../helpers/source-tree'
 
 const SDK_CLIENTS = new Set(['OpenAI', 'Anthropic'])
 const SDK_OPTION_HELPERS = new Set(['buildSdkClientOptions'])
 
-/** `new OpenRouter(…)` sites, unbounded until the SDK goes (Phase 4). */
-const OPENROUTER_SDK_ALLOWANCE: Record<string, number> = {
-  'plugins/dist/qtap-plugin-openrouter/embedding-provider.ts': 3,
-  'plugins/dist/qtap-plugin-openrouter/image-provider.ts': 2,
-  'plugins/dist/qtap-plugin-openrouter/pricing-fetcher.ts': 1,
-  'plugins/dist/qtap-plugin-openrouter/provider.ts': 2,
-}
-
 interface Scan {
   violations: string[]
   checked: number
-  openRouterSites: number
 }
 
 function propertyName(prop: ts.ObjectLiteralElementLike): string | undefined {
@@ -104,13 +95,12 @@ function isFetchCallee(callee: ts.Expression): boolean {
 
 function scanSource(rel: string, text: string): Scan {
   const sf = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
-  const scan: Scan = { violations: [], checked: 0, openRouterSites: 0 }
+  const scan: Scan = { violations: [], checked: 0 }
   const where = (node: ts.Node) => `${rel}:${sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1}`
 
   const visit = (node: ts.Node): void => {
     if (ts.isNewExpression(node) && ts.isIdentifier(node.expression)) {
       const name = node.expression.text
-      if (name === 'OpenRouter') scan.openRouterSites++
       if (SDK_CLIENTS.has(name)) {
         scan.checked++
         const opts = objectArg(node.arguments, 0)
@@ -157,12 +147,6 @@ describe('plugin provider calls carry a time limit (#484)', () => {
   it('bounds every OpenAI, Anthropic and GoogleGenAI client and every fetch', () => {
     const violations = scans.flatMap((s) => s.scan.violations)
     expect(violations).toEqual([])
-  })
-
-  it('holds the unbounded OpenRouter SDK sites at their allowance', () => {
-    const found: Record<string, number> = {}
-    for (const { rel, scan } of scans) if (scan.openRouterSites > 0) found[rel] = scan.openRouterSites
-    expect(compareWithBaseline(found, OPENROUTER_SDK_ALLOWANCE)).toEqual({ added: [], grown: [], shrunk: [], gone: [] })
   })
 
   describe('the fence catches what it should', () => {

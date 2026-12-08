@@ -9,7 +9,7 @@ Update dependencies in the root project and the packages, then rebuild the bundl
 - **Hand-published packages**: every subdirectory of `packages/` that contains a `package.json`, except `packages/quilltap`
 - **The CLI**: `packages/quilltap`
 
-The bundled plugins in `plugins/dist/` have no `package.json`. The third-party packages they bundle (`openai`, `@anthropic-ai/sdk`, `@google/genai`, `@modelcontextprotocol/sdk`, `@openrouter/sdk`, `html-to-text`) are root dependencies, so the root update moves them.
+The bundled plugins in `plugins/dist/` have no `package.json`. The third-party packages they bundle (`openai`, `@anthropic-ai/sdk`, `@google/genai`, `@modelcontextprotocol/sdk`, `html-to-text`) are root dependencies, so the root update moves them.
 
 ## Step 2: Update
 

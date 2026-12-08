@@ -12,14 +12,14 @@
  * output_modalities for "image" support.
  */
 
-import { OpenRouter } from '@openrouter/sdk';
 import type {
   ImageProvider,
   ImageGenParams,
   ImageGenResponse,
 } from './types';
-import { buildRequestAbortSignal, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
+import { buildRequestAbortSignal, createPluginLogger } from '@quilltap/plugin-utils';
 import { ModerationRejectionError } from '@quilltap/plugin-types';
+import { OPENROUTER_API_BASE, listOpenRouterModels, openRouterHeaders } from './openrouter-api';
 
 const logger = createPluginLogger('qtap-plugin-openrouter');
 
@@ -112,15 +112,9 @@ export class OpenRouterImageProvider implements ImageProvider {
     }
 
     try {
-      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      const response = await fetch(`${OPENROUTER_API_BASE}/chat/completions`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`,
-          'HTTP-Referer': process.env.BASE_URL || 'http://localhost:3000',
-          'X-Title': 'Quilltap',
-          'User-Agent': getQuilltapUserAgent(),
-        },
+        headers: openRouterHeaders(apiKey),
         body: JSON.stringify(body),
         signal: buildRequestAbortSignal({}),
       });
@@ -281,12 +275,7 @@ export class OpenRouterImageProvider implements ImageProvider {
 
   async validateApiKey(apiKey: string): Promise<boolean> {
     try {
-      const client = new OpenRouter({
-        apiKey,
-        httpReferer: process.env.BASE_URL || 'http://localhost:3000',
-        appTitle: getQuilltapUserAgent(),
-      });
-      await client.models.list();
+      await listOpenRouterModels(apiKey);
       return true;
     } catch (error) {
       logger.error('OpenRouter API key validation failed for image generation', {
@@ -312,43 +301,29 @@ export class OpenRouterImageProvider implements ImageProvider {
       return [...FALLBACK_IMAGE_MODELS];
     }
 
-    const client = new OpenRouter({
-      apiKey,
-      httpReferer: process.env.BASE_URL || 'http://localhost:3000',
-      appTitle: getQuilltapUserAgent(),
-    });
-
-    // models.list() returns a paginated async-iterable and the model array
-    // lives at page.result.data. This read was left on the pre-0.13
-    // `response.data`, which is undefined on a PageIterator — so discovery
-    // silently found nothing and always fell through to FALLBACK_IMAGE_MODELS.
-    const pages = await client.models.list();
+    const models = await listOpenRouterModels(apiKey);
     const imageModels: string[] = [];
 
-    for await (const page of pages) {
-      for (const model of page.result?.data ?? []) {
-        const modelAny = model as any;
+    for (const model of models) {
+      // Check output_modalities for "image" (OpenRouter's documented field)
+      const outputModalities = model.output_modalities || model.outputModalities;
+      if (Array.isArray(outputModalities) && outputModalities.includes('image')) {
+        imageModels.push(model.id);
+        continue;
+      }
 
-        // Check output_modalities for "image" (OpenRouter's documented field)
-        const outputModalities = modelAny.output_modalities || modelAny.outputModalities;
-        if (Array.isArray(outputModalities) && outputModalities.includes('image')) {
-          imageModels.push(model.id);
-          continue;
-        }
+      // Fallback: check architecture.outputModality
+      const outputModality = model.architecture?.outputModality;
+      if (typeof outputModality === 'string' && outputModality.includes('image')) {
+        imageModels.push(model.id);
+        continue;
+      }
 
-        // Fallback: check architecture.outputModality
-        const outputModality = modelAny.architecture?.outputModality;
-        if (typeof outputModality === 'string' && outputModality.includes('image')) {
-          imageModels.push(model.id);
-          continue;
-        }
-
-        // Fallback: check supported_generation_methods
-        const genMethods = modelAny.supported_generation_methods;
-        if (Array.isArray(genMethods) && genMethods.includes('image')) {
-          imageModels.push(model.id);
-          continue;
-        }
+      // Fallback: check supported_generation_methods
+      const genMethods = model.supported_generation_methods;
+      if (Array.isArray(genMethods) && genMethods.includes('image')) {
+        imageModels.push(model.id);
+        continue;
       }
     }
 

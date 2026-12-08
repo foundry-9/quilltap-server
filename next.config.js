@@ -22,7 +22,6 @@ const nextConfig = {
   // don't need to be listed here. Only packages used directly by the main app
   // (not plugins) need to be in serverExternalPackages.
   serverExternalPackages: [
-    '@openrouter/sdk',  // Used by lib/llm/pricing-fetcher.ts (dynamically imported, optional)
     'zod',              // Used throughout the app
     'better-sqlite3',   // Native module for SQLite database
     'node-pty',         // Native module for terminal control
@@ -39,7 +38,6 @@ const nextConfig = {
   // to include packages that the main app uses directly.
   outputFileTracingIncludes: {
     '/*': [
-      './node_modules/@openrouter/**/*',
       './node_modules/zod/**/*',
       './node_modules/yaml/**/*',
       './node_modules/better-sqlite3/**/*',
