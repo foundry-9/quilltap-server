@@ -21,7 +21,7 @@
 
 import path from 'node:path'
 import ts from 'typescript'
-import { stampManifest } from '@quilltap/plugin-sdk'
+import { stampManifest, type ProviderPlugin } from '@quilltap/plugin-sdk'
 import { adaptFlatProviderPlugin, adaptLegacyManifest, isLegacyManifestData, validatePluginManifest } from '@/lib/plugins/legacy-contract'
 import { readManifestData } from '@/lib/plugins/manifest-loader'
 import { deriveProviderCapabilities } from '@/lib/plugins/provider-registry'
@@ -141,11 +141,22 @@ describe('adaptFlatProviderPlugin', () => {
     for (const { rel, text } of manifests) {
       const dir = path.basename(path.dirname(rel))
       if (!dir.startsWith('qtap-plugin-')) continue
-      const manifest = JSON.parse(text) as { capabilities: string[] }
+      const manifest = JSON.parse(text) as {
+        capabilities: string[]
+        contract?: number
+        providerConfig?: { capabilities?: Record<string, unknown> }
+      }
       if (!manifest.capabilities.some((c) => c === 'LLM_PROVIDER' || c === 'EMBEDDING_PROVIDER')) continue
       const bundle = require(path.join(REPO_ROOT, path.dirname(rel), 'index.js')) as { plugin?: { capabilities: Record<string, unknown> } }
-      const flat = bundle.plugin!
-      expect({ dir, capabilities: deriveProviderCapabilities(adaptFlatProviderPlugin(flat)) }).toEqual({ dir, capabilities: flat.capabilities })
+      if (manifest.contract !== undefined) {
+        // A plugin moved to contract 1 (spec 2 Phase 6 on) is not adapted: its
+        // parts must give what its manifest declares.
+        const derived = deriveProviderCapabilities(bundle.plugin as unknown as ProviderPlugin)
+        expect({ dir, capabilities: derived }).toEqual({ dir, capabilities: manifest.providerConfig?.capabilities })
+      } else {
+        const flat = bundle.plugin!
+        expect({ dir, capabilities: deriveProviderCapabilities(adaptFlatProviderPlugin(flat)) }).toEqual({ dir, capabilities: flat.capabilities })
+      }
       checked.push(dir)
     }
     expect(checked.length).toBeGreaterThanOrEqual(12)

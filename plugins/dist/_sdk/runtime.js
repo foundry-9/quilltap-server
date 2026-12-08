@@ -24,6 +24,7 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // packages/plugin-sdk/src/runtime/index.ts
 var runtime_exports = {};
 __export(runtime_exports, {
+  CALL_BUDGETS_MS: () => CALL_BUDGETS_MS,
   DEFAULT_REQUEST_TIMEOUT_MS: () => DEFAULT_REQUEST_TIMEOUT_MS,
   ModerationRejectionError: () => ModerationRejectionError,
   SDK_RUNTIME_MARKER: () => SDK_RUNTIME_MARKER,
@@ -33,6 +34,8 @@ __export(runtime_exports, {
   buildRequestAbortSignal: () => buildRequestAbortSignal,
   buildSdkClientOptions: () => buildSdkClientOptions,
   buildSdkRequestOptions: () => buildSdkRequestOptions,
+  callBudgetMs: () => callBudgetMs,
+  callSignal: () => callSignal,
   collapseLeadingSystemMessages: () => collapseLeadingSystemMessages,
   convertFromAnthropicFormat: () => convertFromAnthropicFormat,
   convertFromGoogleFormat: () => convertFromGoogleFormat,
@@ -45,7 +48,9 @@ __export(runtime_exports, {
   createNoopLogger: () => createNoopLogger,
   createPluginLogger: () => createPluginLogger,
   createSystemPromptPlugin: () => createSystemPromptPlugin,
+  defineSearchProvider: () => defineSearchProvider,
   detectToolCallFormat: () => detectToolCallFormat,
+  formatSearchResults: () => formatSearchResults,
   getLogLevelFromEnv: () => getLogLevelFromEnv,
   getQuilltapUserAgent: () => getQuilltapUserAgent,
   getQuilltapVersion: () => getQuilltapVersion,
@@ -77,6 +82,7 @@ __export(runtime_exports, {
   resolveProfileTimeoutMs: () => resolveProfileTimeoutMs,
   resolveRequestTimeoutMs: () => resolveRequestTimeoutMs,
   rewriteLocalhostUrl: () => rewriteLocalhostUrl,
+  sdkCallOptions: () => sdkCallOptions,
   stripAllXMLToolMarkers: () => stripAllXMLToolMarkers,
   stripFunctionCallMarkers: () => stripFunctionCallMarkers,
   stripFunctionCallsMarkers: () => stripFunctionCallsMarkers,
@@ -240,6 +246,51 @@ function buildSdkClientOptions(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
 }
 function buildRequestAbortSignal(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
   return AbortSignal.timeout(resolveRequestTimeoutMs(params, defaultMs));
+}
+
+// packages/plugin-sdk/src/runtime/providers/call-budget.ts
+var CALL_BUDGETS_MS = Object.freeze({
+  keyCheck: 15e3,
+  modelList: 15e3,
+  embedding: 12e4,
+  image: 3e5,
+  search: 3e4,
+  imageDownload: 6e4
+});
+function callBudgetMs(kind, overrideMs) {
+  const budget = CALL_BUDGETS_MS[kind];
+  if (budget === void 0) {
+    throw new Error(`Unknown call kind: ${String(kind)}`);
+  }
+  if (typeof overrideMs === "number" && Number.isFinite(overrideMs) && overrideMs > 0) {
+    return Math.min(overrideMs, budget);
+  }
+  return budget;
+}
+function anySignal(signals) {
+  const withAny = AbortSignal;
+  if (typeof withAny.any === "function") return withAny.any(signals);
+  const controller = new AbortController();
+  for (const signal of signals) {
+    if (signal.aborted) {
+      controller.abort(signal.reason);
+      return controller.signal;
+    }
+  }
+  const onAbort = (event) => {
+    const source = event.target;
+    controller.abort(source.reason);
+    for (const signal of signals) signal.removeEventListener("abort", onAbort);
+  };
+  for (const signal of signals) signal.addEventListener("abort", onAbort);
+  return controller.signal;
+}
+function callSignal(kind, outer) {
+  const timeout = AbortSignal.timeout(callBudgetMs(kind));
+  return outer ? anySignal([outer, timeout]) : timeout;
+}
+function sdkCallOptions(kind) {
+  return { timeout: callBudgetMs(kind), maxRetries: 0 };
 }
 
 // packages/plugin-sdk/src/runtime/providers/transport.ts
@@ -962,6 +1013,97 @@ function validateSystemPromptPlugin(plugin) {
   return true;
 }
 
+// packages/plugin-sdk/src/runtime/search/define-search-provider.ts
+function formatPublishedDate(publishedDate) {
+  const text = publishedDate?.trim();
+  if (!text) return null;
+  const published = new Date(text);
+  return Number.isNaN(published.getTime()) ? text : published.toLocaleDateString();
+}
+function formatSearchResults(results) {
+  if (results.length === 0) {
+    return "No search results found.";
+  }
+  const formatted = results.map((result, index) => {
+    const date = formatPublishedDate(result.publishedDate);
+    const dateStr = date === null ? "" : ` (Published: ${date})`;
+    return `[Result ${index + 1}]${dateStr}
+Title: ${result.title}
+URL: ${result.url}
+Summary: ${result.snippet}`;
+  });
+  return `Found ${results.length} search results:
+
+${formatted.join("\n\n")}`;
+}
+function messageOf(error) {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "object" && error !== null) {
+    const message = error.message;
+    if (typeof message === "string") return message;
+  }
+  return void 0;
+}
+function toFetchInit(request, signal) {
+  const headers = { ...request.headers };
+  if (!Object.keys(headers).some((name) => name.toLowerCase() === "user-agent")) {
+    headers["User-Agent"] = getQuilltapUserAgent();
+  }
+  const init = { method: request.method, headers, signal };
+  if (request.body !== void 0) init.body = request.body;
+  return init;
+}
+function defineSearchProvider(spec) {
+  const log = () => createPluginLogger(spec.pluginName);
+  const failure = (query, error) => ({
+    success: false,
+    error,
+    totalFound: 0,
+    query
+  });
+  const plugin = {
+    metadata: spec.metadata,
+    config: spec.config,
+    async executeSearch(query, maxResults, apiKey) {
+      log().debug("Web search requested", { provider: spec.metadata.providerName, queryLength: query.length, maxResults });
+      try {
+        const request = spec.request(query, maxResults, apiKey);
+        const response = await fetch(request.url, toFetchInit(request, callSignal("search")));
+        if (!response.ok) {
+          const errorText = await response.text();
+          const message = spec.errorMessage?.(response.status, errorText) ?? spec.statusMessages[response.status] ?? `${spec.apiName} error: ${response.status} ${response.statusText} - ${errorText}`;
+          log().debug("Web search refused", { provider: spec.metadata.providerName, status: response.status });
+          return failure(query, message);
+        }
+        const results = spec.parse(await response.json(), maxResults);
+        log().debug("Web search answered", { provider: spec.metadata.providerName, results: results.length });
+        return { success: true, results, totalFound: results.length, query };
+      } catch (error) {
+        const message = messageOf(error) ?? `Unknown error during ${spec.apiName} search`;
+        log().debug("Web search failed", { provider: spec.metadata.providerName, error: message });
+        return failure(query, message);
+      }
+    },
+    formatResults: formatSearchResults,
+    async validateApiKey(apiKey) {
+      try {
+        const request = spec.request("test", 1, apiKey);
+        const response = await fetch(request.url, toFetchInit(request, callSignal("keyCheck")));
+        log().debug("Search API key checked", { provider: spec.metadata.providerName, status: response.status });
+        return response.ok;
+      } catch (error) {
+        log().debug("Search API key check failed", {
+          provider: spec.metadata.providerName,
+          error: messageOf(error) ?? String(error)
+        });
+        return false;
+      }
+    }
+  };
+  if (spec.icon !== void 0) plugin.icon = spec.icon;
+  return plugin;
+}
+
 // packages/plugin-sdk/src/runtime/host-rewrite.ts
 var import_node_fs = require("node:fs");
 var LOCALHOST_HOSTS = /* @__PURE__ */ new Set([
@@ -1058,6 +1200,7 @@ var ModerationRejectionError = class extends Error {
 };
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
+  CALL_BUDGETS_MS,
   DEFAULT_REQUEST_TIMEOUT_MS,
   ModerationRejectionError,
   SDK_RUNTIME_MARKER,
@@ -1067,6 +1210,8 @@ var ModerationRejectionError = class extends Error {
   buildRequestAbortSignal,
   buildSdkClientOptions,
   buildSdkRequestOptions,
+  callBudgetMs,
+  callSignal,
   collapseLeadingSystemMessages,
   convertFromAnthropicFormat,
   convertFromGoogleFormat,
@@ -1079,7 +1224,9 @@ var ModerationRejectionError = class extends Error {
   createNoopLogger,
   createPluginLogger,
   createSystemPromptPlugin,
+  defineSearchProvider,
   detectToolCallFormat,
+  formatSearchResults,
   getLogLevelFromEnv,
   getQuilltapUserAgent,
   getQuilltapVersion,
@@ -1111,6 +1258,7 @@ var ModerationRejectionError = class extends Error {
   resolveProfileTimeoutMs,
   resolveRequestTimeoutMs,
   rewriteLocalhostUrl,
+  sdkCallOptions,
   stripAllXMLToolMarkers,
   stripFunctionCallMarkers,
   stripFunctionCallsMarkers,

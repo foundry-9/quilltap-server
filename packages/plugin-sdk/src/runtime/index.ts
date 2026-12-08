@@ -2,10 +2,11 @@
  * @quilltap/plugin-sdk/runtime — the helpers a plugin calls at run time.
  *
  * Logging into the host's log, the application version, the reserved
- * tool-name check, request budgets and the transport helpers, tool-call
- * parsers and converters, the text-tool parsers, the system-prompt plugin
- * builder, the localhost rewrite for containers, and the errors the host
- * classifies by code.
+ * tool-name check, request budgets, the call-budget table and the transport
+ * helpers, the web-search provider skeleton, tool-call parsers and
+ * converters, the text-tool parsers, the system-prompt plugin builder, the
+ * localhost rewrite for containers, and the errors the host classifies by
+ * code.
  *
  * The host lends this entry to every plugin it loads: mark it external when
  * bundling (it is one of the contract's `HOST_PROVIDED_MODULES`). It imports
@@ -37,6 +38,14 @@ export {
   buildSdkClientOptions,
   buildRequestAbortSignal,
 } from './providers/request-budget';
+
+export {
+  CALL_BUDGETS_MS,
+  callBudgetMs,
+  callSignal,
+  sdkCallOptions,
+  type CallKind,
+} from './providers/call-budget';
 
 export {
   openWithFirstByteTimeout,
@@ -106,6 +115,17 @@ export {
   validateSystemPromptPlugin,
   type CreateSystemPromptPluginOptions,
 } from './system-prompts/builder';
+
+// ============================================================================
+// Web search providers
+// ============================================================================
+
+export {
+  defineSearchProvider,
+  formatSearchResults,
+  type SearchProviderSpec,
+  type SearchRequest,
+} from './search/define-search-provider';
 
 // ============================================================================
 // Host URL rewriting

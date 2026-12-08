@@ -34,8 +34,8 @@ const nextConfig = {
   ],
 
   // Include dependencies in standalone output for Docker deployments
-  // NOTE: Plugin SDK dependencies are now bundled into plugins, so we only need
-  // to include packages that the main app uses directly.
+  // NOTE: A plugin bundles its own third-party code; what the host lends a
+  // plugin at load (zod, and openai for the lent SDK) must be listed here.
   outputFileTracingIncludes: {
     '/*': [
       './node_modules/zod/**/*',
@@ -71,6 +71,13 @@ const nextConfig = {
       './node_modules/fast-deep-equal/**/*',
       './node_modules/@swc/helpers/**/*',
       './node_modules/pako/**/*',
+      // The host's copy of the plugin SDK (plugins/dist/_sdk/, lent to every
+      // plugin) requires `openai` from the app in its `/openai-compatible`
+      // entry, and no host code imports `openai`, so tracing never finds it.
+      // Only its CommonJS files and package.json files (3.6 MB of 35 MB; it
+      // has no dependencies of its own). refactor-4-17-first-party-plugins.md §5.4.
+      './node_modules/openai/**/*.js',
+      './node_modules/openai/**/package.json',
       './first-startup/**/*',
       './themes/bundled/**/*',
     ],

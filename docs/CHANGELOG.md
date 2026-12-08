@@ -4,6 +4,16 @@
 
 ### 4.17-dev
 
+#### Lent plugin runtime; first batch of bundled plugins moved (S2.P6)
+
+- Default System Prompts, Built-in Embeddings, Brave Web Search and Serper Web Search now build against `@quilltap/plugin-sdk` (contract 1). Their manifests carry `contract` and `sdkVersion`, they load through the contract-1 path, and the three that call the SDK at run time get it from the host's copy in `plugins/dist/_sdk/`. Built-in Embeddings imports only SDK types, because the host also imports it directly. Its export is now a contract-1 provider with an `embedding` part, and its `types.ts` re-export file is gone.
+- The plugin build has a contract-1 mode. A plugin's mode is read from its imports; a plugin that imports both the SDK and the old packages fails the build. In contract-1 mode the SDK entries and `zod` stay external and the manifest is stamped with `stampManifest`. `plugins/tsconfig.json` maps the three SDK entries to their source.
+- `@quilltap/plugin-sdk/runtime` gains the call-budget table (`CALL_BUDGETS_MS`, `callBudgetMs`, `callSignal`, `sdkCallOptions`): 15 s for key checks and model lists, 120 s for embeddings, 300 s for images, 30 s for searches and 60 s for image downloads, with no SDK retries. It also gains the search skeleton, `defineSearchProvider` and `formatSearchResults`. Brave and Serper are built on it.
+- Behaviour change: a Brave result whose date does not parse now shows the date as written ("Published: 2 days ago"); before, the label was dropped. Serper already did this.
+- Behaviour change: a web search now gives up after 30 seconds instead of five minutes, and a Brave or Serper key test after 15 seconds.
+- `next.config.js` traces `openai`'s CommonJS files and `package.json` files into the standalone build, because the lent `/openai-compatible` entry requires it and no host code imports it.
+- Tests: `search-provider-skeleton.test.ts`, `plugin-call-budget-table.test.ts`, `bundled-plugin-sdk-imports.test.ts`, contract-1 cases in `plugin-build.test.ts`, and a moved-plugin rule in `plugin-call-budgets-guard.test.ts`.
+
 #### Reserved tool names and error codes (S1.P6)
 
 - Behaviour change: a plugin tool named after one of Quilltap's own tools (any built-in tool, or a former name of a renamed one) is now refused. The tool registry drops it when it reads the plugin's tool definitions, so it is never offered or run, and the plugin's card in Settings > Plugins shows which tools were refused. The plugin's other tools are unaffected. Before, such a tool was sent beside the built-in one under the same name. No bundled or published tool plugin is affected; an MCP server tool with a reserved name that the MCP connector does not already rename is now refused.

@@ -8,6 +8,7 @@ exports[`the plugin SDK surface \`/openai-compatible\` 1`] = `
 
 exports[`the plugin SDK surface \`/runtime\` 1`] = `
 [
+  "CALL_BUDGETS_MS",
   "DEFAULT_REQUEST_TIMEOUT_MS",
   "ModerationRejectionError",
   "SDK_RUNTIME_MARKER",
@@ -17,6 +18,8 @@ exports[`the plugin SDK surface \`/runtime\` 1`] = `
   "buildRequestAbortSignal",
   "buildSdkClientOptions",
   "buildSdkRequestOptions",
+  "callBudgetMs",
+  "callSignal",
   "collapseLeadingSystemMessages",
   "convertFromAnthropicFormat",
   "convertFromGoogleFormat",
@@ -29,7 +32,9 @@ exports[`the plugin SDK surface \`/runtime\` 1`] = `
   "createNoopLogger",
   "createPluginLogger",
   "createSystemPromptPlugin",
+  "defineSearchProvider",
   "detectToolCallFormat",
+  "formatSearchResults",
   "getLogLevelFromEnv",
   "getQuilltapUserAgent",
   "getQuilltapVersion",
@@ -61,6 +66,7 @@ exports[`the plugin SDK surface \`/runtime\` 1`] = `
   "resolveProfileTimeoutMs",
   "resolveRequestTimeoutMs",
   "rewriteLocalhostUrl",
+  "sdkCallOptions",
   "stripAllXMLToolMarkers",
   "stripFunctionCallMarkers",
   "stripFunctionCallsMarkers",

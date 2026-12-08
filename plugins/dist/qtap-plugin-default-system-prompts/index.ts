@@ -9,8 +9,8 @@
  * Accessed as "default-system-prompts/PROMPT_NAME".
  */
 
-import type { SystemPromptPlugin, SystemPromptData } from '@quilltap/plugin-types';
-import { createSystemPromptPlugin } from '@quilltap/plugin-utils';
+import type { SystemPromptPlugin, SystemPromptData } from '@quilltap/plugin-sdk';
+import { createSystemPromptPlugin } from '@quilltap/plugin-sdk/runtime';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 

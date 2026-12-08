@@ -21,9 +21,15 @@
  * OpenRouter's SDK left the tree in refactor 4.17 (spec 2 Phase 4); its calls
  * are bounded `fetch`es now, held here like every other, and
  * `openrouter-sdk-removed-guard.test.ts` keeps the package out.
+ *
+ * A plugin moved onto the contract-1 SDK (spec 2 Phase 6 on,
+ * `MOVED_BUNDLED_PLUGINS`) takes its budgets from the SDK's call-budget
+ * table: a `fetch` signal is a `callSignal(…)` call, an SDK client spreads
+ * `sdkCallOptions(…)`, and the interim five-minute helpers are not used.
  */
 
 import ts from 'typescript'
+import { MOVED_BUNDLED_PLUGINS } from '../../helpers/moved-bundled-plugins'
 import { readSourceFiles } from '../../helpers/source-tree'
 
 const SDK_CLIENTS = new Set(['OpenAI', 'Anthropic'])
@@ -133,6 +139,44 @@ function scanSource(rel: string, text: string): Scan {
   return scan
 }
 
+/** The interim helpers a moved plugin no longer calls: its budgets come from the table. */
+const INTERIM_BUDGET_NAMES = new Set(['buildRequestAbortSignal', 'buildSdkClientOptions', 'DEFAULT_REQUEST_TIMEOUT_MS'])
+
+function isCallTo(expr: ts.Expression, name: string): boolean {
+  const e = unwrap(expr)
+  return ts.isCallExpression(e) && ts.isIdentifier(e.expression) && e.expression.text === name
+}
+
+/** Where a moved plugin's source bounds a call some other way than the call-budget table. */
+function scanMovedSource(rel: string, text: string): string[] {
+  const sf = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+  const found: string[] = []
+  const where = (node: ts.Node) => `${rel}:${sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1}`
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isIdentifier(node) && INTERIM_BUDGET_NAMES.has(node.text)) {
+      found.push(`${where(node)} uses ${node.text}; use the call-budget table (callSignal, sdkCallOptions)`)
+    }
+    if (ts.isCallExpression(node) && isFetchCallee(node.expression)) {
+      const init = objectArg(node.arguments, 1)
+      const signal = init?.properties.find(
+        (p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && propertyName(p) === 'signal',
+      )
+      if (!signal || !isCallTo(signal.initializer, 'callSignal')) {
+        found.push(`${where(node)} fetch(…) signal is not callSignal(…)`)
+      }
+    }
+    if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && SDK_CLIENTS.has(node.expression.text)) {
+      const opts = objectArg(node.arguments, 0)
+      const spreadsTable = opts?.properties.some((p) => ts.isSpreadAssignment(p) && isCallTo(p.expression, 'sdkCallOptions'))
+      if (!spreadsTable) found.push(`${where(node)} new ${node.expression.text}(…) does not spread sdkCallOptions(…)`)
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(sf)
+  return found
+}
+
 describe('plugin provider calls carry a time limit (#484)', () => {
   const files = readSourceFiles({ roots: ['plugins/dist'], extensions: ['.ts'] })
   const scans = files.map((f) => ({ rel: f.rel, scan: scanSource(f.rel, f.text) }))
@@ -149,7 +193,23 @@ describe('plugin provider calls carry a time limit (#484)', () => {
     expect(violations).toEqual([])
   })
 
+  it('takes every moved plugin’s budgets from the call-budget table', () => {
+    const moved = files.filter((f) => MOVED_BUNDLED_PLUGINS.includes(f.rel.split('/')[2]))
+    expect(new Set(moved.map((f) => f.rel.split('/')[2]))).toEqual(new Set(MOVED_BUNDLED_PLUGINS))
+    expect(moved.flatMap((f) => scanMovedSource(f.rel, f.text))).toEqual([])
+  })
+
   describe('the fence catches what it should', () => {
+    it('flags a moved plugin’s call bounded outside the table', () => {
+      const flaggedMoved = (code: string) => scanMovedSource('sample.ts', code).length
+      expect(flaggedMoved(`await fetch(url, { signal: buildRequestAbortSignal({}) })`)).toBe(2)
+      expect(flaggedMoved(`await fetch(url, { signal })`)).toBe(1)
+      expect(flaggedMoved(`await fetch(url, { signal: callSignal('search') })`)).toBe(0)
+      expect(flaggedMoved(`new OpenAI({ apiKey, timeout: 5 })`)).toBe(1)
+      expect(flaggedMoved(`new OpenAI({ apiKey, ...sdkCallOptions('keyCheck') })`)).toBe(0)
+      expect(flaggedMoved(`const t = DEFAULT_REQUEST_TIMEOUT_MS`)).toBe(1)
+    })
+
     const flagged = (code: string) => scanSource('sample.ts', code).violations.length
 
     it('flags an SDK client without a timeout', () => {

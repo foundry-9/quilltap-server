@@ -14,14 +14,18 @@ import {
   assertHostImportedBundles,
   buildBundledPlugins,
   checkPluginImport,
+  CONTRACT_EXTERNALS,
   discoverBundledPlugins,
   hostPluginVersion,
   LEGACY_SDK_SOURCES,
   PluginBuildError,
+  pluginSdkMode,
   REPO_ROOT,
   stampManifestText,
   VENDOR_PACKAGES,
 } from '../../../scripts/lib/plugin-build'
+import { CONTRACT_VERSION, HOST_PROVIDED_MODULES, SDK_VERSION } from '@quilltap/plugin-sdk'
+import { MOVED_BUNDLED_PLUGINS } from '../../helpers/moved-bundled-plugins'
 
 const silent = () => undefined
 
@@ -224,11 +228,18 @@ describe('the tree', () => {
       .sort()
 
     const jestConfig = fs.readFileSync(path.join(REPO_ROOT, 'jest.config.ts'), 'utf-8')
-    const fromJest = [...jestConfig.matchAll(/'\^(@quilltap\/plugin-(?:types|utils))(\/\(\.\*\))?\$': '<rootDir>\/([^']+)'/g)]
-      .map(([, name, subpath, target]) => [subpath ? `${name}/*` : name, target.replace('$1', '*')])
+    const fromJest = [...jestConfig.matchAll(/'\^(@quilltap\/plugin-(?:types|utils|sdk))(\/\(\.\*\)|\/[a-z-]+)?\$': '<rootDir>\/([^']+)'/g)]
+      .map(([, name, subpath, target]) => [
+        subpath === '/(.*)' ? `${name}/*` : `${name}${subpath ?? ''}`,
+        target.replace('$1', '*'),
+      ])
+      // `/testing` is for a plugin's own tests and never lent, so a plugin's
+      // source does not compile against it.
+      .filter(([name]) => name !== '@quilltap/plugin-sdk/testing')
       .sort()
 
-    expect(fromJest).toHaveLength(4)
+    // The legacy names (with subpaths) and the SDK's three lent entries.
+    expect(fromJest).toHaveLength(7)
     expect(fromTsconfig).toEqual(fromJest)
     // esbuild's alias points the same names at the same sources.
     for (const [name, source] of Object.entries(LEGACY_SDK_SOURCES)) {
@@ -243,5 +254,92 @@ describe('the tree', () => {
         .map((file) => `${plugin.dir}/${file}`),
     )
     expect(leftovers).toEqual([])
+  })
+})
+
+describe('contract-1 mode (spec 2 Phase 6)', () => {
+  const pluginPath = path.join(REPO_ROOT, 'plugins/dist/qtap-plugin-search-brave')
+
+  it('reads a plugin’s mode from its imports, type-only ones included', () => {
+    const root = tree('1.0.0', {
+      'qtap-plugin-new': {
+        'manifest.json': manifest('qtap-plugin-new'),
+        'index.ts': "import type { SearchResult } from '@quilltap/plugin-sdk'\nexport const r: SearchResult[] = []\n",
+      },
+      'qtap-plugin-old': {
+        'manifest.json': manifest('qtap-plugin-old'),
+        'index.ts': "import { createConsoleLogger } from '@quilltap/plugin-utils'\nexport const l = createConsoleLogger\n",
+      },
+      'qtap-plugin-none': { 'manifest.json': manifest('qtap-plugin-none'), 'index.ts': 'export const n = 1\n' },
+    })
+    const modes = Object.fromEntries(discoverBundledPlugins(root).map((plugin) => [plugin.dir, pluginSdkMode(plugin)]))
+    expect(modes).toEqual({ 'qtap-plugin-new': 'contract', 'qtap-plugin-none': 'legacy', 'qtap-plugin-old': 'legacy' })
+  })
+
+  it('refuses a plugin that imports both the SDK and a legacy package', async () => {
+    const root = tree('1.0.0', {
+      'qtap-plugin-mixed': {
+        'manifest.json': manifest('qtap-plugin-mixed'),
+        'index.ts': "import { callSignal } from '@quilltap/plugin-sdk/runtime'\nexport const s = callSignal\n",
+        'other.ts': "import type { SearchResult } from '@quilltap/plugin-types'\nexport type R = SearchResult\n",
+      },
+    })
+    await expect(buildBundledPlugins({ root, skipTypecheck: true, check: true, log: silent })).rejects.toThrow(
+      /qtap-plugin-mixed mixes the plugin SDK and the legacy packages/,
+    )
+  })
+
+  it('leaves the host-provided modules external and stamps the contract', async () => {
+    const root = tree('3.4.5-dev.1', {
+      'qtap-plugin-lent': {
+        'manifest.json': manifest('qtap-plugin-lent', '0.0.1'),
+        'index.ts': [
+          "import { callBudgetMs } from '@quilltap/plugin-sdk/runtime'",
+          "import { z } from 'zod'",
+          "export const budget = callBudgetMs('search')",
+          'export const schema = z.string()',
+          '',
+        ].join('\n'),
+      },
+    })
+    await buildBundledPlugins({ root, skipTypecheck: true, log: silent })
+    const bundle = fs.readFileSync(path.join(root, 'plugins/dist/qtap-plugin-lent/index.js'), 'utf-8')
+    expect(bundle).toContain('require("@quilltap/plugin-sdk/runtime")')
+    expect(bundle).toContain('require("zod")')
+    expect(bundle).not.toMatch(/^\/\/ packages\//m)
+
+    const written = JSON.parse(fs.readFileSync(path.join(root, 'plugins/dist/qtap-plugin-lent/manifest.json'), 'utf-8'))
+    expect(written).toEqual(expect.objectContaining({ version: '3.4.5', contract: CONTRACT_VERSION, sdkVersion: SDK_VERSION }))
+    expect((await buildBundledPlugins({ root, skipTypecheck: true, check: true, log: silent })).changed).toEqual([])
+  })
+
+  it('takes the contract’s host-provided modules as its externals', () => {
+    expect([...CONTRACT_EXTERNALS]).toEqual([...HOST_PROVIDED_MODULES])
+  })
+
+  it('allows only host-provided modules, built-ins and vendor packages from a contract-1 plugin', () => {
+    const allowed = (specifier: string) =>
+      checkPluginImport('qtap-plugin-search-brave', specifier, pluginPath, pluginPath, 'contract')
+    for (const specifier of ['node:fs', '@quilltap/plugin-sdk', '@quilltap/plugin-sdk/runtime', '@quilltap/plugin-sdk/openai-compatible', 'zod', 'zod/v4']) {
+      expect(allowed(specifier)).toBeNull()
+    }
+    for (const specifier of ['@quilltap/plugin-sdk/testing', '@quilltap/plugin-utils', '@quilltap/plugin-types', 'react', 'openai']) {
+      expect(allowed(specifier)).toMatch(/HOST_PROVIDED_MODULES/)
+    }
+    expect(checkPluginImport('qtap-plugin-openai', 'openai', pluginPath, pluginPath, 'contract')).toBeNull()
+  })
+
+  it('stamps a contract-1 manifest with the contract and SDK version, keeping the format', () => {
+    const text = manifest('qtap-plugin-x', '1.0.0')
+    expect(stampManifestText(text, '4.17.0', 'contract')).toBe(
+      `${JSON.stringify({ name: 'qtap-plugin-x', version: '4.17.0', main: 'index.js', contract: CONTRACT_VERSION, sdkVersion: SDK_VERSION }, null, 2)}\n`,
+    )
+  })
+
+  it('builds exactly the moved bundled plugins in contract-1 mode', () => {
+    const contract = discoverBundledPlugins()
+      .filter((plugin) => pluginSdkMode(plugin) === 'contract')
+      .map((plugin) => plugin.dir)
+    expect(contract).toEqual([...MOVED_BUNDLED_PLUGINS].sort())
   })
 })

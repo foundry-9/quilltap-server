@@ -35,7 +35,7 @@ A choice that cannot run is skipped. This happens when its API key was deleted o
 
 When nothing is chosen anywhere, Quilltap uses the first provider that can run. That was the only behavior before this setting existed.
 
-Each result reaches the character as a title, a web address and a short summary, with the page's publish date when the provider gives one. A full date appears in your computer's date format. Serper sometimes gives a relative date instead, such as "2 days ago", and that appears as written.
+Each result reaches the character as a title, a web address and a short summary, with the page's publish date when the provider gives one. A full date appears in your computer's date format. A provider sometimes gives a relative date or other text instead, such as "2 days ago", and that appears as written. Serper and Brave both follow this rule.
 
 Searches made outside a Salon chat, such as in the Brahma Console or the Scenario Builder, have no chat or project choice to read. They use the **Web Search Provider** card's choice, then the automatic order.
 
@@ -49,7 +49,7 @@ Some connection profiles (a saved choice of provider, model and options) have **
 
 **A search used a different provider than the one I chose.** The chosen provider was skipped or failed. Check that its key is still active and has credit. The Quilltap log names each provider that failed and why.
 
-**A search takes minutes and then fails.** The search provider accepted the request but did not answer. Quilltap stops waiting after five minutes and reports the search as failed. Check the provider's status page.
+**A search takes 30 seconds and then fails.** The search provider accepted the request but did not answer. Quilltap stops waiting after 30 seconds, reports the search as failed and tries the next provider on the list. Check the provider's status page.
 
 **The character says web search is not configured.** No provider can run. The **Search Web** tool is only offered when at least one provider has a key, and when the connection profile has **Allow web search tool** turned on. See [Connection Profiles](connection-profiles.md).
 

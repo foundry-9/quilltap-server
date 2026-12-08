@@ -11,17 +11,29 @@
  *    esbuild resolves from the importing file's directory first and a stale
  *    per-plugin tree would silently win over the root's packages;
  * 3. type-checks every plugin at once (`tsc -p plugins/tsconfig.json`);
- * 4. stamps each manifest's `version` with the host's `X.Y.Z`;
+ * 4. stamps each manifest's `version` with the host's `X.Y.Z`, and a
+ *    contract-1 plugin's with the contract and SDK version (`stampManifest`);
  * 5. bundles every plugin of one SDK mode in one esbuild call, from the root
  *    `node_modules`;
  * 6. guards each plugin's own imports (see `importGuardPlugin`);
  * 7. writes the bundles and manifests, or with `check` compares them with the
  *    tree and writes nothing.
  *
- * SDK mode: legacy only. `@quilltap/plugin-types` and `@quilltap/plugin-utils`
- * (and their subpaths) are bundled from their frozen in-tree sources under
- * `packages/`, the same mapping `jest.config.ts` and `plugins/tsconfig.json`
- * use; the externals are the modules the host lends.
+ * SDK modes (refactor-4-17-first-party-plugins.md §5.1). A plugin's mode is
+ * read from its sources' imports, type-only ones included:
+ *
+ * - **contract 1**: the plugin imports `@quilltap/plugin-sdk` (or a subpath).
+ *   The contract's `HOST_PROVIDED_MODULES` are external, so nothing of the SDK
+ *   is bundled: the host lends its copy at load. The manifest is stamped with
+ *   `stampManifest`.
+ * - **legacy**: the plugin imports `@quilltap/plugin-types` or
+ *   `@quilltap/plugin-utils` (or neither). Those names (and their subpaths)
+ *   are bundled from their frozen in-tree sources under `packages/`, the same
+ *   mapping `jest.config.ts` and `plugins/tsconfig.json` use; the externals
+ *   are the modules the host lent to contract-0 plugins. Goes when the last
+ *   plugin moves (spec Phase 10).
+ *
+ * A plugin that imports names of both is refused.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -29,6 +41,9 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFil
 import { builtinModules } from 'node:module';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import * as esbuild from 'esbuild';
+import ts from 'typescript';
+import { HOST_PROVIDED_MODULES, isHostProvidedModule } from '../../packages/plugin-sdk/src/contract/host-provided';
+import { stampManifest } from '../../packages/plugin-sdk/src/contract/version';
 
 /** The repository root. */
 export const REPO_ROOT = resolve(__dirname, '..', '..');
@@ -43,8 +58,8 @@ export const PLUGIN_TSCONFIG = 'plugins/tsconfig.json';
 const PLUGIN_DIR_PREFIX = 'qtap-plugin-';
 
 /**
- * Modules the host lends to every plugin, left as `require()` calls in the
- * bundle.
+ * Modules the host lent to contract-0 plugins, left as `require()` calls in a
+ * legacy-mode bundle.
  */
 export const LEGACY_EXTERNALS: readonly string[] = [
   'react',
@@ -65,6 +80,18 @@ export const LEGACY_SDK_SOURCES: Readonly<Record<string, string>> = {
   '@quilltap/plugin-types': 'packages/plugin-types/src',
   '@quilltap/plugin-utils': 'packages/plugin-utils/src',
 };
+
+/** The plugin SDK's package name; a plugin that imports it (or a subpath) is contract 1. */
+export const SDK_PACKAGE = '@quilltap/plugin-sdk';
+
+/**
+ * Modules left as `require()` calls in a contract-1 bundle: the contract's
+ * `HOST_PROVIDED_MODULES`. `zod` covers its subpaths (`zod/v4`).
+ */
+export const CONTRACT_EXTERNALS: readonly string[] = [...HOST_PROVIDED_MODULES];
+
+/** How a plugin is built: against the contract-1 SDK the host lends, or the frozen legacy packages. */
+export type SdkMode = 'contract' | 'legacy';
 
 /**
  * Third-party packages a plugin's own source may import, by plugin directory.
@@ -187,11 +214,45 @@ export function hostPluginVersion(root: string = REPO_ROOT): string {
   return match[1];
 }
 
-/** A manifest's text with `version` set to the host's, in the committed format. */
-export function stampManifestText(manifestText: string, version: string): string {
-  const manifest = JSON.parse(manifestText) as Record<string, unknown>;
-  manifest.version = version;
+/**
+ * A manifest's text with `version` set to the host's, in the committed format.
+ * A contract-1 plugin's manifest also gets `contract` and `sdkVersion` from
+ * the SDK's `stampManifest`.
+ */
+export function stampManifestText(manifestText: string, version: string, mode: SdkMode = 'legacy'): string {
+  const parsed = JSON.parse(manifestText) as Record<string, unknown>;
+  parsed.version = version;
+  const manifest = mode === 'contract' ? stampManifest(parsed) : parsed;
   return `${JSON.stringify(manifest, null, 2)}\n`;
+}
+
+/** Every module specifier a TypeScript source names (imports, exports, `require`, `import()`), type-only ones included. */
+export function importedSpecifiers(sourceText: string): string[] {
+  return ts.preProcessFile(sourceText, true, true).importedFiles.map((file) => file.fileName);
+}
+
+/**
+ * A plugin's SDK mode, from the imports of its sources (`*.ts` one level
+ * deep). Throws when it imports both the SDK and a legacy package.
+ */
+export function pluginSdkMode(plugin: BundledPlugin): SdkMode {
+  let contract: string | undefined;
+  let legacy: string | undefined;
+  for (const entry of readdirSync(plugin.path).sort()) {
+    if (!entry.endsWith('.ts') || entry.endsWith('.d.ts')) continue;
+    for (const specifier of importedSpecifiers(readFileSync(join(plugin.path, entry), 'utf-8'))) {
+      if (!isBareSpecifier(specifier)) continue;
+      const name = packageNameOf(specifier);
+      if (name === SDK_PACKAGE) contract ??= `${entry} imports "${specifier}"`;
+      else if (name in LEGACY_SDK_SOURCES) legacy ??= `${entry} imports "${specifier}"`;
+    }
+  }
+  if (contract && legacy) {
+    throw new PluginBuildError(
+      `${plugin.dir} mixes the plugin SDK and the legacy packages (${contract}; ${legacy}). Import @quilltap/plugin-sdk names only.`,
+    );
+  }
+  return contract ? 'contract' : 'legacy';
 }
 
 /** Type-checks every bundled plugin at once. Throws with tsc's output on any error. */
@@ -228,15 +289,18 @@ function isInside(parent: string, child: string): boolean {
 
 /**
  * Why a plugin's own import is refused, or null when it is allowed. A bare
- * import must be a Node built-in, a module the host lends, a legacy SDK name,
- * or a package `VENDOR_PACKAGES` lists for that plugin. A relative import
- * must stay inside the plugin's directory.
+ * import must be a Node built-in, a package `VENDOR_PACKAGES` lists for that
+ * plugin, or what the plugin's SDK mode provides: in contract-1 mode one of
+ * the contract's `HOST_PROVIDED_MODULES` (never `/testing`); in legacy mode a
+ * module the host lent to contract-0 plugins or a legacy SDK name. A relative
+ * import must stay inside the plugin's directory.
  */
 export function checkPluginImport(
   pluginDir: string,
   specifier: string,
   importerDir: string,
   pluginPath: string,
+  mode: SdkMode = 'legacy',
 ): string | null {
   if (!isBareSpecifier(specifier)) {
     const target = resolve(importerDir, specifier);
@@ -245,9 +309,13 @@ export function checkPluginImport(
   }
   if (isNodeBuiltin(specifier)) return null;
   const name = packageNameOf(specifier);
+  if ((VENDOR_PACKAGES[pluginDir] ?? []).includes(name)) return null;
+  if (mode === 'contract') {
+    if (isHostProvidedModule(specifier)) return null;
+    return `${pluginDir} imports "${specifier}", which is not a module the host provides (HOST_PROVIDED_MODULES) or a package listed for it in VENDOR_PACKAGES (scripts/lib/plugin-build.ts).`;
+  }
   if (LEGACY_EXTERNALS.some((external) => packageNameOf(external) === name)) return null;
   if (name in LEGACY_SDK_SOURCES) return null;
-  if ((VENDOR_PACKAGES[pluginDir] ?? []).includes(name)) return null;
   return `${pluginDir} imports "${specifier}", which is not a host-provided module, an SDK name, or a package listed for it in VENDOR_PACKAGES (scripts/lib/plugin-build.ts).`;
 }
 
@@ -258,7 +326,7 @@ export function checkPluginImport(
  * root, so a `packages/*\/node_modules` left by a package's own development
  * install never changes a bundle.
  */
-export function importGuardPlugin(root: string): esbuild.Plugin {
+export function importGuardPlugin(root: string, mode: SdkMode = 'legacy'): esbuild.Plugin {
   const distDir = join(root, PLUGINS_DIST);
   const packagesDir = join(root, 'packages');
   return {
@@ -270,7 +338,7 @@ export function importGuardPlugin(root: string): esbuild.Plugin {
 
         if (isInside(distDir, args.importer)) {
           const pluginDir = relative(distDir, args.importer).split(/[\\/]/)[0];
-          const refusal = checkPluginImport(pluginDir, args.path, args.resolveDir, join(distDir, pluginDir));
+          const refusal = checkPluginImport(pluginDir, args.path, args.resolveDir, join(distDir, pluginDir), mode);
           return refusal ? { errors: [{ text: refusal }] } : undefined;
         }
 
@@ -302,7 +370,7 @@ export function importGuardPlugin(root: string): esbuild.Plugin {
  * a plugin that imports its own manifest (Z.AI does) carries the version the
  * build writes beside it, in a build and in a check alike.
  */
-export function manifestStampPlugin(root: string, version: string): esbuild.Plugin {
+export function manifestStampPlugin(root: string, version: string, mode: SdkMode = 'legacy'): esbuild.Plugin {
   const distDir = join(root, PLUGINS_DIST);
   return {
     name: 'quilltap-plugin-manifest-stamp',
@@ -311,14 +379,18 @@ export function manifestStampPlugin(root: string, version: string): esbuild.Plug
         if (relative(distDir, dirname(args.path)).split(/[\\/]/).length !== 1 || !isInside(distDir, args.path)) {
           return undefined;
         }
-        return { contents: stampManifestText(readFileSync(args.path, 'utf-8'), version), loader: 'json' };
+        return { contents: stampManifestText(readFileSync(args.path, 'utf-8'), version, mode), loader: 'json' };
       });
     },
   };
 }
 
 /**
- * The esbuild options for one legacy-mode build of the given plugins.
+ * The esbuild options for one build of the given plugins in one SDK mode.
+ *
+ * Legacy mode aliases the legacy SDK names to their frozen sources and leaves
+ * `LEGACY_EXTERNALS` external; contract-1 mode leaves `CONTRACT_EXTERNALS`
+ * external and bundles nothing of the SDK.
  *
  * No `tsconfig` option: esbuild applies a tsconfig it is handed to every file
  * in the bundle, vendor code in `node_modules` included, and `strict` there
@@ -328,11 +400,21 @@ export function manifestStampPlugin(root: string, version: string): esbuild.Plug
  * tsconfig for the SDK sources (both with assignment semantics for class
  * fields), and none for `node_modules`: what the per-plugin builds did.
  */
-export function legacyBuildOptions(
+export function pluginBuildOptions(
   plugins: readonly BundledPlugin[],
   root: string,
   version: string,
+  mode: SdkMode,
 ): esbuild.BuildOptions {
+  const modeOptions: esbuild.BuildOptions =
+    mode === 'contract'
+      ? { external: [...CONTRACT_EXTERNALS] }
+      : {
+          alias: Object.fromEntries(
+            Object.entries(LEGACY_SDK_SOURCES).map(([name, source]) => [name, `./${source}`]),
+          ),
+          external: [...LEGACY_EXTERNALS],
+        };
   return {
     ...SHARED_BUILD_OPTIONS,
     absWorkingDir: root,
@@ -341,11 +423,8 @@ export function legacyBuildOptions(
       out: `${plugin.dir}/index`,
     })),
     outdir: PLUGINS_DIST,
-    alias: Object.fromEntries(
-      Object.entries(LEGACY_SDK_SOURCES).map(([name, source]) => [name, `./${source}`]),
-    ),
-    external: [...LEGACY_EXTERNALS],
-    plugins: [importGuardPlugin(root), manifestStampPlugin(root, version)],
+    ...modeOptions,
+    plugins: [importGuardPlugin(root, mode), manifestStampPlugin(root, version, mode)],
     write: false,
     logLevel: 'silent',
   };
@@ -362,17 +441,18 @@ function formatMessages(messages: readonly esbuild.Message[]): string {
     .join('\n');
 }
 
-/** Bundles the given plugins in memory. Returns each output's root-relative path and text. */
-export async function bundleLegacyPlugins(
+/** Bundles the given plugins, all of one SDK mode, in memory. Returns each output's root-relative path and text. */
+export async function bundlePlugins(
   plugins: readonly BundledPlugin[],
   root: string,
   version: string,
+  mode: SdkMode,
 ): Promise<Map<string, string>> {
   const outputs = new Map<string, string>();
   if (plugins.length === 0) return outputs;
   let result: esbuild.BuildResult<{ write: false }>;
   try {
-    result = (await esbuild.build(legacyBuildOptions(plugins, root, version))) as esbuild.BuildResult<{ write: false }>;
+    result = (await esbuild.build(pluginBuildOptions(plugins, root, version, mode))) as esbuild.BuildResult<{ write: false }>;
   } catch (error) {
     const failure = error as Partial<esbuild.BuildFailure>;
     if (Array.isArray(failure.errors) && failure.errors.length > 0) {
@@ -431,16 +511,22 @@ export async function buildBundledPlugins(options: PluginBuildOptions = {}): Pro
   }
 
   const version = hostPluginVersion(root);
+  const byMode: Record<SdkMode, BundledPlugin[]> = { contract: [], legacy: [] };
   const expected = new Map<string, string>();
   for (const plugin of plugins) {
+    const mode = pluginSdkMode(plugin);
+    byMode[mode].push(plugin);
     const manifestPath = `${PLUGINS_DIST}/${plugin.dir}/manifest.json`;
-    expected.set(manifestPath, stampManifestText(readFileSync(join(root, manifestPath), 'utf-8'), version));
+    expected.set(manifestPath, stampManifestText(readFileSync(join(root, manifestPath), 'utf-8'), version, mode));
   }
 
-  log(`Bundling ${plugins.length} plugin(s) (legacy SDK mode)…`);
-  const bundles = await bundleLegacyPlugins(plugins, root, version);
-  assertHostImportedBundles(bundles);
-  for (const [file, text] of bundles) expected.set(file, text);
+  for (const mode of ['contract', 'legacy'] as const) {
+    if (byMode[mode].length === 0) continue;
+    log(`Bundling ${byMode[mode].length} plugin(s) (${mode === 'contract' ? 'contract-1' : 'legacy'} SDK mode)…`);
+    const bundles = await bundlePlugins(byMode[mode], root, version, mode);
+    assertHostImportedBundles(bundles);
+    for (const [file, text] of bundles) expected.set(file, text);
+  }
 
   const changed: string[] = [];
   for (const [file, text] of expected) {

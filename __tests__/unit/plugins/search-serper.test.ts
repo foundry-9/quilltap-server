@@ -28,12 +28,6 @@ describe('Serper Search Provider Plugin', () => {
       expect(plugin.metadata.abbreviation).toBe('SRP')
     })
 
-    it('should have colors set', () => {
-      expect(plugin.metadata.colors).toBeDefined()
-      expect(plugin.metadata.colors).toHaveProperty('bg')
-      expect(plugin.metadata.colors).toHaveProperty('text')
-      expect(plugin.metadata.colors).toHaveProperty('icon')
-    })
   })
 
   // ============================================================================

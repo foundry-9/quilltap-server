@@ -7,15 +7,11 @@
     "name": "Foundry-9 LLC"
   },
   "license": "MIT",
-  "compatibility": {
-    "quilltapVersion": ">=2.10.0"
-  },
   "capabilities": [
     "SEARCH_PROVIDER"
   ],
   "category": "PROVIDER",
   "main": "index.js",
-  "typescript": true,
   "enabledByDefault": true,
   "status": "STABLE",
   "searchProviderConfig": {
@@ -23,11 +19,6 @@
     "displayName": "Serper Web Search",
     "description": "Google search results via Serper.dev API",
     "abbreviation": "SRP",
-    "colors": {
-      "bg": "bg-orange-100",
-      "text": "text-orange-800",
-      "icon": "text-orange-600"
-    },
     "requiresApiKey": true,
     "apiKeyLabel": "Serper API Key",
     "requiresBaseUrl": false
@@ -42,5 +33,7 @@
     "web",
     "serper",
     "google"
-  ]
+  ],
+  "contract": 1,
+  "sdkVersion": "1.0.0"
 }

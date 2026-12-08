@@ -5,14 +5,14 @@
  * Get an API key at https://brave.com/search/api/ — the Search plan carries a
  * monthly credit that covers roughly 1,000 searches; a card is required to
  * subscribe.
+ *
+ * The search, the key check, the time limits and the result text come from
+ * the SDK's search skeleton (`defineSearchProvider`); this file says how to
+ * ask Brave and how to read its answers.
  */
 
-import type {
-  SearchProviderPlugin,
-  SearchResult,
-  SearchOutput,
-} from '@quilltap/plugin-types';
-import { buildRequestAbortSignal, getQuilltapUserAgent } from '@quilltap/plugin-utils';
+import type { SearchProviderPlugin, SearchResult } from '@quilltap/plugin-sdk';
+import { defineSearchProvider } from '@quilltap/plugin-sdk/runtime';
 
 // ============================================================================
 // BRAVE API TYPES
@@ -51,6 +51,13 @@ const BRAVE_API_URL = 'https://api.search.brave.com/res/v1/web/search';
 /** Brave's `count` parameter accepts 1–20 */
 const BRAVE_MAX_COUNT = 20;
 
+const INVALID_KEY = 'Invalid Brave Search API key. Please check your API key in Settings > API Keys.';
+const NO_PLAN =
+  'No Brave Search API plan was found for this API key. Please subscribe to a Search plan at brave.com/search/api.';
+const QUOTA_EXCEEDED =
+  'Brave Search API quota exceeded for this billing period. Please check your plan and usage limits at brave.com/search/api.';
+const RATE_LIMITED = 'Brave Search API rate limit exceeded. Please try again later.';
+
 // ============================================================================
 // HELPERS
 // ============================================================================
@@ -70,14 +77,6 @@ function buildSearchUrl(query: string, count: number): string {
   return `${BRAVE_API_URL}?${params.toString()}`;
 }
 
-function buildHeaders(apiKey: string): Record<string, string> {
-  return {
-    'X-Subscription-Token': apiKey,
-    Accept: 'application/json',
-    'User-Agent': getQuilltapUserAgent(),
-  };
-}
-
 /** Read Brave's error code out of an error body, if it is one. */
 function parseErrorCode(errorText: string): string | undefined {
   try {
@@ -92,17 +91,15 @@ function parseErrorCode(errorText: string): string | undefined {
 // PLUGIN IMPLEMENTATION
 // ============================================================================
 
-export const plugin: SearchProviderPlugin = {
+export const plugin: SearchProviderPlugin = defineSearchProvider({
+  pluginName: 'qtap-plugin-search-brave',
+  apiName: 'Brave Search API',
+
   metadata: {
     providerName: 'BRAVE',
     displayName: 'Brave Web Search',
     description: 'Web search results via the Brave Search API',
     abbreviation: 'BRV',
-    colors: {
-      bg: 'bg-sky-100',
-      text: 'text-sky-800',
-      icon: 'text-sky-600',
-    },
   },
 
   config: {
@@ -111,134 +108,37 @@ export const plugin: SearchProviderPlugin = {
     requiresBaseUrl: false,
   },
 
-  /**
-   * Execute a web search using the Brave Search API
-   */
-  async executeSearch(
-    query: string,
-    maxResults: number,
-    apiKey: string,
-    _baseUrl?: string
-  ): Promise<SearchOutput> {
-    try {
-      const response = await fetch(buildSearchUrl(query, maxResults), {
-        method: 'GET',
-        headers: buildHeaders(apiKey),
-        signal: buildRequestAbortSignal({}),
-      });
+  request: (query, maxResults, apiKey) => ({
+    url: buildSearchUrl(query, maxResults),
+    method: 'GET',
+    headers: {
+      'X-Subscription-Token': apiKey,
+      Accept: 'application/json',
+    },
+  }),
 
-      if (!response.ok) {
-        const errorText = await response.text();
-        const errorCode = parseErrorCode(errorText);
+  parse: (json, maxResults): SearchResult[] =>
+    ((json as BraveSearchResponse).web?.results ?? []).slice(0, maxResults).map((result) => ({
+      title: result.title,
+      url: result.url,
+      snippet: result.description ?? '',
+      publishedDate: result.page_age,
+    })),
 
-        // Brave answers a bad key with 422 SUBSCRIPTION_TOKEN_INVALID
-        if (
-          response.status === 401 ||
-          response.status === 403 ||
-          errorCode === 'SUBSCRIPTION_TOKEN_INVALID'
-        ) {
-          return {
-            success: false,
-            error: 'Invalid Brave Search API key. Please check your API key in Settings > API Keys.',
-            totalFound: 0,
-            query,
-          };
-        }
-
-        if (errorCode === 'SUBSCRIPTION_NOT_FOUND') {
-          return {
-            success: false,
-            error: 'No Brave Search API plan was found for this API key. Please subscribe to a Search plan at brave.com/search/api.',
-            totalFound: 0,
-            query,
-          };
-        }
-
-        if (response.status === 429) {
-          return {
-            success: false,
-            error: errorCode === 'QUOTA_LIMITED'
-              ? 'Brave Search API quota exceeded for this billing period. Please check your plan and usage limits at brave.com/search/api.'
-              : 'Brave Search API rate limit exceeded. Please try again later.',
-            totalFound: 0,
-            query,
-          };
-        }
-
-        return {
-          success: false,
-          error: `Brave Search API error: ${response.status} ${response.statusText} - ${errorText}`,
-          totalFound: 0,
-          query,
-        };
-      }
-
-      const data: BraveSearchResponse = await response.json();
-
-      // Map Brave results to standard format
-      const results: SearchResult[] = (data.web?.results ?? [])
-        .slice(0, maxResults)
-        .map((result) => ({
-          title: result.title,
-          url: result.url,
-          snippet: result.description ?? '',
-          publishedDate: result.page_age,
-        }));
-
-      return {
-        success: true,
-        results,
-        totalFound: results.length,
-        query,
-      };
-    } catch (error) {
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : 'Unknown error during Brave web search',
-        totalFound: 0,
-        query,
-      };
-    }
+  // Brave answers a bad key with 422 SUBSCRIPTION_TOKEN_INVALID, and tells a
+  // missing plan, a spent quota and a rate limit apart only by the body's code.
+  errorMessage: (status, bodyText) => {
+    const errorCode = parseErrorCode(bodyText);
+    if (status === 401 || status === 403 || errorCode === 'SUBSCRIPTION_TOKEN_INVALID') return INVALID_KEY;
+    if (errorCode === 'SUBSCRIPTION_NOT_FOUND') return NO_PLAN;
+    if (status === 429) return errorCode === 'QUOTA_LIMITED' ? QUOTA_EXCEEDED : RATE_LIMITED;
+    return undefined;
   },
 
-  /**
-   * Format search results for LLM context
-   */
-  formatResults(results: SearchResult[]): string {
-    if (results.length === 0) {
-      return 'No search results found.';
-    }
-
-    const formatted = results.map((result, index) => {
-      const published = result.publishedDate ? new Date(result.publishedDate) : null;
-      const dateStr = published && !Number.isNaN(published.getTime())
-        ? ` (Published: ${published.toLocaleDateString()})`
-        : '';
-
-      return `[Result ${index + 1}]${dateStr}
-Title: ${result.title}
-URL: ${result.url}
-Summary: ${result.snippet}`;
-    });
-
-    return `Found ${results.length} search results:\n\n${formatted.join('\n\n')}`;
-  },
-
-  /**
-   * Validate a Brave Search API key by making a minimal search request
-   */
-  async validateApiKey(apiKey: string, _baseUrl?: string): Promise<boolean> {
-    try {
-      const response = await fetch(buildSearchUrl('test', 1), {
-        method: 'GET',
-        headers: buildHeaders(apiKey),
-        signal: buildRequestAbortSignal({}),
-      });
-
-      return response.ok;
-    } catch {
-      return false;
-    }
+  statusMessages: {
+    401: INVALID_KEY,
+    403: INVALID_KEY,
+    429: RATE_LIMITED,
   },
 
   icon: {
@@ -250,4 +150,4 @@ Summary: ${result.snippet}`;
       },
     ],
   },
-};
+});

@@ -29,11 +29,6 @@ describe('Brave Search Provider Plugin', () => {
       expect(plugin.metadata.providerName).toBe('BRAVE')
       expect(plugin.metadata.displayName).toBe('Brave Web Search')
       expect(plugin.metadata.abbreviation).toBe('BRV')
-      expect(plugin.metadata.colors).toEqual({
-        bg: expect.any(String),
-        text: expect.any(String),
-        icon: expect.any(String),
-      })
     })
 
     it('requires an API key and no base URL', () => {
@@ -249,16 +244,18 @@ describe('Brave Search Provider Plugin', () => {
       expect(formatted).not.toContain('Published:')
     })
 
-    it('includes a published date only when it parses', () => {
+    it('prints a parseable date as a locale date and any other date as written', () => {
       const dated = plugin.formatResults([
         { title: 'Dated', url: 'https://example.com/d', snippet: 's', publishedDate: '2024-06-15T00:00:00' },
       ])
-      expect(dated).toContain('Published:')
+      expect(dated).toContain(`[Result 1] (Published: ${new Date('2024-06-15T00:00:00').toLocaleDateString()})`)
 
+      // Brave shares the search skeleton's date rule (spec 2 Phase 6): a date
+      // that does not parse is shown as written, not dropped.
       const unparseable = plugin.formatResults([
         { title: 'Odd', url: 'https://example.com/o', snippet: 's', publishedDate: '2 days ago' },
       ])
-      expect(unparseable).not.toContain('Published:')
+      expect(unparseable).toContain('[Result 1] (Published: 2 days ago)')
       expect(unparseable).not.toContain('Invalid Date')
     })
   })

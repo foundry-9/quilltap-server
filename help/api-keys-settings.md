@@ -139,7 +139,7 @@ Providers come from plugins, so the list can grow. See [Plugins](plugins.md).
 
 **Test says Connection failed.** Quilltap could not reach the provider. Check your internet connection, any proxy or firewall, and the provider's status page.
 
-**Test runs for minutes and then says the key is invalid.** The provider accepted the request but never answered. Quilltap stops waiting after five minutes and reports the key as invalid. Some providers are tried again before Quilltap gives up, so the test can take longer. Check the provider's status page and test the key again later.
+**Test runs for minutes and then says the key is invalid.** The provider accepted the request but never answered. Quilltap stops waiting after five minutes and reports the key as invalid. Some providers are tried again before Quilltap gives up, so the test can take longer. A web search key (Serper or Brave) is tested with one small search, and Quilltap stops waiting for it after 15 seconds. Check the provider's status page and test the key again later.
 
 **A profile says "No API Key".** Its key was deleted or never set. Open the profile and choose a key.
 

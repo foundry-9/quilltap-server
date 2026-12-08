@@ -23,241 +23,54 @@ __export(qtap_plugin_search_serper_exports, {
   plugin: () => plugin
 });
 module.exports = __toCommonJS(qtap_plugin_search_serper_exports);
-
-// packages/plugin-types/src/common/host-services.ts
-var HOST_SERVICE_GLOBALS = {
-  createLogger: "__quilltap_logger_factory",
-  appVersion: "__quilltap_app_version"
-};
-var SERVICE_NAMES = Object.keys(HOST_SERVICE_GLOBALS);
-function hostGlobals() {
-  return globalThis;
-}
-function readHostServices() {
-  const globals = hostGlobals();
-  const services = {};
-  const createLogger = globals[HOST_SERVICE_GLOBALS.createLogger];
-  if (typeof createLogger === "function") {
-    services.createLogger = createLogger;
-  }
-  const appVersion = globals[HOST_SERVICE_GLOBALS.appVersion];
-  if (typeof appVersion === "string") {
-    services.appVersion = appVersion;
-  }
-  return services;
-}
-
-// packages/plugin-utils/src/logging/plugin-logger.ts
-function getCoreLoggerFactory() {
-  return readHostServices().createLogger ?? null;
-}
-function createConsoleLoggerWithChild(prefix, minLevel = "debug", baseContext = {}) {
-  const levels = ["debug", "info", "warn", "error"];
-  const shouldLog = (level) => levels.indexOf(level) >= levels.indexOf(minLevel);
-  const formatContext = (context) => {
-    const merged = { ...baseContext, ...context };
-    const entries = Object.entries(merged).filter(([key]) => key !== "context").map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(" ");
-    return entries ? ` ${entries}` : "";
-  };
-  const logger = {
-    debug: (message, context) => {
-      if (shouldLog("debug")) {
-        console.debug(`[${prefix}] ${message}${formatContext(context)}`);
-      }
-    },
-    info: (message, context) => {
-      if (shouldLog("info")) {
-        console.info(`[${prefix}] ${message}${formatContext(context)}`);
-      }
-    },
-    warn: (message, context) => {
-      if (shouldLog("warn")) {
-        console.warn(`[${prefix}] ${message}${formatContext(context)}`);
-      }
-    },
-    error: (message, context, error) => {
-      if (shouldLog("error")) {
-        console.error(
-          `[${prefix}] ${message}${formatContext(context)}`,
-          error ? `
-${error.stack || error.message}` : ""
-        );
-      }
-    },
-    child: (additionalContext) => {
-      return createConsoleLoggerWithChild(prefix, minLevel, {
-        ...baseContext,
-        ...additionalContext
-      });
-    }
-  };
-  return logger;
-}
-function createPluginLogger(pluginName, minLevel = "debug") {
-  const coreFactory = getCoreLoggerFactory();
-  if (coreFactory) {
-    return coreFactory(pluginName);
-  }
-  return createConsoleLoggerWithChild(pluginName, minLevel);
-}
-
-// packages/plugin-utils/src/providers/request-budget.ts
-var DEFAULT_REQUEST_TIMEOUT_MS = 3e5;
-function resolveRequestTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
-  const requested = params.requestTimeoutMs;
-  return typeof requested === "number" && requested > 0 ? requested : defaultMs;
-}
-function buildRequestAbortSignal(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
-  return AbortSignal.timeout(resolveRequestTimeoutMs(params, defaultMs));
-}
-
-// packages/plugin-utils/src/host-rewrite.ts
-var rewriteLogger = createPluginLogger("host-rewrite");
-
-// packages/plugin-utils/src/version.ts
-function getQuilltapVersion() {
-  return readHostServices().appVersion ?? "unknown";
-}
-function getQuilltapUserAgent() {
-  return `Quilltap/${getQuilltapVersion()}`;
-}
-
-// plugins/dist/qtap-plugin-search-serper/index.ts
+var import_runtime = require("@quilltap/plugin-sdk/runtime");
 var SERPER_API_URL = "https://google.serper.dev/search";
-function formatPublishedDate(publishedDate) {
-  const published = new Date(publishedDate);
-  return Number.isNaN(published.getTime()) ? publishedDate : published.toLocaleDateString();
-}
-var plugin = {
+var INVALID_KEY = "Invalid Serper API key. Please check your API key in Settings > API Keys.";
+var plugin = (0, import_runtime.defineSearchProvider)({
+  pluginName: "qtap-plugin-search-serper",
+  apiName: "Serper API",
   metadata: {
     providerName: "SERPER",
     displayName: "Serper Web Search",
     description: "Google search results via the Serper.dev API",
-    abbreviation: "SRP",
-    colors: {
-      bg: "bg-orange-100",
-      text: "text-orange-800",
-      icon: "text-orange-600"
-    }
+    abbreviation: "SRP"
   },
   config: {
     requiresApiKey: true,
     apiKeyLabel: "Serper API Key",
     requiresBaseUrl: false
   },
-  /**
-   * Execute a web search using the Serper.dev API
-   */
-  async executeSearch(query, maxResults, apiKey, _baseUrl) {
-    try {
-      const response = await fetch(SERPER_API_URL, {
-        method: "POST",
-        headers: {
-          "X-API-KEY": apiKey,
-          "Content-Type": "application/json",
-          "User-Agent": getQuilltapUserAgent()
-        },
-        body: JSON.stringify({
-          q: query,
-          num: maxResults
-        }),
-        signal: buildRequestAbortSignal({})
+  request: (query, maxResults, apiKey) => ({
+    url: SERPER_API_URL,
+    method: "POST",
+    headers: {
+      "X-API-KEY": apiKey,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ q: query, num: maxResults })
+  }),
+  parse: (json, maxResults) => {
+    const data = json;
+    const results = (data.organic ?? []).map((result) => ({
+      title: result.title,
+      url: result.link,
+      snippet: result.snippet,
+      publishedDate: result.date
+    }));
+    const kg = data.knowledgeGraph;
+    if (kg?.description && results.length < maxResults) {
+      results.unshift({
+        title: kg.title ?? "Knowledge Graph",
+        url: kg.source?.link ?? "",
+        snippet: kg.description
       });
-      if (!response.ok) {
-        const errorText = await response.text();
-        if (response.status === 401 || response.status === 403) {
-          return {
-            success: false,
-            error: "Invalid Serper API key. Please check your API key in Settings > API Keys.",
-            totalFound: 0,
-            query
-          };
-        }
-        if (response.status === 429) {
-          return {
-            success: false,
-            error: "Serper API rate limit exceeded. Please try again later or upgrade your plan at serper.dev.",
-            totalFound: 0,
-            query
-          };
-        }
-        return {
-          success: false,
-          error: `Serper API error: ${response.status} ${response.statusText} - ${errorText}`,
-          totalFound: 0,
-          query
-        };
-      }
-      const data = await response.json();
-      const results = (data.organic ?? []).map((result) => ({
-        title: result.title,
-        url: result.link,
-        snippet: result.snippet,
-        publishedDate: result.date
-      }));
-      const kg = data.knowledgeGraph;
-      if (kg?.description && results.length < maxResults) {
-        results.unshift({
-          title: kg.title ?? "Knowledge Graph",
-          url: kg.source?.link ?? "",
-          snippet: kg.description
-        });
-      }
-      return {
-        success: true,
-        results,
-        totalFound: results.length,
-        query
-      };
-    } catch (error) {
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : "Unknown error during Serper web search",
-        totalFound: 0,
-        query
-      };
     }
+    return results;
   },
-  /**
-   * Format search results for LLM context
-   */
-  formatResults(results) {
-    if (results.length === 0) {
-      return "No search results found.";
-    }
-    const formatted = results.map((result, index) => {
-      const dateStr = result.publishedDate ? ` (Published: ${formatPublishedDate(result.publishedDate)})` : "";
-      return `[Result ${index + 1}]${dateStr}
-Title: ${result.title}
-URL: ${result.url}
-Summary: ${result.snippet}`;
-    });
-    return `Found ${results.length} search results:
-
-${formatted.join("\n\n")}`;
-  },
-  /**
-   * Validate a Serper API key by making a minimal search request
-   */
-  async validateApiKey(apiKey, _baseUrl) {
-    try {
-      const response = await fetch(SERPER_API_URL, {
-        method: "POST",
-        headers: {
-          "X-API-KEY": apiKey,
-          "Content-Type": "application/json",
-          "User-Agent": getQuilltapUserAgent()
-        },
-        body: JSON.stringify({
-          q: "test",
-          num: 1
-        }),
-        signal: buildRequestAbortSignal({})
-      });
-      return response.ok;
-    } catch {
-      return false;
-    }
+  statusMessages: {
+    401: INVALID_KEY,
+    403: INVALID_KEY,
+    429: "Serper API rate limit exceeded. Please try again later or upgrade your plan at serper.dev."
   },
   icon: {
     viewBox: "0 0 24 24",
@@ -268,7 +81,7 @@ ${formatted.join("\n\n")}`;
       }
     ]
   }
-};
+});
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   plugin

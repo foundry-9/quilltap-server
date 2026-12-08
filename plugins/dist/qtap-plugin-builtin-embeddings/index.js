@@ -703,80 +703,16 @@ var BuiltinEmbeddingProvider = class {
 };
 
 // plugins/dist/qtap-plugin-builtin-embeddings/index.ts
-var metadata = {
-  providerName: "BUILTIN",
-  displayName: "Built-in (TF-IDF)",
-  description: "Offline embeddings using TF-IDF with BM25 enhancement - no API keys required",
-  colors: {
-    bg: "bg-emerald-100",
-    text: "text-emerald-800",
-    icon: "text-emerald-600"
-  },
-  abbreviation: "TF"
-};
-var config = {
-  requiresApiKey: false,
-  requiresBaseUrl: false
-};
-var capabilities = {
-  chat: false,
-  imageGeneration: false,
-  embeddings: true,
-  webSearch: false
-};
-var attachmentSupport = {
-  supportsAttachments: false,
-  supportedMimeTypes: [],
-  description: "No file attachments - embedding provider only"
-};
 var plugin = {
-  metadata,
-  config,
-  capabilities,
-  attachmentSupport,
-  /**
-   * Factory method to create the embedding provider
-   *
-   * Returns a LocalEmbeddingProvider that must be fitted on a corpus
-   * before use. The vocabulary state should be persisted to the database.
-   */
-  createEmbeddingProvider: () => {
-    return new BuiltinEmbeddingProvider(true);
+  metadata: {
+    providerName: "BUILTIN",
+    displayName: "Built-in (TF-IDF)",
+    description: "Offline embeddings using TF-IDF with BM25 enhancement - no API keys required",
+    abbreviation: "TF"
   },
-  /**
-   * This is an embedding-only provider - no LLM support
-   */
-  createProvider: () => {
-    throw new Error("Built-in provider does not support chat - it is an embedding-only provider");
-  },
-  /**
-   * This is an embedding-only provider - no image generation
-   */
-  createImageProvider: () => {
-    throw new Error("Built-in provider does not support image generation");
-  },
-  /**
-   * Get available chat models
-   *
-   * This provider does not support chat, so returns empty array.
-   */
-  getAvailableModels: async () => {
-    return [];
-  },
-  /**
-   * Get embedding models
-   *
-   * Returns information about the TF-IDF embedding model.
-   * Note: dimensions are not fixed - they depend on vocabulary size.
-   */
-  getEmbeddingModels: () => {
-    return [
-      {
-        id: BUILTIN_MODEL_NAME,
-        name: "TF-IDF with BM25",
-        description: "Offline embedding model using TF-IDF with BM25 enhancement and Porter stemming. Dimensions vary based on vocabulary size (typically 1000-50000). Requires fitting on your document corpus."
-      }
-    ];
+  config: {
+    requiresApiKey: false,
+    requiresBaseUrl: false
   },
   /**
    * Validate API key
@@ -786,19 +722,32 @@ var plugin = {
   validateApiKey: async () => {
     return true;
   },
-  /**
-   * Render the provider icon
-   */
-  // No tool support needed for embedding provider
-  formatTools: void 0,
-  parseToolCalls: void 0,
-  // No message format support needed
-  messageFormat: void 0,
-  // Runtime configuration not applicable
-  charsPerToken: void 0,
-  toolFormat: void 0,
-  cheapModels: void 0,
-  defaultContextWindow: void 0
+  embedding: {
+    /**
+     * Factory method to create the embedding provider
+     *
+     * Returns a LocalEmbeddingProvider that must be fitted on a corpus
+     * before use. The vocabulary state should be persisted to the database.
+     */
+    createProvider: () => {
+      return new BuiltinEmbeddingProvider(true);
+    },
+    /**
+     * Get embedding models
+     *
+     * Returns information about the TF-IDF embedding model.
+     * Note: dimensions are not fixed - they depend on vocabulary size.
+     */
+    getModels: () => {
+      return [
+        {
+          id: BUILTIN_MODEL_NAME,
+          name: "TF-IDF with BM25",
+          description: "Offline embedding model using TF-IDF with BM25 enhancement and Porter stemming. Dimensions vary based on vocabulary size (typically 1000-50000). Requires fitting on your document corpus."
+        }
+      ];
+    }
+  }
 };
 var qtap_plugin_builtin_embeddings_default = plugin;
 // Annotate the CommonJS export names for ESM import in node:

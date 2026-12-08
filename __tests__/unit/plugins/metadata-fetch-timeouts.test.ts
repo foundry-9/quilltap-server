@@ -10,6 +10,7 @@
  * five-minute budget. The SDK-backed sites are in `sdk-call-timeouts.test.ts`.
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals'
+import { callBudgetMs } from '@quilltap/plugin-sdk/runtime'
 
 import { OllamaProvider } from '@/plugins/dist/qtap-plugin-ollama/provider'
 import { OllamaEmbeddingProvider } from '@/plugins/dist/qtap-plugin-ollama/embedding-provider'
@@ -135,25 +136,28 @@ describe('non-chat provider calls settle at the default budget (#484)', () => {
     jest.useRealTimers()
   })
 
-  /** Unsettled one millisecond before the budget, settled at it. */
-  async function settlesAtBudget(run: () => Promise<unknown>): Promise<void> {
+  /**
+   * Unsettled one millisecond before the budget, settled at it. A plugin moved
+   * onto the SDK's call-budget table passes its kind's budget (S2.P6).
+   */
+  async function settlesAtBudget(run: () => Promise<unknown>, budgetMs: number = DEFAULT_REQUEST_TIMEOUT_MS): Promise<void> {
     let settled = false
     const done = run().then(
       () => { settled = true },
       () => { settled = true },
     )
-    await jest.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS - 1)
+    await jest.advanceTimersByTimeAsync(budgetMs - 1)
     expect(settled).toBe(false)
     await jest.advanceTimersByTimeAsync(1)
     expect(settled).toBe(true)
     await done
-    expect(requestedTimeouts).toContain(DEFAULT_REQUEST_TIMEOUT_MS)
+    expect(requestedTimeouts).toContain(budgetMs)
   }
 
   describe('key check', () => {
     it('Google image validateApiKey', () => settlesAtBudget(() => new GoogleImagenProvider().validateApiKey('k')))
-    it('Brave validateApiKey', () => settlesAtBudget(() => bravePlugin.validateApiKey!('k')))
-    it('Serper validateApiKey', () => settlesAtBudget(() => serperPlugin.validateApiKey!('k')))
+    it('Brave validateApiKey', () => settlesAtBudget(() => bravePlugin.validateApiKey!('k'), callBudgetMs('keyCheck')))
+    it('Serper validateApiKey', () => settlesAtBudget(() => serperPlugin.validateApiKey!('k'), callBudgetMs('keyCheck')))
   })
 
   describe('model list', () => {
@@ -192,7 +196,7 @@ describe('non-chat provider calls settle at the default budget (#484)', () => {
   })
 
   describe('search', () => {
-    it('Brave', () => settlesAtBudget(() => bravePlugin.executeSearch('lighthouses', 3, 'k')))
-    it('Serper', () => settlesAtBudget(() => serperPlugin.executeSearch('lighthouses', 3, 'k')))
+    it('Brave', () => settlesAtBudget(() => bravePlugin.executeSearch('lighthouses', 3, 'k'), callBudgetMs('search')))
+    it('Serper', () => settlesAtBudget(() => serperPlugin.executeSearch('lighthouses', 3, 'k'), callBudgetMs('search')))
   })
 })
