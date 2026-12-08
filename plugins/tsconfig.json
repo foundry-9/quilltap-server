@@ -1,0 +1,45 @@
+{
+  "//": [
+    "The one TypeScript configuration for every bundled plugin in plugins/dist/.",
+    "",
+    "scripts/build-plugins.ts runs `tsc -p plugins/tsconfig.json` once before it",
+    "bundles, and hands this file to esbuild, so the type-check and the bundle read",
+    "the same options. The root tsconfig.json excludes `plugins`: its ES2017 target",
+    "and class-field semantics differ from these.",
+    "",
+    "target/lib track the esbuild output target (node18+), not the root's ES2017;",
+    "plugins use ES2018+ features such as `for await`.",
+    "",
+    "useDefineForClassFields is pinned false on purpose. esbuild honours this file,",
+    "and define semantics would rewrite every bundle with a class field.",
+    "",
+    "types: [\"node\"] is asked for outright: TypeScript 6 no longer loads every",
+    "@types package it can see. It resolves to the repository root's @types/node.",
+    "",
+    "paths: the legacy SDK names compile from their frozen in-tree sources, the",
+    "same mapping jest.config.ts uses (a test holds the two equal). Every plugin",
+    "source is one level deep, so `dist/*/*.ts` is all of them."
+  ],
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM"],
+    "types": ["node"],
+    "useDefineForClassFields": false,
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "react-jsx",
+    "paths": {
+      "@quilltap/plugin-utils": ["../packages/plugin-utils/src/index.ts"],
+      "@quilltap/plugin-utils/*": ["../packages/plugin-utils/src/*"],
+      "@quilltap/plugin-types": ["../packages/plugin-types/src/index.ts"],
+      "@quilltap/plugin-types/*": ["../packages/plugin-types/src/*"]
+    }
+  },
+  "include": ["dist/*/*.ts"]
+}

@@ -99,6 +99,9 @@ export function resolvePluginMain(pluginPath: string, main?: string): string {
 }
 
 function clearRequireCache(modulePath: string): void {
+  // Under tsx the main file is cached under its own path (see the resolver
+  // below), which `require.resolve` would not give back.
+  delete nativeRequire.cache[modulePath];
   try {
     const resolvedPath = nativeRequire.resolve(/*turbopackIgnore: true*/ modulePath);
     delete nativeRequire.cache[resolvedPath];
@@ -106,6 +109,9 @@ function clearRequireCache(modulePath: string): void {
     // Not loaded yet, or not resolvable: the require below reports it.
   }
 }
+
+/** A TypeScript source file, which a resolver hook may offer for a `.js` request. */
+const TYPESCRIPT_SOURCE = /\.[cm]?tsx?$/;
 
 /**
  * Require a plugin's main file with the lent modules available.
@@ -134,7 +140,17 @@ export function loadPluginModuleFile(modulePath: string, options: LoadModuleOpti
     resolveOptions?: object,
   ) {
     try {
-      return originalResolveFilename.call(this, request, parent, isMain, resolveOptions);
+      const resolved = originalResolveFilename.call(this, request, parent, isMain, resolveOptions);
+      // The main file is the one the manifest names, exactly. Under tsx (the
+      // dev server and its job child) the resolver answers a `.js` request
+      // with a sibling `.ts`, and a bundled plugin keeps its sources beside
+      // its bundle: without this the host would run `index.ts`, whose SDK
+      // imports are not installed anywhere, instead of the built `index.js`.
+      if (request === modulePath && resolved !== modulePath && TYPESCRIPT_SOURCE.test(resolved)) {
+        options.log?.('Loading the named main file, not its TypeScript sibling', { modulePath, offered: resolved });
+        return modulePath;
+      }
+      return resolved;
     } catch (error) {
       if (isHostLentModule(request)) {
         try {

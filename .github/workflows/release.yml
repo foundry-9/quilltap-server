@@ -80,6 +80,11 @@ jobs:
           fi
           echo "✅ Tag $TAG matches package.json, packages/quilltap/package.json and the README badge"
 
+      # The shipped bundles must be the committed ones: a fresh build from the
+      # locked root node_modules has to match plugins/dist byte for byte (#528).
+      - name: Check plugin bundles
+        run: npx tsx scripts/build-plugins.ts --check
+
       - name: Build plugins
         run: npm run build:plugins
 

@@ -17,15 +17,15 @@ var __copyProps = (to, from, except, desc) => {
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// index.ts
-var index_exports = {};
-__export(index_exports, {
-  default: () => index_default,
+// plugins/dist/qtap-plugin-default-system-prompts/index.ts
+var qtap_plugin_default_system_prompts_exports = {};
+__export(qtap_plugin_default_system_prompts_exports, {
+  default: () => qtap_plugin_default_system_prompts_default,
   plugin: () => plugin
 });
-module.exports = __toCommonJS(index_exports);
+module.exports = __toCommonJS(qtap_plugin_default_system_prompts_exports);
 
-// node_modules/@quilltap/plugin-types/dist/index.mjs
+// packages/plugin-types/src/common/host-services.ts
 var HOST_SERVICE_GLOBALS = {
   createLogger: "__quilltap_logger_factory",
   appVersion: "__quilltap_app_version"
@@ -48,8 +48,7 @@ function readHostServices() {
   return services;
 }
 
-// node_modules/@quilltap/plugin-utils/dist/index.mjs
-var import_fs = require("fs");
+// packages/plugin-utils/src/logging/plugin-logger.ts
 function getCoreLoggerFactory() {
   return readHostServices().createLogger ?? null;
 }
@@ -102,6 +101,8 @@ function createPluginLogger(pluginName, minLevel = "debug") {
   }
   return createConsoleLoggerWithChild(pluginName, minLevel);
 }
+
+// packages/plugin-utils/src/system-prompts/builder.ts
 function createSystemPromptPlugin(options) {
   const { metadata, prompts, initialize } = options;
   if (prompts.length === 0) {
@@ -137,9 +138,11 @@ function createSystemPromptPlugin(options) {
   }
   return plugin2;
 }
+
+// packages/plugin-utils/src/host-rewrite.ts
 var rewriteLogger = createPluginLogger("host-rewrite");
 
-// index.ts
+// plugins/dist/qtap-plugin-default-system-prompts/index.ts
 var import_node_fs = require("node:fs");
 var import_node_path = require("node:path");
 function parsePromptFilename(filename) {
@@ -165,8 +168,8 @@ function loadPrompts() {
   return prompts;
 }
 function loadVersion() {
-  const pkg = JSON.parse((0, import_node_fs.readFileSync)((0, import_node_path.join)((0, import_node_path.dirname)(__filename), "package.json"), "utf-8"));
-  return pkg.version;
+  const manifest = JSON.parse((0, import_node_fs.readFileSync)((0, import_node_path.join)((0, import_node_path.dirname)(__filename), "manifest.json"), "utf-8"));
+  return manifest.version;
 }
 var plugin = createSystemPromptPlugin({
   metadata: {
@@ -178,7 +181,7 @@ var plugin = createSystemPromptPlugin({
   prompts: loadPrompts()
 });
 var pluginExport = { plugin };
-var index_default = pluginExport;
+var qtap_plugin_default_system_prompts_default = pluginExport;
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   plugin

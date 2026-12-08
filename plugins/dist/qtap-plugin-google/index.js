@@ -1382,9 +1382,9 @@ var require_browser = __commonJS({
   }
 });
 
-// ../../../node_modules/has-flag/index.js
+// node_modules/has-flag/index.js
 var require_has_flag = __commonJS({
-  "../../../node_modules/has-flag/index.js"(exports2, module2) {
+  "node_modules/has-flag/index.js"(exports2, module2) {
     "use strict";
     module2.exports = (flag, argv = process.argv) => {
       const prefix = flag.startsWith("-") ? "" : flag.length === 1 ? "-" : "--";
@@ -1395,9 +1395,9 @@ var require_has_flag = __commonJS({
   }
 });
 
-// ../../../node_modules/supports-color/index.js
+// node_modules/supports-color/index.js
 var require_supports_color = __commonJS({
-  "../../../node_modules/supports-color/index.js"(exports2, module2) {
+  "node_modules/supports-color/index.js"(exports2, module2) {
     "use strict";
     var os = require("os");
     var tty = require("tty");
@@ -11938,7 +11938,6 @@ var require_safe_buffer = __commonJS({
     function SafeBuffer(arg, encodingOrOffset, length) {
       return Buffer4(arg, encodingOrOffset, length);
     }
-    SafeBuffer.prototype = Object.create(Buffer4.prototype);
     copyProps(Buffer4, SafeBuffer);
     SafeBuffer.from = function(arg, encodingOrOffset, length) {
       if (typeof arg === "number") {
@@ -22579,13 +22578,13 @@ var require_websocket_server = __commonJS({
   }
 });
 
-// index.ts
-var index_exports = {};
-__export(index_exports, {
-  default: () => index_default,
+// plugins/dist/qtap-plugin-google/index.ts
+var qtap_plugin_google_exports = {};
+__export(qtap_plugin_google_exports, {
+  default: () => qtap_plugin_google_default,
   plugin: () => plugin
 });
-module.exports = __toCommonJS(index_exports);
+module.exports = __toCommonJS(qtap_plugin_google_exports);
 
 // node_modules/@google/genai/dist/node/index.mjs
 var import_p_retry = __toESM(require_p_retry(), 1);
@@ -47484,7 +47483,196 @@ function getApiKeyFromEnv() {
   return envGoogleApiKey || envGeminiApiKey || void 0;
 }
 
-// node_modules/@quilltap/plugin-types/dist/index.mjs
+// packages/plugin-utils/src/tools/parsers.ts
+function parseGoogleToolCalls(response) {
+  const toolCalls = [];
+  try {
+    const resp = response;
+    const candidates = resp?.candidates;
+    const parts = candidates?.[0]?.content?.parts;
+    if (!parts || !Array.isArray(parts)) {
+      return toolCalls;
+    }
+    for (const part of parts) {
+      const p = part;
+      if (p.functionCall) {
+        toolCalls.push({
+          name: p.functionCall.name,
+          arguments: p.functionCall.args || {}
+        });
+      }
+    }
+  } catch (error) {
+    console.error("[plugin-utils] Error parsing Google tool calls:", error);
+  }
+  return toolCalls;
+}
+
+// packages/plugin-utils/src/tools/converters.ts
+function convertToGoogleFormat(tool) {
+  return {
+    name: tool.function.name,
+    description: tool.function.description ?? "",
+    parameters: {
+      type: "object",
+      properties: tool.function.parameters?.properties ?? {},
+      required: tool.function.parameters?.required ?? []
+    }
+  };
+}
+
+// packages/plugin-utils/src/tools/text-parsers.ts
+var TOOL_NAME_ALIASES = {
+  // Direct mappings
+  "search": "search",
+  "generate_image": "generate_image",
+  "search_web": "search_web",
+  // Memory/Search tool aliases
+  "memory": "search",
+  "memory_search": "search",
+  "search_memory": "search",
+  "memories": "search",
+  "search_memories": "search",
+  "search_scriptorium": "search",
+  // Image tool aliases
+  "image": "generate_image",
+  "create_image": "generate_image",
+  "image_generation": "generate_image",
+  "gen_image": "generate_image",
+  // Web search aliases
+  "web_search": "search_web",
+  "websearch": "search_web",
+  "web": "search_web",
+  // Help tool aliases
+  "help_search": "help_search",
+  "helpsearch": "help_search",
+  "search_help": "help_search",
+  "help_navigate": "help_navigate",
+  "helpnavigate": "help_navigate"
+};
+function normalizeToolName(name) {
+  const normalized = name.toLowerCase().trim();
+  return TOOL_NAME_ALIASES[normalized] || name;
+}
+function convertToToolCallRequest(parsed) {
+  switch (parsed.toolName) {
+    case "search":
+      return {
+        name: "search",
+        arguments: {
+          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || "",
+          limit: parsed.arguments.limit
+        }
+      };
+    case "generate_image":
+      return {
+        name: "generate_image",
+        arguments: {
+          prompt: parsed.arguments.prompt || parsed.arguments.description || Object.values(parsed.arguments)[0] || ""
+        }
+      };
+    case "search_web":
+      return {
+        name: "search_web",
+        arguments: {
+          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || ""
+        }
+      };
+    case "help_search":
+      return {
+        name: "help_search",
+        arguments: {
+          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || "",
+          limit: parsed.arguments.limit
+        }
+      };
+    case "help_navigate":
+      return {
+        name: "help_navigate",
+        arguments: {
+          url: parsed.arguments.url || parsed.arguments.path || Object.values(parsed.arguments)[0] || ""
+        }
+      };
+    default:
+      return {
+        name: parsed.toolName,
+        arguments: parsed.arguments
+      };
+  }
+}
+function parseToolUseFormat(response) {
+  const results = [];
+  const toolUsePattern = /<tool_use(?:\s+name=["']([^"']+)["'])?\s*>([\s\S]*?)<\/tool_use>/gi;
+  let match2;
+  while ((match2 = toolUsePattern.exec(response)) !== null) {
+    const attrName = match2[1];
+    const content = match2[2];
+    const startIndex = match2.index;
+    const trimmedContent = content.trim();
+    if (trimmedContent.startsWith("{")) {
+      try {
+        const jsonBlob = JSON.parse(trimmedContent);
+        if (typeof jsonBlob === "object" && jsonBlob !== null && jsonBlob.name) {
+          const args2 = jsonBlob.input || jsonBlob.arguments || jsonBlob.parameters || {};
+          results.push({
+            toolName: normalizeToolName(jsonBlob.name),
+            arguments: typeof args2 === "object" && args2 !== null ? args2 : {},
+            fullMatch: match2[0],
+            startIndex,
+            endIndex: startIndex + match2[0].length,
+            format: "tool_use"
+          });
+          continue;
+        }
+      } catch {
+      }
+    }
+    let toolName = attrName;
+    if (!toolName) {
+      const nameMatch = /<name>([^<]+)<\/name>/i.exec(content);
+      if (!nameMatch) continue;
+      toolName = nameMatch[1].trim();
+    }
+    const args = {};
+    const argsMatch = /<(?:arguments|input|parameters)>([\s\S]*?)<\/(?:arguments|input|parameters)>/i.exec(content);
+    if (argsMatch) {
+      const argsContent = argsMatch[1].trim();
+      if (argsContent.startsWith("{")) {
+        try {
+          const parsed = JSON.parse(argsContent);
+          if (typeof parsed === "object" && parsed !== null) {
+            Object.assign(args, parsed);
+          }
+        } catch {
+        }
+      }
+      if (Object.keys(args).length === 0) {
+        const argPattern = /<(\w+)>([^<]*)<\/\1>/gi;
+        let argMatch;
+        while ((argMatch = argPattern.exec(argsContent)) !== null) {
+          args[argMatch[1]] = argMatch[2].trim();
+        }
+      }
+    }
+    results.push({
+      toolName: normalizeToolName(toolName),
+      arguments: args,
+      fullMatch: match2[0],
+      startIndex,
+      endIndex: startIndex + match2[0].length,
+      format: "tool_use"
+    });
+  }
+  return results;
+}
+function hasToolUseMarkers(response) {
+  return /<tool_use[\s>]/i.test(response);
+}
+function stripToolUseMarkers(response) {
+  return response.replace(/<tool_use[\s>][\s\S]*?<\/tool_use>/gi, "");
+}
+
+// packages/plugin-types/src/common/errors.ts
 var PluginError = class extends Error {
   constructor(message, code, pluginName) {
     super(message);
@@ -47509,6 +47697,8 @@ var ModerationRejectionError = class extends ProviderApiError {
     this.name = "ModerationRejectionError";
   }
 };
+
+// packages/plugin-types/src/common/host-services.ts
 var HOST_SERVICE_GLOBALS = {
   createLogger: "__quilltap_logger_factory",
   appVersion: "__quilltap_app_version"
@@ -47531,42 +47721,7 @@ function readHostServices() {
   return services;
 }
 
-// node_modules/@quilltap/plugin-utils/dist/index.mjs
-var import_fs2 = require("fs");
-function parseGoogleToolCalls(response) {
-  const toolCalls = [];
-  try {
-    const resp = response;
-    const candidates = resp?.candidates;
-    const parts = candidates?.[0]?.content?.parts;
-    if (!parts || !Array.isArray(parts)) {
-      return toolCalls;
-    }
-    for (const part of parts) {
-      const p = part;
-      if (p.functionCall) {
-        toolCalls.push({
-          name: p.functionCall.name,
-          arguments: p.functionCall.args || {}
-        });
-      }
-    }
-  } catch (error) {
-    console.error("[plugin-utils] Error parsing Google tool calls:", error);
-  }
-  return toolCalls;
-}
-function convertToGoogleFormat(tool) {
-  return {
-    name: tool.function.name,
-    description: tool.function.description ?? "",
-    parameters: {
-      type: "object",
-      properties: tool.function.parameters?.properties ?? {},
-      required: tool.function.parameters?.required ?? []
-    }
-  };
-}
+// packages/plugin-utils/src/logging/plugin-logger.ts
 function getCoreLoggerFactory() {
   return readHostServices().createLogger ?? null;
 }
@@ -47619,6 +47774,8 @@ function createPluginLogger(pluginName, minLevel = "debug") {
   }
   return createConsoleLoggerWithChild(pluginName, minLevel);
 }
+
+// packages/plugin-utils/src/providers/request-budget.ts
 var DEFAULT_REQUEST_TIMEOUT_MS = 3e5;
 function resolveRequestTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
   const requested = params.requestTimeoutMs;
@@ -47627,7 +47784,11 @@ function resolveRequestTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS)
 function buildRequestAbortSignal(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
   return AbortSignal.timeout(resolveRequestTimeoutMs(params, defaultMs));
 }
+
+// packages/plugin-utils/src/host-rewrite.ts
 var rewriteLogger = createPluginLogger("host-rewrite");
+
+// packages/plugin-utils/src/version.ts
 function getQuilltapVersion() {
   return readHostServices().appVersion ?? "unknown";
 }
@@ -47635,7 +47796,7 @@ function getQuilltapUserAgent() {
   return `Quilltap/${getQuilltapVersion()}`;
 }
 
-// provider.ts
+// plugins/dist/qtap-plugin-google/provider.ts
 var logger = createPluginLogger("qtap-plugin-google");
 var GOOGLE_SUPPORTED_MIME_TYPES = [
   "image/jpeg",
@@ -48470,7 +48631,7 @@ var GoogleProvider = class {
   }
 };
 
-// model-catalog.ts
+// plugins/dist/qtap-plugin-google/model-catalog.ts
 var logger2 = createPluginLogger("qtap-plugin-google");
 var MODELS_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
 var PAGE_SIZE = 1e3;
@@ -48523,7 +48684,7 @@ async function fetchGoogleModelCatalog(apiKey) {
   return catalog;
 }
 
-// image-provider.ts
+// plugins/dist/qtap-plugin-google/image-provider.ts
 var logger3 = createPluginLogger("qtap-plugin-google");
 var GEMINI_IMAGE_SAFETY_FINISH_REASONS = /* @__PURE__ */ new Set(["IMAGE_SAFETY", "SAFETY", "PROHIBITED_CONTENT"]);
 function isGoogleSafetyMessage(message) {
@@ -48804,158 +48965,7 @@ var GoogleImagenProvider = class {
   }
 };
 
-// node_modules/@quilltap/plugin-utils/dist/tools/index.mjs
-var TOOL_NAME_ALIASES = {
-  // Direct mappings
-  "search": "search",
-  "generate_image": "generate_image",
-  "search_web": "search_web",
-  // Memory/Search tool aliases
-  "memory": "search",
-  "memory_search": "search",
-  "search_memory": "search",
-  "memories": "search",
-  "search_memories": "search",
-  "search_scriptorium": "search",
-  // Image tool aliases
-  "image": "generate_image",
-  "create_image": "generate_image",
-  "image_generation": "generate_image",
-  "gen_image": "generate_image",
-  // Web search aliases
-  "web_search": "search_web",
-  "websearch": "search_web",
-  "web": "search_web",
-  // Help tool aliases
-  "help_search": "help_search",
-  "helpsearch": "help_search",
-  "search_help": "help_search",
-  "help_navigate": "help_navigate",
-  "helpnavigate": "help_navigate"
-};
-function normalizeToolName(name) {
-  const normalized = name.toLowerCase().trim();
-  return TOOL_NAME_ALIASES[normalized] || name;
-}
-function convertToToolCallRequest(parsed) {
-  switch (parsed.toolName) {
-    case "search":
-      return {
-        name: "search",
-        arguments: {
-          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || "",
-          limit: parsed.arguments.limit
-        }
-      };
-    case "generate_image":
-      return {
-        name: "generate_image",
-        arguments: {
-          prompt: parsed.arguments.prompt || parsed.arguments.description || Object.values(parsed.arguments)[0] || ""
-        }
-      };
-    case "search_web":
-      return {
-        name: "search_web",
-        arguments: {
-          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || ""
-        }
-      };
-    case "help_search":
-      return {
-        name: "help_search",
-        arguments: {
-          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || "",
-          limit: parsed.arguments.limit
-        }
-      };
-    case "help_navigate":
-      return {
-        name: "help_navigate",
-        arguments: {
-          url: parsed.arguments.url || parsed.arguments.path || Object.values(parsed.arguments)[0] || ""
-        }
-      };
-    default:
-      return {
-        name: parsed.toolName,
-        arguments: parsed.arguments
-      };
-  }
-}
-function parseToolUseFormat(response) {
-  const results = [];
-  const toolUsePattern = /<tool_use(?:\s+name=["']([^"']+)["'])?\s*>([\s\S]*?)<\/tool_use>/gi;
-  let match2;
-  while ((match2 = toolUsePattern.exec(response)) !== null) {
-    const attrName = match2[1];
-    const content = match2[2];
-    const startIndex = match2.index;
-    const trimmedContent = content.trim();
-    if (trimmedContent.startsWith("{")) {
-      try {
-        const jsonBlob = JSON.parse(trimmedContent);
-        if (typeof jsonBlob === "object" && jsonBlob !== null && jsonBlob.name) {
-          const args2 = jsonBlob.input || jsonBlob.arguments || jsonBlob.parameters || {};
-          results.push({
-            toolName: normalizeToolName(jsonBlob.name),
-            arguments: typeof args2 === "object" && args2 !== null ? args2 : {},
-            fullMatch: match2[0],
-            startIndex,
-            endIndex: startIndex + match2[0].length,
-            format: "tool_use"
-          });
-          continue;
-        }
-      } catch {
-      }
-    }
-    let toolName = attrName;
-    if (!toolName) {
-      const nameMatch = /<name>([^<]+)<\/name>/i.exec(content);
-      if (!nameMatch) continue;
-      toolName = nameMatch[1].trim();
-    }
-    const args = {};
-    const argsMatch = /<(?:arguments|input|parameters)>([\s\S]*?)<\/(?:arguments|input|parameters)>/i.exec(content);
-    if (argsMatch) {
-      const argsContent = argsMatch[1].trim();
-      if (argsContent.startsWith("{")) {
-        try {
-          const parsed = JSON.parse(argsContent);
-          if (typeof parsed === "object" && parsed !== null) {
-            Object.assign(args, parsed);
-          }
-        } catch {
-        }
-      }
-      if (Object.keys(args).length === 0) {
-        const argPattern = /<(\w+)>([^<]*)<\/\1>/gi;
-        let argMatch;
-        while ((argMatch = argPattern.exec(argsContent)) !== null) {
-          args[argMatch[1]] = argMatch[2].trim();
-        }
-      }
-    }
-    results.push({
-      toolName: normalizeToolName(toolName),
-      arguments: args,
-      fullMatch: match2[0],
-      startIndex,
-      endIndex: startIndex + match2[0].length,
-      format: "tool_use"
-    });
-  }
-  return results;
-}
-function hasToolUseMarkers(response) {
-  return /<tool_use[\s>]/i.test(response);
-}
-function stripToolUseMarkers(response) {
-  return response.replace(/<tool_use[\s>][\s\S]*?<\/tool_use>/gi, "");
-}
-
-// index.ts
+// plugins/dist/qtap-plugin-google/index.ts
 var logger4 = createPluginLogger("qtap-plugin-google");
 var metadata = {
   providerName: "GOOGLE",
@@ -49303,7 +49313,7 @@ var plugin = {
     return stripToolUseMarkers(text).replace(/\n{3,}/g, "\n\n").replace(/  +/g, " ").trim();
   }
 };
-var index_default = plugin;
+var qtap_plugin_google_default = plugin;
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   plugin
@@ -49327,9 +49337,6 @@ formdata-polyfill/esm.min.js:
 
 node-domexception/index.js:
   (*! node-domexception. MIT License. Jimmy Wärting <https://jimmy.warting.se/opensource> *)
-
-safe-buffer/index.js:
-  (*! safe-buffer. MIT License. Feross Aboukhadijeh <https://feross.org/opensource> *)
 
 @google/genai/dist/node/index.mjs:
 @google/genai/dist/node/index.mjs:

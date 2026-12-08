@@ -17,39 +17,15 @@ var __copyProps = (to, from, except, desc) => {
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// index.ts
-var index_exports = {};
-__export(index_exports, {
-  default: () => index_default,
+// plugins/dist/qtap-plugin-ollama/index.ts
+var qtap_plugin_ollama_exports = {};
+__export(qtap_plugin_ollama_exports, {
+  default: () => qtap_plugin_ollama_default,
   plugin: () => plugin
 });
-module.exports = __toCommonJS(index_exports);
+module.exports = __toCommonJS(qtap_plugin_ollama_exports);
 
-// node_modules/@quilltap/plugin-types/dist/index.mjs
-var HOST_SERVICE_GLOBALS = {
-  createLogger: "__quilltap_logger_factory",
-  appVersion: "__quilltap_app_version"
-};
-var SERVICE_NAMES = Object.keys(HOST_SERVICE_GLOBALS);
-function hostGlobals() {
-  return globalThis;
-}
-function readHostServices() {
-  const globals = hostGlobals();
-  const services = {};
-  const createLogger = globals[HOST_SERVICE_GLOBALS.createLogger];
-  if (typeof createLogger === "function") {
-    services.createLogger = createLogger;
-  }
-  const appVersion = globals[HOST_SERVICE_GLOBALS.appVersion];
-  if (typeof appVersion === "string") {
-    services.appVersion = appVersion;
-  }
-  return services;
-}
-
-// node_modules/@quilltap/plugin-utils/dist/index.mjs
-var import_fs = require("fs");
+// packages/plugin-utils/src/tools/parsers.ts
 function parseOpenAIToolCalls(response) {
   const toolCalls = [];
   try {
@@ -92,6 +68,356 @@ function parseOpenAIToolCalls(response) {
   }
   return toolCalls;
 }
+
+// packages/plugin-utils/src/tools/text-parsers.ts
+var TOOL_NAME_ALIASES = {
+  // Direct mappings
+  "search": "search",
+  "generate_image": "generate_image",
+  "search_web": "search_web",
+  // Memory/Search tool aliases
+  "memory": "search",
+  "memory_search": "search",
+  "search_memory": "search",
+  "memories": "search",
+  "search_memories": "search",
+  "search_scriptorium": "search",
+  // Image tool aliases
+  "image": "generate_image",
+  "create_image": "generate_image",
+  "image_generation": "generate_image",
+  "gen_image": "generate_image",
+  // Web search aliases
+  "web_search": "search_web",
+  "websearch": "search_web",
+  "web": "search_web",
+  // Help tool aliases
+  "help_search": "help_search",
+  "helpsearch": "help_search",
+  "search_help": "help_search",
+  "help_navigate": "help_navigate",
+  "helpnavigate": "help_navigate"
+};
+function normalizeToolName(name) {
+  const normalized = name.toLowerCase().trim();
+  return TOOL_NAME_ALIASES[normalized] || name;
+}
+function convertToToolCallRequest(parsed) {
+  switch (parsed.toolName) {
+    case "search":
+      return {
+        name: "search",
+        arguments: {
+          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || "",
+          limit: parsed.arguments.limit
+        }
+      };
+    case "generate_image":
+      return {
+        name: "generate_image",
+        arguments: {
+          prompt: parsed.arguments.prompt || parsed.arguments.description || Object.values(parsed.arguments)[0] || ""
+        }
+      };
+    case "search_web":
+      return {
+        name: "search_web",
+        arguments: {
+          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || ""
+        }
+      };
+    case "help_search":
+      return {
+        name: "help_search",
+        arguments: {
+          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || "",
+          limit: parsed.arguments.limit
+        }
+      };
+    case "help_navigate":
+      return {
+        name: "help_navigate",
+        arguments: {
+          url: parsed.arguments.url || parsed.arguments.path || Object.values(parsed.arguments)[0] || ""
+        }
+      };
+    default:
+      return {
+        name: parsed.toolName,
+        arguments: parsed.arguments
+      };
+  }
+}
+function parseFunctionCallsFormat(response) {
+  const results = [];
+  const functionCallsPattern = /<function_calls>([\s\S]*?)<\/function_calls>/gi;
+  let wrapperMatch;
+  while ((wrapperMatch = functionCallsPattern.exec(response)) !== null) {
+    const wrapperContent = wrapperMatch[1];
+    const wrapperStartIndex = wrapperMatch.index;
+    const contentOffset = wrapperStartIndex + "<function_calls>".length;
+    const invokePattern = /<invoke\s+name=["']([^"']+)["']>([\s\S]*?)<\/invoke>/gi;
+    let invokeMatch;
+    while ((invokeMatch = invokePattern.exec(wrapperContent)) !== null) {
+      const toolName = invokeMatch[1];
+      const paramContent = invokeMatch[2];
+      const invokeStartIndex = contentOffset + invokeMatch.index;
+      const invokeEndIndex = invokeStartIndex + invokeMatch[0].length;
+      const args = {};
+      let format = "claude";
+      const deepseekParamPattern = /<parameter\s+name=["']([^"']+)["']\s+string=["']([^"']*)["'][^>]*>([^<]*)<\/parameter>/gi;
+      let paramMatch;
+      while ((paramMatch = deepseekParamPattern.exec(paramContent)) !== null) {
+        const paramName = paramMatch[1];
+        const stringAttr = paramMatch[2];
+        const value = paramMatch[3].trim();
+        if (stringAttr === "false") {
+          const numVal = Number(value);
+          if (!isNaN(numVal)) {
+            args[paramName] = numVal;
+          } else if (value === "true") {
+            args[paramName] = true;
+          } else if (value === "false") {
+            args[paramName] = false;
+          } else {
+            args[paramName] = value;
+          }
+        } else {
+          args[paramName] = value;
+        }
+        format = "deepseek";
+      }
+      if (Object.keys(args).length === 0) {
+        const claudeParamPattern = /<parameter\s+name=["']([^"']+)["']>([^<]*)<\/parameter>/gi;
+        while ((paramMatch = claudeParamPattern.exec(paramContent)) !== null) {
+          args[paramMatch[1]] = paramMatch[2].trim();
+        }
+      }
+      const antmlParamPattern = /<parameter\s+name=["']([^"']+)["']>([^<]*)<\/antml:parameter>/gi;
+      while ((paramMatch = antmlParamPattern.exec(paramContent)) !== null) {
+        args[paramMatch[1]] = paramMatch[2].trim();
+      }
+      results.push({
+        toolName: normalizeToolName(toolName),
+        arguments: args,
+        fullMatch: invokeMatch[0],
+        startIndex: invokeStartIndex,
+        endIndex: invokeEndIndex,
+        format
+      });
+    }
+  }
+  return results;
+}
+function parseToolCallFormat(response) {
+  const results = [];
+  const toolCallPattern = /<tool_call>([\s\S]*?)<\/tool_call>/gi;
+  let match;
+  while ((match = toolCallPattern.exec(response)) !== null) {
+    const content = match[1];
+    const startIndex = match.index;
+    const nameMatch = /<name>([^<]+)<\/name>/i.exec(content);
+    if (!nameMatch) continue;
+    const toolName = nameMatch[1].trim();
+    const args = {};
+    const argsMatch = /<arguments>([\s\S]*?)<\/arguments>/i.exec(content);
+    if (argsMatch) {
+      const argsContent = argsMatch[1];
+      const argPattern = /<(\w+)>([^<]*)<\/\1>/gi;
+      let argMatch;
+      while ((argMatch = argPattern.exec(argsContent)) !== null) {
+        args[argMatch[1]] = argMatch[2].trim();
+      }
+    }
+    results.push({
+      toolName: normalizeToolName(toolName),
+      arguments: args,
+      fullMatch: match[0],
+      startIndex,
+      endIndex: startIndex + match[0].length,
+      format: "generic"
+    });
+  }
+  return results;
+}
+function parseFunctionCallFormat(response) {
+  const results = [];
+  const functionCallPattern = /<function_call\s+name=["']([^"']+)["']>([\s\S]*?)<\/function_call>/gi;
+  let match;
+  while ((match = functionCallPattern.exec(response)) !== null) {
+    const toolName = match[1];
+    const content = match[2];
+    const startIndex = match.index;
+    const args = {};
+    const paramPattern = /<param\s+name=["']([^"']+)["']>([^<]*)<\/param>/gi;
+    let paramMatch;
+    while ((paramMatch = paramPattern.exec(content)) !== null) {
+      args[paramMatch[1]] = paramMatch[2].trim();
+    }
+    const parameterPattern = /<parameter\s+name=["']([^"']+)["']>([^<]*)<\/parameter>/gi;
+    while ((paramMatch = parameterPattern.exec(content)) !== null) {
+      args[paramMatch[1]] = paramMatch[2].trim();
+    }
+    results.push({
+      toolName: normalizeToolName(toolName),
+      arguments: args,
+      fullMatch: match[0],
+      startIndex,
+      endIndex: startIndex + match[0].length,
+      format: "function_call"
+    });
+  }
+  return results;
+}
+function parseToolUseFormat(response) {
+  const results = [];
+  const toolUsePattern = /<tool_use(?:\s+name=["']([^"']+)["'])?\s*>([\s\S]*?)<\/tool_use>/gi;
+  let match;
+  while ((match = toolUsePattern.exec(response)) !== null) {
+    const attrName = match[1];
+    const content = match[2];
+    const startIndex = match.index;
+    const trimmedContent = content.trim();
+    if (trimmedContent.startsWith("{")) {
+      try {
+        const jsonBlob = JSON.parse(trimmedContent);
+        if (typeof jsonBlob === "object" && jsonBlob !== null && jsonBlob.name) {
+          const args2 = jsonBlob.input || jsonBlob.arguments || jsonBlob.parameters || {};
+          results.push({
+            toolName: normalizeToolName(jsonBlob.name),
+            arguments: typeof args2 === "object" && args2 !== null ? args2 : {},
+            fullMatch: match[0],
+            startIndex,
+            endIndex: startIndex + match[0].length,
+            format: "tool_use"
+          });
+          continue;
+        }
+      } catch {
+      }
+    }
+    let toolName = attrName;
+    if (!toolName) {
+      const nameMatch = /<name>([^<]+)<\/name>/i.exec(content);
+      if (!nameMatch) continue;
+      toolName = nameMatch[1].trim();
+    }
+    const args = {};
+    const argsMatch = /<(?:arguments|input|parameters)>([\s\S]*?)<\/(?:arguments|input|parameters)>/i.exec(content);
+    if (argsMatch) {
+      const argsContent = argsMatch[1].trim();
+      if (argsContent.startsWith("{")) {
+        try {
+          const parsed = JSON.parse(argsContent);
+          if (typeof parsed === "object" && parsed !== null) {
+            Object.assign(args, parsed);
+          }
+        } catch {
+        }
+      }
+      if (Object.keys(args).length === 0) {
+        const argPattern = /<(\w+)>([^<]*)<\/\1>/gi;
+        let argMatch;
+        while ((argMatch = argPattern.exec(argsContent)) !== null) {
+          args[argMatch[1]] = argMatch[2].trim();
+        }
+      }
+    }
+    results.push({
+      toolName: normalizeToolName(toolName),
+      arguments: args,
+      fullMatch: match[0],
+      startIndex,
+      endIndex: startIndex + match[0].length,
+      format: "tool_use"
+    });
+  }
+  return results;
+}
+function parseInvokeFormat(response) {
+  const results = [];
+  const invokePattern = /<invoke\s+name=["']([^"']+)["']>([\s\S]*?)<\/invoke>/gi;
+  let match;
+  while ((match = invokePattern.exec(response)) !== null) {
+    const toolName = match[1];
+    const paramContent = match[2];
+    const startIndex = match.index;
+    const args = {};
+    const paramPattern = /<parameter\s+name=["']([^"']+)["']>([^<]*)<\/parameter>/gi;
+    let paramMatch;
+    while ((paramMatch = paramPattern.exec(paramContent)) !== null) {
+      args[paramMatch[1]] = paramMatch[2].trim();
+    }
+    results.push({
+      toolName: normalizeToolName(toolName),
+      arguments: args,
+      fullMatch: match[0],
+      startIndex,
+      endIndex: startIndex + match[0].length,
+      format: "invoke"
+    });
+  }
+  return results;
+}
+function parseAllXMLFormats(response) {
+  const allResults = [];
+  allResults.push(...parseFunctionCallsFormat(response));
+  allResults.push(...parseToolCallFormat(response));
+  allResults.push(...parseFunctionCallFormat(response));
+  allResults.push(...parseToolUseFormat(response));
+  allResults.push(...parseInvokeFormat(response));
+  const seen = /* @__PURE__ */ new Set();
+  const deduped = allResults.filter((result) => {
+    if (seen.has(result.startIndex)) {
+      return false;
+    }
+    seen.add(result.startIndex);
+    return true;
+  });
+  deduped.sort((a, b) => a.startIndex - b.startIndex);
+  return deduped;
+}
+function parseAllXMLAsToolCalls(response) {
+  return parseAllXMLFormats(response).map(convertToToolCallRequest);
+}
+function hasAnyXMLToolMarkers(response) {
+  return /<function_calls>/i.test(response) || /<tool_call>/i.test(response) || /<function_call\s+/i.test(response) || /<tool_use[\s>]/i.test(response) || /<invoke\s+name=/i.test(response);
+}
+function stripAllXMLToolMarkers(response) {
+  let stripped = response;
+  stripped = stripped.replace(/<function_calls>[\s\S]*?<\/function_calls>/gi, "");
+  stripped = stripped.replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, "");
+  stripped = stripped.replace(/<function_call\s+[^>]*>[\s\S]*?<\/function_call>/gi, "");
+  stripped = stripped.replace(/<tool_use[\s>][\s\S]*?<\/tool_use>/gi, "");
+  stripped = stripped.replace(/<invoke\s+name=["'][^"']*["']>[\s\S]*?<\/invoke>/gi, "");
+  stripped = stripped.replace(/\n{3,}/g, "\n\n").replace(/  +/g, " ").trim();
+  return stripped;
+}
+
+// packages/plugin-types/src/common/host-services.ts
+var HOST_SERVICE_GLOBALS = {
+  createLogger: "__quilltap_logger_factory",
+  appVersion: "__quilltap_app_version"
+};
+var SERVICE_NAMES = Object.keys(HOST_SERVICE_GLOBALS);
+function hostGlobals() {
+  return globalThis;
+}
+function readHostServices() {
+  const globals = hostGlobals();
+  const services = {};
+  const createLogger = globals[HOST_SERVICE_GLOBALS.createLogger];
+  if (typeof createLogger === "function") {
+    services.createLogger = createLogger;
+  }
+  const appVersion = globals[HOST_SERVICE_GLOBALS.appVersion];
+  if (typeof appVersion === "string") {
+    services.appVersion = appVersion;
+  }
+  return services;
+}
+
+// packages/plugin-utils/src/logging/plugin-logger.ts
 function getCoreLoggerFactory() {
   return readHostServices().createLogger ?? null;
 }
@@ -144,6 +470,8 @@ function createPluginLogger(pluginName, minLevel = "debug") {
   }
   return createConsoleLoggerWithChild(pluginName, minLevel);
 }
+
+// packages/plugin-utils/src/providers/profile-parameters.ts
 function applyProfileParameters(body, params, allowlist, normalize) {
   const profile = params.profileParameters;
   if (!profile || typeof profile !== "object") return;
@@ -157,6 +485,8 @@ function applyProfileParameters(body, params, allowlist, normalize) {
     body[key] = value;
   }
 }
+
+// packages/plugin-utils/src/providers/system-messages.ts
 function collapseLeadingSystemMessages(messages) {
   let runLength = 0;
   while (runLength < messages.length && messages[runLength].role === "system") {
@@ -170,6 +500,8 @@ function collapseLeadingSystemMessages(messages) {
   };
   return [merged, ...messages.slice(runLength)];
 }
+
+// packages/plugin-utils/src/providers/request-budget.ts
 var DEFAULT_REQUEST_TIMEOUT_MS = 3e5;
 function resolveRequestTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
   const requested = params.requestTimeoutMs;
@@ -178,6 +510,8 @@ function resolveRequestTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS)
 function buildRequestAbortSignal(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
   return AbortSignal.timeout(resolveRequestTimeoutMs(params, defaultMs));
 }
+
+// packages/plugin-utils/src/providers/transport.ts
 async function openWithFirstByteTimeout(budgetMs, open, controller = new AbortController()) {
   const firstByteTimer = setTimeout(() => controller.abort(), budgetMs);
   try {
@@ -201,7 +535,11 @@ function assertFiniteEmbedding(embedding, providerName) {
     }
   }
 }
+
+// packages/plugin-utils/src/host-rewrite.ts
 var rewriteLogger = createPluginLogger("host-rewrite");
+
+// packages/plugin-utils/src/version.ts
 function getQuilltapVersion() {
   return readHostServices().appVersion ?? "unknown";
 }
@@ -209,7 +547,7 @@ function getQuilltapUserAgent() {
   return `Quilltap/${getQuilltapVersion()}`;
 }
 
-// think-parser.ts
+// plugins/dist/qtap-plugin-ollama/think-parser.ts
 var OPEN_TAG = "<think>";
 var CLOSE_TAG = "</think>";
 function partialTagSuffixLength(text, tag) {
@@ -308,7 +646,7 @@ function extractThinkBlocks(content) {
   return { content: out, reasoning: parser.reasoning };
 }
 
-// profile-options.ts
+// plugins/dist/qtap-plugin-ollama/profile-options.ts
 var OLLAMA_OPTION_PARAM_ALLOWLIST = [
   "num_ctx",
   "top_k",
@@ -385,7 +723,7 @@ function applyOllamaProfileParameters(body, params) {
 }
 var OLLAMA_METADATA_TIMEOUT_MS = 15e3;
 
-// provider.ts
+// plugins/dist/qtap-plugin-ollama/provider.ts
 var logger = createPluginLogger("qtap-plugin-ollama");
 function isThinkRejection(errorText) {
   return /think/i.test(errorText);
@@ -787,7 +1125,7 @@ var OllamaProvider = class {
   }
 };
 
-// model-catalog.ts
+// plugins/dist/qtap-plugin-ollama/model-catalog.ts
 var logger2 = createPluginLogger("qtap-plugin-ollama");
 var SHOW_CONCURRENCY = 4;
 function contextLengthOf(modelInfo) {
@@ -847,7 +1185,7 @@ async function fetchOllamaModelCatalog(baseUrl) {
   return catalog;
 }
 
-// embedding-provider.ts
+// plugins/dist/qtap-plugin-ollama/embedding-provider.ts
 var logger3 = createPluginLogger("qtap-plugin-ollama");
 var NUM_CTX_CEILING = 16384;
 var NUM_CTX_FALLBACK = 8192;
@@ -1114,332 +1452,7 @@ var OllamaEmbeddingProvider = class {
   }
 };
 
-// node_modules/@quilltap/plugin-utils/dist/tools/index.mjs
-var TOOL_NAME_ALIASES = {
-  // Direct mappings
-  "search": "search",
-  "generate_image": "generate_image",
-  "search_web": "search_web",
-  // Memory/Search tool aliases
-  "memory": "search",
-  "memory_search": "search",
-  "search_memory": "search",
-  "memories": "search",
-  "search_memories": "search",
-  "search_scriptorium": "search",
-  // Image tool aliases
-  "image": "generate_image",
-  "create_image": "generate_image",
-  "image_generation": "generate_image",
-  "gen_image": "generate_image",
-  // Web search aliases
-  "web_search": "search_web",
-  "websearch": "search_web",
-  "web": "search_web",
-  // Help tool aliases
-  "help_search": "help_search",
-  "helpsearch": "help_search",
-  "search_help": "help_search",
-  "help_navigate": "help_navigate",
-  "helpnavigate": "help_navigate"
-};
-function normalizeToolName(name) {
-  const normalized = name.toLowerCase().trim();
-  return TOOL_NAME_ALIASES[normalized] || name;
-}
-function convertToToolCallRequest(parsed) {
-  switch (parsed.toolName) {
-    case "search":
-      return {
-        name: "search",
-        arguments: {
-          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || "",
-          limit: parsed.arguments.limit
-        }
-      };
-    case "generate_image":
-      return {
-        name: "generate_image",
-        arguments: {
-          prompt: parsed.arguments.prompt || parsed.arguments.description || Object.values(parsed.arguments)[0] || ""
-        }
-      };
-    case "search_web":
-      return {
-        name: "search_web",
-        arguments: {
-          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || ""
-        }
-      };
-    case "help_search":
-      return {
-        name: "help_search",
-        arguments: {
-          query: parsed.arguments.query || parsed.arguments.search || Object.values(parsed.arguments)[0] || "",
-          limit: parsed.arguments.limit
-        }
-      };
-    case "help_navigate":
-      return {
-        name: "help_navigate",
-        arguments: {
-          url: parsed.arguments.url || parsed.arguments.path || Object.values(parsed.arguments)[0] || ""
-        }
-      };
-    default:
-      return {
-        name: parsed.toolName,
-        arguments: parsed.arguments
-      };
-  }
-}
-function parseFunctionCallsFormat(response) {
-  const results = [];
-  const functionCallsPattern = /<function_calls>([\s\S]*?)<\/function_calls>/gi;
-  let wrapperMatch;
-  while ((wrapperMatch = functionCallsPattern.exec(response)) !== null) {
-    const wrapperContent = wrapperMatch[1];
-    const wrapperStartIndex = wrapperMatch.index;
-    const contentOffset = wrapperStartIndex + "<function_calls>".length;
-    const invokePattern = /<invoke\s+name=["']([^"']+)["']>([\s\S]*?)<\/invoke>/gi;
-    let invokeMatch;
-    while ((invokeMatch = invokePattern.exec(wrapperContent)) !== null) {
-      const toolName = invokeMatch[1];
-      const paramContent = invokeMatch[2];
-      const invokeStartIndex = contentOffset + invokeMatch.index;
-      const invokeEndIndex = invokeStartIndex + invokeMatch[0].length;
-      const args = {};
-      let format = "claude";
-      const deepseekParamPattern = /<parameter\s+name=["']([^"']+)["']\s+string=["']([^"']*)["'][^>]*>([^<]*)<\/parameter>/gi;
-      let paramMatch;
-      while ((paramMatch = deepseekParamPattern.exec(paramContent)) !== null) {
-        const paramName = paramMatch[1];
-        const stringAttr = paramMatch[2];
-        const value = paramMatch[3].trim();
-        if (stringAttr === "false") {
-          const numVal = Number(value);
-          if (!isNaN(numVal)) {
-            args[paramName] = numVal;
-          } else if (value === "true") {
-            args[paramName] = true;
-          } else if (value === "false") {
-            args[paramName] = false;
-          } else {
-            args[paramName] = value;
-          }
-        } else {
-          args[paramName] = value;
-        }
-        format = "deepseek";
-      }
-      if (Object.keys(args).length === 0) {
-        const claudeParamPattern = /<parameter\s+name=["']([^"']+)["']>([^<]*)<\/parameter>/gi;
-        while ((paramMatch = claudeParamPattern.exec(paramContent)) !== null) {
-          args[paramMatch[1]] = paramMatch[2].trim();
-        }
-      }
-      const antmlParamPattern = /<parameter\s+name=["']([^"']+)["']>([^<]*)<\/antml:parameter>/gi;
-      while ((paramMatch = antmlParamPattern.exec(paramContent)) !== null) {
-        args[paramMatch[1]] = paramMatch[2].trim();
-      }
-      results.push({
-        toolName: normalizeToolName(toolName),
-        arguments: args,
-        fullMatch: invokeMatch[0],
-        startIndex: invokeStartIndex,
-        endIndex: invokeEndIndex,
-        format
-      });
-    }
-  }
-  return results;
-}
-function parseToolCallFormat(response) {
-  const results = [];
-  const toolCallPattern = /<tool_call>([\s\S]*?)<\/tool_call>/gi;
-  let match;
-  while ((match = toolCallPattern.exec(response)) !== null) {
-    const content = match[1];
-    const startIndex = match.index;
-    const nameMatch = /<name>([^<]+)<\/name>/i.exec(content);
-    if (!nameMatch) continue;
-    const toolName = nameMatch[1].trim();
-    const args = {};
-    const argsMatch = /<arguments>([\s\S]*?)<\/arguments>/i.exec(content);
-    if (argsMatch) {
-      const argsContent = argsMatch[1];
-      const argPattern = /<(\w+)>([^<]*)<\/\1>/gi;
-      let argMatch;
-      while ((argMatch = argPattern.exec(argsContent)) !== null) {
-        args[argMatch[1]] = argMatch[2].trim();
-      }
-    }
-    results.push({
-      toolName: normalizeToolName(toolName),
-      arguments: args,
-      fullMatch: match[0],
-      startIndex,
-      endIndex: startIndex + match[0].length,
-      format: "generic"
-    });
-  }
-  return results;
-}
-function parseFunctionCallFormat(response) {
-  const results = [];
-  const functionCallPattern = /<function_call\s+name=["']([^"']+)["']>([\s\S]*?)<\/function_call>/gi;
-  let match;
-  while ((match = functionCallPattern.exec(response)) !== null) {
-    const toolName = match[1];
-    const content = match[2];
-    const startIndex = match.index;
-    const args = {};
-    const paramPattern = /<param\s+name=["']([^"']+)["']>([^<]*)<\/param>/gi;
-    let paramMatch;
-    while ((paramMatch = paramPattern.exec(content)) !== null) {
-      args[paramMatch[1]] = paramMatch[2].trim();
-    }
-    const parameterPattern = /<parameter\s+name=["']([^"']+)["']>([^<]*)<\/parameter>/gi;
-    while ((paramMatch = parameterPattern.exec(content)) !== null) {
-      args[paramMatch[1]] = paramMatch[2].trim();
-    }
-    results.push({
-      toolName: normalizeToolName(toolName),
-      arguments: args,
-      fullMatch: match[0],
-      startIndex,
-      endIndex: startIndex + match[0].length,
-      format: "function_call"
-    });
-  }
-  return results;
-}
-function parseToolUseFormat(response) {
-  const results = [];
-  const toolUsePattern = /<tool_use(?:\s+name=["']([^"']+)["'])?\s*>([\s\S]*?)<\/tool_use>/gi;
-  let match;
-  while ((match = toolUsePattern.exec(response)) !== null) {
-    const attrName = match[1];
-    const content = match[2];
-    const startIndex = match.index;
-    const trimmedContent = content.trim();
-    if (trimmedContent.startsWith("{")) {
-      try {
-        const jsonBlob = JSON.parse(trimmedContent);
-        if (typeof jsonBlob === "object" && jsonBlob !== null && jsonBlob.name) {
-          const args2 = jsonBlob.input || jsonBlob.arguments || jsonBlob.parameters || {};
-          results.push({
-            toolName: normalizeToolName(jsonBlob.name),
-            arguments: typeof args2 === "object" && args2 !== null ? args2 : {},
-            fullMatch: match[0],
-            startIndex,
-            endIndex: startIndex + match[0].length,
-            format: "tool_use"
-          });
-          continue;
-        }
-      } catch {
-      }
-    }
-    let toolName = attrName;
-    if (!toolName) {
-      const nameMatch = /<name>([^<]+)<\/name>/i.exec(content);
-      if (!nameMatch) continue;
-      toolName = nameMatch[1].trim();
-    }
-    const args = {};
-    const argsMatch = /<(?:arguments|input|parameters)>([\s\S]*?)<\/(?:arguments|input|parameters)>/i.exec(content);
-    if (argsMatch) {
-      const argsContent = argsMatch[1].trim();
-      if (argsContent.startsWith("{")) {
-        try {
-          const parsed = JSON.parse(argsContent);
-          if (typeof parsed === "object" && parsed !== null) {
-            Object.assign(args, parsed);
-          }
-        } catch {
-        }
-      }
-      if (Object.keys(args).length === 0) {
-        const argPattern = /<(\w+)>([^<]*)<\/\1>/gi;
-        let argMatch;
-        while ((argMatch = argPattern.exec(argsContent)) !== null) {
-          args[argMatch[1]] = argMatch[2].trim();
-        }
-      }
-    }
-    results.push({
-      toolName: normalizeToolName(toolName),
-      arguments: args,
-      fullMatch: match[0],
-      startIndex,
-      endIndex: startIndex + match[0].length,
-      format: "tool_use"
-    });
-  }
-  return results;
-}
-function parseInvokeFormat(response) {
-  const results = [];
-  const invokePattern = /<invoke\s+name=["']([^"']+)["']>([\s\S]*?)<\/invoke>/gi;
-  let match;
-  while ((match = invokePattern.exec(response)) !== null) {
-    const toolName = match[1];
-    const paramContent = match[2];
-    const startIndex = match.index;
-    const args = {};
-    const paramPattern = /<parameter\s+name=["']([^"']+)["']>([^<]*)<\/parameter>/gi;
-    let paramMatch;
-    while ((paramMatch = paramPattern.exec(paramContent)) !== null) {
-      args[paramMatch[1]] = paramMatch[2].trim();
-    }
-    results.push({
-      toolName: normalizeToolName(toolName),
-      arguments: args,
-      fullMatch: match[0],
-      startIndex,
-      endIndex: startIndex + match[0].length,
-      format: "invoke"
-    });
-  }
-  return results;
-}
-function parseAllXMLFormats(response) {
-  const allResults = [];
-  allResults.push(...parseFunctionCallsFormat(response));
-  allResults.push(...parseToolCallFormat(response));
-  allResults.push(...parseFunctionCallFormat(response));
-  allResults.push(...parseToolUseFormat(response));
-  allResults.push(...parseInvokeFormat(response));
-  const seen = /* @__PURE__ */ new Set();
-  const deduped = allResults.filter((result) => {
-    if (seen.has(result.startIndex)) {
-      return false;
-    }
-    seen.add(result.startIndex);
-    return true;
-  });
-  deduped.sort((a, b) => a.startIndex - b.startIndex);
-  return deduped;
-}
-function parseAllXMLAsToolCalls(response) {
-  return parseAllXMLFormats(response).map(convertToToolCallRequest);
-}
-function hasAnyXMLToolMarkers(response) {
-  return /<function_calls>/i.test(response) || /<tool_call>/i.test(response) || /<function_call\s+/i.test(response) || /<tool_use[\s>]/i.test(response) || /<invoke\s+name=/i.test(response);
-}
-function stripAllXMLToolMarkers(response) {
-  let stripped = response;
-  stripped = stripped.replace(/<function_calls>[\s\S]*?<\/function_calls>/gi, "");
-  stripped = stripped.replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, "");
-  stripped = stripped.replace(/<function_call\s+[^>]*>[\s\S]*?<\/function_call>/gi, "");
-  stripped = stripped.replace(/<tool_use[\s>][\s\S]*?<\/tool_use>/gi, "");
-  stripped = stripped.replace(/<invoke\s+name=["'][^"']*["']>[\s\S]*?<\/invoke>/gi, "");
-  stripped = stripped.replace(/\n{3,}/g, "\n\n").replace(/  +/g, " ").trim();
-  return stripped;
-}
-
-// index.ts
+// plugins/dist/qtap-plugin-ollama/index.ts
 var logger4 = createPluginLogger("qtap-plugin-ollama");
 var metadata = {
   providerName: "OLLAMA",
@@ -1838,7 +1851,7 @@ var plugin = {
     return stripAllXMLToolMarkers(text);
   }
 };
-var index_default = plugin;
+var qtap_plugin_ollama_default = plugin;
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   plugin

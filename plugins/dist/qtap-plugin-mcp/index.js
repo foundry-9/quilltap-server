@@ -7360,15 +7360,15 @@ var require_content_type = __commonJS({
   }
 });
 
-// index.ts
-var index_exports = {};
-__export(index_exports, {
-  default: () => index_default,
+// plugins/dist/qtap-plugin-mcp/index.ts
+var qtap_plugin_mcp_exports = {};
+__export(qtap_plugin_mcp_exports, {
+  default: () => qtap_plugin_mcp_default,
   plugin: () => plugin
 });
-module.exports = __toCommonJS(index_exports);
+module.exports = __toCommonJS(qtap_plugin_mcp_exports);
 
-// node_modules/@quilltap/plugin-types/dist/index.mjs
+// packages/plugin-types/src/common/host-services.ts
 var HOST_SERVICE_GLOBALS = {
   createLogger: "__quilltap_logger_factory",
   appVersion: "__quilltap_app_version"
@@ -7391,8 +7391,7 @@ function readHostServices() {
   return services;
 }
 
-// node_modules/@quilltap/plugin-utils/dist/index.mjs
-var import_fs = require("fs");
+// packages/plugin-utils/src/logging/plugin-logger.ts
 function getCoreLoggerFactory() {
   return readHostServices().createLogger ?? null;
 }
@@ -7445,6 +7444,8 @@ function createPluginLogger(pluginName, minLevel = "debug") {
   }
   return createConsoleLoggerWithChild(pluginName, minLevel);
 }
+
+// packages/plugin-utils/src/builtin-tools.ts
 var BUILTIN_TOOL_NAMES = /* @__PURE__ */ new Set([
   "generate_image",
   "search",
@@ -7474,6 +7475,9 @@ var BUILTIN_TOOL_NAMES = /* @__PURE__ */ new Set([
 function getBuiltinToolNames() {
   return new Set(BUILTIN_TOOL_NAMES);
 }
+
+// packages/plugin-utils/src/host-rewrite.ts
+var import_node_fs = require("node:fs");
 var LOCALHOST_HOSTS = /* @__PURE__ */ new Set([
   "localhost",
   "127.0.0.1",
@@ -7487,10 +7491,10 @@ function isDockerEnvironment() {
     return true;
   }
   try {
-    if ((0, import_fs.existsSync)("/.dockerenv")) {
+    if ((0, import_node_fs.existsSync)("/.dockerenv")) {
       return true;
     }
-    const appStat = (0, import_fs.statSync)("/app");
+    const appStat = (0, import_node_fs.statSync)("/app");
     if (appStat.isDirectory()) {
       return true;
     }
@@ -13041,7 +13045,7 @@ var SSEClientTransport = class {
   }
 };
 
-// security.ts
+// plugins/dist/qtap-plugin-mcp/security.ts
 function validateMCPServerUrl(url2) {
   try {
     const parsed = new URL(url2);
@@ -13182,7 +13186,7 @@ function parseServerConfigs(serversJson) {
   return { servers, errors };
 }
 
-// mcp-client.ts
+// plugins/dist/qtap-plugin-mcp/mcp-client.ts
 var http = __toESM(require("node:http"));
 var https = __toESM(require("node:https"));
 var import_node_stream = require("node:stream");
@@ -13546,7 +13550,7 @@ var MCPClient = class {
   }
 };
 
-// tool-generator.ts
+// plugins/dist/qtap-plugin-mcp/tool-generator.ts
 function sanitizeToolName(name) {
   return name.toLowerCase().replace(/[^a-z0-9_]/g, "_").replace(/_+/g, "_").replace(/^_|_$/g, "");
 }
@@ -13601,7 +13605,7 @@ function convertToolsWithCollisionHandling(serverTools, existingToolNames = /* @
   return { tools, mappings };
 }
 
-// connection-manager.ts
+// plugins/dist/qtap-plugin-mcp/connection-manager.ts
 var managerLogger = createPluginLogger("mcp-connection-manager");
 var MCPConnectionManager = class {
   constructor() {
@@ -13972,7 +13976,7 @@ var MCPConnectionManager = class {
 };
 var connectionManager = new MCPConnectionManager();
 
-// index.ts
+// plugins/dist/qtap-plugin-mcp/index.ts
 var pluginLogger = createPluginLogger("mcp-plugin");
 function parseConfig(toolConfig) {
   return {
@@ -14166,7 +14170,7 @@ ${output}`;
   }
 };
 var pluginExport = { plugin };
-var index_default = pluginExport;
+var qtap_plugin_mcp_default = pluginExport;
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   plugin

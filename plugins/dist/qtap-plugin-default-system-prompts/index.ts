@@ -54,12 +54,13 @@ function loadPrompts(): SystemPromptData[] {
 }
 
 /**
- * The plugin's version, read from the package.json beside this module so the
- * runtime metadata cannot drift from the package and manifest versions.
+ * The plugin's version, read from the manifest beside this module so the
+ * runtime metadata cannot drift from it. The build stamps the manifest with
+ * the host's version.
  */
 function loadVersion(): string {
-  const pkg = JSON.parse(readFileSync(join(dirname(__filename), 'package.json'), 'utf-8')) as { version: string };
-  return pkg.version;
+  const manifest = JSON.parse(readFileSync(join(dirname(__filename), 'manifest.json'), 'utf-8')) as { version: string };
+  return manifest.version;
 }
 
 // ============================================================================

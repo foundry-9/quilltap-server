@@ -1,6 +1,6 @@
 {
   "name": "@foundry-9/quilltap",
-  "version": "4.17.0-dev.42",
+  "version": "4.17.0-dev.44",
   "private": true,
   "author": {
     "name": "Charles Sebold",
@@ -35,7 +35,7 @@
     "generate:theme-tokens-doc": "tsx scripts/generate-theme-tokens-doc.ts",
     "generate:theme-variables": "tsx scripts/generate-theme-variables.ts",
     "generate:unicode-index": "tsx scripts/generate-unicode-index.ts",
-    "lint": "eslint . && node scripts/check-quilltap-spelling.mjs && tsx scripts/check-qt-classes.mjs && node scripts/check-css-vars.mjs && node scripts/check-modal-shell.mjs && tsx scripts/check-theme-hooks.ts && tsx scripts/check-theme-variables.ts && tsx scripts/check-theme-references.ts && tsx scripts/check-theme-contrast.ts --check && node scripts/build-cli-theme-engine.mjs --check && node scripts/build-cli-migrations.mjs --check && tsx scripts/generate-icon-css.ts --check && tsx scripts/generate-plugin-manifest-schema.ts --check",
+    "lint": "eslint . && node scripts/check-quilltap-spelling.mjs && tsx scripts/check-qt-classes.mjs && node scripts/check-css-vars.mjs && node scripts/check-modal-shell.mjs && tsx scripts/check-theme-hooks.ts && tsx scripts/check-theme-variables.ts && tsx scripts/check-theme-references.ts && tsx scripts/check-theme-contrast.ts --check && node scripts/build-cli-theme-engine.mjs --check && node scripts/build-cli-migrations.mjs --check && tsx scripts/generate-icon-css.ts --check && tsx scripts/generate-plugin-manifest-schema.ts --check && tsx scripts/build-plugins.ts --check",
     "lint:fix": "eslint . --fix && node scripts/check-quilltap-spelling.mjs",
     "postinstall": "node scripts/fix-node-pty-permissions.js && node scripts/sync-pdf-worker.js",
     "start": "NODE_ENV=production tsx server.ts",
@@ -116,7 +116,10 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
+    "@google/genai": "^2.32.0",
     "@jest/globals": "^30.3.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@openrouter/sdk": "^1.5.184",
     "@tailwindcss/postcss": "^4.3.5",
     "@tanstack/eslint-plugin-query": "^5.108.5",
@@ -124,6 +127,7 @@
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.14",
     "@types/better-sqlite3": "^9.6.0",
+    "@types/html-to-text": "^9.0.4",
     "@types/jest": "^30.0.0",
     "@types/node": "^24.19.4",
     "@types/react": "^19.3.3",
@@ -139,6 +143,7 @@
     "esbuild": "^0.28.2",
     "eslint": "^10.16.0",
     "eslint-config-next": "^16.5.0",
+    "html-to-text": "^10.0.1",
     "jest": "^30.5.2",
     "jest-environment-jsdom": "^30.5.2",
     "jest-fetch-mock": "^4.2.0",

@@ -44,8 +44,8 @@ describe('Brave Search Provider Plugin', () => {
 
     it('agrees with its manifest', () => {
       const manifest = require('@/plugins/dist/qtap-plugin-search-brave/manifest.json')
-      const pkg = require('@/plugins/dist/qtap-plugin-search-brave/package.json')
-      expect(manifest.version).toBe(pkg.version)
+      // A bundled plugin carries the host's version, stamped by the build.
+      expect(manifest.version).toBe(require('@/package.json').version.replace(/-.*$/, ''))
       expect(manifest.searchProviderConfig.providerName).toBe(plugin.metadata.providerName)
       expect(manifest.searchProviderConfig.displayName).toBe(plugin.metadata.displayName)
       expect(manifest.searchProviderConfig.apiKeyLabel).toBe(plugin.config.apiKeyLabel)

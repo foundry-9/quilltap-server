@@ -37,7 +37,13 @@ New defects are **GitHub issues** filed with the Bug issue form
 
 ## Plugin changes
 
-**Plugin changes:** bump the patch version in `package.json` (and `manifest.json` if needed), then re-run `npm run build:plugins` before staging. That build now typechecks each plugin first (`tsc -p tsconfig.json`, extending [`plugins/tsconfig.base.json`](../../../plugins/tsconfig.base.json)) and fails on any error — the root `npx tsc` excludes `plugins/`, so this is the only thing checking plugin types. A new plugin needs its own `tsconfig.json` extending that base plus a `typecheck` script.
+**Plugin changes:** change the plugin's source, run `npm run build:plugins`, and commit the rebuilt `index.js` (and any manifest it rewrote) with the change. There is no per-plugin version and no bump: a bundled plugin has no `package.json`, and the build stamps each `manifest.json` with the host's version without its prerelease suffix (`4.17.0` all through 4.17-dev). `npm run lint` runs `tsx scripts/build-plugins.ts --check`, which fails and names the files when a committed bundle or manifest differs from a fresh build.
+
+The build is `scripts/lib/plugin-build.ts`, run by `scripts/build-plugins.ts` (`--check` compares and writes nothing; `--only <dir>…` bundles only those plugins). It type-checks every plugin once (`tsc -p plugins/tsconfig.json`; the root `npx tsc` excludes `plugins/`, so this is the only check of plugin types), then bundles them all in one esbuild call from the root `node_modules`. It refuses to run while any `plugins/dist/*/node_modules` exists (`rm -rf plugins/dist/*/node_modules`), because esbuild would resolve from that tree first.
+
+- **Dependencies:** a third-party package a bundled plugin imports is a root `devDependencies` entry (`openai`, which the host needs at run time, stays in `dependencies`), and it is listed for that plugin in `VENDOR_PACKAGES` in `scripts/lib/plugin-build.ts`. The build's import guard refuses any other bare import from a plugin's own source except Node built-ins, the modules the host lends (React, `next`, `zod`) and the SDK names; it also refuses a relative import that leaves the plugin's directory.
+- **SDK:** `@quilltap/plugin-types` and `@quilltap/plugin-utils` compile from their frozen sources under `packages/`, through `plugins/tsconfig.json` `paths` and the build's esbuild aliases, the same mapping `jest.config.ts` uses.
+- **A new plugin:** a `plugins/dist/qtap-plugin-<name>/` directory with `manifest.json` and `index.ts` (sources one level deep); the build finds it.
 
 ## Help files
 
@@ -53,8 +59,9 @@ Every check that has to pass before work lands has one row here, saying what run
 
 | Gate | Command | Runs in | Cost measured 2026-12-07 |
 |---|---|---|---|
-| ESLint, spelling, CSS, modal, theme gates, CLI theme-engine and migrations `--check`, icon CSS and plugin-manifest schema `--check` | `npm run lint` (one `&&` chain) | `/commit`; CI Lint (pull request and push); release verify | 44.8 s |
+| ESLint, spelling, CSS, modal, theme gates, CLI theme-engine and migrations `--check`, icon CSS, plugin-manifest schema and plugin bundle `--check` | `npm run lint` (one `&&` chain) | `/commit`; CI Lint (pull request and push); release verify | 44.8 s |
 | Icon CSS current: `app/styles/qt-components/_icons.css` equals what `scripts/generate-icon-css.ts` generates; refresh with `npm run generate:icon-css` | `tsx scripts/generate-icon-css.ts --check` | in the `npm run lint` chain | about 1 s |
+| Plugin bundles current: every `plugins/dist/*/index.js` and stamped `manifest.json` equals a fresh build from the locked root `node_modules` (#528); refresh with `npm run build:plugins` | `tsx scripts/build-plugins.ts --check` | in the `npm run lint` chain; `release.yml` `build-app` before "Build plugins" | about 2 s |
 | Plugin manifest schema current: `public/schemas/plugin-manifest.schema.json` equals what `scripts/generate-plugin-manifest-schema.ts` generates; refresh with `npm run generate:schemas` (the pre-commit hook still regenerates it) | `tsx scripts/generate-plugin-manifest-schema.ts --check` | in the `npm run lint` chain | about 1 s |
 | Layer ratchet: imports follow `architecture/layers.json`, against `architecture/baseline.json`, which only shrinks ("Layers" in [platform.md](platform.md#layers)) | `__tests__/unit/architecture/layering.test.ts`; the generated ESLint layer blocks | in `npm run test:unit` and `npm run lint` | about 2 s (test file) |
 | Tests and scripts type-check: `__tests__/` and `scripts/` through `tsconfig.tests.json`, against `scripts/typecheck-tests.baseline.json`, which only shrinks | `npm run typecheck:tests` | `/commit` step 7; CI Lint job; release checklist verify | 23 s cold, 4 s warm |

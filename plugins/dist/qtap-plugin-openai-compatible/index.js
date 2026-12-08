@@ -63,13 +63,13 @@ var require_x509_transport_state = __commonJS({
   }
 });
 
-// index.ts
-var index_exports = {};
-__export(index_exports, {
-  default: () => index_default,
+// plugins/dist/qtap-plugin-openai-compatible/index.ts
+var qtap_plugin_openai_compatible_exports = {};
+__export(qtap_plugin_openai_compatible_exports, {
+  default: () => qtap_plugin_openai_compatible_default,
   plugin: () => plugin
 });
-module.exports = __toCommonJS(index_exports);
+module.exports = __toCommonJS(qtap_plugin_openai_compatible_exports);
 
 // node_modules/openai/internal/tslib.mjs
 function __classPrivateFieldSet(receiver, state2, value, kind, f) {
@@ -25352,7 +25352,7 @@ function isUndiciDispatcherVersionMismatchError(error) {
 var _a4;
 _a4 = brand_privateBedrockClient;
 
-// node_modules/@quilltap/plugin-types/dist/index.mjs
+// packages/plugin-types/src/common/host-services.ts
 var HOST_SERVICE_GLOBALS = {
   createLogger: "__quilltap_logger_factory",
   appVersion: "__quilltap_app_version"
@@ -25375,7 +25375,7 @@ function readHostServices() {
   return services;
 }
 
-// node_modules/@quilltap/plugin-utils/dist/openai-compatible.mjs
+// packages/plugin-utils/src/logging/plugin-logger.ts
 function getCoreLoggerFactory() {
   return readHostServices().createLogger ?? null;
 }
@@ -25428,18 +25428,24 @@ function createPluginLogger(pluginName, minLevel = "debug") {
   }
   return createConsoleLoggerWithChild(pluginName, minLevel);
 }
+
+// packages/plugin-utils/src/version.ts
 function getQuilltapVersion() {
   return readHostServices().appVersion ?? "unknown";
 }
 function getQuilltapUserAgent() {
   return `Quilltap/${getQuilltapVersion()}`;
 }
+
+// packages/plugin-utils/src/providers/request-budget.ts
 var DEFAULT_REQUEST_TIMEOUT_MS = 3e5;
 function buildSdkRequestOptions(params) {
   const requested = params.requestTimeoutMs;
   if (typeof requested !== "number" || requested <= 0) return void 0;
   return { timeout: requested, maxRetries: 0 };
 }
+
+// packages/plugin-utils/src/providers/profile-parameters.ts
 function applyProfileParameters(body, params, allowlist, normalize) {
   const profile = params.profileParameters;
   if (!profile || typeof profile !== "object") return;
@@ -25453,6 +25459,8 @@ function applyProfileParameters(body, params, allowlist, normalize) {
     body[key] = value;
   }
 }
+
+// packages/plugin-utils/src/providers/system-messages.ts
 function collapseLeadingSystemMessages(messages) {
   let runLength = 0;
   while (runLength < messages.length && messages[runLength].role === "system") {
@@ -25466,6 +25474,8 @@ function collapseLeadingSystemMessages(messages) {
   };
   return [merged, ...messages.slice(runLength)];
 }
+
+// packages/plugin-utils/src/openai-compatible.ts
 var DEFAULT_MAX_RETRIES = 2;
 var OpenAICompatibleProvider = class {
   /**
@@ -25474,10 +25484,33 @@ var OpenAICompatibleProvider = class {
    * @param config - Configuration object or base URL string (for backward compatibility)
    */
   constructor(config2) {
+    /** File attachments are not supported by default */
     this.supportsFileAttachments = false;
+    /** No MIME types are supported for attachments */
     this.supportedMimeTypes = [];
+    /** Web search is not supported; a subclass whose endpoint offers it may override */
     this.supportsWebSearch = false;
+    /**
+     * Whether the endpoint tolerates more than one leading `system` message.
+     *
+     * True for every hosted service — and so the default, which keeps the
+     * outbound bytes of OpenRouter, Z.AI and every other subclass exactly as they
+     * were. A subclass that points at a local runtime applying the *model's* chat
+     * template sets this false: several template families reject a system message
+     * anywhere but index 0, and Quilltap's context builder deliberately emits up
+     * to three of them so its cache breakpoints survive. See Bug 82 and
+     * {@link collapseLeadingSystemMessages}.
+     */
     this.acceptsRepeatedSystemMessages = true;
+    /**
+     * Profile-parameter keys this provider forwards from
+     * `LLMParams.profileParameters` onto the request body.
+     *
+     * **Empty by default**, so a subclass that declares nothing sends exactly the
+     * bytes it sent before this mechanism existed. Subclasses opt in by
+     * overriding with their own allow-list; `model`, `messages`, `stream`,
+     * `stream_options` and `tools` must never appear in one.
+     */
     this.profileParamAllowlist = [];
     if (typeof config2 === "string") {
       this.baseUrl = config2;
@@ -25885,7 +25918,7 @@ var OpenAICompatibleProvider = class {
   }
 };
 
-// provider.ts
+// plugins/dist/qtap-plugin-openai-compatible/provider.ts
 var OPENAI_COMPATIBLE_PROFILE_PARAM_ALLOWLIST = [
   "chat_template_kwargs",
   "reasoning_effort",
@@ -25949,8 +25982,7 @@ var OpenAICompatibleEndpointProvider = class extends OpenAICompatibleProvider {
   }
 };
 
-// node_modules/@quilltap/plugin-utils/dist/index.mjs
-var import_fs = require("fs");
+// packages/plugin-utils/src/tools/parsers.ts
 function parseOpenAIToolCalls(response) {
   const toolCalls = [];
   try {
@@ -25993,61 +26025,8 @@ function parseOpenAIToolCalls(response) {
   }
   return toolCalls;
 }
-function getCoreLoggerFactory2() {
-  return readHostServices().createLogger ?? null;
-}
-function createConsoleLoggerWithChild2(prefix, minLevel = "debug", baseContext = {}) {
-  const levels = ["debug", "info", "warn", "error"];
-  const shouldLog = (level) => levels.indexOf(level) >= levels.indexOf(minLevel);
-  const formatContext = (context) => {
-    const merged = { ...baseContext, ...context };
-    const entries = Object.entries(merged).filter(([key]) => key !== "context").map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(" ");
-    return entries ? ` ${entries}` : "";
-  };
-  const logger2 = {
-    debug: (message, context) => {
-      if (shouldLog("debug")) {
-        console.debug(`[${prefix}] ${message}${formatContext(context)}`);
-      }
-    },
-    info: (message, context) => {
-      if (shouldLog("info")) {
-        console.info(`[${prefix}] ${message}${formatContext(context)}`);
-      }
-    },
-    warn: (message, context) => {
-      if (shouldLog("warn")) {
-        console.warn(`[${prefix}] ${message}${formatContext(context)}`);
-      }
-    },
-    error: (message, context, error) => {
-      if (shouldLog("error")) {
-        console.error(
-          `[${prefix}] ${message}${formatContext(context)}`,
-          error ? `
-${error.stack || error.message}` : ""
-        );
-      }
-    },
-    child: (additionalContext) => {
-      return createConsoleLoggerWithChild2(prefix, minLevel, {
-        ...baseContext,
-        ...additionalContext
-      });
-    }
-  };
-  return logger2;
-}
-function createPluginLogger2(pluginName, minLevel = "debug") {
-  const coreFactory = getCoreLoggerFactory2();
-  if (coreFactory) {
-    return coreFactory(pluginName);
-  }
-  return createConsoleLoggerWithChild2(pluginName, minLevel);
-}
-var rewriteLogger = createPluginLogger2("host-rewrite");
 
-// node_modules/@quilltap/plugin-utils/dist/tools/index.mjs
+// packages/plugin-utils/src/tools/text-parsers.ts
 var TOOL_NAME_ALIASES = {
   // Direct mappings
   "search": "search",
@@ -26372,8 +26351,11 @@ function stripAllXMLToolMarkers(response) {
   return stripped;
 }
 
-// index.ts
-var logger = createPluginLogger2("qtap-plugin-openai-compatible");
+// packages/plugin-utils/src/host-rewrite.ts
+var rewriteLogger = createPluginLogger("host-rewrite");
+
+// plugins/dist/qtap-plugin-openai-compatible/index.ts
+var logger = createPluginLogger("qtap-plugin-openai-compatible");
 var metadata = {
   providerName: "OPENAI_COMPATIBLE",
   displayName: "OpenAI-Compatible",
@@ -26661,7 +26643,7 @@ var plugin = {
     return stripAllXMLToolMarkers(text);
   }
 };
-var index_default = plugin;
+var qtap_plugin_openai_compatible_default = plugin;
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   plugin

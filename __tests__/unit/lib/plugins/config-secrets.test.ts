@@ -65,11 +65,11 @@ describe('config secrets', () => {
     expect(redactPluginConfigSecrets('gone', { x: 1 })).toEqual({ config: {}, redactedKeys: ['*'] })
   })
 
-  it('the MCP plugin declares its servers field secret, with matching versions', () => {
+  it('the MCP plugin declares its servers field secret, and carries the host version', () => {
     const dir = path.join(process.cwd(), 'plugins/dist/qtap-plugin-mcp')
     const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf-8'))
-    const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf-8'))
+    const host = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'package.json'), 'utf-8'))
     expect(secretKeysOfConfigSchema(manifest.configSchema).has('servers')).toBe(true)
-    expect(manifest.version).toBe(pkg.version)
+    expect(manifest.version).toBe(host.version.replace(/-.*$/, ''))
   })
 })

@@ -97,12 +97,13 @@ This plugin ships bundled with Quilltap. Built from the top-level repo via:
 npm run build:plugins
 ```
 
-Or, to rebuild just this plugin from its directory:
+Or, to rebuild just this plugin, from the repository root:
 
 ```bash
-npm install
-npm run build
+npx tsx scripts/build-plugins.ts --only qtap-plugin-z-ai
 ```
+
+The build takes the plugin's dependencies from the repository's root `node_modules`. Never run `npm install` in the plugin's directory: the build refuses to run while a `node_modules` folder exists there.
 
 Output: `index.js` (CommonJS bundle) at the plugin root. The plugin is loaded by Quilltap via `require()`.
 

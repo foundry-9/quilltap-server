@@ -157,13 +157,12 @@ temp/
 plugins/*
 !plugins/*.md
 !plugins/dist/
-# Each plugin's tsconfig.json extends this; without it every `npm run build:plugins`
-# typecheck fails with TS5083 on a fresh clone (CI).
-!plugins/tsconfig.base.json
+# The one tsconfig for bundled plugins; `npm run build:plugins` type-checks with it.
+!plugins/tsconfig.json
 
-# Ignore node_modules and package-lock.json everywhere under plugins, including under dist
+# Bundled plugins build from the root node_modules; the build refuses to run
+# while a per-plugin node_modules exists.
 plugins/**/node_modules/
-plugins/**/package-lock.json
 
 # Help index JSON (generated from help/ Markdown files)
 help/help-index.json

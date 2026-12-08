@@ -2,9 +2,6 @@
   "__tests__/eval/memory-consent/memory-consent.test.ts": {
     "TS2345": 6
   },
-  "__tests__/unit/anthropic-provider-base64.test.ts": {
-    "TS2307": 1
-  },
   "__tests__/unit/api/image-download-disposition.test.ts": {
     "TS2345": 1
   },
@@ -818,18 +815,6 @@
   },
   "__tests__/unit/plugin-route-loader.test.ts": {
     "TS2741": 5
-  },
-  "__tests__/unit/plugins/anthropic-cache-breakpoints.test.ts": {
-    "TS2307": 1
-  },
-  "__tests__/unit/plugins/anthropic-live-models.test.ts": {
-    "TS2307": 1
-  },
-  "__tests__/unit/plugins/anthropic-model-family-params.test.ts": {
-    "TS2307": 1
-  },
-  "__tests__/unit/plugins/anthropic-usage-cache-tokens.test.ts": {
-    "TS2307": 1
   },
   "__tests__/unit/plugins/prompt-cache-wire-fields.test.ts": {
     "TS18048": 1

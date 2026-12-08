@@ -4,6 +4,20 @@
 
 ### 4.17-dev
 
+#### Bundled plugins built in-tree (S2.P3)
+
+- `npm run build:plugins` is rewritten (`scripts/build-plugins.ts`, with the work in the new `scripts/lib/plugin-build.ts`). It refuses to run while any `plugins/dist/*/node_modules` exists, type-checks all 17 bundled plugins once with `tsc -p plugins/tsconfig.json`, stamps each `manifest.json` with the host version without its prerelease suffix, and bundles every plugin in one esbuild call from the root `node_modules`. `--check` compares the bundles and manifests with the tree and writes nothing; `--only <dir>…` builds only the named plugins. `--install` and `--parallel` are gone.
+- An import guard in the build refuses a bare import from a plugin's own source unless it is a Node built-in, a module the host lends, `@quilltap/plugin-types` / `@quilltap/plugin-utils`, or a package listed for that plugin in `VENDOR_PACKAGES`, and refuses a relative import that leaves the plugin's directory. The build also fails if the built-in embeddings bundle requires the SDK at run time.
+- `@quilltap/plugin-types` and `@quilltap/plugin-utils` are compiled into the bundles from their frozen sources in `packages/` (the mapping Jest uses), not from their published builds. A bare import inside those sources resolves from the repository root, so a package's own `node_modules` cannot change a bundle.
+- The plugins' SDKs are root devDependencies: `@anthropic-ai/sdk` 1.17.0, `@google/genai` 2.32.0, `@modelcontextprotocol/sdk` 1.32.2, `html-to-text` 10.0.1 and `@types/html-to-text` 9.0.4. `openai` stays in `dependencies`.
+- Deleted: each plugin's `package.json`, `esbuild.config.mjs` and `tsconfig.json`; `plugins/tsconfig.base.json` (replaced by `plugins/tsconfig.json`); `scripts/lib/plugin-resolution-guard.ts` and its test; the standalone tarball's per-plugin `node_modules` prune; the `rm -rf /app/plugins/dist/*/node_modules` steps in both Dockerfiles; the `plugins/**/package-lock.json` ignore rule.
+- `npm run lint` runs `tsx scripts/build-plugins.ts --check`, and `release.yml` runs it before building plugins, so the shipped bundles are the committed ones.
+- Bundled plugins have no version of their own: Settings > Plugins shows 4.17.0 for each. The per-plugin version bump rule is retired (CLAUDE.md, `workflow.md`, `DEVELOPMENT.md`, `/npm-update-deps`, the release checklist's plugins and deps briefs). The Default System Prompts plugin reads its version from its manifest.
+- The rebuilt bundles differ from the old ones in path comments and the names esbuild derives from them, in one shared copy of plugin-utils' logger and version helpers where the published build carried two, and in Google's bundle taking the root's `safe-buffer` 5.1.2 in place of 5.2.1 (both re-export Node's `buffer`). No other code changed.
+- Fixed: under tsx (the dev server and its background-job child) the plugin loader ran each bundled plugin's `index.ts` source instead of its built `index.js`, because tsx resolves a `.js` request to a sibling `.ts`. With the per-plugin `node_modules` gone, 16 plugins failed to load in the job child. `loadPluginModuleFile` now loads the main file the manifest names. Production (`node server.js`) was not affected.
+- Tests: `__tests__/unit/scripts/plugin-build.test.ts`, `__tests__/unit/lib/cli-core/load-module-tsx-child.test.ts`; `default-system-prompts-version.test.ts` reads the manifest and the root version. The tests type-check baseline lost five errors (the Anthropic SDK now resolves at the root).
+- Fixes #528
+
 #### One query stop-word list (S2.P5)
 
 - New `lib/text/stop-words.ts` exports `QUERY_STOP_WORDS`, a copy of the built-in embeddings plugin's 126-word `STOP_WORDS`. `extractSearchTerms` (keyword fallback search) and `significantQueryWords` (Commonplace Book text recall) now use it instead of their own lists. The plugin keeps its copy; `stop-words.test.ts` fails if the two differ. `novel-details.ts` keeps its own list. `lib/text` is in the `core` layer.

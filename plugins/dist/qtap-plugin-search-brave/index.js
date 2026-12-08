@@ -17,14 +17,14 @@ var __copyProps = (to, from, except, desc) => {
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// index.ts
-var index_exports = {};
-__export(index_exports, {
+// plugins/dist/qtap-plugin-search-brave/index.ts
+var qtap_plugin_search_brave_exports = {};
+__export(qtap_plugin_search_brave_exports, {
   plugin: () => plugin
 });
-module.exports = __toCommonJS(index_exports);
+module.exports = __toCommonJS(qtap_plugin_search_brave_exports);
 
-// node_modules/@quilltap/plugin-types/dist/index.mjs
+// packages/plugin-types/src/common/host-services.ts
 var HOST_SERVICE_GLOBALS = {
   createLogger: "__quilltap_logger_factory",
   appVersion: "__quilltap_app_version"
@@ -47,8 +47,7 @@ function readHostServices() {
   return services;
 }
 
-// node_modules/@quilltap/plugin-utils/dist/index.mjs
-var import_fs = require("fs");
+// packages/plugin-utils/src/logging/plugin-logger.ts
 function getCoreLoggerFactory() {
   return readHostServices().createLogger ?? null;
 }
@@ -101,6 +100,8 @@ function createPluginLogger(pluginName, minLevel = "debug") {
   }
   return createConsoleLoggerWithChild(pluginName, minLevel);
 }
+
+// packages/plugin-utils/src/providers/request-budget.ts
 var DEFAULT_REQUEST_TIMEOUT_MS = 3e5;
 function resolveRequestTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
   const requested = params.requestTimeoutMs;
@@ -109,7 +110,11 @@ function resolveRequestTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS)
 function buildRequestAbortSignal(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
   return AbortSignal.timeout(resolveRequestTimeoutMs(params, defaultMs));
 }
+
+// packages/plugin-utils/src/host-rewrite.ts
 var rewriteLogger = createPluginLogger("host-rewrite");
+
+// packages/plugin-utils/src/version.ts
 function getQuilltapVersion() {
   return readHostServices().appVersion ?? "unknown";
 }
@@ -117,7 +122,7 @@ function getQuilltapUserAgent() {
   return `Quilltap/${getQuilltapVersion()}`;
 }
 
-// index.ts
+// plugins/dist/qtap-plugin-search-brave/index.ts
 var BRAVE_API_URL = "https://api.search.brave.com/res/v1/web/search";
 var BRAVE_MAX_COUNT = 20;
 function buildSearchUrl(query, count) {

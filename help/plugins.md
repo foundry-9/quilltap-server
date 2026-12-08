@@ -41,6 +41,8 @@ This view lists every plugin Quilltap found, sorted by name, ignoring capitals a
 
 The source badge tells you where the plugin came from: **Bundled** (shipped with Quilltap), **Installed** or **NPM** (installed from npm), or **Development** (placed by hand in the `plugins/dev` folder described below).
 
+A bundled plugin's version badge shows the Quilltap version it shipped with, without any `-dev` suffix (for example **4.17.0**). Bundled plugins are built and released together with Quilltap, so they do not have version numbers of their own.
+
 ### Turn a plugin on or off
 
 1. Click the switch on the plugin's card.
@@ -123,7 +125,7 @@ A plugin you are writing yourself, or one you have as a folder rather than on np
 
 Quilltap never upgrades or removes a plugin in `plugins/dev`, and it has no **Uninstall** button. To remove it, delete its folder or link and restart. If you run Quilltap in Docker, a link to a folder outside the container does not work there; copy the folder into `plugins/dev` instead.
 
-To write your own plugin, see the plugin development guides in the Quilltap repository (`docs/developer`), and use the bundled plugins as examples.
+To write your own plugin, see the plugin development guides in the Quilltap repository (`docs/developer`, starting with `PROVIDER_PLUGIN_DEVELOPMENT.md`, `TOOL_PLUGIN_DEVELOPMENT.md`, `SEARCH_PLUGIN_DEVELOPMENT.md` and `SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md`). They show how a plugin of your own is packaged and built. The bundled plugins are built differently, as part of Quilltap itself.
 
 ## If something goes wrong
 

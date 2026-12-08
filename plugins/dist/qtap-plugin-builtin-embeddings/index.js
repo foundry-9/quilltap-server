@@ -17,22 +17,22 @@ var __copyProps = (to, from, except, desc) => {
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// index.ts
-var index_exports = {};
-__export(index_exports, {
+// plugins/dist/qtap-plugin-builtin-embeddings/index.ts
+var qtap_plugin_builtin_embeddings_exports = {};
+__export(qtap_plugin_builtin_embeddings_exports, {
   BUILTIN_MODEL_NAME: () => BUILTIN_MODEL_NAME,
   BuiltinEmbeddingProvider: () => BuiltinEmbeddingProvider,
   STOP_WORDS: () => STOP_WORDS,
   TfIdfVectorizer: () => TfIdfVectorizer,
-  default: () => index_default,
+  default: () => qtap_plugin_builtin_embeddings_default,
   generateBigrams: () => generateBigrams,
   plugin: () => plugin,
   stem: () => stem,
   tokenize: () => tokenize
 });
-module.exports = __toCommonJS(index_exports);
+module.exports = __toCommonJS(qtap_plugin_builtin_embeddings_exports);
 
-// porter-stemmer.ts
+// plugins/dist/qtap-plugin-builtin-embeddings/porter-stemmer.ts
 var STOP_WORDS = /* @__PURE__ */ new Set([
   "a",
   "an",
@@ -395,7 +395,7 @@ function generateBigrams(tokens) {
   return bigrams;
 }
 
-// tfidf-vectorizer.ts
+// plugins/dist/qtap-plugin-builtin-embeddings/tfidf-vectorizer.ts
 var BM25_K1 = 1.5;
 var BM25_B = 0.75;
 var TfIdfVectorizer = class {
@@ -572,7 +572,7 @@ var TfIdfVectorizer = class {
   }
 };
 
-// embedding-provider.ts
+// plugins/dist/qtap-plugin-builtin-embeddings/embedding-provider.ts
 var BUILTIN_MODEL_NAME = "tfidf-bm25-v1";
 var BuiltinEmbeddingProvider = class {
   /**
@@ -702,7 +702,7 @@ var BuiltinEmbeddingProvider = class {
   }
 };
 
-// index.ts
+// plugins/dist/qtap-plugin-builtin-embeddings/index.ts
 var metadata = {
   providerName: "BUILTIN",
   displayName: "Built-in (TF-IDF)",
@@ -800,7 +800,7 @@ var plugin = {
   cheapModels: void 0,
   defaultContextWindow: void 0
 };
-var index_default = plugin;
+var qtap_plugin_builtin_embeddings_default = plugin;
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   BUILTIN_MODEL_NAME,

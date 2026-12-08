@@ -712,8 +712,8 @@ describe('llama.cpp provider', () => {
 
     it('agrees with its manifest', () => {
       const manifest = require('../../../plugins/dist/qtap-plugin-llamacpp/manifest.json')
-      const pkg = require('../../../plugins/dist/qtap-plugin-llamacpp/package.json')
-      expect(manifest.version).toBe(pkg.version)
+      // A bundled plugin carries the host's version, stamped by the build.
+      expect(manifest.version).toBe(require('../../../package.json').version.replace(/-.*$/, ''))
       expect(manifest.providerConfig.providerName).toBe(plugin.metadata.providerName)
       expect(manifest.providerConfig.baseUrlDefault).toBe(plugin.config.baseUrlDefault)
       expect(manifest.providerConfig.acceptsApiKey).toBe(plugin.config.acceptsApiKey)
