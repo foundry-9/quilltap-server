@@ -15,7 +15,8 @@
  */
 
 import { truncateText } from '@/lib/utils/truncate-text'
-import { stripCodeFences } from '@/lib/llm/llm-json'
+import { parseLLMJson } from '@/lib/llm/llm-json'
+import { llmJsonDebug } from '@/lib/llm/llm-json-log'
 import { coerceImportance, normaliseTargeting, type TargetingTags } from '../candidate'
 import type { MemoryDraft } from '../cheap-llm-tasks/types'
 
@@ -61,7 +62,7 @@ export function capWithEventSlot(drafts: MemoryDraft[], cap: number): MemoryDraf
 
 function parseJsonItems(raw: string): unknown[] | null {
   try {
-    const parsed = JSON.parse(stripCodeFences(raw))
+    const parsed = parseLLMJson<unknown>(raw, llmJsonDebug('memory-extraction'))
     return Array.isArray(parsed) ? parsed : [parsed]
   } catch {
     return null

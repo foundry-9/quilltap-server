@@ -22,7 +22,7 @@ import { logger } from '@/lib/logger';
 import { sortBySalience } from '@/lib/memory/scoring';
 import { getCharacterGenerationSettings } from '@/lib/instance-settings';
 import { mapLimited } from '@/lib/utils/map-limited';
-import { parseLLMJson, stripCodeFences } from '@/lib/llm/llm-json';
+import { parseLLMJson } from '@/lib/llm/llm-json';
 import {
   FIELD_SEMANTICS_PREAMBLE,
   FULL_FIELD_SEMANTICS,

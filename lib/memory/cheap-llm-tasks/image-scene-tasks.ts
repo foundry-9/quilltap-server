@@ -9,7 +9,8 @@ import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import { logger } from '@/lib/logger'
 import { renderLabelledTranscript, type SpeakerNames } from '@/lib/chat/speaker-names'
 import { describeOutfit, buildOutfitSlotValues } from '@/lib/wardrobe/outfit-description'
-import { stripCodeFences } from '@/lib/llm/llm-json'
+import { parseLLMJson } from '@/lib/llm/llm-json'
+import { llmJsonDebug } from '@/lib/llm/llm-json-log'
 import { executeCheapLLMTask } from './core-execution'
 import { renderKnownThings } from '@/lib/atlas/image-reference'
 import type {
@@ -868,8 +869,9 @@ Update the scene state based on these new messages:`,
         throw new Error('Empty LLM response (likely content refusal)')
       }
 
-      const cleanContent = stripCodeFences(content)
-      const shaped = SceneStateLLMResultSchema.safeParse(JSON.parse(cleanContent))
+      const shaped = SceneStateLLMResultSchema.safeParse(
+        parseLLMJson<unknown>(content, llmJsonDebug('scene-state-tracking')),
+      )
       if (!shaped.success) {
         logger.warn('[SceneStateTracking] LLM response is not a scene state', {
           issues: shaped.error.issues.slice(0, 5).map((i) => `${i.path.join('.')}: ${i.message}`),
@@ -1059,8 +1061,7 @@ Determine what each character currently looks like and is wearing:`,
     userId,
     (content: string): AppearanceResolutionItem[] => {
       try {
-        const cleanContent = stripCodeFences(content)
-        const parsed = JSON.parse(cleanContent)
+        const parsed = parseLLMJson<any>(content, llmJsonDebug('resolve-character-appearances'))
         if (!Array.isArray(parsed)) {
           return []
         }
@@ -1124,8 +1125,7 @@ export async function sanitizeAppearance(
     userId,
     (content: string): SanitizedAppearance[] => {
       try {
-        const cleanContent = stripCodeFences(content)
-        const parsed = JSON.parse(cleanContent)
+        const parsed = parseLLMJson<any>(content, llmJsonDebug('sanitize-appearance'))
         if (!Array.isArray(parsed)) {
           return appearances // Return originals if parsing fails
         }

@@ -49,7 +49,8 @@ import {
 } from '@/lib/process-lifecycle';
 import { generateDDL, classifySchemaColumns } from '../../schema-translator';
 import { buildSelectQuery, buildCountQuery, buildUpdateQuery, buildDeleteQuery } from './query-translator';
-import { documentToRow, fromJsonSafe, blobToEmbedding } from './json-columns';
+import { documentToRow, blobToEmbedding } from './json-columns';
+import { parseJsonOr } from '@/lib/utils/safe-json';
 import { blobToText } from '@/lib/database/text-compression';
 import { parseLegacyEmbeddingText } from '@/lib/embedding/float32-conversion';
 import { logger } from '@/lib/logger';
@@ -425,7 +426,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
         if (text === null) {
           result[key] = undefined;
         } else if (this.jsonColumns.has(key)) {
-          const parsed = fromJsonSafe(text);
+          const parsed = parseJsonOr<unknown>(text, null);
           if (parsed === null && text !== '' && text !== 'null') {
             logger.warn('Corrupted JSON in compressed column', {
               table: this.name,
@@ -470,9 +471,9 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
         if (value === null) {
           result[key] = undefined;  // null JSON object → undefined for .optional() schemas
         } else if (typeof value === 'string') {
-          // Use fromJsonSafe to handle corrupted/truncated JSON gracefully
+          // parseJsonOr handles corrupted/truncated JSON gracefully
           // Returns null for empty strings or parse failures - convert to undefined for .optional() schemas
-          const parsed = fromJsonSafe(value);
+          const parsed = parseJsonOr<unknown>(value, null);
           if (parsed === null && value !== '' && value !== 'null') {
             // Non-empty string that failed to parse - likely corrupted data
             logger.warn('Corrupted JSON in column, using default', {

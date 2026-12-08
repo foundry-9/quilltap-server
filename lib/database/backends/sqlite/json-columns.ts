@@ -31,21 +31,6 @@ export function toJson(value: unknown): string | null {
   }
 }
 
-/**
- * Safely parse JSON, returning null on failure instead of throwing
- */
-export function fromJsonSafe<T = unknown>(value: string | null, defaultValue: T | null = null): T | null {
-  if (value === null || value === undefined || value === '') {
-    return defaultValue;
-  }
-
-  try {
-    return JSON.parse(value) as T;
-  } catch {
-    return defaultValue;
-  }
-}
-
 // ============================================================================
 // JSON Field Detection
 // ============================================================================

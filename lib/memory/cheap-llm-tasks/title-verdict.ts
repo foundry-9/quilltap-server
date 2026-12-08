@@ -16,7 +16,8 @@
  */
 
 import { truncateText } from '@/lib/utils/truncate-text'
-import { stripCodeFences } from '@/lib/llm/llm-json'
+import { parseLLMJson } from '@/lib/llm/llm-json'
+import { llmJsonDebug } from '@/lib/llm/llm-json-log'
 import { logger } from '@/lib/logger'
 
 /** The verdict shape both title tasks resolve to. */
@@ -116,7 +117,7 @@ export function parseTitleVerdict(
 ): TitleVerdict {
   let parsed: unknown
   try {
-    parsed = JSON.parse(stripCodeFences(content))
+    parsed = parseLLMJson<unknown>(content, llmJsonDebug(`title-verdict:${taskLabel}`))
   } catch {
     logger.warn('[Title Verdict] Response was not JSON — keeping the current title', {
       context: 'cheap-llm-tasks.title-verdict',

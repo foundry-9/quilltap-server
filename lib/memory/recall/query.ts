@@ -28,7 +28,8 @@ import type { ChatMessage, CheapLLMTaskResult } from '../cheap-llm-tasks/types'
 import type { ExtractionClock } from '../extraction/prompts/shared'
 import { logger } from '@/lib/logger'
 import { renderLabelledTranscript, type SpeakerNames } from '@/lib/chat/speaker-names'
-import { stripCodeFences } from '@/lib/llm/llm-json'
+import { parseLLMJson } from '@/lib/llm/llm-json'
+import { llmJsonDebug } from '@/lib/llm/llm-json-log'
 import { generateEmbeddingForUser, type EmbeddingResult } from '@/lib/embedding/embedding-service'
 import { traceStage, type RecallTrace } from './types'
 
@@ -266,8 +267,7 @@ export async function extractMemorySearchKeywords(
     userId,
     (content: string): MemorySearchExtraction => {
       try {
-        const cleanContent = stripCodeFences(content)
-        const parsed = JSON.parse(cleanContent)
+        const parsed = parseLLMJson<any>(content, llmJsonDebug('memory-keyword-extraction'))
 
         // Accept either the new object shape { keywords, temporal, context } or a
         // bare keyword array (legacy / model drift). A bare array carries no turn

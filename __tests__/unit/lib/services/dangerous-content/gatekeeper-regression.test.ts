@@ -96,6 +96,8 @@ describe('DETECT_ONLY empty response regression', () => {
     })
 
     it('returns safe result for malformed JSON (truncated)', () => {
+      // The model-JSON door can mend a cut-off reply, but a cut-off verdict
+      // still fails safe: the gatekeeper reads only a complete reply.
       const result = parseClassificationResponse('{"isDangerous": true, "sco', 0.7)
 
       expect(result.isDangerous).toBe(false)

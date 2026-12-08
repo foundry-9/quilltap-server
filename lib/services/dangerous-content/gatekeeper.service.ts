@@ -22,7 +22,8 @@ import { getApiKeyForCheapLLMSelection } from '@/lib/services/api-key.service'
 import { getErrorMessage } from '@/lib/error-utils'
 import { createCache } from '@/lib/utils/cache'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
-import { stripCodeFences } from '@/lib/llm/llm-json'
+import { parseLLMJsonDetailed } from '@/lib/llm/llm-json'
+import { llmJsonDebug } from '@/lib/llm/llm-json-log'
 import type { ResolvedConciergePolicy } from './resolver.service'
 import { createHash } from 'node:crypto'
 import { moderationProviderRegistry } from '@/lib/plugins/moderation-provider-registry'
@@ -491,8 +492,16 @@ export function parseClassificationResponse(
   threshold: number
 ): DangerClassificationResult {
   try {
-    const cleanContent = stripCodeFences(responseContent)
-    const parsed = JSON.parse(cleanContent)
+    const { value: parsed, stage } = parseLLMJsonDetailed<any>(
+      responseContent,
+      llmJsonDebug('dangerous-content-classification'),
+    )
+    // A verdict the model was cut off in the middle of is not a verdict: it
+    // fails safe, as it did before the model-JSON repairs existed. Only a
+    // complete reply (stage strict, or escaped control characters) counts.
+    if (stage === 'closed' || stage === 'repaired') {
+      throw new Error(`Classification reply was truncated (read at stage ${stage})`)
+    }
 
     const overallScore = typeof parsed.score === 'number' ? parsed.score : 0
     const categories = Array.isArray(parsed.categories)

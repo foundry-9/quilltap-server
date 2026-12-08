@@ -4,6 +4,16 @@
 
 ### 4.17-dev
 
+#### JSON parsing (S11.P8)
+
+- New `parseJsonOr(raw, fallback, guard?)` in `lib/utils/safe-json.ts` for stored JSON with a default. `fromJsonSafe` is removed; the SQLite column reader uses `parseJsonOr`.
+- `lib/llm/llm-json.ts` is layered: `parseLLMJsonDetailed` returns the value and the stage that read it (`strict`, `escaped`, `closed`, `repaired`); `parseLLMJson` is its value. The fence strip is case-insensitive, so ` ```JSON ` counts. The new last stage runs `jsonrepair` only on text that starts with `{` or `[` and has nothing after its outermost value, and keeps only an object or an array, because `jsonrepair` reads prose as a string and line-separated text as a list. Replies that parsed before parse at the same stage.
+- Moved onto `parseLLMJson`: the recall keyword query, outfit and Inventory selection, scene-state tracking, appearance resolution and sanitizing, the title verdict, memory extraction, the dangerous-content classifier and the AI wizard's scenario list. The wardrobe proposal reader uses `parseLLMJsonObject`. Each logs at debug level when a stage past `strict` was needed.
+- The `<tool_call>` parser reads through `parseLLMJsonDetailed` in a tool-call mode that keeps its old reading exactly (`JSON.parse`, then `jsonrepair`); `jsonrepair` now has one importer.
+- Behavior: a model reply these sites dropped may now be read — a truncated reply, a raw newline or tab inside a string, unquoted keys, single quotes, trailing commas, or a ` ```JSON ` fence. The dangerous-content classifier is the exception: it reads only a complete reply (stage `strict` or `escaped`), so a truncated verdict still fails safe as not dangerous. Prose, refusals and JSON followed by a line of prose still fail to parse.
+- Rules: the JSON part of "Shared helpers (`lib/utils/`)" in `docs/developer/rules/platform.md`.
+- Tests: new `__tests__/unit/lib/utils/safe-json.test.ts`; stage and gate cases in `__tests__/unit/lib/llm/llm-json.test.ts`; tool-call pins in `simple-json-parser.test.ts`; prose cases in the recall query's keyword test.
+
 #### `truncateText` for text the UI shows (S11.P7)
 
 - Moved onto `truncateText`: the Salon, Aurora, character-wizard and AI-import previews and progress snippets, the LLM Inspector excerpts, tool-call previews, the search-result snippets and names, the connection-profile test message, the agent-run and refusal/route-trail detail text, the chat-list preview, scenario and gallery-prompt excerpts, and the operator-form snippets.
