@@ -34,7 +34,7 @@ jest.mock('@/lib/plugins/manifest-loader', () => ({
         manifestPath: '/test/path/manifest.json',
         enabled: true,
         capabilities: ['UI_COMPONENTS'],
-        source: 'manual',
+        source: 'linked',
       },
     ],
     errors: [],

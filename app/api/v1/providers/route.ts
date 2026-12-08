@@ -11,7 +11,7 @@ import {
   serverError,
   successResponse,
 } from '@/lib/api/responses';
-import { providerRegistry } from '@/lib/plugins/provider-registry';
+import { deriveProviderCapabilities, providerRegistry } from '@/lib/plugins/provider-registry';
 import { providerManagesModels } from '@/lib/llm/model-management';
 import { searchProviderRegistry } from '@/lib/plugins/search-provider-registry';
 
@@ -29,9 +29,9 @@ export const GET = createContextHandler(async (req, context) => {
       // Ask each plugin for its connection-profile options schema, if any.
       // Plugins that don't implement the hook fall back to undefined and
       // the host renderer draws nothing for them.
-      let optionsSchema: ReturnType<NonNullable<typeof plugin.getProviderOptionsSchema>> | undefined;
+      let optionsSchema: ReturnType<NonNullable<NonNullable<typeof plugin.text>['getProviderOptionsSchema']>> | undefined;
       try {
-        optionsSchema = plugin.getProviderOptionsSchema?.();
+        optionsSchema = plugin.text?.getProviderOptionsSchema?.();
       } catch (err) {
         logger.warn('[Providers v1] getProviderOptionsSchema threw', {
           provider: plugin.metadata.providerName,
@@ -47,14 +47,14 @@ export const GET = createContextHandler(async (req, context) => {
         abbreviation: plugin.metadata.abbreviation,
         icon: plugin.icon || null,
         type: 'llm',
-        capabilities: plugin.capabilities,
+        capabilities: deriveProviderCapabilities(plugin),
         configRequirements: plugin.config,
         optionsSchema: optionsSchema ?? null,
         // How the profile editor tells whether the profile in front of the
         // user will run a thinking turn, which decides the multi-character
         // prefill default (bug 85). Declarative precisely so it can cross the
         // wire — the browser cannot call a server-side plugin.
-        thinkingTurnRule: plugin.thinkingTurnRule ?? null,
+        thinkingTurnRule: plugin.text?.thinkingTurnRule ?? null,
         // Whether the provider's own server can be asked to download, load,
         // unload and delete models (`lib/llm/model-management.ts`).
         managesModels: providerManagesModels(plugin.metadata.providerName),

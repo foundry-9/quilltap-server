@@ -4,7 +4,7 @@
  *
  * Only a provider whose server keeps its own cache of models can do this
  * (llama.cpp in router mode is the bundled one). Such a plugin sets
- * `modelManagement` — a `ProviderModelManager` from `@quilltap/plugin-types` —
+ * `text.modelManagement` — a `ProviderModelManager` from `@quilltap/plugin-sdk` —
  * and this module is the one place the host looks for it, checks it and calls
  * it. Nothing else may reach into a plugin for these calls.
  *
@@ -23,7 +23,7 @@ import type {
   ManagedModelStatus,
   ModelServerState,
   ProviderModelManager,
-} from '@quilltap/plugin-types'
+} from '@quilltap/plugin-sdk'
 import { providerRegistry, resolveProviderBaseUrl } from '@/lib/plugins/provider-registry'
 import { logger } from '@/lib/logger'
 
@@ -36,7 +36,7 @@ export type ModelManagementAction = (typeof MODEL_MANAGEMENT_ACTIONS)[number]
 const MANAGER_METHODS = ['describe', ...MODEL_MANAGEMENT_ACTIONS] as const
 
 function readManager(providerName: string): ProviderModelManager | null {
-  const candidate = providerRegistry.getProvider(providerName)?.modelManagement
+  const candidate = providerRegistry.getProvider(providerName)?.text?.modelManagement
   if (!candidate || typeof candidate !== 'object') return null
   const methods = candidate as unknown as Record<string, unknown>
   return MANAGER_METHODS.every((name) => typeof methods[name] === 'function') ? candidate : null

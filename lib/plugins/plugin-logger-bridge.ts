@@ -4,13 +4,13 @@
  * Builds the logger a plugin writes through: every call is forwarded to
  * Quilltap's core logger, tagged with the plugin's name. This is the host's
  * implementation of the `createLogger` service in `QuilltapHostServices`
- * (`@quilltap/plugin-types`); it is handed to plugins, together with the other
+ * (`@quilltap/plugin-sdk`); it is handed to plugins, together with the other
  * host services, by `lib/plugins/host-services.ts`.
  *
  * @module plugins/plugin-logger-bridge
  */
 
-import type { LogContext, PluginLoggerWithChild } from '@quilltap/plugin-types';
+import type { LogContext, PluginLoggerWithChild } from '@quilltap/plugin-sdk';
 import { logger } from '@/lib/logger';
 
 /**

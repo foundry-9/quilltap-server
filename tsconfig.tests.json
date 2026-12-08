@@ -7,6 +7,10 @@
     "moduleDetection": "force",
     "paths": {
       "@/*": ["./*"],
+      "@quilltap/plugin-sdk": ["./packages/plugin-sdk/src/index.ts"],
+      "@quilltap/plugin-sdk/runtime": ["./packages/plugin-sdk/src/runtime/index.ts"],
+      "@quilltap/plugin-sdk/openai-compatible": ["./packages/plugin-sdk/src/openai-compatible.ts"],
+      "@quilltap/plugin-sdk/testing": ["./packages/plugin-sdk/src/testing/index.ts"],
       "@quilltap/plugin-utils": ["./packages/plugin-utils/src/index.ts"],
       "@quilltap/plugin-utils/*": ["./packages/plugin-utils/src/*"],
       "@quilltap/plugin-types": ["./packages/plugin-types/src/index.ts"],

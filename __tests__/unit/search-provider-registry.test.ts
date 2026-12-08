@@ -175,11 +175,6 @@ describe('SearchProviderRegistry', () => {
       expect(metadata?.displayName).toBe('Test Search Provider');
       expect(metadata?.description).toBe('A test search provider');
       expect(metadata?.abbreviation).toBe('TST');
-      expect(metadata?.colors).toEqual({
-        bg: 'bg-blue-100',
-        text: 'text-blue-800',
-        icon: 'text-blue-600',
-      });
     });
 
     it('should return null for a non-existent provider', () => {

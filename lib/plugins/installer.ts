@@ -12,8 +12,14 @@ import fs from 'fs/promises';
 import { randomBytes } from 'crypto';
 import { logger } from '@/lib/logger';
 import { writeFileAtomic } from '@/lib/files/atomic-write';
-import { safeValidatePluginManifest, type PluginManifest } from '@/lib/schemas/plugin-manifest';
-import { isPluginCompatible } from './manifest-loader';
+import { assessContract } from '@quilltap/plugin-sdk';
+import { safeValidateManifest, type PluginManifest } from '@/lib/schemas/plugin-manifest';
+import {
+  adaptLegacyManifest,
+  isLegacyManifestData,
+  isPluginCompatible,
+  safeValidatePluginManifest as safeValidateLegacyManifest,
+} from './legacy-contract';
 import { getNpmPluginsDir } from '@/lib/paths';
 import { installPackageFromRegistry } from './registry-client';
 import { processSingleton } from '@/lib/utils/process-singleton';
@@ -255,21 +261,37 @@ async function checkStagedPackage(
     return { error: 'Invalid JSON in manifest.json' };
   }
 
-  const validation = safeValidatePluginManifest(manifestData);
-  if (!validation.success) {
-    logger.error('Manifest validation failed', { context, errors: validation.errors.issues });
-    return { error: `Invalid manifest: ${validation.errors.issues.map(i => i.message).join(', ')}` };
-  }
-  const manifest = validation.data;
-
-  const quilltapVersion = packageJson.version;
-  if (!isPluginCompatible(manifest, quilltapVersion)) {
-    logger.warn('Plugin version incompatible', {
-      context,
-      required: manifest.compatibility.quilltapVersion,
-      current: quilltapVersion,
-    });
-    return { error: `Plugin requires Quilltap ${manifest.compatibility.quilltapVersion}, but you have ${quilltapVersion}` };
+  let manifest: PluginManifest;
+  if (isLegacyManifestData(manifestData)) {
+    // Contract 0 (no `contract` stamp): the frozen schema and its
+    // `compatibility` range, until the clean break (legacy-contract.ts).
+    const validation = safeValidateLegacyManifest(manifestData);
+    if (!validation.success) {
+      logger.error('Manifest validation failed', { context, errors: validation.errors.issues });
+      return { error: `Invalid manifest: ${validation.errors.issues.map(i => i.message).join(', ')}` };
+    }
+    const quilltapVersion = packageJson.version;
+    if (!isPluginCompatible(validation.data, quilltapVersion)) {
+      logger.warn('Plugin version incompatible', {
+        context,
+        required: validation.data.compatibility.quilltapVersion,
+        current: quilltapVersion,
+      });
+      return { error: `Plugin requires Quilltap ${validation.data.compatibility.quilltapVersion}, but you have ${quilltapVersion}` };
+    }
+    manifest = adaptLegacyManifest(validation.data);
+  } else {
+    const validation = safeValidateManifest(manifestData);
+    if (!validation.success) {
+      logger.error('Manifest validation failed', { context, errors: validation.errors.issues });
+      return { error: `Invalid manifest: ${validation.errors.issues.map(i => i.message).join(', ')}` };
+    }
+    const assessment = assessContract(validation.data);
+    if (!assessment.ok) {
+      logger.warn('Plugin refused by its contract stamp', { context, code: assessment.code });
+      return { error: assessment.message };
+    }
+    manifest = validation.data;
   }
 
   const mainFile = manifest.main || 'index.js';
@@ -719,7 +741,14 @@ async function scanPluginDirectory(
       try {
         const manifestContent = await fs.readFile(manifestPath, 'utf-8');
         const manifestData = JSON.parse(manifestContent);
-        const validation = safeValidatePluginManifest(manifestData);
+        const validation = isLegacyManifestData(manifestData)
+          ? (() => {
+              const legacy = safeValidateLegacyManifest(manifestData);
+              return legacy.success
+                ? { success: true as const, data: adaptLegacyManifest(legacy.data) }
+                : { success: false as const, errors: legacy.errors };
+            })()
+          : safeValidateManifest(manifestData);
 
         if (!validation.success) {
           logger.warn('Invalid plugin manifest during scan', {

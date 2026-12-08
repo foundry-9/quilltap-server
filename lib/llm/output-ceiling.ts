@@ -38,7 +38,7 @@
  */
 
 import { createHash } from 'crypto'
-import type { LLMParams, TextProvider } from '@quilltap/plugin-types'
+import type { LLMParams, TextProvider } from '@quilltap/plugin-sdk'
 import { logger } from '@/lib/logger'
 import { processSingleton } from '@/lib/utils/process-singleton'
 import { createSingleFlight } from '@/lib/utils/single-flight'

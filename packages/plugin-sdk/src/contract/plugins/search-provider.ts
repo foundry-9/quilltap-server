@@ -1,17 +1,17 @@
 /**
- * Search Provider Plugin Interface
+ * Search Provider Plugin types for Quilltap plugin development
  *
- * Defines the contract that web search provider plugins must implement.
- * This interface ensures consistency across all search provider implementations
- * and provides metadata needed for UI rendering and configuration.
+ * Defines the interfaces and types needed to create pluggable web search
+ * backends as Quilltap plugins (e.g., Serper, Bing, DuckDuckGo).
  *
- * Search providers power the built-in `search_web` tool by providing
- * pluggable backends (e.g., Serper, Bing, DuckDuckGo).
- *
- * @module plugins/interfaces/search-provider-plugin
+ * @module @quilltap/plugin-sdk/contract/search-provider
  */
 
-import { logger } from '@/lib/logger';
+import type { PluginIconData } from './provider';
+
+// ============================================================================
+// METADATA
+// ============================================================================
 
 /**
  * Search provider metadata for UI display and identification
@@ -28,17 +28,11 @@ export interface SearchProviderMetadata {
 
   /** Short abbreviation for icon display (e.g., 'SRP', 'BNG') */
   abbreviation: string;
-
-  /** Tailwind CSS color classes for UI styling */
-  colors: {
-    /** Background color class (e.g., 'bg-orange-100') */
-    bg: string;
-    /** Text color class (e.g., 'text-orange-800') */
-    text: string;
-    /** Icon color class (e.g., 'text-orange-600') */
-    icon: string;
-  };
 }
+
+// ============================================================================
+// CONFIGURATION
+// ============================================================================
 
 /**
  * Configuration requirements for a search provider
@@ -56,6 +50,10 @@ export interface SearchProviderConfigRequirements {
   /** Default value for base URL (if applicable) */
   baseUrlDefault?: string;
 }
+
+// ============================================================================
+// SEARCH RESULTS
+// ============================================================================
 
 /**
  * A single web search result
@@ -94,49 +92,46 @@ export interface SearchOutput {
   query: string;
 }
 
-/**
- * SVG icon data (mirrors PluginIconData from provider-plugin.ts)
- */
-export interface SearchProviderIconData {
-  /** Raw SVG string (complete <svg> element) */
-  svg?: string;
-  /** SVG viewBox attribute (e.g., '0 0 24 24') */
-  viewBox?: string;
-  /** SVG path elements */
-  paths?: Array<{
-    d: string;
-    fill?: string;
-    stroke?: string;
-    strokeWidth?: string;
-    opacity?: string;
-    fillRule?: 'nonzero' | 'evenodd';
-  }>;
-  /** SVG circle elements */
-  circles?: Array<{
-    cx: string | number;
-    cy: string | number;
-    r: string | number;
-    fill?: string;
-    stroke?: string;
-    strokeWidth?: string;
-    opacity?: string;
-  }>;
-  /** SVG text element for abbreviation or label */
-  text?: {
-    content: string;
-    x?: string;
-    y?: string;
-    fontSize?: string;
-    fontWeight?: string;
-    fill?: string;
-  };
-}
+// ============================================================================
+// SEARCH PROVIDER PLUGIN
+// ============================================================================
 
 /**
  * Main Search Provider Plugin Interface
  *
  * Plugins implementing this interface provide web search backends
- * for Quilltap's `search_web` tool.
+ * for Quilltap's `search_web` tool. The search tool remains a built-in
+ * tool, but its execution backend is pluggable via this interface.
+ *
+ * @example
+ * ```typescript
+ * import type { SearchProviderPlugin } from '@quilltap/plugin-sdk';
+ *
+ * export const plugin: SearchProviderPlugin = {
+ *   metadata: {
+ *     providerName: 'SERPER',
+ *     displayName: 'Serper Web Search',
+ *     description: 'Google search via Serper.dev API',
+ *     abbreviation: 'SRP',
+ *   },
+ *   config: {
+ *     requiresApiKey: true,
+ *     apiKeyLabel: 'Serper API Key',
+ *     requiresBaseUrl: false,
+ *   },
+ *   executeSearch: async (query, maxResults, apiKey) => {
+ *     // ... call search API ...
+ *     return { success: true, results: [...], totalFound: 5, query };
+ *   },
+ *   formatResults: (results) => {
+ *     return results.map((r, i) => `[${i + 1}] ${r.title}: ${r.snippet}`).join('\n');
+ *   },
+ *   validateApiKey: async (apiKey) => {
+ *     // ... test API key ...
+ *     return true;
+ *   },
+ * };
+ * ```
  */
 export interface SearchProviderPlugin {
   /** Search provider metadata for UI display and identification */
@@ -172,6 +167,9 @@ export interface SearchProviderPlugin {
   /**
    * Validate an API key for this search provider (optional)
    *
+   * Should test the API key by making a minimal API call to verify
+   * that it is valid and has proper permissions.
+   *
    * @param apiKey The API key to validate
    * @param baseUrl Optional base URL for the search API
    * @returns Promise resolving to true if valid, false otherwise
@@ -180,8 +178,18 @@ export interface SearchProviderPlugin {
 
   /**
    * Search provider icon as SVG data (optional)
+   *
+   * Provides the icon as raw SVG data that Quilltap will render.
+   * If not provided, generates a default icon from the abbreviation.
    */
-  icon?: SearchProviderIconData;
+  icon?: PluginIconData;
+
+  /**
+   * Release what the plugin holds (optional). Called when this export leaves
+   * the host's registries: the plugin is switched off, uninstalled or
+   * replaced by an upgrade.
+   */
+  dispose?: () => Promise<void>;
 }
 
 /**
@@ -190,19 +198,4 @@ export interface SearchProviderPlugin {
 export interface SearchProviderPluginExport {
   /** The search provider plugin instance */
   plugin: SearchProviderPlugin;
-}
-
-/**
- * Create a debug logger for search provider plugin operations
- *
- * @param providerName The name of the search provider for context
- * @returns A logger instance with search provider context
- *
- * @internal
- */
-export function createSearchProviderLogger(providerName: string) {
-  return logger.child({
-    module: 'plugin-search-provider',
-    provider: providerName,
-  });
 }

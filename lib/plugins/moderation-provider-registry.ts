@@ -12,7 +12,7 @@
 
 import type {
   ModerationProviderPlugin,
-} from '@/lib/plugins/interfaces/moderation-provider-plugin';
+} from '@quilltap/plugin-sdk';
 import { AbstractProviderRegistry, type ProviderRegistryBaseState } from './abstract-provider-registry';
 
 // ============================================================================

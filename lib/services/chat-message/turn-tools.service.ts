@@ -483,15 +483,15 @@ export async function runTurnTextToolPasses(opts: TurnTextToolPassesOptions): Pr
   const { actualTools, useNativeWebSearch, formattedMessages, modelParams } = effectiveToolLoopCall(opts)
   const shared = { ...rest, formattedMessages, modelParams }
 
-  const plugin = getProvider(opts.streaming.effectiveProfile.provider)
-  if (plugin?.hasTextToolMarkers && plugin.parseTextToolCalls && plugin.stripTextToolMarkers) {
+  const toolHooks = getProvider(opts.streaming.effectiveProfile.provider)?.text?.tools
+  if (toolHooks?.hasTextToolMarkers && toolHooks.parseTextToolCalls && toolHooks.stripTextToolMarkers) {
     await runTextToolPass({
       ...shared,
       strategy: {
         name: 'provider-text-markers',
-        hasMarkers: plugin.hasTextToolMarkers,
-        parse: plugin.parseTextToolCalls,
-        strip: plugin.stripTextToolMarkers,
+        hasMarkers: toolHooks.hasTextToolMarkers,
+        parse: toolHooks.parseTextToolCalls,
+        strip: toolHooks.stripTextToolMarkers,
         formatToolResult: formatBracketedToolResult,
       },
       continuationTools: actualTools,

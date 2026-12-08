@@ -4,36 +4,29 @@
  * Main exports for the plugin system.
  */
 
-// Export manifest schema and types
+// Export manifest schema and types (contract 1, from @quilltap/plugin-sdk)
 export type {
   PluginManifest,
+  PluginManifestInput,
   PluginAuthor,
-  Compatibility,
-  Functionality,
-  HookConfig,
   APIRoute,
-  UIComponent,
-  DatabaseModel,
   Permissions,
   ConfigSchema,
   PluginCapability,
-  FrontendFramework,
-  CSSFramework,
 } from '@/lib/schemas/plugin-manifest';
 
 export {
   PluginManifestSchema,
-  validatePluginManifest,
-  safeValidatePluginManifest,
-  functionalityToCapabilities,
+  validateManifest,
+  safeValidateManifest,
   PluginCapabilityEnum,
-  FrontendFrameworkEnum,
-  CSSFrameworkEnum,
 } from '@/lib/schemas/plugin-manifest';
 
 // Export manifest loader utilities
 export type {
   LoadedPlugin,
+  LoadedPluginCapability,
+  ManifestReadResult,
   PluginLoadError,
   PluginScanResult,
 } from './manifest-loader';
@@ -43,7 +36,7 @@ export {
   loadPluginManifestSafe,
   scanPlugins,
   loadPlugin,
-  isPluginCompatible,
+  readManifestData,
   validatePluginSecurity,
   MANIFEST_FILENAME,
 } from './manifest-loader';
@@ -80,20 +73,17 @@ export {
   getPluginRouteRegistry,
 } from './route-loader';
 
-// Export provider plugin interfaces
+// Export provider plugin interfaces (the contract, from @quilltap/plugin-sdk)
 export type {
-  LLMProviderPlugin,
+  ProviderPlugin,
   ProviderMetadata,
   AttachmentSupport,
   ProviderConfigRequirements,
   ModelInfo,
-  ProviderCapabilities,
   ProviderPluginExport,
-} from './interfaces/provider-plugin';
+} from '@quilltap/plugin-sdk';
 
-export {
-  createProviderLogger,
-} from './interfaces/provider-plugin';
+export type { ProviderCapabilities } from './provider-registry';
 
 // Export provider registry
 export {

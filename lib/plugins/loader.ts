@@ -26,7 +26,7 @@
  * @module plugins/loader
  */
 
-import { existsSync } from 'node:fs';
+import { checkExportShape, CONTRACT_VERSION, type ProviderPlugin } from '@quilltap/plugin-sdk';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { withTimeout } from '@/lib/promise-timeout';
@@ -40,8 +40,8 @@ import {
   resolvePluginMain,
 } from '@/lib/cli-core/plugins/load-module';
 import type { PluginCapability } from '@/lib/schemas/plugin-manifest';
-import packageJson from '@/package.json';
-import { scanPlugins, isPluginCompatible, validatePluginSecurity, type LoadedPlugin } from './manifest-loader';
+import { scanPlugins, validatePluginSecurity, type LoadedPlugin } from './manifest-loader';
+import { adaptFlatProviderPlugin } from './legacy-contract';
 import { pluginRegistry } from './registry';
 import { applyStoredPluginEnablement, settleDeferredPluginEnablement } from './enablement';
 import { registerPluginRoutes, getPluginRouteRegistry, pluginRouteRegistry } from './route-loader';
@@ -110,12 +110,14 @@ interface CapabilityRow {
 /**
  * The capability registries, in load order. `API_ROUTES` has no export: its
  * routes come from the manifest and are registered by `registerPluginRoutes`
- * before these rows run.
+ * before these rows run. Which export a capability is read from, and the
+ * shape it must have, are the contract's (`CAPABILITY_EXPORTS`,
+ * `checkExportShape`); the registry each feeds is the host's.
  */
 const CAPABILITY_ROWS: readonly CapabilityRow[] = [
   {
     registry: 'provider',
-    capabilities: ['LLM_PROVIDER', 'EMBEDDING_PROVIDER'],
+    capabilities: ['LLM_PROVIDER', 'EMBEDDING_PROVIDER', 'IMAGE_PROVIDER'],
     exportName: 'plugin',
     initialize: (exports) => initializeProviderRegistry(exports as Parameters<typeof initializeProviderRegistry>[0]),
   },
@@ -242,6 +244,90 @@ function enabledPluginsFor(capabilities: readonly PluginCapability[]): LoadedPlu
 }
 
 // ============================================================================
+// THE CONTRACT A PLUGIN WAS BUILT FOR
+// ============================================================================
+
+/**
+ * Whether a plugin was built for contract 0 (its manifest has no `contract`).
+ * Such a plugin loads through `legacy-contract.ts`: its exports are taken as
+ * they were before contract 1, and a flat provider is adapted.
+ */
+function isContractZero(plugin: LoadedPlugin): boolean {
+  return plugin.manifest.contract !== CONTRACT_VERSION;
+}
+
+/** The provider parts and the capability each needs. */
+const PROVIDER_PARTS = [
+  ['text', 'LLM_PROVIDER'],
+  ['image', 'IMAGE_PROVIDER'],
+  ['embedding', 'EMBEDDING_PROVIDER'],
+] as const;
+
+/** Each contract-1 provider export's registry view, so a reload hands over the same object. */
+const providerViews = new WeakMap<object, ProviderPlugin>();
+
+/**
+ * A contract-1 provider export as the provider registry gets it: only the
+ * parts the manifest declares. A part present without its capability is left
+ * out with a warning (`checkExportShape` has already refused a capability
+ * without its part).
+ */
+function providerView(plugin: LoadedPlugin, exported: ProviderPlugin): ProviderPlugin {
+  const known = providerViews.get(exported);
+  if (known) return known;
+  const undeclared = PROVIDER_PARTS.filter(([part, capability]) => exported[part] && !plugin.capabilities.includes(capability));
+  if (undeclared.length === 0) {
+    providerViews.set(exported, exported);
+    return exported;
+  }
+  logger.warn('Plugin provides a part its manifest does not declare; the part is ignored', {
+    context: CONTEXT,
+    plugin: plugin.manifest.name,
+    parts: undeclared.map(([part, capability]) => `${part} (${capability})`),
+  });
+  const view: ProviderPlugin = { ...exported };
+  for (const [part] of undeclared) delete view[part];
+  providerViews.set(exported, view);
+  return view;
+}
+
+/**
+ * The export one registry row takes from a plugin's module, in the form the
+ * registry holds, or an error.
+ *
+ * A contract-1 plugin's module must have the shape every capability it
+ * declares in this row needs (`checkExportShape`); a module that does not is
+ * a load error. A contract-0 plugin's missing export is only a warning, as it
+ * always was, and its flat provider is adapted.
+ */
+function exportForRow(
+  row: CapabilityRow,
+  plugin: LoadedPlugin,
+  pluginModule: unknown,
+): { exported: unknown } | { skip: true } | { error: string } {
+  if (isContractZero(plugin)) {
+    const exported = readPluginExport(pluginModule, row.exportName);
+    if (!exported) {
+      logger.warn(`Plugin module does not export a ${row.exportName} object for the ${row.registry} registry`, {
+        context: CONTEXT,
+        plugin: plugin.manifest.name,
+        exports: Object.keys(pluginModule as object),
+      });
+      return { skip: true };
+    }
+    return { exported: row.registry === 'provider' ? adaptFlatProviderPlugin(exported) : exported };
+  }
+
+  for (const capability of row.capabilities) {
+    if (!plugin.capabilities.includes(capability)) continue;
+    const check = checkExportShape(capability, pluginModule);
+    if (!check.ok) return { error: check.error };
+  }
+  const exported = readPluginExport(pluginModule, row.exportName);
+  return { exported: row.registry === 'provider' ? providerView(plugin, exported as ProviderPlugin) : exported };
+}
+
+// ============================================================================
 // REGISTRIES
 // ============================================================================
 
@@ -283,22 +369,30 @@ export async function syncRegistries(): Promise<PluginLoadFailure[]> {
   });
 
   const nowActive = new Map<object, string>();
+  const refused = new Set<string>();
   for (const row of CAPABILITY_ROWS) {
     const exports: unknown[] = [];
     for (const plugin of enabledPluginsFor(row.capabilities)) {
+      const name = plugin.manifest.name;
+      if (refused.has(name)) continue;
       const pluginModule = moduleOf(plugin);
       if (pluginModule === null) continue;
-      const exported = readPluginExport(pluginModule, row.exportName);
-      if (!exported) {
-        logger.warn(`Plugin module does not export a ${row.exportName} object for the ${row.registry} registry`, {
+      const taken = exportForRow(row, plugin, pluginModule);
+      if ('skip' in taken) continue;
+      if ('error' in taken) {
+        logger.error('Plugin module does not have the shape its capabilities need', {
           context: CONTEXT,
-          plugin: plugin.manifest.name,
-          exports: Object.keys(pluginModule as object),
+          plugin: name,
+          registry: row.registry,
+          error: taken.error,
         });
+        failures.push({ plugin: name, error: taken.error });
+        refused.add(name);
         continue;
       }
+      const exported = taken.exported;
       exports.push(exported);
-      if (typeof exported === 'object') nowActive.set(exported, plugin.manifest.name);
+      if (exported && typeof exported === 'object') nowActive.set(exported, plugin.manifest.name);
     }
     await row.initialize(exports);
     logger.info('Capability registry initialized', { context: CONTEXT, registry: row.registry, plugins: exports.length });
@@ -375,29 +469,12 @@ async function performLoad(): Promise<PluginInitializationResult> {
     const scanResult = await scanPlugins();
     result.errors = scanResult.errors.map((err) => ({ plugin: err.pluginName, error: err.error }));
 
-    const quilltapVersion = packageJson.version;
     const validatedPlugins: LoadedPlugin[] = [];
     for (const plugin of scanResult.plugins) {
-      const pluginName = plugin.manifest.name;
-
-      if (!isPluginCompatible(plugin.manifest, quilltapVersion)) {
-        result.errors.push({
-          plugin: pluginName,
-          error: `Incompatible with Quilltap ${quilltapVersion}. Requires: ${plugin.manifest.compatibility.quilltapVersion}`,
-        });
-        logger.warn('Plugin incompatible with current version', {
-          context: CONTEXT,
-          plugin: pluginName,
-          required: plugin.manifest.compatibility.quilltapVersion,
-          current: quilltapVersion,
-        });
-        continue;
-      }
-
       const securityWarnings = validatePluginSecurity(plugin.manifest);
       if (securityWarnings.length > 0) {
-        result.warnings.push({ plugin: pluginName, warnings: securityWarnings });
-        logger.warn('Plugin security warnings', { context: CONTEXT, plugin: pluginName, warnings: securityWarnings });
+        result.warnings.push({ plugin: plugin.manifest.name, warnings: securityWarnings });
+        logger.warn('Plugin security warnings', { context: CONTEXT, plugin: plugin.manifest.name, warnings: securityWarnings });
       }
 
       validatedPlugins.push(plugin);
@@ -411,22 +488,6 @@ async function performLoad(): Promise<PluginInitializationResult> {
       plugins: validatedPlugins,
       errors: result.errors.map((e) => ({ pluginName: e.plugin, pluginPath: '', error: e.error })),
     });
-
-    // A TypeScript plugin must be built before the app starts (npm run build:plugins).
-    for (const plugin of validatedPlugins.filter((p) => p.manifest.typescript === true)) {
-      const jsPath = resolvePluginMain(plugin.pluginPath, plugin.manifest.main);
-      if (!existsSync(jsPath)) {
-        result.errors.push({
-          plugin: plugin.manifest.name,
-          error: `Plugin not built. Run 'npm run build:plugins' or build the plugin individually.`,
-        });
-        logger.error('Plugin not built - missing compiled JavaScript', {
-          context: CONTEXT,
-          plugin: plugin.manifest.name,
-          expectedPath: jsPath,
-        });
-      }
-    }
 
     const stats = pluginRegistry.getStats();
     result.stats = stats;

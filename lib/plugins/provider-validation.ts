@@ -92,14 +92,14 @@ export function validateProviderConfig(
 /**
  * Whether a provider accepts the sampling parameters `temperature` / `top_p`.
  *
- * Read from the plugin's `capabilities.samplingParameters`; omitted means
+ * Read from the plugin's `text.capabilities.samplingParameters`; omitted means
  * true. A provider the registry does not know (not loaded yet, or a CLI run
  * without plugins) also answers true, so nothing is stripped on a guess.
  *
  * @param provider The provider name
  */
 export function acceptsSamplingParameters(provider: string): boolean {
-  return getProvider(provider)?.capabilities?.samplingParameters ?? true;
+  return getProvider(provider)?.text?.capabilities.samplingParameters ?? true;
 }
 
 /**
@@ -240,7 +240,7 @@ export async function testProviderConnection(
 export function getEmbeddingProviders(): string[] {
   return providerRegistry
     .getAllProviders()
-    .filter(p => p.capabilities.embeddings)
+    .filter(p => !!p.embedding)
     .map(p => p.metadata.providerName);
 }
 
@@ -296,13 +296,13 @@ export function getEmbeddingModels(provider: string): Array<{
     return [];
   }
 
-  if (!providerPlugin.capabilities.embeddings) {
+  if (!providerPlugin.embedding) {
     return [];
   }
 
-  // Use plugin's getEmbeddingModels method
-  if (providerPlugin.getEmbeddingModels) {
-    return providerPlugin.getEmbeddingModels();
+  // Use the embedding part's model list
+  if (providerPlugin.embedding.getModels) {
+    return providerPlugin.embedding.getModels();
   }
 
   // Fallback: return empty array if plugin doesn't implement embedding models

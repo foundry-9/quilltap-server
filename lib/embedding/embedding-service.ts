@@ -10,7 +10,7 @@
 import { logger } from '@/lib/logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import { providerRegistry } from '@/lib/plugins/provider-registry'
-import { isLocalEmbeddingProvider } from '@quilltap/plugin-types'
+import { isLocalEmbeddingProvider } from '@quilltap/plugin-sdk'
 import { providerAcceptsApiKey } from '@/lib/llm/api-key-support'
 import type { EmbeddingProfile } from '@/lib/schemas/types'
 import { trackActivity } from '@/lib/background-jobs/activity-registry'

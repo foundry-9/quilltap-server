@@ -30,7 +30,7 @@ import {
 } from '@/lib/plugins/provider-registry';
 import { logger } from '@/lib/logger';
 import { matchModel } from './orientation';
-import type { ImageLoraSpec, ImageLoraSupport } from '@quilltap/plugin-types';
+import type { ImageLoraSpec, ImageLoraSupport } from '@quilltap/plugin-sdk';
 
 /**
  * Resolve LoRA support for a provider/model pair. Returns `null` when neither

@@ -16,7 +16,7 @@ import type {
   UniversalTool,
   ToolExecutionContext,
   ToolExecutionResult,
-} from './interfaces/tool-plugin';
+} from '@quilltap/plugin-sdk';
 import { getErrorMessage } from '@/lib/error-utils';
 import { toolEffectSpecFromDeclaration, type ToolEffectSpec } from '@/lib/tools/effect-types';
 import { AbstractMapRegistry } from './abstract-map-registry';
@@ -82,14 +82,10 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
       throw new Error(error);
     }
 
-    // Validate that plugin has required methods (new pattern)
-    // or deprecated methods (for backwards compatibility)
-    const hasNewPattern = typeof plugin.getToolDefinitions === 'function' && typeof plugin.executeByName === 'function';
-    const hasLegacyMultiTool = typeof plugin.getMultipleToolDefinitions === 'function' && typeof plugin.executeByName === 'function';
-    const hasLegacySingleTool = typeof plugin.getToolDefinition === 'function' && typeof plugin.execute === 'function';
-
-    if (!hasNewPattern && !hasLegacyMultiTool && !hasLegacySingleTool) {
-      const error = `Plugin '${pluginName}' must implement getToolDefinitions/executeByName or legacy methods`;
+    // Every tool plugin provides its tools through getToolDefinitions and
+    // runs them through executeByName.
+    if (typeof plugin.getToolDefinitions !== 'function' || typeof plugin.executeByName !== 'function') {
+      const error = `Plugin '${pluginName}' must implement getToolDefinitions and executeByName`;
       this.registryLogger.error(error);
       throw new Error(error);
     }
@@ -195,8 +191,6 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
   /**
    * Get tool definitions from a plugin
    *
-   * Handles both new pattern (getToolDefinitions) and legacy patterns.
-   *
    * @param plugin The plugin
    * @param config User configuration
    * @returns Promise resolving to array of tool definitions
@@ -205,55 +199,7 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
     plugin: ToolPlugin,
     config: Record<string, unknown>
   ): Promise<UniversalTool[]> {
-    // New pattern: getToolDefinitions
-    if (typeof plugin.getToolDefinitions === 'function') {
-      return plugin.getToolDefinitions(config);
-    }
-
-    // Legacy pattern: getMultipleToolDefinitions
-    if (typeof plugin.getMultipleToolDefinitions === 'function') {
-      return plugin.getMultipleToolDefinitions(config);
-    }
-
-    // Legacy pattern: getToolDefinition (single tool)
-    if (typeof plugin.getToolDefinition === 'function') {
-      return [plugin.getToolDefinition()];
-    }
-
-    return [];
-  }
-
-  /**
-   * Execute a tool via a plugin
-   *
-   * Handles both new pattern (executeByName) and legacy pattern (execute).
-   *
-   * @param plugin The plugin
-   * @param toolName The tool name
-   * @param input The input arguments
-   * @param context The execution context
-   * @returns Promise resolving to execution result
-   */
-  private async executePluginTool(
-    plugin: ToolPlugin,
-    toolName: string,
-    input: Record<string, unknown>,
-    context: ToolExecutionContext
-  ): Promise<ToolExecutionResult> {
-    // New pattern: executeByName
-    if (typeof plugin.executeByName === 'function') {
-      return plugin.executeByName(toolName, input, context);
-    }
-
-    // Legacy pattern: execute (for single-tool plugins)
-    if (typeof plugin.execute === 'function') {
-      return plugin.execute(input, context);
-    }
-
-    return {
-      success: false,
-      error: `Plugin '${plugin.metadata.toolName}' does not implement execution methods`,
-    };
+    return plugin.getToolDefinitions(config);
   }
 
   /**
@@ -374,8 +320,8 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
 
     const { plugin, config } = found;
 
-    // Validate input
-    if (!plugin.validateInput(input)) {
+    // Validate input; the tool's name tells a multi-tool plugin which schema applies
+    if (!plugin.validateInput(input, toolName)) {
       const error = `Invalid input for tool '${toolName}'`;
       this.registryLogger.warn(error, { toolName, input });
       return {
@@ -390,7 +336,7 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
         ...context,
         toolConfig: config,
       };
-      const result = await this.executePluginTool(plugin, toolName, input, pluginContext);
+      const result = await plugin.executeByName(toolName, input, pluginContext);
 
       return result;
     } catch (error) {
@@ -525,7 +471,7 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
         displayName: plugin.metadata.displayName,
         description: plugin.metadata.description,
         category: plugin.metadata.category,
-        hasIcon: !!plugin.renderIcon,
+        hasIcon: !!plugin.icon,
         requiresConfiguration: !!plugin.isConfigured,
       })),
       errors: Array.from(this.state.errors.entries()).map(([plugin, error]) => ({

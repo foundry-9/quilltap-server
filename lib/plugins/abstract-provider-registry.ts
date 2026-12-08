@@ -22,7 +22,7 @@ import { rewriteLocalhostUrl } from '@/lib/host-rewrite';
 
 /**
  * Minimal shape that all provider plugin types share.
- * Each concrete provider plugin interface (LLMProviderPlugin,
+ * Each concrete provider plugin interface (ProviderPlugin,
  * ModerationProviderPlugin, SearchProviderPlugin) extends this implicitly.
  */
 export interface BaseProviderPlugin {

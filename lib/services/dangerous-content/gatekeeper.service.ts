@@ -27,7 +27,7 @@ import { llmJsonDebug } from '@/lib/llm/llm-json-log'
 import type { ResolvedConciergePolicy } from './resolver.service'
 import { createHash } from 'node:crypto'
 import { moderationProviderRegistry } from '@/lib/plugins/moderation-provider-registry'
-import type { ModerationProviderPlugin, ModerationResult } from '@/lib/plugins/interfaces/moderation-provider-plugin'
+import type { ModerationProviderPlugin, ModerationResult } from '@quilltap/plugin-sdk'
 import { trackActivity } from '@/lib/background-jobs/activity-registry'
 
 const logger = createServiceLogger('DangerousContentGatekeeper')

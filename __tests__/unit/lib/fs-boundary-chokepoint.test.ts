@@ -104,11 +104,14 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
 
   // ── Plugins (install, load, registry) ────────────────────────────────────
   'lib/plugins/installer.ts',
-  'lib/plugins/loader.ts',
   'lib/plugins/manifest-loader.ts',
   'lib/plugins/registry-client.ts',
   'lib/plugins/route-loader.ts',
   'packages/plugin-utils/src/host-rewrite.ts',
+  // The SDK's runtime probes the container for the host gateway, as
+  // plugin-utils' copy does; its /testing entry reads a plugin's manifest.
+  'packages/plugin-sdk/src/runtime/host-rewrite.ts',
+  'packages/plugin-sdk/src/testing/index.ts',
 
   // ── Themes (Calliope bundles, assets, fonts, drafts) ─────────────────────
   'lib/themes/bundle-archive.ts',

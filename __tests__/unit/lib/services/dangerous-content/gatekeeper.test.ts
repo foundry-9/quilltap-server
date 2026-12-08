@@ -10,7 +10,7 @@ import { logLLMCall } from '@/lib/services/llm-logging.service'
 import { moderationProviderRegistry } from '@/lib/plugins/moderation-provider-registry'
 import { resolveConciergeSettings, type ResolvedConciergePolicy } from '@/lib/services/dangerous-content/resolver.service'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
-import type { ModerationResult } from '@/lib/plugins/interfaces/moderation-provider-plugin'
+import type { ModerationResult } from '@quilltap/plugin-sdk'
 
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: () => ({

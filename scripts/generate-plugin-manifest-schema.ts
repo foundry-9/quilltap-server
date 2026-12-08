@@ -1,13 +1,14 @@
 #!/usr/bin/env tsx
 /**
- * Generates JSON Schema from Zod schema for plugin manifest.
+ * Generates the published JSON Schema for the plugin manifest from the
+ * contract's Zod schema (`PluginManifestSchema` in `@quilltap/plugin-sdk`).
  *
  * `--check` generates in memory, compares with the committed file and exits 1
  * when it is stale, writing nothing (`npm run lint` runs it).
  */
 
 import { toJSONSchema } from 'zod';
-import { PluginManifestSchema } from '../lib/schemas/plugin-manifest';
+import { PluginManifestSchema } from '../packages/plugin-sdk/src/index';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 

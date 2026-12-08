@@ -29,7 +29,7 @@
  */
 
 import { createHash } from 'crypto'
-import type { ModelInfo } from '@quilltap/plugin-types'
+import type { ModelInfo } from '@quilltap/plugin-sdk'
 import type { Provider } from '@/lib/schemas/types'
 import {
   getConfigRequirements,

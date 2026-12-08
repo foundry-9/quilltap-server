@@ -1,0 +1,112 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`the plugin SDK surface \`/openai-compatible\` 1`] = `
+[
+  "OpenAICompatibleProvider",
+]
+`;
+
+exports[`the plugin SDK surface \`/runtime\` 1`] = `
+[
+  "DEFAULT_REQUEST_TIMEOUT_MS",
+  "ModerationRejectionError",
+  "SDK_RUNTIME_MARKER",
+  "applyDescriptionLimit",
+  "applyProfileParameters",
+  "assertFiniteEmbedding",
+  "buildRequestAbortSignal",
+  "buildSdkClientOptions",
+  "buildSdkRequestOptions",
+  "collapseLeadingSystemMessages",
+  "convertFromAnthropicFormat",
+  "convertFromGoogleFormat",
+  "convertTextToolToRequest",
+  "convertToAnthropicFormat",
+  "convertToGoogleFormat",
+  "convertToolTo",
+  "convertToolsTo",
+  "createConsoleLogger",
+  "createNoopLogger",
+  "createPluginLogger",
+  "createSystemPromptPlugin",
+  "detectToolCallFormat",
+  "getLogLevelFromEnv",
+  "getQuilltapUserAgent",
+  "getQuilltapVersion",
+  "hasAnyXMLToolMarkers",
+  "hasCoreLogger",
+  "hasFunctionCallMarkers",
+  "hasFunctionCallsMarkers",
+  "hasInvokeMarkers",
+  "hasToolCallMarkers",
+  "hasToolCalls",
+  "hasToolUseMarkers",
+  "isVMEnvironment",
+  "normalizeToolName",
+  "openWithFirstByteTimeout",
+  "parseAllXMLAsToolCalls",
+  "parseAllXMLFormats",
+  "parseAnthropicToolCalls",
+  "parseFunctionCallFormat",
+  "parseFunctionCallsFormat",
+  "parseGoogleToolCalls",
+  "parseInvokeFormat",
+  "parseOpenAIToolCalls",
+  "parseToolCallFormat",
+  "parseToolCalls",
+  "parseToolUseFormat",
+  "pluginError",
+  "resolveHostGateway",
+  "resolveProfileTimeoutMs",
+  "resolveRequestTimeoutMs",
+  "rewriteLocalhostUrl",
+  "stripAllXMLToolMarkers",
+  "stripFunctionCallMarkers",
+  "stripFunctionCallsMarkers",
+  "stripInvokeMarkers",
+  "stripToolCallMarkers",
+  "stripToolUseMarkers",
+  "validateSystemPromptPlugin",
+]
+`;
+
+exports[`the plugin SDK surface \`/testing\` 1`] = `
+[
+  "checkExportShape",
+  "createTestHost",
+  "loadManifest",
+]
+`;
+
+exports[`the plugin SDK surface the contract (\`.\`) 1`] = `
+[
+  "APIRouteSchema",
+  "CAPABILITY_EXPORTS",
+  "CONTRACT_VERSION",
+  "ConfigSchemaSchema",
+  "HOST_PROVIDED_MODULES",
+  "ModerationProviderConfigSchema",
+  "PLUGIN_ERROR_CODES",
+  "PermissionsSchema",
+  "PluginAuthorSchema",
+  "PluginCapabilityEnum",
+  "PluginManifestSchema",
+  "ProviderConfigSchema",
+  "SDK_VERSION",
+  "SearchProviderConfigSchema",
+  "SystemPromptConfigSchema",
+  "ToolConfigSchema",
+  "assessContract",
+  "checkExportShape",
+  "isHostProvidedModule",
+  "isLocalEmbeddingProvider",
+  "provideHostServices",
+  "readHostServices",
+  "readModuleExport",
+  "safeValidateManifest",
+  "stampManifest",
+  "stampPackageJson",
+  "validateManifest",
+  "withdrawHostServices",
+]
+`;

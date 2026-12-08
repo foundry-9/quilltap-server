@@ -7,16 +7,24 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { logger } from '@/lib/logger';
+import { assessContract } from '@quilltap/plugin-sdk';
 import {
-  PluginManifest,
-  validatePluginManifest,
-  safeValidatePluginManifest,
+  safeValidateManifest,
+  type PluginManifest,
   type PluginCapability,
 } from '@/lib/schemas/plugin-manifest';
 import { isSitePluginEnabled } from './site-plugins';
+import {
+  adaptLegacyManifest,
+  isLegacyManifestData,
+  isPluginCompatible,
+  safeValidatePluginManifest as safeValidateLegacyManifest,
+  type PluginCapability as LegacyPluginCapability,
+} from './legacy-contract';
 import { getNpmPluginsDir, getDevPluginsDir } from '@/lib/paths';
-import { parseVersion } from '@/lib/utils/semver';
 import { getErrorMessage } from '@/lib/error-utils';
+import { bundledPluginsDir } from '@/lib/cli-core/plugins/load-module';
+import packageJson from '@/package.json';
 
 // ============================================================================
 // TYPES
@@ -31,19 +39,24 @@ import { getErrorMessage } from '@/lib/error-utils';
 export type PluginSource = 'included' | 'npm' | 'linked';
 
 /**
- * The sources of the removed `<cwd>/plugins/` scan. Nothing produces them any
- * more; `LoadedPlugin.source` still admits them only because existing test
- * fixtures name `'manual'` (refactor-4-17-plugin-contract.md §9, Phase 4).
+ * A capability a plugin declared. A contract-1 plugin can declare only the
+ * contract's capabilities; a contract-0 one keeps whatever its manifest
+ * listed, so the theme registry can still refuse a contract-0 `THEME` plugin.
  */
-type RetiredPluginSource = 'git' | 'manual';
+export type LoadedPluginCapability = PluginCapability | LegacyPluginCapability;
 
 export interface LoadedPlugin {
+  /**
+   * The manifest, as contract 1 has it. A contract-0 manifest is held in its
+   * contract-1 form (`adaptLegacyManifest`) and has no `contract` field.
+   */
   manifest: PluginManifest;
   pluginPath: string;
   manifestPath: string;
   enabled: boolean;
-  capabilities: PluginCapability[];
-  source: PluginSource | RetiredPluginSource;
+  /** What the manifest declared (see {@link LoadedPluginCapability}). */
+  capabilities: LoadedPluginCapability[];
+  source: PluginSource;
   /** Version from package.json (preferred for display) */
   packageVersion?: string;
   /** Package name from package.json (for npm packages, may be scoped like @org/name) */
@@ -66,7 +79,7 @@ export interface PluginScanResult {
 // CONSTANTS
 // ============================================================================
 
-const PLUGINS_DIST_DIR = path.join(process.cwd(), 'plugins', 'dist');
+const PLUGINS_DIST_DIR = bundledPluginsDir();
 const MANIFEST_FILENAME = 'manifest.json';
 
 async function pathExists(filePath: string): Promise<boolean> {
@@ -160,20 +173,75 @@ async function readPackageJson(pluginPath: string): Promise<PackageJsonShape | n
 // MANIFEST LOADING
 // ============================================================================
 
+/** A manifest read and judged: the form the host holds, and what it declared. */
+export type ManifestReadResult =
+  | { success: true; manifest: PluginManifest; capabilities: LoadedPluginCapability[] }
+  | { success: false; error: string; details?: unknown };
+
+/**
+ * Judge parsed manifest data under the contract it was built for.
+ *
+ * A manifest with a `contract` field is contract 1: it must pass the
+ * contract's schema and `assessContract`, whose message is the plugin's load
+ * error. One without is contract 0 (`lib/plugins/legacy-contract.ts`): the
+ * frozen schema and its `compatibility` range, and the host holds its
+ * contract-1 form.
+ *
+ * @param data - Parsed `manifest.json`
+ */
+export function readManifestData(data: unknown): ManifestReadResult {
+  if (isLegacyManifestData(data)) {
+    const legacy = safeValidateLegacyManifest(data);
+    if (!legacy.success) {
+      return { success: false, error: 'Manifest validation failed', details: legacy.errors.issues };
+    }
+    const quilltapVersion = packageJson.version;
+    if (!isPluginCompatible(legacy.data, quilltapVersion)) {
+      logger.warn('Plugin incompatible with current version', {
+        plugin: legacy.data.name,
+        required: legacy.data.compatibility.quilltapVersion,
+        current: quilltapVersion,
+      });
+      return {
+        success: false,
+        error: `Incompatible with Quilltap ${quilltapVersion}. Requires: ${legacy.data.compatibility.quilltapVersion}`,
+      };
+    }
+    logger.debug('Read a contract-0 manifest through the legacy contract', { plugin: legacy.data.name });
+    return {
+      success: true,
+      manifest: adaptLegacyManifest(legacy.data),
+      capabilities: [...legacy.data.capabilities],
+    };
+  }
+
+  const result = safeValidateManifest(data);
+  if (!result.success) {
+    return { success: false, error: 'Manifest validation failed', details: result.errors.issues };
+  }
+  const assessment = assessContract(result.data);
+  if (!assessment.ok) {
+    logger.warn('Plugin refused by its contract stamp', {
+      plugin: result.data.name,
+      code: assessment.code,
+      contract: result.data.contract,
+      sdkVersion: result.data.sdkVersion,
+    });
+    return { success: false, error: assessment.message, details: { code: assessment.code } };
+  }
+  return { success: true, manifest: result.data, capabilities: [...result.data.capabilities] };
+}
+
 /**
  * Loads and validates a plugin manifest from a file
  * @param manifestPath - Path to the manifest.json file
  * @returns Validated manifest or null if invalid
  */
 export async function loadPluginManifest(manifestPath: string): Promise<PluginManifest | null> {
-  try {
-    const content = await fs.readFile(manifestPath, 'utf-8');
-    const data = JSON.parse(content);
-    return validatePluginManifest(data);
-  } catch (error) {
-    logger.error('Failed to load plugin manifest:', { manifestPath, error });
-    return null;
-  }
+  const result = await loadPluginManifestSafe(manifestPath);
+  if (result.success) return result.manifest;
+  logger.error('Failed to load plugin manifest:', { manifestPath, error: result.error, details: result.details });
+  return null;
 }
 
 /**
@@ -181,24 +249,11 @@ export async function loadPluginManifest(manifestPath: string): Promise<PluginMa
  * @param manifestPath - Path to the manifest.json file
  * @returns Success or error result
  */
-export async function loadPluginManifestSafe(manifestPath: string): Promise<
-  | { success: true; manifest: PluginManifest }
-  | { success: false; error: string; details?: unknown }
-> {
+export async function loadPluginManifestSafe(manifestPath: string): Promise<ManifestReadResult> {
   try {
     const content = await fs.readFile(manifestPath, 'utf-8');
     const data = JSON.parse(content);
-
-    const result = safeValidatePluginManifest(data);
-    if (result.success) {
-      return { success: true, manifest: result.data };
-    }
-
-    return {
-      success: false,
-      error: 'Manifest validation failed',
-      details: result.errors.issues,
-    };
+    return readManifestData(data);
   } catch (error) {
     if (error instanceof SyntaxError) {
       return {
@@ -375,7 +430,7 @@ export async function scanPlugins(): Promise<PluginScanResult> {
           pluginPath,
           manifestPath,
           enabled: manifest.enabledByDefault ?? false,
-          capabilities: [...manifest.capabilities],
+          capabilities: loadResult.capabilities,
           source,
           packageVersion,
           packageName: npmPackageName,
@@ -449,7 +504,7 @@ export async function loadPlugin(pluginName: string): Promise<LoadedPlugin | nul
     pluginPath,
     manifestPath,
     enabled: manifest.enabledByDefault ?? false,
-    capabilities: [...manifest.capabilities],
+    capabilities: loadResult.capabilities,
     source,
     packageVersion,
   };
@@ -460,55 +515,12 @@ export async function loadPlugin(pluginName: string): Promise<LoadedPlugin | nul
 // ============================================================================
 
 /**
- * Checks if a plugin meets minimum version requirements
- * @param manifest - Plugin manifest
- * @param quilltapVersion - Current Quilltap version
- * @returns True if compatible
- */
-export function isPluginCompatible(
-  manifest: PluginManifest,
-  quilltapVersion: string
-): boolean {
-  const ZERO = { major: 0, minor: 0, patch: 0 };
-  const toTriple = (v: string): [number, number, number] => {
-    const p = parseVersion(v) ?? ZERO;
-    return [p.major, p.minor, p.patch];
-  };
-
-  const current = toTriple(quilltapVersion);
-  const minMatch = new RegExp(/>=?(.+)/).exec(manifest.compatibility.quilltapVersion);
-  const maxMatch = manifest.compatibility.quilltapMaxVersion?.match(/<=?(.+)/);
-
-  if (minMatch) {
-    const min = toTriple(minMatch[1]);
-    for (let i = 0; i < 3; i++) {
-      if (current[i] < min[i]) return false;
-      if (current[i] > min[i]) break;
-    }
-  }
-
-  if (maxMatch) {
-    const max = toTriple(maxMatch[1]);
-    for (let i = 0; i < 3; i++) {
-      if (current[i] > max[i]) return false;
-      if (current[i] < max[i]) break;
-    }
-  }
-
-  return true;
-}
-
-/**
  * Validates plugin permissions against security policy
  * @param manifest - Plugin manifest
  * @returns Array of security warnings/errors
  */
 export function validatePluginSecurity(manifest: PluginManifest): string[] {
   const warnings: string[] = [];
-
-  if (!manifest.sandboxed) {
-    warnings.push('Plugin runs without sandboxing - security risk');
-  }
 
   if (manifest.permissions?.userData) {
     warnings.push('Plugin requests access to user data');

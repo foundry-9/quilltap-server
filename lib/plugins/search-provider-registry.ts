@@ -17,7 +17,7 @@ import type {
   SearchProviderPlugin,
   SearchProviderMetadata,
   SearchProviderConfigRequirements,
-} from '@quilltap/plugin-types';
+} from '@quilltap/plugin-sdk';
 import { AbstractProviderRegistry, type ProviderRegistryBaseState } from './abstract-provider-registry';
 
 // ============================================================================

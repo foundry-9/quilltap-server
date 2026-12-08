@@ -85,8 +85,8 @@ export function getModelContextLimit(
 
   // Try to get context from plugin's model info
   const plugin = getProvider(provider)
-  if (plugin?.getModelInfo) {
-    const models = plugin.getModelInfo()
+  if (plugin?.text?.getModelInfo) {
+    const models = plugin.text.getModelInfo()
     const modelInfo = models.find(
       m => m.id === modelName ||
         m.id.includes(modelName) ||

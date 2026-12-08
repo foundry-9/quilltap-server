@@ -4,12 +4,14 @@
  * The one place the host hands its services to plugins: a logger that writes
  * into Quilltap's own log, and the application's version. The contract —
  * which services exist and how they reach a plugin's own bundled copy of the
- * SDK — is defined once, in `@quilltap/plugin-types` (`QuilltapHostServices`,
- * `provideHostServices`). This module is the host's implementation of it, and
- * the only host code that may call those functions.
+ * SDK — is defined once, in the plugin contract (`@quilltap/plugin-sdk`:
+ * `QuilltapHostServices`, `provideHostServices`). This module is the host's
+ * implementation of it, and the only host code that may call those functions.
+ * The keys are a wire format: a contract-0 plugin's bundled copy of
+ * `@quilltap/plugin-utils` reads the same keys.
  *
- * Adding a service: add it to `QuilltapHostServices` in plugin-types, provide
- * it here, and read it in `@quilltap/plugin-utils`. Never write a host global
+ * Adding a service: add it to `QuilltapHostServices` in the SDK's contract,
+ * provide it here, and read it in the SDK's runtime. Never write a host global
  * by hand.
  *
  * @module plugins/host-services
@@ -19,7 +21,7 @@ import {
   provideHostServices,
   withdrawHostServices,
   type QuilltapHostServices,
-} from '@quilltap/plugin-types';
+} from '@quilltap/plugin-sdk';
 import packageJson from '@/package.json';
 import { logger } from '@/lib/logger';
 import { pluginLoggerFactory } from './plugin-logger-bridge';

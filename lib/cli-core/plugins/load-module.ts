@@ -50,21 +50,56 @@ if (typeof __non_webpack_require__ !== 'undefined') {
 // ============================================================================
 
 /**
- * Modules the host lends to plugins. A plugin that requires one of these and
- * cannot resolve it from its own folder gets the app's copy. `zod` is lent
- * with every `zod/…` subpath. Anything else (for example
- * `@quilltap/plugin-utils`) a plugin must bundle.
+ * The folder of bundled plugins under an app root (`<app>/plugins/dist`). The
+ * plugin scanner reads bundled plugins from here (`PLUGINS_DIST_DIR` in
+ * `lib/plugins/manifest-loader.ts`) and the host's copy of the plugin SDK
+ * sits beside them, so both are found wherever the app is laid out.
+ */
+export function bundledPluginsDir(appRoot: string = process.cwd()): string {
+  return join(/*turbopackIgnore: true*/ appRoot, 'plugins', 'dist');
+}
+
+/** The host's copy of the plugin SDK, built by `scripts/build-plugin-sdk-host-copy.mjs`. */
+export function hostSdkDir(appRoot: string = process.cwd()): string {
+  return join(/*turbopackIgnore: true*/ bundledPluginsDir(appRoot), '_sdk');
+}
+
+/**
+ * The SDK entries the host lends, by request, and the file in the host's copy
+ * that answers each. With `zod`, these are the contract's
+ * `HOST_PROVIDED_MODULES` (a test holds the two equal).
+ */
+const HOST_SDK_FILES: Readonly<Record<string, string>> = {
+  '@quilltap/plugin-sdk': 'index.js',
+  '@quilltap/plugin-sdk/runtime': 'runtime.js',
+  '@quilltap/plugin-sdk/openai-compatible': 'openai-compatible.js',
+};
+
+/**
+ * Modules the host lends to plugins. The plugin SDK's three run-time entries
+ * and `zod` (with every `zod/…` subpath) are the contract's
+ * `HOST_PROVIDED_MODULES`: they always resolve to the host's copy, before the
+ * plugin's own resolution. React's entries are lent to contract-0 plugins
+ * only as a fallback, when the plugin cannot resolve them itself; they leave
+ * the list when contract 0 does (refactor-4-17-plugin-contract.md §5.2).
+ * Anything else a plugin must bundle.
  */
 export const HOST_LENT_MODULES = [
+  '@quilltap/plugin-sdk',
+  '@quilltap/plugin-sdk/runtime',
+  '@quilltap/plugin-sdk/openai-compatible',
+  'zod',
   'react',
   'react/jsx-runtime',
   'react/jsx-dev-runtime',
   'react-dom',
-  'zod',
 ] as const;
 
 /** Packages lent together with every subpath (`zod/v4`, `zod/mini`, …). */
 const LENT_WITH_SUBPATHS: readonly string[] = ['zod'];
+
+/** Lent only when the plugin cannot resolve them itself (contract 0's React). */
+const LENT_AS_FALLBACK = new Set<string>(['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom']);
 
 const LENT_EXACT = new Set<string>(HOST_LENT_MODULES);
 
@@ -72,6 +107,11 @@ const LENT_EXACT = new Set<string>(HOST_LENT_MODULES);
 export function isHostLentModule(request: string): boolean {
   if (LENT_EXACT.has(request)) return true;
   return LENT_WITH_SUBPATHS.some((name) => request.startsWith(`${name}/`));
+}
+
+/** Whether a lent request resolves to the host's copy before the plugin's own resolution. */
+function isLentFirst(request: string): boolean {
+  return isHostLentModule(request) && !LENT_AS_FALLBACK.has(request);
 }
 
 // ============================================================================
@@ -87,7 +127,10 @@ export interface LoadModuleOptions {
    * is read afresh (an upgrade, a rebuilt development plugin).
    */
   fresh: boolean;
-  /** The app root whose `node_modules` holds the lent copies. Default: `process.cwd()`. */
+  /**
+   * The app root: its `node_modules` holds the lent packages and its
+   * `plugins/dist/_sdk/` the lent SDK. Default: `process.cwd()`.
+   */
   appRoot?: string;
   /** Receives a line for each lent module. */
   log?: LoadModuleLog;
@@ -117,9 +160,10 @@ const TYPESCRIPT_SOURCE = /\.[cm]?tsx?$/;
  * Require a plugin's main file with the lent modules available.
  *
  * While the file and what it requires load, `Module._resolveFilename` is
- * patched: a request for a lent module that the plugin cannot resolve itself
- * resolves to the app's copy instead of failing with MODULE_NOT_FOUND. Normal
- * resolution runs first, so a plugin that ships its own copy keeps it. The
+ * patched. A request for the plugin SDK or `zod` resolves to the host's copy
+ * first, whatever the plugin ships: the SDK to `plugins/dist/_sdk/`, `zod` to
+ * the app's own. A request for React that the plugin cannot resolve itself
+ * resolves to the app's copy instead of failing with MODULE_NOT_FOUND. The
  * resolver is restored when the require returns or throws.
  *
  * @param modulePath - Absolute path to the plugin's main file
@@ -128,9 +172,29 @@ const TYPESCRIPT_SOURCE = /\.[cm]?tsx?$/;
  *   module that throws while loading)
  */
 export function loadPluginModuleFile(modulePath: string, options: LoadModuleOptions): unknown {
-  const appNodeModules = join(/*turbopackIgnore: true*/ options.appRoot ?? process.cwd(), 'node_modules');
+  const appRoot = options.appRoot ?? process.cwd();
+  const appNodeModules = join(/*turbopackIgnore: true*/ appRoot, 'node_modules');
   const appModulePaths = NodeModule._nodeModulePaths(appNodeModules);
+  const sdkDir = hostSdkDir(appRoot);
   const originalResolveFilename = NodeModule._resolveFilename;
+
+  /** The app's copy of a lent module: the SDK from its host copy, a package from the app's node_modules. */
+  const resolveLent = (
+    self: unknown,
+    request: string,
+    isMain: boolean,
+    resolveOptions?: object,
+  ): string => {
+    const sdkFile = HOST_SDK_FILES[request];
+    if (sdkFile) return join(/*turbopackIgnore: true*/ sdkDir, sdkFile);
+    return originalResolveFilename.call(
+      self,
+      request,
+      { filename: join(appNodeModules, 'react', 'index.js'), paths: appModulePaths },
+      isMain,
+      resolveOptions,
+    );
+  };
 
   NodeModule._resolveFilename = function lendingResolveFilename(
     this: unknown,
@@ -139,6 +203,15 @@ export function loadPluginModuleFile(modulePath: string, options: LoadModuleOpti
     isMain: boolean,
     resolveOptions?: object,
   ) {
+    if (isLentFirst(request)) {
+      try {
+        const lent = resolveLent(this, request, isMain, resolveOptions);
+        options.log?.('Lent host module to plugin', { request, parent: parent?.filename, resolved: lent });
+        return lent;
+      } catch {
+        // The app has no copy (a stripped install): the plugin's own resolution decides.
+      }
+    }
     try {
       const resolved = originalResolveFilename.call(this, request, parent, isMain, resolveOptions);
       // The main file is the one the manifest names, exactly. Under tsx (the
@@ -154,13 +227,7 @@ export function loadPluginModuleFile(modulePath: string, options: LoadModuleOpti
     } catch (error) {
       if (isHostLentModule(request)) {
         try {
-          const lent = originalResolveFilename.call(
-            this,
-            request,
-            { filename: join(appNodeModules, 'react', 'index.js'), paths: appModulePaths },
-            isMain,
-            resolveOptions,
-          );
+          const lent = resolveLent(this, request, isMain, resolveOptions);
           options.log?.('Lent host module to plugin', { request, parent: parent?.filename });
           return lent;
         } catch {

@@ -25,6 +25,9 @@
     "paths": {
       "@/*": [
         "./*"
+      ],
+      "@quilltap/plugin-sdk": [
+        "./packages/plugin-sdk/src/index.ts"
       ]
     }
   },

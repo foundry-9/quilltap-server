@@ -6,7 +6,7 @@ import {
   parseClassificationResponse,
   mapModerationResult,
 } from '@/lib/services/dangerous-content/gatekeeper.service'
-import type { ModerationResult } from '@/lib/plugins/interfaces/moderation-provider-plugin'
+import type { ModerationResult } from '@quilltap/plugin-sdk'
 
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() })

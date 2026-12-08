@@ -1,49 +1,17 @@
 /**
- * Tool Plugin Interface
+ * Tool Plugin types for Quilltap plugin development
  *
- * Defines the contract that LLM tool plugins must implement.
- * This interface ensures consistency across all tool implementations
- * and provides metadata needed for UI rendering, configuration, and capability discovery.
+ * Defines the interfaces and types needed to create custom LLM tools
+ * as Quilltap plugins.
  *
- * Tool plugins provide custom tools that LLMs can call during chat interactions,
- * such as curl for HTTP requests, calculators, code execution, etc.
- *
- * @module plugins/interfaces/tool-plugin
+ * @module @quilltap/plugin-sdk/contract/tool
  */
 
-import { logger } from '@/lib/logger';
-import type { DeclaredToolCallEffect, ToolEffect } from '@/lib/tools/effect-types';
-
-/**
- * Universal tool format for cross-provider compatibility
- * Standardizes on OpenAI's function calling format as the universal baseline
- *
- * @interface UniversalTool
- */
-export interface UniversalTool {
-  /** Indicates this is a function type tool (OpenAI format) */
-  type: 'function';
-
-  function: {
-    /** Name of the tool/function */
-    name: string;
-
-    /** Description of what the tool does */
-    description: string;
-
-    /** Parameters schema in JSON Schema format */
-    parameters: {
-      type: 'object';
-      properties: Record<string, unknown>;
-      required: string[];
-    };
-  };
-}
+import type { UniversalTool } from '../llm/tools';
+import type { PluginIconData } from './provider';
 
 /**
  * Tool metadata for UI display and identification
- *
- * @interface ToolMetadata
  */
 export interface ToolMetadata {
   /** Internal tool name used in LLM function calls (lowercase with underscores) */
@@ -63,13 +31,60 @@ export interface ToolMetadata {
 }
 
 /**
+ * What a tool does to the world.
+ *
+ * - `none`: nothing beyond its own return value (a calculator, a transform)
+ * - `read`: reads stores, the web, a terminal's screen — changes nothing
+ * - `write`: changes stored state
+ * - `destroy`: a write that cannot be undone from inside Quilltap (deletion)
+ *
+ * The host uses it to decide which tools a turn may use (a storyteller bid's
+ * tier, an autonomous room's destructive-tool policy). A tool with no declared
+ * effect counts as `write`.
+ */
+export type ToolEffect = 'none' | 'read' | 'write' | 'destroy';
+
+/**
+ * An effect that depends on the call's input
+ *
+ * For a tool whose calls differ in what they do — an HTTP tool whose GET reads
+ * and whose POST writes. Return it from `getToolEffects` in place of a plain
+ * {@link ToolEffect}. Requires Quilltap 4.14 or later; an older host does not
+ * recognise it and counts the tool as `write`.
+ */
+export interface ToolCallEffect {
+  /**
+   * The highest effect any call of the tool can have. Used wherever the host
+   * needs one answer for the whole tool (a storyteller bid's tier, an
+   * autonomous room's destructive-tool policy).
+   */
+  max: ToolEffect;
+
+  /**
+   * The effect of one call, from the input the model supplied.
+   *
+   * Must be synchronous and pure, and must judge the input as it is: the host
+   * calls it before validation, so treat anything unexpected as the tool's
+   * highest effect. A throw, or an answer that is not a {@link ToolEffect},
+   * counts as `write`.
+   */
+  of: (input: Record<string, unknown>) => ToolEffect;
+
+  /**
+   * One line per allowance, appended to the tool's description on a turn
+   * whose allowance is below `max`, saying which uses that turn permits
+   * (`{ read: 'Only GET requests are allowed this turn.' }`). Without a line
+   * for a given allowance the tool is not offered on such a turn at all.
+   */
+  notes?: Partial<Record<ToolEffect, string>>;
+}
+
+/**
  * Hierarchy information for a tool
  *
  * Used by plugins that provide multiple tools from different sources
  * (e.g., MCP plugin with multiple servers) to expose subgroup metadata
  * for hierarchical display in the UI.
- *
- * @interface ToolHierarchyInfo
  */
 export interface ToolHierarchyInfo {
   /** Tool ID (Quilltap tool name) */
@@ -87,8 +102,6 @@ export interface ToolHierarchyInfo {
  *
  * Contains information about the current chat session and user,
  * allowing tools to make context-aware decisions.
- *
- * @interface ToolExecutionContext
  */
 export interface ToolExecutionContext {
   /** Current user ID */
@@ -115,8 +128,6 @@ export interface ToolExecutionContext {
 
 /**
  * Result of tool execution
- *
- * @interface ToolExecutionResult
  */
 export interface ToolExecutionResult {
   /** Whether the tool execution succeeded */
@@ -136,19 +147,28 @@ export interface ToolExecutionResult {
 }
 
 /**
- * Main Tool Plugin Interface
+ * Tool Plugin Interface
  *
  * All tool plugins use the multi-tool pattern, providing an array of tools
  * (even if it's just one tool). This standardized approach makes it easy
  * to extend plugins with additional tools over time.
  *
  * Plugins implementing this interface can be dynamically loaded and used
- * by the Quilltap application to provide custom tools for LLM interactions.
- *
- * @interface ToolPlugin
+ * by Quilltap to provide custom tools for LLM interactions.
  *
  * @example
  * ```typescript
+ * import type { ToolPlugin, UniversalTool, ToolExecutionContext, ToolExecutionResult } from '@quilltap/plugin-sdk';
+ *
+ * const curlToolDefinition: UniversalTool = {
+ *   type: 'function',
+ *   function: {
+ *     name: 'curl',
+ *     description: 'Make HTTP requests...',
+ *     parameters: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] }
+ *   }
+ * };
+ *
  * const curlPlugin: ToolPlugin = {
  *   metadata: {
  *     toolName: 'curl',
@@ -156,10 +176,15 @@ export interface ToolExecutionResult {
  *     description: 'Make HTTP requests to fetch web content',
  *   },
  *   getToolDefinitions: async () => [curlToolDefinition],
- *   validateInput: (input) => { ... },
- *   executeByName: async (toolName, input, context) => { ... },
- *   formatResults: (result) => JSON.stringify(result),
+ *   validateInput: (input, toolName) => typeof input === 'object' && input !== null && 'url' in input,
+ *   executeByName: async (toolName, input, context) => {
+ *     // Implementation
+ *     return { success: true, result: { ... } };
+ *   },
+ *   formatResults: (result) => JSON.stringify(result.result, null, 2),
  * };
+ *
+ * export const plugin = curlPlugin;
  * ```
  */
 export interface ToolPlugin {
@@ -211,9 +236,11 @@ export interface ToolPlugin {
    * Called before executeByName() to ensure valid inputs.
    *
    * @param input The input arguments to validate
+   * @param toolName The tool the input is for, so a plugin with several
+   *   tools can validate against the right schema
    * @returns true if valid, false otherwise
    */
-  validateInput: (input: unknown) => boolean;
+  validateInput: (input: unknown, toolName: string) => boolean;
 
   /**
    * Format results for LLM consumption
@@ -252,15 +279,9 @@ export interface ToolPlugin {
   getDefaultConfig?: () => Record<string, unknown>;
 
   /**
-   * Render the tool icon as a React component (optional)
-   *
-   * Returns a function that renders the tool's icon.
-   * Called by the UI to display tool icons in various places.
-   *
-   * @param props Component props including optional className for styling
-   * @returns JSX Element representing the tool icon
+   * The plugin's icon as SVG data (optional)
    */
-  renderIcon?: (props: { className?: string }) => React.ReactNode;
+  icon?: PluginIconData;
 
   /**
    * Called when configuration changes (optional)
@@ -284,52 +305,39 @@ export interface ToolPlugin {
   getToolHierarchy?: (config: Record<string, unknown>) => Promise<ToolHierarchyInfo[]>;
 
   /**
-   * Declare each tool's effect on the world (optional; `@quilltap/plugin-types` 2.9.0+).
+   * Declare each tool's effect on the world (optional)
    *
-   * Tool name → effect. A tool missing from the map, and every tool of a
-   * plugin without this method, counts as `write`. An entry may instead be a
-   * call effect (`{ max, of, notes? }`, plugin-types 2.12.0+) when the effect
-   * depends on the call's input.
+   * Maps tool name (as returned by `getToolDefinitions`) to its
+   * {@link ToolEffect}, or to a {@link ToolCallEffect} when the effect depends
+   * on the call's input. A tool missing from the map — or every tool of a plugin
+   * without this method — counts as `write`, so an older plugin keeps working,
+   * restricted to turns that may change things.
+   *
+   * Declare honestly: the host refuses a call whose effect exceeds the turn's
+   * allowance, and an understated effect lets a change through where the user
+   * asked for none.
    *
    * @param config User configuration for this plugin
+   * @returns Tool name → effect (or a promise of it, for plugins that discover tools)
    */
   getToolEffects?: (
     config: Record<string, unknown>
   ) =>
-    | Record<string, ToolEffect | DeclaredToolCallEffect>
-    | Promise<Record<string, ToolEffect | DeclaredToolCallEffect>>;
-
-  // ============================================================================
-  // Deprecated Methods (for backwards compatibility)
-  // ============================================================================
-  // These methods are deprecated in favor of the multi-tool pattern above.
-  // They may be removed in a future version.
+    | Record<string, ToolEffect | ToolCallEffect>
+    | Promise<Record<string, ToolEffect | ToolCallEffect>>;
 
   /**
-   * @deprecated Use getToolDefinitions instead.
+   * Release what the plugin holds (optional): connections, timers, child
+   * processes. Called when this export leaves the host's registries: the
+   * plugin is switched off, uninstalled or replaced by an upgrade.
    */
-  getToolDefinition?: () => UniversalTool;
-
-  /**
-   * @deprecated Use executeByName instead.
-   */
-  execute?: (
-    input: Record<string, unknown>,
-    context: ToolExecutionContext
-  ) => Promise<ToolExecutionResult>;
-
-  /**
-   * @deprecated Use getToolDefinitions instead.
-   */
-  getMultipleToolDefinitions?: (config: Record<string, unknown>) => Promise<UniversalTool[]>;
+  dispose?: () => Promise<void>;
 }
 
 /**
  * Standard export type for tool plugins
  *
  * This is the expected export structure from tool plugin modules.
- *
- * @interface ToolPluginExport
  *
  * @example
  * ```typescript
@@ -346,19 +354,4 @@ export interface ToolPlugin {
 export interface ToolPluginExport {
   /** The tool plugin instance */
   plugin: ToolPlugin;
-}
-
-/**
- * Create a debug logger for tool plugin operations
- *
- * @param toolName The name of the tool for context
- * @returns A logger instance with tool context
- *
- * @internal
- */
-export function createToolLogger(toolName: string) {
-  return logger.child({
-    module: 'plugin-tool',
-    tool: toolName,
-  });
 }

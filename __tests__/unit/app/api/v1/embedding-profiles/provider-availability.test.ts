@@ -29,7 +29,8 @@ const mockRepos = createMockRepositoryContainer() as any
 function fakePlugin(providerName: string, embeddings: boolean) {
   return {
     metadata: { providerName, displayName: providerName },
-    capabilities: { chat: true, imageGeneration: false, embeddings, webSearch: false },
+    text: { capabilities: { webSearch: false } },
+    ...(embeddings ? { embedding: { createProvider: () => ({}) } } : {}),
   } as any
 }
 

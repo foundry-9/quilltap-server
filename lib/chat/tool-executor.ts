@@ -9,7 +9,7 @@ import { logger } from '@/lib/logger'
 import { providerRegistry } from '@/lib/plugins/provider-registry'
 import { toolRegistry } from '@/lib/plugins/tool-registry'
 import { getRepositories } from '@/lib/repositories/factory'
-import type { ToolExecutionContext as PluginToolContext } from '@/lib/plugins/interfaces/tool-plugin'
+import type { ToolExecutionContext as PluginToolContext } from '@quilltap/plugin-sdk'
 import type { MessageEvent } from '@/lib/schemas/types'
 import {
   executeImageGenerationTool,
@@ -1401,8 +1401,8 @@ export function detectToolCalls(
 ): ToolCallRequest[] {
   try {
     const plugin = providerRegistry.getProvider(provider)
-    if (plugin?.parseToolCalls) {
-      return plugin.parseToolCalls(response)
+    if (plugin?.text?.tools?.parseToolCalls) {
+      return plugin.text.tools.parseToolCalls(response)
     }
 
     logger.warn('No provider plugin found for tool call parsing', { context: 'tool-executor', provider })

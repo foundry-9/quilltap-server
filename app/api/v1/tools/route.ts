@@ -18,7 +18,7 @@ import { createContextHandler } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { successResponse, serverError } from '@/lib/api/responses';
 import { toolRegistry } from '@/lib/plugins/tool-registry';
-import type { UniversalTool } from '@/lib/plugins/interfaces/tool-plugin';
+import type { UniversalTool } from '@quilltap/plugin-sdk';
 import { isWebSearchConfigured } from '@/lib/tools/handlers/web-search-handler';
 import {
   BUILT_IN_TOOL_PICKER,
@@ -197,15 +197,8 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
       });
 
       try {
-        // Get tool definitions using the same method the registry uses internally
-        let pluginToolDefs: UniversalTool[] = [];
-        if (typeof plugin.getToolDefinitions === 'function') {
-          pluginToolDefs = await plugin.getToolDefinitions(config);
-        } else if (typeof plugin.getMultipleToolDefinitions === 'function') {
-          pluginToolDefs = await plugin.getMultipleToolDefinitions(config);
-        } else if (typeof plugin.getToolDefinition === 'function') {
-          pluginToolDefs = [plugin.getToolDefinition()];
-        }
+        // Get tool definitions the way the registry does
+        const pluginToolDefs: UniversalTool[] = await plugin.getToolDefinitions(config);
 
         for (const toolDef of pluginToolDefs) {
           const toolName = toolDef.function.name;

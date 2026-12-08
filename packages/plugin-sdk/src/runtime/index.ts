@@ -1,0 +1,123 @@
+/**
+ * @quilltap/plugin-sdk/runtime — the helpers a plugin calls at run time.
+ *
+ * Logging into the host's log, the application version, request budgets and
+ * the transport helpers, tool-call parsers and converters, the text-tool
+ * parsers, the system-prompt plugin builder, the localhost rewrite for
+ * containers, and the errors the host classifies by code.
+ *
+ * The host lends this entry to every plugin it loads: mark it external when
+ * bundling (it is one of the contract's `HOST_PROVIDED_MODULES`). It imports
+ * the contract by its package name only, and no third-party package.
+ *
+ * @packageDocumentation
+ * @module @quilltap/plugin-sdk/runtime
+ */
+
+export { SDK_RUNTIME_MARKER } from './marker';
+
+// ============================================================================
+// Logging and the application version
+// ============================================================================
+
+export { createPluginLogger, hasCoreLogger, getLogLevelFromEnv } from './logging/plugin-logger';
+export { createConsoleLogger, createNoopLogger } from './logging/console';
+export { getQuilltapVersion, getQuilltapUserAgent } from './version';
+
+// ============================================================================
+// Request budgets, transport and provider helpers
+// ============================================================================
+
+export {
+  DEFAULT_REQUEST_TIMEOUT_MS,
+  resolveRequestTimeoutMs,
+  buildSdkRequestOptions,
+  buildSdkClientOptions,
+  buildRequestAbortSignal,
+} from './providers/request-budget';
+
+export {
+  openWithFirstByteTimeout,
+  resolveProfileTimeoutMs,
+  assertFiniteEmbedding,
+} from './providers/transport';
+
+export { applyProfileParameters, type ProfileParamNormalizer } from './providers/profile-parameters';
+export { collapseLeadingSystemMessages } from './providers/system-messages';
+
+// ============================================================================
+// Tool calls
+// ============================================================================
+
+export {
+  parseToolCalls,
+  parseOpenAIToolCalls,
+  parseAnthropicToolCalls,
+  parseGoogleToolCalls,
+  detectToolCallFormat,
+  hasToolCalls,
+  type ToolCallFormat,
+} from './tools/parsers';
+
+export {
+  convertToAnthropicFormat,
+  convertToGoogleFormat,
+  convertFromAnthropicFormat,
+  convertFromGoogleFormat,
+  convertToolTo,
+  convertToolsTo,
+  applyDescriptionLimit,
+  type ToolConvertTarget,
+} from './tools/converters';
+
+export {
+  parseAllXMLFormats,
+  parseAllXMLAsToolCalls,
+  hasAnyXMLToolMarkers,
+  stripAllXMLToolMarkers,
+  parseFunctionCallsFormat,
+  parseToolCallFormat,
+  parseFunctionCallFormat,
+  parseToolUseFormat,
+  parseInvokeFormat,
+  hasFunctionCallsMarkers,
+  hasToolCallMarkers,
+  hasFunctionCallMarkers,
+  hasToolUseMarkers,
+  hasInvokeMarkers,
+  stripFunctionCallsMarkers,
+  stripToolCallMarkers,
+  stripFunctionCallMarkers,
+  stripToolUseMarkers,
+  stripInvokeMarkers,
+  normalizeToolName,
+  convertToToolCallRequest as convertTextToolToRequest,
+  type ParsedTextTool,
+} from './tools/text-parsers';
+
+// ============================================================================
+// System prompt plugins
+// ============================================================================
+
+export {
+  createSystemPromptPlugin,
+  validateSystemPromptPlugin,
+  type CreateSystemPromptPluginOptions,
+} from './system-prompts/builder';
+
+// ============================================================================
+// Host URL rewriting
+// ============================================================================
+
+export { isVMEnvironment, resolveHostGateway, rewriteLocalhostUrl } from './host-rewrite';
+
+// ============================================================================
+// Errors the host classifies by code
+// ============================================================================
+
+export {
+  ModerationRejectionError,
+  pluginError,
+  type PluginCodedError,
+  type PluginErrorOptions,
+} from './errors';

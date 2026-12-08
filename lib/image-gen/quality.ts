@@ -21,7 +21,7 @@
  */
 
 import { z } from 'zod';
-import type { ImageGenParams } from '@quilltap/plugin-types';
+import type { ImageGenParams } from '@quilltap/plugin-sdk';
 
 /**
  * Every tier any provider accepts.

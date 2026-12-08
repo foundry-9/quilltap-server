@@ -114,7 +114,7 @@ async function handleFetchModels(req: NextRequest, { user, repos }: RequestConte
 
   // Get static model info from the plugin
   const plugin = providerRegistry.getProvider(provider);
-  const staticModelInfo = plugin?.getModelInfo?.() || [];
+  const staticModelInfo = plugin?.text?.getModelInfo?.() || [];
 
   // Build response with model info
   const modelsWithInfo = models.map(modelId => {

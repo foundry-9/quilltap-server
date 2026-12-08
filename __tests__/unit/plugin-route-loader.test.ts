@@ -26,11 +26,7 @@ describe('Plugin Route Loader', () => {
       author: 'Test',
       license: 'MIT',
       main: 'index.js',
-      compatibility: {
-        quilltapVersion: '>=1.7.0',
-      },
       capabilities: ['API_ROUTES'],
-      sandboxed: true,
       apiRoutes: [
         {
           path: '/api/test-plugin/status',
@@ -52,7 +48,7 @@ describe('Plugin Route Loader', () => {
     manifestPath: '/test/plugin1/manifest.json',
     enabled: true,
     capabilities: ['API_ROUTES'],
-    source: 'manual',
+    source: 'linked',
   };
 
   const mockPlugin2: LoadedPlugin = {
@@ -64,11 +60,7 @@ describe('Plugin Route Loader', () => {
       author: 'Test',
       license: 'MIT',
       main: 'index.js',
-      compatibility: {
-        quilltapVersion: '>=1.7.0',
-      },
       capabilities: ['API_ROUTES'],
-      sandboxed: true,
       apiRoutes: [
         {
           path: '/api/test-plugin-2/info',
@@ -95,17 +87,13 @@ describe('Plugin Route Loader', () => {
       author: 'Test',
       license: 'MIT',
       main: 'index.js',
-      compatibility: {
-        quilltapVersion: '>=1.7.0',
-      },
-      capabilities: ['UI_COMPONENTS'],
-      sandboxed: true,
+      capabilities: [],
     },
     pluginPath: '/test/plugin3',
     manifestPath: '/test/plugin3/manifest.json',
     enabled: true,
     capabilities: ['UI_COMPONENTS'],
-    source: 'manual',
+    source: 'linked',
   };
 
   const mockPlugin4: LoadedPlugin = {
@@ -117,11 +105,7 @@ describe('Plugin Route Loader', () => {
       author: 'Test',
       license: 'MIT',
       main: 'index.js',
-      compatibility: {
-        quilltapVersion: '>=1.7.0',
-      },
       capabilities: ['API_ROUTES'],
-      sandboxed: true,
       apiRoutes: [
         {
           path: '/api/disabled-plugin/action',
@@ -136,7 +120,7 @@ describe('Plugin Route Loader', () => {
     manifestPath: '/test/plugin4/manifest.json',
     enabled: false,
     capabilities: ['API_ROUTES'],
-    source: 'manual',
+    source: 'linked',
   };
 
   beforeEach(async () => {
@@ -511,11 +495,7 @@ describe('Plugin Route Loader', () => {
           author: 'Test',
           license: 'MIT',
           main: 'index.js',
-          compatibility: {
-            quilltapVersion: '>=1.7.0',
-          },
           capabilities: ['API_ROUTES'],
-          sandboxed: true,
           apiRoutes: [
             {
               path: '/api/shared/endpoint',
@@ -530,7 +510,7 @@ describe('Plugin Route Loader', () => {
         manifestPath: '/test/pluginA/manifest.json',
         enabled: true,
         capabilities: ['API_ROUTES'],
-        source: 'manual',
+        source: 'linked',
       };
 
       pluginRegistry.reset();

@@ -188,7 +188,6 @@
     {"from":"lib/photos/chat-gallery.ts","to":"lib/api/middleware/file-path.ts","fromLayer":"domain","toLayer":"api"},
     {"from":"lib/photos/save-image-response.ts","to":"lib/api/responses.ts","fromLayer":"domain","toLayer":"api"},
     {"from":"lib/plugins/enablement.ts","to":"lib/startup/startup-state.ts","fromLayer":"domain","toLayer":"orchestration"},
-    {"from":"lib/plugins/interfaces/tool-plugin.ts","to":"lib/tools/effect-types.ts","fromLayer":"domain","toLayer":"orchestration"},
     {"from":"lib/plugins/tool-registry.ts","to":"lib/tools/effect-types.ts","fromLayer":"domain","toLayer":"orchestration"},
     {"from":"lib/post-office/address.ts","to":"lib/chat/speaker-names.ts","fromLayer":"domain","toLayer":"orchestration"},
     {"from":"lib/post-office/address.ts","to":"lib/services/character-resolver.ts","fromLayer":"domain","toLayer":"orchestration"},

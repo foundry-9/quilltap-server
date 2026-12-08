@@ -15,7 +15,7 @@ jest.mock('@/lib/plugins/provider-registry', () => ({
     getProvider: jest.fn(),
   },
 }))
-jest.mock('@quilltap/plugin-types', () => ({
+jest.mock('@quilltap/plugin-sdk', () => ({
   isLocalEmbeddingProvider: jest.fn(),
 }))
 
@@ -23,7 +23,7 @@ import { generateEmbedding } from '@/lib/embedding/embedding-service'
 import { embeddingTextFor, lexicalEmbeddingTextFor } from '@/lib/memory/index-store'
 import { getRepositories } from '@/lib/repositories/factory'
 import { providerRegistry } from '@/lib/plugins/provider-registry'
-import { isLocalEmbeddingProvider } from '@quilltap/plugin-types'
+import { isLocalEmbeddingProvider } from '@quilltap/plugin-sdk'
 import { TfIdfVectorizer } from '@/plugins/dist/qtap-plugin-builtin-embeddings/tfidf-vectorizer'
 import type { EmbeddingProfile } from '@/lib/schemas/types'
 

@@ -1,7 +1,9 @@
 /**
  * Provider Registry
  *
- * Singleton registry for managing LLM provider plugins.
+ * Singleton registry for managing provider plugins (contract 1's
+ * `ProviderPlugin`: a `text`, `image` and `embedding` part, each optional;
+ * a contract-0 flat plugin reaches it already adapted by the loader).
  * Provides centralized access to provider plugins, metadata, and factory methods
  * for creating provider instances.
  *
@@ -14,10 +16,24 @@
  * @module plugins/provider-registry
  */
 
-import type { TextProviderPlugin, TextProvider, ImageProvider, ProviderMetadata, AttachmentSupport, ProviderConfigRequirements, ImageProviderConstraints, ImageGenerationModelInfo, ModelInfo, MessageFormatSupport, CheapModelConfig, ToolFormatType, EmbeddingProvider, LocalEmbeddingProvider } from '@quilltap/plugin-types';
+import type {
+  ProviderPlugin,
+  TextProvider,
+  TextProviderPart,
+  ImageProvider,
+  ProviderMetadata,
+  AttachmentSupport,
+  ProviderConfigRequirements,
+  ImageProviderConstraints,
+  ImageGenerationModelInfo,
+  ModelInfo,
+  MessageFormatSupport,
+  CheapModelConfig,
+  ToolFormatType,
+  EmbeddingProvider,
+  LocalEmbeddingProvider,
+} from '@quilltap/plugin-sdk';
 
-// Backward-compatible alias used throughout this file
-type LLMProviderPlugin = TextProviderPlugin;
 import { getErrorMessage } from '@/lib/error-utils';
 import { logger } from '@/lib/logger';
 import { rewriteLocalhostUrl } from '@/lib/host-rewrite';
@@ -29,7 +45,37 @@ import { clearOutputCeilingCache, withOutputCeiling } from '@/lib/llm/output-cei
 // TYPES
 // ============================================================================
 
-export type ProviderRegistryState = ProviderRegistryBaseState<LLMProviderPlugin>;
+export type ProviderRegistryState = ProviderRegistryBaseState<ProviderPlugin>;
+
+/**
+ * What a provider can do, as `/api/v1/providers` and the Almanack report it.
+ * Derived by the host: `chat`, `imageGeneration` and `embeddings` from which
+ * parts the plugin has; `webSearch`, `toolUse` and `samplingParameters` from
+ * its text part.
+ */
+export interface ProviderCapabilities {
+  chat: boolean;
+  imageGeneration: boolean;
+  embeddings: boolean;
+  webSearch: boolean;
+  toolUse?: boolean;
+  samplingParameters?: boolean;
+}
+
+/** The capabilities of a provider plugin (see {@link ProviderCapabilities}). */
+export function deriveProviderCapabilities(plugin: ProviderPlugin): ProviderCapabilities {
+  const capabilities: ProviderCapabilities = {
+    chat: !!plugin.text,
+    imageGeneration: !!plugin.image,
+    embeddings: !!plugin.embedding,
+    webSearch: plugin.text?.capabilities.webSearch ?? false,
+  };
+  if (plugin.text?.capabilities.toolUse !== undefined) capabilities.toolUse = plugin.text.capabilities.toolUse;
+  if (plugin.text?.capabilities.samplingParameters !== undefined) {
+    capabilities.samplingParameters = plugin.text.capabilities.samplingParameters;
+  }
+  return capabilities;
+}
 
 // ============================================================================
 // GLOBAL STATE PERSISTENCE
@@ -67,7 +113,7 @@ export function resolveProviderBaseUrl(baseUrl?: string): string | undefined {
   return baseUrl ? rewriteLocalhostUrl(baseUrl) : baseUrl;
 }
 
-class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
+class ProviderRegistry extends AbstractProviderRegistry<ProviderPlugin> {
   protected readonly registryName = 'provider-registry';
   protected readonly globalStateKey = '__quilltapProviderRegistryState';
   protected readonly typeName = 'provider';
@@ -85,7 +131,7 @@ class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
   // LLM-SPECIFIC HELPERS
   // =========================================================================
 
-  private requireProvider(name: string): LLMProviderPlugin {
+  private requireProvider(name: string): ProviderPlugin {
     const plugin = this.getProvider(name);
     if (!plugin) {
       const error = `Provider '${name}' not found in registry`;
@@ -109,11 +155,17 @@ class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
   createLLMProvider(name: string, baseUrl?: string): TextProvider {
     const plugin = this.requireProvider(name);
 
+    if (!plugin.text) {
+      const error = `Provider '${name}' does not support chat`;
+      this.registryLogger.warn(error);
+      throw new Error(error);
+    }
+
     try {
       const resolvedUrl = this.resolveBaseUrl(baseUrl);
       // Every request this provider sends is clamped to the output ceiling
       // the provider has told us about (lib/llm/output-ceiling.ts).
-      return withOutputCeiling(name, resolvedUrl, plugin.createProvider(resolvedUrl));
+      return withOutputCeiling(name, resolvedUrl, plugin.text.createProvider(resolvedUrl));
     } catch (error) {
       this.registryLogger.error('Failed to create LLM provider', {
         provider: name,
@@ -129,21 +181,15 @@ class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
   createImageProvider(name: string, baseUrl?: string): ImageProvider {
     const plugin = this.requireProvider(name);
 
-    if (!plugin.capabilities.imageGeneration) {
+    if (!plugin.image) {
       const error = `Provider '${name}' does not support image generation`;
       this.registryLogger.warn(error);
       throw new Error(error);
     }
 
-    if (!plugin.createImageProvider) {
-      const error = `Provider '${name}' does not implement createImageProvider`;
-      this.registryLogger.error(error);
-      throw new Error(error);
-    }
-
     try {
       const resolvedUrl = this.resolveBaseUrl(baseUrl);
-      return plugin.createImageProvider(resolvedUrl);
+      return plugin.image.createProvider(resolvedUrl);
     } catch (error) {
       this.registryLogger.error('Failed to create image provider', {
         provider: name,
@@ -159,21 +205,15 @@ class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
   createEmbeddingProvider(name: string, baseUrl?: string): EmbeddingProvider | LocalEmbeddingProvider {
     const plugin = this.requireProvider(name);
 
-    if (!plugin.capabilities.embeddings) {
+    if (!plugin.embedding) {
       const error = `Provider '${name}' does not support embeddings`;
       this.registryLogger.warn(error);
       throw new Error(error);
     }
 
-    if (!plugin.createEmbeddingProvider) {
-      const error = `Provider '${name}' does not implement createEmbeddingProvider`;
-      this.registryLogger.error(error);
-      throw new Error(error);
-    }
-
     try {
       const resolvedUrl = this.resolveBaseUrl(baseUrl);
-      return plugin.createEmbeddingProvider(resolvedUrl);
+      return plugin.embedding.createProvider(resolvedUrl);
     } catch (error) {
       this.registryLogger.error('Failed to create embedding provider', {
         provider: name,
@@ -192,15 +232,31 @@ class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
    */
   getAttachmentSupport(name: string): AttachmentSupport | null {
     const plugin = this.getProvider(name);
-    return plugin?.attachmentSupport || null;
+    return plugin?.text?.attachmentSupport || null;
+  }
+
+  /**
+   * The text part of a provider, or null when it has none (or is unknown).
+   */
+  getTextPart(name: string): TextProviderPart | null {
+    return this.getProvider(name)?.text ?? null;
+  }
+
+  /**
+   * What a provider can do (see {@link ProviderCapabilities}), or null when
+   * it is unknown.
+   */
+  getCapabilities(name: string): ProviderCapabilities | null {
+    const plugin = this.getProvider(name);
+    return plugin ? deriveProviderCapabilities(plugin) : null;
   }
 
   /**
    * Get all providers that support a specific capability
    */
-  getProvidersByCapability(capability: keyof typeof DEFAULT_CAPABILITIES): LLMProviderPlugin[] {
+  getProvidersByCapability(capability: keyof typeof DEFAULT_CAPABILITIES): ProviderPlugin[] {
     return this.getAllProviders().filter(
-      plugin => plugin.capabilities[capability]
+      plugin => deriveProviderCapabilities(plugin)[capability] ?? false
     );
   }
 
@@ -209,15 +265,15 @@ class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
    */
   supportsCapability(name: string, capability: keyof typeof DEFAULT_CAPABILITIES): boolean {
     const plugin = this.getProvider(name);
-    return plugin?.capabilities[capability] ?? false;
+    return plugin ? (deriveProviderCapabilities(plugin)[capability] ?? false) : false;
   }
 
   /**
    * Get all providers that support attachments
    */
-  getProvidersWithAttachmentSupport(): LLMProviderPlugin[] {
+  getProvidersWithAttachmentSupport(): ProviderPlugin[] {
     return this.getAllProviders().filter(
-      plugin => plugin.attachmentSupport.supportsAttachments
+      plugin => plugin.text?.attachmentSupport.supportsAttachments ?? false
     );
   }
 
@@ -230,12 +286,12 @@ class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
       return null;
     }
 
-    if (!plugin.capabilities.imageGeneration) {
+    if (!plugin.image) {
       return null;
     }
 
-    if (plugin.getImageProviderConstraints && typeof plugin.getImageProviderConstraints === 'function') {
-      return plugin.getImageProviderConstraints();
+    if (typeof plugin.image.getConstraints === 'function') {
+      return plugin.image.getConstraints();
     }
 
     return null;
@@ -254,12 +310,12 @@ class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
       return null;
     }
 
-    if (!plugin.capabilities.imageGeneration) {
+    if (!plugin.image) {
       return null;
     }
 
-    if (plugin.getImageGenerationModels && typeof plugin.getImageGenerationModels === 'function') {
-      return plugin.getImageGenerationModels();
+    if (typeof plugin.image.getModels === 'function') {
+      return plugin.image.getModels();
     }
 
     return null;
@@ -280,12 +336,12 @@ class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
   async getAvailableModels(name: string, apiKey: string, baseUrl?: string): Promise<string[]> {
     const plugin = this.requireProvider(name);
 
-    if (!plugin.getAvailableModels) {
+    if (!plugin.text?.getAvailableModels) {
       return [];
     }
 
     const resolvedUrl = this.resolveBaseUrl(baseUrl);
-    return plugin.getAvailableModels(apiKey, resolvedUrl);
+    return plugin.text.getAvailableModels(apiKey, resolvedUrl);
   }
 
   // =========================================================================
@@ -297,7 +353,7 @@ class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
    */
   getMessageFormat(name: string): MessageFormatSupport {
     const plugin = this.getProvider(name);
-    return plugin?.messageFormat ?? { supportsNameField: false, supportedRoles: [] };
+    return plugin?.text?.messageFormat ?? { supportsNameField: false, supportedRoles: [] };
   }
 
   /**
@@ -305,7 +361,7 @@ class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
    */
   getCharsPerToken(name: string): number {
     const plugin = this.getProvider(name);
-    return plugin?.charsPerToken ?? 3.5;
+    return plugin?.text?.charsPerToken ?? 3.5;
   }
 
   /**
@@ -313,7 +369,7 @@ class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
    */
   getToolFormat(name: string): ToolFormatType {
     const plugin = this.getProvider(name);
-    return plugin?.toolFormat ?? 'openai';
+    return plugin?.text?.tools?.format ?? 'openai';
   }
 
   /**
@@ -321,7 +377,7 @@ class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
    */
   getCheapModelConfig(name: string): CheapModelConfig | null {
     const plugin = this.getProvider(name);
-    return plugin?.cheapModels ?? null;
+    return plugin?.text?.cheapModels ?? null;
   }
 
   /**
@@ -329,7 +385,7 @@ class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
    */
   getDefaultContextWindow(name: string): number {
     const plugin = this.getProvider(name);
-    return plugin?.defaultContextWindow ?? 8192;
+    return plugin?.text?.defaultContextWindow ?? 8192;
   }
 
   /**
@@ -337,7 +393,7 @@ class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
    */
   getModelPricing(providerName: string, modelId: string): { input: number; output: number } | null {
     const plugin = this.getProvider(providerName);
-    const models = plugin?.getModelInfo?.() ?? [];
+    const models = plugin?.text?.getModelInfo?.() ?? [];
     const model = models.find(m => m.id === modelId);
     return model?.pricing ?? null;
   }
@@ -349,7 +405,7 @@ class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
   getStaticModelInfo(providerName: string): ModelInfo[] {
     const plugin = this.getProvider(providerName);
     try {
-      return plugin?.getModelInfo?.() ?? [];
+      return plugin?.text?.getModelInfo?.() ?? [];
     } catch (error) {
       this.registryLogger.warn('Provider getModelInfo threw', {
         provider: providerName,
@@ -363,7 +419,7 @@ class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
    * Whether the plugin publishes a live model catalog (`getModelCatalog`).
    */
   hasModelCatalog(providerName: string): boolean {
-    return typeof this.getProvider(providerName)?.getModelCatalog === 'function';
+    return typeof this.getProvider(providerName)?.text?.getModelCatalog === 'function';
   }
 
   /**
@@ -373,9 +429,9 @@ class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
    */
   async getModelCatalog(providerName: string, apiKey: string, baseUrl?: string): Promise<ModelInfo[] | null> {
     const plugin = this.getProvider(providerName);
-    if (!plugin?.getModelCatalog) return null;
+    if (!plugin?.text?.getModelCatalog) return null;
     this.registryLogger.debug('Fetching provider model catalog', { provider: providerName, hasBaseUrl: !!baseUrl });
-    return plugin.getModelCatalog(apiKey, this.resolveBaseUrl(baseUrl));
+    return plugin.text.getModelCatalog(apiKey, this.resolveBaseUrl(baseUrl));
   }
 
   /**
@@ -399,14 +455,14 @@ class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
     let model: ModelInfo | undefined;
     if (modelName) {
       try {
-        model = plugin.getModelInfo?.().find(m => m.id === modelName);
+        model = plugin.text?.getModelInfo?.().find(m => m.id === modelName);
       } catch {
         model = undefined;
       }
     }
 
     return evaluateThinkingTurn({
-      rule: plugin.thinkingTurnRule ?? null,
+      rule: plugin.text?.thinkingTurnRule ?? null,
       parameters: parameters ?? null,
       model: model ?? null,
     });
@@ -416,13 +472,13 @@ class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
   // EXPORT (override for LLM-specific fields)
   // =========================================================================
 
-  protected override mapProviderToExportItem(name: string, plugin: LLMProviderPlugin): Record<string, unknown> {
+  protected override mapProviderToExportItem(name: string, plugin: ProviderPlugin): Record<string, unknown> {
     return {
       name,
       displayName: plugin.metadata.displayName,
       description: plugin.metadata.description,
-      capabilities: plugin.capabilities,
-      attachmentSupport: plugin.attachmentSupport,
+      capabilities: deriveProviderCapabilities(plugin),
+      attachmentSupport: plugin.text?.attachmentSupport,
       configRequirements: {
         requiresApiKey: plugin.config.requiresApiKey,
         requiresBaseUrl: plugin.config.requiresBaseUrl,
@@ -447,21 +503,21 @@ export const providerRegistry = new ProviderRegistry();
 /**
  * Register a provider plugin
  */
-export function registerProvider(plugin: LLMProviderPlugin): void {
+export function registerProvider(plugin: ProviderPlugin): void {
   providerRegistry.registerProvider(plugin);
 }
 
 /**
  * Get a provider plugin by name
  */
-export function getProvider(name: string): LLMProviderPlugin | null {
+export function getProvider(name: string): ProviderPlugin | null {
   return providerRegistry.getProvider(name);
 }
 
 /**
  * Get all registered provider plugins
  */
-export function getAllProviders(): LLMProviderPlugin[] {
+export function getAllProviders(): ProviderPlugin[] {
   return providerRegistry.getAllProviders();
 }
 
@@ -533,7 +589,7 @@ export function getConfigRequirements(name: string): ProviderConfigRequirements 
  */
 export function getProvidersByCapability(
   capability: keyof typeof DEFAULT_CAPABILITIES
-): LLMProviderPlugin[] {
+): ProviderPlugin[] {
   return providerRegistry.getProvidersByCapability(capability);
 }
 
@@ -550,7 +606,7 @@ export function supportsCapability(
 /**
  * Get providers with attachment support
  */
-export function getProvidersWithAttachmentSupport(): LLMProviderPlugin[] {
+export function getProvidersWithAttachmentSupport(): ProviderPlugin[] {
   return providerRegistry.getProvidersWithAttachmentSupport();
 }
 
@@ -571,7 +627,7 @@ export function getImageGenerationModels(name: string): ImageGenerationModelInfo
 /**
  * Initialize the provider registry
  */
-export async function initializeProviderRegistry(providers: LLMProviderPlugin[]): Promise<void> {
+export async function initializeProviderRegistry(providers: ProviderPlugin[]): Promise<void> {
   await providerRegistry.initialize(providers);
   // A (re)loaded plugin may report different limits or catalogs: forget what
   // the old ones said (#444). Dynamic import: the catalog module reads this one.

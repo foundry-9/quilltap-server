@@ -3,7 +3,7 @@
 import { readErrorMessage } from '@/lib/fetch-helpers'
 import { useState, useEffect, useCallback, useId, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import type { ImageLoraSpec, ImageLoraSupport, ProviderOptionsSchema } from '@quilltap/plugin-types'
+import type { ImageLoraSpec, ImageLoraSupport, ProviderOptionsSchema } from '@quilltap/plugin-sdk'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import type { ApiKeyRow, ImageProfileRow } from '@/lib/hooks/use-profiles'

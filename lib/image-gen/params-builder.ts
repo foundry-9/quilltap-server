@@ -37,7 +37,7 @@ import type {
   ImageLoraSpec,
   ImageLoraSupport,
   ImageOrientation,
-} from '@quilltap/plugin-types';
+} from '@quilltap/plugin-sdk';
 
 /**
  * Parameter keys the host owns outright: each maps onto a named

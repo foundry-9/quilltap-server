@@ -12,6 +12,7 @@ import path from 'node:path';
 import { logger } from '@/lib/logger';
 import { getAllPlugins } from '@/lib/plugins/registry';
 import {
+  deriveProviderCapabilities,
   getAllProviders,
   getConfigRequirements,
   getProvidersByCapability,
@@ -167,15 +168,16 @@ export async function collectProviderInfo(userId: string): Promise<ProviderInfo[
   return getAllProviders()
     .map((provider): ProviderInfo => {
       const config = getConfigRequirements(provider.metadata.providerName);
+      const capabilities = deriveProviderCapabilities(provider);
       return {
         name: provider.metadata.providerName,
         displayName: provider.metadata.displayName,
         configured: configuredProviders.has(provider.metadata.providerName),
         capabilities: {
-          chat: provider.capabilities.chat,
-          imageGeneration: provider.capabilities.imageGeneration,
-          embeddings: provider.capabilities.embeddings,
-          webSearch: provider.capabilities.webSearch,
+          chat: capabilities.chat,
+          imageGeneration: capabilities.imageGeneration,
+          embeddings: capabilities.embeddings,
+          webSearch: capabilities.webSearch,
         },
         requiresApiKey: config?.requiresApiKey ?? true,
         requiresBaseUrl: config?.requiresBaseUrl ?? false,
@@ -256,10 +258,10 @@ export async function collectModels(userId: string): Promise<ModelInfo[]> {
           provider: providerName,
           models: [...models].sort((a, b) => a.localeCompare(b)).slice(0, 50),
         });
-      } else if (provider.getModelInfo) {
+      } else if (provider.text?.getModelInfo) {
         modelsByProvider.push({
           provider: providerName,
-          models: provider
+          models: provider.text
             .getModelInfo()
             .map(m => m.id || m.name)
             .sort((a, b) => a.localeCompare(b)),
@@ -456,14 +458,14 @@ async function collectProvidersWithModels(
 /** Image-capable providers and their models (cache first, static fallback). */
 export function collectImageProviders(): Promise<ImageProviderInfo[]> {
   return collectProvidersWithModels('imageGeneration', 'image', provider =>
-    provider.getImageGenerationModels?.(),
+    provider.image?.getModels?.(),
   );
 }
 
 /** Embedding-capable providers and their models (cache first, static fallback). */
 export function collectEmbeddingProviders(): Promise<EmbeddingProviderInfo[]> {
   return collectProvidersWithModels('embeddings', 'embedding', provider =>
-    provider.getEmbeddingModels?.(),
+    provider.embedding?.getModels?.(),
   );
 }
 

@@ -10,9 +10,13 @@
 
 import { logger } from '@/lib/logger';
 import { parseVersion, compareVersions } from '@/lib/utils/semver';
-import { safeValidatePluginManifest } from '@/lib/schemas/plugin-manifest';
+import { assessContract, CONTRACT_VERSION, safeValidateManifest, SDK_VERSION } from '@quilltap/plugin-sdk';
 import { getInstalledPlugins } from './installer';
-import { isPluginCompatible } from './manifest-loader';
+import {
+  isLegacyManifestData,
+  isPluginCompatible,
+  safeValidatePluginManifest as safeValidateLegacyManifest,
+} from './legacy-contract';
 import {
   getLatestVersion as getLatestVersionFromRegistry,
   readPublishedManifest,
@@ -117,7 +121,8 @@ export { getLatestVersion } from './registry-client';
 
 /**
  * Read an offered version's manifest and say which Quilltap it needs, when
- * this one fails the compatibility check. Undefined when it passes, or when
+ * this one cannot run it: a contract-0 manifest's `compatibility` range, or a
+ * contract-1 stamp for a newer contract or SDK. Undefined when it can, or when
  * the manifest cannot be read (the install's own checks will judge it then).
  */
 async function findQuilltapRequirement(packageName: string, version: string): Promise<string | undefined> {
@@ -131,7 +136,32 @@ async function findQuilltapRequirement(packageName: string, version: string): Pr
     return undefined;
   }
 
-  const validation = safeValidatePluginManifest(raw);
+  if (!isLegacyManifestData(raw)) {
+    // Contract 1: the stamp decides. A version built for a newer contract or
+    // SDK than this Quilltap lends needs a newer Quilltap; any other refusal
+    // is left to the install, which reports it.
+    const stamped = safeValidateManifest(raw);
+    if (!stamped.success) return undefined;
+    const assessment = assessContract(stamped.data);
+    const needsNewer =
+      !assessment.ok &&
+      (assessment.code === 'SDK_TOO_NEW' ||
+        (assessment.code === 'CONTRACT_MISMATCH' && typeof stamped.data.contract === 'number' && stamped.data.contract > CONTRACT_VERSION));
+    if (!needsNewer) return undefined;
+    const requirement =
+      assessment.code === 'SDK_TOO_NEW'
+        ? `@quilltap/plugin-sdk ${String(stamped.data.sdkVersion)}; this one provides ${SDK_VERSION}`
+        : `plugin contract ${String(stamped.data.contract)}`;
+    logger.debug('Offered version needs a newer plugin contract', {
+      context: 'VersionChecker.findQuilltapRequirement',
+      packageName,
+      version,
+      requirement,
+    });
+    return requirement;
+  }
+
+  const validation = safeValidateLegacyManifest(raw);
   if (!validation.success) {
     logger.debug('Offered manifest does not validate; leaving it to the install', {
       context: 'VersionChecker.findQuilltapRequirement',

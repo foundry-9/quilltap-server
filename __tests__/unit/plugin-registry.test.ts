@@ -17,17 +17,13 @@ describe('Plugin Registry', () => {
       author: 'Test',
       license: 'MIT',
       main: 'index.js',
-      compatibility: {
-        quilltapVersion: '>=1.7.0',
-      },
-      capabilities: ['LLM_PROVIDER', 'UI_COMPONENTS'],
-      sandboxed: true,
+      capabilities: ['LLM_PROVIDER'],
     },
     pluginPath: '/test/plugin1',
     manifestPath: '/test/plugin1/manifest.json',
     enabled: true,
     capabilities: ['LLM_PROVIDER', 'UI_COMPONENTS'],
-    source: 'manual',
+    source: 'linked',
   };
 
   const mockPlugin2: LoadedPlugin = {
@@ -39,11 +35,7 @@ describe('Plugin Registry', () => {
       author: 'Test',
       license: 'MIT',
       main: 'index.js',
-      compatibility: {
-        quilltapVersion: '>=1.7.0',
-      },
-      capabilities: ['THEME'],
-      sandboxed: true,
+      capabilities: [],
     },
     pluginPath: '/test/plugin2',
     manifestPath: '/test/plugin2/manifest.json',

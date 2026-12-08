@@ -16,14 +16,14 @@ jest.mock('@/lib/plugins/provider-registry', () => ({
     getProvider: jest.fn(),
   },
 }))
-jest.mock('@quilltap/plugin-types', () => ({
+jest.mock('@quilltap/plugin-sdk', () => ({
   isLocalEmbeddingProvider: jest.fn(),
 }))
 
 import * as embeddingService from '@/lib/embedding/embedding-service'
 import { getRepositories } from '@/lib/repositories/factory'
 import { providerRegistry } from '@/lib/plugins/provider-registry'
-import { isLocalEmbeddingProvider } from '@quilltap/plugin-types'
+import { isLocalEmbeddingProvider } from '@quilltap/plugin-sdk'
 import type { EmbeddingProfile } from '@/lib/schemas/types'
 
 const {

@@ -31,7 +31,7 @@ import {
   safeEnqueue,
 } from './streaming.service'
 
-import type { LLMMessage } from '@quilltap/plugin-types'
+import type { LLMMessage } from '@quilltap/plugin-sdk'
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { ChatMetadataBase, Character } from '@/lib/schemas/types'
 import type { ProcessMessageResult, StreamingState } from './types'

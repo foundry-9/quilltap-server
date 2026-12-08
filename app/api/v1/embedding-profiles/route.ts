@@ -23,7 +23,7 @@ import {
 } from '@/lib/plugins/provider-validation';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { resolveProviderTarget } from '@/lib/plugins/provider-target';
-import { isLocalEmbeddingProvider } from '@quilltap/plugin-types';
+import { isLocalEmbeddingProvider } from '@quilltap/plugin-sdk';
 import type { EmbeddingProfile } from '@/lib/schemas/profile.types';
 
 /**

@@ -6,12 +6,14 @@
  * state) or `destroy` (a write that cannot be undone from inside Quilltap —
  * deletion). Anything undeclared counts as `write`.
  *
- * This module imports nothing, so every tool file can declare its effect
- * beside its definition without an import cycle through `effects.ts`, which
- * collects them.
+ * This module imports nothing but a type from the plugin contract, so every
+ * tool file can declare its effect beside its definition without an import
+ * cycle through `effects.ts`, which collects them.
  *
  * @module tools/effect-types
  */
+
+import type { ToolCallEffect } from '@quilltap/plugin-sdk';
 
 export type ToolEffect = 'none' | 'read' | 'write' | 'destroy';
 
@@ -86,17 +88,11 @@ export function computedToolEffect<I>(options: {
 }
 
 /**
- * A plugin's declaration of an effect that depends on the call's input — the
- * host's mirror of `ToolCallEffect` in `@quilltap/plugin-types` (2.12.0+).
+ * A plugin's declaration of an effect that depends on the call's input: the
+ * contract's `ToolCallEffect` (`@quilltap/plugin-sdk`), by the name the host
+ * has always used for it.
  */
-export interface DeclaredToolCallEffect {
-  /** The highest effect any call of the tool can have. */
-  max: ToolEffect;
-  /** The effect of one call, from its raw input. Synchronous and pure. */
-  of: (input: Record<string, unknown>) => ToolEffect;
-  /** One line per ceiling, saying which uses that ceiling allows. */
-  notes?: Partial<Record<ToolEffect, string>>;
-}
+export type DeclaredToolCallEffect = ToolCallEffect;
 
 const isToolEffect = (value: unknown): value is ToolEffect =>
   typeof value === 'string' && (TOOL_EFFECTS as readonly string[]).includes(value);

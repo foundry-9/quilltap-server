@@ -1,6 +1,6 @@
 {
   "name": "@foundry-9/quilltap",
-  "version": "4.17.0-dev.47",
+  "version": "4.17.0-dev.48",
   "private": true,
   "author": {
     "name": "Charles Sebold",
@@ -28,6 +28,7 @@
     "generate:icon-css": "tsx scripts/generate-icon-css.ts",
     "generate:emoji-index": "tsx scripts/generate-emoji-index.ts",
     "build:cli-theme-engine": "node scripts/build-cli-theme-engine.mjs",
+    "build:plugin-sdk-host-copy": "node scripts/build-plugin-sdk-host-copy.mjs",
     "build:cli-migrations": "node scripts/build-cli-migrations.mjs",
     "generate:theme-hooks-doc": "tsx scripts/generate-theme-hooks-doc.ts",
     "generate:theme-schemas": "tsx scripts/generate-theme-schemas.ts",
@@ -35,7 +36,7 @@
     "generate:theme-tokens-doc": "tsx scripts/generate-theme-tokens-doc.ts",
     "generate:theme-variables": "tsx scripts/generate-theme-variables.ts",
     "generate:unicode-index": "tsx scripts/generate-unicode-index.ts",
-    "lint": "eslint . && node scripts/check-quilltap-spelling.mjs && tsx scripts/check-qt-classes.mjs && node scripts/check-css-vars.mjs && node scripts/check-modal-shell.mjs && tsx scripts/check-theme-hooks.ts && tsx scripts/check-theme-variables.ts && tsx scripts/check-theme-references.ts && tsx scripts/check-theme-contrast.ts --check && node scripts/build-cli-theme-engine.mjs --check && node scripts/build-cli-migrations.mjs --check && tsx scripts/generate-icon-css.ts --check && tsx scripts/generate-plugin-manifest-schema.ts --check && tsx scripts/build-plugins.ts --check",
+    "lint": "eslint . && node scripts/check-quilltap-spelling.mjs && tsx scripts/check-qt-classes.mjs && node scripts/check-css-vars.mjs && node scripts/check-modal-shell.mjs && tsx scripts/check-theme-hooks.ts && tsx scripts/check-theme-variables.ts && tsx scripts/check-theme-references.ts && tsx scripts/check-theme-contrast.ts --check && node scripts/build-cli-theme-engine.mjs --check && node scripts/build-cli-migrations.mjs --check && tsx scripts/generate-icon-css.ts --check && tsx scripts/generate-plugin-manifest-schema.ts --check && node scripts/build-plugin-sdk-host-copy.mjs --check && tsx scripts/build-plugins.ts --check",
     "lint:fix": "eslint . --fix && node scripts/check-quilltap-spelling.mjs",
     "postinstall": "node scripts/fix-node-pty-permissions.js && node scripts/sync-pdf-worker.js",
     "start": "NODE_ENV=production tsx server.ts",

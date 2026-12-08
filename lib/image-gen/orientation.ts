@@ -32,7 +32,7 @@ import type {
   ImageOrientation,
   ImageOrientationSupport,
   OrientationMapping,
-} from '@quilltap/plugin-types';
+} from '@quilltap/plugin-sdk';
 
 export interface ResolvedOrientation {
   /** Mutations to merge into ImageGenParams before calling generateImage. */

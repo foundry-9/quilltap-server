@@ -33,8 +33,8 @@ const manager = {
 beforeEach(() => {
   jest.clearAllMocks()
   mockGetProvider.mockImplementation((name: string) => {
-    if (name === 'LLAMA_CPP') return { modelManagement: manager }
-    if (name === 'HALF') return { modelManagement: { describe: jest.fn(), load: jest.fn() } }
+    if (name === 'LLAMA_CPP') return { text: { modelManagement: manager } }
+    if (name === 'HALF') return { text: { modelManagement: { describe: jest.fn(), load: jest.fn() } } }
     if (name === 'OPENAI') return {}
     return null
   })

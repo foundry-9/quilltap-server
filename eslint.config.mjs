@@ -34,7 +34,31 @@ const entryFileGlobs = (entry) => (isLooseFile(entry) ? [`lib/${entry}`] : [`lib
 const globImports = (glob) => (glob.endsWith('/**') ? [`@/${glob.slice(0, -3)}`, `@/${glob}`] : [`@/${stripScriptExt(glob)}`])
 const entryImports = (entry) => (isLooseFile(entry) ? [`@/lib/${stripScriptExt(entry)}`] : [`@/lib/${entry}`, `@/lib/${entry}/**`])
 
-/** Tests sit outside the map, as in the walker the gate uses. */
+// ── The plugin SDK door ────────────────────────────────────────────────────
+// The host imports the plugin contract, `@quilltap/plugin-sdk`, and no other
+// entry of it (`/runtime`, `/openai-compatible` and `/testing` are plugin-side),
+// and never the two packages it replaces
+// (refactor-4-17-plugin-contract.md §5.1). Because one file gets one
+// `no-restricted-imports` setting, these patterns ride along in every block
+// below that sets the rule, and a base block sets them for files no other
+// block reaches.
+const SDK_DOOR_PATTERNS = [
+  {
+    group: ['@quilltap/plugin-sdk/*'],
+    message: 'The host imports only the plugin contract, `@quilltap/plugin-sdk` (refactor-4-17-plugin-contract.md §5.1).',
+  },
+  {
+    group: ['@quilltap/plugin-types', '@quilltap/plugin-types/*', '@quilltap/plugin-utils', '@quilltap/plugin-utils/*'],
+    message: 'Import the plugin contract from `@quilltap/plugin-sdk`; the old packages are for contract-0 plugins only.',
+  },
+]
+const SDK_DOOR_FILES = [
+  ...['lib', 'app', 'components'].map((root) => `${root}/**/*.${LINTED}`),
+  'proxy.ts',
+  'instrumentation.ts',
+]
+
+
 const TEST_FILES = ['**/__tests__/**', '**/__mocks__/**', '**/*.test.*', '**/*.spec.*']
 const appLeafFroms = [...new Set(layerBaseline.appLeaf.map((e) => e.from))].map(literalGlob)
 
@@ -54,6 +78,7 @@ function generatedLayerBlocks() {
                 group: ['@/app', '@/app/**'],
                 message: `Only app/ imports app/ (architecture/layers.json; the gate is ${LAYER_GATE}). Move the shared code to components/ or lib/.`,
               },
+              ...SDK_DOOR_PATTERNS,
             ],
           },
         ],
@@ -88,7 +113,7 @@ function generatedLayerBlocks() {
         name: `quilltap/layers: ${layer} (lib/)`,
         files: libFiles,
         ignores,
-        rules: { 'no-restricted-imports': ['error', { patterns: [{ group: [...forbidden, ...allowedInside], message }] }] },
+        rules: { 'no-restricted-imports': ['error', { patterns: [{ group: [...forbidden, ...allowedInside], message }, ...SDK_DOOR_PATTERNS] }] },
       })
     }
     // Roots outside lib/ (app/api/ for the api layer) may import app/ at or below their own layer.
@@ -99,7 +124,7 @@ function generatedLayerBlocks() {
         name: `quilltap/layers: ${layer} (${rootGlobs.map((p) => p.glob).join(', ')})`,
         files: rootGlobs.flatMap((p) => fileGlobs(p.glob)),
         ignores,
-        rules: { 'no-restricted-imports': ['error', { patterns: [{ group: [...forbidden, ...allowedInside, ...ownApp], message }] }] },
+        rules: { 'no-restricted-imports': ['error', { patterns: [{ group: [...forbidden, ...allowedInside, ...ownApp], message }, ...SDK_DOOR_PATTERNS] }] },
       })
     }
   }
@@ -178,6 +203,13 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  {
+    // The plugin SDK door for every host file; the blocks after this one that
+    // set `no-restricted-imports` carry the same patterns.
+    name: 'quilltap/plugin-sdk: the host imports the contract only',
+    files: SDK_DOOR_FILES,
+    rules: { 'no-restricted-imports': ['error', { patterns: SDK_DOOR_PATTERNS }] },
+  },
   // The layer map, before the stricter lib/char-insert and lib/smart-typography
   // blocks below so their rules keep winning for their files.
   ...generatedLayerBlocks(),
@@ -213,6 +245,11 @@ const eslintConfig = defineConfig([
             '@/components/*',
             '@/hooks/*',
             '@/lib/*',
+            '@quilltap/plugin-sdk/*',
+            '@quilltap/plugin-types',
+            '@quilltap/plugin-types/*',
+            '@quilltap/plugin-utils',
+            '@quilltap/plugin-utils/*',
           ],
         },
       ],
@@ -245,6 +282,11 @@ const eslintConfig = defineConfig([
             '@/components/*',
             '@/hooks/*',
             '@/lib/*',
+            '@quilltap/plugin-sdk/*',
+            '@quilltap/plugin-types',
+            '@quilltap/plugin-types/*',
+            '@quilltap/plugin-utils',
+            '@quilltap/plugin-utils/*',
           ],
         },
       ],

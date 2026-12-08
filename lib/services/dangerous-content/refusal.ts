@@ -10,9 +10,9 @@
  *
  *   1. `typed-error`     — the plugin threw an error carrying
  *                          `code: 'MODERATION_REJECTED'`. Detected by the code
- *                          string, never `instanceof`: plugins bundle their own
- *                          copy of `@quilltap/plugin-types`, so the class in the
- *                          host is a different class.
+ *                          string, never `instanceof`: a plugin is its own
+ *                          module graph, so the class it throws is never the
+ *                          host's.
  *   2. `provider-code`   — a known SDK / provider moderation code on the error.
  *   3. `finish-reason`   — a stated moderation stop reason.
  *   4. `message-pattern` — wording providers use for a refusal. Deliberately
@@ -34,7 +34,7 @@ import { isModerationFinishReason } from '@/lib/llm/moderation-finish-reason'
 
 const logger = createServiceLogger('ConciergeRefusal')
 
-/** The contract between plugins and the host. See `ModerationRejectionError` in `@quilltap/plugin-types`. */
+/** The contract between plugins and the host. See `ModerationRejectionError` in `@quilltap/plugin-sdk/runtime`. */
 export const MODERATION_REJECTION_CODE = 'MODERATION_REJECTED' as const
 
 /** The class name, accepted as well so an un-bundled plugin copy still qualifies. */

@@ -21,7 +21,7 @@ import { createImageProvider } from '@/lib/llm/plugin-factory';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { resolveLoraSupport } from '@/lib/image-gen/lora-support';
 import { lookupHuggingFaceLora } from '@/lib/image-gen/huggingface-lookup';
-import type { ImageLoraSupport, ProviderOptionsSchema } from '@quilltap/plugin-types';
+import type { ImageLoraSupport, ProviderOptionsSchema } from '@quilltap/plugin-sdk';
 
 /**
  * GET /api/v1/image-profiles
@@ -254,7 +254,7 @@ function handleOptionsSchema(req: NextRequest) {
 
   let optionsSchema: ProviderOptionsSchema | null = null;
   try {
-    optionsSchema = plugin.getImageProviderOptionsSchema?.({ modelName: model }) ?? null;
+    optionsSchema = plugin.image?.getOptionsSchema?.({ modelName: model }) ?? null;
   } catch (err) {
     logger.warn('[Image Profiles v1] getImageProviderOptionsSchema threw', {
       provider,
@@ -292,16 +292,16 @@ async function handleListProviders(req: NextRequest, context: RequestContext) {
     // Get all providers with image generation capability
     const allProviders = providerRegistry.getAllProviders();
     const imageProviders = allProviders
-      .filter(p => p.capabilities.imageGeneration)
+      .filter(p => !!p.image)
       .map(p => {
-        // Get default models from getImageGenerationModels if available
+        // Get default models from the image part's model list if available
         let defaultModels: string[] = [];
-        if (p.getImageGenerationModels) {
-          defaultModels = p.getImageGenerationModels().map(m => m.id);
-        } else if (p.createImageProvider) {
+        if (p.image?.getModels) {
+          defaultModels = p.image.getModels().map(m => m.id);
+        } else if (p.image) {
           // Try to get supportedModels from the image provider instance
           try {
-            const imageProvider = p.createImageProvider();
+            const imageProvider = p.image.createProvider();
             if (imageProvider.supportedModels && Array.isArray(imageProvider.supportedModels)) {
               defaultModels = imageProvider.supportedModels;
             }

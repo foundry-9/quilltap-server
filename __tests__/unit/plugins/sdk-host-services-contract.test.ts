@@ -1,0 +1,133 @@
+/**
+ * @jest-environment node
+ */
+
+/**
+ * What the host gives a plugin, through the plugin SDK
+ * (refactor-4-17-plugin-contract.md §5.1, §7 Phase 5; the rules of
+ * host-services-contract.test.ts, for `@quilltap/plugin-sdk`).
+ *
+ * - **The wire format.** The SDK's contract travels under the same two
+ *   `globalThis` keys as contract 0's plugin-types, pinned here as literals:
+ *   the host writes them once and plugins of both contracts read them.
+ * - **The round trip.** What the host provides (`lib/plugins/host-services.ts`)
+ *   is what the SDK's runtime reads: the plugin logger writes into the host
+ *   log, and the plugin sees the application version.
+ * - **The test host.** `createTestHost()` from `/testing` stands in for the
+ *   host the same way, and withdraws cleanly.
+ * - **One door in the SDK.** The key names are written in one SDK file.
+ */
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { provideHostServices, readHostServices, withdrawHostServices } from '@quilltap/plugin-sdk'
+import { createPluginLogger, getQuilltapUserAgent, getQuilltapVersion, hasCoreLogger } from '@quilltap/plugin-sdk/runtime'
+import { createTestHost } from '@quilltap/plugin-sdk/testing'
+import { provideHostServicesToPlugins } from '@/lib/plugins/host-services'
+import { logger } from '@/lib/logger'
+import packageJson from '@/package.json'
+import { listSourceFiles, REPO_ROOT } from '../../helpers/source-tree'
+
+const LOGGER_KEY = '__quilltap_logger_factory'
+const VERSION_KEY = '__quilltap_app_version'
+
+const globals = globalThis as unknown as Record<string, unknown>
+
+const hostInfo = jest.spyOn(logger, 'info').mockImplementation(() => {})
+jest.spyOn(logger, 'debug').mockImplementation(() => {})
+
+afterEach(() => {
+  withdrawHostServices()
+  jest.clearAllMocks()
+})
+
+afterAll(() => {
+  jest.restoreAllMocks()
+})
+
+describe('SDK host services: wire format', () => {
+  it('the host writes the keys the SDK reads', () => {
+    provideHostServicesToPlugins()
+
+    expect(typeof globals[LOGGER_KEY]).toBe('function')
+    expect(globals[VERSION_KEY]).toBe(packageJson.version)
+    expect(readHostServices()).toEqual({ createLogger: globals[LOGGER_KEY], appVersion: packageJson.version })
+  })
+
+  it('the SDK reads what any host wrote by hand under those keys', () => {
+    const factory = jest.fn()
+    globals[LOGGER_KEY] = factory
+    globals[VERSION_KEY] = '4.0.0'
+
+    expect(readHostServices()).toEqual({ createLogger: factory, appVersion: '4.0.0' })
+    expect(hasCoreLogger()).toBe(true)
+    expect(getQuilltapVersion()).toBe('4.0.0')
+  })
+
+  it('a malformed value is a missing service', () => {
+    globals[LOGGER_KEY] = 'not a function'
+    globals[VERSION_KEY] = 42
+
+    expect(readHostServices()).toEqual({})
+    expect(getQuilltapVersion()).toBe('unknown')
+  })
+
+  it('provideHostServices touches only the services it is given', () => {
+    const factory = jest.fn()
+    provideHostServices({ createLogger: factory, appVersion: '1.0.0' })
+    provideHostServices({ appVersion: '2.0.0' })
+    expect(readHostServices()).toEqual({ createLogger: factory, appVersion: '2.0.0' })
+  })
+})
+
+describe('SDK host services: round trip', () => {
+  it('a plugin logger writes into the host log, tagged with the plugin name', () => {
+    provideHostServicesToPlugins()
+    jest.clearAllMocks()
+
+    createPluginLogger('qtap-plugin-example').info('provider ready', { model: 'm-1' })
+
+    expect(hostInfo).toHaveBeenCalledWith(
+      'provider ready',
+      expect.objectContaining({ plugin: 'qtap-plugin-example', module: 'plugin', model: 'm-1' }),
+    )
+  })
+
+  it('a plugin sees the application version', () => {
+    provideHostServicesToPlugins()
+
+    expect(getQuilltapVersion()).toBe(packageJson.version)
+    expect(getQuilltapUserAgent()).toBe(`Quilltap/${packageJson.version}`)
+  })
+})
+
+describe('the test host', () => {
+  it('records what a plugin logs and reports its version, then withdraws', () => {
+    const host = createTestHost({ appVersion: '9.9.9' })
+
+    createPluginLogger('qtap-plugin-example').child({ call: 'x' }).warn('slow answer', { ms: 900 })
+
+    expect(getQuilltapVersion()).toBe('9.9.9')
+    expect(host.log).toEqual([
+      {
+        plugin: 'qtap-plugin-example',
+        level: 'warn',
+        message: 'slow answer',
+        context: { plugin: 'qtap-plugin-example', module: 'plugin', call: 'x', ms: 900 },
+      },
+    ])
+
+    host.withdraw()
+    expect(readHostServices()).toEqual({})
+  })
+})
+
+describe('SDK host services: one door', () => {
+  it('the key names are written in exactly one SDK source file', () => {
+    const holders = listSourceFiles({ roots: ['packages/plugin-sdk/src'] }).filter((rel) => {
+      const text = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8')
+      return text.includes(LOGGER_KEY) || text.includes(VERSION_KEY)
+    })
+    expect(holders).toEqual(['packages/plugin-sdk/src/contract/host-services.ts'])
+  })
+})

@@ -8,7 +8,7 @@ import {
   safeValidatePluginManifest,
   functionalityToCapabilities,
   type PluginManifest,
-} from '@/lib/schemas/plugin-manifest';
+} from '@/lib/plugins/legacy-contract';
 
 describe('Plugin Manifest Schema', () => {
   describe('validatePluginManifest', () => {

@@ -20,7 +20,7 @@ import {
 import { logger } from '@/lib/logger'
 import { withTimeout } from '@/lib/promise-timeout'
 import { searchProviderRegistry } from '@/lib/plugins/search-provider-registry'
-import type { SearchProviderPlugin } from '@quilltap/plugin-types'
+import type { SearchProviderPlugin } from '@quilltap/plugin-sdk'
 
 import { getUserRepositories } from '@/lib/repositories/user-scoped'
 import { getWebSearchSettings } from '@/lib/instance-settings'

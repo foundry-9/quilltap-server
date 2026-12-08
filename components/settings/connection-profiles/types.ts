@@ -2,7 +2,7 @@
  * Type definitions for connection profiles
  */
 
-import type { ProviderOptionsSchema, ThinkingTurnRule } from '@quilltap/plugin-types'
+import type { ProviderOptionsSchema, ThinkingTurnRule } from '@quilltap/plugin-sdk'
 import { DEFAULT_MAX_IMAGES_PER_REQUEST, DEFAULT_TOOL_RESULT_VERBATIM_TURNS } from '@/lib/schemas/profile.types'
 import type { ProfileUsageCounters } from '@/lib/llm/profile-usage'
 import type { ApiKeyRow } from '@/lib/hooks/use-profiles'

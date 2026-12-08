@@ -8,7 +8,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import type { TextProvider, ImageProvider, EmbeddingProvider, LocalEmbeddingProvider } from '@quilltap/plugin-types';
+import type { TextProvider, ImageProvider, EmbeddingProvider, LocalEmbeddingProvider } from '@quilltap/plugin-sdk';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { searchProviderRegistry } from '@/lib/plugins/search-provider-registry';
 

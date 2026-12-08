@@ -57,6 +57,13 @@ const config: Config = {
     // publish that installs it necessarily comes later. Without this the suite
     // tests the previous release of the SDK while asserting on this one's
     // plugins.
+    // @quilltap/plugin-sdk: the host imports the contract (`.`) and nothing
+    // else; the SDK's own tests reach the other three entries. Each entry maps
+    // to its source, so the contract has one copy in a test process.
+    '^@quilltap/plugin-sdk$': '<rootDir>/packages/plugin-sdk/src/index.ts',
+    '^@quilltap/plugin-sdk/runtime$': '<rootDir>/packages/plugin-sdk/src/runtime/index.ts',
+    '^@quilltap/plugin-sdk/openai-compatible$': '<rootDir>/packages/plugin-sdk/src/openai-compatible.ts',
+    '^@quilltap/plugin-sdk/testing$': '<rootDir>/packages/plugin-sdk/src/testing/index.ts',
     '^@quilltap/plugin-utils$': '<rootDir>/packages/plugin-utils/src/index.ts',
     '^@quilltap/plugin-utils/(.*)$': '<rootDir>/packages/plugin-utils/src/$1',
     // plugin-types too, and for a second reason: the host, plugin-utils and the
