@@ -73,6 +73,12 @@ const TWINS: Twin[] = [
     pattern: /process\.env(?:\.QUILLTAP_DATA_DIR\b|\[\s*['"`]QUILLTAP_DATA_DIR['"`]\s*\])(?!\s*=(?!=))/,
     sample: 'if (process.env.QUILLTAP_DATA_DIR) {',
   },
+  // Phase 8: the instance lock's records, verdict, file primitives and claim
+  // mutex come from the core's instance-lock-core.ts.
+  { phase: 8, what: "a hand-set heartbeat freshness window (the core's HEARTBEAT_FRESH_MS)", pattern: /HEARTBEAT_FRESH_MS\s*=/, sample: 'const HEARTBEAT_FRESH_MS = 5 * 60 * 1000;' },
+  { phase: 8, what: "a hand-set claim-mutex wait (the core's waitForClaimMutex)", pattern: /CLAIM_MUTEX_(WAIT|POLL)_MS\s*=/, sample: 'const CLAIM_MUTEX_WAIT_MS = 500;' },
+  { phase: 8, what: "a hand copy of the process-name probe (the core's pidLooksLikeNode)", pattern: /QUILLTAP_PROCESS_PATTERN\s*=/, sample: 'const QUILLTAP_PROCESS_PATTERN = /node|electron|quilltap|next-server/i;' },
+  { phase: 8, what: "a hand copy of the whole-file publish (the core's linkFileIntoPlace)", pattern: /\bfunction\s+linkFileIntoPlace\b/, sample: 'function linkFileIntoPlace(targetPath, data) {' },
 ]
 
 const files = readSourceFiles({

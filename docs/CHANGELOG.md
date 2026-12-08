@@ -4,6 +4,13 @@
 
 ### 4.17-dev
 
+#### The CLI's instance lock runs the server's lock code (S3.P8)
+
+- Internal, no behavior change. The lock code the server and the CLI share moved into `lib/database/backends/sqlite/instance-lock-core.ts`: the record types and constants, `decideLockClaim`, the lock-file reads and writes, `buildLockRecord`, `addHistoryEntry`, `detectEnvironmentType`, `isPidAlive`, `pidLooksLikeNode` (now given the probe's environment) and the claim mutex, with `removeLockUnderClaimMutex` moved in from the CLI. Functions that log take an optional `log`.
+- `instance-lock.ts` keeps the server's lifecycle and re-exports the core, so its importers are unchanged. `lock-helpers.js` keeps the CLI's lifecycle and takes the core from `cli-core.generated.js`; its own copies of the constants, the process probe, the file primitives and the claim mutex are deleted.
+- `assessLockRecord` is now `decideLockClaim` behind the CLI's active / suspect / stale wording, with the same reason strings. The shared verdict table and the lock test files pass unedited (the table's `about` text was rewritten).
+- `cli-no-hand-twins.test.ts` gained the Phase 8 rows. The child-environment, filesystem-boundary and shared-helper gates name the core file where they named `instance-lock.ts` for the moved code.
+
 #### `db schema` lists tables from the databases themselves (S3.P7)
 
 - Changed: `quilltap db schema` no longer prints domain groups ("Characters & memory" and the rest). It lists each database's tables, sorted, from `sqlite_master`, with `sqlite_*` left out, so a new table appears without an edit to the CLI. `--json` gives `{ databases }`; the `domains` key is gone.

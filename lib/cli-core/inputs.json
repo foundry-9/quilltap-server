@@ -1,6 +1,7 @@
 [
   "lib/background-jobs/maintenance/retention-windows.ts",
   "lib/cli-core/index.ts",
+  "lib/database/backends/sqlite/instance-lock-core.ts",
   "lib/database/backends/sqlite/prepare-connection.ts",
   "lib/database/backends/sqlite/regexp-function.ts",
   "lib/database/backends/sqlite/sqlcipher-key.ts",

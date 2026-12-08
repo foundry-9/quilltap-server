@@ -172,6 +172,19 @@ unusable default prints one stderr warning per process and falls through. The re
 (`instances.js` `getAppDir`) is `platformAppDir`, not Docker-aware. Nothing else in the CLI reads
 `QUILLTAP_DATA_DIR` or spells an OS folder.
 
+And it carries the instance lock's shared half: `lib/database/backends/sqlite/instance-lock-core.ts`,
+the server's own records, constants, verdict (`decideLockClaim`), file primitives (`readLockFile`,
+`writeLockFile`, `createLockFileExclusive`, `buildLockRecord`, `addHistoryEntry`,
+`detectEnvironmentType`), process probes (`isPidAlive`, `pidLooksLikeNode(pid, { env })`) and claim
+mutex (`replaceLockUnderClaimMutex`, `removeLockUnderClaimMutex`, `waitForClaimMutex`).
+`lock-helpers.js` keeps the CLI's lifecycle around it: `acquireWriteLock` / `releaseWriteLock`, a
+heartbeat that stops beating when the lock is lost (the server's shuts the server down instead),
+the exit handlers, `readLockRecord` and `getLockStatus` (whose `corrupt` covers both an unreadable
+file and one that is not a JSON object), and `resolveServerPort`. `assessLockRecord` is the core's
+`decideLockClaim` behind the CLI's `active` / `suspect` / `stale` wording, with the reason strings
+`--lock-status` prints; `assessLock` probes with `process.env`, as the CLI always has.
+`--lock-clean` and `--lock-override` remove a lock through the core's `removeLockUnderClaimMutex`.
+
 The core stays pure. `lib/cli-core/inputs.json` lists every file the bundle may contain; the build
 fails, in both modes, when esbuild's inputs differ from it, and
 `__tests__/unit/cli/cli-core-purity.test.ts` walks the imports from the entry and fails on anything
@@ -183,7 +196,8 @@ not), add an `export … from` line and its files to `inputs.json`, and rebuild.
 retired copy comes back (the offline store writes, a hand key pragma, a hand text codec, a hand
 `qt_text` / `regexp` registration, a `'qtap://'` literal, a store name matched with SQL `LOWER`, a
 hand-set `*_RETENTION_DAYS`, an `'Application Support'` literal, a read of
-`process.env.QUILLTAP_DATA_DIR`).
+`process.env.QUILLTAP_DATA_DIR`, a hand-set `HEARTBEAT_FRESH_MS` or `CLAIM_MUTEX_*_MS`, a
+`QUILLTAP_PROCESS_PATTERN`, a `function linkFileIntoPlace`).
 
 Never edit the generated file. After any change to a file in `inputs.json`, run
 `npm run build:cli-core`; `npm run lint` runs it with `--check` and fails while the file is stale.
@@ -191,7 +205,10 @@ The grep-tests that scan `packages/quilltap/lib` skip `*.generated.js`: a bundle
 scanned where it lives. CLI tests: `llm-logs-regexp.test.js`, `find-store.test.js`,
 `qtap-uri.test.js`, `maintenance-status-window.test.js`, `instance-resolution.test.js` and
 `platform-paths.test.js` in `packages/quilltap/lib/__tests__/`; the resolver's own table is
-`__tests__/unit/lib/paths/instance-root.test.ts`.
+`__tests__/unit/lib/paths/instance-root.test.ts`. The lock's are
+`__tests__/unit/packages/quilltap/lock-helpers.test.js` (with the verdict table,
+`instance-lock-verdicts.fixture.json`, which the server's `instance-lock.test.ts` runs too),
+`lock-commands-output.test.ts` and `lock-clean-refusal.test.ts` in `__tests__/unit/cli/`.
 
 ## Migrations: a generated list for the installed CLI
 

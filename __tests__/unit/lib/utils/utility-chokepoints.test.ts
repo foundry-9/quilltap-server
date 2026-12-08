@@ -291,7 +291,7 @@ const BLOCKS: Block[] = [
     homes: ['lib/files/atomic-write.ts'],
     // The five reasons of §5.5.
     baseline: {
-      'lib/database/backends/sqlite/instance-lock.ts': 1, // spec 3 (the instance lock's own temp-then-rename)
+      'lib/database/backends/sqlite/instance-lock-core.ts': 1, // spec 3 (the instance lock's own temp-then-rename)
       'lib/startup/version-guard.ts': 1, // spec 3 (patchDbKeyFileVersion, a key file)
       'lib/backup/backup-service.ts': 1, // a backup staging directory
       'lib/themes/convert-images.ts': 2, // one-shot theme conversion output
@@ -313,7 +313,7 @@ const BLOCKS: Block[] = [
       'lib/mount-index/sync/types.ts': 'defines DISK_TEMP_SUFFIX (§7)',
       'lib/mount-index/sync/apply-disk.ts': 'passes DISK_TEMP_SUFFIX to writeFileAtomic as tempSuffix (§5.5)',
       'lib/mount-index/sync/walk-disk.ts': 'skips a stray DISK_TEMP_SUFFIX file (§5.5)',
-      'lib/database/backends/sqlite/instance-lock.ts': 'the instance lock keeps its temp file until spec 3 (§3, §5.5)',
+      'lib/database/backends/sqlite/instance-lock-core.ts': 'the instance lock keeps its temp file until spec 3 (§3, §5.5)',
     },
     catches: ["const tmp = `${target}.tmp`", "const tmp = path.join(dir, '.registry.json.qtwrite')"],
     passes: ["await writeFileAtomic(target, body, { tempSuffix: '.partial' })", 'const tmpDir = os.tmpdir()'],
@@ -444,7 +444,7 @@ const BLOCKS: Block[] = [
     patterns: [/while\s*\(\s*Date\.now\(\)\s*</, /\bfunction\s+sleepSync\b/],
     homes: ['lib/utils/sleep.ts'],
     allowed: {
-      'lib/database/backends/sqlite/instance-lock.ts': 'keeps its own sleepSync until spec 3 (§3, §5.8; §9, Phase 10)',
+      'lib/database/backends/sqlite/instance-lock-core.ts': 'keeps its own sleepSync until spec 3 (§3, §5.8; §9, Phase 10)',
     },
     catches: ['while (Date.now() < end) {}', 'function sleepSync(ms: number) {'],
     passes: ['sleepSync(50)', 'while (Date.now() - start < budget && more()) step()'],
@@ -787,7 +787,8 @@ const ERROR_MESSAGE: Block = {
     'lib/database/backends/sqlite/child-client.ts': 1,
     'lib/database/backends/sqlite/client.ts': 7,
     'lib/database/backends/sqlite/cold-open-retry.ts': 1,
-    'lib/database/backends/sqlite/instance-lock.ts': 11,
+    'lib/database/backends/sqlite/instance-lock-core.ts': 7,
+    'lib/database/backends/sqlite/instance-lock.ts': 4,
     'lib/database/backends/sqlite/json-columns.ts': 1,
     'lib/database/backends/sqlite/physical-backup.ts': 4,
     'lib/database/backends/sqlite/readonly-query-client.ts': 3,

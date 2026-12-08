@@ -58,3 +58,24 @@ export {
   platformAppDir,
   resolveInstanceRoot,
 } from '@/lib/paths/instance-root';
+
+// The instance lock: the records, the verdict, the file primitives and the
+// claim mutex. The CLI's lifecycle around them is lock-helpers.js.
+export {
+  CORRUPT_LOCK_SETTLE_MS,
+  HEARTBEAT_FRESH_MS,
+  HEARTBEAT_INTERVAL_MS,
+  MAX_ACQUIRE_ATTEMPTS,
+  addHistoryEntry,
+  buildLockRecord,
+  claimMutexPathFor,
+  createLockFileExclusive,
+  decideLockClaim,
+  detectEnvironmentType,
+  isPidAlive,
+  pidLooksLikeNode,
+  removeLockUnderClaimMutex,
+  replaceLockUnderClaimMutex,
+  waitForClaimMutex,
+  writeLockFile,
+} from '@/lib/database/backends/sqlite/instance-lock-core';
