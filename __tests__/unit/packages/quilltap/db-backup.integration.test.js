@@ -61,6 +61,16 @@ function readMarker(dbPath, pepperBase64) {
   return row && row.label;
 }
 
+/** Run `db backup main --json`; a failure carries its per-target report, so show it. */
+async function runBackup(runVerb, parse, outDir, ctx) {
+  try {
+    await runVerb('backup', parse(['db', 'backup', 'main', '--out', outDir, '--json']), ctx);
+  } catch (err) {
+    if (err && err.details) err.message += `\n${JSON.stringify(err.details, null, 2)}`;
+    throw err;
+  }
+}
+
 describe('cmdBackup round trip', () => {
   let dataDir;
   let pepper;
@@ -92,7 +102,7 @@ describe('cmdBackup round trip', () => {
     console.log = () => {};
     process.stdout.write = () => true;
     try {
-      await runVerb('backup', parse(['db', 'backup', 'main', '--out', outDir, '--json']), ctx);
+      await runBackup(runVerb, parse, outDir, ctx);
     } finally {
       console.log = log;
       process.stdout.write = w;
@@ -118,7 +128,7 @@ describe('cmdBackup round trip', () => {
     console.log = () => {};
     process.stdout.write = () => true;
     try {
-      await runVerb('backup', parse(['db', 'backup', 'main', '--out', outDir, '--json']), ctx);
+      await runBackup(runVerb, parse, outDir, ctx);
     } finally {
       console.log = log;
       process.stdout.write = w;
