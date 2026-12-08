@@ -23,6 +23,7 @@ import fs from 'fs';
 import path from 'path';
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
+import { writeFileAtomicSync } from '@/lib/files/atomic-write';
 import { getDataDir } from '@/lib/paths';
 import { startupProgress } from '@/lib/startup/progress';
 
@@ -78,7 +79,7 @@ export function readOptimizeState(statePath: string = getOptimizeStatePath()): O
 
 export function writeOptimizeState(state: OptimizeState, statePath: string = getOptimizeStatePath()): void {
   try {
-    fs.writeFileSync(statePath, JSON.stringify(state, null, 2) + '\n', 'utf8');
+    writeFileAtomicSync(statePath, JSON.stringify(state, null, 2) + '\n');
   } catch (error) {
     moduleLogger.warn('Could not write database optimize state; optimize will repeat on next launch', {
       statePath,

@@ -38,12 +38,12 @@
  */
 
 import path from 'path';
-import { randomUUID } from 'crypto';
 import { isAnotherFileOnDisk } from './same-disk-file';
 import { constants as fsConstants, promises as fs } from 'fs';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
+import { AtomicWriteChecksumError, writeFileAtomic } from '@/lib/files/atomic-write';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { ensureFolderPath } from './folder-paths';
 import { processMountFile } from './scanner';
@@ -794,24 +794,20 @@ export async function writeFsFileBytes(
   const abs = await prepareFsDestination(mp, relativePath);
   const expected = sha256OfBuffer(bytes);
   if (opts.replace) {
-    const temp = path.join(path.dirname(abs), `.${path.basename(abs)}.${randomUUID()}.qtwrite`);
     try {
-      await fs.writeFile(temp, bytes, { flag: 'wx' });
-      const staged = sha256OfBuffer(await fs.readFile(temp));
-      if (staged !== expected) {
-        throw new FileOpError(
-          `Checksum mismatch after write: wrote ${expected}, found ${staged} at ${relativePath}`,
-          'VERIFY_FAILED'
-        );
-      }
-      await fs.rename(temp, abs);
+      await writeFileAtomic(abs, bytes, { fsync: false, expectSha256: expected });
     } catch (err) {
-      await fs.rm(temp, { force: true }).catch(() => undefined);
       logger.warn('Replacing a file failed; the file already there is untouched', {
         mountPointId: mp.id,
         relativePath,
         error: err instanceof Error ? err.message : String(err),
       });
+      if (err instanceof AtomicWriteChecksumError) {
+        throw new FileOpError(
+          `Checksum mismatch after write: wrote ${expected}, found ${err.found} at ${relativePath}`,
+          'VERIFY_FAILED'
+        );
+      }
       throw err;
     }
     logger.debug('Replaced a file in a folder-backed store', { mountPointId: mp.id, relativePath });

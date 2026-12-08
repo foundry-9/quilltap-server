@@ -40,6 +40,7 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/file-storage/backends/local/index.ts',
   'lib/file-storage/scanner.ts',
   'lib/file-storage/watcher.ts',
+  'lib/files/atomic-write.ts',
   'lib/files/recursive-watcher.ts',
   'lib/files/walk.ts',
 

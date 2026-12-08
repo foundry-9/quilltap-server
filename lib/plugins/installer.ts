@@ -11,6 +11,7 @@ import path from 'path';
 import fs from 'fs/promises';
 import { randomBytes } from 'crypto';
 import { logger } from '@/lib/logger';
+import { writeFileAtomic } from '@/lib/files/atomic-write';
 import { safeValidatePluginManifest, pluginRequiresRestart, type PluginManifest } from '@/lib/schemas/plugin-manifest';
 import { isPluginCompatible } from './manifest-loader';
 import { hotLoadProviderPlugin } from './provider-registry';
@@ -820,7 +821,7 @@ async function updateRegistry(
   registry.plugins.push(plugin);
 
   await fs.mkdir(baseDir, { recursive: true });
-  await fs.writeFile(registryPath, JSON.stringify(registry, null, 2));
+  await writeFileAtomic(registryPath, JSON.stringify(registry, null, 2));
 }
 
 /**
@@ -844,7 +845,7 @@ async function removeFromRegistry(
   registry.plugins = registry.plugins.filter(p => p.name !== packageName);
 
   if (registry.plugins.length !== previousCount) {
-    await fs.writeFile(registryPath, JSON.stringify(registry, null, 2));
+    await writeFileAtomic(registryPath, JSON.stringify(registry, null, 2));
   }
 }
 

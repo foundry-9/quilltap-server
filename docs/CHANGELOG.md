@@ -4,6 +4,12 @@
 
 ### 4.17-dev
 
+#### Atomic file writes (S11.P5)
+
+- New `writeFileAtomic` and `writeFileAtomicSync` in `lib/files/atomic-write.ts`: write to a temporary file beside the target, fsync by default, rename over the target; the temporary file is removed on any failure. An optional SHA-256 check refuses the rename on a mismatch.
+- Now written through it: the plugin registry, the installed-theme index, the theme registry sources and index cache, and the daily database-optimize state. Each was written in place, so a crash mid-write could leave a truncated file; the plugin installer reads a truncated registry as empty and would then drop every registered plugin at the next install.
+- Also moved onto it, with no change in what they do: the sync manifest, the files a sync run writes to disk (temporary names now start with a dot and carry a random part; they still end in `.quilltap-tmp`) and a forced overwrite in a folder-backed store. A failed sync write now removes its temporary file.
+
 #### Single-flight and cache helpers (S11.P4)
 
 - New `createSingleFlight(name)` in `lib/utils/single-flight.ts`: callers for one key share the call in flight, which is forgotten when it settles, success or failure; `peek` sees it without starting one. New `createCache(name, options)` in `lib/utils/cache.ts`: least-recently-used eviction past `maxEntries`, a TTL fixed or per value, and a `peek` that leaves the order alone. Both keep their state in a process singleton.

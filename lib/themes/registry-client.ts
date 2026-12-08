@@ -12,6 +12,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { logger } from '@/lib/logger';
+import { writeFileAtomic } from '@/lib/files/atomic-write';
 import { safeFetch, SafeFetchError } from '@/lib/net/safe-fetch';
 import { getThemesDir } from '@/lib/paths';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -156,7 +157,7 @@ export async function loadSources(): Promise<RegistrySources> {
 export async function saveSources(sources: RegistrySources): Promise<void> {
   const sourcesPath = getSourcesPath();
   await fs.mkdir(path.dirname(sourcesPath), { recursive: true });
-  await fs.writeFile(sourcesPath, JSON.stringify(sources, null, 2), 'utf-8');
+  await writeFileAtomic(sourcesPath, JSON.stringify(sources, null, 2));
   registryLogger.debug('Saved registry sources', { count: sources.sources.length });
 }
 
@@ -300,7 +301,7 @@ export async function fetchRegistryIndex(
   // Cache the result
   const cacheData = { index, verified };
   await fs.mkdir(getCacheDir(), { recursive: true });
-  await fs.writeFile(cachePath, JSON.stringify(cacheData, null, 2), 'utf-8');
+  await writeFileAtomic(cachePath, JSON.stringify(cacheData, null, 2));
   registryLogger.debug('Cached registry index', { source: source.name, themeCount: index.themes.length });
 
   // Update lastFetched on the source
