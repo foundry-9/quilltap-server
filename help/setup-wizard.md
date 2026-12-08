@@ -32,7 +32,7 @@ A row of step labels at the top shows where you are: **Providers**, **API Keys**
 
 ## Step 1: Providers
 
-This step shows a card for each available provider. Click a card to select it, and click again to deselect it. Select as many as you like. You must select at least one that can chat.
+This step shows a card for each available provider, marked with the provider's icon. A provider whose plugin has no icon shows its short abbreviation instead. Click a card to select it, and click again to deselect it. Select as many as you like. You must select at least one that can chat.
 
 Each card lists what the provider can do:
 

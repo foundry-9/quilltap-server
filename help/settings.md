@@ -56,7 +56,7 @@ When nothing is wrong, the strip does not appear.
 Connect Quilltap to AI services. Cards: **AI Stack Setup Wizard**, **Providers**, and **Cheap LLM Settings**.
 
 - **AI Stack Setup Wizard** is a guided walk through providers, keys, models and profiles. See [AI Stack Setup Wizard](setup-wizard.md).
-- **Providers** lists every provider you use, with its API keys and every connection, image and embedding profile that relies on it. The **By kind** view switches to four lists: **API Keys**, **Connection Profiles**, **Image Profiles** and **Embedding Profiles**. See [API Keys Settings](api-keys-settings.md), [Connection Profiles](connection-profiles.md), [Image Generation Profiles](image-generation-profiles.md) and [Embedding Profiles](embedding-profiles.md).
+- **Providers** lists every provider you use, marked with its icon, with its API keys and every connection, image and embedding profile that relies on it. The **By kind** view switches to four lists: **API Keys**, **Connection Profiles**, **Image Profiles** and **Embedding Profiles**. See [API Keys Settings](api-keys-settings.md), [Connection Profiles](connection-profiles.md), [Image Generation Profiles](image-generation-profiles.md) and [Embedding Profiles](embedding-profiles.md).
 - **Cheap LLM Settings** chooses the smaller model used for background tasks such as titles, summaries and memory extraction. See [Chat Settings: AI Services](chat-settings-ai-services.md).
 - **Parallel Calls in Chats** sets how many tool calls and memory calls a chat makes at the same time. See [Parallel Calls in Chats](chat-parallel-calls.md).
 

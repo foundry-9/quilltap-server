@@ -27,7 +27,7 @@ Image profiles are stored with the providers that make the pictures.
 
 Under the provider's keys, every profile that uses that provider is listed: connection profiles, image profiles and embedding profiles together. Image profiles have an **Image** badge. Click a row to open it.
 
-To see only image profiles, click **By kind** at the top of the Providers card and open **Image Profiles**. This list has a **New Profile** button, **Edit** and **Delete** buttons on each profile, and badges for **Default** and **Uncensored**. A link straight to this page opens **By kind** with **Image Profiles** already open. Quilltap remembers which view you chose last, on this browser.
+To see only image profiles, click **By kind** at the top of the Providers card and open **Image Profiles**. This list has a **New Profile** button, **Edit** and **Delete** buttons on each profile, a badge with the provider's icon and name, and badges for **Default** and **Uncensored**. A link straight to this page opens **By kind** with **Image Profiles** already open. Quilltap remembers which view you chose last, on this browser.
 
 ## Creating a profile
 

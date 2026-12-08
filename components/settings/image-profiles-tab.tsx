@@ -9,7 +9,7 @@ import { useApiKeysQuery, useImageProfilesQuery, type ApiKeyRow, type ImageProfi
 import { useAutoAssociate } from '@/hooks/useAutoAssociate'
 import { useModalState } from '@/hooks/useModalState'
 import { fetchJson } from '@/lib/fetch-helpers'
-import { ProviderBadge } from '@/components/image-profiles/ProviderIcon'
+import { ProviderBadge } from '@/components/providers/ProviderIcon'
 import { ImageProfileModal } from '@/components/image-profiles/ImageProfileModal'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import { LoadingState } from '@/components/ui/LoadingState'

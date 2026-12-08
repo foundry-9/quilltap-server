@@ -49,7 +49,6 @@ function provider(id: string, displayName: string): ProviderInfo {
     displayName,
     description: '',
     abbreviation: id.slice(0, 3),
-    colors: { bg: '', text: '', icon: '' },
     capabilities: { chat: true, imageGeneration: false, embeddings: true, webSearch: false },
     configRequirements: { requiresApiKey: true, requiresBaseUrl: false },
   }

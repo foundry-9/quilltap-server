@@ -2,7 +2,7 @@
 
 import { useReducer, useCallback } from 'react'
 import type { ExistingProfileRef } from './profile-plan'
-import type { PluginIconData } from '@/components/image-profiles/ProviderIcon'
+import type { PluginIconData } from '@/components/providers/ProviderIcon'
 
 // ============================================================================
 // Types
@@ -21,7 +21,6 @@ export interface ProviderInfo {
   displayName: string
   description: string
   abbreviation: string
-  colors: { bg: string; text: string; icon: string }
   /** The plugin's icon data, when it supplies one (`GET /api/v1/providers`) */
   icon?: PluginIconData | null
   capabilities: {

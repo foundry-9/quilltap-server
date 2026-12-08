@@ -267,11 +267,6 @@ List all available providers, including both LLM providers and search providers.
       "displayName": "OpenAI",
       "description": "OpenAI LLM and image generation provider",
       "abbreviation": "OAI",
-      "colors": {
-        "bg": "bg-green-100",
-        "text": "text-green-800",
-        "icon": "text-green-600"
-      },
       "type": "llm",
       "capabilities": {
         "chat": true,
@@ -292,11 +287,6 @@ List all available providers, including both LLM providers and search providers.
       "displayName": "Serper Web Search",
       "description": "Google search results via the Serper.dev API",
       "abbreviation": "SRP",
-      "colors": {
-        "bg": "bg-orange-100",
-        "text": "text-orange-800",
-        "icon": "text-orange-600"
-      },
       "type": "search",
       "configRequirements": {
         "requiresApiKey": true,
@@ -308,6 +298,8 @@ List all available providers, including both LLM providers and search providers.
   "count": 2
 }
 ```
+
+Each entry also carries `icon`: the plugin's icon data (`viewBox` with `paths` / `circles` / `text`, or a raw `svg` string), or `null`. The provider badge (`components/providers/ProviderIcon.tsx`) draws it, or the `abbreviation` on a neutral tile when it is `null`. A plugin's `colors` are not served (removed in 4.17).
 
 LLM entries also carry `optionsSchema` — the plugin's
 `getProviderOptionsSchema()` output, or `null` when it declares none — and

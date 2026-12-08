@@ -1,7 +1,7 @@
 'use client'
 
 import { useProvidersQuery } from '@/lib/hooks/use-profiles'
-import type { PluginIconData } from '@/components/image-profiles/ProviderIcon'
+import type { PluginIconData } from '@/components/providers/ProviderIcon'
 
 interface ProviderInfo {
   id: string
@@ -39,10 +39,6 @@ export function useProviders() {
   return {
     providers,
     loading,
-    getProviderIcon(name: string): PluginIconData | null {
-      const provider = providers.find(p => p.name === name)
-      return provider?.icon || null
-    },
     getProviderDisplayName(name: string): string {
       const provider = providers.find(p => p.name === name)
       return provider?.displayName || name

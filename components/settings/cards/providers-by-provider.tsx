@@ -35,6 +35,7 @@ import { providerAcceptsApiKey } from '@/lib/llm/api-key-support'
 import LoadingState from '@/components/ui/LoadingState'
 import ErrorAlert from '@/components/ui/ErrorAlert'
 import { Icon } from '@/components/ui/icon'
+import { ProviderIcon } from '@/components/providers/ProviderIcon'
 import { ItemActionMenu, type MenuEntryLike } from '@/components/item-browser/ItemActionMenu'
 import { PersonaBadge } from '@/components/settings/PersonaBadge'
 import type { SettingsPersona } from '@/lib/settings/registry'
@@ -366,9 +367,12 @@ function ProviderCard({ focused, group, displayName, keyActions, offers, onAdd, 
         aria-controls={bodyId}
         onClick={() => setIsOpen((v) => !v)}
       >
-        <span className="min-w-0">
-          <span id={headingId} className="qt-settings-provider-card-title block">{displayName}</span>
-          <span className="qt-settings-provider-card-summary block">{summary}</span>
+        <span className="qt-settings-provider-card-identity">
+          {!isCourier && <ProviderIcon provider={group.provider} decorative />}
+          <span className="min-w-0">
+            <span id={headingId} className="qt-settings-provider-card-title block">{displayName}</span>
+            <span className="qt-settings-provider-card-summary block">{summary}</span>
+          </span>
         </span>
         <Icon
           name="chevron-down"

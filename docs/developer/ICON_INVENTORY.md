@@ -152,7 +152,7 @@ The post-sweep audit (`grep -rn '<svg' components/`) returns **only** these cate
 
 - **Loading spinners** (`animate-spin`, the `M4 12a8 8 0 018-8V0…` arc) — the bulk of what remains, across dialogs/cards/steps, incl. the shared `components/tools/import-export/components/LoadingSpinner.tsx`. (Consolidating these into one shared spinner is a possible future cleanup, out of scope here.)
 - **Charts / bar graphs** — `components/tools/capabilities-report-card.tsx` (document-with-bars data-viz, 2 svgs).
-- **Provider badges** — `components/image-profiles/ProviderIcon.tsx` (plugin-supplied dynamic SVGs + abbreviation badges, 3 svgs).
+- **Provider badges** — `components/providers/ProviderIcon.tsx` (plugin-supplied dynamic SVGs from the provider catalogue, and the abbreviation tile for a plugin without an icon, 2 svgs). A provider mark is the plugin's artwork, not a registry glyph, so it does not go through `<Icon>`.
 - **Pending-state rings** — `components/characters/ai-wizard/steps/GenerationStep.tsx` plain `<circle r="10">` field-status bullets (paired with the spinner = in-progress and `check-circle` = done).
 - **Chat-bubble tails** — `components/help-chat/HelpChatMessageList.tsx` (3 small triangle tails; bespoke geometric artwork).
 - **Drop-zone illustration** — `components/tools/import-export/steps/ImportFileStep.tsx` (two-way transfer-arrow drop-zone art).

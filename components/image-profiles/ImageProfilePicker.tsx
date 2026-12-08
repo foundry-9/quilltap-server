@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import type { ImageProfileRow } from '@/lib/hooks/use-profiles'
-import { ProviderIcon } from './ProviderIcon'
+import { ProviderIcon } from '@/components/providers/ProviderIcon'
 import { ProfileOption } from '@/components/ui/ProfileOption'
 
 

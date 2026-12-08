@@ -45,7 +45,6 @@ export const GET = createContextHandler(async (req, context) => {
         displayName: plugin.metadata.displayName,
         description: plugin.metadata.description,
         abbreviation: plugin.metadata.abbreviation,
-        colors: plugin.metadata.colors,
         icon: plugin.icon || null,
         type: 'llm',
         capabilities: plugin.capabilities,
@@ -71,7 +70,6 @@ export const GET = createContextHandler(async (req, context) => {
       displayName: plugin.metadata.displayName,
       description: plugin.metadata.description,
       abbreviation: plugin.metadata.abbreviation,
-      colors: plugin.metadata.colors,
       icon: plugin.icon || null,
       type: 'search',
       configRequirements: {

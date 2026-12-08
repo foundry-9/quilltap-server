@@ -4,6 +4,15 @@
 
 ### 4.17-dev
 
+#### One provider badge (S5.P4)
+
+- Provider badges are drawn by one component, `components/providers/ProviderIcon.tsx` (moved from `components/image-profiles/`): `ProviderIcon` draws the plugin's icon, or the plugin's abbreviation on a neutral `qt-badge-secondary` tile when it has none; `ProviderBadge` is the pill with the icon and the plugin's display name. Both take a provider name and read the provider list (`useProviders`). The icon is an image named with the display name, or hidden when the name is written beside it.
+- Visible change: the image and embedding profile lists in Settings show the provider's icon and display name on a neutral badge. Image profiles used a host table of colours and labels; embedding profiles showed the raw provider name in one of five coloured classes. The By-provider cards in Settings > Providers show the provider's icon beside the name. The image profile picker shows the plugin's icon instead of a coloured letter circle. Provider icons under chat avatars and on character cards lose their per-provider tint and take the surrounding text colour. A provider no plugin serves (a removed plugin, or the legacy `GOOGLE_IMAGEN` name) shows its raw name and its first three letters.
+- Fixed: a plugin icon with nothing to draw rendered nothing; it now falls back to the abbreviation.
+- `GET /api/v1/providers` no longer returns `colors`. No caller read it, and the host now reads a plugin's `colors` nowhere.
+- Deleted: `PROVIDER_DEFAULTS`, `PROVIDER_BADGES`, `components/settings/embedding-profiles/ProviderBadge.tsx`, `PROVIDER_BADGE_CLASSES`, the five `.qt-badge-provider-*` rules, the `colors` field of the setup wizard's `ProviderInfo`, and `useProviders().getProviderIcon`. New classes: `qt-provider-icon`, `qt-provider-icon-tile`, `qt-provider-icon-tile-glyph`, `qt-provider-badge`, `qt-provider-badge-icon`, `qt-settings-provider-card-identity`.
+- Tests: `__tests__/unit/components/providers/provider-icon.test.tsx` and the grep-test `provider-badge-chokepoint.test.ts`. `provider-tiles.test.tsx` and `quick-setup.test.tsx` render inside a query client; `provider-tiles.test.tsx`, `quick-setup.test.tsx`, `quick-setup-plan.test.ts` and `test-confirm-step.test.tsx` drop `colors` from their provider fixtures.
+
 #### OpenRouter SDK removed (S2.P4)
 
 - The OpenRouter plugin no longer uses `@openrouter/sdk`. Its model list, key check, image model list, embedding model list and embeddings are each one `fetch` to `https://openrouter.ai/api/v1` (`/models`, `/embeddings/models`, `/embeddings`), in the new `openrouter-api.ts`, bounded by `buildRequestAbortSignal({})`: 300 seconds, no retries. Chat, image generation and the model catalog already used `fetch`; every OpenRouter request now sends the same headers.

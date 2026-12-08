@@ -10,7 +10,6 @@ embedding-profiles/
 ├── hooks/
 │   ├── index.ts            # Hook barrel exports
 │   └── useEmbeddingProfiles.ts  # Data fetching hook
-├── ProviderBadge.tsx        # Provider display component
 ├── ProfileForm.tsx          # Form component (deprecated, use ProfileModal)
 ├── ProfileList.tsx          # List display component
 ├── ProfileModal.tsx         # Modal form component (create/edit)
@@ -33,8 +32,8 @@ A custom hook that manages embedding profile data fetching and state:
 - Handles loading and error states
 - Follows the existing async operation pattern
 
-### ProviderBadge Component
-Simple presentational component that displays provider information with provider-specific styling.
+### Provider badge
+Each profile's provider is shown by the shared `ProviderBadge` from `components/providers/ProviderIcon.tsx` (the plugin's icon and display name, read from the provider catalogue). This module has no badge of its own.
 
 ### ProfileForm Component (Deprecated)
 Legacy form component. Use ProfileModal instead for new implementations.
@@ -79,7 +78,6 @@ import {
   useEmbeddingProfiles,
   ProfileModal,
   ProfileList,
-  ProviderBadge,
 } from '@/components/settings/embedding-profiles'
 ```
 
@@ -89,12 +87,11 @@ import {
 |------|-------|---------|
 | types.ts | 81 | Type definitions and constants |
 | useEmbeddingProfiles.ts | 157 | Data fetching hook |
-| ProviderBadge.tsx | 23 | Provider badge display |
 | ProfileForm.tsx | 389 | Legacy form component (deprecated) |
 | ProfileModal.tsx | 392 | Modal form for create/edit |
 | ProfileList.tsx | 238 | List display with edit/delete |
 | index.tsx | 133 | Main tab component |
-| **Total** | **1,413** | **Combined implementation** |
+| **Total** | **1,390** | **Combined implementation** |
 
 Note: ProfileForm and ProfileModal provide overlapping functionality with different UX patterns. ProfileModal is the current implementation used by the main tab component.
 

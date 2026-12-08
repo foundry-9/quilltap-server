@@ -1,7 +1,6 @@
 'use client'
 
-import { ProviderIcon } from '@/components/image-profiles/ProviderIcon'
-import { useProviders } from '@/hooks/useProviders'
+import { ProviderIcon } from '@/components/providers/ProviderIcon'
 
 interface ProviderModelBadgeProps {
   /** Provider name (e.g., 'openai', 'anthropic') */
@@ -26,16 +25,13 @@ const sizeConfig = {
  * Gracefully returns null when provider is falsy (e.g., old messages or user messages).
  */
 export function ProviderModelBadge({ provider, modelName, size = 'xs', title: titleOverride, compact }: ProviderModelBadgeProps) {
-  const { getProviderIcon } = useProviders()
-
   if (!provider) return null
 
-  const iconData = getProviderIcon(provider)
   const { icon: iconClass, text: textClass } = sizeConfig[size]
 
   return (
     <span className={`inline-flex items-center gap-1 qt-text-secondary ${textClass}`} title={titleOverride || `${provider}: ${modelName || 'unknown'}`}>
-      <ProviderIcon provider={provider} iconData={iconData || undefined} className={iconClass} />
+      <ProviderIcon provider={provider} className={iconClass} />
       {modelName && <span className={`truncate ${compact ? 'max-w-[6rem]' : 'max-w-[8rem]'}`}>{modelName}</span>}
     </span>
   )

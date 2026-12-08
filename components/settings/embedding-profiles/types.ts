@@ -68,16 +68,3 @@ export interface EmbeddingProfileFormData {
   dimensions: string
   isDefault: boolean
 }
-
-/**
- * Map provider names to qt-badge-provider-* CSS classes
- */
-export const PROVIDER_BADGE_CLASSES: Record<string, string> = {
-  OPENAI: 'qt-badge-provider-openai',
-  OLLAMA: 'qt-badge-provider-ollama',
-  // llama.cpp is local too, and wears the same muted badge.
-  LLAMA_CPP: 'qt-badge-provider-ollama',
-  OPENROUTER: 'qt-badge-provider-openrouter',
-  NANOGPT: 'qt-badge-provider-nanogpt',
-  BUILTIN: 'qt-badge-provider-builtin',
-}

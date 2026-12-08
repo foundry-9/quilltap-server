@@ -17,7 +17,7 @@ The Commonplace Book (a character's long-term memory) needs a default embedding 
 Embedding profiles live in **Settings** under the **Connections** group, on the **Providers** card. There are two views, chosen with the buttons at the top of the card.
 
 - **By provider** (the default) shows one card per provider. Open the card for the provider that does your embedding (OpenAI, Ollama (Local), llama.cpp (Local), NanoGPT, OpenRouter, or Built-in (TF-IDF)). Its profiles are listed under **Profiles**, and embedding profiles carry an **Embedding** badge. Click a row to open that profile.
-- **By kind** shows four lists: **API Keys**, **Connection Profiles**, **Image Profiles** and **Embedding Profiles**. The Embedding Profiles list shows each profile with its model, dimensions, API key or base URL, and how many items are embedded. It also has the buttons for editing, deleting and re-embedding.
+- **By kind** shows four lists: **API Keys**, **Connection Profiles**, **Image Profiles** and **Embedding Profiles**. The Embedding Profiles list shows each profile with a badge for its provider (the provider's icon and name), its model, dimensions, API key or base URL, and how many items are embedded. It also has the buttons for editing, deleting and re-embedding.
 
 Quilltap remembers your choice of view in this browser. A link to this page opens **By kind** with the Embedding Profiles list already open.
 
