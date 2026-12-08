@@ -10,11 +10,17 @@
  * - `checkDeclaredAction` (`./check.ts`, imported from there) is the 400 the request wrappers give an
  *   undeclared action, before any handler runs.
  *
+ * - `buildApiSchema(version)` is the whole registry as JSON: what
+ *   `GET /api/v1/system/api-schema` answers and what
+ *   `scripts/generate-api-reference.ts` writes `API.md`'s reference from.
+ *
  * Every v1 `route.ts`, and `/api/health`, has exactly one entry here;
  * `__tests__/unit/lib/api/contract/registry-completeness.test.ts` holds it.
- * Design: docs/developer/features/refactor-4-17-api-contract.md §5.1–§5.3.
+ * Design: docs/developer/features/refactor-4-17-api-contract.md §5.1–§5.3, §5.5.
  */
-import type { RouteSpec, Verb, VerbSpec } from './define';
+import { createHash } from 'node:crypto';
+import { z, type ZodType } from 'zod';
+import { VERBS, type Effect, type OperationSpec, type ResourceSpec, type Returns, type RouteSpec, type Verb, type VerbSpec } from './define';
 import { apiKeys } from './resources/api-keys';
 import { atlas } from './resources/atlas';
 import { brahmaConsole } from './resources/brahma-console';
@@ -228,4 +234,160 @@ export function verbSpecOf(path: ApiPath, verb: string): VerbSpec | undefined {
   return (API[path] as RouteSpec)[verb as Verb];
 }
 
-export type { ActionsOf, Effect, OperationSpec, RouteSpec, Verb, VerbSpec } from './define';
+// ---------------------------------------------------------------------------
+// The API's shape as JSON (§5.5)
+// ---------------------------------------------------------------------------
+
+/** A JSON Schema (draft 7) object, as `z.toJSONSchema` writes it. */
+export type JsonSchema = { readonly [key: string]: unknown };
+
+/** One operation, as `buildApiSchema` describes it. */
+export interface ApiSchemaOperation {
+  summary: string;
+  effect: Effect;
+  agentOnly: boolean;
+  returns: Returns;
+  /** The JSON body's schema, or null when the route declares none. */
+  input: JsonSchema | null;
+  /** The query parameters other than `action`, or null when the route declares none. */
+  query: JsonSchema | null;
+  /** The name of a shared response type in `lib/api/contract/responses/`; null until one is declared. */
+  response: string | null;
+}
+
+export interface ApiSchemaVerb {
+  /** What the verb does with no `?action=`; null when it takes only actions. */
+  default: ApiSchemaOperation | null;
+  /** The `?action=` names the verb answers, in name order. */
+  actions: Record<string, ApiSchemaOperation>;
+}
+
+export interface ApiSchemaRoute {
+  path: string;
+  verbs: Partial<Record<Verb, ApiSchemaVerb>>;
+}
+
+export interface ApiSchemaResource {
+  name: string;
+  houseName: string | null;
+  summary: string;
+  routes: ApiSchemaRoute[];
+}
+
+/** The body of `GET /api/v1/system/api-schema`. */
+export interface ApiSchema {
+  schemaVersion: 1;
+  quilltapVersion: string;
+  /** sha256 (hex) of the canonical JSON of `resources`: equal hashes, equal API shape. */
+  hash: string;
+  conventions: {
+    actionParameter: 'action';
+    effects: Record<Effect, string>;
+    /** The error body every route answers with. */
+    error: JsonSchema;
+  };
+  resources: ApiSchemaResource[];
+}
+
+/** What each effect means (§5.1); the CLI catalogue uses the same three words. */
+export const EFFECT_DEFINITIONS: Readonly<Record<Effect, string>> = {
+  read: 'Changes no stored state (it may call a provider).',
+  write: 'Creates or changes stored state.',
+  destructive: 'Deletes, overwrites without history, restores, or cannot be undone by another call.',
+};
+
+/**
+ * The error body as routes send it today (`lib/api/responses.ts` and the
+ * unknown-action 400 in `./check.ts`). `error` is always present; a route may
+ * add its own keys (`unlockUrl`, `pepperState`, …).
+ */
+const errorBodySchema = z
+  .object({
+    error: z.string().min(1).describe('The sentence a person reads, or a category label when `message` is present'),
+    message: z.string().optional().describe('The readable sentence, present when `error` is a category label ("Validation error")'),
+    details: z.unknown().optional().describe('Machine data only: the Zod issues of a validation failure'),
+    code: z.string().optional().describe('A stable machine code, where a route has one'),
+    availableActions: z
+      .array(z.string())
+      .optional()
+      .describe('On the unknown-action and action-required 400s: the actions the verb declares'),
+  })
+  .catchall(z.unknown());
+
+/** A Zod schema as draft-7 JSON Schema; a transform or refinement never throws (`unrepresentable: 'any'`). */
+export function toJsonSchema(schema: ZodType): JsonSchema {
+  return z.toJSONSchema(schema, { target: 'draft-7', io: 'input', unrepresentable: 'any' }) as JsonSchema;
+}
+
+function describeOperation(op: OperationSpec): ApiSchemaOperation {
+  return {
+    summary: op.summary,
+    effect: op.effect,
+    agentOnly: op.agentOnly === true,
+    returns: op.returns ?? 'json',
+    input: op.input ? toJsonSchema(op.input) : null,
+    query: op.query ? toJsonSchema(op.query) : null,
+    response: null,
+  };
+}
+
+function describeVerb(spec: VerbSpec): ApiSchemaVerb {
+  const actions: Record<string, ApiSchemaOperation> = {};
+  for (const name of Object.keys(spec.actions ?? {}).sort()) {
+    actions[name] = describeOperation(spec.actions![name]);
+  }
+  return { default: spec.default ? describeOperation(spec.default) : null, actions };
+}
+
+function describeResource(resource: ResourceSpec): ApiSchemaResource {
+  const routes = Object.keys(resource.routes)
+    .sort()
+    .map((path): ApiSchemaRoute => {
+      const route = resource.routes[path];
+      const verbs: Partial<Record<Verb, ApiSchemaVerb>> = {};
+      for (const verb of VERBS) {
+        const spec = route[verb];
+        if (spec) verbs[verb] = describeVerb(spec);
+      }
+      return { path, verbs };
+    });
+  return { name: resource.name, houseName: resource.houseName ?? null, summary: resource.summary, routes };
+}
+
+/** JSON with every object's keys sorted, so equal values always print the same. */
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) => {
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      const sorted: Record<string, unknown> = {};
+      for (const k of Object.keys(v as Record<string, unknown>).sort()) sorted[k] = (v as Record<string, unknown>)[k];
+      return sorted;
+    }
+    return v;
+  });
+}
+
+/**
+ * The whole registry as JSON: every resource (in name order), route (in path
+ * order), verb, default and action (in name order) with its metadata, and its
+ * body and query schemas as JSON Schema. Pure: the same registry and version
+ * give the same value. The version is the caller's (`package.json`'s), so the
+ * contract never reads the file system.
+ */
+export function buildApiSchema(quilltapVersion: string): ApiSchema {
+  const resources = [...(RESOURCES as readonly ResourceSpec[])]
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    .map(describeResource);
+  return {
+    schemaVersion: 1,
+    quilltapVersion,
+    hash: createHash('sha256').update(canonicalJson(resources)).digest('hex'),
+    conventions: {
+      actionParameter: 'action',
+      effects: { ...EFFECT_DEFINITIONS },
+      error: toJsonSchema(errorBodySchema),
+    },
+    resources,
+  };
+}
+
+export type { ActionsOf, Effect, OperationSpec, Returns, RouteSpec, Verb, VerbSpec } from './define';

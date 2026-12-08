@@ -4,6 +4,12 @@
 
 ### 4.17-dev
 
+#### A generated API reference and `GET /api/v1/system/api-schema` (S9.P6)
+
+- Added `GET /api/v1/system/api-schema`: the whole API registry as JSON (`schemaVersion: 1`, the Quilltap version, a `hash` of the resources, the effect definitions and the error body's JSON Schema, then every resource, route, verb and action with its summary, effect, agent-only flag, what it returns and its body and query schemas as JSON Schema draft 7). It is read-only, built once per process by `buildApiSchema()` in `lib/api/contract/index.ts`, and answers during start-up and while the instance is locked. `response` is `null` everywhere for now.
+- `docs/developer/API.md` is rewritten: the endpoint reference is generated from the registry by `scripts/generate-api-reference.ts` (`npm run generate:api-reference`) between `<!-- api-reference:start -->` and `<!-- api-reference:end -->`. The hand-written per-endpoint request and response listings, the freshness notes and the SDK examples are gone; what is left by hand is how to call the API, the error body and status codes, paging, streaming, the routes outside the registry, the status and schema endpoints, and short notes by resource. The file goes from 8,980 lines to about 3,900, about 2,500 of them generated.
+- `npm run lint` runs `generate-api-reference.ts --check`, which fails when the generated reference is stale, or when hand-written text in `API.md` or `help/*.md` names a `VERB /api/v1/…` route, verb or `?action=` the registry does not have.
+
 #### API registry metadata (S9.P5)
 
 - Every resource in the API registry (`lib/api/contract/`) now has a summary, and its house name where it has one; every operation has a one-line summary and an effect (`read`, `write` or `destructive`), and `summary` and `effect` are required by the types. Streaming operations are marked `returns: 'sse'` and non-JSON ones `returns: 'bytes'`; the nine actions with no web-client caller are marked `agentOnly`.

@@ -27,7 +27,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
 - **Responses:** `successResponse`, `errorResponse`, `notFound`, `badRequest`, `validationError`, `created`, … (`@/lib/api/responses`)
 - **Inputs:** a body is parsed by a Zod schema derived from the entity (strict; updates via `patchSchemaOf`) and a present-but-invalid body is a 400 — the middleware turns a thrown `ZodError` or an unparseable body (`RequestBodyParseError`, `lib/api/request-body.ts`) into one; use `readJsonBody` where empty and malformed differ. Paging is `readPagination`, `Content-Disposition` is `buildContentDisposition` (grep-test).
 
-Legacy non-v1 routes were removed in v2.8. Exceptions that remain: `/api/health`, `/api/plugin-routes/[...path]`, `/api/themes/*`. Note content/character/chat **API** paths stay at `/api/v1/characters`, `/api/v1/chats`, `/api/v1/projects` even though their UI routes were renamed (below). Full reference: [API.md](../API.md).
+Legacy non-v1 routes were removed in v2.8. Exceptions that remain: `/api/health`, `/api/plugin-routes/[...path]`, `/api/themes/*`. Note content/character/chat **API** paths stay at `/api/v1/characters`, `/api/v1/chats`, `/api/v1/projects` even though their UI routes were renamed (below). Full reference: [API.md](../API.md), whose endpoint reference is generated from the registry (`npm run generate:api-reference`; `npm run lint` fails when it is stale or when its hand-written prose or a help page names a route, verb or action the registry lacks). `GET /api/v1/system/api-schema` serves the same data as JSON (`buildApiSchema`).
 
 ## The network boundary
 

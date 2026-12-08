@@ -22,6 +22,9 @@ export const system = defineResource({
   name: 'system',
   summary: 'The server itself: start-up, unlock, backup and restore, background jobs, plugins, export and import, and system tools',
   routes: {
+    '/api/v1/system/api-schema': {
+      GET: { default: read('Describe the whole API as JSON: every route, verb and action with its metadata and body and query schemas') },
+    },
     '/api/v1/system/agent-runs': {
       GET: { default: read('List the stream-less tool loops running in one scope (a chat id or "workbench")', { query: listAgentRunsQuery }) },
     },
