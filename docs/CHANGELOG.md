@@ -4,6 +4,12 @@
 
 ### 4.17-dev
 
+#### Docker build fix; dead plugin code removed
+
+- Fixed: the full `Dockerfile` failed at `npm run build:plugins` with "Cannot find module", because `.dockerignore` left out `packages/plugin-sdk`, which the host and the bundled plugins have compiled from since S1.P5. It is now in the build context. Release images (built by `Dockerfile.ci` from a tree prebuilt on the runner) were not affected.
+- Removed OpenRouter's unused `pricing-fetcher.ts` (nothing imported it; the host reads OpenRouter's prices in `lib/llm/pricing-fetcher.ts`) and the README examples that used it.
+- Removed the `@google/generative-ai` Jest mock and its mappings in `jest.config.ts` and `jest.integration.config.ts`; nothing imports that package.
+
 #### The API registry, typed dispatch, and a 400 for an unknown action (S9.P3)
 
 - Fixed (#521): an `?action=` a route does not declare is now a 400 on every verb of every `/api/v1/` route. Before, a verb with no action handling ran its default: `POST /api/v1/tags?action=merge` created a tag, `POST /api/v1/projects?action=import` created a project, `POST /api/v1/system/backup?action=anything` wrote a backup, and the same held for `PUT /api/v1/tags/[id]`, `PUT /api/v1/memories/[id]`, `POST /api/v1/prompt-templates`, `POST /api/v1/photos` and `POST /api/v1/scenarios`. The 400 body is the existing one, `{ error: 'Unknown action: <name>', availableActions }`, and it comes before the start-up wait and the 423, so an invented action is a 400 even while the database is locked. An action of another verb (`GET ?action=favorite` on a character) is also a 400.

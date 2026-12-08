@@ -33,7 +33,6 @@ const config: Config = {
     '^openid-client$': '<rootDir>/__mocks__/openid-client.ts',
     '^openai$': '<rootDir>/__mocks__/openai.ts',
     '^@anthropic-ai/sdk$': '<rootDir>/__mocks__/@anthropic-ai/sdk.ts',
-    '^@google/generative-ai$': '<rootDir>/__mocks__/@google/generative-ai.ts',
   },
   // Any `*.integration.test.*` belongs here wherever it sits, colocated under
   // lib/ included; the unit config ignores the same pattern, so each suite has

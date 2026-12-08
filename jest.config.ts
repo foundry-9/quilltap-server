@@ -79,7 +79,6 @@ const config: Config = {
 
     '^openai$': '<rootDir>/__mocks__/openai.ts',
     '^@anthropic-ai/sdk$': '<rootDir>/__mocks__/@anthropic-ai/sdk.ts',
-    '^@google/generative-ai$': '<rootDir>/__mocks__/@google/generative-ai.ts',
     '^arctic$': '<rootDir>/__mocks__/arctic.ts',
     '^jose$': '<rootDir>/__mocks__/jose.ts',
   },
