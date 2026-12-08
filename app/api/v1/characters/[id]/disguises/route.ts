@@ -11,12 +11,13 @@
  */
 
 import { createDisguiseCollectionHandlers } from '@/lib/disguises/routes/disguise-route-factory';
+import { API } from '@/lib/api/contract';
 
-export const { GET, POST } = createDisguiseCollectionHandlers<{ id: string }>({
+// The contract adds `reach` to GET: the wearer's pool (own vault, groups, the project or the chat's, General).
+export const { GET, POST } = createDisguiseCollectionHandlers({
+  contract: API['/api/v1/characters/[id]/disguises'],
   scope: 'character',
-  paramsToId: ({ id }) => id,
+  paramsToId: ({ id }: { id: string }) => id,
   logTag: '[Characters Disguises v1]',
   logIdKey: 'characterId',
-  // The wearer's pool: own vault, groups, the project (or the chat's), General.
-  reach: true,
 });

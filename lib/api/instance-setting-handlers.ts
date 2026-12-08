@@ -19,7 +19,6 @@
 import type { NextRequest } from 'next/server';
 import type { z } from 'zod';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
-import { dispatchAction } from '@/lib/api/middleware/actions';
 import { successResponse, serverError, validationError } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 
@@ -86,8 +85,8 @@ export function createInstanceSettingHandlers<T extends object>(
     }
   });
 
-  // No actions on PUT: an unknown `?action=` is a 400, never an update.
-  const PUT = createContextHandler(async (req: NextRequest, context) => dispatchAction(req, {}, async () => {
+  // No actions on PUT: the registry declares none, so an `?action=` is the wrapper's 400, never an update.
+  const PUT = createContextHandler(async (req: NextRequest, context) => {
     // Read outside the try: a body that is not JSON is the middleware's 400.
     const body = await req.json();
     try {
@@ -108,7 +107,7 @@ export function createInstanceSettingHandlers<T extends object>(
       );
       return serverError(`Failed to update ${label} settings`);
     }
-  }));
+  });
 
   return { GET, PUT };
 }

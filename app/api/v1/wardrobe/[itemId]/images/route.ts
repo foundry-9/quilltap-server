@@ -54,6 +54,7 @@ import {
   itemImageFileIdBodySchema,
   type ItemImagesAction,
 } from '@/lib/mount-index/item-images-route';
+import { API } from '@/lib/api/contract';
 
 const LOG_TAG = '[Wardrobe Images v1]';
 
@@ -91,7 +92,8 @@ const handleLinkImage: ItemImagesAction<WardrobeItemHome> = async (req, ctx, fou
   }
 };
 
-export const { GET, POST } = createItemImagesRoute<WardrobeItemHome>({
+export const { GET, POST } = createItemImagesRoute({
+  contract: API['/api/v1/wardrobe/[itemId]/images'],
   logTag: LOG_TAG,
   context: 'wardrobe',
   messages: {

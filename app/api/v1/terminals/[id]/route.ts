@@ -17,6 +17,7 @@ import { logger } from '@/lib/logger';
 import { ptyManager } from '@/lib/terminal/pty-manager';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { RequestContext } from '@/lib/api/middleware';
+import { API } from '@/lib/api/contract';
 
 const terminalLogger = logger.child({ module: 'terminals-api' });
 
@@ -208,6 +209,7 @@ export const GET = createContextParamsHandler<RouteParams>(handleGetSession);
 
 export const POST = createContextParamsHandler<RouteParams>(
   withActionDispatch(
+    API['/api/v1/terminals/[id]'].POST,
     {
       kill: handleKill,
       signal: handleSignal,
@@ -218,4 +220,4 @@ export const POST = createContextParamsHandler<RouteParams>(
 );
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
-export const DELETE = createContextParamsHandler<RouteParams>(withActionDispatch<RouteParams>({}, handleDelete));
+export const DELETE = createContextParamsHandler<RouteParams>(handleDelete);

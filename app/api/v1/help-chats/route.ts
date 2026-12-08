@@ -16,6 +16,7 @@ import { notFound, badRequest, created, successResponse } from '@/lib/api/respon
 import { enrichParticipantSummary } from '@/lib/services/chat-enrichment.service';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { profileAllowsTools } from '@/lib/llm/profile-tools';
+import { API } from '@/lib/api/contract';
 
 const logger = createServiceLogger('HelpChatsRoute');
 
@@ -211,6 +212,7 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
 export const GET = createContextHandler(async (req, context) =>
   dispatchAction(
     req,
+    API['/api/v1/help-chats'].GET,
     { eligibility: () => handleEligibility(req, context) },
     () => handleList(req, context)
   )

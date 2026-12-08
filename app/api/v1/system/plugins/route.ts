@@ -20,19 +20,21 @@ import {
   handlePluginSystemState,
   handlePluginUpgrades,
 } from './handlers';
+import { API } from '@/lib/api/contract';
+import { createContextFreeHandler } from '@/lib/api/middleware';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(req: NextRequest) {
-  return dispatchAction(req, {
+export const GET = createContextFreeHandler(async (req: NextRequest) => {
+  return dispatchAction(req, API['/api/v1/system/plugins'].GET, {
     state: () => handlePluginSystemState(),
     upgrades: () => handlePluginUpgrades(),
   });
-}
+});
 
-export async function POST(req: NextRequest) {
-  return dispatchAction(req, {
+export const POST = createContextFreeHandler(async (req: NextRequest) => {
+  return dispatchAction(req, API['/api/v1/system/plugins'].POST, {
     initialize: () => handleInitializePlugins(),
     'mark-upgrades-notified': () => handleMarkUpgradesNotified(),
   });
-}
+});

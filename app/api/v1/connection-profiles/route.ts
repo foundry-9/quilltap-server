@@ -33,6 +33,7 @@ import {
 } from '@/lib/llm/connection-profile-input';
 import { DEFAULT_MAX_IMAGES_PER_REQUEST, DEFAULT_TOOL_RESULT_VERBATIM_TURNS } from '@/lib/schemas/profile.types';
 import { compareTitles } from '@/lib/utils/title-sort';
+import { API } from '@/lib/api/contract';
 
 // Disable caching
 export const dynamic = 'force-dynamic';
@@ -529,6 +530,7 @@ async function handleAutoConfigure(req: NextRequest, context: RequestContext) {
 export const POST = createContextHandler(async (req, context) =>
   dispatchAction(
     req,
+    API['/api/v1/connection-profiles'].POST,
     {
       'test-connection': () => handleTestConnection(req, context),
       'test-message': () => handleTestMessage(req, context),

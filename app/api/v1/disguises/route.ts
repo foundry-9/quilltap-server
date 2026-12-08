@@ -13,8 +13,10 @@
 import type { NextRequest } from 'next/server';
 import { createDisguiseCollectionHandlers } from '@/lib/disguises/routes/disguise-route-factory';
 import { handleDisguiseTransfer } from '@/lib/disguises/routes/transfer';
+import { API } from '@/lib/api/contract';
 
-const handlers = createDisguiseCollectionHandlers<Record<string, never>>({
+const handlers = createDisguiseCollectionHandlers({
+  contract: API['/api/v1/disguises'],
   scope: 'general',
   paramsToId: () => null,
   logTag: '[Disguises General v1]',

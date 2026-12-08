@@ -15,13 +15,14 @@ import { createContextHandler, dispatchAction } from '@/lib/api/middleware';
 import { serverError } from '@/lib/api/responses';
 import { enqueueRegenerateConversationSummaries } from '@/lib/background-jobs/queue-service';
 import { logger } from '@/lib/logger';
+import { API } from '@/lib/api/contract';
 
 export const GET = createContextHandler(async (req, { user, repos }) =>
-  dispatchAction(req, { regenerate: () => handleRegenerateStatus(req, { user, repos }) })
+  dispatchAction(req, API['/api/v1/system/conversation-summaries'].GET, { regenerate: () => handleRegenerateStatus(req, { user, repos }) })
 );
 
 export const POST = createContextHandler(async (req, { user, repos }) =>
-  dispatchAction(req, { regenerate: () => handleRegenerate(req, { user, repos }) })
+  dispatchAction(req, API['/api/v1/system/conversation-summaries'].POST, { regenerate: () => handleRegenerate(req, { user, repos }) })
 );
 
 async function handleRegenerate(

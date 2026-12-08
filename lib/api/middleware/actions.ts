@@ -1,35 +1,31 @@
 /**
  * Action Parameter Middleware
  *
- * Provides utilities for routing based on ?action= query parameters.
- * This enables consolidating multiple action-specific routes into a single
- * endpoint with action dispatch.
+ * Routes a request by its `?action=` query parameter, typed by the API contract
+ * (`lib/api/contract/`). Each primitive takes the verb's registry entry first:
  *
- * Part of the API consolidation effort (v1 REST API structure).
- *
- * @example
  * ```ts
- * // Instead of:
- * // /api/characters/[id]/favorite
- * // /api/characters/[id]/export
- * // /api/characters/[id]/avatar
+ * import { API } from '@/lib/api/contract';
  *
- * // Use:
- * // POST /api/v1/characters/[id]?action=favorite
- * // GET /api/v1/characters/[id]?action=export
- * // POST /api/v1/characters/[id]?action=avatar
- *
- * export const POST = createContextParamsHandler<{ id: string }>(
- *   withActionDispatch({
- *     favorite: handleFavorite,
- *     avatar: handleAvatar,
- *   }, handleDefaultPost) // fallback for no action param
+ * // POST /api/v1/characters?action=import, or a plain create
+ * export const POST = createContextHandler(
+ *   withCollectionActionDispatch(API['/api/v1/characters'].POST, { import: handleImport, … }, handleCreate)
  * );
  * ```
+ *
+ * The handler table must name exactly the actions the entry declares — a
+ * missing one and an extra one (spread-in included) are both type errors — and
+ * the fallback is required when the entry has a `default` and refused when it
+ * has none. A verb with no actions does not dispatch at all: its entry has no
+ * `actions`, and the request wrapper (`checkDeclaredAction`, called by
+ * `createContextHandler` and friends) answers any `?action=` with a 400 before
+ * the handler runs.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
+import type { ActionsOf, OperationSpec } from '@/lib/api/contract/define';
+import { checkDeclaredAction, unknownActionBody } from '@/lib/api/contract/check';
 import type { RequestContext } from './context';
 
 const actionLogger = logger.child({ module: 'api-action-middleware' });
@@ -37,32 +33,27 @@ const actionLogger = logger.child({ module: 'api-action-middleware' });
 /**
  * Handler function type for action dispatch
  */
-export type ActionHandler<P extends Record<string, string> = Record<string, string>> = (
+export type ActionHandler<P = Record<string, string>> = (
   request: NextRequest,
   context: RequestContext,
   params: P
 ) => Promise<NextResponse>;
 
-/**
- * Map of action names to their handlers
- */
-export type ActionHandlerMap<P extends Record<string, string> = Record<string, string>> = {
-  [action: string]: ActionHandler<P>;
-};
+/** A verb entry that declares actions. */
+type SpecWithActions = { readonly actions: { readonly [action: string]: OperationSpec } };
+/** …and a default (no `?action=`), so the dispatch needs a fallback. */
+type SpecWithDefault = SpecWithActions & { readonly default: OperationSpec };
+/** …and no default, so the dispatch takes no fallback. */
+type SpecWithoutDefault = SpecWithActions & { readonly default?: undefined };
 
 /**
- * Map of action names to argument-less handler thunks.
- *
- * This is the shape a route handler builds *inside* its own closure, after it
- * has already loaded the entity every action needs (the chat, the profile, the
- * character) — each thunk captures `req`, `ctx` and that entity itself, so
- * `dispatchAction` never has to know about them. `R` is `NextResponse` for
- * ordinary JSON routes and plain `Response` where an action streams bytes.
+ * A handler table for the verb `S`: every declared action, and nothing else.
+ * `H` is inferred from the table itself, so a spread-in key the entry does not
+ * declare is caught as surely as a written one.
  */
-export type ActionThunkMap<A extends string, R extends Response = NextResponse> = Record<
-  A,
-  () => Promise<R>
->;
+export type ActionTable<S extends SpecWithActions, H, F> = { [K in keyof H]: K extends ActionsOf<S> ? F : never } & {
+  [K in ActionsOf<S>]: F;
+};
 
 /**
  * Extract the action parameter from a request URL
@@ -75,10 +66,8 @@ export function getActionParam(request: NextRequest): string | null {
 }
 
 /**
- * The one 400 body every unknown `?action=` in the API answers with.
- *
- * `availableActions` rides at the top level (not under `details`) because that
- * is the shape `withActionDispatch` has always returned and clients may read.
+ * The one 400 every unknown `?action=` in the API answers with; the body is
+ * the contract's (`unknownActionBody`).
  */
 function unknownActionResponse(
   request: NextRequest,
@@ -92,10 +81,31 @@ function unknownActionResponse(
     path: request.nextUrl.pathname,
   });
 
-  return NextResponse.json(
-    { error: `Unknown action: ${action}`, availableActions },
-    { status: 400 }
-  );
+  return NextResponse.json(unknownActionBody(action, availableActions), { status: 400 });
+}
+
+/**
+ * The 400 for an undeclared `?action=`, or null when the request may go on.
+ *
+ * Called by the request wrappers (`createContextHandler`,
+ * `createContextParamsHandler`, `createContextFreeHandler`) before anything
+ * else, so a verb's handler never sees an action its registry entry does not
+ * declare. See `lib/api/contract/check.ts` for the rules.
+ */
+export function refuseUndeclaredAction(request: NextRequest): NextResponse | null {
+  // `nextUrl`, as `getActionParam` reads it, so the wrapper and the dispatcher see one URL.
+  const check = checkDeclaredAction({ method: request.method, url: request.nextUrl.href });
+  if (check.ok) {
+    if (check.action !== null && check.route === null) {
+      actionLogger.debug('Action on a path outside the API registry; not checked', {
+        action: check.action,
+        method: request.method,
+        path: request.nextUrl.pathname,
+      });
+    }
+    return null;
+  }
+  return unknownActionResponse(request, check.action, check.body.availableActions);
 }
 
 /**
@@ -117,54 +127,11 @@ function actionRequiredResponse(
   );
 }
 
-/**
- * Dispatch a request to one of a map of action thunks by its `?action=` param.
- *
- * This is the single source of truth for how `?action=` is interpreted:
- *
- * - **No `action` parameter at all** → `fallback` (the plain CRUD verb: list,
- *   create, update, delete the entity). Without a fallback the route takes only
- *   actions, and the answer is a 400 `Action parameter required`.
- * - **A known action** → its thunk.
- * - **Anything else** — an unknown name, *or a bare `?action=`* — → a 400
- *   `Unknown action` listing the actions that exist.
- *
- * That third rule is the point. An unknown action must never fall through to
- * the fallback: on a `DELETE` route the fallback deletes the whole entity, on a
- * `POST` route it creates one, and on a `GET` route it quietly serves a body the
- * caller did not ask for and then reads the wrong fields off (Bug 74). A typo in
- * a client's action string is a 400 the developer sees, not a project gone.
- *
- * Handlers that must load the entity first (to 404 before anything else) do so
- * and then call this with thunks closing over it:
- *
- * ```ts
- * const chat = await repos.chats.findById(chatId);
- * if (!chat) return notFound('Chat');
- * return dispatchAction(req, {
- *   'regenerate-title': () => handleRegenerateTitle(chatId, chat, ctx),
- *   'rebuild-summary': () => handleRebuildSummary(chatId, chat, ctx),
- * });
- * ```
- *
- * `withActionDispatch` is this same rule for handlers that take
- * `(request, context, params)` instead of closing over them.
- */
-export function dispatchAction<A extends string>(
+function dispatch<R extends Response>(
   request: NextRequest,
-  handlers: ActionThunkMap<A>,
-  fallback?: () => Promise<NextResponse>
-): Promise<NextResponse>;
-export function dispatchAction<A extends string>(
-  request: NextRequest,
-  handlers: ActionThunkMap<A, Response>,
-  fallback?: () => Promise<Response>
-): Promise<Response>;
-export function dispatchAction<A extends string>(
-  request: NextRequest,
-  handlers: ActionThunkMap<A, Response>,
-  fallback?: () => Promise<Response>
-): Promise<Response> {
+  handlers: Record<string, () => Promise<R>>,
+  fallback: (() => Promise<R>) | undefined
+): Promise<R | NextResponse> {
   const action = getActionParam(request);
   const availableActions = Object.keys(handlers);
 
@@ -176,46 +143,108 @@ export function dispatchAction<A extends string>(
   }
 
   if (Object.prototype.hasOwnProperty.call(handlers, action)) {
-    return handlers[action as A]();
+    actionLogger.debug('Dispatching action', { action, method: request.method, path: request.nextUrl.pathname });
+    return handlers[action]();
   }
 
   return Promise.resolve(unknownActionResponse(request, action, availableActions));
 }
 
 /**
- * Create a handler that dispatches to action-specific handlers
+ * Dispatch a request to one of a map of action thunks by its `?action=` param.
  *
- * Routes requests based on the ?action= query parameter. A request with no
- * `action` parameter goes to the default handler; a known action goes to its
- * handler; an unknown action (or a bare `?action=`) is a 400 and never reaches
- * the default. See `dispatchAction` for why.
+ * This is the single source of truth for how `?action=` is interpreted:
  *
- * @param actions - Map of action names to handlers
- * @param defaultHandler - Handler for requests without action param (optional)
- * @returns Combined handler function
+ * - **No `action` parameter at all** → `fallback` (the plain CRUD verb: list,
+ *   create, update, delete the entity). Without a fallback the route takes only
+ *   actions, and the answer is a 400 `Action parameter required`.
+ * - **A known action** → its thunk.
+ * - **Anything else** — an unknown name, *or a bare `?action=`* — → a 400
+ *   `Unknown action` listing the actions that exist. The request wrapper has
+ *   already refused an action the registry does not declare; this is the same
+ *   rule, kept where the table is.
+ *
+ * An unknown action must never fall through to the fallback: on a `DELETE`
+ * route the fallback deletes the whole entity, on a `POST` route it creates
+ * one, and on a `GET` route it quietly serves a body the caller did not ask
+ * for (Bug 74).
+ *
+ * Handlers that must load the entity first (to 404 before anything else) do so
+ * and then call this with thunks closing over it:
+ *
+ * ```ts
+ * const chat = await repos.chats.findById(chatId);
+ * if (!chat) return notFound('Chat');
+ * return dispatchAction(req, API['/api/v1/chats/[id]'].POST, {
+ *   'regenerate-title': () => handleRegenerateTitle(chatId, chat, ctx),
+ *   …
+ * }, () => handleUpdate(chatId, chat, ctx));
+ * ```
+ *
+ * The thunks answer `NextResponse` on ordinary JSON routes and plain `Response` where an
+ * action streams bytes.
+ */
+export function dispatchAction<S extends SpecWithDefault, H>(
+  request: NextRequest,
+  spec: S,
+  handlers: ActionTable<S, H, () => Promise<NextResponse>>,
+  fallback: () => Promise<NextResponse>
+): Promise<NextResponse>;
+export function dispatchAction<S extends SpecWithoutDefault, H>(
+  request: NextRequest,
+  spec: S,
+  handlers: ActionTable<S, H, () => Promise<NextResponse>>
+): Promise<NextResponse>;
+export function dispatchAction<S extends SpecWithDefault, H>(
+  request: NextRequest,
+  spec: S,
+  handlers: ActionTable<S, H, () => Promise<Response>>,
+  fallback: () => Promise<Response>
+): Promise<Response>;
+export function dispatchAction<S extends SpecWithoutDefault, H>(
+  request: NextRequest,
+  spec: S,
+  handlers: ActionTable<S, H, () => Promise<Response>>
+): Promise<Response>;
+export function dispatchAction(
+  request: NextRequest,
+  _spec: SpecWithActions,
+  handlers: Record<string, () => Promise<Response>>,
+  fallback?: () => Promise<Response>
+): Promise<Response> {
+  return dispatch(request, handlers, fallback);
+}
+
+/**
+ * Create a handler that dispatches to action-specific handlers taking
+ * `(request, context, params)`. The same rules as `dispatchAction`.
  *
  * @example
  * ```ts
- * // For collection endpoints (no [id])
- * export const POST = createContextHandler(
- *   withActionDispatch({
- *     'ai-wizard': handleAiWizard,
- *     'quick-create': handleQuickCreate,
- *     'import': handleImport,
- *   }, handleCreate) // default: create new entity
+ * export const POST = createContextParamsHandler<{ id: string }>(
+ *   withActionDispatch(API['/api/v1/characters/[id]/wardrobe'].POST, { duplicate: handleDuplicate, … }, handleCreate)
  * );
  * ```
  */
-export function withActionDispatch<P extends Record<string, string> = Record<string, string>>(
-  actions: ActionHandlerMap<P>,
+export function withActionDispatch<S extends SpecWithDefault, H, P = Record<string, string>>(
+  spec: S,
+  actions: ActionTable<S, H, ActionHandler<P>>,
+  defaultHandler: ActionHandler<P>
+): ActionHandler<P>;
+export function withActionDispatch<S extends SpecWithoutDefault, H, P = Record<string, string>>(
+  spec: S,
+  actions: ActionTable<S, H, ActionHandler<P>>
+): ActionHandler<P>;
+export function withActionDispatch<P>(
+  _spec: SpecWithActions,
+  actions: Record<string, ActionHandler<P>>,
   defaultHandler?: ActionHandler<P>
 ): ActionHandler<P> {
   return (request: NextRequest, context: RequestContext, params: P) => {
     const thunks = Object.fromEntries(
       Object.entries(actions).map(([name, handler]) => [name, () => handler(request, context, params)])
-    ) as ActionThunkMap<string>;
-
-    return dispatchAction(
+    );
+    return dispatch(
       request,
       thunks,
       defaultHandler ? () => defaultHandler(request, context, params) : undefined
@@ -224,20 +253,28 @@ export function withActionDispatch<P extends Record<string, string> = Record<str
 }
 
 /**
- * Create a handler for collection endpoints (no [id]) with action dispatch
- *
- * Simplified version for routes like /api/v1/characters that support
- * both standard CRUD and action-based operations.
- *
- * @param actions - Map of action names to handlers
- * @param defaultHandler - Handler for requests without action param
- * @returns Handler function compatible with createContextHandler
+ * `withActionDispatch` for collection endpoints (no route params), in the shape
+ * `createContextHandler` takes.
  */
+export function withCollectionActionDispatch<S extends SpecWithDefault, H>(
+  spec: S,
+  actions: ActionTable<S, H, ActionHandler<Record<string, never>>>,
+  defaultHandler: ActionHandler<Record<string, never>>
+): (request: NextRequest, context: RequestContext) => Promise<NextResponse>;
+export function withCollectionActionDispatch<S extends SpecWithoutDefault, H>(
+  spec: S,
+  actions: ActionTable<S, H, ActionHandler<Record<string, never>>>
+): (request: NextRequest, context: RequestContext) => Promise<NextResponse>;
 export function withCollectionActionDispatch(
-  actions: ActionHandlerMap<Record<string, never>>,
+  spec: SpecWithActions,
+  actions: Record<string, ActionHandler<Record<string, never>>>,
   defaultHandler?: ActionHandler<Record<string, never>>
 ): (request: NextRequest, context: RequestContext) => Promise<NextResponse> {
-  const dispatchHandler = withActionDispatch(actions, defaultHandler);
+  const dispatchHandler = (withActionDispatch as (
+    s: SpecWithActions,
+    a: Record<string, ActionHandler<Record<string, never>>>,
+    d?: ActionHandler<Record<string, never>>
+  ) => ActionHandler<Record<string, never>>)(spec, actions, defaultHandler);
   return (request: NextRequest, context: RequestContext) => {
     return dispatchHandler(request, context, {} as Record<string, never>);
   };

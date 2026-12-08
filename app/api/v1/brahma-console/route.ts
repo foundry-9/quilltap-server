@@ -35,6 +35,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { BRAHMA_CONSOLE_PERSONA } from '@/lib/services/brahma-console/orchestrator.service';
 import { resolveConsolePinnedProfile } from '@/lib/services/console-engine/engine';
 import { validateConsoleContextRefs } from './_shared';
+import { API } from '@/lib/api/contract';
 
 const logger = createServiceLogger('BrahmaConsoleRoute');
 
@@ -212,6 +213,7 @@ export const GET = createContextHandler(async (req, context) => {
  */
 export const POST = createContextHandler(
   withCollectionActionDispatch(
+    API['/api/v1/brahma-console'].POST,
     {
       upload: handleUpload,
       'discard-upload': handleDiscardUpload,

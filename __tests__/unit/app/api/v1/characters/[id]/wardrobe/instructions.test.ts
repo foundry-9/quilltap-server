@@ -25,7 +25,7 @@ jest.mock('@/lib/api/middleware', () => ({
   createContextParamsHandler: (handler: (req: any, ctx: any, params: any) => Promise<any>) => {
     return async (req: any, routeCtx: any) => handler(req, mockCtx, await routeCtx.params)
   },
-  withActionDispatch: (actions: Record<string, any>, defaultHandler: any) => {
+  withActionDispatch: (_spec: unknown, actions: Record<string, any>, defaultHandler: any) => {
     return async (req: any, ctx: any, params: any) => {
       const action = req?.nextUrl?.searchParams?.get?.('action') ?? null
       if (action && actions[action]) return actions[action](req, ctx, params)

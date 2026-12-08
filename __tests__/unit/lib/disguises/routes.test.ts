@@ -56,12 +56,13 @@ import { addCharacter, getFakeRepos, pathsIn, resetStore, state, GENERAL_MP, PRO
 import { ensureOwnerOfficialStore } from '@/lib/mount-index/ensure-owner-store'
 import { createDisguiseCollectionHandlers, createDisguiseItemHandlers } from '@/lib/disguises/routes/disguise-route-factory'
 import { handleDisguiseTransfer } from '@/lib/disguises/routes/transfer'
+import { disguiseCollectionRoute, disguiseItemRoute } from '@/lib/api/contract/families/disguises'
 
 type Handler = (req: NextRequest, ctx: unknown, params: unknown) => Promise<Response>
-const project = createDisguiseCollectionHandlers<{ id: string }>({ scope: 'project', paramsToId: ({ id }) => id, logTag: '[t]', logIdKey: 'projectId' }) as unknown as Record<'GET' | 'POST', Handler>
-const projectItem = createDisguiseItemHandlers<{ id: string; disguiseId: string }>({ scope: 'project', paramsToId: ({ id }) => id, logTag: '[t]', logIdKey: 'projectId' }) as unknown as Record<'GET' | 'PUT' | 'DELETE', Handler>
-const character = createDisguiseCollectionHandlers<{ id: string }>({ scope: 'character', paramsToId: ({ id }) => id, logTag: '[t]', logIdKey: 'characterId', reach: true }) as unknown as Record<'GET' | 'POST', Handler>
-const general = createDisguiseCollectionHandlers<Record<string, never>>({ scope: 'general', paramsToId: () => null, logTag: '[t]', logIdKey: 'generalId' }) as unknown as Record<'GET' | 'POST', Handler>
+const project = createDisguiseCollectionHandlers<{ id: string }>({ contract: disguiseCollectionRoute(), scope: 'project', paramsToId: ({ id }) => id, logTag: '[t]', logIdKey: 'projectId' }) as unknown as Record<'GET' | 'POST', Handler>
+const projectItem = createDisguiseItemHandlers<{ id: string; disguiseId: string }>({ contract: disguiseItemRoute(), scope: 'project', paramsToId: ({ id }) => id, logTag: '[t]', logIdKey: 'projectId' }) as unknown as Record<'GET' | 'PUT' | 'DELETE', Handler>
+const character = createDisguiseCollectionHandlers({ contract: disguiseCollectionRoute({ get: ['reach'] }), scope: 'character', paramsToId: ({ id }: { id: string }) => id, logTag: '[t]', logIdKey: 'characterId' }) as unknown as Record<'GET' | 'POST', Handler>
+const general = createDisguiseCollectionHandlers<Record<string, never>>({ contract: disguiseCollectionRoute(), scope: 'general', paramsToId: () => null, logTag: '[t]', logIdKey: 'generalId' }) as unknown as Record<'GET' | 'POST', Handler>
 const transfer: Handler = async (r, c) =>
   handleDisguiseTransfer(((await r.clone().json()) as { action: 'move' | 'copy' }).action)(r, c as never)
 
@@ -80,10 +81,12 @@ beforeEach(() => {
   addCharacter('c-a', 'Agatha')
 })
 
-it('answers an unknown action with 400 on every verb', async () => {
+// The item verbs take no actions, so they no longer dispatch: the request
+// wrapper (mocked away here) refuses their `?action=` from the registry, which
+// __tests__/unit/lib/api/contract/unknown-action.test.ts covers.
+it('answers an unknown action with 400 on every dispatching verb', async () => {
   expect((await project.GET(req('/x?action=nonsense'), ctx(), { id: 'project-1' })).status).toBe(400)
   expect((await project.POST(req('/x?action=nonsense', 'POST', {}), ctx(), { id: 'project-1' })).status).toBe(400)
-  expect((await projectItem.DELETE(req('/x?action=nonsense', 'DELETE'), ctx(), { id: 'project-1', disguiseId: 'd' })).status).toBe(400)
 })
 
 it('creates, lists, edits, refuses a clash with NAME_TAKEN, and deletes', async () => {

@@ -25,6 +25,7 @@ import type { FileAttachment } from '@/lib/llm/base';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { resolveMessageAttachmentEntries } from '@/lib/photos/chat-gallery';
 import { RequestBodyParseError } from '@/lib/api/request-body';
+import { API } from '@/lib/api/contract';
 
 /**
  * POST /api/v1/chats/[id]/files - Upload a file or attach a store file
@@ -51,6 +52,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
 
     return dispatchAction(
       req,
+      API['/api/v1/chats/[id]/files'].POST,
       {
         'attach-mount-file': () => handleAttachMountFile(req, repos, user.id, chatId),
       },

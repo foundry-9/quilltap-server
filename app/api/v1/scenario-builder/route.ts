@@ -28,6 +28,7 @@ import { runScenarioBuilder } from '@/lib/services/scenario-builder/scenario-bui
 import { resolveWebCapabilities } from '@/lib/tools/web-capabilities'
 import { streamAgentRun } from '@/lib/api/agent-run-stream'
 import { profileAllowsTools } from '@/lib/services/console-engine/tool-profile'
+import { API } from '@/lib/api/contract';
 
 const logger = rootLogger.child({ context: 'ScenarioBuilder' })
 
@@ -165,9 +166,9 @@ async function handleCapabilities(_req: NextRequest, context: RequestContext): P
 }
 
 export const GET = createContextHandler(
-  withCollectionActionDispatch({ capabilities: handleCapabilities }),
+  withCollectionActionDispatch(API['/api/v1/scenario-builder'].GET, { capabilities: handleCapabilities }),
 )
 
 export const POST = createContextHandler(
-  withCollectionActionDispatch({ build: handleBuild }),
+  withCollectionActionDispatch(API['/api/v1/scenario-builder'].POST, { build: handleBuild }),
 )

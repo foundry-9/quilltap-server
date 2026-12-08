@@ -47,10 +47,10 @@ let mockCtx: unknown;
 
 jest.mock('@/lib/api/middleware', () => ({
   createContextHandler: (handler: (req: unknown, ctx: unknown) => Promise<unknown>) => async (req: unknown) => handler(req, mockCtx),
-  dispatchAction: (_req: unknown, _handlers: unknown, fallback?: () => Promise<unknown>) => (fallback ? fallback() : { status: 400 }),
+  dispatchAction: (_req: unknown, _spec: unknown, _handlers: unknown, fallback?: () => Promise<unknown>) => (fallback ? fallback() : { status: 400 }),
 }));
 jest.mock('@/lib/api/middleware/actions', () => ({
-  withCollectionActionDispatch: (_handlers: unknown, fallback: unknown) => fallback,
+  withCollectionActionDispatch: (_spec: unknown, _handlers: unknown, fallback: unknown) => fallback,
 }));
 
 jest.mock('@/lib/memory/recall/search', () => ({}));

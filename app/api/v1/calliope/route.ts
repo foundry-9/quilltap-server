@@ -29,6 +29,7 @@ import { resolveConsolePinnedProfile } from '@/lib/services/console-engine/engin
 import { readDraft, ThemeDraftNotFoundError } from '@/lib/themes/drafts';
 import { validateChatFile } from '@/lib/chat-files-v2';
 import { getErrorMessage } from '@/lib/error-utils';
+import { API } from '@/lib/api/contract';
 
 const logger = createServiceLogger('CalliopeRoute');
 
@@ -174,10 +175,11 @@ async function handleDiscardUpload(req: NextRequest, context: RequestContext) {
 // Route Handlers
 // ============================================================================
 
-export const GET = createContextHandler(withCollectionActionDispatch({}, handleList));
+export const GET = createContextHandler(handleList);
 
 export const POST = createContextHandler(
   withCollectionActionDispatch(
+    API['/api/v1/calliope'].POST,
     {
       upload: handleUpload,
       'discard-upload': handleDiscardUpload,

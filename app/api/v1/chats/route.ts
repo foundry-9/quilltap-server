@@ -40,6 +40,7 @@ import {
   resolveCastingDefaults,
   type CastingSeat,
 } from '@/lib/chat/opening/defaults';
+import { API } from '@/lib/api/contract';
 
 // ============================================================================
 // Handler Functions
@@ -247,12 +248,12 @@ async function handleImport(req: NextRequest, context: RequestContext) {
  * GET /api/v1/chats - List, or `?action=casting-defaults`
  */
 export const GET = createContextHandler(async (req, context) =>
-  dispatchAction(req, { 'casting-defaults': () => handleCastingDefaults(req, context) }, () => handleList(req, context))
+  dispatchAction(req, API['/api/v1/chats'].GET, { 'casting-defaults': () => handleCastingDefaults(req, context) }, () => handleList(req, context))
 );
 
 /**
  * POST /api/v1/chats - Action dispatch or create
  */
 export const POST = createContextHandler(async (req, context) =>
-  dispatchAction(req, { import: () => handleImport(req, context) }, () => handleCreate(req, context))
+  dispatchAction(req, API['/api/v1/chats'].POST, { import: () => handleImport(req, context) }, () => handleCreate(req, context))
 );

@@ -36,6 +36,7 @@ import { logger } from '@/lib/logger';
 import { createScenarioCollectionBodies } from '@/lib/mount-index/scenario-item-route-factory';
 import { lookupScenarioRef } from '@/lib/scenarios/location';
 import { listScenariosEverywhere } from '@/lib/scenarios/everywhere';
+import { API } from '@/lib/api/contract';
 
 const { list, create } = createScenarioCollectionBodies<Record<string, never>>({
   scope: 'general',
@@ -69,6 +70,6 @@ async function handleRead(req: NextRequest, { user, repos }: RequestContext) {
 }
 
 export const GET = createContextHandler(
-  withCollectionActionDispatch({ everywhere: handleEverywhere, read: handleRead }, list),
+  withCollectionActionDispatch(API['/api/v1/scenarios'].GET, { everywhere: handleEverywhere, read: handleRead }, list),
 );
 export const POST = createContextHandler((req, ctx) => create(req, ctx, {}));

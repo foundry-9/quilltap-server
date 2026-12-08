@@ -14,7 +14,6 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, dispatchAction } from '@/lib/api/middleware';
-import { withActionDispatch } from '@/lib/api/middleware/actions';
 import { badRequest, notFound, serverError, successResponse, created, validationError } from '@/lib/api/responses';
 import {
   regenerateMessageAsSwipe,
@@ -31,6 +30,7 @@ import { logger } from '@/lib/logger';
 import type { ChatEvent, MessageEvent, ChatMetadata, ChatParticipant } from '@/lib/schemas/types';
 import { MemoryCascadeActionEnum } from '@/lib/schemas/settings.types';
 import { readJsonBody } from '@/lib/api/request-body';
+import { API } from '@/lib/api/contract';
 
 // Validation schemas
 const editMessageSchema = z.object({
@@ -102,6 +102,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
   async (req, { user, repos }, { id: messageId }) =>
     dispatchAction(
       req,
+      API['/api/v1/messages/[id]'].GET,
       { 'edit-impact': () => handleEditImpact(repos, user.id, messageId) },
       async () => {
         try {
@@ -219,7 +220,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  withActionDispatch<{ id: string }>({}, async (req, { user, repos }, { id: messageId }) => {
+  async (req, { user, repos }, { id: messageId }) => {
     try {
       // Parse query params for memory handling
       const { searchParams } = req.nextUrl;
@@ -306,7 +307,7 @@ const result = await findMessageInUserChats(repos, user.id, messageId);
       logger.error('[Messages API v1] Error deleting message', {}, error instanceof Error ? error : undefined);
       return serverError('Failed to delete message');
     }
-  })
+  }
 );
 
 // =============================================================================
@@ -315,7 +316,7 @@ const result = await findMessageInUserChats(repos, user.id, messageId);
 
 export const POST = createContextParamsHandler<{ id: string }>(
   async (req, { user, repos }, { id: messageId }) =>
-    dispatchAction(req, {
+    dispatchAction(req, API['/api/v1/messages/[id]'].POST, {
       swipe: () => handleSwipeAction(req, { user, repos }, messageId),
       reattribute: () => handleReattributeAction(req, { user, repos }, messageId),
     })

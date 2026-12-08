@@ -24,7 +24,7 @@ jest.mock('@/lib/logger', () => ({
 
 jest.mock('@/lib/api/middleware', () => ({
   createContextHandler: (handler: (req: any, ctx: any) => Promise<any>) => async (req: any) => handler(req, mockCtx),
-  dispatchAction: (_req: unknown, handlers: Record<string, () => Promise<unknown>>, fallback?: () => Promise<unknown>) => {
+  dispatchAction: (_req: unknown, _spec: unknown, handlers: Record<string, () => Promise<unknown>>, fallback?: () => Promise<unknown>) => {
     if (mockAction === null) return fallback ? fallback() : { status: 400 }
     const h = handlers[mockAction]
     return h ? h() : { status: 400 }

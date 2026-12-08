@@ -30,6 +30,7 @@ import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { createLLMProvider } from '@/lib/llm';
 import { resolveProviderTarget } from '@/lib/plugins/provider-target';
 import { z } from 'zod';
+import { API } from '@/lib/api/contract';
 
 // ============================================================================
 // GET Handler
@@ -83,6 +84,7 @@ const providerTargetSchema = z
 export const POST = createContextHandler((req: NextRequest, ctx: RequestContext) =>
   dispatchAction(
     req,
+    API['/api/v1/models'].POST,
     {
       'server-state': () => handleServerState(req, ctx),
       load: () => handleModelAction('load', req, ctx),

@@ -34,6 +34,7 @@ jest.mock('@/lib/api/middleware', () => {
     getActionParam,
     dispatchAction: (
       _req: unknown,
+      _spec: unknown,
       handlers: Record<string, () => Promise<unknown>>,
       fallback?: () => Promise<unknown>,
     ) => {

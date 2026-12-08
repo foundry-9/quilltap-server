@@ -30,6 +30,7 @@ import { readStoredProposal, recordProposalDecision, viewProposal, type StoredPr
 import { previewProposal } from '@/lib/themes/assist';
 import { readDraft, ThemeDraftNotFoundError } from '@/lib/themes/drafts';
 import { verifyCalliopeChat } from '../_shared';
+import { API } from '@/lib/api/contract';
 
 const logger = createServiceLogger('CalliopeItemRoute');
 
@@ -216,15 +217,15 @@ async function handleDelete(_req: NextRequest, context: RequestContext, id: stri
 // ============================================================================
 
 export const GET = createContextParamsHandler<{ id: string }>(async (req, context, { id }) =>
-  dispatchAction(req, {}, () => handleGet(req, context, id))
+  handleGet(req, context, id)
 );
 
 export const PATCH = createContextParamsHandler<{ id: string }>(async (req, context, { id }) =>
-  dispatchAction(req, { 'set-model': () => handleSetModel(req, context, id) }, () => handleRename(req, context, id))
+  dispatchAction(req, API['/api/v1/calliope/[id]'].PATCH, { 'set-model': () => handleSetModel(req, context, id) }, () => handleRename(req, context, id))
 );
 
 export const POST = createContextParamsHandler<{ id: string }>(async (req, context, { id }) =>
-  dispatchAction(req, {
+  dispatchAction(req, API['/api/v1/calliope/[id]'].POST, {
     keep: () => handleKeep(req, context, id),
     try: () => handleTry(req, context, id),
     discard: () => handleDiscard(req, context, id),
@@ -233,5 +234,5 @@ export const POST = createContextParamsHandler<{ id: string }>(async (req, conte
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deleted conversation.
 export const DELETE = createContextParamsHandler<{ id: string }>(async (req, context, { id }) =>
-  dispatchAction(req, {}, () => handleDelete(req, context, id))
+  handleDelete(req, context, id)
 );

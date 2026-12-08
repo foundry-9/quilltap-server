@@ -9,7 +9,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, enrichProfile, type RequestContext } from '@/lib/api/middleware';
-import { withActionDispatch, dispatchAction } from '@/lib/api/middleware/actions';
+import { dispatchAction } from '@/lib/api/middleware/actions';
 import { notFound, badRequest, serverError, messageResponse, successResponse, conflict } from '@/lib/api/responses';
 import { createImageProvider } from '@/lib/llm/plugin-factory';
 import { executeImageGenerationTool } from '@/lib/tools/handlers/image-generation-handler';
@@ -18,6 +18,7 @@ import { ImageProfileUpdateSchema } from '@/lib/image-gen/image-profile-input';
 import { apiKeyExists } from '@/lib/schemas/profile-input';
 import { z } from 'zod';
 import { imageQualitySchema } from '@/lib/image-gen/quality';
+import { API } from '@/lib/api/contract';
 
 const generateImageSchema = z.object({
   prompt: z.string().min(1).max(4000),
@@ -112,7 +113,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
  */
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  withActionDispatch<{ id: string }>({}, async (req, { user, repos }, { id }) => {
+  async (req, { user, repos }, { id }) => {
     try {
 
       // Verify ownership
@@ -132,7 +133,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
       logger.error('[Image Profiles v1] Error deleting profile', { profileId: id }, error instanceof Error ? error : undefined);
       return serverError('Failed to delete image profile');
     }
-  })
+  }
 );
 
 /**
@@ -140,7 +141,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
  * Generate images using this profile with placeholder expansion support
  */
 export const POST = createContextParamsHandler<{ id: string }>(
-  async (req, ctx, { id }) => dispatchAction(req, { generate: () => handleGenerate(req, ctx, id) })
+  async (req, ctx, { id }) => dispatchAction(req, API['/api/v1/image-profiles/[id]'].POST, { generate: () => handleGenerate(req, ctx, id) })
 );
 
 async function handleGenerate(

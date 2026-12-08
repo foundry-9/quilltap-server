@@ -39,6 +39,7 @@ jest.mock('@/lib/mount-index/character-vault', () => ({ getArchivedCharacterVaul
 import { NextRequest, NextResponse } from 'next/server'
 import { createItemImagesRoute, type ItemImagesKind } from '@/lib/mount-index/item-images-route'
 import { saveImageToAlbum } from '@/lib/photos/save-image-to-album'
+import { itemImagesRoute, type ItemImagesRoute } from '@/lib/api/contract/families/item-images'
 
 type Home = { item: { id: string; title: string; imageFileId: string | null } }
 type Handler = (req: NextRequest, ctx: unknown, params: unknown) => Promise<Response>
@@ -51,7 +52,7 @@ class GenFailed extends Error {
 }
 class Archived extends Error {}
 
-function kindFor(name: 'wardrobe' | 'inventory'): ItemImagesKind<Home> & { mocks: Record<string, jest.Mock> } {
+function kindFor(name: 'wardrobe' | 'inventory'): ItemImagesKind<Home, 'link-image'> & { mocks: Record<string, jest.Mock> } {
   const mocks = {
     resolveHome: jest.fn(async (_r, _u, _s, _id, itemId: string) =>
       itemId === 'item-1' ? { item: { id: 'item-1', title: 'Opera coat', imageFileId: 'f-own' } } : null,
@@ -68,6 +69,8 @@ function kindFor(name: 'wardrobe' | 'inventory'): ItemImagesKind<Home> & { mocks
   }
   return {
     mocks,
+    // The wardrobe's kind adds `link-image`; the Inventory's declares only the shared actions.
+    contract: (name === 'wardrobe' ? itemImagesRoute({ post: ['link-image'] }) : itemImagesRoute()) as ItemImagesRoute<'link-image'>,
     logTag: `[${name}]`,
     context: name,
     messages: {

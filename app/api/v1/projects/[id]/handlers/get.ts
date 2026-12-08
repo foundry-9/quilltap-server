@@ -21,6 +21,7 @@ import {
   handleGetAesthetic,
 } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
+import { API } from '@/lib/api/contract';
 
 
 /**
@@ -33,6 +34,7 @@ export async function handleGet(
 ): Promise<NextResponse> {
   return dispatchAction(
     req,
+    API['/api/v1/projects/[id]'].GET,
     {
       'list-characters': () => handleListCharacters(projectId, ctx),
       'list-chats': () => handleListChats(req, projectId, ctx),

@@ -9,12 +9,13 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
-import { withActionDispatch, dispatchAction } from '@/lib/api/middleware/actions';
+import { dispatchAction } from '@/lib/api/middleware/actions';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { z } from 'zod';
 import type { ChatEvent } from '@/lib/schemas/types';
 import { notFound, badRequest, serverError, successResponse, messageResponse } from '@/lib/api/responses';
 import { enrichParticipantSummary } from '@/lib/services/chat-enrichment.service';
+import { API } from '@/lib/api/contract';
 
 const logger = createServiceLogger('HelpChatsItemRoute');
 
@@ -206,6 +207,7 @@ export const PATCH = createContextParamsHandler<{ id: string }>(
   async (req, context, { id }) =>
     dispatchAction(
       req,
+      API['/api/v1/help-chats/[id]'].PATCH,
       { 'update-context': () => handleUpdateContext(req, context, id) },
       () => handleRename(req, context, id)
     )
@@ -217,7 +219,7 @@ export const PATCH = createContextParamsHandler<{ id: string }>(
  */
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  withActionDispatch<{ id: string }>({}, async (req, context, { id }) => {
+  async (req, context, { id }) => {
     return handleDelete(req, context, id);
-  })
+  }
 );

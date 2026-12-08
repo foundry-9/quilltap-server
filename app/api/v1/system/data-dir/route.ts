@@ -23,6 +23,7 @@ import {
   Platform,
 } from '@/lib/paths';
 import { logger } from '@/lib/logger';
+import { API } from '@/lib/api/contract';
 
 const execFileAsync = promisify(execFile);
 
@@ -138,7 +139,7 @@ async function handleOpen(
  * Dispatches to action handlers
  */
 export const POST = createContextHandler(
-  withCollectionActionDispatch({
+  withCollectionActionDispatch(API['/api/v1/system/data-dir'].POST, {
     open: handleOpen,
   })
 );

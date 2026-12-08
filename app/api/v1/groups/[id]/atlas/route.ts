@@ -11,8 +11,10 @@
  */
 
 import { createAtlasCollectionHandlers } from '@/lib/atlas/routes/atlas-route-factory';
+import { API } from '@/lib/api/contract';
 
 export const { GET, POST } = createAtlasCollectionHandlers<{ id: string }>({
+  contract: API['/api/v1/groups/[id]/atlas'],
   scope: 'group',
   paramsToId: ({ id }) => id,
   logTag: '[Groups Atlas v1]',

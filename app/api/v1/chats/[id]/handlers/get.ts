@@ -62,6 +62,7 @@ import {
 import { getChatGallery } from '@/lib/photos/chat-gallery';
 import type { RequestContext } from '@/lib/api/middleware';
 import { getConciergeProvenance, getConciergeReason, getConciergeState } from '@/lib/services/dangerous-content/chat-override';
+import { API } from '@/lib/api/contract';
 
 /**
  * GET handler for individual chat
@@ -73,6 +74,7 @@ export async function handleGet(
 ): Promise<NextResponse> {
   return dispatchAction(
     req,
+    API['/api/v1/chats/[id]'].GET,
     {
       'export': () => handleExport(req, ctx, chatId),
       'export-markdown': () => handleExportMarkdown(chatId, ctx),

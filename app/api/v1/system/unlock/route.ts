@@ -23,6 +23,8 @@ import {
   recordUnlockSuccess,
 } from '@/lib/startup/unlock-throttle';
 import { dispatchAction } from '@/lib/api/middleware/actions';
+import { API } from '@/lib/api/contract';
+import { createContextFreeHandler } from '@/lib/api/middleware';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,7 +37,7 @@ type UnlockAction = 'setup' | 'unlock' | 'store' | 'change-passphrase' | 'lock';
  *
  * Returns the current database key state.
  */
-export async function GET() {
+export const GET = createContextFreeHandler(async () => {
   try {
     const { startupState } = await import('@/lib/startup/startup-state');
     const { getDbKeyState, getHasUserPassphrase } = await import('@/lib/startup/dbkey');
@@ -71,22 +73,22 @@ export async function GET() {
     });
     return serverError('Failed to get database key status');
   }
-}
+});
 
 /**
  * POST /api/v1/system/unlock?action=setup|unlock|store
  *
  * Dispatches database key actions.
  */
-export async function POST(request: NextRequest) {
-  return dispatchAction(request, {
+export const POST = createContextFreeHandler(async (request: NextRequest) => {
+  return dispatchAction(request, API['/api/v1/system/unlock'].POST, {
     setup: () => runUnlockAction(request, 'setup', (body) => handleSetup(getPassphrase(body))),
     unlock: () => runUnlockAction(request, 'unlock', (body) => handleThrottledUnlock(getPassphrase(body))),
     store: () => runUnlockAction(request, 'store', (body) => handleStore(getPassphrase(body))),
     'change-passphrase': () => runUnlockAction(request, 'change-passphrase', handleChangePassphrase),
     lock: () => runUnlockAction(request, 'lock', () => handleLock()),
   });
-}
+});
 
 /**
  * Parse the JSON body, run one key action against it, and turn a thrown error

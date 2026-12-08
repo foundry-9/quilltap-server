@@ -51,7 +51,14 @@ import {
 } from '@/lib/schemas/inventory.types';
 import { findDependents } from '@/lib/inventory/dependents';
 import { dropCarriedByEveryone } from '@/lib/inventory/equip';
-import { itemRoutePreamble, type ItemRouteConfig, type ItemRouteKind } from '@/lib/mount-index/item-folder-routes';
+import {
+  itemRoutePreamble,
+  type ItemCollectionRouteConfig,
+  type ItemRouteActionHandler,
+  type ItemRouteConfig,
+  type ItemRouteKind,
+} from '@/lib/mount-index/item-folder-routes';
+import type { InventoryCollectionRoute, InventoryItemRoute } from '@/lib/api/contract/families/inventory';
 import { assertInventoryImageChoice } from '@/lib/inventory/item-images';
 import {
   clearOverrides,
@@ -71,8 +78,17 @@ import { INVENTORY_ITEM_ERRORS } from '@/lib/inventory/routes/responses';
 
 type Params = Record<string, string>;
 
-/** An Inventory route file's config: the shared item-route shape. */
-export type InventoryRouteConfig<P extends Params> = ItemRouteConfig<P, InventoryScope>;
+/** An Inventory collection route's config: the shared item-route shape and its registry entry, built by `inventoryCollectionRoute`. */
+export type InventoryCollectionRouteConfig<P extends Params, G extends string, Po extends string> = ItemCollectionRouteConfig<
+  P,
+  InventoryScope,
+  InventoryCollectionRoute<G, Po>,
+  G,
+  Po
+>;
+
+/** An Inventory item route's config: the shared item-route shape and its registry entry. */
+export type InventoryItemRouteConfig<P extends Params> = ItemRouteConfig<P, InventoryScope> & { contract: InventoryItemRoute };
 
 /** What the shared preamble needs to know about the Inventory. */
 const INVENTORY_ROUTE_KIND: ItemRouteKind<InventoryLocation> = {
@@ -103,7 +119,11 @@ function serialize(pool: InventoryPool, location: InventoryLocation, record: Inv
 // Collection
 // ============================================================================
 
-export function createInventoryCollectionHandlers<P extends Params>(config: InventoryRouteConfig<P>) {
+export function createInventoryCollectionHandlers<
+  P extends Params = Record<string, never>,
+  G extends string = never,
+  Po extends string = never,
+>(config: InventoryCollectionRouteConfig<P, G, Po>) {
   const { scope, logTag, logIdKey } = config;
   const preamble = itemRoutePreamble(INVENTORY_ROUTE_KIND, config);
   // A read probe never provisions a store: a tier with no store has nothing yet.
@@ -225,19 +245,23 @@ export function createInventoryCollectionHandlers<P extends Params>(config: Inve
     return created({ item: serialize(await loadPoolForLocation(ctx.repos, location), location, record) });
   }
 
+  const extraGet = (config.extraGetActions ?? {}) as Record<G, ItemRouteActionHandler<P>>;
+  const extraPost = (config.extraPostActions ?? {}) as Record<Po, ItemRouteActionHandler<P>>;
+
   const GET = createContextParamsHandler<P>(
-    withActionDispatch<P>({ folders: handleGetFolders, archetypes: handleGetArchetypes, ...config.extraGetActions }, handleList),
+    withActionDispatch(config.contract.GET, { folders: handleGetFolders, archetypes: handleGetArchetypes, ...extraGet }, handleList),
   );
 
   const POST = createContextParamsHandler<P>(
-    withActionDispatch<P>(
+    withActionDispatch(
+      config.contract.POST,
       {
         instantiate: withInventoryErrors(handleInstantiate),
         ...folderActions,
         'move-items': withInventoryErrors((req: NextRequest, ctx: RequestContext, params: P) => handleFileItems('move', req, ctx, params)),
         'copy-items': withInventoryErrors((req: NextRequest, ctx: RequestContext, params: P) => handleFileItems('copy', req, ctx, params)),
         duplicate: withInventoryErrors(handleDuplicate),
-        ...config.extraPostActions,
+        ...extraPost,
       },
       withInventoryErrors(handleCreate),
     ),
@@ -250,7 +274,7 @@ export function createInventoryCollectionHandlers<P extends Params>(config: Inve
 // Item
 // ============================================================================
 
-export function createInventoryItemHandlers<P extends Params & { itemId: string }>(config: InventoryRouteConfig<P>) {
+export function createInventoryItemHandlers<P extends Params & { itemId: string }>(config: InventoryItemRouteConfig<P>) {
   const { logTag, logIdKey } = config;
   const { labels, resolveLocation, withErrors: withInventoryErrors } = itemRoutePreamble(INVENTORY_ROUTE_KIND, config);
 
@@ -332,17 +356,18 @@ export function createInventoryItemHandlers<P extends Params & { itemId: string 
     return respondWith(ctx, found.location, record);
   }
 
-  const GET = createContextParamsHandler<P>(withActionDispatch<P>({ dependents: handleGetDependents }, handleGetOne));
+  const GET = createContextParamsHandler<P>(withActionDispatch(config.contract.GET, { dependents: handleGetDependents }, handleGetOne));
 
   const PUT = createContextParamsHandler<P>(
-    withActionDispatch<P>(
+    withActionDispatch(
+      config.contract.PUT,
       { 'clear-override': withInventoryErrors(handleClearOverride), detach: withInventoryErrors(handleDetach) },
       withInventoryErrors(handleUpdate),
     ),
   );
 
-  // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
-  const DELETE = createContextParamsHandler<P>(withActionDispatch<P>({}, withInventoryErrors(async (req: NextRequest, ctx: RequestContext, params: P) => {
+  // No actions on DELETE: an `?action=` is the request wrapper's 400, never a deletion.
+  const DELETE = createContextParamsHandler<P>(withInventoryErrors(async (req: NextRequest, ctx: RequestContext, params: P) => {
     const found = await findRecord(ctx, params);
     if (!found.ok) return found.response;
     const force = new URL(req.url).searchParams.get('force') === 'true';
@@ -357,7 +382,7 @@ export function createInventoryItemHandlers<P extends Params & { itemId: string 
       context: 'inventory',
     });
     return successResponse({ success: true, detached: result.detached });
-  })));
+  }));
 
   return { GET, PUT, DELETE };
 }

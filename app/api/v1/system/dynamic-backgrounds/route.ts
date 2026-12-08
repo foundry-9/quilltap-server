@@ -24,6 +24,7 @@ import {
   describeCollage,
   drawCollage,
 } from '@/lib/dynamic-backgrounds';
+import { API } from '@/lib/api/contract';
 
 const log = logger.child({ module: 'api.v1.system.dynamic-backgrounds' });
 
@@ -101,5 +102,5 @@ async function handleImage(request: NextRequest, ctx: RequestContext) {
 }
 
 export const GET = createContextHandler(
-  withCollectionActionDispatch({ image: handleImage }, handleStatus),
+  withCollectionActionDispatch(API['/api/v1/system/dynamic-backgrounds'].GET, { image: handleImage }, handleStatus),
 );

@@ -41,6 +41,7 @@ import {
 } from '@/lib/photos/save-image-to-album';
 import { resolveSaveAttribution } from '@/lib/photos/save-attribution';
 import { savedImageResponse, saveImageErrorResponse } from '@/lib/photos/save-image-response';
+import { API } from '@/lib/api/contract';
 
 /**
  * Handle overriding danger flags on a message
@@ -450,7 +451,7 @@ async function handleRetryUncensored(
 }
 
 export const POST = createContextParamsHandler<{ id: string; messageId: string }>(
-  withActionDispatch({
+  withActionDispatch(API['/api/v1/chats/[id]/messages/[messageId]'].POST, {
     'override-danger-flag': handleOverrideDangerFlag,
     'resolve-external-turn': handleResolveExternalTurn,
     'cancel-external-turn': handleCancelExternalTurn,

@@ -13,6 +13,7 @@ import {
   handleGetState,
 } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
+import { API } from '@/lib/api/contract';
 
 
 /**
@@ -25,6 +26,7 @@ export async function handleGet(
 ): Promise<NextResponse> {
   return dispatchAction(
     req,
+    API['/api/v1/groups/[id]'].GET,
     {
       members: () => handleGetMembers(groupId, ctx),
       'get-state': () => handleGetState(groupId, ctx),

@@ -9,7 +9,6 @@
  */
 
 import { createContextParamsHandler } from '@/lib/api/middleware';
-import { withActionDispatch } from '@/lib/api/middleware/actions';
 import { successResponse, errorResponse, notFound, forbidden } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { generateTemplateRenderingPatterns } from '@/lib/chat/annotations';
@@ -150,7 +149,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
  */
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  withActionDispatch<{ id: string }>({}, async (req, { user, repos }, { id }) => {
+  async (req, { user, repos }, { id }) => {
     const existingTemplate = await repos.roleplayTemplates.findById(id);
 
     if (!existingTemplate) {
@@ -186,5 +185,5 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
       success: true,
       deletedId: id,
     });
-  })
+  }
 );

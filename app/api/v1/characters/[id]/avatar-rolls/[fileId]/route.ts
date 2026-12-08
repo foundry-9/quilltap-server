@@ -26,6 +26,7 @@ import {
   deleteAvatarRoll,
 } from '@/lib/photos/avatar-rolls-service';
 import type { RequestContext } from '@/lib/api/middleware';
+import { API } from '@/lib/api/contract';
 
 type Params = { id: string; fileId: string };
 
@@ -90,7 +91,7 @@ const handleSetAvatar: ActionHandler<Params> = async (_req, ctx, params) => {
 };
 
 export const POST = createContextParamsHandler<Params>(
-  withActionDispatch<Params>({
+  withActionDispatch(API['/api/v1/characters/[id]/avatar-rolls/[fileId]'].POST, {
     'save-to-album': handleSaveToAlbum,
     'set-avatar': handleSetAvatar,
   })
@@ -98,7 +99,7 @@ export const POST = createContextParamsHandler<Params>(
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<Params>(
-  withActionDispatch<Params>({}, async (_req, ctx, { id, fileId }) => {
+  async (_req, ctx, { id, fileId }) => {
     try {
       if (!id) return badRequest('Missing character id');
       if (!fileId) return badRequest('Missing avatar roll id');
@@ -114,5 +115,5 @@ export const DELETE = createContextParamsHandler<Params>(
     } catch (error) {
       return respondToError(error, ctx, { id, fileId }, 'Failed to delete the avatar roll');
     }
-  })
+  }
 );

@@ -147,6 +147,7 @@ import {
   cleanupItemImages,
 } from '@/lib/wardrobe/item-images';
 import type { WardrobeScope } from '@/lib/wardrobe/location';
+import { wardrobeCollectionRoute, wardrobeItemRoute } from '@/lib/api/contract/families/wardrobe'
 
 const mockReadItems = jest.mocked(readMountItems);
 const mockCreate = jest.mocked(createInMount);
@@ -227,6 +228,7 @@ const CONFIGS: Record<WardrobeScope, { logTag: string; logIdKey: string }> = {
 
 function collection(scope: WardrobeScope = 'project') {
   return createWardrobeCollectionHandlers<{ id: string }>({
+    contract: wardrobeCollectionRoute(),
     scope,
     paramsToId: ({ id }) => (scope === 'general' ? null : id),
     ...CONFIGS[scope],
@@ -235,6 +237,7 @@ function collection(scope: WardrobeScope = 'project') {
 
 function item(scope: WardrobeScope = 'project') {
   return createWardrobeItemHandlers<{ id: string; itemId: string }>({
+    contract: wardrobeItemRoute(),
     scope,
     paramsToId: ({ id }) => (scope === 'general' ? null : id),
     ...CONFIGS[scope],

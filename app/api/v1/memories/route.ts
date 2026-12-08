@@ -35,7 +35,6 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler, dispatchAction, type RequestContext } from '@/lib/api/middleware';
-import { withCollectionActionDispatch } from '@/lib/api/middleware/actions';
 import { searchMemories } from '@/lib/memory/recall/search';
 import { generateMissingEmbeddings, rebuildVectorIndex, enqueueMissingEmbeddings } from '@/lib/memory/index-store/backfill';
 import { admitCandidate, admissionInserted, updateMemory } from '@/lib/memory/admission';
@@ -84,6 +83,7 @@ import { MemoryListSortSchema, MemoryListSortOrderSchema } from '@/lib/memory/li
 import { notFound, badRequest, serverError, validationError, successResponse, errorResponse } from '@/lib/api/responses';
 import type { ChatEvent, MessageEvent, ChatMetadata } from '@/lib/schemas/types';
 import { readConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
+import { API } from '@/lib/api/contract';
 
 // =============================================================================
 // Validation Schemas
@@ -198,6 +198,7 @@ export const GET = createContextHandler(async (req, { user, repos }) => {
 
   return dispatchAction(
     req,
+    API['/api/v1/memories'].GET,
     {
       'maintenance-status': () => handleMaintenanceStatus(req, { user, repos }),
       embeddings: () => handleEmbeddingStatus(req, { user, repos }, characterId),
@@ -254,6 +255,7 @@ async function handleListMemories(
 export const POST = createContextHandler(async (req, { user, repos }) =>
   dispatchAction(
     req,
+    API['/api/v1/memories'].POST,
     {
       search: () => handleSearch(req, { user, repos }),
       maintain: () => handleMaintain(req, { user, repos }),
@@ -277,7 +279,7 @@ export const POST = createContextHandler(async (req, { user, repos }) =>
 // =============================================================================
 
 export const PUT = createContextHandler(async (req, { user, repos }) =>
-  dispatchAction(req, { embeddings: () => handleRebuildIndex(req, { user, repos }) })
+  dispatchAction(req, API['/api/v1/memories'].PUT, { embeddings: () => handleRebuildIndex(req, { user, repos }) })
 );
 
 // =============================================================================
@@ -285,7 +287,7 @@ export const PUT = createContextHandler(async (req, { user, repos }) =>
 // =============================================================================
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
-export const DELETE = createContextHandler(withCollectionActionDispatch({}, async (req, { user, repos }) => {
+export const DELETE = createContextHandler(async (req, { user, repos }) => {
   const chatId = req.nextUrl.searchParams.get('chatId');
 
   if (!chatId) {
@@ -293,7 +295,7 @@ export const DELETE = createContextHandler(withCollectionActionDispatch({}, asyn
   }
 
   return handleDeleteByChatId(req, { user, repos }, chatId);
-}));
+});
 
 // =============================================================================
 // Handler Implementations

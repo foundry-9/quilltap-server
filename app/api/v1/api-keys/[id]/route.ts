@@ -9,7 +9,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
-import { withActionDispatch, dispatchAction } from '@/lib/api/middleware/actions';
+import { dispatchAction } from '@/lib/api/middleware/actions';
 import { getUserRepositories } from '@/lib/repositories/factory';
 import { maskApiKey } from '@/lib/encryption';
 import { Provider } from '@/lib/schemas/types';
@@ -19,6 +19,7 @@ import { logger } from '@/lib/logger';
 import { z } from 'zod';
 import { ApiKeyTestSchema, ApiKeyUpdateSchema } from '@/lib/api-keys/api-key-input';
 import { notFound, badRequest, serverError } from '@/lib/api/responses';
+import { API } from '@/lib/api/contract';
 
 /**
  * Test API key validity using the provider plugin's validateApiKey method.
@@ -141,7 +142,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
  */
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  withActionDispatch<{ id: string }>({}, async (req, { user, repos }, { id }) => {
+  async (req, { user, repos }, { id }) => {
     try {
 
       // Verify key exists
@@ -164,14 +165,14 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
       logger.error('[API Keys v1] Error deleting key', { keyId: id }, error instanceof Error ? error : undefined);
       return serverError('Failed to delete API key');
     }
-  })
+  }
 );
 
 /**
  * POST /api/v1/api-keys/[id]?action=test - Test if an API key is valid
  */
 export const POST = createContextParamsHandler<{ id: string }>(
-  async (req, ctx, { id }) => dispatchAction(req, { test: () => handleTestKey(req, ctx, id) })
+  async (req, ctx, { id }) => dispatchAction(req, API['/api/v1/api-keys/[id]'].POST, { test: () => handleTestKey(req, ctx, id) })
 );
 
 async function handleTestKey(

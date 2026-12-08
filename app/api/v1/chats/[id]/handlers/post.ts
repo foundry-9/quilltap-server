@@ -71,6 +71,7 @@ import {
   handleStorytellerLie,
 } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
+import { API } from '@/lib/api/contract';
 
 /**
  * POST handler with action dispatch
@@ -88,7 +89,7 @@ export async function handlePost(
     return notFound('Chat');
   }
 
-  return dispatchAction(req, {
+  return dispatchAction(req, API['/api/v1/chats/[id]'].POST, {
     visit: () => handleVisit(chatId, chat, ctx),
     'regenerate-title': () => handleRegenerateTitle(chatId, chat, ctx),
     'rebuild-summary': () => handleRebuildSummary(chatId, chat, ctx),
@@ -96,9 +97,9 @@ export async function handlePost(
     'remove-tag': () => handleRemoveTag(req, chatId, ctx),
     impersonate: () => handleImpersonate(req, chatId, chat, ctx),
     'set-active-speaker': () => handleSetActiveSpeaker(req, chatId, chat, ctx),
-    ...Object.fromEntries(
+    ...(Object.fromEntries(
       Object.entries(TURN_ACTION_KINDS).map(([action, kind]) => [action, () => handleTurnAction(req, chatId, chat, ctx, kind)]),
-    ),
+    ) as Record<keyof typeof TURN_ACTION_KINDS, () => Promise<NextResponse>>),
     'stop-turn': () => handleStopTurn(chatId, chat, ctx),
     'raise-hand': () => handleRaiseHand(req, chatId),
     'add-participant': () => handleAddParticipantAction(req, chatId, chat, ctx),

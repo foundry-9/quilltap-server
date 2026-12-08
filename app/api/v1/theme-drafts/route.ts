@@ -13,6 +13,7 @@ import { createContextHandler } from '@/lib/api/middleware';
 import { withCollectionActionDispatch } from '@/lib/api/middleware/actions';
 import { badRequest, created, errorResponse, successResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
+import { API } from '@/lib/api/contract';
 
 const getDrafts = () => import('@/lib/themes/drafts');
 const getDraftErrors = () => import('@/lib/themes/drafts/api-errors');
@@ -99,7 +100,7 @@ async function handleImport(request: NextRequest) {
   }
 }
 
-export const GET = createContextHandler(withCollectionActionDispatch({}, () => handleList()));
+export const GET = createContextHandler(() => handleList());
 export const POST = createContextHandler(
-  withCollectionActionDispatch({ import: (request) => handleImport(request) }, (request) => handleCreate(request)),
+  withCollectionActionDispatch(API['/api/v1/theme-drafts'].POST, { import: (request) => handleImport(request) }, (request) => handleCreate(request)),
 );

@@ -26,7 +26,7 @@
  * Response keys stay per kind (`wardrobeItems` vs `items`) — the factories
  * own their list and item bodies; only the preamble is shared.
  *
- * A route factory spreads `folderActions` into its `withActionDispatch` map.
+ * A route factory spreads `folderActions` into its `withActionDispatch` table.
  * Item filing (`move-items` / `copy-items`) stays per kind: the wardrobe's
  * outfits bring their components, the Inventory's copies are gated by
  * `canCopy`.
@@ -159,13 +159,22 @@ export interface ItemRouteConfigBase<S extends string = ItemTierScope> {
 export interface ItemRouteConfig<P, S extends string = ItemTierScope> extends ItemRouteConfigBase<S> {
   /** The owner id from the route params; null for General. */
   paramsToId: (params: P) => string | null;
-  /**
-   * Collection actions only one tier's route answers — the General route's
-   * cross-tier `move-to-tier` / `copy-to-tier`, for one — added to the
-   * factory's own `?action=` table. Never used to override a shared action.
-   */
-  extraGetActions?: Record<string, ItemRouteActionHandler<P>>;
-  extraPostActions?: Record<string, ItemRouteActionHandler<P>>;
+}
+
+/**
+ * A collection route's config: the shared shape, its registry entry, and the
+ * handlers for the actions only that tier's route answers — the General
+ * route's cross-tier `move-to-tier` / `copy-to-tier`, for one — added to the
+ * factory's own `?action=` table. `G` and `Po` are those extra names on GET and
+ * POST, read from `contract` (built by the family's helper in
+ * `lib/api/contract/families/`), so the handlers must match it. Never used to
+ * override a shared action.
+ */
+export interface ItemCollectionRouteConfig<P, S extends string, C, G extends string, Po extends string>
+  extends ItemRouteConfig<P, S> {
+  contract: C;
+  extraGetActions?: Record<G, ItemRouteActionHandler<P>>;
+  extraPostActions?: Record<Po, ItemRouteActionHandler<P>>;
 }
 
 /** A collection action handler a route adds to its factory's table. */

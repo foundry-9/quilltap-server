@@ -22,7 +22,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, dispatchAction } from '@/lib/api/middleware';
-import { withActionDispatch } from '@/lib/api/middleware/actions';
+import type { ScenarioItemRoute } from '@/lib/api/contract/families/scenarios';
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
@@ -50,12 +50,17 @@ import {
  * the three store tiers, plus the scenario routes' own label and heal. The
  * owner id is read from `params.id`; General has none.
  */
-export interface ScenarioItemRouteConfig extends ItemRouteConfigBase<'project' | 'group' | 'general'> {
+export interface ScenarioRouteConfig extends ItemRouteConfigBase<'project' | 'group' | 'general'> {
   /** Capitalised owner label — `'Group'` / `'Project'` / `'General'`. Feeds
    *  `notFound(...)` bodies and, lower-cased, the error strings and log messages. */
   ownerLabel: 'Group' | 'Project' | 'General';
   /** Extra idempotent folder heals once the store is known for a write (the group tier's `Knowledge/`). */
   afterEnsure?: (mountPointId: string) => Promise<void>;
+}
+
+/** A single-scenario route's config: the shared shape and its registry entry, built by `scenarioItemRoute`. */
+export interface ScenarioItemRouteConfig extends ScenarioRouteConfig {
+  contract: ScenarioItemRoute;
 }
 
 /** `{ scenarioPath }`, plus `{ id }` for the project and group endpoints. */
@@ -203,7 +208,7 @@ export function createScenarioItemHandlers<P extends ItemParams>(config: Scenari
       const id: string | undefined = params.id;
       try {
         const includeArchived = readIncludeArchived(req);
-        return await dispatchAction(req, {
+        return await dispatchAction(req, config.contract.POST, {
           rename: async () => {
             const resolved = resolveScenarioPath(scenarioPath, SCENARIOS_FOLDER);
             if (!resolved.ok) return badRequest(resolved.error);
@@ -245,9 +250,9 @@ export function createScenarioItemHandlers<P extends ItemParams>(config: Scenari
   // DELETE — delete a scenario file
   // ==========================================================================
 
-  // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
+  // No actions on DELETE: an `?action=` is the request wrapper's 400, never a deletion.
   const DELETE = createContextParamsHandler<P>(
-    withActionDispatch<P>({}, async (req: NextRequest, ctx: RequestContext, params) => {
+    async (req: NextRequest, ctx: RequestContext, params) => {
       const { scenarioPath } = params;
       const id: string | undefined = params.id;
       try {
@@ -281,7 +286,7 @@ export function createScenarioItemHandlers<P extends ItemParams>(config: Scenari
         );
         return serverError(`Failed to delete ${owner} scenario`);
       }
-    }),
+    },
   );
 
   return { GET, PUT, POST, DELETE };
@@ -291,7 +296,7 @@ export function createScenarioItemHandlers<P extends ItemParams>(config: Scenari
 // Collection endpoints — list + create
 // ============================================================================
 
-export type ScenarioCollectionRouteConfig = ScenarioItemRouteConfig;
+export type ScenarioCollectionRouteConfig = ScenarioRouteConfig;
 
 /**
  * Build the list (GET) and create (POST) bodies for one scope's collection

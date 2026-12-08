@@ -15,6 +15,7 @@ import { processChatUpdates } from '../helpers';
 import { isInstalledSearchProvider, UNKNOWN_SEARCH_PROVIDER_MESSAGE } from '@/lib/tools/web-search-provider-name';
 import { handleSetState } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
+import { API } from '@/lib/api/contract';
 
 /**
  * PUT handler for updating a chat
@@ -26,6 +27,7 @@ export async function handlePut(
 ): Promise<NextResponse> {
   return dispatchAction(
     req,
+    API['/api/v1/chats/[id]'].PUT,
     { 'set-state': () => handleSetState(req, chatId, ctx) },
     () => handleUpdateChat(req, chatId, ctx)
   );

@@ -22,6 +22,7 @@ import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { resolveLoraSupport } from '@/lib/image-gen/lora-support';
 import { lookupHuggingFaceLora } from '@/lib/image-gen/huggingface-lookup';
 import type { ImageLoraSupport, ProviderOptionsSchema } from '@quilltap/plugin-sdk';
+import { API } from '@/lib/api/contract';
 
 /**
  * GET /api/v1/image-profiles
@@ -30,6 +31,7 @@ import type { ImageLoraSupport, ProviderOptionsSchema } from '@quilltap/plugin-s
 export const GET = createContextHandler(async (req, context) =>
   dispatchAction(
     req,
+    API['/api/v1/image-profiles'].GET,
     {
       'list-providers': () => handleListProviders(req, context),
       'list-models': () => handleListModels(req, context),
@@ -435,6 +437,7 @@ async function handleLoraMetadata(req: NextRequest) {
 export const POST = createContextHandler(async (req, context) =>
   dispatchAction(
     req,
+    API['/api/v1/image-profiles'].POST,
     {
       'validate-key': () => handleValidateKey(req, context),
       'lora-metadata': () => handleLoraMetadata(req),

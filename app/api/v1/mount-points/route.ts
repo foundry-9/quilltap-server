@@ -30,6 +30,7 @@ import {
   EmbeddingDimensionMismatchError,
   EmbeddingError,
 } from '@/lib/embedding/embedding-service';
+import { API } from '@/lib/api/contract';
 
 // ============================================================================
 // Schemas
@@ -58,6 +59,7 @@ const createMountPointSchema = z.object({
 export const GET = createContextHandler(async (req: NextRequest, ctx) =>
   dispatchAction(
     req,
+    API['/api/v1/mount-points'].GET,
     {
       'stray-files': () => handleStrayFilesSurvey(ctx),
       'search-files': () => handleSearchFiles(req),
@@ -257,6 +259,7 @@ async function handleSemanticSearch(req: NextRequest, userId: string) {
 export const POST = createContextHandler(async (req: NextRequest, ctx) =>
   dispatchAction(
     req,
+    API['/api/v1/mount-points'].POST,
     {
       'semantic-search': () => handleSemanticSearch(req, ctx.user.id),
       'settle-stray-files': () => handleSettleStrayFiles(req, ctx),

@@ -8,7 +8,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import type { RequestContext } from '@/lib/api/middleware/context';
-import { dispatchAction } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
 import { badRequest, errorResponse, notFound, successResponse } from '@/lib/api/responses';
 import { fileOpFailure } from '@/lib/api/file-op-failure';
@@ -26,7 +25,7 @@ const createFolderSchema = z.object({
 
 // No actions on POST: an unknown `?action=` is a 400 and creates nothing.
 export const POST = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }: RequestContext, { id }) => dispatchAction(req, {}, async () => {
+  async (req: NextRequest, { user, repos }: RequestContext, { id }) => {
     try {
       const body = await req.json().catch(() => ({}));
       const parsed = createFolderSchema.safeParse(body);
@@ -104,5 +103,5 @@ export const POST = createContextParamsHandler<{ id: string }>(
       // store is a 409); anything else is logged and answered as a 500.
       return fileOpFailure(error, 'create folder', { mountPointId: id });
     }
-  })
+  }
 );

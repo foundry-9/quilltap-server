@@ -34,8 +34,10 @@ import {
 import { atlasErrorResponse } from '@/lib/atlas/routes/responses';
 import type { NextRequest } from 'next/server';
 import { createItemImagesRoute } from '@/lib/mount-index/item-images-route';
+import { API } from '@/lib/api/contract';
 
 const route = createItemImagesRoute<AtlasEntryHome>({
+  contract: API['/api/v1/atlas/[entryId]/images'],
   logTag: '[Atlas Images v1]',
   context: 'atlas',
   messages: {

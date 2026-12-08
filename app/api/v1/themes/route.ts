@@ -18,6 +18,8 @@ import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { successResponse, badRequest, serverError, created } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
+import { API } from '@/lib/api/contract';
+import { createContextFreeHandler } from '@/lib/api/middleware';
 // Dynamic imports prevent Turbopack from tracing the extensive filesystem
 // operations in the plugin/theme systems into the NFT list
 const getPluginInit = () => import('@/lib/startup/plugin-initialization');
@@ -82,12 +84,13 @@ async function ensureInitialized() {
  * GET /api/v1/themes
  * Returns list of available themes or handles registry actions
  */
-export async function GET(request: NextRequest) {
+export const GET = createContextFreeHandler(async (request: NextRequest) => {
   try {
     await ensureInitialized();
 
     return await dispatchAction(
       request,
+      API['/api/v1/themes'].GET,
       {
         registry: () => handleGetRegistry(request),
         'registry-sources': () => handleGetRegistrySources(),
@@ -103,7 +106,7 @@ export async function GET(request: NextRequest) {
     );
     return serverError('Failed to retrieve themes');
   }
-}
+});
 
 /**
  * Default GET: list installed themes
@@ -175,11 +178,11 @@ async function handleGetUpdates() {
  * POST /api/v1/themes
  * Dispatches based on ?action= query parameter
  */
-export async function POST(request: NextRequest) {
+export const POST = createContextFreeHandler(async (request: NextRequest) => {
   try {
     await ensureInitialized();
 
-    return await dispatchAction(request, {
+    return await dispatchAction(request, API['/api/v1/themes'].POST, {
       install: () => handleInstall(request),
       'install-from-url': () => handleInstallFromUrl(request),
       'add-source': () => handleAddSource(request),
@@ -195,7 +198,7 @@ export async function POST(request: NextRequest) {
     );
     return serverError('Failed to process theme action');
   }
-}
+});
 
 /**
  * Handle POST ?action=install

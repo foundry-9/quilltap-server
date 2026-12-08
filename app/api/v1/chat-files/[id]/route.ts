@@ -14,6 +14,7 @@ import { logger } from '@/lib/logger';
 import { z } from 'zod';
 import { notFound, badRequest, serverError, validationError, successResponse } from '@/lib/api/responses';
 import { fileStorageManager } from '@/lib/file-storage/manager';
+import { API } from '@/lib/api/contract';
 
 const tagSchema = z.object({
   tagType: z.literal('CHARACTER'),
@@ -112,6 +113,7 @@ async function handleTag(
  */
 export const POST = createContextParamsHandler<{ id: string }>(
   withActionDispatch(
+    API['/api/v1/chat-files/[id]'].POST,
     {
       tag: handleTag,
     },
@@ -126,7 +128,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
  */
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  withActionDispatch<{ id: string }>({}, async (request: NextRequest, ctx, params) => {
+  async (request: NextRequest, ctx, params) => {
     const { id } = params;
     const { repos } = ctx;
 
@@ -174,5 +176,5 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
       );
       return serverError('Failed to delete file');
     }
-  })
+  }
 );

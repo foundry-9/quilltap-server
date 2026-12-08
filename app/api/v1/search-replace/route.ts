@@ -29,6 +29,7 @@ import { operationProgressSseResponse } from '@/lib/progress/operation-progress-
 import { badRequest, conflict } from '@/lib/api/responses';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
+import { API } from '@/lib/api/contract';
 
 // Validation schema for the request
 // User-controlled characters use controlledBy: 'user' on the CHARACTER type
@@ -229,6 +230,7 @@ async function handleGlobalStop(): Promise<NextResponse> {
  */
 export const POST = createContextHandler(
   withCollectionActionDispatch(
+    API['/api/v1/search-replace'].POST,
     {
       execute: handleExecute,
       preview: handlePreview,
@@ -247,6 +249,7 @@ export const POST = createContextHandler(
  */
 export const GET = createContextHandler(
   withCollectionActionDispatch(
+    API['/api/v1/search-replace'].GET,
     {
       'global-progress': handleGlobalProgress,
       'global-status': handleGlobalStatus,

@@ -35,6 +35,7 @@ import {
 } from '@/lib/services/dangerous-content/chat-override';
 import { deriveScriptoriumStatus } from '@/lib/scriptorium/status';
 import { resolveInventoryLocation } from '@/lib/inventory/location';
+import { API } from '@/lib/api/contract';
 
 
 /** The GET actions that answer from the hydrated character. */
@@ -76,6 +77,7 @@ export async function handleGet(
 
   return dispatchAction(
     req,
+    API['/api/v1/characters/[id]'].GET,
     {
       ...(Object.fromEntries(HYDRATED_ACTIONS.map((a) => [a, viaHydrated(a)])) as Record<HydratedAction, () => Promise<NextResponse>>),
       // Which keystones are present, which parse, and why not — from the row

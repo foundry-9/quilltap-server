@@ -16,6 +16,7 @@ import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { notFound, badRequest, serverError, validationError, successResponse } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
+import { API } from '@/lib/api/contract';
 
 
 // ============================================================================
@@ -219,6 +220,7 @@ export const GET = createContextParamsHandler<{ name: string }>(
     try {
       return await dispatchAction(
         req,
+        API['/api/v1/plugins/[name]'].GET,
         { 'get-config': () => handleGetConfig(req, context, name) },
         async () => {
           if (!pluginRegistry.has(name)) {
@@ -258,7 +260,7 @@ export const GET = createContextParamsHandler<{ name: string }>(
 
 export const POST = createContextParamsHandler<{ name: string }>(
   async (req: NextRequest, context, { name }) =>
-    dispatchAction(req, { 'set-config': () => handleSetConfig(req, context, name) })
+    dispatchAction(req, API['/api/v1/plugins/[name]'].POST, { 'set-config': () => handleSetConfig(req, context, name) })
 );
 
 // ============================================================================

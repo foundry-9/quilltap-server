@@ -9,13 +9,14 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
-import { withActionDispatch, dispatchAction } from '@/lib/api/middleware/actions';
+import { dispatchAction } from '@/lib/api/middleware/actions';
 import { getFilePath } from '@/lib/api/middleware/file-path';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { logger } from '@/lib/logger';
 import { z } from 'zod';
 import { successResponse, notFound, badRequest, serverError, forbidden } from '@/lib/api/responses';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
+import { API } from '@/lib/api/contract';
 
 // Post-photos-Phase-3: 'CHARACTER' tag is no longer accepted here. Character
 // galleries are sourced from each character's vault `photos/` folder via
@@ -157,7 +158,7 @@ export const GET = createContextParamsHandler<{ id: string }>(async (req, { user
 // ============================================================================
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
-export const DELETE = createContextParamsHandler<{ id: string }>(withActionDispatch<{ id: string }>({}, async (req, { user, repos }, { id }) => {
+export const DELETE = createContextParamsHandler<{ id: string }>(async (req, { user, repos }, { id }) => {
   try {
     // Check if image exists
     const image = await repos.files.findById(id);
@@ -278,7 +279,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(withActionDispa
     logger.error('[Images v1] Error deleting image', { imageId: (req as any).params?.id }, error instanceof Error ? error : undefined);
     return serverError('Failed to delete image');
   }
-}));
+});
 
 // ============================================================================
 // POST Handler - Actions
@@ -291,7 +292,7 @@ export const POST = createContextParamsHandler<{ id: string }>(async (req, { use
     return notFound('Image');
   }
 
-  return dispatchAction(req, {
+  return dispatchAction(req, API['/api/v1/images/[id]'].POST, {
     'add-tag': () => handleAddTag(req, user, repos, id, image),
     'remove-tag': () => handleRemoveTag(req, user, repos, id, image),
   });

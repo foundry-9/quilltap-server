@@ -14,8 +14,10 @@
  */
 
 import { createWardrobeCollectionHandlers } from '@/lib/wardrobe/routes/wardrobe-route-factory';
+import { API } from '@/lib/api/contract';
 
 export const { GET, POST } = createWardrobeCollectionHandlers<{ id: string }>({
+  contract: API['/api/v1/groups/[id]/wardrobe'],
   scope: 'group',
   paramsToId: ({ id }) => id,
   logTag: '[Groups v1]',

@@ -55,9 +55,10 @@ import {
   handleCapabilitiesReportDelete,
 } from '@/lib/system-tools/almanack-reports';
 import { handleAIImportStream } from '@/lib/system-tools/ai-import';
+import { API } from '@/lib/api/contract';
 
 export const GET = createContextHandler(async (req: NextRequest, context) =>
-  dispatchAction(req, {
+  dispatchAction(req, API['/api/v1/system/tools'].GET, {
     'tasks-queue': () => handleTasksQueue(req, context),
     'job-concurrency': () => handleJobConcurrency(req, context),
     'delete-data-preview': () => handleDeleteDataPreview(req, context),
@@ -70,7 +71,7 @@ export const GET = createContextHandler(async (req: NextRequest, context) =>
 );
 
 export const POST = createContextHandler(async (req: NextRequest, context) =>
-  dispatchAction(req, {
+  dispatchAction(req, API['/api/v1/system/tools'].POST, {
     'delete-data': () => handleDeleteData(req, context),
     'tasks-queue-start': () => handleTasksQueueControl('start')(req, context),
     'tasks-queue-stop': () => handleTasksQueueControl('stop')(req, context),

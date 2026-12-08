@@ -18,6 +18,7 @@ import { ProjectStoreUnavailableError } from '@/lib/projects/project-store/schem
 import { GroupStoreUnavailableError } from '@/lib/groups/group-store/schema';
 import { CharacterVaultUnavailableError } from '@/lib/characters/vault/layout';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
+import { refuseUndeclaredAction } from './actions';
 
 const contextLogger = logger.child({ module: 'api-context-middleware' });
 
@@ -256,6 +257,8 @@ async function handleRouteError(
  * Higher-order function to create a route handler with context
  *
  * Creates a complete route handler that can be directly exported.
+ * An `?action=` the API registry does not declare for this route and verb is a
+ * 400 before anything else, the start-up wait included (`refuseUndeclaredAction`).
  * Automatically catches ZodErrors (returning 400) and unhandled errors (returning 500).
  */
 export function createContextHandler(
@@ -265,6 +268,8 @@ export function createContextHandler(
   ) => Promise<NextResponse>
 ): (request: NextRequest) => Promise<NextResponse> {
   return async (request: NextRequest) => {
+    const refused = refuseUndeclaredAction(request);
+    if (refused) return refused;
     const result = await buildRequestContext();
     if ('response' in result) return result.response;
     return handleRouteError(request, () => handler(request, result.context));
@@ -275,7 +280,8 @@ export function createContextHandler(
  * Higher-order function to create a route handler with context and params
  *
  * Creates a complete route handler that can be directly exported for routes
- * with dynamic parameters like [id].
+ * with dynamic parameters like [id]. Refuses an undeclared `?action=` first,
+ * as `createContextHandler` does.
  */
 export function createContextParamsHandler<P extends Record<string, string | string[]>>(
   handler: (
@@ -288,12 +294,36 @@ export function createContextParamsHandler<P extends Record<string, string | str
   context: { params: Promise<P> }
 ) => Promise<NextResponse> {
   return async (request: NextRequest, context: { params: Promise<P> }) => {
+    const refused = refuseUndeclaredAction(request);
+    if (refused) return refused;
     const result = await buildRequestContext();
     if ('response' in result) return result.response;
     const params = await context.params;
     return handleRouteError(request, () => handler(request, result.context, params));
   };
 }
+
+/**
+ * Wrap a route handler that must answer without a request context — before
+ * start-up finishes, while the database is locked, or with no user at all
+ * (the unlock and setup routes, start-up status, the theme list). It only
+ * refuses an undeclared `?action=` (the 400 every other route gives) and then
+ * runs the handler as it is: no start-up wait, no session, no error mapping.
+ * The handler's parameters after the request are kept, so Next.js sees the
+ * same route context; a handler that took no request is given one.
+ */
+export function createContextFreeHandler<F extends (request: NextRequest, ...rest: never[]) => Promise<Response>>(
+  handler: F
+): (request: NextRequest, ...rest: RestAfterRequest<Parameters<F>>) => ReturnType<F> {
+  return (request: NextRequest, ...rest: RestAfterRequest<Parameters<F>>) => {
+    const refused = refuseUndeclaredAction(request);
+    if (refused) return Promise.resolve(refused) as ReturnType<F>;
+    return (handler as unknown as (request: NextRequest, ...rest: unknown[]) => ReturnType<F>)(request, ...rest);
+  };
+}
+
+/** A handler's parameters after the request (none for a handler that takes none). */
+type RestAfterRequest<A extends unknown[]> = A extends [unknown, ...infer Rest] ? Rest : [];
 
 /**
  * Check if a resource exists (type guard)

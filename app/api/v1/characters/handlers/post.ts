@@ -25,6 +25,7 @@ import type { RequestContext } from '@/lib/api/middleware';
 import { createCharacterSchema } from '@/lib/characters/api-schemas';
 import { BUILTIN_CHARACTER_NAMES, planBuiltinReset } from '@/lib/characters/builtin-reset';
 import { getRepositories } from '@/lib/repositories/factory';
+import { API } from '@/lib/api/contract';
 
 // ============================================================================
 // Schemas
@@ -499,6 +500,7 @@ export async function handlePost(
 ): Promise<NextResponse> {
   return dispatchAction(
     req,
+    API['/api/v1/characters'].POST,
     {
       'ai-wizard': () => handleAiWizard(req, ctx),
       'ai-wizard-stream': () => handleAiWizardStream(req, ctx),

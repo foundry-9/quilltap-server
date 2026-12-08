@@ -23,6 +23,7 @@ import {
   enqueueEmbeddingReindexAll,
   enqueueEmbeddingReapplyProfile,
 } from '@/lib/background-jobs/queue-service';
+import { API } from '@/lib/api/contract';
 
 /**
  * GET /api/v1/embedding-profiles/[id]
@@ -195,7 +196,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
  */
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  withActionDispatch<{ id: string }>({}, async (req, { user, repos }, { id }) => {
+  async (req, { user, repos }, { id }) => {
     try {
 
       // Verify ownership
@@ -215,7 +216,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
       logger.error('[Embedding Profiles v1] Error deleting profile', { profileId: id }, error instanceof Error ? error : undefined);
       return serverError('Failed to delete embedding profile');
     }
-  })
+  }
 );
 
 /**
@@ -223,7 +224,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
  * POST /api/v1/embedding-profiles/[id]?action=reindex - Manually trigger re-embedding
  */
 export const POST = createContextParamsHandler<{ id: string }>(
-  withActionDispatch({
+  withActionDispatch(API['/api/v1/embedding-profiles/[id]'].POST, {
     refit: async (req, { user, repos }, { id }) => {
       try {
         // Verify ownership

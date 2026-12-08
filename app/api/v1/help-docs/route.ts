@@ -11,6 +11,7 @@ import { dispatchAction } from '@/lib/api/middleware/actions';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { successResponse, serverError } from '@/lib/api/responses';
 import { getHelpSearch } from '@/lib/help-search';
+import { API } from '@/lib/api/contract';
 
 const logger = createServiceLogger('HelpDocsRoute');
 
@@ -149,6 +150,7 @@ async function handleChatCount(_request: NextRequest, context: RequestContext) {
 export const GET = createContextHandler(async (request: NextRequest, context: RequestContext) =>
   dispatchAction(
     request,
+    API['/api/v1/help-docs'].GET,
     {
       'chat-count': () => handleChatCount(request, context),
       search: () => handleSearch(request, context),

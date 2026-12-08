@@ -10,8 +10,10 @@
  */
 
 import { createWardrobeItemHandlers } from '@/lib/wardrobe/routes/wardrobe-route-factory';
+import { API } from '@/lib/api/contract';
 
 export const { GET, PUT, DELETE } = createWardrobeItemHandlers<{ itemId: string }>({
+  contract: API['/api/v1/wardrobe/[itemId]'],
   scope: 'general',
   paramsToId: () => null,
   logTag: '[Wardrobe Archetypes v1]',

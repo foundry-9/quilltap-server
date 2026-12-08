@@ -21,8 +21,10 @@ import { handleAnalyzeImage, handleAnalyzeImageProfiles } from '@/lib/wardrobe/r
 import { handleWardrobeDesign, handleWardrobeDesignDefaults } from '@/lib/wardrobe/routes/design-from-instructions';
 import { handlePreviewAvatarAction } from '@/lib/wardrobe/routes/preview-avatar';
 import { handleWardrobeTransfer } from '@/lib/wardrobe/routes/transfer';
+import { API } from '@/lib/api/contract';
 
-const handlers = createWardrobeCollectionHandlers<Record<string, never>>({
+const handlers = createWardrobeCollectionHandlers({
+  contract: API['/api/v1/wardrobe'],
   scope: 'general',
   paramsToId: () => null,
   logTag: '[Wardrobe Archetypes v1]',

@@ -23,6 +23,7 @@ import {
 import { logger } from '@/lib/logger';
 import { notFound, badRequest, serverError, successResponse } from '@/lib/api/responses';
 import { scrubUserAgent } from '@/lib/utils/user-agent';
+import { API } from '@/lib/api/contract';
 
 /**
  * GET /api/v1/messages?chatId= - List raw message events for a chat.
@@ -137,7 +138,7 @@ async function handleTranscript(req: NextRequest, { user, repos }: RequestContex
 }
 
 export const GET = createContextHandler(
-  withCollectionActionDispatch({ transcript: handleTranscript }, handleListMessages),
+  withCollectionActionDispatch(API['/api/v1/messages'].GET, { transcript: handleTranscript }, handleListMessages),
 );
 
 /**

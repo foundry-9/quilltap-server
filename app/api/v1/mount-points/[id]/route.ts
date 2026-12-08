@@ -47,6 +47,7 @@ import {
 import { syncMountPoint, SyncRefusedError } from '@/lib/mount-index/sync';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { ManifestMismatchError } from '@/lib/mount-index/sync/manifest';
+import { API } from '@/lib/api/contract';
 
 type IdParams = { id: string };
 
@@ -172,7 +173,7 @@ export const GET = createContextParamsHandler<IdParams>(
 
 // No actions on PATCH: an unknown `?action=` is a 400, never an update.
 export const PATCH = createContextParamsHandler<IdParams>(
-  withActionDispatch<IdParams>({}, async (req: NextRequest, _ctx: RequestContext, { id }) => {
+  async (req: NextRequest, _ctx: RequestContext, { id }) => {
     // A validation failure is the middleware's 400, not a 500 (#166).
     const patch = updateMountPointSchema.parse(await req.json());
     try {
@@ -180,7 +181,7 @@ export const PATCH = createContextParamsHandler<IdParams>(
     } catch (error) {
       return storeAdminFailure(error, 'update mount point', { mountPointId: id });
     }
-  })
+  }
 );
 
 // ============================================================================
@@ -189,14 +190,14 @@ export const PATCH = createContextParamsHandler<IdParams>(
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<IdParams>(
-  withActionDispatch<IdParams>({}, async (_req: NextRequest, _ctx: RequestContext, { id }) => {
+  async (_req: NextRequest, _ctx: RequestContext, { id }) => {
     try {
       await deleteStore(id);
       return successResponse({ message: 'Mount point deleted successfully' });
     } catch (error) {
       return storeAdminFailure(error, 'delete mount point', { mountPointId: id });
     }
-  })
+  }
 );
 
 // ============================================================================
@@ -482,7 +483,7 @@ const handleEmbed = scopedWorkAction('Embed', enqueueEmbeddingJobsScoped);
 // ============================================================================
 
 export const POST = createContextParamsHandler<IdParams>(
-  withActionDispatch<IdParams>({
+  withActionDispatch(API['/api/v1/mount-points/[id]'].POST, {
     scan: handleScan,
     convert: handleConvert,
     deconvert: handleDeconvert,

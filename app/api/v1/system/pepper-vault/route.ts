@@ -8,6 +8,7 @@
  */
 
 import { NextResponse } from 'next/server';
+import { createContextFreeHandler } from '@/lib/api/middleware';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,10 +18,10 @@ const GONE_BODY = {
   replacement: '/api/v1/system/unlock',
 };
 
-export async function GET() {
+export const GET = createContextFreeHandler(async () => {
   return NextResponse.json(GONE_BODY, { status: 410 });
-}
+});
 
-export async function POST() {
+export const POST = createContextFreeHandler(async () => {
   return NextResponse.json(GONE_BODY, { status: 410 });
-}
+});

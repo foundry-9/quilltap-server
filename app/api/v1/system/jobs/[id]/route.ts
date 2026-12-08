@@ -9,11 +9,12 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
-import { withActionDispatch, dispatchAction } from '@/lib/api/middleware/actions';
+import { dispatchAction } from '@/lib/api/middleware/actions';
 import { ensureProcessorRunning } from '@/lib/background-jobs';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { notFound, forbidden, badRequest, serverError } from '@/lib/api/responses';
+import { API } from '@/lib/api/contract';
 
 /**
  * GET /api/v1/system/jobs/[id] - Get detailed information about a specific job
@@ -42,7 +43,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
  */
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  withActionDispatch<{ id: string }>({}, async (req: NextRequest, { user, repos }: RequestContext, { id }) => {
+  async (req: NextRequest, { user, repos }: RequestContext, { id }) => {
     try {
 
       const job = await repos.backgroundJobs.findById(id);
@@ -68,7 +69,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
       logger.error('[System Jobs v1] Error in DELETE', { error: errorMessage });
       return serverError(errorMessage);
     }
-  })
+  }
 );
 
 /**
@@ -76,7 +77,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
  */
 export const POST = createContextParamsHandler<{ id: string }>(
   async (req: NextRequest, ctx: RequestContext, { id }) =>
-    dispatchAction(req, {
+    dispatchAction(req, API['/api/v1/system/jobs/[id]'].POST, {
       pause: () => handleJobStatusChange(ctx, id, 'pause'),
       resume: () => handleJobStatusChange(ctx, id, 'resume'),
     })

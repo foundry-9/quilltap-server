@@ -19,6 +19,7 @@ import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { badRequest, serverError, successResponse, created } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
+import { API } from '@/lib/api/contract';
 
 
 // ============================================================================
@@ -244,6 +245,7 @@ async function handleCheckUpgrades(context: any) {
 export const GET = createContextHandler(async (req: NextRequest, context) =>
   dispatchAction(
     req,
+    API['/api/v1/plugins'].GET,
     { 'check-upgrades': () => handleCheckUpgrades(context) },
     () => handleListPlugins(req, context)
   )
@@ -297,7 +299,7 @@ async function handleListPlugins(req: NextRequest, context: RequestContext): Pro
 // ============================================================================
 
 export const POST = createContextHandler(async (req: NextRequest, context) =>
-  dispatchAction(req, {
+  dispatchAction(req, API['/api/v1/plugins'].POST, {
     search: () => handleSearch(req, context),
     install: () => handleInstall(req, context),
     uninstall: () => handleUninstall(req, context),

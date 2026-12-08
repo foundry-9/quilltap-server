@@ -24,6 +24,7 @@ import {
   checkConnectionProfileReferences,
   withoutNullCounters,
 } from '@/lib/llm/connection-profile-input';
+import { API } from '@/lib/api/contract';
 
 // Disable caching
 export const dynamic = 'force-dynamic';
@@ -88,6 +89,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
       // `data.tags` off a `{ profile }` body as `undefined` — no tags, no error.
       return await dispatchAction(
         req,
+        API['/api/v1/connection-profiles/[id]'].GET,
         {
           'get-tags': async () => {
             const tags = await resolveEditorTags(profile.tags, repos);
@@ -179,7 +181,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
  */
 // No actions on DELETE: an unknown `?action=` is a 400, never a deleted profile.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id }) => dispatchAction(req, {}, async () => {
+  async (req, { user, repos }, { id }) => {
     try {
       // Verify ownership
       const existingProfile = await repos.connections.findById(id);
@@ -198,7 +200,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
       logger.error('[Connection Profiles v1] Error deleting profile', { profileId: id }, error instanceof Error ? error : undefined);
       return serverError('Failed to delete connection profile');
     }
-  })
+  }
 );
 
 /**
@@ -212,7 +214,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
       return notFound('Connection profile');
     }
 
-    return dispatchAction(req, {
+    return dispatchAction(req, API['/api/v1/connection-profiles/[id]'].POST, {
       'add-tag': async () => {
         const body = await req.json();
         const validatedData = addTagSchema.parse(body);

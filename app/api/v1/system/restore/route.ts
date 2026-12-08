@@ -20,6 +20,7 @@ import { restore, previewRestore } from '@/lib/backup/restore-service';
 import { logger } from '@/lib/logger';
 import { badRequest, serverError } from '@/lib/api/responses';
 import { z } from 'zod';
+import { API } from '@/lib/api/contract';
 
 /** `?action=preview` body. */
 const RestorePreviewSchema = z.object({
@@ -245,6 +246,7 @@ export const POST = createContextHandler(async (req, { user }) =>
   // rather than falling through to it — `dispatchAction` guarantees that.
   dispatchAction(
     req,
+    API['/api/v1/system/restore'].POST,
     {
       upload: () => handleUpload(req, user.id),
       preview: () => handlePreview(req, user.id),

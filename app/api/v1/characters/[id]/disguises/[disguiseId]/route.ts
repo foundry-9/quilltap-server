@@ -9,8 +9,10 @@
  */
 
 import { createDisguiseItemHandlers } from '@/lib/disguises/routes/disguise-route-factory';
+import { API } from '@/lib/api/contract';
 
 export const { GET, PUT, DELETE, POST } = createDisguiseItemHandlers<{ id: string; disguiseId: string }>({
+  contract: API['/api/v1/characters/[id]/disguises/[disguiseId]'],
   scope: 'character',
   paramsToId: ({ id }) => id,
   logTag: '[Characters Disguises v1]',

@@ -214,7 +214,7 @@ Most errors are a single key: `error` holds the sentence a person reads (`lib/ap
 }
 ```
 
-An unknown or missing `?action=` answers `400` with `error` and `availableActions` where the route lists them. Some routes add their own keys (a `code`, an `unlockUrl`); read `error` first.
+An `?action=` the route does not declare for that verb answers `400` on every route, before the handler runs and whatever start-up state the server is in, with `error` (`Unknown action: <name>`) and `availableActions` (the verb's declared names, `[]` when it takes none). A verb that takes only actions answers a request without one with `400` `Action parameter required` and the same list. Some routes add their own keys (a `code`, an `unlockUrl`); read `error` first.
 
 ### Common HTTP Status Codes
 

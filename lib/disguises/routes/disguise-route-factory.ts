@@ -45,7 +45,14 @@ import {
   type DisguiseRecord,
   type DisguiseScope,
 } from '@/lib/schemas/disguise.types';
-import { itemRoutePreamble, type ItemRouteConfig, type ItemRouteKind } from '@/lib/mount-index/item-folder-routes';
+import {
+  itemRoutePreamble,
+  type ItemCollectionRouteConfig,
+  type ItemRouteActionHandler,
+  type ItemRouteConfig,
+  type ItemRouteKind,
+} from '@/lib/mount-index/item-folder-routes';
+import type { DisguiseCollectionRoute, DisguiseItemRoute } from '@/lib/api/contract/families/disguises';
 import {
   DISGUISES_FOLDER_KIND,
   copyDisguiseFromCharacter,
@@ -67,11 +74,21 @@ const discardHeldMailSchema = z.object({ ids: z.union([z.literal('all'), z.array
 
 type Params = Record<string, string>;
 
-/** A Disguise route file's config: the shared item-route shape, plus the pool query on a character's collection. */
-export type DisguiseRouteConfig<P extends Params> = ItemRouteConfig<P, DisguiseScope> & {
-  /** Answer `GET ?action=reach` with the wearer's pool. The character collection only. */
-  reach?: boolean;
-};
+/**
+ * A Disguise collection route's config: the shared item-route shape and its
+ * registry entry, built by `disguiseCollectionRoute`. A contract that declares
+ * `reach` on GET (the character collection's) gets the wearer's pool query.
+ */
+export type DisguiseCollectionRouteConfig<P extends Params, G extends string, Po extends string> = ItemCollectionRouteConfig<
+  P,
+  DisguiseScope,
+  DisguiseCollectionRoute<G, Po>,
+  G,
+  Po
+>;
+
+/** A Disguise item route's config: the shared item-route shape and its registry entry. */
+export type DisguiseItemRouteConfig<P extends Params> = ItemRouteConfig<P, DisguiseScope> & { contract: DisguiseItemRoute };
 
 const DISGUISE_ROUTE_KIND: ItemRouteKind<DisguiseLocation> = {
   folderKind: DISGUISES_FOLDER_KIND,
@@ -90,7 +107,11 @@ const DISGUISE_ROUTE_KIND: ItemRouteKind<DisguiseLocation> = {
 // Collection
 // ============================================================================
 
-export function createDisguiseCollectionHandlers<P extends Params>(config: DisguiseRouteConfig<P>) {
+export function createDisguiseCollectionHandlers<
+  P extends Params = Record<string, never>,
+  G extends string = never,
+  Po extends string = never,
+>(config: DisguiseCollectionRouteConfig<P, G, Po>) {
   const { logTag, logIdKey } = config;
   const preamble = itemRoutePreamble(DISGUISE_ROUTE_KIND, config);
   const { labels, resolveLocation, probe, withErrors, folderActions } = preamble;
@@ -214,22 +235,28 @@ export function createDisguiseCollectionHandlers<P extends Params>(config: Disgu
     return created({ disguise: withOrigin(location, record) });
   }
 
+  // `reach` is answered where the contract declares it; the rest of `G` are the route's own extras.
+  const answersReach = Object.prototype.hasOwnProperty.call(config.contract.GET.actions, 'reach');
+  const extraGet = {
+    ...(answersReach ? { reach: withErrors(handleReach) } : {}),
+    ...config.extraGetActions,
+  } as Record<G, ItemRouteActionHandler<P>>;
+  const extraPost = (config.extraPostActions ?? {}) as Record<Po, ItemRouteActionHandler<P>>;
+
   const GET = createContextParamsHandler<P>(
-    withActionDispatch<P>(
-      { folders: preamble.getFolders, ...(config.reach && { reach: withErrors(handleReach) }), ...config.extraGetActions },
-      handleList,
-    ),
+    withActionDispatch(config.contract.GET, { folders: preamble.getFolders, ...extraGet }, handleList),
   );
 
   const POST = createContextParamsHandler<P>(
-    withActionDispatch<P>(
+    withActionDispatch(
+      config.contract.POST,
       {
         ...folderActions,
         'move-items': withErrors((req: NextRequest, ctx: RequestContext, params: P) => handleFileDisguises('move', req, ctx, params)),
         'copy-items': withErrors((req: NextRequest, ctx: RequestContext, params: P) => handleFileDisguises('copy', req, ctx, params)),
         duplicate: withErrors(handleDuplicate),
         'copy-from-character': withErrors(handleCopyFromCharacter),
-        ...config.extraPostActions,
+        ...extraPost,
       },
       withErrors(handleCreate),
     ),
@@ -242,7 +269,7 @@ export function createDisguiseCollectionHandlers<P extends Params>(config: Disgu
 // Item
 // ============================================================================
 
-export function createDisguiseItemHandlers<P extends Params & { disguiseId: string }>(config: DisguiseRouteConfig<P>) {
+export function createDisguiseItemHandlers<P extends Params & { disguiseId: string }>(config: DisguiseItemRouteConfig<P>) {
   const { logTag, logIdKey } = config;
   const { labels, resolveLocation, withErrors } = itemRoutePreamble(DISGUISE_ROUTE_KIND, config);
 
@@ -278,7 +305,7 @@ export function createDisguiseItemHandlers<P extends Params & { disguiseId: stri
   }
 
   const GET = createContextParamsHandler<P>(
-    withActionDispatch<P>({ 'held-mail': withErrors(handleHeldMail) }, withErrors(async (_req: NextRequest, ctx: RequestContext, params: P) => {
+    withActionDispatch(config.contract.GET, { 'held-mail': withErrors(handleHeldMail) }, withErrors(async (_req: NextRequest, ctx: RequestContext, params: P) => {
       const found = await findRecord(ctx, params);
       if (!found.ok) return found.response;
       logger.debug(`${logTag} Read disguise`, { [logIdKey]: found.location.id, disguiseId: found.record.id, context: 'disguises' });
@@ -287,7 +314,7 @@ export function createDisguiseItemHandlers<P extends Params & { disguiseId: stri
   );
 
   const PUT = createContextParamsHandler<P>(
-    withActionDispatch<P>({}, withErrors(async (req: NextRequest, ctx: RequestContext, params: P) => {
+    withErrors(async (req: NextRequest, ctx: RequestContext, params: P) => {
       const found = await findRecord(ctx, params);
       if (!found.ok) return found.response;
       const body = updateDisguiseSchema.parse(await req.json());
@@ -301,11 +328,11 @@ export function createDisguiseItemHandlers<P extends Params & { disguiseId: stri
         context: 'disguises',
       });
       return successResponse({ disguise: withOrigin(found.location, record) });
-    })),
+    }),
   );
 
   const DELETE = createContextParamsHandler<P>(
-    withActionDispatch<P>({}, withErrors(async (_req: NextRequest, ctx: RequestContext, params: P) => {
+    withErrors(async (_req: NextRequest, ctx: RequestContext, params: P) => {
       const found = await findRecord(ctx, params);
       if (!found.ok) return found.response;
       const result = await deleteDisguise(ctx.repos, found.location, found.record);
@@ -317,11 +344,11 @@ export function createDisguiseItemHandlers<P extends Params & { disguiseId: stri
         context: 'disguises',
       });
       return successResponse({ success: true });
-    })),
+    }),
   );
 
   const POST = createContextParamsHandler<P>(
-    withActionDispatch<P>({ 'discard-held-mail': withErrors(handleDiscardHeldMail) }),
+    withActionDispatch(config.contract.POST, { 'discard-held-mail': withErrors(handleDiscardHeldMail) }),
   );
 
   return { GET, PUT, DELETE, POST };

@@ -19,6 +19,8 @@ import { compiledThemeCss } from '@/lib/themes/engine/compile';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import { API } from '@/lib/api/contract';
+import { createContextFreeHandler } from '@/lib/api/middleware';
 
 
 async function ensureInitialized() {
@@ -138,16 +140,17 @@ async function handleDefaultGet(themeId: string): Promise<Response> {
   return successResponse({ theme });
 }
 
-export async function GET(
+export const GET = createContextFreeHandler(async (
   request: NextRequest,
   { params }: { params: Promise<{ themeId: string }> }
-) {
+) => {
   try {
     await ensureInitialized();
     const { themeId } = await params;
 
     return await dispatchAction(
       request,
+      API['/api/v1/themes/[themeId]'].GET,
       {
         tokens: () => handleGetTokens(themeId),
         export: () => handleExport(themeId),
@@ -162,22 +165,22 @@ export async function GET(
     );
     return serverError('Failed to retrieve theme');
   }
-}
+});
 
 /**
  * DELETE /api/v1/themes/:themeId
  * Uninstall a bundle theme (refuses to delete plugin or default themes)
  */
-export async function DELETE(
+export const DELETE = createContextFreeHandler(async (
   request: NextRequest,
   { params }: { params: Promise<{ themeId: string }> }
-) {
+) => {
   try {
     await ensureInitialized();
     const { themeId } = await params;
 
     // No actions on DELETE: an unknown `?action=` is a 400, never an uninstall.
-    return await dispatchAction(request, {}, () => handleUninstall(themeId));
+    return await handleUninstall(themeId);
   } catch (error) {
     logger.error(
       'Failed to delete theme',
@@ -186,7 +189,7 @@ export async function DELETE(
     );
     return serverError('Failed to uninstall theme');
   }
-}
+});
 
 /** Uninstall a bundle theme, or forget a refused one. */
 async function handleUninstall(themeId: string): Promise<Response> {

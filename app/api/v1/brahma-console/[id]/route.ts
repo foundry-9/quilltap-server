@@ -15,7 +15,7 @@
 import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
-import { withActionDispatch, dispatchAction } from '@/lib/api/middleware/actions';
+import { dispatchAction } from '@/lib/api/middleware/actions';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { z } from 'zod';
 import type { ChatMetadata } from '@/lib/schemas/types';
@@ -34,6 +34,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { BRAHMA_CONSOLE_PERSONA } from '@/lib/services/brahma-console/orchestrator.service';
 import { resolveConsolePinnedProfile } from '@/lib/services/console-engine/engine';
 import { verifyBrahmaChat, validateConsoleContextRefs } from '../_shared';
+import { API } from '@/lib/api/contract';
 
 const logger = createServiceLogger('BrahmaConsoleItemRoute');
 
@@ -362,6 +363,7 @@ export const PATCH = createContextParamsHandler<{ id: string }>(
   async (req, context, { id }) =>
     dispatchAction(
       req,
+      API['/api/v1/brahma-console/[id]'].PATCH,
       {
         'set-model': () => handleSetModel(req, context, id),
         'set-context': () => handleSetContext(req, context, id),
@@ -372,12 +374,12 @@ export const PATCH = createContextParamsHandler<{ id: string }>(
 
 export const POST = createContextParamsHandler<{ id: string }>(
   async (req, context, { id }) =>
-    dispatchAction(req, { 'save-output': () => handleSaveOutput(req, context, id) })
+    dispatchAction(req, API['/api/v1/brahma-console/[id]'].POST, { 'save-output': () => handleSaveOutput(req, context, id) })
 );
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  withActionDispatch<{ id: string }>({}, async (req, context, { id }) => {
+  async (req, context, { id }) => {
     return handleDelete(req, context, id);
-  })
+  }
 );

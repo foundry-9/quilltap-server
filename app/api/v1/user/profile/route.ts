@@ -22,6 +22,7 @@ import {
   serverError,
   successResponse,
 } from '@/lib/api/responses';
+import { API } from '@/lib/api/contract';
 
 // ============================================================================
 // Schemas
@@ -51,6 +52,7 @@ const themePreferenceUpdateSchema = z.object({
 export const GET = createContextHandler(async (req, context) =>
   dispatchAction(
     req,
+    API['/api/v1/user/profile'].GET,
     { 'theme-preference': () => handleGetThemePreference(context) },
     () => handleGetProfile(context)
   )
@@ -110,6 +112,7 @@ async function handleGetProfile({ user, repos }: RequestContext): Promise<NextRe
 export const PUT = createContextHandler(async (req, context) =>
   dispatchAction(
     req,
+    API['/api/v1/user/profile'].PUT,
     { 'theme-preference': () => handleUpdateThemePreference(req, context) },
     () => handleUpdateProfile(req, context)
   )
@@ -235,7 +238,7 @@ async function handleUpdateProfile(req: NextRequest, { user, repos }: RequestCon
 // ============================================================================
 
 export const PATCH = createContextHandler(async (req, context) =>
-  dispatchAction(req, { 'set-avatar': () => handleSetAvatar(req, context) })
+  dispatchAction(req, API['/api/v1/user/profile'].PATCH, { 'set-avatar': () => handleSetAvatar(req, context) })
 );
 
 async function handleSetAvatar(req: NextRequest, { user, repos }: RequestContext): Promise<NextResponse> {

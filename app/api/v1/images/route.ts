@@ -38,6 +38,7 @@ import type { ConnectionProfile } from '@/lib/schemas/types';
 import { appendKnownThings, loadImageAtlasView, resolveAtlasImageReferences } from '@/lib/atlas/image-reference';
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import type { Character } from '@/lib/schemas/character.types';
+import { API } from '@/lib/api/contract';
 
 const importFromUrlSchema = z.object({
   url: z.url(),
@@ -190,6 +191,7 @@ export const GET = createContextHandler(async (request, { user, repos }) => {
 export const POST = createContextHandler(async (request, { user, repos }) =>
   dispatchAction(
     request,
+    API['/api/v1/images'].POST,
     {
       // Generation is synchronous here rather than queued, so it registers
       // with the activity registry to keep the "Img" chip honest (the

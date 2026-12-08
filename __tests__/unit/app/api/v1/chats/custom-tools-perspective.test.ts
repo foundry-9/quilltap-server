@@ -35,7 +35,7 @@ jest.mock('@/lib/api/middleware', () => ({
 
 jest.mock('@/lib/api/middleware/actions', () => ({
   withActionDispatch:
-    (map: Record<string, unknown>, fallback?: unknown) =>
+    (_spec: unknown, map: Record<string, unknown>, fallback?: unknown) =>
     async (req: { url: string }, ctx: unknown, params: unknown) => {
       const action = new URL(req.url).searchParams.get('action') ?? '';
       const handler = (map[action] ?? fallback) as (

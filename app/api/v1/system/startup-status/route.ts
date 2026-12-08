@@ -17,10 +17,11 @@ import { startupState } from '@/lib/startup/startup-state';
 import { startupProgress } from '@/lib/startup/progress';
 import { serverError } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
+import { createContextFreeHandler } from '@/lib/api/middleware';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export const GET = createContextFreeHandler(async () => {
   try {
     const stats = startupState.getStats();
     const snapshot = startupProgress.snapshot();
@@ -53,4 +54,4 @@ export async function GET() {
     );
     return serverError('Failed to get startup status');
   }
-}
+});

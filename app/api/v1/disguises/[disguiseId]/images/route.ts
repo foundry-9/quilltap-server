@@ -34,8 +34,10 @@ import {
 import { disguiseErrorResponse } from '@/lib/disguises/routes/responses';
 import type { NextRequest } from 'next/server';
 import { createItemImagesRoute } from '@/lib/mount-index/item-images-route';
+import { API } from '@/lib/api/contract';
 
 const route = createItemImagesRoute<DisguiseHome>({
+  contract: API['/api/v1/disguises/[disguiseId]/images'],
   logTag: '[Disguise Images v1]',
   context: 'disguises',
   messages: {

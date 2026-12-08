@@ -46,6 +46,7 @@ import type { Character } from '@/lib/schemas/types';
 import { repairCharacterVault } from '@/lib/characters/vault/health';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { publishRealtime } from '@/lib/realtime/bus';
+import { API } from '@/lib/api/contract';
 
 const avatarSchema = z.object({
   imageId: z.string().nullable(),
@@ -196,7 +197,7 @@ export async function handlePost(
     return hydratedPostHandlers(req, ctx, id, character)[action]();
   };
 
-  return dispatchAction<HydratedAction | 'repair-vault'>(req, {
+  return dispatchAction(req, API['/api/v1/characters/[id]'].POST, {
     ...(Object.fromEntries(HYDRATED_ACTIONS.map((a) => [a, viaHydrated(a)])) as Record<HydratedAction, () => Promise<NextResponse>>),
     // Seed an absent properties.json / metadata.json (or scaffold a missing
     // vault) and nothing else — never a present file (D1, D10).

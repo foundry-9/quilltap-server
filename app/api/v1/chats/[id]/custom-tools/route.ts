@@ -80,6 +80,7 @@ import {
   handleInterventionResolve,
   handleListInterventions,
 } from './interventions';
+import { API } from '@/lib/api/contract';
 
 const HANDLER = 'api.v1.chats.custom-tools';
 
@@ -581,11 +582,11 @@ async function handleRun(
 }
 
 export const GET = createContextParamsHandler<{ id: string }>(
-  withActionDispatch({ interventions: handleListInterventions, presets: handlePresets }, handleList),
+  withActionDispatch(API['/api/v1/chats/[id]/custom-tools'].GET, { interventions: handleListInterventions, presets: handlePresets }, handleList),
 );
 
 export const POST = createContextParamsHandler<{ id: string }>(
-  withActionDispatch({
+  withActionDispatch(API['/api/v1/chats/[id]/custom-tools'].POST, {
     run: handleRun,
     'intervention-preview': handleInterventionPreview,
     'intervention-reask': handleInterventionReask,

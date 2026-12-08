@@ -46,6 +46,7 @@ import {
   stopAutonomousRoom,
   updateAutonomousRoomSettings,
 } from '@/lib/services/chat-message/autonomous-room.service';
+import { API } from '@/lib/api/contract';
 
 const HANDLER = 'api.v1.chats.autonomous-room';
 
@@ -235,7 +236,7 @@ async function handleStatus(
 }
 
 export const POST = createContextParamsHandler<{ id: string }>(
-  withActionDispatch({
+  withActionDispatch(API['/api/v1/chats/[id]/autonomous-room'].POST, {
     start: handleStart,
     pause: handlePause,
     stop: handleStop,
@@ -245,8 +246,5 @@ export const POST = createContextParamsHandler<{ id: string }>(
 );
 
 export const GET = createContextParamsHandler<{ id: string }>(
-  withActionDispatch(
-    {},
-    handleStatus,
-  ),
+  handleStatus,
 );

@@ -10,13 +10,14 @@ export {
   withContextParams,
   createContextHandler,
   createContextParamsHandler,
+  createContextFreeHandler,
   exists,
   type RequestContext,
   type ContextHandler,
   type ContextParamsHandler,
 } from './context';
 
-// Action parameter middleware (v1 API consolidation)
+// Action parameter middleware, typed by the API contract (lib/api/contract/)
 export {
   dispatchAction,
   withActionDispatch,
@@ -24,9 +25,9 @@ export {
   getActionParam,
   isValidAction,
   getQueryParamsWithoutAction,
+  refuseUndeclaredAction,
   type ActionHandler,
-  type ActionHandlerMap,
-  type ActionThunkMap,
+  type ActionTable,
 } from './actions';
 
 // File path utilities

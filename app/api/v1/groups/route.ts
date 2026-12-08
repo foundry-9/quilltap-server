@@ -14,6 +14,7 @@ import { handleGroupScenarios } from './actions/scenarios';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { created, successResponse } from '@/lib/api/responses';
+import { API } from '@/lib/api/contract';
 
 // ============================================================================
 // Schemas
@@ -39,7 +40,7 @@ const createGroupSchema = z.object({
  *   characters' groups (formerly `/api/v1/groups/scenarios`, removed in 4.14)
  */
 export const GET = createContextHandler((req: NextRequest, ctx: RequestContext) =>
-  dispatchAction(req, { scenarios: () => handleGroupScenarios(req, ctx) }, () => handleListGroups(req, ctx))
+  dispatchAction(req, API['/api/v1/groups'].GET, { scenarios: () => handleGroupScenarios(req, ctx) }, () => handleListGroups(req, ctx))
 );
 
 async function handleListGroups(req: NextRequest, { user, repos }: RequestContext) {
@@ -128,7 +129,7 @@ async function handleCreateGroup(req: NextRequest, { user, repos }: RequestConte
   return created({ group });
 }
 
-// An unknown ?action= is a 400 from the dispatcher, never a create (#219).
+// An undeclared ?action= is the request wrapper's 400, never a create (#219, #521).
 export const POST = createContextHandler((req: NextRequest, ctx: RequestContext) =>
-  dispatchAction(req, {}, () => handleCreateGroup(req, ctx))
+  handleCreateGroup(req, ctx)
 );

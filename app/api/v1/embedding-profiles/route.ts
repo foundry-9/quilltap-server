@@ -25,6 +25,7 @@ import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { resolveProviderTarget } from '@/lib/plugins/provider-target';
 import { isLocalEmbeddingProvider } from '@quilltap/plugin-sdk';
 import type { EmbeddingProfile } from '@/lib/schemas/profile.types';
+import { API } from '@/lib/api/contract';
 
 /**
  * GET /api/v1/embedding-profiles
@@ -35,6 +36,7 @@ import type { EmbeddingProfile } from '@/lib/schemas/profile.types';
 export const GET = createContextHandler(async (req, context) =>
   dispatchAction(
     req,
+    API['/api/v1/embedding-profiles'].GET,
     {
       'list-models': () => handleListModels(req, context),
       'fetch-models': () => handleFetchModels(req, context),
@@ -389,7 +391,7 @@ async function handleTestEmbedding(req: NextRequest, { user, repos }: RequestCon
   }
 }
 
-// An unknown ?action= is a 400 from the dispatcher, never a create (#219).
+// An undeclared ?action= is the request wrapper's 400, never a create (#219, #521).
 export const POST = createContextHandler((req: NextRequest, ctx: RequestContext) =>
-  dispatchAction(req, { test: () => handleTestEmbedding(req, ctx) }, () => handleCreateEmbeddingProfile(req, ctx))
+  dispatchAction(req, API['/api/v1/embedding-profiles'].POST, { test: () => handleTestEmbedding(req, ctx) }, () => handleCreateEmbeddingProfile(req, ctx))
 );

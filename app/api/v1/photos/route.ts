@@ -22,6 +22,7 @@ import {
   saveToUserGallery,
   listUserGallery,
 } from '@/lib/photos/user-gallery-service';
+import { API } from '@/lib/api/contract';
 
 const saveSchema = z
   .object({
@@ -92,7 +93,7 @@ async function handleListAlbums(_req: NextRequest, { repos }: RequestContext): P
 }
 
 export const GET = createContextHandler(
-  withCollectionActionDispatch({ albums: handleListAlbums }, handleListGallery)
+  withCollectionActionDispatch(API['/api/v1/photos'].GET, { albums: handleListAlbums }, handleListGallery)
 );
 
 export const POST = createContextHandler(async (req: NextRequest, { user, repos }) => {

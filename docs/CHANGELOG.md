@@ -4,6 +4,13 @@
 
 ### 4.17-dev
 
+#### The API registry, typed dispatch, and a 400 for an unknown action (S9.P3)
+
+- Fixed (#521): an `?action=` a route does not declare is now a 400 on every verb of every `/api/v1/` route. Before, a verb with no action handling ran its default: `POST /api/v1/tags?action=merge` created a tag, `POST /api/v1/projects?action=import` created a project, `POST /api/v1/system/backup?action=anything` wrote a backup, and the same held for `PUT /api/v1/tags/[id]`, `PUT /api/v1/memories/[id]`, `POST /api/v1/prompt-templates`, `POST /api/v1/photos` and `POST /api/v1/scenarios`. The 400 body is the existing one, `{ error: 'Unknown action: <name>', availableActions }`, and it comes before the start-up wait and the 423, so an invented action is a 400 even while the database is locked. An action of another verb (`GET ?action=favorite` on a character) is also a 400.
+- Every route, verb and action name is declared once in `lib/api/contract/` (169 routes). The request wrappers check the URL against it before any handler runs; the nine routes that answer during start-up (`themes`, `themes/[themeId]`, `system/unlock`, `system/pepper-vault`, `system/startup-status`, `system/navigation`, `system/migration-warnings`, `system/deployment`, `system/plugins`) go through a new `createContextFreeHandler`. `/api/health` is declared and left unwrapped.
+- `dispatchAction`, `withActionDispatch` and `withCollectionActionDispatch` take the verb's registry entry first; a handler table that misses or adds an action is a type error. The 59 dispatch calls with an empty table are gone, and so is the DELETE-only grep-test they served.
+- Every action a client sends (the web app, `lib/`, the CLI) was checked against the registry; all were already declared. New tests hold the registry to the route files and the client URLs to the registry.
+
 #### Google on `fetch`; `@google/genai` removed (S2.P11)
 
 - The Google plugin talks to the Gemini API with `fetch` (`streamGenerateContent?alt=sse`, `generateContent`, `models`) through its own small client (`gemini-api.ts`) instead of `@google/genai`. The bundle goes from 1.90 MB to 73 KB. `@google/genai` and the 30 packages only it pulled in are gone from the root `devDependencies` and the lockfile, with its Jest mock and its `VENDOR_PACKAGES` entry.

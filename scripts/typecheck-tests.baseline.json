@@ -237,9 +237,6 @@
   "__tests__/unit/images-generate.test.ts": {
     "TS2345": 8
   },
-  "__tests__/unit/lib/api/middleware/actions.test.ts": {
-    "TS2739": 2
-  },
   "__tests__/unit/lib/api/middleware/context.test.ts": {
     "TS2347": 2,
     "TS7006": 2,

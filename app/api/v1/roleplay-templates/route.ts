@@ -9,7 +9,6 @@
 
 import { NextRequest } from 'next/server';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
-import { dispatchAction } from '@/lib/api/middleware/actions';
 import { successResponse, errorResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { generateTemplateRenderingPatterns } from '@/lib/chat/annotations';
@@ -126,7 +125,7 @@ async function handleCreateRoleplayTemplate(req: NextRequest, { user, repos }: R
   }
 }
 
-// An unknown ?action= is a 400 from the dispatcher, never a create (#219).
+// An undeclared ?action= is the request wrapper's 400, never a create (#219, #521).
 export const POST = createContextHandler((req: NextRequest, ctx: RequestContext) =>
-  dispatchAction(req, {}, () => handleCreateRoleplayTemplate(req, ctx))
+  handleCreateRoleplayTemplate(req, ctx)
 );

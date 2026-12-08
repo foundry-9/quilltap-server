@@ -30,6 +30,7 @@ import {
   ApiKeyExportPayloadSchema,
   type ApiKeyExportFile,
 } from '@/lib/api-keys/api-key-input';
+import { API } from '@/lib/api/contract';
 
 /** What an export file seals: the plaintext keys. */
 interface ExportPayload {
@@ -451,6 +452,7 @@ async function handleImportPreview(req: NextRequest, user: { id: string }) {
 export const POST = createContextHandler(async (req, { user }) =>
   dispatchAction(
     req,
+    API['/api/v1/api-keys'].POST,
     {
       'auto-associate': () => handleAutoAssociate(req, user),
       export: () => handleExport(req, user),

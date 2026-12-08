@@ -13,16 +13,17 @@ All new routes live under `/api/v1/`:
 Use the `?action=` query parameter instead of per-action routes:
 
 ```ts
-import { createContextHandler, withActionDispatch } from '@/lib/api/middleware';
+import { API } from '@/lib/api/contract';
+import { createContextParamsHandler, withActionDispatch } from '@/lib/api/middleware';
 
 // POST /api/v1/characters/[id]?action=favorite
-export const POST = createContextHandler<{ id: string }>(
-  withActionDispatch({ favorite: handleFavorite, avatar: handleAvatar }, handleDefaultPost)
+export const POST = createContextParamsHandler<{ id: string }>(
+  withActionDispatch(API['/api/v1/characters/[id]'].POST, { favorite: handleFavorite, avatar: handleAvatar }, handleDefaultPost)
 );
 ```
 
-- **Context:** `createContextHandler` / `withContext` (`@/lib/api/middleware`)
-- **Action dispatch:** `withActionDispatch` / `withCollectionActionDispatch` for handlers that take `(request, context, params)`; `dispatchAction(req, { verb: () => … }, fallback?)` when the handler has already loaded the entity and its thunks close over it (`@/lib/api/middleware/actions`). **Never read `?action=` by hand** — the primitives are the one place the rule lives: no action → the fallback CRUD verb, a known action → its handler, anything else → 400. An unknown action must never fall through to a default that deletes, creates or restores. A verb with no actions still wraps its handler as the fallback (`withActionDispatch({}, handler)`); `__tests__/unit/lib/api/delete-action-dispatch.test.ts` holds every v1 `DELETE` to it.
+- **Context:** `createContextHandler` / `createContextParamsHandler` (`@/lib/api/middleware`); `createContextFreeHandler` for a route that must answer with no request context (unlock, setup, start-up status, the theme list).
+- **Action dispatch:** every route, verb and `?action=` name is declared once in the registry, `lib/api/contract/` (`resources/<name>.ts`, one per URL segment after `/api/v1/`; `families/` for the shapes a route factory builds, which take a route's extra action names). A new route, verb or action is added there in the same change. The dispatch primitives take the verb's entry first and are typed by it: `withActionDispatch(API[path].VERB, table, fallback)` / `withCollectionActionDispatch(…)` for handlers that take `(request, context, params)`, `dispatchAction(req, API[path].VERB, { name: () => … }, fallback)` when the handler has already loaded the entity and its thunks close over it (`@/lib/api/middleware/actions`). The table must name exactly the declared actions (a missing or an extra one, spread-in included, is a `tsc` error); the fallback is required when the entry has a `default` and refused when it has none; a verb with no actions does not dispatch. A route factory takes its entry from the caller as `contract`. **The request wrappers refuse an undeclared action first:** `createContextHandler`, `createContextParamsHandler` and `createContextFreeHandler` call `refuseUndeclaredAction` → `checkDeclaredAction` (`lib/api/contract/check.ts`), which matches the URL against the registry (`matchRoute`) and answers 400 `{ error: 'Unknown action: <name>', availableActions }` before the start-up wait, the 423 and the handler. **Never read `?action=` by hand** — no action → the fallback CRUD verb, a declared action → its handler, anything else → 400; an unknown action never reaches a default that deletes, creates or restores. `__tests__/unit/lib/api/contract/registry-completeness.test.ts` holds every route file to its entry and every verb to a wrapper; `client-action-literals.test.ts` holds the client's `?action=` URLs to the registry.
 - **Responses:** `successResponse`, `errorResponse`, `notFound`, `badRequest`, `validationError`, `created`, … (`@/lib/api/responses`)
 - **Inputs:** a body is parsed by a Zod schema derived from the entity (strict; updates via `patchSchemaOf`) and a present-but-invalid body is a 400 — the middleware turns a thrown `ZodError` or an unparseable body (`RequestBodyParseError`, `lib/api/request-body.ts`) into one; use `readJsonBody` where empty and malformed differ. Paging is `readPagination`, `Content-Disposition` is `buildContentDisposition` (grep-test).
 

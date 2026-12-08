@@ -37,8 +37,10 @@ import {
 } from '@/lib/inventory/item-image-generation';
 import { inventoryErrorResponse } from '@/lib/inventory/routes/responses';
 import { createItemImagesRoute } from '@/lib/mount-index/item-images-route';
+import { API } from '@/lib/api/contract';
 
 export const { GET, POST } = createItemImagesRoute<InventoryItemHome>({
+  contract: API['/api/v1/inventory/[itemId]/images'],
   logTag: '[Inventory Images v1]',
   context: 'inventory',
   messages: {

@@ -35,6 +35,7 @@ import { buildContentDisposition } from '@/lib/api/content-disposition';
 import { badRequest, messageResponse, successResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { ThemeTokensDocumentSchema } from '@/lib/themes/engine';
+import { API } from '@/lib/api/contract';
 
 const getDrafts = () => import('@/lib/themes/drafts');
 const getDraftErrors = () => import('@/lib/themes/drafts/api-errors');
@@ -327,11 +328,11 @@ const handleClearStylesFile: Handler = async (request, _ctx, { id }) => {
   return answering(() => clearDraftStylesFile(id, { revision: body.manifestRevision, deleteFile: body.deleteFile }), respondDraft);
 };
 
-export const GET = createContextParamsHandler<{ id: string }>(withActionDispatch({ export: handleExport }, handleGet));
-export const PUT = createContextParamsHandler<{ id: string }>(withActionDispatch({}, handlePut));
-export const DELETE = createContextParamsHandler<{ id: string }>(withActionDispatch({}, handleDelete));
+export const GET = createContextParamsHandler<{ id: string }>(withActionDispatch(API['/api/v1/theme-drafts/[id]'].GET, { export: handleExport }, handleGet));
+export const PUT = createContextParamsHandler<{ id: string }>(handlePut);
+export const DELETE = createContextParamsHandler<{ id: string }>(handleDelete);
 export const POST = createContextParamsHandler<{ id: string }>(
-  withActionDispatch({
+  withActionDispatch(API['/api/v1/theme-drafts/[id]'].POST, {
     install: handleInstall,
     'read-font': handleReadFont,
     'add-font': handleAddFont,

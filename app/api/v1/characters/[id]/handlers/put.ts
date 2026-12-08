@@ -31,6 +31,7 @@ import {
 } from '@/lib/database/repositories/characters.repository';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { recompileCharacterSeats } from '@/lib/services/system-prompt-compiler/character-fanout';
+import { API } from '@/lib/api/contract';
 
 /** `?action=patch-metadata`: keys to set and keys to remove, merged server-side. */
 const patchMetadataSchema = z
@@ -58,6 +59,7 @@ export async function handlePut(
 
   return dispatchAction(
     req,
+    API['/api/v1/characters/[id]'].PUT,
     {
       // The depiction-guidelines (Ariel Clause) file lives in the character's
       // vault root, not the character row. A side-store write, so it carries

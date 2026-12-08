@@ -19,7 +19,6 @@ import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import type { RequestContext } from '@/lib/api/middleware/context';
-import { dispatchAction } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
 import { badRequest, created, notFound, serverError } from '@/lib/api/responses';
 import { storeMountFile } from '@/lib/mount-index/store-file';
@@ -48,7 +47,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
 
 // No actions on POST: an unknown `?action=` is a 400 and uploads nothing.
 export const POST = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }: RequestContext, { id }) => dispatchAction(req, {}, async () => {
+  async (req: NextRequest, { user, repos }: RequestContext, { id }) => {
     try {
       const mountPoint = await repos.docMountPoints.findById(id);
       if (!mountPoint) return notFound('Mount point');
@@ -126,5 +125,5 @@ export const POST = createContextParamsHandler<{ id: string }>(
     } catch (error) {
       return fileOpFailure(error, 'upload blob', { mountPointId: id });
     }
-  })
+  }
 );

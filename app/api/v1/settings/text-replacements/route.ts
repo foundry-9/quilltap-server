@@ -20,6 +20,7 @@ import {
   type TextReplacementRuleInput,
 } from '@/lib/schemas/text-replacement.types';
 import { TextReplacementRuleConflictError } from '@/lib/database/repositories/text-replacement-rules.repository';
+import { API } from '@/lib/api/contract';
 
 
 /**
@@ -46,7 +47,7 @@ export const GET = createContextHandler(async () => {
  * Action-dispatched. Default is create one rule.
  */
 export const POST = createContextHandler(async (req: NextRequest) =>
-  dispatchAction(req, { 'bulk-replace': () => handleBulkReplace(req) }, () => handleCreate(req))
+  dispatchAction(req, API['/api/v1/settings/text-replacements'].POST, { 'bulk-replace': () => handleBulkReplace(req) }, () => handleCreate(req))
 );
 
 async function handleCreate(req: NextRequest) {

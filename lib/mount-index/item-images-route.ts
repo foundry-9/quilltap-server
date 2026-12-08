@@ -48,6 +48,7 @@ import { listAllPhotoAlbumOptions } from '@/lib/photos/photo-album-options';
 import { getArchivedCharacterVaultMountPointIds } from '@/lib/mount-index/character-vault';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { FileEntry } from '@/lib/schemas/file.types';
+import type { ItemImagesRoute } from '@/lib/api/contract/families/item-images';
 
 type Params = { itemId: string };
 
@@ -81,7 +82,9 @@ export type ItemImagesAction<H> = (
 type ErrorClass<E extends Error = Error> = abstract new (...args: never[]) => E;
 
 /** Everything one kind tells the shared images route. */
-export interface ItemImagesKind<H extends { item: { imageFileId?: string | null } }> {
+export interface ItemImagesKind<H extends { item: { imageFileId?: string | null } }, Po extends string = never> {
+  /** The route's registry entry, built by `itemImagesRoute`; `Po` are the kind's own POST actions. */
+  contract: ItemImagesRoute<Po>;
   /** Log-message prefix, e.g. `'[Wardrobe Images v1]'`. */
   logTag: string;
   /** Log `context`, e.g. `'wardrobe'`. */
@@ -134,12 +137,14 @@ export interface ItemImagesKind<H extends { item: { imageFileId?: string | null 
   deleteImage: (repos: RepositoryContainer, home: H, fileId: string) => Promise<string | null>;
   /** Map a write's refusal to its response; rethrow anything the kind does not own. */
   errorResponse: (error: unknown, meta: Record<string, unknown>) => NextResponse;
-  /** Kind-only POST actions (the wardrobe's `link-image`). */
-  extraPostActions?: Record<string, ItemImagesAction<H>>;
+  /** Kind-only POST actions (the wardrobe's `link-image`), as `contract` declares them. */
+  extraPostActions?: Record<Po, ItemImagesAction<H>>;
 }
 
 /** Build the images route for one kind. */
-export function createItemImagesRoute<H extends { item: { imageFileId?: string | null } }>(kind: ItemImagesKind<H>) {
+export function createItemImagesRoute<H extends { item: { imageFileId?: string | null } }, Po extends string = never>(
+  kind: ItemImagesKind<H, Po>,
+) {
   const { logTag, context, messages } = kind;
 
   /**
@@ -354,16 +359,16 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
   };
 
   const extra = Object.fromEntries(
-    Object.entries(kind.extraPostActions ?? {}).map(([name, action]) => [name, withHome(action)]),
-  );
+    Object.entries<ItemImagesAction<H>>(kind.extraPostActions ?? {}).map(([name, action]) => [name, withHome(action)]),
+  ) as Record<Po, ReturnType<typeof withHome>>;
 
   const GET = createContextParamsHandler<Params>(
-    withActionDispatch<Params>({ 'save-targets': withHome(handleSaveTargets) }, withHome(handleList)),
+    withActionDispatch(kind.contract.GET, { 'save-targets': withHome(handleSaveTargets) }, withHome(handleList)),
   );
 
   // No default verb: a bare POST is a 400 naming the actions.
   const POST = createContextParamsHandler<Params>(
-    withActionDispatch<Params>({
+    withActionDispatch(kind.contract.POST, {
       generate: withHome(handleGenerate),
       upload: withHome(handleUpload),
       ...extra,
