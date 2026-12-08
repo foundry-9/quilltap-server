@@ -15,6 +15,7 @@
  * - When a character is added to an existing chat
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { getRepositories } from '@/lib/repositories/factory'
 import { formatMemoryAge, memoryEventStamp } from '@/lib/memory/time'
 import { summarizeMemoryRecap, type UncensoredFallbackOptions } from '@/lib/memory/cheap-llm-tasks'
@@ -62,7 +63,7 @@ export function rampLimit(
 function truncateGist(text: string, maxChars = 280): string {
   const trimmed = text.trim()
   if (trimmed.length <= maxChars) return trimmed
-  return trimmed.slice(0, maxChars - 1).trimEnd() + '…'
+  return truncateText(trimmed, maxChars, { trimEnd: true })
 }
 
 // Recap conversation lists (recent + relevant): each ramps on the shared

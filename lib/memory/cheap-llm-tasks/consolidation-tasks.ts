@@ -26,6 +26,7 @@
  * @module memory/cheap-llm-tasks/consolidation-tasks
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { z } from 'zod'
 import type { LLMMessage } from '@/lib/llm/base'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
@@ -325,7 +326,7 @@ function voiceLine(input: ConsolidationCallInput): string {
 
 function oneLine(text: string): string {
   const flat = text.replace(/\s*\n\s*/g, ' ').trim()
-  return flat.length > MEMBER_CONTENT_CHAR_CAP ? `${flat.slice(0, MEMBER_CONTENT_CHAR_CAP)}…` : flat
+  return truncateText(flat, MEMBER_CONTENT_CHAR_CAP)
 }
 
 /** Build the user message for one cluster. Exported for tests and the dry-run report. */

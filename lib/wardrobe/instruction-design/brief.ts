@@ -17,6 +17,7 @@
  * @module wardrobe/instruction-design/brief
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { logger } from '@/lib/logger'
 import { genderNounFromPronouns } from '@/lib/characters/pronoun-gender'
 import { isHumanoid, pickPhysicalDescription } from '@/lib/characters/physical-description'
@@ -49,7 +50,7 @@ export interface WardrobeDesignBrief {
   parts: string[]
 }
 
-const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max).trimEnd()}…` : text)
+const clip = (text: string, max: number): string => truncateText(text, max, { trimEnd: true })
 
 const isComposite = (item: Pick<WardrobeItem, 'componentItemIds'>): boolean => (item.componentItemIds?.length ?? 0) > 0
 

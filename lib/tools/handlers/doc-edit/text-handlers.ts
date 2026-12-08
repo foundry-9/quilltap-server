@@ -71,6 +71,7 @@ import {
   getCharacterBlockedReadPaths,
   publishedMountPoint,
 } from './shared';
+import { truncateText } from '@/lib/utils/truncate-text';
 
 /**
  * Get the line number for a character offset in content.
@@ -543,10 +544,10 @@ export async function handleInsertText(
 
     if (input.position.before) {
       insertOffset = matchResult.index;
-      description = `before "${anchor.substring(0, 40)}${anchor.length > 40 ? '...' : ''}"`;
+      description = `before "${truncateText(anchor, 40, { ellipsis: '...' })}"`;
     } else {
       insertOffset = matchResult.index + matchResult.length;
-      description = `after "${anchor.substring(0, 40)}${anchor.length > 40 ? '...' : ''}"`;
+      description = `after "${truncateText(anchor, 40, { ellipsis: '...' })}"`;
     }
   }
 

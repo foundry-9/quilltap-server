@@ -82,8 +82,8 @@ describe('renderLabelledTranscript', () => {
     )).toBe('User: a\nCharacter: b')
   })
 
-  it('truncates at a fixed cap with ...', () => {
-    expect(renderLabelledTranscript([{ role: 'user', content: 'abcdefgh' }], NAMES, { maxChars: 3 }))
+  it('truncates at a fixed cap with ..., the ellipsis inside the cap', () => {
+    expect(renderLabelledTranscript([{ role: 'user', content: 'abcdefgh' }], NAMES, { maxChars: 6 }))
       .toBe('User: abc...')
     expect(renderLabelledTranscript([{ role: 'user', content: 'abc' }], NAMES, { maxChars: 3 }))
       .toBe('User: abc')
@@ -95,8 +95,8 @@ describe('renderLabelledTranscript', () => {
       maxChars: (i, total) => (i >= Math.max(0, total - 10) ? 500 : 150),
     })
     const rendered = text.split('\n\n')
-    expect(rendered[0]).toBe(`User: ${lines[0].content.substring(0, 150)}...`)
-    expect(rendered[1]).toBe(`User: ${lines[1].content.substring(0, 150)}...`)
+    expect(rendered[0]).toBe(`User: ${lines[0].content.substring(0, 147)}...`)
+    expect(rendered[1]).toBe(`User: ${lines[1].content.substring(0, 147)}...`)
     expect(rendered[2]).toBe(`User: ${lines[2].content}`)
     expect(rendered[11]).toBe(`User: ${lines[11].content}`)
   })

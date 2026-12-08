@@ -4,6 +4,15 @@
 
 ### 4.17-dev
 
+#### `truncateText` for text a model reads (S11.P6)
+
+- New `truncateText(text, max, options)` in `lib/utils/truncate-text.ts`: counts UTF-16 units, counts the ellipsis toward the cap, never splits a surrogate pair, optional word boundary and trailing-whitespace trim.
+- Moved onto it: the memory prompts and cheap-LLM tasks (consolidation notes, title cleanup, clothing summaries, image-prompt cap, staleness detail, extraction stretch, orienting lines, prior tellings, the fallback summary), the Commonplace token-budget cut, the recall recap gist, the tool handlers (Inventory list excerpt, photo paragraph, Brahma lookup and `run_sql` cuts), the research line clip, the elided tool-call arguments in the context builder, the image-description error message, the AI import summary, Calliope's quoted draft name, the theme-assist `clip`s, the wardrobe brief, the Atlas lore-draft parse, the Almanack wire labels and `truncateToTokenLimit`.
+- Behavior: an emoji at a cut is no longer split into a lone surrogate. Where the old code appended the ellipsis after the cap, the result is one character shorter (the cap now includes the ellipsis).
+- The sites that cut at the cap and then appended `...` (`search_scriptorium` excerpts, help search, the labelled transcript, the `doc_insert_text` anchor note) moved with their caps unchanged, so the ellipsis now falls inside the cap and the kept text is three characters shorter. The character wizard and AI import progress snippets are UI text and move in S11.P7.
+- Rules: the `truncateText` part of "Shared helpers (`lib/utils/`)" in `docs/developer/rules/platform.md`.
+- Tests: new `__tests__/unit/lib/utils/truncate-text.test.ts`; `lib/memory/extraction/__tests__/prompt-tags.test.ts` expects 1499 characters plus the ellipsis for the 1500 cap.
+
 #### Atomic file writes (S11.P5)
 
 - New `writeFileAtomic` and `writeFileAtomicSync` in `lib/files/atomic-write.ts`: write to a temporary file beside the target, fsync by default, rename over the target; the temporary file is removed on any failure. An optional SHA-256 check refuses the rename on a mismatch.

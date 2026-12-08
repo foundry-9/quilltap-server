@@ -15,6 +15,7 @@
  * @module memory/cheap-llm-tasks/title-verdict
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { stripCodeFences } from '@/lib/llm/llm-json'
 import { logger } from '@/lib/logger'
 
@@ -90,9 +91,7 @@ export function cleanTitle(raw: string, maxLength: number = MAX_TITLE_LENGTH): s
   if (!cleaned) {
     return ''
   }
-  return cleaned.length > maxLength
-    ? cleaned.substring(0, maxLength - 3) + '...'
-    : cleaned
+  return truncateText(cleaned, maxLength, { ellipsis: '...' })
 }
 
 /** Trim, strip a wrapping quote pair, and cap the length. */

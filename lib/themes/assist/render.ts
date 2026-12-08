@@ -15,6 +15,7 @@
  * @module themes/assist/render
  */
 
+import { truncateText } from '@/lib/utils/truncate-text';
 import { draftResources, matchesQuery } from '@/components/theme-editor/model';
 import {
   CLIENT_REGISTRY_VIEW,
@@ -100,7 +101,7 @@ export const RENDER_LIMITS = {
   hookNamesOnly: 40,
 } as const;
 
-const clip = (text: string, max: number = RENDER_LIMITS.value) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+const clip = (text: string, max: number = RENDER_LIMITS.value) => truncateText(text, max);
 
 const TOKENS_BY_NAME = new Map(THEME_TOKENS.map((t) => [t.name as string, t]));
 const GROUP_LABEL = new Map(TOKEN_GROUPS.map((g) => [g.id, g.label]));

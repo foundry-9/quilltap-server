@@ -16,6 +16,7 @@
  * @module themes/assist/change-set
  */
 
+import { truncateText } from '@/lib/utils/truncate-text';
 import { z } from 'zod';
 import { resetToken, setChoice, setTokenValue } from '@/components/theme-editor/model';
 import {
@@ -216,7 +217,7 @@ export interface ChangeLine {
   after?: string;
 }
 
-const clip = (text: string, max = 160) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+const clip = (text: string, max = 160) => truncateText(text, max);
 const linesIn = (text: string) => (text === '' ? 0 : text.replace(/\n$/, '').split('\n').length);
 
 function tokenState(tokens: ThemeTokensDocument, name: string): string {

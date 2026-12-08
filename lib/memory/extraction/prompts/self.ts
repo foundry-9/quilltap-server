@@ -7,6 +7,7 @@
  * @module memory/extraction/prompts/self
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import type { LLMMessage } from '@/lib/llm/base'
 import type { TurnTranscript } from '@/lib/services/chat-message/turn-transcript'
 import { formatNameWithPronouns } from '../../format-utils'
@@ -279,7 +280,7 @@ export function selectPriorTellings(tellings: readonly string[], exchangeText: s
     .filter(t => t.shared >= 2)
     .sort((a, b) => b.shared - a.shared || a.index - b.index)
     .slice(0, PRIOR_TELLINGS_SHOWN)
-    .map(t => (t.telling.length > PRIOR_TELLING_MAX_CHARS ? `${t.telling.slice(0, PRIOR_TELLING_MAX_CHARS)}…` : t.telling))
+    .map(t => truncateText(t.telling, PRIOR_TELLING_MAX_CHARS))
 }
 
 /**

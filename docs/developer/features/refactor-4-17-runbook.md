@@ -128,7 +128,7 @@ Dead weight out, then spec 11's helpers in, so that later rows are written on th
 | S11.P3 | One keyed lock | | n | | 2026-12-07 |
 | S11.P4 | One single-flight and one cache | | | | 2026-12-07 |
 | S11.P5 | One atomic file write | | n | | 2026-12-07 |
-| S11.P6 | `truncateText` for text a model reads | | | | |
+| S11.P6 | `truncateText` for text a model reads | | | | 2026-12-07 |
 | S11.P7 | `truncateText` for text the UI shows | S11.P6 | | | |
 | S11.P8 | One safe JSON parse; `parseLLMJson` layered | | | | |
 | S11.P9 | Slugs and name folds | | | | |
@@ -420,6 +420,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-07 — S11.P6 landed. The cut-then-`...` sites move with caps unchanged (settled 10: the ellipsis counts in the cap), so their kept text is three characters shorter, not one as §6 assumed. The wizard and AI-import `getSnippet` progress text goes to S11.P7.
 - 2026-12-07 — S11.P5 landed: eight write sites on `writeFileAtomic` / `writeFileAtomicSync`. Crash behaviour only: the plugin registry and the other in-place writers can no longer be left truncated.
 - 2026-12-07 — S11.P4 landed. Seven bounded caches (the theme-draft font-facts cache was missed by the audit); FIFO and clear-when-full caches are now LRU. Struck: `ensureHelpDocsSynced` stays module-level (a once-and-keep memo, not a single-flight). The four llm single-flight modules' entry maps stay hand-rolled (fix-on-touch); S11.P11's cache gate lists them.
 - 2026-12-07 — S11.P3 landed: ten copies (the plugin install queue arrived after the count). The storyteller round lock's copy left a derived promise unhandled, so a failed round write crashed the server through `handleUnhandledRejection`; moving it onto the helper fixes that inside the row (regression case in `keyed-lock.test.ts`, which fails on the old pattern). Not neutral in that one failure path.

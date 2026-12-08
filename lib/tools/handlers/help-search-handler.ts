@@ -22,6 +22,7 @@ import {
   HelpSearchResult,
   validateHelpSearchInput,
 } from '../help-search-tool'
+import { truncateText } from '@/lib/utils/truncate-text'
 
 /**
  * Character budgets for the context block handed to the model.
@@ -38,7 +39,7 @@ const DOC_EXCERPT_CHARS = 1000
 
 /** Truncate to a character budget, marking the cut. */
 function truncate(text: string, maxChars: number): string {
-  return text.length > maxChars ? `${text.substring(0, maxChars)}...` : text
+  return truncateText(text, maxChars, { ellipsis: '...' })
 }
 
 /**

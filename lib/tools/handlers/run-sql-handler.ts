@@ -26,6 +26,7 @@
  * the model can read the message and self-correct via trial and error.
  */
 
+import { truncateText } from '@/lib/utils/truncate-text';
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
 import { getReadonlyQueryClient } from '@/lib/database/backends/sqlite/readonly-query-client';
@@ -423,7 +424,7 @@ export function fitToBudget(rows: Array<Record<string, unknown>>): {
     const out: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(row)) {
       if (typeof value === 'string' && value.length > LONG_CELL_CHARS) {
-        out[key] = `${value.slice(0, LONG_CELL_CHARS)}… [${value.length} chars; select substr(${key}, …) to read more]`;
+        out[key] = `${truncateText(value, LONG_CELL_CHARS, { ellipsis: '' })}… [${value.length} chars; select substr(${key}, …) to read more]`;
         clippedCells++;
       } else {
         out[key] = value;

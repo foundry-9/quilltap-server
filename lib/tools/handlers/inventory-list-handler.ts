@@ -6,6 +6,7 @@
  * archetypes as pick-up-able (no state). Shared rows are tagged read-only.
  */
 
+import { truncateText } from '@/lib/utils/truncate-text';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { ResolvedInventoryItem } from '@/lib/schemas/inventory.types';
 import { kitState } from '@/lib/inventory/resolve';
@@ -27,7 +28,7 @@ const EXCERPT = 140;
 function excerpt(text: string | null | undefined): string | null {
   const flat = (text ?? '').replace(/\s+/g, ' ').trim();
   if (!flat) return null;
-  return flat.length > EXCERPT ? `${flat.slice(0, EXCERPT - 1)}…` : flat;
+  return truncateText(flat, EXCERPT);
 }
 
 function inFolder(item: ResolvedInventoryItem, folder: string): boolean {

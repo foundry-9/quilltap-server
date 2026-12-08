@@ -36,6 +36,7 @@ import {
   validateSearchScriptoriumInput,
 } from '../search-scriptorium-tool'
 import type { ChatMetadata } from '@/lib/schemas/types'
+import { truncateText } from '@/lib/utils/truncate-text';
 
 const logger = createServiceLogger('SearchScriptoriumHandler')
 
@@ -375,9 +376,7 @@ export async function executeSearchScriptoriumTool(
 
         for (const cr of conversationResults) {
           results.push({
-            content: cr.content.length > 500
-              ? cr.content.substring(0, 500) + '...'
-              : cr.content,
+            content: truncateText(cr.content, 500, { ellipsis: '...' }),
             sourceType: 'conversation',
             relevanceScore: cr.score,
             metadata: {
@@ -468,9 +467,7 @@ export async function executeSearchScriptoriumTool(
                   if (knowledgeChunkIds.has(kr.chunkId)) continue
                   knowledgeChunkIds.add(kr.chunkId)
                   results.push({
-                    content: kr.content.length > 500
-                      ? kr.content.substring(0, 500) + '...'
-                      : kr.content,
+                    content: truncateText(kr.content, 500, { ellipsis: '...' }),
                     sourceType: 'knowledge',
                     relevanceScore: kr.score,
                     metadata: {
@@ -509,9 +506,7 @@ export async function executeSearchScriptoriumTool(
         continue
       }
       results.push({
-        content: dr.content.length > 500
-          ? dr.content.substring(0, 500) + '...'
-          : dr.content,
+        content: truncateText(dr.content, 500, { ellipsis: '...' }),
         sourceType: 'document',
         relevanceScore: dr.score,
         metadata: {

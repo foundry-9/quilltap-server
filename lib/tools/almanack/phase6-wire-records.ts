@@ -16,6 +16,7 @@
  * @module lib/tools/almanack/phase6-wire-records
  */
 
+import { truncateText } from '@/lib/utils/truncate-text';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getUserRepositories } from '@/lib/repositories/user-scoped';
@@ -144,7 +145,7 @@ export async function collectWireRecords(userId: string): Promise<WireRecordsInf
   /** Turn an attribution key into something a reader recognises. */
   const labelFor = (key: string, names: Map<string, string>): string => {
     if (!exactAttribution) return key; // already `provider/model`
-    return names.get(key) ?? `(deleted profile ${key.slice(0, 8)}…)`;
+    return names.get(key) ?? `(deleted profile ${truncateText(key, 8, { ellipsis: '' })}…)`;
   };
 
   const toWindowRows = (

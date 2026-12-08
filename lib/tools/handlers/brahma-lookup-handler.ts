@@ -24,6 +24,7 @@
  * the model can read the message and adjust.
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import type { Character, ChatMetadata, MessageEvent } from '@/lib/schemas/types'
@@ -83,13 +84,13 @@ function clip(text: string | null | undefined, max: number): string | null {
   if (!text) return null
   const trimmed = text.trim()
   if (!trimmed) return null
-  return trimmed.length > max ? `${trimmed.slice(0, max)}… [truncated, ${trimmed.length} chars in all]` : trimmed
+  return trimmed.length > max ? `${truncateText(trimmed, max, { ellipsis: '' })}… [truncated, ${trimmed.length} chars in all]` : trimmed
 }
 
 /** Cut a line at `max` characters with a `[+N characters]` marker. */
 function capLine(text: string | null | undefined, max: number): string {
   const trimmed = (text ?? '').trim()
-  return trimmed.length > max ? `${trimmed.slice(0, max)}… [+${trimmed.length - max} characters]` : trimmed
+  return trimmed.length > max ? `${truncateText(trimmed, max, { ellipsis: '' })}… [+${trimmed.length - max} characters]` : trimmed
 }
 
 function invalid(tool: string, issues: { path: PropertyKey[]; message: string }[]): BrahmaLookupResult {

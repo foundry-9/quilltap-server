@@ -30,6 +30,7 @@
  * @module memory/extraction/staleness
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { z } from 'zod'
 import type { LLMMessage } from '@/lib/llm/base'
 import type { Memory } from '@/lib/schemas/types'
@@ -105,7 +106,7 @@ function noteLine(note: HandledNote, timeZone: string): string {
   const when = memoryEventStamp(note.memory, { timeZone, withTime: true }) ?? 'undated'
   const summary = note.memory.summary?.trim() || ''
   const detail = (note.memory.content ?? '').trim().replace(/\s+/g, ' ')
-  const clipped = detail.length > DETAIL_CHARS ? `${detail.slice(0, DETAIL_CHARS - 1).trimEnd()}…` : detail
+  const clipped = truncateText(detail, DETAIL_CHARS, { trimEnd: true })
   return `${note.handle} | ${when} | ${summary}${clipped && clipped !== summary ? ` — ${clipped}` : ''}`
 }
 

@@ -12,6 +12,7 @@
  * @module tools/handlers/doc-edit/photo-handlers
  */
 
+import { truncateText } from '@/lib/utils/truncate-text';
 import type { KeepImageInput, KeepImageOutput } from '../../keep-image-tool';
 import type { ListImagesInput, ListImagesOutput, ListedImage } from '../../list-images-tool';
 import type { ShowImageInput, AttachedImageDescriptor } from '../../show-image-tool';
@@ -256,7 +257,7 @@ function extractPromptExcerpt(extractedText: string | null | undefined): string 
   const match = extractedText.match(/##\s+Original prompt\s*\n+([^\n][^\n]*(?:\n[^\n#][^\n]*)*)/);
   if (!match) return '';
   const para = match[1].trim();
-  return para.length > 200 ? `${para.slice(0, 200).trimEnd()}…` : para;
+  return truncateText(para, 200, { trimEnd: true });
 }
 
 export async function handleListImages(

@@ -156,7 +156,7 @@ describe('search-scriptorium-handler', () => {
         conversationTitle: 'Archive Heist',
       }),
     })
-    expect(result.results?.[0].content).toHaveLength(503)
+    expect(result.results?.[0].content).toHaveLength(500)
     expect(result.results?.[0].content.endsWith('...')).toBe(true)
     expect(result.results?.[1]).toMatchObject({
       sourceType: 'memory',

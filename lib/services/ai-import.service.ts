@@ -9,6 +9,7 @@
  * assembles the final .qtap structure programmatically (UUIDs, timestamps, manifest).
  */
 
+import { truncateText } from '@/lib/utils/truncate-text';
 import { createLLMProvider } from '@/lib/llm';
 import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom';
 import { profileParams } from '@/lib/llm/cheap-llm';
@@ -468,7 +469,7 @@ type GeneratedMemory = NonNullable<AIImportStepResults['memories']>[number];
 /** First sentence of `text`, capped, for a memory that came back without a summary. */
 function summaryFromContent(content: string): string {
   const firstSentence = content.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? content;
-  return firstSentence.length > 200 ? `${firstSentence.slice(0, 197).trimEnd()}...` : firstSentence;
+  return truncateText(firstSentence, 200, { ellipsis: '...', trimEnd: true });
 }
 
 /**

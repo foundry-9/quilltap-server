@@ -7,6 +7,7 @@
  * @module memory/extraction/prompts/shared
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { getMemoryTimeZone, zonedDateStamp, zonedParts } from '@/lib/memory/time/calendar'
 import { ESTABLISHED_FACT_TRANSCRIPT_RULE } from '@/lib/chat/established-fact'
 
@@ -26,9 +27,7 @@ export interface OrientingContext {
 const ORIENTING_TRUNCATE = 1500
 
 function truncateForOrienting(value: string): string {
-  return value.length <= ORIENTING_TRUNCATE
-    ? value
-    : `${value.slice(0, ORIENTING_TRUNCATE)}…`
+  return truncateText(value, ORIENTING_TRUNCATE)
 }
 
 /**

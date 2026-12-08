@@ -2,6 +2,7 @@
  * Image, scene, and attachment-focused cheap LLM tasks.
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { z } from 'zod'
 import type { LLMMessage } from '@/lib/llm/base'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
@@ -186,7 +187,7 @@ export const SCENE_CLOTHING_MAX_CHARS = 200
 export function capClothingSummary(value: unknown): string {
   const text = typeof value === 'string' ? value.trim() : ''
   if (text.length <= SCENE_CLOTHING_MAX_CHARS) return text
-  return text.slice(0, SCENE_CLOTHING_MAX_CHARS - 1).trimEnd() + '…'
+  return truncateText(text, SCENE_CLOTHING_MAX_CHARS, { trimEnd: true })
 }
 
 /**
@@ -656,9 +657,7 @@ Create the final image prompt (maximize detail while staying under the limit):`,
       prompt = prompt.replace(/^["']|["']$/g, '')
 
       // Truncate if it exceeds the target length
-      if (prompt.length > expansionContext.targetLength) {
-        prompt = prompt.substring(0, expansionContext.targetLength - 3) + '...'
-      }
+      prompt = truncateText(prompt, expansionContext.targetLength, { ellipsis: '...' })
 
       return prompt
     },

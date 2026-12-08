@@ -5,6 +5,7 @@
  * including message formatting, file attachments, and context management.
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { isOffSceneMentionIntroduction } from '@/lib/services/host-notifications/off-scene-kinds'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { buildContext, type BuiltContext } from '@/lib/chat/context-manager'
@@ -747,9 +748,9 @@ function renderToolResultContent(
     if (toolData.arguments !== undefined && toolData.arguments !== null) {
       try {
         const raw = JSON.stringify(toolData.arguments)
-        compactArgs = raw.length > 200 ? raw.slice(0, 200) + '…' : raw
+        compactArgs = truncateText(raw, 200)
       } catch {
-        compactArgs = String(toolData.arguments).slice(0, 200)
+        compactArgs = truncateText(String(toolData.arguments), 200, { ellipsis: '' })
       }
     }
     return `[Tool Result: ${toolName}] (args: ${compactArgs}) — result elided (>${verbatimTurns} turns old); call again to re-read.`

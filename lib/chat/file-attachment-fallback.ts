@@ -6,6 +6,7 @@
  * 2. Images → Use image description LLM to generate description
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { providerCanTransportImages, profileCanReceiveAttachment } from '@/lib/llm/image-transport'
 import { buildFallbackChain } from '@/lib/llm/fallback'
 import { trackActivity } from '@/lib/background-jobs/activity-registry'
@@ -366,7 +367,7 @@ async function describeImageWithProfile(
       return unsupportedResult(
         imageDescProfile,
         file,
-        `The image description profile responded with: "${trimmedContent.substring(0, 100)}...". This appears to be an error rather than an image description. The model may not support images or there's a parameter mismatch. Try using gpt-4o-mini, a Claude Haiku model, or gemini-2.0-flash.`
+        `The image description profile responded with: "${truncateText(trimmedContent, 100, { ellipsis: '' })}...". This appears to be an error rather than an image description. The model may not support images or there's a parameter mismatch. Try using gpt-4o-mini, a Claude Haiku model, or gemini-2.0-flash.`
       )
     }
 
