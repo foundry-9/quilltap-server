@@ -48,6 +48,8 @@ jest.mock('fs', () => ({
   readFileSync: (...args: unknown[]) => mockReadFileSync(args[0] as string, args[1] as string),
   existsSync: (...args: unknown[]) => mockExistsSync(args[0] as string),
   writeFileSync: (...args: unknown[]) => mockWriteFileSync(...args),
+  // The key-file core's writer creates the data folder when it is missing.
+  mkdirSync: jest.fn(),
 }));
 
 // Mock dbkey path functions

@@ -79,6 +79,12 @@ const TWINS: Twin[] = [
   { phase: 8, what: "a hand-set claim-mutex wait (the core's waitForClaimMutex)", pattern: /CLAIM_MUTEX_(WAIT|POLL)_MS\s*=/, sample: 'const CLAIM_MUTEX_WAIT_MS = 500;' },
   { phase: 8, what: "a hand copy of the process-name probe (the core's pidLooksLikeNode)", pattern: /QUILLTAP_PROCESS_PATTERN\s*=/, sample: 'const QUILLTAP_PROCESS_PATTERN = /node|electron|quilltap|next-server/i;' },
   { phase: 8, what: "a hand copy of the whole-file publish (the core's linkFileIntoPlace)", pattern: /\bfunction\s+linkFileIntoPlace\b/, sample: 'function linkFileIntoPlace(targetPath, data) {' },
+  // Phase 9: the key file's wrap and unwrap and the archive bundle's
+  // decryption come from the core's dbkey-file.ts and archive-format.ts.
+  { phase: 9, what: "a hand key derivation (the core's wrapPepper / unwrapPepper / decryptArchive)", pattern: /\bpbkdf2Sync\s*\(/, sample: 'const key = crypto.pbkdf2Sync(passphrase, salt, 600000, 32, digest);' },
+  { phase: 9, what: "a hand cipher (the core's wrapPepper)", pattern: /\bcreateCipheriv\s*\(/, sample: 'const cipher = crypto.createCipheriv(ALGORITHM, key, iv);' },
+  { phase: 9, what: "a hand decipher (the core's unwrapPepper / decryptArchive)", pattern: /\bcreateDecipheriv\s*\(/, sample: 'const decipher = crypto.createDecipheriv(header.algorithm, key, iv);' },
+  { phase: 9, what: "a hand copy of the no-passphrase sentinel (the core's INTERNAL_PASSPHRASE)", pattern: /__quilltap_no_passphrase__/, sample: "const INTERNAL_PASSPHRASE = '__quilltap_no_passphrase__';" },
 ]
 
 const files = readSourceFiles({

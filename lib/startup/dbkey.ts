@@ -14,28 +14,40 @@
  * - Supports optional user-provided passphrase for additional security
  * - When no passphrase is set, uses an internal passphrase for encryption
  *
+ * The file format, the wrap and the unwrap are `./dbkey-file`, the core the
+ * CLI shares; this module is the server's state machine around it.
+ *
  * IMPORTANT: This module intentionally avoids importing from lib/env.ts,
  * lib/logger.ts, or lib/encryption.ts to prevent circular dependencies
- * and premature env validation. It uses only Node built-ins (crypto, fs, path)
- * plus the migration logger and the paths module (which itself has no
- * problematic dependencies).
+ * and premature env validation. It uses only Node built-ins (crypto)
+ * plus the migration logger, the paths module (which itself has no
+ * problematic dependencies) and the pure `./dbkey-file` core.
  */
 
 import crypto from 'crypto';
-import fs from 'fs';
-import path from 'path';
 import { logger as migrationLogger } from '../../migrations/lib/logger';
 import { getDataDir } from '@/lib/paths';
 import {
   cacheRuntimePassphrase,
   clearRuntimePassphrase,
 } from './passphrase-cache';
+import { hashPepper } from './pepper-crypto';
 import {
-  type PepperCryptoParams,
-  decryptPepperWithParams,
-  encryptPepperWithParams,
-  hashPepper,
-} from './pepper-crypto';
+  type DbKeyFileData,
+  INTERNAL_PASSPHRASE,
+  dbKeyPathFor,
+  decryptPepperFromFile,
+  readDbKeyFile as readDbKeyFileCore,
+  rewrapDbKey,
+  writeDbKeyFile,
+} from './dbkey-file';
+
+/**
+ * Internal passphrase used when the user opts out of setting a custom one.
+ * Exported so the unlock route can use it for passphrase change operations.
+ * The file format, the wrap and the unwrap live in `./dbkey-file`.
+ */
+export { INTERNAL_PASSPHRASE };
 
 // ============================================================================
 // Types
@@ -55,105 +67,7 @@ export type DbKeyState =
   | 'needs-passphrase'
   | 'needs-vault-storage';
 
-/**
- * The JSON structure of the `quilltap.dbkey` file on disk.
- *
- * Contains all cryptographic parameters needed to decrypt the pepper,
- * plus a hash for verification. The file is intentionally opaque — it does
- * not reveal whether a user passphrase was used.
- */
-interface DbKeyFileData {
-  /** Schema version for forward compatibility */
-  version: number;
-  /** Encryption algorithm used (always 'aes-256-gcm') */
-  algorithm: string;
-  /** Key derivation function (always 'pbkdf2') */
-  kdf: string;
-  /** Number of PBKDF2 iterations */
-  kdfIterations: number;
-  /** PBKDF2 digest algorithm */
-  kdfDigest: string;
-  /** Random salt for PBKDF2 key derivation (hex-encoded) */
-  salt: string;
-  /** Initialization vector for AES-GCM (hex-encoded) */
-  iv: string;
-  /** Encrypted pepper data (hex-encoded) */
-  ciphertext: string;
-  /** GCM authentication tag for tamper detection (hex-encoded) */
-  authTag: string;
-  /** SHA-256 hash of the plaintext pepper for verification (hex-encoded) */
-  pepperHash: string;
-  /**
-   * Fields outside the wrapping, put there by other subsystems — e.g.
-   * `minServerVersion`, written by `version-guard.ts` for the desktop shell's
-   * pre-launch check. They belong to the instance, not to one wrapping, so
-   * every rewrap carries them across (see `KEY_WRAPPER_FIELDS`).
-   */
-  [field: string]: unknown;
-}
-
-// ============================================================================
-// Constants
-// ============================================================================
-
-/** Encryption algorithm — AES-256 in GCM mode for authenticated encryption */
-const ALGORITHM = 'aes-256-gcm';
-
-/** AES-256 key length in bytes (256 bits) */
-const KEY_LENGTH = 32;
-
-/** GCM initialization vector length in bytes (128 bits) */
-const IV_LENGTH = 16;
-
-/** PBKDF2 salt length in bytes (256 bits) */
-const SALT_LENGTH = 32;
-
-/** PBKDF2 iteration count — upgraded from 100k in pepper-vault to 600k */
-const PBKDF2_ITERATIONS = 600000;
-
-/** PBKDF2 digest algorithm */
-const PBKDF2_DIGEST = 'sha256';
-
-/**
- * Internal passphrase used when the user opts out of setting a custom one.
- * Matches the convention from pepper-vault.ts.
- * Exported so the unlock route can use it for passphrase change operations.
- */
-export const INTERNAL_PASSPHRASE = '__quilltap_no_passphrase__';
-
-/**
- * The instance's one and only .dbkey file.
- *
- * There is a single pepper per instance, wrapped once here. Every database —
- * main, LLM logs, and mount index — opens with it. Quilltap once wrote a second
- * copy at `quilltap-llm-logs.dbkey`, the remnant of a per-database-key design
- * that was never built; nothing ever read it, and it could hold a stale
- * wrapping, so the write was removed in 4.8.1. Instances that changed a
- * passphrase before then may still have that file on disk; it is inert and safe
- * to delete.
- */
-const DBKEY_FILENAME = 'quilltap.dbkey';
-
 const log = migrationLogger.child({ context: 'dbkey' });
-
-/**
- * The fields that make up the wrapped key itself — exactly what
- * `encryptPepper` produces. Anything else in the file is carried across a
- * rewrap. Same list and rule as `KEY_WRAPPER_FIELDS` / `preserveExtraFields`
- * in the CLI's `packages/quilltap/lib/dbkey.js`.
- */
-const KEY_WRAPPER_FIELDS: ReadonlySet<string> = new Set([
-  'version',
-  'algorithm',
-  'kdf',
-  'kdfIterations',
-  'kdfDigest',
-  'salt',
-  'iv',
-  'ciphertext',
-  'authTag',
-  'pepperHash',
-]);
 
 // ============================================================================
 // Module State (stored on global to survive Next.js HMR reloads)
@@ -194,68 +108,6 @@ export function overrideDbKeyState(state: DbKeyState): void {
 // Crypto Helpers (private)
 // ============================================================================
 
-function encryptPepper(pepper: string, passphrase: string): DbKeyFileData {
-  const bundle = encryptPepperWithParams(pepper, passphrase, {
-    algorithm: ALGORITHM,
-    keyLength: KEY_LENGTH,
-    ivLength: IV_LENGTH,
-    saltLength: SALT_LENGTH,
-    kdfIterations: PBKDF2_ITERATIONS,
-    kdfDigest: PBKDF2_DIGEST,
-  });
-  return {
-    version: 1,
-    algorithm: ALGORITHM,
-    kdf: 'pbkdf2',
-    kdfIterations: PBKDF2_ITERATIONS,
-    kdfDigest: PBKDF2_DIGEST,
-    ...bundle,
-    pepperHash: hashPepper(pepper),
-  };
-}
-
-/**
- * Wrap the pepper afresh, copying every field outside `KEY_WRAPPER_FIELDS`
- * from the file on disk (if any) so a rewrap never drops `minServerVersion`
- * or any other field another subsystem put there.
- */
-function rewrapPepper(
-  existing: DbKeyFileData | null,
-  pepper: string,
-  passphrase: string
-): DbKeyFileData {
-  const fresh = encryptPepper(pepper, passphrase);
-  if (!existing) {
-    return fresh;
-  }
-  const kept: string[] = [];
-  for (const [field, value] of Object.entries(existing)) {
-    if (!KEY_WRAPPER_FIELDS.has(field)) {
-      fresh[field] = value;
-      kept.push(field);
-    }
-  }
-  log.debug('Rewrapped pepper, keeping fields outside the wrapping', { kept });
-  return fresh;
-}
-
-/**
- * Decrypt the pepper from a .dbkey file using the given passphrase. The
- * cryptographic params (algorithm, iterations, digest) are read from the
- * file itself so older files keep decrypting after future param upgrades.
- */
-function decryptPepperFromFile(data: DbKeyFileData, passphrase: string): string | null {
-  const params: PepperCryptoParams = {
-    algorithm: data.algorithm,
-    keyLength: KEY_LENGTH,
-    ivLength: IV_LENGTH,
-    saltLength: SALT_LENGTH,
-    kdfIterations: data.kdfIterations,
-    kdfDigest: data.kdfDigest,
-  };
-  return decryptPepperWithParams(data, passphrase, params);
-}
-
 /**
  * Generate a cryptographically secure pepper.
  *
@@ -273,7 +125,7 @@ function generatePepper(): string {
 // ============================================================================
 
 /**
- * Read and parse a .dbkey JSON file from disk.
+ * Read a .dbkey file through the core, answering null instead of throwing.
  *
  * @param filePath - Absolute path to the .dbkey file
  * @returns Parsed DbKeyFileData, or null if the file doesn't exist or is invalid
@@ -281,25 +133,7 @@ function generatePepper(): string {
 function readDbKeyFile(filePath: string): DbKeyFileData | null {
 
   try {
-    if (!fs.existsSync(filePath)) {
-      return null;
-    }
-
-    const content = fs.readFileSync(filePath, 'utf8');
-    const raw = JSON.parse(content);
-
-    // Strip legacy hasPassphrase field if present — it leaks whether a
-    // user passphrase was set. Rewrite the file without it.
-    if ('hasPassphrase' in raw) {
-      log.info('Stripping legacy hasPassphrase flag from .dbkey file', { path: filePath });
-      delete raw.hasPassphrase;
-      const cleaned = JSON.stringify(raw, null, 2);
-      fs.writeFileSync(filePath, cleaned, { mode: 0o600 });
-    }
-
-    const data = raw as DbKeyFileData;
-
-    return data;
+    return readDbKeyFileCore(filePath, log);
   } catch (error) {
     log.error('Failed to read .dbkey file', {
       path: filePath,
@@ -307,26 +141,6 @@ function readDbKeyFile(filePath: string): DbKeyFileData | null {
     });
     return null;
   }
-}
-
-/**
- * Write a DbKeyFileData structure to disk as formatted JSON.
- *
- * Sets file permissions to 0o600 (owner read/write only) for security.
- * Creates the parent directory if it doesn't exist.
- *
- * @param filePath - Absolute path to write the .dbkey file
- * @param data - The DbKeyFileData structure to serialize
- */
-function writeDbKeyFile(filePath: string, data: DbKeyFileData): void {
-
-  const dir = path.dirname(filePath);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
-
-  const content = JSON.stringify(data, null, 2);
-  fs.writeFileSync(filePath, content, { mode: 0o600 });
 }
 
 // ============================================================================
@@ -348,7 +162,7 @@ export function getDbKeyState(): DbKeyState {
  * @returns Absolute path to `quilltap.dbkey` in the data directory
  */
 export function getDbKeyPath(): string {
-  return path.join(getDataDir(), DBKEY_FILENAME);
+  return dbKeyPathFor(getDataDir());
 }
 
 /**
@@ -477,7 +291,7 @@ export function setupDbKey(passphrase: string): { pepper: string } {
   const hasUserPassphrase = passphrase.length > 0;
   const actualPassphrase = hasUserPassphrase ? passphrase : INTERNAL_PASSPHRASE;
   const dbKeyPath = getDbKeyPath();
-  const fileData = rewrapPepper(readDbKeyFile(dbKeyPath), pepper, actualPassphrase);
+  const fileData = rewrapDbKey(readDbKeyFile(dbKeyPath), pepper, actualPassphrase, log);
 
   writeDbKeyFile(dbKeyPath, fileData);
 
@@ -601,7 +415,7 @@ export function changePassphrase(
   // Re-encrypt with the new passphrase
   const hasNewUserPassphrase = newPassphrase.length > 0;
   const actualNewPassphrase = hasNewUserPassphrase ? newPassphrase : INTERNAL_PASSPHRASE;
-  const newFileData = rewrapPepper(fileData, pepper, actualNewPassphrase);
+  const newFileData = rewrapDbKey(fileData, pepper, actualNewPassphrase, log);
 
   // One pepper per instance, one .dbkey file. All three databases (main, LLM
   // logs, mount index) open with the same key, unwrapped from this file alone —
@@ -646,7 +460,7 @@ export function storeEnvPepperInDbKey(passphrase: string): void {
 
   const actualPassphrase = passphrase.length > 0 ? passphrase : INTERNAL_PASSPHRASE;
   const dbKeyPath = getDbKeyPath();
-  const fileData = rewrapPepper(readDbKeyFile(dbKeyPath), pepper, actualPassphrase);
+  const fileData = rewrapDbKey(readDbKeyFile(dbKeyPath), pepper, actualPassphrase, log);
 
   writeDbKeyFile(dbKeyPath, fileData);
 

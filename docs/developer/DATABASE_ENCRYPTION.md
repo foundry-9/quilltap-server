@@ -24,7 +24,9 @@ All three databases — main (`quilltap.db`), LLM logs (`quilltap-llm-logs.db`),
 
 ```
 lib/startup/
-├── dbkey.ts                  # .dbkey file management and pepper lifecycle
+├── dbkey.ts                  # pepper lifecycle: the state machine around the key file
+├── dbkey-file.ts             # .dbkey format, read/write, wrap/unwrap (pure; shared with the CLI)
+├── pepper-crypto.ts          # AES-256-GCM + PBKDF2 string primitives
 ├── db-encryption-state.ts    # Detects whether a DB file is encrypted or plaintext
 ├── db-encryption-converter.ts # Converts plaintext DBs to encrypted format
 ├── startup-state.ts          # Global startup state machine (includes locked mode)
@@ -107,7 +109,7 @@ The `.dbkey` file is a JSON document containing all cryptographic parameters nee
 | `salt` | 32-byte random salt for PBKDF2 (hex-encoded) |
 | `iv` | 16-byte random IV for AES-GCM (hex-encoded) |
 | `ciphertext` | The encrypted pepper (hex-encoded) |
-| `authTag` | GCM authentication tag for tamper detection (hex-encoded) |
+| `authTag` | GCM authentication tag for tamper detection (hex-encoded); must be the full 16 bytes |
 | `pepperHash` | SHA-256 of the plaintext pepper — used for verification, not decryption |
 
 ### Security Properties
@@ -206,7 +208,7 @@ All endpoints are at `/api/v1/system/unlock`. They are **unauthenticated** becau
 
 `npx quilltap instances restore-key` (`packages/quilltap/lib/dbkey-restore.js`) writes a `.dbkey` from the pepper with the server down — the recovery twin of `?action=store`, and the only route out of a forgotten passphrase, since a locked server accepts nothing but the passphrase it no longer has.
 
-The CLI is plain Node and cannot import this module, so `packages/quilltap/lib/dbkey.js` mirrors the file format and the write-side PBKDF2 constants. `__tests__/unit/lib/startup/dbkey-cli-format.test.ts` drives real files through both implementations in both directions; keep the two in sync.
+The format, the read and write, the wrap and the unwrap are `lib/startup/dbkey-file.ts`, a pure module the CLI runs from its core bundle (`packages/quilltap/lib/cli-core.generated.js`); `packages/quilltap/lib/dbkey.js` only keeps the CLI's `dataDir`-based signatures around it. Both sides therefore refuse a tag shorter than 16 bytes and check the unwrapped pepper against `pepperHash`. On the CLI a wrong passphrase or a damaged file gives one message; the server still tells the two apart in its log and in `changePassphrase`'s answer. A key file that exists but cannot be parsed throws in the core; the server's state machine reads it as absent and logs it. `__tests__/unit/lib/startup/dbkey-cli-format.test.ts` and `dbkey-core-round-trip.test.ts` drive real files through both sides in both directions.
 
 Two properties of that command exist because of the resolution logic above:
 

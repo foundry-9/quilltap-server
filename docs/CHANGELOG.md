@@ -4,6 +4,15 @@
 
 ### 4.17-dev
 
+#### The CLI's key file and archive-bundle code is the server's (S3.P9)
+
+- Internal. The `.dbkey` format moved into `lib/startup/dbkey-file.ts`: `dbKeyPathFor`, `readDbKeyFile`, `writeDbKeyFile`, `wrapPepper`, `decryptPepperFromFile`, `unwrapPepper` and `rewrapDbKey`. `dbkey.ts` keeps the server's state machine and calls the core for every read, write, wrap and unwrap; `setupDbKey`, `changePassphrase` and `storeEnvPepperInDbKey` write through `rewrapDbKey`, and `patchDbKeyFileVersion` reads and writes through the core.
+- The archive bundle's format, key derivation, `encryptArchive` / `decryptArchive` and the four error classes moved into `lib/characters/archive-format.ts`. `archive-crypto.ts` keeps `resolveArchivePassphrase` and its two wrappers, and re-exports the rest.
+- The CLI takes both from `cli-core.generated.js` (21 inputs). `packages/quilltap/lib/dbkey.js` is a thin wrapper with the same signatures. Its own PBKDF2 and AES-GCM copies are deleted, and so is the archive decryption in `db-commands.js`.
+- CLI behavior changes: the CLI now requires the full 16-byte authentication tag on the key file, as the server does. A wrong passphrase, a damaged key file or a pepper-hash mismatch now gives one message: "That passphrase does not open this instance's key file, or the key file is damaged."
+- `characters export` on a damaged or foreign archive bundle now reports the server's errors. A file too short to hold a header length, a truncated bundle, a header that is not JSON, and an unsupported header version or field type all give `ArchiveFormatError`, where the CLI used to show a raw error or try to decrypt anyway. A bundle that fails authentication gives `ArchiveIntegrityError`.
+- A legacy `hasPassphrase` flag is now stripped when `minServerVersion` is written. Start-up's key read already strips it first.
+
 #### The CLI's instance lock runs the server's lock code (S3.P8)
 
 - Internal, no behavior change. The lock code the server and the CLI share moved into `lib/database/backends/sqlite/instance-lock-core.ts`: the record types and constants, `decideLockClaim`, the lock-file reads and writes, `buildLockRecord`, `addHistoryEntry`, `detectEnvironmentType`, `isPidAlive`, `pidLooksLikeNode` (now given the probe's environment) and the claim mutex, with `removeLockUnderClaimMutex` moved in from the CLI. Functions that log take an optional `log`.

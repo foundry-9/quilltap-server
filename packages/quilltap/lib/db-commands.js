@@ -15,6 +15,7 @@ const {
   resolveChat,
   resolveProject,
   decodeText,
+  cliCore,
 } = require('./db-helpers');
 const { getLockStatus, acquireWriteLock, releaseWriteLock, HEARTBEAT_FRESH_MS, resolveServerPort } = require('./lock-helpers');
 const { palette } = require('./cli/colour');
@@ -1239,9 +1240,6 @@ function summarizeCharacterStatuses(all) {
 
 // ---------- characters: archive shelf ----------
 
-const ARCHIVE_MAGIC = Buffer.from('QTAPARC1', 'ascii');
-const ARCHIVE_INTERNAL_PASSPHRASE = '__quilltap_no_passphrase__';
-
 /**
  * List archived characters and the ARCHIVE bundle files on the shelf,
  * including loose bundles (files rows no character points at — the survivors
@@ -1361,26 +1359,20 @@ async function cmdCharactersArchiveVerb(verb, query, flags, ctx) {
   }
 }
 
-/** Parse + decrypt a QTAPARC1 bundle. Returns null on a wrong passphrase. */
+/**
+ * Parse + decrypt a QTAPARC1 bundle with the server's own `decryptArchive`
+ * (`lib/characters/archive-format.ts`, through the core bundle). Returns null
+ * on a wrong passphrase; a damaged or unreadable bundle throws the core's
+ * `ArchiveFormatError` or `ArchiveIntegrityError`.
+ */
 function tryDecryptArchiveBundle(data, passphrase) {
-  const crypto = require('crypto');
-  const headerLength = data.readUInt32BE(ARCHIVE_MAGIC.length);
-  const bodyStart = ARCHIVE_MAGIC.length + 4 + headerLength;
-  if (headerLength <= 0 || data.length < bodyStart + 16) {
-    throw new Error('Archive bundle is truncated (bad header or missing auth tag).');
+  const { decryptArchive, ArchivePassphraseMismatchError } = cliCore();
+  try {
+    return decryptArchive(data, passphrase);
+  } catch (err) {
+    if (err instanceof ArchivePassphraseMismatchError) return null;
+    throw err;
   }
-  const header = JSON.parse(data.subarray(ARCHIVE_MAGIC.length + 4, bodyStart).toString('utf8'));
-  const salt = Buffer.from(header.salt, 'hex');
-  const iv = Buffer.from(header.iv, 'hex');
-  const key = crypto.pbkdf2Sync(passphrase, new Uint8Array(salt), header.kdfIterations, 32, header.kdfDigest);
-  const keyHash = crypto.createHash('sha256').update(new Uint8Array(key)).digest('hex');
-  if (keyHash !== header.keyHash) return null;
-
-  const ciphertext = data.subarray(bodyStart, data.length - 16);
-  const authTag = data.subarray(data.length - 16);
-  const decipher = crypto.createDecipheriv(header.algorithm, new Uint8Array(key), new Uint8Array(iv));
-  decipher.setAuthTag(new Uint8Array(authTag));
-  return Buffer.concat([decipher.update(new Uint8Array(ciphertext)), decipher.final()]);
 }
 
 /**
@@ -1432,11 +1424,12 @@ async function cmdCharactersExport(query, flags, ctx) {
     }
     const data = fs.readFileSync(bundlePath);
 
-    if (!data.subarray(0, ARCHIVE_MAGIC.length).equals(ARCHIVE_MAGIC)) {
+    const { isEncryptedArchive, INTERNAL_PASSPHRASE } = cliCore();
+    if (!isEncryptedArchive(data)) {
       // Pre-encryption plaintext bundle — pass it through untouched.
       plaintext = data;
     } else {
-      plaintext = tryDecryptArchiveBundle(data, ARCHIVE_INTERNAL_PASSPHRASE);
+      plaintext = tryDecryptArchiveBundle(data, INTERNAL_PASSPHRASE);
       if (plaintext === null && process.env.QUILLTAP_DB_PASSPHRASE) {
         plaintext = tryDecryptArchiveBundle(data, process.env.QUILLTAP_DB_PASSPHRASE);
       }
@@ -2002,4 +1995,5 @@ module.exports = {
   listTables,
   schemaForTable,
   schemaOverview,
+  tryDecryptArchiveBundle,
 };

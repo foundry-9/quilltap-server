@@ -6,158 +6,76 @@
  * The instance's one and only `quilltap.dbkey` wraps the pepper — the actual
  * SQLCipher key for all three databases — in AES-256-GCM under a PBKDF2 key
  * derived from the operator's passphrase (or an internal sentinel when no
- * passphrase is set). The CLI is plain Node and cannot import the TypeScript
- * source of truth at `lib/startup/dbkey.ts` + `lib/startup/pepper-crypto.ts`,
- * so the format and constants below MIRROR it. Keep them in sync.
+ * passphrase is set). The format, the wrap and the unwrap are the server's
+ * own `lib/startup/dbkey-file.ts`, reached through the core bundle
+ * (`cli-core.generated.js`); this file only keeps the CLI's `dataDir`-based
+ * signatures, so `db-helpers.loadDbKey`, `instances.verifyPassphrase` and
+ * `instances restore-key` call it as they always have.
  *
- * Three call sites needed this unwrap — `db-helpers.loadDbKey`,
- * `instances.verifyPassphrase`, and the `instances restore-key` rebuild — so it
- * lives here once rather than three times.
- *
- * Reading params off the file (rather than the constants) is deliberate: it is
- * what keeps older `.dbkey` files decryptable after a parameter upgrade. The
- * constants are used only when writing a fresh file.
+ * The bundle is required on first use, so a command that never touches the
+ * key file loads none of it.
  */
 
-const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
+function core() {
+  return require('./cli-core.generated');
+}
 
-/** The instance's single key file. One pepper per instance. */
-const DBKEY_FILENAME = 'quilltap.dbkey';
-
-/** Sentinel used to wrap the pepper when the operator sets no passphrase. */
-const INTERNAL_PASSPHRASE = '__quilltap_no_passphrase__';
-
-// Mirror of the write-side constants in lib/startup/dbkey.ts.
-const ALGORITHM = 'aes-256-gcm';
-const KEY_LENGTH = 32;
-const IV_LENGTH = 16;
-const SALT_LENGTH = 32;
-const PBKDF2_ITERATIONS = 600000;
-const PBKDF2_DIGEST = 'sha256';
+/** What `decryptDbKey` throws when the passphrase or the file is wrong. */
+const UNWRAP_FAILED_MESSAGE =
+  "That passphrase does not open this instance's key file, or the key file is damaged.";
 
 function getDbKeyPath(dataDir) {
-  return path.join(dataDir, DBKEY_FILENAME);
+  return core().dbKeyPathFor(dataDir);
 }
 
 /** SHA-256 of the plaintext pepper, hex — the file's `pepperHash` field. */
 function hashPepper(pepper) {
-  return crypto.createHash('sha256').update(pepper).digest('hex');
+  return core().hashPepper(pepper);
 }
 
 /**
- * Read and parse `<dataDir>/quilltap.dbkey`, returning null when absent.
- *
- * Strips the legacy `hasPassphrase` flag in passing (it leaked whether a user
- * passphrase was set), rewriting the file the same way the server does.
+ * Read and parse `<dataDir>/quilltap.dbkey`, returning null when absent and
+ * throwing when it cannot be read or parsed. Strips the legacy
+ * `hasPassphrase` flag in passing, as the server does.
  */
 function readDbKeyFile(dataDir) {
-  const dbkeyPath = getDbKeyPath(dataDir);
-  if (!fs.existsSync(dbkeyPath)) return null;
-  const data = JSON.parse(fs.readFileSync(dbkeyPath, 'utf8'));
-  if ('hasPassphrase' in data) {
-    delete data.hasPassphrase;
-    fs.writeFileSync(dbkeyPath, JSON.stringify(data, null, 2), { mode: 0o600 });
-  }
-  return data;
+  return core().readDbKeyFile(getDbKeyPath(dataDir));
 }
 
 /**
- * Unwrap the pepper from parsed `.dbkey` contents.
- *
- * Throws on a wrong passphrase, a tampered file, or a pepper whose hash does
- * not match the one recorded alongside it.
+ * Unwrap the pepper from parsed `.dbkey` contents, checking it against the
+ * file's `pepperHash`. Throws one message on a wrong passphrase, a damaged
+ * file or a hash that does not match.
  */
 function decryptDbKey(data, passphrase) {
-  const salt = Buffer.from(data.salt, 'hex');
-  const key = crypto.pbkdf2Sync(
-    passphrase,
-    new Uint8Array(salt),
-    data.kdfIterations,
-    KEY_LENGTH,
-    data.kdfDigest,
-  );
-  const iv = Buffer.from(data.iv, 'hex');
-  const decipher = crypto.createDecipheriv(data.algorithm, new Uint8Array(key), new Uint8Array(iv));
-  decipher.setAuthTag(new Uint8Array(Buffer.from(data.authTag, 'hex')));
-  let plaintext = decipher.update(data.ciphertext, 'hex', 'utf8');
-  plaintext += decipher.final('utf8');
-  if (hashPepper(plaintext) !== data.pepperHash) {
-    throw new Error('Pepper hash mismatch');
+  const pepper = core().unwrapPepper(data, passphrase);
+  if (pepper === null) {
+    throw new Error(UNWRAP_FAILED_MESSAGE);
   }
-  return plaintext;
+  return pepper;
 }
 
 /** Unwrap, returning null instead of throwing. */
 function tryDecryptDbKey(data, passphrase) {
-  try {
-    return decryptDbKey(data, passphrase);
-  } catch {
-    return null;
-  }
+  return core().unwrapPepper(data, passphrase);
 }
 
-/**
- * Wrap a pepper for storage, generating a fresh salt and IV. Mirrors
- * `encryptPepper` in lib/startup/dbkey.ts, field for field.
- */
+/** Wrap a pepper for storage, generating a fresh salt and IV. */
 function encryptDbKey(pepper, passphrase) {
-  const salt = crypto.randomBytes(SALT_LENGTH);
-  const key = crypto.pbkdf2Sync(
-    passphrase,
-    new Uint8Array(salt),
-    PBKDF2_ITERATIONS,
-    KEY_LENGTH,
-    PBKDF2_DIGEST,
-  );
-  const iv = crypto.randomBytes(IV_LENGTH);
-  const cipher = crypto.createCipheriv(ALGORITHM, new Uint8Array(key), new Uint8Array(iv));
-  let ciphertext = cipher.update(pepper, 'utf8', 'hex');
-  ciphertext += cipher.final('hex');
-  return {
-    version: 1,
-    algorithm: ALGORITHM,
-    kdf: 'pbkdf2',
-    kdfIterations: PBKDF2_ITERATIONS,
-    kdfDigest: PBKDF2_DIGEST,
-    salt: salt.toString('hex'),
-    iv: iv.toString('hex'),
-    ciphertext,
-    authTag: cipher.getAuthTag().toString('hex'),
-    pepperHash: hashPepper(pepper),
-  };
+  return core().wrapPepper(pepper, passphrase);
 }
 
 /**
- * The fields that make up the wrapped key itself. Anything else in the file
- * was put there by another subsystem — `minServerVersion`, written by
- * `lib/startup/version-guard.ts` for the Electron shell's pre-launch check —
- * and belongs to the instance rather than to this wrapping, so a rewrap must
- * carry it across.
- */
-const KEY_WRAPPER_FIELDS = new Set([
-  'version',
-  'algorithm',
-  'kdf',
-  'kdfIterations',
-  'kdfDigest',
-  'salt',
-  'iv',
-  'ciphertext',
-  'authTag',
-  'pepperHash',
-]);
-
-/**
- * Copy every field the wrapping does not own from an old key file onto a
- * freshly wrapped one, so rebuilding a `.dbkey` never quietly drops a field
- * some other part of Quilltap depends on.
+ * Copy every field the wrapping does not own (the core's
+ * `KEY_WRAPPER_FIELDS`) from an old key file onto a freshly wrapped one, so
+ * rebuilding a `.dbkey` never quietly drops a field some other part of
+ * Quilltap depends on — `minServerVersion`, for one.
  */
 function preserveExtraFields(existing, fresh) {
   if (!existing) return fresh;
+  const wrapperFields = core().KEY_WRAPPER_FIELDS;
   for (const [key, value] of Object.entries(existing)) {
-    if (!KEY_WRAPPER_FIELDS.has(key)) {
+    if (!wrapperFields.has(key)) {
       fresh[key] = value;
     }
   }
@@ -166,18 +84,17 @@ function preserveExtraFields(existing, fresh) {
 
 /** Write the key file at mode 0600, creating the data directory if needed. */
 function writeDbKeyFile(dataDir, data) {
-  if (!fs.existsSync(dataDir)) {
-    fs.mkdirSync(dataDir, { recursive: true });
-  }
-  fs.writeFileSync(getDbKeyPath(dataDir), JSON.stringify(data, null, 2), { mode: 0o600 });
+  core().writeDbKeyFile(getDbKeyPath(dataDir), data);
 }
 
 module.exports = {
-  DBKEY_FILENAME,
-  INTERNAL_PASSPHRASE,
-  KEY_WRAPPER_FIELDS,
+  /** The instance's single key file. One pepper per instance. */
+  get DBKEY_FILENAME() { return core().DBKEY_FILENAME; },
+  /** Sentinel used to wrap the pepper when the operator sets no passphrase. */
+  get INTERNAL_PASSPHRASE() { return core().INTERNAL_PASSPHRASE; },
+  get KEY_WRAPPER_FIELDS() { return core().KEY_WRAPPER_FIELDS; },
+  get PBKDF2_ITERATIONS() { return core().PBKDF2_ITERATIONS; },
   preserveExtraFields,
-  PBKDF2_ITERATIONS,
   getDbKeyPath,
   hashPepper,
   readDbKeyFile,

@@ -292,7 +292,6 @@ const BLOCKS: Block[] = [
     // The five reasons of §5.5.
     baseline: {
       'lib/database/backends/sqlite/instance-lock-core.ts': 1, // spec 3 (the instance lock's own temp-then-rename)
-      'lib/startup/version-guard.ts': 1, // spec 3 (patchDbKeyFileVersion, a key file)
       'lib/backup/backup-service.ts': 1, // a backup staging directory
       'lib/themes/convert-images.ts': 2, // one-shot theme conversion output
       'lib/themes/convert-fonts.ts': 1, // one-shot theme conversion output
@@ -758,7 +757,7 @@ const ERROR_MESSAGE: Block = {
     'lib/backup/restore/uuid-remap.ts': 1,
     'lib/backup/temporary-storage.ts': 1,
     'lib/cascade-delete.ts': 10,
-    'lib/characters/archive-crypto.ts': 1,
+    'lib/characters/archive-format.ts': 1,
     'lib/characters/archive-reencrypt.ts': 1,
     'lib/characters/archive-service.ts': 7,
     'lib/characters/outward/cast.ts': 2,

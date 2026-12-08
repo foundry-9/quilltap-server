@@ -1,6 +1,6 @@
 # Refactor 4.17 — One instance core for the server and the CLI
 
-**Status:** In progress (Phases 1, 2 and 3 landed 2026-12-07; Phases 4, 5, 6, 7 and 8 2026-12-08). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). The npm CLI stops re-implementing the server's instance decisions by hand: it takes them from one generated bundle of the server's own source, decides "which instance" in one place, and no longer writes to document stores while the server is down. Fixes #502, #505, #507 and #508, and six smaller drifts between the two copies: #503, #504, #506, #530, #509 and #510.
+**Status:** In progress (Phases 1, 2 and 3 landed 2026-12-07; Phases 4, 5, 6, 7, 8 and 9 2026-12-08; no phase remains, and Phase 3's hand check with two CLI versions waits for a release). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). The npm CLI stops re-implementing the server's instance decisions by hand: it takes them from one generated bundle of the server's own source, decides "which instance" in one place, and no longer writes to document stores while the server is down. Fixes #502, #505, #507 and #508, and six smaller drifts between the two copies: #503, #504, #506, #530, #509 and #510.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -285,6 +285,7 @@ No phase is a migration. CLAUDE.md's `packages/` hard stop does not apply (the C
 
 - Decision 5, store writes need the server: offline writes to document stores are removed, reads stay offline, and `docs write/delete/copy/move/mkdir` with the server down stop with a clear "start Quilltap first" message.
 - Decision 8, `--json` shapes and exit codes: one envelope and one exit-code table in one release, owned by the CLI-surface spec. This spec uses its code 6 for "server needed but unreachable".
+- (2026-12-08, at S3.P9) The CLI's key-file unwrap takes the server's: a 16-byte GCM tag and the pepper-hash check; a wrong passphrase or damaged key file gives one CLI message.
 
 **Settled in this spec:**
 
@@ -426,3 +427,41 @@ Departures:
 - No help page describes the lock's internals; `CLI.md`, `data-and-jobs.md` and `platform.md` changed.
 
 - Coordinator's checks: the full gate (28,895 unit and 303 integration tests; `typecheck:tests` at its baseline). Second review by a fresh reviewer given the phase and the diff: no behaviour-changing defect. Every moved server body matches `HEAD` token for token apart from `moduleLogger.x(` → `log?.x(`; claim-step order, timings, constants, retries, what is caught or thrown, and log levels are unchanged; the old and new `assessLockRecord` gave identical answers on 72,000 generated inputs, including the same-host own-PID path the fixture lacks; the six gate files are unedited and pass; a CLI claim, release and re-acquire in a temp dir wrote history and key order as before. Its low findings, all left as they are: on Linux the server builds `childProcessEnv()` once more per probe (a possible extra debug line); the CLI's read-back on a filesystem without hard links is the server's stricter one (diff B above); `bin/quilltap.js` now loads the core bundle at start-up, through the two lock constants; and `instance-lock.ts` re-exports every public core name, as §5.6 says, including writers that used to be private to the module.
+
+### Phase 9 (S3.P9), 2026-12-08
+
+Landed as §5.7 describes, with the owner's decision on the unwrap (§8). `lib/startup/dbkey-file.ts` holds `DBKEY_FILENAME`, `INTERNAL_PASSPHRASE`, the write parameters, `DbKeyFileData`, `DbKeyLog`, `KEY_WRAPPER_FIELDS`, `dbKeyPathFor`, `readDbKeyFile(path, log?)`, `writeDbKeyFile`, `wrapPepper`, `decryptPepperFromFile`, `unwrapPepper` and `rewrapDbKey(existing, pepper, passphrase, log?)`, moved from `dbkey.ts` with their bodies unchanged except that `log.x(` became `log?.x(`. `dbkey.ts` keeps the state machine and calls the core for every read, write, wrap and unwrap. Its private `readDbKeyFile` is the core's call inside the old try/catch and "Failed to read .dbkey file" line, and `INTERNAL_PASSPHRASE` is re-exported. `setupDbKey`, `changePassphrase` and `storeEnvPepperInDbKey` write through `rewrapDbKey`, and `patchDbKeyFileVersion` through the core's read and write. `lib/characters/archive-format.ts` holds the archive format, `encryptArchive` / `decryptArchive` with the passphrase required, and the four error classes. `archive-crypto.ts` keeps `resolveArchivePassphrase` and the two wrappers and re-exports the rest. `packages/quilltap/lib/dbkey.js` is a wrapper over the core with its old signatures (its constants are getters, so the bundle still loads on first use). `tryDecryptArchiveBundle` (`db-commands.js`, now exported) calls the core's `decryptArchive` and maps `ArchivePassphraseMismatchError` to null, and the magic check is the core's `isEncryptedArchive`. `cli-core.generated.js` is 25,793 bytes from 21 inputs (`dbkey-file.ts`, `pepper-crypto.ts` and `archive-format.ts` joined). The gate passed unedited: `dbkey-cli-format.test.ts`, `archive-crypto.test.ts`, `dbkey-restore.test.js` and Phase 2's `dbkey-keeps-extra-fields.test.ts`. The Phase 9 rows of `cli-no-hand-twins.test.ts` match `dbkey.js` and `db-commands.js` on `HEAD`.
+
+New test: `__tests__/unit/lib/startup/dbkey-core-round-trip.test.ts` (11 tests, real files in a temp folder):
+- A key file written by the server core is read and unwrapped by the CLI, and the reverse, with extra fields kept. The server's state machine unlocks a CLI-written file, and the CLI unwraps one the server set up.
+- The CLI's one message, for a wrong passphrase and for a hash mismatch.
+- A damaged file throws on the CLI and reads as absent on the server.
+- The legacy strip on both sides.
+- A key file with a shortened tag is refused by both sides; the CLI half failed against `HEAD`'s `dbkey.js`, which unwrapped it.
+- An archive encrypted by the core opens through `tryDecryptArchiveBundle`: null for a wrong passphrase, the core's `ArchiveIntegrityError` and `ArchiveFormatError` for damage.
+
+Where the copies differed:
+
+- **Reading a damaged key file.** The server's read returned null on any failure; the CLI's threw. The core keeps the CLI's contract (null only when the file is absent), and the server's null-and-log stays in `dbkey.ts`, so neither side's behaviour moves.
+- **The unwrap (owner's decision, §8).** The server's decrypt passes `authTagLength: 16`, refuses a tag of any other length and returns null on any failure; the CLI's did neither and threw Node's error or "Pepper hash mismatch". The core keeps the server's decrypt as `decryptPepperFromFile`, and `unwrapPepper` adds the hash check. The server's call sites are unchanged, so `unlockDbKey`'s and `changePassphrase`'s separate wrong-passphrase and hash-mismatch answers stand. The CLI's `tryDecryptDbKey` is `unwrapPepper`, and `decryptDbKey` throws "That passphrase does not open this instance's key file, or the key file is damaged." CLI-visible: a key file whose tag is shorter than 16 bytes is refused, and `loadDbKey`'s error on a wrong passphrase is that sentence.
+- **`patchDbKeyFileVersion`** read raw JSON; through the core, a legacy `hasPassphrase` flag is stripped first. This is neutral in practice, because start-up's `provisionDbKey` reads (and strips) the file before `storeCurrentVersion` runs. Its write now creates a missing data folder, which only arises in a mocked file system.
+- **The archive bundle on the CLI.** These are CLI-visible changes, seen only on damaged or foreign bundles:
+  - A file under 12 bytes that carries the magic gives `ArchiveFormatError` ("truncated before the header length") instead of a `RangeError`.
+  - A truncated bundle says "Not a readable encrypted archive: truncated header or missing auth tag".
+  - A header that is not JSON gives `ArchiveFormatError` instead of a `SyntaxError`.
+  - A header with another version, another `kdf` or a field of the wrong type is refused instead of tried. A header without `keyHash` used to prompt for a passphrase and then fail.
+  - An authentication failure after the key hash matched gives `ArchiveIntegrityError` instead of Node's bare message.
+- Cosmetic: the wrap (`encryptDbKey` against `encryptPepper` plus `encryptPepperWithParams`: the same steps, field order and parameters), the write (the folder created is the same one), the rewrap (the same rule; the server logs it), `getDbKeyPath`, `hashPepper`, the constants, the legacy strip (the server logs it), the archive key derivation and key hash, and the decipher (the tag is always the last 16 bytes; chunked or whole gives the same bytes).
+
+Departures:
+
+- **`decryptPepperFromFile` is exported** beside `unwrapPepper`, for the server's call sites that report the two failures separately (owner's decision). `rewrapDbKey` and `readDbKeyFile` take an optional `log`, so the server keeps its debug and info lines.
+- **`archive-format.ts` keeps its own copies of the six parameter constants.** It is in the domain layer and may not import `lib/startup/` (orchestration); the values equal `dbkey-file.ts`'s.
+- **`preserveExtraFields` stays in `dbkey.js`** as a loop over the core's `KEY_WRAPPER_FIELDS`, because `dbkey-restore.js` and its test call it and §5.7 leaves the callers unchanged.
+- Existing tests edited:
+  - `version-guard.test.ts`: its `fs` mock gains `mkdirSync`, because the core's writer checks the folder. The test's case with the folder reported missing exercised it.
+  - `fs-boundary-chokepoint.test.ts`: the allowlist names `dbkey-file.ts` in place of `dbkey.ts`, which no longer imports `fs`.
+  - `utility-chokepoints.test.ts`: the `error-message` baseline moves from `archive-crypto.ts` to `archive-format.ts`. The `atomic-write` baseline drops `version-guard.ts`, whose in-place key-file write is now the core's `writeDbKeyFile`. That write was already in place, and it is unchanged.
+- `DATABASE_ENCRYPTION.md`, `CLI.md`, `data-and-jobs.md` and `characters.md` changed. No help page describes the key file's internals or `characters export`'s error text.
+- Found, not fixed: `instances restore-key` stops with a raw JSON error when the key file on disk is corrupt, which is the case the command exists to repair. This is unchanged by this row.
+- Coordinator's checks: the full gate. V4test, read-only through the CLI: the main database (76 characters), the LLM logs and the mount index all opened through the shared key-file core. V4test's key file uses the internal passphrase, so a wrong `--passphrase` does not apply there; the wrong-passphrase and shortened-tag cases rest on the round-trip tests. The four gate test files are unedited (`git diff --stat` empty). The owner's K2 decision is recorded in §8; private findings: see .claude/plans/.

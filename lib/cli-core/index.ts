@@ -79,3 +79,26 @@ export {
   waitForClaimMutex,
   writeLockFile,
 } from '@/lib/database/backends/sqlite/instance-lock-core';
+
+// The key file: its path, read, write, wrap and unwrap. The CLI's
+// dbkey.js wraps these with its dataDir signatures.
+export {
+  DBKEY_FILENAME,
+  INTERNAL_PASSPHRASE,
+  KEY_WRAPPER_FIELDS,
+  PBKDF2_ITERATIONS,
+  dbKeyPathFor,
+  readDbKeyFile,
+  rewrapDbKey,
+  unwrapPepper,
+  wrapPepper,
+  writeDbKeyFile,
+} from '@/lib/startup/dbkey-file';
+export { hashPepper } from '@/lib/startup/pepper-crypto';
+
+// Archived-character bundles: the format and its decryption.
+export {
+  ArchivePassphraseMismatchError,
+  decryptArchive,
+  isEncryptedArchive,
+} from '@/lib/characters/archive-format';

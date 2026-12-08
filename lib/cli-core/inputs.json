@@ -1,5 +1,6 @@
 [
   "lib/background-jobs/maintenance/retention-windows.ts",
+  "lib/characters/archive-format.ts",
   "lib/cli-core/index.ts",
   "lib/database/backends/sqlite/instance-lock-core.ts",
   "lib/database/backends/sqlite/prepare-connection.ts",
@@ -13,6 +14,8 @@
   "lib/mount-index/store-ref.ts",
   "lib/mount-index/unique-mount-point-name.ts",
   "lib/paths/instance-root.ts",
+  "lib/startup/dbkey-file.ts",
+  "lib/startup/pepper-crypto.ts",
   "lib/utils/cache.ts",
   "lib/utils/process-singleton.ts",
   "lib/utils/safe-json.ts",

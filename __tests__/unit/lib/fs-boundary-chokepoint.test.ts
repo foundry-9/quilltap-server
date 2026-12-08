@@ -75,7 +75,7 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/startup/daily-db-optimize.ts',
   'lib/startup/db-encryption-converter.ts',
   'lib/startup/db-encryption-state.ts',
-  'lib/startup/dbkey.ts',
+  'lib/startup/dbkey-file.ts',
   'app/api/v1/system/unlock/route.ts',
 
   // ── Backup and restore (archives, staging) ───────────────────────────────

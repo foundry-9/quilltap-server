@@ -185,6 +185,21 @@ file and one that is not a JSON object), and `resolveServerPort`. `assessLockRec
 `--lock-status` prints; `assessLock` probes with `process.env`, as the CLI always has.
 `--lock-clean` and `--lock-override` remove a lock through the core's `removeLockUnderClaimMutex`.
 
+And it carries the key file and the archive bundle. `lib/startup/dbkey-file.ts` is the server's own
+`.dbkey` format: `dbKeyPathFor`, `readDbKeyFile` (null when absent, throws on a file it cannot
+parse, strips the legacy `hasPassphrase` flag), `writeDbKeyFile` (mode 0600), `wrapPepper`,
+`unwrapPepper` (a 16-byte GCM tag and the `pepperHash` check; null on any failure) and
+`rewrapDbKey`, which carries every field outside `KEY_WRAPPER_FIELDS` across. `dbkey.js` keeps the
+CLI's `dataDir` signatures around it, so `db-helpers.loadDbKey`, `instances.verifyPassphrase` and
+`restore-key` do not change; its `decryptDbKey` throws one message, "That passphrase does not open
+this instance's key file, or the key file is damaged.", when `unwrapPepper` answers null. The
+server's `dbkey.ts` keeps the state machine and `version-guard.ts` patches `minServerVersion`
+through the same read and write. `characters export` opens an archived character's bundle with the
+core's `decryptArchive` (`lib/characters/archive-format.ts`): `tryDecryptArchiveBundle`
+(`db-commands.js`) answers null on `ArchivePassphraseMismatchError` and lets the core's
+`ArchiveFormatError` or `ArchiveIntegrityError` stand. The server's `archive-crypto.ts` adds only
+the default passphrase (`resolveArchivePassphrase`).
+
 The core stays pure. `lib/cli-core/inputs.json` lists every file the bundle may contain; the build
 fails, in both modes, when esbuild's inputs differ from it, and
 `__tests__/unit/cli/cli-core-purity.test.ts` walks the imports from the entry and fails on anything
@@ -197,7 +212,8 @@ retired copy comes back (the offline store writes, a hand key pragma, a hand tex
 `qt_text` / `regexp` registration, a `'qtap://'` literal, a store name matched with SQL `LOWER`, a
 hand-set `*_RETENTION_DAYS`, an `'Application Support'` literal, a read of
 `process.env.QUILLTAP_DATA_DIR`, a hand-set `HEARTBEAT_FRESH_MS` or `CLAIM_MUTEX_*_MS`, a
-`QUILLTAP_PROCESS_PATTERN`, a `function linkFileIntoPlace`).
+`QUILLTAP_PROCESS_PATTERN`, a `function linkFileIntoPlace`, a `pbkdf2Sync(`, `createCipheriv(` or
+`createDecipheriv(` call, the `__quilltap_no_passphrase__` sentinel).
 
 Never edit the generated file. After any change to a file in `inputs.json`, run
 `npm run build:cli-core`; `npm run lint` runs it with `--check` and fails while the file is stale.
@@ -208,7 +224,10 @@ scanned where it lives. CLI tests: `llm-logs-regexp.test.js`, `find-store.test.j
 `__tests__/unit/lib/paths/instance-root.test.ts`. The lock's are
 `__tests__/unit/packages/quilltap/lock-helpers.test.js` (with the verdict table,
 `instance-lock-verdicts.fixture.json`, which the server's `instance-lock.test.ts` runs too),
-`lock-commands-output.test.ts` and `lock-clean-refusal.test.ts` in `__tests__/unit/cli/`.
+`lock-commands-output.test.ts` and `lock-clean-refusal.test.ts` in `__tests__/unit/cli/`. The key
+file's are `dbkey-cli-format.test.ts` and `dbkey-core-round-trip.test.ts` in
+`__tests__/unit/lib/startup/` (both directions over real files, the archive bundle through
+`tryDecryptArchiveBundle`) and `dbkey-restore.test.js` in `packages/quilltap/lib/__tests__/`.
 
 ## Migrations: a generated list for the installed CLI
 

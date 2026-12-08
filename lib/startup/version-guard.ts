@@ -21,6 +21,7 @@
 import semver from 'semver';
 import { logger } from '@/lib/logger';
 import { getDbKeyPath } from '@/lib/startup/dbkey';
+import { readDbKeyFile, writeDbKeyFile } from '@/lib/startup/dbkey-file';
 import { startupState } from '@/lib/startup/startup-state';
 
 /** Version assumed for databases without an instance_settings table */
@@ -235,20 +236,19 @@ export async function storeCurrentVersion(): Promise<void> {
  * Patch a .dbkey JSON file on disk, setting `minServerVersion` to the given version.
  *
  * Reads the existing JSON, adds/updates the `minServerVersion` field, and writes
- * it back. Preserves all other fields and file permissions (0o600).
+ * it back. Preserves all other fields and file permissions (0o600). Reads and
+ * writes through the key-file core (`dbkey-file.ts`), so a legacy
+ * `hasPassphrase` flag is stripped on the way.
  */
 function patchDbKeyFileVersion(filePath: string, version: string, log: ReturnType<typeof logger.child>): void {
-  const fs = require('fs');
-
   try {
-    if (!fs.existsSync(filePath)) {
+    const data = readDbKeyFile(filePath, log);
+    if (!data) {
       return;
     }
 
-    const content = fs.readFileSync(filePath, 'utf-8');
-    const data = JSON.parse(content);
     data.minServerVersion = version;
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), { mode: 0o600 });
+    writeDbKeyFile(filePath, data);
 
     log.info('Wrote minServerVersion to .dbkey file', { path: filePath, minServerVersion: version });
   } catch (error) {

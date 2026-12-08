@@ -170,7 +170,7 @@ The registry goes in before the stages that add routes, so those routes are born
 | S3.P6 | One instance resolver | S3.P4 | B | #506 | 2026-12-08 |
 | S3.P7 | `db schema` finds a table itself; the hand table list goes | S3.P4 | B | | 2026-12-08 |
 | S3.P8 | The lock core | S3.P4 | n ! | | 2026-12-08 |
-| S3.P9 | The key-file and archive-bundle core | S3.P2, S3.P4 | n | | |
+| S3.P9 | The key-file and archive-bundle core | S3.P2, S3.P4 | n | | 2026-12-08 |
 
 ### Stage 7: the two breaks (the CLI's surface and the plugin SDK)
 
@@ -421,6 +421,8 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-08 — S3.P9 landed; stage 6 complete. `lib/startup/dbkey-file.ts` (read, write, wrap, unwrap, rewrap) and `lib/characters/archive-format.ts` (the archive bundle's format and crypto) are shared by the server and the CLI through the core bundle (21 inputs, 26 KB); `dbkey.js` is a thin wrapper and the CLI's `tryDecryptArchiveBundle` calls the core. The four gate tests are unedited. Found: the key file is still written in place, not atomically; `restore-key` on a corrupt key file stops with a raw JSON error.
+- 2026-12-08 — S3.P9 decision (owner): the shared key-file core takes the server's strict unwrap for both sides (a 16-byte GCM tag and the pepper-hash check); a wrong passphrase or damaged key file gives one CLI message. The row is otherwise behaviour-neutral; the coordinator settled the rest (the CLI's read contract kept, the legacy strip in `patchDbKeyFileVersion`, the core's archive errors on damaged bundles). Private findings: see .claude/plans/.
 - 2026-12-08 — S3.P8 landed after the owner's look at the diff: `instance-lock-core.ts` holds the lock records, `decideLockClaim`, the file primitives and the claim mutex for both sides; `instance-lock.ts` keeps the server's lifecycle and re-exports the core; the CLI reaches it through the core bundle (18 inputs, 20 KB), and `assessLockRecord` is an adapter over `decideLockClaim` keeping the CLI's wording. The six lock gate files are unedited. Where the two copies differed, the core takes the CLI's tolerance of a missing history and the server's stricter read-back on a filesystem without hard links; a second review found no behaviour change (72,000-input comparison of the old and new verdicts). Private findings: see .claude/plans/.
 - 2026-12-08 — S3.P7 landed: `db schema` lists each database's tables from `sqlite_master` and finds a table by looking in main, the LLM logs and the mount index in turn; `DB_DOMAINS`, `TABLE_DB` and `openDbForTable` are gone, and `--json` gives `{ databases }` (the stage 6 answer: no domain groups). `DDL.md` moved `log_entries` under the LLM logs schema.
 - 2026-12-08 — S3.P6 landed (#506): one instance resolver, `resolveInstanceRoot` in `lib/paths/instance-root.ts` (in the core bundle, now 17 inputs, 11 KB), behind the CLI's `resolveDataDirAndPassphrase`; `~` in `QUILLTAP_DATA_DIR` resolves under `$HOME` as on the server; a registered default that cannot be used (unknown, or its folder gone) prints one warning and falls back, per the stage 6 answer; inside Docker the CLI ignores `QUILLTAP_DATA_DIR`; `restore-key` needs an explicit target. `platform-paths.js` is gone. Server behaviour unchanged (the `lib/paths` tests pass unedited).
