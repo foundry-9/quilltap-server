@@ -14,7 +14,7 @@ const strings = { type: 'array', items: str };
 /** A row with an id. */
 const idRow = { type: 'object', required: ['id'], properties: { id: str } };
 
-/** `db --lock-status`: the lock's assessment. */
+/** `lock status`: the lock's assessment. */
 const LockStatus = {
   type: 'object',
   required: ['lockPath', 'state', 'display'],
@@ -40,7 +40,7 @@ const LockStatus = {
   },
 };
 
-/** `db --lock-clean` / `--lock-override`: what was found and whether it went. */
+/** `lock clean` / `lock override`: what was found and whether it went. */
 const LockRemoval = {
   type: 'object',
   required: ['lockPath', 'state', 'removed'],
@@ -75,20 +75,37 @@ const integrityResult = {
 
 module.exports = {
   /**
-   * Raw `db`: a query's rows (BLOBs as { blob: { bytes } }), --tables' names,
-   * --count, a statement's changes, the lock commands, or the help text when
-   * nothing was asked.
+   * `db sql`: a query's rows (BLOBs as { blob: { bytes } }), or a statement's
+   * changes; its preview is { statement, database, previewed, changes,
+   * reason } (with --dry-run, marked dryRun).
    */
-  DbRaw: {
+  DbSql: {
     anyOf: [
-      { type: 'array', items: { type: ['object', 'string'] } },
-      { type: 'object', required: ['table', 'count'], properties: { table: str, count: int } },
+      { type: 'array', items: obj },
       { type: 'object', required: ['changes', 'lastInsertRowid'], properties: { changes: int, lastInsertRowid: { type: 'number' } } },
-      { type: 'object', required: ['text'], properties: { text: str } },
-      LockStatus,
-      LockRemoval,
+      {
+        type: 'object',
+        required: ['statement', 'database', 'previewed', 'changes'],
+        properties: { statement: str, database: { enum: ['main', 'logs', 'mounts'] }, previewed: bool, changes: intOrNull, reason: strOrNull },
+      },
     ],
   },
+
+  /** `db tables`: the table names. */
+  DbTables: strings,
+
+  /** `db count <table>`: the table, the database it was found in, and its rows. */
+  DbCount: {
+    type: 'object',
+    required: ['table', 'database', 'count'],
+    properties: { table: str, database: { enum: ['main', 'logs', 'mounts'] }, count: int },
+  },
+
+  /** `lock status`: the lock's assessment. */
+  LockStatus,
+
+  /** `lock clean` / `lock override`: what was found and whether it went. */
+  LockRemoval,
 
   DbSchema: {
     anyOf: [
@@ -218,7 +235,7 @@ module.exports = {
     properties: { archivedCharacters: objects, bundles: objects, looseBundles: objects },
   },
 
-  /** `db characters archive` / `rehydrate`: the running server's answer, as it gave it. */
+  /** `characters archive` / `rehydrate`: the running server's answer, as it gave it (or the preview). */
   DbServerAnswer: { type: 'object' },
 
   DbCharacterExport: {

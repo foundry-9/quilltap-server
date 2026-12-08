@@ -130,11 +130,12 @@ describe('docs find (a list)', () => {
 });
 
 describe('docs docker-mounts', () => {
-  it('--format json is the envelope with the plan as data', async () => {
+  it('--format json (the old spelling of --json) is the envelope with the plan as data', async () => {
     const r = await runLine(['docs', 'docker-mounts', '--format', 'json']);
     expect(r.code).toBe(0);
     expect(r.json.ok).toBe(true);
-    expect(r.json.command).toBe('docs docker-mounts');
+    expect(r.json.command).toBe('stores docker-mounts');
+    expect(r.json.warnings).toEqual([expect.objectContaining({ code: 'DEPRECATED_ALIAS' })]);
     expect(r.json.data).toEqual({
       binds: [{ hostPath: storeDir, containerPath: storeDir, stores: ['Atlas'] }],
       skipped: [],

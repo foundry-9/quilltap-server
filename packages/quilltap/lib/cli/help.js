@@ -67,6 +67,24 @@ const SERVER_WORDS = {
   always: 'the running server is required',
 };
 
+/** The effect line of a command's help: its class, what raises it, and its guard (§5.5). */
+function effectLine(e) {
+  if (e.dynamicEffect) {
+    return 'read for a statement that reads; a statement that changes data is destructive, needs --write, and is refused by --read-only.';
+  }
+  const raised = Object.entries(e.raises || {}).map(([k, c]) => `${k.startsWith('<') ? k : `--${k}`} makes it ${c}`);
+  const parts = [`${e.effect}${raised.length ? ` (${raised.join('; ')})` : ''}.`];
+  if (e.effect === 'destructive' || e.writeGuard === true) parts.push('Needs --write.');
+  else if (typeof e.writeGuard === 'string') parts.push(`With --${e.writeGuard}, it needs --write.`);
+  else {
+    const lifts = Object.entries(e.raises || {}).filter(([k, c]) => c === 'destructive' && k !== 'write').map(([k]) => `--${k}`);
+    if (lifts.length) parts.push(`With ${lifts.join(' or ')}, it needs --write.`);
+  }
+  if (e.effect !== 'read') parts.push('--read-only refuses it.');
+  else if (raised.length) parts.push('--read-only refuses those forms.');
+  return parts.join(' ');
+}
+
 function nodeFor(words) {
   const { root } = loadCatalogue();
   let node = root;
@@ -118,6 +136,13 @@ function topHelp() {
     'otherwise; "page" says whether more exist.',
   ));
   out.push('');
+  out.push(wrap(
+    'Every command is read, write or destructive (see its help). A destructive command needs --write (or -y, ' +
+    '--yes): without it, it shows what it would change and changes nothing, asking "Apply?" on a terminal and ' +
+    'otherwise exiting 2 (WRITE_REQUIRED); --dry-run shows the same and exits 0. --read-only, or ' +
+    'QUILLTAP_READONLY=1, refuses every write, files included.',
+  ));
+  out.push('');
   out.push('Data directory defaults:');
   out.push('  macOS:    ~/Library/Application Support/Quilltap');
   out.push('  Linux:    ~/.quilltap');
@@ -128,7 +153,7 @@ function topHelp() {
     'quilltap                                  # start on port 3000',
     'quilltap start -p 8080 --instance Sandbox # start Sandbox on port 8080',
     'quilltap db schema --instance Sandbox',
-    'quilltap help docs ls                     # help for one command',
+    'quilltap help stores ls                   # help for one command',
   ]) out.push(`  ${ex}`);
   out.push('');
   out.push('Run "quilltap help <command>" or "quilltap <command> --help" for a command\'s help.');
@@ -169,10 +194,11 @@ function renderHelp(words) {
       .filter((c) => !c.entry.hidden)
       .map((c) => [commandCell(c), c.entry.summary])));
   }
-  if (e.args && e.args.length) {
+  const args = (e.args || []).filter((a) => !a.hidden);
+  if (args.length) {
     out.push('');
     out.push('Arguments:');
-    out.push(columns(e.args.map((a) => [`${a.required ? `<${a.name}>` : `[${a.name}]`}${a.variadic ? ' ...' : ''}`, a.summary])));
+    out.push(columns(args.map((a) => [`${a.required ? `<${a.name}>` : `[${a.name}]`}${a.variadic ? ' ...' : ''}`, a.summary])));
   }
   const visible = (e.flags || []).filter((f) => !f.hidden);
   if (visible.length) {
@@ -181,10 +207,10 @@ function renderHelp(words) {
     out.push(columns(visible.map((f) => [flagLabel(f), f.summary])));
   }
   out.push('');
-  out.push(wrap('Global options: -i/--instance <name>, -d/--data-dir <path>, --passphrase <pass>, -p/--port <n>, --json, -q/--quiet, --full, --blobs base64|hex, --no-color, -h/--help (see "quilltap --help").'));
+  out.push(wrap('Global options: -i/--instance <name>, -d/--data-dir <path>, --passphrase <pass>, -p/--port <n>, --json, -q/--quiet, --full, --blobs base64|hex, --no-color, --read-only, --no-input, -h/--help (see "quilltap --help").'));
   if (e.handler) {
     out.push('');
-    out.push(`Effect: ${e.effect}. Server: ${SERVER_WORDS[e.needsServer] || e.needsServer}.`);
+    out.push(`Effect: ${effectLine(e)} Server: ${SERVER_WORDS[e.needsServer] || e.needsServer}.`);
   }
   if (e.examples && e.examples.length) {
     out.push('');

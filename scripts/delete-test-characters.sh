@@ -3,7 +3,7 @@
 # delete-test-characters.sh
 #
 # Deletes Quilltap test-fixture characters. The kill list is sourced from the
-# CLI (`db characters status --json`), which sees rows owned by ALL users --
+# CLI (`characters status --json`), which sees rows owned by ALL users --
 # including the ephemeral test-user ids the fixtures live under. The API list
 # endpoint only returns the single-user's characters, so it cannot see them;
 # but DELETE /api/v1/characters/[id] works by id regardless of owner.
@@ -57,7 +57,7 @@ command -v jq >/dev/null 2>&1 || { echo "ERROR: jq is required." >&2; exit 1; }
 [[ -f "$QT_CLI" ]] || { echo "ERROR: quilltap CLI not found at $QT_CLI (set QT_CLI=)." >&2; exit 1; }
 
 echo "Enumerating characters via CLI (instance=${INSTANCE}) ..."
-CLI_JSON="$("$QT_NODE" "$QT_CLI" db characters status --json --instance "$INSTANCE")"
+CLI_JSON="$("$QT_NODE" "$QT_CLI" characters status --json --instance "$INSTANCE")"
 
 # Kill list: "id<TAB>name" for every character whose name is allowlisted.
 KILL_LIST="$(jq -r --argjson names "$TEST_NAMES" '
@@ -108,5 +108,5 @@ echo
 if [[ "$fail" == "1" ]]; then
   echo "Done with at least one failure -- review output above."
 else
-  echo "Done. Re-run 'db characters status' to confirm (expect 22 characters)."
+  echo "Done. Re-run 'characters status' to confirm (expect 22 characters)."
 fi

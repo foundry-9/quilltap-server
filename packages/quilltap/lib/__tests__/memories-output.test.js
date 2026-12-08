@@ -199,11 +199,18 @@ describe('memories show', () => {
 });
 
 describe('memories keystone', () => {
-  it('without --write says what would change, as data', async () => {
-    const r = await runLine(['memories', 'keystone', MEMORY, '--json', ...D]);
+  it('with --dry-run says what would change, as data', async () => {
+    const r = await runLine(['memories', 'keystone', MEMORY, '--dry-run', '--json', ...D]);
     expect(r.code).toBe(0);
     expect(r.json.data).toEqual({ id: MEMORY, keystone: false, wouldBe: true, changed: false, dryRun: true });
     expect(schemaProblems('memories keystone', r.json.data)).toEqual([]);
+  });
+
+  it('without --write or --dry-run changes nothing and exits 2, the preview in the error (§5.5)', async () => {
+    const r = await runLine(['memories', 'keystone', MEMORY, '--json', ...D]);
+    expect(r.code).toBe(2);
+    expect(r.json.error.code).toBe('WRITE_REQUIRED');
+    expect(r.json.error.details).toEqual({ id: MEMORY, keystone: false, wouldBe: true, changed: false });
   });
 
   it('with --write and no server is exit 6', async () => {

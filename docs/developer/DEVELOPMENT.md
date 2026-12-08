@@ -210,7 +210,7 @@ container (binds are fixed at creation, so this is the only way to change them),
 and `--no-store-mounts` opts out. To inspect or hand-assemble the plan:
 
 ```bash
-npx quilltap docs docker-mounts --format args
+npx quilltap stores docker-mounts --format args
 ```
 
 See [CLI.md](CLI.md#the-bind-planner) for the planner's rules (collapsed duplicates,
@@ -311,19 +311,19 @@ All application data is stored in SQLite, encrypted at rest using **ChaCha20-Pol
 
 ```bash
 # List tables
-npx quilltap db --tables
+npx quilltap db tables
 
 # Run a SQL query
-npx quilltap db "SELECT COUNT(*) FROM characters;"
+npx quilltap db sql "SELECT COUNT(*) FROM characters;"
 
 # Interactive REPL
-npx quilltap db --repl
+npx quilltap db repl
 
 # Query the LLM logs database
-npx quilltap db --llm-logs --tables
+npx quilltap db tables --database logs
 
 # Use a custom data directory
-npx quilltap db --data-dir /path/to/data --tables
+npx quilltap db tables --data-dir /path/to/data
 ```
 
 The encryption key is stored in a `.dbkey` file in the `data/` subdirectory alongside the database files. **Back up the `.dbkey` file alongside your database** — without it, the database cannot be decrypted. An optional passphrase (locked mode) can be set via environment variable to further protect the key file.

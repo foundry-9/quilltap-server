@@ -22,7 +22,7 @@
  * `log_entries` table that `log_grep` searches lives: it is one of that
  * database's `sqlFunctions` (`LLM_LOGS_CONNECTION`, `prepare-connection.ts`), so
  * the read-write connection, the read-only one `run_sql` uses and the CLI's
- * (`quilltap db --llm-logs`) all have it. Bundled into the CLI's core
+ * (`quilltap db sql --database logs`) all have it. Bundled into the CLI's core
  * (`lib/cli-core/`), so it stays pure.
  *
  * @module lib/database/backends/sqlite/regexp-function

@@ -288,7 +288,7 @@ Routes: [`characters`](#characters).
 
 - `GET ?action=cascade-preview` counts what a delete would take. `exclusiveChats` are chats where this is the only LLM-controlled character (user-controlled seats do not count); image counts are images linked only to the character or only to those chats. Pass `cascadeChats=true` / `cascadeImages=true` to `DELETE` to remove them.
 - `DELETE /api/v1/characters/[id]` takes no `?action=` (any is a 400). It answers `{ success, deletedChats, deletedImages, deletedMemories }`; 500 when the cascade fails. A character with a broken vault can still be deleted (the check reads the raw row).
-- `GET ?action=export` is a 400 for an archived character: a tombstone export would carry only the pruned vault. Rehydrate first, or use `quilltap db characters export`.
+- `GET ?action=export` is a 400 for an archived character: a tombstone export would carry only the pruned vault. Rehydrate first, or use `quilltap characters export`.
 
 #### Archive and rehydrate
 
@@ -492,11 +492,11 @@ Only the chat actions for wardrobe-adjacent families are noted here.
 
 - `queue-memories` queues one `MEMORY_EXTRACTION` job per turn (`listExtractionTurns`: one per user message, one per closing character line in an autonomous room, one for a greeting-only chat). It runs on a seat's profile, else the cheap profile; `400` when neither exists or the chat has no turns. Existing memories are not wiped.
 - `reextract-memories` returns the same `400`s before touching anything, then enqueues one `MEMORY_REGENERATE_CHAT` job, which retires the chat's memories (`retireChatMemories`; manual, cold and digest rows spared), clears the fold cursors and re-enqueues every turn plus the fold catch-ups. Deduplicated per chat while one is pending or running.
-- `extract-memories-dry-run` (behind `quilltap memory-diff`) runs the live pipeline (`runExtractionDryRun`) without writing: every turn through the turn passes, then both fold passes; admission embeds and decides without writing. `?concurrency=N` (default 4, max 32). Streams NDJSON lines: `start`, `candidate` (with `decision`, `extractionPass`, and `turnIndex` or `foldPass`), `turn`, `turn-error`, `fold`, `ping`, `done`, `fatal`.
+- `extract-memories-dry-run` (behind `quilltap dev memory-diff`) runs the live pipeline (`runExtractionDryRun`) without writing: every turn through the turn passes, then both fold passes; admission embeds and decides without writing. `?concurrency=N` (default 4, max 32). Streams NDJSON lines: `start`, `candidate` (with `decision`, `extractionPass`, and `turnIndex` or `foldPass`), `turn`, `turn-error`, `fold`, `ping`, `done`, `fatal`.
 
 #### Recall replay
 
-- `recall-replay` (behind `quilltap recall-replay`) rebuilds the turn's recall query (`buildRecallQuery`) and runs the search twice, episodic signals inert (old path) and live (new path), returning both candidate tables, then the text-strategy fallback and the turn's `assembleRecall` over the live pool (`trace`, `pools`). Read-only.
+- `recall-replay` (behind `quilltap dev recall-replay`) rebuilds the turn's recall query (`buildRecallQuery`) and runs the search twice, episodic signals inert (old path) and live (new path), returning both candidate tables, then the text-strategy fallback and the turn's `assembleRecall` over the live pool (`trace`, `pools`). Read-only.
 - The anti-repetition ring is rebuilt from earlier replies' `[Recall:ring]` debug-log lines (`ringSource: 'debug-log'`), else the chat's current ring (`'chat'`). The distillation clock is the replayed turn's timestamp.
 - `turnIndex` is 1-based (default last); `characterId` defaults to the first LLM-controlled participant; `limit` max 100. `memoryBudget` sizes the new path's head (`sizeMemoryPools`); the old path keeps a fixed 5-entry head.
 - `tuning` applies to the new path only and is validated by `RecallTuningInputSchema` (`lib/memory/recall/tuning.ts`); unknown keys are a `400`, and omitting it gives byte-identical ranking. `signals` reuses a previous replay's distillation (which is not deterministic). `asOf` searches only memories created before the turn and decays against its clock, on both paths.
@@ -843,7 +843,7 @@ Routes: [`memories`](#memories). Rules: [memory.md](rules/memory.md).
 
 - `PUT ?action=embeddings` drops the in-process vector cache and reloads it from the memory rows (`memories.embedding` and `memories.tier`), so cold rows stay out of hot-only recall. `failed` counts memories with no embedding.
 - `GET ?action=backfill-embeddings`: `remaining` counts memories with no embedding; `inFlight` counts PENDING/PROCESSING `EMBEDDING_GENERATE` jobs with `entityType: 'MEMORY'`.
-- `?action=anchor-gate-probe` is a measurement-only developer tool (`quilltap anchor-probe`). It writes nothing and costs up to about 7 embedding calls per sampled row.
+- `?action=anchor-gate-probe` is a measurement-only developer tool (`quilltap dev anchor-probe`). It writes nothing and costs up to about 7 embedding calls per sampled row.
 
 #### Regenerate all
 
@@ -952,7 +952,7 @@ Create, `PATCH`, `scan`, `convert` and `deconvert` go through `lib/mount-index/s
 
 #### Sync
 
-`POST /api/v1/mount-points/[id]?action=sync` mirrors a database store and a server-local directory both ways (engine: `lib/mount-index/sync/`). It compares by SHA-256 first and `lastModified` second, copies whichever side changed, and reports a `conflict` (changing nothing) when the `.quilltap-sync.json` manifest shows both changed. It creates the directory if absent, never a store. `prefer: store|disk` resolves every difference that way without a clock; `propagateDeletes: false` suppresses deletes; `useManifest: false` neither reads nor writes the manifest, so first-run rules apply and nothing is deleted. Refused with `409` for a non-database store, an archived character's vault, a store converting or scanning, a sync already running on the store, or a manifest belonging to another store; a store whose last conversion ended in `error` can sync. Each report action has a `kind` (`create`, `modify`, `delete`, `touch`, `describe`, `mkdir`, `rmdir`, `conflict`, `skip`) and the `side` that changes (`null` for `conflict` and `skip`). The sync writes through the normal chokepoints, so the store's hooks re-index; it never touches chunks or vectors. This schema is the source of truth for the `quilltap sync` CLI flags.
+`POST /api/v1/mount-points/[id]?action=sync` mirrors a database store and a server-local directory both ways (engine: `lib/mount-index/sync/`). It compares by SHA-256 first and `lastModified` second, copies whichever side changed, and reports a `conflict` (changing nothing) when the `.quilltap-sync.json` manifest shows both changed. It creates the directory if absent, never a store. `prefer: store|disk` resolves every difference that way without a clock; `propagateDeletes: false` suppresses deletes; `useManifest: false` neither reads nor writes the manifest, so first-run rules apply and nothing is deleted. Refused with `409` for a non-database store, an archived character's vault, a store converting or scanning, a sync already running on the store, or a manifest belonging to another store; a store whose last conversion ended in `error` can sync. Each report action has a `kind` (`create`, `modify`, `delete`, `touch`, `describe`, `mkdir`, `rmdir`, `conflict`, `skip`) and the `side` that changes (`null` for `conflict` and `skip`). The sync writes through the normal chokepoints, so the store's hooks re-index; it never touches chunks or vectors. This schema is the source of truth for the `quilltap stores sync` CLI flags.
 
 #### Reindex and embed
 

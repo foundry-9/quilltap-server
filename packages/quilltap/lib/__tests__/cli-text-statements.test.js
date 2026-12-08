@@ -68,7 +68,8 @@ describe('#501: the help and the README match the code', () => {
   it('5. the README usage block lists --instance and the subcommands', () => {
     const usage = README.slice(README.indexOf('## Usage'), README.indexOf('### Examples'));
     expect(usage).toContain('-i, --instance <name>');
-    for (const sub of ['db', 'docs', 'sync', 'memories', 'logs', 'instances']) {
+    // 4.17 (S4.P4): docs is stores, and sync is stores sync.
+    for (const sub of ['db', 'stores', 'memories', 'logs', 'instances', 'lock', 'characters', 'dev']) {
       expect(usage).toMatch(new RegExp(`^\\s+${sub}\\b`, 'm'));
     }
   });

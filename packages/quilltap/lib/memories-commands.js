@@ -1415,19 +1415,47 @@ async function cmdValidate(flags) {
     db.close();
   }
 
+  const t = local.totals;
+  if (t.missingEmbeddings > 0) {
+    const Y = o.palette('stderr');
+    const message = `${t.missingEmbeddings} memories have no embedding and cannot be recalled by meaning.`;
+    o.warn('MISSING_EMBEDDINGS', message, { text: `${Y.yellow}Warning: ${message}${Y.reset}` });
+  }
+  if (!o.json) renderValidateText(local, characterId, flags);
+
   // --repair hands the fix (or its rehearsal) to the running server, which is
-  // the only database writer; --write is the explicit opt-in to the real thing.
+  // the only database writer. It is a guarded write (§5.5): without --write
+  // the server rehearses it, and the guard decides whether to apply it.
   let repair = null;
+  let rehearsed = null;
   if (flags.repair) {
-    const body = { dryRun: !flags.write };
-    if (characterId) body.characterId = characterId;
-    const payload = await postMemoriesAction(flags, 'repair', body, {
-      why: 'The repair runs inside the server (it is the only database writer, and it queues the embedding jobs).',
-      announce: o.json ? undefined : (url) => o.note(
-        `${body.dryRun ? 'Rehearsing' : 'Running'} graph repair via ${url}`
-      ),
-    });
-    repair = (payload && payload.report) || null;
+    const ask = async (dryRun) => {
+      const body = { dryRun };
+      if (characterId) body.characterId = characterId;
+      const payload = await postMemoriesAction(flags, 'repair', body, {
+        why: 'The repair runs inside the server (it is the only database writer, and it queues the embedding jobs).',
+        announce: o.json ? undefined : (url) => o.note(
+          `${body.dryRun ? 'Rehearsing' : 'Running'} graph repair via ${url}`
+        ),
+      });
+      return (payload && payload.report) || null;
+    };
+    if (!flags.write) {
+      rehearsed = await ask(true);
+      if (!o.json) renderRepairText(rehearsed);
+      if (!repairFindsAnything(rehearsed)) {
+        flags.ctx.nothingToChange();
+        repair = rehearsed;
+      } else if (await flags.ctx.confirmWrite({ totals: local.totals, repair: rehearsed })) {
+        repair = await ask(false);
+        if (!o.json) renderRepairText(repair);
+      } else {
+        repair = rehearsed;
+      }
+    } else {
+      repair = await ask(false);
+      if (!o.json) renderRepairText(repair);
+    }
   }
 
   const data = {
@@ -1442,23 +1470,16 @@ async function cmdValidate(flags) {
     ...(flags.repair ? { repair } : {}),
   };
 
-  const t = local.totals;
-  if (t.missingEmbeddings > 0) {
-    const Y = o.palette('stderr');
-    const message = `${t.missingEmbeddings} memories have no embedding and cannot be recalled by meaning.`;
-    o.warn('MISSING_EMBEDDINGS', message, { text: `${Y.yellow}Warning: ${message}${Y.reset}` });
-  }
-  if (!o.json) {
-    renderValidateText(local, characterId, flags);
-    if (flags.repair) renderRepairText(repair);
+  // A --dry-run of the repair is a preview: it exits 0 with the rehearsal.
+  if (flags.repair && rehearsed && repair === rehearsed && repairFindsAnything(rehearsed)) {
+    return flags.ctx.dryRun(data);
   }
 
   // Problems found while dangling links remain: always after a read-only
-  // validate or a rehearsal; after a --write repair only if the server
-  // reported nothing repaired (a missing embedding alone is a warning, never
-  // a failure).
+  // validate; after a repair only if the server reported nothing repaired (a
+  // missing embedding alone is a warning, never a failure).
   const dangling = t.danglingEdges + t.danglingConsolidatedFrom + t.danglingSupersededBy;
-  const repaired = Boolean(flags.repair && flags.write && repair && repair.repaired);
+  const repaired = Boolean(flags.repair && repair && !repair.dryRun && repair.repaired);
   if (dangling > 0 && !repaired) {
     throw new CliError(
       'PROBLEMS_FOUND',
@@ -1538,6 +1559,15 @@ function renderValidateText(local, characterId, flags) {
   }
 }
 
+/** Whether a repair report (a rehearsal) found anything to repair. */
+function repairFindsAnything(report) {
+  if (!report) return false;
+  const f = report.found || {};
+  const related = f.related || { links: 0 };
+  const cf = f.consolidatedFrom || { links: 0 };
+  return related.links + cf.links + (f.supersededBy || 0) + (f.missingEmbeddings || 0) > 0;
+}
+
 function renderRepairText(report) {
   const o = out();
   if (!report) {
@@ -1553,8 +1583,7 @@ function renderRepairText(report) {
     `${cf.links} dangling consolidatedFrom member(s) on ${cf.digests} digest(s); ` +
     `${f.supersededBy || 0} dangling supersededById; ${f.missingEmbeddings || 0} row(s) without an embedding.`);
   if (report.dryRun) {
-    const anything = related.links + cf.links + (f.supersededBy || 0) + (f.missingEmbeddings || 0);
-    o.line(anything > 0
+    o.line(repairFindsAnything(report)
       ? colorize('  Nothing was changed. Add --write to scrub the links and queue the embedding jobs.', C.yellow)
       : colorize('  Nothing to repair.', C.green));
     return;
@@ -1576,8 +1605,9 @@ function renderRepairText(report) {
  * that enforces the per-subject limit and invalidates the frozen archive.
  */
 /**
- * `data`: `{ id, keystone, changed }`, or `{ id, keystone, wouldBe, changed:
- * false, dryRun: true }` without --write.
+ * `data`: `{ id, keystone, changed }`, or with --dry-run `{ id, keystone,
+ * wouldBe, changed: false, dryRun: true }`. Without --write or --dry-run the
+ * guard asks on a terminal, or fails with WRITE_REQUIRED and that preview.
  */
 async function cmdKeystone(flags, positional) {
   const idArg = positional[0];
@@ -1597,16 +1627,17 @@ async function cmdKeystone(flags, positional) {
   }
   const is = Number(row.keystone) === 1;
   const label = `${shortId(row.id)} (${truncate(row.summary || '', 60)})`;
+  const guard = flags.ctx;
   if (is === want) {
     const msg = `${label} is ${want ? 'already' : 'not'} a keystone; nothing to do.`;
     if (!o.json) o.line(msg);
+    guard.nothingToChange();
     return { id: row.id, keystone: is, changed: false };
   }
-  if (!flags.write) {
-    const msg = `Would ${want ? 'mark' : 'unmark'} ${label} as a keystone. Re-run with --write to apply.`;
-    if (!o.json) o.line(msg);
-    return { id: row.id, keystone: is, wouldBe: want, changed: false, dryRun: true };
-  }
+  // A guarded write (§5.5): say what would change, then ask the guard.
+  const preview = { id: row.id, keystone: is, wouldBe: want, changed: false };
+  if (!flags.write && !o.json) o.line(`Would ${want ? 'mark' : 'unmark'} ${label} as a keystone.`);
+  if (!(await guard.confirmWrite(preview))) return guard.dryRun(preview);
   const payload = await putMemory(flags, row.id, { keystone: want }, {
     why: 'Changing a keystone needs the running server (the only database writer).',
   });
@@ -1633,8 +1664,8 @@ async function resolveCharacterIdForServer(flags) {
 async function runVerb(verb, input, ctx) {
   const flags = { ...options(input), port: ctx.globals.port, ctx };
   const positional = input.args;
-  if (flags.write && verb === 'validate' && !flags.repair) {
-    throw new CliUsageError('FLAG_CONFLICT', '--write applies only to memories validate --repair and memories keystone.');
+  if ((flags.write || flags.dryRun) && verb === 'validate' && !flags.repair) {
+    throw new CliUsageError('FLAG_CONFLICT', '--write and --dry-run apply to memories validate only with --repair.');
   }
   switch (verb) {
     case 'ls': return cmdLs(flags);

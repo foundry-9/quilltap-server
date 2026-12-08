@@ -134,7 +134,7 @@ knip afterwards: **0 unused files, 0 unused or unlisted dependencies**; 477 unus
 
 - **`float32ToBlobRaw`** (`lib/embedding/float32-conversion.ts`) — the only way four suites build a *legacy* raw-Float32 blob to prove the reader, the quantize migration and the dimension reconciler still accept one. A test fixture for a format that still exists on disk.
 - **`HELP_SECTION_EMBEDDING_MAX_TOKENS`** (`lib/help/help-doc-chunking.ts`) — the budget `help-doc-size.test.ts` holds every help section to; a policy constant next to the chunker it describes.
-- **`POST /api/v1/mount-points/[id]?action=embed`** — the CLI calls it (`quilltap docs embed`, `packages/quilltap/lib/docs-commands.js`).
+- **`POST /api/v1/mount-points/[id]?action=embed`** — the CLI calls it (`quilltap stores embed`, `packages/quilltap/lib/docs-commands.js`).
 - The report's standing keeps (plugin registry accessors, `lib/themes/crypto.ts`, `pepper-vault.ts`'s legacy unlock, `invalidateAllFrozenArchives`, `__reset*ForTests`, reserved `ErrorCode` members) were not touched.
 
 ### `knip.json`

@@ -90,11 +90,11 @@ Fish finds new completion files by itself, so you do not need to restart the she
 
 - **Subcommands.** `quilltap d` and Tab suggests `db` and `docs`. `start`, `help` and `commands` are offered too.
 - **Verbs inside a subcommand.** `quilltap db ch` and Tab suggests `chats` and `characters`.
-- **Flags for the command you are typing.** `quilltap docs docker-mounts --` and Tab lists only the flags that verb accepts.
+- **Flags for the command you are typing.** `quilltap stores docker-mounts --` and Tab lists only the flags that verb accepts.
 - **Instance names.** `quilltap --instance ` and Tab suggests names from your instance registry (see the CLI instances page).
-- **Document store names.** Names are offered after `--mount` and in the place where a verb expects a store, for example `quilltap docs ls Qu` and Tab. For `docs move`, `docs copy` and `docs link`, both the source and the destination store are completed.
+- **Document store names.** Names are offered after `--mount` and in the place where a verb expects a store, for example `quilltap stores ls Qu` and Tab. For `stores move`, `stores copy` and `stores link`, both the source and the destination store are completed.
 
-Completion reads the command line the way `quilltap` itself does, so an instance flag typed early does not confuse it. `quilltap docs --instance Sandbox ` and Tab still offers the `docs` verbs. A verb's own flags belong after the verb (`quilltap docs ls Notes --links`); `quilltap` refuses them before it. Completion also offers the options every command takes: `--json`, `--quiet`, `--full`, `--blobs` and, for lists, `--offset`. In bash and zsh, if you have already typed `-i`, `-d` or `--passphrase`, the store names come from that instance and not from the default one.
+Completion reads the command line the way `quilltap` itself does, so an instance flag typed early does not confuse it. `quilltap stores --instance Sandbox ` and Tab still offers the `stores` verbs (`quilltap docs` completes the same way, since `docs` is another name for `stores`). A verb's own flags belong after the verb (`quilltap stores ls Notes --links`); `quilltap` refuses them before it. Completion also offers the options every command takes: `--json`, `--quiet`, `--full`, `--blobs`, `--read-only`, `--no-input` and, for lists, `--offset`, and `--write` and `--dry-run` where a command takes them. The command names from before version 4.17 (`sync`, `memory-diff`, `db characters` and the rest) still work but are no longer offered. In bash and zsh, if you have already typed `-i`, `-d` or `--passphrase`, the store names come from that instance and not from the default one.
 
 fish completes `--mount` but not the store name in a verb's own position, and it always reads the default instance.
 

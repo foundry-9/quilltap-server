@@ -155,12 +155,24 @@ function printDefaultInstanceHint(resolved) {
   );
 }
 
+/**
+ * Hidden entry of a passphrase (or pepper) on the terminal. Under --no-input,
+ * or with stdin not a terminal, nothing is asked: INPUT_REQUIRED (exit 2),
+ * through the CLI's question door (lib/cli/input.js).
+ */
 function promptPassphrase(prompt) {
   return new Promise((resolve, reject) => {
     const readline = require('readline');
+    const hint = 'Pass --passphrase <pass> or set QUILLTAP_DB_PASSPHRASE (for a pepper: ENCRYPTION_MASTER_PEPPER).';
     if (!process.stdin.isTTY) {
       const { CliError } = require('./cli/errors');
-      reject(new CliError('INPUT_REQUIRED', 'This database requires a passphrase. Use --passphrase <pass> or set QUILLTAP_DB_PASSPHRASE'));
+      reject(new CliError('INPUT_REQUIRED', `${String(prompt || 'Passphrase').replace(/[:\s]+$/, '')} is needed, and stdin is not a terminal.`, { hint }));
+      return;
+    }
+    try {
+      require('./cli/input').requireInput(String(prompt || 'A passphrase').replace(/[:\s]+$/, ''), hint);
+    } catch (err) {
+      reject(err);
       return;
     }
     const out = require('./cli/output').out();
@@ -296,7 +308,7 @@ function decodeText(value) {
 
 /**
  * Decode every compressed-text value in a set of result rows, in place, for
- * printing. Raw SQL (`quilltap db "SELECT content …"`, `--repl`) hands BLOBs to
+ * printing. Raw SQL (`quilltap db sql "SELECT content …"`, `db repl`) hands BLOBs to
  * `JSON.stringify` / `console.table` as Buffers, which print as
  * `{"type":"Buffer","data":[…]}` and read as data loss (bug 173). Only values
  * carrying the compressed-text header are touched — embedding BLOBs and other

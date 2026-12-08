@@ -16,7 +16,7 @@ const { loadCatalogue } = require('../cli/catalogue');
 const { GLOBAL_FLAGS } = require('../cli/args');
 const { readSourceFiles, stripComments } = require('../../../../__tests__/helpers/source-tree');
 
-const { entries, byName } = loadCatalogue();
+const { entries, byName, aliases: oldSpellings } = loadCatalogue();
 const runnable = entries.filter((e) => e.handler);
 const modules = [...new Set(runnable.map((e) => e.handler[0]))];
 
@@ -71,13 +71,18 @@ describe('every command the CLI had is in the catalogue', () => {
     'themes registry sign',
   ];
 
+  // Phase 4 (S4.P4) renamed some: `docs` is `stores` (a permanent second
+  // name), and the old spellings (`sync`, `db characters …`, the three
+  // diagnostics) are hidden aliases of their new commands until 4.19.0.
   it.each(BEFORE)('%s', (name) => {
-    expect(byName.has(name)).toBe(true);
+    const reached = byName.has(name) || oldSpellings.has(name) || byName.has(name.replace(/^docs\b/, 'stores'));
+    expect(reached).toBe(true);
   });
 
   it('and the old synonyms still reach their commands', () => {
     const aliases = (name) => byName.get(name).aliases;
-    expect(aliases('docs ls')).toContain('dir');
+    expect(aliases('stores')).toContain('docs');
+    expect(aliases('stores ls')).toContain('dir');
     expect(aliases('instances list')).toContain('ls');
     expect(aliases('instances path')).toContain('where');
     expect(aliases('instances add')).toContain('create');

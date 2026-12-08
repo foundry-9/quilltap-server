@@ -52,7 +52,11 @@ Registers an instance. If you leave out the name or the path, the tool asks for 
 1. If the folder does not exist, whether to save it anyway.
 2. "Record a passphrase for this instance?" Answer `y` if the instance's database is protected by a passphrase and you want the tool to remember it. You type it twice, and the characters are hidden.
 
+To skip the passphrase question, add `--passphrase <passphrase>` to record that passphrase, or `--no-passphrase` to record none.
+
 If the instance already has a key file, the tool checks your passphrase against it and refuses to save a passphrase that does not match, or one that is not needed because the instance has no passphrase. If there is no key file yet, the passphrase is saved without a check. Adding a name that already exists replaces its path.
+
+In a script (when standard input is not a terminal, or with `--no-input`), the tool cannot ask. Give the name, a path that exists, and either `--passphrase <passphrase>` or `--no-passphrase`. Without one of those two, or with a missing name or path, or a path that does not exist, the command stops with exit status 2 (`INPUT_REQUIRED`) and nothing is saved. The tool never decides on its own to record no passphrase.
 
 ### Show one instance
 
@@ -86,7 +90,7 @@ quilltap instances set-passphrase <name>
 
 The tool first asks "Clear stored passphrase?" Answer `y` to delete the stored passphrase. Otherwise it asks for a new one twice, and checks it against the instance's key file before saving, as `add` does.
 
-This changes only what the registry remembers. It does not change the passphrase that protects the instance's database. To change the real passphrase, open **Settings**, go to the **Security** group, and use the **Encryption Passphrase** card.
+It works only in a terminal; in a script it stops with exit status 2 (`INPUT_REQUIRED`). This changes only what the registry remembers. It does not change the passphrase that protects the instance's database. To change the real passphrase, open **Settings**, go to the **Security** group, and use the **Encryption Passphrase** card.
 
 ### Set or clear the default instance
 
@@ -137,7 +141,8 @@ Starting the server takes `--instance` and `--data-dir` the same way: `quilltap 
 ```text
 quilltap instances restore-key <name>
 quilltap instances restore-key --data-dir <instance-root>
-quilltap instances restore-key <name> --no-passphrase --yes
+quilltap instances restore-key <name> --dry-run
+quilltap instances restore-key <name> --no-passphrase --write
 ```
 
 Every instance has a key file, `quilltap.dbkey`, in its `data/` folder. The file does not hold the secret itself. It wraps the instance's encryption key, which Quilltap calls the pepper, behind a passphrase if you set one. The pepper is shown once, on the **Setup Complete** screen the first time you run Quilltap. If you kept it, you can always get back in: this command builds a new key file from the pepper. It is the only way back in from outside the app when the key file is lost or the passphrase is forgotten.
@@ -146,8 +151,9 @@ How it works:
 
 - The tool reads the pepper from the `ENCRYPTION_MASTER_PEPPER` environment variable, or asks you for it at a hidden prompt. It never accepts the pepper as a flag, because command lines are saved in shell history and visible to other programs.
 - Before it writes anything, the tool tries the pepper on the instance's encrypted databases and prints which of them open. If they do not open, it stops. A key file that holds the wrong pepper is worse than none: Quilltap would use it and report a healthy database as corrupt.
-- It asks for a new passphrase for the rebuilt file, twice. Leave it blank for none.
-- An existing key file is first copied to `quilltap.dbkey.bak-<timestamp>`.
+- It prints what it would write. Rewriting the key file cannot be undone from the command line, so it needs your confirmation. In a terminal it asks `Apply? [y/N]`; type `y` to go ahead. In a script (when standard input is not a terminal, or with `--json` or `--no-input`) it does not ask: without `--write` it changes nothing and exits with status 2 (`WRITE_REQUIRED`). `--dry-run` prints the same preview and exits with status 0.
+- The new file's passphrase comes from `--passphrase <pass>`, or `--no-passphrase` for none. With neither, in a terminal it asks for one, twice (leave it blank for none). In a script, `--write` without either of them stops with exit status 2 (`INPUT_REQUIRED`) before anything is touched, so a script never writes a key file with no passphrase by accident.
+- An existing key file is first copied to `quilltap.dbkey.bak-<timestamp>`. If the existing file holds a different pepper from the one you gave, a warning says so on the screen before anything is written.
 - If the instance is registered, its stored passphrase is updated to match the new one.
 
 Run it with Quilltap stopped. The command refuses while the instance's lock is held. The lock counts as held until its last sign of life is five minutes old, even if the program has exited, so after stopping the server you may need to wait a few minutes.
@@ -157,8 +163,10 @@ Run it with Quilltap stopped. The command refuses while the instance's lock is h
 | `--passphrase <pass>` | Use this passphrase for the new file, without prompting. |
 | `--no-passphrase` | Make the new file need no passphrase. |
 | `-d, --data-dir <path>` | Rebuild the key for an instance that is not registered. |
-| `--force` | Go ahead when there is no encrypted database to check the pepper against, for example a new instance. |
-| `-y, --yes` | Skip confirmation questions. With no `--passphrase`, this means no passphrase. |
+| `-y, --write`, `--yes` | Write the key file without asking `Apply?`. In a script, also give `--passphrase` or `--no-passphrase`. |
+| `--dry-run` | Print what would be written and change nothing. |
+
+When there is no encrypted database to check the pepper against (for example a new instance), the preview says so, and your answer to `Apply?` (or `--write`) decides. The old `--force` flag is still accepted and changes nothing.
 
 `rebuild-key` works as a second name for `restore-key`.
 

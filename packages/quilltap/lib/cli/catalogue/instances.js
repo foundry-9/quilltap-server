@@ -67,10 +67,10 @@ module.exports = [
     name: 'instances add',
     aliases: ['create'],
     summary: 'Register an instance (asks for what is missing)',
-    grammar: '[name] [path]',
-    details: 'Asks for a missing name or path, whether to save a path that does not exist, and whether to record a passphrase.',
+    grammar: '[name] [path] [--passphrase <pass> | --no-passphrase]',
+    details: 'Asks for a missing name or path, whether to save a path that does not exist, and whether to record a passphrase. The global --passphrase records that passphrase and --no-passphrase records none, without asking; a run that asks no questions (--no-input, or stdin not a terminal) needs one of the two.',
     args: [{ name: 'name', summary: 'A name for it' }, { name: 'path', summary: 'The instance folder (holding data/, files/, logs/)' }],
-    flags: [],
+    flags: [{ name: 'no-passphrase', type: 'boolean', summary: 'Record no passphrase; do not ask' }],
     effect: 'write',
     needsServer: 'never',
     instance: 'none',
@@ -116,7 +116,8 @@ module.exports = [
     flags: [
       { name: 'clear', type: 'boolean', summary: 'Clear the default' },
     ],
-    effect: 'write',
+    effect: 'read',
+    raises: { clear: 'write', '<name>': 'write' },
     needsServer: 'never',
     instance: 'none',
     examples: ['quilltap instances default', 'quilltap instances default Sandbox', 'quilltap instances default --clear'],
@@ -140,25 +141,29 @@ module.exports = [
     name: 'instances restore-key',
     aliases: ['rebuild-key'],
     summary: 'Rebuild a lost or locked .dbkey from the pepper',
-    grammar: '<name> | --data-dir <instance-root> [--passphrase <pass> | --no-passphrase] [--force] [--yes]',
+    grammar: '<name> | --data-dir <instance-root> [--passphrase <pass> | --no-passphrase] [--force] [--write | --dry-run]',
     details:
       'The .dbkey file only wraps the pepper, which is the database key, so an operator who still has the pepper ' +
       'can rebuild a lost file or one whose passphrase is forgotten. The pepper is read from ENCRYPTION_MASTER_PEPPER ' +
       'or asked for, never passed as a flag. It is proved against the encrypted databases before anything is ' +
       'written, and the command refuses while the instance lock is held, so run it with the server down. ' +
-      '--passphrase (global) sets the new passphrase. Only an instance named on the line is used: never ' +
-      'QUILLTAP_DATA_DIR or the default.',
+      'Rewriting the key file is destructive: without --write (or -y/--yes) the command proves the pepper, says ' +
+      'what it would write, changes nothing, and asks on a terminal ("Apply?"; then it asks for the new ' +
+      'passphrase); elsewhere it exits 2 (WRITE_REQUIRED), or 0 with --dry-run. With --write the file is written ' +
+      'without a question: with --passphrase (global) as its passphrase, or none. Only an instance named on the ' +
+      'line is used: never QUILLTAP_DATA_DIR or the default.',
     args: [{ name: 'name', summary: 'A registered name' }],
     flags: [
       { name: 'no-passphrase', type: 'boolean', summary: 'Write the file with no passphrase; do not ask' },
-      { name: 'force', type: 'boolean', summary: 'Write even with no encrypted database to prove the pepper against' },
-      { name: 'yes', short: 'y', type: 'boolean', summary: 'Answer yes to the confirmations' },
+      // 4.16's "write even with nothing to prove the pepper against"; the
+      // guard's question (or --write) now covers that, so it changes nothing.
+      { name: 'force', type: 'boolean', hidden: true, summary: 'Accepted for older scripts; --write (or the Apply? answer) decides' },
     ],
     effect: 'destructive',
     needsServer: 'never',
     instance: 'explicit-only',
     interactive: true,
-    examples: ['quilltap instances restore-key Sandbox', 'quilltap instances restore-key Sandbox --no-passphrase --yes'],
+    examples: ['quilltap instances restore-key Sandbox', 'quilltap instances restore-key Sandbox --no-passphrase --write'],
     output: 'RestoreKey',
     handler: ['instances-commands', 'restoreKey'],
   },

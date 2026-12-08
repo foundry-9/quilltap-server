@@ -12,6 +12,8 @@
  *   - a sha mismatch at the path we asked for is still an error;
  *   - the multipart write (no `--base64`) judges a transcode the same way;
  *   - `delete` on a path the server answers 404 for is a no-op, not a failure.
+ * Overwriting (`--force`) and deleting are destructive (spec 4.17 CLI surface
+ * §5.5), so those lines carry --write; guards.test.js covers them without it.
  *
  * @jest-environment node
  */
@@ -100,7 +102,7 @@ describe('docs write --base64', () => {
     fs.writeFileSync(src, 'new');
     const sha = crypto.createHash('sha256').update('new').digest('hex');
     const calls = fetchStub(200, { relativePath: 'today.md', sha256: sha, sizeBytes: 3 });
-    await run(['write', '--base64', '--force', MOUNT_ID, 'today.md', src]);
+    await run(['write', '--base64', '--force', '--write', MOUNT_ID, 'today.md', src]);
     expect(JSON.parse(calls[0].init.body)).toMatchObject({ encoding: 'base64', force: true });
   });
 
@@ -180,14 +182,14 @@ describe('docs write (multipart)', () => {
 describe('docs delete', () => {
   it('treats the server\'s 404 as the no-op it has always been', async () => {
     fetchStub(404, { error: 'File not found' });
-    const err = await run(['delete', MOUNT_ID, 'gone.md']);
+    const err = await run(['delete', MOUNT_ID, 'gone.md', '--write']);
     expect(err).toBeNull();
     expect(stdout.join('\n')).toContain('did not exist');
   });
 
   it('still fails on other errors', async () => {
     fetchStub(500, { error: 'boom' });
-    const err = await run(['delete', MOUNT_ID, 'a.md']);
+    const err = await run(['delete', MOUNT_ID, 'a.md', '--write']);
     // A server's 5xx is SERVER_ERROR, exit 1.
     expect(err).toMatchObject({ code: 'SERVER_ERROR', exitCode: 1 });
   });

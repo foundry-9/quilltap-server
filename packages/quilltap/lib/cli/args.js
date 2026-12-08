@@ -33,6 +33,7 @@
 
 const { CliUsageError } = require('./errors');
 const { parseTimeArg } = require('./time');
+const { resolveAliases } = require('./aliases');
 
 /** The flags every command takes, in every position. */
 const GLOBAL_FLAGS = Object.freeze([
@@ -45,47 +46,13 @@ const GLOBAL_FLAGS = Object.freeze([
   { name: 'full', key: 'full', type: 'boolean', summary: 'Cut no text (lists cut strings at 2,000 characters, table cells at 120)' },
   { name: 'blobs', key: 'blobs', type: 'enum', values: ['base64', 'hex'], value: 'base64|hex', summary: 'Print BLOB bytes instead of their size' },
   { name: 'no-color', key: 'noColor', type: 'boolean', summary: 'Print no colour (also: set NO_COLOR). Colour is only used on a terminal' },
+  { name: 'read-only', key: 'readOnly', type: 'boolean', summary: 'Refuse every command that writes, files included (exit 2, READ_ONLY). QUILLTAP_READONLY=1 does the same' },
+  { name: 'no-input', key: 'noInput', type: 'boolean', summary: 'Never ask a question; one that needs an answer exits 2 (INPUT_REQUIRED). On whenever stdin is not a terminal' },
   { name: 'help', short: 'h', key: 'help', type: 'boolean', summary: 'Help for the command named; runs nothing' },
   { name: 'version', short: 'v', key: 'version', type: 'boolean', summary: 'Print the version number' },
 ]);
 
-// ---------- nearest match ----------
-
-function editDistance(a, b) {
-  const m = a.length;
-  const n = b.length;
-  const row = Array.from({ length: n + 1 }, (_, j) => j);
-  for (let i = 1; i <= m; i++) {
-    let prev = row[0];
-    row[0] = i;
-    for (let j = 1; j <= n; j++) {
-      const tmp = row[j];
-      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
-      prev = tmp;
-    }
-  }
-  return row[n];
-}
-
-/**
- * The candidate `word` most likely meant: within an edit distance of 2, or
- * the only candidate it is a prefix of. Null when there is none.
- */
-function nearest(word, candidates) {
-  const w = String(word).toLowerCase();
-  let best = null;
-  let bestDistance = 3;
-  for (const c of candidates) {
-    const d = editDistance(w, c.toLowerCase());
-    if (d < bestDistance) {
-      best = c;
-      bestDistance = d;
-    }
-  }
-  if (best) return best;
-  const prefixed = candidates.filter((c) => c.toLowerCase().startsWith(w));
-  return prefixed.length === 1 ? prefixed[0] : null;
-}
+const { nearest, editDistance } = require('./nearest');
 
 // ---------- the command tree ----------
 
@@ -108,7 +75,9 @@ function flagsOf(node) {
 }
 
 function findFlag(flags, token) {
-  if (token.long !== null) return flags.find((f) => f.name === token.long) || null;
+  if (token.long !== null) {
+    return flags.find((f) => f.name === token.long || (f.aliases || []).includes(token.long)) || null;
+  }
   return flags.find((f) => f.short === token.short) || null;
 }
 
@@ -251,9 +220,11 @@ function helpRequest(argv, root) {
  */
 function parseLine(argv, catalogue) {
   const { root } = catalogue;
-  const helpNode = helpRequest(argv, root);
+  let helpNode = helpRequest(argv, root);
   if (helpNode) {
-    return { entry: helpNode.entry, path: helpNode.path, args: [], flags: {}, globals: {}, help: true, helpPath: helpNode.path, version: false };
+    // An old spelling's help is its new command's.
+    if (helpNode.entry && helpNode.entry.aliasOf) helpNode = catalogue.nodes.get(helpNode.entry.aliasOf);
+    return { entry: helpNode.entry, path: helpNode.path, args: [], flags: {}, globals: {}, help: true, helpPath: helpNode.path, version: false, notices: [] };
   }
 
   const globals = {};
@@ -312,7 +283,7 @@ function parseLine(argv, catalogue) {
         node = child;
         continue;
       }
-      if (!node.entry || !node.entry.handler || node === root) {
+      if (!node.entry || (!node.entry.handler && !node.entry.legacy) || node === root) {
         const words = childWords(node).filter((w) => !node.children.get(w).entry.hidden);
         const guess = nearest(arg, words);
         throw new CliUsageError(
@@ -338,27 +309,34 @@ function parseLine(argv, catalogue) {
   }
 
   if (globals.version && !globals.help) {
-    return { entry: node.entry, path: node.path, args, flags, globals, help: false, helpPath: null, version: true };
-  }
-
-  // A command that runs nothing itself, named alone, shows its help.
-  if (!node.entry || !node.entry.handler) {
-    return { entry: node.entry, path: node.path, args: [], flags: {}, globals, help: true, helpPath: node.path, version: false };
+    return { entry: node.entry, path: node.path, args, flags, globals, help: false, helpPath: null, version: true, notices: [] };
   }
 
   const entry = node.entry;
-  const declared = entry.args || [];
-  const variadic = declared.some((a) => a.variadic);
-  if (!variadic && args.length > declared.length) {
-    const extra = args.slice(declared.length);
-    throw new CliUsageError(
-      'UNEXPECTED_ARGUMENT',
-      `${commandLabel(node)}: unexpected argument${extra.length === 1 ? '' : 's'} ${extra.map((x) => `'${x}'`).join(' ')}.`,
-      { hint: `Run "${commandLabel(node)} --help" for usage.` },
-    );
+  if (entry && (entry.handler || entry.legacy)) {
+    const declared = entry.args || [];
+    const variadic = declared.some((a) => a.variadic);
+    if (!variadic && args.length > declared.length) {
+      const extra = args.slice(declared.length);
+      throw new CliUsageError(
+        'UNEXPECTED_ARGUMENT',
+        `${commandLabel(node)}: unexpected argument${extra.length === 1 ? '' : 's'} ${extra.map((x) => `'${x}'`).join(' ')}.`,
+        { hint: `Run "${commandLabel(node)} --help" for usage.` },
+      );
+    }
   }
 
-  return { entry, path: node.path, args, flags, globals, help: false, helpPath: null, version: false };
+  // An old spelling becomes its new command (lib/cli/aliases.js).
+  const resolved = resolveAliases(
+    { entry, path: node.path, args, flags, globals, help: false, helpPath: null, version: false },
+    catalogue,
+  );
+
+  // A command that runs nothing itself, named alone, shows its help.
+  if (!resolved.entry || !resolved.entry.handler) {
+    return { entry: resolved.entry, path: resolved.path, args: [], flags: {}, globals, help: true, helpPath: resolved.path, version: false, notices: [] };
+  }
+  return resolved;
 }
 
 module.exports = {

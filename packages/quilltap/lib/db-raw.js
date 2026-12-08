@@ -1,11 +1,15 @@
 'use strict';
 
 /**
- * `quilltap db` with no verb: raw SQL (`db "<SQL>"`), `--tables`,
- * `--count <table>`, `--repl`, and the lock commands (`--lock-status`,
- * `--lock-clean`, `--lock-override`, in lib/lock-commands.js). The database
- * opens read-only; `--write` opens it read-write and holds the instance lock
- * while it runs.
+ * Raw database access: `db sql`, `db tables`, `db count` and `db repl`. (Their
+ * 4.16 spellings, `db "<SQL>"`, `db --tables`, `db --count`, `db --repl`, are
+ * hidden aliases: lib/cli/aliases.js.)
+ *
+ * A statement that reads runs on a read-only connection. One that changes
+ * anything is destructive (spec 4.17 CLI surface, §5.5): it holds the
+ * instance lock, and without --write it runs inside a transaction that is
+ * rolled back, so the preview reports what it would change and changes
+ * nothing; the dispatcher's guard (`ctx.confirmWrite`) then decides.
  */
 
 const fs = require('fs');
@@ -16,25 +20,52 @@ const {
   openEncryptedDb,
   decodeCompressedTextInRows,
 } = require('./db-helpers');
-const { handleLockCommand } = require('./lock-commands');
 const { out } = require('./cli/output');
-const { CliError, CliUsageError } = require('./cli/errors');
+const { CliError } = require('./cli/errors');
 
-/** What raw `db` reads, from what the parser read. */
-function options(input) {
-  const { flags } = input;
-  return {
-    useLlmLogs: Boolean(flags['llm-logs']),
-    useMountPoints: Boolean(flags['mount-points']),
-    showTables: Boolean(flags.tables),
-    countTable: flags.count !== undefined ? flags.count : '',
-    repl: Boolean(flags.repl),
-    writable: Boolean(flags.write),
-    sql: input.args.length ? input.args[0] : '',
-    lockStatus: Boolean(flags['lock-status']),
-    lockClean: Boolean(flags['lock-clean']),
-    lockOverride: Boolean(flags['lock-override']),
-  };
+/** The three databases, by their --database name. */
+const DATABASES = {
+  main: { filename: 'quilltap.db', friendlyName: 'main database', connection: 'main' },
+  logs: { filename: 'quilltap-llm-logs.db', friendlyName: 'LLM logs database', connection: 'llm-logs' },
+  mounts: { filename: 'quilltap-mount-index.db', friendlyName: 'mount index database', connection: 'mount-index' },
+};
+
+/** Where `db count` looks for a table, in order (as `db schema <table>` does). */
+const LOOKUP_ORDER = ['main', 'logs', 'mounts'];
+
+/** The instance's data directory and key, once per run. */
+async function instanceKey(ctx) {
+  const resolved = ctx.instance();
+  printDefaultInstanceHint(resolved);
+  const pepper = await loadDbKey(resolved.dataDir, resolved.passphrase);
+  return { dataDir: resolved.dataDir, pepper };
+}
+
+function dbPathOf(dataDir, which) {
+  return path.join(dataDir, DATABASES[which].filename);
+}
+
+function requireDbFile(dbPath) {
+  if (!fs.existsSync(dbPath)) {
+    throw new CliError('NOT_FOUND', `Database not found: ${dbPath}`);
+  }
+}
+
+/**
+ * Open one database through the one shared opener. It picks the
+ * SQLCipher-capable build and prepares the connection as the server does:
+ * qt_text() on every database (without it raw SQL cannot read inside a
+ * compressed text column, and a write to chat_messages fails outright because
+ * the search-index triggers call it, bug 162) and REGEXP on the LLM logs
+ * (#503).
+ */
+function open(dataDir, pepper, which, { readonly }) {
+  const spec = DATABASES[which];
+  return openEncryptedDb(dbPathOf(dataDir, which), pepper, {
+    readonly,
+    friendlyName: spec.friendlyName,
+    connection: spec.connection,
+  });
 }
 
 /** The table name list of an open database. */
@@ -42,27 +73,261 @@ function tableNames(db) {
   return db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map((t) => t.name);
 }
 
-/** A failed statement: SQL_ERROR (exit 1), with the read-only advice when that is why. */
-function sqlError(err, { writable, sql }) {
-  if (!writable && /readonly|read-only/i.test(err.message)) {
-    return new CliError('SQL_ERROR', 'This database was opened read-only, so it cannot be modified.', {
-      hint:
-        'Re-run with --write to make changes — it claims the instance lock while it runs\n' +
-        'and refuses if another Quilltap instance is using the database. For example:\n' +
-        `  quilltap db --write ${sql ? JSON.stringify(sql) : '"UPDATE ..."'}`,
-    });
+function isReadOnlyError(err) {
+  return /readonly|read-only/i.test(err && err.message ? err.message : '');
+}
+
+/** Whether a statement failed only because it cannot run inside a transaction. */
+function isTransactionRefusal(err) {
+  return /\btransaction\b/i.test(err && err.message ? err.message : '');
+}
+
+/** Statements whose effect a rollback would not undo (ATTACH creates its file), so never run in a preview. */
+const NOT_PREVIEWED = /^(ATTACH|DETACH|VACUUM)\b/i;
+
+/** The statement without its leading whitespace and comments (`-- …` and `/* … *\/`, repeatedly). */
+function stripLeadingComments(sql) {
+  let s = String(sql);
+  for (;;) {
+    const t = s.replace(/^\s+/, '');
+    if (t.startsWith('--')) {
+      const nl = t.indexOf('\n');
+      s = nl === -1 ? '' : t.slice(nl + 1);
+    } else if (t.startsWith('/*')) {
+      const end = t.indexOf('*/', 2);
+      s = end === -1 ? '' : t.slice(end + 2);
+    } else {
+      return t;
+    }
   }
+}
+
+/**
+ * Why a statement must not run in a preview, or null. The driver decides what
+ * the statement does, whatever its spelling: `EXPLAIN` compiles it without
+ * running it, and its program names the attach and detach functions and the
+ * Vacuum opcode (`VACUUM`, `VACUUM INTO`). The leading keyword, comments
+ * stripped, is the second check.
+ */
+function notPreviewedReason(db, sql) {
+  const reason = 'ATTACH, DETACH and VACUUM act outside the transaction (ATTACH and VACUUM INTO can create a file), so they are not previewed.';
+  if (NOT_PREVIEWED.test(stripLeadingComments(sql))) return reason;
+  let program;
+  try {
+    program = db.prepare(`EXPLAIN ${sql}`).all();
+  } catch {
+    // The statement does not compile; running it reports its own error.
+    return null;
+  }
+  const escapes = program.some((op) => op.opcode === 'Vacuum'
+    || (op.opcode === 'Function' && /^sqlite_(attach|detach)\b/.test(String(op.p4 || ''))));
+  return escapes ? reason : null;
+}
+
+/** A failed statement: SQL_ERROR (exit 1). */
+function sqlError(err) {
+  if (err instanceof CliError) return err;
   return new CliError('SQL_ERROR', err.message);
 }
 
 /**
- * The interactive prompt. Its results print through the sink; readline draws
- * the prompt and edits the line on the terminal. Resolves when stdin closes.
+ * Run one prepared statement for real: rows for one that returns data
+ * (`… RETURNING` included), else `{ changes, lastInsertRowid }`.
  */
-function runRepl(db, { dbPath, writable }) {
+function execute(db, sql) {
+  const stmt = db.prepare(sql);
+  if (stmt.reader) {
+    const rows = stmt.all();
+    decodeCompressedTextInRows(rows);
+    return { rows };
+  }
+  const info = stmt.run();
+  return { changes: info.changes, lastInsertRowid: Number(info.lastInsertRowid) };
+}
+
+/** Print a statement's result as text; return its data. */
+function printResult(res) {
+  const sink = out();
+  if (res.rows) {
+    if (!sink.json) {
+      if (res.rows.length === 0) sink.line('(no results)');
+      else sink.table(res.rows);
+    }
+    return res.rows;
+  }
+  if (!sink.json) sink.line(`Changes: ${res.changes}`);
+  return { changes: res.changes, lastInsertRowid: res.lastInsertRowid };
+}
+
+/**
+ * The dry run of a statement that changes data: BEGIN, run it, count, ROLLBACK.
+ * A statement that cannot run inside a transaction (VACUUM, ATTACH, a journal
+ * mode change) is not previewed, and the preview says why; any other failure
+ * is the statement's own (SQL_ERROR).
+ */
+function previewStatement(db, sql) {
+  const refusal = notPreviewedReason(db, sql);
+  if (refusal) return { previewed: false, changes: null, reason: refusal };
+  db.exec('BEGIN');
+  try {
+    const stmt = db.prepare(sql);
+    let changes;
+    if (stmt.reader) {
+      stmt.all();
+      changes = db.prepare('SELECT changes() AS n').get().n;
+    } else {
+      changes = stmt.run().changes;
+    }
+    if (!db.inTransaction) {
+      // The statement itself ended the transaction (COMMIT, END, ROLLBACK):
+      // one statement that does that changes no rows.
+      return { previewed: false, changes: null, reason: 'The statement ends a transaction; there is nothing to preview.' };
+    }
+    return { previewed: true, changes, reason: null };
+  } catch (err) {
+    if (isTransactionRefusal(err)) {
+      return { previewed: false, changes: null, reason: `The statement cannot run inside a transaction (${err.message}), so it was not previewed.` };
+    }
+    throw sqlError(err);
+  } finally {
+    if (db.inTransaction) db.exec('ROLLBACK');
+  }
+}
+
+/** `db sql "<SQL>"`: rows for a read; for a change, the guarded write. */
+async function sql(input, ctx) {
+  const statement = input.args[0];
+  const which = input.flags.database || 'main';
+  const { dataDir, pepper } = await instanceKey(ctx);
+  const dbPath = dbPathOf(dataDir, which);
+  requireDbFile(dbPath);
+
+  // First, on a read-only connection: a statement that only reads runs here.
+  {
+    const db = open(dataDir, pepper, which, { readonly: true });
+    try {
+      let stmt;
+      try {
+        stmt = db.prepare(statement);
+      } catch (err) {
+        throw sqlError(err);
+      }
+      if (stmt.reader) {
+        try {
+          const rows = stmt.all();
+          decodeCompressedTextInRows(rows);
+          return printResult({ rows });
+        } catch (err) {
+          // `INSERT … RETURNING` returns rows and writes: it is a change.
+          if (!isReadOnlyError(err)) throw sqlError(err);
+        }
+      }
+    } finally {
+      db.close();
+    }
+  }
+
+  // A statement that changes data: destructive (§5.5).
+  ctx.refuseIfReadOnly('destructive', 'with a statement that changes data');
+  const { acquireWriteLock, releaseWriteLock } = require('./lock-helpers');
+  acquireWriteLock(dataDir);
+  try {
+    if (!input.flags.write) {
+      const db = open(dataDir, pepper, which, { readonly: false });
+      let preview;
+      try {
+        preview = { statement, database: which, ...previewStatement(db, statement) };
+      } finally {
+        db.close();
+      }
+      const sink = out();
+      if (!sink.json) {
+        sink.line(preview.previewed
+          ? `Dry run (rolled back): this statement would change ${preview.changes} row${preview.changes === 1 ? '' : 's'} in the ${DATABASES[which].friendlyName}.`
+          : `Dry run: ${preview.reason}`);
+      }
+      if (!(await ctx.confirmWrite(preview))) return ctx.dryRun(preview);
+    }
+    const db = open(dataDir, pepper, which, { readonly: false });
+    try {
+      let res;
+      try {
+        res = execute(db, statement);
+      } catch (err) {
+        throw sqlError(err);
+      }
+      return printResult(res);
+    } finally {
+      db.close();
+    }
+  } finally {
+    releaseWriteLock(dataDir);
+  }
+}
+
+/** `db tables`: the table names of one database. */
+async function tables(input, ctx) {
+  const which = input.flags.database || 'main';
+  const { dataDir, pepper } = await instanceKey(ctx);
+  requireDbFile(dbPathOf(dataDir, which));
+  const db = open(dataDir, pepper, which, { readonly: true });
+  try {
+    const names = tableNames(db);
+    if (!out().json) for (const t of names) out().line(t);
+    return names;
+  } catch (err) {
+    throw sqlError(err);
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * `db count <table>`: `{ table, database, count }`. Without --database, the
+ * first database that holds the table (main, then the LLM logs, then the
+ * mount index).
+ */
+async function count(input, ctx) {
+  const table = input.args[0];
+  const { dataDir, pepper } = await instanceKey(ctx);
+  const order = input.flags.database ? [input.flags.database] : LOOKUP_ORDER;
+  // No database file at all (a wrong -d) is "not found", not "no such table".
+  if (!order.some((which) => fs.existsSync(dbPathOf(dataDir, which)))) {
+    requireDbFile(dbPathOf(dataDir, order[0]));
+  }
+  for (const which of order) {
+    const dbPath = dbPathOf(dataDir, which);
+    if (!fs.existsSync(dbPath)) continue;
+    const db = open(dataDir, pepper, which, { readonly: true });
+    try {
+      if (!tableNames(db).includes(table)) continue;
+      const row = db.prepare(`SELECT count(*) AS count FROM "${table.replace(/"/g, '""')}"`).get();
+      if (!out().json) out().line(String(row.count));
+      return { table, database: which, count: row.count };
+    } catch (err) {
+      throw sqlError(err);
+    } finally {
+      db.close();
+    }
+  }
+  throw new CliError(
+    'NOT_FOUND',
+    input.flags.database
+      ? `No table "${table}" in the ${DATABASES[input.flags.database].friendlyName}.`
+      : `No table "${table}" in the main database, the LLM logs or the mount index.`,
+    { hint: 'Run "quilltap db schema --grep <text>" to find a table by part of its name.' },
+  );
+}
+
+/**
+ * The interactive prompt. Its results print through the sink; readline draws
+ * the prompt and edits the line on the terminal (`input`/`output`, stdin and
+ * stdout unless a test passes streams). Resolves when the input closes.
+ */
+function runRepl(db, { dbPath, writable, input = process.stdin, output = process.stdout }) {
   const sink = out();
   const readline = require('readline');
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: 'quilltap> ' });
+  const rl = readline.createInterface({ input, output, prompt: 'quilltap> ' });
   sink.line(`Connected to ${dbPath}${writable ? '  (read-write — instance lock held)' : '  (read-only)'}`);
   sink.line('Type .tables, .schema <table>, .cols <table>, .find <text>, or SQL. Ctrl+D to exit.\n');
   rl.prompt();
@@ -111,22 +376,19 @@ function runRepl(db, { dbPath, writable }) {
           }
         }
       } else {
-        const stmt = db.prepare(trimmed);
-        if (stmt.reader) {
-          const rows = stmt.all();
-          decodeCompressedTextInRows(rows);
-          if (rows.length === 0) sink.line('(no results)');
-          else sink.table(rows);
+        const res = execute(db, trimmed);
+        if (res.rows) {
+          if (res.rows.length === 0) sink.line('(no results)');
+          else sink.table(res.rows);
         } else {
-          const info = stmt.run();
-          sink.line(`Changes: ${info.changes}`);
+          sink.line(`Changes: ${res.changes}`);
         }
       }
     } catch (err) {
       // One failed line; the prompt carries on.
       sink.errorLine(`Error: ${err.message}`);
-      if (!writable && /readonly|read-only/i.test(err.message)) {
-        sink.errorLine('This REPL is read-only. Exit and re-run as `quilltap db --repl --write` to make changes.');
+      if (!writable && isReadOnlyError(err)) {
+        sink.errorLine('This REPL is read-only. Exit and re-run as `quilltap db repl --write` to make changes.');
       }
     }
     rl.prompt();
@@ -134,71 +396,24 @@ function runRepl(db, { dbPath, writable }) {
   return new Promise((resolve) => rl.on('close', resolve));
 }
 
-async function raw(input, ctx) {
-  const {
-    useLlmLogs, useMountPoints, showTables, countTable, repl, writable, sql,
-    lockStatus, lockClean, lockOverride,
-  } = options(input);
-  const json = out().json;
-
-  // Nothing to do: the help, before any instance or key is touched.
-  if (!showTables && !countTable && !repl && !sql && !lockStatus && !lockClean && !lockOverride) {
-    const { renderHelp } = require('./cli/help');
-    const text = renderHelp(['db']);
-    if (!json) out().line(text);
-    return { text };
-  }
-  if (repl && json) {
-    throw new CliUsageError('FLAG_CONFLICT', '--repl is interactive and has no JSON output; drop --json.');
-  }
-  if (useLlmLogs && useMountPoints) {
-    throw new CliUsageError('FLAG_CONFLICT', '--llm-logs and --mount-points are mutually exclusive');
-  }
-
-  const resolved = ctx.instance();
-  printDefaultInstanceHint(resolved);
-  const dataDir = resolved.dataDir;
-  const passphrase = resolved.passphrase;
-
-  // ---- Instance lock commands (no database open required) ----
-  if (lockStatus || lockClean || lockOverride) {
-    return handleLockCommand(dataDir, { lockStatus, lockClean, lockOverride });
-  }
-
-  let dbFilename;
-  let dbFriendlyName;
-  let dbConnection;
-  if (useLlmLogs) { dbFilename = 'quilltap-llm-logs.db'; dbFriendlyName = 'LLM logs database'; dbConnection = 'llm-logs'; }
-  else if (useMountPoints) { dbFilename = 'quilltap-mount-index.db'; dbFriendlyName = 'mount index database'; dbConnection = 'mount-index'; }
-  else { dbFilename = 'quilltap.db'; dbFriendlyName = 'main database'; dbConnection = 'main'; }
-  const dbPath = path.join(dataDir, dbFilename);
-
-  if (!fs.existsSync(dbPath)) {
-    throw new CliError('NOT_FOUND', `Database not found: ${dbPath}`);
-  }
-
-  const pepper = await loadDbKey(dataDir, passphrase);
-
-  // Read-write opens (`--write`, optionally with `--repl`) must claim the
-  // instance lock first so a server starting mid-operation refuses to run.
-  // Refuses (LOCKED, exit 5; no override) if a live instance already holds it.
+/**
+ * `db repl [--write]`. Read-write (`--write`, destructive) claims the instance
+ * lock first so a server starting mid-session refuses to run, and refuses
+ * (LOCKED, exit 5) while a live instance holds it.
+ */
+async function repl(input, ctx) {
+  const which = input.flags.database || 'main';
+  const writable = Boolean(input.flags.write);
+  const { dataDir, pepper } = await instanceKey(ctx);
+  const dbPath = dbPathOf(dataDir, which);
+  requireDbFile(dbPath);
   const { acquireWriteLock, releaseWriteLock } = require('./lock-helpers');
   if (writable) acquireWriteLock(dataDir);
-
   try {
-    // Open through the one shared opener. It picks the SQLCipher-capable build
-    // and prepares the connection as the server does — the reason the low-level
-    // path may not roll its own: qt_text() on every database (without it raw SQL
-    // cannot read inside a compressed text column, and a --write to
-    // chat_messages fails outright because the search-index triggers call it,
-    // bug 162) and REGEXP on the LLM logs (#503).
-    const db = openEncryptedDb(dbPath, pepper, { readonly: !writable, friendlyName: dbFriendlyName, connection: dbConnection });
+    const db = open(dataDir, pepper, which, { readonly: !writable });
     try {
-      if (repl) {
-        await runRepl(db, { dbPath, writable });
-        return null;
-      }
-      return runStatement(db, { showTables, countTable, sql, writable, json });
+      await runRepl(db, { dbPath, writable });
+      return null;
     } finally {
       db.close();
     }
@@ -207,40 +422,4 @@ async function raw(input, ctx) {
   }
 }
 
-/** `--tables`, `--count` or one SQL statement: print the text, return the data. */
-function runStatement(db, { showTables, countTable, sql, writable, json }) {
-  const sink = out();
-  try {
-    if (showTables) {
-      const names = tableNames(db);
-      if (!json) for (const t of names) sink.line(t);
-      return names;
-    }
-    if (countTable) {
-      const row = db.prepare(`SELECT count(*) as count FROM "${countTable}"`).get();
-      if (!json) sink.line(String(row.count));
-      return { table: countTable, count: row.count };
-    }
-    const stmt = db.prepare(sql);
-    if (stmt.reader) {
-      const rows = stmt.all();
-      // Compressed text columns arrive as Buffers; print them as text (bug 173).
-      // Any other BLOB stays a Buffer: the table shows its size, the envelope
-      // a { blob: { bytes } } object.
-      decodeCompressedTextInRows(rows);
-      if (!json) {
-        if (rows.length === 0) sink.line('(no results)');
-        else sink.table(rows);
-      }
-      return rows;
-    }
-    const info = stmt.run();
-    if (!json) sink.line(`Changes: ${info.changes}`);
-    return { changes: info.changes, lastInsertRowid: Number(info.lastInsertRowid) };
-  } catch (err) {
-    if (err instanceof CliError) throw err;
-    throw sqlError(err, { writable, sql });
-  }
-}
-
-module.exports = { handlers: { raw }, options };
+module.exports = { handlers: { sql, tables, count, repl }, DATABASES, previewStatement, runRepl, stripLeadingComments };

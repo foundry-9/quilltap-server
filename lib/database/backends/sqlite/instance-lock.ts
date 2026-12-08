@@ -673,7 +673,7 @@ function describeStaleLock(existing: LockFileContent, decision: LockClaimDecisio
 
 /**
  * The refusal for a lock `decideLockClaim` called held, naming only remedies
- * that work on it. `npx quilltap db --lock-clean` is not among them: it
+ * that work on it. `npx quilltap lock clean` is not among them: it
  * refuses every lock the server refuses, and once a lock is stale the next
  * start-up claims it anyway.
  */
@@ -681,8 +681,8 @@ function describeHeldLock(existing: LockFileContent, decision: LockClaimDecision
   const env = environmentLabel(existing.environment);
   const heartbeat = describeHeartbeatAge(decision.heartbeatAgeMs);
   const freshWindowMinutes = HEARTBEAT_FRESH_MS / 60_000;
-  const status = 'npx quilltap db --lock-status';
-  const override = 'npx quilltap db --lock-override';
+  const status = 'npx quilltap lock status';
+  const override = 'npx quilltap lock override --write';
 
   if (decision.heldBy === 'process') {
     const recorded = decision.sameHost

@@ -113,15 +113,15 @@ afterEach(() => {
 describe('recall-replay', () => {
   it('returns the replay as the envelope data under --json', async () => {
     global.fetch = jest.fn(async () => jsonResponse(200, { data: REPLAY }));
-    const r = await runLine(['recall-replay', 'chat-1', '--port', '3999', '--json']);
+    const r = await runLine(['dev', 'recall-replay', 'chat-1', '--port', '3999', '--json']);
     expect(r.code).toBe(0);
-    expect(r.json).toMatchObject({ ok: true, command: 'recall-replay', data: REPLAY });
+    expect(r.json).toMatchObject({ ok: true, command: 'dev recall-replay', data: REPLAY });
     expect(validate(SCHEMAS.RecallReplay, r.json.data)).toEqual([]);
   });
 
   it('prints its table in text mode and exits 0', async () => {
     global.fetch = jest.fn(async () => jsonResponse(200, { data: REPLAY }));
-    const r = await runLine(['recall-replay', 'chat-1', '--port', '3999']);
+    const r = await runLine(['dev', 'recall-replay', 'chat-1', '--port', '3999']);
     expect(r.code).toBe(0);
     expect(r.stdout).toContain('the brass chronometer');
     expect(r.stdout).toContain('STAGE TRACE');
@@ -130,7 +130,7 @@ describe('recall-replay', () => {
 
   it('exits 6 (SERVER_UNREACHABLE) when nothing answers', async () => {
     global.fetch = jest.fn(async () => { throw new Error('connect ECONNREFUSED'); });
-    const r = await runLine(['recall-replay', 'chat-1', '--port', '3999', '--json']);
+    const r = await runLine(['dev', 'recall-replay', 'chat-1', '--port', '3999', '--json']);
     expect(r.code).toBe(6);
     expect(r.json.error).toMatchObject({ code: 'SERVER_UNREACHABLE' });
     expect(r.json.error.message).toContain('http://localhost:3999');
@@ -140,7 +140,7 @@ describe('recall-replay', () => {
   it('maps a server 400 to BAD_REQUEST (2) and keeps the validation issues', async () => {
     const details = [{ path: ['tuning', 'boostCap'], message: 'Expected number' }];
     global.fetch = jest.fn(async () => jsonResponse(400, { error: 'Validation failed', details }));
-    const r = await runLine(['recall-replay', 'chat-1', '--port', '3999']);
+    const r = await runLine(['dev', 'recall-replay', 'chat-1', '--port', '3999']);
     expect(r.code).toBe(2);
     expect(r.stderr).toContain('Error: Replay failed (status 400): Validation failed');
     expect(r.stderr).toContain('tuning.boostCap: Expected number');
@@ -148,15 +148,15 @@ describe('recall-replay', () => {
 
   it('maps a server 404 to NOT_FOUND (3)', async () => {
     global.fetch = jest.fn(async () => jsonResponse(404, { error: 'Chat not found' }));
-    expect((await runLine(['recall-replay', 'chat-1', '--port', '3999'])).code).toBe(3);
+    expect((await runLine(['dev', 'recall-replay', 'chat-1', '--port', '3999'])).code).toBe(3);
   });
 
   it('refuses bad --tuning JSON and --tuning with --tuning-file (2), before calling the server', async () => {
     global.fetch = jest.fn();
-    const bad = await runLine(['recall-replay', 'chat-1', '--port', '3999', '--tuning', '{nope']);
+    const bad = await runLine(['dev', 'recall-replay', 'chat-1', '--port', '3999', '--tuning', '{nope']);
     expect(bad.code).toBe(2);
     expect(bad.stderr).toContain('Could not parse --tuning as JSON');
-    const both = await runLine(['recall-replay', 'chat-1', '--port', '3999', '--tuning', '{}', '--tuning-file', 'x.json']);
+    const both = await runLine(['dev', 'recall-replay', 'chat-1', '--port', '3999', '--tuning', '{}', '--tuning-file', 'x.json']);
     expect(both.code).toBe(2);
     expect(global.fetch).not.toHaveBeenCalled();
   });
@@ -165,22 +165,22 @@ describe('recall-replay', () => {
     const saved = path.join(root, 'replay.json');
     fs.writeFileSync(saved, JSON.stringify({ ok: true, data: { ...REPLAY, signals: { retrospective: true, entities: [] } } }));
     global.fetch = jest.fn(async () => jsonResponse(200, { data: REPLAY }));
-    const r = await runLine(['recall-replay', 'chat-1', '--port', '3999', '--turn', '3', '--signals-from', saved, '--json']);
+    const r = await runLine(['dev', 'recall-replay', 'chat-1', '--port', '3999', '--turn', '3', '--signals-from', saved, '--json']);
     expect(r.code).toBe(0);
     expect(JSON.parse(global.fetch.mock.calls[0][1].body).signals).toEqual({ retrospective: true, entities: [] });
   });
 
   it('exits 2 (MISSING_ARGUMENT) with no chat id', async () => {
-    const r = await runLine(['recall-replay', '--port', '3999']);
+    const r = await runLine(['dev', 'recall-replay', '--port', '3999']);
     expect(r.code).toBe(2);
-    expect(r.stderr).toContain('Usage: quilltap recall-replay');
+    expect(r.stderr).toContain('Usage: quilltap dev recall-replay');
   });
 });
 
 describe('anchor-probe', () => {
   it('returns the probe as the envelope data under --json', async () => {
     global.fetch = jest.fn(async () => jsonResponse(200, { data: PROBE }));
-    const r = await runLine(['anchor-probe', 'char-1', '--limit', '20', '--port', '3999', '--json']);
+    const r = await runLine(['dev', 'anchor-probe', 'char-1', '--limit', '20', '--port', '3999', '--json']);
     expect(r.code).toBe(0);
     expect(r.json.data).toEqual(PROBE);
     expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ characterId: 'char-1', limit: 20 });
@@ -189,7 +189,7 @@ describe('anchor-probe', () => {
 
   it('maps a 5xx to SERVER_ERROR (1)', async () => {
     global.fetch = jest.fn(async () => jsonResponse(500, { error: 'boom' }));
-    const r = await runLine(['anchor-probe', 'char-1', '--port', '3999', '--json']);
+    const r = await runLine(['dev', 'anchor-probe', 'char-1', '--port', '3999', '--json']);
     expect(r.code).toBe(1);
     expect(r.json.error).toMatchObject({ code: 'SERVER_ERROR', message: 'Probe failed (status 500): boom' });
   });
@@ -213,7 +213,7 @@ describe('memory-diff', () => {
       { type: 'done', totalCandidates: 1 },
     ]));
     const outDir = path.join(root, 'out');
-    const r = await runLine(['memory-diff', 'chat-1', '--out', outDir, '--data-dir', root, '--port', '3999', '--json']);
+    const r = await runLine(['dev', 'memory-diff', 'chat-1', '--out', outDir, '--data-dir', root, '--port', '3999', '--json']);
     expect(r.code).toBe(0);
     expect(r.json.data).toEqual({
       chatId: 'chat-1',
@@ -232,7 +232,7 @@ describe('memory-diff', () => {
 
   it('prints its summary line on stdout in text mode', async () => {
     global.fetch = jest.fn(async () => ndjson([{ type: 'start', turnCount: 0 }, { type: 'done', totalCandidates: 0 }]));
-    const r = await runLine(['memory-diff', 'chat-1', '--out', path.join(root, 'out'), '--data-dir', root, '--port', '3999']);
+    const r = await runLine(['dev', 'memory-diff', 'chat-1', '--out', path.join(root, 'out'), '--data-dir', root, '--port', '3999']);
     expect(r.code).toBe(0);
     expect(r.stdout).toBe('1 existing → 0 re-extracted\n');
   });
@@ -244,7 +244,7 @@ describe('memory-diff', () => {
       { type: 'fatal', error: 'no cheap LLM' },
     ]));
     const outDir = path.join(root, 'out');
-    const r = await runLine(['memory-diff', 'chat-1', '--out', outDir, '--data-dir', root, '--port', '3999', '--json']);
+    const r = await runLine(['dev', 'memory-diff', 'chat-1', '--out', outDir, '--data-dir', root, '--port', '3999', '--json']);
     expect(r.code).toBe(1);
     expect(r.json.error).toMatchObject({ code: 'SERVER_ERROR', message: 'Server reported fatal error: no cheap LLM' });
     expect(r.json.error.details).toMatchObject({ extractedCount: 1, serverReportedCount: null });
@@ -254,7 +254,7 @@ describe('memory-diff', () => {
   it('exits 3 (NOT_FOUND) when the instance has no main database', async () => {
     fs.rmSync(path.join(root, 'data', 'quilltap.db'));
     global.fetch = jest.fn();
-    const r = await runLine(['memory-diff', 'chat-1', '--out', path.join(root, 'out'), '--data-dir', root, '--port', '3999']);
+    const r = await runLine(['dev', 'memory-diff', 'chat-1', '--out', path.join(root, 'out'), '--data-dir', root, '--port', '3999']);
     expect(r.code).toBe(3);
     expect(r.stderr).toContain('Database not found');
   });

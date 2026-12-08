@@ -95,8 +95,9 @@ describe('the writers stay untouched', () => {
   });
 
   it('help wins wherever it sits on the line', async () => {
+    // The old spelling's help is its new command's.
     await run(['db', 'characters', 'archive', 'Lorian', '--write', '--help', '--data-dir', dataDir]);
-    expect(stdout.join('\n')).toContain('quilltap db characters');
+    expect(stdout.join('\n')).toContain('quilltap characters archive');
   });
 });
 

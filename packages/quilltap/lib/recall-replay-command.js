@@ -10,7 +10,7 @@ const C = palette(process.stdout);
 const E = palette(process.stderr);
 
 /**
- * `quilltap recall-replay <chatId>` — replay a turn's memory recall against
+ * `quilltap dev recall-replay <chatId>` — replay a turn's memory recall against
  * the running server and print the candidate table, old path (episodic
  * signals inert) vs. new path (retrospective flip + time window + entity
  * anchors + multi-probe) side by side.
@@ -132,7 +132,7 @@ async function recallReplay(input, ctx) {
   const flags = options(input);
   const chatId = input.args[0];
   if (!chatId) {
-    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap recall-replay <chatId> [options]');
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap dev recall-replay <chatId> [options]');
   }
 
   const target = resolveServerPort({ port: ctx.globals.port, resolved: ctx.namedInstance() });

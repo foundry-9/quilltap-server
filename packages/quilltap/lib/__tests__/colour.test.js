@@ -83,13 +83,13 @@ describe('--no-color is a global flag', () => {
   const { parse } = require('./helpers/invoke');
 
   it('is taken wherever it sits', () => {
-    const parsed = parse(['db', '--no-color', '--lock-status']);
+    const parsed = parse(['db', '--no-color', 'tables', '--database', 'logs']);
     expect(parsed.globals.noColor).toBe(true);
-    expect(parsed.flags).toEqual({ 'lock-status': true });
+    expect(parsed.flags).toEqual({ database: 'logs' });
   });
 
   it('leaves everything after -- alone', () => {
-    const parsed = parse(['db', '--', '--no-color']);
+    const parsed = parse(['db', 'sql', '--', '--no-color']);
     expect(parsed.globals.noColor).toBeUndefined();
     expect(parsed.args).toEqual(['--no-color']);
   });

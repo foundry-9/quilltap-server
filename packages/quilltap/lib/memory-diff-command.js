@@ -10,7 +10,7 @@ const C = palette(process.stdout);
 const E = palette(process.stderr);
 
 /**
- * `quilltap memory-diff <chatId>` — dump existing memories for a chat and
+ * `quilltap dev memory-diff <chatId>` — dump existing memories for a chat and
  * stream a dry-run re-extraction from the running server, writing both to
  * JSON files for diffing.
  *
@@ -135,7 +135,7 @@ async function memoryDiff(input, ctx) {
   const flags = options(input);
   const chatId = input.args[0];
   if (!chatId) {
-    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap memory-diff <chatId> [--out <dir>] [--concurrency N]');
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap dev memory-diff <chatId> [--out <dir>] [--concurrency N]');
   }
 
   const target = resolveServerPort({ port: ctx.globals.port, resolved: ctx.namedInstance() });

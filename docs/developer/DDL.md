@@ -100,34 +100,36 @@ npx quilltap db log <id> [--field request|response|both]    # Full LLM request/r
 ### Low-level (still supported)
 
 ```bash
-# The db command opens the database READ-ONLY by default. Add --write to make changes;
-# --write claims the instance lock for the duration and refuses if a server/another
-# instance holds it (no override). --repl is read-only unless combined with --write.
-npx quilltap db --tables                           # List tables in active DB
-npx quilltap db "SELECT COUNT(*) FROM characters;" # Run arbitrary SQL (read-only)
-npx quilltap db --repl                             # Interactive REPL, read-only (.cols, .find shortcuts)
-npx quilltap db --write "UPDATE characters SET title = 'rival' WHERE id = '...';"  # Lock-gated write
-npx quilltap db --repl --write                     # Interactive REPL, read-write
-npx quilltap db --count chat_messages              # Row count
+# Reads open the database READ-ONLY. A `db sql` statement that changes anything is
+# destructive: without --write it runs in a rolled-back transaction and reports what it
+# would change (exit 2, or 0 with --dry-run); --write applies it. Both claim the instance
+# lock for the duration and refuse if a server/another instance holds it (no override).
+# `db repl` is read-only unless given --write. --read-only refuses every write.
+npx quilltap db tables                           # List tables in active DB
+npx quilltap db sql "SELECT COUNT(*) FROM characters;" # Run arbitrary SQL (read-only)
+npx quilltap db repl                             # Interactive REPL, read-only (.cols, .find shortcuts)
+npx quilltap db sql "UPDATE characters SET title = 'rival' WHERE id = '...';" --write  # Lock-gated write
+npx quilltap db repl --write                     # Interactive REPL, read-write
+npx quilltap db count chat_messages              # Row count
 
 # LLM logs database
-npx quilltap db --llm-logs --tables
-npx quilltap db --llm-logs "SELECT * FROM llm_logs ORDER BY createdAt DESC LIMIT 5;"
+npx quilltap db tables --database logs
+npx quilltap db sql "SELECT * FROM llm_logs ORDER BY createdAt DESC LIMIT 5;" --database logs
 
 # Mount-index database
-npx quilltap db --mount-points --tables
+npx quilltap db tables --database mounts
 
 # With passphrase (if set)
-npx quilltap db --passphrase <pass> --tables
-QUILLTAP_DB_PASSPHRASE=secret npx quilltap db --tables
+npx quilltap db tables --passphrase <pass>
+QUILLTAP_DB_PASSPHRASE=secret npx quilltap db tables
 
 # Custom data directory (pass instance root, not its data/ subdir)
-npx quilltap db --data-dir /path/to/instance --tables
+npx quilltap db tables --data-dir /path/to/instance
 
 # Instance lock management
-npx quilltap db --lock-status
-npx quilltap db --lock-clean
-npx quilltap db --lock-override
+npx quilltap lock status
+npx quilltap lock clean
+npx quilltap lock override --write
 ```
 
 ### Querying via the Brahma `run_sql` tool

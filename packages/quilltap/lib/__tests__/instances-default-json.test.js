@@ -35,16 +35,15 @@ function run(...args) {
 }
 
 /**
- * `instances add` always prompts for a passphrase, so register through stdin.
- * The directory is created first — otherwise a second "save anyway?" prompt
- * consumes the answer meant for the passphrase question.
+ * `instances add` off a terminal needs --no-passphrase (or --passphrase):
+ * it asks no questions there. The directory is created first, so the
+ * "save anyway?" question does not arise.
  */
 function addInstance(name) {
   const dir = path.join(home, name.toLowerCase());
   fs.mkdirSync(dir, { recursive: true });
-  execFileSync(process.execPath, [BIN, 'instances', 'add', name, dir], {
+  execFileSync(process.execPath, [BIN, 'instances', 'add', name, dir, '--no-passphrase'], {
     encoding: 'utf8',
-    input: 'n\n',
     env: { ...process.env, HOME: home, USERPROFILE: home, APPDATA: path.join(home, 'AppData') },
   });
   return dir;

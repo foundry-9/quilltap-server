@@ -151,21 +151,23 @@ It exits with status 0 if no broken link remains and 8 if one does. With `--json
 ### Repairing: validate --repair
 
 ```text
-quilltap memories validate --repair            # preview only
+quilltap memories validate --repair --dry-run  # preview only
 quilltap memories validate --repair --write    # do it
 ```
 
-The repair runs inside the running server. Without `--write` it only shows what it would do. With `--write` it removes the broken links and queues embedding jobs for memories that lack one, up to 2,000 per run, so a very large backlog may need a second run. It needs a default embedding profile for the embedding part. Without one, the broken links are still cleaned up and the tool says why no embedding jobs were queued.
+The repair runs inside the running server. Without `--write` the server rehearses it and the tool shows what it would do, changing nothing. In a terminal it then asks `Apply? [y/N]`; type `y` to go ahead. In a script (when standard input is not a terminal, or with `--json` or `--no-input`) it does not ask: it exits with status 2 (`WRITE_REQUIRED`), the rehearsal in the error's details. With `--dry-run` it shows the rehearsal and exits with status 0. When the rehearsal finds nothing to repair, nothing is asked. With `--write` it removes the broken links and queues embedding jobs for memories that lack one, up to 2,000 per run, so a very large backlog may need a second run. It needs a default embedding profile for the embedding part. Without one, the broken links are still cleaned up and the tool says why no embedding jobs were queued.
 
 ## Keystones
 
 A keystone is a memory marked as a standing fact. A character always recalls it in full whenever its subject is present, is the character themselves or is in the character's inner circle, and maintenance never folds, summarizes or archives it. See the Memory Recall Relevance page for details.
 
 ```text
-quilltap memories keystone abc12345                 # preview
+quilltap memories keystone abc12345 --dry-run       # preview
 quilltap memories keystone abc12345 --write         # mark it
 quilltap memories keystone abc12345 --off --write   # unmark it
 ```
+
+Without `--write` (or `-y`, `--yes`) the tool says what would change and changes nothing: in a terminal it asks `Apply? [y/N]`, and in a script it exits with status 2 (`WRITE_REQUIRED`). `--dry-run` shows the same and exits with status 0. A memory that is already in the state you asked for is left alone, and the command exits with status 0.
 
 The server makes the change through the same path the Commonplace Book editor uses. A holder can have at most five keystones for any one subject, and an archived memory cannot be made a keystone.
 
@@ -225,7 +227,9 @@ Every verb also takes `--json` (machine-readable output), after the verb. `ls`, 
 
 **"Could not reach the Quilltap server" from `maintain`, `keystone --write`, `validate --repair` or `grep --semantic`.** Start Quilltap. If it uses a different port, pass `--port`, or name the instance so the port can be read from its lock.
 
-**`--write applies only to ...`.** On `validate`, `--write` needs `--repair`. Elsewhere `--write` is accepted only by `keystone`, and `--repair` only by `validate`; on another verb they are unknown options.
+**`--write and --dry-run apply to memories validate only with --repair`.** On `validate`, `--write` and `--dry-run` need `--repair`. `--repair` is accepted only by `validate`. On the verbs that only read (`ls`, `find`, `grep`, `show`, `tree`, `status`), `--write` is an unknown option.
+
+**"Nothing was changed; add --write to apply" and exit status 2.** You ran `keystone` or `validate --repair` without `--write`. The preview above the error shows what would happen. Run the command again with `--write` to do it.
 
 **"... belongs to "quilltap memories ls"; put it after the command".** A verb's option was typed before the verb. Move it after the verb.
 

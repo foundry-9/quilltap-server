@@ -4,6 +4,37 @@
 
 ### 4.17-dev
 
+#### The CLI's command tree and write guards (S4.P4)
+
+- Breaking: commands that change data or files are classed `read`, `write` or `destructive` (shown in help and in `commands --json`). Every destructive command needs `--write` (`-y`, `--yes`). Without it the command says what it would do and changes nothing; on a terminal it then asks `Apply? [y/N]`, elsewhere it exits 2 (`WRITE_REQUIRED`, the preview in `error.details`), and with `--dry-run` it exits 0. Newly guarded: `db optimize`, `maintenance run`, `lock override`, `instances restore-key` (its two confirmation questions are gone), `stores delete`, `stores rmdir`, and `stores write`/`stores copy` with `--force`. `memories keystone`, `memories validate --repair`, `characters archive` and `characters rehydrate` keep their `--write` and gain the same preview; `memories keystone` and `validate --repair` without `--write` now exit 2 off a terminal instead of 0 (use `--dry-run` for the old behavior).
+- Breaking: raw SQL is `db sql "<SQL>"`. A statement that changes data is destructive: without `--write` it runs inside a transaction that is rolled back and reports how many rows it would change (before, it failed with a read-only error). `VACUUM` (and `VACUUM INTO`) and `ATTACH`/`DETACH` are not run in a preview, however they are spelled: the driver's `EXPLAIN` of the statement decides, after a check of the first keyword past any leading comments. The preview takes the instance lock like the real run.
+- Breaking: `db repl` needs a terminal; with a piped stdin or `--no-input` it exits 2 (`INPUT_REQUIRED`). Pipe statements to `db sql` instead.
+- New global flags: `--read-only` (or `QUILLTAP_READONLY=1`) refuses every `write` and `destructive` command, file-writing ones included, with exit 2 (`READ_ONLY`); it wins over `--write`. `--no-input` makes any question a refusal with exit 2 (`INPUT_REQUIRED`); it is implied when stdin is not a terminal. Breaking: `instances add` off a terminal needs `--passphrase <pass>` or the new `--no-passphrase`, and `instances restore-key --write` needs one of the same two (it used to write with no passphrase); with neither, both exit 2 (`INPUT_REQUIRED`). At a terminal they ask as before.
+- New command tree: `lock status|clean|override`, `db sql|tables|count|repl`, `stores` (with `stores sync`; `docs` is a permanent second name), `characters status|archives|archive|rehydrate|export`, `dev memory-diff|recall-replay|anchor-probe`. `db count` finds the table's database itself and its JSON carries `database`. `--database main|logs|mounts` replaces `--llm-logs` and `--mount-points`.
+- Old spellings still work through 4.18.x and print a one-line notice on stderr (a `DEPRECATED_ALIAS` warning in `--json`); they stop working in 4.19.0:
+
+  | Old | New |
+  |---|---|
+  | `db "<SQL>"`, `db --write "<SQL>"` | `db sql "<SQL>"`, `db sql "<SQL>" --write` |
+  | `db --tables` | `db tables` |
+  | `db --count <table>` | `db count <table>` |
+  | `db --repl [--write]` | `db repl [--write]` |
+  | `--llm-logs`, `--mount-points` | `--database logs`, `--database mounts` |
+  | `db --lock-status` | `lock status` |
+  | `db --lock-clean` | `lock clean` |
+  | `db --lock-override` | `lock override --write` |
+  | `db characters [status]`, `db characters archives\|archive\|rehydrate\|export` | `characters status`, `characters archives\|archive\|rehydrate\|export` |
+  | `sync <store> <dir>` | `stores sync <store> <dir>` |
+  | `memory-diff`, `recall-replay`, `anchor-probe` | `dev memory-diff`, `dev recall-replay`, `dev anchor-probe` |
+  | `migrations run --dry-run` | `migrations pending` |
+  | `docs docker-mounts --format json` | `stores docker-mounts --json` |
+
+- Breaking: `migrations run` without `--dry-run` exits 2 and points at `migrations pending` (it never ran migrations). A word after `db` that is neither a command nor SQL exits 2 and names the nearest command. `themes uninstall` is now a `write`, not `destructive`. `instances restore-key --force` is accepted and does nothing; the preview decides. `--yes` is now another name for `--write`.
+- The server's lock messages and the two startup screens (held lock, version guard) now give `npx quilltap lock status`, `npx quilltap lock override --write` and `npx quilltap db sql "…" --write`.
+- Fixed: `help/database-protection.md` gave the wrong exit codes for `db integrity` (8 for problems, 1 when a database cannot be opened).
+- Internal: `lib/cli/effects.js` (effect classes, `QUILLTAP_READONLY`), `lib/cli/aliases.js` (old flag spellings), `lib/cli/input.js` (the one door for questions) and `lib/cli/nearest.js`; the dispatcher checks `--write`/`--dry-run`/`--read-only`/`--no-input` before a command's code loads and fails a guarded command that never consulted the guard. `lib/db-raw.js` and `lib/lock-commands.js` are split into one handler per verb; `catalogue/docs.js` is `catalogue/stores.js`; new `catalogue/lock.js` and `catalogue/characters.js`.
+- Tests: new `guards.test.js` (a table of every write command, its class and guard), `aliases.test.js` (every old spelling, its notice and what it resolves to) and `guards.integration.test.js` (the guards end to end on a temp instance, including the rolled-back SQL preview).
+
 #### One JSON envelope and one exit-code table for the CLI (S4.P3)
 
 - Breaking: every `--json` output is now one envelope on stdout and nothing else: `{ ok, command, instance, data, page, warnings }` on success, `{ ok: false, command, instance, error: { code, message, hint, candidates, details }, warnings }` on failure, errors and usage mistakes included. `data` holds what the command printed as JSON before (`db messages`' `{chat,total,returned,messages}`, `memories ls`' `{sort,count,memories}`, the bare arrays of `db find`/`db chats`/`db logs` and raw SQL, and so on). The old top-level shapes are gone, including `instances list --json` (now `.data`), `instances default --json` and `docs docker-mounts --format json` (now the envelope, like `--json`). `instance` is `{ name, source }`, or null for a command that reads no instance; a `DEFAULT_INSTANCE` warning says when no instance was named.

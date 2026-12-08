@@ -100,11 +100,12 @@ describe('bash completion survives flags on the line', () => {
   });
 
   it('still offers db verbs after a flag', () => {
-    expect(bashComplete('quilltap db --limit 5 ')).toContain('characters');
+    expect(bashComplete('quilltap db --limit 5 ')).toContain('schema');
   });
 
-  it('still offers db characters verbs after a flag', () => {
-    expect(bashComplete('quilltap db characters --instance Friday ')).toContain('status');
+  // `db characters` is `characters` since Phase 4 (S4.P4).
+  it('still offers characters verbs after a flag', () => {
+    expect(bashComplete('quilltap characters --instance Friday ')).toContain('status');
   });
 
   it('treats -i as --instance under memories too (#488)', () => {

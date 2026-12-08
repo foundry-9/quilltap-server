@@ -20,13 +20,12 @@ It opens the main database in read-only mode, so you can run it safely while the
 
 ```text
 quilltap migrations status          # counts, the latest migration, and the not-yet-recorded list
-quilltap migrations pending         # only the not-yet-recorded list
-quilltap migrations run --dry-run   # what the next start would run
+quilltap migrations pending         # only the not-yet-recorded list: what the next start would run
 ```
 
-`quilltap migrations run` without `--dry-run` refuses and exits with status 2. There is no way to apply migrations from the command line.
+Before version 4.17, `quilltap migrations run --dry-run` showed what the next start would run. That spelling still works until version 4.19.0: it runs `quilltap migrations pending` and prints a one-line note on standard error. `quilltap migrations run` without `--dry-run` refuses, points you at `migrations pending`, and exits with status 2. There is no way to apply migrations from the command line.
 
-All three commands accept these options. `--dry-run` goes after the command words (`quilltap migrations run --dry-run`); `--json` and the instance flags can go anywhere. A flag a command does not take, or one placed before the command's words, stops it with exit status 2 and a message that says what went wrong.
+Both commands accept these options. `--json` and the instance flags can go anywhere on the line. A flag a command does not take, or one placed before the command's words, stops it with exit status 2 and a message that says what went wrong.
 
 | Flag | Meaning |
 | --- | --- |

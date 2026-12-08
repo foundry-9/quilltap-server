@@ -74,13 +74,13 @@ function HeldLock({ conflict }: { conflict: InstanceLockConflict }) {
           <li>
             To see precisely who holds the lock, and how lately it stirred:<br />
             <code className="qt-code-inline text-xs mt-1 inline-block">
-              npx quilltap db --lock-status
+              npx quilltap lock status
             </code>
           </li>
           <li>
             If you need to force access (use with caution):<br />
             <code className="qt-code-inline text-xs mt-1 inline-block">
-              npx quilltap db --lock-override
+              npx quilltap lock override --write
             </code>
           </li>
         </ol>

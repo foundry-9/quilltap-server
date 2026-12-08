@@ -8,6 +8,13 @@
  * removed. Here the same argv goes through lib/cli/args.js and the module's
  * own option builder, and the result is put in the old shape to compare.
  *
+ * Phase 4 (S4.P4) renamed commands (`docs` → `stores`, `sync` → `stores
+ * sync`, `db characters` → `characters`, the diagnostics → `dev`, raw `db`'s
+ * flags → `db sql|tables|count|repl` and `lock`). The recorded lines are the
+ * old spellings, which are now hidden aliases: each still reaches its new
+ * command, with what the old one received, so this file also pins the
+ * aliases. The catalogue's own examples use the new spellings.
+ *
  * @jest-environment node
  */
 
@@ -34,8 +41,41 @@ function globalsOf(g) {
 }
 
 /** What the new parser hands a command, in the shape the old parsers gave it. */
-function inOldShape(parsed) {
+/** The old namespace and words of a command Phase 4 renamed. */
+function oldPath(parsed, argv) {
   const [ns, ...rest] = parsed.path.length ? parsed.path : ['start'];
+  if (ns === 'stores') return rest[0] === 'sync' ? ['sync'] : ['docs', ...rest];
+  if (ns === 'dev') return rest;
+  if (ns === 'characters') {
+    // `db characters` alone ran status; the sub word was the verb's first word.
+    const sub = argv[argv.indexOf('characters') + 1];
+    return ['db', 'characters', ...(rest[0] === 'status' && sub !== 'status' ? [] : rest)];
+  }
+  if (ns === 'lock' || (ns === 'db' && ['sql', 'tables', 'count', 'repl'].includes(rest[0]))) return ['db'];
+  return [ns, ...rest];
+}
+
+/** Raw `db`'s old options, from the new command a raw-db spelling reached. */
+function legacyDbOptions(parsed) {
+  const f = parsed.flags;
+  const name = parsed.entry.name;
+  return {
+    useLlmLogs: f.database === 'logs',
+    useMountPoints: f.database === 'mounts',
+    showTables: name === 'db tables',
+    countTable: name === 'db count' ? parsed.args[0] : '',
+    repl: name === 'db repl',
+    // `db --lock-override` reaches `lock override --write`; it never wrote.
+    writable: Boolean(f.write) && name !== 'lock override',
+    sql: name === 'db sql' ? parsed.args[0] : '',
+    lockStatus: name === 'lock status',
+    lockClean: name === 'lock clean',
+    lockOverride: name === 'lock override',
+  };
+}
+
+function inOldShape(parsed, argv) {
+  const [ns, ...rest] = oldPath(parsed, argv);
   const g = parsed.globals;
   const input = { args: parsed.args, flags: parsed.flags, globals: g };
   switch (ns) {
@@ -47,10 +87,11 @@ function inOldShape(parsed) {
     case 'db': {
       const globals = { dataDir: g.dataDir || '', passphrase: g.passphrase || '', instance: g.instance || '', port: g.port };
       if (rest.length === 0) {
-        const { asJson, ...legacy } = lib('db-raw').options(input);
-        return { ns, verb: null, globals, legacy: { ...legacy, showHelp: false, asJson } };
+        return { ns, verb: null, globals, legacy: { ...legacyDbOptions(parsed), showHelp: false, asJson: Boolean(g.json) } };
       }
-      // `db characters <sub> …` reached one verb, with the sub as its first word.
+      // `db characters <sub> …` reached one verb, with the sub as its first
+      // word. --write and --dry-run are class flags now; the old verbs read
+      // --write themselves.
       return { ns, verb: rest[0], globals, flags: parsed.flags, positional: [...rest.slice(1), ...parsed.args] };
     }
     case 'docs':
@@ -95,7 +136,12 @@ function inOldShape(parsed) {
         case 'show': return { ns, verb, name: parsed.args[0] };
         case 'path': return { ns, verb };
         case 'default': return { ns, verb, json: Boolean(f.json), args: f.clear ? ['--clear', ...parsed.args] : parsed.args };
-        case 'restore-key': return { ns, verb, opts: lib('instances-commands').restoreKeyOptions(input, g) };
+        case 'restore-key': {
+          // -y/--yes are --write now, and --force no longer changes anything
+          // (the guard decides); the old options, from the new ones.
+          const { write, ...opts } = lib('instances-commands').restoreKeyOptions(input, g);
+          return { ns, verb, opts: { ...opts, force: Boolean(parsed.flags.force), yes: write } };
+        }
         default: return { ns, verb, args: parsed.args };
       }
     }
@@ -131,6 +177,13 @@ function inOldShape(parsed) {
  * Each is applied to the recorded old value before comparing.
  */
 const KNOWN_DIFFERENCES = {
+  // `migrations run --dry-run` is the old spelling of `migrations pending`
+  // (Phase 4), which takes no --dry-run.
+  'quilltap migrations run --dry-run --json --instance Sandbox': (old) => ({
+    ...old,
+    flags: { ...old.flags, dryRun: false },
+    positional: ['pending'],
+  }),
   // The old docs dispatcher saw the alias as typed; both reached handleLs.
   'quilltap docs dir Notes today.md --json --instance Sandbox': (old) => ({ ...old, positional: ['ls', ...old.positional.slice(1)] }),
   // The themes parser took -o/--output for itself, so `registry keygen
@@ -206,6 +259,35 @@ function phase3(oldShape, newShape, parsed) {
   dropMoved(newShape);
 }
 
+/**
+ * Where a recorded line lands now (Phase 4): its new command, by the old
+ * command's name. Raw `db` lines land on the command their flag names.
+ */
+const RENAMED = {
+  sync: 'stores sync',
+  'memory-diff': 'dev memory-diff',
+  'recall-replay': 'dev recall-replay',
+  'anchor-probe': 'dev anchor-probe',
+  'migrations run': 'migrations pending',
+  'db characters': 'characters status',
+  'db characters status': 'characters status',
+  'db characters archives': 'characters archives',
+  'db characters archive': 'characters archive',
+  'db characters rehydrate': 'characters rehydrate',
+  'db characters export': 'characters export',
+};
+for (const record of FIXTURE.examples) {
+  if (record.command.startsWith('docs')) RENAMED[record.command] = record.command.replace(/^docs/, 'stores');
+}
+const RAW_DB = {
+  'quilltap db "SELECT count(*) FROM characters" --instance Sandbox': 'db sql',
+  'quilltap db --tables --instance Sandbox': 'db tables',
+  'quilltap db --count chat_messages --instance Sandbox': 'db count',
+  'quilltap db --repl --instance Sandbox': 'db repl',
+  'quilltap db --write "UPDATE characters SET title = \'rival\' WHERE id = \'<id>\'" --instance Sandbox': 'db sql',
+  'quilltap db --lock-status --instance Sandbox': 'lock status',
+};
+
 describe('every runnable command has an example that reaches it', () => {
   const runnable = loadCatalogue().entries.filter((e) => e.handler);
   it.each(runnable.map((e) => [e.name, e]))('%s', (name, entry) => {
@@ -218,12 +300,16 @@ describe('every runnable command has an example that reaches it', () => {
   });
 });
 
-describe('the fixture covers the catalogue as it stands', () => {
-  it('has one record per example of every command but help and commands (new)', () => {
-    const expected = loadCatalogue().entries
-      .filter((e) => e.handler && e.name !== 'help' && e.name !== 'commands')
-      .flatMap((e) => e.examples);
-    expect(FIXTURE.examples.map((r) => r.example).sort()).toEqual([...expected].sort());
+describe('the fixture still covers every command it recorded', () => {
+  // The catalogue's examples moved to the new spellings in Phase 4; the
+  // recorded lines are the old ones, and each still reaches a command.
+  it('every recorded line parses to a command of the catalogue', () => {
+    const { byName } = loadCatalogue();
+    for (const record of FIXTURE.examples) {
+      const parsed = parse(record.argv);
+      expect(parsed.help).toBe(false);
+      expect(byName.get(parsed.entry.name)).toBe(parsed.entry);
+    }
   });
 });
 
@@ -231,11 +317,11 @@ describe('the new parser hands each module what the old ones did', () => {
   it.each(FIXTURE.examples.map((r) => [r.example, r]))('%s', (example, record) => {
     expect(exampleArgv(example)).toEqual(record.argv);
     const parsed = parse(record.argv);
-    expect(parsed.entry.name).toBe(record.command);
+    expect(parsed.entry.name).toBe(RAW_DB[example] || RENAMED[record.command] || record.command);
     const fix = KNOWN_DIFFERENCES[example] || ((old) => old);
     const old = JSON.parse(JSON.stringify(record.old));
     if (old.ns === 'themes' && old.command === 'registry') delete old.positional;
-    const now = asRecorded(inOldShape(parsed));
+    const now = asRecorded(inOldShape(parsed, record.argv));
     const expected = fix(old);
     phase3(expected, now, parsed);
     expect(now).toEqual(expected);

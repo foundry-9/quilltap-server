@@ -126,14 +126,37 @@ describe('quilltap db — low-level path registers qt_text() (bug 162)', () => {
     expect(full).not.toContain('Buffer');
   });
 
-  it('prints a compressed column as text from --repl (bug 173)', () => {
-    const out = execFileSync(process.execPath, [BIN, 'db', '--data-dir', tempDir, '--repl'], {
-      encoding: 'utf-8',
-      input: "SELECT content FROM chat_messages WHERE id = 'm-1'\n",
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
+  // `db repl` needs a person at the keyboard: since Phase 4 a piped stdin
+  // (--no-input by itself) refuses it, so its line loop is driven here
+  // in-process, through a stream, on the same connection the command opens.
+  it('prints a compressed column as text from the REPL (bug 173)', async () => {
+    const { PassThrough } = require('stream');
+    const { runRepl } = require(path.join(QUILLTAP_PKG, 'lib', 'db-raw'));
+    const { openEncryptedDb } = require(path.join(QUILLTAP_PKG, 'lib', 'db-helpers'));
+    const printed = [];
+    const log = jest.spyOn(console, 'log').mockImplementation((...a) => { printed.push(a.join(' ')); });
+    const db = openEncryptedDb(path.join(tempDir, 'data', 'quilltap.db'), null, { readonly: true, connection: 'main' });
+    try {
+      const input = new PassThrough();
+      const done = runRepl(db, { dbPath: 'quilltap.db', writable: false, input, output: new PassThrough() });
+      input.end("SELECT content FROM chat_messages WHERE id = 'm-1'\n");
+      await done;
+    } finally {
+      db.close();
+      log.mockRestore();
+    }
+    const out = printed.join('\n');
     expect(out).toContain(LONG_TEXT.slice(0, 40));
     expect(out).not.toContain('Buffer');
+  });
+
+  it('refuses db repl when stdin is not a terminal (--no-input by itself)', () => {
+    const r = require('child_process').spawnSync(process.execPath, [BIN, 'db', 'repl', '--data-dir', tempDir], {
+      encoding: 'utf-8',
+      input: 'SELECT 1\n',
+    });
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain('is interactive and this run asks no questions');
   });
 
   it('leaves non-text BLOBs (embeddings) as BLOBs: their size, or their bytes with --blobs', () => {

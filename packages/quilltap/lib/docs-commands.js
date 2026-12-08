@@ -336,7 +336,6 @@ async function handleList(flags) {
  */
 async function handleDockerMounts(flags) {
   const { planStoreMounts, toDockerArgs } = require('./docker-mounts');
-  if (flags.format === 'json') out().asJson();
   const { db } = await openDb(flags);
 
   let rows;
@@ -415,7 +414,7 @@ async function handleDockerMounts(flags) {
 
 async function handleShow(flags, id) {
   if (!id) {
-    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs show <mount-id>');
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap stores show <mount-id>');
   }
   const { db } = await openDb(flags);
   try {
@@ -457,7 +456,7 @@ async function handleShow(flags, id) {
     out().line(`  Cached counts:  ${mount.fileCount} files, ${mount.chunkCount} chunks, ${formatBytes(mount.totalSizeBytes || 0)}`);
     out().line(`  Live counts:    ${fileCount} files, ${chunkCount} chunks, ${blobCount} blobs, ${docCount} db-docs`);
     if (fileCount !== mount.fileCount || chunkCount !== mount.chunkCount) {
-      out().line(`  ${C.yellow}Note: cached counts disagree with live counts; consider 'docs scan'${C.reset}`);
+      out().line(`  ${C.yellow}Note: cached counts disagree with live counts; consider 'stores scan'${C.reset}`);
     }
     out().line(`  Created:        ${mount.createdAt}`);
     out().line(`  Updated:        ${mount.updatedAt}`);
@@ -473,7 +472,7 @@ async function handleShow(flags, id) {
 
 async function handleFiles(flags, id) {
   if (!id) {
-    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs files <mount-id> [--folder <path>]');
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap stores files <mount-id> [--folder <path>]');
   }
   const { db } = await openDb(flags);
   try {
@@ -715,7 +714,7 @@ function sortLsFiles(files, sortType, reverse) {
 
 async function handleLs(flags, mountSpec, rawPath) {
   if (!mountSpec) {
-    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs ls <mount> [path] [--recursive|-R] [--sort name|time|size|links] [-r] [--links]');
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap stores ls <mount> [path] [--recursive|-R] [--sort name|time|size|links] [-r] [--links]');
   }
   const { db } = await openDb(flags);
   try {
@@ -1066,7 +1065,7 @@ function treeToJson(node, ctx) {
 
 async function handleTree(flags, mountSpec, rawPath) {
   if (!mountSpec) {
-    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs tree <mount> [path] [--depth N] [--max-nodes N] [--long]');
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap stores tree <mount> [path] [--depth N] [--max-nodes N] [--long]');
   }
   const { db } = await openDb(flags);
   try {
@@ -1147,7 +1146,7 @@ function readRecord(mount, relativePath, fields) {
 
 async function handleRead(flags, id, relativePath) {
   if (!id || !relativePath) {
-    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs read [--rendered] [--base64] <mount-id> <relativePath>');
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap stores read [--rendered] [--base64] <mount-id> <relativePath>');
   }
 
   // --base64: fetch raw bytes via the item route (server-required).
@@ -1314,7 +1313,7 @@ function readRendered(db, mount, relativePath) {
     ORDER BY chunkIndex
   `).all(file.linkId);
   if (chunks.length === 0) {
-    throw new CliError('NOT_FOUND', `No rendered text available for ${relativePath}. Run 'quilltap docs scan ${mount.id}' to extract and embed.`);
+    throw new CliError('NOT_FOUND', `No rendered text available for ${relativePath}. Run 'quilltap stores scan ${mount.id}' to extract and embed.`);
   }
   return emit(chunks.map(c => c.content).join('\n\n'));
 }
@@ -1325,7 +1324,7 @@ function readRendered(db, mount, relativePath) {
 
 async function handleExport(flags, id, outputDir) {
   if (!id || !outputDir) {
-    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs export <mount-id> <outputDir>');
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap stores export <mount-id> <outputDir>');
   }
 
   const resolvedOut = outputDir.startsWith('~')
@@ -1421,7 +1420,7 @@ async function handleExport(flags, id, outputDir) {
 
 async function handleScan(flags, mountSpec) {
   if (!mountSpec) {
-    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs scan <mount>');
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap stores scan <mount>');
   }
   // A store name or a UUID, resolved here as every other verb does: the
   // server's scan action looks stores up by id only (#500).
@@ -1529,7 +1528,7 @@ function serverUnreachable(verb, port) {
   const why = STORE_CHANGING_VERBS.has(verb)
     ? 'changes a document store, and only the running server writes to stores'
     : 'needs the running server';
-  return new CliError('SERVER_UNREACHABLE', `Cannot reach the Quilltap server at localhost:${port}. 'docs ${verb}' ${why}.`, {
+  return new CliError('SERVER_UNREACHABLE', `Cannot reach the Quilltap server at localhost:${port}. 'stores ${verb}' ${why}.`, {
     hint: 'Start Quilltap first (quilltap, or quilltap --instance <name>), then run the command again. Pass --port if it runs on another port.',
   });
 }
@@ -1638,7 +1637,7 @@ async function handleWrite(flags, positional) {
   const force = flags.force;
   const [mountSpec, relativePath, filename] = positional;
   if (!mountSpec || !relativePath) {
-    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs write [--force] <mount> <path> [filename]');
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap stores write [--force] <mount> <path> [filename]');
   }
 
   const data = await readWriteSource(filename);
@@ -1646,10 +1645,22 @@ async function handleWrite(flags, positional) {
 
   const { db } = await openDb(flags);
   let mount;
+  let target = null;
   try {
     mount = requireMount(db, mountSpec);
+    if (wantsGuard(flags)) target = previewPath(db, mount, relativePath);
   } finally {
     db.close();
+  }
+
+  if (target) {
+    const preview = { action: 'write', target, sourceBytes: data.length, sourceSha256: sourceSha, force: Boolean(force) };
+    const line = target.kind === 'file'
+      ? (force
+        ? `Would overwrite ${describeTarget(target)} with ${formatBytes(data.length)}.`
+        : `${describeTarget(target)} exists; without --force the write would be refused.`)
+      : `Would write ${target.store}:${target.path} (${formatBytes(data.length)}).`;
+    if (!(await confirmPreview(flags, preview, [line]))) return flags.ctx.dryRun(preview);
   }
 
   // --base64 uses the item-route PUT, which reports the stored path as
@@ -1679,6 +1690,62 @@ async function handleWrite(flags, positional) {
 }
 
 // ----------------------------------------------------------------------------
+// previews of the guarded verbs (spec §5.5)
+// ----------------------------------------------------------------------------
+
+/**
+ * What the store's index holds at a path: `{ store, path, kind: 'file',
+ * sizeBytes, sha256 }`, `{ …, kind: 'folder', files, folders }` (what lies
+ * below it) or `{ …, kind: 'none' }`. Read offline from the mount index, for
+ * the preview a destructive verb shows before the guard asks (`delete`,
+ * `rmdir`, `write --force`, `copy --force`); the server stays the judge of
+ * what happens when it runs.
+ */
+function previewPath(db, mount, relativePath) {
+  const p = normalizeLsPath(relativePath);
+  const base = { store: mount.name, storeId: mount.id, path: p };
+  const target = resolveLsTarget(db, mount.id, p);
+  if (target.kind === 'file') {
+    return { ...base, kind: 'file', sizeBytes: target.file.fileSizeBytes, sha256: target.file.sha256 };
+  }
+  if (target.kind === 'folder' || target.kind === 'root') {
+    const below = p ? `${escapeLike(p)}/%` : '%';
+    const files = db.prepare(
+      "SELECT COUNT(*) AS n FROM doc_mount_file_links WHERE mountPointId = ? AND relativePath LIKE ? ESCAPE '\\'"
+    ).get(mount.id, below).n;
+    const folders = db.prepare(
+      "SELECT COUNT(*) AS n FROM doc_mount_folders WHERE mountPointId = ? AND path LIKE ? ESCAPE '\\'"
+    ).get(mount.id, below).n;
+    return { ...base, kind: 'folder', files, folders };
+  }
+  return { ...base, kind: 'none' };
+}
+
+/** `Notes:today.md (1.2 KB)`, for a preview line. */
+function describeTarget(t) {
+  const where = `${t.store}:${t.path || '/'}`;
+  if (t.kind === 'file') return `${where} (${formatBytes(t.sizeBytes || 0)})`;
+  if (t.kind === 'folder') return `${where} (a folder: ${t.files} file${t.files === 1 ? '' : 's'}, ${t.folders} folder${t.folders === 1 ? '' : 's'} below it)`;
+  return `${where} (nothing there in the store's index)`;
+}
+
+/**
+ * Print a preview's lines (text mode, and not when --write already applies
+ * it), then ask the dispatcher's guard. Resolves true to go ahead; false for
+ * --dry-run, when the verb returns `ctx.dryRun(preview)`.
+ */
+async function confirmPreview(flags, preview, lines) {
+  const ctx = flags.ctx;
+  if (!out().json && !ctx.flags.write) for (const line of lines) out().line(line);
+  return ctx.confirmWrite(preview);
+}
+
+/** Whether a write or copy must ask the guard: --force overwrites (destructive), --dry-run previews. */
+function wantsGuard(flags) {
+  return Boolean(flags.force || flags.ctx.flags['dry-run']);
+}
+
+// ----------------------------------------------------------------------------
 // delete
 // ----------------------------------------------------------------------------
 
@@ -1701,16 +1768,27 @@ async function deleteViaHttp(port, mountId, relativePath) {
 async function handleDelete(flags, positional) {
   const [mountSpec, relativePath] = positional;
   if (!mountSpec || !relativePath) {
-    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs delete <mount> <path>');
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap stores delete <mount> <path>');
   }
 
   const { db } = await openDb(flags);
   let mount;
+  let target;
   try {
     mount = requireMount(db, mountSpec);
+    target = previewPath(db, mount, relativePath);
   } finally {
     db.close();
   }
+
+  // Destructive (§5.5): say what would go, then ask the guard.
+  const preview = { action: 'delete', target };
+  const line = target.kind === 'file'
+    ? `Would delete ${describeTarget(target)}. Deleting is permanent.`
+    : target.kind === 'folder'
+      ? `${describeTarget(target)}: delete removes a file, not a folder (rmdir removes an empty folder).`
+      : `No file at ${target.store}:${target.path} in the store's index; the delete would do nothing unless the server finds one.`;
+  if (!(await confirmPreview(flags, preview, [line]))) return flags.ctx.dryRun(preview);
 
   const http = await deleteViaHttp(flags.port, mount.id, relativePath);
   if (!http.reachable) throw serverUnreachable('delete', flags.port);
@@ -1759,7 +1837,7 @@ async function mkdirViaHttp(port, mountId, relativePath) {
 async function handleMkdir(flags, positional) {
   const [mountSpec, relativePath] = positional;
   if (!mountSpec || !relativePath) {
-    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs mkdir <mount> <path>');
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap stores mkdir <mount> <path>');
   }
 
   const { db } = await openDb(flags);
@@ -1804,16 +1882,33 @@ async function handleFileOp(flags, positional, action) {
   const [srcMountSpec, srcPath, dstMountSpec, dstPath] = positional;
   if (!srcMountSpec || !srcPath || !dstMountSpec || !dstPath) {
     const flagHint = action === 'copy' ? '[--force] ' : '';
-    throw new CliUsageError('MISSING_ARGUMENT', `Usage: quilltap docs ${action} ${flagHint}<srcMount> <srcPath> <dstMount> <dstPath>`);
+    throw new CliUsageError('MISSING_ARGUMENT', `Usage: quilltap stores ${action} ${flagHint}<srcMount> <srcPath> <dstMount> <dstPath>`);
   }
 
   const { db } = await openDb(flags);
   let sourceMount, destMount;
+  let source = null;
+  let dest = null;
   try {
     sourceMount = requireMount(db, srcMountSpec);
     destMount = requireMount(db, dstMountSpec);
+    if (action === 'copy' && wantsGuard(flags)) {
+      source = previewPath(db, sourceMount, srcPath);
+      dest = previewPath(db, destMount, dstPath);
+    }
   } finally {
     db.close();
+  }
+
+  if (source) {
+    // --force overwrites the destination (destructive, §5.5).
+    const preview = { action: 'copy', source, target: dest, force: Boolean(flags.force) };
+    const line = dest.kind === 'file'
+      ? (flags.force
+        ? `Would overwrite ${describeTarget(dest)} with a copy of ${describeTarget(source)}.`
+        : `${describeTarget(dest)} exists; without --force the copy would be refused.`)
+      : `Would copy ${describeTarget(source)} to ${dest.store}:${dest.path}.`;
+    if (!(await confirmPreview(flags, preview, [line]))) return flags.ctx.dryRun(preview);
   }
 
   const http = await fileOpViaHttp(flags.port, `${action}-file`, sourceMount.id, {
@@ -1845,7 +1940,7 @@ async function handleFileOp(flags, positional, action) {
 async function handleLink(flags, positional) {
   const [srcMountSpec, srcPath, dstMountSpec, dstPath] = positional;
   if (!srcMountSpec || !srcPath || !dstMountSpec || !dstPath) {
-    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs link <srcMount> <srcPath> <dstMount> <dstPath>');
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap stores link <srcMount> <srcPath> <dstMount> <dstPath>');
   }
 
   const { db } = await openDb(flags);
@@ -1894,16 +1989,29 @@ async function handleLink(flags, positional) {
 async function handleRmdir(flags, positional) {
   const [mountSpec, folderPath] = positional;
   if (!mountSpec || !folderPath) {
-    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs rmdir <mount> <path>');
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap stores rmdir <mount> <path>');
   }
 
   const { db } = await openDb(flags);
   let mount;
+  let target;
   try {
     mount = requireMount(db, mountSpec);
+    target = previewPath(db, mount, folderPath);
   } finally {
     db.close();
   }
+
+  // Destructive (§5.5): say what would go, then ask the guard.
+  const preview = { action: 'rmdir', target };
+  const line = target.kind === 'folder'
+    ? (target.files + target.folders === 0
+      ? `Would remove the empty folder ${target.store}:${target.path}.`
+      : `${describeTarget(target)} is not empty; rmdir would be refused.`)
+    : target.kind === 'file'
+      ? `${describeTarget(target)} is a file; rmdir removes folders (delete removes a file).`
+      : `No folder at ${target.store}:${target.path} in the store's index.`;
+  if (!(await confirmPreview(flags, preview, [line]))) return flags.ctx.dryRun(preview);
 
   const attempt = await tryFetch(actionUrl(flags.port, mount.id, 'delete-folder'), {
     method: 'POST',
@@ -1940,7 +2048,7 @@ async function handleRmdir(flags, positional) {
 async function handleMvdir(flags, positional) {
   const [mountSpec, fromPath, toPath] = positional;
   if (!mountSpec || !fromPath || !toPath) {
-    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs mvdir <mount> <fromPath> <toPath>');
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap stores mvdir <mount> <fromPath> <toPath>');
   }
 
   const { db } = await openDb(flags);
@@ -2009,7 +2117,7 @@ async function handleFind(flags, positional) {
   if (flags.mount && isQtapUri(flags.mount)) flags.mount = expandQtapArg(flags.mount)[0];
   const pattern = positional[0];
   if (!pattern) {
-    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs find [--mount <name|id|all>] [--type file|folder] [--ext <ext>] [--limit N] <pattern>');
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap stores find [--mount <name|id|all>] [--type file|folder] [--ext <ext>] [--limit N] <pattern>');
   }
   const { limit, offset } = listBounds(flags.input.flags);
   const type = flags.type || 'file';
@@ -2163,7 +2271,7 @@ async function handleSemanticGrep(flags, query) {
     if (payload && payload.code === 'EMBEDDING_DIMENSION_MISMATCH') {
       throw new CliError('ERROR',
         `${payload.error}\n  Query embedding: ${payload.queryDimensions}-d\n  Stored chunks:   ${payload.storedDimensions}-d`, {
-          hint: 'Re-apply the embedding profile via "quilltap docs reindex" + "quilltap docs embed", ' +
+          hint: 'Re-apply the embedding profile via "quilltap stores reindex" + "quilltap stores embed", ' +
             'or switch the active embedding profile back to one that matches the corpus.',
           details: payload,
         });
@@ -2207,8 +2315,8 @@ async function handleGrep(flags, positional) {
   const pattern = positional[0];
   if (!pattern) {
     throw new CliUsageError('MISSING_ARGUMENT',
-      'Usage: quilltap docs grep [--mount <name|id|all>] [--ignore-case] [-l] [--max N] [--context N] <pattern>\n' +
-      '       quilltap docs grep --semantic [--mount <name|id|all>] [--top N] [--threshold 0..1] <query>');
+      'Usage: quilltap stores grep [--mount <name|id|all>] [--ignore-case] [-l] [--max N] [--context N] <pattern>\n' +
+      '       quilltap stores grep --semantic [--mount <name|id|all>] [--top N] [--threshold 0..1] <query>');
   }
   if (flags.semantic) {
     return handleSemanticGrep(flags, pattern);
@@ -2372,7 +2480,7 @@ async function handleReindex(flags, positional) {
   const mountSpec = positional[0];
   const pathArg = positional[1];
   if (!mountSpec) {
-    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs reindex <mount> [path] [--force]');
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap stores reindex <mount> [path] [--force]');
   }
 
   const { db } = await openDb(flags);
@@ -2415,7 +2523,7 @@ async function handleEmbed(flags, positional) {
   const mountSpec = positional[0];
   const pathArg = positional[1];
   if (!mountSpec) {
-    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs embed <mount> [path] [--force] [--wait]');
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap stores embed <mount> [path] [--force] [--wait]');
   }
 
   const { db } = await openDb(flags);

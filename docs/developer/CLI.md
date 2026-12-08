@@ -2,9 +2,10 @@
 
 **The full command reference lives in [`packages/quilltap/README.md`](../../packages/quilltap/README.md).** That is the file an
 `npm install -g quilltap` user actually gets, and it is the single comprehensive reference: every
-namespace (`db`, `docs`, `sync`, `memories`, `logs`, `migrations`, `maintenance`, `file-verify`,
-`memory-diff`, `recall-replay`, `anchor-probe`, `themes`, `instances`, `completion`), instance resolution, the
-`qtap://` addressing scheme, locking, and shell-completion installation. Add new commands and flags
+namespace (`db`, `lock`, `characters`, `stores` (also `docs`), `memories`, `logs`, `migrations`,
+`maintenance`, `file-verify`, `dev`, `themes`, `instances`, `completion`), instance resolution, the
+`qtap://` addressing scheme, locking, the `--write` guard and read-only mode, the table of old
+spellings, and shell-completion installation. Add new commands and flags
 there.
 
 This file keeps only what will never belong in a published package README: repo scripts, module
@@ -12,7 +13,7 @@ maps, the parser and the catalogue, and the internals of the completion template
 
 > **Reminder for anyone at a shell here:** databases are encrypted (ChaCha20-Poly1305 via SQLite3
 > Multiple Ciphers), so neither the standard `sqlite3` binary nor `sqlcipher` can open them. Use `npx quilltap`, prefer the high-level subcommands over
-> raw SQL, and never reach for `--lock-override`.
+> raw SQL, and never reach for `lock override`.
 
 ## Docker startup (`scripts/start-quilltap-docker.ts`)
 
@@ -25,7 +26,7 @@ maps, the parser and the catalogue, and the internals of the completion template
 | `--no-store-mounts` | Skip store enumeration entirely |
 | `--dry-run` | Print the `docker run` argv without executing |
 
-Store enumeration shells out to `quilltap docs docker-mounts --json` and reads the envelope's `data` (`instances list --json` likewise, for `--instance`). **A failure there is non-fatal** — it warns and starts without store binds, because an unreadable store list is a poor reason to refuse to start Quilltap. The usual cause is an encrypted instance reached by `--data-dir`; pass `--instance` instead.
+Store enumeration shells out to `quilltap stores docker-mounts --json` and reads the envelope's `data` (`instances list --json` likewise, for `--instance`). **A failure there is non-fatal** — it warns and starts without store binds, because an unreadable store list is a poor reason to refuse to start Quilltap. The usual cause is an encrypted instance reached by `--data-dir`; pass `--instance` instead.
 
 Because binds are fixed at container creation, a store added later is invisible to a running container. When the container already exists, the script diffs its `.Mounts` against the current plan and names the stores that are unreachable, pointing at `--recreate`.
 
@@ -40,7 +41,7 @@ path-identical binds). `--format args` puts only flags on stdout and all advice 
 
 ## Sync: why the engine is server-side
 
-`npx quilltap sync` is a **thin client**. The engine is
+`npx quilltap stores sync` is a **thin client**. The engine is
 `POST /api/v1/mount-points/[id]?action=sync` (`lib/mount-index/sync/`); the CLI resolves the store
 name against the local mount index — read-only, the one thing it opens the database for — and prints
 the report. The route's Zod schema is the single source of truth for the flags; the CLI does not
@@ -49,7 +50,7 @@ re-validate them.
 The engine lives in the server because the sync writes through `linkDocumentContent` /
 `linkBlobContent`, `ensureFolderPath`, the hard-link fan-out, and the post-write re-chunk — all
 TypeScript in `lib/`, unreachable from this plain-JS package, and a lock-gated direct-SQLite writer
-could not re-chunk at all. Every `docs` write requires the server for the same reason, and with
+could not re-chunk at all. Every `stores` write requires the server for the same reason, and with
 none answering throws `SERVER_UNREACHABLE` (exit 6) from `serverUnreachable` (`docs-commands.js`).
 
 Modules: `lib/mount-index/sync/{index,walk-store,walk-disk,manifest,planner,apply-store,apply-disk,sidecar,types}.ts`;
@@ -95,8 +96,9 @@ Rendering, phase parsing and the body builder are unit-tested in
 
 Every command is an entry in the catalogue, `packages/quilltap/lib/cli/catalogue/` (one file per
 namespace, assembled by `index.js`; the entry format is documented at the top of `index.js`). An entry
-names its path (`'docs ls'`), summary, grammar, arguments, flags (each with a type: `boolean`,
-`string`, `integer`, `number`, `enum` or `time`), aliases, effect (`read`, `write`, `destructive`),
+names its path (`'stores ls'`), summary, grammar, arguments, flags (each with a type: `boolean`,
+`string`, `integer`, `number`, `enum` or `time`), aliases, effect (`read`, `write`, `destructive`) and
+what raises it (`raises`, `writeGuard`, `dynamicEffect`; see [Effect classes and guards](#effect-classes-and-guards)),
 whether it needs the server, how the instance is resolved (`instance`: `all`,
 `no-registered-default`, `explicit-only` or `none`), whether the SQLite driver is checked first, its
 examples (invented names only) and its handler (`[module under lib/, export name]`). An entry with no
@@ -104,15 +106,18 @@ handler only groups others; naming it alone prints its help.
 
 - **`lib/cli/args.js`** (`parseLine`) reads the whole line once against the catalogue. The global
   flags (`GLOBAL_FLAGS`: `-i`, `-d`, `--passphrase`, `-p`, `--json`, `-q`/`--quiet`, `--full`,
-  `--blobs`, `--no-color`, `-h`, `-v`) are taken anywhere. Bare words are matched against the command tree greedily until one is not a child; that
+  `--blobs`, `--no-color`, `--read-only`, `--no-input`, `-h`, `-v`) are taken anywhere. A flag may
+  have long `aliases` (`--yes` for `--write`), reaching the command under its own name. Bare words are matched against the command tree greedily until one is not a child; that
   word and the rest are arguments. A command's own flags must come after its command words: one seen
   before them is a `FLAG_POSITION` error that names the command it belongs to. Unknown words and flags
   are `UNKNOWN_COMMAND` / `UNKNOWN_FLAG` with the nearest match (edit distance 2, or a unique prefix).
   A value is checked against its flag's type and reaches the command as typed (the global `--port` as
   a number). More words than an entry's `args` is `UNEXPECTED_ARGUMENT`, unless one is variadic.
   `-h`/`--help` anywhere returns the help of the deepest command named, before anything else is
-  checked. Bare `quilltap` is `start`: the top of the tree takes `start`'s flags. Every mistake throws
-  `CliUsageError` (`lib/cli/errors.js`), which exits 2.
+  checked (an old spelling's help is its new command's). Bare `quilltap` is `start`: the top of the
+  tree takes `start`'s flags. Every mistake throws `CliUsageError` (`lib/cli/errors.js`), which exits
+  2. Last, `resolveAliases` (`lib/cli/aliases.js`) turns an old spelling into its new command and
+  lists `notices`; see [Old spellings](#old-spellings-libclialiasesjs).
 - **`lib/cli/dispatch.js`** (`run(argv)`) parses, prints help (`lib/cli/help.js`) or the version,
   checks the SQLite driver for entries that open a database, installs the run's output sink
   (`lib/cli/output.js`), builds the context and calls the handler as
@@ -123,7 +128,9 @@ handler only groups others; naming it alone prints its help.
   error envelope; in text mode the handler has printed its text and an error prints as `Error:` and
   `Hint:` on stderr. It returns the exit status from the error's code (`lib/cli/errors.js`);
   `bin/quilltap.js` is `run`, then `process.exitCode`, and is the only file that may say
-  `process.exit`. A `json: false` entry (`start`) refuses `--json` with `FLAG_CONFLICT`.
+  `process.exit`. Before the handler it prints each alias notice (`DEPRECATED_ALIAS`) and applies the
+  guards (`checkGuards`; below); a `json: false` entry (`start`, `db repl`) then refuses `--json` with
+  `FLAG_CONFLICT`. `--no-input` is set on the sink when given or when stdin is not a terminal.
 - **`lib/cli/help.js`** renders the top-level help, each command's help and `quilltap commands`
   from the catalogue. It loads no command module: `help-runs-nothing.test.js` replaces every one with
   a stand-in and checks `--help` on every entry loads none and resolves, locks, opens and fetches
@@ -135,7 +142,8 @@ handler only groups others; naming it alone prints its help.
   `out()` from `lib/cli/output.js` deeper down), and never calls `process.exit` or writes to a stream
   itself; most modules turn `input` into their own options object with
   an exported `options(input)`. `bin/quilltap.js` has no command names. The server launcher is
-  `lib/start-command.js`, raw `db` is `lib/db-raw.js`, and the lock arms are `lib/lock-commands.js`.
+  `lib/start-command.js`, `db sql|tables|count|repl` are `lib/db-raw.js`, and `lock status|clean|override`
+  are `lib/lock-commands.js`.
 
 Adding a command: add its entry to the namespace's catalogue file, export the handler from its module
 under `handlers`, and give it at least one example. The tests that hold the line:
@@ -146,7 +154,58 @@ no command switch; nothing in `lib/` reads `process.argv`; only `dispatch.js` ca
 `catalogue-examples-parse.test.js`. The last parses every example and compares what reaches the module
 with `fixtures/pre-catalogue-parse.json`, recorded from the parsers the catalogue replaced; a new
 command's examples are covered by its first check only (that they reach the command), so a new
-example needs no fixture.
+example needs no fixture. The recorded lines are 4.16 spellings, so since Phase 4 the same test also
+pins that each old spelling hands its new command what the old one received.
+
+## Effect classes and guards
+
+Spec §5.5. `lib/cli/effects.js` answers, from an entry and a line, the class (`effectOf`: the entry's
+`effect`, raised by `raises` — `{ force: 'destructive' }`, or `'<name>'` for an argument, as
+`instances default <name>`) and whether it needs `--write` (`isGuarded`: every destructive line, and
+the four writes whose `writeGuard` says so — `true`, or a flag name, `'repair'` for `memories
+validate`). `catalogue/index.js` adds the class flags: `--write` (short `-y`, alias `--yes`) on every
+entry that can write, `--dry-run` on every entry that can need `--write` (an entry's own `dry-run`,
+`stores sync` and `memories maintain`, keeps its meaning).
+
+- **`checkGuards`** (dispatcher, before the handler loads): `--write` with `--dry-run` is
+  `FLAG_CONFLICT`; `--read-only` or `QUILLTAP_READONLY` refuses a write or destructive line with
+  `READ_ONLY`; a `needsInput` entry (`db repl`) is `INPUT_REQUIRED` under `--no-input`.
+- **`ctx.confirmWrite(preview)`**: a guarded handler prints its preview (text mode, when not
+  `--write`), then asks. It answers true for `--write`, false for `--dry-run` (the handler returns
+  `ctx.dryRun(preview)`: the preview with `dryRun: true`, exit 0), asks `Apply? [y/N]` on a terminal
+  (stdin and stdout TTYs, no `--json`, no `--no-input`), and otherwise throws `WRITE_REQUIRED` with the
+  preview as `details`. A handler that finds nothing to change says `ctx.nothingToChange()` instead.
+  After a guarded line without `--write`, the dispatcher fails (exit 1) a handler that asked neither,
+  so a missed guard cannot report success.
+- **`dynamicEffect`** (`db sql`): the class is known only once the statement is prepared. The handler
+  runs a reader on a read-only connection; anything else calls `ctx.refuseIfReadOnly('destructive')`,
+  takes the instance lock, and previews it inside `BEGIN … ROLLBACK` (`previewStatement`). A statement
+  that cannot run in a transaction (`VACUUM`, a journal-mode change) and `ATTACH`/`DETACH` (which
+  create files) are not run in a preview.
+- **Questions** go through `lib/cli/input.js` (`requireInput`, `askLine`, `askYesNo`);
+  `promptPassphrase` (`db-helpers.js`) calls `requireInput` too. Under `--no-input` a question is
+  `INPUT_REQUIRED`. No question takes its default silently there: `instances add` needs the global
+  `--passphrase` or its `--no-passphrase`, and `instances restore-key --write` the same, checked before
+  the lock (its WRITE_REQUIRED hint names both).
+- **The tests:** `guards.test.js` holds the inventory (every command's class, raises and guard) against
+  the catalogue and drives every guarded and every writing line through stand-in modules;
+  `guards.integration.test.js` drives the real guarded commands on a fixture instance and a stub
+  server and checks that nothing changed without `--write`.
+
+## Old spellings (`lib/cli/aliases.js`)
+
+Spec §5.7. A word spelling (`sync`, `memory-diff`, `db characters archive`) is declared on its target
+entry as `aliases: [{ spelling, inject, until }]`; the catalogue places a hidden clone of the target
+at that path (in `catalogue.aliases`, not in `entries`), so the parser checks its flags as the
+target's. A flag spelling (`db "<SQL>"`, `db --tables`, `db --count T`, `db --repl`, `db --lock-*`,
+`--llm-logs`/`--mount-points`, `migrations run --dry-run`, `stores docker-mounts --format json`) is
+read by the entry that still carries it (the `db` entry is `legacy: true`, with hidden flags and a
+hidden `sql` argument) and turned into its command by one function in `LEGACY`. `resolveAliases`
+returns the new command's parse with `notices: [{ from, to }]`; the dispatcher prints each as
+`"quilltap <old>" is now "quilltap <new>"; the old spelling stops working in 4.19.0.` (a
+`DEPRECATED_ALIAS` warning; envelope only under `--json`, nothing under `--quiet`). String aliases
+(`docs` for `stores`, `dir`, the `instances` synonyms) are permanent and say nothing. `aliases.test.js`
+covers every spelling.
 
 ## Output and exit codes: `lib/cli/output.js`, `lib/cli/errors.js`
 
@@ -163,7 +222,7 @@ the README's "Output and exit codes").
   risk taken now such as overriding a live lock), `streamFrom(readable)` (a file copied to stdout with
   backpressure), `progress` (stderr, terminal only), `prompt` (a
   question: stdout, or stderr under `--json`), `streamItem` (NDJSON, for `logs -f --json`), `palette`,
-  and `asJson()` for a command flag that aliases `--json` (`docs docker-mounts --format json`). Text
+  and `noInput` (read by `lib/cli/input.js`). Text
   lines go through `console.log`/`console.error`, so a test that watches the console still sees them.
 - **A reader that goes away.** `output.js` listens for `EPIPE` on the process's stdout and stderr
   (`guardProcessStreams`): a reader that closes the pipe early (`quilltap … | head -1`) stops the
@@ -211,12 +270,13 @@ the README's "Output and exit codes").
 
 Each `db` verb is a catalogue entry (`lib/cli/catalogue/db.js`) and a function in `VERBS`
 (`db-commands.js`) that takes `(input, ctx)`, `ctx` from `makeCtx(dataDir, pepper, cli)` (`cli` is the
-dispatcher's context, for the verbs that call the server). `handlers` wraps each: resolve the
-instance, load the key, run. `runVerb(verb, input, ctx)` runs one against a ready context (tests use
-it with stand-in databases). The `db characters` verbs are `charactersStatus`, `charactersArchives`,
-`charactersArchive`, `charactersRehydrate` and `charactersExport`. `db-verb-help.test.js` runs
-`--help` for every `db` entry. Raw `db` (SQL, `--tables`, `--count`, `--repl`, the lock flags) is
-`lib/db-raw.js`.
+dispatcher's context, for the verbs that call the server and for the guard: `optimize`, `characters
+archive` and `rehydrate` ask `ctx.cli.confirmWrite`). `handlers` wraps each: resolve the instance,
+load the key, run. `runVerb(verb, input, ctx)` runs one against a ready context (tests use it with
+stand-in databases and `contextFor(argv)` as `cli`). The `characters` verbs (catalogue
+`characters.js`) are `charactersStatus`, `charactersArchives`, `charactersArchive`,
+`charactersRehydrate` and `charactersExport`. `db-verb-help.test.js` runs `--help` for every `db`
+entry. `db sql`, `db tables`, `db count` and `db repl` are `lib/db-raw.js`.
 
 ## Themes: the app's engine, bundled
 
@@ -290,8 +350,8 @@ heartbeat that stops beating when the lock is lost (the server's shuts the serve
 the exit handlers, `readLockRecord` and `getLockStatus` (whose `corrupt` covers both an unreadable
 file and one that is not a JSON object), and `resolveServerPort`. `assessLockRecord` is the core's
 `decideLockClaim` behind the CLI's `active` / `suspect` / `stale` wording, with the reason strings
-`--lock-status` prints; `assessLock` probes with `process.env`, as the CLI always has.
-`--lock-clean` and `--lock-override` remove a lock through the core's `removeLockUnderClaimMutex`.
+`lock status` prints; `assessLock` probes with `process.env`, as the CLI always has.
+`lock clean` and `lock override` remove a lock through the core's `removeLockUnderClaimMutex`.
 
 And it carries the key file and the archive bundle. `lib/startup/dbkey-file.ts` is the server's own
 `.dbkey` format: `dbKeyPathFor`, `readDbKeyFile` (null when absent, throws on a file it cannot
@@ -383,9 +443,9 @@ The shell follows the same rules in its own root:
 User-facing install instructions are in the package README. What follows is for whoever edits the
 templates under `packages/quilltap/lib/completion/`.
 
-- **Completions parse the line, they never count words.** A global flag may sit anywhere, so `quilltap docs --instance Sandbox <TAB>` still offers the `docs` verbs. zsh gets this from `_arguments` positional specs — `(-)` on the top-level `'(-): :->subcommand'` / `'(-)*::arg:->args'` pair is what stops the outer `_arguments` swallowing a flag typed *after* the subcommand — and bash from a scanner that knows which flags take a value. One trap to respect when editing the templates: `-o` is the valueless global `--open` but themes' valued `--output`. (`-i` is `--instance` everywhere, `memories` included; its ignore-case is `-I`.)
-- **Store names complete from the addressed instance.** Wherever a verb takes a `<mount>` (`docs ls`, `docs read`, both ends of `docs move`/`copy`/`link`, and `--mount`), bash and zsh offer live store names, re-using the `-i`/`-d`/`--passphrase` already on the line so the lookup reads the instance being addressed rather than the default one. fish completes `--mount` but not the positionals, and always reads the default instance. Dynamic completions shell out to hidden `--names-only` flags (`quilltap instances list --names-only` and the mount/character equivalents).
-- `packages/quilltap/lib/__tests__/completion-behavior.test.js` drives the bash script for real (sourcing it and reading `COMPREPLY` back) and checks the zsh template structurally. `completion-coverage.test.js` guards the surface on three levels: every top-level command in the catalogue reaches the top-level help and all three templates, every one has its own completion arm, and **every long flag the catalogue lists under a command is offered by all three templates** — the catalogue is the contract (help is generated from it), so adding a flag to it without teaching the templates fails the build. It also checks bash's `vf_docs` value-flag list against the valued `docs` flags in the catalogue, since bash alone cannot infer which flags swallow the next word. The templates are still written by hand; generating them from the catalogue is a later phase of the 4.17 CLI-surface spec.
+- **Completions parse the line, they never count words.** A global flag may sit anywhere, so `quilltap stores --instance Sandbox <TAB>` still offers the `stores` verbs (the templates treat `docs` as `stores`). zsh gets this from `_arguments` positional specs — `(-)` on the top-level `'(-): :->subcommand'` / `'(-)*::arg:->args'` pair is what stops the outer `_arguments` swallowing a flag typed *after* the subcommand — and bash from a scanner that knows which flags take a value. One trap to respect when editing the templates: `-o` is the valueless global `--open` but themes' valued `--output`. (`-i` is `--instance` everywhere, `memories` included; its ignore-case is `-I`.)
+- **Store names complete from the addressed instance.** Wherever a verb takes a `<mount>` (`stores ls`, `stores read`, both ends of `stores move`/`copy`/`link`, `stores sync`, and `--mount`), bash and zsh offer live store names, re-using the `-i`/`-d`/`--passphrase` already on the line so the lookup reads the instance being addressed rather than the default one. fish completes `--mount` but not the positionals, and always reads the default instance. Dynamic completions shell out to hidden `--names-only` flags (`quilltap instances list --names-only` and the mount/character equivalents).
+- `packages/quilltap/lib/__tests__/completion-behavior.test.js` drives the bash script for real (sourcing it and reading `COMPREPLY` back) and checks the zsh template structurally. `completion-coverage.test.js` guards the surface on three levels: every top-level command in the catalogue reaches the top-level help and all three templates, every one has its own completion arm, and **every long flag the catalogue lists under a command is offered by all three templates** — the catalogue is the contract (help is generated from it), so adding a flag to it without teaching the templates fails the build. It also checks bash's `vf_docs` value-flag list against the valued `stores` flags in the catalogue, since bash alone cannot infer which flags swallow the next word. The templates are still written by hand; generating them from the catalogue is a later phase of the 4.17 CLI-surface spec. Hidden old spellings are not offered (bash and zsh still complete `sync` and the old diagnostics if typed).
 
 ## See also
 
@@ -393,4 +453,4 @@ templates under `packages/quilltap/lib/completion/`.
 - [DDL.md](DDL.md) — full database schema and how to query it.
 - [DATABASE_ENCRYPTION.md](DATABASE_ENCRYPTION.md) — database key handling.
 - [bug 126](https://github.com/foundry-9/quilltap-server/blob/dd200c695d4472ad4a268602b5a57e16dd09ca0d/docs/developer/bugs/fixed/bug-126-hostname-flap-kills-server.md) — why lock freshness, not a PID check, is the fallback everywhere.
-- [bug 144](https://github.com/foundry-9/quilltap-server/blob/dd200c695d4472ad4a268602b5a57e16dd09ca0d/docs/developer/bugs/fixed/bug-144-lock-clean-claims-dead-holder-is-alive.md) — why `--lock-clean` talks about heartbeat age rather than liveness.
+- [bug 144](https://github.com/foundry-9/quilltap-server/blob/dd200c695d4472ad4a268602b5a57e16dd09ca0d/docs/developer/bugs/fixed/bug-144-lock-clean-claims-dead-holder-is-alive.md) — why `lock clean` talks about heartbeat age rather than liveness.

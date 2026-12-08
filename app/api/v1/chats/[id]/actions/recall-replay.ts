@@ -13,7 +13,7 @@
  * the memory search twice — episodic signals inert (pre-overhaul path) vs.
  * live — returning both candidate tables so the retrieval constants can be
  * tuned against real chats. Read-only developer tool; wrapped by
- * `quilltap recall-replay`.
+ * `quilltap dev recall-replay`.
  */
 
 import { NextRequest, NextResponse } from 'next/server';

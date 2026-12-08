@@ -130,8 +130,8 @@ describe('completions offer every flag the catalogue lists', () => {
  * like the subcommand's verb — the bug 101 failure mode. zsh and fish take the
  * value from the flag's own spec, so only bash needs guarding.
  */
-describe('bash knows which docs flags take a value', () => {
-  it('lists every valued docs flag in vf_docs', () => {
+describe('bash knows which stores (docs) flags take a value', () => {
+  it('lists every valued stores flag in vf_docs', () => {
     const tpl = fs.readFileSync(path.join(COMPLETION_DIR, 'bash.template'), 'utf8');
     // The scanner reads `$vf_global$vf_docs`, so a flag in either list counts.
     const vfGlobal = tpl.match(/local vf_global="([^"]*)"/);
@@ -141,7 +141,7 @@ describe('bash knows which docs flags take a value', () => {
     const scanned = new Set(`${vfGlobal[1]} ${vfDocs[1]}`.trim().split(/\s+/));
     // A docs flag the catalogue gives a value is by definition valued.
     const valued = [...new Set(entries
-      .filter((e) => e.name.startsWith('docs '))
+      .filter((e) => e.name.startsWith('stores '))
       .flatMap((e) => e.flags.filter((f) => f.type !== 'boolean' && !f.hidden).map((f) => `--${f.name}`)))];
     expect(valued.length).toBeGreaterThan(5);
     const missing = valued.filter((flag) => !scanned.has(flag));

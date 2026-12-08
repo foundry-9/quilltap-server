@@ -19,7 +19,7 @@ function __quilltap_no_subcommand
   end
   for i in (seq 2 (count $cmd))
     switch $cmd[$i]
-      case start help commands db docs sync themes instances memories memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion
+      case start help commands db lock characters stores docs sync themes instances memories dev memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion
         return 1
     end
   end
@@ -31,8 +31,11 @@ function __quilltap_using_subcommand
   set -l cmd (commandline -opc)
   for i in (seq 2 (count $cmd))
     switch $cmd[$i]
-      case start help commands db docs sync themes instances memories memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion
-        test "$cmd[$i]" = "$target"
+      case start help commands db lock characters stores docs sync themes instances memories dev memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion
+        # `docs` is another name for `stores`.
+        set -l word $cmd[$i]
+        test "$word" = docs; and set word stores
+        test "$word" = "$target"
         return $status
     end
   end
@@ -57,14 +60,13 @@ complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'start' -d 'Start the Q
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'help' -d 'Help for a command'
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'commands' -d 'List every command'
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'db' -d 'Query encrypted databases'
-complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'docs' -d 'Inspect and read document mounts'
-complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'sync' -d 'Mirror a database-backed store to a directory'
+complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'lock' -d 'Show or clear an instance lock'
+complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'characters' -d 'Character vaults and the archive shelf'
+complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'stores' -d 'Inspect, change, sync and export document stores'
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'themes' -d 'Manage theme bundles'
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'instances' -d 'Register or inspect instances'
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'memories' -d 'Search and browse memories'
-complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'memory-diff' -d 'Memory extraction dry-run'
-complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'recall-replay' -d 'Replay memory recall for a turn'
-complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'anchor-probe' -d 'Probe anchor-line effect on admission'
+complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'dev' -d 'Developer diagnostics'
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'logs' -d 'Tail or print log files'
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'migrations' -d 'Inspect migration status'
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'maintenance' -d 'Run retention/cleanup sweeps'
@@ -83,6 +85,8 @@ complete -c quilltap -l 'json' -d 'Print one JSON envelope'
 complete -c quilltap -s 'q' -l 'quiet' -d 'No notes or progress'
 complete -c quilltap -l 'full' -d 'Cut no text'
 complete -c quilltap -l 'blobs' -d 'Print BLOB bytes' -xa 'base64 hex'
+complete -c quilltap -l 'read-only' -d 'Refuse every command that writes'
+complete -c quilltap -l 'no-input' -d 'Never ask a question'
 
 # Shared --instance completion when any subcommand is present
 complete -c quilltap -n 'not __quilltap_no_subcommand' -l 'instance' -s 'i' -d 'Use registered instance' -x -a '(__quilltap_instance_names)'
@@ -100,18 +104,13 @@ complete -c quilltap -n '__quilltap_using_subcommand db' -f -a 'logs' -d 'Get LL
 complete -c quilltap -n '__quilltap_using_subcommand db' -f -a 'message' -d 'Get single message'
 complete -c quilltap -n '__quilltap_using_subcommand db' -f -a 'log' -d 'Get single log entry'
 complete -c quilltap -n '__quilltap_using_subcommand db' -f -a 'memories' -d 'List memories'
-complete -c quilltap -n '__quilltap_using_subcommand db' -f -a 'characters' -d 'Per-character vault status'
-complete -c quilltap -n '__quilltap_using_subcommand db' -f -a 'optimize' -d 'Optimize database'
+complete -c quilltap -n '__quilltap_using_subcommand db' -f -a 'sql' -d 'Run one SQL statement'
+complete -c quilltap -n '__quilltap_using_subcommand db' -f -a 'tables' -d 'List the tables of one database'
+complete -c quilltap -n '__quilltap_using_subcommand db' -f -a 'count' -d 'Row count of a table'
+complete -c quilltap -n '__quilltap_using_subcommand db' -f -a 'repl' -d 'Interactive SQL prompt'
+complete -c quilltap -n '__quilltap_using_subcommand db' -f -a 'optimize' -d 'Optimize database (needs --write)'
 complete -c quilltap -n '__quilltap_using_subcommand db' -f -a 'backup' -d 'Backup database'
 complete -c quilltap -n '__quilltap_using_subcommand db' -f -a 'integrity' -d 'Check integrity'
-
-# db characters sub-subverbs
-complete -c quilltap -n '__quilltap_using_subverb db characters' -f -a 'status' -d 'Per-character vault status report'
-complete -c quilltap -n '__quilltap_using_subverb db characters' -f -a 'archives' -d 'List archived characters and bundles'
-complete -c quilltap -n '__quilltap_using_subverb db characters' -f -a 'archive' -d 'Archive a character (server required)'
-complete -c quilltap -n '__quilltap_using_subverb db characters' -f -a 'rehydrate' -d 'Wake an archived character (server required)'
-complete -c quilltap -n '__quilltap_using_subverb db characters' -f -a 'export' -d 'Write a plaintext .qtap for a character'
-complete -c quilltap -n '__quilltap_using_subverb db characters' -l 'port' -s 'p' -d 'Server port' -x
 
 # db flags
 complete -c quilltap -n '__quilltap_using_subcommand db' -l 'limit' -d 'Result limit' -x
@@ -132,74 +131,101 @@ complete -c quilltap -n '__quilltap_using_subcommand db' -l 'full' -d 'Full outp
 complete -c quilltap -n '__quilltap_using_subcommand db' -l 'from' -d 'Participant filter' -x
 complete -c quilltap -n '__quilltap_using_subcommand db' -l 'type' -d 'Filter by type' -x
 complete -c quilltap -n '__quilltap_using_subcommand db' -l 'out' -d 'Output directory' -r -F
-complete -c quilltap -n '__quilltap_using_subcommand db' -l 'tables' -d 'List tables (low-level)'
-complete -c quilltap -n '__quilltap_using_subcommand db' -l 'count' -d 'Count rows in table' -x
-complete -c quilltap -n '__quilltap_using_subcommand db' -l 'repl' -d 'Open SQL REPL (read-only unless --write)'
-complete -c quilltap -n '__quilltap_using_subcommand db' -l 'write' -d 'Open database read-write (lock-gated)'
-complete -c quilltap -n '__quilltap_using_subcommand db' -l 'llm-logs' -d 'Target llm-logs database'
-complete -c quilltap -n '__quilltap_using_subcommand db' -l 'mount-points' -d 'Target mount-index database'
-complete -c quilltap -n '__quilltap_using_subcommand db' -l 'lock-status' -d 'Show instance lock status'
-complete -c quilltap -n '__quilltap_using_subcommand db' -l 'lock-clean' -d 'Clean stale lock'
-complete -c quilltap -n '__quilltap_using_subcommand db' -l 'lock-override' -d 'Override active lock'
-complete -c quilltap -n '__quilltap_using_subcommand db' -l 'id' -d 'Single character by name or id' -x
-complete -c quilltap -n '__quilltap_using_subcommand db' -l 'diverged' -d 'Only diverged characters'
-complete -c quilltap -n '__quilltap_using_subcommand db' -l 'blocked' -d 'Only characters with vault issues'
+complete -c quilltap -n '__quilltap_using_subcommand db' -l 'database' -d 'Which database' -x -a 'main logs mounts'
+complete -c quilltap -n '__quilltap_using_subcommand db' -l 'write' -s 'y' -d 'Apply the change (also --yes)'
+complete -c quilltap -n '__quilltap_using_subcommand db' -l 'yes' -d 'Apply the change'
+complete -c quilltap -n '__quilltap_using_subcommand db' -l 'dry-run' -d 'Preview; change nothing'
 
-# ---------- docs verbs ----------
-complete -c quilltap -n '__quilltap_using_subcommand docs' -f -a 'list' -d 'List mount points'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -f -a 'show' -d 'Show mount details'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -f -a 'files' -d 'List files in mount'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -f -a 'ls' -d 'ls-style listing'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -f -a 'dir' -d 'Directory listing'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -f -a 'tree' -d 'ASCII tree view'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -f -a 'read' -d 'Print file contents'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -f -a 'export' -d 'Export mount'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -f -a 'scan' -d 'Trigger rescan'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -f -a 'find' -d 'Substring search'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -f -a 'grep' -d 'Pattern search in text'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -f -a 'status' -d 'Per-mount status'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -f -a 'docker-mounts' -d 'Binds needed under Docker'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -f -a 'reindex' -d 'Re-extract and chunk'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -f -a 'embed' -d 'Enqueue embeddings'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -f -a 'write' -d 'Write a file'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -f -a 'delete' -d 'Delete a file'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -f -a 'mkdir' -d 'Create folder'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -f -a 'move' -d 'Move file'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -f -a 'copy' -d 'Copy file'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -f -a 'link' -d 'Hard-link a file into another mount'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -f -a 'rmdir' -d 'Remove a folder'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -f -a 'mvdir' -d 'Rename or move a folder'
+# ---------- lock verbs ----------
+complete -c quilltap -n '__quilltap_using_subcommand lock' -f -a 'status' -d 'Who holds the lock'
+complete -c quilltap -n '__quilltap_using_subcommand lock' -f -a 'clean' -d 'Remove a stale or damaged lock'
+complete -c quilltap -n '__quilltap_using_subcommand lock' -f -a 'override' -d 'Remove the lock even if held (needs --write)'
+complete -c quilltap -n '__quilltap_using_subcommand lock' -l 'write' -s 'y' -d 'Apply the change (also --yes)'
+complete -c quilltap -n '__quilltap_using_subcommand lock' -l 'yes' -d 'Apply the change'
+complete -c quilltap -n '__quilltap_using_subcommand lock' -l 'dry-run' -d 'Preview; change nothing'
 
-# docs flags
-complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'mount' -d 'Mount name or id' -x -a '(__quilltap_mount_names)'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'port' -s 'p' -d 'Server port' -x
-complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'folder' -d 'Folder filter' -x
-complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'force' -d 'Force operation'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'rendered' -d 'Render rich content'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'links' -d 'Include link details'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'type' -d 'Filter by type' -x -a 'file folder'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'ext' -d 'Extension filter' -x
-complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'limit' -d 'Result limit' -x
-complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'offset' -d 'Skip rows first (see page.next)' -x
-complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'max' -d 'Maximum results' -x
-complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'context' -d 'Context lines' -x
-complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'top' -d 'Top N results' -x
-complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'threshold' -d 'Similarity threshold' -x
-complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'ignore-case' -d 'Case-insensitive'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -s 'l' -d 'Paths only'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'wait' -d 'Wait for completion'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'recursive' -s 'R' -d 'Recursive listing'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'sort' -d 'Sort field' -x -a 'name time size links'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'reverse' -s 'r' -d 'Reverse sort order'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'depth' -d 'Maximum traversal depth' -x
-complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'max-nodes' -d 'Maximum graph nodes' -x
-complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'long' -d 'Long-form output'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'semantic' -d 'Semantic search'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'uri' -d 'Show canonical qtap:// URIs'
-complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'base64' -d 'Base64 transfer for binary files'
-complete -c quilltap -n '__quilltap_using_subverb docs docker-mounts' -l 'format' -d 'Output shape' -x -a 'args json'
+# ---------- characters verbs ----------
+complete -c quilltap -n '__quilltap_using_subcommand characters' -f -a 'status' -d 'Per-character vault status report'
+complete -c quilltap -n '__quilltap_using_subcommand characters' -f -a 'archives' -d 'List archived characters and bundles'
+complete -c quilltap -n '__quilltap_using_subcommand characters' -f -a 'archive' -d 'Archive a character (server required)'
+complete -c quilltap -n '__quilltap_using_subcommand characters' -f -a 'rehydrate' -d 'Wake an archived character (server required)'
+complete -c quilltap -n '__quilltap_using_subcommand characters' -f -a 'export' -d 'Write a plaintext .qtap for a character'
+complete -c quilltap -n '__quilltap_using_subcommand characters' -l 'port' -s 'p' -d 'Server port' -x
+complete -c quilltap -n '__quilltap_using_subcommand characters' -l 'limit' -d 'Result limit' -x
+complete -c quilltap -n '__quilltap_using_subcommand characters' -l 'offset' -d 'Skip rows first (see page.next)' -x
+complete -c quilltap -n '__quilltap_using_subcommand characters' -l 'all' -d 'No limit'
+complete -c quilltap -n '__quilltap_using_subcommand characters' -l 'id' -d 'Single character by name or id' -x
+complete -c quilltap -n '__quilltap_using_subcommand characters' -l 'diverged' -d 'Only diverged characters'
+complete -c quilltap -n '__quilltap_using_subcommand characters' -l 'blocked' -d 'Only characters with vault issues'
+complete -c quilltap -n '__quilltap_using_subcommand characters' -l 'out' -d 'Output .qtap path' -r -F
+complete -c quilltap -n '__quilltap_using_subcommand characters' -l 'write' -s 'y' -d 'Apply the change (also --yes)'
+complete -c quilltap -n '__quilltap_using_subcommand characters' -l 'yes' -d 'Apply the change'
+complete -c quilltap -n '__quilltap_using_subcommand characters' -l 'dry-run' -d 'Preview; change nothing'
 
-# ---------- sync ----------
+# ---------- stores verbs (docs is another name) ----------
+complete -c quilltap -n '__quilltap_using_subcommand stores' -f -a 'list' -d 'List mount points'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -f -a 'show' -d 'Show mount details'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -f -a 'files' -d 'List files in mount'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -f -a 'ls' -d 'ls-style listing'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -f -a 'dir' -d 'Directory listing'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -f -a 'tree' -d 'ASCII tree view'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -f -a 'read' -d 'Print file contents'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -f -a 'export' -d 'Export mount'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -f -a 'scan' -d 'Trigger rescan'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -f -a 'find' -d 'Substring search'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -f -a 'grep' -d 'Pattern search in text'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -f -a 'status' -d 'Per-mount status'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -f -a 'docker-mounts' -d 'Binds needed under Docker'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -f -a 'reindex' -d 'Re-extract and chunk'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -f -a 'embed' -d 'Enqueue embeddings'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -f -a 'write' -d 'Write a file'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -f -a 'delete' -d 'Delete a file'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -f -a 'mkdir' -d 'Create folder'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -f -a 'move' -d 'Move file'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -f -a 'copy' -d 'Copy file'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -f -a 'link' -d 'Hard-link a file into another mount'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -f -a 'rmdir' -d 'Remove a folder'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -f -a 'mvdir' -d 'Rename or move a folder'
+
+complete -c quilltap -n '__quilltap_using_subcommand stores' -f -a 'sync' -d 'Mirror a database-backed store and a directory'
+
+# stores flags
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'mount' -d 'Mount name or id' -x -a '(__quilltap_mount_names)'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'port' -s 'p' -d 'Server port' -x
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'folder' -d 'Folder filter' -x
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'force' -d 'Force operation'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'rendered' -d 'Render rich content'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'links' -d 'Include link details'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'type' -d 'Filter by type' -x -a 'file folder'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'ext' -d 'Extension filter' -x
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'limit' -d 'Result limit' -x
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'offset' -d 'Skip rows first (see page.next)' -x
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'max' -d 'Maximum results' -x
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'context' -d 'Context lines' -x
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'top' -d 'Top N results' -x
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'threshold' -d 'Similarity threshold' -x
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'ignore-case' -d 'Case-insensitive'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -s 'l' -d 'Paths only'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'wait' -d 'Wait for completion'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'recursive' -s 'R' -d 'Recursive listing'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'sort' -d 'Sort field' -x -a 'name time size links'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'reverse' -s 'r' -d 'Reverse sort order'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'depth' -d 'Maximum traversal depth' -x
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'max-nodes' -d 'Maximum graph nodes' -x
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'long' -d 'Long-form output'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'semantic' -d 'Semantic search'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'uri' -d 'Show canonical qtap:// URIs'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'base64' -d 'Base64 transfer for binary files'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'write' -s 'y' -d 'Apply the change (also --yes)'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'yes' -d 'Apply the change'
+complete -c quilltap -n '__quilltap_using_subcommand stores' -l 'dry-run' -d 'Preview; change nothing'
+complete -c quilltap -n '__quilltap_using_subverb stores sync' -l 'direction' -d 'Which side may change' -x -a 'both to-disk to-store'
+complete -c quilltap -n '__quilltap_using_subverb stores sync' -l 'prefer' -d 'How to resolve a conflict' -x -a 'newer store disk'
+complete -c quilltap -n '__quilltap_using_subverb stores sync' -l 'no-delete' -d 'Never propagate a deletion'
+complete -c quilltap -n '__quilltap_using_subverb stores sync' -l 'no-manifest' -d 'Ignore .quilltap-sync.json'
+complete -c quilltap -n '__quilltap_using_subverb stores docker-mounts' -l 'format' -d 'Output shape' -x -a 'args'
+
+# ---------- sync (old spelling of stores sync) ----------
 # `quilltap sync <store> <path>`: the first positional is a store, the second a
 # local directory — so the verb is not -f (file completion stays available).
 complete -c quilltap -n '__quilltap_using_subcommand sync' -f -a '(__quilltap_mount_names)' -d 'Document store'
@@ -226,6 +252,7 @@ complete -c quilltap -n '__quilltap_using_subcommand themes' -f -a 'search' -d '
 complete -c quilltap -n '__quilltap_using_subcommand themes' -f -a 'update' -d 'Update themes'
 complete -c quilltap -n '__quilltap_using_subcommand themes' -f -a 'registry' -d 'Manage registries'
 complete -c quilltap -n '__quilltap_using_subcommand themes' -l 'output' -s 'o' -d 'Output path' -r -F
+complete -c quilltap -n '__quilltap_using_subcommand themes' -l 'write' -s 'y' -d 'Accepted; themes need no confirmation'
 complete -c quilltap -n '__quilltap_using_subverb themes install; or __quilltap_using_subverb themes validate' -F
 
 # themes registry sub-subverbs
@@ -270,9 +297,11 @@ for verb in restore-key rebuild-key
   complete -c quilltap -n "__quilltap_using_subverb instances $verb" -l 'passphrase' -d 'Passphrase for the rebuilt .dbkey'
   complete -c quilltap -n "__quilltap_using_subverb instances $verb" -l 'no-passphrase' -d 'Rebuild with no passphrase'
   complete -c quilltap -n "__quilltap_using_subverb instances $verb" -s 'd' -l 'data-dir' -r -d 'Instance root to rebuild in'
-  complete -c quilltap -n "__quilltap_using_subverb instances $verb" -l 'force' -d 'Write with no database to prove against'
-  complete -c quilltap -n "__quilltap_using_subverb instances $verb" -s 'y' -l 'yes' -d 'Skip confirmation prompts'
+  complete -c quilltap -n "__quilltap_using_subverb instances $verb" -s 'y' -l 'write' -d 'Write the key file (also --yes)'
+  complete -c quilltap -n "__quilltap_using_subverb instances $verb" -l 'yes' -d 'Write the key file'
+  complete -c quilltap -n "__quilltap_using_subverb instances $verb" -l 'dry-run' -d 'Preview; change nothing'
 end
+complete -c quilltap -n '__quilltap_using_subcommand instances' -l 'write' -s 'y' -d 'Accepted; most verbs need no confirmation'
 
 # ---------- memories verbs ----------
 complete -c quilltap -n '__quilltap_using_subcommand memories' -f -a 'ls' -d 'List memories'
@@ -294,7 +323,8 @@ complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'dry-run' -d '
 complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'phases' -d 'Maintain: comma-separated phases' -x -a 'fold-near-duplicates consolidate demote retire mirror'
 complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'cap' -d 'Maintain: hot-row cap for demotion' -x
 complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'repair' -d 'Validate: repair the graph on the running server'
-complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'write' -d 'Validate --repair / keystone: apply the change'
+complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'write' -s 'y' -d 'Validate --repair / keystone: apply the change (also --yes)'
+complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'yes' -d 'Validate --repair / keystone: apply the change'
 complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'keystone' -d 'Only keystones'
 complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'off' -d 'Keystone: unmark instead of mark'
 complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'chat' -d 'Chat id or title' -x
@@ -323,6 +353,23 @@ complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'semantic' -d 
 complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'top' -d 'Top N results' -x
 complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'threshold' -d 'Similarity threshold' -x
 complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'port' -s 'p' -d 'Server port' -x
+
+# ---------- dev verbs (the diagnostics; their old top-level spellings below) ----------
+complete -c quilltap -n '__quilltap_using_subcommand dev' -f -a 'memory-diff' -d 'Memory extraction dry-run'
+complete -c quilltap -n '__quilltap_using_subcommand dev' -f -a 'recall-replay' -d 'Replay memory recall for a turn'
+complete -c quilltap -n '__quilltap_using_subcommand dev' -f -a 'anchor-probe' -d 'Probe anchor-line effect on admission'
+complete -c quilltap -n '__quilltap_using_subcommand dev' -l 'port' -s 'p' -d 'Server port' -x
+complete -c quilltap -n '__quilltap_using_subverb dev memory-diff' -l 'concurrency' -d 'Concurrency limit' -x
+complete -c quilltap -n '__quilltap_using_subverb dev memory-diff' -l 'out' -d 'Output directory' -r -F
+complete -c quilltap -n '__quilltap_using_subverb dev memory-diff' -l 'write' -s 'y' -d 'Accepted; it needs no confirmation'
+complete -c quilltap -n '__quilltap_using_subverb dev recall-replay' -l 'turn' -d 'Interchange to replay (1-based)' -x
+complete -c quilltap -n '__quilltap_using_subverb dev recall-replay' -l 'char' -d 'Character whose memories are searched' -x
+complete -c quilltap -n '__quilltap_using_subverb dev recall-replay' -l 'memory-budget' -d 'Memory token budget' -x
+complete -c quilltap -n '__quilltap_using_subverb dev recall-replay' -l 'tuning' -d 'New-path tuning JSON' -x
+complete -c quilltap -n '__quilltap_using_subverb dev recall-replay' -l 'tuning-file' -d 'New-path tuning JSON file' -r -F
+complete -c quilltap -n '__quilltap_using_subverb dev recall-replay' -l 'signals-from' -d 'Reuse signals from a saved replay' -r -F
+complete -c quilltap -n '__quilltap_using_subverb dev recall-replay' -l 'as-of' -d 'Search the corpus as it stood at the turn'
+complete -c quilltap -n '__quilltap_using_subcommand dev' -l 'limit' -d 'Rows per path, or memories to sample' -x
 
 # ---------- memory-diff flags ----------
 complete -c quilltap -n '__quilltap_using_subcommand memory-diff' -l 'port' -s 'p' -d 'Server port' -x
@@ -358,21 +405,24 @@ complete -c quilltap -n '__quilltap_using_subcommand logs' -l 'grep' -d 'Regex f
 # ---------- migrations verbs ----------
 complete -c quilltap -n '__quilltap_using_subcommand migrations' -f -a 'status' -d 'Migration status'
 complete -c quilltap -n '__quilltap_using_subcommand migrations' -f -a 'pending' -d 'List pending migrations'
-complete -c quilltap -n '__quilltap_using_subcommand migrations' -f -a 'run' -d 'Run pending migrations'
-complete -c quilltap -n '__quilltap_using_subcommand migrations' -l 'dry-run' -d 'Dry run (required for run)'
+complete -c quilltap -n '__quilltap_using_subcommand migrations' -l 'dry-run' -d 'With the old "run": the same as pending'
 
 # ---------- maintenance verbs ----------
 complete -c quilltap -n '__quilltap_using_subcommand maintenance' -f -a 'status' -d 'Show dry-run retention counts'
-complete -c quilltap -n '__quilltap_using_subcommand maintenance' -f -a 'run' -d 'Run retention/cleanup sweeps (lock-gated)'
+complete -c quilltap -n '__quilltap_using_subcommand maintenance' -f -a 'run' -d 'Run retention/cleanup sweeps (needs --write)'
+complete -c quilltap -n '__quilltap_using_subcommand maintenance' -l 'write' -s 'y' -d 'Apply the change (also --yes)'
+complete -c quilltap -n '__quilltap_using_subcommand maintenance' -l 'yes' -d 'Apply the change'
+complete -c quilltap -n '__quilltap_using_subcommand maintenance' -l 'dry-run' -d 'Preview; change nothing'
 
 # ---------- start flags ----------
 complete -c quilltap -n '__quilltap_using_subcommand start' -l 'port' -s 'p' -d 'Port to listen on' -x
 complete -c quilltap -n '__quilltap_using_subcommand start' -l 'host' -d 'Address to bind (default 127.0.0.1)' -x
 complete -c quilltap -n '__quilltap_using_subcommand start' -l 'open' -s 'o' -d 'Open browser after start'
 complete -c quilltap -n '__quilltap_using_subcommand start' -l 'update' -d 'Force re-download'
+complete -c quilltap -n '__quilltap_using_subcommand start' -l 'write' -s 'y' -d 'Accepted; start needs no confirmation'
 
 # ---------- help sub-args ----------
-complete -c quilltap -n '__quilltap_using_subcommand help' -f -a 'start help commands db docs sync themes instances memories memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion'
+complete -c quilltap -n '__quilltap_using_subcommand help' -f -a 'start help commands db lock characters stores themes instances memories dev logs migrations maintenance file-verify completion'
 
 # ---------- commands flags ----------
 complete -c quilltap -n '__quilltap_using_subcommand commands' -l 'json' -d 'Print the catalogue as JSON'

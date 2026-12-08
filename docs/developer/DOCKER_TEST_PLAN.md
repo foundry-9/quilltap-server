@@ -34,7 +34,7 @@ Shorthands used below:
 
 ```bash
 V4=$HOME/iCloud/Quilltap/V4test
-Q="node packages/quilltap/bin/quilltap.js db --data-dir $V4"   # host-side CLI
+Q="node packages/quilltap/bin/quilltap.js --data-dir $V4"   # host-side CLI
 API=http://localhost:3000
 ```
 
@@ -66,13 +66,13 @@ The image runs with `LOG_OUTPUT=console` by default, so **the server's logs are 
 
 | # | Check | How | Expect |
 |---|---|---|---|
-| 3.1 | Host CLI sees the container's lock | `$Q --lock-status` | ACTIVE (docker), hostname = container id, port 3000 |
-| 3.2 | Host CLI refuses writes | `$Q --write "select 1"` | "held by docker instance" refusal |
+| 3.1 | Host CLI sees the container's lock | `$Q lock status` | ACTIVE (docker), hostname = container id, port 3000 |
+| 3.2 | Host CLI refuses writes | `$Q db sql "UPDATE characters SET name = name WHERE 0" --write` | "held by docker instance" refusal |
 | 3.3 | Graceful restart | `docker restart quilltap` | logs show "Shutting down" (SIGTERM), "HTTP server closed", the three databases closing (LLM logs, mount index, main), "Instance lock released"; healthy again in a few seconds. WAL checkpoint lines appear only with `SQLITE_WAL_MODE=true` (otherwise a debug-level "skipped") |
 | 3.4 | Hard kill + start of the same container | `docker kill quilltap; docker start quilltap` | re-entrant acquire (same hostname, PID 1), integrity checks pass |
 | 3.5 | **Recreate** (what `--recreate` does) | `docker rm -f quilltap` then the `docker run` above; watch `docker inspect quilltap --format '{{.RestartCount}}'` | new hostname; should start. **Currently crash-loops for ~4.5 min** — see findings |
 | 3.6 | Host server vs container | with the container up, start a host server on the same instance (`QUILLTAP_DATA_DIR=$V4 npm run dev -- -p 3005`) | host refuses with the "Docker container" lock message; the container is untouched |
-| 3.7 | Port mapping | run with `-p 3001:3000` and `$Q --lock-status` | lock records port 3000 (container side); note whether CLI commands that talk to the server (`characters archive --write`) find it |
+| 3.7 | Port mapping | run with `-p 3001:3000` and `$Q lock status` | lock records port 3000 (container side); note whether CLI commands that talk to the server (`characters archive --write`) find it |
 
 ## 4. Network to the host
 
@@ -90,7 +90,7 @@ The image runs with `LOG_OUTPUT=console` by default, so **the server's logs are 
 ## 5. Filesystem document stores and host paths
 
 No host↔container path translation exists; stores work only when the host path is
-bind-mounted at the same path (`quilltap docs docker-mounts` plans those binds).
+bind-mounted at the same path (`quilltap stores docker-mounts` plans those binds).
 
 | # | Check | How | Expect |
 |---|---|---|---|
@@ -122,7 +122,7 @@ bind-mounted at the same path (`quilltap docs docker-mounts` plans those binds).
 |---|---|---|---|
 | 7.1 | Spawn | `POST /api/v1/terminals {"chatId":"<chat>"}` | session with `/bin/bash`, cwd `/app/quilltap/files`; Ariel announcement in the chat |
 | 7.2 | I/O over WebSocket | connect to `ws://localhost:3000/api/v1/terminals/<id>/stream`, send `{"type":"input","data":"date\r"}` | output streams back; `TZ` is the instance zone |
-| 7.3 | CLI inside the terminal | type `quilltap db --lock-status` | ACTIVE (uses `QUILLTAP_DATA_DIR` the PTY sets) |
+| 7.3 | CLI inside the terminal | type `quilltap lock status` | ACTIVE (uses `QUILLTAP_DATA_DIR` the PTY sets) |
 | 7.4 | Home-dependent commands | `touch ~/.x`, shell history | fail (no home directory) |
 | 7.5 | Close | `DELETE /api/v1/terminals/<id>` | `{ok:true}`, shell process gone |
 | 7.6 | zsh requested | spawn with `"shell":"/bin/zsh"` | clean error (zsh not installed) |
@@ -132,8 +132,8 @@ bind-mounted at the same path (`quilltap docs docker-mounts` plans those binds).
 
 | # | Check | How | Expect |
 |---|---|---|---|
-| 8.1 | Default data dir | `docker exec quilltap quilltap db --lock-status` and `quilltap db --tables` | **currently looks in `/home/nextjs/.quilltap`** and says no lock / DB not found — see findings |
-| 8.2 | Explicit data dir | `docker exec quilltap quilltap db --data-dir /app/quilltap --lock-status` | ACTIVE |
+| 8.1 | Default data dir | `docker exec quilltap quilltap lock status` and `quilltap db tables` | **currently looks in `/home/nextjs/.quilltap`** and says no lock / DB not found — see findings |
+| 8.2 | Explicit data dir | `docker exec quilltap quilltap lock status --data-dir /app/quilltap` | ACTIVE |
 | 8.3 | Theme scaffold without npm | `docker exec -w /tmp quilltap quilltap themes create Sunset`, then `quilltap themes validate /tmp/sunset` | writes `/tmp/sunset/` (`theme.json`, `tokens.json`) with no npm or npx; validates with no errors or warnings |
 
 ## 9. Timezone
@@ -183,8 +183,8 @@ container layer, in-container CLI, folder picker").
   "inside the container itself" message, and nothing is created. Deconvert to
   `/app/quilltap/deconvert-ok` and a sync dry-run to the path-identical bind
   `/Users/csebold/Documents/qt-sync-probe` are accepted.
-- 8.1: `docker exec quilltap quilltap db --lock-status` reports ACTIVE, and
-  `db --tables` lists tables, with no flags.
+- 8.1: `docker exec quilltap quilltap lock status` reports ACTIVE, and
+  `db tables` lists tables, with no flags.
 - 5.10: the picker opens at `/app/quilltap`.
 
 **The local image build was also broken, and is fixed.**
@@ -217,7 +217,7 @@ plan: build the image from the tree under test with that exact command.
    `base-path-availability.ts`; deconvert and sync need a refusal or a warning when
    the target is not under a bind mount.
 3. **The in-container CLI defaults to the wrong instance.** `docker exec quilltap
-   quilltap db --lock-status` reports "No instance lock found" and `db --tables`
+   quilltap lock status` reports "No instance lock found" and `db tables`
    reports "Database not found: /home/nextjs/.quilltap/…". The CLI doesn't apply
    the server's Docker rule (`/app/quilltap`). The message is wrong and misleading
    while the server holds the lock. The Dockerfile comment advertises exactly this
@@ -233,7 +233,7 @@ plan: build the image from the tree under test with that exact command.
    longer passes it (#372). Rewriting is automatic (4.1 passed with no env var).
 6. **`docs/DEPLOYMENT.md:272,472` tell users to `docker exec … sqlite3`.** The image
    has no `sqlite3`, and the DB is encrypted. These should use
-   `quilltap db --data-dir /app/quilltap`.
+   `quilltap db sql --data-dir /app/quilltap "…"`.
 7. **Logs:** the container writes nothing to `$V4/logs/`. That is the documented
    `LOG_OUTPUT=console` default, but it is easy to trip over: the host
    `quilltap logs` and tailing `combined.log` show stale data. Docker's

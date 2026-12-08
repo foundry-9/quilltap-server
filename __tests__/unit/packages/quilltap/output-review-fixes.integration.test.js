@@ -7,8 +7,9 @@
  * - a table of ~200,000 rows prints (widths by a loop, not a spread);
  * - `docs read` of a large filesystem file streams with backpressure and
  *   arrives byte for byte;
- * - what a confirmation prompt rests on reaches stderr before the prompt even
- *   under --json and --quiet (`instances restore-key`);
+ * - what `instances restore-key` rests on (the proof table) is its preview,
+ *   shown in every output mode; since Phase 4 the guard (§5.5) replaces its
+ *   confirmation questions, so without --write it changes nothing and exits 2;
  * - the `--lock-override` warning about a live holder always prints on stderr.
  */
 
@@ -63,14 +64,13 @@ describe('large output', () => {
   }, 60000);
 });
 
-describe('a confirmation prompt shows what it rests on, whatever the output mode', () => {
+describe('restore-key shows what it rests on, whatever the output mode, and writes only with --write', () => {
   let root;
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'qtap-restore-prompt-'));
     const Database = loadDriver();
     fs.mkdirSync(path.join(root, 'data'));
-    // Unencrypted databases: the pepper cannot be proved, so restore-key asks
-    // "Write the .dbkey anyway?" after its proof table.
+    // Unencrypted databases: the pepper cannot be proved, which the preview says.
     for (const file of ['quilltap.db', 'quilltap-llm-logs.db', 'quilltap-mount-index.db']) {
       const db = new Database(path.join(root, 'data', file));
       db.exec('CREATE TABLE t (a TEXT)');
@@ -79,27 +79,67 @@ describe('a confirmation prompt shows what it rests on, whatever the output mode
   });
   afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-  it.each([[['--json']], [['-q']], [[]]])('restore-key %j: the proof table is on screen before the question', (extra) => {
-    const r = spawnSync(process.execPath, [BIN, 'instances', 'restore-key', '-d', root, ...extra], {
-      encoding: 'utf8',
-      input: 'n\n',
-      env: env({ ENCRYPTION_MASTER_PEPPER: crypto.randomBytes(32).toString('base64'), HOME: root }),
-    });
-    const shown = `${r.stdout}${r.stderr}`;
-    expect(shown).toMatch(/quilltap\.db\s+unencrypted \(nothing to check against\)/);
-    expect(shown).toMatch(/No encrypted database exists here/);
-    expect(shown).toMatch(/Write the \.dbkey anyway\?/);
-    if (extra.length) {
-      // Under --json or -q the lines are on stderr. Under --json the question
-      // is on stderr too, after them; under -q it is on stdout, as in text mode.
-      expect(r.stderr).toMatch(/No encrypted database exists here/);
-      if (extra.includes('--json')) {
-        expect(r.stderr.indexOf('No encrypted database exists here')).toBeLessThan(r.stderr.indexOf('Write the .dbkey anyway?'));
-        expect(JSON.parse(r.stdout).error.code).toBe('ERROR');
-      }
-    }
-    expect(r.status).toBe(1); // answered no: "Aborted."
-    expect(fs.existsSync(path.join(root, 'data', 'quilltap.dbkey'))).toBe(false);
+  const run = (extra) => spawnSync(process.execPath, [BIN, 'instances', 'restore-key', '-d', root, ...extra], {
+    encoding: 'utf8',
+    input: 'y\n',
+    env: env({ ENCRYPTION_MASTER_PEPPER: crypto.randomBytes(32).toString('base64'), HOME: root }),
+  });
+  const keyFile = () => path.join(root, 'data', 'quilltap.dbkey');
+
+  it.each([[['-q']], [[]]])('restore-key %j without --write: the proof table, then WRITE_REQUIRED (2)', (extra) => {
+    const r = run(extra);
+    expect(r.stdout).toMatch(/quilltap\.db\s+unencrypted \(nothing to check against\)/);
+    expect(r.stdout).toMatch(/No encrypted database exists here/);
+    expect(r.stdout).toMatch(/Would write .*quilltap\.dbkey/);
+    expect(r.stderr).toMatch(/^Error: Nothing was changed; add --write to apply, or --dry-run to preview\./m);
+    // A piped stdin is not a terminal: the "y" on it is never read as an answer.
+    expect(r.status).toBe(2);
+    expect(fs.existsSync(keyFile())).toBe(false);
+  });
+
+  it('restore-key --json without --write: the preview is error.details', () => {
+    const r = run(['--json']);
+    expect(r.status).toBe(2);
+    const env = JSON.parse(r.stdout);
+    expect(env.error.code).toBe('WRITE_REQUIRED');
+    expect(env.error.details).toEqual(expect.objectContaining({ proved: false, pepperSource: 'environment', existing: 'none' }));
+    expect(fs.existsSync(keyFile())).toBe(false);
+  });
+
+  it('restore-key --dry-run: the preview is the result (0)', () => {
+    const r = run(['--dry-run', '--json']);
+    expect(r.status).toBe(0);
+    expect(JSON.parse(r.stdout).data).toEqual(expect.objectContaining({ dryRun: true, proved: false }));
+    expect(fs.existsSync(keyFile())).toBe(false);
+  });
+
+  it('restore-key without --write names the passphrase choice in its hint', () => {
+    const r = run(['--json']);
+    expect(JSON.parse(r.stdout).error.hint).toMatch(/--passphrase <passphrase>.*--no-passphrase/);
+  });
+
+  it.each([['--write'], ['--yes'], ['-y']])('restore-key %s --no-passphrase writes the key file, with no passphrase', (flag) => {
+    const r = run([flag, '--no-passphrase', '--json']);
+    expect(r.status).toBe(0);
+    expect(JSON.parse(r.stdout).data).toEqual(expect.objectContaining({ passphrase: 'none', proved: false }));
+    expect(fs.existsSync(keyFile())).toBe(true);
+  });
+
+  it('restore-key --write --passphrase writes the key file under that passphrase', () => {
+    const r = run(['--write', '--passphrase', 'brass-lantern', '--json']);
+    expect(r.status).toBe(0);
+    expect(JSON.parse(r.stdout).data).toEqual(expect.objectContaining({ passphrase: 'set' }));
+    expect(fs.existsSync(keyFile())).toBe(true);
+  });
+
+  it('restore-key --write with neither, off a terminal: INPUT_REQUIRED (2), naming both, before the lock', () => {
+    const r = run(['--write', '--json']);
+    expect(r.status).toBe(2);
+    const e = JSON.parse(r.stdout).error;
+    expect(e.code).toBe('INPUT_REQUIRED');
+    expect(e.hint).toMatch(/--passphrase <passphrase>.*--no-passphrase/);
+    expect(fs.existsSync(keyFile())).toBe(false);
+    expect(fs.existsSync(path.join(root, 'data', 'quilltap.lock'))).toBe(false);
   });
 });
 

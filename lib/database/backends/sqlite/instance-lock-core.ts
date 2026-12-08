@@ -757,8 +757,8 @@ export function replaceLockUnderClaimMutex(
 /**
  * Remove the lock, exclusively: under the claim mutex, check that the lock is
  * still the one the caller judged, write `finalRecord` over it (when given, so
- * its history says who removed it), then unlink it. The CLI's `db
- * --lock-clean` and `--lock-override` remove a lock this way, so a server
+ * its history says who removed it), then unlink it. The CLI's `lock clean`
+ * and `lock override` remove a lock this way, so a server
  * claiming the same lock at that moment (it takes the same mutex) cannot have
  * its fresh lock deleted from under it.
  *

@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * `quilltap sync <store> <path>` — keep a database-backed document store and a
+ * `quilltap stores sync <store> <path>` (old spelling `sync`) — keep a database-backed document store and a
  * directory on disk in step with each other.
  *
  * This file is a thin client. Every decision the sync makes — which side wins,
@@ -21,7 +21,7 @@
  * target path. This is that shape, not a new one.
  *
  * `<path>` is therefore resolved on the SERVER. Running under Docker, it must
- * sit inside a bind mount — `quilltap docs docker-mounts` plans those.
+ * sit inside a bind mount — `quilltap stores docker-mounts` plans those.
  *
  * @module sync-command
  */
@@ -133,8 +133,8 @@ async function sync(input, ctx) {
   const o = out();
   const [storeSpec, targetSpec] = input.args;
   if (!targetSpec) {
-    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap sync <store> <path> [options]', {
-      hint: "Run 'quilltap sync --help' for the full list of options.",
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap stores sync <store> <path> [options]', {
+      hint: "Run 'quilltap stores sync --help' for the full list of options.",
     });
   }
 

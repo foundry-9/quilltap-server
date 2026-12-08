@@ -84,27 +84,43 @@ describe('§5.2: flags whose meaning or position changes', () => {
     expect(parse(argv).globals.json).toBe(true);
   });
 
-  it('docs docker-mounts still takes --format', () => {
-    expect(parse(['docs', 'docker-mounts', '--format', 'json']).flags).toEqual({ format: 'json' });
+  // Phase 4 (S4.P4) moved these to the table's "After" column; the old
+  // spellings are hidden aliases (aliases.test.js has every one).
+  it('docs docker-mounts --format json is the old spelling of --json', () => {
+    const parsed = parse(['docs', 'docker-mounts', '--format', 'json']);
+    expect(parsed.entry.name).toBe('stores docker-mounts');
+    expect(parsed.flags).toEqual({});
+    expect(parsed.globals.json).toBe(true);
+    expect(parse(['docs', 'docker-mounts', '--format', 'args']).flags).toEqual({ format: 'args' });
   });
 
-  it('-y and --yes belong to instances restore-key', () => {
-    expect(parse(['instances', 'restore-key', 'Sandbox', '-y']).flags).toEqual({ yes: true });
-    expect(parse(['instances', 'restore-key', 'Sandbox', '--yes']).flags).toEqual({ yes: true });
+  it('-y and --yes are --write, on every command that writes', () => {
+    expect(parse(['instances', 'restore-key', 'Sandbox', '-y']).flags).toEqual({ write: true });
+    expect(parse(['instances', 'restore-key', 'Sandbox', '--yes']).flags).toEqual({ write: true });
+    expect(parse(['db', 'optimize', '-y']).flags).toEqual({ write: true });
+    expect(parse(['stores', 'delete', 'Notes', 'a.md', '--yes']).flags).toEqual({ write: true });
   });
 
   it.each([
-    ['--llm-logs'], ['--mount-points'], ['--tables'], ['--repl'], ['--lock-status'], ['--lock-clean'], ['--lock-override'],
-  ])('raw db keeps %s as a flag', (flag) => {
-    const parsed = parse(['db', flag]);
-    expect(parsed.entry.name).toBe('db');
-    expect(Object.keys(parsed.flags)).toEqual([flag.slice(2)]);
+    [['db', '--llm-logs', '--tables'], 'db tables', { database: 'logs' }],
+    [['db', '--mount-points', '--tables'], 'db tables', { database: 'mounts' }],
+    [['db', 'sql', 'SELECT 1', '--llm-logs'], 'db sql', { database: 'logs' }],
+    [['db', '--tables'], 'db tables', {}],
+    [['db', '--repl'], 'db repl', {}],
+    [['db', '--lock-status'], 'lock status', {}],
+    [['db', '--lock-clean'], 'lock clean', {}],
+    [['db', '--lock-override'], 'lock override', { write: true }],
+  ])('raw db\'s old flag spelling %j runs %s', (argv, name, flags) => {
+    const parsed = parse(argv);
+    expect(parsed.entry.name).toBe(name);
+    expect(parsed.flags).toEqual(flags);
+    expect(parsed.notices).toHaveLength(1);
   });
 
   it('raw db --count takes its table, even one named like a verb (#492)', () => {
     const parsed = parse(['db', '--count', 'memories']);
-    expect(parsed.entry.name).toBe('db');
-    expect(parsed.flags).toEqual({ count: 'memories' });
+    expect(parsed.entry.name).toBe('db count');
+    expect(parsed.args).toEqual(['memories']);
   });
 
   it.each(['--since', '--until'])('memories %s goes through the time parser; an unreadable value exits 2 (#497)', (flag) => {
@@ -148,7 +164,7 @@ describe('the rules', () => {
 
   it('a command flag before its command words names the command it belongs to', () => {
     // --json is global since Phase 3, so these use command flags.
-    expect(() => parse(['docs', '--names-only', 'list'])).toThrow(/--names-only belongs to "quilltap docs list"/);
+    expect(() => parse(['docs', '--names-only', 'list'])).toThrow(/--names-only belongs to "quilltap stores list"/);
     expect(() => parse(['db', '--tables', 'schema'])).toThrow(usage('FLAG_POSITION'));
     expect(() => parse(['instances', '--names-only'])).toThrow(/belongs to "quilltap instances list"/);
   });
@@ -170,7 +186,8 @@ describe('the rules', () => {
   });
 
   it('a command\'s aliases reach it', () => {
-    expect(parse(['docs', 'dir', 'Notes']).entry.name).toBe('docs ls');
+    // `docs` is the permanent second name of `stores` (Phase 4).
+    expect(parse(['docs', 'dir', 'Notes']).entry.name).toBe('stores ls');
     expect(parse(['instances', 'rm', 'Novel']).entry.name).toBe('instances remove');
   });
 
@@ -213,7 +230,8 @@ describe('help and version', () => {
       expect(parsed.args).toEqual(['docs', 'grep']);
     } else {
       expect(parsed.help).toBe(true);
-      expect(parsed.helpPath).toEqual(['docs', 'grep']);
+      // `docs` is `stores` (Phase 4): the help path is the command's own.
+      expect(parsed.helpPath).toEqual(['stores', 'grep']);
     }
   });
 

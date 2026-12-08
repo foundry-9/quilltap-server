@@ -4,7 +4,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const readline = require('readline');
 
 const {
   getInstancesPath,
@@ -25,16 +24,9 @@ const { promptPassphrase } = require('./db-helpers');
 const { CliError, CliUsageError } = require('./cli/errors');
 const { out } = require('./cli/output');
 
-function promptLine(prompt) {
-  return new Promise((resolve) => {
-    // Under --json the question goes to stderr, so stdout keeps one envelope.
-    const rl = readline.createInterface({ input: process.stdin, output: out().json ? process.stderr : process.stdout });
-    rl.question(prompt, (answer) => {
-      rl.close();
-      resolve(answer);
-    });
-  });
-}
+// Questions go through the CLI's one door (lib/cli/input.js): under
+// --no-input, or with stdin not a terminal, a question fails INPUT_REQUIRED.
+const { askLine } = require('./cli/input');
 
 async function promptHiddenWithConfirm(label) {
   const first = await promptPassphrase(`${label}: `);
@@ -127,20 +119,20 @@ function cmdPath() {
 }
 
 /** `data`: `{ name, path, passphraseRecorded }`. */
-async function cmdAdd(args) {
+async function cmdAdd(args, options = {}) {
   const o = out();
   const [rawName, rawPath] = args;
   let name = rawName;
   let instancePath = rawPath;
 
   if (!name) {
-    name = (await promptLine('Instance name: ')).trim();
+    name = (await askLine('Instance name: ')).trim();
     if (!name) {
       throw new CliError('MISSING_ARGUMENT', 'Aborted: no name provided.');
     }
   }
   if (!instancePath) {
-    instancePath = (await promptLine(`Path for "${name}" (instance root, contains data/files/logs): `)).trim();
+    instancePath = (await askLine(`Path for "${name}" (instance root, contains data/files/logs): `)).trim();
     if (!instancePath) {
       throw new CliError('MISSING_ARGUMENT', 'Aborted: no path provided.');
     }
@@ -148,14 +140,31 @@ async function cmdAdd(args) {
 
   const expanded = expandPath(instancePath);
   if (!fs.existsSync(expanded)) {
-    const proceed = (await promptLine(`Path "${expanded}" does not exist. Save anyway? [y/N] `)).trim().toLowerCase();
+    const proceed = (await askLine(`Path "${expanded}" does not exist. Save anyway? [y/N] `)).trim().toLowerCase();
     if (proceed !== 'y' && proceed !== 'yes') {
       throw new CliError('ERROR', 'Aborted.');
     }
   }
 
-  const wantPass = (await promptLine('Record a passphrase for this instance? [y/N] ')).trim().toLowerCase();
+  // The passphrase: the global --passphrase records it, --no-passphrase
+  // records none, and otherwise the question is asked. A run that asks no
+  // questions never takes "none" by default (§5.5): it needs one of the two.
+  const given = typeof options.passphrase === 'string' && options.passphrase !== '';
+  if (given && options.noPassphrase) {
+    throw new CliUsageError('FLAG_CONFLICT', 'Specify either --passphrase or --no-passphrase, not both.');
+  }
+  let wantPass = 'n';
   let passphrase = '';
+  if (given) {
+    passphrase = options.passphrase;
+    const state = await verifyPassphrase(expanded, passphrase);
+    reportPassphraseCheck(state);
+  } else if (!options.noPassphrase) {
+    wantPass = (await askLine('Record a passphrase for this instance? [y/N] ', {
+      what: 'Whether to record a passphrase',
+      hint: 'Pass --passphrase <passphrase> to record one, or --no-passphrase to record none.',
+    })).trim().toLowerCase();
+  }
   if (wantPass === 'y' || wantPass === 'yes') {
     passphrase = await promptHiddenWithConfirm('Passphrase');
     if (!passphrase) {
@@ -196,7 +205,7 @@ async function cmdSetPassphrase(args) {
   }
   const inst = resolveInstance(name);
 
-  const wantClear = (await promptLine('Clear stored passphrase? [y/N] ')).trim().toLowerCase();
+  const wantClear = (await askLine('Clear stored passphrase? [y/N] ')).trim().toLowerCase();
   if (wantClear === 'y' || wantClear === 'yes') {
     setInstancePassphrase(inst.name, '');
     o.line(`Cleared passphrase for "${inst.name}".`);
@@ -267,13 +276,12 @@ function restoreKeyOptions(input, globals) {
     dataDir: globals.dataDir || '',
     passphrase: globals.passphrase,
     noPassphrase: Boolean(f['no-passphrase']),
-    force: Boolean(f.force),
-    yes: Boolean(f.yes),
+    write: Boolean(f.write),
   };
 }
 
 async function cmdRestoreKey(input, ctx) {
-  const opts = { ...restoreKeyOptions(input, ctx.globals), resolve: (overrides) => ctx.instance(overrides) };
+  const opts = { ...restoreKeyOptions(input, ctx.globals), guard: ctx, resolve: (overrides) => ctx.instance(overrides) };
   if (!opts.name && !opts.dataDir) {
     throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap instances restore-key <name> | --data-dir <instance-root>');
   }
@@ -285,7 +293,10 @@ const handlers = {
   list: (input) => cmdList({ namesOnly: Boolean(input.flags['names-only']) }),
   show: (input) => cmdShow(input.args[0]),
   path: () => cmdPath(),
-  add: (input) => cmdAdd(input.args),
+  add: (input, ctx) => cmdAdd(input.args, {
+    passphrase: ctx && ctx.globals ? ctx.globals.passphrase : undefined,
+    noPassphrase: Boolean(input.flags['no-passphrase']),
+  }),
   remove: (input) => cmdRemove(input.args),
   setPassphrase: (input) => cmdSetPassphrase(input.args),
   default: (input) => {

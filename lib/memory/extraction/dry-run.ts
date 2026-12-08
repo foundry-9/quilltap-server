@@ -9,7 +9,7 @@
  * nothing; the cursors live in memory. Decisions are made as a regenerate would
  * make them: past the rows its chat wipe retires (`previewChatWipe`), and
  * against the inserts this run would already have made (the dry-run book), so
- * a later near-duplicate reinforces an earlier candidate. `quilltap memory-diff` therefore
+ * a later near-duplicate reinforces an earlier candidate. `quilltap dev memory-diff` therefore
  * reports what a regenerate would do.
  *
  * @module memory/extraction/dry-run

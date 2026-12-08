@@ -129,7 +129,8 @@ describe('global flags around the verb (#494)', () => {
 
   it('-p after the verb is taken off too', () => {
     const parsed = parse(['db', 'characters', 'archive', 'Lorian', '-p', '3005', '--write']);
-    expect(parsed.entry.name).toBe('db characters archive');
+    // The old spelling runs its new command.
+    expect(parsed.entry.name).toBe('characters archive');
     expect(parsed.args).toEqual(['Lorian']);
     expect(parsed.flags).toEqual({ write: true });
     expect(parsed.globals.port).toBe(3005);

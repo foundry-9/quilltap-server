@@ -25,11 +25,12 @@ const { parse } = require('./helpers/invoke');
 const BIN = path.join(__dirname, '..', '..', 'bin', 'quilltap.js');
 
 describe('the verb finder skips --count\'s value', () => {
-  it.each(['memories', 'messages', 'chats', 'logs', 'characters'])('db --count %s is the legacy count', (table) => {
+  it.each(['memories', 'messages', 'chats', 'logs', 'characters'])('db --count %s is the old spelling of db count', (table) => {
     const parsed = parse(['db', '--count', table]);
-    expect(parsed.entry.name).toBe('db');
-    expect(parsed.flags).toEqual({ count: table });
-    expect(parsed.args).toEqual([]);
+    expect(parsed.entry.name).toBe('db count');
+    expect(parsed.flags).toEqual({});
+    expect(parsed.args).toEqual([table]);
+    expect(parsed.notices).toEqual([{ from: 'db --count <table>', to: 'db count <table>' }]);
   });
 
   it('a verb named after a db flag is a usage error (flags go after the command words)', () => {
@@ -58,10 +59,11 @@ describe('the verb finder skips --count\'s value', () => {
   });
 });
 
-describe('db --help', () => {
+describe('db count --help', () => {
   it('counts a table that exists', () => {
-    const r = spawnSync(process.execPath, [BIN, 'db', '--help'], { encoding: 'utf8' });
-    expect(r.stdout).toContain('quilltap db --count chat_messages');
-    expect(r.stdout).not.toMatch(/--count messages\b/);
+    // The example moved with the command (`db --count` is now `db count`).
+    const r = spawnSync(process.execPath, [BIN, 'db', 'count', '--help'], { encoding: 'utf8' });
+    expect(r.stdout).toContain('quilltap db count chat_messages');
+    expect(r.stdout).not.toMatch(/count messages\b/);
   });
 });

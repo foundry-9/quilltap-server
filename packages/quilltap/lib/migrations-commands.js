@@ -114,65 +114,28 @@ async function handlePending(flags) {
   return pending;
 }
 
-/** `data` (with --dry-run): `{ pending, migrations: [{ id, description, note }] }`. */
-async function handleRun(flags) {
-  if (!flags.dryRun) {
-    throw new CliUsageError('MISSING_ARGUMENT', 'migrations run requires --dry-run flag.', {
-      hint:
-        'Actual migration execution happens at server startup, where the loading screen\n' +
-        'and progress reporting are available. To see what would run on the next startup,\n' +
-        'use: quilltap migrations run --dry-run',
-    });
-  }
-
-  const db = await openResolvedMainDb(flags);
-
-  const applied = getAppliedMigrations(db);
-  const source = loadMigrationList();
-
-  const appliedIds = new Set(applied.map(m => m.id));
-  const pending = source.filter(m => !appliedIds.has(m.id));
-
-  const data = {
-    pending: pending.length,
-    migrations: pending.map(m => ({
-      id: m.id,
-      description: m.description,
-      note: 'shouldRun() predicate is evaluated at startup; inspect migration source for details',
-    })),
-  };
-  const o = out();
-  if (!o.json) {
-    o.line(`Dry run: ${pending.length} migrations would run on next startup`);
-    if (pending.length > 0) {
-      o.line('');
-      pending.forEach(m => {
-        o.line(`  ${m.id.padEnd(50)} ${m.description}`);
-      });
-      o.line('');
-      o.line('Note: shouldRun() predicate is evaluated at startup.');
-      o.line('Inspect the migration source in migrations/scripts/ for conditional logic.');
-    } else {
-      o.line('');
-      o.line('All migrations have been applied.');
-    }
-  }
-
-  db.close();
-  return data;
+/**
+ * `migrations run`: the CLI never runs migrations (they run at server start,
+ * where the loading screen reports them). With --dry-run it is the old
+ * spelling of `migrations pending` (lib/cli/aliases.js); without, it refuses.
+ */
+async function handleRun() {
+  throw new CliUsageError('UNKNOWN_COMMAND', 'The CLI does not run migrations; they run when the server starts.', {
+    hint: 'To see what would run at the next start: quilltap migrations pending',
+  });
 }
 
 // ---------- handlers ----------
 
 /** The options a migrations verb reads, with the dispatcher's context. */
 function options(input, ctx) {
-  return { dryRun: Boolean(input.flags['dry-run']), ctx };
+  return { ctx };
 }
 
 const handlers = {
   status: (input, ctx) => handleStatus(options(input, ctx)),
   pending: (input, ctx) => handlePending(options(input, ctx)),
-  run: (input, ctx) => handleRun(options(input, ctx)),
+  run: () => handleRun(),
 };
 
 module.exports = {

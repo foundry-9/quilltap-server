@@ -213,28 +213,28 @@ These commands use the `quilltap` command-line tool. Add `--instance <name>` or 
 
 ### Look inside a database
 
-The `sqlite3` tool cannot open these files, so use Quilltap's own command. It is read-only unless you add `--write`.
+The `sqlite3` tool cannot open these files, so use Quilltap's own command. A statement that only reads runs at once and is safe while Quilltap runs.
 
 ```bash
-npx quilltap db --tables                 # list tables
-npx quilltap db "SELECT COUNT(*) FROM characters;"
-npx quilltap db --repl                   # interactive prompt
-npx quilltap db --llm-logs --tables      # the LLM logs database
+npx quilltap db tables                 # list tables
+npx quilltap db sql "SELECT COUNT(*) FROM characters;"
+npx quilltap db repl                   # interactive prompt
+npx quilltap db tables --database logs      # the LLM logs database
 ```
 
 Messages of 512 bytes or more are stored compressed. When a query returns such a column, the command expands it for you. To search inside the text in a `WHERE`, `substr` or `json_extract`, wrap the column in `qt_text()`:
 
 ```bash
-npx quilltap db "SELECT id FROM chat_messages WHERE qt_text(content) LIKE '%pie%'"
+npx quilltap db sql "SELECT id FROM chat_messages WHERE qt_text(content) LIKE '%pie%'"
 ```
 
 In the LLM logs database, `REGEXP` matches a regular expression (a text-matching pattern, written in JavaScript syntax), as the `log_grep` tool does for [The Log](the-log.md). Use `regexp(pattern, column, 'i')` to ignore case:
 
 ```bash
-npx quilltap db --llm-logs "SELECT count(*) FROM log_entries WHERE message REGEXP 'lock(pick|smith)'"
+npx quilltap db sql "SELECT count(*) FROM log_entries WHERE message REGEXP 'lock(pick|smith)'" --database logs
 ```
 
-Commands that write need `--write`, and they refuse while Quilltap is running.
+A statement that changes data needs `--write`, and it refuses while Quilltap is running. Without `--write`, the command tries the statement inside a transaction that is undone, tells you how many rows it would change, and changes nothing. In a terminal it then asks `Apply? [y/N]`; in a script it exits with status 2. Add `--dry-run` to see the preview and exit with status 0. With `--read-only` (or the `QUILLTAP_READONLY` environment variable) such a statement is refused.
 
 ### Take a snapshot without stopping Quilltap
 
@@ -252,16 +252,17 @@ npx quilltap db integrity                    # all three
 npx quilltap db integrity mount-points       # one
 ```
 
-The check is read-only and safe while Quilltap runs. Because every page is decrypted to read it, it also catches encryption-level damage. Exit code 0 means clean, 1 means problems were found, and 2 means a database could not be opened.
+The check is read-only and safe while Quilltap runs. Because every page is decrypted to read it, it also catches encryption-level damage. Exit code 0 means clean, 8 means problems were found, and 1 means a database could not be opened.
 
 ### Tidy on demand
 
 ```bash
-npx quilltap db optimize                     # all three
-npx quilltap db optimize main                # one: main, llm-logs or mount-points
+npx quilltap db optimize --dry-run           # what it would rewrite, and the file sizes
+npx quilltap db optimize --write             # all three
+npx quilltap db optimize main --write        # one: main, llm-logs or mount-points
 ```
 
-This does the same work as the daily tidy. It refuses to run while Quilltap has the database open, because `VACUUM` rewrites the whole file. Stop Quilltap first. While it runs, it holds the instance lock, so Quilltap cannot start until it finishes.
+This does the same work as the daily tidy. It rewrites the database files, so it needs `--write`; without it, the command lists the databases and their sizes and changes nothing. It refuses to run while Quilltap has the database open, because `VACUUM` rewrites the whole file. Stop Quilltap first. While it runs, it holds the instance lock, so Quilltap cannot start until it finishes.
 
 ## Restoring from a physical backup
 
@@ -284,24 +285,24 @@ The restored file must be opened with the key your instance uses, because backup
 ## If something goes wrong
 
 **Quilltap says another instance is running, but nothing is.**
-First run `npx quilltap db --lock-status`. It shows who holds the lock, how old the heartbeat is, and what Quilltap makes of it:
+First run `npx quilltap lock status`. It shows who holds the lock, how old the heartbeat is, and what Quilltap makes of it:
 
 - **ACTIVE** with a fresh heartbeat, under a different computer name (a Docker container, or another computer sharing the folder): the lock counts as held until its heartbeat is five minutes old. Wait a few minutes and start again.
 - **ACTIVE** naming a process on this computer that is still running: something is using the instance. Look for another Quilltap window, a desktop app, or a `npm run dev` left running, and stop it.
 - **SUSPECT**: the process number in the lock now belongs to some other program, probably after a crash. Quilltap claims the lock by itself once the heartbeat is five minutes old, so waiting is enough.
 
-`npx quilltap db --lock-override` removes the lock whatever its state. It warns first when the lock still looks held. Use it only when you are certain no copy of Quilltap is using the folder, because two copies writing at once is the collision the lock prevents.
+`npx quilltap lock override --write` removes the lock whatever its state. It warns first when the lock still looks held. Without `--write` it shows the lock and what it would remove, and changes nothing. Use it only when you are certain no copy of Quilltap is using the folder, because two copies writing at once is the collision the lock prevents.
 
-`--lock-clean` and `--lock-override` leave the lock alone, and say so, if another Quilltap process is claiming it at that moment or the lock changes while they work. Run `npx quilltap db --lock-status` and try again.
+`lock clean` and `lock override` leave the lock alone, and say so, if another Quilltap process is claiming it at that moment or the lock changes while they work. Run `npx quilltap lock status` and try again.
 
 **Quilltap says the lock file could not be read.**
 Something is at `data/quilltap.lock` that Quilltap cannot open, most often because of file permissions. The startup screen shows the error Quilltap got when it tried, instead of naming a holder. Make the file readable by your user account and start again. If you are sure no copy of Quilltap is running, you can delete the file.
 
 **Quilltap says the lock file is incomplete and was written moments ago.**
-Another Quilltap process may be creating the lock right now. Start again in a few seconds. If the file is a leftover from a crash, Quilltap claims it on that next start. `npx quilltap db --lock-clean` also removes a damaged lock file once it is more than five seconds old.
+Another Quilltap process may be creating the lock right now. Start again in a few seconds. If the file is a leftover from a crash, Quilltap claims it on that next start. `npx quilltap lock clean` also removes a damaged lock file once it is more than five seconds old.
 
 **I see "A Most Regrettable Anachronism".**
-You are running an older Quilltap than the one that last opened this data. Install the newer version. If you are certain you need to go back and you have a backup, stop Quilltap, run the `npx quilltap db --write "UPDATE instance_settings …"` command the page shows, and start again.
+You are running an older Quilltap than the one that last opened this data. Install the newer version. If you are certain you need to go back and you have a backup, stop Quilltap, run the `npx quilltap db sql "UPDATE instance_settings …" --write` command the page shows, and start again.
 
 **The unlock screen says to wait.**
 You entered the wrong passphrase several times. Wait for the time shown and try again.

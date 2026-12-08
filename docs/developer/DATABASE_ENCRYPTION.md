@@ -259,18 +259,18 @@ The Quilltap CLI replicates the same `.dbkey` decryption logic:
 
 ```bash
 # Standard usage (auto-decrypts .dbkey with internal passphrase)
-npx quilltap db --tables
-npx quilltap db "SELECT COUNT(*) FROM characters;"
-npx quilltap db --repl
+npx quilltap db tables
+npx quilltap db sql "SELECT COUNT(*) FROM characters;"
+npx quilltap db repl
 
 # If passphrase-protected
-npx quilltap db --passphrase <pass> --tables
+npx quilltap db tables --passphrase <pass>
 
 # Query LLM logs database
-npx quilltap db --llm-logs --tables
+npx quilltap db tables --database logs
 
 # Custom data directory
-npx quilltap db --data-dir /path/to/data --tables
+npx quilltap db tables --data-dir /path/to/data
 ```
 
 **Important**: Neither the standard `sqlite3` CLI nor the `sqlcipher` CLI can open these databases. Always use the Quilltap CLI.

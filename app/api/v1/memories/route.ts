@@ -622,7 +622,7 @@ async function handleSearch(
  * POST ?action=anchor-gate-probe — re-embed a character's most recent rows with
  * and without the episodic anchor line and report how many would have crossed
  * the gate's reinforce / near-duplicate thresholds each way. Read-only; costs
- * up to ~(limit × 7) embedding calls. Wrapped by `quilltap anchor-probe`.
+ * up to ~(limit × 7) embedding calls. Wrapped by `quilltap dev anchor-probe`.
  */
 async function handleAnchorGateProbe(
   req: NextRequest,

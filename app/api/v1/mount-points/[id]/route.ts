@@ -229,7 +229,7 @@ const handleSync: ActionHandler<IdParams> = async (req, { user, repos }, { id })
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       return badRequest(
         `${message}. The path is resolved on the server: under Docker it must sit inside a bind mount ` +
-        `(see 'quilltap docs docker-mounts').`
+        `(see 'quilltap stores docker-mounts').`
       );
     }
     logger.error(

@@ -16,7 +16,7 @@
  *   with `dryRun: true` (`runExtractionDryRun`) — every turn, then both fold
  *   passes over the history a regenerate would rebuild — and streams NDJSON
  *   progress. Nothing is written; admission decides and reports. Used by the
- *   `quilltap memory-diff` developer tool.
+ *   `quilltap dev memory-diff` developer tool.
  */
 
 import { NextRequest, NextResponse } from 'next/server';

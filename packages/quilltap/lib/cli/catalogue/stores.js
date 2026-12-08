@@ -1,17 +1,19 @@
 'use strict';
 
-/** `quilltap docs`: the document stores (the Scriptorium). */
+/**
+ * `quilltap stores`: the document stores (the Scriptorium). `docs` is a
+ * permanent second name for it; `sync` an old spelling of `stores sync`.
+ */
 
 const uri = { name: 'uri', type: 'boolean', summary: 'Show each row\'s qtap:// URI instead of the store and path columns' };
 const MOUNT = { name: 'store', required: true, summary: 'A store name or id, or a qtap:// URI for <store> <path>' };
 const PATH = { name: 'path', summary: 'A path inside the store' };
 
-function serverVerb(name, summary, grammar, args, extraFlags, examples, output, details) {
+function serverVerb(name, summary, grammar, args, extraFlags, examples, output, extra = {}) {
   return {
-    name: `docs ${name}`,
+    name: `stores ${name}`,
     summary,
     grammar,
-    details,
     args,
     flags: extraFlags,
     effect: 'write',
@@ -19,14 +21,22 @@ function serverVerb(name, summary, grammar, args, extraFlags, examples, output, 
     examples,
     output,
     handler: ['docs-commands', name],
+    ...extra,
   };
 }
 
+/** The guard paragraph of a destructive store verb. */
+const GUARD =
+  'Without --write the command looks the path up in the store (no server needed), says what it would change, ' +
+  'and changes nothing: on a terminal it asks whether to go ahead; elsewhere it exits 2 (WRITE_REQUIRED, the ' +
+  'preview in error.details), or 0 with --dry-run.';
+
 module.exports = [
   {
-    name: 'docs',
+    name: 'stores',
+    aliases: ['docs'],
     group: 'data',
-    summary: 'Inspect, read, change and export document stores',
+    summary: 'Inspect, read, change, sync and export document stores',
     details:
       'A store is named by its name or UUID. Names are case-insensitive; an ambiguous name prints the candidates and ' +
       'exits 4 (an unknown one exits 3). A renamed store still answers to a name it used to carry, until another store takes that name. ' +
@@ -34,59 +44,61 @@ module.exports = [
       'addresses document stores only, so qtap://self/, qtap://project/ and qtap://general/ are refused. ' +
       'Reads (list, show, files, ls, tree, read, export, find, grep, status, docker-mounts) open the mount-index ' +
       'database directly and work with the server down. Anything that changes a store or uses the search index ' +
-      '(write, delete, mkdir, move, copy, link, rmdir, mvdir, scan, reindex, embed, grep --semantic, read --base64) ' +
+      '(write, delete, mkdir, move, copy, link, rmdir, mvdir, sync, scan, reindex, embed, grep --semantic, read --base64) ' +
       'needs the running Quilltap server; without it the command changes nothing and exits with status 6. ' +
-      'Every write computes a SHA-256 on both ends and compares them before reporting success.',
+      'Every write computes a SHA-256 on both ends and compares them before reporting success. delete, rmdir, and ' +
+      'write or copy with --force remove or overwrite data and need --write; without it they preview and change ' +
+      'nothing. "docs" is another name for "stores".',
     examples: [
-      'quilltap docs list --instance Sandbox',
-      'quilltap docs ls Notes --instance Sandbox',
-      'quilltap docs read qtap://Notes/today.md --instance Sandbox',
+      'quilltap stores list --instance Sandbox',
+      'quilltap stores ls Notes --instance Sandbox',
+      'quilltap stores read qtap://Notes/today.md --instance Sandbox',
     ],
   },
   {
-    name: 'docs list',
+    name: 'stores list',
     summary: 'List every store',
     grammar: '',
     flags: [{ name: 'names-only', type: 'boolean', hidden: true, summary: 'Print only the names (for shell completion)' }],
     effect: 'read',
     needsServer: 'never',
-    examples: ['quilltap docs list --instance Sandbox'],
+    examples: ['quilltap stores list --instance Sandbox'],
     output: 'StoreList',
     handler: ['docs-commands', 'list'],
   },
   {
-    name: 'docs show',
+    name: 'stores show',
     summary: 'Details for one store',
     grammar: '<store>',
     args: [MOUNT],
     flags: [],
     effect: 'read',
     needsServer: 'never',
-    examples: ['quilltap docs show Notes --instance Sandbox'],
+    examples: ['quilltap stores show Notes --instance Sandbox'],
     output: 'StoreShow',
     handler: ['docs-commands', 'show'],
   },
   {
-    name: 'docs files',
+    name: 'stores files',
     summary: 'List the files in a store',
     grammar: '<store> [--folder <path>] [--uri]',
     args: [MOUNT],
     flags: [{ name: 'folder', type: 'string', value: 'path', summary: 'Only files under this folder' }, uri],
     effect: 'read',
     needsServer: 'never',
-    examples: ['quilltap docs files Notes --folder 2026 --instance Sandbox'],
+    examples: ['quilltap stores files Notes --folder 2026 --instance Sandbox'],
     output: 'StoreFiles',
     handler: ['docs-commands', 'files'],
   },
   {
-    name: 'docs ls',
+    name: 'stores ls',
     aliases: ['dir'],
     summary: 'ls-style listing of one folder or file',
     grammar: '<store> [path] [-R] [--sort name|time|size|links] [-r] [--links]',
     details:
       'The "text" column: = the file is text, T extracted text is stored, ~ extraction pending, ! extraction failed, ' +
       '- none. The "emb" column: Y every chunk has an embedding, ~ some do, - no chunks. --links counts deliberate ' +
-      'links made with "docs link", not unrelated files that happen to share bytes.',
+      'links made with "stores link", not unrelated files that happen to share bytes.',
     args: [MOUNT, PATH],
     flags: [
       { name: 'recursive', short: 'R', type: 'boolean', summary: 'List every file below, grouped by folder' },
@@ -96,12 +108,12 @@ module.exports = [
     ],
     effect: 'read',
     needsServer: 'never',
-    examples: ['quilltap docs ls Notes 2026/may --links --instance Sandbox', 'quilltap docs dir Notes today.md --json --instance Sandbox'],
+    examples: ['quilltap stores ls Notes 2026/may --links --instance Sandbox', 'quilltap docs dir Notes today.md --json --instance Sandbox'],
     output: 'StoreLs',
     handler: ['docs-commands', 'ls'],
   },
   {
-    name: 'docs tree',
+    name: 'stores tree',
     summary: 'Tree view of a folder hierarchy',
     grammar: '<store> [path] [--depth N] [--max-nodes N]',
     args: [MOUNT, PATH],
@@ -112,12 +124,12 @@ module.exports = [
     ],
     effect: 'read',
     needsServer: 'never',
-    examples: ['quilltap docs tree Notes --depth 2 --instance Sandbox'],
+    examples: ['quilltap stores tree Notes --depth 2 --instance Sandbox'],
     output: 'StoreTree',
     handler: ['docs-commands', 'tree'],
   },
   {
-    name: 'docs read',
+    name: 'stores read',
     summary: "Print a file's contents",
     grammar: '<store> <path> [--rendered | --base64] [--force]',
     details:
@@ -132,24 +144,25 @@ module.exports = [
     ],
     effect: 'read',
     needsServer: 'optional',
-    examples: ['quilltap docs read Notes today.md --instance Sandbox', 'quilltap docs read --base64 Notes image.png --instance Sandbox > image.png'],
+    examples: ['quilltap stores read Notes today.md --instance Sandbox', 'quilltap stores read --base64 Notes image.png --instance Sandbox > image.png'],
     output: 'StoreRead',
     handler: ['docs-commands', 'read'],
   },
   {
-    name: 'docs export',
+    name: 'stores export',
     summary: 'Export a whole store to a directory',
     grammar: '<store> <outputDir>',
     args: [{ name: 'store', required: true, summary: 'A store name or id' }, { name: 'outputDir', required: true, summary: 'A directory on disk' }],
     flags: [],
+    details: 'Writes files on disk, so --read-only refuses it.',
     effect: 'write',
     needsServer: 'never',
-    examples: ['quilltap docs export Notes ~/notes-export --instance Sandbox'],
+    examples: ['quilltap stores export Notes ~/notes-export --instance Sandbox'],
     output: 'StoreExport',
     handler: ['docs-commands', 'export'],
   },
   {
-    name: 'docs find',
+    name: 'stores find',
     summary: 'Find files (or folders) whose name contains a pattern',
     grammar: '<pattern> [--mount <name|id|all>] [--type file|folder] [--ext <ext>] [--limit N] [--offset N] [--all] [--uri]',
     args: [{ name: 'pattern', required: true, summary: 'Text to find in names' }],
@@ -162,12 +175,12 @@ module.exports = [
     effect: 'read',
     needsServer: 'never',
     list: true,
-    examples: ['quilltap docs find Manifesto --instance Sandbox', 'quilltap docs find Knowledge --mount Notes --ext md --instance Sandbox'],
+    examples: ['quilltap stores find Manifesto --instance Sandbox', 'quilltap stores find Knowledge --mount Notes --ext md --instance Sandbox'],
     output: 'StoreFind',
     handler: ['docs-commands', 'find'],
   },
   {
-    name: 'docs grep',
+    name: 'stores grep',
     summary: 'Search inside extracted text, or by meaning with --semantic',
     grammar: '<pattern> [--mount <name|id|all>] [-I] [-l] [--max N] [--context N] [--uri]\n' +
       '<query> --semantic [--mount <name|id|all>] [--top N] [--threshold 0..1]',
@@ -188,15 +201,15 @@ module.exports = [
     effect: 'read',
     needsServer: 'optional',
     examples: [
-      'quilltap docs grep "brass key" --mount Notes --ignore-case --instance Sandbox',
-      'quilltap docs grep TODO --mount Notes -l --instance Sandbox',
-      'quilltap docs grep "what did we decide about pricing" --semantic --mount Notes --top 10 --instance Sandbox',
+      'quilltap stores grep "brass key" --mount Notes --ignore-case --instance Sandbox',
+      'quilltap stores grep TODO --mount Notes -l --instance Sandbox',
+      'quilltap stores grep "what did we decide about pricing" --semantic --mount Notes --top 10 --instance Sandbox',
     ],
     output: 'StoreGrep',
     handler: ['docs-commands', 'grep'],
   },
   {
-    name: 'docs status',
+    name: 'stores status',
     summary: 'Extraction and embedding rollup per store',
     grammar: '[--mount <name|id>] [--top N]',
     details: 'Without --mount or --top, one summary row per store (the file and chunk counts); under --json the ' +
@@ -208,58 +221,97 @@ module.exports = [
     ],
     effect: 'read',
     needsServer: 'never',
-    examples: ['quilltap docs status --instance Sandbox', 'quilltap docs status --mount Notes --top 10 --instance Sandbox'],
+    examples: ['quilltap stores status --instance Sandbox', 'quilltap stores status --mount Notes --top 10 --instance Sandbox'],
     output: 'StoreStatus',
     handler: ['docs-commands', 'status'],
   },
   {
-    name: 'docs docker-mounts',
+    name: 'stores docker-mounts',
     summary: "The bind mounts this instance's filesystem stores need under Docker",
     grammar: '[--format args]',
-    details: '--format args prints only the docker run flags, one per line. --format json is the same as --json ' +
-      '(the envelope; data is { binds, skipped, warnings, unsupported }).',
-    flags: [{ name: 'format', type: 'string', value: 'args|json', summary: 'docker run flags (args), or json (an alias of --json); default: a table' }],
+    details: '--format args prints only the docker run flags, one per line. With --json, data is { binds, skipped, ' +
+      'warnings, unsupported }. (--format json is the old spelling of --json, until 4.19.0.)',
+    flags: [{ name: 'format', type: 'enum', values: ['args', 'json'], value: 'args', summary: 'args: only the docker run flags; default: a table' }],
     effect: 'read',
     needsServer: 'never',
-    examples: ['quilltap docs docker-mounts --format args --instance Sandbox'],
+    examples: ['quilltap stores docker-mounts --format args --instance Sandbox'],
     output: 'DockerMountPlan',
     handler: ['docs-commands', 'dockerMounts'],
   },
   serverVerb('scan', 'Rescan a store through the running server', '<store>', [MOUNT], [],
-    ['quilltap docs scan Notes --instance Sandbox'], 'StoreScan'),
+    ['quilltap stores scan Notes --instance Sandbox'], 'StoreScan'),
   serverVerb('reindex', 'Re-extract text and re-chunk files', '<store> [path] [--force]', [MOUNT, PATH],
     [{ name: 'force', type: 'boolean', summary: 'Redo files that look current' }],
-    ['quilltap docs reindex Notes Knowledge --force --instance Sandbox'], 'StoreReindex'),
+    ['quilltap stores reindex Notes Knowledge --force --instance Sandbox'], 'StoreReindex'),
   serverVerb('embed', 'Queue embedding jobs for chunks that have none', '<store> [path] [--force] [--wait]', [MOUNT, PATH],
     [
       { name: 'force', type: 'boolean', summary: 'Re-embed chunks that already have one' },
       { name: 'wait', type: 'boolean', summary: 'Wait for the jobs to finish' },
     ],
-    ['quilltap docs embed Notes --wait --instance Sandbox'], 'StoreEmbed'),
-  serverVerb('write', 'Write a file from a local file or stdin', '<store> <path> [file] [--force] [--base64]',
+    ['quilltap stores embed Notes --wait --instance Sandbox'], 'StoreEmbed'),
+  serverVerb('write', 'Write a file from a local file or stdin', '<store> <path> [file] [--force [--write]] [--base64]',
     [MOUNT, PATH, { name: 'file', summary: 'A local file (default: stdin)' }],
     [
-      { name: 'force', type: 'boolean', summary: 'Overwrite an existing file' },
+      { name: 'force', type: 'boolean', summary: 'Overwrite an existing file (destructive: needs --write)' },
       { name: 'base64', type: 'boolean', summary: 'Send the bytes as base64 JSON (the file browser\'s route)' },
     ],
-    ['quilltap docs write Notes today.md --instance Sandbox < draft.md', 'quilltap docs write Notes today.md draft.md --force --instance Sandbox'], 'StoreWrite'),
-  serverVerb('delete', 'Delete a file (a missing file is not an error)', '<store> <path>', [MOUNT, PATH], [],
-    ['quilltap docs delete Notes today.md --instance Sandbox'], 'StoreDelete'),
+    ['quilltap stores write Notes today.md --instance Sandbox < draft.md', 'quilltap stores write Notes today.md draft.md --force --write --instance Sandbox'], 'StoreWrite',
+    { raises: { force: 'destructive' }, details: `Without --force an existing file is refused (exit 7, DEST_EXISTS). --force overwrites it, which is destructive. ${GUARD}` }),
+  serverVerb('delete', 'Delete a file (a missing file is not an error)', '<store> <path> [--write | --dry-run]', [MOUNT, PATH], [],
+    ['quilltap stores delete Notes today.md --dry-run --instance Sandbox', 'quilltap stores delete Notes today.md --write --instance Sandbox'], 'StoreDelete',
+    { effect: 'destructive', details: `Deleting is permanent. ${GUARD}` }),
   serverVerb('mkdir', 'Create a folder (an existing one is not an error)', '<store> <path>', [MOUNT, PATH], [],
-    ['quilltap docs mkdir Notes 2026/may --instance Sandbox'], 'StoreMkdir'),
+    ['quilltap stores mkdir Notes 2026/may --instance Sandbox'], 'StoreMkdir'),
   serverVerb('move', 'Move a file (the link moves; no bytes are copied)', '<srcStore> <srcPath> <dstStore> <dstPath>',
     [MOUNT, PATH, { name: 'dstStore', summary: 'Destination store' }, { name: 'dstPath', summary: 'Destination path' }], [],
-    ['quilltap docs move Drafts foo.md Notes 2026/foo.md --instance Sandbox'], 'StoreFileOp'),
-  serverVerb('copy', 'Copy a file; the copy is independent', '<srcStore> <srcPath> <dstStore> <dstPath> [--force]',
+    ['quilltap stores move Drafts foo.md Notes 2026/foo.md --instance Sandbox'], 'StoreFileOp'),
+  serverVerb('copy', 'Copy a file; the copy is independent', '<srcStore> <srcPath> <dstStore> <dstPath> [--force [--write]]',
     [MOUNT, PATH, { name: 'dstStore', summary: 'Destination store' }, { name: 'dstPath', summary: 'Destination path' }],
-    [{ name: 'force', type: 'boolean', summary: 'Overwrite the destination and copy the bytes' }],
-    ['quilltap docs copy Notes today.md Archive 2026-05/today.md --instance Sandbox'], 'StoreFileOp'),
+    [{ name: 'force', type: 'boolean', summary: 'Overwrite the destination (destructive: needs --write)' }],
+    ['quilltap stores copy Notes today.md Archive 2026-05/today.md --instance Sandbox'], 'StoreFileOp',
+    { raises: { force: 'destructive' }, details: `Without --force an existing destination is refused (exit 7). --force overwrites it, which is destructive. ${GUARD}` }),
   serverVerb('link', 'Hard-link a file: one file, two paths', '<srcStore> <srcPath> <dstStore> <dstPath>',
     [MOUNT, PATH, { name: 'dstStore', summary: 'Destination store' }, { name: 'dstPath', summary: 'Destination path' }], [],
-    ['quilltap docs link Notes today.md Archive 2026-05/today.md --instance Sandbox'], 'StoreLink'),
-  serverVerb('rmdir', 'Delete an empty folder', '<store> <path>', [MOUNT, PATH], [],
-    ['quilltap docs rmdir Notes 2026/may --instance Sandbox'], 'StoreRmdir'),
+    ['quilltap stores link Notes today.md Archive 2026-05/today.md --instance Sandbox'], 'StoreLink'),
+  serverVerb('rmdir', 'Delete an empty folder', '<store> <path> [--write | --dry-run]', [MOUNT, PATH], [],
+    ['quilltap stores rmdir Notes 2026/may --write --instance Sandbox'], 'StoreRmdir',
+    { effect: 'destructive', details: `A folder that still holds anything is refused (exit 7). ${GUARD}` }),
   serverVerb('mvdir', 'Rename or move a folder', '<store> <fromPath> <toPath>',
     [MOUNT, { name: 'fromPath', summary: 'The folder' }, { name: 'toPath', summary: 'Its new path' }], [],
-    ['quilltap docs mvdir Notes drafts/old drafts/archive --instance Sandbox'], 'StoreMvdir'),
+    ['quilltap stores mvdir Notes drafts/old drafts/archive --instance Sandbox'], 'StoreMvdir'),
+  {
+    name: 'stores sync',
+    summary: 'Mirror a database-backed document store and a directory, both ways',
+    grammar: '<store|qtap://store/> <path> [--dry-run] [--direction both|to-disk|to-store] [--prefer newer|store|disk] [--no-delete] [--no-manifest]',
+    details:
+      'The two sides are compared by SHA-256 first and by modification time second. Whichever side changed is ' +
+      'copied to the other; when both changed since the last run it is a conflict and is left alone. The directory ' +
+      'is created if it is missing; a store is never created. Names beginning with a dot are skipped on both sides, ' +
+      'except .quilltap-sync.json, the record of the last run. A binary file\'s description travels beside it as ' +
+      '<file>.description.md. The server must be running; <path> is resolved on the server (under Docker it must ' +
+      'sit inside a bind mount). Exit status: 0 clean, 1 an error or a failed action, 7 an unresolved conflict ' +
+      '(SYNC_CONFLICT); --dry-run uses the same codes. With --json, data is the server\'s report (summary, actions, ' +
+      'warnings); on a failure or a conflict the report is the error\'s details.',
+    args: [
+      { name: 'store', required: true, summary: 'A store name or id, or a qtap://store/ URI' },
+      { name: 'path', required: true, summary: 'A directory' },
+    ],
+    flags: [
+      { name: 'dry-run', type: 'boolean', summary: 'Plan and print; change nothing on either side' },
+      { name: 'direction', type: 'string', value: 'which', summary: 'both (default), to-disk or to-store' },
+      { name: 'prefer', type: 'string', value: 'which', summary: 'Resolve conflicts: newer (default), store or disk' },
+      { name: 'no-delete', type: 'boolean', summary: 'Never carry a deletion to the other side' },
+      { name: 'no-manifest', type: 'boolean', summary: 'Ignore .quilltap-sync.json (first-run rules every time)' },
+    ],
+    effect: 'write',
+    needsServer: 'always',
+    output: 'SyncReport',
+    aliases: [{ spelling: 'sync' }],
+    examples: [
+      'quilltap stores sync Lore ~/Documents/lore --dry-run --instance Sandbox',
+      'quilltap stores sync Lore ~/Documents/lore --prefer disk --instance Sandbox',
+      'quilltap stores sync qtap://Lore/ ~/Documents/lore --direction to-disk --instance Sandbox',
+    ],
+    handler: ['sync-command', 'sync'],
+  },
 ];

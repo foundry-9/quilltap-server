@@ -1,9 +1,10 @@
 /**
  * @jest-environment node
  *
- * `quilltap db --count <table>` counts a table whose name is also a `db` verb
- * (#492). Drives the binary against a plain SQLite fixture (no `.dbkey`, so
- * the CLI opens it without a key).
+ * `quilltap db count <table>` (4.16: `db --count <table>`, now a hidden alias)
+ * counts a table whose name is also a `db` verb (#492). Drives the binary
+ * against a plain SQLite fixture (no `.dbkey`, so the CLI opens it without a
+ * key).
  */
 
 const fs = require('fs');
@@ -46,16 +47,23 @@ describe('quilltap db --count <table that is also a verb>', () => {
   it.each([
     ['memories', '3'],
     ['chats', '0'],
-  ])('db --count %s prints %s', (table, expected) => {
-    const r = spawnSync(process.execPath, [BIN, 'db', '--count', table, '--data-dir', root], { encoding: 'utf8' });
+  ])('db count %s prints %s', (table, expected) => {
+    const r = spawnSync(process.execPath, [BIN, 'db', 'count', table, '--data-dir', root], { encoding: 'utf8' });
     expect(r.stderr).toBe('');
     expect(r.status).toBe(0);
     expect(r.stdout.trim()).toBe(expected);
   });
 
-  it('db --count memories --json prints the count as the envelope\'s data', () => {
-    const r = spawnSync(process.execPath, [BIN, 'db', '--count', 'memories', '--json', '--data-dir', root], { encoding: 'utf8' });
+  it('the old spelling db --count still counts, after its notice on stderr', () => {
+    const r = spawnSync(process.execPath, [BIN, 'db', '--count', 'memories', '--data-dir', root], { encoding: 'utf8' });
     expect(r.status).toBe(0);
-    expect(JSON.parse(r.stdout).data).toEqual({ table: 'memories', count: 3 });
+    expect(r.stdout.trim()).toBe('3');
+    expect(r.stderr).toContain('"quilltap db --count <table>" is now "quilltap db count <table>"');
+  });
+
+  it('db count memories --json prints the count, and the database it found it in, as the envelope\'s data', () => {
+    const r = spawnSync(process.execPath, [BIN, 'db', 'count', 'memories', '--json', '--data-dir', root], { encoding: 'utf8' });
+    expect(r.status).toBe(0);
+    expect(JSON.parse(r.stdout).data).toEqual({ table: 'memories', database: 'main', count: 3 });
   });
 });

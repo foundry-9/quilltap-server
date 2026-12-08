@@ -102,10 +102,11 @@ describe('completion', () => {
 });
 
 describe('migrations run without --dry-run', () => {
-  it('is a usage refusal (2) and runs nothing', async () => {
+  it('is a usage refusal (2) that points at migrations pending, and runs nothing', async () => {
     const r = await runLine(['migrations', 'run', '--data-dir', root]);
     expect(r.code).toBe(2);
-    expect(r.stderr).toContain('Error: migrations run requires --dry-run flag.');
+    expect(r.stderr).toContain('Error: The CLI does not run migrations');
+    expect(r.stderr).toContain('quilltap migrations pending');
   });
 });
 
@@ -128,15 +129,15 @@ describe('sync', () => {
 
   it('returns the report as data when clean', async () => {
     const report = serve(clean);
-    const r = await runLine(['sync', 'Lore', path.join(root, 'out'), '--data-dir', root, '-p', '3999', '--json']);
+    const r = await runLine(['stores', 'sync', 'Lore', path.join(root, 'out'), '--data-dir', root, '-p', '3999', '--json']);
     expect(r.code).toBe(0);
     expect(r.json.data).toEqual(report);
-    expect(validate(schemaFor('sync'), r.json.data)).toEqual([]);
+    expect(validate(schemaFor('stores sync'), r.json.data)).toEqual([]);
   });
 
   it('exits 7 (SYNC_CONFLICT) on an unresolved conflict, the report in details', async () => {
     const report = serve({ ...clean, conflicts: 2 });
-    const r = await runLine(['sync', 'Lore', path.join(root, 'out'), '--data-dir', root, '-p', '3999', '--json']);
+    const r = await runLine(['stores', 'sync', 'Lore', path.join(root, 'out'), '--data-dir', root, '-p', '3999', '--json']);
     expect(r.code).toBe(7);
     expect(r.json.error.code).toBe('SYNC_CONFLICT');
     expect(r.json.error.details).toEqual(report);
@@ -144,27 +145,27 @@ describe('sync', () => {
 
   it('exits 1 (ERROR) when an action failed, even alongside a conflict', async () => {
     serve({ ...clean, conflicts: 1, failed: 1 });
-    const r = await runLine(['sync', 'Lore', path.join(root, 'out'), '--data-dir', root, '-p', '3999']);
+    const r = await runLine(['stores', 'sync', 'Lore', path.join(root, 'out'), '--data-dir', root, '-p', '3999']);
     expect(r.code).toBe(1);
     expect(r.stderr).toContain('Error: 1 sync action failed.');
   });
 
   it('maps a server 404 to NOT_FOUND (3)', async () => {
     serve(clean, { ok: false, status: 404 });
-    const r = await runLine(['sync', 'Lore', path.join(root, 'out'), '--data-dir', root, '-p', '3999', '--json']);
+    const r = await runLine(['stores', 'sync', 'Lore', path.join(root, 'out'), '--data-dir', root, '-p', '3999', '--json']);
     expect(r.code).toBe(3);
     expect(r.json.error.message).toBe('nope');
   });
 
   it('exits 6 (SERVER_UNREACHABLE) when the server is not there', async () => {
     global.fetch = jest.fn(async () => { const e = new Error('fetch failed'); e.cause = { code: 'ECONNREFUSED' }; throw e; });
-    const r = await runLine(['sync', 'Lore', path.join(root, 'out'), '--data-dir', root, '-p', '3999', '--json']);
+    const r = await runLine(['stores', 'sync', 'Lore', path.join(root, 'out'), '--data-dir', root, '-p', '3999', '--json']);
     expect(r.code).toBe(6);
     expect(r.json.error.code).toBe('SERVER_UNREACHABLE');
   });
 
   it('a missing path is MISSING_ARGUMENT (2)', async () => {
-    const r = await runLine(['sync', 'Lore', '--data-dir', root]);
+    const r = await runLine(['stores', 'sync', 'Lore', '--data-dir', root]);
     expect(r.code).toBe(2);
   });
 });

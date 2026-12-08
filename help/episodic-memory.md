@@ -98,7 +98,7 @@ Memories do not record an agreement unless the agreeing person's own words of as
 
 ## For developers and tinkerers
 
-With Quilltap running, `quilltap recall-replay <chatId>` replays a turn's memory recall against the running server and prints the ranking table with every multiplier that fired, so you can see why a memory surfaced or sank. It changes nothing. Add `--turn <n>` to replay an earlier turn, or `--json` for raw output. See [The Command Line and the Commonplace Book](cli-memories.md) for options.
+With Quilltap running, `quilltap dev recall-replay <chatId>` replays a turn's memory recall against the running server and prints the ranking table with every multiplier that fired, so you can see why a memory surfaced or sank. It changes nothing. Add `--turn <n>` to replay an earlier turn, or `--json` for raw output. See [The Command Line and the Commonplace Book](cli-memories.md) for options.
 
 ## In-Chat Navigation
 

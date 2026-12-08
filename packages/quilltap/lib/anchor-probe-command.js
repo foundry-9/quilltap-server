@@ -10,7 +10,7 @@ const C = palette(process.stdout);
 const E = palette(process.stderr);
 
 /**
- * `quilltap anchor-probe <characterId>` — measure whether the episodic anchor
+ * `quilltap dev anchor-probe <characterId>` — measure whether the episodic anchor
  * line embedded with each memory suppresses reinforcement at admission.
  *
  * Thin wrapper over POST /api/v1/memories?action=anchor-gate-probe.
@@ -63,7 +63,7 @@ async function anchorProbe(input, ctx) {
   const flags = options(input);
   const characterId = input.args[0];
   if (!characterId) {
-    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap anchor-probe <characterId> [--limit N] [--json]');
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap dev anchor-probe <characterId> [--limit N] [--json]');
   }
 
   const target = resolveServerPort({ port: ctx.globals.port, resolved: ctx.namedInstance() });

@@ -17,7 +17,7 @@
 #   * State changes go through the HTTP PUT API — the exact code path the
 #     Chat Sidebar uses (applyConciergeFlip). The Next.js server is the sole
 #     DB writer, so we never write to the encrypted DB directly.
-#   * Assertions are READ-ONLY quilltap CLI queries (`db --json`; rows are the envelope's .data).
+#   * Assertions are READ-ONLY quilltap CLI queries (`db sql --json`; rows are the envelope's .data).
 #   * The pill in the Salon header is a pure derivation of `conciergeMode`
 #     (NULL reads as 'moderated') — verifying that column, plus its
 #     provenance pair `conciergeModeSetBy` / `conciergeModeReason`, verifies
@@ -108,7 +108,7 @@ section() { printf "\n%s== %s ==%s\n" "$C_HDR" "$1" "$C_RST"; }
 die()     { printf "%sERROR:%s %s\n" "$C_BAD" "$C_RST" "$1" >&2; exit 1; }
 
 # ----- CLI / query helpers (read-only) -------------------------------------
-q()  { node "$CLI_JS" db --instance "$INSTANCE" --json "$1" 2>/dev/null; }
+q()  { node "$CLI_JS" db sql --instance "$INSTANCE" --json "$1" 2>/dev/null; }
 # scalar query: every query must alias its single column as `v`
 qv() { local out; out="$(q "$1" | jq -r '.data[0].v // "null"')"; [ "$out" = "null" ] && out="null"; printf '%s' "$out"; }
 

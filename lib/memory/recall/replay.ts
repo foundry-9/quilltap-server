@@ -19,7 +19,7 @@
  * an old turn searches the corpus as it stood then.
  *
  * Consumed by POST /api/v1/chats/[id]?action=recall-replay, which the
- * `quilltap recall-replay` CLI wraps.
+ * `quilltap dev recall-replay` CLI wraps.
  *
  * @module memory/recall/replay
  */

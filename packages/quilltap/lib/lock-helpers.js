@@ -15,10 +15,10 @@ function core() {
 // ============================================================================
 // Is this lock held?
 //
-// One predicate answers that for the whole CLI: the writers (`db --write`,
+// One predicate answers that for the whole CLI: the writers (`db sql --write`,
 // `db optimize`, `instances restore-key`, `maintenance run`), each of which
 // claims the lock for its run through acquireWriteLock() (judged by
-// getLockStatus()), and `db --lock-status` / `--lock-clean` / `--lock-override`
+// getLockStatus()), and `lock status` / `lock clean` / `lock override`
 // through assessLock() directly. It is the server's own decision,
 // decideLockClaim, behind the CLI's active / suspect / stale wording, and the
 // shared table of cases holds both to it:
@@ -261,7 +261,7 @@ function resolveServerPort({ port, resolved } = {}) {
 // ============================================================================
 // Write-lock acquire / release
 //
-// When the CLI opens the database read-write (`quilltap db --write`), it must
+// When the CLI opens the database read-write (`quilltap db sql --write`, `db repl --write`), it must
 // claim the very same `<dataDir>/quilltap.lock` the server uses, in the very
 // same JSON shape, so that a server starting mid-operation sees it and refuses
 // to run. The record (buildLockRecord / addHistoryEntry), the writes
@@ -286,7 +286,7 @@ function resolveServerPort({ port, resolved } = {}) {
 // The lock record this process wrote, captured at write time: where it is, and
 // the PID and acquisition timestamp in it. "Is this lock mine" is answered
 // against this snapshot, the way the server answers it — never by comparing
-// hostnames, which can change under a long `db --repl --write` session and
+// hostnames, which can change under a long `db repl --write` session and
 // would then make us drop our own heartbeat and leave our own lock behind.
 // Any process that takes the lock overwrites both fields, so a real takeover
 // still shows.
@@ -412,13 +412,13 @@ function acquireWriteLock(dataDir) {
         lines.push('Its PID may have been reused since a crash. The lock is claimed automatically once its');
         lines.push(`heartbeat is ${Math.round(HEARTBEAT_FRESH_MS / 60000)} minutes old; try again then.`);
       }
-      lines.push('(See `quilltap db --lock-status` for details.)');
+      lines.push('(See `quilltap lock status` for details.)');
       throw lockedError(lines.join('\n'));
     }
     if (status.state === 'corrupt') {
       throw new Error(
         `Lock file at ${status.lockPath} is corrupt. Inspect it manually or clean it with ` +
-        '`quilltap db --lock-clean`, then retry.',
+        '`quilltap lock clean`, then retry.',
       );
     }
 
@@ -435,14 +435,14 @@ function acquireWriteLock(dataDir) {
       if (claim.outcome === 'busy' && !core().waitForClaimMutex(lockPath)) {
         throw lockedError(
           'Database is currently in use — another Quilltap process is taking over the instance lock right now.\n' +
-          'Try again in a few seconds. (See `quilltap db --lock-status` for details.)',
+          'Try again in a few seconds. (See `quilltap lock status` for details.)',
         );
       }
       continue;
     }
 
     // Absent — exclusive create so we lose cleanly to any racing process.
-    const content = core().addHistoryEntry(buildLockContent(), 'acquired', 'Read-write CLI session (quilltap db --write)');
+    const content = core().addHistoryEntry(buildLockContent(), 'acquired', 'Read-write CLI session (quilltap CLI writer)');
     if (core().createLockFileExclusive(lockPath, content)) {
       finishAcquire(dataDir, lockPath, content);
       return;
@@ -454,7 +454,7 @@ function acquireWriteLock(dataDir) {
 
   throw lockedError(
     'Database is currently in use — the instance lock kept changing hands while this command tried to take it.\n' +
-    'Try again in a few seconds. (See `quilltap db --lock-status` for details.)',
+    'Try again in a few seconds. (See `quilltap lock status` for details.)',
   );
 }
 
@@ -469,7 +469,7 @@ function claimStaleLock(lockPath, existing, reason) {
   let content = { ...buildLockContent(), history: (existing && existing.history) || [] };
   const { addHistoryEntry, replaceLockUnderClaimMutex } = core();
   content = addHistoryEntry(content, 'stale-detected', reason);
-  content = addHistoryEntry(content, 'stale-claimed', `Claimed by PID ${process.pid} (quilltap db --write)`);
+  content = addHistoryEntry(content, 'stale-claimed', `Claimed by PID ${process.pid} (quilltap CLI writer)`);
   // Still the record judged stale: same holder, same acquisition, and a
   // heartbeat that has not moved since (the server's test, field for field).
   const outcome = replaceLockUnderClaimMutex(lockPath, content, () => {
@@ -500,7 +500,7 @@ function releaseWriteLock(dataDir) {
     // Gone already, or unreadable — don't touch a lock we can't prove is ours.
     if (read.state !== 'ok') return;
     if (!isOwnedLock(lockPath, read.lock)) return;
-    const updated = core().addHistoryEntry(read.lock, 'released', `Released by PID ${process.pid} (quilltap db --write)`);
+    const updated = core().addHistoryEntry(read.lock, 'released', `Released by PID ${process.pid} (quilltap CLI writer)`);
     try { core().writeLockFile(lockPath, updated); } catch { /* best effort */ }
     try { fs.unlinkSync(lockPath); } catch { /* best effort */ }
   } catch {
@@ -517,7 +517,7 @@ function claimMutexPathFor(lockPath) {
 
 /**
  * Remove the lock, exclusively, under the claim mutex the server takes: the
- * core's removeLockUnderClaimMutex. `db --lock-clean` and `--lock-override`
+ * core's removeLockUnderClaimMutex. `lock clean` and `lock override`
  * remove a lock this way.
  *
  * @param {object|null} finalRecord

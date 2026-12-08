@@ -35,6 +35,8 @@ _quilltap() {
     '(-q --quiet)'{-q,--quiet}'[No notes or progress]'
     '--full[Cut no text]'
     '--blobs[Print BLOB bytes]:format:(base64 hex)'
+    '--read-only[Refuse every command that writes]'
+    '--no-input[Never ask a question]'
   )
 
   subcommands=(
@@ -42,14 +44,13 @@ _quilltap() {
     'help:Help for a command'
     'commands:List every command'
     'db:Query encrypted databases'
-    'docs:Inspect, read, and export document mounts'
-    'sync:Mirror a database-backed store to a directory'
+    'lock:Show or clear an instance lock'
+    'characters:Character vaults and the archive shelf'
+    'stores:Inspect, read, change, sync and export document stores'
     'themes:Manage theme bundles'
     'instances:Register or inspect named Quilltap instances'
     'memories:Search, browse, and graph memories'
-    'memory-diff:Dump existing memories and dry-run re-extraction'
-    'recall-replay:Replay a turn'\''s memory recall, old vs episodic ranking'
-    'anchor-probe:Probe whether episodic anchor lines suppress reinforcement at admission'
+    'dev:Developer diagnostics for memory extraction and recall'
     'logs:Tail or print an instance log file'
     'migrations:Inspect migration status'
     'maintenance:Run retention/cleanup sweeps'
@@ -85,8 +86,20 @@ _quilltap_subcommand() {
     db)
       _quilltap_db
       ;;
+    stores)
+      _quilltap_docs
+      ;;
     docs)
       _quilltap_docs
+      ;;
+    lock)
+      _quilltap_lock
+      ;;
+    characters)
+      _quilltap_characters
+      ;;
+    dev)
+      _quilltap_dev
       ;;
     sync)
       _quilltap_sync
@@ -150,7 +163,10 @@ _quilltap_db() {
     'message:Get a single message'
     'log:Get a single LLM log entry'
     'memories:List memories for a character'
-    'characters:Per-character vault status report'
+    'sql:Run one SQL statement'
+    'tables:List the tables of one database'
+    'count:Row count of a table'
+    'repl:Interactive SQL prompt'
     'optimize:Optimize database'
     'backup:Backup database'
     'integrity:Check database integrity'
@@ -179,18 +195,9 @@ _quilltap_db() {
     '--from[Participant filter]:participant:'
     '--type[Filter by type]:type:'
     '--out[Output directory]:path:_files -/'
-    '--id[Single character by name or id]:character:'
-    '--diverged[Only characters whose DB and vault differ]'
-    '--blocked[Only characters with vault issues]'
-    '--tables[List tables (low-level)]'
-    '--count[Count rows in table]:table:'
-    '--repl[Open SQL REPL (read-only unless --write)]'
-    '--write[Open database read-write (lock-gated; refuses if an instance holds the lock)]'
-    '--llm-logs[Target llm-logs database]'
-    '--mount-points[Target mount-index database]'
-    '--lock-status[Show instance lock status]'
-    '--lock-clean[Clean stale lock]'
-    '--lock-override[Override active lock]'
+    '--database[Which database]:database:(main logs mounts)'
+    '(-y --yes --write)'{-y,--yes,--write}'[Apply the change]'
+    '--dry-run[Preview; change nothing]'
     '(-h --help)'{-h,--help}'[Show help]'
   )
 
@@ -205,20 +212,75 @@ _quilltap_db() {
       _describe -t commands 'db subcommand' subverbs
       ;;
     rest)
-      case "$line[1]" in
-        characters)
-          _quilltap_db_characters
-          ;;
-        *)
-          # Nothing to complete positionally, but the flags still apply.
-          _arguments $db_opts
-          ;;
+      # Nothing to complete positionally, but the flags still apply.
+      _arguments $db_opts
+      ;;
+  esac
+}
+
+_quilltap_lock() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+  local -a lock_verbs lock_opts
+
+  lock_verbs=(
+    'status:Who holds the lock'
+    'clean:Remove a stale or damaged lock'
+    'override:Remove the lock even if it is held (needs --write)'
+  )
+
+  lock_opts=(
+    '(-i --instance)'{-i,--instance}'[Registered instance name]:instance:_quilltap_instance_names'
+    '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories'
+    '--json[JSON output]'
+    '(-y --yes --write)'{-y,--yes,--write}'[Apply the change]'
+    '--dry-run[Preview; change nothing]'
+    '(-h --help)'{-h,--help}'[Show help]'
+  )
+
+  _arguments -C $lock_opts \
+    '1: :->lverb' \
+    '*: :'
+
+  case "$state" in
+    lverb)
+      _describe -t commands 'lock subcommand' lock_verbs
+      ;;
+  esac
+}
+
+# `quilltap dev <diagnostic> …` — each diagnostic completes as it did at the top.
+_quilltap_dev() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+  local -a dev_verbs
+
+  dev_verbs=(
+    'memory-diff:Dump existing memories and dry-run re-extraction'
+    'recall-replay:Replay a turn'\''s memory recall, old vs episodic ranking'
+    'anchor-probe:Probe whether episodic anchor lines suppress reinforcement at admission'
+  )
+
+  _arguments -C \
+    '(-h --help)'{-h,--help}'[Show help]' \
+    '(-): :->dverb' \
+    '(-)*::arg:->rest'
+
+  case "$state" in
+    dverb)
+      _describe -t commands 'dev subcommand' dev_verbs
+      ;;
+    rest)
+      case "$words[1]" in
+        memory-diff) _quilltap_memory_diff ;;
+        recall-replay) _quilltap_recall_replay ;;
+        anchor-probe) _quilltap_anchor_probe ;;
       esac
       ;;
   esac
 }
 
-_quilltap_db_characters() {
+_quilltap_characters() {
   local curcontext="$curcontext" state line
   typeset -A opt_args
   local -a char_verbs char_opts
@@ -241,7 +303,8 @@ _quilltap_db_characters() {
     '--diverged[Only characters whose DB and vault differ]'
     '--blocked[Only characters with vault issues]'
     '--id[Single character by name or id]:character:'
-    '--write[Perform the archive/rehydrate write]'
+    '(-y --yes --write)'{-y,--yes,--write}'[Apply the change]'
+    '--dry-run[Preview; change nothing]'
     '(-p --port)'{-p,--port}'[Server port]:port:'
     '--out[Output .qtap path]:path:_files'
     '(-h --help)'{-h,--help}'[Show help]'
@@ -287,6 +350,7 @@ _quilltap_docs() {
     'link:Hard-link a file into another mount'
     'rmdir:Remove a folder'
     'mvdir:Rename or move a folder'
+    'sync:Mirror a database-backed store and a directory'
   )
 
   docs_opts=(
@@ -320,7 +384,13 @@ _quilltap_docs() {
     '--max-nodes[Maximum nodes in graph]:n:'
     '--long[Long-form output]'
     '--semantic[Use semantic search]'
-    '--format[For docker-mounts: output shape]:format:(args json)'
+    '--format[For docker-mounts: output shape]:format:(args)'
+    '(-y --yes --write)'{-y,--yes,--write}'[Apply the change]'
+    '--dry-run[Preview; change nothing]'
+    '--direction[sync: which side may change]:direction:(both to-disk to-store)'
+    '--prefer[sync: how to resolve a conflict]:prefer:(newer store disk)'
+    '--no-delete[sync: never propagate a deletion]'
+    '--no-manifest[sync: ignore .quilltap-sync.json]'
     '(-h --help)'{-h,--help}'[Show help]'
   )
 
@@ -383,7 +453,7 @@ _quilltap_docs_positional() {
   local -a store_verbs
   store_verbs=(
     show files ls dir tree read export scan reindex embed
-    write delete mkdir rmdir mvdir move copy link
+    write delete mkdir rmdir mvdir move copy link sync
   )
 
   if (( n == 2 )) && (( ${store_verbs[(I)$verb]} )); then
@@ -400,8 +470,12 @@ _quilltap_docs_positional() {
       (( n == 3 )) && _directories
       ;;
     write)
-      # `docs write <mount> <path> [file]` — the optional source is local.
+      # `stores write <mount> <path> [file]` — the optional source is local.
       (( n == 4 )) && _files
+      ;;
+    sync)
+      # `stores sync <store> <dir>` — the second one is a local directory.
+      (( n == 3 )) && _directories
       ;;
   esac
 }
@@ -427,6 +501,7 @@ _quilltap_themes() {
     '(-i --instance)'{-i,--instance}'[Registered instance name]:instance:_quilltap_instance_names'
     '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories'
     '(-o --output)'{-o,--output}'[Output path]:path:_files'
+    '(-y --yes --write)'{-y,--yes,--write}'[Accepted; themes need no confirmation]'
     '(-h --help)'{-h,--help}'[Show help]'
   )
 
@@ -523,8 +598,8 @@ _quilltap_instances() {
     '--passphrase[Passphrase for the rebuilt .dbkey]:passphrase:'
     '--no-passphrase[Rebuild the .dbkey with no passphrase]'
     '(-d --data-dir)'{-d,--data-dir}'[Instance root to rebuild in]:directory:_files -/'
-    '--force[Write even with no encrypted database to prove the pepper against]'
-    '(-y --yes)'{-y,--yes}'[Skip confirmation prompts]'
+    '(-y --yes --write)'{-y,--yes,--write}'[Apply the change]'
+    '--dry-run[Preview; change nothing]'
     '(-h --help)'{-h,--help}'[Show help]'
   )
 
@@ -629,6 +704,7 @@ _quilltap_memory_diff() {
     '(-p --port)'{-p,--port}'[Server port]:port:' \
     '--concurrency[Concurrency limit]:n:' \
     '--out[Output file]:path:_files' \
+    '(-y --yes --write)'{-y,--yes,--write}'[Accepted; it needs no confirmation]' \
     '*: :'
 }
 
@@ -696,7 +772,6 @@ _quilltap_migrations() {
   subverbs=(
     'status:Migration status'
     'pending:List pending migrations'
-    'run:Run pending migrations (use --dry-run)'
   )
 
   mig_opts=(
@@ -726,7 +801,7 @@ _quilltap_maintenance() {
 
   subverbs=(
     'status:Show dry-run retention counts'
-    'run:Run retention/cleanup sweeps (lock-gated)'
+    'run:Run retention/cleanup sweeps (needs --write)'
   )
 
   maint_opts=(
@@ -734,6 +809,8 @@ _quilltap_maintenance() {
     '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories'
     '--passphrase[Database passphrase]:passphrase:'
     '--json[JSON output]'
+    '(-y --yes --write)'{-y,--yes,--write}'[Apply the change]'
+    '--dry-run[Preview; change nothing]'
     '(-h --help)'{-h,--help}'[Show help]'
   )
 
@@ -764,6 +841,7 @@ _quilltap_start() {
     '--host[Address to bind (default 127.0.0.1)]:address:' \
     '(-o --open)'{-o,--open}'[Open browser after server starts]' \
     '--update[Force re-download of application files]' \
+    '(-y --yes --write)'{-y,--yes,--write}'[Accepted; start needs no confirmation]' \
     '(-i --instance)'{-i,--instance}'[Use a registered instance]:instance:_quilltap_instance_names' \
     '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories' \
     '(-h --help)'{-h,--help}'[Show help]'
@@ -771,7 +849,7 @@ _quilltap_start() {
 
 _quilltap_help() {
   _arguments \
-    '1: :(start help commands db docs sync themes instances memories memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion)' \
+    '1: :(start help commands db lock characters stores themes instances memories dev logs migrations maintenance file-verify completion)' \
     '*: :'
 }
 

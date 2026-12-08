@@ -34,7 +34,7 @@ module.exports = [
   themeVerb('uninstall', 'Uninstall a theme bundle', '<id>',
     [{ name: 'id', required: true, summary: 'The theme id' }], [],
     ['quilltap themes uninstall my-theme --instance Sandbox'],
-    { effect: 'destructive', handler: ['theme-commands', 'uninstall'], output: 'ThemeUninstalled' }),
+    { handler: ['theme-commands', 'uninstall'], output: 'ThemeUninstalled' }),
   themeVerb('validate', 'Check a .qtap-theme file or a bundle directory', '<file|dir>',
     [{ name: 'path', required: true, summary: 'A .qtap-theme file or a bundle directory' }], [],
     ['quilltap themes validate my-theme.qtap-theme', 'quilltap themes validate ./my-theme/'],

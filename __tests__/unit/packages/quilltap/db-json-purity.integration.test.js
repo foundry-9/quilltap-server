@@ -60,7 +60,7 @@ describe('db --json output is one JSON document', () => {
   });
 
   it('db optimize --json', () => {
-    const r = runDb(root, ['optimize', '--json']);
+    const r = runDb(root, ['optimize', '--write', '--json']);
     expect(r.status).toBe(0);
     const doc = JSON.parse(r.stdout).data;
     expect(doc.results).toHaveLength(3);

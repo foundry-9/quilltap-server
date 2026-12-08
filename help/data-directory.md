@@ -69,8 +69,8 @@ The **Open in File Browser** button does not work inside a container. Open the f
 You can run Quilltap's command-line tool inside the container:
 
 ```
-docker exec quilltap quilltap db --lock-status
-docker exec quilltap quilltap db --tables
+docker exec quilltap quilltap lock status
+docker exec quilltap quilltap db tables
 ```
 
 ## Back up the folder

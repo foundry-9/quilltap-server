@@ -1,8 +1,9 @@
 'use strict';
 
 /**
- * The instance lock commands: `db --lock-status`, `db --lock-clean` and
- * `db --lock-override` (lib/db-raw.js calls handleLockCommand).
+ * The instance lock commands: `lock status`, `lock clean` and `lock override`
+ * (in 4.16, `db --lock-status`, `db --lock-clean` and `db --lock-override`,
+ * now hidden aliases: lib/cli/aliases.js).
  */
 
 const fs = require('fs');
@@ -12,17 +13,18 @@ const { CliError } = require('./cli/errors');
 
 // The lock is read and judged in ../lib/lock-helpers.js. `assessLock` there is
 // the one predicate for "is this lock held", shared with the commands that
-// write (`db --write`, `db optimize`, `instances restore-key`, `maintenance
-// run`, each of which holds the lock while it runs); nothing in this file probes a PID or measures a heartbeat itself.
+// write (`db sql`, `db repl --write`, `db optimize`, `instances restore-key`,
+// `maintenance run`, each of which holds the lock while it runs); nothing in
+// this file probes a PID or measures a heartbeat itself.
 //
 // The arms below word their output from the verdict it returns (`state`,
 // `reason`) and the facts behind it (`alive`, `isNode`, `heartbeatFresh`,
 // ...). In one case they are more cautious than its verdict: a fresh heartbeat
 // over a dead PID recorded under our own hostname. The verdict there is stale
-// — the server and the writers claim such a lock at once — but `--lock-status`
-// shows it as ACTIVE by heartbeat and `--lock-clean` refuses to remove it
+// — the server and the writers claim such a lock at once — but `lock status`
+// shows it as ACTIVE by heartbeat and `lock clean` refuses to remove it
 // until the heartbeat has aged out (lock-clean-refusal.test.ts pins that
-// wording). `--lock-override` forces whatever the verdict, and words its
+// wording). `lock override` forces whatever the verdict, and words its
 // warning from it.
 const {
   HEARTBEAT_FRESH_MS,
@@ -61,13 +63,13 @@ function removeLockExclusively(lockPath, finalRecord, stillRemovable, removedMes
   if (outcome === 'busy') {
     throw new CliError(
       'LOCKED',
-      'Another process is claiming the lock right now, so it was left alone. Check `quilltap db --lock-status` and try again.',
+      'Another process is claiming the lock right now, so it was left alone. Check `quilltap lock status` and try again.',
     );
   }
   throw new CliError(
     'LOCKED',
     'The lock changed while it was being removed (another process took or refreshed it), so it was left alone.',
-    { hint: 'Check `quilltap db --lock-status` and try again.' },
+    { hint: 'Check `quilltap lock status` and try again.' },
   );
 }
 
@@ -91,7 +93,7 @@ function lockFacts(lock) {
 
 /**
  * The freshness window in words, derived from the constant the check actually
- * uses — so the sentence `--lock-clean` prints cannot drift away from the
+ * uses — so the sentence `lock clean` prints cannot drift away from the
  * behaviour it describes.
  */
 function describeFreshWindow() {
@@ -102,13 +104,15 @@ function describeFreshWindow() {
 }
 
 /**
- * Handle --lock-status, --lock-clean, --lock-override commands. Prints the
- * text and returns the data for --json: the lock's assessment for
- * --lock-status, `{ lockPath, removed, ... }` for the two that remove it.
- * A refusal throws: LOCKED (exit 5) when the lock is held or changing hands,
- * ERROR (exit 1) when it cannot be read or removed.
+ * The three lock commands, one of `opts.lockStatus`, `opts.lockClean`,
+ * `opts.lockOverride`. Prints the text and returns the data for --json: the
+ * lock's assessment for status, `{ lockPath, removed, ... }` for the two that
+ * remove it. A refusal throws: LOCKED (exit 5) when the lock is held or
+ * changing hands, ERROR (exit 1) when it cannot be read or removed.
+ * `opts.guard` is the dispatcher's context: override is destructive, and asks
+ * `confirmWrite` once it has shown what it would remove.
  */
-function handleLockCommand(dataDir, opts) {
+async function handleLockCommand(dataDir, opts) {
   const lockPath = path.join(dataDir, 'quilltap.lock');
   const hostname = require('os').hostname();
 
@@ -119,9 +123,8 @@ function handleLockCommand(dataDir, opts) {
       say('Lock file exists but is corrupt or unreadable.');
       say(`  Path: ${lockPath}`);
     }
-    // `--lock-clean` works on its own here too: it is what `db --write` tells
-    // the operator to run when it meets a corrupt lock, and it used to do
-    // nothing unless `--lock-status` came with it.
+    // `lock clean` removes a corrupt lock: it is what the writers tell the
+    // operator to run when they meet one.
     if (opts.lockClean) {
       // A file that could not be read at all (permissions, an I/O error) may be
       // a live holder's lock, so it is not ours to remove. Only a file that
@@ -141,7 +144,7 @@ function handleLockCommand(dataDir, opts) {
         throw new CliError(
           'LOCKED',
           `Lock file is corrupt but was written ${Math.round(ageMs / 1000)}s ago; another process may still be creating it.`,
-          { hint: `Run --lock-clean again in a few seconds. Path: ${lockPath}` },
+          { hint: `Run "quilltap lock clean" again in a few seconds. Path: ${lockPath}` },
         );
       }
       // Still the same unreadable file, under the mutex: a server that has
@@ -161,14 +164,14 @@ function handleLockCommand(dataDir, opts) {
     }
     if (!opts.lockStatus) {
       throw new CliError('ERROR', `Lock file exists but is corrupt or unreadable: ${lockPath}`, {
-        hint: 'Remove it with `quilltap db --lock-clean` once nothing is using the instance.',
+        hint: 'Remove it with `quilltap lock clean` once nothing is using the instance.',
       });
     }
     return { lockPath, state: 'corrupt', display: 'CORRUPT' };
   }
   const lock = read.state === 'ok' ? read.lock : null;
 
-  // --lock-status: display current lock state
+  // status: display current lock state
   if (opts.lockStatus) {
     const C = out().palette('stdout');
     if (!lock) {
@@ -274,7 +277,7 @@ function handleLockCommand(dataDir, opts) {
     };
   }
 
-  // --lock-clean: remove stale locks only
+  // clean: remove stale locks only
   if (opts.lockClean) {
     if (!lock) {
       say('No lock file found. Nothing to clean.');
@@ -286,7 +289,7 @@ function handleLockCommand(dataDir, opts) {
 
     if (alive && isNode) {
       throw new CliError('LOCKED', `Lock is held by a live Quilltap process (PID ${lock.pid}). Cannot clean.`, {
-        hint: 'Stop the running instance first, or use --lock-override to force.',
+        hint: 'Stop the running instance first, or force it with `quilltap lock override --write`.',
       });
     } else if (heartbeatFresh) {
       // Reached only when `alive` is false — the arm above has already claimed
@@ -298,7 +301,7 @@ function handleLockCommand(dataDir, opts) {
       throw new CliError('LOCKED', `Lock heartbeat is still fresh (${ageStr} ago). Cannot clean.`, {
         hint:
           `A lock counts as held until its heartbeat is ${describeFreshWindow()} stale, even if its process has gone. ` +
-          'Wait it out, or use --lock-override to force.',
+          'Wait it out, or force it with `quilltap lock override --write`.',
       });
     } else if (alive && !isNode) {
       say(`Lock references PID ${lock.pid} which is alive but does NOT look like a Quilltap process.`);
@@ -316,7 +319,7 @@ function handleLockCommand(dataDir, opts) {
       pid: process.pid,
       hostname: hostname,
       timestamp: new Date().toISOString(),
-      detail: `Cleaned via CLI (quilltap db --lock-clean)`,
+      detail: `Cleaned via CLI (quilltap lock clean)`,
     });
 
     // Write final state then remove, under the claim mutex, and only if the
@@ -338,16 +341,37 @@ function handleLockCommand(dataDir, opts) {
     return { lockPath, state, reason, removed: true, ...lockFacts(lock) };
   }
 
-  // --lock-override: remove the lock whatever its verdict
+  // override: remove the lock whatever its verdict
   if (opts.lockOverride) {
+    const guard = opts.guard;
     if (!lock) {
       say('No lock file found. Nothing to override.');
+      guard.nothingToChange();
       return { lockPath, state: 'absent', removed: false };
     }
 
     // Override forces whatever the verdict. The verdict — the same one the
     // server and the writers act on — only chooses what it warns about.
     const { state, reason, alive, isNode, heartbeatAgeMs } = assessLock(lock, hostname);
+
+    // The preview: what would go, and what that risks (§5.5). Without
+    // --write, nothing below it runs; with it, the warnings below say it.
+    const previewing = !guard.flags.write;
+    const tell = (text) => { if (previewing) say(text); };
+    if (state === 'active') {
+      tell(alive && isNode
+        ? `The lock is held by a live process (PID ${lock.pid}, ${lock.environment || 'unknown'}).`
+        : `The lock is still held — ${reason}.`);
+      tell('Overriding it may corrupt the database if that instance is still writing.');
+    } else if (state === 'suspect') {
+      tell(`The lock's PID ${lock.pid} is alive but does not look like a Quilltap process; its heartbeat is ${Math.round(heartbeatAgeMs / 1000)}s old.`);
+      tell('The PID has probably been reused, but if a Quilltap instance is still writing, overriding may corrupt the database.');
+    } else {
+      tell(`The lock is stale (${reason}).`);
+    }
+    tell(`Would remove: ${lockPath}`);
+    const preview = { lockPath, state, reason, removed: false, ...lockFacts(lock) };
+    if (!(await guard.confirmWrite(preview))) return guard.dryRun(preview);
 
     // Overriding a held lock is a warning: on stderr in text mode, in the
     // envelope's warnings under --json.
@@ -374,7 +398,7 @@ function handleLockCommand(dataDir, opts) {
       pid: process.pid,
       hostname: hostname,
       timestamp: new Date().toISOString(),
-      detail: `Manual override via CLI (quilltap db --lock-override) — ` +
+      detail: `Manual override via CLI (quilltap lock override) — ` +
               (state === 'stale' ? `stale: ${reason}` : `overriding a held lock (${state}): ${reason}`),
     });
 
@@ -395,4 +419,17 @@ function handleLockCommand(dataDir, opts) {
   return null;
 }
 
-module.exports = { handleLockCommand };
+/** The instance's data directory, through the dispatcher's one resolver. */
+function dataDirOf(ctx) {
+  const resolved = ctx.instance();
+  require('./db-helpers').printDefaultInstanceHint(resolved);
+  return resolved.dataDir;
+}
+
+const handlers = {
+  status: (input, ctx) => handleLockCommand(dataDirOf(ctx), { lockStatus: true }),
+  clean: (input, ctx) => handleLockCommand(dataDirOf(ctx), { lockClean: true }),
+  override: (input, ctx) => handleLockCommand(dataDirOf(ctx), { lockOverride: true, guard: ctx }),
+};
+
+module.exports = { handlers, handleLockCommand };

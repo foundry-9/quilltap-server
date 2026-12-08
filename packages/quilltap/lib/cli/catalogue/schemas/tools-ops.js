@@ -103,22 +103,6 @@ module.exports = {
 
   MigrationsPending: { type: 'array', items: migration },
 
-  MigrationsDryRun: {
-    type: 'object',
-    required: ['pending', 'migrations'],
-    properties: {
-      pending: count,
-      migrations: {
-        type: 'array',
-        items: {
-          type: 'object',
-          required: ['id', 'note'],
-          properties: { id: str, description: str, note: str },
-        },
-      },
-    },
-  },
-
   MaintenanceStatus: {
     type: 'object',
     required: [

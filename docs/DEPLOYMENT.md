@@ -431,7 +431,7 @@ ships only what a code path actually invokes:
 | `node` | The container's only command (`node server.js`) |
 | `bash` | Ariel's terminal — the PTY hard-codes `/bin/bash` |
 | `zip`, `unzip` | Backup creation and restore shell out to these |
-| `quilltap` | The CLI, for in-container debugging (`quilltap db --tables`) |
+| `quilltap` | The CLI, for in-container debugging (`quilltap db tables`) |
 
 **Deliberately absent:** `npm`, `npx`, `corepack`, `yarn`, `perl`, `git`, `curl`,
 `wget`, `jq`.

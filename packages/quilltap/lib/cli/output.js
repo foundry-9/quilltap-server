@@ -30,7 +30,6 @@
  *   palette(stream)    colour escapes for 'stdout' or 'stderr' (lib/cli/colour.js)
  *   bytes(buf)         raw bytes of the result (a file's content); nothing under --json
  *   streamFrom(stream) a readable copied to stdout with backpressure (docs read)
- *   asJson()           switch to JSON (a command flag that aliases --json)
  *
  * **Results.** A handler returns its data (anything but a CommandResult is
  * taken as `data`), or `result(data, { page })` for a list. It throws a
@@ -237,10 +236,11 @@ function formatTable(rows, { columns = null, full = false, blobs = null } = {}) 
  * @param {boolean} [opts.quiet]    no notes or progress
  * @param {boolean} [opts.full]     no truncation
  * @param {'base64'|'hex'|null} [opts.blobs]
+ * @param {boolean} [opts.noInput]  never ask a question (lib/cli/input.js reads it)
  * @param {NodeJS.WriteStream} [opts.stdout]
  * @param {NodeJS.WriteStream} [opts.stderr]
  */
-function createOutput({ json = false, quiet = false, full = false, blobs = null, stdout = null, stderr = null } = {}) {
+function createOutput({ json = false, quiet = false, full = false, blobs = null, noInput = false, stdout = null, stderr = null } = {}) {
   const outStream = () => stdout || process.stdout;
   const errStream = () => stderr || process.stderr;
   // Text lines go through console.log / console.error unless a stream was
@@ -261,6 +261,7 @@ function createOutput({ json = false, quiet = false, full = false, blobs = null,
     quiet: Boolean(quiet),
     full: Boolean(full),
     blobs: blobs || null,
+    noInput: Boolean(noInput),
     warnings,
 
     line(...parts) {
@@ -319,16 +320,6 @@ function createOutput({ json = false, quiet = false, full = false, blobs = null,
     table(rows, opts = {}) {
       const text = formatTable(rows, { full: sink.full, blobs: sink.blobs, ...opts });
       if (text) sink.line(text);
-    },
-
-    /**
-     * Switch this run to JSON output from inside a handler, for a command
-     * whose own flag also asks for JSON (`docs docker-mounts --format json`,
-     * a hidden alias of --json).
-     */
-    asJson() {
-      sink.json = true;
-      colour.disableColour();
     },
 
     /** Colour escapes for 'stdout' or 'stderr'; empty under --json. */

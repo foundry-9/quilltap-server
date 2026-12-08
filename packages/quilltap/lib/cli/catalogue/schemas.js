@@ -23,6 +23,22 @@ const PARTS = [
   require('./schemas/themes'),
 ];
 
+/**
+ * The outputs of the commands that can need --write (spec §5.5). With
+ * --dry-run their `data` is the preview, marked `dryRun: true`, so each of
+ * these schemas also accepts that.
+ */
+const DRY_RUN_OUTPUTS = [
+  'DbSql', 'DbOptimize', 'LockRemoval', 'MaintenanceRun', 'RestoreKey', 'DbServerAnswer',
+  'StoreWrite', 'StoreDelete', 'StoreFileOp', 'StoreRmdir', 'MemoryValidate', 'MemoryKeystone',
+];
+
+const DRY_RUN = {
+  type: 'object',
+  required: ['dryRun'],
+  properties: { dryRun: { const: true } },
+};
+
 let cached = null;
 
 /** Every schema, by name. */
@@ -34,6 +50,10 @@ function loadSchemas() {
       if (all[name]) throw new Error(`schemas: "${name}" is defined twice`);
       all[name] = schema;
     }
+  }
+  for (const name of DRY_RUN_OUTPUTS) {
+    if (!all[name]) throw new Error(`schemas: no "${name}" to take a dry run`);
+    all[name] = { anyOf: [all[name], DRY_RUN] };
   }
   cached = Object.freeze(all);
   return cached;

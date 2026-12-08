@@ -6,11 +6,11 @@ url: /settings?group=data-maintenance
 
 > **[Open this page in Quilltap](/settings?group=data-maintenance)**
 
-The `quilltap` command-line tool can answer in JSON instead of text, and it ends every command with an exit status that says what happened. A script, or an AI agent working in a terminal, can use both to read Quilltap's data and to tell success from each kind of failure without reading the printed text. This page explains the JSON format, the exit statuses and the limits on long lists.
+The `quilltap` command-line tool can answer in JSON instead of text, and it ends every command with an exit status that says what happened. A script, or an AI agent working in a terminal, can use both to read Quilltap's data and to tell success from each kind of failure without reading the printed text. This page explains the JSON format, the exit statuses, the limits on long lists, how commands that change data ask for confirmation, and the read-only mode for agents.
 
 ## Asking for JSON
 
-Add `--json` anywhere on the line. Every command takes it except `quilltap start`, which runs the server, and `quilltap db --repl`, which is an interactive prompt; with those two it stops with exit status 2.
+Add `--json` anywhere on the line. Every command takes it except `quilltap start`, which runs the server, and `quilltap db repl`, which is an interactive prompt; with those two it stops with exit status 2.
 
 ```text
 quilltap db chats --instance Sandbox --json
@@ -76,7 +76,7 @@ Every command ends with one of these exit statuses. In a shell script, read it f
 |---|---|---|
 | 0 | The command succeeded. | |
 | 1 | Something failed unexpectedly: a database or server error. | `ERROR`, `SQL_ERROR`, `DB_OPEN_FAILED`, `SERVER_ERROR` |
-| 2 | The command line has a mistake: an unknown command or flag, a missing or bad value, a missing passphrase, or a request the server refused as invalid. Nothing was changed. | `UNKNOWN_COMMAND`, `UNKNOWN_FLAG`, `BAD_VALUE`, `MISSING_ARGUMENT`, `MISSING_VALUE`, `UNEXPECTED_ARGUMENT`, `FLAG_POSITION`, `FLAG_CONFLICT`, `INPUT_REQUIRED`, `WRITE_REQUIRED`, `BAD_REQUEST` |
+| 2 | Nothing was changed, because the command line has a mistake (an unknown command or flag, a missing or bad value), an answer was needed and no question could be asked (`INPUT_REQUIRED`), a command that removes or overwrites data was run without `--write` (`WRITE_REQUIRED`), the run is read-only (`READ_ONLY`), or the server refused the request as invalid. | `UNKNOWN_COMMAND`, `UNKNOWN_FLAG`, `BAD_VALUE`, `MISSING_ARGUMENT`, `MISSING_VALUE`, `UNEXPECTED_ARGUMENT`, `FLAG_POSITION`, `FLAG_CONFLICT`, `INPUT_REQUIRED`, `WRITE_REQUIRED`, `READ_ONLY`, `BAD_REQUEST` |
 | 3 | What you named was not found. | `NOT_FOUND` |
 | 4 | A name matched more than one thing. The matches are listed. | `AMBIGUOUS` |
 | 5 | The instance is in use: a running server holds its lock. | `LOCKED` |
@@ -88,7 +88,7 @@ When you run `quilltap start` (or plain `quilltap`) and the server stops with an
 
 ## Long lists
 
-These commands are lists: `db find`, `db chats`, `db logs`, `db memories`, `db characters`, `docs find`, `memories ls`, `memories find` and `memories grep`. Each shows at most 50 rows unless you say otherwise:
+These commands are lists: `db find`, `db chats`, `db logs`, `db memories`, `characters status`, `stores find`, `memories ls`, `memories find` and `memories grep`. Each shows at most 50 rows unless you say otherwise:
 
 | Option | What it does |
 |---|---|
@@ -104,6 +104,50 @@ In the JSON of a list, any text longer than 2,000 characters is cut to 2,000 and
 
 Binary data, such as a memory's embedding (the list of numbers used for meaning-based search) or an image, appears as its size: `{ "blob": { "bytes": 5287 } }` in JSON and `<blob 5287 bytes>` in a table. Add `--blobs base64` or `--blobs hex` to get the bytes themselves.
 
+## Commands that change data: --write, --dry-run and Apply?
+
+Every command is one of three kinds, and its help (`quilltap help <command>`) says which:
+
+- **read** commands change nothing and write no file.
+- **write** commands change data through the running server, or write a file (an export, a backup, a `.qtap` file).
+- **destructive** commands remove or overwrite stored data, rewrite a database file, or force the instance lock open. These are `db sql` with a statement that changes data, `db repl --write`, `db optimize`, `maintenance run`, `lock override`, `instances restore-key`, `stores delete`, `stores rmdir`, and `stores write` or `stores copy` with `--force`.
+
+A destructive command needs `--write` (or its short forms `-y` and `--yes`). So do four commands that have always asked for it: `memories keystone`, `memories validate --repair`, `characters archive` and `characters rehydrate`. Without `--write`, such a command first works out what it would do and prints that preview. Then:
+
+- In a terminal (standard input and output are both a terminal, and you did not add `--json` or `--no-input`), it asks `Apply? [y/N]`. Type `y` to go ahead. Any other answer changes nothing and exits with status 2.
+- Anywhere else, such as a script or an agent, it does not ask. It changes nothing and exits with status 2 and the code `WRITE_REQUIRED`. With `--json`, the preview is in `error.details`. A command that was asked to change something and did not never exits 0, so a script that checks only the status cannot mistake it for success.
+- With `--dry-run`, it prints the same preview and exits with status 0. Nothing is changed. With `--json`, the preview is `data`, with `"dryRun": true`.
+
+`db sql` previews a statement that changes data by running it inside a transaction that is then undone, and reports how many rows it would change. A statement that cannot run inside a transaction, such as `VACUUM`, is not tried; the preview says so.
+
+`--write` together with `--dry-run` is a mistake and exits with status 2.
+
+## Read-only mode
+
+Add `--read-only` anywhere on the line, or set the environment variable `QUILLTAP_READONLY=1`, to make sure nothing on disk changes. Every write and destructive command is then refused before it starts, with exit status 2 and the code `READ_ONLY`, even with `--write`. That includes commands that only write a file: `db backup`, `stores export`, `characters export` and the theme commands. Read commands run as usual, and `db sql` still runs a statement that only reads. This is the setting to give an AI agent that should look but not touch.
+
+## Scripts and questions: --no-input
+
+Some commands ask questions: a passphrase, `Apply? [y/N]`, or the questions of `quilltap instances add`. With `--no-input`, and always when standard input is not a terminal (for example when the command runs in a script or is piped into), the tool asks nothing. A question that needs an answer stops the command with exit status 2 and the code `INPUT_REQUIRED`, and the message says what to pass instead (for a passphrase: `--passphrase` or the `QUILLTAP_DB_PASSPHRASE` variable). `quilltap instances add` and `quilltap instances restore-key --write` in a script need `--passphrase <passphrase>` or `--no-passphrase`; neither ever assumes no passphrase. `quilltap db repl`, the interactive SQL prompt, is refused in that case; use `quilltap db sql "<SQL>"` for one statement.
+
+## Old command names
+
+Version 4.17 renamed some commands. The old names still work through version 4.18 and stop working in 4.19.0. Each prints one line on standard error naming the new command (with `--json`, a `DEPRECATED_ALIAS` warning instead; with `--quiet`, nothing). Change your scripts to the new names:
+
+| Old | New |
+|---|---|
+| `db "<SQL>"`, `db --write "<SQL>"` | `db sql "<SQL>"`, `db sql "<SQL>" --write` |
+| `db --tables`, `db --count <table>`, `db --repl` | `db tables`, `db count <table>`, `db repl` |
+| `--llm-logs`, `--mount-points` | `--database logs`, `--database mounts` |
+| `db --lock-status`, `db --lock-clean`, `db --lock-override` | `lock status`, `lock clean`, `lock override --write` |
+| `db characters …` | `characters …` |
+| `sync <store> <folder>` | `stores sync <store> <folder>` |
+| `memory-diff`, `recall-replay`, `anchor-probe` | `dev memory-diff`, `dev recall-replay`, `dev anchor-probe` |
+| `migrations run --dry-run` | `migrations pending` |
+| `docs docker-mounts --format json` | `stores docker-mounts --json` |
+
+`docs` is another name for `stores` and keeps working without a note. A word after `db` that is neither a command nor a SQL statement stops with exit status 2 and suggests the nearest command.
+
 ## Colour
 
 The tool uses colour only when it writes to a terminal. Output that is piped, redirected or in JSON has no colour. Set the `NO_COLOR` environment variable, or add `--no-color`, to turn colour off on a terminal too.
@@ -112,7 +156,9 @@ The tool uses colour only when it writes to a terminal. Output that is piped, re
 
 **The JSON will not parse.** Make sure you read only standard output. Notes and progress go to standard error; redirect it (`2>/dev/null`) or add `--quiet`.
 
-**A script stopped at status 2.** The command line has a mistake. Run the same command without `--json` to read the message, or look at `error.message` and `error.hint`.
+**A script stopped at status 2.** Nothing was changed. Look at `error.code`: `WRITE_REQUIRED` means the command needs `--write` (its preview is in `error.details`); `READ_ONLY` means `--read-only` or `QUILLTAP_READONLY` is on; `INPUT_REQUIRED` means it needed an answer it could not ask for. Otherwise the command line has a mistake. Run the same command without `--json` to read the message, or look at `error.message` and `error.hint`.
+
+**A note says a command "is now" another.** You used a name from before version 4.17. It still works, but change the script to the new name before version 4.19.0.
 
 **`DEFAULT_INSTANCE` appears in the warnings.** You did not name an instance, so the tool used the default. Add `--instance <name>` to be sure which one it reads.
 

@@ -24,7 +24,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const readline = require('readline');
 
 const {
   INTERNAL_PASSPHRASE,
@@ -51,58 +50,6 @@ const DATABASES = [
   { filename: 'quilltap-llm-logs.db', label: 'LLM logs database' },
   { filename: 'quilltap-mount-index.db', label: 'mount index database' },
 ];
-
-function promptLine(prompt) {
-  return new Promise((resolve) => {
-    // Under --json the question goes to stderr, so stdout keeps one envelope.
-    const rl = readline.createInterface({ input: process.stdin, output: out().json ? process.stderr : process.stdout });
-    let answered = false;
-    // A closed stdin (piped, /dev/null, CI) never fires `question` — treat the
-    // EOF as an empty answer so the caller's default (no) still applies.
-    rl.on('close', () => {
-      if (!answered) {
-        answered = true;
-        resolve('');
-      }
-    });
-    rl.question(prompt, (answer) => {
-      answered = true;
-      rl.close();
-      resolve(answer);
-    });
-  });
-}
-
-/**
- * A transcript of the lines a confirmation rests on. `say` prints a line as
- * any other (stdout in text mode) and remembers it; `confirm` shows the
- * remembered lines on stderr before it asks, when --json or --quiet kept
- * them from the screen.
- */
-function makeSayer(o) {
-  let pending = [];
-  return {
-    say(text) {
-      o.line(text);
-      pending.push(text);
-    },
-    warn(code, message, text) {
-      o.warn(code, message, { text });
-      pending.push(text);
-    },
-    flushForPrompt() {
-      if (o.json || o.quiet) for (const line of pending) o.errorLine(line);
-      pending = [];
-    },
-  };
-}
-
-async function confirm(question, assumeYes, sayer = null) {
-  if (assumeYes) return true;
-  if (sayer) sayer.flushForPrompt();
-  const answer = (await promptLine(`${question} [y/N] `)).trim().toLowerCase();
-  return answer === 'y' || answer === 'yes';
-}
 
 /**
  * 'encrypted' | 'plaintext' | 'absent' — by file header, exactly as the server
@@ -214,22 +161,45 @@ function resolveTarget(name, dataDirFlag, resolve = resolveDataDirAndPassphrase)
  * @param {string} opts.dataDir         Instance root or data dir (optional)
  * @param {string} opts.passphrase      Passphrase for the new file (non-interactive)
  * @param {boolean} opts.noPassphrase   Write with no user passphrase, don't prompt
- * @param {boolean} opts.force          Proceed when no encrypted database exists to prove against
- * @param {boolean} opts.yes            Skip confirmation prompts
+ * @param {boolean} opts.write          --write (-y, --yes): apply without the "Apply?"
+ *                                      question; the new passphrase comes from
+ *                                      --passphrase or --no-passphrase, or is asked
+ *                                      for on a terminal (INPUT_REQUIRED elsewhere)
+ * @param {object} opts.guard           The dispatcher's context: `confirmWrite`,
+ *                                      `dryRun` (spec §5.5)
  * @param {Function} [opts.resolve]    The instance resolver (the dispatcher's ctx.instance)
  * @returns {Promise<object>} what was done (the command's `data`): `{ instance,
  *   dataDir, dbkeyPath, pepperSource, databases, proved, existing,
  *   backupPath, passphrase, registryPassphrase, archivesNeedOldPassphrase }`
  *
- * Text goes through the output sink: stdout in text mode, nothing under
- * --json or --quiet. What a confirmation prompt rests on (the proof table,
- * the different-pepper warning) is the exception: when the prompt is asked
- * under --json or --quiet, those lines are shown on stderr first, so the
- * person answering always sees why they are asked (`say` / `confirm`).
+ * Rewriting the key file is destructive (spec §5.5). Everything up to the
+ * write — the lock, the pepper, the proof, what is on disk — is the preview;
+ * the guard (`opts.guard.confirmWrite`) then decides, which replaces the
+ * confirmation questions of 4.16. Text goes through the output sink; the
+ * different-pepper warning always reaches stderr, so a person asked "Apply?"
+ * has seen it.
  */
+/** What to pass so a run that writes the key file needs no passphrase question. */
+const PASSPHRASE_CHOICE_HINT = 'Pass --passphrase <passphrase> for the new key file, or --no-passphrase for none.';
+
+/** Whether the new key file's passphrase was given on the command line. */
+function passphraseGiven(opts) {
+  return Boolean(opts.noPassphrase) || (opts.passphrase !== undefined && opts.passphrase !== '');
+}
+
 async function restoreKey(opts) {
   const o = out();
-  const sayer = makeSayer(o);
+  const guard = opts.guard;
+
+  // A run that will write without a terminal must say what the new key file's
+  // passphrase is; it never defaults to none (§5.5). Refused before the lock.
+  if (opts.write && !passphraseGiven(opts) && o.noInput) {
+    throw new CliError(
+      'INPUT_REQUIRED',
+      'The passphrase for the rebuilt key file needs an answer, and this run asks no questions (--no-input, or stdin is not a terminal).',
+      { hint: PASSPHRASE_CHOICE_HINT },
+    );
+  }
   const target = resolveTarget(opts.name, opts.dataDir, opts.resolve);
   const { dataDir } = target;
 
@@ -288,19 +258,19 @@ async function restoreKey(opts) {
     const { proved, results } = provePepper(dataDir, pepper);
     record.databases = results;
     record.proved = proved;
-    sayer.say('');
+    o.line('');
     for (const r of results) {
       if (r.state === 'absent') {
-        sayer.say(`  ${r.filename.padEnd(28)} absent`);
+        o.line(`  ${r.filename.padEnd(28)} absent`);
       } else if (r.state === 'plaintext') {
-        sayer.say(`  ${r.filename.padEnd(28)} unencrypted (nothing to check against)`);
+        o.line(`  ${r.filename.padEnd(28)} unencrypted (nothing to check against)`);
       } else if (r.ok) {
-        sayer.say(`  ${r.filename.padEnd(28)} opens with this pepper ✓`);
+        o.line(`  ${r.filename.padEnd(28)} opens with this pepper ✓`);
       } else {
-        sayer.say(`  ${r.filename.padEnd(28)} DOES NOT OPEN — ${r.error.split('\n')[0]}`);
+        o.line(`  ${r.filename.padEnd(28)} DOES NOT OPEN — ${r.error.split('\n')[0]}`);
       }
     }
-    sayer.say('');
+    o.line('');
 
     const failures = results.filter((r) => r.ok === false);
     if (failures.length > 0) {
@@ -313,13 +283,10 @@ async function restoreKey(opts) {
       );
     }
     if (!proved) {
-      sayer.say('No encrypted database exists here, so the pepper cannot be proved.');
+      o.line('No encrypted database exists here, so the pepper cannot be proved.');
       if (results.some((r) => r.state === 'plaintext')) {
-        sayer.say('The databases are still unencrypted — the server will encrypt them with');
-        sayer.say('this pepper on its next start, whether or not it is the original one.');
-      }
-      if (!opts.force && !(await confirm('Write the .dbkey anyway?', opts.yes, sayer))) {
-        throw new CliError('ERROR', 'Aborted.');
+        o.line('The databases are still unencrypted — the server will encrypt them with');
+        o.line('this pepper on its next start, whether or not it is the original one.');
       }
     }
 
@@ -333,28 +300,35 @@ async function restoreKey(opts) {
       } else {
         replacingDifferentPepper = true;
         record.existing = 'different-pepper';
-        sayer.warn(
+        // A risk the person is about to take: on stderr even under --json
+        // and --quiet.
+        o.warn(
           'DIFFERENT_PEPPER',
           'the existing .dbkey holds a DIFFERENT pepper than the one given.',
-          'WARNING: the existing .dbkey holds a DIFFERENT pepper than the one given.',
+          { text: 'WARNING: the existing .dbkey holds a DIFFERENT pepper than the one given.', always: true },
         );
         if (proved) {
-          sayer.say('The databases opened with the new one, so the file on disk is the stale part.');
-        }
-        if (!(await confirm('Replace it? (a timestamped backup is kept)', opts.yes, sayer))) {
-          throw new CliError('ERROR', 'Aborted.');
+          o.line('The databases opened with the new one, so the file on disk is the stale part.');
         }
       }
     }
 
-    // ---- 4. The passphrase for the rebuilt file.
+    // ---- 4. The guard: the preview above, then --write, the terminal's
+    // "Apply?", --dry-run, or WRITE_REQUIRED.
+    if (!opts.write) {
+      o.line(`Would write ${record.dbkeyPath}${existing ? ' (the current file is kept as a timestamped backup)' : ''}.`);
+    }
+    if (!(await guard.confirmWrite(record, { writeHint: passphraseGiven(opts) ? null : PASSPHRASE_CHOICE_HINT }))) {
+      return guard.dryRun(record);
+    }
+
+    // ---- 5. The passphrase for the rebuilt file: --no-passphrase, the
+    // global --passphrase, else asked (on a terminal; checked above otherwise).
     let newPassphrase;
     if (opts.noPassphrase) {
       newPassphrase = '';
     } else if (opts.passphrase !== undefined && opts.passphrase !== '') {
       newPassphrase = opts.passphrase;
-    } else if (opts.yes) {
-      newPassphrase = '';
     } else {
       newPassphrase = await promptPassphrase('Passphrase for the rebuilt .dbkey (blank for none): ');
       if (newPassphrase) {
@@ -370,7 +344,7 @@ async function restoreKey(opts) {
       : false;
     const effective = newPassphrase.length > 0 ? newPassphrase : INTERNAL_PASSPHRASE;
 
-    // ---- 5. Write, then read back and prove the round trip.
+    // ---- 6. Write, then read back and prove the round trip.
     let backupPath = null;
     if (existing) {
       backupPath = backupDbKey(dataDir);
@@ -403,7 +377,7 @@ async function restoreKey(opts) {
         : 'The instance now opens with no passphrase.',
     );
 
-    // ---- 6. Keep the registry's stored passphrase honest.
+    // ---- 7. Keep the registry's stored passphrase honest.
     if (target.instanceName) {
       setInstancePassphrase(target.instanceName, newPassphrase);
       record.registryPassphrase = newPassphrase ? 'updated' : 'cleared';
@@ -414,7 +388,7 @@ async function restoreKey(opts) {
       );
     }
 
-    // ---- 7. The one thing a re-wrap does NOT carry with it.
+    // ---- 8. The one thing a re-wrap does NOT carry with it.
     const passphraseChanged =
       replacingDifferentPepper ||
       hadUserPassphrase !== (newPassphrase.length > 0) ||

@@ -6,16 +6,16 @@ url: /scriptorium
 
 > **[Open this page in Quilltap](/scriptorium)**
 
-`quilltap docs` lets you list, read, search, write, copy and export your document stores from a terminal. A document store (also called a mount point) is a library of files that Quilltap indexes so that characters can read and search them. In the app you manage them in the Scriptorium. The command-line tool is useful for scripts, backups, bulk changes, and for checking that a file is where you think it is.
+`quilltap stores` lets you list, read, search, write, copy and export your document stores from a terminal. A document store (also called a mount point) is a library of files that Quilltap indexes so that characters can read and search them. In the app you manage them in the Scriptorium. The command-line tool is useful for scripts, backups, bulk changes, and for checking that a file is where you think it is.
 
-The command is `quilltap docs <verb>`. Run `quilltap docs --help` (or `quilltap help docs`) for a short list of verbs, and `quilltap docs <verb> --help` for one verb's arguments, options and examples. Everything below applies to the same stores you see in the Scriptorium.
+The command is `quilltap stores <verb>`. `quilltap docs` is another name for the same command, so `quilltap docs list` and `quilltap stores list` do the same thing; scripts written with `docs` keep working. Run `quilltap stores --help` (or `quilltap help stores`) for a short list of verbs, and `quilltap stores <verb> --help` for one verb's arguments, options and examples. Everything below applies to the same stores you see in the Scriptorium.
 
 ## When the server is needed
 
 The verbs work in one of two ways.
 
 - **Directly on the database.** Listing, showing, reading, searching, exporting and checking status open the instance's mount index database themselves. They work whether or not the Quilltap server is running.
-- **Through the running server.** Anything that changes a store or uses the search index (`write`, `delete`, `mkdir`, `move`, `copy`, `link`, `rmdir`, `mvdir`, `scan`, `reindex`, `embed`, semantic search and `read --base64`) sends a request to the server on `localhost`. If you name the instance with `--instance` or `--data-dir`, the tool uses the port that instance's server recorded when it started. Otherwise the port is 3000. Use `--port <number>` (or `-p`) to choose the port yourself. This holds for every kind of store, including stores that are folders on your disk. If the server cannot be reached, these verbs change nothing, print a message asking you to start Quilltap, and exit with status 6.
+- **Through the running server.** Anything that changes a store or uses the search index (`write`, `delete`, `mkdir`, `move`, `copy`, `link`, `rmdir`, `mvdir`, `sync`, `scan`, `reindex`, `embed`, semantic search and `read --base64`) sends a request to the server on `localhost`. If you name the instance with `--instance` or `--data-dir`, the tool uses the port that instance's server recorded when it started. Otherwise the port is 3000. Use `--port <number>` (or `-p`) to choose the port yourself. This holds for every kind of store, including stores that are folders on your disk. If the server cannot be reached, these verbs change nothing, print a message asking you to start Quilltap, and exit with status 6.
 
 ## Naming a store and a file
 
@@ -28,19 +28,19 @@ You can also write a store and path together as a `qtap://` address: `qtap://not
 ## Looking at stores and files
 
 ```text
-quilltap docs list                              # every store
-quilltap docs show <mount>                      # one store, with counts
-quilltap docs files <mount> [--folder <path>]   # a flat list of files
-quilltap docs ls <mount> [path]                 # a listing like ls -l (alias: dir)
-quilltap docs tree <mount> [path]               # an ASCII tree
-quilltap docs status                            # extraction and indexing summary
+quilltap stores list                              # every store
+quilltap stores show <mount>                      # one store, with counts
+quilltap stores files <mount> [--folder <path>]   # a flat list of files
+quilltap stores ls <mount> [path]                 # a listing like ls -l (alias: dir)
+quilltap stores tree <mount> [path]               # an ASCII tree
+quilltap stores status                            # extraction and indexing summary
 ```
 
 Add `--json` to any verb for machine-readable output (see [Using the Command Line in Scripts](cli-scripting.md)). For `read`, the JSON holds the file's text in `data.content`; for a binary file, `content` reports only the size unless you also add `--blobs base64`. For `export`, the JSON lists the files written and skipped. In JSON output of `find`, `grep`, `ls`, `files` and `tree`, every row has a `uri` field with its `qtap://` address. Add `--uri` to `find`, `grep` and `files` to print that address instead of separate store and path columns. An address normally uses the store's name. It uses the store's UUID instead when two stores share the name, or when the store is named `Self`, `Project` or `General` (in any capitalization), because in a chat those words mean a character's own vault, the project's files and the general files. The UUID address still points at the store.
 
 ### ls
 
-`quilltap docs ls <mount> [path]` lists one folder, or a single file if you give a file path. Each row has the type, the number of links, the size, the modification time, two one-character status columns and the name. Folders end with a slash.
+`quilltap stores ls <mount> [path]` lists one folder, or a single file if you give a file path. Each row has the type, the number of links, the size, the modification time, two one-character status columns and the name. Folders end with a slash.
 
 The **text** column shows how the file's text is obtained:
 
@@ -70,31 +70,31 @@ Options for `ls`:
 
 ### tree
 
-`quilltap docs tree <mount> [path]` draws folders and files as a tree, folders first. `--depth N` limits the depth (default 20). `--max-nodes N` limits how many entries are drawn (default 1000), and a message tells you when the limit was hit. `--json` prints the tree as nested JSON. `--long` is accepted but does nothing yet.
+`quilltap stores tree <mount> [path]` draws folders and files as a tree, folders first. `--depth N` limits the depth (default 20). `--max-nodes N` limits how many entries are drawn (default 1000), and a message tells you when the limit was hit. `--json` prints the tree as nested JSON. `--long` is accepted but does nothing yet.
 
 ### status
 
-`quilltap docs status` prints one row per store: how many files are text, extracted, waiting (`pending`) or failed, and how many chunks there are, how many have embeddings and how many are still waiting for one. To see which files are waiting or failed, ask for the detail: `--mount <store>` shows one store in full, including its five oldest waiting and failed files, and `--top N` shows that detail for every store with N files each. With `--json`, the summary has the same counts, and its lists of oldest files are empty unless you asked for the detail.
+`quilltap stores status` prints one row per store: how many files are text, extracted, waiting (`pending`) or failed, and how many chunks there are, how many have embeddings and how many are still waiting for one. To see which files are waiting or failed, ask for the detail: `--mount <store>` shows one store in full, including its five oldest waiting and failed files, and `--top N` shows that detail for every store with N files each. With `--json`, the summary has the same counts, and its lists of oldest files are empty unless you asked for the detail.
 
 ## Reading and exporting
 
 ```text
-quilltap docs read <mount> <path>             # the stored contents
-quilltap docs read --rendered <mount> <path>  # the extracted text
-quilltap docs export <mount> <outputDir>      # a whole store into a folder
+quilltap stores read <mount> <path>             # the stored contents
+quilltap stores read --rendered <mount> <path>  # the extracted text
+quilltap stores export <mount> <outputDir>      # a whole store into a folder
 ```
 
 `read` prints the file exactly as stored. For a PDF that means binary data. If you try to print a binary file to the terminal, the tool refuses and tells you to redirect the output to a file (`> out.pdf`), or to add `--force`. `read --rendered` prints the plain text that was extracted and indexed, which is what characters actually see for PDFs and DOCX files. For text files, both are the same.
 
 Add `--base64` to `read` to fetch the file through the server, which is useful for binary files. This needs the server.
 
-`export` writes every file in the store into the folder you name, creating the folder if it does not exist. It is a one-way copy of the files only. It does not keep timestamps, empty folders or descriptions. To keep a store and a folder matching in both directions, use `quilltap sync`.
+`export` writes every file in the store into the folder you name, creating the folder if it does not exist. It is a one-way copy of the files only. It does not keep timestamps, empty folders or descriptions. To keep a store and a folder matching in both directions, use `quilltap stores sync`.
 
 ## Searching
 
 ```text
-quilltap docs find [--mount <store|all>] [--type file|folder] [--ext <ext>] [--limit N] <pattern>
-quilltap docs grep [--mount <store|all>] [--ignore-case] [-l] [--max N] [--context N] <pattern>
+quilltap stores find [--mount <store|all>] [--type file|folder] [--ext <ext>] [--limit N] <pattern>
+quilltap stores grep [--mount <store|all>] [--ignore-case] [-l] [--max N] [--context N] <pattern>
 ```
 
 **find** matches your text against file names and paths, ignoring case. By default it looks for files. `--type folder` looks for folders. `--ext md` keeps only files with that extension. The default limit is 100 results.
@@ -108,32 +108,42 @@ Without `--mount`, both search all stores and show a store column. With `--mount
 When you remember the idea but not the words, add `--semantic` to `grep`:
 
 ```bash
-quilltap docs grep --semantic --mount notes --top 5 "what did we decide about pricing"
+quilltap stores grep --semantic --mount notes --top 5 "what did we decide about pricing"
 ```
 
 The tool sends your query to the running server, which turns it into an embedding with the embedding profile you configured and returns the passages that are closest in meaning, with a score between 0 and 1. The options are `--top N` (default 20), `--threshold 0..1` (the lowest score to show, default 0.5) and `--mount`. Use a higher threshold for fewer, closer matches and a lower one when you are not sure what you are looking for.
 
-If you changed to an embedding model with a different size since the files were indexed, the search stops with a "dimension" error. Run `quilltap docs reindex` and `quilltap docs embed` for the store, or switch back to the earlier embedding profile. If no embedding provider is set up, it tells you to set one up in Settings.
+If you changed to an embedding model with a different size since the files were indexed, the search stops with a "dimension" error. Run `quilltap stores reindex` and `quilltap stores embed` for the store, or switch back to the earlier embedding profile. If no embedding provider is set up, it tells you to set one up in Settings.
 
 ## Writing and changing files
 
 ```text
-quilltap docs write [--force] [--base64] <mount> <path> [localFile]
-quilltap docs delete <mount> <path>
-quilltap docs mkdir <mount> <path>
-quilltap docs move <srcMount> <srcPath> <dstMount> <dstPath>
-quilltap docs copy [--force] <srcMount> <srcPath> <dstMount> <dstPath>
-quilltap docs link <srcMount> <srcPath> <dstMount> <dstPath>
-quilltap docs rmdir <mount> <path>
-quilltap docs mvdir <mount> <fromPath> <toPath>
+quilltap stores write <mount> <path> [localFile] [--base64] [--force --write]
+quilltap stores delete <mount> <path> --write
+quilltap stores mkdir <mount> <path>
+quilltap stores move <srcMount> <srcPath> <dstMount> <dstPath>
+quilltap stores copy <srcMount> <srcPath> <dstMount> <dstPath> [--force --write]
+quilltap stores link <srcMount> <srcPath> <dstMount> <dstPath>
+quilltap stores rmdir <mount> <path> --write
+quilltap stores mvdir <mount> <fromPath> <toPath>
 ```
 
-- **write** stores a file, taking the content from `localFile` or, if you leave it out, from standard input (`cat draft.md | quilltap docs write notes today.md`). It will not overwrite an existing file unless you add `--force`; it exits with status 7 if the destination exists. With `--force` the new content replaces the old file in place: the file keeps its caption and its place in search, and if the write fails (for example, the disk is full) the old file is left as it was. This holds with or without `--base64`. Use `--base64` for binary files such as images. A store kept in the database saves pictures as WebP, so `photo.png` is stored as `photo.webp`. The command prints the stored name, and the existing-file check looks at that name.
-- **delete** removes a file. Deleting a file that is already gone is not an error.
+### Deleting and overwriting need `--write`
+
+`delete`, `rmdir`, and `write` or `copy` with `--force` remove or replace data that the command line cannot bring back, so they ask for confirmation first. Without `--write` (or its short forms `-y` and `--yes`), the command looks the path up in the store, prints what it would do, and changes nothing:
+
+- In a terminal, it then asks `Apply? [y/N]`. Type `y` to go ahead; anything else leaves the store as it was.
+- In a script (when standard input is not a terminal, or with `--json` or `--no-input`), it does not ask. It exits with status 2 and the error code `WRITE_REQUIRED`. With `--json`, the preview is in `error.details`.
+- With `--dry-run`, it prints the preview and exits with status 0. Nothing is changed. With `--json`, the preview is `data`, with `dryRun: true`.
+
+The preview needs no server. Add `--write` to run the command for real. The other verbs (`write` without `--force`, `mkdir`, `move`, `copy` without `--force`, `link`, `mvdir`) change nothing they cannot undo, and run without `--write`.
+
+- **write** stores a file, taking the content from `localFile` or, if you leave it out, from standard input (`cat draft.md | quilltap stores write notes today.md`). It will not overwrite an existing file unless you add `--force`; it exits with status 7 if the destination exists. With `--force` (and `--write`) the new content replaces the old file in place: the file keeps its caption and its place in search, and if the write fails (for example, the disk is full) the old file is left as it was. This holds with or without `--base64`. Use `--base64` for binary files such as images. A store kept in the database saves pictures as WebP, so `photo.png` is stored as `photo.webp`. The command prints the stored name, and the existing-file check looks at that name.
+- **delete** removes a file. It needs `--write`. Deleting a file that is already gone is not an error.
 - **mkdir** creates a folder. If it already exists, nothing happens.
 - **move** relocates a file. It never overwrites, and it exits with status 7 if the destination exists.
-- **copy** makes an independent file. `--force` replaces an existing destination in place, as `write --force` does: if the copy fails, the old file is left as it was.
-- **rmdir** removes a folder only if it is empty.
+- **copy** makes an independent file. `--force` replaces an existing destination in place, as `write --force` does: if the copy fails, the old file is left as it was. With `--force` it needs `--write`.
+- **rmdir** removes a folder only if it is empty. It needs `--write`.
 - **mvdir** renames or moves a folder. It exits with status 7 if the destination already exists.
 
 Every write checks a SHA-256 fingerprint of the file on both ends and reports an error unless the two match. When a picture is converted to WebP on the way in, the stored file cannot match the original, so `write` does not count that as a mismatch; it prints the stored name and says the store converted it (`--json` output adds `transcoded`). This holds with or without `--base64`.
@@ -145,9 +155,9 @@ Every write checks a SHA-256 fingerprint of the file on both ends and reports an
 ## Rescanning, reindexing and embedding
 
 ```text
-quilltap docs scan <mount>
-quilltap docs reindex <mount> [path] [--force]
-quilltap docs embed <mount> [path] [--force] [--wait]
+quilltap stores scan <mount>
+quilltap stores reindex <mount> [path] [--force]
+quilltap stores embed <mount> [path] [--force] [--wait]
 ```
 
 All three need the server. Use them when the index looks out of date or something stalled.
@@ -158,12 +168,12 @@ All three need the server. Use them when the index looks out of date or somethin
 
 ## Docker folders: docker-mounts
 
-When Quilltap runs in Docker, the container can see only the folders you share with it. Database-backed stores live in the instance's data folder, but filesystem and Obsidian stores point at other folders on your computer, and those must be shared as well. `quilltap docs docker-mounts` works out which folders to share:
+When Quilltap runs in Docker, the container can see only the folders you share with it. Database-backed stores live in the instance's data folder, but filesystem and Obsidian stores point at other folders on your computer, and those must be shared as well. `quilltap stores docker-mounts` works out which folders to share:
 
 ```text
-quilltap docs docker-mounts --instance Sandbox                  # a table
-quilltap docs docker-mounts --instance Sandbox --format args    # only the -v flags
-quilltap docs docker-mounts --instance Sandbox --json           # structured (--format json does the same)
+quilltap stores docker-mounts --instance Sandbox                  # a table
+quilltap stores docker-mounts --instance Sandbox --format args    # only the -v flags
+quilltap stores docker-mounts --instance Sandbox --json           # structured
 ```
 
 The folders are shared at the same path inside and outside the container, so the paths recorded in the database stay valid. Stores that share a folder share one entry, and a folder inside another shared folder is left out. A folder that does not exist on this computer is skipped and reported, because Docker would otherwise create an empty folder in its place and the store would look healthy while being empty. The tool warns about macOS folders that Docker Desktop does not share by default, and about file-owner mismatches on Linux. It refuses on Windows, where this layout is not possible. With `--format args`, only the flags go to standard output and all the advice goes to standard error, so you can put the result straight into a `docker run` command.
@@ -173,14 +183,14 @@ The folders are shared at the same path inside and outside the container, so the
 For questions the verbs cannot answer, point the `db` tool at the mount index database:
 
 ```bash
-quilltap db --mount-points --tables
-quilltap db --mount-points "SELECT id, name FROM doc_mount_points"
-quilltap db --mount-points --repl
+quilltap db tables --database mounts
+quilltap db sql "SELECT id, name FROM doc_mount_points" --database mounts
+quilltap db repl --database mounts
 ```
 
-`--repl` opens an interactive SQL prompt.
+`db repl` opens an interactive SQL prompt; it works only in a terminal.
 
-This is read-only unless you add `--write`, which needs the server to be stopped. You can use either `--mount-points` or `--llm-logs` in one command, not both.
+A statement that reads runs at once. A statement that changes something needs `--write` and the server to be stopped; without `--write` it is tried inside a transaction that is undone, and the command tells you how many rows it would change.
 
 ## Options for every verb
 
@@ -194,25 +204,29 @@ These can go anywhere on the line, before or after the verb:
 | `-p, --port <number>` | Server port for verbs that need the server. The default is the port recorded by the named instance's server, or 3000. |
 | `-h, --help` | Show the help text. |
 
-A verb's own options, such as `--json`, `--mount`, `--force` or `--ignore-case`, go after the verb: `quilltap docs find Manifesto --mount notes`, not `quilltap docs --mount notes find Manifesto`. Each verb takes only the options its help lists. An option it does not take, an option placed before the verb, or a word too many stops the command with exit status 2 and an error that says what went wrong, before anything is read or changed.
+A verb's own options, such as `--json`, `--mount`, `--force` or `--ignore-case`, go after the verb: `quilltap stores find Manifesto --mount notes`, not `quilltap stores --mount notes find Manifesto`. Each verb takes only the options its help lists. An option it does not take, an option placed before the verb, or a word too many stops the command with exit status 2 and an error that says what went wrong, before anything is read or changed.
 
 ## If something goes wrong
 
 **"Cannot reach the Quilltap server" and exit status 6.** The verb needs the running server and nothing answered on the port. Nothing was changed. Start Quilltap (`quilltap`, or `quilltap --instance <name>`) and run the command again, or use `--port` if the server listens on a different port.
 
-**"... belongs to "quilltap docs find"; put it after the command".** A verb's option was typed before the verb. Move it after the verb. The command did nothing.
+**"... belongs to "quilltap stores find"; put it after the command".** A verb's option was typed before the verb. Move it after the verb. The command did nothing.
 
-**"Unknown flag ... for quilltap docs ...".** That verb does not take the option. The message suggests the one you probably meant; `quilltap docs <verb> --help` lists the rest. The command did nothing.
+**"Unknown flag ... for quilltap stores ...".** That verb does not take the option. The message suggests the one you probably meant; `quilltap stores <verb> --help` lists the rest. The command did nothing.
 
 **A name matches more than one store.** The error lists each store's UUID. Use the UUID.
 
-**`write` or `move` exits with status 7 and says the destination exists.** The destination already exists. Use `--force` with `write` or `copy`, or choose another path. `move` never overwrites.
+**`write` or `move` exits with status 7 and says the destination exists.** The destination already exists. Use `--force --write` with `write` or `copy`, or choose another path. `move` never overwrites.
 
-**`ls` shows `!` in the text column.** Extraction failed for that file. Run `quilltap docs reindex <store> <path> --force`, and see the log with `quilltap logs`.
+**"Nothing was changed; add --write to apply" and exit status 2.** You ran `delete`, `rmdir`, or `write`/`copy` with `--force` without `--write`. The preview above the error shows what would happen. Run the command again with `--write` to do it, or with `--dry-run` to see the preview and exit 0.
 
-**`ls` shows `~` in the emb column for a long time.** Embedding is waiting on the job queue or has no provider. Run `quilltap docs embed <store> --wait`, and check that an embedding profile is set up.
+**"Refused: this run is read-only".** `--read-only` was given, or the `QUILLTAP_READONLY` environment variable is set. Every verb that changes a store is refused. Nothing was changed.
 
-**Semantic search finds nothing.** Lower `--threshold`, check `quilltap docs status` for embedding progress, and make sure the store has been indexed.
+**`ls` shows `!` in the text column.** Extraction failed for that file. Run `quilltap stores reindex <store> <path> --force`, and see the log with `quilltap logs`.
+
+**`ls` shows `~` in the emb column for a long time.** Embedding is waiting on the job queue or has no provider. Run `quilltap stores embed <store> --wait`, and check that an embedding profile is set up.
+
+**Semantic search finds nothing.** Lower `--threshold`, check `quilltap stores status` for embedding progress, and make sure the store has been indexed.
 
 ## In-Chat Navigation
 

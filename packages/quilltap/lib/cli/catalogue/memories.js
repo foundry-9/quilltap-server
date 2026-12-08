@@ -34,7 +34,8 @@ module.exports = [
     details:
       'The memories verbs open the main database read-only and never write to it. maintain, keystone and ' +
       'validate --repair leave the writing to the running server; keystone and validate --repair change data only ' +
-      'with --write. --port (global) sets the port of the server the server-backed verbs call; by default it is the ' +
+      'with --write (without it they preview, change nothing, and exit 2 off a terminal; --dry-run previews and ' +
+      'exits 0). --port (global) sets the port of the server the server-backed verbs call; by default it is the ' +
       "port in the instance's lock.",
     examples: [
       'quilltap memories ls --instance Sandbox',
@@ -151,25 +152,28 @@ module.exports = [
   {
     name: 'memories validate',
     summary: 'Check the memory graph; with --repair, ask the server to fix it',
-    grammar: '[--character <name|id>] [--list]\n--repair [--write] [--character <name|id>]',
+    grammar: '[--character <name|id>] [--list]\n--repair [--write | --dry-run] [--character <name|id>]',
     details:
       'Read-only by default: finds dangling related, consolidated-from and superseded-by links, and memories with no ' +
       'embedding (a warning), and exits 8 (PROBLEMS_FOUND, the report in error.details under --json) if a dangling ' +
-      'link remains. --repair asks the running server to repair ' +
-      'the graph; without --write it is a dry run and changes nothing. With --write the server removes the dangling ' +
-      'links and queues embedding jobs for memories without one.',
+      'link remains. --repair asks the running server to repair the graph, and needs --write. Without it the ' +
+      'server rehearses the repair and changes nothing; on a terminal the command then asks whether to apply it, ' +
+      'elsewhere it exits 2 (WRITE_REQUIRED), or 0 with --dry-run. With --write the server removes the dangling ' +
+      'links and queues embedding jobs for memories without one. When the rehearsal finds nothing to repair, ' +
+      'nothing is asked.',
     flags: [
       { name: 'character', type: 'string', value: 'name|id|all', summary: 'Only this holder' },
       { name: 'list', type: 'boolean', summary: 'List each problem' },
-      { name: 'repair', type: 'boolean', summary: 'Ask the running server to repair the graph' },
-      { name: 'write', type: 'boolean', summary: 'With --repair: apply the repair' },
+      { name: 'repair', type: 'boolean', summary: 'Ask the running server to repair the graph (needs --write)' },
     ],
-    effect: 'write',
+    effect: 'read',
+    raises: { repair: 'write' },
+    writeGuard: 'repair',
     needsServer: 'optional',
     output: 'MemoryValidate',
     examples: [
       'quilltap memories validate --instance Sandbox',
-      'quilltap memories validate --repair --instance Sandbox',
+      'quilltap memories validate --repair --dry-run --instance Sandbox',
       'quilltap memories validate --repair --write --instance Sandbox',
     ],
     handler: ['memories-commands', 'validate'],
@@ -180,14 +184,15 @@ module.exports = [
     grammar: '<id|prefix> [--off] [--write]',
     details:
       'A keystone is a standing fact: always recalled in full, never folded, consolidated or demoted. Without --write ' +
-      'this only says what would change; with --write the running server makes the change (at most 5 keystones per ' +
-      'holder and subject).',
+      'this only says what would change: on a terminal it asks whether to go ahead; elsewhere it exits 2 ' +
+      '(WRITE_REQUIRED), or 0 with --dry-run. With --write the running server makes the change (at most 5 keystones ' +
+      'per holder and subject). A memory already in the state asked for is left alone, and the command exits 0.',
     args: [{ name: 'id', required: true, summary: 'A memory id or the start of one' }],
     flags: [
       { name: 'off', type: 'boolean', summary: 'Unmark it' },
-      { name: 'write', type: 'boolean', summary: 'Make the change' },
     ],
     effect: 'write',
+    writeGuard: true,
     needsServer: 'always',
     output: 'MemoryKeystone',
     examples: ['quilltap memories keystone abc12345 --write --instance Sandbox', 'quilltap memories keystone abc12345 --off --write --instance Sandbox'],

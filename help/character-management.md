@@ -117,7 +117,7 @@ The bundle is encrypted with your instance passphrase, or with Quilltap's intern
 - A bundle that was sealed under an older passphrase opens only with that older passphrase. Quilltap says so plainly when you try.
 - **Delete All Data** and a replace-mode restore can leave the archive bundles in place if you leave their checkbox ticked. A bundle left that way is a loose file. You can import it, but you can no longer rehydrate it, because the character's record is gone. See [Delete All Data](system-delete-data.md).
 
-From the command line, `quilltap db characters export <name>` writes an archived character's bundle out as a plain `.qtap` file. See [CLI Documentation](cli-docs.md).
+From the command line, `quilltap characters export <name>` writes an archived character's bundle out as a plain `.qtap` file. See [CLI Documentation](cli-docs.md).
 
 ## Delete a Character
 

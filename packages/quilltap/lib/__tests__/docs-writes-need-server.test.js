@@ -161,20 +161,22 @@ afterEach(() => {
 });
 
 // [label, args (the source file is filled in per test), the verb named in the
-// message, whether the message says the verb changes a store]
+// message, whether the message says the verb changes a store]. The
+// destructive lines (delete, rmdir, --force) carry --write, or the guard stops
+// them before the server is asked (guards.test.js).
 const CASES = [
   ['write', (src) => ['write', STORE_ID, 'probe.md', src], 'write', true],
-  ['write --force', (src) => ['write', '--force', STORE_ID, 'a.md', src], 'write', true],
+  ['write --force', (src) => ['write', '--force', '--write', STORE_ID, 'a.md', src], 'write', true],
   ['write --base64', (src) => ['write', '--base64', STORE_ID, 'probe.png', src], 'write', true],
-  ['delete', () => ['delete', STORE_ID, 'a.md'], 'delete', true],
+  ['delete', () => ['delete', '--write', STORE_ID, 'a.md'], 'delete', true],
   ['mkdir', () => ['mkdir', STORE_ID, 'new/folder'], 'mkdir', true],
   ['move', () => ['move', STORE_ID, 'a.md', STORE_ID, 'moved.md'], 'move', true],
   ['move (case variant)', () => ['move', STORE_ID, 'a.md', STORE_ID, 'A.md'], 'move', true],
   ['copy', () => ['copy', STORE_ID, 'a.md', OTHER_ID, 'copy.md'], 'copy', true],
-  ['copy --force onto itself', () => ['copy', '--force', STORE_ID, 'a.md', STORE_ID, 'a.md'], 'copy', true],
-  ['copy --force onto a case variant', () => ['copy', '--force', STORE_ID, 'a.md', STORE_ID, 'A.md'], 'copy', true],
+  ['copy --force onto itself', () => ['copy', '--force', '--write', STORE_ID, 'a.md', STORE_ID, 'a.md'], 'copy', true],
+  ['copy --force onto a case variant', () => ['copy', '--force', '--write', STORE_ID, 'a.md', STORE_ID, 'A.md'], 'copy', true],
   ['link', () => ['link', STORE_ID, 'a.md', STORE_ID, 'linked.md'], 'link', true],
-  ['rmdir', () => ['rmdir', STORE_ID, 'drafts'], 'rmdir', true],
+  ['rmdir', () => ['rmdir', '--write', STORE_ID, 'drafts'], 'rmdir', true],
   ['mvdir', () => ['mvdir', STORE_ID, 'drafts', 'archive'], 'mvdir', true],
   ['read --base64', () => ['read', '--base64', STORE_ID, 'a.md'], 'read --base64', false],
   ['scan', () => ['scan', STORE_ID], 'scan', false],
@@ -196,7 +198,7 @@ describe('with no server answering', () => {
     const why = changesStore
       ? 'changes a document store, and only the running server writes to stores.'
       : 'needs the running server.';
-    expect(err.message).toBe(`Cannot reach the Quilltap server at localhost:${closedPort}. 'docs ${verb}' ${why}`);
+    expect(err.message).toBe(`Cannot reach the Quilltap server at localhost:${closedPort}. 'stores ${verb}' ${why}`);
     expect(err.hint).toBe(MESSAGE_LINE_2);
     expect(stdout).toEqual([]);
     expect(fetchedUrls.length).toBe(1);

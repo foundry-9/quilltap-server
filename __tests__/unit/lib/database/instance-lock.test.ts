@@ -736,7 +736,7 @@ describe('Instance Lock Manager', () => {
         expect(error.kind).toBe('held');
         expect(error.message).toMatch(/PID 4242 .* does not look like Quilltap/);
         expect(error.message).toMatch(/start again in \d+s/);
-        expect(error.message).toContain('npx quilltap db --lock-override');
+        expect(error.message).toContain('npx quilltap lock override --write');
         expect(error.message).not.toMatch(/Kill the other process/);
         expect(disk.read()).toEqual(theirs);
       });
@@ -755,7 +755,7 @@ describe('Instance Lock Manager', () => {
         const error = acquireExpectingRefusal();
 
         expect(error.message).toMatch(/PID 4242 is running on this machine and looks like Quilltap/);
-        expect(error.message).toContain('npx quilltap db --lock-override');
+        expect(error.message).toContain('npx quilltap lock override --write');
       });
     });
 
@@ -799,7 +799,7 @@ describe('Instance Lock Manager', () => {
 
       expect(error.message).toMatch(/Docker container, PID 4242 on other-host/);
       expect(error.message).toMatch(/start again in \d+s/);
-      expect(error.message).toContain('npx quilltap db --lock-override');
+      expect(error.message).toContain('npx quilltap lock override --write');
       expect(error.message).not.toContain('--lock-clean');
     });
   });

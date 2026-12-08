@@ -289,7 +289,7 @@ function resolveInstanceDataDir(name: string): string | null {
  * missing document store would be a poor trade.
  */
 function resolveStorePlan(opts: Options): StorePlan | null {
-  const args = ['docs', 'docker-mounts', '--json'];
+  const args = ['stores', 'docker-mounts', '--json'];
   if (opts.instance) {
     args.push('--instance', opts.instance);
   } else {

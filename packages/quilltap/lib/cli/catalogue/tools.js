@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * The single-purpose commands: logs, sync, migrations, maintenance,
- * file-verify, completion, and the three developer diagnostics.
+ * The single-purpose commands: logs, migrations, maintenance, file-verify,
+ * completion, and the three developer diagnostics under `dev`.
  */
 
 module.exports = [
@@ -36,41 +36,6 @@ module.exports = [
     handler: ['logs-commands', 'logs'],
   },
   {
-    name: 'sync',
-    group: 'data',
-    summary: 'Mirror a database-backed document store and a directory, both ways',
-    grammar: '<store|qtap://store/> <path> [--dry-run] [--direction both|to-disk|to-store] [--prefer newer|store|disk] [--no-delete] [--no-manifest]',
-    details:
-      'The two sides are compared by SHA-256 first and by modification time second. Whichever side changed is ' +
-      'copied to the other; when both changed since the last run it is a conflict and is left alone. The directory ' +
-      'is created if it is missing; a store is never created. Names beginning with a dot are skipped on both sides, ' +
-      'except .quilltap-sync.json, the record of the last run. A binary file\'s description travels beside it as ' +
-      '<file>.description.md. The server must be running; <path> is resolved on the server (under Docker it must ' +
-      'sit inside a bind mount). Exit status: 0 clean, 1 an error or a failed action, 7 an unresolved conflict ' +
-      '(SYNC_CONFLICT); --dry-run uses the same codes. With --json, data is the server\'s report (summary, actions, ' +
-      'warnings); on a failure or a conflict the report is the error\'s details.',
-    args: [
-      { name: 'store', required: true, summary: 'A store name or id, or a qtap://store/ URI' },
-      { name: 'path', required: true, summary: 'A directory' },
-    ],
-    flags: [
-      { name: 'dry-run', type: 'boolean', summary: 'Plan and print; change nothing on either side' },
-      { name: 'direction', type: 'string', value: 'which', summary: 'both (default), to-disk or to-store' },
-      { name: 'prefer', type: 'string', value: 'which', summary: 'Resolve conflicts: newer (default), store or disk' },
-      { name: 'no-delete', type: 'boolean', summary: 'Never carry a deletion to the other side' },
-      { name: 'no-manifest', type: 'boolean', summary: 'Ignore .quilltap-sync.json (first-run rules every time)' },
-    ],
-    effect: 'write',
-    needsServer: 'always',
-    output: 'SyncReport',
-    examples: [
-      'quilltap sync Lore ~/Documents/lore --dry-run --instance Sandbox',
-      'quilltap sync Lore ~/Documents/lore --prefer disk --instance Sandbox',
-      'quilltap sync qtap://Lore/ ~/Documents/lore --direction to-disk --instance Sandbox',
-    ],
-    handler: ['sync-command', 'sync'],
-  },
-  {
     name: 'migrations',
     group: 'maintenance',
     summary: 'Which migrations have run and which are pending',
@@ -95,15 +60,18 @@ module.exports = [
     handler: ['migrations-commands', 'pending'],
   },
   {
+    // Gone: the CLI never runs migrations. "migrations run --dry-run" is the
+    // old spelling of "migrations pending" (lib/cli/aliases.js); without
+    // --dry-run the command refuses and points there.
     name: 'migrations run',
-    summary: 'What would run at the next start (with --dry-run; the CLI never runs migrations)',
+    hidden: true,
+    summary: 'Old spelling of "migrations pending" (with --dry-run); the CLI never runs migrations',
     grammar: '--dry-run',
-    details: 'Without --dry-run it refuses (exit 2): migrations run only at server start.',
     flags: [{ name: 'dry-run', type: 'boolean', summary: 'Show what would run' }],
     effect: 'read',
     needsServer: 'never',
-    output: 'MigrationsDryRun',
-    examples: ['quilltap migrations run --dry-run --json --instance Sandbox'],
+    output: 'MigrationsPending',
+    examples: ['quilltap migrations run --instance Sandbox'],
     handler: ['migrations-commands', 'run'],
   },
   {
@@ -127,11 +95,13 @@ module.exports = [
     summary: 'Run the cleanup sweeps once',
     details:
       'Removes finished background jobs, closed terminal sessions and their transcripts, and orphaned mount-index ' +
-      'files. Takes the instance lock; refuses while the server holds it (exit 5).',
+      'files: destructive, so it needs --write. Without it the command prints what "maintenance status" prints, ' +
+      'changes nothing, and asks on a terminal; elsewhere it exits 2 (WRITE_REQUIRED), or 0 with --dry-run. With ' +
+      '--write it takes the instance lock and refuses while the server holds it (exit 5).',
     effect: 'destructive',
     needsServer: 'never',
     output: 'MaintenanceRun',
-    examples: ['quilltap maintenance run --instance Sandbox'],
+    examples: ['quilltap maintenance run --dry-run --instance Sandbox', 'quilltap maintenance run --write --instance Sandbox'],
     handler: ['maintenance-commands', 'run'],
   },
   {
@@ -174,8 +144,14 @@ module.exports = [
     handler: ['completion-commands', 'completion'],
   },
   {
-    name: 'memory-diff',
+    name: 'dev',
     group: 'developer',
+    summary: 'Developer diagnostics for memory extraction and recall',
+    details: 'Each asks the running server; none saves anything on it. memory-diff writes two JSON files on disk.',
+    examples: ['quilltap dev recall-replay <chatId> --turn 42 --instance Sandbox'],
+  },
+  {
+    name: 'dev memory-diff',
     summary: "Dump a chat's memories and dry-run their re-extraction",
     grammar: '<chatId> [--out <dir>] [--concurrency N]',
     details:
@@ -190,12 +166,12 @@ module.exports = [
     effect: 'write',
     needsServer: 'always',
     output: 'MemoryDiff',
-    examples: ['quilltap memory-diff <chatId> --instance Sandbox', 'quilltap memory-diff <chatId> --out /tmp/extract-diff --concurrency 8 --instance Sandbox'],
+    aliases: [{ spelling: 'memory-diff' }],
+    examples: ['quilltap dev memory-diff <chatId> --instance Sandbox', 'quilltap dev memory-diff <chatId> --out /tmp/extract-diff --concurrency 8 --instance Sandbox'],
     handler: ['memory-diff-command', 'memoryDiff'],
   },
   {
-    name: 'recall-replay',
-    group: 'developer',
+    name: 'dev recall-replay',
     summary: "Replay a turn's memory recall, old ranking against episodic",
     grammar: '<chatId> [--turn N] [--char <characterId>] [--limit N] [--memory-budget N] [--tuning <json> | --tuning-file <path>] [--signals-from <path>] [--as-of]',
     details:
@@ -222,12 +198,12 @@ module.exports = [
     effect: 'read',
     needsServer: 'always',
     output: 'RecallReplay',
-    examples: ['quilltap recall-replay <chatId> --turn 42 --instance Sandbox', 'quilltap recall-replay <chatId> --turn 42 --json --instance Sandbox'],
+    aliases: [{ spelling: 'recall-replay' }],
+    examples: ['quilltap dev recall-replay <chatId> --turn 42 --instance Sandbox', 'quilltap dev recall-replay <chatId> --turn 42 --json --instance Sandbox'],
     handler: ['recall-replay-command', 'recallReplay'],
   },
   {
-    name: 'anchor-probe',
-    group: 'developer',
+    name: 'dev anchor-probe',
     summary: 'Probe whether episodic anchor lines stop reinforcement at admission',
     grammar: '<characterId> [--limit N]',
     args: [{ name: 'characterId', required: true, summary: 'The character id' }],
@@ -237,7 +213,8 @@ module.exports = [
     effect: 'read',
     needsServer: 'always',
     output: 'AnchorProbe',
-    examples: ['quilltap anchor-probe <characterId> --instance Sandbox', 'quilltap anchor-probe <characterId> --limit 20 --instance Sandbox'],
+    aliases: [{ spelling: 'anchor-probe' }],
+    examples: ['quilltap dev anchor-probe <characterId> --instance Sandbox', 'quilltap dev anchor-probe <characterId> --limit 20 --instance Sandbox'],
     handler: ['anchor-probe-command', 'anchorProbe'],
   },
 ];

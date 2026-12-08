@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Rendering for `quilltap sync`.
+ * Rendering for `quilltap stores sync`.
  *
  * Deliberately pure — actions and a colour switch in, lines out — so the
  * report's shape can be tested without a server, a store, or a directory, the

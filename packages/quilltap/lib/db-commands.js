@@ -1163,23 +1163,37 @@ function cmdCharactersArchives(flags, ctx) {
  * archive pipeline (export, encryption, prune) and the passphrase cache live
  * in the server process — the CLI cannot run them against the raw database —
  * so the server must be up, and it is the server that holds the instance
- * lock. `--write` is still required as the explicit opt-in to a write.
+ * lock. Both are guarded writes (spec §5.5): the character is found offline
+ * and the command says what would happen; the dispatcher's guard
+ * (`confirmWrite`) then decides whether the server is asked.
  */
 async function cmdCharactersArchiveVerb(verb, query, flags, ctx) {
   if (!query) {
-    throw new CliUsageError('MISSING_ARGUMENT', `Usage: characters ${verb} <name|id> --write [--port N]`);
-  }
-  if (!asBool(flags.write)) {
-    throw new CliUsageError('WRITE_REQUIRED', `characters ${verb} changes data; add --write to proceed.`);
+    throw new CliUsageError('MISSING_ARGUMENT', `Usage: characters ${verb} <name|id> --write`);
   }
 
   const main = ctx.openMain();
   let character;
+  let archivedAt = null;
   try {
     character = resolveCharacter(main, String(query), ctx.openMounts);
+    const cols = new Set(main.prepare('PRAGMA table_info(characters)').all().map(r => r.name));
+    if (cols.has('archivedAt')) {
+      const row = main.prepare('SELECT archivedAt FROM characters WHERE id = ?').get(character.id);
+      archivedAt = (row && row.archivedAt) || null;
+    }
   } finally {
     try { main.close(); } catch {}
   }
+
+  const preview = {
+    action: verb,
+    character: { id: character.id, name: character.name, archivedAt },
+  };
+  if (!flags.write) say(verb === 'archive'
+    ? `Would archive ${character.name} (${character.id}): the running server packs the character into an archive bundle.${archivedAt ? ` (They were archived at ${archivedAt}; the server decides what a second archive does.)` : ''}`
+    : `Would rehydrate ${character.name} (${character.id}) from their archive bundle.${archivedAt ? '' : ' (They are not archived; the server decides what that does.)'}`);
+  if (!(await ctx.cli.confirmWrite(preview))) return ctx.cli.dryRun(preview);
 
   const target = serverTargetFor(ctx);
   const { port } = target;
@@ -1381,7 +1395,7 @@ function fileSize(filePath) {
   }
 }
 
-function cmdOptimize(input, ctx) {
+async function cmdOptimize(input, ctx) {
   const { args: positional } = input;
   const json = out().json;
 
@@ -1399,11 +1413,29 @@ function cmdOptimize(input, ctx) {
     });
   }
 
-  // VACUUM rewrites each database file, so optimize is a writer: it claims the
-  // instance lock for the whole run (a server starting mid-VACUUM then refuses
-  // to open), refusing while a live instance holds it, and releases it after,
-  // as `maintenance run` does. Checking the lock without taking it left a
-  // window in which a server could start beside the VACUUM.
+  // VACUUM rewrites each database file, so optimize is destructive (§5.5):
+  // without --write it lists what it would rewrite and asks the guard.
+  const preview = {
+    targets: targets.map((key) => {
+      const target = OPTIMIZE_TARGETS[key];
+      const dbPath = path.join(ctx.dataDir, target.filename);
+      const exists = fs.existsSync(dbPath);
+      return { target: target.label, path: dbPath, exists, sizeBytes: exists ? fileSize(dbPath) : null };
+    }),
+  };
+  if (!json && !input.flags.write) {
+    say('Would VACUUM, ANALYZE and PRAGMA optimize:');
+    for (const t of preview.targets) {
+      say(`  ${t.target.padEnd(13)} ${t.exists ? formatBytes(t.sizeBytes) : '(not found; skipped)'}  ${t.path}`);
+    }
+  }
+  if (!(await ctx.cli.confirmWrite(preview))) return ctx.cli.dryRun(preview);
+
+  // With --write it claims the instance lock for the whole run (a server
+  // starting mid-VACUUM then refuses to open), refusing while a live instance
+  // holds it, and releases it after, as `maintenance run` does. Checking the
+  // lock without taking it left a window in which a server could start beside
+  // the VACUUM.
   acquireWriteLock(ctx.dataDir);
   try {
     return optimizeTargets(targets, ctx, json);

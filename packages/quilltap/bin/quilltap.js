@@ -9,7 +9,7 @@ const { onPipeClosed } = require('../lib/cli/output');
 
 run(process.argv.slice(2)).then(
   (code) => {
-    // A command that left work running (the server, `logs -f`, `db --repl`)
+    // A command that left work running (the server, `logs -f`, `db repl`)
     // keeps the process alive; only a failure sets the status.
     if (code) process.exitCode = code;
     // Once the command has finished, a reader that closed our output early

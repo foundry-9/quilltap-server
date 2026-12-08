@@ -54,7 +54,7 @@ export const MOUNT_INDEX_CONNECTION: ConnectionSpec = PLAIN_CONNECTION;
 
 /**
  * The LLM logs' connections. `log_grep` and `run_sql` search `log_entries`
- * with `REGEXP`, and so may the CLI's raw SQL (`quilltap db --llm-logs`).
+ * with `REGEXP`, and so may the CLI's raw SQL (`quilltap db sql --database logs`).
  */
 export const LLM_LOGS_CONNECTION: ConnectionSpec = { sqlFunctions: [registerRegexpFunction] };
 

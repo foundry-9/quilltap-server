@@ -49,11 +49,15 @@ function cutoffIso(days, now = Date.now()) {
 
 // ---------- shared plumbing ----------
 
+/** The instance and its key, read once per run (the preview and the run share them). */
 async function resolveAndKey(flags) {
-  const resolved = flags.ctx.instance();
-  printDefaultInstanceHint(resolved);
-  const pepper = await loadDbKey(resolved.dataDir, resolved.passphrase);
-  return { resolved, pepper };
+  if (!flags.key) {
+    const resolved = flags.ctx.instance();
+    printDefaultInstanceHint(resolved);
+    const pepper = await loadDbKey(resolved.dataDir, resolved.passphrase);
+    flags.key = { resolved, pepper };
+  }
+  return flags.key;
 }
 
 /**
@@ -196,7 +200,7 @@ async function handleStatus(flags) {
     o.line(`Stale chats:                   ${staleChats}  (no activity for ${staleChatDays}d)`);
     o.line('');
     o.line('Note: the stale-chat asset collapse runs on the server\'s daily tick,');
-    o.line('not from this CLI. `maintenance run` reaps jobs, terminals, and orphans.');
+    o.line('not from this CLI. `maintenance run --write` reaps jobs, terminals, and orphans.');
   }
   return data;
 }
@@ -239,6 +243,14 @@ function sweepOrphanedMountFiles(mountsDb) {
  * orphanedFiles }`, what the sweep removed.
  */
 async function handleRun(flags) {
+  const ctx = flags.ctx;
+  // Destructive (§5.5): without --write, the preview is what `maintenance
+  // status` prints, and the guard decides.
+  if (!ctx.flags.write) {
+    const preview = await handleStatus(flags);
+    if (!(await ctx.confirmWrite(preview))) return ctx.dryRun(preview);
+  }
+
   let resolved;
   let pepper;
   try {

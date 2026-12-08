@@ -13,16 +13,31 @@
  *
  * A handler is `(input, ctx)`: `input` is `{ args, flags, globals }` as the
  * parser read them (flags keyed by their long name; values as typed, booleans
- * true), `ctx` is `{ command, globals, out, instance(), namedInstance() }`.
+ * true), `ctx` is `{ command, globals, flags, out, instance(),
+ * namedInstance(), confirmWrite(), dryRun(), refuseIfReadOnly() }`.
  * It returns its data (or `result(data, { page })` from lib/cli/output.js) and
  * throws a CliError to fail; under --json the dispatcher prints the envelope,
  * in text mode the handler has printed its text through `ctx.out`.
+ *
+ * The guards (spec §5.5) are applied here, from the entry's class
+ * (lib/cli/effects.js), before the handler runs: --read-only (or
+ * QUILLTAP_READONLY) refuses a write or destructive line (READ_ONLY); --write
+ * with --dry-run is a conflict; a command that needs a person at the keyboard
+ * is refused under --no-input. A guarded command (one that needs --write)
+ * prints its preview and then asks `ctx.confirmWrite(preview)`, which answers
+ * true to go ahead (--write, or "y" at the terminal's "Apply? [y/N]"), false
+ * for --dry-run (the handler returns `ctx.dryRun(preview)`, exit 0), and
+ * otherwise throws WRITE_REQUIRED (exit 2) with the preview as its details. A
+ * guarded command whose handler never asked fails, so a missed guard cannot
+ * report success.
  */
 
 const { parseLine } = require('./args');
-const { loadCatalogue } = require('./catalogue');
+const { loadCatalogue, ALIAS_UNTIL } = require('./catalogue');
 const output = require('./output');
-const { CliUsageError, toCliError } = require('./errors');
+const { CliError, CliUsageError, toCliError } = require('./errors');
+const { effectOf, isGuarded, readOnlyFromEnvironment } = require('./effects');
+const { noticeText } = require('./aliases');
 
 const DEFAULT_SOURCES = new Set(['registered-default', 'platform-default']);
 
@@ -33,9 +48,10 @@ const DEFAULT_SOURCES = new Set(['registered-default', 'platform-default']);
  * kept for the rest of the run. `resolvedInstance()` is whatever was resolved
  * last, for the envelope.
  */
-function makeContext(entry, globals, out = output.out()) {
+function makeContext(entry, globals, out = output.out(), input = { args: [], flags: {} }) {
   let resolved = null;
   let lastResolved = null;
+  const flags = input.flags || {};
   const resolve = (overrides) => {
     if (entry.instance === 'none') {
       throw new Error(`"quilltap ${entry.name}" addresses no instance.`);
@@ -60,10 +76,13 @@ function makeContext(entry, globals, out = output.out()) {
     lastResolved = r;
     return r;
   };
-  return {
+  const ctx = {
     command: entry.name,
     globals,
+    flags,
     out,
+    /** Whether a guarded command's handler asked confirmWrite (the dispatcher checks). */
+    guardConsulted: false,
     instance(overrides) {
       if (overrides) return resolve(overrides);
       if (!resolved) resolved = resolve();
@@ -77,7 +96,97 @@ function makeContext(entry, globals, out = output.out()) {
     resolvedInstance() {
       return lastResolved;
     },
+    /**
+     * For a command that learns its class only from its input (`db sql`):
+     * refuse under --read-only when what it is about to do is not a read.
+     */
+    refuseIfReadOnly(effect, what = null) {
+      if (effect !== 'read' && isReadOnly(globals)) throw readOnlyError(entry, effect, what);
+    },
+    /**
+     * The guard (§5.5), asked by a guarded command once it has printed its
+     * preview: true to go ahead, false for --dry-run; otherwise it throws
+     * WRITE_REQUIRED (exit 2) with `preview` as the error's details. On a
+     * terminal (stdin and stdout, no --json, no --no-input) it asks
+     * "Apply? [y/N]" first. `writeHint` is added to the WRITE_REQUIRED hint
+     * when applying needs more than --write (restore-key's passphrase).
+     */
+    async confirmWrite(preview, { question = 'Apply?', writeHint = null } = {}) {
+      ctx.guardConsulted = true;
+      if (flags.write) return true;
+      if (flags['dry-run']) return false;
+      if (atTerminal(out)) {
+        const { askYesNo } = require('./input');
+        if (await askYesNo(question)) return true;
+        throw new CliError('WRITE_REQUIRED', 'Nothing was changed.', { details: preview });
+      }
+      throw new CliError(
+        'WRITE_REQUIRED',
+        'Nothing was changed; add --write to apply, or --dry-run to preview.',
+        { hint: `"quilltap ${entry.name}" ${guardReason(entry, input)}. Its preview is above${out.json ? ' (error.details)' : ''}.${writeHint ? ` ${writeHint}` : ''}`, details: preview },
+      );
+    },
+    /**
+     * A guarded command that found nothing to change (the memory is already a
+     * keystone, the file is already gone) says so instead of asking.
+     */
+    nothingToChange() {
+      ctx.guardConsulted = true;
+    },
+    /** The result of a --dry-run: the preview, marked. */
+    dryRun(preview) {
+      return { ...(preview || {}), dryRun: true };
+    },
   };
+  return ctx;
+}
+
+/** Whether this run is read-only: --read-only, or QUILLTAP_READONLY in the environment. */
+function isReadOnly(globals) {
+  return Boolean(globals.readOnly) || readOnlyFromEnvironment();
+}
+
+function readOnlyError(entry, effect, what) {
+  return new CliUsageError(
+    'READ_ONLY',
+    `Refused: this run is read-only (--read-only or QUILLTAP_READONLY), and "quilltap ${entry.name}"${what ? ` ${what}` : ''} ${effect === 'destructive' ? 'removes or overwrites data' : 'writes'}. Nothing was changed.`,
+    { hint: 'Drop --read-only (and unset QUILLTAP_READONLY) to let it write.' },
+  );
+}
+
+/** Why a command needs --write, for the WRITE_REQUIRED hint. */
+function guardReason(entry, input = { args: [], flags: {} }) {
+  return entry.dynamicEffect || effectOf(entry, { args: input.args || [], flags: input.flags || {} }) === 'destructive'
+    ? 'removes, overwrites or rewrites data, so it changes nothing without --write'
+    : 'changes data, so it changes nothing without --write';
+}
+
+/** Whether a question may be asked here: stdin and stdout terminals, no --json, no --no-input. */
+function atTerminal(out) {
+  return Boolean(process.stdin.isTTY && process.stdout.isTTY && !out.json && !out.noInput);
+}
+
+/**
+ * The guards that need no handler: --read-only against the line's class,
+ * --write against --dry-run, --no-input against a command that needs a
+ * person. Throws a usage error (exit 2).
+ */
+function checkGuards(entry, input, globals, out) {
+  const { flags } = input;
+  if (flags.write && flags['dry-run']) {
+    throw new CliUsageError('FLAG_CONFLICT', '--write applies the change and --dry-run only previews it; give one.');
+  }
+  const effect = effectOf(entry, input);
+  if (!entry.dynamicEffect && effect !== 'read' && isReadOnly(globals)) {
+    throw readOnlyError(entry, effect, null);
+  }
+  if (entry.needsInput && out.noInput) {
+    throw new CliUsageError(
+      'INPUT_REQUIRED',
+      `"quilltap ${entry.name}" is interactive and this run asks no questions (--no-input, or stdin is not a terminal).`,
+      { hint: entry.name === 'db repl' ? 'Run one statement with "quilltap db sql \"<SQL>\"" instead.' : null },
+    );
+  }
 }
 
 /** The handler an entry names: `handlers[export]` of a module under lib/. */
@@ -139,8 +248,12 @@ async function run(argv) {
 
   const g = parsed.globals;
   const json = Boolean(g.json) || (parsed.help && jsonRequested(argv));
-  const out = output.setCurrent(output.createOutput({ json, quiet: g.quiet, full: g.full, blobs: g.blobs }));
+  // --no-input is on by itself when stdin is not a terminal (§5.2).
+  const noInput = Boolean(g.noInput) || !process.stdin.isTTY;
+  const out = output.setCurrent(output.createOutput({ json, quiet: g.quiet, full: g.full, blobs: g.blobs, noInput }));
   if (g.noColor || json) require('./colour').disableColour();
+  // An old spelling still runs, after one line naming the new one (§5.7).
+  for (const n of parsed.notices || []) out.warn('DEPRECATED_ALIAS', noticeText(n, ALIAS_UNTIL));
 
   if (parsed.help) {
     const { renderHelp } = require('./help');
@@ -167,18 +280,29 @@ async function run(argv) {
   const { entry } = parsed;
   let ctx = null;
   try {
-    if (json && entry.json === false) {
-      throw new CliUsageError('FLAG_CONFLICT', `"quilltap ${entry.name}" has no JSON output; drop --json.`);
-    }
+
     // Commands that open a database check the SQLite driver first: silent when
     // it loads, a warning that says why when the prebuilt binary does not.
     if (entry.nativeDriver) {
       require('../native-modules').ensureDatabaseNativeModule();
     }
 
-    ctx = makeContext(entry, g, out);
+    const input = { args: parsed.args, flags: parsed.flags, globals: g };
+    // The guards first: a refusal says nothing ran, whatever else is wrong.
+    checkGuards(entry, input, g, out);
+    if (json && entry.json === false) {
+      throw new CliUsageError('FLAG_CONFLICT', `"quilltap ${entry.name}" has no JSON output; drop --json.`);
+    }
+    const guarded = isGuarded(entry, input) && !parsed.flags.write;
+
+    ctx = makeContext(entry, g, out, input);
     const handler = loadHandler(entry);
-    const value = await handler({ args: parsed.args, flags: parsed.flags, globals: g }, ctx);
+    const value = await handler(input, ctx);
+    if (guarded && !ctx.guardConsulted) {
+      // A guarded command must ask before it changes anything; one that did
+      // not may have, and must not report success.
+      throw new CliError('ERROR', `"quilltap ${entry.name}" ran without its --write guard; report this as a bug.`);
+    }
 
     if (out.streamed) return 0;
     const res = output.isResult(value) ? value : output.result(value);
@@ -201,4 +325,4 @@ async function run(argv) {
   }
 }
 
-module.exports = { run, makeContext, loadHandler, jsonRequested };
+module.exports = { run, makeContext, loadHandler, jsonRequested, checkGuards, isReadOnly };
