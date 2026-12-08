@@ -11,11 +11,10 @@
  * @module memory/recall/search
  */
 
-import type { EmbeddingResult } from '@/lib/embedding/embedding-service'
 import { logger } from '@/lib/logger'
 import { gather, type Gathered } from './gather'
 import { hydrate, hydrateNeighbours, type HydrateFilters } from './hydrate'
-import { buildRecallQuery, type RecallQuery } from './query'
+import { buildRecallQuery, type EmbeddingMemo, type RecallQuery } from './query'
 import { score } from './score'
 import { selectRanked, wantsExpansion } from './select'
 import { recallTuningOf, type RecallContext } from './tags'
@@ -135,7 +134,7 @@ export interface SearchMemoriesOptions extends RecallSearchOptions {
   anchors?: readonly string[]
   /** Extra embedding probes (≤ 2): each one's top-K joins the pool, a row keeping its best cosine. */
   probes?: readonly string[]
-  embeddingMemo?: Map<string, EmbeddingResult>
+  embeddingMemo?: EmbeddingMemo
 }
 
 /**

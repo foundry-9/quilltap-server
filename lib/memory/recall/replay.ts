@@ -33,6 +33,7 @@ import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import type { MessageEvent } from '@/lib/schemas/types'
 import type { EmbeddingResult } from '@/lib/embedding/embedding-service'
 import { createServiceLogger } from '@/lib/logging/create-logger'
+import { createCache } from '@/lib/utils/cache'
 import { RECALL_MIN_IMPORTANCE } from '../scoring'
 import { assembleRecall, DYNAMIC_HEAD_DEFAULT_SIZE, RETRO_HEAD_SIZE, sizeMemoryPools } from './assemble'
 import { ringFromDebugLog } from './deliver'
@@ -50,20 +51,13 @@ const logger = createServiceLogger('RecallReplay')
  * server process. The provider's vector for one text drifts slightly from call
  * to call (≈1e-3 in cosine was enough to swap a gold memory out of a probe-set
  * head), so a sweep that compares tunings must embed each text once. Bounded:
- * the oldest entries go first. Keyed by text and explicit profile only, so it
+ * the least recently used entries go first. Keyed by text and explicit profile only, so it
  * empties on a server restart — restart after switching the embedding profile.
  */
 const REPLAY_EMBEDDING_MEMO_MAX = 500
-const replayEmbeddingMemo = new Map<string, EmbeddingResult>()
-
-function boundedMemo(): Map<string, EmbeddingResult> {
-  while (replayEmbeddingMemo.size > REPLAY_EMBEDDING_MEMO_MAX) {
-    const oldest = replayEmbeddingMemo.keys().next().value
-    if (oldest === undefined) break
-    replayEmbeddingMemo.delete(oldest)
-  }
-  return replayEmbeddingMemo
-}
+const replayEmbeddingMemo = createCache<EmbeddingResult>('memory.recallReplay.embeddings', {
+  maxEntries: REPLAY_EMBEDDING_MEMO_MAX,
+})
 
 
 /** One candidate row of the replay table. */
@@ -277,13 +271,12 @@ export async function runRecallReplay(input: RunRecallReplayInput): Promise<Reca
   }
 
   const fallbackText = window[window.length - 1]?.content || ''
-  const embeddingMemo = boundedMemo()
   const trace: RecallTrace = []
   const query = await buildRecallQuery({
     userId: input.userId,
     text: fallbackText,
     signals: signals ?? undefined,
-    embeddingMemo,
+    embeddingMemo: replayEmbeddingMemo,
   }, trace)
   if (!query.text.trim()) {
     throw new Error('Could not derive a recall query for this turn')

@@ -126,7 +126,7 @@ Dead weight out, then spec 11's helpers in, so that later rows are written on th
 | S14.P6 | Dead scripts, unused dependencies and the bug form's stale fields go | S14.P4 | | | 2026-12-07 |
 | S11.P2 | Title order in every list a person reads | S11.P1 | B | | 2026-12-07 |
 | S11.P3 | One keyed lock | | n | | 2026-12-07 |
-| S11.P4 | One single-flight and one cache | | | | |
+| S11.P4 | One single-flight and one cache | | | | 2026-12-07 |
 | S11.P5 | One atomic file write | | n | | |
 | S11.P6 | `truncateText` for text a model reads | | | | |
 | S11.P7 | `truncateText` for text the UI shows | S11.P6 | | | |
@@ -420,6 +420,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-07 — S11.P4 landed. Seven bounded caches (the theme-draft font-facts cache was missed by the audit); FIFO and clear-when-full caches are now LRU. Struck: `ensureHelpDocsSynced` stays module-level (a once-and-keep memo, not a single-flight). The four llm single-flight modules' entry maps stay hand-rolled (fix-on-touch); S11.P11's cache gate lists them.
 - 2026-12-07 — S11.P3 landed: ten copies (the plugin install queue arrived after the count). The storyteller round lock's copy left a derived promise unhandled, so a failed round write crashed the server through `handleUnhandledRejection`; moving it onto the helper fixes that inside the row (regression case in `keyed-lock.test.ts`, which fails on the old pattern). Not neutral in that one failure path.
 - 2026-12-07 — S11.P2 landed: 48 of the spec's 49 lines, plus 8 lines (4 files) that use other field names (`groupName`, `mountPointName`, workbench destinations, the New Chat picker). S11.P11's title-sort gate must widen its pattern to `\w*(name|title|label)\w*` to see them. Left: `ApiKeyModal`'s provider names (shipped by the code).
 - 2026-12-07 — S14.P6 landed. `node-fetch`, `ts-node` and `@types/adm-zip` removed; the Google plugin keeps its own bundled `node-fetch`.

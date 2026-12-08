@@ -5,23 +5,13 @@
 
 import type { Mermaid, MermaidConfig } from 'mermaid'
 import type { DiagramStyle } from '@/lib/markdown/diagrams'
+import { lazyAsync } from '@/lib/utils/lazy-async'
 import { enqueueRender, nextRenderId, seedFromSource } from './render-queue'
 import { readDiagramPalette, type DiagramPalette } from './diagram-theme'
 import type { RenderedDiagram } from './types'
 
-let mermaidPromise: Promise<Mermaid> | null = null
-
-function loadMermaid(): Promise<Mermaid> {
-  if (!mermaidPromise) {
-    mermaidPromise = import('mermaid')
-      .then((m) => m.default)
-      .catch((err) => {
-        mermaidPromise = null
-        throw err
-      })
-  }
-  return mermaidPromise
-}
+/** Loaded once per page; a failed load is retried by the next diagram. */
+const loadMermaid: () => Promise<Mermaid> = lazyAsync(() => import('mermaid').then((m) => m.default))
 
 function configFor(palette: DiagramPalette, style: DiagramStyle, seed: number): MermaidConfig {
   const handDrawn = style === 'handDrawn'

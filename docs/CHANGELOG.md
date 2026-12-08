@@ -4,6 +4,17 @@
 
 ### 4.17-dev
 
+#### Single-flight and cache helpers (S11.P4)
+
+- New `createSingleFlight(name)` in `lib/utils/single-flight.ts`: callers for one key share the call in flight, which is forgotten when it settles, success or failure; `peek` sees it without starting one. New `createCache(name, options)` in `lib/utils/cache.ts`: least-recently-used eviction past `maxEntries`, a TTL fixed or per value, and a `peek` that leaves the order alone. Both keep their state in a process singleton.
+- Moved onto the single-flight: the output-ceiling lookup, the cheap-model resolver, the local-server reachability check, the model-catalog read, a chat's opening and a chat's context-summary fold.
+- Moved onto the cache: the frozen memory archive, the recall replay's embedding memo, the dynamic-background collages, the Concierge's classification results, the diagram render cache, the SQL `regexp()` compiled patterns and the theme editor's font facts.
+- The Graphviz and Mermaid loaders use `lazyAsync`.
+- Behavior: eviction order changes. The Concierge classification cache and the diagram render cache evicted the oldest entry written; the SQL `regexp()` pattern cache and the theme editor's font facts emptied themselves when full; the replay embedding memo dropped the oldest entries written. All now evict the least recently used entry. The Concierge classification cache, the diagram render cache, the replay memo, the `regexp()` cache and the font facts are also now one per process instead of one per copy of the module.
+- `ensureHelpDocsSynced` stays as it is: it keeps a successful reconcile for the life of the process, which a single-flight does not.
+- Rules: the single-flight and cache parts of "Shared helpers (`lib/utils/`)" in `docs/developer/rules/platform.md`.
+- Tests: new `__tests__/unit/lib/utils/single-flight.test.ts` and `__tests__/unit/lib/utils/cache.test.ts`.
+
 #### One keyed lock (S11.P3)
 
 - New `createKeyedLock(name)` in `lib/utils/keyed-lock.ts`: one call at a time per key, parallel across keys, a failure does not block the next caller, and the map empties when nothing is pending. Its state is a process singleton (`keyed-lock.<name>`).

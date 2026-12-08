@@ -375,6 +375,12 @@ export interface RecallQuery {
   embeddingError?: string
 }
 
+/** A memo of embeddings by text: a `Map`, or a `createCache` that bounds it. */
+export interface EmbeddingMemo {
+  get(key: string): EmbeddingResult | undefined
+  set(key: string, value: EmbeddingResult): void
+}
+
 /** Inputs to {@link buildRecallQuery}. */
 export interface BuildRecallQueryInput {
   userId: string
@@ -403,7 +409,7 @@ export interface BuildRecallQueryInput {
    * drift slightly from call to call; the replay harness passes one memo so the
    * runs it compares embed the same vectors. Live recall leaves it off.
    */
-  embeddingMemo?: Map<string, EmbeddingResult>
+  embeddingMemo?: EmbeddingMemo
   /** Leave the query unembedded (the text fallback is all that will run). */
   skipEmbedding?: boolean
   /** Probes to embed beside the query, instead of the ones the signals imply. */

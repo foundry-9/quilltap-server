@@ -6,24 +6,16 @@
 
 import type { Graphviz } from '@hpcc-js/wasm-graphviz'
 import type { DiagramStyle } from '@/lib/markdown/diagrams'
+import { lazyAsync } from '@/lib/utils/lazy-async'
 import { enqueueRender, seedFromSource } from './render-queue'
 import { readDiagramPalette } from './diagram-theme'
 import { sanitizeSvgElement } from './sanitize-svg'
 import type { RenderedDiagram } from './types'
 
-let graphvizPromise: Promise<Graphviz> | null = null
-
-function loadGraphviz(): Promise<Graphviz> {
-  if (!graphvizPromise) {
-    graphvizPromise = import('@hpcc-js/wasm-graphviz')
-      .then((m) => m.Graphviz.load())
-      .catch((err) => {
-        graphvizPromise = null
-        throw err
-      })
-  }
-  return graphvizPromise
-}
+/** Loaded once per page; a failed load is retried by the next diagram. */
+const loadGraphviz: () => Promise<Graphviz> = lazyAsync(() =>
+  import('@hpcc-js/wasm-graphviz').then((m) => m.Graphviz.load()),
+)
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 

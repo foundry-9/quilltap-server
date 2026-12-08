@@ -24,6 +24,7 @@ import { providerRegistry } from '@/lib/plugins/provider-registry'
 import { getDefaultBaseUrl } from '@/lib/plugins/provider-validation'
 import { getRepositories } from '@/lib/repositories/factory'
 import { processSingleton } from '@/lib/utils/process-singleton'
+import { createSingleFlight } from '@/lib/utils/single-flight'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import { isLocalProvider } from './local-providers'
 
@@ -40,13 +41,13 @@ interface CacheEntry {
 
 interface ReachabilityState {
   entries: Map<string, CacheEntry>
-  inFlight: Map<string, Promise<boolean>>
 }
 
 const state = processSingleton<ReachabilityState>('llm.localReachability', () => ({
   entries: new Map(),
-  inFlight: new Map(),
 }))
+
+const lookups = createSingleFlight<boolean>('llm.localReachability')
 
 type ProfileForProbe = Pick<ConnectionProfile, 'provider' | 'apiKeyId' | 'baseUrl' | 'userId'>
 
@@ -67,10 +68,7 @@ function isFresh(entry: CacheEntry, now: number): boolean {
 export function refreshLocalReachability(profile: ProfileForProbe): Promise<boolean> {
   if (!isLocalProvider(profile.provider)) return Promise.resolve(false)
   const key = cacheKey(profile)
-  const pending = state.inFlight.get(key)
-  if (pending) return pending
-
-  const run = (async (): Promise<boolean> => {
+  return lookups.run(key, async (): Promise<boolean> => {
     let reachable = false
     try {
       // A llama-server may sit behind `--api-key`: being local never skips
@@ -106,12 +104,7 @@ export function refreshLocalReachability(profile: ProfileForProbe): Promise<bool
       })
     }
     return reachable
-  })().finally(() => {
-    state.inFlight.delete(key)
   })
-
-  state.inFlight.set(key, run)
-  return run
 }
 
 /**
@@ -131,5 +124,5 @@ export function isLocalProfileReachable(profile: ProfileForProbe): boolean {
 /** Test seam: forget every cached answer. */
 export function clearLocalReachabilityCache(): void {
   state.entries.clear()
-  state.inFlight.clear()
+  lookups.clear()
 }

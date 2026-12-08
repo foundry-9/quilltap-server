@@ -20,6 +20,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { createCache } from '@/lib/utils/cache';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { sha256OfString } from '@/lib/utils/sha256';
 import { getThemesDir } from '@/lib/paths';
@@ -372,10 +373,11 @@ export const LEFT_OUT_WHEN_UNUSED: ReadonlySet<DraftFileKind> = new Set(['font',
 export const REMOVABLE_KINDS: ReadonlySet<DraftFileKind> = new Set(['font', 'image', 'licence']);
 
 /** What each font file says about itself, by content hash (a font's bytes never change under its hash). */
-const fontFactsCache = new Map<string, DraftFontFacts | null>();
+const fontFactsCache = createCache<DraftFontFacts | null>('themes.draftFontFacts', { maxEntries: 500 });
 
 async function fontFactsFor(store: DraftsStore, id: string, file: DraftFileEntry): Promise<DraftFontFacts | null> {
-  if (fontFactsCache.has(file.sha256)) return fontFactsCache.get(file.sha256) ?? null;
+  const known = fontFactsCache.get(file.sha256);
+  if (known !== undefined) return known;
   let facts: DraftFontFacts | null = null;
   try {
     const read = readFontInfo(await readDraftBytes(store, id, file.path));
@@ -386,7 +388,6 @@ async function fontFactsFor(store: DraftsStore, id: string, file: DraftFileEntry
   } catch (e) {
     logger.debug('Could not read a draft font file', { draftId: id, file: file.path, error: (e as Error).message });
   }
-  if (fontFactsCache.size > 500) fontFactsCache.clear();
   fontFactsCache.set(file.sha256, facts);
   return facts;
 }

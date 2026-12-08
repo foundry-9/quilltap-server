@@ -43,6 +43,7 @@ import { FALLBACK_PRICING } from '@/lib/llm/pricing'
 import { providerRequiresApiKey } from '@/lib/llm/api-key-support'
 import { CATALOG_LOOKUP_TIMEOUT_MS } from '@/lib/llm/output-ceiling'
 import { processSingleton } from '@/lib/utils/process-singleton'
+import { createSingleFlight } from '@/lib/utils/single-flight'
 import { describeToolReliability, observeToolReliability, type ToolReliabilitySummary } from '@/lib/llm/tool-reliability'
 import { logger } from '@/lib/logger'
 import { withTimeout } from '@/lib/promise-timeout'
@@ -109,10 +110,7 @@ const catalogCache = processSingleton(
 // A read in flight, by cache key: a second caller joins it rather than asking
 // the provider again, and a read a caller stopped waiting for (a timeout) still
 // lands in the cache when it finishes.
-const catalogInflight = processSingleton(
-  'llm.modelCatalogInflight',
-  () => new Map<string, Promise<ModelInfo[] | null>>()
-)
+const catalogReads = createSingleFlight<ModelInfo[] | null>('llm.modelCatalog')
 
 function cacheKey(provider: string, apiKey: string, baseUrl?: string): string {
   // Never hold a raw key in a map key; a short digest is enough to tell keys apart.
@@ -123,7 +121,7 @@ function cacheKey(provider: string, apiKey: string, baseUrl?: string): string {
 /** Drop every cached catalog (tests, and after a key change). */
 export function clearModelCatalogCache(): void {
   catalogCache.clear()
-  catalogInflight.clear()
+  catalogReads.clear()
 }
 
 /** Which catalog to read: a provider, reached with a key and base URL. */
@@ -166,24 +164,18 @@ export async function readProviderModelCatalog(
     return cached.models
   }
 
-  let pending = catalogInflight.get(key)
-  if (pending) {
+  if (catalogReads.peek(key)) {
     logger.debug('[ModelCatalog] Joining a live catalog read already in flight', { provider: query.provider })
-  } else {
-    pending = Promise.resolve()
-      .then(() => getProviderModelCatalog(query.provider, query.apiKey, query.baseUrl))
-      .then((models) => {
-        if (models) {
-          catalogCache.set(key, { models, fetchedAt: Date.now() })
-          logger.debug('[ModelCatalog] Live catalog fetched', { provider: query.provider, models: models.length })
-        }
-        return models
-      })
-      .finally(() => {
-        catalogInflight.delete(key)
-      })
-    catalogInflight.set(key, pending)
   }
+  const pending = catalogReads.run(key, () => Promise.resolve()
+    .then(() => getProviderModelCatalog(query.provider, query.apiKey, query.baseUrl))
+    .then((models) => {
+      if (models) {
+        catalogCache.set(key, { models, fetchedAt: Date.now() })
+        logger.debug('[ModelCatalog] Live catalog fetched', { provider: query.provider, models: models.length })
+      }
+      return models
+    }))
 
   if (!options.timeoutMs) return pending
   return withTimeout(pending, options.timeoutMs, `Model catalog timed out after ${options.timeoutMs}ms`)

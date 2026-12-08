@@ -25,7 +25,7 @@ import { refreshRelevantConversationsOnFold } from '@/lib/services/commonplace-n
 import { buildExtractionContext, runFoldPass } from '@/lib/memory/extraction'
 import { loadSpeakerNames, speakerLabel, type SpeakerNames } from '@/lib/chat/speaker-names'
 import { applyAutoTitle } from '@/lib/chat/auto-title'
-import { processSingleton } from '@/lib/utils/process-singleton'
+import { createSingleFlight } from '@/lib/utils/single-flight'
 import { isScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary'
 import { getChatParallelCallsSettings } from '@/lib/instance-settings'
 import { createCallGate, type CallGate } from '@/lib/utils/call-gate'
@@ -338,14 +338,11 @@ export function turnsToChatMessages(
  * two pictures back to back and never saw the first. One fold per chat at a
  * time; a caller that arrives mid-fold shares its result.
  */
-const foldsInFlight = processSingleton(
-  'chat.contextSummary.foldsInFlight',
-  () => new Map<string, Promise<SummaryGenerationResult>>(),
-)
+const folds = createSingleFlight<SummaryGenerationResult>('chat.contextSummary.folds')
 
 /** True while a fold for this chat is running in this process. */
 export function isContextSummaryFoldInFlight(chatId: string): boolean {
-  return foldsInFlight.has(chatId)
+  return folds.peek(chatId) !== undefined
 }
 
 /**
@@ -357,21 +354,13 @@ export function isContextSummaryFoldInFlight(chatId: string): boolean {
 export function generateContextSummary(
   options: GenerateSummaryOptions
 ): Promise<SummaryGenerationResult> {
-  const running = foldsInFlight.get(options.chatId)
-  if (running) {
+  if (folds.peek(options.chatId)) {
     logger.debug('[Context Summary] Fold already running; joining it', {
       chatId: options.chatId,
       forceRegenerate: options.forceRegenerate === true,
     })
-    return running
   }
-  const fold = runContextSummaryFold(options).finally(() => {
-    if (foldsInFlight.get(options.chatId) === fold) {
-      foldsInFlight.delete(options.chatId)
-    }
-  })
-  foldsInFlight.set(options.chatId, fold)
-  return fold
+  return folds.run(options.chatId, () => runContextSummaryFold(options))
 }
 
 async function runContextSummaryFold(

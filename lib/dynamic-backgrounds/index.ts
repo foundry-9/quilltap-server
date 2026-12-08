@@ -14,7 +14,7 @@
 import { randomBytes } from 'crypto';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { processSingleton } from '@/lib/utils/process-singleton';
+import { createCache } from '@/lib/utils/cache';
 import { CANVAS, MIN_COLLAGE_POOL, planCollage, type CollageOrientation } from './layout';
 import { seededRandom, shuffle } from './seed';
 import { loadCollagePool, poolFingerprint, type CollageScope } from './pools';
@@ -80,17 +80,7 @@ export async function describeCollage(req: CollageRequest, repos: Repos = getRep
 
 /** Composed collages kept for a re-request of the same URL (a second pane, a reload). */
 const CACHE_LIMIT = 8;
-const collageCache = processSingleton('dynamic-backgrounds.collage-cache', () => new Map<string, Buffer>());
-
-function remember(key: string, buffer: Buffer): void {
-  collageCache.delete(key);
-  collageCache.set(key, buffer);
-  while (collageCache.size > CACHE_LIMIT) {
-    const oldest = collageCache.keys().next().value;
-    if (oldest === undefined) break;
-    collageCache.delete(oldest);
-  }
-}
+const collageCache = createCache<Buffer>('dynamic-backgrounds.collages', { maxEntries: CACHE_LIMIT });
 
 /** Test seam: forget every cached collage. */
 export function clearCollageCache(): void {
@@ -119,7 +109,6 @@ export async function drawCollage(
   const cached = collageCache.get(cacheKey);
   if (cached) {
     log.debug('Collage served from cache', { scope: req.scope, id: req.id });
-    remember(cacheKey, cached);
     return cached;
   }
 
@@ -134,6 +123,6 @@ export async function drawCollage(
   log.debug('Collage planned', { scope: req.scope, id: req.id, pool: pool.length, tiles: plan.length });
 
   const buffer = await composeCollage(plan, canvas, shuffle(pool, random), options);
-  if (buffer) remember(cacheKey, buffer);
+  if (buffer) collageCache.set(cacheKey, buffer);
   return buffer;
 }

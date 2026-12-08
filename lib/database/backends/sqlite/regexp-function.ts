@@ -27,6 +27,7 @@
  */
 
 import type { Database as DatabaseType } from 'better-sqlite3';
+import { createCache } from '@/lib/utils/cache';
 import { checkRegexSafety } from '@/lib/utils/safe-regex';
 
 /** The SQL-visible name. SQLite's `REGEXP` operator resolves to it. */
@@ -38,7 +39,7 @@ const ALLOWED_FLAGS = /^[imsu]*$/;
 /** Bound on the compiled-pattern cache; a scan uses one entry, so this is generous. */
 const CACHE_LIMIT = 64;
 
-const cache = new Map<string, RegExp>();
+const cache = createCache<RegExp>('sqlite.regexp', { maxEntries: CACHE_LIMIT });
 
 /**
  * Compile a pattern the way the SQL function will. Returns the RegExp, or the
@@ -58,7 +59,6 @@ export function compileSqlRegexp(
   if (!safety.ok) return { ok: false, reason: safety.reason };
   try {
     const regexp = new RegExp(pattern, flags);
-    if (cache.size >= CACHE_LIMIT) cache.clear();
     cache.set(key, regexp);
     return { ok: true, regexp };
   } catch (error) {

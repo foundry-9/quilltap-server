@@ -20,6 +20,7 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { getApiKeyForCheapLLMSelection } from '@/lib/services/api-key.service'
 
 import { getErrorMessage } from '@/lib/error-utils'
+import { createCache } from '@/lib/utils/cache'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
 import { stripCodeFences } from '@/lib/llm/llm-json'
 import type { ResolvedConciergePolicy } from './resolver.service'
@@ -49,40 +50,15 @@ export interface DangerClassificationResult {
 }
 
 /**
- * Simple LRU cache for classification results by content hash
+ * Classification results by content hash: the 200 most recently used, each
+ * for five minutes.
  */
-const classificationCache = new Map<string, { result: DangerClassificationResult; timestamp: number }>()
 const CACHE_MAX_SIZE = 200
 const CACHE_TTL_MS = 5 * 60 * 1000 // 5 minutes
-
-/**
- * Get a cached classification result
- */
-function getCachedResult(contentHash: string): DangerClassificationResult | null {
-  const cached = classificationCache.get(contentHash)
-  if (!cached) return null
-
-  // Check TTL
-  if (Date.now() - cached.timestamp > CACHE_TTL_MS) {
-    classificationCache.delete(contentHash)
-    return null
-  }
-
-  return cached.result
-}
-
-/**
- * Cache a classification result
- */
-function cacheResult(contentHash: string, result: DangerClassificationResult): void {
-  // Evict oldest entries if at capacity
-  if (classificationCache.size >= CACHE_MAX_SIZE) {
-    const firstKey = classificationCache.keys().next().value
-    if (firstKey) classificationCache.delete(firstKey)
-  }
-
-  classificationCache.set(contentHash, { result, timestamp: Date.now() })
-}
+const classificationCache = createCache<DangerClassificationResult>('dangerous-content.classifications', {
+  maxEntries: CACHE_MAX_SIZE,
+  ttlMs: CACHE_TTL_MS,
+})
 
 /**
  * Default classification system prompt
@@ -388,7 +364,7 @@ async function runClassification(
   try {
     // Check cache first
     const contentHash = createHash('sha256').update(content).digest('hex').substring(0, 16)
-    const cached = getCachedResult(contentHash)
+    const cached = classificationCache.get(contentHash)
     if (cached) {
       return cached
     }
@@ -398,7 +374,7 @@ async function runClassification(
       content, userId, conciergePolicy, chatId
     )
     if (moderationResult) {
-      cacheResult(contentHash, moderationResult)
+      classificationCache.set(contentHash, moderationResult)
       return moderationResult
     }
 
@@ -487,7 +463,7 @@ async function runClassification(
     result.providerName = cheapLLMSelection.provider
 
     // Cache the result
-    cacheResult(contentHash, result)
+    classificationCache.set(contentHash, result)
 
     logger.info('[Gatekeeper] Content classified via Cheap LLM', {
       chatId,

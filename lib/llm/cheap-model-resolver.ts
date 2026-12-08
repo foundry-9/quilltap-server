@@ -18,6 +18,7 @@ import { logger } from '@/lib/logger'
 import { getCheapModelConfig } from '@/lib/plugins/provider-registry'
 import { getRepositories } from '@/lib/repositories/factory'
 import { processSingleton } from '@/lib/utils/process-singleton'
+import { createSingleFlight } from '@/lib/utils/single-flight'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 
 /** How long a resolved model is trusted before it is looked up again. */
@@ -33,13 +34,13 @@ interface CacheEntry {
 
 interface ResolverState {
   entries: Map<string, CacheEntry>
-  inFlight: Map<string, Promise<string | null>>
 }
 
 const state = processSingleton<ResolverState>('llm.cheapModelResolver', () => ({
   entries: new Map(),
-  inFlight: new Map(),
 }))
+
+const lookups = createSingleFlight<string | null>('llm.cheapModelResolver')
 
 type ProfileForResolution = Pick<ConnectionProfile, 'provider' | 'apiKeyId' | 'baseUrl' | 'userId'>
 
@@ -59,10 +60,7 @@ function isFresh(entry: CacheEntry, now: number): boolean {
  */
 export function refreshCheapModel(profile: ProfileForResolution): Promise<string | null> {
   const key = cacheKey(profile)
-  const pending = state.inFlight.get(key)
-  if (pending) return pending
-
-  const run = (async (): Promise<string | null> => {
+  return lookups.run(key, async (): Promise<string | null> => {
     const resolver = getCheapModelConfig(profile.provider)?.resolveDefaultModel
     if (!resolver) return null
     let model: string | null = null
@@ -95,12 +93,7 @@ export function refreshCheapModel(profile: ProfileForResolution): Promise<string
       model,
     })
     return model
-  })().finally(() => {
-    state.inFlight.delete(key)
   })
-
-  state.inFlight.set(key, run)
-  return run
 }
 
 /**
@@ -120,5 +113,5 @@ export function getResolvedCheapModel(profile: ProfileForResolution): string | n
 /** Test seam: forget every cached answer. */
 export function clearCheapModelCache(): void {
   state.entries.clear()
-  state.inFlight.clear()
+  lookups.clear()
 }
