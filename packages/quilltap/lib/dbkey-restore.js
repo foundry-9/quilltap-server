@@ -36,9 +36,9 @@ const {
   preserveExtraFields,
   writeDbKeyFile,
 } = require('./dbkey');
-const { promptPassphrase, openEncryptedDb } = require('./db-helpers');
+const { promptPassphrase, openEncryptedDb, resolveDataDirAndPassphrase } = require('./db-helpers');
 const { acquireWriteLock, releaseWriteLock } = require('./lock-helpers');
-const { resolveInstance, expandPath, setInstancePassphrase, readInstances } = require('./instances');
+const { expandPath, setInstancePassphrase, readInstances } = require('./instances');
 
 /** Mirror of lib/startup/db-encryption-state.ts. */
 const SQLITE_MAGIC = 'SQLite format 3\0';
@@ -144,27 +144,35 @@ function backupDbKey(dataDir) {
 /**
  * Resolve the target data directory from either a registered instance name or
  * an explicit instance root, returning the registry name when there is one so
- * a stored passphrase can be kept honest afterwards.
+ * a stored passphrase can be kept honest afterwards. Goes through the CLI's
+ * one resolver with `fallbacks: 'explicit-only'`: a key file is rebuilt only
+ * for an instance named on the line, never for QUILLTAP_DATA_DIR, the
+ * registered default or the platform default.
  */
 function resolveTarget(name, dataDirFlag) {
   if (name && dataDirFlag) {
     throw new Error('Specify either an instance name or --data-dir, not both.');
   }
-  if (name) {
-    const inst = resolveInstance(name);
-    return { dataDir: path.join(inst.path, 'data'), instanceName: inst.name, root: inst.path };
+  let resolved;
+  try {
+    resolved = resolveDataDirAndPassphrase({ instance: name, dataDir: dataDirFlag, fallbacks: 'explicit-only' });
+  } catch (err) {
+    if (err && err.code === 'no-target') {
+      throw new Error('Usage: quilltap instances restore-key <name> | --data-dir <instance-root>');
+    }
+    throw err;
   }
-  if (!dataDirFlag) {
-    throw new Error('Usage: quilltap instances restore-key <name> | --data-dir <instance-root>');
+  if (resolved.source === 'instance-flag') {
+    return { dataDir: resolved.dataDir, instanceName: resolved.instanceName, root: resolved.root };
   }
-  const root = expandPath(dataDirFlag);
   // Accept either the instance root or the data directory itself.
-  const dataDir = path.basename(root) === 'data' ? root : path.join(root, 'data');
+  const root = path.basename(resolved.root) === 'data' ? path.dirname(resolved.root) : resolved.root;
+  const dataDir = path.join(root, 'data');
   const registry = readInstances();
   const match = Object.entries(registry.instances || {}).find(
-    ([, entry]) => expandPath(entry.path) === expandPath(path.dirname(dataDir)),
+    ([, entry]) => expandPath(entry.path) === root,
   );
-  return { dataDir, instanceName: match ? match[0] : null, root: path.dirname(dataDir) };
+  return { dataDir, instanceName: match ? match[0] : null, root };
 }
 
 /**
@@ -344,4 +352,4 @@ async function restoreKey(opts) {
   }
 }
 
-module.exports = { restoreKey, provePepper, databaseState };
+module.exports = { restoreKey, provePepper, databaseState, resolveTarget };

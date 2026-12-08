@@ -154,6 +154,24 @@ and nothing in the CLI matches a store name in SQL. `maintenance` takes its wind
 `retention-windows.ts`, and `status` reads the stale-chat window from the `dataRetention` setting
 with `staleChatDaysFromSetting`.
 
+And it decides which instance. `resolveInstanceRoot` (`lib/paths/instance-root.ts`) takes everything
+about the process as arguments (flags, `fallbacks`, the environment, the home folder, the platform,
+`inDocker`, and the registry as `lookupInstance` / `defaultInstanceName` / `folderExists`) and
+answers `{ root, dataDir, source, instance, unusableDefault? }`. Order: both flags is an error;
+`--data-dir`; `--instance`; with `fallbacks: 'explicit-only'` nothing else; `QUILLTAP_DATA_DIR`
+outside Docker (`expandHome`d); with `fallbacks: 'all'` the registered default, unless its lookup
+throws or its folder is gone; then `/app/quilltap` in Docker or `platformAppDir`. The server takes
+`platformAppDir` and `expandHome` from the same file (`lib/paths.ts`) and keeps its own
+`isDockerEnvironment`, which also counts an existing `/app`; the CLI's Docker test
+(`isDockerContainer` in `db-helpers.js`) is `DOCKER_CONTAINER` or `/.dockerenv` only. The CLI's one
+door is `resolveDataDirAndPassphrase` (`db-helpers.js`): every subcommand, `themes` included,
+calls it with `fallbacks: 'all'`; `resolveServerStartInstance` calls it with
+`'no-registered-default'` and hands the child `QUILLTAP_DATA_DIR` only when a flag named the
+instance; `instances restore-key` (`dbkey-restore.js` `resolveTarget`) uses `'explicit-only'`. An
+unusable default prints one stderr warning per process and falls through. The registry's own folder
+(`instances.js` `getAppDir`) is `platformAppDir`, not Docker-aware. Nothing else in the CLI reads
+`QUILLTAP_DATA_DIR` or spells an OS folder.
+
 The core stays pure. `lib/cli-core/inputs.json` lists every file the bundle may contain; the build
 fails, in both modes, when esbuild's inputs differ from it, and
 `__tests__/unit/cli/cli-core-purity.test.ts` walks the imports from the entry and fails on anything
@@ -164,13 +182,16 @@ not), add an `export … from` line and its files to `inputs.json`, and rebuild.
 `__tests__/unit/cli/cli-no-hand-twins.test.ts` scans the CLI's own JavaScript and fails when a
 retired copy comes back (the offline store writes, a hand key pragma, a hand text codec, a hand
 `qt_text` / `regexp` registration, a `'qtap://'` literal, a store name matched with SQL `LOWER`, a
-hand-set `*_RETENTION_DAYS`).
+hand-set `*_RETENTION_DAYS`, an `'Application Support'` literal, a read of
+`process.env.QUILLTAP_DATA_DIR`).
 
 Never edit the generated file. After any change to a file in `inputs.json`, run
 `npm run build:cli-core`; `npm run lint` runs it with `--check` and fails while the file is stale.
 The grep-tests that scan `packages/quilltap/lib` skip `*.generated.js`: a bundle's source is
 scanned where it lives. CLI tests: `llm-logs-regexp.test.js`, `find-store.test.js`,
-`qtap-uri.test.js` and `maintenance-status-window.test.js` in `packages/quilltap/lib/__tests__/`.
+`qtap-uri.test.js`, `maintenance-status-window.test.js`, `instance-resolution.test.js` and
+`platform-paths.test.js` in `packages/quilltap/lib/__tests__/`; the resolver's own table is
+`__tests__/unit/lib/paths/instance-root.test.ts`.
 
 ## Migrations: a generated list for the installed CLI
 

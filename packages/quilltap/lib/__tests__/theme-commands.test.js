@@ -283,8 +283,8 @@ describe('which instance `themes` addresses (#505)', () => {
     homedirSpy = jest.spyOn(os, 'homedir').mockReturnValue(scratchHome);
 
     const { getInstancesPath } = require('../instances');
-    const { getDefaultBaseDir } = require('../platform-paths');
-    for (const p of [getInstancesPath(), getDefaultBaseDir()]) {
+    const { platformAppDir } = require('../cli-core.generated');
+    for (const p of [getInstancesPath(), platformAppDir(process.platform, process.env, os.homedir())]) {
       if (!path.resolve(p).startsWith(tempDir + path.sep)) {
         throw new Error(`Refusing to run: ${p} is outside the test folder ${tempDir}`);
       }

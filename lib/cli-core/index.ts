@@ -49,3 +49,12 @@ export {
   retentionCutoff,
   staleChatDaysFromSetting,
 } from '@/lib/background-jobs/maintenance/retention-windows';
+
+// Which instance: the one resolver, the OS default folders, `~` expansion.
+export {
+  DOCKER_INSTANCE_ROOT,
+  InstanceRootError,
+  expandHome,
+  platformAppDir,
+  resolveInstanceRoot,
+} from '@/lib/paths/instance-root';

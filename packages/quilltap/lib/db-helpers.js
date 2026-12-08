@@ -14,75 +14,97 @@ const CTRL_C = String.fromCharCode(3);
 const CTRL_D = String.fromCharCode(4);
 const DEL = String.fromCharCode(0x7F);
 
-function resolveDataDir(overrideDir) {
-  if (overrideDir) {
-    const resolved = overrideDir.startsWith('~')
-      ? path.join(require('os').homedir(), overrideDir.slice(1))
-      : overrideDir;
-    return path.join(resolved, 'data');
+// Docker, as the CLI sees it: DOCKER_CONTAINER or /.dockerenv, as the
+// server's lock-environment check does. Deliberately without the server's
+// "/app exists" heuristic (isDockerEnvironment in lib/paths.ts), which misfires
+// on hosts that happen to have /app. Inside the image the instance is always
+// the bind mount at /app/quilltap, and the `nextjs` user has no home folder.
+function isDockerContainer() {
+  if (process.env.DOCKER_CONTAINER === 'true') return true;
+  try {
+    return fs.existsSync('/.dockerenv');
+  } catch {
+    return false;
   }
-  if (process.env.QUILLTAP_DATA_DIR) {
-    return path.join(process.env.QUILLTAP_DATA_DIR, 'data');
-  }
-  const { getDefaultBaseDir } = require('./platform-paths');
-  return path.join(getDefaultBaseDir(), 'data');
 }
 
-// Resolve the data dir + database passphrase a subcommand should use, given
-// the raw flag values it parsed. `--instance Foo` looks up the registry; an
-// explicit `--data-dir` or `--passphrase` still wins so callers can override.
-// Errors out if both `--instance` and `--data-dir` were supplied — these
-// configure the same thing two different ways and must not silently disagree.
+function isDirectory(p) {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+// A registered default that cannot be used is reported once per process,
+// however many times a command resolves its instance.
+const _warnedUnusableDefaults = new Set();
+function warnUnusableDefault(resolved) {
+  const { name, reason } = resolved.unusableDefault;
+  if (_warnedUnusableDefaults.has(name)) return;
+  _warnedUnusableDefaults.add(name);
+  const oneLine = String(reason).replace(/\s*\n\s*/g, ' ');
+  process.stderr.write(
+    `Warning: the registered default instance "${name}" could not be used (${oneLine}); using ${resolved.root} instead.\n`
+  );
+}
+
+// The CLI's one door for "which instance": the core's resolveInstanceRoot
+// (lib/paths/instance-root.ts, shared with the server) given this process's
+// registry, environment, home folder, platform and Docker test. Order, first
+// match wins: --data-dir, --instance (both is an error), QUILLTAP_DATA_DIR
+// (a leading ~ expanded; ignored inside the Docker image, as the server
+// ignores it), the registered default (with `fallbacks: 'all'`), the platform
+// default. An Ariel terminal sets QUILLTAP_DATA_DIR, so a bare `quilltap`
+// there addresses the instance the terminal belongs to.
 //
-// Precedence order (highest to lowest):
-//   1. --data-dir (explicit override)
-//   2. --instance (explicit instance)
-//   3. QUILLTAP_DATA_DIR env var (an Ariel terminal sets it, so a bare
-//      `quilltap` there addresses the instance the terminal belongs to)
-//   4. registered default instance
-//   5. OS platform default
+// `fallbacks`: 'all' for the subcommands, 'no-registered-default' for the
+// server start, 'explicit-only' for `instances restore-key`.
 //
-// Returns `usedPlatformDefault: true` only when falling back to the true
-// platform default (no flags, no env var, no registered default).
-// Callers can use this to decide whether to prompt the user with a
-// "did you forget --instance?" hint.
-function resolveDataDirAndPassphrase({ dataDir, instance, passphrase }) {
-  if (dataDir && instance) {
-    throw new Error('Specify either --instance or --data-dir, not both.');
-  }
-  if (instance) {
-    const { resolveInstance } = require('./instances');
-    const inst = resolveInstance(instance);
-    return {
-      dataDir: path.join(inst.path, 'data'),
-      passphrase: passphrase || inst.passphrase || '',
-      instanceName: inst.name,
-      usedPlatformDefault: false,
-    };
-  }
-  if (!dataDir && !process.env.QUILLTAP_DATA_DIR) {
-    const { getDefaultInstance, resolveInstance } = require('./instances');
-    const defaultName = getDefaultInstance();
-    if (defaultName) {
-      try {
-        const inst = resolveInstance(defaultName);
-        return {
-          dataDir: path.join(inst.path, 'data'),
-          passphrase: passphrase || inst.passphrase || '',
-          instanceName: inst.name,
-          usedPlatformDefault: false,
-        };
-      } catch {
-        // Fall through to env var / platform default if default resolution fails
-      }
-    }
-  }
-  const usedPlatformDefault = !dataDir && !process.env.QUILLTAP_DATA_DIR;
+// Returns { root, dataDir, passphrase, instanceName, source,
+// usedPlatformDefault, unusableDefault }. A registered default that cannot be
+// used (unknown name, unreadable entry, missing folder) prints one warning
+// line to stderr and falls through to the platform default.
+// `usedPlatformDefault` lets callers offer a "did you forget --instance?" hint.
+function resolveDataDirAndPassphrase({ dataDir, instance, passphrase, fallbacks = 'all' }) {
+  const os = require('os');
+  const instances = require('./instances');
+  const resolved = cliCore().resolveInstanceRoot({
+    dataDir: dataDir || undefined,
+    instance: instance || undefined,
+    fallbacks,
+    env: process.env,
+    homedir: os.homedir(),
+    platform: process.platform,
+    inDocker: isDockerContainer(),
+    lookupInstance: instances.resolveInstance,
+    defaultInstanceName: instances.getDefaultInstance,
+    folderExists: isDirectory,
+  });
+  if (resolved.unusableDefault) warnUnusableDefault(resolved);
+  const inst = resolved.instance;
   return {
-    dataDir: resolveDataDir(dataDir),
-    passphrase: passphrase || '',
-    instanceName: null,
-    usedPlatformDefault,
+    root: resolved.root,
+    dataDir: resolved.dataDir,
+    passphrase: passphrase || (inst && inst.passphrase) || '',
+    instanceName: inst ? inst.name : null,
+    source: resolved.source,
+    usedPlatformDefault: resolved.source === 'platform-default',
+    unusableDefault: resolved.unusableDefault || null,
+  };
+}
+
+// Starting the server: flags only, never the registered default. The child
+// gets QUILLTAP_DATA_DIR only when a flag named the instance, so otherwise the
+// server's own rule (its environment, its Docker test) keeps deciding.
+// `childDataDir` is that value, or null.
+function resolveServerStartInstance({ dataDir, instance }) {
+  const resolved = resolveDataDirAndPassphrase({ dataDir, instance, fallbacks: 'no-registered-default' });
+  const fromFlag = resolved.source === 'data-dir-flag' || resolved.source === 'instance-flag';
+  return {
+    root: resolved.root,
+    source: resolved.source,
+    childDataDir: fromFlag ? resolved.root : null,
   };
 }
 
@@ -94,6 +116,8 @@ let _instanceHintPrinted = false;
 function printDefaultInstanceHint(resolved) {
   if (_instanceHintPrinted) return;
   if (!resolved || !resolved.usedPlatformDefault) return;
+  // The unusable-default warning has already said where the command went.
+  if (resolved.unusableDefault) return;
   if (process.env.QUILLTAP_QUIET_HINTS) return;
   let registered;
   try {
@@ -463,8 +487,9 @@ function parseFormerNames(value) {
 module.exports = {
   cliCore,
   findStore,
-  resolveDataDir,
+  isDockerContainer,
   resolveDataDirAndPassphrase,
+  resolveServerStartInstance,
   printDefaultInstanceHint,
   promptPassphrase,
   loadDbKey,

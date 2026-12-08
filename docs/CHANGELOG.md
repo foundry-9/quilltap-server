@@ -4,6 +4,15 @@
 
 ### 4.17-dev
 
+#### The CLI and the server decide which instance with one resolver (S3.P6)
+
+- Fixed #506: `QUILLTAP_DATA_DIR='~/Quilltap/Sandbox' quilltap db schema` looked for `./~/Quilltap/Sandbox/data` in the working directory, and `themes install` made a folder named `~` there. The CLI now expands a leading `~` in `QUILLTAP_DATA_DIR` as the server does, and makes every `--data-dir` and `QUILLTAP_DATA_DIR` path absolute.
+- New: when the registered default instance cannot be used (its folder is gone, or the registry names a default it does not hold), a command prints one line to stderr, `Warning: the registered default instance "<name>" could not be used (<reason>); using <folder> instead.`, and goes on with the platform default. Before, an unknown default fell back silently, and a default whose folder was gone was used anyway. The "Registered: …" hint is not printed after the warning.
+- Changed: inside the Docker image (`DOCKER_CONTAINER=true` or `/.dockerenv`) the CLI ignores `QUILLTAP_DATA_DIR`, as the server does; without a flag or a registered default it uses `/app/quilltap`.
+- Starting the server (bare `quilltap`) still ignores the registered default, and passes `QUILLTAP_DATA_DIR` to the server only for `--data-dir` or `--instance` (a `~` in `--data-dir` is now expanded there too). `instances restore-key` still needs a name or `--data-dir`.
+- New `lib/paths/instance-root.ts` (pure): `resolveInstanceRoot` (the seven steps and the `fallbacks` modes `all`, `no-registered-default`, `explicit-only`), `platformAppDir` and `expandHome`. It is in the core bundle; `lib/paths.ts` takes its OS default folders and `~` expansion from it and keeps its own Docker test. The CLI's `resolveDataDirAndPassphrase` keeps its name and wraps it; `resolveServerStartInstance` and `restore-key`'s `resolveTarget` call it. `platform-paths.js` and `resolveDataDir` are deleted; `instances.js` takes the registry's folder from `platformAppDir`. `cli-no-hand-twins.test.ts` gains the Phase 6 rows (an `'Application Support'` literal, a read of `process.env.QUILLTAP_DATA_DIR`).
+- New tests: `__tests__/unit/lib/paths/instance-root.test.ts` and `packages/quilltap/lib/__tests__/instance-resolution.test.js`; `platform-paths.test.js` now tests `platformAppDir` and the Docker rule through the resolver.
+
 #### The CLI's addresses, store names and stale-chat window come from the server (S3.P5)
 
 - Fixed #504: for a document store named "Project", "General" or "Self" (any case), `quilltap docs files --uri`, `find --uri`, `grep --uri` and the `uri` field in `--json` printed `qtap://Project/…`, which the server reads as the project scope. They now print the store's id, as the server does. The CLI's own `qtap-uri.js` is deleted; the CLI uses the server's `lib/doc-edit/qtap-uri.ts` from the core bundle.

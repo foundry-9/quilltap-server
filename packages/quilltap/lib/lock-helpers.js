@@ -352,7 +352,7 @@ function isOwnedLock(lockPath, lock) {
 function detectEnvironmentType() {
   if (process.versions && process.versions.electron) return 'electron';
   if (process.env.ELECTRON_DEV) return 'electron';
-  if (require('./platform-paths').isDockerContainer()) return 'docker';
+  if (require('./db-helpers').isDockerContainer()) return 'docker';
   return 'local';
 }
 

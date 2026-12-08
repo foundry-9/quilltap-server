@@ -123,7 +123,7 @@ Quilltap stores its database, files, and logs in a platform-specific directory:
 | Linux | `~/.quilltap` |
 | Windows | `%APPDATA%\Quilltap` |
 
-Override with `--data-dir` or the `QUILLTAP_DATA_DIR` environment variable.
+Override with `--data-dir` or the `QUILLTAP_DATA_DIR` environment variable (the variable is ignored inside the Docker image). See **Resolution precedence** under Named Instances.
 
 ## Named Instances
 
@@ -149,7 +149,7 @@ If an instance's `quilltap.dbkey` goes missing — or its passphrase does — `i
 
 **It does not re-encrypt character archive bundles.** Those are keyed on the *passphrase*, not the pepper; only the server's Change Passphrase card rewrites them. Bundles made under a passphrase you have just replaced still want the old one.
 
-Every subcommand then accepts `--instance <name>` in place of `--data-dir`. The registry lives at `<app-support>/Quilltap/instances.json` (mode 0600; e.g. `~/Library/Application Support/Quilltap/instances.json` on macOS). **Resolution precedence:** `--data-dir` > `--instance` > `QUILLTAP_DATA_DIR` > registered default > the OS platform default. Pass the **instance root** (e.g. `~/iCloud/Quilltap/Friday`), not its `data/` subdirectory — the CLI appends `data/quilltap.db` itself. `instances list --json` emits the registry (`name`, `path`, `hasPassphrase`, `isDefault`) for scripting.
+Every subcommand then accepts `--instance <name>` in place of `--data-dir`. The registry lives at `<app-support>/Quilltap/instances.json` (mode 0600; e.g. `~/Library/Application Support/Quilltap/instances.json` on macOS). **Resolution precedence:** `--data-dir` > `--instance` > `QUILLTAP_DATA_DIR` > registered default > the OS platform default (`/app/quilltap` inside the Docker image), for every subcommand, `themes` included. A leading `~` in `--data-dir` or `QUILLTAP_DATA_DIR` is your home folder, even when the shell did not expand it (a quoted value, an env file, a service unit). Inside the Docker image `QUILLTAP_DATA_DIR` is ignored, as the server ignores it. A registered default that cannot be used (its folder is gone, or the registry names a default it does not hold) prints one warning line to stderr — `Warning: the registered default instance "<name>" could not be used (<reason>); using <folder> instead.` — and the command goes on with the platform default. Starting the server (bare `quilltap`) never uses the registered default; `instances restore-key` uses no fallback at all and needs a name or `--data-dir`. The server and the CLI share this resolver (`lib/paths/instance-root.ts`, bundled into `lib/cli-core.generated.js`). Pass the **instance root** (e.g. `~/iCloud/Quilltap/Friday`), not its `data/` subdirectory — the CLI appends `data/quilltap.db` itself. `instances list --json` emits the registry (`name`, `path`, `hasPassphrase`, `isDefault`) for scripting.
 
 ## Database Tool
 

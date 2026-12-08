@@ -59,6 +59,20 @@ const TWINS: Twin[] = [
     wholeFile: true,
   },
   { phase: 5, what: "a hand-set retention window (the core's retention-windows)", pattern: /_RETENTION_DAYS\s*=/, sample: 'const STALE_CHAT_RETENTION_DAYS = 30;' },
+  // Phase 6: which instance is decided by the core's resolveInstanceRoot,
+  // behind resolveDataDirAndPassphrase; the OS folders are its platformAppDir.
+  {
+    phase: 6,
+    what: "a hand copy of the OS default folder (the core's platformAppDir)",
+    pattern: /['"`]Application Support['"`]/,
+    sample: "return path.join(home, 'Library', 'Application Support', 'Quilltap');",
+  },
+  {
+    phase: 6,
+    what: "a read of QUILLTAP_DATA_DIR (the core's resolveInstanceRoot reads it)",
+    pattern: /process\.env(?:\.QUILLTAP_DATA_DIR\b|\[\s*['"`]QUILLTAP_DATA_DIR['"`]\s*\])(?!\s*=(?!=))/,
+    sample: 'if (process.env.QUILLTAP_DATA_DIR) {',
+  },
 ]
 
 const files = readSourceFiles({

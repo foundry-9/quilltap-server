@@ -19,15 +19,14 @@ const path = require('path');
 const SCHEMA_VERSION = 1;
 const FILENAME = 'instances.json';
 
+// The server's own OS folders, from the core (lib/paths/instance-root.ts).
+// Not Docker-aware: the registry is the user's, not the instance's.
+function core() {
+  return require('./cli-core.generated');
+}
+
 function getAppDir() {
-  const home = os.homedir();
-  if (process.platform === 'darwin') {
-    return path.join(home, 'Library', 'Application Support', 'Quilltap');
-  }
-  if (process.platform === 'win32') {
-    return path.join(process.env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'Quilltap');
-  }
-  return path.join(home, '.quilltap');
+  return core().platformAppDir(process.platform, process.env, os.homedir());
 }
 
 function getInstancesPath() {
@@ -36,11 +35,7 @@ function getInstancesPath() {
 
 function expandPath(input) {
   if (!input) return input;
-  let p = input;
-  if (p.startsWith('~')) {
-    p = path.join(os.homedir(), p.slice(1));
-  }
-  return path.resolve(p);
+  return path.resolve(core().expandHome(input, os.homedir()));
 }
 
 function emptyRegistry() {

@@ -35,7 +35,7 @@ You can run it whether or not the server is running. It does not open or decrypt
 | `--json` | Print a machine-readable summary instead of progress lines. |
 | `-h, --help` | Show the help text. |
 
-If you give neither `--instance` nor `--data-dir`, the tool uses the `QUILLTAP_DATA_DIR` environment variable if it is set. Otherwise it uses your default registered instance, then the standard location for your operating system.
+If you give neither `--instance` nor `--data-dir`, the tool uses the `QUILLTAP_DATA_DIR` environment variable if it is set. Otherwise it uses your default registered instance, then the standard location for your operating system. If your default instance's folder no longer exists, the tool prints a warning and uses the standard location. [Managing Instances with quilltap instances](cli-instances.md) has the full rules.
 
 ### Examples
 

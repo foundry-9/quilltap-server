@@ -12,15 +12,14 @@ const {
   pruneCache,
 } = require('../lib/download-manager');
 const {
-  resolveDataDir,
   resolveDataDirAndPassphrase,
+  resolveServerStartInstance,
   printDefaultInstanceHint,
   promptPassphrase,
   loadDbKey,
   openEncryptedDb,
   decodeCompressedTextInRows,
 } = require('../lib/db-helpers');
-const { resolveInstance } = require('../lib/instances');
 const { resolveModuleDir, ensureNativeModules, ensureDatabaseNativeModule } = require('../lib/native-modules');
 const { palette, disableColour, extractNoColorFlag } = require('../lib/cli/colour');
 
@@ -395,21 +394,18 @@ async function main(args) {
   env.QUILLTAP_HOST = bindHost;
   env.HOSTNAME = bindHost;
 
-  if (opts.dataDir && opts.instance) {
-    console.error('Error: Specify either --instance or --data-dir, not both.');
+  // Which instance: flags only, never the registered default. The server gets
+  // QUILLTAP_DATA_DIR from here only when a flag named the instance; otherwise
+  // it applies its own rule to the environment it inherits.
+  let startInstance;
+  try {
+    startInstance = resolveServerStartInstance({ dataDir: opts.dataDir, instance: opts.instance });
+  } catch (err) {
+    console.error(`Error: ${err.message}`);
     process.exit(1);
   }
-  if (opts.instance) {
-    try {
-      const inst = resolveInstance(opts.instance);
-      env.QUILLTAP_DATA_DIR = inst.path;
-      opts.dataDir = inst.path; // surfaced in the startup banner below
-    } catch (err) {
-      console.error(`Error: ${err.message}`);
-      process.exit(1);
-    }
-  } else if (opts.dataDir) {
-    env.QUILLTAP_DATA_DIR = path.resolve(opts.dataDir);
+  if (startInstance.childDataDir) {
+    env.QUILLTAP_DATA_DIR = startInstance.childDataDir;
   }
 
   // Set NODE_PATH as a fallback — native modules are symlinked into standaloneDir
@@ -430,8 +426,8 @@ async function main(args) {
   if (bindHost !== '127.0.0.1' && bindHost !== 'localhost' && bindHost !== '::1') {
     console.log(`  Bind:      ${bindHost} — reachable from the network; Quilltap has no login`);
   }
-  if (opts.dataDir) {
-    console.log(`  Data dir:  ${env.QUILLTAP_DATA_DIR}`);
+  if (startInstance.childDataDir) {
+    console.log(`  Data dir:  ${startInstance.childDataDir}`);
   }
   console.log('');
   console.log('  Starting server...');
@@ -484,7 +480,7 @@ async function main(args) {
 }
 
 // ============================================================================
-// db subcommand helpers (resolveDataDir, promptPassphrase, loadDbKey) live in
+// db subcommand helpers (resolveDataDirAndPassphrase, promptPassphrase, loadDbKey) live in
 // ../lib/db-helpers.js so the docs subcommand can share them.
 // ============================================================================
 

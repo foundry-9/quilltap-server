@@ -28,7 +28,7 @@ With no options, it prints the last 100 lines of the combined log for your defau
 
 Any other flag, including a misspelled one, stops the command with "Unknown option" and exit status 1.
 
-Without `--instance` or `--data-dir`, the tool uses the `QUILLTAP_DATA_DIR` environment variable if it is set. Otherwise it uses your default registered instance, then your operating system's standard location. A hint on the screen tells you when it fell back to the standard location while you have other instances registered.
+Without `--instance` or `--data-dir`, the tool uses the `QUILLTAP_DATA_DIR` environment variable if it is set. Otherwise it uses your default registered instance, then your operating system's standard location. A hint on the screen tells you when it fell back to the standard location while you have other instances registered. If your default instance's folder no longer exists, the tool prints a warning and uses the standard location. [Managing Instances with quilltap instances](cli-instances.md) has the full rules.
 
 The logs are in the `logs` folder of the instance, next to its `data` and `files` folders.
 

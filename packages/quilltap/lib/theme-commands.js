@@ -42,13 +42,13 @@ const e = palette(process.stderr);
 
 /**
  * The instance root `themes` works in, decided by the resolver every other
- * subcommand uses: --data-dir, --instance, QUILLTAP_DATA_DIR, the registered
- * default instance, then the platform default. Throws when both --data-dir
- * and --instance are given.
+ * subcommand uses (resolveDataDirAndPassphrase, `fallbacks: 'all'`):
+ * --data-dir, --instance, QUILLTAP_DATA_DIR, the registered default instance,
+ * then the platform default. Throws when both --data-dir and --instance are
+ * given.
  */
-function resolveInstanceRoot(dataDirOverride, instanceName) {
-  const { dataDir } = resolveDataDirAndPassphrase({ dataDir: dataDirOverride, instance: instanceName });
-  return path.dirname(dataDir);
+function resolveThemesRoot(dataDirOverride, instanceName) {
+  return resolveDataDirAndPassphrase({ dataDir: dataDirOverride, instance: instanceName }).root;
 }
 
 function getThemesDir(instanceRoot) {
@@ -1086,7 +1086,7 @@ async function themesCommand(args) {
   let instanceRoot = '';
   if (command !== 'validate' && command !== 'create') {
     try {
-      instanceRoot = resolveInstanceRoot(dataDirOverride, instanceName);
+      instanceRoot = resolveThemesRoot(dataDirOverride, instanceName);
     } catch (err) {
       console.error(`Error: ${err.message}`);
       process.exit(1);

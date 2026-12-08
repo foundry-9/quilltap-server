@@ -55,8 +55,11 @@ will also accept --instance <name>:
 
 Default Instance:
   When no --instance or --data-dir is specified, the CLI uses QUILLTAP_DATA_DIR
-  (if set), then the registered default (if one is set), then the OS platform
-  default. Marked with * in list output.
+  (if set; a leading ~ is your home folder; ignored inside the Docker image),
+  then the registered default (if one is set), then the OS platform default.
+  A registered default that cannot be used (its folder is gone) prints one
+  warning line and is skipped. Starting the server never uses the default.
+  Marked with * in list output.
 
   quilltap instances default Friday          # set Friday as the default
   quilltap instances default --clear         # clear the default

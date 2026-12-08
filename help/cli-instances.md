@@ -110,13 +110,27 @@ For the `quilltap` commands that read or change an instance (`db`, `docs`, `memo
 
 Note that if `QUILLTAP_DATA_DIR` is set in your shell, the registered default is not used.
 
+A `~` at the start of a path means your home folder, in `--data-dir` and in `QUILLTAP_DATA_DIR` alike. This matters when the variable is set somewhere the shell does not expand `~`, such as a quoted assignment, an env file or a service definition: `QUILLTAP_DATA_DIR='~/Quilltap/Sandbox'` means the `Quilltap/Sandbox` folder in your home folder, as it does for the server.
+
+Inside the Quilltap Docker image, `QUILLTAP_DATA_DIR` is ignored, as the server ignores it there. Without a flag or a registered default, the instance is the container's `/app/quilltap` folder.
+
+If the registered default cannot be used, because its folder no longer exists or the registry names a default it does not hold, the command prints one warning line and goes on with the standard location:
+
+```text
+Warning: the registered default instance "Sandbox" could not be used (its folder /Users/you/Quilltap/Sandbox does not exist); using /Users/you/Library/Application Support/Quilltap instead.
+```
+
+Fix it with `quilltap instances default <name>` to choose another default, or `quilltap instances default --clear`.
+
 You cannot give both `--data-dir` and `--instance` in one command. The tool stops with "Specify either --instance or --data-dir, not both."
 
 The flags can go before or after the subcommand, so `quilltap --instance Friday logs` and `quilltap logs --instance Friday` mean the same. `-i` is the short form of `--instance` in every command that takes one, `quilltap memories` included.
 
 If a command falls back to the standard location while you have other instances registered, it prints a one-line hint on screen. Set the environment variable `QUILLTAP_QUIET_HINTS=1` to silence it.
 
-Starting the server takes `--instance` and `--data-dir` the same way: `quilltap --instance Friday` starts Quilltap on that instance's folder. Starting the server does not use the registered default. Without either flag it uses `QUILLTAP_DATA_DIR`, or the standard location.
+Starting the server takes `--instance` and `--data-dir` the same way: `quilltap --instance Friday` starts Quilltap on that instance's folder. Starting the server does not use the registered default, and never prints the warning about it. Without either flag the server uses `QUILLTAP_DATA_DIR`, or the standard location.
+
+`quilltap instances restore-key` uses none of these fallbacks. It rebuilds a key file, so it needs an instance name or `--data-dir` on the command line.
 
 ## Rebuilding a lost or locked key file
 
@@ -169,6 +183,8 @@ Each version gets its own folder inside. The tool keeps the version it just star
 **"Refusing to read ... permissions".** Someone made `instances.json` readable by other users. Run the `chmod 600` command shown in the message.
 
 **A command used the wrong instance.** Check `quilltap instances list` for a default marked `*`, and for a `QUILLTAP_DATA_DIR` setting in your shell (which overrides the default). Add `--instance <name>` to be explicit.
+
+**"The registered default instance ... could not be used".** The default's folder was moved or deleted, so the command used the standard location instead. Point the default at an instance that exists with `quilltap instances default <name>`, or clear it with `quilltap instances default --clear`. If you moved the folder, register the new path with `quilltap instances add <name> <path>`.
 
 **"Passphrase does not unlock this instance's .dbkey".** You typed the wrong passphrase, or the instance was changed since you last saved it. Try again, or use `restore-key` if you have the pepper.
 
