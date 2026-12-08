@@ -45,6 +45,7 @@
  */
 
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const log = logger.child({ module: 'process-lifecycle' });
 
@@ -98,10 +99,6 @@ function getState(): ProcessLifecycleState {
     tornDown: false,
   };
   return globalThis.__quilltapProcessLifecycle;
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 // ============================================================================
@@ -173,7 +170,7 @@ export function runProcessTeardown(reason: string): void {
   try {
     teardown(reason);
   } catch (error) {
-    log.error('Process teardown threw', { reason, error: errorMessage(error) });
+    log.error('Process teardown threw', { reason, error: getErrorMessage(error) });
   }
 }
 
@@ -199,7 +196,7 @@ async function runDrains(timeoutMs: number): Promise<boolean> {
         await drain();
         log.debug('Shutdown drain finished', { name, ms: Date.now() - startedAt });
       } catch (error) {
-        log.warn('Shutdown drain failed', { name, error: errorMessage(error) });
+        log.warn('Shutdown drain failed', { name, error: getErrorMessage(error) });
       } finally {
         pending.delete(name);
       }
@@ -326,7 +323,7 @@ export function handleUnhandledRejection(reason: unknown): void {
   }
 
   log.error('Unhandled rejection, closing the databases and exiting', {
-    reason: errorMessage(reason),
+    reason: getErrorMessage(reason),
     stack: reason instanceof Error ? reason.stack : undefined,
   });
   tearDownAndExit('unhandled rejection');
@@ -374,7 +371,7 @@ export function installProcessLifecycleHandlers(): void {
     shutDownGracefully(signal).catch((error) => {
       // shutDownGracefully does not reject; this is the last guard before a
       // stop signal could leave the process running with nothing closed.
-      log.error('Shutdown failed', { signal, error: errorMessage(error) });
+      log.error('Shutdown failed', { signal, error: getErrorMessage(error) });
       tearDownAndExit(`shutdown failed: ${signal}`);
     });
   };

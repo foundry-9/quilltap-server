@@ -132,7 +132,7 @@ Dead weight out, then spec 11's helpers in, so that later rows are written on th
 | S11.P7 | `truncateText` for text the UI shows | S11.P6 | | | 2026-12-07 |
 | S11.P8 | One safe JSON parse; `parseLLMJson` layered | | | | 2026-12-07 |
 | S11.P9 | Slugs and name folds | | | | 2026-12-07 |
-| S11.P10 | Small helpers and the error door | | | | |
+| S11.P10 | Small helpers and the error door | | | | 2026-12-07 |
 | S11.P11 | Gates for the helpers; the error-message codemod script | S14.P3, S11.P2, S11.P3, S11.P4, S11.P5, S11.P6, S11.P7, S11.P8, S11.P9, S11.P10 | n | | |
 
 ### Stage 5: plugins (the loader, the SDK and the in-tree build)
@@ -413,6 +413,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 ## 9. Waiting on the owner
 
+- **A bug to file (found in S11.P10).** `normalizeFolderPath` (used by `normalizeAndValidateFolderPath`, `app/api/v1/files/shared.ts`) deletes every `..` substring, so a folder named `Notes/Hmm..` is stored as `/Notes/Hmm/` and `a/b..c` as `/a/bc/`, silently. The owner says whether to file it (Bug form).
 - **S3.P3 hand check, after a release.** Start two published CLI versions that both contain S3.P3 on V4test one after the other; both version folders stay under `cli-standalone/`, and the desktop app's `standalone/` is unchanged.
 - **Release rule 6 (S14.P2).** After the first release cut from here, check that `git show <tag>:packages/quilltap/package.json` carries the release version.
 
@@ -420,6 +421,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-07 — S11.P10 landed: the seven private error copies deleted; `getErrorMessage` reads a plain object's `message`; `toError` added; `sleepSync` no longer spins; `validateFolderPath` refuses only a `..` segment. The refusal classifier now sees `String()` text for a thrown number or array (no real provider throws those). Found: `normalizeFolderPath` strips `..` from folder names (§9, to file).
 - 2026-12-07 — S11.P9 landed: nine slug sites and the identity folds; ASCII output pinned against the old code. The wardrobe slug (a lookup) keeps its exact output. `slugify` gained three options to keep each site's ASCII output. Left: `lib/research/text.ts`'s private search fold.
 - 2026-12-07 — S11.P8 landed, with a change to §5.6 (settled 12 amended during the run): `jsonrepair` turns prose into strings and lists, so the `repaired` stage runs only on text that starts with `{` or `[` with nothing after its outermost value, and keeps only objects and arrays. The tool-call parser uses a tool-call mode that keeps its old reading exactly. The dangerous-content classifier reads only complete replies (`strict`/`escaped`), so a truncated verdict still fails safe.
 - 2026-12-07 — S11.P7 landed: 26 files, no test pinned a cut.

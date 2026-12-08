@@ -27,7 +27,8 @@ import type {
   SelfInventorySection,
   SelfInventoryTierCounts,
 } from '../../self-inventory-tool';
-import { getErrorMessage, type SelfInventoryToolContext } from './helpers';
+import { getErrorMessage } from '@/lib/error-utils';
+import type { SelfInventoryToolContext } from './helpers';
 
 type TierScope = keyof SelfInventoryTierCounts;
 

@@ -17,6 +17,7 @@
  */
 
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
+import { getErrorMessage } from '@/lib/error-utils'
 
 export interface PersistentStateCodec<T> {
   parse: (raw: string) => T | undefined
@@ -27,10 +28,6 @@ export interface PersistentStateCodec<T> {
 export const booleanCodec: PersistentStateCodec<boolean> = {
   parse: (raw) => raw === 'true',
   serialize: (value) => (value ? 'true' : 'false'),
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 export function usePersistentState<T>(
@@ -50,7 +47,7 @@ export function usePersistentState<T>(
       // eslint-disable-next-line react-hooks/set-state-in-effect -- the stored value is read after hydration (see module comment)
       if (parsed !== undefined) setValue(parsed)
     } catch (error) {
-      console.warn('Unable to load stored preference', { key, error: errorMessage(error) })
+      console.warn('Unable to load stored preference', { key, error: getErrorMessage(error) })
     } finally {
       setStorageReady(true)
     }
@@ -61,7 +58,7 @@ export function usePersistentState<T>(
     try {
       window.localStorage.setItem(key, serialize(value))
     } catch (error) {
-      console.warn('Unable to persist stored preference', { key, error: errorMessage(error) })
+      console.warn('Unable to persist stored preference', { key, error: getErrorMessage(error) })
     }
   }, [key, serialize, value, storageReady])
 

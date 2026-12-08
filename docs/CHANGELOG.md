@@ -4,6 +4,14 @@
 
 ### 4.17-dev
 
+#### Small items and the error door (S11.P10)
+
+- `getErrorMessage` (`lib/error-utils.ts`) reads the string `message` of a non-Error object, so a thrown or rejected plain object logs its message instead of `[object Object]`. New `toError(error)` beside it returns the error itself or a new `Error` with that message, for the logger's error argument.
+- Seven private error-to-text helpers are removed and their callers use `getErrorMessage`: `database-protection.ts`, `safe-query.ts` (`extractErrorMessage`), `process-lifecycle.ts`, the self-inventory `helpers.ts` (`getErrorMessage`), `recursive-watcher.ts`, `provider-failover.service.ts` and `hooks/usePersistentState.ts`. The refusal classifier's `messageOf` is now `getErrorMessage(error, '')`, and the inventory tools' `errorMessageOf` keeps its refusal branch and uses `getErrorMessage` for the rest.
+- Behavior, in logged and shown text only: at those sites a thrown `null` or `undefined` reads "Unknown error" instead of `null` / `undefined`, and a plain object reads its `message` (or "Unknown error") instead of `[object Object]`. The inventory tools now report a thrown string or a plain object's message instead of their generic "Failed to …" text. The refusal classifier now reads a thrown number or array as its text instead of an empty string.
+- `sleepSync` (`lib/utils/sleep.ts`) waits with `Atomics.wait` instead of a busy loop, so a database open retry no longer spins a CPU core while it waits.
+- `validateFolderPath` refuses a path only when a segment (split on `/` or `\`) is exactly `..`; folder names such as `Hmm..` or `v1..v2` pass it. Uploads are unchanged: the one caller runs `normalizeFolderPath` first, which already removes every `..`.
+
 #### Slugs and name folds (S11.P9)
 
 - New `slugify(text, options)` in `lib/utils/slug.ts` and `foldName(name)` in `lib/utils/fold-name.ts`; `foldItemName` is now a re-export of `foldName`.

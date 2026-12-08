@@ -28,6 +28,7 @@
  */
 
 import { truncateText } from '@/lib/utils/truncate-text'
+import { getErrorMessage } from '@/lib/error-utils'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { isModerationFinishReason } from '@/lib/llm/moderation-finish-reason'
 
@@ -126,20 +127,12 @@ function collectCodes(error: unknown): string[] {
   return codes
 }
 
-function messageOf(error: unknown): string {
-  if (error instanceof Error) return error.message
-  if (typeof error === 'string') return error
-  const record = asRecord(error)
-  if (record && typeof record.message === 'string') return record.message
-  return ''
-}
-
 function classify(input: RefusalInput): RefusalVerdict {
   const { error, finishReason, emptyBody, contentWasFlagged } = input
 
   if (error !== undefined && error !== null) {
     const record = asRecord(error)
-    const message = messageOf(error)
+    const message = getErrorMessage(error, '')
 
     // 1. The plugin said so.
     if (record && (record.code === MODERATION_REJECTION_CODE || record.name === MODERATION_REJECTION_NAME)) {
@@ -169,7 +162,7 @@ function classify(input: RefusalInput): RefusalVerdict {
 
   // 4. Refusal wording in the error text.
   if (error !== undefined && error !== null) {
-    const message = messageOf(error)
+    const message = getErrorMessage(error, '')
     const lowered = message.toLowerCase()
     if (lowered && REFUSAL_MESSAGE_PATTERNS.some((p) => lowered.includes(p))) {
       return { refused: true, evidence: 'message-pattern', detail: truncate(message) }

@@ -165,7 +165,8 @@ export function isOsCruftName(basename: string): boolean {
  * Validate a folder path.
  *
  * Checks for:
- * - Path traversal attempts (..)
+ * - Path traversal: a segment (split on `/` or `\`) that is exactly `..`.
+ *   Dots inside a name (`Notes/Hmm..`, `v1..v2`, `a/b..c`) are allowed.
  * - Invalid characters
  * - Excessive depth
  *
@@ -177,8 +178,8 @@ export function validateFolderPath(path: string): { isValid: boolean; error?: st
     return { isValid: false, error: 'Path must be a non-empty string' };
   }
 
-  // Check for path traversal
-  if (path.includes('..')) {
+  // Check for path traversal: only a whole `..` segment climbs out
+  if (path.split(/[/\\]/).some((segment) => segment === '..')) {
     return { isValid: false, error: 'Path traversal (..) is not allowed' };
   }
 

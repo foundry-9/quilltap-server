@@ -24,8 +24,8 @@ import {
   validateSelfInventoryInput,
   type SelfInventorySection,
 } from '../self-inventory-tool';
+import { getErrorMessage } from '@/lib/error-utils';
 import {
-  getErrorMessage,
   HIGH_IMPORTANCE_THRESHOLD,
   type SelfInventoryToolContext,
 } from './self-inventory/helpers';

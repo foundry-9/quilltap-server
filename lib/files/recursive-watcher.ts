@@ -27,6 +27,7 @@
 import path from 'path';
 import { watch as fsWatch, type Stats } from 'fs';
 import { lstat } from 'fs/promises';
+import { getErrorMessage } from '@/lib/error-utils';
 import { isEvictedCloudPlaceholder } from './cloud-placeholder';
 
 /** Per-path debounce — coalesces an editor's save cycle into one event. */
@@ -90,10 +91,6 @@ export interface RecursiveWatcher {
   readonly mode: 'native' | 'polling';
   /** Clears every pending timer and stops watching. Idempotent. */
   close(): void;
-}
-
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 /**
@@ -161,7 +158,7 @@ export function createRecursiveWatcher(spec: RecursiveWatcherSpec): RecursiveWat
           log.warn('Error in debounced watcher handler', {
             ...ctx,
             relativePath: rel,
-            error: errorMessage(err),
+            error: getErrorMessage(err),
           });
         }
       }, debounceMs),
@@ -179,7 +176,7 @@ export function createRecursiveWatcher(spec: RecursiveWatcherSpec): RecursiveWat
       // mounts) refuses here; polling still works there.
       log.warn('Native recursive watch unavailable, falling back to polling', {
         ...ctx,
-        error: errorMessage(err),
+        error: getErrorMessage(err),
       });
       mode = 'polling';
     }
@@ -202,7 +199,7 @@ export function createRecursiveWatcher(spec: RecursiveWatcherSpec): RecursiveWat
       schedule(rel, eventType === 'rename');
     });
     instance.on('error', (err: unknown) => {
-      log.error('Watcher error', { ...ctx, error: errorMessage(err) });
+      log.error('Watcher error', { ...ctx, error: getErrorMessage(err) });
     });
     return () => instance.close();
   }
@@ -233,7 +230,7 @@ export function createRecursiveWatcher(spec: RecursiveWatcherSpec): RecursiveWat
         }
         previous = current;
       } catch (err) {
-        log.error('Watcher polling walk failed', { ...ctx, error: errorMessage(err) });
+        log.error('Watcher polling walk failed', { ...ctx, error: getErrorMessage(err) });
       }
       if (!closed) timer = setTimeout(tick, intervalMs);
     };
@@ -257,7 +254,7 @@ export function createRecursiveWatcher(spec: RecursiveWatcherSpec): RecursiveWat
       try {
         closeBackend();
       } catch (err) {
-        log.warn('Error closing watcher', { ...ctx, error: errorMessage(err) });
+        log.warn('Error closing watcher', { ...ctx, error: getErrorMessage(err) });
       }
       log.debug('Recursive watcher closed', { ...ctx, mode });
     },

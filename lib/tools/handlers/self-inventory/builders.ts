@@ -68,8 +68,8 @@ import type {
   SelfInventoryContextMount,
   SelfInventorySection,
 } from '../../self-inventory-tool';
+import { getErrorMessage } from '@/lib/error-utils';
 import {
-  getErrorMessage,
   roundPercent,
   mapVaultFiles,
   HIGH_IMPORTANCE_THRESHOLD,

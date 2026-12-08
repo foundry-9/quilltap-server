@@ -9,7 +9,8 @@ import { z } from 'zod';
 import { DatabaseCollection, TypedQueryFilter, QueryOptions, UpdateSpec, BaseEntity } from '../interfaces';
 import { getDatabaseAsync, ensureCollection } from '../manager';
 import { logger } from '@/lib/logger';
-import { safeQuery as standaloneSafeQuery, extractErrorMessage } from './safe-query';
+import { safeQuery as standaloneSafeQuery } from './safe-query';
+import { getErrorMessage } from '@/lib/error-utils';
 import { isUniqueConstraintError } from '../sqlite-errors';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 
@@ -172,7 +173,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
     } catch (error) {
       logger.error('Data validation failed', {
         collection: this.collectionName,
-        error: extractErrorMessage(error),
+        error: getErrorMessage(error),
       });
       throw error;
     }
