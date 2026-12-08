@@ -20,3 +20,20 @@ Not yet published. The first release of this package comes with the plugin contr
 ## What Quilltap lends
 
 `HOST_PROVIDED_MODULES` (`@quilltap/plugin-sdk`, `/runtime`, `/openai-compatible` and `zod`) are provided by Quilltap to every plugin it loads, so a plugin marks them external when it bundles instead of carrying its own copy. `/testing` is never lent.
+
+## Starting, checking and trying a plugin
+
+The `quilltap` CLI carries a kit for plugin authors (see `quilltap help plugins`):
+
+```sh
+quilltap plugins create tool ./qtap-plugin-word-count   # or provider, search, moderation, system-prompt
+cd qtap-plugin-word-count
+npm install
+npm test                                     # builds index.js, stamps both files, runs the tests
+quilltap plugins validate .                  # checks the plugin the way Quilltap will load it
+quilltap plugins link . --instance <name>    # loads it from this folder in an instance
+```
+
+`create` writes a contract-1 plugin of that kind: a `build.mjs` that bundles `src/index.ts` with esbuild, marking `HOST_PROVIDED_MODULES` and Node's built-ins external, and then calls `stampManifest` and `stampPackageJson`; and a `test/plugin.test.mjs` that runs under `node --test` against the built bundle with `createTestHost` and `checkExportShape` from `/testing`.
+
+`validate` loads the plugin with this package lent from the plugin's own `node_modules`, so it checks the plugin against the SDK it was built with. It reports the manifest against `PluginManifestSchema` (with the path of each problem), `assessContract`, a `package.json` stamp that differs from the manifest's, `checkExportShape` for each declared capability, provider parts against their capabilities, one family per plugin, and a tool plugin's tool names (unique, and not one of Quilltap's own) and effects (`getToolEffects`). `link` validates, then links the folder into the instance's `plugins/dev/` folder and reloads a running server's plugins.

@@ -155,9 +155,10 @@ const eslintConfig = defineConfig([
       // PDF.js worker file (third-party, copied from node_modules)
       'public/pdf.worker.mjs',
       // The CLI's generated bundles (scripts/build-cli-theme-engine.mjs,
-      // scripts/build-cli-core.mjs); their sources are linted where they live
+      // scripts/build-cli-core.mjs, which writes the core and the plugin kit); their sources are linted where they live
       'packages/quilltap/lib/theme-engine.generated.js',
       'packages/quilltap/lib/cli-core.generated.js',
+      'packages/quilltap/lib/plugin-kit.generated.js',
     ],
   },
   {

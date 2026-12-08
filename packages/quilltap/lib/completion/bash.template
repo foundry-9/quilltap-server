@@ -65,7 +65,7 @@ _quilltap_complete() {
   local global_opts="-d --data-dir -i --instance -p --port -v --version -h --help --passphrase --no-color --json -q --quiet --full --blobs --read-only --no-input"
 
   # Top-level subcommands
-  local top_cmds="start help commands db lock characters stores docs themes instances memories dev logs migrations maintenance file-verify completion"
+  local top_cmds="start help commands db lock characters stores docs themes plugins instances memories dev logs migrations maintenance file-verify completion"
 
   # Flags that swallow the word after them. A flat list will not do: -o is the
   # valueless global --open but themes' valued --output. Counting those wrong
@@ -76,6 +76,7 @@ _quilltap_complete() {
   local vf_docs=" --mount --folder --type --ext --limit --offset --max --context --top --threshold --sort --depth --max-nodes --format --direction --prefer "
   local vf_sync=" --direction --prefer "
   local vf_themes=" -o --output -k --key -n --name "
+  local vf_plugins=" --name "
   local vf_memories=" -d --data-dir -i --instance --passphrase -p --port --phases --cap --character --about --source --tier --chat --project --since --until --min-importance --min-reinforced --sort --limit --offset --in --max --context --depth --max-nodes --top --threshold "
   local vf_logs=" --stream --tail --grep "
   local vf_memory_diff=" --concurrency --out "
@@ -104,6 +105,7 @@ _quilltap_complete() {
       dev)           valued="$vf_global$vf_dev" ;;
       sync)          valued="$vf_global$vf_sync" ;;
       themes)        valued="$vf_global$vf_themes" ;;
+      plugins)       valued="$vf_global$vf_plugins" ;;
       memories)      valued="$vf_memories" ;;
       logs)          valued="$vf_global$vf_logs" ;;
       memory-diff)   valued="$vf_global$vf_memory_diff" ;;
@@ -326,6 +328,23 @@ _quilltap_complete() {
         COMPREPLY=($(compgen -f -- "$cur"))
       else
         COMPREPLY=($(compgen -W "$themes_flags" -- "$cur"))
+      fi
+      ;;
+    plugins)
+      local plugins_verbs="create validate link unlink"
+      local plugins_flags="--name --force --instance --data-dir --write --yes -y --dry-run --help"
+      if [[ -z "$subverb" ]]; then
+        if [[ "$cur" == -* ]]; then
+          COMPREPLY=($(compgen -W "$plugins_flags" -- "$cur"))
+        else
+          COMPREPLY=($(compgen -W "$plugins_verbs" -- "$cur"))
+        fi
+      elif [[ "$cur" == -* ]]; then
+        COMPREPLY=($(compgen -W "$plugins_flags" -- "$cur"))
+      elif [[ "$subverb" == "create" && "$positional_count" == "2" ]]; then
+        COMPREPLY=($(compgen -W "tool provider search moderation system-prompt" -- "$cur"))
+      elif [[ "$subverb" == "create" || "$subverb" == "validate" || "$subverb" == "link" ]]; then
+        COMPREPLY=($(compgen -d -- "$cur"))
       fi
       ;;
     instances)

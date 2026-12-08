@@ -1,0 +1,10 @@
+{
+  "name": "qtap-plugin-kit-stamp",
+  "version": "1.0.0",
+  "main": "index.js",
+  "private": true,
+  "quilltap": {
+    "contract": 1,
+    "sdkVersion": "0.9.0"
+  }
+}

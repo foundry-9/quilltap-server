@@ -132,8 +132,30 @@ export interface LoadModuleOptions {
    * `plugins/dist/_sdk/` the lent SDK. Default: `process.cwd()`.
    */
   appRoot?: string;
+  /**
+   * Where the plugin SDK is lent from. `host-copy` (the default, the host's
+   * way): the app's `plugins/dist/_sdk/`. `node-modules`: the SDK package in
+   * the app root's `node_modules`, resolved like `zod`. `quilltap plugins
+   * validate` uses the second for a plugin outside a Quilltap checkout, so it
+   * checks the plugin against the SDK its author built with
+   * (refactor-4-17-plugin-contract.md §8).
+   */
+  sdkFrom?: 'host-copy' | 'node-modules';
   /** Receives a line for each lent module. */
   log?: LoadModuleLog;
+}
+
+/**
+ * Where `request` resolves from `fromDir` by Node's own resolution (its
+ * `require` conditions), or null when it does not resolve. The plugin kit
+ * finds a plugin's own copy of the SDK with it.
+ */
+export function resolveModuleFrom(request: string, fromDir: string): string | null {
+  try {
+    return nativeRequire.resolve(/*turbopackIgnore: true*/ request, { paths: [fromDir] });
+  } catch {
+    return null;
+  }
 }
 
 /** The absolute path of a plugin's main file. */
@@ -175,10 +197,13 @@ export function loadPluginModuleFile(modulePath: string, options: LoadModuleOpti
   const appRoot = options.appRoot ?? process.cwd();
   const appNodeModules = join(/*turbopackIgnore: true*/ appRoot, 'node_modules');
   const appModulePaths = NodeModule._nodeModulePaths(appNodeModules);
-  const sdkDir = hostSdkDir(appRoot);
+  const sdkDir = options.sdkFrom === 'node-modules' ? null : hostSdkDir(appRoot);
   const originalResolveFilename = NodeModule._resolveFilename;
 
-  /** The app's copy of a lent module: the SDK from its host copy, a package from the app's node_modules. */
+  /**
+   * The app's copy of a lent module: the SDK from its host copy (unless it is
+   * lent from `node_modules`), a package from the app's node_modules.
+   */
   const resolveLent = (
     self: unknown,
     request: string,
@@ -186,7 +211,7 @@ export function loadPluginModuleFile(modulePath: string, options: LoadModuleOpti
     resolveOptions?: object,
   ): string => {
     const sdkFile = HOST_SDK_FILES[request];
-    if (sdkFile) return join(/*turbopackIgnore: true*/ sdkDir, sdkFile);
+    if (sdkFile && sdkDir !== null) return join(/*turbopackIgnore: true*/ sdkDir, sdkFile);
     return originalResolveFilename.call(
       self,
       request,

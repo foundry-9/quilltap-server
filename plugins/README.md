@@ -241,8 +241,12 @@ Check the browser console for plugin loading messages:
 
 ## Testing Your Plugin
 
-1. Place your plugin in `plugins/dist/` or `plugins/`
-2. Restart Quilltap or call `POST /api/startup/initialize-plugins`
+A plugin built against `@quilltap/plugin-sdk` (plugin contract 1) is checked and tried with the CLI's kit: `quilltap plugins validate <dir>` checks it the way Quilltap will load it, and `quilltap plugins link <dir> --instance <name>` links it into that instance's `plugins/dev/` folder and reloads a running server. `quilltap plugins create <kind>` starts a new one. See `packages/quilltap/README.md` (Plugin Development).
+
+By hand:
+
+1. Place your plugin in the data directory's `plugins/dev/` folder (or link it there)
+2. Restart Quilltap or call `POST /api/v1/plugins?action=reload`
 3. Check the console for loading messages
 4. Your provider should appear in Settings > Connection Profiles
 5. Add an API key in Settings > API Keys

@@ -59,6 +59,7 @@ Developer:
   commands       List every command, or describe them all as JSON
   completion     Print a shell completion script
   dev            Developer diagnostics: memory-diff, recall-replay, anchor-probe
+  plugins        Write, check and try out a Quilltap plugin
 
 Global options (anywhere on the line, under every command):
   -i, --instance <name>    Use a registered instance (see "quilltap instances")
@@ -175,7 +176,7 @@ Every command is one of three classes; its help (`quilltap help <command>`) says
 | `write` | changes data through a server route, or writes a file (`--out`, an export directory, a backup) | refused by `--read-only` |
 | `destructive` | removes or overwrites stored data, rewrites a database file, or forces a lock | needs `--write`; refused by `--read-only` |
 
-The destructive commands: `db sql` with a statement that changes data, `db repl --write`, `db optimize`, `maintenance run`, `lock override`, `instances restore-key`, `stores delete`, `stores rmdir`, and `stores write` / `stores copy` with `--force`. Four writes keep the `--write` guard they always had: `memories keystone`, `memories validate --repair`, `characters archive` and `characters rehydrate`.
+The destructive commands: `db sql` with a statement that changes data, `db repl --write`, `db optimize`, `maintenance run`, `lock override`, `instances restore-key`, `stores delete`, `stores rmdir`, and `stores write` / `stores copy` / `plugins link` with `--force`. Four writes keep the `--write` guard they always had: `memories keystone`, `memories validate --repair`, `characters archive` and `characters rehydrate`.
 
 `--write` has two short forms, `-y` and `--yes`, and is accepted by every command that writes (an unguarded one ignores it). Without `--write`, a guarded command first works out what it would do and prints that preview, then:
 
@@ -183,11 +184,11 @@ The destructive commands: `db sql` with a statement that changes data, `db repl 
 - **anywhere else** it changes nothing and exits 2 with `WRITE_REQUIRED` ("Nothing was changed; add --write to apply, or --dry-run to preview."), the preview in `error.details`. A command that was asked to change something and did not never exits 0;
 - **with `--dry-run`** the preview is the result: exit 0, `data.dryRun: true`.
 
-The previews: `db sql` runs the statement inside a transaction, reports `changes` and rolls back (it takes the instance lock, as `--write` does; a statement that cannot run in a transaction, such as `VACUUM`, and `ATTACH`/`DETACH`, are not run, and the preview says so). `db optimize` lists the databases and their sizes. `maintenance run` prints what `maintenance status` prints. `lock override` shows the lock it would remove. `instances restore-key` proves the pepper and says what it would write. `characters archive`/`rehydrate` find the character and say what would happen. `memories keystone` says what would change. `memories validate --repair` asks the server for a rehearsal. `stores delete`, `rmdir`, `write --force` and `copy --force` look the path up in the store, offline. A command that finds nothing to change (the memory is already a keystone, there is no lock to override, the repair rehearsal finds nothing) says so and exits 0. `--write` with `--dry-run` exits 2.
+The previews: `db sql` runs the statement inside a transaction, reports `changes` and rolls back (it takes the instance lock, as `--write` does; a statement that cannot run in a transaction, such as `VACUUM`, and `ATTACH`/`DETACH`, are not run, and the preview says so). `db optimize` lists the databases and their sizes. `maintenance run` prints what `maintenance status` prints. `lock override` shows the lock it would remove. `instances restore-key` proves the pepper and says what it would write. `characters archive`/`rehydrate` find the character and say what would happen. `memories keystone` says what would change. `memories validate --repair` asks the server for a rehearsal. `stores delete`, `rmdir`, `write --force` and `copy --force` look the path up in the store, offline. `plugins link --force` names the link it would replace. A command that finds nothing to change (the memory is already a keystone, there is no lock to override, the repair rehearsal finds nothing) says so and exits 0. `--write` with `--dry-run` exits 2.
 
 ### Read-only mode
 
-`--read-only` anywhere on the line, or `QUILLTAP_READONLY=1` in the environment, refuses every `write` and `destructive` line before it starts: exit 2, `READ_ONLY`, nothing changed. It wins over `--write`, and it covers commands that only write a file (`db backup`, `stores export`, `characters export`, `dev memory-diff`, the theme commands, `--out`) and those with a `--dry-run` of their own (`stores sync`, `memories maintain`). Reads run as usual; `db sql` runs a statement that reads and refuses one that writes. This is the one switch to give an agent harness that should change nothing on disk.
+`--read-only` anywhere on the line, or `QUILLTAP_READONLY=1` in the environment, refuses every `write` and `destructive` line before it starts: exit 2, `READ_ONLY`, nothing changed. It wins over `--write`, and it covers commands that only write a file (`db backup`, `stores export`, `characters export`, `dev memory-diff`, the theme commands, `plugins create`, `link` and `unlink`, `--out`) and those with a `--dry-run` of their own (`stores sync`, `memories maintain`). Reads run as usual; `db sql` runs a statement that reads and refuses one that writes. This is the one switch to give an agent harness that should change nothing on disk.
 
 ### Questions and `--no-input`
 
@@ -714,6 +715,26 @@ Every themes command takes `--json`. `validate` exits 8 when the bundle has prob
 Bundles are checked by the same theme engine the app uses, so `validate` reports exactly what an install would: schema errors in `theme.json` and `tokens.json`, and warnings from the hook lint with the file and line. Only version 2 bundles are accepted — `validate`, `install`, `update` and `export` all refuse one made for an earlier Quilltap. Archives containing symbolic links or paths that leave the bundle are refused.
 
 `create <name>` writes a blank version 2 bundle — `theme.json` and an empty `tokens.json`, both naming their published schema — to `./<id>/`, the id derived from the name as the Atelier derives one (`"Brass Parlour"` → `brass-parlour`). It is the same pair of files a new draft in the Atelier starts from, and it refuses a directory that already exists. From there, pack the folder as a `.qtap-theme` and open it in the Atelier with **Open a theme file**; the Atelier is where a theme is made.
+
+## Plugin Development
+
+For plugin authors: write a plugin against `@quilltap/plugin-sdk`, check it the way Quilltap will load it, and try it in an instance without publishing it.
+
+```bash
+quilltap plugins create tool ./qtap-plugin-word-count       # A new plugin: tool | provider | search | moderation | system-prompt
+quilltap plugins create provider --name qtap-plugin-brass-models
+quilltap plugins validate ./qtap-plugin-word-count          # Check a built plugin folder (default: the current folder)
+quilltap plugins link ./qtap-plugin-word-count --instance Sandbox   # Load it from its folder in an instance
+quilltap plugins unlink qtap-plugin-word-count --instance Sandbox   # Remove the link
+```
+
+**`create <kind> [dir] [--name <name>]`** writes a working example of that kind: `package.json` (devDependencies `@quilltap/plugin-sdk`, `zod`, `esbuild`, `typescript`; scripts `build`, `typecheck`, `test`, `validate`), `manifest.json`, `tsconfig.json`, `build.mjs`, `src/index.ts`, `test/plugin.test.mjs` and a `README.md`. The name is `--name`, else made from the folder's name (`Word Count` → `qtap-plugin-word-count`), else `qtap-plugin-my-<kind>`; it must be `qtap-plugin-<words>` or `@scope/qtap-plugin-<words>`. The folder defaults to the name without its scope. A folder that exists and is not empty exits 7. In the folder, `npm install` and then `npm test`, which builds (`build.mjs` bundles `src/index.ts` into `index.js` with the SDK, `zod` and Node's built-ins external, then stamps `manifest.json` and `package.json` with the plugin contract and SDK version) and runs the tests against the bundle with the SDK's test host.
+
+**`validate [dir]`** is a read. It reports, as errors: the manifest against the schema, each problem with its path (`capabilities[0]`, `toolConfig.toolName`); the contract stamp (`assessContract`); a `package.json` `quilltap` stamp that differs from the manifest's (skipped when there is no `package.json`); a missing main file, or one that fails to load; for each declared capability, the export Quilltap reads and its members; a provider part (`text`, `image`, `embedding`) without its capability; two families (provider, tool, search, system prompt) in one plugin; for a tool plugin, `getToolDefinitions(defaultConfig)` failing or giving a duplicate, missing or reserved tool name. As warnings: a tool with no declared effect (it counts as `write`), and a bundle that carries the SDK inline. It prints the declared permissions and each tool with its effect. The plugin is loaded with the SDK and `zod` lent from the plugin's own `node_modules` (inside a Quilltap checkout, from the checkout's `plugins/dist/_sdk/` and `node_modules`), so build and `npm install` first. Like building or testing the plugin, `validate` (and so `link`) runs the plugin's code: run it only on a folder you trust. Exit 0 when valid, 8 when there is an error (under `--json` the report is then `error.details`), 3 when nothing is at the path. Anything the plugin prints while it is checked goes into the report's `output`, never onto stdout.
+
+**`link [dir] [--force]`** is a write. It validates first (exit 8, nothing linked), then makes `<instance>/plugins/dev/<name>` (a scoped name becomes `@scope--name`) a link to the folder (a junction on Windows). `plugins/dev` is the only plugin folder where Quilltap follows links. A link already there to the same folder is kept; one to another folder exits 7 unless `--force`, which makes the command destructive, so it needs `--write` (and has a `--dry-run`); anything there that is not a link is never touched (exit 7). The instance folder must exist (exit 3 otherwise). Then, if the instance's server is running (its lock records the port, or `--port` names one), it asks that server to reload its plugins (`POST /api/v1/plugins?action=reload`) and reports whether the plugin loaded and is on; with no server, the plugin loads at the next start. A failed reload is a `RELOAD_FAILED` warning, not a failure: the link is made. Run `link` again after a rebuild to reload. A Docker instance cannot follow a link to a folder outside the container: bind-mount the plugin folder into the container's `/app/quilltap/plugins/dev/<name>` instead.
+
+**`unlink <name>`** is a write. It removes the link for the plugin of that name and asks a running server to reload. It removes only a link (a folder there exits 7) and exits 3 when nothing is linked under that name. The plugin's own folder is untouched.
 
 ## Shell Completion
 

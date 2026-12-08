@@ -1004,6 +1004,10 @@ Routes: [`photos`](#photos). Service: `lib/photos/user-gallery-service.ts`.
 
 `PUT /api/v1/plugins/[name]` saves the choice first (`persistPluginEnablement`), so it survives a restart, then reloads the plugins (`reloadPlugins`, `lib/plugins/loader.ts`): every capability registry (providers, tools, search, moderation, system prompts, plugin API routes) is rebuilt, the background-job child is sent `plugins-changed` and reloads its own, and the built-in prompt templates are re-seeded. The change applies to the next request. `[name]` matches a plugin name or package name; neither is `404`.
 
+#### Reload
+
+`POST /api/v1/plugins?action=reload` rescans the three plugin folders and runs the same `reloadPlugins()` as a switch, with the job child told and the built-in prompts re-seeded. It takes no body. `quilltap plugins link` and `unlink` call it after changing an instance's `plugins/dev/` folder, so a development plugin loads without a restart. It answers `{ success, stats, errors, plugins }`: the reload's result (`errors` are `{ plugin, error }`), and each registered plugin's `name`, `version`, `source` (`included`, `npm` or `linked`), `enabled` and `registryErrors` (a capability registry's refusals, as on the plugin's card).
+
 ### Notes: projects
 
 #### Roster
@@ -1463,7 +1467,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `731344d85d3d8abc0343bf6e27ee044e47de647cdc7f4d003a94aa2b116f5461`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `e095f9eca936b4cf1b3b3899931d5ed9c060ea6eda0b8ed91050b0d03a41a8ae`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -3051,6 +3055,7 @@ Stored files as gallery entries: the /photos view, the user's saved pictures and
 | GET | — | read | List registered plugins with stats and load errors, optionally only the enabled ones |  | json |
 | GET | `check-upgrades` | read | Check installed plugins for newer versions; calls the npm registry |  | json |
 | POST | `install` | write | Install or upgrade a plugin from npm (a version, else the latest) and reload the plugins |  | json |
+| POST | `reload` | write | Rescan the plugin folders and reload every plugin, as a switch or an install does (quilltap plugins link) |  | json |
 | POST | `search` | read | Search the npm registry for Quilltap plugins |  | json |
 | POST | `uninstall` | destructive | Uninstall a plugin and reload the plugins |  | json |
 

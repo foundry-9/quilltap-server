@@ -66,6 +66,7 @@ const ENTRIES = [
   ...require('./stores'),
   ...require('./memories'),
   ...require('./themes'),
+  ...require('./plugins'),
 ];
 
 /** When the hidden spellings stop working (spec §8 item 15). */

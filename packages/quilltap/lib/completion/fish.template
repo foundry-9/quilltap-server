@@ -19,7 +19,7 @@ function __quilltap_no_subcommand
   end
   for i in (seq 2 (count $cmd))
     switch $cmd[$i]
-      case start help commands db lock characters stores docs sync themes instances memories dev memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion
+      case start help commands db lock characters stores docs sync themes plugins instances memories dev memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion
         return 1
     end
   end
@@ -31,7 +31,7 @@ function __quilltap_using_subcommand
   set -l cmd (commandline -opc)
   for i in (seq 2 (count $cmd))
     switch $cmd[$i]
-      case start help commands db lock characters stores docs sync themes instances memories dev memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion
+      case start help commands db lock characters stores docs sync themes plugins instances memories dev memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion
         # `docs` is another name for `stores`.
         set -l word $cmd[$i]
         test "$word" = docs; and set word stores
@@ -64,6 +64,7 @@ complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'lock' -d 'Show or clea
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'characters' -d 'Character vaults and the archive shelf'
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'stores' -d 'Inspect, change, sync and export document stores'
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'themes' -d 'Manage theme bundles'
+complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'plugins' -d 'Write, check and try out a plugin'
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'instances' -d 'Register or inspect instances'
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'memories' -d 'Search and browse memories'
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'dev' -d 'Developer diagnostics'
@@ -255,6 +256,18 @@ complete -c quilltap -n '__quilltap_using_subcommand themes' -l 'output' -s 'o' 
 complete -c quilltap -n '__quilltap_using_subcommand themes' -l 'write' -s 'y' -d 'Accepted; themes need no confirmation'
 complete -c quilltap -n '__quilltap_using_subverb themes install; or __quilltap_using_subverb themes validate' -F
 
+# ---------- plugins verbs ----------
+complete -c quilltap -n '__quilltap_using_subcommand plugins' -f -a 'create' -d 'Write a new plugin folder'
+complete -c quilltap -n '__quilltap_using_subcommand plugins' -f -a 'validate' -d 'Check a plugin folder'
+complete -c quilltap -n '__quilltap_using_subcommand plugins' -f -a 'link' -d 'Load a plugin from its folder'
+complete -c quilltap -n '__quilltap_using_subcommand plugins' -f -a 'unlink' -d 'Remove a development link'
+complete -c quilltap -n '__quilltap_using_subcommand plugins' -l 'name' -d 'Package name (create)' -x
+complete -c quilltap -n '__quilltap_using_subcommand plugins' -l 'force' -d 'Replace a link to another folder (needs --write)'
+complete -c quilltap -n '__quilltap_using_subcommand plugins' -l 'write' -s 'y' -d 'Apply the change'
+complete -c quilltap -n '__quilltap_using_subcommand plugins' -l 'dry-run' -d 'Preview the change'
+complete -c quilltap -n '__quilltap_using_subverb plugins create' -f -a 'tool provider search moderation system-prompt'
+complete -c quilltap -n '__quilltap_using_subverb plugins validate; or __quilltap_using_subverb plugins link' -a '(__fish_complete_directories)'
+
 # themes registry sub-subverbs
 complete -c quilltap -n '__quilltap_using_subverb themes registry' -f -a 'list' -d 'List registries'
 complete -c quilltap -n '__quilltap_using_subverb themes registry' -f -a 'add' -d 'Add a registry'
@@ -422,7 +435,7 @@ complete -c quilltap -n '__quilltap_using_subcommand start' -l 'update' -d 'Forc
 complete -c quilltap -n '__quilltap_using_subcommand start' -l 'write' -s 'y' -d 'Accepted; start needs no confirmation'
 
 # ---------- help sub-args ----------
-complete -c quilltap -n '__quilltap_using_subcommand help' -f -a 'start help commands db lock characters stores themes instances memories dev logs migrations maintenance file-verify completion'
+complete -c quilltap -n '__quilltap_using_subcommand help' -f -a 'start help commands db lock characters stores themes plugins instances memories dev logs migrations maintenance file-verify completion'
 
 # ---------- commands flags ----------
 complete -c quilltap -n '__quilltap_using_subcommand commands' -l 'json' -d 'Print the catalogue as JSON'

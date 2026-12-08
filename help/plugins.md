@@ -112,23 +112,29 @@ There is no confirmation window before an install, so read the description and c
 
 ### After you install
 
-Chat model, web search and moderation provider plugins are loaded as soon as they are installed. Other kinds of plugin may need a restart of Quilltap before they are active (the card carries a note saying so), and a restart is never wrong. After installing, check the **Installed** view, turn it on if it is off (some plugins start off), and open **Settings** if it has options. Then use the new feature where it belongs, for example create a profile on the **Providers** card for a new provider plugin.
+A plugin is loaded as soon as it is installed, whatever it provides. You do not need to restart Quilltap. Background work, such as memory and embedding jobs, picks up the new plugin too. A page that is already open may need a refresh to show it in its lists.
 
-On a hosted Quilltap, plugins that supply authentication or database backends are installed for the whole site and restart the server automatically.
+After installing:
+
+1. Check the **Installed** view and turn the plugin on if it is off. Some plugins start off.
+2. Open its **Settings** if it has options.
+3. Use the new feature where it belongs. For example, for a new provider plugin, create a profile on the **Providers** card.
+
+If the plugin shows an error in the **Installed** view instead, it failed to load. The error says why.
 
 ## Where plugin files live
 
 Plugins installed from npm are stored in the `plugins/npm` folder inside your Quilltap data directory (see [Data Directory](data-directory.md)), so they survive upgrades of Quilltap. Bundled plugins ship inside the application.
 
-A plugin you are writing yourself, or one you have as a folder rather than on npm, goes in the `plugins/dev` folder inside the data directory:
+A plugin you are writing yourself, or one you have as a folder rather than on npm, goes in the `plugins/dev` folder inside the data directory. The quickest way to put it there is `quilltap plugins link`, which checks the plugin, links its folder into `plugins/dev` and, if Quilltap is running, reloads the plugins so it appears at once (see [Writing Plugins with the Command Line](cli-plugins.md)). To do it by hand:
 
 1. Put the plugin's folder (the one that holds its `manifest.json`) in `plugins/dev`, or put a symbolic link to it there. The name must start with `qtap-plugin-`. `plugins/dev` is the only plugin folder where Quilltap follows symbolic links.
 2. Restart Quilltap.
 3. Open the **Installed** view. The plugin is listed with the **Development** badge. Turn it on if it is off.
 
-Quilltap never upgrades or removes a plugin in `plugins/dev`, and it has no **Uninstall** button. To remove it, delete its folder or link and restart. If you run Quilltap in Docker, a link to a folder outside the container does not work there; copy the folder into `plugins/dev` instead.
+Quilltap never upgrades or removes a plugin in `plugins/dev`, and it has no **Uninstall** button. To remove it, run `quilltap plugins unlink` with the plugin's name, or delete its folder or link and restart. If you run Quilltap in Docker, a link to a folder outside the container does not work there; copy or mount the folder into `plugins/dev` instead.
 
-To write your own plugin, see the plugin development guides in the Quilltap repository (`docs/developer`, starting with `PROVIDER_PLUGIN_DEVELOPMENT.md`, `TOOL_PLUGIN_DEVELOPMENT.md`, `SEARCH_PLUGIN_DEVELOPMENT.md` and `SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md`). They show how a plugin of your own is packaged and built. The bundled plugins are built differently, as part of Quilltap itself.
+To write your own plugin, start with `quilltap plugins create`, which writes a working example of each kind of plugin (see [Writing Plugins with the Command Line](cli-plugins.md)). The plugin development guides in the Quilltap repository (`docs/developer`, starting with `PROVIDER_PLUGIN_DEVELOPMENT.md`, `TOOL_PLUGIN_DEVELOPMENT.md`, `SEARCH_PLUGIN_DEVELOPMENT.md` and `SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md`) go into more detail. The bundled plugins are built differently, as part of Quilltap itself.
 
 ## If something goes wrong
 
@@ -136,7 +142,7 @@ To write your own plugin, see the plugin development guides in the Quilltap repo
 
 **Settings shows "N plugins need attention", or the Errors count is above 0.** A plugin failed to load, usually because of a bad file, a missing dependency or an incompatible Quilltap version. Try upgrading it, or uninstall it and reinstall. Check the Quilltap logs for the error.
 
-**A plugin I put in `plugins/dev` does not appear.** Check that its folder or link name starts with `qtap-plugin-`, that the folder holds a `manifest.json`, and that a link points to a folder that still exists. Then restart Quilltap. If the plugin is listed but shows an error, the Quilltap logs say why it failed to load.
+**A plugin I put in `plugins/dev` does not appear.** Check that its folder or link name starts with `qtap-plugin-`, that the folder holds a `manifest.json`, and that a link points to a folder that still exists. Then restart Quilltap. `quilltap plugins validate` on the plugin's folder reports most of the reasons a plugin fails to load. If the plugin is listed but shows an error, the Quilltap logs say why it failed to load.
 
 **I installed a plugin but nothing changed.** Restart Quilltap. Then check that the plugin is on and that you finished its setup, such as adding a key or opening its **Settings**.
 
@@ -176,6 +182,7 @@ Characters with help tools enabled can navigate directly to this page:
 - [Connection Profiles](connection-profiles.md) — profiles for provider plugins
 - [Themes](themes.md) — themes are installed separately from plugins
 - [Data Directory](data-directory.md) — where the `plugins/npm` and `plugins/dev` folders are
+- [Writing Plugins with the Command Line](cli-plugins.md) — create, check and link a plugin of your own
 - [Tools Usage](tools-usage.md) — turn tools on or off per chat
 - [Tools Settings](tools-settings.md) — tool options, including web search and curl
 - [Web Search Provider](web-search-provider.md) — choosing which search plugin web search uses

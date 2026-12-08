@@ -3,13 +3,17 @@
  *
  * The CLI's core stays pure (refactor-4-17-instance-core.md §5.2).
  *
- * `lib/cli-core/index.ts` re-exports server modules into
- * `packages/quilltap/lib/cli-core.generated.js`, which the CLI runs outside
- * the server. Walking the static imports from the entry, every file reached
- * may import only a Node built-in, a type, or another reached file, and none
- * may name the logger, the repositories, instance settings, Next.js, React or
- * zod. The reached set must equal `lib/cli-core/inputs.json` exactly; the
- * build script checks the same list against esbuild's own inputs at lint time.
+ * Two entries re-export server modules into bundles the CLI runs outside the
+ * server: `lib/cli-core/index.ts` (the instance core,
+ * `packages/quilltap/lib/cli-core.generated.js`) and
+ * `lib/cli-core/plugins/index.ts` (the plugin kit,
+ * `packages/quilltap/lib/plugin-kit.generated.js`,
+ * refactor-4-17-plugin-contract.md §5.10). Walking the static imports from an
+ * entry, every file reached may import only a Node built-in, a type, or
+ * another reached file, and none may name the logger, the repositories,
+ * instance settings, Next.js, React or zod. The reached set must equal the
+ * `inputs.json` beside the entry exactly; the build script checks the same
+ * lists against esbuild's own inputs at lint time.
  *
  * Lazy imports (`require` inside a function, `import()`) count as imports
  * here: esbuild bundles them all the same.
@@ -22,8 +26,10 @@ import path from 'node:path'
 import { parseImports } from '../../helpers/import-graph'
 import { REPO_ROOT } from '../../helpers/source-tree'
 
-const ENTRY = 'lib/cli-core/index.ts'
-const INPUTS = 'lib/cli-core/inputs.json'
+const ENTRIES = [
+  { entry: 'lib/cli-core/index.ts', inputs: 'lib/cli-core/inputs.json' },
+  { entry: 'lib/cli-core/plugins/index.ts', inputs: 'lib/cli-core/plugins/inputs.json' },
+]
 
 const FORBIDDEN = [
   /^@\/lib\/logger(\/|$)/,
@@ -59,7 +65,7 @@ interface Walk {
   problems: string[]
 }
 
-function walkCore(): Walk {
+function walkCore(ENTRY: string): Walk {
   const reached = new Set<string>([ENTRY])
   const problems: string[] = []
   const queue = [ENTRY]
@@ -92,14 +98,14 @@ function walkCore(): Walk {
   return { reached: [...reached].sort(), problems }
 }
 
-describe('the CLI core (lib/cli-core)', () => {
-  const walk = walkCore()
+describe.each(ENTRIES)('the CLI core entry $entry', ({ entry: ENTRY, inputs: INPUTS }) => {
+  const walk = walkCore(ENTRY)
 
   it('reaches only Node built-ins, types and other core files', () => {
     expect(walk.problems).toEqual([])
   })
 
-  it('reaches exactly the files inputs.json lists', () => {
+  it('reaches exactly the files its inputs.json lists', () => {
     const listed = (JSON.parse(fs.readFileSync(path.join(REPO_ROOT, INPUTS), 'utf8')) as string[]).slice().sort()
     expect(walk.reached).toEqual(listed)
   })
@@ -114,7 +120,9 @@ describe('the CLI core (lib/cli-core)', () => {
       .trim()
     expect(code).toBe('')
   })
+})
 
+describe('the purity walk', () => {
   it('the walker sees a forbidden import', () => {
     // A guard on the guard: parseImports must report the forms the walk relies on.
     const sites = parseImports(

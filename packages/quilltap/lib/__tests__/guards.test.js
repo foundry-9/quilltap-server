@@ -131,6 +131,10 @@ const INVENTORY = {
   'themes registry refresh': ['write', {}, false],
   'themes registry keygen': ['write', {}, false],
   'themes registry sign': ['write', {}, false],
+  'plugins create': ['write', {}, false],
+  'plugins validate': ['read', {}, false],
+  'plugins link': ['write', { force: 'destructive' }, 'force'],
+  'plugins unlink': ['write', {}, false],
 };
 
 // ---------- the stand-ins ----------
@@ -267,7 +271,7 @@ describe('the inventory matches the catalogue', () => {
       .filter((e) => Object.values(e.raises || {}).includes('destructive'))
       .map((e) => `${e.name} ${Object.entries(e.raises).find(([, c]) => c === 'destructive')[0]}`)
       .sort();
-    expect(raisedToDestructive).toEqual(['db repl write', 'stores copy force', 'stores write force']);
+    expect(raisedToDestructive).toEqual(['db repl write', 'plugins link force', 'stores copy force', 'stores write force']);
   });
 
   it('the four writes that keep their --write guard are the §5.5 four', () => {

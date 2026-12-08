@@ -397,6 +397,40 @@ file's are `dbkey-cli-format.test.ts` and `dbkey-core-round-trip.test.ts` in
 `__tests__/unit/lib/startup/` (both directions over real files, the archive bundle through
 `tryDecryptArchiveBundle`) and `dbkey-restore.test.js` in `packages/quilltap/lib/__tests__/`.
 
+## Plugins: the kit, bundled (`lib/plugin-commands.js`)
+
+`quilltap plugins create|validate|link|unlink` (refactor-4-17-plugin-contract.md §5.10) run the
+server's own code from `plugin-kit.generated.js`, the second bundle `scripts/build-cli-core.mjs`
+writes, from `lib/cli-core/plugins/index.ts` and its own `inputs.json` (purity, the exact input list
+and `--check` in lint as for the core). It holds `checkPlugin` (`check.ts`), the templates and the
+names they derive (`templates/`), and `load-module.ts`, so `validate` loads a plugin exactly as the
+host does. The SDK is not bundled: `checkPlugin` lends it from a Quilltap checkout's
+`plugins/dist/_sdk/` when the plugin folder is inside one (`findQuilltapCheckout`), else from the
+plugin's own `node_modules` (`loadPluginModuleFile`'s `sdkFrom: 'node-modules'`), and takes the
+schema, `assessContract` and `checkExportShape` from that copy, so a plugin is checked against the
+SDK its author built with. The check provides no host services (only `lib/plugins/host-services.ts` does), so the
+plugin runs as it would standalone, and its console output, its logger's lines included, is
+captured into the report (`output`), so `--json` stdout stays one envelope. The inline-SDK warning
+looks for the logger factory's host-service key, read from the lent SDK's text
+(`inlineSdkSignature`), as well as the runtime's `SDK_RUNTIME_MARKER`, which a bundler drops as
+unused.
+
+Classes: `create` is a write (it writes files), `validate` a read, `link` a write raised to
+destructive by `--force` (it replaces a link already there, so it needs `--write` and has a dry
+run), `unlink` a write (it removes only a link). `link` and `unlink` refuse an instance folder that
+does not exist and never replace or remove anything that is not a link. After either, the server
+the instance's lock records (or `--port` names) is asked `POST /api/v1/plugins?action=reload`; no
+server means a note, a failed request a `RELOAD_FAILED` warning, and the link stands either way.
+There is no identity check yet (the server client is the CLI-surface spec's Phase 5).
+
+Tests: `plugin-commands.test.js` (`packages/quilltap/lib/__tests__/`) runs the binary against the
+fixtures in `__tests__/fixtures/plugins/kit/` and a create → build → `node --test` → validate round
+trip per kind in a temp folder whose `node_modules` holds the in-tree SDK built by esbuild
+(`helpers/plugin-sdk-install.js`, no network); `plugin-kit-templates.test.ts`,
+`plugin-kit-check.test.ts` and `load-module-sdk-from-node-modules.test.ts` in
+`__tests__/unit/lib/cli-core/`; the reload action in
+`__tests__/unit/app/api/v1/plugins/reload-action.test.ts`.
+
 ## Migrations: a generated list for the installed CLI
 
 `quilltap migrations` compares an instance's ledger with the migrations this version contains. In a

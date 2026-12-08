@@ -21,6 +21,7 @@ const PARTS = [
   require('./schemas/docs'),
   require('./schemas/memories'),
   require('./schemas/themes'),
+  require('./schemas/plugins'),
 ];
 
 /**
@@ -30,7 +31,7 @@ const PARTS = [
  */
 const DRY_RUN_OUTPUTS = [
   'DbSql', 'DbOptimize', 'LockRemoval', 'MaintenanceRun', 'RestoreKey', 'DbServerAnswer',
-  'StoreWrite', 'StoreDelete', 'StoreFileOp', 'StoreRmdir', 'MemoryValidate', 'MemoryKeystone',
+  'StoreWrite', 'StoreDelete', 'StoreFileOp', 'StoreRmdir', 'MemoryValidate', 'MemoryKeystone', 'PluginLinked',
 ];
 
 const DRY_RUN = {

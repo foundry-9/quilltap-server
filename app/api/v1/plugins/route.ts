@@ -6,6 +6,7 @@
  * POST /api/v1/plugins?action=search - Search npm registry for plugins
  * POST /api/v1/plugins?action=install - Install or upgrade a plugin (`version` optional; else latest)
  * POST /api/v1/plugins?action=uninstall - Uninstall a plugin
+ * POST /api/v1/plugins?action=reload - Rescan the plugin folders and reload every plugin
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -188,6 +189,38 @@ async function handleUninstall(req: NextRequest, context: any) {
 }
 
 /**
+ * Rescan the plugin folders and reload every plugin (`reloadPlugins()`): the
+ * registries, the built-in prompts and the job child. `quilltap plugins link`
+ * and `unlink` call it so a development plugin loads without a restart.
+ * Answers the reload's stats and load errors, and every registered plugin's
+ * name, version, source and switch, so the caller can tell whether its plugin
+ * loaded.
+ */
+async function handleReload(context: RequestContext) {
+  logger.info('[Plugins v1] POST reload', { userId: context.user.id });
+  const result = await reloadPlugins();
+  const state = pluginRegistry.exportState();
+  const capabilityErrors = getPluginCapabilityErrors();
+  logger.debug('[Plugins v1] Plugins reloaded on request', {
+    success: result.success,
+    plugins: state.plugins.length,
+    errors: result.errors.length,
+  });
+  return successResponse({
+    success: result.success,
+    stats: result.stats,
+    errors: result.errors,
+    plugins: state.plugins.map((plugin) => ({
+      name: plugin.name,
+      version: plugin.version,
+      source: plugin.source,
+      enabled: plugin.enabled,
+      registryErrors: capabilityErrors.get(plugin.name) ?? [],
+    })),
+  });
+}
+
+/**
  * Check for available plugin upgrades with enhanced metadata
  * GET /api/v1/plugins?action=check-upgrades
  */
@@ -285,5 +318,6 @@ export const POST = createContextHandler(async (req: NextRequest, context) =>
     search: () => handleSearch(req, context),
     install: () => handleInstall(req, context),
     uninstall: () => handleUninstall(req, context),
+    reload: () => handleReload(context),
   })
 );

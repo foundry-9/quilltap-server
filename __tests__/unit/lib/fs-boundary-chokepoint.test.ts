@@ -113,6 +113,10 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   // plugin-utils' copy does; its /testing entry reads a plugin's manifest.
   'packages/plugin-sdk/src/runtime/host-rewrite.ts',
   'packages/plugin-sdk/src/testing/index.ts',
+  // The CLI's plugin kit reads a plugin folder it is asked to check, and the
+  // build.mjs it writes for a new plugin imports node:fs (template text).
+  'lib/cli-core/plugins/check.ts',
+  'lib/cli-core/plugins/templates/index.ts',
 
   // ── Themes (Calliope bundles, assets, fonts, drafts) ─────────────────────
   'lib/themes/bundle-archive.ts',

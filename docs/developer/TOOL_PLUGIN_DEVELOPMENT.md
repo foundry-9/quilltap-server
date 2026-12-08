@@ -784,6 +784,8 @@ qtap-plugin-calculator/
 
 Quilltap loads plugins you are developing from the `plugins/dev/` folder in its data directory. It is the only plugin folder where symlinks are followed, so link your project folder (the one holding `manifest.json`) into it. The link's name must start with `qtap-plugin-` (`@scope--qtap-plugin-…` for a scoped package).
 
+A plugin built against `@quilltap/plugin-sdk` (plugin contract 1) can use the CLI's kit for this step instead: `quilltap plugins validate .` checks it the way Quilltap will load it, and `quilltap plugins link . --instance <name>` validates, makes the link and reloads a running server's plugins (`quilltap plugins create` starts a new contract-1 plugin; see `packages/quilltap/README.md`, Plugin Development). `link` refuses a plugin built against `@quilltap/plugin-types` and `@quilltap/plugin-utils`, as this guide's is, because it is not stamped with a contract; link that one by hand as below.
+
 1. Build the plugin, then link it into the data directory's `plugins/dev/` folder:
 
    ```bash
