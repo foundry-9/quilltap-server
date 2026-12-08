@@ -4,6 +4,11 @@
 
 ### 4.17-dev
 
+#### Default Aesthetics help: length and content guidance
+
+- `help/image-aesthetics.md` explains the two ways an aesthetic reaches the image model: rewritten by the prompt-writing model for story backgrounds and `generate_image` pictures (about 4,000 characters used), or prepended word for word as "Art direction" for avatars, wardrobe item pictures and Atlas/Inventory item pictures (first 600 characters used, cut mid-word). The page used to give 4,000 characters as the only limit.
+- New sections on how long to make an aesthetic (about 250 to 500 characters) and what to write in one (medium first, then era, palette and light; descriptive phrases, not requests; people and clothing in the character aesthetic), with an example. Troubleshooting lists both limits and covers avatars and item pictures missing part of the style.
+
 #### One provider badge (S5.P4)
 
 - Provider badges are drawn by one component, `components/providers/ProviderIcon.tsx` (moved from `components/image-profiles/`): `ProviderIcon` draws the plugin's icon, or the plugin's abbreviation on a neutral `qt-badge-secondary` tile when it has none; `ProviderBadge` is the pill with the icon and the plugin's display name. Both take a provider name and read the provider list (`useProviders`). The icon is an image named with the display name, or hidden when the name is written beside it.
