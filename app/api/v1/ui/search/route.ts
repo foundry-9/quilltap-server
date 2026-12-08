@@ -18,6 +18,7 @@
  * `countsByType` over the whole match set.
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { createContextHandler } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import {
@@ -159,7 +160,7 @@ function createSnippet(content: string, query: string, maxLength = 100): string 
   }
 
   if (matchIndex === -1) {
-    return content.substring(0, maxLength) + (content.length > maxLength ? '...' : '');
+    return truncateText(content, maxLength, { ellipsis: '...' });
   }
 
   // Center the snippet around the match
@@ -242,7 +243,7 @@ export const GET = createContextHandler(async (req, context) => {
           type: 'characters',
           name: char.name,
           matchedField,
-          matchedValue: matchedValue.substring(0, 200),
+          matchedValue: truncateText(matchedValue, 200, { ellipsis: '' }),
           snippet: createSnippet(matchedValue, query),
           url: `/aurora/${char.id}`,
           matchPriority: rankMatch(nameMatch ? 'name' : 'body', matchedValue, query),
@@ -318,7 +319,7 @@ export const GET = createContextHandler(async (req, context) => {
           type: 'messages',
           name: chatTitle,
           matchedField: 'content',
-          matchedValue: msg.content.substring(0, 200),
+          matchedValue: truncateText(msg.content, 200, { ellipsis: '' }),
           snippet: createSnippet(msg.content, query, 120),
           url: `/salon/${msg.chatId}?msg=${msg.messageId}`,
           matchPriority: rankMatch('body', msg.content, query),
@@ -341,7 +342,7 @@ export const GET = createContextHandler(async (req, context) => {
           allResults.push({
             id: memory.id,
             type: 'memories',
-            name: memory.summary.substring(0, 50) + (memory.summary.length > 50 ? '...' : ''),
+            name: truncateText(memory.summary, 50, { ellipsis: '...' }),
             matchedField: 'summary',
             matchedValue: memory.summary,
             snippet: createSnippet(memory.summary, query),
@@ -379,7 +380,7 @@ export const GET = createContextHandler(async (req, context) => {
           type: 'documents',
           name: doc.fileName,
           matchedField: doc.matchedField,
-          matchedValue: doc.matchedValue.substring(0, 200),
+          matchedValue: truncateText(doc.matchedValue, 200, { ellipsis: '' }),
           snippet: doc.snippet,
           url,
           matchPriority: doc.matchPriority,

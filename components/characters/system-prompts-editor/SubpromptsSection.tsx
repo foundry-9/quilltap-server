@@ -7,6 +7,7 @@
  * so this is the same editor the New Chat and Salon dropdowns summon.
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { useState } from 'react'
 import { Icon } from '@/components/ui/icon'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
@@ -73,7 +74,7 @@ export function SubpromptsSection({ characterId, characterName }: SubpromptsSect
                     <span className="text-xs qt-text-secondary truncate" title={s.path}>{s.path}</span>
                   </div>
                   <p className="qt-text-small line-clamp-2">
-                    {s.content.length > 150 ? `${s.content.slice(0, 150)}...` : s.content}
+                    {truncateText(s.content, 150, { ellipsis: '...' })}
                   </p>
                 </div>
                 <div className="flex items-center gap-1 ml-4">

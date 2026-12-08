@@ -22,6 +22,7 @@
  * @module photos/user-gallery-service
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { logger } from '@/lib/logger';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
@@ -574,7 +575,7 @@ function extractPromptExcerpt(extractedText: string | null): string {
   const match = extractedText.match(/##\s+Original prompt\s*\n+([^\n][^\n]*(?:\n[^\n#][^\n]*)*)/);
   if (!match) return '';
   const para = match[1].trim();
-  return para.length > 200 ? `${para.slice(0, 200).trimEnd()}…` : para;
+  return truncateText(para, 200, { trimEnd: true });
 }
 
 /**

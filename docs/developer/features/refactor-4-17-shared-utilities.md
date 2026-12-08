@@ -1,6 +1,6 @@
 # Refactor 4.17 — Shared utilities
 
-**Status:** In progress (Phases 1, 2, 3, 4, 5 and 6 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Gives each helper the tree keeps re-writing (title sort, keyed lock, single-flight, small cache, error to message, truncation, atomic file write, JSON parsing, slugs and name folds) one home and one signature, moves the copies in bounded batches, and puts a gate behind each so no new copy appears. Fixes #515.
+**Status:** In progress (Phases 1, 2, 3, 4, 5, 6 and 7 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Gives each helper the tree keeps re-writing (title sort, keyed lock, single-flight, small cache, error to message, truncation, atomic file write, JSON parsing, slugs and name folds) one home and one signature, moves the copies in bounded batches, and puts a gate behind each so no new copy appears. Fixes #515.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -391,3 +391,17 @@ By hand on V4test: after Phase 1, the outfit pull-down and the Wardrobe browser 
   - `brahma-lookup-handler.ts` `snippetAround` (a window with an ellipsis at each end, not a head cut), `run-sql-handler.ts` log previews and the other `slice(0, n)` log fields: log-only or not a cut.
 - Moved by the coordinator after the subagent held them (settled item 10: the ellipsis counts in the cap, which §5.4's own `...` example shows): the cut-then-`...` sites `speaker-names.ts` `renderLabelledTranscript`, `search-scriptorium-handler.ts` (three excerpts), `help-search-handler.ts` `truncate` and the `doc-edit/text-handlers.ts` anchor note, caps unchanged, so the kept text is three characters shorter. This departs from §6's "at most one character", which assumed every site was cut-then-`…`.
 - Tests: `lib/memory/extraction/__tests__/prompt-tags.test.ts` pinned `'x'.repeat(1500)` + `…`; it now expects 1499. `labelled-transcript.test.ts` (cap 3 → 6 for `abc...`; the title rule's 150 → 147 characters kept) and `search-scriptorium-handler.test.ts` (an excerpt of 503 → 500) follow the three-character change. No other existing test changed.
+
+### Phase 7 (S11.P7), 2026-12-07
+
+- Moved to `truncateText` (settled item 10 as in Phase 6: an ellipsis counts in the cap, so `...` sites keep three fewer characters and `…` cap-then-append sites keep one fewer; surrogate-safe everywhere):
+  - Exact (cap already included the ellipsis): `lib/agent-runs/describe.ts` `summarizeSql`, `lib/agent-runs/registry.ts` `cut`, `dangerous-content/refusal.ts`, `dangerous-content/image-failover.ts` and `chat-message/route-trail.ts` detail (200), `tools/operator-form/resolve.ts` `snippet` (`trimEnd`).
+  - One character shorter (`…` after the cap): `components/chat/ReplyAnnouncer.tsx`, `components/chat/JsonSchemaForm.tsx` description clamp (`trimEnd`), `components/characters/optimizer/components/ApplyConfirmation.tsx` (`trimEnd`), `app/aurora/[id]/cards/ScenariosCard.tsx` (160), `photos/user-gallery-service.ts` prompt excerpt (`trimEnd`), `scenarios/everywhere.ts` `scenarioExcerpt` (`trimEnd`).
+  - Three characters shorter (`...` after the cap): `AIImportWizard.tsx` description (200), `LLMInspectorEntry.tsx` (two, 500), `ToolMessage.tsx` `getPreviewText`, `GenerationStep.tsx` expanded content (200), `SubpromptsSection.tsx` (150), `lib/chat-utils.ts` chat preview (100), `character-wizard.service.ts` and `ai-import.service.ts` `getSnippet`, `app/api/v1/ui/search/route.ts` `createSnippet` fallback and memory name (50), `app/api/v1/connection-profiles/route.ts` test-message preview (100; the separate `suffix` is gone).
+  - Bare cuts (`ellipsis: ''`), surrogate safety only: `GenerationStep.tsx` short prompt and `PromptList.tsx` (each keeps its unconditional literal `...`), `SubpromptPicker.tsx` tooltip, `ScenarioBuilderDialog.tsx` default save name, `PendingToolCalls.tsx` argument values, `ui/search/route.ts` `matchedValue` (three) and `connection-profiles/route.ts` `responsePreview`.
+- Left, with the reason:
+  - `ai-import.service.ts` line 367 (`[source context + instruction - ...]` stub): content sent to a model, so Phase 6's and not moved there; it always appends `...`.
+  - `custom-tools/route.ts` `trim().slice(0, maxOutput).trim()`: mirrors a live run's stored output, not display text.
+  - `DiagramLightbox.tsx` file-name stem, `BuilderForm.tsx` and `useCharacterProgressions.ts` slugs, `schema-model.ts` 80-character regex probe, `model-selector.tsx` React key, 6- and 8-character id prefixes, `toISOString().slice(0, 10|16)`: not head cuts of display text.
+  - `agent-runs/registry.ts` reasoning tail (`slice(-N)`), `help-docs/route.ts` snippet window (ellipsis at each end), `character-wizard.service.ts` raw-content log field, and every `slice(0, n)` that is a list limit or an index split.
+- Tests: no existing test changed; the full unit suite passes unchanged.

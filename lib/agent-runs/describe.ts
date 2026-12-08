@@ -13,6 +13,7 @@
  * @module lib/agent-runs/describe
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import type { AgentRunView } from './types'
 
 /** The parts of a tool call a log line is written from. */
@@ -55,7 +56,7 @@ export function readableAddress(address: string): string {
 /** An SQL statement on one line, cut to a readable length; '' when there is none. */
 export function summarizeSql(sql: string): string {
   const oneLine = sql.replace(/\s+/g, ' ').replace(/;\s*$/, '').trim()
-  return oneLine.length > SQL_SUMMARY_CHARS ? `${oneLine.slice(0, SQL_SUMMARY_CHARS - 1)}…` : oneLine
+  return truncateText(oneLine, SQL_SUMMARY_CHARS)
 }
 
 /**

@@ -18,6 +18,7 @@
  * @module tools/operator-form/resolve
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { logger } from '@/lib/logger';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { ChatMetadata } from '@/lib/schemas/types';
@@ -194,7 +195,7 @@ const open = (options: ToolFieldChoice[], extra: Partial<ToolFieldChoices> = {})
 
 function snippet(text: string | null | undefined, max = 90): string {
   const flat = (text ?? '').replace(/\s+/g, ' ').trim();
-  return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
+  return truncateText(flat, max, { trimEnd: true });
 }
 
 function shortDate(iso: string | null | undefined): string {

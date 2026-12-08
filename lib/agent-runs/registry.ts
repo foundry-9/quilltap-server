@@ -36,6 +36,7 @@
  * @module lib/agent-runs/registry
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { randomUUID } from 'node:crypto'
 
 import { logger } from '@/lib/logger'
@@ -100,7 +101,7 @@ function announce(scope: string): void {
 }
 
 function cut(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text
+  return truncateText(text, max)
 }
 
 function flattenArgument(value: unknown): string | number | boolean | undefined {

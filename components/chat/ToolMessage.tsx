@@ -1,5 +1,6 @@
 'use client'
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { useState, useCallback, useMemo } from 'react'
 import { formatMessageTime } from '@/lib/format-time'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
@@ -397,8 +398,7 @@ async function copyImageToClipboardLocal(imageUrl: string): Promise<boolean> {
  */
 function getPreviewText(content: string, maxLength: number = 80): string {
   const firstLine = content.split('\n')[0] || ''
-  if (firstLine.length <= maxLength) return firstLine
-  return firstLine.slice(0, maxLength) + '...'
+  return truncateText(firstLine, maxLength, { ellipsis: '...' })
 }
 
 /**

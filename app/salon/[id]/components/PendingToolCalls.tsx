@@ -1,5 +1,6 @@
 'use client'
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { QuillAnimation } from '@/components/chat/QuillAnimation'
 import { Icon } from '@/components/ui/icon'
 
@@ -62,7 +63,7 @@ export function PendingToolCalls({ pendingToolCalls, beforeProse = false }: Pend
               <span className="font-medium">{tc.name}</span>
               {tc.arguments && Object.keys(tc.arguments).length > 0 && (
                 <span className="ml-2 qt-text-secondary/70">
-                  ({Object.entries(tc.arguments).map(([k, v]) => `${k}: ${typeof v === 'string' ? v.slice(0, 50) : JSON.stringify(v)}`).join(', ')})
+                  ({Object.entries(tc.arguments).map(([k, v]) => `${k}: ${typeof v === 'string' ? truncateText(v, 50, { ellipsis: '' }) : JSON.stringify(v)}`).join(', ')})
                 </span>
               )}
               {tc.status === 'success' && <span className="ml-2 qt-text-success">✓</span>}

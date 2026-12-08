@@ -8,6 +8,7 @@
  * the author's decisive hand upon the "Apply" button.
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { Icon } from '@/components/ui/icon';
 import type { OptimizerSuggestion } from '../types';
 import { FIELD_LABELS, FIELD_BADGE_CLASS } from '../field-meta';
@@ -21,8 +22,7 @@ interface ApplyConfirmationProps {
 
 function truncate(text: string | unknown, maxLength: number = 120): string {
   const str = typeof text === 'string' ? text : String(text ?? '');
-  if (str.length <= maxLength) return str;
-  return str.slice(0, maxLength).trimEnd() + '…';
+  return truncateText(str, maxLength, { trimEnd: true });
 }
 
 export function ApplyConfirmation({

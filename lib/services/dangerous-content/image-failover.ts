@@ -35,6 +35,7 @@
  * @module services/dangerous-content/image-failover
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import { classifyFallbackTrigger } from '@/lib/llm/fallback'
@@ -165,7 +166,7 @@ function truncate(text: string | undefined): string | undefined {
   if (!text) return undefined
   const trimmed = text.trim()
   if (!trimmed) return undefined
-  return trimmed.length > DETAIL_MAX ? `${trimmed.slice(0, DETAIL_MAX - 1)}…` : trimmed
+  return truncateText(trimmed, DETAIL_MAX)
 }
 
 function row(

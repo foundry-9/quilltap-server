@@ -1,5 +1,6 @@
 'use client'
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { Icon } from '@/components/ui/icon'
 import { CharacterSystemPrompt } from './types'
 
@@ -72,7 +73,7 @@ export function PromptList({
                 )}
               </div>
               <p className="qt-text-small line-clamp-2">
-                {prompt.content.slice(0, 150)}...
+                {truncateText(prompt.content, 150, { ellipsis: '' })}...
               </p>
             </div>
             <div className="flex items-center gap-1 ml-4">

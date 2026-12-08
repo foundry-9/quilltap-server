@@ -9,6 +9,7 @@
  * POST /api/v1/connection-profiles?action=reset-sort - Reset sort order to default
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { NextRequest } from 'next/server';
 import { createContextHandler, RequestContext, enrichWithApiKey, enrichWithTags } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
@@ -352,20 +353,18 @@ async function handleTestMessage(req: NextRequest, context: RequestContext) {
     }
 
     if (response.content !== undefined && response.content !== null) {
-      const preview = response.content.substring(0, 100);
-      const isTruncated = response.content.length > 100;
-      const suffix = isTruncated ? '...' : '';
+      const preview = truncateText(response.content, 100, { ellipsis: '...' });
       const message =
         preview.length === 0
           ? 'Test message successful! Model responded but returned empty content.'
-          : `Test message successful! Model responded: "${preview}${suffix}"`;
+          : `Test message successful! Model responded: "${preview}"`;
 
       return successResponse({
         success: true,
         provider,
         modelName,
         message,
-        responsePreview: response.content.substring(0, 200),
+        responsePreview: truncateText(response.content, 200, { ellipsis: '' }),
       });
     }
 

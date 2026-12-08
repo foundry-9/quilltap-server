@@ -15,6 +15,7 @@
  * and Use / Save stay enabled whatever the provider did.
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import BaseModal from '@/components/ui/BaseModal'
@@ -197,7 +198,7 @@ export function ScenarioBuilderDialog({
     onClose()
   }
 
-  const defaultSaveName = [location.trim(), time.trim()].filter(Boolean).join(' — ').slice(0, 100)
+  const defaultSaveName = truncateText([location.trim(), time.trim()].filter(Boolean).join(' — '), 100, { ellipsis: '' })
 
   const footer =
     view === 'inputs' ? (

@@ -9,7 +9,7 @@
  * assembles the final .qtap structure programmatically (UUIDs, timestamps, manifest).
  */
 
-import { truncateText } from '@/lib/utils/truncate-text';
+import { truncateText } from '@/lib/utils/truncate-text'
 import { createLLMProvider } from '@/lib/llm';
 import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom';
 import { profileParams } from '@/lib/llm/cheap-llm';
@@ -449,7 +449,7 @@ async function buildSourceContext(
  */
 function getSnippet(content: unknown, maxLength: number = 100): string {
   if (typeof content === 'string') {
-    return content.length > maxLength ? content.substring(0, maxLength) + '...' : content;
+    return truncateText(content, maxLength, { ellipsis: '...' });
   }
   if (typeof content === 'object' && content !== null) {
     const obj = content as Record<string, unknown>;

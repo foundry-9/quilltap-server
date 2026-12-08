@@ -27,6 +27,7 @@
  * @module services/dangerous-content/refusal
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { isModerationFinishReason } from '@/lib/llm/moderation-finish-reason'
 
@@ -99,7 +100,7 @@ const DETAIL_MAX = 200
 
 function truncate(text: string): string {
   const trimmed = text.trim()
-  return trimmed.length > DETAIL_MAX ? `${trimmed.slice(0, DETAIL_MAX - 1)}…` : trimmed
+  return truncateText(trimmed, DETAIL_MAX)
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

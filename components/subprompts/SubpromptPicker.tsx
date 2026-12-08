@@ -15,6 +15,7 @@
  * `onChange` with the full next set.
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { useId, useMemo, useState } from 'react'
 import { Icon } from '@/components/ui/icon'
 import { SubpromptEditorModal } from './SubpromptEditorModal'
@@ -105,7 +106,7 @@ export function SubpromptPicker({
             <label
               key={s.id}
               className={`flex items-start gap-2 px-1 py-0.5 rounded cursor-pointer ${disabled ? 'opacity-60 cursor-not-allowed' : ''}`}
-              title={s.content.slice(0, 200)}
+              title={truncateText(s.content, 200, { ellipsis: '' })}
             >
               <input
                 type="checkbox"

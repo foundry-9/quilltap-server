@@ -4,6 +4,11 @@
 
 ### 4.17-dev
 
+#### `truncateText` for text the UI shows (S11.P7)
+
+- Moved onto `truncateText`: the Salon, Aurora, character-wizard and AI-import previews and progress snippets, the LLM Inspector excerpts, tool-call previews, the search-result snippets and names, the connection-profile test message, the agent-run and refusal/route-trail detail text, the chat-list preview, scenario and gallery-prompt excerpts, and the operator-form snippets.
+- Behavior: an emoji at a cut is no longer split into a lone surrogate. Where the old code appended `…` after the cap, the result is one character shorter; where it appended `...`, three characters shorter (the ellipsis now counts in the cap).
+
 #### `truncateText` for text a model reads (S11.P6)
 
 - New `truncateText(text, max, options)` in `lib/utils/truncate-text.ts`: counts UTF-16 units, counts the ellipsis toward the cap, never splits a surrogate pair, optional word boundary and trailing-whitespace trim.

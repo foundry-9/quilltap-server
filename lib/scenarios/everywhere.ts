@@ -20,6 +20,7 @@
  * @module lib/scenarios/everywhere
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { logger } from '@/lib/logger';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { SCENARIOS_FOLDER, buildScenarioList } from '@/lib/mount-index/scenarios-common';
@@ -69,9 +70,7 @@ interface Owner {
 /** Collapse whitespace and cut to the excerpt length. */
 export function scenarioExcerpt(body: string): string {
   const collapsed = body.replace(/\s+/g, ' ').trim();
-  return collapsed.length > SCENARIO_EXCERPT_LENGTH
-    ? `${collapsed.slice(0, SCENARIO_EXCERPT_LENGTH).trimEnd()}…`
-    : collapsed;
+  return truncateText(collapsed, SCENARIO_EXCERPT_LENGTH, { trimEnd: true });
 }
 
 const byName = (a: { name: string }, b: { name: string }) =>

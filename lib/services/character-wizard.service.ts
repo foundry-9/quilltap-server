@@ -5,6 +5,7 @@
  * character profiles with LLM assistance.
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { createLLMProvider } from '@/lib/llm';
 import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom';
 import { profileParams } from '@/lib/llm/cheap-llm';
@@ -903,19 +904,19 @@ export async function runCharacterWizard(
  */
 function getSnippet(content: unknown, maxLength: number = 100): string {
   if (typeof content === 'string') {
-    return content.length > maxLength ? content.substring(0, maxLength) + '...' : content;
+    return truncateText(content, maxLength, { ellipsis: '...' });
   }
   if (Array.isArray(content) && content.length > 0) {
     // For scenarios array, use the first scenario's title + content
     const first = content[0] as { title?: string; content?: string };
     const preview = first.title ? `${first.title}: ${first.content ?? ''}` : (first.content ?? '');
-    return preview.length > maxLength ? preview.substring(0, maxLength) + '...' : preview;
+    return truncateText(preview, maxLength, { ellipsis: '...' });
   }
   if (typeof content === 'object' && content !== null) {
     // For physical description, use the short prompt
     const pd = content as GeneratedPhysicalDescription;
     if (pd.shortPrompt) {
-      return pd.shortPrompt.substring(0, maxLength) + (pd.shortPrompt.length > maxLength ? '...' : '');
+      return truncateText(pd.shortPrompt, maxLength, { ellipsis: '...' });
     }
   }
   return '';

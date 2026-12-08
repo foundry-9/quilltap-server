@@ -7,6 +7,7 @@
  * keeps its static guarantees.
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { showConfirmation } from '@/lib/alert'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { apiFetch, apiErrorMessage } from '@/lib/query/fetcher'
@@ -122,7 +123,7 @@ function getCharacterChatPreview(messages: CharacterChatMessageShape[]): string 
   const lastMessage = messages[messages.length - 1]
   if (!lastMessage) return null
   const content = lastMessage.content.replace(/\n/g, ' ').trim()
-  return content.length > 100 ? content.slice(0, 100) + '...' : content
+  return truncateText(content, 100, { ellipsis: '...' })
 }
 
 export function transformCharacterChatToCardData(chat: CharacterChatShape): ChatCardData {

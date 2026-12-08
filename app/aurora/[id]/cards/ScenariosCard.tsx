@@ -11,6 +11,7 @@
  * @module app/aurora/[id]/cards/ScenariosCard
  */
 
+import { truncateText } from '@/lib/utils/truncate-text'
 import { useId, useState } from 'react'
 import { BaseModal } from '@/components/ui/BaseModal'
 import { jsonEqual } from '@/lib/hooks/use-draft'
@@ -197,7 +198,7 @@ export function ScenariosCard() {
                       {scenario.archived && <span className="qt-badge-secondary">Archived</span>}
                     </div>
                     <p className="qt-text-small line-clamp-2">
-                      {scenario.content.length > 160 ? `${scenario.content.slice(0, 160)}…` : scenario.content}
+                      {truncateText(scenario.content, 160)}
                     </p>
                   </div>
                   <div className="flex flex-shrink-0 items-center gap-1">
