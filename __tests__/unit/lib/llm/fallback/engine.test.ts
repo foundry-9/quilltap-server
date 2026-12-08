@@ -20,13 +20,11 @@ jest.mock('@/lib/llm/image-transport', () => ({
 
 const mockCanTransportImages = jest.fn<() => boolean>(() => true)
 
+import { PLUGIN_ERROR_CODES } from '@quilltap/plugin-sdk'
+import { pluginError } from '@quilltap/plugin-sdk/runtime'
 import {
-  APIKeyError,
   ContentLimitError,
   LLMProviderError,
-  ModelNotFoundError,
-  NetworkError,
-  RateLimitError,
   TokenLimitError,
 } from '@/lib/llm/errors'
 import { LLMStreamStalledError } from '@/lib/llm/stream-watchdog'
@@ -119,16 +117,65 @@ describe('isTransientStreamDecodeError', () => {
   it('leaves ordinary failures alone', () => {
     expect(isTransientStreamDecodeError(new Error('503 Service Unavailable'))).toBe(false)
     expect(isTransientStreamDecodeError(new Error('400 invalid request: messages.0'))).toBe(false)
-    expect(isTransientStreamDecodeError(new APIKeyError('OPENAI'))).toBe(false)
+    expect(isTransientStreamDecodeError(pluginError(PLUGIN_ERROR_CODES.AUTH, 'Invalid or missing API key'))).toBe(false)
   })
 })
 
 describe('classifyFallbackTrigger', () => {
-  it('maps the typed provider errors onto their trigger classes', () => {
-    expect(classifyFallbackTrigger(new APIKeyError('OPENAI'))).toBe('auth')
-    expect(classifyFallbackTrigger(new RateLimitError('OPENAI'))).toBe('rate-limit')
-    expect(classifyFallbackTrigger(new NetworkError('OPENAI'))).toBe('network')
-    expect(classifyFallbackTrigger(new ModelNotFoundError('OPENAI', 'gpt-9'))).toBe('model-missing')
+  it('maps the coded provider errors onto their trigger classes', () => {
+    expect(classifyFallbackTrigger(pluginError(PLUGIN_ERROR_CODES.AUTH, 'Invalid or missing API key'))).toBe('auth')
+    expect(classifyFallbackTrigger(pluginError(PLUGIN_ERROR_CODES.RATE_LIMIT, 'Rate limit exceeded'))).toBe('rate-limit')
+    expect(classifyFallbackTrigger(pluginError(PLUGIN_ERROR_CODES.NETWORK, 'Network error occurred'))).toBe('network')
+    expect(classifyFallbackTrigger(pluginError(PLUGIN_ERROR_CODES.MODEL_NOT_FOUND, 'Model "gpt-9" not found or not available'))).toBe('model-missing')
+  })
+
+  describe('plugin error codes (refactor-4-17-plugin-contract.md §5.9)', () => {
+    // A message each pattern below would read differently from the code, so
+    // only the code can decide.
+    const MISLEADING = '400 bad request'
+
+    it.each([
+      [PLUGIN_ERROR_CODES.AUTH, 'auth'],
+      [PLUGIN_ERROR_CODES.RATE_LIMIT, 'rate-limit'],
+      [PLUGIN_ERROR_CODES.MODEL_NOT_FOUND, 'model-missing'],
+      [PLUGIN_ERROR_CODES.NETWORK, 'network'],
+    ] as const)('reads %s from the code before the message', (code, trigger) => {
+      expect(classifyFallbackTrigger(new Error(MISLEADING))).toBeNull()
+      expect(classifyFallbackTrigger(pluginError(code, MISLEADING))).toBe(trigger)
+    })
+
+    it('reads a bare error carrying a code the same as one made by pluginError', () => {
+      expect(classifyFallbackTrigger(Object.assign(new Error(MISLEADING), { code: 'RATE_LIMIT' }))).toBe('rate-limit')
+    })
+
+    it('reads MODERATION_REJECTED as a refusal, ahead of the other codes', () => {
+      expect(classifyFallbackTrigger(pluginError(PLUGIN_ERROR_CODES.MODERATION_REJECTED, MISLEADING)))
+        .toBe('moderation-refusal')
+    })
+
+    it('a coded rate limit is not mistaken for a token limit by its wording', () => {
+      const message = 'Rate limit reached for tokens per min: Limit 30000'
+      expect(classifyFallbackTrigger(new Error(message))).toBeNull()
+      expect(classifyFallbackTrigger(pluginError(PLUGIN_ERROR_CODES.RATE_LIMIT, message))).toBe('rate-limit')
+    })
+
+    it('carries retryAfterMs and the cause on a coded rate limit', () => {
+      const cause = new Error('429 Too Many Requests')
+      const err = pluginError(PLUGIN_ERROR_CODES.RATE_LIMIT, 'Slow down', { retryAfterMs: 30_000, cause })
+      expect(classifyFallbackTrigger(err)).toBe('rate-limit')
+      expect(err.retryAfterMs).toBe(30_000)
+      expect(err.cause).toBe(cause)
+      expect(err.code).toBe('RATE_LIMIT')
+    })
+
+    it('classifies an error with no code, or a code that is not the contract\'s, as before', () => {
+      expect(classifyFallbackTrigger(new Error('401 Unauthorized'))).toBe('auth')
+      expect(classifyFallbackTrigger(new Error('429 Too Many Requests'))).toBe('rate-limit')
+      expect(classifyFallbackTrigger(new Error('Model "gpt-9" not found or not available'))).toBe('model-missing')
+      expect(classifyFallbackTrigger(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }))).toBe('network')
+      expect(classifyFallbackTrigger(Object.assign(new Error(MISLEADING), { code: 'invalid_api_key' }))).toBeNull()
+      expect(classifyFallbackTrigger(Object.assign(new Error('503 Service Unavailable'), { code: 503 }))).toBe('provider-error')
+    })
   })
 
   it('treats a bare 5xx from a plugin as a provider error', () => {

@@ -85,7 +85,8 @@ const { attemptHardErrorFailover, attemptEmptyResponseRecovery } =
 const { buildRouteTrail } =
   require('@/lib/services/chat-message/route-trail') as typeof import('@/lib/services/chat-message/route-trail')
 
-import { APIKeyError } from '@/lib/llm/errors'
+import { PLUGIN_ERROR_CODES } from '@quilltap/plugin-sdk'
+import { pluginError } from '@quilltap/plugin-sdk/runtime'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import type { StreamingState } from '@/lib/services/chat-message/types'
 
@@ -143,7 +144,7 @@ const closedController = () => ({
 function hardErrorOpts(state: StreamingState, profiles: ConnectionProfile[], overrides: Record<string, unknown> = {}) {
   return {
     state,
-    error: new APIKeyError('ANTHROPIC'),
+    error: pluginError(PLUGIN_ERROR_CODES.AUTH, 'Invalid or missing API key'),
     repos: makeRepos(profiles),
     context: {
       userId: 'u1', purpose: 'chat' as const, dangerous: false,

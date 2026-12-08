@@ -49,7 +49,9 @@ const { attemptHardErrorFailover } =
 const { buildRouteTrail } =
   require('@/lib/services/chat-message/route-trail') as typeof import('@/lib/services/chat-message/route-trail')
 
-import { APIKeyError, TokenLimitError } from '@/lib/llm/errors'
+import { PLUGIN_ERROR_CODES } from '@quilltap/plugin-sdk'
+import { pluginError } from '@quilltap/plugin-sdk/runtime'
+import { TokenLimitError } from '@/lib/llm/errors'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import type { StreamingState } from '@/lib/services/chat-message/types'
 
@@ -142,7 +144,7 @@ describe('attemptHardErrorFailover', () => {
 
     const result = await attemptHardErrorFailover({
       ...baseOpts(state, makeRepos([primary, understudy])),
-      error: new APIKeyError('ANTHROPIC'),
+      error: pluginError(PLUGIN_ERROR_CODES.AUTH, 'Invalid or missing API key'),
     })
 
     expect(result.recovered).toBe(false)
@@ -162,7 +164,7 @@ describe('attemptHardErrorFailover', () => {
 
     const result = await attemptHardErrorFailover({
       ...baseOpts(state, makeRepos([primary, understudy])),
-      error: new APIKeyError('ANTHROPIC'),
+      error: pluginError(PLUGIN_ERROR_CODES.AUTH, 'Invalid or missing API key'),
     })
 
     expect(result.recovered).toBe(true)
@@ -184,7 +186,7 @@ describe('attemptHardErrorFailover', () => {
 
     await attemptHardErrorFailover({
       ...baseOpts(state, makeRepos([primary, understudy])),
-      error: new APIKeyError('ANTHROPIC'),
+      error: pluginError(PLUGIN_ERROR_CODES.AUTH, 'Invalid or missing API key'),
     })
 
     const statuses = mockEncodeStatusEvent.mock.calls.map((c) => c[1] as { stage: string; message: string })
@@ -204,7 +206,7 @@ describe('attemptHardErrorFailover', () => {
 
     await attemptHardErrorFailover({
       ...baseOpts(state, makeRepos([primary, understudy])),
-      error: new APIKeyError('ANTHROPIC'),
+      error: pluginError(PLUGIN_ERROR_CODES.AUTH, 'Invalid or missing API key'),
     })
 
     expect(state.fullResponse).toBe('Fresh.')
@@ -223,7 +225,7 @@ describe('attemptHardErrorFailover', () => {
 
     const result = await attemptHardErrorFailover({
       ...baseOpts(state, makeRepos([primary, understudy, spare])),
-      error: new APIKeyError('ANTHROPIC'),
+      error: pluginError(PLUGIN_ERROR_CODES.AUTH, 'Invalid or missing API key'),
     })
 
     expect(result.recovered).toBe(true)
@@ -243,7 +245,7 @@ describe('attemptHardErrorFailover', () => {
 
     const result = await attemptHardErrorFailover({
       ...baseOpts(state, makeRepos([primary, understudy])),
-      error: new APIKeyError('ANTHROPIC'),
+      error: pluginError(PLUGIN_ERROR_CODES.AUTH, 'Invalid or missing API key'),
     })
 
     expect(result.recovered).toBe(false)
@@ -261,7 +263,7 @@ describe('attemptHardErrorFailover', () => {
 
     const result = await attemptHardErrorFailover({
       ...baseOpts(state, makeRepos([primary, understudy])),
-      error: new APIKeyError('ANTHROPIC'),
+      error: pluginError(PLUGIN_ERROR_CODES.AUTH, 'Invalid or missing API key'),
     })
 
     expect(result.recovered).toBe(false)
@@ -335,7 +337,7 @@ describe('attemptHardErrorFailover', () => {
 
     const result = await attemptHardErrorFailover({
       ...baseOpts(state, makeRepos([primary, understudy, spare])),
-      error: new APIKeyError('ANTHROPIC'),
+      error: pluginError(PLUGIN_ERROR_CODES.AUTH, 'Invalid or missing API key'),
     })
 
     expect(result.tierPickWasOffered).toBe(false)
@@ -364,7 +366,7 @@ describe('attemptHardErrorFailover — the route trail', () => {
 
     await attemptHardErrorFailover({
       ...baseOpts(state, makeRepos([primary, understudy])),
-      error: new APIKeyError('ANTHROPIC'),
+      error: pluginError(PLUGIN_ERROR_CODES.AUTH, 'Invalid or missing API key'),
     })
 
     expect(buildRouteTrail(state)).toEqual([
@@ -390,7 +392,7 @@ describe('attemptHardErrorFailover — the route trail', () => {
 
     await attemptHardErrorFailover({
       ...baseOpts(state, makeRepos([primary, understudy])),
-      error: new APIKeyError('ANTHROPIC'),
+      error: pluginError(PLUGIN_ERROR_CODES.AUTH, 'Invalid or missing API key'),
     })
 
     const trail = buildRouteTrail(state)!
@@ -411,7 +413,7 @@ describe('attemptHardErrorFailover — the route trail', () => {
 
     await attemptHardErrorFailover({
       ...baseOpts(state, makeRepos([primary, understudy, spare])),
-      error: new APIKeyError('ANTHROPIC'),
+      error: pluginError(PLUGIN_ERROR_CODES.AUTH, 'Invalid or missing API key'),
     })
 
     expect(buildRouteTrail(state)!.map((a) => [a.profileName, a.via, a.outcome])).toEqual([
@@ -433,7 +435,7 @@ describe('attemptHardErrorFailover — the route trail', () => {
 
     await attemptHardErrorFailover({
       ...baseOpts(state, makeRepos([primary, understudy, spare])),
-      error: new APIKeyError('ANTHROPIC'),
+      error: pluginError(PLUGIN_ERROR_CODES.AUTH, 'Invalid or missing API key'),
     })
 
     const keyless = buildRouteTrail(state)!.find((a) => a.profileName === 'Understudy')!
@@ -457,7 +459,7 @@ describe('attemptHardErrorFailover — the route trail', () => {
 
     await attemptHardErrorFailover({
       ...baseOpts(state, makeRepos([primary, understudy])),
-      error: new APIKeyError('ANTHROPIC'),
+      error: pluginError(PLUGIN_ERROR_CODES.AUTH, 'Invalid or missing API key'),
     })
 
     // Nobody answered, so the trail is only ever read by the log — but it still

@@ -147,7 +147,7 @@ Spec 1 up to its error codes, and all of spec 2. From S2.P3 on, a plugin row reb
 | S2.P5 | One query stop-word list (host only) | | B | | 2026-12-07 |
 | S5.P4 | One provider badge | S1.P3 | B | | 2026-12-07 |
 | S1.P5 | The SDK in the tree; the host on the contract | S1.P3, S1.P4, S5.P4, S14.P5 | n | (#479, #480) | 2026-12-07 |
-| S1.P6 | Reserved tool names and error codes | S1.P5 | B | | |
+| S1.P6 | Reserved tool names and error codes | S1.P5 | B | | 2026-12-07 |
 | S2.P6 | The lent runtime; batch A: Default System Prompts, built-in embeddings, Brave, Serper | S2.P3, S1.P5 | n P H | | |
 | S2.P7 | `safeFetch` as a host service; batch B: curl, MCP | S2.P6, S1.P6 | n P | | |
 | S2.P8 | `defineProvider`; batch C: llama.cpp, Ollama | S2.P7 | n P | | |
@@ -413,6 +413,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 ## 9. Waiting on the owner
 
+- **A bug to file (found in S1.P6).** In `eslint.config.mjs`, a layer `pathRule`'s `allowedInside` `!` patterns never take effect for a path inside a higher directory entry: the rule forbids the parent (`@/lib/tools`), and gitignore-style matching cannot re-include a file under an excluded parent. The existing `lib/api/contract/**` rule has the same defect, latent until a lower layer imports it. The owner says whether to file it (Bug form).
 - **S3.P3 hand check, after a release.** Start two published CLI versions that both contain S3.P3 on V4test one after the other; both version folders stay under `cli-standalone/`, and the desktop app's `standalone/` is unchanged.
 - **Release rule 6 (S14.P2).** After the first release cut from here, check that `git show <tag>:packages/quilltap/package.json` carries the release version.
 
@@ -420,6 +421,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-07 — S1.P6 landed: a plugin tool with a reserved name is dropped and shown in red on its card; `isReservedToolName` is a host service exposed through `/runtime`; `classifyFallbackTrigger` reads `PLUGIN_ERROR_CODES` first; the five typed error classes are gone. The list lives in `lib/constants/reserved-tool-names.ts` (core), not `lib/tools/`, for the layer rules. No bundled or published plugin tool collides; an MCP server tool with one of the 68 names MCP does not yet rename around is now refused (S2.P7 moves MCP onto the check). Found: an ESLint `allowedInside` defect (§9).
 - 2026-12-07 — S1.P5 landed: `packages/plugin-sdk/` (1.0.0, unpublished until S1.P8) and its committed host copy `plugins/dist/_sdk/`; the host is on contract 1, with `ProviderPlugin` reshaped into `text`/`image`/`embedding` parts and old flat plugins wrapped by `legacy-contract.ts`; `lib/plugins/interfaces/` deleted; #479 and #480 fixed in source. The reshape reached more direct readers than §5.3's five (three routes, `model-management.ts`, `model-context-data.ts`, `tool-executor.ts`). Fixture edits the reshape forced, approved by the coordinator: `tool-registry`, `model-management`, `provider-availability`, three registry tests, and a `colors` assertion dropped. V4test: 18 of 18 plugins, 0 errors; derived capabilities as before (the npm WaveSpeed plugin through the legacy adapter); OpenRouter lists 462 models; a test message to OpenAI gpt-5 answered.
 - 2026-12-07 — S5.P4 landed: `components/providers/ProviderIcon.tsx` (`ProviderIcon`, `ProviderBadge`) on every badge surface; the host tables and `.qt-badge-provider-*` rules are gone; the host reads plugin `colors` nowhere (grep-test). Accepted departures: `GET /api/v1/providers` drops the unread `colors` field (S1.P5 deletes the field anyway); two wizard tests render inside a QueryClient now that the tiles read the catalogue (no assertion changed). Until S5.P5 resolves legacy names, `GOOGLE_IMAGEN` rows show the raw name. V4test: image profile list shows icon-and-name pills.
 - 2026-12-07 — S2.P4 landed: `@openrouter/sdk` out of the tree (OpenRouter bundle 2.1 MB → 70 KB); model lists, key checks and embeddings are bounded `fetch` calls at the interim 300 s, no retries; the host's keyed price fetch uses its 3 s limit. Dead MCP and Ollama code removed. V4test pass with a real key: 462 chat models and 42 embedding models listed. Two bugs found and filed on the owner's word: #538 (OpenRouter image model discovery), #539 (a failed OpenRouter price fetch is not retried).

@@ -2,7 +2,9 @@
  * Host Services for Plugins
  *
  * The one place the host hands its services to plugins: a logger that writes
- * into Quilltap's own log, and the application's version. The contract —
+ * into Quilltap's own log, the application's version, and the check for tool
+ * names reserved for Quilltap's own tools
+ * (`lib/constants/reserved-tool-names.ts`). The contract —
  * which services exist and how they reach a plugin's own bundled copy of the
  * SDK — is defined once, in the plugin contract (`@quilltap/plugin-sdk`:
  * `QuilltapHostServices`, `provideHostServices`). This module is the host's
@@ -24,6 +26,7 @@ import {
 } from '@quilltap/plugin-sdk';
 import packageJson from '@/package.json';
 import { logger } from '@/lib/logger';
+import { isReservedToolName } from '@/lib/constants/reserved-tool-names';
 import { pluginLoggerFactory } from './plugin-logger-bridge';
 
 /**
@@ -37,6 +40,7 @@ export function provideHostServicesToPlugins(): void {
   const services: QuilltapHostServices = {
     createLogger: pluginLoggerFactory,
     appVersion: packageJson.version,
+    isReservedToolName,
   };
 
   provideHostServices(services);

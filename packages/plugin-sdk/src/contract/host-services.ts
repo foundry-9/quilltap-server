@@ -49,6 +49,13 @@ export interface PluginLoggerWithChild extends PluginLogger {
 export type PluginLoggerFactory = (pluginName: string) => PluginLoggerWithChild;
 
 /**
+ * Answers whether a tool name is reserved for one of the host's own tools.
+ *
+ * @param name A tool name a plugin is about to offer
+ */
+export type ReservedToolNameCheck = (name: string) => boolean;
+
+/**
  * The services the Quilltap host provides to the plugins it loads.
  */
 export interface QuilltapHostServices {
@@ -63,6 +70,13 @@ export interface QuilltapHostServices {
    * the application in the requests it makes.
    */
   appVersion: string;
+
+  /**
+   * Whether a tool name is reserved for one of the host's own tools. The host
+   * refuses a plugin tool by such a name; a plugin whose tools are named at
+   * run time (MCP) asks first and renames.
+   */
+  isReservedToolName: ReservedToolNameCheck;
 }
 
 /**
@@ -72,6 +86,7 @@ export interface QuilltapHostServices {
 const HOST_SERVICE_GLOBALS: { readonly [Name in keyof QuilltapHostServices]: string } = {
   createLogger: '__quilltap_logger_factory',
   appVersion: '__quilltap_app_version',
+  isReservedToolName: '__quilltap_is_reserved_tool_name',
 };
 
 const SERVICE_NAMES = Object.keys(HOST_SERVICE_GLOBALS) as Array<keyof QuilltapHostServices>;
@@ -135,6 +150,11 @@ export function readHostServices(): Partial<QuilltapHostServices> {
   const appVersion = globals[HOST_SERVICE_GLOBALS.appVersion];
   if (typeof appVersion === 'string') {
     services.appVersion = appVersion;
+  }
+
+  const isReservedToolName = globals[HOST_SERVICE_GLOBALS.isReservedToolName];
+  if (typeof isReservedToolName === 'function') {
+    services.isReservedToolName = isReservedToolName as ReservedToolNameCheck;
   }
 
   return services;

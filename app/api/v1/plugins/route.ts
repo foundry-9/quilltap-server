@@ -12,7 +12,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { pluginRegistry } from '@/lib/plugins/registry';
 import { initializePlugins } from '@/lib/startup/plugin-initialization';
-import { reloadPlugins } from '@/lib/plugins/loader';
+import { getPluginCapabilityErrors, reloadPlugins } from '@/lib/plugins/loader';
 import { installPlugin, uninstallPlugin } from '@/lib/plugins/installer';
 import { checkForUpdatesWithMetadata } from '@/lib/plugins/version-checker';
 import { z } from 'zod';
@@ -262,7 +262,13 @@ async function handleListPlugins(req: NextRequest, context: RequestContext): Pro
 
     // Get all plugins from registry
     const state = pluginRegistry.exportState();
-    const plugins = [...state.plugins];
+    // A capability registry's error against a loaded plugin (a tool refused
+    // for a reserved name) goes on that plugin's card.
+    const capabilityErrors = getPluginCapabilityErrors();
+    const plugins = state.plugins.map((plugin) => ({
+      ...plugin,
+      registryErrors: capabilityErrors.get(plugin.name) ?? [],
+    }));
 
     // Apply filter
     let filteredPlugins = plugins;

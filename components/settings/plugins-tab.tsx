@@ -30,6 +30,8 @@ interface Plugin {
   source: PluginSource
   packageName?: string
   hasConfigSchema?: boolean
+  /** What a capability registry refused of this plugin (a tool named after a built-in one) */
+  registryErrors?: string[]
 }
 
 interface NpmPlugin {
@@ -543,6 +545,13 @@ export default function PluginsTab() {
 
                     {/* Capability badges */}
                     <CapabilityBadges capabilities={plugin.capabilities} />
+
+                    {/* What a registry refused of this plugin */}
+                    {plugin.registryErrors?.map((message) => (
+                      <p key={message} className="qt-text-small qt-text-destructive mt-2">
+                        {message}
+                      </p>
+                    ))}
                   </SettingsCard>
                 )
               })}

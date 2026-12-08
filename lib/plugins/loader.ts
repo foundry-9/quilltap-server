@@ -665,6 +665,23 @@ export function getPluginSystemState() {
 }
 
 /**
+ * Errors a capability registry recorded against a loaded plugin after the
+ * load (a tool refused because its name is reserved for a built-in tool), by
+ * plugin name, for the plugin's card in Settings.
+ */
+export function getPluginCapabilityErrors(): Map<string, string[]> {
+  const errors = new Map<string, string[]>();
+  for (const [exported, pluginName] of state.active) {
+    const error = toolRegistry.getErrorForPlugin(exported);
+    if (error) errors.set(pluginName, [...(errors.get(pluginName) ?? []), error]);
+  }
+  if (errors.size > 0) {
+    logger.debug('Plugin capability errors read for the plugin list', { context: CONTEXT, plugins: [...errors.keys()] });
+  }
+  return errors;
+}
+
+/**
  * Reset the plugin system (for tests): forget the load and the kept modules,
  * empty every registry and withdraw the host services. Reload listeners stay.
  */

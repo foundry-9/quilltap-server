@@ -27,6 +27,7 @@
  * @module services/dangerous-content/refusal
  */
 
+import { PLUGIN_ERROR_CODES } from '@quilltap/plugin-sdk'
 import { truncateText } from '@/lib/utils/truncate-text'
 import { getErrorMessage } from '@/lib/error-utils'
 import { createServiceLogger } from '@/lib/logging/create-logger'
@@ -34,8 +35,8 @@ import { isModerationFinishReason } from '@/lib/llm/moderation-finish-reason'
 
 const logger = createServiceLogger('ConciergeRefusal')
 
-/** The contract between plugins and the host. See `ModerationRejectionError` in `@quilltap/plugin-sdk/runtime`. */
-export const MODERATION_REJECTION_CODE = 'MODERATION_REJECTED' as const
+/** The contract's code for a refusal (`PLUGIN_ERROR_CODES`). See `ModerationRejectionError` in `@quilltap/plugin-sdk/runtime`. */
+export const MODERATION_REJECTION_CODE = PLUGIN_ERROR_CODES.MODERATION_REJECTED
 
 /** The class name, accepted as well so an un-bundled plugin copy still qualifies. */
 const MODERATION_REJECTION_NAME = 'ModerationRejectionError'

@@ -3,7 +3,8 @@
  * plugin's own tests.
  *
  * `createTestHost()` provides fake host services (a logger that records every
- * line, an application version) the way the host does before it loads a
+ * line, an application version, a reserved tool-name check over a list the
+ * test gives) the way the host does before it loads a
  * plugin, and withdraws them again. `checkExportShape` is the contract's own
  * check, so a test can hold a plugin's module to what the host will ask of
  * it, and `loadManifest` reads and validates a plugin's `manifest.json`.
@@ -42,6 +43,8 @@ export interface TestHostLogLine {
 export interface TestHostOptions {
   /** The application version the host reports (default `0.0.0-test`). */
   appVersion?: string;
+  /** The tool names the host reports as reserved (default none). */
+  reservedToolNames?: readonly string[];
 }
 
 /** A fake host whose services are in place until {@link TestHost.withdraw}. */
@@ -58,13 +61,15 @@ export interface TestHost {
 
 /**
  * Provide fake host services, as Quilltap does before it loads a plugin. A
- * plugin's `createPluginLogger` then writes into {@link TestHost.log} and
- * `getQuilltapVersion` returns the given version. Call `withdraw()` when the
+ * plugin's `createPluginLogger` then writes into {@link TestHost.log},
+ * `getQuilltapVersion` returns the given version and `isReservedToolName`
+ * answers from the given list. Call `withdraw()` when the
  * test ends (an `afterEach`).
  */
 export function createTestHost(options: TestHostOptions = {}): TestHost {
   const appVersion = options.appVersion ?? '0.0.0-test';
   const lines: TestHostLogLine[] = [];
+  const reserved = new Set(options.reservedToolNames ?? []);
 
   const makeLogger = (plugin: string, base: LogContext): PluginLoggerWithChild => {
     const write = (level: LogLevel) => (message: string, context?: LogContext, error?: Error): void => {
@@ -82,6 +87,7 @@ export function createTestHost(options: TestHostOptions = {}): TestHost {
   provideHostServices({
     createLogger: (pluginName: string) => makeLogger(pluginName, { plugin: pluginName, module: 'plugin' }),
     appVersion,
+    isReservedToolName: (name: string) => reserved.has(name),
   });
 
   return {

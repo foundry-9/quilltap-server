@@ -12,45 +12,6 @@ export class LLMProviderError extends Error {
   }
 }
 
-export class APIKeyError extends LLMProviderError {
-  constructor(provider: string, message: string = 'Invalid or missing API key') {
-    super(provider, message)
-    this.name = 'APIKeyError'
-  }
-}
-
-export class RateLimitError extends LLMProviderError {
-  constructor(
-    provider: string,
-    public retryAfter?: number,
-    message: string = 'Rate limit exceeded'
-  ) {
-    super(provider, message)
-    this.name = 'RateLimitError'
-  }
-}
-
-export class NetworkError extends LLMProviderError {
-  constructor(provider: string, message: string = 'Network error occurred') {
-    super(provider, message)
-    this.name = 'NetworkError'
-  }
-}
-
-export class ModelNotFoundError extends LLMProviderError {
-  constructor(provider: string, model: string) {
-    super(provider, `Model "${model}" not found or not available`)
-    this.name = 'ModelNotFoundError'
-  }
-}
-
-export class InvalidRequestError extends LLMProviderError {
-  constructor(provider: string, message: string) {
-    super(provider, message)
-    this.name = 'InvalidRequestError'
-  }
-}
-
 /**
  * Token limit exceeded error
  * Thrown when the prompt is too long for the model's context window

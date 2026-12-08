@@ -4,6 +4,14 @@
 
 ### 4.17-dev
 
+#### Reserved tool names and error codes (S1.P6)
+
+- Behaviour change: a plugin tool named after one of Quilltap's own tools (any built-in tool, or a former name of a renamed one) is now refused. The tool registry drops it when it reads the plugin's tool definitions, so it is never offered or run, and the plugin's card in Settings > Plugins shows which tools were refused. The plugin's other tools are unaffected. Before, such a tool was sent beside the built-in one under the same name. No bundled or published tool plugin is affected; an MCP server tool with a reserved name that the MCP connector does not already rename is now refused.
+- New `lib/constants/reserved-tool-names.ts` (`RESERVED_TOOL_NAMES`, `isReservedToolName`), held equal to the built-in tools plus the former names by a test. `GET /api/v1/tools` reads plugin tools through the same registry door, and `GET /api/v1/plugins` gives each plugin a `registryErrors` list.
+- New host service `isReservedToolName` (key `__quilltap_is_reserved_tool_name`), exposed as `isReservedToolName` in `@quilltap/plugin-sdk/runtime`; `createTestHost` takes `reservedToolNames`. Under an older host the runtime check answers `false`.
+- The fallback engine classifies a failure by its plugin error code (`AUTH`, `RATE_LIMIT`, `MODEL_NOT_FOUND`, `NETWORK`, set with `pluginError`) after the refusal check and before the message patterns. An error with no code is classified as before.
+- Removed `APIKeyError`, `RateLimitError`, `NetworkError`, `ModelNotFoundError` and `InvalidRequestError` from `lib/llm/errors.ts`; nothing constructed them. The refusal check takes `MODERATION_REJECTED` from the contract's `PLUGIN_ERROR_CODES`.
+
 #### The plugin SDK in the tree; the host on the contract (S1.P5)
 
 - New package `packages/plugin-sdk/` (`@quilltap/plugin-sdk` 1.0.0, not yet published) with four entries: the contract (`.`), `/runtime`, `/openai-compatible` and `/testing`. The contract holds the plugin interfaces, the manifest schema with its inferred `PluginManifest` type, `CONTRACT_VERSION` (1), `SDK_VERSION`, `stampManifest`, `stampPackageJson`, `assessContract`, `HOST_PROVIDED_MODULES`, `CAPABILITY_EXPORTS`, `checkExportShape`, `PLUGIN_ERROR_CODES` and the host services. Contract 1 drops theme, roleplay-template and scoring plugins, the error classes, `renderIcon`, `colors`, `defaultBaseUrl`, the three legacy tool methods, 14 unused manifest capabilities and the unused manifest fields (`compatibility`, `typescript`, `sandboxed`, `requiresRestart` and the rest); it adds `contract`, `sdkVersion` and `providerConfig.runsLocally`. A tool's `validateInput` is called with the tool's name, and every capability export may define `dispose()`.

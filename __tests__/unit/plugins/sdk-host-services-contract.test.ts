@@ -9,7 +9,9 @@
  *
  * - **The wire format.** The SDK's contract travels under the same two
  *   `globalThis` keys as contract 0's plugin-types, pinned here as literals:
- *   the host writes them once and plugins of both contracts read them.
+ *   the host writes them once and plugins of both contracts read them. A
+ *   third key, the reserved tool-name check (Phase 6, §5.8), is the SDK's
+ *   alone.
  * - **The round trip.** What the host provides (`lib/plugins/host-services.ts`)
  *   is what the SDK's runtime reads: the plugin logger writes into the host
  *   log, and the plugin sees the application version.
@@ -21,7 +23,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { provideHostServices, readHostServices, withdrawHostServices } from '@quilltap/plugin-sdk'
-import { createPluginLogger, getQuilltapUserAgent, getQuilltapVersion, hasCoreLogger } from '@quilltap/plugin-sdk/runtime'
+import {
+  createPluginLogger,
+  getQuilltapUserAgent,
+  getQuilltapVersion,
+  hasCoreLogger,
+  isReservedToolName,
+} from '@quilltap/plugin-sdk/runtime'
 import { createTestHost } from '@quilltap/plugin-sdk/testing'
 import { provideHostServicesToPlugins } from '@/lib/plugins/host-services'
 import { logger } from '@/lib/logger'
@@ -30,6 +38,7 @@ import { listSourceFiles, REPO_ROOT } from '../../helpers/source-tree'
 
 const LOGGER_KEY = '__quilltap_logger_factory'
 const VERSION_KEY = '__quilltap_app_version'
+const RESERVED_KEY = '__quilltap_is_reserved_tool_name'
 
 const globals = globalThis as unknown as Record<string, unknown>
 
@@ -51,7 +60,12 @@ describe('SDK host services: wire format', () => {
 
     expect(typeof globals[LOGGER_KEY]).toBe('function')
     expect(globals[VERSION_KEY]).toBe(packageJson.version)
-    expect(readHostServices()).toEqual({ createLogger: globals[LOGGER_KEY], appVersion: packageJson.version })
+    expect(typeof globals[RESERVED_KEY]).toBe('function')
+    expect(readHostServices()).toEqual({
+      createLogger: globals[LOGGER_KEY],
+      appVersion: packageJson.version,
+      isReservedToolName: globals[RESERVED_KEY],
+    })
   })
 
   it('the SDK reads what any host wrote by hand under those keys', () => {
@@ -101,7 +115,40 @@ describe('SDK host services: round trip', () => {
   })
 })
 
+describe('SDK host services: reserved tool names (§5.8)', () => {
+  it('a plugin asks the host, which answers from its own list', () => {
+    provideHostServicesToPlugins()
+
+    expect(isReservedToolName('search')).toBe(true)
+    expect(isReservedToolName('attach_image')).toBe(true)
+    expect(isReservedToolName('curl')).toBe(false)
+  })
+
+  it('reads a check any host wrote by hand under its key', () => {
+    globals[RESERVED_KEY] = (name: string) => name === 'held'
+    expect(isReservedToolName('held')).toBe(true)
+    expect(isReservedToolName('free')).toBe(false)
+  })
+
+  it('outside Quilltap, or under an older host, nothing is reserved', () => {
+    expect(readHostServices().isReservedToolName).toBeUndefined()
+    expect(isReservedToolName('search')).toBe(false)
+
+    globals[RESERVED_KEY] = ['search']
+    expect(readHostServices()).toEqual({})
+    expect(isReservedToolName('search')).toBe(false)
+  })
+})
+
 describe('the test host', () => {
+  it('answers isReservedToolName from the list it is given', () => {
+    const host = createTestHost({ reservedToolNames: ['search'] })
+    expect(isReservedToolName('search')).toBe(true)
+    expect(isReservedToolName('mcp_search')).toBe(false)
+    host.withdraw()
+    expect(isReservedToolName('search')).toBe(false)
+  })
+
   it('records what a plugin logs and reports its version, then withdraws', () => {
     const host = createTestHost({ appVersion: '9.9.9' })
 
@@ -126,7 +173,7 @@ describe('SDK host services: one door', () => {
   it('the key names are written in exactly one SDK source file', () => {
     const holders = listSourceFiles({ roots: ['packages/plugin-sdk/src'] }).filter((rel) => {
       const text = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8')
-      return text.includes(LOGGER_KEY) || text.includes(VERSION_KEY)
+      return text.includes(LOGGER_KEY) || text.includes(VERSION_KEY) || text.includes(RESERVED_KEY)
     })
     expect(holders).toEqual(['packages/plugin-sdk/src/contract/host-services.ts'])
   })

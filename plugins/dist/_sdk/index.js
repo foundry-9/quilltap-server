@@ -535,7 +535,8 @@ var PLUGIN_ERROR_CODES = {
 // packages/plugin-sdk/src/contract/host-services.ts
 var HOST_SERVICE_GLOBALS = {
   createLogger: "__quilltap_logger_factory",
-  appVersion: "__quilltap_app_version"
+  appVersion: "__quilltap_app_version",
+  isReservedToolName: "__quilltap_is_reserved_tool_name"
 };
 var SERVICE_NAMES = Object.keys(HOST_SERVICE_GLOBALS);
 function hostGlobals() {
@@ -565,6 +566,10 @@ function readHostServices() {
   const appVersion = globals[HOST_SERVICE_GLOBALS.appVersion];
   if (typeof appVersion === "string") {
     services.appVersion = appVersion;
+  }
+  const isReservedToolName = globals[HOST_SERVICE_GLOBALS.isReservedToolName];
+  if (typeof isReservedToolName === "function") {
+    services.isReservedToolName = isReservedToolName;
   }
   return services;
 }

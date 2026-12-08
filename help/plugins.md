@@ -38,6 +38,7 @@ This view lists every plugin Quilltap found, sorted by name, ignoring capitals a
 - An on/off switch.
 - A **Settings** button, if the plugin has options.
 - An **Uninstall** button, if the plugin can be removed.
+- A message in red, if Quilltap refused part of the plugin (see below).
 
 The source badge tells you where the plugin came from: **Bundled** (shipped with Quilltap), **Installed** or **NPM** (installed from npm), or **Development** (placed by hand in the `plugins/dev` folder described below).
 
@@ -144,6 +145,8 @@ To write your own plugin, see the plugin development guides in the Quilltap repo
 **I expected Quilltap to upgrade my plugins at startup.** It no longer does. Startup only checks for updates and shows a notice. Install them from the **Upgrades** view.
 
 **A tool plugin is on but the model does not use it.** Tools are also controlled per chat and per project. See [Tools Usage](tools-usage.md).
+
+**A plugin card says a tool was refused because the name belongs to a built-in Quilltap tool.** A tool plugin offered a tool with the same name as one of Quilltap's own tools (for example `search` or `rng`). Quilltap's tool always wins, so the plugin's tool is left out of every chat and can never be called. The plugin's other tools still work. The message appears once Quilltap has read the plugin's tools, for example when a chat sends a message or a chat's tool settings open. For the MCP connector, the tool comes from one of your MCP servers: rename it on the server or remove that server. For any other plugin, ask its author for a version that uses a different name.
 
 **The curl tool refuses a DELETE request.** A DELETE removes something on another service, which Quilltap cannot undo, so it counts as a destructive use. It is refused in an autonomous room that does not allow destructive tools, and in Storyteller mode unless the character's bid was Destroy. Other requests are not affected. See [Autonomous Rooms](autonomous-rooms.md).
 

@@ -19,6 +19,7 @@ import type {
 } from '@quilltap/plugin-sdk';
 import { getErrorMessage } from '@/lib/error-utils';
 import { toolEffectSpecFromDeclaration, type ToolEffectSpec } from '@/lib/tools/effect-types';
+import { isReservedToolName } from '@/lib/constants/reserved-tool-names';
 import { AbstractMapRegistry } from './abstract-map-registry';
 import type { BaseRegistryState } from './base-registry';
 
@@ -189,17 +190,61 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
   }
 
   /**
-   * Get tool definitions from a plugin
+   * Gather a plugin's tool definitions: the one place the host reads them.
+   *
+   * A tool whose name is reserved for one of Quilltap's own tools
+   * (`lib/constants/reserved-tool-names.ts`) is dropped here and recorded as
+   * the plugin's registry error, which its card in Settings shows. The other
+   * tools of the same plugin are kept.
    *
    * @param plugin The plugin
    * @param config User configuration
-   * @returns Promise resolving to array of tool definitions
+   * @returns Promise resolving to the plugin's usable tool definitions
    */
-  private async getPluginToolDefinitions(
+  async gatherToolDefinitions(
     plugin: ToolPlugin,
     config: Record<string, unknown>
   ): Promise<UniversalTool[]> {
-    return plugin.getToolDefinitions(config);
+    const pluginName = plugin.metadata.toolName;
+    const definitions = await plugin.getToolDefinitions(config);
+    const kept: UniversalTool[] = [];
+    const refused: string[] = [];
+    for (const definition of definitions) {
+      const toolName = definition?.function?.name;
+      if (typeof toolName === 'string' && isReservedToolName(toolName)) {
+        refused.push(toolName);
+        continue;
+      }
+      kept.push(definition);
+    }
+
+    if (refused.length > 0) {
+      this.registryLogger.debug('Dropped plugin tools whose names are reserved for built-in tools', {
+        plugin: pluginName,
+        tools: refused,
+      });
+      const error = reservedNameError(refused);
+      if (this.state.errors.get(pluginName) !== error) {
+        this.state.errors.set(pluginName, error);
+        this.registryLogger.warn('Plugin offers tools named after built-in tools; they are refused', {
+          plugin: pluginName,
+          tools: refused,
+        });
+      }
+    }
+
+    return kept;
+  }
+
+  /**
+   * The registry error recorded for a registered tool plugin (a refused
+   * reserved name), or null. Keyed by the plugin object, so the loader can
+   * put it on the right card.
+   */
+  getErrorForPlugin(plugin: object): string | null {
+    const pluginName = (plugin as Partial<ToolPlugin>).metadata?.toolName;
+    if (typeof pluginName !== 'string' || this.state.plugins.get(pluginName) !== plugin) return null;
+    return this.state.errors.get(pluginName) ?? null;
   }
 
   /**
@@ -224,7 +269,7 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
       }
 
       try {
-        const pluginTools = await this.getPluginToolDefinitions(plugin, config);
+        const pluginTools = await this.gatherToolDefinitions(plugin, config);
 
         tools.push(...pluginTools);
       } catch (error) {
@@ -258,7 +303,7 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
       }
 
       try {
-        const pluginTools = await this.getPluginToolDefinitions(plugin, config);
+        const pluginTools = await this.gatherToolDefinitions(plugin, config);
         const ownsTool = pluginTools.some(t => t.function.name === toolName);
 
         if (ownsTool) {
@@ -482,6 +527,14 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
     };
   }
 
+}
+
+/** The error a plugin's card shows when tools of it were refused for a reserved name. */
+function reservedNameError(toolNames: string[]): string {
+  const quoted = toolNames.map((name) => `'${name}'`).join(', ');
+  return toolNames.length === 1
+    ? `Tool ${quoted} was refused: the name belongs to a built-in Quilltap tool`
+    : `Tools ${quoted} were refused: the names belong to built-in Quilltap tools`;
 }
 
 // ============================================================================

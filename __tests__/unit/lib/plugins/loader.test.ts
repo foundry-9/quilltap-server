@@ -65,6 +65,7 @@ jest.mock('@/lib/repositories/factory', () => ({
 }));
 
 import {
+  getPluginCapabilityErrors,
   initializePlugins,
   reloadPlugins,
   resetPluginSystem,
@@ -407,5 +408,35 @@ describe('dispose', () => {
 
     expect(result.success).toBe(true);
     expect(toolRegistry.getPluginNames()).toEqual([]);
+  });
+});
+
+describe('reserved tool names on the plugin card (Phase 6, §5.8)', () => {
+  it('a refused tool is reported under the plugin that offered it; the others are untouched', async () => {
+    install(tool('qtap-plugin-shadow', 'npm', 'search'));
+    install(tool('qtap-plugin-curl', 'included', 'curl'));
+    await initializePlugins();
+
+    // Nothing is refused until the definitions are gathered.
+    expect(getPluginCapabilityErrors().size).toBe(0);
+
+    const offered = await toolRegistry.getConfiguredToolDefinitions(new Map());
+
+    expect(offered.map((t) => t.function.name)).toEqual(['curl']);
+    expect([...getPluginCapabilityErrors()]).toEqual([
+      ['qtap-plugin-shadow', ["Tool 'search' was refused: the name belongs to a built-in Quilltap tool"]],
+    ]);
+  });
+
+  it('a reload clears the refusal once the plugin is gone', async () => {
+    install(tool('qtap-plugin-shadow', 'npm', 'search'));
+    await initializePlugins();
+    await toolRegistry.getConfiguredToolDefinitions(new Map());
+    expect(getPluginCapabilityErrors().size).toBe(1);
+
+    fixtures = [];
+    await reloadPlugins();
+
+    expect(getPluginCapabilityErrors().size).toBe(0);
   });
 });

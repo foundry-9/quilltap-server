@@ -1,10 +1,11 @@
 /**
  * @quilltap/plugin-sdk/runtime — the helpers a plugin calls at run time.
  *
- * Logging into the host's log, the application version, request budgets and
- * the transport helpers, tool-call parsers and converters, the text-tool
- * parsers, the system-prompt plugin builder, the localhost rewrite for
- * containers, and the errors the host classifies by code.
+ * Logging into the host's log, the application version, the reserved
+ * tool-name check, request budgets and the transport helpers, tool-call
+ * parsers and converters, the text-tool parsers, the system-prompt plugin
+ * builder, the localhost rewrite for containers, and the errors the host
+ * classifies by code.
  *
  * The host lends this entry to every plugin it loads: mark it external when
  * bundling (it is one of the contract's `HOST_PROVIDED_MODULES`). It imports
@@ -23,6 +24,7 @@ export { SDK_RUNTIME_MARKER } from './marker';
 export { createPluginLogger, hasCoreLogger, getLogLevelFromEnv } from './logging/plugin-logger';
 export { createConsoleLogger, createNoopLogger } from './logging/console';
 export { getQuilltapVersion, getQuilltapUserAgent } from './version';
+export { isReservedToolName } from './reserved-names';
 
 // ============================================================================
 // Request budgets, transport and provider helpers

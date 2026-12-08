@@ -197,8 +197,9 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
       });
 
       try {
-        // Get tool definitions the way the registry does
-        const pluginToolDefs: UniversalTool[] = await plugin.getToolDefinitions(config);
+        // Gathered through the registry, which drops (and records on the
+        // plugin's card) any tool named after a built-in one
+        const pluginToolDefs: UniversalTool[] = await toolRegistry.gatherToolDefinitions(plugin, config);
 
         for (const toolDef of pluginToolDefs) {
           const toolName = toolDef.function.name;

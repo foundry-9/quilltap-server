@@ -244,6 +244,7 @@ export type { LogLevel, LogContext, PluginLogger } from './contract/logger';
 export type {
   PluginLoggerWithChild,
   PluginLoggerFactory,
+  ReservedToolNameCheck,
   QuilltapHostServices,
 } from './contract/host-services';
 
