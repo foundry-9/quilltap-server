@@ -144,7 +144,7 @@ Spec 1 up to its error codes, and all of spec 2. From S2.P3 on, a plugin row reb
 | S1.P4 | One plugin loader | S1.P1, S1.P2 | n | | 2026-12-07 |
 | S2.P3 | The in-tree plugin build | | n P H | #528 | |
 | S2.P4 | `@openrouter/sdk` out; dead plugin code | S2.P3 | B P | #484 | |
-| S2.P5 | One query stop-word list (host only) | | B | | |
+| S2.P5 | One query stop-word list (host only) | | B | | 2026-12-07 |
 | S5.P4 | One provider badge | S1.P3 | B | | |
 | S1.P5 | The SDK in the tree; the host on the contract | S1.P3, S1.P4, S5.P4, S14.P5 | n | (#479, #480) | |
 | S1.P6 | Reserved tool names and error codes | S1.P5 | B | | |
@@ -420,6 +420,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-07 — S2.P5 landed: `lib/text/stop-words.ts` (`QUERY_STOP_WORDS`, the plugin's 126 words) for fallback search and text recall; `lib/text` joins the core layer. Owner signed off on recapturing the recall probe fixture's slot O4 ("they" no longer counts; text scores rise, rows 6 and 7 swap), committed on its own right after the row.
 - 2026-12-07 — S1.P4 landed: `lib/plugins/loader.ts` and `lib/cli-core/plugins/load-module.ts`; every change goes through `reloadPlugins()`; the `<cwd>/plugins/` scan is gone; `cli-core` joins the core layer. The job child hears reloads through a listener. Left for S1.P5: `LoadedPlugin.source` still admits the retired `'git'`/`'manual'` (three test fixtures use `'manual'`). Spec conflict for S3.P4: what `lib/cli-core/` holds. V4test pass: 18 of 18 plugins loaded, 0 errors; Serper toggled off and on through the API, and the job child reloaded each time.
 - 2026-12-07 — Stage 5 checkpoint answered: as written (S2.P3 plugins take the host's version; S1.P5 reshapes now; S1.P6, S2.P6's budgets and S2.P9 as specced). Standing instruction: commit each stage 5 row on `main` when its checks pass, push, and watch CI; S2.P9 still stops for the owner's look at its diff. Bug filed on the owner's word: #537 (folder names lose `..`).
 - 2026-12-07 — S11.P11 landed; stage 4 complete. `utility-chokepoints.test.ts` holds 16 blocks (three §7 rows split in two: keyed-lock/single-flight, cache/cache-ttl, atomic-write/temp names); the error-message block is tolerant at 1,666 sites in 669 files until the codemod batches (S11.P12). Two model-text cuts missed by S11.P6 sit on the truncate baseline (librarian announcement, Atlas entry block), fix-on-touch.

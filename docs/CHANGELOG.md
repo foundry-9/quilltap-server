@@ -4,6 +4,13 @@
 
 ### 4.17-dev
 
+#### One query stop-word list (S2.P5)
+
+- New `lib/text/stop-words.ts` exports `QUERY_STOP_WORDS`, a copy of the built-in embeddings plugin's 126-word `STOP_WORDS`. `extractSearchTerms` (keyword fallback search) and `significantQueryWords` (Commonplace Book text recall) now use it instead of their own lists. The plugin keeps its copy; `stop-words.test.ts` fails if the two differ. `novel-details.ts` keeps its own list. `lib/text` is in the `core` layer.
+- Behavior change, fallback search: "may", "might", "must", "shall", "need", "dare", "used", "yet", "both", "either", "neither", "also", "any", "because", "while", "although" and "though" now count as keywords; "about", "against", "down", "out", "off", "over", "under", "again", "further", "else", "don", "now", "having" and "doing" no longer do.
+- Behavior change, text recall (used when a query has no usable embedding): the stop list grows from 76 to 126 words. Pronouns ("they", "you", "she", "them", ...), "here", "there" and quantifiers ("all", "some", "more", "each", ...) no longer pull in candidates or count toward word-match scores; "may", "might" and "shall" now count.
+- The same word list decides which lines survive in `survivingLines` (`lib/memory/recall/deliver.ts`) after compression rewrites the recall section, so pronouns no longer count toward a line's word share or its three-word minimum.
+
 #### One plugin loader (S1.P4)
 
 - New `lib/plugins/loader.ts` is the only place a plugin module is required and the only place the capability registries are filled, through one table. Start-up, install, upgrade, uninstall, the on/off switch, the unlock settle and the job child all end in `reloadPlugins()`. `initializePlugins()` stays the idempotent start-up entry. Loader state is a `processSingleton`.

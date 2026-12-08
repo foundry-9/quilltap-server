@@ -15,6 +15,7 @@ import { providerAcceptsApiKey } from '@/lib/llm/api-key-support'
 import type { EmbeddingProfile } from '@/lib/schemas/types'
 import { trackActivity } from '@/lib/background-jobs/activity-registry'
 import { processSingleton } from '@/lib/utils/process-singleton'
+import { QUERY_STOP_WORDS } from '@/lib/text/stop-words'
 
 /**
  * Result of an embedding operation.
@@ -375,31 +376,12 @@ export function extractSearchTerms(text: string): FallbackSearchResult {
     cleanText = cleanText.replace(phrase, '')
   }
 
-  // Common stop words to filter out
-  const stopWords = new Set([
-    'a', 'an', 'the', 'is', 'are', 'was', 'were', 'be', 'been', 'being',
-    'have', 'has', 'had', 'do', 'does', 'did', 'will', 'would', 'could', 'should',
-    'may', 'might', 'must', 'shall', 'can', 'need', 'dare', 'ought', 'used',
-    'to', 'of', 'in', 'for', 'on', 'with', 'at', 'by', 'from', 'as', 'into',
-    'through', 'during', 'before', 'after', 'above', 'below', 'between',
-    'and', 'but', 'or', 'nor', 'so', 'yet', 'both', 'either', 'neither',
-    'not', 'only', 'own', 'same', 'than', 'too', 'very', 'just', 'also',
-    'i', 'me', 'my', 'myself', 'we', 'our', 'ours', 'ourselves',
-    'you', 'your', 'yours', 'yourself', 'yourselves',
-    'he', 'him', 'his', 'himself', 'she', 'her', 'hers', 'herself',
-    'it', 'its', 'itself', 'they', 'them', 'their', 'theirs', 'themselves',
-    'what', 'which', 'who', 'whom', 'this', 'that', 'these', 'those',
-    'am', 'been', 'being', 'here', 'there', 'when', 'where', 'why', 'how',
-    'all', 'each', 'few', 'more', 'most', 'other', 'some', 'such', 'no',
-    'any', 'if', 'then', 'because', 'while', 'although', 'though', 'once',
-  ])
-
-  // Extract keywords (words longer than 2 chars, not stop words)
+  // Extract keywords (words longer than 2 chars, not query stop words)
   const words = cleanText
     .toLowerCase()
     .replace(/[^\w\s]/g, ' ')
     .split(/\s+/)
-    .filter(word => word.length > 2 && !stopWords.has(word))
+    .filter(word => word.length > 2 && !QUERY_STOP_WORDS.has(word))
 
   // Remove duplicates and sort by length (longer words often more meaningful)
   const keywords = [...new Set(words)].sort((a, b) => b.length - a.length)

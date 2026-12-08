@@ -1,6 +1,6 @@
 # Refactor 4.17 — First-party plugins built in-tree; the provider kit
 
-**Status:** In progress (Phases 1–2 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Builds the 17 bundled plugins with one script from one lockfile, moves them onto the SDK runtime the host lends, and replaces the per-provider boilerplate, the four OpenAI-style stream loops, the five embedding clients, the two search plugins' shared copy and the plugins' own URL fetchers with one kit. Fixes #484, #485, #486, #487, #483 and #528.
+**Status:** In progress (Phases 1, 2 and 5 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Builds the 17 bundled plugins with one script from one lockfile, moves them onto the SDK runtime the host lends, and replaces the per-provider boilerplate, the four OpenAI-style stream loops, the five embedding clients, the two search plugins' shared copy and the plugins' own URL fetchers with one kit. Fixes #484, #485, #486, #487, #483 and #528.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -343,3 +343,19 @@ Departures and findings:
 - OpenRouter's image `fetch` is bounded too: #484 names it and the grep-test covers every `fetch`.
 - `__tests__/unit/openrouter-image-provider.test.ts`'s hand mock of `@quilltap/plugin-utils` gained a never-firing `buildRequestAbortSignal`.
 - Found, left for the batches: DeepSeek, NanoGPT and OpenAI-compatible key checks and model lists go through the frozen `OpenAICompatibleProvider.createClient` (300 s, two retries, so up to 15 minutes), and Z.AI's `createClient` likewise; the help text hedges with "some providers are tried again". A key check that times out reports "invalid", as every network error already does.
+
+### Phase 5 (S2.P5), 2026-12-07
+
+Landed as §5.11 describes. `lib/text/stop-words.ts` exports `QUERY_STOP_WORDS`, the plugin's `STOP_WORDS` word for word (126); `extractSearchTerms` and `significantQueryWords` (which replaced `TEXT_SEARCH_STOP_WORDS`) read it; `__tests__/unit/lib/text/stop-words.test.ts` holds it equal to the plugin's set and checks both sites. The plugin and `novel-details.ts` are unchanged. Both sites already dropped words of two letters or fewer, so `s`, `t`, `i`, `me`, `we`, `he`, `up` and `am` change nothing.
+
+Word-level differences:
+
+- Keyword fallback search (126 distinct words before; "been" and "being" were listed twice). No longer stop words: may, might, must, shall, need, dare, used, yet, both, either, neither, also, any, because, while, although, though. New stop words: else, about, against, up, down, out, off, over, under, again, further, s, t, don, now, having, doing.
+- Text recall (76 words before). No longer stop words: may, might, shall. New stop words (53): else, against, during, above, below, down, further, once, here, there, all, each, few, more, most, other, some, such, only, own, same, too, very, s, t, just, don, now, i, me, myself, we, ours, ourselves, you, yours, yourself, yourselves, he, him, himself, she, hers, herself, itself, they, them, theirs, themselves, am, having, doing, ought. In text recall these words neither fetch candidates through the per-word `searchByContent` lookup nor count in `scoreTextMatch`'s denominator.
+
+Departures and findings:
+
+- `architecture/layers.json` names `text` under `core`: the layering gate fails on an unassigned top-level `lib/` entry, and `lib/text/` imports nothing.
+- A third consumer the spec did not name: `survivingLines` (`lib/memory/recall/deliver.ts`) uses `significantQueryWords` to decide whether a line survived compression (word share, three-word minimum), so pronouns no longer count there either.
+- The recall probe fixture's slot O4 (`__tests__/fixtures/recall-probes/probe-set.json`) was recaptured with the owner's sign-off: its query's "they" no longer counts, so its significant words go from 6 to 5, every row's text score rises (0.07→0.08, 0.1033→0.12, 0.12→0.14), and rows …147 and …155 swap at positions 6 and 7. Salience and multiplier labels are unchanged, the other eight slots are byte-for-byte unchanged, and the gold-at-head total holds. No other existing test changed.
+- `quilltap recall-replay` replays against a live instance and shows this change only on text-fallback turns and in compressed-section survival; it was not run.
