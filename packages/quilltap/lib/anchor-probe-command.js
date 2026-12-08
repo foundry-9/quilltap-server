@@ -15,94 +15,10 @@ const E = palette(process.stderr);
  * Read-only; nothing is persisted server-side, but it costs embedding calls.
  */
 
-
-function printAnchorProbeHelp() {
-  console.log(`
-Quilltap anchor-probe Tool
-
-Usage: quilltap anchor-probe <characterId> [options]
-
-Measures whether the episodic anchor line embedded with each memory suppresses
-reinforcement at admission. Re-embeds the character's most recent memories with
-and without the anchor line, compares each against older rows, asks admission's
-own decider what it would do each way, and reports how many rows would fold
-into an older one (reinforce or better) and how many would be absorbed as
-near-duplicates.
-
-Read-only, but it costs embedding calls (roughly up to 7 per sampled row).
-
-Options:
-  -d, --data-dir <path>      Instance root; used to find the server's port
-  -i, --instance <name>      Registered instance whose server to call (see 'quilltap instances')
-      --passphrase <pass>    Accepted and ignored (this tool never opens the database)
-      --limit <number>       Recent memories to sample (default: 50, max: 200)
-      --port <number>        Server port for API calls. Default: the port recorded in the
-                             --instance/--data-dir server's lock file, else 3000
-      --json                 Print the raw JSON result instead of tables
-  -h, --help                 Show this help
-
-Examples:
-  quilltap anchor-probe <characterId>
-  quilltap anchor-probe <characterId> --limit 20
-  quilltap anchor-probe <characterId> --json > probe.json
-`);
-}
-
-function parseFlags(args) {
-  const flags = { limit: undefined, port: undefined, dataDir: '', instance: '', json: false, help: false };
-  const positional = [];
-  let i = 0;
-  while (i < args.length) {
-    const a = args[i];
-    switch (a) {
-      case '--limit': {
-        const n = parseInt(args[++i], 10);
-        if (isNaN(n) || n < 1 || n > 200) {
-          console.error('Error: --limit must be between 1 and 200');
-          process.exit(1);
-        }
-        flags.limit = n;
-        break;
-      }
-      case '-d':
-      case '--data-dir':
-        flags.dataDir = args[++i];
-        break;
-      case '-i':
-      case '--instance':
-        flags.instance = args[++i];
-        break;
-      case '--passphrase':
-        // Accepted so universal flags never error; these tools talk to the
-        // running server and never open the database themselves.
-        i++;
-        break;
-      case '--port': {
-        const p = parseInt(args[++i], 10);
-        if (isNaN(p) || p < 1 || p > 65535) {
-          console.error('Error: --port must be between 1 and 65535');
-          process.exit(1);
-        }
-        flags.port = p;
-        break;
-      }
-      case '--json':
-        flags.json = true;
-        break;
-      case '-h':
-      case '--help':
-        flags.help = true;
-        break;
-      default:
-        if (a.startsWith('-')) {
-          console.error(`Unknown option: ${a}`);
-          process.exit(1);
-        }
-        positional.push(a);
-    }
-    i++;
-  }
-  return { flags, positional };
+/** The options anchor-probe reads, from what the parser read (`input.flags`). */
+function options(input) {
+  const f = input.flags;
+  return { limit: f.limit !== undefined ? parseInt(f.limit, 10) : undefined, json: Boolean(f.json) };
 }
 
 function fmt(n, digits = 3) {
@@ -140,22 +56,17 @@ function printRows(rows, thresholds) {
   console.log(`\n  ${C.yellow}▸${C.reset} ${C.dim}= would fold into an older row only without the anchor line (reinforce ≥ ${fmt(thresholds?.reinforce, 2)})${C.reset}`);
 }
 
-async function anchorProbeCommand(args) {
-  const { flags, positional } = parseFlags(args);
-
-  if (flags.help || positional.length === 0) {
-    printAnchorProbeHelp();
-    process.exit(flags.help ? 0 : 1);
-  }
-  if (positional.length > 1) {
-    console.error('Error: only one characterId may be specified');
+async function anchorProbe(input, ctx) {
+  const flags = options(input);
+  const characterId = input.args[0];
+  if (!characterId) {
+    console.error('Usage: quilltap anchor-probe <characterId> [--limit N] [--json]');
     process.exit(1);
   }
-  const characterId = positional[0];
 
   let target;
   try {
-    target = resolveServerPort({ port: flags.port, instance: flags.instance, dataDir: flags.dataDir });
+    target = resolveServerPort({ port: ctx.globals.port, resolved: ctx.namedInstance() });
   } catch (err) {
     console.error(`Error: ${err.message}`);
     process.exit(1);
@@ -217,4 +128,4 @@ async function anchorProbeCommand(args) {
   console.log('');
 }
 
-module.exports = { anchorProbeCommand, printAnchorProbeHelp, parseFlags };
+module.exports = { handlers: { anchorProbe }, options };

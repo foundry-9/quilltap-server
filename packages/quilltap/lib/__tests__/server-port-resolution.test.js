@@ -34,46 +34,46 @@ jest.mock('../db-helpers', () => ({
 }));
 
 const { resolveServerPort } = require('../lock-helpers');
-const tools = {
-  'anchor-probe': require('../anchor-probe-command').parseFlags,
-  'recall-replay': require('../recall-replay-command').parseFlags,
-  'memory-diff': require('../memory-diff-command').parseFlags,
-};
+const { invoke, parse, contextFor } = require('./helpers/invoke');
+const { run } = require('../cli/dispatch');
 
-describe.each(Object.keys(tools))('%s flag parsing', (name) => {
-  const parseFlags = tools[name];
-
+describe.each(['anchor-probe', 'recall-replay', 'memory-diff'])('%s flag parsing', (name) => {
   it.each([
     [['--instance', 'V4test', 'ID']],
     [['ID', '--instance', 'V4test']],
     [['-i', 'V4test', 'ID']],
     [['ID', '-i', 'V4test']],
   ])('accepts the instance flag around the positional id (%j)', (args) => {
-    const { flags, positional } = parseFlags(args);
-    expect(flags.instance).toBe('V4test');
-    expect(positional).toEqual(['ID']);
+    const parsed = parse([name, ...args]);
+    expect(parsed.globals.instance).toBe('V4test');
+    expect(parsed.args).toEqual(['ID']);
   });
 
   it.each([
     [['--data-dir', '/x/y', 'ID']],
     [['ID', '-d', '/x/y']],
   ])('accepts the data-dir flag (%j)', (args) => {
-    const { flags, positional } = parseFlags(args);
-    expect(flags.dataDir).toBe('/x/y');
-    expect(positional).toEqual(['ID']);
+    const parsed = parse([name, ...args]);
+    expect(parsed.globals.dataDir).toBe('/x/y');
+    expect(parsed.args).toEqual(['ID']);
   });
 
   it('accepts --passphrase without treating its value as the id', () => {
-    const { positional } = parseFlags(['--passphrase', 'hunter2', 'ID']);
-    expect(positional).toEqual(['ID']);
-    expect(parseFlags(['ID', '--passphrase', 'hunter2']).positional).toEqual(['ID']);
+    expect(parse([name, '--passphrase', 'hunter2', 'ID']).args).toEqual(['ID']);
+    expect(parse([name, 'ID', '--passphrase', 'hunter2']).args).toEqual(['ID']);
   });
 
   it('leaves the port undefined unless --port is given', () => {
-    expect(parseFlags(['ID']).flags.port).toBeUndefined();
-    expect(parseFlags(['ID', '--port', '3005']).flags.port).toBe(3005);
+    expect(parse([name, 'ID']).globals.port).toBeUndefined();
+    expect(parse([name, 'ID', '--port', '3005']).globals.port).toBe(3005);
   });
 });
+
+/** The port a server-backed command would call, from these global flags, through the dispatcher's context. */
+function portFor(globalFlags) {
+  const ctx = contextFor(['docs', 'scan', 'Lore', ...globalFlags]);
+  return resolveServerPort({ port: ctx.globals.port, resolved: ctx.namedInstance() });
+}
 
 describe('resolveServerPort', () => {
   let root;
@@ -111,43 +111,43 @@ describe('resolveServerPort', () => {
   afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
   it('defaults to 3000 with no flags at all', () => {
-    expect(resolveServerPort({})).toMatchObject({ port: 3000, source: 'default', note: null });
+    expect(portFor([])).toMatchObject({ port: 3000, source: 'default', note: null });
   });
 
   it('lets an explicit --port win over a live lock', () => {
     writeLock({ port: 3005 });
-    expect(resolveServerPort({ port: 4000, dataDir: root })).toMatchObject({ port: 4000, source: 'flag' });
+    expect(portFor(['--port', '4000', '--data-dir', root])).toMatchObject({ port: 4000, source: 'flag' });
   });
 
   it('uses the port from a live lock and says so', () => {
     writeLock({ port: 3005 });
-    const r = resolveServerPort({ dataDir: root });
+    const r = portFor(['--data-dir', root]);
     expect(r).toMatchObject({ port: 3005, source: 'lock' });
     expect(r.note).toContain('3005');
   });
 
   it('falls back to 3000 when the live lock records no port', () => {
     writeLock();
-    const r = resolveServerPort({ dataDir: root });
+    const r = portFor(['--data-dir', root]);
     expect(r).toMatchObject({ port: 3000, source: 'default', note: null });
     expect(r.hint).toContain('records no port');
   });
 
   it('ignores the port of a stale lock', () => {
     writeLock({ pid: 2 ** 22 + 12345, port: 3005 });
-    const r = resolveServerPort({ dataDir: root });
+    const r = portFor(['--data-dir', root]);
     expect(r.port).toBe(3000);
     expect(r.hint).toContain('stale');
   });
 
   it('falls back to 3000 when there is no lock', () => {
-    const r = resolveServerPort({ dataDir: root });
+    const r = portFor(['--data-dir', root]);
     expect(r.port).toBe(3000);
     expect(r.hint).toContain('no instance lock');
   });
 
   it('rejects --instance together with --data-dir', () => {
-    expect(() => resolveServerPort({ instance: 'x', dataDir: root })).toThrow(/not both/);
+    expect(() => portFor(['--instance', 'x', '--data-dir', root])).toThrow(/not both/);
   });
 });
 
@@ -217,29 +217,25 @@ describe('docs, sync and db characters take the port from the lock (#490)', () =
 
   it('docs scan --data-dir calls the port the lock records', async () => {
     writeLiveLock(3005);
-    const { docsCommand } = require('../docs-commands');
-    await docsCommand(['scan', STORE_ID, '--data-dir', root]);
+    await invoke(['docs', 'scan', STORE_ID, '--data-dir', root]);
     expect(fetchedUrls).toHaveLength(1);
     expect(fetchedUrls[0]).toMatch(/^http:\/\/localhost:3005\//);
   });
 
   it('docs accepts -p for the port', async () => {
-    const { docsCommand } = require('../docs-commands');
-    await docsCommand(['scan', STORE_ID, '-p', '3007']);
+    await invoke(['docs', 'scan', STORE_ID, '-p', '3007']);
     expect(fetchedUrls[0]).toMatch(/^http:\/\/localhost:3007\//);
   });
 
   it('sync --data-dir calls the port the lock records', async () => {
     writeLiveLock(3005);
-    const { syncCommand } = require('../sync-command');
-    await expect(syncCommand(['Lore', path.join(root, 'out'), '--data-dir', root])).rejects.toThrow('exit:0');
+    await expect(invoke(['sync', 'Lore', path.join(root, 'out'), '--data-dir', root])).rejects.toThrow('exit:0');
     expect(fetchedUrls).toHaveLength(1);
     expect(fetchedUrls[0]).toMatch(/^http:\/\/localhost:3005\//);
   });
 
-  it.each(['abc', '0', '70000'])('sync refuses --port %s instead of falling back to 3000', async (bad) => {
-    const { syncCommand } = require('../sync-command');
-    await expect(syncCommand(['Lore', path.join(root, 'out'), '--port', bad])).rejects.toThrow('exit:1');
+  it.each(['abc', '0', '70000'])('sync refuses --port %s (a usage error, exit 2) instead of falling back to 3000', async (bad) => {
+    expect(await run(['sync', 'Lore', path.join(root, 'out'), '--port', bad])).toBe(2);
     expect(fetchedUrls).toEqual([]);
   });
 
@@ -250,14 +246,16 @@ describe('docs, sync and db characters take the port from the lock (#490)', () =
       prepare: () => ({ get: () => ({ id: CHAR_ID, name: 'Lorian' }), all: () => [] }),
       close: () => {},
     };
+    const argv = ['db', 'characters', verb, CHAR_ID, '--write', '--data-dir', root];
     const ctx = {
       dataDir: path.join(root, 'data'),
       pepper: null,
-      server: { instance: '', dataDir: root },
+      cli: contextFor(argv),
       openMain: () => charDb,
       openMounts: () => { throw new Error('none'); },
     };
-    await runVerb(['characters', verb, CHAR_ID, '--write'], ctx);
+    const parsed = parse(argv);
+    await runVerb(parsed.entry.handler[1], parsed, ctx);
     expect(fetchedUrls).toHaveLength(1);
     expect(fetchedUrls[0]).toMatch(/^http:\/\/localhost:3005\//);
   });
@@ -272,15 +270,16 @@ describe('docs, sync and db characters take the port from the lock (#490)', () =
       }),
       close: () => {},
     };
+    const argv = ['db', 'characters', 'export', CHAR_ID, '--out', path.join(root, 'x.qtap'), '--data-dir', root];
     const ctx = {
       dataDir: path.join(root, 'data'),
       pepper: null,
-      server: { instance: '', dataDir: root },
+      cli: contextFor(argv),
       openMain: () => charDb,
       openMounts: () => { throw new Error('none'); },
     };
     jest.spyOn(fs, 'writeFileSync').mockImplementation(() => {});
-    await runVerb(['characters', 'export', CHAR_ID, '--out', path.join(root, 'x.qtap')], ctx);
+    await runVerb('charactersExport', parse(argv), ctx);
     expect(fetchedUrls).toHaveLength(1);
     expect(fetchedUrls[0]).toMatch(/^http:\/\/localhost:3005\//);
   });

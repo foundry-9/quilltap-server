@@ -36,7 +36,7 @@ const {
   formatDocStoreUri,
   QtapUriError,
 } = require('../cli-core.generated');
-const { docsCommand } = require('../docs-commands');
+const { invoke } = require('./helpers/invoke');
 
 describe('CLI isQtapUri', () => {
   it('accepts qtap:// (case-insensitive), rejects others', () => {
@@ -182,7 +182,7 @@ describe('a store named Project prints its id (#504)', () => {
 
     it('prints the id for a store named Project', async () => {
       mockOpenIndex = () => index('Project');
-      await docsCommand(['files', '--json', 'Project']);
+      await invoke(['docs', 'files', '--json', 'Project']);
       const [row] = JSON.parse(stdout.join(''));
       expect(row.uri).toBe(`qtap://${STORE_ID}/plan.md`);
       expect(parseQtapUri(row.uri).scope).toBe('document_store');
@@ -190,7 +190,7 @@ describe('a store named Project prints its id (#504)', () => {
 
     it('prints the name for an ordinary store', async () => {
       mockOpenIndex = () => index('Project Notes');
-      await docsCommand(['files', '--json', 'Project Notes']);
+      await invoke(['docs', 'files', '--json', 'Project Notes']);
       expect(JSON.parse(stdout.join(''))[0].uri).toBe('qtap://Project%20Notes/plan.md');
     });
   });

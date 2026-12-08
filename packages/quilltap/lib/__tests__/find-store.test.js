@@ -33,7 +33,7 @@ jest.mock('../db-helpers', () => ({
 }));
 
 const { findStore } = require('../db-helpers');
-const { docsCommand } = require('../docs-commands');
+const { invoke } = require('./helpers/invoke');
 
 const EMILE = '0a1b2c3d-0000-4000-8000-000000000001';
 const LORE = '0a1b2c3d-0000-4000-8000-000000000002';
@@ -186,7 +186,7 @@ describe('docs show finds the store by the name the app would accept', () => {
   afterEach(() => jest.restoreAllMocks());
 
   it.each([['Émile Notes'], ['émile notes'], [' Émile Notes '], ['ÉMILE NOTES']])('docs show %p', async (spec) => {
-    await docsCommand(['show', '--json', spec]);
+    await invoke(['docs', 'show', '--json', spec]);
     expect(stderr).toEqual([]);
     expect(JSON.parse(stdout.join(''))).toMatchObject({ id: EMILE, name: 'Émile Notes' });
   });
@@ -197,7 +197,7 @@ describe('docs show finds the store by the name the app would accept', () => {
       insert(db, LORE, 'émile Notes');
       return db;
     };
-    await expect(docsCommand(['show', '--json', 'émile notes'])).rejects.toThrow(/exit:1/);
+    await expect(invoke(['docs', 'show', '--json', 'émile notes'])).rejects.toThrow(/exit:1/);
     expect(stderr[0]).toBe('Ambiguous mount name "émile notes" matches multiple mounts:');
     expect(stderr.join('\n')).toContain(EMILE);
     expect(stderr.join('\n')).toContain(LORE);

@@ -147,15 +147,16 @@ function backupDbKey(dataDir) {
  * a stored passphrase can be kept honest afterwards. Goes through the CLI's
  * one resolver with `fallbacks: 'explicit-only'`: a key file is rebuilt only
  * for an instance named on the line, never for QUILLTAP_DATA_DIR, the
- * registered default or the platform default.
+ * registered default or the platform default. The command passes the
+ * dispatcher's resolver (`ctx.instance`) as `resolve`.
  */
-function resolveTarget(name, dataDirFlag) {
+function resolveTarget(name, dataDirFlag, resolve = resolveDataDirAndPassphrase) {
   if (name && dataDirFlag) {
     throw new Error('Specify either an instance name or --data-dir, not both.');
   }
   let resolved;
   try {
-    resolved = resolveDataDirAndPassphrase({ instance: name, dataDir: dataDirFlag, fallbacks: 'explicit-only' });
+    resolved = resolve({ instance: name, dataDir: dataDirFlag, fallbacks: 'explicit-only' });
   } catch (err) {
     if (err && err.code === 'no-target') {
       throw new Error('Usage: quilltap instances restore-key <name> | --data-dir <instance-root>');
@@ -185,9 +186,10 @@ function resolveTarget(name, dataDirFlag) {
  * @param {boolean} opts.noPassphrase   Write with no user passphrase, don't prompt
  * @param {boolean} opts.force          Proceed when no encrypted database exists to prove against
  * @param {boolean} opts.yes            Skip confirmation prompts
+ * @param {Function} [opts.resolve]    The instance resolver (the dispatcher's ctx.instance)
  */
 async function restoreKey(opts) {
-  const target = resolveTarget(opts.name, opts.dataDir);
+  const target = resolveTarget(opts.name, opts.dataDir, opts.resolve);
   const { dataDir } = target;
 
   if (!fs.existsSync(dataDir)) {

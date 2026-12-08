@@ -1,12 +1,13 @@
 /**
  * Guard test: the shell-completion templates and the top-level `--help` must
- * stay in sync with the real subcommand dispatch table in bin/quilltap.js.
+ * stay in sync with the command catalogue (lib/cli/catalogue/), which lists
+ * every command the CLI runs.
  *
  * This is the check that was missing when the docs/completions drifted behind
  * the CLI (e.g. the `maintenance` subcommand shipped without ever being added
  * to any completion script or to `quilltap --help`). If you add a top-level
- * subcommand to SUBCOMMANDS, this test fails until you also teach the three
- * completion templates and printHelp() about it.
+ * command to the catalogue, this test fails until you also teach the three
+ * completion templates about it. (Help is generated from the catalogue.)
  *
  * @jest-environment node
  */
@@ -16,28 +17,27 @@
 const fs = require('fs');
 const path = require('path');
 
-const BIN = path.join(__dirname, '..', '..', 'bin', 'quilltap.js');
+const { loadCatalogue } = require('../cli/catalogue');
+const { renderHelp } = require('../cli/help');
+
 const COMPLETION_DIR = path.join(__dirname, '..', 'completion');
+const { root, entries } = loadCatalogue();
 
-function readBin() {
-  return fs.readFileSync(BIN, 'utf8');
+/** Every top-level command word. */
+const SUBCOMMANDS = [...root.children.keys()].filter((w) => !root.children.get(w).entry.hidden);
+
+/** The long flags of a top-level command and every command below it. */
+function flagsUnder(word) {
+  const flags = new Set();
+  for (const e of entries) {
+    if (e.name !== word && !e.name.startsWith(`${word} `)) continue;
+    for (const f of e.flags) if (!f.hidden) flags.add(`--${f.name}`);
+  }
+  return [...flags].sort();
 }
-
-/** Parse the authoritative `const SUBCOMMANDS = new Set([...])` literal. */
-function readSubcommands(src) {
-  const m = src.match(/const SUBCOMMANDS = new Set\(\[([\s\S]*?)\]\)/);
-  if (!m) throw new Error('Could not locate SUBCOMMANDS set in bin/quilltap.js');
-  return m[1]
-    .split(',')
-    .map((s) => s.trim().replace(/^['"]|['"]$/g, ''))
-    .filter(Boolean);
-}
-
-const SRC = readBin();
-const SUBCOMMANDS = readSubcommands(SRC);
 
 describe('CLI subcommand surface stays documented', () => {
-  it('parses a non-trivial subcommand set from bin/quilltap.js', () => {
+  it('reads a non-trivial command set from the catalogue', () => {
     expect(SUBCOMMANDS).toContain('db');
     expect(SUBCOMMANDS).toContain('maintenance');
     expect(SUBCOMMANDS.length).toBeGreaterThanOrEqual(10);
@@ -53,9 +53,8 @@ describe('CLI subcommand surface stays documented', () => {
   );
 
   it('top-level --help lists every subcommand', () => {
-    const help = SRC.match(/function printHelp\(\) \{([\s\S]*?)\n\}/);
-    expect(help).toBeTruthy();
-    const missing = SUBCOMMANDS.filter((sub) => !help[1].includes(sub));
+    const help = renderHelp([]);
+    const missing = SUBCOMMANDS.filter((sub) => !help.includes(sub));
     expect(missing).toEqual([]);
   });
 });
@@ -98,44 +97,10 @@ describe('every subcommand has its own completion arm', () => {
 /**
  * The arm-per-subcommand check above is still too coarse: `docs docker-mounts`
  * had its own arm in all three shells while `--format`, its only flag, was
- * offered by none of them. A flag documented in a subcommand's own `--help` is
- * the contract the user reads, so that text is the source of truth here —
- * whatever `--help` advertises, the three templates must offer.
- *
- * Each entry names the single function whose template literal prints that
- * subcommand's help.
+ * offered by none of them. The catalogue is the contract the user reads (help
+ * is generated from it), so whatever flag it lists under a command, the three
+ * templates must offer.
  */
-const HELP_SOURCES = {
-  db: ['bin/quilltap.js', 'printDbHelp'],
-  docs: ['lib/docs-commands.js', 'printDocsHelp'],
-  sync: ['lib/sync-command.js', 'printSyncHelp'],
-  memories: ['lib/memories-commands.js', 'printMemoriesHelp'],
-  themes: ['lib/theme-commands.js', 'printHelp'],
-  instances: ['lib/instances-commands.js', 'printHelp'],
-  logs: ['lib/logs-commands.js', 'printLogsHelp'],
-  migrations: ['lib/migrations-commands.js', 'printHelp'],
-  maintenance: ['lib/maintenance-commands.js', 'printHelp'],
-  'file-verify': ['lib/file-verify-commands.js', 'printHelp'],
-  'memory-diff': ['lib/memory-diff-command.js', 'printMemoryDiffHelp'],
-  'recall-replay': ['lib/recall-replay-command.js', 'printRecallReplayHelp'],
-  'anchor-probe': ['lib/anchor-probe-command.js', 'printAnchorProbeHelp'],
-  completion: ['lib/completion-commands.js', 'printCompletionHelp'],
-};
-
-const PKG_ROOT = path.join(__dirname, '..', '..');
-
-/**
- * Long flags named anywhere in one subcommand's help text. The declaration
- * pattern tolerates arbitrary whitespace and an `async`/parameter list, so
- * reformatting a help function does not fail a test about its content.
- */
-function flagsInHelp(relPath, fnName) {
-  const src = fs.readFileSync(path.join(PKG_ROOT, relPath), 'utf8');
-  const decl = String.raw`(?:async\s+)?function\s+${fnName}\s*\([^)]*\)\s*\{`;
-  const body = src.match(new RegExp(`${decl}([\\s\\S]*?)\\n\\}`));
-  if (!body) throw new Error(`Could not locate ${fnName}() in ${relPath}`);
-  return [...new Set(body[1].match(/--[a-z0-9][a-z0-9-]+/g) || [])].sort();
-}
 
 /**
  * `--max` is a prefix of `--max-nodes`, so a plain substring test passes for a
@@ -146,22 +111,15 @@ function mentionsFlag(haystack, flag) {
   return new RegExp(`${flag}(?![a-z0-9-])`).test(haystack);
 }
 
-describe('completions offer every flag the help text advertises', () => {
-  it('covers every subcommand in the dispatch table', () => {
-    // A new subcommand needs a help source here, or its flags go unchecked.
-    expect(Object.keys(HELP_SOURCES).sort()).toEqual([...SUBCOMMANDS].sort());
-  });
+describe('completions offer every flag the catalogue lists', () => {
+  const cases = SUBCOMMANDS.flatMap((sub) => ['bash', 'zsh', 'fish'].map((shell) => [sub, shell]));
 
-  const cases = Object.entries(HELP_SOURCES).flatMap(([sub, [file, fn]]) =>
-    ['bash', 'zsh', 'fish'].map((shell) => [sub, shell, file, fn])
-  );
-
-  it.each(cases)('%s: %s template offers every documented flag', (sub, shell, file, fn) => {
+  it.each(cases)('%s: %s template offers every flag', (sub, shell) => {
     const tpl = fs.readFileSync(path.join(COMPLETION_DIR, `${shell}.template`), 'utf8');
     // fish spells the flag `-l 'name'`, already an exact quoted token.
     const present = (flag) =>
       shell === 'fish' ? tpl.includes(`-l '${flag.slice(2)}'`) : mentionsFlag(tpl, flag);
-    const missing = flagsInHelp(file, fn).filter((flag) => !present(flag));
+    const missing = flagsUnder(sub).filter((flag) => !present(flag));
     expect(missing).toEqual([]);
   });
 });
@@ -181,11 +139,10 @@ describe('bash knows which docs flags take a value', () => {
     expect(vfGlobal).toBeTruthy();
     expect(vfDocs).toBeTruthy();
     const scanned = new Set(`${vfGlobal[1]} ${vfDocs[1]}`.trim().split(/\s+/));
-    // A docs flag zsh declares with a `:value:` spec is by definition valued.
-    const zsh = fs.readFileSync(path.join(COMPLETION_DIR, 'zsh.template'), 'utf8');
-    const docsOpts = zsh.match(/docs_opts=\(([\s\S]*?)\n  \)/);
-    expect(docsOpts).toBeTruthy();
-    const valued = [...docsOpts[1].matchAll(/'(--[a-z0-9-]+)\[[^\]]*\]:[^']*'/g)].map((m) => m[1]);
+    // A docs flag the catalogue gives a value is by definition valued.
+    const valued = [...new Set(entries
+      .filter((e) => e.name.startsWith('docs '))
+      .flatMap((e) => e.flags.filter((f) => f.type !== 'boolean' && !f.hidden).map((f) => `--${f.name}`)))];
     expect(valued.length).toBeGreaterThan(5);
     const missing = valued.filter((flag) => !scanned.has(flag));
     expect(missing).toEqual([]);

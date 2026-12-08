@@ -1,0 +1,4550 @@
+{
+  "note": "What each command module received from the pre-catalogue parsers (HEAD 76df4f15e: bin/quilltap.js and the per-module parsers) for every catalogue example. Generated once, before those parsers were removed; \"__undefined__\" marks a field the old parser left undefined, \"<cwd>\" the working directory. The start examples were parsed without the word \"start\", which is new.",
+  "examples": [
+    {
+      "command": "start",
+      "example": "quilltap",
+      "argv": [],
+      "old": {
+        "ns": "start",
+        "opts": {
+          "port": 3000,
+          "host": "",
+          "dataDir": "",
+          "instance": "",
+          "open": false,
+          "help": false,
+          "version": false,
+          "update": false
+        }
+      }
+    },
+    {
+      "command": "start",
+      "example": "quilltap start -p 8080",
+      "argv": [
+        "start",
+        "-p",
+        "8080"
+      ],
+      "old": {
+        "ns": "start",
+        "opts": {
+          "port": 8080,
+          "host": "",
+          "dataDir": "",
+          "instance": "",
+          "open": false,
+          "help": false,
+          "version": false,
+          "update": false
+        }
+      }
+    },
+    {
+      "command": "start",
+      "example": "quilltap start --instance Sandbox -o",
+      "argv": [
+        "start",
+        "--instance",
+        "Sandbox",
+        "-o"
+      ],
+      "old": {
+        "ns": "start",
+        "opts": {
+          "port": 3000,
+          "host": "",
+          "dataDir": "",
+          "instance": "Sandbox",
+          "open": true,
+          "help": false,
+          "version": false,
+          "update": false
+        }
+      }
+    },
+    {
+      "command": "start",
+      "example": "quilltap start --data-dir /mnt/data/quilltap",
+      "argv": [
+        "start",
+        "--data-dir",
+        "/mnt/data/quilltap"
+      ],
+      "old": {
+        "ns": "start",
+        "opts": {
+          "port": 3000,
+          "host": "",
+          "dataDir": "/mnt/data/quilltap",
+          "instance": "",
+          "open": false,
+          "help": false,
+          "version": false,
+          "update": false
+        }
+      }
+    },
+    {
+      "command": "start",
+      "example": "quilltap start --update",
+      "argv": [
+        "start",
+        "--update"
+      ],
+      "old": {
+        "ns": "start",
+        "opts": {
+          "port": 3000,
+          "host": "",
+          "dataDir": "",
+          "instance": "",
+          "open": false,
+          "help": false,
+          "version": false,
+          "update": true
+        }
+      }
+    },
+    {
+      "command": "instances",
+      "example": "quilltap instances",
+      "argv": [
+        "instances"
+      ],
+      "old": {
+        "ns": "instances",
+        "verb": "list",
+        "namesOnly": false,
+        "json": false
+      }
+    },
+    {
+      "command": "instances list",
+      "example": "quilltap instances list --json",
+      "argv": [
+        "instances",
+        "list",
+        "--json"
+      ],
+      "old": {
+        "ns": "instances",
+        "verb": "list",
+        "namesOnly": false,
+        "json": true
+      }
+    },
+    {
+      "command": "instances show",
+      "example": "quilltap instances show Sandbox",
+      "argv": [
+        "instances",
+        "show",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "instances",
+        "verb": "show",
+        "name": "Sandbox"
+      }
+    },
+    {
+      "command": "instances path",
+      "example": "quilltap instances path",
+      "argv": [
+        "instances",
+        "path"
+      ],
+      "old": {
+        "ns": "instances",
+        "verb": "path"
+      }
+    },
+    {
+      "command": "instances add",
+      "example": "quilltap instances add Sandbox ~/Quilltap/Sandbox",
+      "argv": [
+        "instances",
+        "add",
+        "Sandbox",
+        "~/Quilltap/Sandbox"
+      ],
+      "old": {
+        "ns": "instances",
+        "verb": "add",
+        "args": [
+          "Sandbox",
+          "~/Quilltap/Sandbox"
+        ]
+      }
+    },
+    {
+      "command": "instances add",
+      "example": "quilltap instances add Novel ~/Quilltap/Novel",
+      "argv": [
+        "instances",
+        "add",
+        "Novel",
+        "~/Quilltap/Novel"
+      ],
+      "old": {
+        "ns": "instances",
+        "verb": "add",
+        "args": [
+          "Novel",
+          "~/Quilltap/Novel"
+        ]
+      }
+    },
+    {
+      "command": "instances remove",
+      "example": "quilltap instances remove Novel",
+      "argv": [
+        "instances",
+        "remove",
+        "Novel"
+      ],
+      "old": {
+        "ns": "instances",
+        "verb": "remove",
+        "args": [
+          "Novel"
+        ]
+      }
+    },
+    {
+      "command": "instances set-passphrase",
+      "example": "quilltap instances set-passphrase Sandbox",
+      "argv": [
+        "instances",
+        "set-passphrase",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "instances",
+        "verb": "set-passphrase",
+        "args": [
+          "Sandbox"
+        ]
+      }
+    },
+    {
+      "command": "instances default",
+      "example": "quilltap instances default",
+      "argv": [
+        "instances",
+        "default"
+      ],
+      "old": {
+        "ns": "instances",
+        "verb": "default",
+        "json": false,
+        "args": []
+      }
+    },
+    {
+      "command": "instances default",
+      "example": "quilltap instances default Sandbox",
+      "argv": [
+        "instances",
+        "default",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "instances",
+        "verb": "default",
+        "json": false,
+        "args": [
+          "Sandbox"
+        ]
+      }
+    },
+    {
+      "command": "instances default",
+      "example": "quilltap instances default --clear",
+      "argv": [
+        "instances",
+        "default",
+        "--clear"
+      ],
+      "old": {
+        "ns": "instances",
+        "verb": "default",
+        "json": false,
+        "args": [
+          "--clear"
+        ]
+      }
+    },
+    {
+      "command": "instances rename",
+      "example": "quilltap instances rename Sandbox Scratch",
+      "argv": [
+        "instances",
+        "rename",
+        "Sandbox",
+        "Scratch"
+      ],
+      "old": {
+        "ns": "instances",
+        "verb": "rename",
+        "args": [
+          "Sandbox",
+          "Scratch"
+        ]
+      }
+    },
+    {
+      "command": "instances restore-key",
+      "example": "quilltap instances restore-key Sandbox",
+      "argv": [
+        "instances",
+        "restore-key",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "instances",
+        "verb": "restore-key",
+        "opts": {
+          "name": "Sandbox",
+          "dataDir": "",
+          "passphrase": "__undefined__",
+          "noPassphrase": false,
+          "force": false,
+          "yes": false
+        }
+      }
+    },
+    {
+      "command": "instances restore-key",
+      "example": "quilltap instances restore-key Sandbox --no-passphrase --yes",
+      "argv": [
+        "instances",
+        "restore-key",
+        "Sandbox",
+        "--no-passphrase",
+        "--yes"
+      ],
+      "old": {
+        "ns": "instances",
+        "verb": "restore-key",
+        "opts": {
+          "name": "Sandbox",
+          "dataDir": "",
+          "passphrase": "__undefined__",
+          "noPassphrase": true,
+          "force": false,
+          "yes": true
+        }
+      }
+    },
+    {
+      "command": "logs",
+      "example": "quilltap logs --instance Sandbox",
+      "argv": [
+        "logs",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "logs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "stream": "combined",
+          "tail": 100,
+          "follow": false,
+          "grep": "",
+          "help": false
+        }
+      }
+    },
+    {
+      "command": "logs",
+      "example": "quilltap logs --stream error --tail 50 --instance Sandbox",
+      "argv": [
+        "logs",
+        "--stream",
+        "error",
+        "--tail",
+        "50",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "logs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "stream": "error",
+          "tail": 50,
+          "follow": false,
+          "grep": "",
+          "help": false
+        }
+      }
+    },
+    {
+      "command": "logs",
+      "example": "quilltap logs --grep \"memory\" --instance Sandbox",
+      "argv": [
+        "logs",
+        "--grep",
+        "memory",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "logs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "stream": "combined",
+          "tail": 100,
+          "follow": false,
+          "grep": "memory",
+          "help": false
+        }
+      }
+    },
+    {
+      "command": "logs",
+      "example": "quilltap logs -f --instance Sandbox",
+      "argv": [
+        "logs",
+        "-f",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "logs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "stream": "combined",
+          "tail": 100,
+          "follow": true,
+          "grep": "",
+          "help": false
+        }
+      }
+    },
+    {
+      "command": "sync",
+      "example": "quilltap sync Lore ~/Documents/lore --dry-run --instance Sandbox",
+      "argv": [
+        "sync",
+        "Lore",
+        "~/Documents/lore",
+        "--dry-run",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "sync",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "dryRun": true,
+          "direction": "both",
+          "prefer": "newer",
+          "noDelete": false,
+          "noManifest": false,
+          "help": false
+        },
+        "positional": [
+          "Lore",
+          "~/Documents/lore"
+        ]
+      }
+    },
+    {
+      "command": "sync",
+      "example": "quilltap sync Lore ~/Documents/lore --prefer disk --instance Sandbox",
+      "argv": [
+        "sync",
+        "Lore",
+        "~/Documents/lore",
+        "--prefer",
+        "disk",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "sync",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "dryRun": false,
+          "direction": "both",
+          "prefer": "disk",
+          "noDelete": false,
+          "noManifest": false,
+          "help": false
+        },
+        "positional": [
+          "Lore",
+          "~/Documents/lore"
+        ]
+      }
+    },
+    {
+      "command": "sync",
+      "example": "quilltap sync qtap://Lore/ ~/Documents/lore --direction to-disk --instance Sandbox",
+      "argv": [
+        "sync",
+        "qtap://Lore/",
+        "~/Documents/lore",
+        "--direction",
+        "to-disk",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "sync",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "dryRun": false,
+          "direction": "to-disk",
+          "prefer": "newer",
+          "noDelete": false,
+          "noManifest": false,
+          "help": false
+        },
+        "positional": [
+          "qtap://Lore/",
+          "~/Documents/lore"
+        ]
+      }
+    },
+    {
+      "command": "migrations status",
+      "example": "quilltap migrations status --instance Sandbox",
+      "argv": [
+        "migrations",
+        "status",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "migrations",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "json": false,
+          "help": false,
+          "dryRun": false
+        },
+        "positional": [
+          "status"
+        ]
+      }
+    },
+    {
+      "command": "migrations pending",
+      "example": "quilltap migrations pending --instance Sandbox",
+      "argv": [
+        "migrations",
+        "pending",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "migrations",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "json": false,
+          "help": false,
+          "dryRun": false
+        },
+        "positional": [
+          "pending"
+        ]
+      }
+    },
+    {
+      "command": "migrations run",
+      "example": "quilltap migrations run --dry-run --json --instance Sandbox",
+      "argv": [
+        "migrations",
+        "run",
+        "--dry-run",
+        "--json",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "migrations",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "json": true,
+          "help": false,
+          "dryRun": true
+        },
+        "positional": [
+          "run"
+        ]
+      }
+    },
+    {
+      "command": "maintenance status",
+      "example": "quilltap maintenance status --instance Sandbox --json",
+      "argv": [
+        "maintenance",
+        "status",
+        "--instance",
+        "Sandbox",
+        "--json"
+      ],
+      "old": {
+        "ns": "maintenance",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "json": true,
+          "help": false
+        },
+        "positional": [
+          "status"
+        ]
+      }
+    },
+    {
+      "command": "maintenance run",
+      "example": "quilltap maintenance run --instance Sandbox",
+      "argv": [
+        "maintenance",
+        "run",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "maintenance",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "json": false,
+          "help": false
+        },
+        "positional": [
+          "run"
+        ]
+      }
+    },
+    {
+      "command": "file-verify",
+      "example": "quilltap file-verify --instance Sandbox",
+      "argv": [
+        "file-verify",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "file-verify",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "all": false,
+          "json": false,
+          "help": false,
+          "stallMs": 30000
+        }
+      }
+    },
+    {
+      "command": "file-verify",
+      "example": "quilltap file-verify --instance Sandbox --json",
+      "argv": [
+        "file-verify",
+        "--instance",
+        "Sandbox",
+        "--json"
+      ],
+      "old": {
+        "ns": "file-verify",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "all": false,
+          "json": true,
+          "help": false,
+          "stallMs": 30000
+        }
+      }
+    },
+    {
+      "command": "file-verify",
+      "example": "quilltap file-verify -d ~/iCloud/Quilltap/Sandbox",
+      "argv": [
+        "file-verify",
+        "-d",
+        "~/iCloud/Quilltap/Sandbox"
+      ],
+      "old": {
+        "ns": "file-verify",
+        "flags": {
+          "dataDir": "~/iCloud/Quilltap/Sandbox",
+          "instance": "",
+          "all": false,
+          "json": false,
+          "help": false,
+          "stallMs": 30000
+        }
+      }
+    },
+    {
+      "command": "completion",
+      "example": "quilltap completion zsh",
+      "argv": [
+        "completion",
+        "zsh"
+      ],
+      "old": {
+        "ns": "completion",
+        "shell": "zsh"
+      }
+    },
+    {
+      "command": "completion",
+      "example": "quilltap completion bash >> ~/.bashrc",
+      "argv": [
+        "completion",
+        "bash"
+      ],
+      "old": {
+        "ns": "completion",
+        "shell": "bash"
+      }
+    },
+    {
+      "command": "memory-diff",
+      "example": "quilltap memory-diff <chatId> --instance Sandbox",
+      "argv": [
+        "memory-diff",
+        "<chatId>",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "memory-diff",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "out": "<cwd>",
+          "concurrency": 4,
+          "help": false
+        },
+        "positional": [
+          "<chatId>"
+        ]
+      }
+    },
+    {
+      "command": "memory-diff",
+      "example": "quilltap memory-diff <chatId> --out /tmp/extract-diff --concurrency 8 --instance Sandbox",
+      "argv": [
+        "memory-diff",
+        "<chatId>",
+        "--out",
+        "/tmp/extract-diff",
+        "--concurrency",
+        "8",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "memory-diff",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "out": "/tmp/extract-diff",
+          "concurrency": 8,
+          "help": false
+        },
+        "positional": [
+          "<chatId>"
+        ]
+      }
+    },
+    {
+      "command": "recall-replay",
+      "example": "quilltap recall-replay <chatId> --turn 42 --instance Sandbox",
+      "argv": [
+        "recall-replay",
+        "<chatId>",
+        "--turn",
+        "42",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "recall-replay",
+        "flags": {
+          "turn": 42,
+          "char": "__undefined__",
+          "limit": "__undefined__",
+          "memoryBudget": "__undefined__",
+          "tuning": "__undefined__",
+          "tuningFile": "__undefined__",
+          "signalsFrom": "__undefined__",
+          "asOf": false,
+          "port": "__undefined__",
+          "dataDir": "",
+          "instance": "Sandbox",
+          "json": false,
+          "help": false
+        },
+        "positional": [
+          "<chatId>"
+        ]
+      }
+    },
+    {
+      "command": "recall-replay",
+      "example": "quilltap recall-replay <chatId> --turn 42 --json --instance Sandbox",
+      "argv": [
+        "recall-replay",
+        "<chatId>",
+        "--turn",
+        "42",
+        "--json",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "recall-replay",
+        "flags": {
+          "turn": 42,
+          "char": "__undefined__",
+          "limit": "__undefined__",
+          "memoryBudget": "__undefined__",
+          "tuning": "__undefined__",
+          "tuningFile": "__undefined__",
+          "signalsFrom": "__undefined__",
+          "asOf": false,
+          "port": "__undefined__",
+          "dataDir": "",
+          "instance": "Sandbox",
+          "json": true,
+          "help": false
+        },
+        "positional": [
+          "<chatId>"
+        ]
+      }
+    },
+    {
+      "command": "anchor-probe",
+      "example": "quilltap anchor-probe <characterId> --instance Sandbox",
+      "argv": [
+        "anchor-probe",
+        "<characterId>",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "anchor-probe",
+        "flags": {
+          "limit": "__undefined__",
+          "port": "__undefined__",
+          "dataDir": "",
+          "instance": "Sandbox",
+          "json": false,
+          "help": false
+        },
+        "positional": [
+          "<characterId>"
+        ]
+      }
+    },
+    {
+      "command": "anchor-probe",
+      "example": "quilltap anchor-probe <characterId> --limit 20 --instance Sandbox",
+      "argv": [
+        "anchor-probe",
+        "<characterId>",
+        "--limit",
+        "20",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "anchor-probe",
+        "flags": {
+          "limit": 20,
+          "port": "__undefined__",
+          "dataDir": "",
+          "instance": "Sandbox",
+          "json": false,
+          "help": false
+        },
+        "positional": [
+          "<characterId>"
+        ]
+      }
+    },
+    {
+      "command": "db",
+      "example": "quilltap db \"SELECT count(*) FROM characters\" --instance Sandbox",
+      "argv": [
+        "db",
+        "SELECT count(*) FROM characters",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": null,
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "legacy": {
+          "useLlmLogs": false,
+          "useMountPoints": false,
+          "showTables": false,
+          "countTable": "",
+          "repl": false,
+          "writable": false,
+          "sql": "SELECT count(*) FROM characters",
+          "showHelp": false,
+          "lockStatus": false,
+          "lockClean": false,
+          "lockOverride": false,
+          "asJson": false
+        }
+      }
+    },
+    {
+      "command": "db",
+      "example": "quilltap db --tables --instance Sandbox",
+      "argv": [
+        "db",
+        "--tables",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": null,
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "legacy": {
+          "useLlmLogs": false,
+          "useMountPoints": false,
+          "showTables": true,
+          "countTable": "",
+          "repl": false,
+          "writable": false,
+          "sql": "",
+          "showHelp": false,
+          "lockStatus": false,
+          "lockClean": false,
+          "lockOverride": false,
+          "asJson": false
+        }
+      }
+    },
+    {
+      "command": "db",
+      "example": "quilltap db --count chat_messages --instance Sandbox",
+      "argv": [
+        "db",
+        "--count",
+        "chat_messages",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": null,
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "legacy": {
+          "useLlmLogs": false,
+          "useMountPoints": false,
+          "showTables": false,
+          "countTable": "chat_messages",
+          "repl": false,
+          "writable": false,
+          "sql": "",
+          "showHelp": false,
+          "lockStatus": false,
+          "lockClean": false,
+          "lockOverride": false,
+          "asJson": false
+        }
+      }
+    },
+    {
+      "command": "db",
+      "example": "quilltap db --repl --instance Sandbox",
+      "argv": [
+        "db",
+        "--repl",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": null,
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "legacy": {
+          "useLlmLogs": false,
+          "useMountPoints": false,
+          "showTables": false,
+          "countTable": "",
+          "repl": true,
+          "writable": false,
+          "sql": "",
+          "showHelp": false,
+          "lockStatus": false,
+          "lockClean": false,
+          "lockOverride": false,
+          "asJson": false
+        }
+      }
+    },
+    {
+      "command": "db",
+      "example": "quilltap db --write \"UPDATE characters SET title = 'rival' WHERE id = '<id>'\" --instance Sandbox",
+      "argv": [
+        "db",
+        "--write",
+        "UPDATE characters SET title = 'rival' WHERE id = '<id>'",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": null,
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "legacy": {
+          "useLlmLogs": false,
+          "useMountPoints": false,
+          "showTables": false,
+          "countTable": "",
+          "repl": false,
+          "writable": true,
+          "sql": "UPDATE characters SET title = 'rival' WHERE id = '<id>'",
+          "showHelp": false,
+          "lockStatus": false,
+          "lockClean": false,
+          "lockOverride": false,
+          "asJson": false
+        }
+      }
+    },
+    {
+      "command": "db",
+      "example": "quilltap db --lock-status --instance Sandbox",
+      "argv": [
+        "db",
+        "--lock-status",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": null,
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "legacy": {
+          "useLlmLogs": false,
+          "useMountPoints": false,
+          "showTables": false,
+          "countTable": "",
+          "repl": false,
+          "writable": false,
+          "sql": "",
+          "showHelp": false,
+          "lockStatus": true,
+          "lockClean": false,
+          "lockOverride": false,
+          "asJson": false
+        }
+      }
+    },
+    {
+      "command": "db schema",
+      "example": "quilltap db schema --instance Sandbox",
+      "argv": [
+        "db",
+        "schema",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": "schema",
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "flags": {},
+        "positional": []
+      }
+    },
+    {
+      "command": "db schema",
+      "example": "quilltap db schema chat_messages --instance Sandbox",
+      "argv": [
+        "db",
+        "schema",
+        "chat_messages",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": "schema",
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "flags": {},
+        "positional": [
+          "chat_messages"
+        ]
+      }
+    },
+    {
+      "command": "db find",
+      "example": "quilltap db find character Lorian --instance Sandbox",
+      "argv": [
+        "db",
+        "find",
+        "character",
+        "Lorian",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": "find",
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "flags": {},
+        "positional": [
+          "character",
+          "Lorian"
+        ]
+      }
+    },
+    {
+      "command": "db chats",
+      "example": "quilltap db chats --character Lorian --instance Sandbox",
+      "argv": [
+        "db",
+        "chats",
+        "--character",
+        "Lorian",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": "chats",
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "flags": {
+          "character": "Lorian"
+        },
+        "positional": []
+      }
+    },
+    {
+      "command": "db messages",
+      "example": "quilltap db messages --chat \"Sunday Coffee\" --last 50 --full --instance Sandbox",
+      "argv": [
+        "db",
+        "messages",
+        "--chat",
+        "Sunday Coffee",
+        "--last",
+        "50",
+        "--full",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": "messages",
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "flags": {
+          "chat": "Sunday Coffee",
+          "last": "50",
+          "full": true
+        },
+        "positional": []
+      }
+    },
+    {
+      "command": "db logs",
+      "example": "quilltap db logs --chat \"Sunday Coffee\" --instance Sandbox",
+      "argv": [
+        "db",
+        "logs",
+        "--chat",
+        "Sunday Coffee",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": "logs",
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "flags": {
+          "chat": "Sunday Coffee"
+        },
+        "positional": []
+      }
+    },
+    {
+      "command": "db logs",
+      "example": "quilltap db logs --tail 5 --instance Sandbox",
+      "argv": [
+        "db",
+        "logs",
+        "--tail",
+        "5",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": "logs",
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "flags": {
+          "tail": "5"
+        },
+        "positional": []
+      }
+    },
+    {
+      "command": "db message",
+      "example": "quilltap db message <message-id> --instance Sandbox",
+      "argv": [
+        "db",
+        "message",
+        "<message-id>",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": "message",
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "flags": {},
+        "positional": [
+          "<message-id>"
+        ]
+      }
+    },
+    {
+      "command": "db log",
+      "example": "quilltap db log <log-id> --instance Sandbox",
+      "argv": [
+        "db",
+        "log",
+        "<log-id>",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": "log",
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "flags": {},
+        "positional": [
+          "<log-id>"
+        ]
+      }
+    },
+    {
+      "command": "db memories",
+      "example": "quilltap db memories --character Lorian --limit 10 --instance Sandbox",
+      "argv": [
+        "db",
+        "memories",
+        "--character",
+        "Lorian",
+        "--limit",
+        "10",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": "memories",
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "flags": {
+          "character": "Lorian",
+          "limit": "10"
+        },
+        "positional": []
+      }
+    },
+    {
+      "command": "db characters",
+      "example": "quilltap db characters --diverged --instance Sandbox",
+      "argv": [
+        "db",
+        "characters",
+        "--diverged",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": "characters",
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "flags": {
+          "diverged": true
+        },
+        "positional": []
+      }
+    },
+    {
+      "command": "db characters status",
+      "example": "quilltap db characters status --id Lorian --json --instance Sandbox",
+      "argv": [
+        "db",
+        "characters",
+        "status",
+        "--id",
+        "Lorian",
+        "--json",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": "characters",
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "flags": {
+          "id": "Lorian",
+          "json": true
+        },
+        "positional": [
+          "status"
+        ]
+      }
+    },
+    {
+      "command": "db characters archives",
+      "example": "quilltap db characters archives --instance Sandbox",
+      "argv": [
+        "db",
+        "characters",
+        "archives",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": "characters",
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "flags": {},
+        "positional": [
+          "archives"
+        ]
+      }
+    },
+    {
+      "command": "db characters archive",
+      "example": "quilltap db characters archive Lorian --write --instance Sandbox",
+      "argv": [
+        "db",
+        "characters",
+        "archive",
+        "Lorian",
+        "--write",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": "characters",
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "flags": {
+          "write": true
+        },
+        "positional": [
+          "archive",
+          "Lorian"
+        ]
+      }
+    },
+    {
+      "command": "db characters rehydrate",
+      "example": "quilltap db characters rehydrate Lorian --write --instance Sandbox",
+      "argv": [
+        "db",
+        "characters",
+        "rehydrate",
+        "Lorian",
+        "--write",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": "characters",
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "flags": {
+          "write": true
+        },
+        "positional": [
+          "rehydrate",
+          "Lorian"
+        ]
+      }
+    },
+    {
+      "command": "db characters export",
+      "example": "quilltap db characters export Lorian --out lorian.qtap --instance Sandbox",
+      "argv": [
+        "db",
+        "characters",
+        "export",
+        "Lorian",
+        "--out",
+        "lorian.qtap",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": "characters",
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "flags": {
+          "out": "lorian.qtap"
+        },
+        "positional": [
+          "export",
+          "Lorian"
+        ]
+      }
+    },
+    {
+      "command": "db optimize",
+      "example": "quilltap db optimize --instance Sandbox",
+      "argv": [
+        "db",
+        "optimize",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": "optimize",
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "flags": {},
+        "positional": []
+      }
+    },
+    {
+      "command": "db optimize",
+      "example": "quilltap db optimize llm-logs --instance Sandbox",
+      "argv": [
+        "db",
+        "optimize",
+        "llm-logs",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": "optimize",
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "flags": {},
+        "positional": [
+          "llm-logs"
+        ]
+      }
+    },
+    {
+      "command": "db backup",
+      "example": "quilltap db backup --instance Sandbox",
+      "argv": [
+        "db",
+        "backup",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": "backup",
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "flags": {},
+        "positional": []
+      }
+    },
+    {
+      "command": "db backup",
+      "example": "quilltap db backup main --out /tmp/qtap-snap --instance Sandbox",
+      "argv": [
+        "db",
+        "backup",
+        "main",
+        "--out",
+        "/tmp/qtap-snap",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": "backup",
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "flags": {
+          "out": "/tmp/qtap-snap"
+        },
+        "positional": [
+          "main"
+        ]
+      }
+    },
+    {
+      "command": "db integrity",
+      "example": "quilltap db integrity --instance Sandbox",
+      "argv": [
+        "db",
+        "integrity",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "db",
+        "verb": "integrity",
+        "globals": {
+          "dataDir": "",
+          "passphrase": "",
+          "instance": "Sandbox",
+          "port": "__undefined__"
+        },
+        "flags": {},
+        "positional": []
+      }
+    },
+    {
+      "command": "docs list",
+      "example": "quilltap docs list --instance Sandbox",
+      "argv": [
+        "docs",
+        "list",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "list"
+        ]
+      }
+    },
+    {
+      "command": "docs show",
+      "example": "quilltap docs show Notes --instance Sandbox",
+      "argv": [
+        "docs",
+        "show",
+        "Notes",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "show",
+          "Notes"
+        ]
+      }
+    },
+    {
+      "command": "docs files",
+      "example": "quilltap docs files Notes --folder 2026 --instance Sandbox",
+      "argv": [
+        "docs",
+        "files",
+        "Notes",
+        "--folder",
+        "2026",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "2026",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "files",
+          "Notes"
+        ]
+      }
+    },
+    {
+      "command": "docs ls",
+      "example": "quilltap docs ls Notes 2026/may --links --instance Sandbox",
+      "argv": [
+        "docs",
+        "ls",
+        "Notes",
+        "2026/may",
+        "--links",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": true,
+          "help": false,
+          "mount": "",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "ls",
+          "Notes",
+          "2026/may"
+        ]
+      }
+    },
+    {
+      "command": "docs ls",
+      "example": "quilltap docs dir Notes today.md --json --instance Sandbox",
+      "argv": [
+        "docs",
+        "dir",
+        "Notes",
+        "today.md",
+        "--json",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": true,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "dir",
+          "Notes",
+          "today.md"
+        ]
+      }
+    },
+    {
+      "command": "docs tree",
+      "example": "quilltap docs tree Notes --depth 2 --instance Sandbox",
+      "argv": [
+        "docs",
+        "tree",
+        "Notes",
+        "--depth",
+        "2",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 2,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "tree",
+          "Notes"
+        ]
+      }
+    },
+    {
+      "command": "docs read",
+      "example": "quilltap docs read Notes today.md --instance Sandbox",
+      "argv": [
+        "docs",
+        "read",
+        "Notes",
+        "today.md",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "read",
+          "Notes",
+          "today.md"
+        ]
+      }
+    },
+    {
+      "command": "docs read",
+      "example": "quilltap docs read --base64 Notes image.png --instance Sandbox > image.png",
+      "argv": [
+        "docs",
+        "read",
+        "--base64",
+        "Notes",
+        "image.png",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": true,
+          "format": ""
+        },
+        "positional": [
+          "read",
+          "Notes",
+          "image.png"
+        ]
+      }
+    },
+    {
+      "command": "docs export",
+      "example": "quilltap docs export Notes ~/notes-export --instance Sandbox",
+      "argv": [
+        "docs",
+        "export",
+        "Notes",
+        "~/notes-export",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "export",
+          "Notes",
+          "~/notes-export"
+        ]
+      }
+    },
+    {
+      "command": "docs find",
+      "example": "quilltap docs find Manifesto --instance Sandbox",
+      "argv": [
+        "docs",
+        "find",
+        "Manifesto",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "find",
+          "Manifesto"
+        ]
+      }
+    },
+    {
+      "command": "docs find",
+      "example": "quilltap docs find Knowledge --mount Notes --ext md --instance Sandbox",
+      "argv": [
+        "docs",
+        "find",
+        "Knowledge",
+        "--mount",
+        "Notes",
+        "--ext",
+        "md",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "Notes",
+          "type": "",
+          "ext": "md",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "find",
+          "Knowledge"
+        ]
+      }
+    },
+    {
+      "command": "docs grep",
+      "example": "quilltap docs grep \"brass key\" --mount Notes --ignore-case --instance Sandbox",
+      "argv": [
+        "docs",
+        "grep",
+        "brass key",
+        "--mount",
+        "Notes",
+        "--ignore-case",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "Notes",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": true,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "grep",
+          "brass key"
+        ]
+      }
+    },
+    {
+      "command": "docs grep",
+      "example": "quilltap docs grep TODO --mount Notes -l --instance Sandbox",
+      "argv": [
+        "docs",
+        "grep",
+        "TODO",
+        "--mount",
+        "Notes",
+        "-l",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "Notes",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": true,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "grep",
+          "TODO"
+        ]
+      }
+    },
+    {
+      "command": "docs grep",
+      "example": "quilltap docs grep \"what did we decide about pricing\" --semantic --mount Notes --top 10 --instance Sandbox",
+      "argv": [
+        "docs",
+        "grep",
+        "what did we decide about pricing",
+        "--semantic",
+        "--mount",
+        "Notes",
+        "--top",
+        "10",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "Notes",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": 10,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": true,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "grep",
+          "what did we decide about pricing"
+        ]
+      }
+    },
+    {
+      "command": "docs status",
+      "example": "quilltap docs status --instance Sandbox",
+      "argv": [
+        "docs",
+        "status",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "status"
+        ]
+      }
+    },
+    {
+      "command": "docs status",
+      "example": "quilltap docs status --mount Notes --top 10 --instance Sandbox",
+      "argv": [
+        "docs",
+        "status",
+        "--mount",
+        "Notes",
+        "--top",
+        "10",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "Notes",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": 10,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "status"
+        ]
+      }
+    },
+    {
+      "command": "docs docker-mounts",
+      "example": "quilltap docs docker-mounts --format args --instance Sandbox",
+      "argv": [
+        "docs",
+        "docker-mounts",
+        "--format",
+        "args",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": "args"
+        },
+        "positional": [
+          "docker-mounts"
+        ]
+      }
+    },
+    {
+      "command": "docs scan",
+      "example": "quilltap docs scan Notes --instance Sandbox",
+      "argv": [
+        "docs",
+        "scan",
+        "Notes",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "scan",
+          "Notes"
+        ]
+      }
+    },
+    {
+      "command": "docs reindex",
+      "example": "quilltap docs reindex Notes Knowledge --force --instance Sandbox",
+      "argv": [
+        "docs",
+        "reindex",
+        "Notes",
+        "Knowledge",
+        "--force",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": true,
+          "links": false,
+          "help": false,
+          "mount": "",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "reindex",
+          "Notes",
+          "Knowledge"
+        ]
+      }
+    },
+    {
+      "command": "docs embed",
+      "example": "quilltap docs embed Notes --wait --instance Sandbox",
+      "argv": [
+        "docs",
+        "embed",
+        "Notes",
+        "--wait",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": true,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "embed",
+          "Notes"
+        ]
+      }
+    },
+    {
+      "command": "docs write",
+      "example": "quilltap docs write Notes today.md --instance Sandbox < draft.md",
+      "argv": [
+        "docs",
+        "write",
+        "Notes",
+        "today.md",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "write",
+          "Notes",
+          "today.md"
+        ]
+      }
+    },
+    {
+      "command": "docs write",
+      "example": "quilltap docs write Notes today.md draft.md --force --instance Sandbox",
+      "argv": [
+        "docs",
+        "write",
+        "Notes",
+        "today.md",
+        "draft.md",
+        "--force",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": true,
+          "links": false,
+          "help": false,
+          "mount": "",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "write",
+          "Notes",
+          "today.md",
+          "draft.md"
+        ]
+      }
+    },
+    {
+      "command": "docs delete",
+      "example": "quilltap docs delete Notes today.md --instance Sandbox",
+      "argv": [
+        "docs",
+        "delete",
+        "Notes",
+        "today.md",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "delete",
+          "Notes",
+          "today.md"
+        ]
+      }
+    },
+    {
+      "command": "docs mkdir",
+      "example": "quilltap docs mkdir Notes 2026/may --instance Sandbox",
+      "argv": [
+        "docs",
+        "mkdir",
+        "Notes",
+        "2026/may",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "mkdir",
+          "Notes",
+          "2026/may"
+        ]
+      }
+    },
+    {
+      "command": "docs move",
+      "example": "quilltap docs move Drafts foo.md Notes 2026/foo.md --instance Sandbox",
+      "argv": [
+        "docs",
+        "move",
+        "Drafts",
+        "foo.md",
+        "Notes",
+        "2026/foo.md",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "move",
+          "Drafts",
+          "foo.md",
+          "Notes",
+          "2026/foo.md"
+        ]
+      }
+    },
+    {
+      "command": "docs copy",
+      "example": "quilltap docs copy Notes today.md Archive 2026-05/today.md --instance Sandbox",
+      "argv": [
+        "docs",
+        "copy",
+        "Notes",
+        "today.md",
+        "Archive",
+        "2026-05/today.md",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "copy",
+          "Notes",
+          "today.md",
+          "Archive",
+          "2026-05/today.md"
+        ]
+      }
+    },
+    {
+      "command": "docs link",
+      "example": "quilltap docs link Notes today.md Archive 2026-05/today.md --instance Sandbox",
+      "argv": [
+        "docs",
+        "link",
+        "Notes",
+        "today.md",
+        "Archive",
+        "2026-05/today.md",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "link",
+          "Notes",
+          "today.md",
+          "Archive",
+          "2026-05/today.md"
+        ]
+      }
+    },
+    {
+      "command": "docs rmdir",
+      "example": "quilltap docs rmdir Notes 2026/may --instance Sandbox",
+      "argv": [
+        "docs",
+        "rmdir",
+        "Notes",
+        "2026/may",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "rmdir",
+          "Notes",
+          "2026/may"
+        ]
+      }
+    },
+    {
+      "command": "docs mvdir",
+      "example": "quilltap docs mvdir Notes drafts/old drafts/archive --instance Sandbox",
+      "argv": [
+        "docs",
+        "mvdir",
+        "Notes",
+        "drafts/old",
+        "drafts/archive",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "docs",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "port": "__undefined__",
+          "json": false,
+          "rendered": false,
+          "folder": "",
+          "force": false,
+          "links": false,
+          "help": false,
+          "mount": "",
+          "type": "",
+          "ext": "",
+          "limit": 0,
+          "max": 0,
+          "context": 0,
+          "top": -1,
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "wait": false,
+          "recursive": false,
+          "sort": "name",
+          "reverse": false,
+          "depth": 20,
+          "maxNodes": 1000,
+          "long": false,
+          "semantic": false,
+          "threshold": -1,
+          "base64": false,
+          "format": ""
+        },
+        "positional": [
+          "mvdir",
+          "Notes",
+          "drafts/old",
+          "drafts/archive"
+        ]
+      }
+    },
+    {
+      "command": "memories ls",
+      "example": "quilltap memories ls --character Lorian --sort created --limit 10 --instance Sandbox",
+      "argv": [
+        "memories",
+        "ls",
+        "--character",
+        "Lorian",
+        "--sort",
+        "created",
+        "--limit",
+        "10",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "memories",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "json": false,
+          "help": false,
+          "character": "Lorian",
+          "about": "",
+          "source": "",
+          "chat": "",
+          "project": "",
+          "since": "",
+          "until": "",
+          "minImportance": null,
+          "minReinforced": null,
+          "hasEmbedding": null,
+          "sort": "created",
+          "reverse": false,
+          "limit": 10,
+          "fullTitles": false,
+          "findIn": "",
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "max": 0,
+          "context": 0,
+          "depth": -1,
+          "maxNodes": 0,
+          "noRelated": false,
+          "list": false,
+          "repair": false,
+          "write": false,
+          "semantic": false,
+          "top": 0,
+          "threshold": -1,
+          "port": "__undefined__",
+          "dryRun": false,
+          "phases": "",
+          "cap": null
+        },
+        "positional": [
+          "ls"
+        ]
+      }
+    },
+    {
+      "command": "memories ls",
+      "example": "quilltap memories ls --since yesterday --instance Sandbox",
+      "argv": [
+        "memories",
+        "ls",
+        "--since",
+        "yesterday",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "memories",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "json": false,
+          "help": false,
+          "character": "",
+          "about": "",
+          "source": "",
+          "chat": "",
+          "project": "",
+          "since": "yesterday",
+          "until": "",
+          "minImportance": null,
+          "minReinforced": null,
+          "hasEmbedding": null,
+          "sort": "",
+          "reverse": false,
+          "limit": 0,
+          "fullTitles": false,
+          "findIn": "",
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "max": 0,
+          "context": 0,
+          "depth": -1,
+          "maxNodes": 0,
+          "noRelated": false,
+          "list": false,
+          "repair": false,
+          "write": false,
+          "semantic": false,
+          "top": 0,
+          "threshold": -1,
+          "port": "__undefined__",
+          "dryRun": false,
+          "phases": "",
+          "cap": null
+        },
+        "positional": [
+          "ls"
+        ]
+      }
+    },
+    {
+      "command": "memories ls",
+      "example": "quilltap memories ls --character Lorian --keystone --instance Sandbox",
+      "argv": [
+        "memories",
+        "ls",
+        "--character",
+        "Lorian",
+        "--keystone",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "memories",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "json": false,
+          "help": false,
+          "character": "Lorian",
+          "about": "",
+          "source": "",
+          "chat": "",
+          "project": "",
+          "since": "",
+          "until": "",
+          "minImportance": null,
+          "minReinforced": null,
+          "hasEmbedding": null,
+          "sort": "",
+          "reverse": false,
+          "limit": 0,
+          "fullTitles": false,
+          "findIn": "",
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "max": 0,
+          "context": 0,
+          "depth": -1,
+          "maxNodes": 0,
+          "noRelated": false,
+          "list": false,
+          "repair": false,
+          "write": false,
+          "semantic": false,
+          "top": 0,
+          "threshold": -1,
+          "port": "__undefined__",
+          "dryRun": false,
+          "phases": "",
+          "cap": null,
+          "keystone": true
+        },
+        "positional": [
+          "ls"
+        ]
+      }
+    },
+    {
+      "command": "memories find",
+      "example": "quilltap memories find \"concrete examples\" --instance Sandbox",
+      "argv": [
+        "memories",
+        "find",
+        "concrete examples",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "memories",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "json": false,
+          "help": false,
+          "character": "",
+          "about": "",
+          "source": "",
+          "chat": "",
+          "project": "",
+          "since": "",
+          "until": "",
+          "minImportance": null,
+          "minReinforced": null,
+          "hasEmbedding": null,
+          "sort": "",
+          "reverse": false,
+          "limit": 0,
+          "fullTitles": false,
+          "findIn": "",
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "max": 0,
+          "context": 0,
+          "depth": -1,
+          "maxNodes": 0,
+          "noRelated": false,
+          "list": false,
+          "repair": false,
+          "write": false,
+          "semantic": false,
+          "top": 0,
+          "threshold": -1,
+          "port": "__undefined__",
+          "dryRun": false,
+          "phases": "",
+          "cap": null
+        },
+        "positional": [
+          "find",
+          "concrete examples"
+        ]
+      }
+    },
+    {
+      "command": "memories grep",
+      "example": "quilltap memories grep \"concrete examples\" -I --max 3 --context 1 --instance Sandbox",
+      "argv": [
+        "memories",
+        "grep",
+        "concrete examples",
+        "-I",
+        "--max",
+        "3",
+        "--context",
+        "1",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "memories",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "json": false,
+          "help": false,
+          "character": "",
+          "about": "",
+          "source": "",
+          "chat": "",
+          "project": "",
+          "since": "",
+          "until": "",
+          "minImportance": null,
+          "minReinforced": null,
+          "hasEmbedding": null,
+          "sort": "",
+          "reverse": false,
+          "limit": 0,
+          "fullTitles": false,
+          "findIn": "",
+          "ignoreCase": true,
+          "pathsOnly": false,
+          "max": 3,
+          "context": 1,
+          "depth": -1,
+          "maxNodes": 0,
+          "noRelated": false,
+          "list": false,
+          "repair": false,
+          "write": false,
+          "semantic": false,
+          "top": 0,
+          "threshold": -1,
+          "port": "__undefined__",
+          "dryRun": false,
+          "phases": "",
+          "cap": null
+        },
+        "positional": [
+          "grep",
+          "concrete examples"
+        ]
+      }
+    },
+    {
+      "command": "memories grep",
+      "example": "quilltap memories grep \"the argument about the lighthouse\" --semantic --character Lorian --top 10 --instance Sandbox",
+      "argv": [
+        "memories",
+        "grep",
+        "the argument about the lighthouse",
+        "--semantic",
+        "--character",
+        "Lorian",
+        "--top",
+        "10",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "memories",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "json": false,
+          "help": false,
+          "character": "Lorian",
+          "about": "",
+          "source": "",
+          "chat": "",
+          "project": "",
+          "since": "",
+          "until": "",
+          "minImportance": null,
+          "minReinforced": null,
+          "hasEmbedding": null,
+          "sort": "",
+          "reverse": false,
+          "limit": 0,
+          "fullTitles": false,
+          "findIn": "",
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "max": 0,
+          "context": 0,
+          "depth": -1,
+          "maxNodes": 0,
+          "noRelated": false,
+          "list": false,
+          "repair": false,
+          "write": false,
+          "semantic": true,
+          "top": 10,
+          "threshold": -1,
+          "port": "__undefined__",
+          "dryRun": false,
+          "phases": "",
+          "cap": null
+        },
+        "positional": [
+          "grep",
+          "the argument about the lighthouse"
+        ]
+      }
+    },
+    {
+      "command": "memories show",
+      "example": "quilltap memories show abc12345 --depth 2 --instance Sandbox",
+      "argv": [
+        "memories",
+        "show",
+        "abc12345",
+        "--depth",
+        "2",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "memories",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "json": false,
+          "help": false,
+          "character": "",
+          "about": "",
+          "source": "",
+          "chat": "",
+          "project": "",
+          "since": "",
+          "until": "",
+          "minImportance": null,
+          "minReinforced": null,
+          "hasEmbedding": null,
+          "sort": "",
+          "reverse": false,
+          "limit": 0,
+          "fullTitles": false,
+          "findIn": "",
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "max": 0,
+          "context": 0,
+          "depth": 2,
+          "maxNodes": 0,
+          "noRelated": false,
+          "list": false,
+          "repair": false,
+          "write": false,
+          "semantic": false,
+          "top": 0,
+          "threshold": -1,
+          "port": "__undefined__",
+          "dryRun": false,
+          "phases": "",
+          "cap": null
+        },
+        "positional": [
+          "show",
+          "abc12345"
+        ]
+      }
+    },
+    {
+      "command": "memories tree",
+      "example": "quilltap memories tree abc12345 --depth 3 --instance Sandbox",
+      "argv": [
+        "memories",
+        "tree",
+        "abc12345",
+        "--depth",
+        "3",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "memories",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "json": false,
+          "help": false,
+          "character": "",
+          "about": "",
+          "source": "",
+          "chat": "",
+          "project": "",
+          "since": "",
+          "until": "",
+          "minImportance": null,
+          "minReinforced": null,
+          "hasEmbedding": null,
+          "sort": "",
+          "reverse": false,
+          "limit": 0,
+          "fullTitles": false,
+          "findIn": "",
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "max": 0,
+          "context": 0,
+          "depth": 3,
+          "maxNodes": 0,
+          "noRelated": false,
+          "list": false,
+          "repair": false,
+          "write": false,
+          "semantic": false,
+          "top": 0,
+          "threshold": -1,
+          "port": "__undefined__",
+          "dryRun": false,
+          "phases": "",
+          "cap": null
+        },
+        "positional": [
+          "tree",
+          "abc12345"
+        ]
+      }
+    },
+    {
+      "command": "memories status",
+      "example": "quilltap memories status --character Lorian --instance Sandbox",
+      "argv": [
+        "memories",
+        "status",
+        "--character",
+        "Lorian",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "memories",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "json": false,
+          "help": false,
+          "character": "Lorian",
+          "about": "",
+          "source": "",
+          "chat": "",
+          "project": "",
+          "since": "",
+          "until": "",
+          "minImportance": null,
+          "minReinforced": null,
+          "hasEmbedding": null,
+          "sort": "",
+          "reverse": false,
+          "limit": 0,
+          "fullTitles": false,
+          "findIn": "",
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "max": 0,
+          "context": 0,
+          "depth": -1,
+          "maxNodes": 0,
+          "noRelated": false,
+          "list": false,
+          "repair": false,
+          "write": false,
+          "semantic": false,
+          "top": 0,
+          "threshold": -1,
+          "port": "__undefined__",
+          "dryRun": false,
+          "phases": "",
+          "cap": null
+        },
+        "positional": [
+          "status"
+        ]
+      }
+    },
+    {
+      "command": "memories validate",
+      "example": "quilltap memories validate --instance Sandbox",
+      "argv": [
+        "memories",
+        "validate",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "memories",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "json": false,
+          "help": false,
+          "character": "",
+          "about": "",
+          "source": "",
+          "chat": "",
+          "project": "",
+          "since": "",
+          "until": "",
+          "minImportance": null,
+          "minReinforced": null,
+          "hasEmbedding": null,
+          "sort": "",
+          "reverse": false,
+          "limit": 0,
+          "fullTitles": false,
+          "findIn": "",
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "max": 0,
+          "context": 0,
+          "depth": -1,
+          "maxNodes": 0,
+          "noRelated": false,
+          "list": false,
+          "repair": false,
+          "write": false,
+          "semantic": false,
+          "top": 0,
+          "threshold": -1,
+          "port": "__undefined__",
+          "dryRun": false,
+          "phases": "",
+          "cap": null
+        },
+        "positional": [
+          "validate"
+        ]
+      }
+    },
+    {
+      "command": "memories validate",
+      "example": "quilltap memories validate --repair --instance Sandbox",
+      "argv": [
+        "memories",
+        "validate",
+        "--repair",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "memories",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "json": false,
+          "help": false,
+          "character": "",
+          "about": "",
+          "source": "",
+          "chat": "",
+          "project": "",
+          "since": "",
+          "until": "",
+          "minImportance": null,
+          "minReinforced": null,
+          "hasEmbedding": null,
+          "sort": "",
+          "reverse": false,
+          "limit": 0,
+          "fullTitles": false,
+          "findIn": "",
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "max": 0,
+          "context": 0,
+          "depth": -1,
+          "maxNodes": 0,
+          "noRelated": false,
+          "list": false,
+          "repair": true,
+          "write": false,
+          "semantic": false,
+          "top": 0,
+          "threshold": -1,
+          "port": "__undefined__",
+          "dryRun": false,
+          "phases": "",
+          "cap": null
+        },
+        "positional": [
+          "validate"
+        ]
+      }
+    },
+    {
+      "command": "memories validate",
+      "example": "quilltap memories validate --repair --write --instance Sandbox",
+      "argv": [
+        "memories",
+        "validate",
+        "--repair",
+        "--write",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "memories",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "json": false,
+          "help": false,
+          "character": "",
+          "about": "",
+          "source": "",
+          "chat": "",
+          "project": "",
+          "since": "",
+          "until": "",
+          "minImportance": null,
+          "minReinforced": null,
+          "hasEmbedding": null,
+          "sort": "",
+          "reverse": false,
+          "limit": 0,
+          "fullTitles": false,
+          "findIn": "",
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "max": 0,
+          "context": 0,
+          "depth": -1,
+          "maxNodes": 0,
+          "noRelated": false,
+          "list": false,
+          "repair": true,
+          "write": true,
+          "semantic": false,
+          "top": 0,
+          "threshold": -1,
+          "port": "__undefined__",
+          "dryRun": false,
+          "phases": "",
+          "cap": null
+        },
+        "positional": [
+          "validate"
+        ]
+      }
+    },
+    {
+      "command": "memories keystone",
+      "example": "quilltap memories keystone abc12345 --write --instance Sandbox",
+      "argv": [
+        "memories",
+        "keystone",
+        "abc12345",
+        "--write",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "memories",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "json": false,
+          "help": false,
+          "character": "",
+          "about": "",
+          "source": "",
+          "chat": "",
+          "project": "",
+          "since": "",
+          "until": "",
+          "minImportance": null,
+          "minReinforced": null,
+          "hasEmbedding": null,
+          "sort": "",
+          "reverse": false,
+          "limit": 0,
+          "fullTitles": false,
+          "findIn": "",
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "max": 0,
+          "context": 0,
+          "depth": -1,
+          "maxNodes": 0,
+          "noRelated": false,
+          "list": false,
+          "repair": false,
+          "write": true,
+          "semantic": false,
+          "top": 0,
+          "threshold": -1,
+          "port": "__undefined__",
+          "dryRun": false,
+          "phases": "",
+          "cap": null
+        },
+        "positional": [
+          "keystone",
+          "abc12345"
+        ]
+      }
+    },
+    {
+      "command": "memories keystone",
+      "example": "quilltap memories keystone abc12345 --off --write --instance Sandbox",
+      "argv": [
+        "memories",
+        "keystone",
+        "abc12345",
+        "--off",
+        "--write",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "memories",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "json": false,
+          "help": false,
+          "character": "",
+          "about": "",
+          "source": "",
+          "chat": "",
+          "project": "",
+          "since": "",
+          "until": "",
+          "minImportance": null,
+          "minReinforced": null,
+          "hasEmbedding": null,
+          "sort": "",
+          "reverse": false,
+          "limit": 0,
+          "fullTitles": false,
+          "findIn": "",
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "max": 0,
+          "context": 0,
+          "depth": -1,
+          "maxNodes": 0,
+          "noRelated": false,
+          "list": false,
+          "repair": false,
+          "write": true,
+          "semantic": false,
+          "top": 0,
+          "threshold": -1,
+          "port": "__undefined__",
+          "dryRun": false,
+          "phases": "",
+          "cap": null,
+          "off": true
+        },
+        "positional": [
+          "keystone",
+          "abc12345"
+        ]
+      }
+    },
+    {
+      "command": "memories maintain",
+      "example": "quilltap memories maintain --character Lorian --dry-run --instance Sandbox",
+      "argv": [
+        "memories",
+        "maintain",
+        "--character",
+        "Lorian",
+        "--dry-run",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "memories",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "json": false,
+          "help": false,
+          "character": "Lorian",
+          "about": "",
+          "source": "",
+          "chat": "",
+          "project": "",
+          "since": "",
+          "until": "",
+          "minImportance": null,
+          "minReinforced": null,
+          "hasEmbedding": null,
+          "sort": "",
+          "reverse": false,
+          "limit": 0,
+          "fullTitles": false,
+          "findIn": "",
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "max": 0,
+          "context": 0,
+          "depth": -1,
+          "maxNodes": 0,
+          "noRelated": false,
+          "list": false,
+          "repair": false,
+          "write": false,
+          "semantic": false,
+          "top": 0,
+          "threshold": -1,
+          "port": "__undefined__",
+          "dryRun": true,
+          "phases": "",
+          "cap": null
+        },
+        "positional": [
+          "maintain"
+        ]
+      }
+    },
+    {
+      "command": "memories maintain",
+      "example": "quilltap memories maintain --character Lorian --phases consolidate --max 100 --instance Sandbox",
+      "argv": [
+        "memories",
+        "maintain",
+        "--character",
+        "Lorian",
+        "--phases",
+        "consolidate",
+        "--max",
+        "100",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "memories",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "json": false,
+          "help": false,
+          "character": "Lorian",
+          "about": "",
+          "source": "",
+          "chat": "",
+          "project": "",
+          "since": "",
+          "until": "",
+          "minImportance": null,
+          "minReinforced": null,
+          "hasEmbedding": null,
+          "sort": "",
+          "reverse": false,
+          "limit": 0,
+          "fullTitles": false,
+          "findIn": "",
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "max": 100,
+          "context": 0,
+          "depth": -1,
+          "maxNodes": 0,
+          "noRelated": false,
+          "list": false,
+          "repair": false,
+          "write": false,
+          "semantic": false,
+          "top": 0,
+          "threshold": -1,
+          "port": "__undefined__",
+          "dryRun": false,
+          "phases": "consolidate",
+          "cap": null
+        },
+        "positional": [
+          "maintain"
+        ]
+      }
+    },
+    {
+      "command": "memories maintain",
+      "example": "quilltap memories maintain --character all --phases demote,retire --dry-run --instance Sandbox",
+      "argv": [
+        "memories",
+        "maintain",
+        "--character",
+        "all",
+        "--phases",
+        "demote,retire",
+        "--dry-run",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "memories",
+        "flags": {
+          "dataDir": "",
+          "instance": "Sandbox",
+          "passphrase": "",
+          "json": false,
+          "help": false,
+          "character": "all",
+          "about": "",
+          "source": "",
+          "chat": "",
+          "project": "",
+          "since": "",
+          "until": "",
+          "minImportance": null,
+          "minReinforced": null,
+          "hasEmbedding": null,
+          "sort": "",
+          "reverse": false,
+          "limit": 0,
+          "fullTitles": false,
+          "findIn": "",
+          "ignoreCase": false,
+          "pathsOnly": false,
+          "max": 0,
+          "context": 0,
+          "depth": -1,
+          "maxNodes": 0,
+          "noRelated": false,
+          "list": false,
+          "repair": false,
+          "write": false,
+          "semantic": false,
+          "top": 0,
+          "threshold": -1,
+          "port": "__undefined__",
+          "dryRun": true,
+          "phases": "demote,retire",
+          "cap": null
+        },
+        "positional": [
+          "maintain"
+        ]
+      }
+    },
+    {
+      "command": "themes list",
+      "example": "quilltap themes list --instance Sandbox",
+      "argv": [
+        "themes",
+        "list",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "themes",
+        "dataDirOverride": "",
+        "instanceName": "Sandbox",
+        "outputPath": "",
+        "command": "list",
+        "positional": []
+      }
+    },
+    {
+      "command": "themes install",
+      "example": "quilltap themes install my-theme.qtap-theme --instance Sandbox",
+      "argv": [
+        "themes",
+        "install",
+        "my-theme.qtap-theme",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "themes",
+        "dataDirOverride": "",
+        "instanceName": "Sandbox",
+        "outputPath": "",
+        "command": "install",
+        "positional": [
+          "my-theme.qtap-theme"
+        ]
+      }
+    },
+    {
+      "command": "themes uninstall",
+      "example": "quilltap themes uninstall my-theme --instance Sandbox",
+      "argv": [
+        "themes",
+        "uninstall",
+        "my-theme",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "themes",
+        "dataDirOverride": "",
+        "instanceName": "Sandbox",
+        "outputPath": "",
+        "command": "uninstall",
+        "positional": [
+          "my-theme"
+        ]
+      }
+    },
+    {
+      "command": "themes validate",
+      "example": "quilltap themes validate my-theme.qtap-theme",
+      "argv": [
+        "themes",
+        "validate",
+        "my-theme.qtap-theme"
+      ],
+      "old": {
+        "ns": "themes",
+        "dataDirOverride": "",
+        "instanceName": "",
+        "outputPath": "",
+        "command": "validate",
+        "positional": [
+          "my-theme.qtap-theme"
+        ]
+      }
+    },
+    {
+      "command": "themes validate",
+      "example": "quilltap themes validate ./my-theme/",
+      "argv": [
+        "themes",
+        "validate",
+        "./my-theme/"
+      ],
+      "old": {
+        "ns": "themes",
+        "dataDirOverride": "",
+        "instanceName": "",
+        "outputPath": "",
+        "command": "validate",
+        "positional": [
+          "./my-theme/"
+        ]
+      }
+    },
+    {
+      "command": "themes export",
+      "example": "quilltap themes export my-theme --output ./my-theme.qtap-theme --instance Sandbox",
+      "argv": [
+        "themes",
+        "export",
+        "my-theme",
+        "--output",
+        "./my-theme.qtap-theme",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "themes",
+        "dataDirOverride": "",
+        "instanceName": "Sandbox",
+        "outputPath": "./my-theme.qtap-theme",
+        "command": "export",
+        "positional": [
+          "my-theme"
+        ]
+      }
+    },
+    {
+      "command": "themes create",
+      "example": "quilltap themes create sunset",
+      "argv": [
+        "themes",
+        "create",
+        "sunset"
+      ],
+      "old": {
+        "ns": "themes",
+        "dataDirOverride": "",
+        "instanceName": "",
+        "outputPath": "",
+        "command": "create",
+        "positional": [
+          "sunset"
+        ]
+      }
+    },
+    {
+      "command": "themes search",
+      "example": "quilltap themes search steampunk --instance Sandbox",
+      "argv": [
+        "themes",
+        "search",
+        "steampunk",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "themes",
+        "dataDirOverride": "",
+        "instanceName": "Sandbox",
+        "outputPath": "",
+        "command": "search",
+        "positional": [
+          "steampunk"
+        ]
+      }
+    },
+    {
+      "command": "themes update",
+      "example": "quilltap themes update my-theme --instance Sandbox",
+      "argv": [
+        "themes",
+        "update",
+        "my-theme",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "themes",
+        "dataDirOverride": "",
+        "instanceName": "Sandbox",
+        "outputPath": "",
+        "command": "update",
+        "positional": [
+          "my-theme"
+        ]
+      }
+    },
+    {
+      "command": "themes registry list",
+      "example": "quilltap themes registry list --instance Sandbox",
+      "argv": [
+        "themes",
+        "registry",
+        "list",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "themes",
+        "dataDirOverride": "",
+        "instanceName": "Sandbox",
+        "outputPath": "",
+        "command": "registry",
+        "positional": [
+          "list"
+        ],
+        "registry": {
+          "subcommand": "list",
+          "positional": [],
+          "options": {}
+        }
+      }
+    },
+    {
+      "command": "themes registry add",
+      "example": "quilltap themes registry add https://themes.example.com/index.json --name example --instance Sandbox",
+      "argv": [
+        "themes",
+        "registry",
+        "add",
+        "https://themes.example.com/index.json",
+        "--name",
+        "example",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "themes",
+        "dataDirOverride": "",
+        "instanceName": "Sandbox",
+        "outputPath": "",
+        "command": "registry",
+        "positional": [
+          "add",
+          "https://themes.example.com/index.json",
+          "--name",
+          "example"
+        ],
+        "registry": {
+          "subcommand": "add",
+          "positional": [
+            "https://themes.example.com/index.json"
+          ],
+          "options": {
+            "name": "example"
+          }
+        }
+      }
+    },
+    {
+      "command": "themes registry remove",
+      "example": "quilltap themes registry remove example --instance Sandbox",
+      "argv": [
+        "themes",
+        "registry",
+        "remove",
+        "example",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "themes",
+        "dataDirOverride": "",
+        "instanceName": "Sandbox",
+        "outputPath": "",
+        "command": "registry",
+        "positional": [
+          "remove",
+          "example"
+        ],
+        "registry": {
+          "subcommand": "remove",
+          "positional": [
+            "example"
+          ],
+          "options": {}
+        }
+      }
+    },
+    {
+      "command": "themes registry refresh",
+      "example": "quilltap themes registry refresh --instance Sandbox",
+      "argv": [
+        "themes",
+        "registry",
+        "refresh",
+        "--instance",
+        "Sandbox"
+      ],
+      "old": {
+        "ns": "themes",
+        "dataDirOverride": "",
+        "instanceName": "Sandbox",
+        "outputPath": "",
+        "command": "registry",
+        "positional": [
+          "refresh"
+        ],
+        "registry": {
+          "subcommand": "refresh",
+          "positional": [],
+          "options": {}
+        }
+      }
+    },
+    {
+      "command": "themes registry keygen",
+      "example": "quilltap themes registry keygen --output ./keys",
+      "argv": [
+        "themes",
+        "registry",
+        "keygen",
+        "--output",
+        "./keys"
+      ],
+      "old": {
+        "ns": "themes",
+        "dataDirOverride": "",
+        "instanceName": "",
+        "outputPath": "./keys",
+        "command": "registry",
+        "positional": [
+          "keygen"
+        ],
+        "registry": {
+          "subcommand": "keygen",
+          "positional": [],
+          "options": {}
+        }
+      }
+    },
+    {
+      "command": "themes registry sign",
+      "example": "quilltap themes registry sign ./registry --key <private-key>",
+      "argv": [
+        "themes",
+        "registry",
+        "sign",
+        "./registry",
+        "--key",
+        "<private-key>"
+      ],
+      "old": {
+        "ns": "themes",
+        "dataDirOverride": "",
+        "instanceName": "",
+        "outputPath": "",
+        "command": "registry",
+        "positional": [
+          "sign",
+          "./registry",
+          "--key",
+          "<private-key>"
+        ],
+        "registry": {
+          "subcommand": "sign",
+          "positional": [
+            "./registry"
+          ],
+          "options": {
+            "key": "<private-key>"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -74,8 +74,8 @@ describe('#501: the help and the README match the code', () => {
   });
 
   it('6. the top-level help\'s claim about -i holds for memories too', () => {
-    const { parseFlags } = require('../memories-commands');
+    const { parse } = require('./helpers/invoke');
     expect(topHelp).toMatch(/-i\/--instance/);
-    expect(parseFlags(['-i', 'Sandbox', 'ls']).flags.instance).toBe('Sandbox');
+    expect(parse(['memories', '-i', 'Sandbox', 'ls']).globals.instance).toBe('Sandbox');
   });
 });

@@ -32,9 +32,9 @@ quilltap memories keystone <id|prefix> [--off] [--write]
 quilltap memories maintain --character <name|id|all> [options]
 ```
 
-Every verb accepts `--json`. Run `quilltap memories --help` for the full list.
+Every verb accepts `--json`. Run `quilltap memories --help` for the list of verbs, and `quilltap memories <verb> --help` (or `quilltap help memories <verb>`) for one verb's options and examples.
 
-Each verb takes only the arguments shown. An extra word, such as `quilltap memories ls notes`, stops the command with an "unexpected argument" message and exit status 1, so a mistyped command does not quietly run against the wrong thing.
+A verb's options go after the verb: `quilltap memories ls --character Lorian`, not `quilltap memories --character Lorian ls`. Each verb takes only the arguments and options its help lists. An extra word, such as `quilltap memories ls notes`, an option the verb does not take, or an option placed before the verb stops the command with an error and exit status 2, so a mistyped command does not quietly run against the wrong thing.
 
 ## Filters
 
@@ -49,7 +49,7 @@ These filters work with `ls`, `find`, `grep` and, where they make sense, `status
 | `--keystone` | Keystones only (see the keystone section below). A keystone's summary starts with `◆`. |
 | `--chat <id\|title\|none>` | The chat the memory came from. `none` means written by hand. |
 | `--project <id\|name>` | Memories from one project. |
-| `--since <time>`, `--until <time>` | Limits on when the memory was created. Use an ISO date or date and time (such as `2026-03-01` or `2026-03-01T18:00`), `now`, `today`, `yesterday`, or a span back from now: a number followed by `m` (minutes), `h` (hours), `d` (days) or `w` (weeks), such as `7d`. A date alone means midnight UTC at the start of that day. Anything else stops the command with a message and exit status 1. |
+| `--since <time>`, `--until <time>` | Limits on when the memory was created. Use an ISO date or date and time (such as `2026-03-01` or `2026-03-01T18:00`), `now`, `today`, `yesterday`, or a span back from now: a number followed by `m` (minutes), `h` (hours), `d` (days) or `w` (weeks), such as `7d`. A date alone means midnight UTC at the start of that day. Anything else stops the command with a message and exit status 2. |
 | `--min-importance <n>` | Minimum raw importance. |
 | `--min-reinforced <n>` | Minimum reinforced importance. |
 | `--has-embedding`, `--no-embedding` | Only memories that do, or do not, have an embedding (a numeric fingerprint of the meaning, used for search by meaning). |
@@ -61,7 +61,7 @@ Names are not case-sensitive, accept a character's aliases, and match on part of
 `quilltap memories ls` prints one row per memory, with these columns: holder (only when looking at all characters), importance, reinforced count, source, subject, chat, number of related links, whether an embedding exists, and the summary.
 
 ```text
-quilltap memories ls --character Ariadne --sort created --limit 10
+quilltap memories ls --character Lorian --sort created --limit 10
 ```
 
 `--sort` takes one of:
@@ -81,7 +81,7 @@ quilltap memories ls --character Ariadne --sort created --limit 10
 
 ```text
 quilltap memories find "concrete examples"
-quilltap memories find --in both --character Ariadne "rigor"
+quilltap memories find --in both --character Lorian "rigor"
 ```
 
 **grep** searches the full text of every memory in scope and prints the matching lines. It is case-sensitive unless you add `-I` or `--ignore-case`.
@@ -99,7 +99,7 @@ quilltap memories grep -l "five-point"
 Add `--semantic` to `grep` when you remember the idea but not the words:
 
 ```text
-quilltap memories grep --semantic --character Ariadne --top 5 "the argument about theology"
+quilltap memories grep --semantic --character Lorian --top 5 "the argument about theology"
 ```
 
 The server turns your query into an embedding and returns the closest memories. You must name one character with `--character`. `all` is refused, because the search covers one holder at a time. `--top N` is the number of results (default 20). `--threshold 0..1` is the lowest similarity to show (default 0.5). `--source` and `--min-importance` also apply. If the embedding model has changed since the memories were embedded, the server's error about mismatched sizes is shown as is. Switch back to the embedding profile the memories were made with, or re-embed them.
@@ -184,8 +184,8 @@ Memory maintenance tidies a character's memories in rounds. Each round has five 
 `quilltap memories maintain` runs some or all of them yourself, the same as the maintenance buttons under **Settings**, **Context & Memory**, **Maintenance**. See the Memory Maintenance page for what each step does and how the settings work.
 
 ```text
-quilltap memories maintain --character Friday --dry-run
-quilltap memories maintain --character Friday --phases consolidate --max 20
+quilltap memories maintain --character Lorian --dry-run
+quilltap memories maintain --character Lorian --phases consolidate --max 20
 quilltap memories maintain --character all --phases demote,retire --dry-run
 quilltap memories maintain --character all
 ```
@@ -209,22 +209,27 @@ Three options adjust one run without changing your settings:
 
 ## Options for every verb
 
+These can go anywhere on the line, before or after the verb:
+
 | Flag | Purpose |
 | --- | --- |
 | `-i, --instance <name>` | Use an instance from your registry. |
 | `-d, --data-dir <path>` | Use a specific instance folder. |
 | `--passphrase <pass>` | The instance passphrase, if it has one. |
 | `-p, --port <n>` | Port of the running server, for verbs that call it. |
-| `--json` | Machine-readable output. |
-| `--limit N` | The most rows to show (default 50). |
-| `--full-titles` | Do not shorten chat titles. |
 | `-h, --help` | Show the help text. |
+
+Every verb also takes `--json` (machine-readable output), after the verb. `ls`, `find` and `grep` also take `--limit N` (the most rows to show, default 50) and `--full-titles` (do not shorten chat titles).
 
 ## If something goes wrong
 
 **"Could not reach the Quilltap server" from `maintain`, `keystone --write`, `validate --repair` or `grep --semantic`.** Start Quilltap. If it uses a different port, pass `--port`, or name the instance so the port can be read from its lock.
 
-**`--write applies only to ...`.** `--write` is accepted only with `validate --repair` and `keystone`. `--repair` works only on `validate`.
+**`--write applies only to ...`.** On `validate`, `--write` needs `--repair`. Elsewhere `--write` is accepted only by `keystone`, and `--repair` only by `validate`; on another verb they are unknown options.
+
+**"... belongs to "quilltap memories ls"; put it after the command".** A verb's option was typed before the verb. Move it after the verb.
+
+**"Unknown flag ... for quilltap memories ...".** That verb does not take the option. The message suggests the one you probably meant.
 
 **A character name is ambiguous.** The tool lists the matches and exits with status 2. Use the id.
 

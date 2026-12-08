@@ -30,7 +30,6 @@
 const fs = require('fs');
 const path = require('path');
 const {
-  resolveDataDirAndPassphrase,
   printDefaultInstanceHint,
   openMainDb,
   openMountIndexDb,
@@ -46,68 +45,10 @@ function cutoffIso(days, now = Date.now()) {
   return cliCore().retentionCutoff(days, now).toISOString();
 }
 
-// ---------- argument parsing ----------
-
-function parseFlags(args) {
-  const flags = {
-    dataDir: '',
-    instance: '',
-    passphrase: '',
-    json: false,
-    help: false,
-  };
-  const positional = [];
-  let i = 0;
-  while (i < args.length) {
-    const a = args[i];
-    switch (a) {
-      case '-d': case '--data-dir': flags.dataDir = args[++i]; break;
-      case '-i': case '--instance': flags.instance = args[++i]; break;
-      case '--passphrase': flags.passphrase = args[++i]; break;
-      case '--json': flags.json = true; break;
-      case '-h': case '--help': flags.help = true; break;
-      default:
-        if (!a.startsWith('-')) positional.push(a);
-        else console.error(`unknown flag: ${a}`);
-        break;
-    }
-    i++;
-  }
-  return { flags, positional };
-}
-
-function printHelp() {
-  console.log(`Usage: quilltap maintenance <command> [options]
-
-Commands:
-  run                       Run the cleanup sweeps once (lock-gated; refuses
-                            while the server holds the lock). Reaps finished
-                            background jobs, closed terminal sessions + their
-                            transcripts, and orphaned mount-index files.
-  status                    Read-only: show the last sweep time and a dry-run
-                            count of what would be reaped.
-
-Note: the stale-chat asset collapse (superseded story-backgrounds & avatars)
-runs only on the server's daily tick, not from this CLI.
-
-Options:
-  -d, --data-dir <path>     Use a specific data directory (instance root)
-  -i, --instance <name>     Use a named instance
-  --passphrase <pass>       Provide passphrase (prompts if needed)
-  --json                    Output as JSON
-  -h, --help                Show this help message
-
-Examples:
-  quilltap maintenance status
-  quilltap maintenance status --instance Friday --json
-  quilltap maintenance run --instance Friday
-`);
-}
-
 // ---------- shared plumbing ----------
 
 async function resolveAndKey(flags) {
-  const resolved = resolveDataDirAndPassphrase(flags);
+  const resolved = flags.ctx.instance();
   printDefaultInstanceHint(resolved);
   const pepper = await loadDbKey(resolved.dataDir, resolved.passphrase);
   return { resolved, pepper };
@@ -418,32 +359,19 @@ async function handleRun(flags) {
   }
 }
 
-// ---------- main entry point ----------
+// ---------- handlers ----------
 
-async function maintenanceCommand(args) {
-  const { flags, positional } = parseFlags(args);
-
-  if (flags.help || positional.length === 0) {
-    printHelp();
-    return;
-  }
-
-  const verb = positional[0];
-  switch (verb) {
-    case 'status':
-      await handleStatus(flags);
-      break;
-    case 'run':
-      await handleRun(flags);
-      break;
-    default:
-      console.error(`unknown maintenance command: ${verb}`);
-      console.error('Use "quilltap maintenance --help" for usage.');
-      process.exit(1);
-  }
+/** The options a maintenance verb reads, with the dispatcher's context. */
+function options(input, ctx) {
+  return { json: Boolean(input.flags.json), ctx };
 }
 
+const handlers = {
+  status: (input, ctx) => handleStatus(options(input, ctx)),
+  run: (input, ctx) => handleRun(options(input, ctx)),
+};
+
 module.exports = {
-  maintenanceCommand,
+  handlers,
   sweepOrphanedMountFiles,
 };

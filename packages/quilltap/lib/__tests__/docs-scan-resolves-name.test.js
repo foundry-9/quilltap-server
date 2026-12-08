@@ -35,7 +35,7 @@ jest.mock('../db-helpers', () => ({
   cliCore: jest.requireActual('../db-helpers').cliCore,
 }));
 
-const { docsCommand } = require('../docs-commands');
+const { invoke } = require('./helpers/invoke');
 
 let fetchedUrls;
 let stderr;
@@ -59,7 +59,7 @@ describe('docs scan', () => {
   it.each([['My Notes'], ['my notes'], [STORE_ID], ['qtap://My Notes/']])(
     'scan %p sends the store id',
     async (spec) => {
-      await docsCommand(['scan', spec, '--port', '3999']);
+      await invoke(['docs', 'scan', spec, '--port', '3999']);
       expect(fetchedUrls).toEqual([
         `http://localhost:3999/api/v1/mount-points/${STORE_ID}?action=scan`,
       ]);
@@ -67,7 +67,7 @@ describe('docs scan', () => {
   );
 
   it('an unknown store is refused before any request is sent', async () => {
-    await expect(docsCommand(['scan', 'Nonesuch', '--port', '3999'])).rejects.toThrow(/exit:1/);
+    await expect(invoke(['docs', 'scan', 'Nonesuch', '--port', '3999'])).rejects.toThrow(/exit:1/);
     expect(fetchedUrls).toEqual([]);
     expect(stderr.join('\n')).toContain('Nonesuch');
   });

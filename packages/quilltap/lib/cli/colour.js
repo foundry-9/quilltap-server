@@ -8,8 +8,8 @@
  *   - the stream is a terminal (`isTTY`), so a pipe, a file or a service log
  *     gets plain text;
  *   - `NO_COLOR` is unset or empty (https://no-color.org);
- *   - `--no-color` was not given. bin/quilltap.js takes that flag off the line
- *     before any command parses it, and calls `disableColour()`.
+ *   - `--no-color` was not given. It is a global flag (lib/cli/args.js); the
+ *     dispatcher calls `disableColour()` before any command module loads.
  *
  * Callers take a palette for the stream they write to and use its fields
  * (`C.red`, `C.reset`, ...) where they used to write escape constants. A field
@@ -28,9 +28,6 @@ const CODES = Object.freeze({
   cyan: '\x1b[36m',
   gray: '\x1b[90m',
 });
-
-/** The flag that turns colour off for the whole run. */
-const NO_COLOR_FLAG = '--no-color';
 
 let disabledByFlag = false;
 
@@ -88,28 +85,8 @@ function stripAnsi(text) {
   return String(text).replace(/\x1b\[[0-9;]*m/g, '');
 }
 
-/**
- * Take `--no-color` off an argument list. Returns the remaining arguments and
- * whether the flag was there. Everything after a bare `--` is left alone.
- */
-function extractNoColorFlag(args) {
-  const rest = [];
-  let found = false;
-  let passthrough = false;
-  for (const a of args) {
-    if (!passthrough && a === '--') passthrough = true;
-    if (!passthrough && a === NO_COLOR_FLAG) {
-      found = true;
-      continue;
-    }
-    rest.push(a);
-  }
-  return { args: rest, noColor: found };
-}
-
 module.exports = {
   CODES,
-  NO_COLOR_FLAG,
   disableColour,
   resetColourForTests,
   isTTY,
@@ -118,5 +95,4 @@ module.exports = {
   palette,
   paint,
   stripAnsi,
-  extractNoColorFlag,
 };

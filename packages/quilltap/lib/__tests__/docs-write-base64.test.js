@@ -41,7 +41,7 @@ jest.mock('../db-helpers', () => ({
   cliCore: jest.requireActual('../db-helpers').cliCore,
 }));
 
-const { docsCommand } = require('../docs-commands');
+const { invoke } = require('./helpers/invoke');
 
 let tmpDir;
 let stdout;
@@ -59,7 +59,7 @@ function fetchStub(status, body) {
 
 async function run(args) {
   try {
-    await docsCommand(args);
+    await invoke(['docs', ...args]);
     return null;
   } catch (e) {
     return e;

@@ -6,7 +6,7 @@ url: /settings?group=data-maintenance
 
 > **[Open this page in Quilltap](/settings?group=data-maintenance)**
 
-An instance is one self-contained Quilltap workspace: a folder that holds its own database, files and logs. Most people have one. You can keep several, for example one for personal writing, one for a shared project and one for testing an import. `quilltap instances` keeps a list of your instances by name, so you can type `--instance Friday` instead of a long folder path and a passphrase.
+An instance is one self-contained Quilltap workspace: a folder that holds its own database, files and logs. Most people have one. You can keep several, for example one for personal writing, one for a shared project and one for testing an import. `quilltap instances` keeps a list of your instances by name, so you can type `--instance Sandbox` instead of a long folder path and a passphrase.
 
 This page covers the command-line tool. The list is stored in a file on your computer, outside any instance.
 
@@ -18,7 +18,7 @@ Each instance is a folder, called its root, with `data/`, `files/` and `logs/` f
 - Linux: `~/.quilltap/`
 - Windows: `%APPDATA%\Quilltap\`
 
-You can put an instance anywhere else and tell Quilltap where it is with `--data-dir <path>` or the `QUILLTAP_DATA_DIR` environment variable. Always give the instance root, such as `~/Documents/Quilltap/Friday`, never the `data/` folder inside it.
+You can put an instance anywhere else and tell Quilltap where it is with `--data-dir <path>` or the `QUILLTAP_DATA_DIR` environment variable. Always give the instance root, such as `~/Documents/Quilltap/Sandbox`, never the `data/` folder inside it.
 
 ## The registry
 
@@ -27,7 +27,7 @@ The registry is a file named `instances.json`, in the same standard folder liste
 Two things to know about this file:
 
 - **It can contain passphrases in plain text.** Quilltap creates it so that only your own user account can read it (mode 0600). If group or other users can read it, or if another user owns it, the tool refuses to load it and prints the command that fixes it, for example `chmod 600 "<file>"`.
-- **Names are not case-sensitive.** `--instance friday` finds an instance registered as `Friday`.
+- **Names are not case-sensitive.** `--instance sandbox` finds an instance registered as `Sandbox`.
 
 Registering an instance does not create, move or change the instance folder. It only adds an entry to the list.
 
@@ -124,13 +124,13 @@ Fix it with `quilltap instances default <name>` to choose another default, or `q
 
 You cannot give both `--data-dir` and `--instance` in one command. The tool stops with "Specify either --instance or --data-dir, not both."
 
-The flags can go before or after the subcommand, so `quilltap --instance Friday logs` and `quilltap logs --instance Friday` mean the same. `-i` is the short form of `--instance` in every command that takes one, `quilltap memories` included.
+`--instance`, `--data-dir` and `--passphrase` are global flags: they can go anywhere on the line, so `quilltap --instance Sandbox logs` and `quilltap logs --instance Sandbox` mean the same. `-i` is the short form of `--instance` in every command, `quilltap memories` included. A command's own flags are different: they go after the command's words, as in `quilltap instances list --json`. Written before them (`quilltap instances --json list`), the command stops with an error that says where the flag belongs.
 
 If a command falls back to the standard location while you have other instances registered, it prints a one-line hint on screen. Set the environment variable `QUILLTAP_QUIET_HINTS=1` to silence it.
 
-Starting the server takes `--instance` and `--data-dir` the same way: `quilltap --instance Friday` starts Quilltap on that instance's folder. Starting the server does not use the registered default, and never prints the warning about it. Without either flag the server uses `QUILLTAP_DATA_DIR`, or the standard location.
+Starting the server takes `--instance` and `--data-dir` the same way: `quilltap start --instance Sandbox` (or `quilltap --instance Sandbox`, since `quilltap` alone means `quilltap start`) starts Quilltap on that instance's folder. Starting the server does not use the registered default, and never prints the warning about it. Without either flag the server uses `QUILLTAP_DATA_DIR`, or the standard location.
 
-`quilltap instances restore-key` uses none of these fallbacks. It rebuilds a key file, so it needs an instance name or `--data-dir` on the command line.
+`quilltap instances restore-key` uses none of these fallbacks. It rebuilds a key file, so it needs an instance name (as the argument, or with `--instance`) or `--data-dir` on the command line.
 
 ## Rebuilding a lost or locked key file
 
@@ -176,7 +176,13 @@ The first time you run `npx quilltap` (or after an upgrade), it downloads the Qu
 
 Each version gets its own folder inside. The tool keeps the version it just started and the two most recently started others, and deletes older ones, but never one that a running Quilltap server is using. The folder named `standalone/` next to it belongs to the Quilltap desktop app; the command-line tool never touches it. If you do not use the desktop app, you can delete `standalone/`.
 
+## Getting help for a command
+
+`quilltap help instances` lists the `instances` commands. `quilltap help instances add`, `quilltap instances add --help` and `quilltap instances add -h` all print the same help for one command: what it takes, its flags and examples. Asking for help never changes anything.
+
 ## If something goes wrong
+
+**"... belongs to "quilltap instances list"; put it after the command".** A command's own flag was typed before the command, as in `quilltap instances --json list`. Move it after: `quilltap instances list --json`. Mistakes in how a command is typed (an unknown command or flag, a misplaced flag, a missing value) stop the command with exit status 2, before it changes anything.
 
 **"Unknown instance".** The name is not in the registry. The message lists the names that are. Run `quilltap instances list`.
 

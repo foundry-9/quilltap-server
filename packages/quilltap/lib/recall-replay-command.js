@@ -21,161 +21,21 @@ const E = palette(process.stderr);
  * Read-only; nothing is persisted server-side.
  */
 
-
-function printRecallReplayHelp() {
-  console.log(`
-Quilltap recall-replay Tool
-
-Usage: quilltap recall-replay <chatId> [options]
-
-Replays the per-turn memory recall for a chat turn against the running
-Quilltap server and prints the full candidate table twice — the pre-overhaul
-ranking and the episodic (retrospective/time-window/entity) ranking — so the
-recall constants can be tuned against real "the character forgot" turns.
-After them: what the text fallback would have returned, and the stage trace
-(query → gather → hydrate → score → select → assemble). The anti-repetition
-ring is the one in force at that turn, read from the chat's recall records.
-
-Options:
-  -d, --data-dir <path>      Instance root; used to find the server's port
-  -i, --instance <name>      Registered instance whose server to call (see 'quilltap instances')
-      --passphrase <pass>    Accepted and ignored (this tool never opens the database)
-      --turn <number>        1-based interchange to replay at (default: last)
-      --char <characterId>   Character whose memories are searched
-                             (default: first LLM-controlled participant)
-      --limit <number>       Candidate rows per path (default: the larger of 25
-                             and the new path's head size + 10; max: 100)
-      --memory-budget <tokens>
-                             Memory token budget (positive integer). The new
-                             path's selected rows then follow the budget-sized
-                             dynamic head (the head scales with the model's
-                             memory budget); the old path keeps the historical
-                             fixed 5-entry head.
-      --tuning '<json>'      Retuning constants for the NEW path only, e.g.
-                             '{"boostGateAbs":0.45,"boostGateMargin":0.15,
-                             "boostGateRamp":0.1,"boostCap":1.6}'. Keys:
-                             boostGateAbs, boostGateMargin, boostGateRamp,
-                             boostCap, freshBypassesGate, windowBypassesGate,
-                             multipliers
-                             {RECALL_MULTIPLIERS key:
-                             value}, specificAnchors, anchorMinHits,
-                             anchorOrder, backgroundReserve,
-                             innerCircleShare, innerCircleAllowance
-                             ([3,2,1] = digests per member by tier).
-                             Unknown keys are rejected.
-      --tuning-file <path>   Read the --tuning JSON from a file
-      --signals-from <path>  Reuse the signals saved in a previous --json
-                             replay of the same chat and turn, instead of a
-                             fresh (non-deterministic) distillation
-      --as-of                Search only memories created before the turn's
-                             opening message (the corpus as it stood then)
-      --port <number>        Server port for API calls. Default: the port recorded in the
-                             --instance/--data-dir server's lock file, else 3000
-      --json                 Print the raw JSON result instead of tables
-  -h, --help                 Show this help
-
-Examples:
-  quilltap recall-replay <chatId>
-  quilltap recall-replay <chatId> --turn 42
-  quilltap recall-replay <chatId> --turn 42 --memory-budget 4000
-  quilltap recall-replay <chatId> --turn 42 --json > replay.json
-  quilltap recall-replay <chatId> --turn 42 --signals-from replay.json --as-of \
-    --tuning-file tuning-r1.json
-`);
-}
-
-function parseFlags(args) {
-  const flags = {
-    turn: undefined, char: undefined, limit: undefined, memoryBudget: undefined,
-    tuning: undefined, tuningFile: undefined, signalsFrom: undefined, asOf: false,
-    port: undefined, dataDir: '', instance: '', json: false, help: false,
+/** The options recall-replay reads, from what the parser read (`input.flags`). */
+function options(input) {
+  const f = input.flags;
+  const int = (v) => (v === undefined ? undefined : parseInt(v, 10));
+  return {
+    turn: int(f.turn),
+    char: f.char,
+    limit: int(f.limit),
+    memoryBudget: f['memory-budget'] === undefined ? undefined : Number(f['memory-budget']),
+    tuning: f.tuning,
+    tuningFile: f['tuning-file'],
+    signalsFrom: f['signals-from'],
+    asOf: Boolean(f['as-of']),
+    json: Boolean(f.json),
   };
-  const positional = [];
-  let i = 0;
-  while (i < args.length) {
-    const a = args[i];
-    switch (a) {
-      case '--turn': {
-        const n = parseInt(args[++i], 10);
-        if (isNaN(n) || n < 1) {
-          console.error('Error: --turn must be a positive integer');
-          process.exit(1);
-        }
-        flags.turn = n;
-        break;
-      }
-      case '--char':
-        flags.char = args[++i];
-        break;
-      case '--limit': {
-        const n = parseInt(args[++i], 10);
-        if (isNaN(n) || n < 1 || n > 100) {
-          console.error('Error: --limit must be between 1 and 100');
-          process.exit(1);
-        }
-        flags.limit = n;
-        break;
-      }
-      case '--memory-budget': {
-        const n = Number(args[++i]);
-        if (!Number.isInteger(n) || n < 1) {
-          console.error('Error: --memory-budget must be a positive integer');
-          process.exit(1);
-        }
-        flags.memoryBudget = n;
-        break;
-      }
-      case '--tuning':
-        flags.tuning = args[++i];
-        break;
-      case '--tuning-file':
-        flags.tuningFile = args[++i];
-        break;
-      case '--signals-from':
-        flags.signalsFrom = args[++i];
-        break;
-      case '--as-of':
-        flags.asOf = true;
-        break;
-      case '-d':
-      case '--data-dir':
-        flags.dataDir = args[++i];
-        break;
-      case '-i':
-      case '--instance':
-        flags.instance = args[++i];
-        break;
-      case '--passphrase':
-        // Accepted so universal flags never error; these tools talk to the
-        // running server and never open the database themselves.
-        i++;
-        break;
-      case '--port': {
-        const p = parseInt(args[++i], 10);
-        if (isNaN(p) || p < 1 || p > 65535) {
-          console.error('Error: --port must be between 1 and 65535');
-          process.exit(1);
-        }
-        flags.port = p;
-        break;
-      }
-      case '--json':
-        flags.json = true;
-        break;
-      case '-h':
-      case '--help':
-        flags.help = true;
-        break;
-      default:
-        if (a.startsWith('-')) {
-          console.error(`Unknown option: ${a}`);
-          process.exit(1);
-        }
-        positional.push(a);
-    }
-    i++;
-  }
-  return { flags, positional };
 }
 
 function fmt(n, digits = 3) {
@@ -272,22 +132,17 @@ function loadSignals(path, chatId, turn) {
   return result.signals;
 }
 
-async function recallReplayCommand(args) {
-  const { flags, positional } = parseFlags(args);
-
-  if (flags.help || positional.length === 0) {
-    printRecallReplayHelp();
-    process.exit(flags.help ? 0 : 1);
-  }
-  if (positional.length > 1) {
-    console.error('Error: only one chatId may be specified');
+async function recallReplay(input, ctx) {
+  const flags = options(input);
+  const chatId = input.args[0];
+  if (!chatId) {
+    console.error('Usage: quilltap recall-replay <chatId> [options]');
     process.exit(1);
   }
-  const chatId = positional[0];
 
   let target;
   try {
-    target = resolveServerPort({ port: flags.port, instance: flags.instance, dataDir: flags.dataDir });
+    target = resolveServerPort({ port: ctx.globals.port, resolved: ctx.namedInstance() });
   } catch (err) {
     console.error(`Error: ${err.message}`);
     process.exit(1);
@@ -380,4 +235,4 @@ async function recallReplayCommand(args) {
   console.log('');
 }
 
-module.exports = { recallReplayCommand, parseFlags };
+module.exports = { handlers: { recallReplay }, options };

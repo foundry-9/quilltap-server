@@ -19,7 +19,7 @@ function __quilltap_no_subcommand
   end
   for i in (seq 2 (count $cmd))
     switch $cmd[$i]
-      case db docs sync themes instances memories memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion
+      case start help commands db docs sync themes instances memories memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion
         return 1
     end
   end
@@ -31,7 +31,7 @@ function __quilltap_using_subcommand
   set -l cmd (commandline -opc)
   for i in (seq 2 (count $cmd))
     switch $cmd[$i]
-      case db docs sync themes instances memories memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion
+      case start help commands db docs sync themes instances memories memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion
         test "$cmd[$i]" = "$target"
         return $status
     end
@@ -53,6 +53,9 @@ end
 
 # ---------- top-level verbs ----------
 
+complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'start' -d 'Start the Quilltap server'
+complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'help' -d 'Help for a command'
+complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'commands' -d 'List every command'
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'db' -d 'Query encrypted databases'
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'docs' -d 'Inspect and read document mounts'
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'sync' -d 'Mirror a database-backed store to a directory'
@@ -70,12 +73,9 @@ complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'completion' -d 'Genera
 
 # Global options
 complete -c quilltap -n '__quilltap_no_subcommand' -l 'port' -s 'p' -d 'Port to listen on' -x
-complete -c quilltap -n '__quilltap_no_subcommand' -l 'host' -d 'Address to bind (default 127.0.0.1)' -x
 complete -c quilltap -n '__quilltap_no_subcommand' -l 'data-dir' -s 'd' -d 'Data directory' -r -F
 complete -c quilltap -n '__quilltap_no_subcommand' -l 'instance' -s 'i' -d 'Use registered instance' -x -a '(__quilltap_instance_names)'
-complete -c quilltap -n '__quilltap_no_subcommand' -l 'open' -s 'o' -d 'Open browser after start'
 complete -c quilltap -n '__quilltap_no_subcommand' -l 'version' -s 'v' -d 'Show version'
-complete -c quilltap -n '__quilltap_no_subcommand' -l 'update' -d 'Force re-download'
 complete -c quilltap -n '__quilltap_no_subcommand' -l 'help' -s 'h' -d 'Show help'
 complete -c quilltap -n '__quilltap_no_subcommand' -l 'passphrase' -d 'Database passphrase' -x
 complete -c quilltap -l 'no-color' -d 'Print no colour'
@@ -357,6 +357,18 @@ complete -c quilltap -n '__quilltap_using_subcommand migrations' -l 'dry-run' -d
 # ---------- maintenance verbs ----------
 complete -c quilltap -n '__quilltap_using_subcommand maintenance' -f -a 'status' -d 'Show dry-run retention counts'
 complete -c quilltap -n '__quilltap_using_subcommand maintenance' -f -a 'run' -d 'Run retention/cleanup sweeps (lock-gated)'
+
+# ---------- start flags ----------
+complete -c quilltap -n '__quilltap_using_subcommand start' -l 'port' -s 'p' -d 'Port to listen on' -x
+complete -c quilltap -n '__quilltap_using_subcommand start' -l 'host' -d 'Address to bind (default 127.0.0.1)' -x
+complete -c quilltap -n '__quilltap_using_subcommand start' -l 'open' -s 'o' -d 'Open browser after start'
+complete -c quilltap -n '__quilltap_using_subcommand start' -l 'update' -d 'Force re-download'
+
+# ---------- help sub-args ----------
+complete -c quilltap -n '__quilltap_using_subcommand help' -f -a 'start help commands db docs sync themes instances memories memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion'
+
+# ---------- commands flags ----------
+complete -c quilltap -n '__quilltap_using_subcommand commands' -l 'json' -d 'Print the catalogue as JSON'
 
 # ---------- completion sub-args ----------
 complete -c quilltap -n '__quilltap_using_subcommand completion' -f -a 'bash' -d 'Bash completion'

@@ -20,19 +20,20 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const { splitDbArgs } = require('../db-commands');
+const { parse } = require('./helpers/invoke');
 
 const BIN = path.join(__dirname, '..', '..', 'bin', 'quilltap.js');
 
 describe('the verb finder skips --count\'s value', () => {
   it.each(['memories', 'messages', 'chats', 'logs', 'characters'])('db --count %s is the legacy count', (table) => {
-    const split = splitDbArgs(['--count', table]);
-    expect(split.verbArgs).toBeNull();
-    expect(split.legacyArgs).toEqual(['--count', table]);
+    const parsed = parse(['db', '--count', table]);
+    expect(parsed.entry.name).toBe('db');
+    expect(parsed.flags).toEqual({ count: table });
+    expect(parsed.args).toEqual([]);
   });
 
-  it('still finds a verb after a leading boolean flag', () => {
-    expect(splitDbArgs(['--json', 'chats']).verbArgs).toEqual(['chats', '--json']);
+  it('a verb named after a db flag is a usage error (flags go after the command words)', () => {
+    expect(() => parse(['db', '--json', 'chats'])).toThrow(expect.objectContaining({ code: 'FLAG_POSITION', exitCode: 2 }));
   });
 
   it('db --count memories reaches the database rather than the verb table', () => {

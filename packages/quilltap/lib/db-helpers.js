@@ -59,7 +59,9 @@ function warnUnusableDefault(resolved) {
 // there addresses the instance the terminal belongs to.
 //
 // `fallbacks`: 'all' for the subcommands, 'no-registered-default' for the
-// server start, 'explicit-only' for `instances restore-key`.
+// server start, 'explicit-only' for `instances restore-key`. Commands reach
+// this only through lib/cli/dispatch.js (`ctx.instance()`), which passes the
+// fallbacks their catalogue entry names.
 //
 // Returns { root, dataDir, passphrase, instanceName, source,
 // usedPlatformDefault, unusableDefault }. A registered default that cannot be
@@ -94,12 +96,13 @@ function resolveDataDirAndPassphrase({ dataDir, instance, passphrase, fallbacks 
   };
 }
 
-// Starting the server: flags only, never the registered default. The child
-// gets QUILLTAP_DATA_DIR only when a flag named the instance, so otherwise the
+// Starting the server: flags only, never the registered default (`quilltap
+// start` resolves with `fallbacks: 'no-registered-default'`). The child gets
+// QUILLTAP_DATA_DIR only when a flag named the instance, so otherwise the
 // server's own rule (its environment, its Docker test) keeps deciding.
-// `childDataDir` is that value, or null.
-function resolveServerStartInstance({ dataDir, instance }) {
-  const resolved = resolveDataDirAndPassphrase({ dataDir, instance, fallbacks: 'no-registered-default' });
+// `childDataDir` is that value, or null. `resolved` is what
+// resolveDataDirAndPassphrase returned.
+function serverStartTarget(resolved) {
   const fromFlag = resolved.source === 'data-dir-flag' || resolved.source === 'instance-flag';
   return {
     root: resolved.root,
@@ -109,7 +112,7 @@ function resolveServerStartInstance({ dataDir, instance }) {
 }
 
 // Print a one-line stderr hint when the CLI silently fell back to the platform
-// default instance but the user has registered alternatives — Friday, Ignite,
+// default instance but the user has registered alternatives — Sandbox, Novel,
 // etc. The hint fires at most once per process so repeated openDb() calls
 // inside a single subcommand stay quiet.
 let _instanceHintPrinted = false;
@@ -489,7 +492,7 @@ module.exports = {
   findStore,
   isDockerContainer,
   resolveDataDirAndPassphrase,
-  resolveServerStartInstance,
+  serverStartTarget,
   printDefaultInstanceHint,
   promptPassphrase,
   loadDbKey,

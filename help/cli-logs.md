@@ -24,9 +24,9 @@ With no options, it prints the last 100 lines of the combined log for your defau
 | `--grep <pattern>` | Print only lines that match a JavaScript regular expression. The whole file is searched. |
 | `-i, --instance <name>` | Use an instance from your registry (see the CLI instances page). |
 | `-d, --data-dir <path>` | Use a specific instance folder (the folder that contains `data/` and `logs/`). Do not combine with `--instance`. |
-| `-h, --help` | Show the help text. |
+| `-h, --help` | Show the help text. `quilltap help logs` prints the same. |
 
-Any other flag, including a misspelled one, stops the command with "Unknown option" and exit status 1.
+Any other flag, including a misspelled one, stops the command with "Unknown flag" and exit status 2. The message suggests the flag you probably meant, for example "Did you mean --grep?". `--instance`, `--data-dir` and `--passphrase` can go anywhere on the line, before or after `logs`; the other flags go after it.
 
 Without `--instance` or `--data-dir`, the tool uses the `QUILLTAP_DATA_DIR` environment variable if it is set. Otherwise it uses your default registered instance, then your operating system's standard location. A hint on the screen tells you when it fell back to the standard location while you have other instances registered. If your default instance's folder no longer exists, the tool prints a warning and uses the standard location. [Managing Instances with quilltap instances](cli-instances.md) has the full rules.
 

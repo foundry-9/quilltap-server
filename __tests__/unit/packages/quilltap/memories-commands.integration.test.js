@@ -3,7 +3,7 @@
  *
  * Unit tests for `quilltap memories` pure helpers.
  *
- * These tests exercise the in-process JavaScript: argument parsing, sort/order
+ * These tests exercise the in-process JavaScript: flag parsing, sort/order
  * SQL building, the graph-traversal helper, and the line-matching utility.
  * The CLI itself is smoke-tested separately against a real instance.
  */
@@ -14,12 +14,13 @@ const os = require('os');
 
 const QUILLTAP_PKG = path.join(__dirname, '..', '..', '..', '..', 'packages', 'quilltap');
 const {
-  parseFlags,
+  options,
   buildOrderBy,
   traverseMemoryGraph,
   findMatches,
   resolveMemoryId,
 } = require(path.join(QUILLTAP_PKG, 'lib', 'memories-commands'));
+const { parse } = require(path.join(QUILLTAP_PKG, 'lib', '__tests__', 'helpers', 'invoke'));
 
 function loadDriver() {
   try {
@@ -38,11 +39,14 @@ function loadDriver() {
   }
 }
 
-// ---------- parseFlags ----------
+// ---------- flag parsing ----------
 
-describe('parseFlags', () => {
+// A verb's own flags go after the verb (`memories ls --character …`); only the
+// global flags may sit anywhere.
+describe('memories flag parsing', () => {
   test('parses shared filters', () => {
-    const { flags, positional } = parseFlags([
+    const parsed = parse([
+      'memories', 'ls',
       '--character', 'Ariadne',
       '--about', 'self',
       '--source', 'AUTO',
@@ -53,8 +57,8 @@ describe('parseFlags', () => {
       '--min-importance', '0.4',
       '--min-reinforced', '0.6',
       '--has-embedding',
-      'ls',
     ]);
+    const flags = options(parsed);
     expect(flags.character).toBe('Ariadne');
     expect(flags.about).toBe('self');
     expect(flags.source).toBe('AUTO');
@@ -65,32 +69,37 @@ describe('parseFlags', () => {
     expect(flags.minImportance).toBeCloseTo(0.4);
     expect(flags.minReinforced).toBeCloseTo(0.6);
     expect(flags.hasEmbedding).toBe(true);
-    expect(positional).toEqual(['ls']);
+    expect(parsed.entry.name).toBe('memories ls');
+    expect(parsed.args).toEqual([]);
   });
 
   test('--no-embedding sets hasEmbedding=false', () => {
-    const { flags } = parseFlags(['--no-embedding']);
-    expect(flags.hasEmbedding).toBe(false);
+    expect(options(parse(['memories', 'ls', '--no-embedding'])).hasEmbedding).toBe(false);
   });
 
   test('-I and -l grep shorthands (-i is --instance, #488)', () => {
-    const { flags, positional } = parseFlags(['grep', '-I', '-l', 'needle']);
+    const parsed = parse(['memories', 'grep', '-I', '-l', 'needle']);
+    const flags = options(parsed);
     expect(flags.ignoreCase).toBe(true);
     expect(flags.pathsOnly).toBe(true);
-    expect(positional).toEqual(['grep', 'needle']);
+    expect(parsed.args).toEqual(['needle']);
   });
 
-  test('--instance and --data-dir are stripped to globals', () => {
-    const { flags, positional } = parseFlags(['--instance', 'Friday', 'ls', '--limit', '10']);
-    expect(flags.instance).toBe('Friday');
-    expect(flags.limit).toBe(10);
-    expect(positional).toEqual(['ls']);
+  test('--instance and --data-dir are taken as globals', () => {
+    const parsed = parse(['memories', '--instance', 'Sandbox', 'ls', '--limit', '10']);
+    expect(parsed.globals.instance).toBe('Sandbox');
+    expect(options(parsed).limit).toBe(10);
+    expect(parsed.entry.name).toBe('memories ls');
   });
 
   test('--sort and -r reverse', () => {
-    const { flags } = parseFlags(['--sort', 'created', '-r']);
+    const flags = options(parse(['memories', 'ls', '--sort', 'created', '-r']));
     expect(flags.sort).toBe('created');
     expect(flags.reverse).toBe(true);
+  });
+
+  test('a verb flag before the verb is a usage error', () => {
+    expect(() => parse(['memories', '--character', 'Lorian', 'ls'])).toThrow(expect.objectContaining({ code: 'FLAG_POSITION', exitCode: 2 }));
   });
 });
 

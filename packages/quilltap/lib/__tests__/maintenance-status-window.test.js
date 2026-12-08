@@ -30,7 +30,7 @@ jest.mock('../db-helpers', () => ({
   },
 }));
 
-const { maintenanceCommand } = require('../maintenance-commands');
+const { invoke } = require('./helpers/invoke');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const daysAgo = (n) => new Date(Date.now() - n * DAY_MS).toISOString();
@@ -69,19 +69,19 @@ const staleLine = () => stdout.find((l) => l.startsWith('Stale chats:'));
 describe('maintenance status', () => {
   it('uses a 90-day setting', async () => {
     mockMainDb = () => mainDb(JSON.stringify({ staleChatDays: 90 }));
-    await maintenanceCommand(['status']);
+    await invoke(['maintenance', 'status']);
     expect(staleLine()).toMatch(/^Stale chats:\s+1\s+\(no activity for 90d\)$/);
   });
 
   it('reports the window with the count in JSON', async () => {
     mockMainDb = () => mainDb(JSON.stringify({ staleChatDays: 90 }));
-    await maintenanceCommand(['status', '--json']);
+    await invoke(['maintenance', 'status', '--json']);
     expect(JSON.parse(stdout.join('\n'))).toMatchObject({ staleChats: 1, staleChatDays: 90 });
   });
 
   it('uses a window shorter than the default', async () => {
     mockMainDb = () => mainDb(JSON.stringify({ staleChatDays: 3 }));
-    await maintenanceCommand(['status']);
+    await invoke(['maintenance', 'status']);
     expect(staleLine()).toMatch(/^Stale chats:\s+3\s+\(no activity for 3d\)$/);
   });
 
@@ -91,7 +91,7 @@ describe('maintenance status', () => {
     ['a setting out of range', JSON.stringify({ staleChatDays: 0 })],
   ])('falls back to 30 days with %s', async (_label, row) => {
     mockMainDb = () => mainDb(row);
-    await maintenanceCommand(['status']);
+    await invoke(['maintenance', 'status']);
     expect(staleLine()).toMatch(/^Stale chats:\s+2\s+\(no activity for 30d\)$/);
   });
 });

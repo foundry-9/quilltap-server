@@ -58,10 +58,10 @@ _quilltap_complete() {
   cword=$COMP_CWORD
 
   # Global options that can appear before subcommands
-  local global_opts="-d --data-dir -i --instance -p --port --host -o --open -v --version -h --help --update --passphrase --no-color"
+  local global_opts="-d --data-dir -i --instance -p --port -v --version -h --help --passphrase --no-color"
 
   # Top-level subcommands
-  local top_cmds="db docs sync themes instances memories memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion"
+  local top_cmds="start help commands db docs sync themes instances memories memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion"
 
   # Flags that swallow the word after them. A flat list will not do: -o is the
   # valueless global --open but themes' valued --output. Counting those wrong
@@ -393,6 +393,15 @@ _quilltap_complete() {
       else
         COMPREPLY=($(compgen -W "bash zsh fish" -- "$cur"))
       fi
+      ;;
+    start)
+      COMPREPLY=($(compgen -W "--port -p --host --open -o --update --instance -i --data-dir -d --help" -- "$cur"))
+      ;;
+    help)
+      COMPREPLY=($(compgen -W "$top_cmds" -- "$cur"))
+      ;;
+    commands)
+      COMPREPLY=($(compgen -W "--json --help" -- "$cur"))
       ;;
   esac
 }

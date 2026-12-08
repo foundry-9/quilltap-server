@@ -21,108 +21,18 @@ const E = palette(process.stderr);
 const path = require('path');
 const fs = require('fs');
 const {
-  resolveDataDirAndPassphrase,
   printDefaultInstanceHint,
   loadDbKey,
   openMainDb,
 } = require('./db-helpers');
 
-
-function printMemoryDiffHelp() {
-  console.log(`
-Quilltap memory-diff Tool
-
-Usage: quilltap memory-diff <chatId> [options]
-
-Reads existing memories for a chat from the encrypted SQLite database and
-runs a dry-run re-extraction against the running Quilltap server. Writes:
-  <out>/<chatId>-existing.json   — current memories from the database
-  <out>/<chatId>-extracted.json  — what the extraction pipeline would write
-
-Nothing is persisted; the server runs the extraction passes in dry-run mode
-so the comparison is non-destructive.
-
-Options:
-  -d, --data-dir <path>      Override data directory (instance root)
-  -i, --instance <name>      Use a registered instance (see 'quilltap instances')
-      --passphrase <pass>    Decrypt .dbkey if peppered
-      --port <number>        Server port for API calls. Default: the port recorded in the
-                             --instance/--data-dir server's lock file, else 3000
-      --out <dir>            Output directory (default: cwd)
-      --concurrency <number> Parallel turns to process (default: 4, max: 32).
-                             Cloud cheap-LLMs can handle 8–16; keep this low
-                             for local Ollama to avoid saturating the model.
-  -h, --help                 Show this help
-
-Examples:
-  quilltap memory-diff <chatId>
-  quilltap memory-diff <chatId> --data-dir ~/iCloud/Quilltap/Friday
-  quilltap memory-diff <chatId> --out /tmp/extract-diff
-  quilltap memory-diff <chatId> --concurrency 8     # cloud cheap-LLM
-`);
-}
-
-function parseFlags(args) {
-  const flags = {
-    dataDir: '',
-    instance: '',
-    passphrase: '',
-    port: undefined,
-    out: process.cwd(),
-    concurrency: 4,
-    help: false,
+/** The options memory-diff reads, from what the parser read (`input.flags`). */
+function options(input) {
+  const f = input.flags;
+  return {
+    out: f.out !== undefined ? f.out : process.cwd(),
+    concurrency: f.concurrency !== undefined ? parseInt(f.concurrency, 10) : 4,
   };
-  const positional = [];
-  let i = 0;
-  while (i < args.length) {
-    const a = args[i];
-    switch (a) {
-      case '-d':
-      case '--data-dir':
-        flags.dataDir = args[++i];
-        break;
-      case '-i':
-      case '--instance':
-        flags.instance = args[++i];
-        break;
-      case '--passphrase':
-        flags.passphrase = args[++i];
-        break;
-      case '--port': {
-        const p = parseInt(args[++i], 10);
-        if (isNaN(p) || p < 1 || p > 65535) {
-          console.error('Error: --port must be between 1 and 65535');
-          process.exit(1);
-        }
-        flags.port = p;
-        break;
-      }
-      case '--concurrency': {
-        const n = parseInt(args[++i], 10);
-        if (isNaN(n) || n < 1 || n > 32) {
-          console.error('Error: --concurrency must be between 1 and 32');
-          process.exit(1);
-        }
-        flags.concurrency = n;
-        break;
-      }
-      case '--out':
-        flags.out = args[++i];
-        break;
-      case '-h':
-      case '--help':
-        flags.help = true;
-        break;
-      default:
-        if (a.startsWith('-')) {
-          console.error(`Unknown option: ${a}`);
-          process.exit(1);
-        }
-        positional.push(a);
-    }
-    i++;
-  }
-  return { flags, positional };
 }
 
 function tryParseJsonColumn(value, fallback) {
@@ -139,12 +49,8 @@ function tryParseJsonColumn(value, fallback) {
  * Open quilltap.db read-only and return all memories for a chat. JSON
  * columns are parsed; the binary `embedding` column is dropped from output.
  */
-async function readExistingMemories(flags, chatId) {
-  const resolved = resolveDataDirAndPassphrase({
-    dataDir: flags.dataDir,
-    instance: flags.instance,
-    passphrase: flags.passphrase,
-  });
+async function readExistingMemories(ctx, chatId) {
+  const resolved = ctx.instance();
   printDefaultInstanceHint(resolved);
   const { dataDir, passphrase } = resolved;
   const dbPath = path.join(dataDir, 'quilltap.db');
@@ -230,23 +136,17 @@ async function streamNdjson(res, onEvent) {
   }
 }
 
-async function memoryDiffCommand(args) {
-  const { flags, positional } = parseFlags(args);
-
-  if (flags.help || positional.length === 0) {
-    printMemoryDiffHelp();
-    process.exit(flags.help ? 0 : 1);
-  }
-  if (positional.length > 1) {
-    console.error('Error: only one chatId may be specified');
+async function memoryDiff(input, ctx) {
+  const flags = options(input);
+  const chatId = input.args[0];
+  if (!chatId) {
+    console.error('Usage: quilltap memory-diff <chatId> [--out <dir>] [--concurrency N]');
     process.exit(1);
   }
 
-  const chatId = positional[0];
-
   let target;
   try {
-    target = resolveServerPort({ port: flags.port, instance: flags.instance, dataDir: flags.dataDir });
+    target = resolveServerPort({ port: ctx.globals.port, resolved: ctx.namedInstance() });
   } catch (err) {
     console.error(`Error: ${err.message}`);
     process.exit(1);
@@ -268,7 +168,7 @@ async function memoryDiffCommand(args) {
 
   // -------- 1. Read existing memories from the encrypted DB ----------------
   process.stderr.write(`${E.bold}Reading existing memories${E.reset} for chat ${E.dim}${chatId}${E.reset}...\n`);
-  const existing = await readExistingMemories(flags, chatId);
+  const existing = await readExistingMemories(ctx, chatId);
   fs.writeFileSync(existingPath, JSON.stringify(existing, null, 2) + '\n');
   process.stderr.write(`  wrote ${E.green}${existing.length}${E.reset} memories to ${existingPath}\n`);
 
@@ -375,4 +275,4 @@ async function memoryDiffCommand(args) {
   if (fatal) process.exit(2);
 }
 
-module.exports = { memoryDiffCommand, parseFlags };
+module.exports = { handlers: { memoryDiff }, options };

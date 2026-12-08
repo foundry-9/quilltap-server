@@ -209,26 +209,24 @@ const DEFAULT_SERVER_PORT = 3000;
 /**
  * Decide which port to call.
  *
- * @param {{ port?: number, instance?: string, dataDir?: string }} opts
- *   `port` is the explicit --port (undefined when not given).
+ * @param {{ port?: number, resolved?: object|null }} opts
+ *   `port` is the global --port (undefined when not given). `resolved` is the
+ *   instance --instance/--data-dir named, as the dispatcher resolved it
+ *   (`ctx.namedInstance()`), or null when neither flag was given.
  * @returns {{ port: number, source: 'flag'|'lock'|'default', note: string|null,
  *            hint: string }}
  *   `note` is a one-line message to print when the lock supplied the port;
  *   `hint` is the connection-failure advice.
- * @throws if both instance and dataDir are given, or the instance is unknown.
  */
-function resolveServerPort({ port, instance, dataDir } = {}) {
+function resolveServerPort({ port, resolved } = {}) {
   const baseHint = 'Start Quilltap (`quilltap`, or the desktop app), or pass --port to match a non-default port.';
   if (port !== undefined && port !== null) {
     return { port, source: 'flag', note: null, hint: baseHint };
   }
-  if (!instance && !dataDir) {
+  if (!resolved) {
     return { port: DEFAULT_SERVER_PORT, source: 'default', note: null, hint: baseHint };
   }
 
-  // Lazy require: db-helpers is heavier and nothing else here needs it.
-  const { resolveDataDirAndPassphrase } = require('./db-helpers');
-  const resolved = resolveDataDirAndPassphrase({ instance, dataDir });
   const label = resolved.instanceName || resolved.dataDir;
   const status = getLockStatus(resolved.dataDir);
   const lockPort = status.lock && Number.isInteger(status.lock.port) &&

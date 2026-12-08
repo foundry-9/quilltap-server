@@ -236,22 +236,31 @@ describe('inside the Docker image', () => {
 });
 
 describe('the server start (fallbacks: no-registered-default)', () => {
+  /** What `quilltap start` with these flags hands the server, through the dispatcher's resolver. */
+  function startTarget({ dataDir, instance } = {}) {
+    const { contextFor } = require('./helpers/invoke');
+    const argv = ['start'];
+    if (dataDir) argv.push('--data-dir', dataDir);
+    if (instance) argv.push('--instance', instance);
+    return helpers.serverStartTarget(contextFor(argv).instance());
+  }
+
   it('passes a --data-dir to the server, expanded', () => {
-    const start = helpers.resolveServerStartInstance({ dataDir: '~/started' });
+    const start = startTarget({ dataDir: '~/started' });
     expect(start.childDataDir).toBe(path.join(scratchHome, 'started'));
     expect(start.source).toBe('data-dir-flag');
   });
 
   it('passes an --instance path to the server', () => {
     const beta = register('Beta', path.join(tempDir, 'beta'));
-    const start = helpers.resolveServerStartInstance({ instance: 'Beta' });
+    const start = startTarget({ instance: 'Beta' });
     expect(start).toMatchObject({ childDataDir: beta, root: beta, source: 'instance-flag' });
   });
 
   itOutsideDocker('does not use the registered default, and says nothing about it', () => {
     register('Gone', path.join(tempDir, 'gone'), { create: false });
     setDefault('Gone');
-    const start = helpers.resolveServerStartInstance({});
+    const start = startTarget({});
     expect(start.childDataDir).toBeNull();
     expect(start.source).toBe('platform-default');
     expect(stderrLines).toEqual([]);
@@ -259,13 +268,13 @@ describe('the server start (fallbacks: no-registered-default)', () => {
 
   itOutsideDocker('leaves QUILLTAP_DATA_DIR to the server', () => {
     process.env.QUILLTAP_DATA_DIR = '~/from-env';
-    const start = helpers.resolveServerStartInstance({});
+    const start = startTarget({});
     expect(start.source).toBe('environment');
     expect(start.childDataDir).toBeNull();
   });
 
   it('refuses both flags', () => {
-    expect(() => helpers.resolveServerStartInstance({ instance: 'A', dataDir: '/x' }))
+    expect(() => startTarget({ instance: 'A', dataDir: '/x' }))
       .toThrow('Specify either --instance or --data-dir, not both.');
   });
 });

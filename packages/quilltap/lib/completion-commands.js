@@ -3,58 +3,21 @@
 const fs = require('fs');
 const path = require('path');
 
-function printCompletionHelp() {
-  console.log(`
-Quilltap Shell Completion
-
-Usage: quilltap completion <shell> [--help]
-
-Supported shells:
-  bash          Bash completion script
-  zsh           Zsh completion script
-  fish          Fish completion script
-
-This command generates a shell completion script for the given shell.
-To install:
-
-  Bash:
-    quilltap completion bash >> ~/.bashrc
-
-  Zsh:
-    mkdir -p ~/.zsh/completions
-    quilltap completion zsh > ~/.zsh/completions/_quilltap
-    # Then add to ~/.zshrc: fpath=(~/.zsh/completions $fpath)
-
-  Fish:
-    quilltap completion fish > ~/.config/fish/completions/quilltap.fish
-
-Examples:
-  quilltap completion bash | bash -c 'source /dev/stdin'  # Test in current shell
-  quilltap completion zsh                                 # Print to stdout
-  quilltap completion fish > ~/completions.fish           # Save to file
-`);
-}
-
-async function completionCommand(args) {
-  if (args.length === 0 || args[0] === '-h' || args[0] === '--help') {
-    printCompletionHelp();
-    process.exit(args.length === 0 ? 1 : 0);
-  }
-
-  const shell = args[0];
+/** `quilltap completion <shell>`: print the completion script for the shell. */
+async function completion(input) {
+  const shell = input.args[0];
 
   switch (shell) {
     case 'bash':
     case 'zsh':
     case 'fish':
       break;
-    case '--help':
-    case '-h':
-      printCompletionHelp();
-      process.exit(0);
-      break;
     default:
-      console.error(`Error: Unknown shell '${shell}'. Supported shells: bash, zsh, fish`);
+      console.error(
+        shell === undefined
+          ? 'Error: Name a shell: quilltap completion bash|zsh|fish'
+          : `Error: Unknown shell '${shell}'. Supported shells: bash, zsh, fish`,
+      );
       process.exit(1);
   }
 
@@ -73,5 +36,5 @@ async function completionCommand(args) {
 }
 
 module.exports = {
-  completionCommand,
+  handlers: { completion },
 };

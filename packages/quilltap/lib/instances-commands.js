@@ -22,75 +22,7 @@ const {
   expandPath,
 } = require('./instances');
 const { promptPassphrase } = require('./db-helpers');
-
-function printHelp() {
-  console.log(`
-Quilltap Instance Registry
-
-Usage: quilltap instances <verb> [args]
-
-Verbs:
-  list [--json]                 List registered instances (default)
-  show <name>                   Show one instance (passphrase status only)
-  path                          Print the path to instances.json
-  add <name> [<path>]           Register an instance (prompts for missing path / passphrase)
-  remove <name>                 Forget an instance (alias: rm, delete)
-  set-passphrase <name>         Change or clear the stored passphrase
-  default [<name>]              Set/show/clear default instance
-  rename <old> <new>            Rename an instance (preserves passphrase)
-  restore-key <name>            Rebuild a lost/locked .dbkey from the pepper
-  -h, --help                    This help
-
-Storage: ~/Library/Application Support/Quilltap/instances.json on macOS,
-~/.quilltap/instances.json on Linux, %APPDATA%\\Quilltap\\instances.json on
-Windows. The file is created with mode 0600 and refused to load if group or
-other permissions are set.
-
-Once an instance is registered, every CLI subcommand that accepts --data-dir
-will also accept --instance <name>:
-
-  quilltap --instance Friday                # start the server pointed at Friday
-  quilltap db --instance Ignite schema characters
-  quilltap docs --instance Lebanon list
-
-Default Instance:
-  When no --instance or --data-dir is specified, the CLI uses QUILLTAP_DATA_DIR
-  (if set; a leading ~ is your home folder; ignored inside the Docker image),
-  then the registered default (if one is set), then the OS platform default.
-  A registered default that cannot be used (its folder is gone) prints one
-  warning line and is skipped. Starting the server never uses the default.
-  Marked with * in list output.
-
-  quilltap instances default Friday          # set Friday as the default
-  quilltap instances default --clear         # clear the default
-  quilltap instances default                 # show the current default
-
-Rebuilding a .dbkey:
-  The .dbkey file only WRAPS the pepper — the pepper itself is the database
-  key. So if the file is lost, or its passphrase is forgotten, an operator who
-  still has the pepper can rebuild it:
-
-  quilltap instances restore-key Friday          # pepper from the environment,
-                                                 #   or a hidden prompt
-  quilltap instances restore-key Friday --no-passphrase --yes
-
-  The pepper is read from ENCRYPTION_MASTER_PEPPER or prompted for, never
-  passed as a flag (a command line lands in shell history and in ps output). It is
-  proved against the encrypted databases on disk before anything is written,
-  and the command refuses while the instance lock is held, so run it with the
-  server down. Flags: --passphrase <pass>, --no-passphrase, --data-dir <path>,
-  --force (no encrypted database to prove against), --yes.
-
-Examples:
-  quilltap instances add Friday ~/iCloud/Quilltap/Friday
-  quilltap instances add Ignite ~/iCloud/Quilltap/Ignite     # prompts for passphrase
-  quilltap instances set-passphrase Ignite                    # prompts hidden
-  quilltap instances remove Friday-External
-  quilltap instances rename Friday FridayDev
-  quilltap instances default Friday
-  quilltap instances list
-`);
-}
+const { CliUsageError } = require('./cli/errors');
 
 function promptLine(prompt) {
   return new Promise((resolve) => {
@@ -272,22 +204,21 @@ async function cmdSetPassphrase(args) {
   console.log(`Updated passphrase for "${inst.name}".`);
 }
 
-function cmdDefault(args, opts = {}) {
-  if (args.length === 0) {
+function cmdDefault({ name, clear = false, json = false }) {
+  if (clear) {
+    clearDefaultInstance();
+    console.log('Cleared default instance.');
+    return;
+  }
+  if (!name) {
     const current = getDefaultInstance();
-    if (opts.json) {
+    if (json) {
       console.log(JSON.stringify({ defaultInstance: current }));
     } else if (current) {
       console.log(current);
     } else {
       console.log('(none)');
     }
-    return;
-  }
-  const [name] = args;
-  if (name === '--clear') {
-    clearDefaultInstance();
-    console.log('Cleared default instance.');
     return;
   }
   const key = setDefaultInstance(name);
@@ -306,23 +237,32 @@ function cmdRename(args) {
 
 // Rebuild the instance's .dbkey from the pepper — see lib/dbkey-restore.js
 // for why the pepper never arrives as a flag and why the write is proved first.
-async function cmdRestoreKey(args) {
-  const opts = { name: '', dataDir: '', passphrase: undefined, noPassphrase: false, force: false, yes: false };
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    switch (a) {
-      case '-d': case '--data-dir': opts.dataDir = args[++i]; break;
-      case '--passphrase': opts.passphrase = args[++i]; break;
-      case '--no-passphrase': opts.noPassphrase = true; break;
-      case '--force': opts.force = true; break;
-      case '-y': case '--yes': opts.yes = true; break;
-      default:
-        if (a.startsWith('-')) throw new Error(`Unknown flag: ${a}`);
-        if (opts.name) throw new Error('Specify one instance.');
-        opts.name = a;
-        break;
-    }
+/**
+ * `instances restore-key <name> | --data-dir <root>`. The instance is
+ * resolved through the dispatcher (`ctx.instance`), with the catalogue
+ * entry's 'explicit-only' fallbacks; the name may also come from -i.
+ */
+/** What restore-key reads: its name (or -i), the global -d and --passphrase, and its flags. */
+function restoreKeyOptions(input, globals) {
+  const f = input.flags;
+  const named = input.args[0] || '';
+  // A destructive command never picks one of two names: the argument and -i
+  // must agree (names are not case-sensitive), as a name and -d may not meet.
+  if (named && globals.instance && named.toLowerCase() !== String(globals.instance).toLowerCase()) {
+    throw new CliUsageError('FLAG_CONFLICT', 'Specify either an instance name or --instance, not both.');
   }
+  return {
+    name: named || globals.instance || '',
+    dataDir: globals.dataDir || '',
+    passphrase: globals.passphrase,
+    noPassphrase: Boolean(f['no-passphrase']),
+    force: Boolean(f.force),
+    yes: Boolean(f.yes),
+  };
+}
+
+async function cmdRestoreKey(input, ctx) {
+  const opts = { ...restoreKeyOptions(input, ctx.globals), resolve: (overrides) => ctx.instance(overrides) };
   if (!opts.name && !opts.dataDir) {
     console.error('Usage: quilltap instances restore-key <name> | --data-dir <instance-root>');
     process.exit(1);
@@ -331,73 +271,21 @@ async function cmdRestoreKey(args) {
   await restoreKey(opts);
 }
 
-async function instancesCommand(args) {
-  if (args.length === 0) {
-    cmdList();
-    return;
-  }
-  const verb = args[0];
-  const rest = args.slice(1);
-
-  try {
-    switch (verb) {
-      case '-h':
-      case '--help':
-      case 'help':
-        printHelp();
-        return;
-      case 'list':
-      case 'ls': {
-        const namesOnly = rest.includes('--names-only');
-        const json = rest.includes('--json');
-        cmdList({ namesOnly, json });
-        return;
-      }
-      case 'show':
-        cmdShow(rest[0]);
-        return;
-      case 'path':
-      case 'where':
-        cmdPath();
-        return;
-      case 'add':
-      case 'create':
-        await cmdAdd(rest);
-        return;
-      case 'remove':
-      case 'rm':
-      case 'delete':
-        cmdRemove(rest);
-        return;
-      case 'set-passphrase':
-      case 'passphrase':
-        await cmdSetPassphrase(rest);
-        return;
-      case 'default': {
-        // `--json` has to be lifted out of the positionals as well as read:
-        // cmdDefault treats args[0] as the instance name to set, so leaving the
-        // flag in place made `instances default --json` try to set an instance
-        // literally named "--json" and left cmdDefault's json branch unreachable.
-        const json = rest.includes('--json');
-        cmdDefault(rest.filter((a) => a !== '--json'), { json });
-        return;
-      }
-      case 'rename':
-        cmdRename(rest);
-        return;
-      case 'restore-key':
-      case 'rebuild-key':
-        await cmdRestoreKey(rest);
-        return;
-      default:
-        console.error(`Unknown instances verb: ${verb}`);
-        console.error('Run "quilltap instances --help" for usage.');
-        process.exit(1);
+const handlers = {
+  list: (input) => cmdList({ namesOnly: Boolean(input.flags['names-only']), json: Boolean(input.flags.json) }),
+  show: (input) => cmdShow(input.args[0]),
+  path: () => cmdPath(),
+  add: (input) => cmdAdd(input.args),
+  remove: (input) => cmdRemove(input.args),
+  setPassphrase: (input) => cmdSetPassphrase(input.args),
+  default: (input) => {
+    if (input.args[0] && input.flags.clear) {
+      throw new CliUsageError('FLAG_CONFLICT', 'Specify either an instance name or --clear, not both.');
     }
-  } catch (err) {
-    console.error(`Error: ${err.message}`);
-    process.exit(1);
-  }
-}
+    return cmdDefault({ name: input.args[0], clear: Boolean(input.flags.clear), json: Boolean(input.flags.json) });
+  },
+  rename: (input) => cmdRename(input.args),
+  restoreKey: cmdRestoreKey,
+};
 
-module.exports = { instancesCommand };
+module.exports = { handlers, restoreKeyOptions };

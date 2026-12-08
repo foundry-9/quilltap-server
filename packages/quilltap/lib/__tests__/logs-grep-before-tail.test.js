@@ -3,8 +3,8 @@
  * `--tail` matches, and an unknown `logs` flag is an error (#496).
  *
  * The tail used to be taken first, so with the default of 100 lines a match
- * further back was reported as "No matching log entries." And `parseFlags`
- * had no default branch, so a mistyped flag was silently ignored.
+ * further back was reported as "No matching log entries." And the old flag
+ * parser had no default branch, so a mistyped flag was silently ignored.
  *
  * @jest-environment node
  */
@@ -15,7 +15,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { logsCommand } = require('../logs-commands');
+const { invoke } = require('./helpers/invoke');
+const { run } = require('../cli/dispatch');
 
 let root;
 let stdout;
@@ -47,7 +48,7 @@ describe('logs --grep', () => {
     lines[10] = '{"level":"error","message":"the NEEDLE in the haystack"}';
     writeLog(lines);
 
-    await logsCommand(['--data-dir', root, '--grep', 'NEEDLE']);
+    await invoke(['logs', '--data-dir', root, '--grep', 'NEEDLE']);
 
     expect(stdout).toEqual([lines[10]]);
     expect(stderr).not.toContain('No matching log entries.');
@@ -57,7 +58,7 @@ describe('logs --grep', () => {
     const lines = Array.from({ length: 300 }, (_, i) => `{"level":"info","message":"line ${i}${i % 50 === 0 ? ' HIT' : ''}"}`);
     writeLog(lines);
 
-    await logsCommand(['--data-dir', root, '--grep', 'HIT', '--tail', '2']);
+    await invoke(['logs', '--data-dir', root, '--grep', 'HIT', '--tail', '2']);
 
     expect(stdout).toEqual([lines[200], lines[250]]);
   });
@@ -66,16 +67,16 @@ describe('logs --grep', () => {
     const lines = Array.from({ length: 300 }, (_, i) => `line ${i}`);
     writeLog(lines);
 
-    await logsCommand(['--data-dir', root, '--tail', '3']);
+    await invoke(['logs', '--data-dir', root, '--tail', '3']);
 
     expect(stdout).toEqual(lines.slice(-3));
   });
 });
 
 describe('an unknown logs flag', () => {
-  it.each([['--since'], ['--grpe'], ['-x']])('%s exits 1 and names the flag', async (flag) => {
+  it.each([['--since'], ['--grpe'], ['-x']])('%s exits 2 (a usage error) and names the flag', async (flag) => {
     writeLog(['line']);
-    await expect(logsCommand(['--data-dir', root, flag, 'value'])).rejects.toThrow('exit:1');
+    expect(await run(['logs', '--data-dir', root, flag, 'value'])).toBe(2);
     expect(stderr.join('\n')).toContain(flag);
     expect(stdout).toEqual([]);
   });

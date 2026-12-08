@@ -24,7 +24,6 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const engine = require('./theme-engine.generated');
-const { resolveDataDirAndPassphrase } = require('./db-helpers');
 
 // ============================================================================
 // COLOR HELPERS
@@ -39,17 +38,6 @@ const e = palette(process.stderr);
 // ============================================================================
 // PATH RESOLUTION
 // ============================================================================
-
-/**
- * The instance root `themes` works in, decided by the resolver every other
- * subcommand uses (resolveDataDirAndPassphrase, `fallbacks: 'all'`):
- * --data-dir, --instance, QUILLTAP_DATA_DIR, the registered default instance,
- * then the platform default. Throws when both --data-dir and --instance are
- * given.
- */
-function resolveThemesRoot(dataDirOverride, instanceName) {
-  return resolveDataDirAndPassphrase({ dataDir: dataDirOverride, instance: instanceName }).root;
-}
 
 function getThemesDir(instanceRoot) {
   return path.join(instanceRoot, 'themes');
@@ -862,84 +850,6 @@ async function registrySign(dir, privateKeyStr) {
 }
 
 /**
- * Handle registry subcommands
- */
-async function registryCommand(args, dataDir) {
-  const subcommand = args[0] || '';
-  const subArgs = args.slice(1);
-
-  // Parse options from subArgs
-  const positional = [];
-  const options = {};
-  let i = 0;
-  while (i < subArgs.length) {
-    switch (subArgs[i]) {
-      case '--key': case '-k': options.key = subArgs[++i]; break;
-      case '--name': case '-n': options.name = subArgs[++i]; break;
-      case '--output': case '-o': options.output = subArgs[++i]; break;
-      default:
-        if (subArgs[i] && !subArgs[i].startsWith('-')) {
-          positional.push(subArgs[i]);
-        } else if (subArgs[i]) {
-          console.error(`Unknown option: ${subArgs[i]}`);
-          process.exit(1);
-        }
-        break;
-    }
-    i++;
-  }
-
-  switch (subcommand) {
-    case 'list':
-      await registryList(dataDir);
-      break;
-
-    case 'add':
-      await registryAdd(positional[0], options, dataDir);
-      break;
-
-    case 'remove':
-      await registryRemove(positional[0], dataDir);
-      break;
-
-    case 'refresh':
-      await registryRefresh(dataDir);
-      break;
-
-    case 'keygen':
-      await registryKeygen(options.output);
-      break;
-
-    case 'sign':
-      await registrySign(positional[0], options.key);
-      break;
-
-    default:
-      if (subcommand) {
-        console.error(`Unknown registry command: ${subcommand}`);
-      }
-      console.log(`
-${c.bold}Registry Commands${c.reset}
-
-Usage: quilltap themes registry <command> [options]
-
-${c.bold}Commands:${c.reset}
-  list                              List configured registries
-  add <url> [--key <pubkey>] [--name <name>]
-                                    Add a new registry source
-  remove <name>                     Remove a registry source
-  refresh                           Refresh all registry indexes
-
-${c.bold}For Registry Operators:${c.reset}
-  keygen [--output <dir>]           Generate Ed25519 keypair
-  sign <dir> --key <private-key>    Sign a registry directory
-`);
-      if (!subcommand) process.exit(0);
-      process.exit(1);
-  }
-}
-
-/**
  * Create a blank theme bundle in ./<id>/, the id derived from the name as
  * the Atelier derives one. The files are the engine's blank bundle, the same
  * a new draft in the Atelier starts from. Refuses a directory that exists.
@@ -981,196 +891,94 @@ async function createTheme(name, cwd = process.cwd()) {
 }
 
 // ============================================================================
-// HELP
+// HANDLERS
 // ============================================================================
 
-function printHelp() {
-  console.log(`
-${c.bold}Quilltap Theme Manager${c.reset}
-
-Usage: quilltap themes <command> [options]
-
-${c.bold}Commands:${c.reset}
-  list                         List installed theme bundles
-  install <file>               Install a .qtap-theme bundle
-  uninstall <id>               Uninstall a theme bundle
-  validate <file|dir>          Validate a .qtap-theme file or a bundle directory
-  export <id> [--output <path>]  Export a theme as .qtap-theme
-  create <name>                Create a blank theme bundle in ./<id>/
-  search <query>               Search across registries for themes
-  update [id]                  Update one or all themes from registry
-
-${c.bold}Registry Commands:${c.reset}
-  registry list                List configured registries
-  registry add <url>           Add a new registry source
-    [--key <pubkey>]             Ed25519 public key for verification
-    [--name <name>]              Display name (default: derived from URL)
-  registry remove <name>       Remove a registry source
-  registry refresh             Refresh all registry indexes
-
-${c.bold}Registry Operator Commands:${c.reset}
-  registry keygen [--output <dir>]           Generate Ed25519 keypair
-  registry sign <dir> --key <private-key>    Sign a registry directory
-
-${c.bold}Options:${c.reset}
-  --data-dir <path>            Override data directory
-  -i, --instance <name>        Use a registered instance (see 'quilltap instances')
-  -h, --help                   Show this help
-
-${c.bold}Examples:${c.reset}
-  quilltap themes list
-  quilltap themes validate my-theme.qtap-theme
-  quilltap themes validate ./my-theme/
-  quilltap themes install my-theme.qtap-theme
-  quilltap themes uninstall my-theme
-  quilltap themes export my-theme --output ./my-theme.qtap-theme
-  quilltap themes create sunset
-  quilltap themes registry add https://themes.example.com/index.json --name example
-  quilltap themes registry refresh
-  quilltap themes search steampunk
-  quilltap themes update my-theme
-`);
-}
-
-// ============================================================================
-// MAIN ENTRY POINT
-// ============================================================================
-
-async function themesCommand(args) {
-  let dataDirOverride = '';
-  let instanceName = '';
-  let showHelp = false;
-  let command = '';
-  const positional = [];
-  let outputPath = '';
-  // Track where the command was found so we can pass remaining args to sub-dispatchers
-  let commandIndex = -1;
-
-  let i = 0;
-  while (i < args.length) {
-    switch (args[i]) {
-      case '--data-dir': case '-d': dataDirOverride = args[++i]; break;
-      case '--instance': case '-i': instanceName = args[++i]; break;
-      case '--output': case '-o': outputPath = args[++i]; break;
-      case '--help': case '-h': showHelp = true; break;
-      default:
-        if (args[i].startsWith('-')) {
-          // For registry/search/update, pass unknown flags through
-          if (command === 'registry' || command === 'search' || command === 'update') {
-            positional.push(args[i]);
-          } else {
-            console.error(`Unknown option: ${args[i]}`);
-            process.exit(1);
-          }
-        } else if (!command) {
-          command = args[i];
-          commandIndex = i;
-        } else {
-          positional.push(args[i]);
-        }
-        break;
-    }
-    i++;
-  }
-
-  if (showHelp || !command) {
-    printHelp();
-    process.exit(0);
-  }
-
-  if (instanceName && dataDirOverride) {
-    console.error('Error: Specify either --instance or --data-dir, not both.');
+/**
+ * The instance root a verb works in, resolved through the dispatcher
+ * (`fallbacks: 'all'`, as every other command). `validate` and `create` work
+ * on the paths given to them and never ask.
+ */
+function instanceRoot(ctx) {
+  try {
+    return ctx.instance().root;
+  } catch (err) {
+    console.error(`Error: ${err.message}`);
     process.exit(1);
   }
-  // `validate` and `create` work on paths given to them, not on an instance.
-  let instanceRoot = '';
-  if (command !== 'validate' && command !== 'create') {
-    try {
-      instanceRoot = resolveThemesRoot(dataDirOverride, instanceName);
-    } catch (err) {
-      console.error(`Error: ${err.message}`);
-      process.exit(1);
-    }
-  }
-
-  switch (command) {
-    case 'list':
-      await listThemes(instanceRoot);
-      break;
-
-    case 'validate': {
-      if (positional.length === 0) {
-        console.error('Error: validate requires a file or directory path');
-        console.error('Usage: quilltap themes validate <file.qtap-theme | bundle-dir>');
-        process.exit(1);
-      }
-      const isValid = await validateTheme(positional[0]);
-      process.exit(isValid ? 0 : 1);
-      break;
-    }
-
-    case 'install': {
-      if (positional.length === 0) {
-        console.error('Error: install requires a file path');
-        console.error('Usage: quilltap themes install <file.qtap-theme>');
-        process.exit(1);
-      }
-      const installed = await installTheme(positional[0], instanceRoot);
-      process.exit(installed ? 0 : 1);
-      break;
-    }
-
-    case 'uninstall': {
-      if (positional.length === 0) {
-        console.error('Error: uninstall requires a theme ID');
-        console.error('Usage: quilltap themes uninstall <theme-id>');
-        process.exit(1);
-      }
-      const uninstalled = await uninstallTheme(positional[0], instanceRoot);
-      process.exit(uninstalled ? 0 : 1);
-      break;
-    }
-
-    case 'export': {
-      if (positional.length === 0) {
-        console.error('Error: export requires a theme ID');
-        console.error('Usage: quilltap themes export <theme-id> [--output <path>]');
-        process.exit(1);
-      }
-      const exported = await exportTheme(positional[0], outputPath, instanceRoot);
-      process.exit(exported ? 0 : 1);
-      break;
-    }
-
-    case 'create': {
-      if (positional.length === 0) {
-        console.error('Error: create requires a theme name');
-        console.error('Usage: quilltap themes create <name>');
-        process.exit(1);
-      }
-      const created = await createTheme(positional.join(' '));
-      process.exit(created ? 0 : 1);
-      break;
-    }
-
-    case 'registry':
-      // Pass all args after 'registry' (including flags) to the sub-dispatcher
-      await registryCommand(positional, instanceRoot);
-      break;
-
-    case 'search':
-      await searchThemes(positional[0], instanceRoot);
-      break;
-
-    case 'update':
-      await updateThemes(positional[0] || null, instanceRoot);
-      break;
-
-    default:
-      console.error(`Unknown command: ${command}`);
-      printHelp();
-      process.exit(1);
-  }
 }
 
-module.exports = { themesCommand, createTheme };
+/** Exit 0 when `ok`, else 1: the verbs that report success with a boolean. */
+function exitWith(ok) {
+  process.exit(ok ? 0 : 1);
+}
+
+/** A verb's one required argument, or its usage error (exit 1). */
+function required(value, what, usage) {
+  if (value) return value;
+  console.error(`Error: ${what}`);
+  console.error(`Usage: ${usage}`);
+  process.exit(1);
+}
+
+const handlers = {
+  list: async (input, ctx) => {
+    await listThemes(instanceRoot(ctx));
+  },
+  validate: async (input) => {
+    const target = required(input.args[0], 'validate requires a file or directory path',
+      'quilltap themes validate <file.qtap-theme | bundle-dir>');
+    exitWith(await validateTheme(target));
+  },
+  install: async (input, ctx) => {
+    const root = instanceRoot(ctx);
+    const file = required(input.args[0], 'install requires a file path', 'quilltap themes install <file.qtap-theme>');
+    exitWith(await installTheme(file, root));
+  },
+  uninstall: async (input, ctx) => {
+    const root = instanceRoot(ctx);
+    const id = required(input.args[0], 'uninstall requires a theme ID', 'quilltap themes uninstall <theme-id>');
+    exitWith(await uninstallTheme(id, root));
+  },
+  export: async (input, ctx) => {
+    const root = instanceRoot(ctx);
+    const id = required(input.args[0], 'export requires a theme ID', 'quilltap themes export <theme-id> [--output <path>]');
+    exitWith(await exportTheme(id, input.flags.output || '', root));
+  },
+  create: async (input) => {
+    required(input.args[0], 'create requires a theme name', 'quilltap themes create <name>');
+    exitWith(await createTheme(input.args.join(' ')));
+  },
+  search: async (input, ctx) => {
+    await searchThemes(input.args[0], instanceRoot(ctx));
+  },
+  update: async (input, ctx) => {
+    await updateThemes(input.args[0] || null, instanceRoot(ctx));
+  },
+  registryList: async (input, ctx) => {
+    await registryList(instanceRoot(ctx));
+  },
+  registryAdd: async (input, ctx) => {
+    const root = instanceRoot(ctx);
+    const options = {};
+    if (input.flags.key !== undefined) options.key = input.flags.key;
+    if (input.flags.name !== undefined) options.name = input.flags.name;
+    await registryAdd(input.args[0], options, root);
+  },
+  registryRemove: async (input, ctx) => {
+    await registryRemove(input.args[0], instanceRoot(ctx));
+  },
+  registryRefresh: async (input, ctx) => {
+    await registryRefresh(instanceRoot(ctx));
+  },
+  registryKeygen: async (input, ctx) => {
+    instanceRoot(ctx);
+    await registryKeygen(input.flags.output);
+  },
+  registrySign: async (input, ctx) => {
+    instanceRoot(ctx);
+    await registrySign(input.args[0], input.flags.key);
+  },
+};
+
+module.exports = { handlers, createTheme };

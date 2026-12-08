@@ -63,7 +63,7 @@ jest.mock('../db-helpers', () => ({
   cliCore: jest.requireActual('../db-helpers').cliCore,
 }));
 
-const { docsCommand } = require('../docs-commands');
+const { invoke } = require('./helpers/invoke');
 
 const MESSAGE_LINE_2 =
   'Start Quilltap first (quilltap, or quilltap --instance <name>), then run the command again. Pass --port if it runs on another port.';
@@ -123,7 +123,7 @@ function connectOnlyFetch(url) {
 
 async function run(args) {
   try {
-    await docsCommand([...args, '--port', String(closedPort)]);
+    await invoke(['docs', ...args, '--port', String(closedPort)]);
     return null;
   } catch (e) {
     return e;
@@ -189,7 +189,7 @@ describe('with no server answering', () => {
 
     await run(args(path.join(tmpDir, 'source.md')));
 
-    // The stubbed exit throws, and docsCommand's catch-all then exits 1; only
+    // The stubbed exit throws, and the docs verb's catch-all then exits 1; only
     // the first code is the command's own.
     expect(exitCodes[0]).toBe(6);
     const why = changesStore

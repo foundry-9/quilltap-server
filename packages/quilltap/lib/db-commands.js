@@ -16,6 +16,8 @@ const {
   resolveProject,
   decodeText,
   cliCore,
+  printDefaultInstanceHint,
+  loadDbKey,
 } = require('./db-helpers');
 const { getLockStatus, acquireWriteLock, releaseWriteLock, HEARTBEAT_FRESH_MS, resolveServerPort } = require('./lock-helpers');
 const { palette } = require('./cli/colour');
@@ -32,214 +34,18 @@ function ddlAnchor(tableName) {
   return `${DDL_URL}#${tableName.toLowerCase()}`;
 }
 
-// ---------- arg parsing ----------
-
-// The flags each verb reads. A boolean flag never takes the word after it; a
-// value flag always does; anything else is refused (#491). `-h`/`--help` is
-// handled by runVerb before any verb is parsed.
-const VERB_FLAGS = {
-  schema:     { bool: ['json'], value: ['grep'] },
-  find:       { bool: ['json'], value: ['limit'] },
-  chats:      { bool: ['json'], value: ['character', 'project', 'limit'] },
-  messages:   { bool: ['json', 'full'], value: ['chat', 'last', 'from', 'type'] },
-  logs:       { bool: ['json'], value: ['message', 'chat', 'character', 'tail', 'limit'] },
-  message:    { bool: ['json', 'rendered'], value: [] },
-  log:        { bool: ['json'], value: ['field'] },
-  memories:   { bool: ['json'], value: ['character', 'about', 'source', 'tier', 'limit'] },
-  characters: { bool: ['json', 'diverged', 'blocked', 'write'], value: ['id', 'limit', 'out', 'port'] },
-  optimize:   { bool: ['json'], value: [] },
-  backup:     { bool: ['json'], value: ['out'] },
-  integrity:  { bool: ['json'], value: [] },
-};
-
-function usageError(message) {
-  const err = new Error(message);
-  err.usage = true;
-  return err;
-}
-
-/**
- * Split a verb's arguments into flags and positionals against the verb's
- * declared flags. `--name=value` works for either kind of flag.
- */
-function parseSubArgs(args, spec) {
-  const bool = new Set(spec.bool);
-  const value = new Set(spec.value);
-  const flags = {};
-  const positional = [];
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    if (!a.startsWith('-') || a === '-') {
-      positional.push(a);
-      continue;
-    }
-    if (!a.startsWith('--')) {
-      throw usageError(`Unknown option: ${a}`);
-    }
-    const eq = a.indexOf('=');
-    const name = eq === -1 ? a.slice(2) : a.slice(2, eq);
-    if (bool.has(name)) {
-      flags[name] = eq === -1 ? true : a.slice(eq + 1);
-    } else if (value.has(name)) {
-      if (eq !== -1) {
-        flags[name] = a.slice(eq + 1);
-      } else {
-        const next = args[i + 1];
-        if (next === undefined || next.startsWith('--')) {
-          throw usageError(`Option --${name} needs a value.`);
-        }
-        flags[name] = next;
-        i++;
-      }
-    } else {
-      throw usageError(`Unknown option: ${a}`);
-    }
-  }
-  return { flags, positional };
-}
-
-/**
- * Take the flags every `db` line may carry, wherever they sit, off the line,
- * and find the verb. The first bare word is the verb, except a value of a
- * flag that takes one: `--count memories` counts the table and is not the
- * `memories` verb (#492). `--port`/`-p` is taken off with the others (#494).
- *
- * Returns the global flag values, `verbArgs` (the verb first, then the rest of
- * the line) when the line names a verb and null when it does not, and
- * `legacyArgs` (the line without the global flags) for the flag-driven path.
- */
-const DB_GLOBAL_VALUE_FLAGS = {
-  '--data-dir': 'dataDir',
-  '-d': 'dataDir',
-  '--passphrase': 'passphrase',
-  '--instance': 'instance',
-  '-i': 'instance',
-  '--port': 'port',
-  '-p': 'port',
-};
-const LEGACY_VALUE_FLAGS = new Set(['--count']);
-
-function parsePortValue(raw, flag = '--port') {
-  const n = Number(raw);
-  if (raw === undefined || raw === '' || !Number.isInteger(n) || n < 1 || n > 65535) {
-    throw usageError(`${flag} must be a number between 1 and 65535${raw === undefined ? '' : ` (got '${raw}')`}`);
-  }
-  return n;
-}
-
-function splitDbArgs(args) {
-  const out = { dataDir: '', passphrase: '', instance: '', port: undefined, verbArgs: null, legacyArgs: [] };
-  const cleaned = [];
-  for (let j = 0; j < args.length; j++) {
-    const a = args[j];
-    const key = DB_GLOBAL_VALUE_FLAGS[a];
-    if (!key) {
-      cleaned.push(a);
-      continue;
-    }
-    const v = args[++j];
-    if (key === 'port') out.port = parsePortValue(v, a);
-    else out[key] = v || '';
-  }
-  out.legacyArgs = cleaned;
-  for (let k = 0; k < cleaned.length; k++) {
-    const a = cleaned[k];
-    if (LEGACY_VALUE_FLAGS.has(a)) { k++; continue; }
-    if (a.startsWith('-')) continue;
-    if (isVerb(a)) out.verbArgs = [a, ...cleaned.slice(0, k), ...cleaned.slice(k + 1)];
-    break;
-  }
-  return out;
-}
-
-/** Whether a verb line asks for help. */
-function wantsHelp(args) {
-  return args.some((a) => a === '--help' || a === '-h');
-}
-
-// ---------- per-verb usage ----------
-
-const VERB_USAGE = {
-  schema: `Usage: quilltap db schema [table] [--json]
-       quilltap db schema --grep <text> [--json]
-
-With no table, lists the tables of each database. With a table, looks in the
-main database, then the LLM logs, then the mount index, and prints the columns,
-foreign keys and indexes of the first that holds it. --grep finds tables and
-columns whose name contains <text>.`,
-  find: `Usage: quilltap db find <character|chat|project> [query] [--limit N] [--json]
-
-Lists, or looks up by name or id, characters (aliases included), chats or
-projects. Default --limit 50.`,
-  chats: `Usage: quilltap db chats [--character <name|id> | --project <name|id>] [--limit N] [--json]
-
-Lists chats, newest first: all of them, those a character takes part in, or
-those in a project. Default --limit 50.`,
-  messages: `Usage: quilltap db messages --chat <id|title> [--last N] [--full] [--from <participantId>] [--type <type>] [--json]
-
-The most recent messages of a chat, oldest first. Default --last 20; --full
-prints whole messages instead of the first 120 characters.`,
-  logs: `Usage: quilltap db logs (--chat <id|title> | --message <id> | --character <name|id> | --tail N) [--limit N] [--json]
-
-LLM request logs for a chat, a message or a character, or the most recent N.
-Default --limit 50.`,
-  message: `Usage: quilltap db message <id> [--rendered] [--json]
-
-One chat message in full. --rendered also prints its rendered HTML.`,
-  log: `Usage: quilltap db log <id> [--field request|response|both] [--json]
-
-One LLM log's request and response in full. Default --field both.`,
-  memories: `Usage: quilltap db memories --character <name|id> [--about <name|id>] [--source AUTO|MANUAL|CONSOLIDATED] [--tier hot|cold] [--limit N] [--json]
-
-Memories held by a character, newest first. Default --limit 50. 'quilltap
-memories' has fuller tools.`,
-  characters: `Usage: quilltap db characters [status] [--id <name|id>] [--diverged] [--blocked] [--limit N] [--json]
-       quilltap db characters archives [--json]
-       quilltap db characters archive <name|id> --write [-p, --port N] [--json]
-       quilltap db characters rehydrate <name|id> --write [-p, --port N] [--json]
-       quilltap db characters export <name|id> [--out <path>] [-p, --port N]
-
-status: per-character vault readiness. archives: the archive shelf, read-only.
-archive / rehydrate: run through the running server and need --write. export:
-writes a plaintext .qtap; an archived character's bundle is decrypted offline,
-a live character is exported by the running server. The server's port is
---port, else the one in the instance's lock, else 3000.`,
-  optimize: `Usage: quilltap db optimize [main|llm-logs|mount-points|all ...] [--json]
-
-VACUUM, ANALYZE and PRAGMA optimize on the named databases (default all).
-Takes the instance lock and refuses while a live instance holds it.`,
-  backup: `Usage: quilltap db backup [main|llm-logs|mount-points|all ...] [--out <dir>] [--json]
-
-A consistent snapshot of the encrypted databases, safe while the server runs.
-Default destination <dataDir>/backups/<timestamp>/. Each snapshot is checked
-with PRAGMA quick_check.`,
-  integrity: `Usage: quilltap db integrity [main|llm-logs|mount-points|all ...] [--json]
-
-PRAGMA integrity_check on the encrypted databases, read-only. Exit status 0
-ok, 1 issues found, 2 a database could not be opened.`,
-};
-
-function printVerbUsage(verb) {
-  console.log(VERB_USAGE[verb]);
-  console.log('');
-  console.log('Every db verb also takes -i, --instance <name>, -d, --data-dir <path> and --passphrase <pass>.');
-}
-
 // ---------- server port ----------
 
 /**
- * The port of the running server for a verb that calls it: `--port`, else the
- * port in the named instance's lock, else 3000 (resolveServerPort). bin passes
- * the global flags in `ctx.server`; a verb's own `--port` also counts.
+ * The port of the running server for a verb that calls it: the global
+ * `--port`, else the port in the named instance's lock, else 3000
+ * (resolveServerPort). `ctx.cli` is the dispatcher's context.
  */
-function serverTargetFor(flags, ctx) {
-  const server = (ctx && ctx.server) || {};
-  let port = server.port;
-  if (port === undefined && flags.port !== undefined) port = parsePortValue(flags.port);
+function serverTargetFor(ctx) {
+  const cli = ctx && ctx.cli;
   const target = resolveServerPort({
-    port,
-    instance: server.instance || undefined,
-    dataDir: server.dataDir || undefined,
+    port: cli ? cli.globals.port : undefined,
+    resolved: cli ? cli.namedInstance() : null,
   });
   if (target.note) process.stderr.write(`${E.dim}${target.note}${E.reset}\n`);
   return target;
@@ -291,8 +97,8 @@ function printRecord(label, row) {
 
 // ---------- verb: schema ----------
 
-function cmdSchema(args, ctx) {
-  const { flags, positional } = parseSubArgs(args, VERB_FLAGS.schema);
+function cmdSchema(input, ctx) {
+  const { flags, args: positional } = input;
   const json = asBool(flags.json);
 
   if (flags.grep) {
@@ -453,8 +259,8 @@ function schemaGrep(needle, { json, ctx }) {
 
 // ---------- verb: find ----------
 
-function cmdFind(args, ctx) {
-  const { flags, positional } = parseSubArgs(args, VERB_FLAGS.find);
+function cmdFind(input, ctx) {
+  const { flags, args: positional } = input;
   const [kind, ...words] = positional;
   if (!kind) throw new Error('Usage: quilltap db find <character|chat|project> [query]');
   const json = asBool(flags.json);
@@ -564,8 +370,8 @@ function findProjects(query, { json, limit, ctx }) {
 
 // ---------- verb: chats ----------
 
-function cmdChats(args, ctx) {
-  const { flags } = parseSubArgs(args, VERB_FLAGS.chats);
+function cmdChats(input, ctx) {
+  const { flags } = input;
   const json = asBool(flags.json);
   const limit = asInt(flags.limit, 50);
 
@@ -601,8 +407,8 @@ function cmdChats(args, ctx) {
 
 // ---------- verb: messages ----------
 
-function cmdMessages(args, ctx) {
-  const { flags } = parseSubArgs(args, VERB_FLAGS.messages);
+function cmdMessages(input, ctx) {
+  const { flags } = input;
   const json = asBool(flags.json);
   const last = asInt(flags.last, 20);
   const full = asBool(flags.full);
@@ -649,8 +455,8 @@ function cmdMessages(args, ctx) {
 
 // ---------- verb: logs ----------
 
-function cmdLogs(args, ctx) {
-  const { flags } = parseSubArgs(args, VERB_FLAGS.logs);
+function cmdLogs(input, ctx) {
+  const { flags } = input;
   const json = asBool(flags.json);
   const limit = asInt(flags.limit, 50);
 
@@ -699,8 +505,8 @@ function cmdLogs(args, ctx) {
 
 // ---------- verb: message (single record) ----------
 
-function cmdMessage(args, ctx) {
-  const { flags, positional } = parseSubArgs(args, VERB_FLAGS.message);
+function cmdMessage(input, ctx) {
+  const { flags, args: positional } = input;
   const id = positional[0];
   if (!id) throw new Error('Usage: quilltap db message <id> [--json] [--rendered]');
   const json = asBool(flags.json);
@@ -745,8 +551,8 @@ function cmdMessage(args, ctx) {
 
 // ---------- verb: log (single record) ----------
 
-function cmdLog(args, ctx) {
-  const { flags, positional } = parseSubArgs(args, VERB_FLAGS.log);
+function cmdLog(input, ctx) {
+  const { flags, args: positional } = input;
   const id = positional[0];
   if (!id) throw new Error('Usage: quilltap db log <id> [--json] [--field request|response|both]');
   const json = asBool(flags.json);
@@ -801,8 +607,8 @@ function cmdLog(args, ctx) {
 
 // ---------- verb: memories ----------
 
-function cmdMemories(args, ctx) {
-  const { flags } = parseSubArgs(args, VERB_FLAGS.memories);
+function cmdMemories(input, ctx) {
+  const { flags } = input;
   const json = asBool(flags.json);
   const limit = asInt(flags.limit, 50);
   if (!flags.character) throw new Error('Usage: quilltap db memories --character <id|name> [--about <id|name>] [--source AUTO|MANUAL|CONSOLIDATED] [--tier hot|cold] [--limit N]');
@@ -1105,25 +911,6 @@ function inspectCharacterVault(row, mounts) {
   return status;
 }
 
-async function cmdCharacters(args, ctx) {
-  const { flags, positional } = parseSubArgs(args, VERB_FLAGS.characters);
-  const sub = positional[0] || 'status';
-  switch (sub) {
-    case 'status':
-      return cmdCharactersStatus(flags, ctx);
-    case 'archives':
-      return cmdCharactersArchives(flags, ctx);
-    case 'archive':
-      return cmdCharactersArchiveVerb('archive', positional[1], flags, ctx);
-    case 'rehydrate':
-      return cmdCharactersArchiveVerb('rehydrate', positional[1], flags, ctx);
-    case 'export':
-      return cmdCharactersExport(positional[1], flags, ctx);
-    default:
-      throw new Error(`Unknown characters subcommand: ${sub}. Try: status, archives, archive, rehydrate, export`);
-  }
-}
-
 function cmdCharactersStatus(flags, ctx) {
   const json = asBool(flags.json);
   const limit = asInt(flags.limit, 0);
@@ -1321,7 +1108,7 @@ async function cmdCharactersArchiveVerb(verb, query, flags, ctx) {
     try { main.close(); } catch {}
   }
 
-  const { port } = serverTargetFor(flags, ctx);
+  const { port } = serverTargetFor(ctx);
   const url = `http://localhost:${port}/api/v1/characters/${encodeURIComponent(character.id)}?action=${verb}`;
   let res;
   try {
@@ -1447,7 +1234,7 @@ async function cmdCharactersExport(query, flags, ctx) {
     }
   } else {
     // Live character: the export pipeline lives in the server.
-    const { port } = serverTargetFor(flags, ctx);
+    const { port } = serverTargetFor(ctx);
     const url = `http://localhost:${port}/api/v1/system/tools?action=export`;
     let res;
     try {
@@ -1511,8 +1298,8 @@ function fileSize(filePath) {
   }
 }
 
-function cmdOptimize(args, ctx) {
-  const { flags, positional } = parseSubArgs(args, VERB_FLAGS.optimize);
+function cmdOptimize(input, ctx) {
+  const { flags, args: positional } = input;
   const json = asBool(flags.json);
 
   // Resolve target list
@@ -1658,8 +1445,8 @@ function resolveBackupTargets(positional) {
   });
 }
 
-async function cmdBackup(args, ctx) {
-  const { flags, positional } = parseSubArgs(args, VERB_FLAGS.backup);
+async function cmdBackup(input, ctx) {
+  const { flags, args: positional } = input;
   const json = asBool(flags.json);
   const out = typeof flags.out === 'string' ? flags.out : '';
 
@@ -1802,8 +1589,8 @@ async function backupOneDb(key, sourcePath, destDir, ctx, json = false) {
 
 // ---------- verb: integrity ----------
 
-function cmdIntegrity(args, ctx) {
-  const { flags, positional } = parseSubArgs(args, VERB_FLAGS.integrity);
+function cmdIntegrity(input, ctx) {
+  const { flags, args: positional } = input;
   const json = asBool(flags.json);
 
   let targets;
@@ -1930,6 +1717,7 @@ function integrityOneDb(key, dbPath, ctx, json = false) {
 
 // ---------- dispatch ----------
 
+/** Each verb: `(input, ctx)`, `input` as the parser read it, `ctx` from makeCtx. */
 const VERBS = {
   schema: cmdSchema,
   find: cmdFind,
@@ -1939,57 +1727,54 @@ const VERBS = {
   message: cmdMessage,
   log: cmdLog,
   memories: cmdMemories,
-  characters: cmdCharacters,
+  charactersStatus: (input, ctx) => cmdCharactersStatus(input.flags, ctx),
+  charactersArchives: (input, ctx) => cmdCharactersArchives(input.flags, ctx),
+  charactersArchive: (input, ctx) => cmdCharactersArchiveVerb('archive', input.args[0], input.flags, ctx),
+  charactersRehydrate: (input, ctx) => cmdCharactersArchiveVerb('rehydrate', input.args[0], input.flags, ctx),
+  charactersExport: (input, ctx) => cmdCharactersExport(input.args[0], input.flags, ctx),
   optimize: cmdOptimize,
   backup: cmdBackup,
   integrity: cmdIntegrity,
 };
 
-function isVerb(arg) {
-  return Object.prototype.hasOwnProperty.call(VERBS, arg);
-}
-
-/**
- * Run a verb. `-h`/`--help` anywhere on the line prints the verb's usage and
- * returns before anything is opened, locked or written (#489); `ctx` is not
- * touched then, and bin calls this without one.
- */
-async function runVerb(args, ctx) {
-  const [verb, ...rest] = args;
-  const handler = VERBS[verb];
-  if (!handler) throw new Error(`Unknown db subcommand: ${verb}`);
-  if (wantsHelp(rest)) {
-    printVerbUsage(verb);
-    return;
-  }
-  return handler(rest, ctx);
-}
-
 /**
  * @param {string} dataDir  the instance's data/ directory
  * @param {string|null} pepper
- * @param {{ port?: number, instance?: string, dataDir?: string }} [server]
- *   the global flags that find the running server (resolveServerPort):
- *   `dataDir` here is the --data-dir flag as given, the instance root.
+ * @param {object|null} [cli]  the dispatcher's context (lib/cli/dispatch.js),
+ *   for the verbs that call the running server; null in tests that call none.
  */
-function makeCtx(dataDir, pepper, server = {}) {
+function makeCtx(dataDir, pepper, cli = null) {
   return {
     dataDir,
     pepper,
-    server,
+    cli,
     openMain:   () => openMainDb(dataDir, pepper, { readonly: true }),
     openLogs:   () => openLlmLogsDb(dataDir, pepper, { readonly: true }),
     openMounts: () => openMountIndexDb(dataDir, pepper, { readonly: true }),
   };
 }
 
+/** Run one verb against a ready context (a rejected promise on failure). */
+async function runVerb(verb, input, ctx) {
+  return VERBS[verb](input, ctx);
+}
+
+/** A verb as the dispatcher calls it: resolve the instance, load the key, run. */
+function verbHandler(verb) {
+  return async (input, cli) => {
+    const resolved = cli.instance();
+    printDefaultInstanceHint(resolved);
+    const pepper = await loadDbKey(resolved.dataDir, resolved.passphrase);
+    return runVerb(verb, input, makeCtx(resolved.dataDir, pepper, cli));
+  };
+}
+
+const handlers = Object.fromEntries(Object.keys(VERBS).map((verb) => [verb, verbHandler(verb)]));
+
 module.exports = {
+  handlers,
   VERBS,
-  VERB_FLAGS,
-  isVerb,
   runVerb,
-  wantsHelp,
-  splitDbArgs,
   makeCtx,
   ddlAnchor,
   listTables,

@@ -21,7 +21,8 @@ jest.mock('../db-helpers', () => ({
   },
 }));
 
-const { parseFlags, memoriesCommand } = require('../memories-commands');
+const { options } = require('../memories-commands');
+const { invoke, parse } = require('./helpers/invoke');
 
 beforeEach(() => {
   jest.spyOn(console, 'error').mockImplementation(() => {});
@@ -32,29 +33,31 @@ afterEach(() => jest.restoreAllMocks());
 
 describe('memories -i', () => {
   it('names the instance after the pattern', () => {
-    const { flags, positional } = parseFlags(['grep', 'foo', '-i', 'Sandbox']);
-    expect(flags.instance).toBe('Sandbox');
-    expect(flags.ignoreCase).toBe(false);
-    expect(positional).toEqual(['grep', 'foo']);
+    const parsed = parse(['memories', 'grep', 'foo', '-i', 'Sandbox']);
+    expect(parsed.globals.instance).toBe('Sandbox');
+    expect(options(parsed).ignoreCase).toBe(false);
+    expect(parsed.entry.name).toBe('memories grep');
+    expect(parsed.args).toEqual(['foo']);
   });
 
-  it('names the instance before the verb (as bin hands it over from `quilltap -i Sandbox memories ls`)', () => {
-    const { flags, positional } = parseFlags(['-i', 'Sandbox', 'ls']);
-    expect(flags.instance).toBe('Sandbox');
-    expect(positional).toEqual(['ls']);
+  it('names the instance before the verb (`quilltap -i Sandbox memories ls`)', () => {
+    const parsed = parse(['-i', 'Sandbox', 'memories', 'ls']);
+    expect(parsed.globals.instance).toBe('Sandbox');
+    expect(parsed.entry.name).toBe('memories ls');
+    expect(parsed.args).toEqual([]);
   });
 
   it('reads the same as --instance', () => {
-    expect(parseFlags(['ls', '-i', 'Novel']).flags).toEqual(parseFlags(['ls', '--instance', 'Novel']).flags);
+    expect(parse(['memories', 'ls', '-i', 'Novel']).globals).toEqual(parse(['memories', 'ls', '--instance', 'Novel']).globals);
   });
 });
 
 describe('memories ignore-case', () => {
   it.each([['-I'], ['--ignore-case']])('%s turns on ignore-case', (flag) => {
-    const { flags, positional } = parseFlags(['grep', flag, 'needle']);
-    expect(flags.ignoreCase).toBe(true);
-    expect(flags.instance).toBe('');
-    expect(positional).toEqual(['grep', 'needle']);
+    const parsed = parse(['memories', 'grep', flag, 'needle']);
+    expect(options(parsed).ignoreCase).toBe(true);
+    expect(parsed.globals.instance).toBeUndefined();
+    expect(parsed.args).toEqual(['needle']);
   });
 });
 
@@ -69,10 +72,10 @@ describe('a positional the verb does not take', () => {
     [['tree', 'abc12345', 'extra']],
     [['keystone', 'abc12345', 'extra']],
   ])('%j is refused before an instance is opened', async (args) => {
-    await expect(memoriesCommand(args)).rejects.toThrow(/unexpected argument/i);
+    await expect(invoke(['memories', ...args])).rejects.toThrow(/unexpected argument/i);
   });
 
   it('a verb that takes one positional still runs with one', async () => {
-    await expect(memoriesCommand(['grep', 'needle'])).rejects.toThrow('OPENED_AN_INSTANCE');
+    await expect(invoke(['memories', 'grep', 'needle'])).rejects.toThrow('OPENED_AN_INSTANCE');
   });
 });

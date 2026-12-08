@@ -34,17 +34,18 @@ jest.mock('../lock-helpers', () => ({
 
 const dbHelpers = require('../db-helpers');
 const lockHelpers = require('../lock-helpers');
-const { VERBS, runVerb } = require('../db-commands');
+const { run } = require('../cli/dispatch');
+const { loadCatalogue } = require('../cli/catalogue');
 
 const BIN = path.join(__dirname, '..', '..', 'bin', 'quilltap.js');
 
+/** Every db verb in the catalogue, as its words after "db". */
+const DB_VERBS = loadCatalogue().entries
+  .filter((e) => e.name.startsWith('db '))
+  .map((e) => e.name.slice(3));
+
 let dataDir;
 let stdout;
-
-function ctxFor(dir) {
-  const refuse = jest.fn(() => { throw new Error('OPENED'); });
-  return { dataDir: dir, pepper: null, openMain: refuse, openLogs: refuse, openMounts: refuse };
-}
 
 beforeEach(() => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qtap-db-verb-help-'));
@@ -64,14 +65,12 @@ afterEach(() => {
 });
 
 describe.each(['--help', '-h'])('db <verb> %s', (flag) => {
-  it.each(Object.keys(VERBS))('%s prints its usage and opens nothing', async (verb) => {
-    const ctx = ctxFor(dataDir);
-    await runVerb([verb, flag], ctx);
+  it.each(DB_VERBS)('%s prints its usage and opens nothing', async (verb) => {
+    expect(await run(['db', ...verb.split(' '), flag, '--data-dir', dataDir])).toBe(0);
 
     const text = stdout.join('\n');
     expect(text).toContain(`quilltap db ${verb}`);
     expect(text).toMatch(/Usage:/);
-    expect(ctx.openMain).not.toHaveBeenCalled();
     expect(dbHelpers.openEncryptedDb).not.toHaveBeenCalled();
     expect(dbHelpers.openMainDb).not.toHaveBeenCalled();
     expect(lockHelpers.acquireWriteLock).not.toHaveBeenCalled();
@@ -80,7 +79,7 @@ describe.each(['--help', '-h'])('db <verb> %s', (flag) => {
 
 describe('the writers stay untouched', () => {
   it('optimize --help takes no lock and opens no database', async () => {
-    await runVerb(['optimize', '--help'], ctxFor(dataDir));
+    await run(['db', 'optimize', '--help', '--data-dir', dataDir]);
     expect(lockHelpers.acquireWriteLock).not.toHaveBeenCalled();
     expect(dbHelpers.openEncryptedDb).not.toHaveBeenCalled();
     expect(dbHelpers.openMainDb).not.toHaveBeenCalled();
@@ -89,14 +88,14 @@ describe('the writers stay untouched', () => {
   });
 
   it('backup --help writes no snapshot and opens no database', async () => {
-    await runVerb(['backup', 'main', '--help'], ctxFor(dataDir));
+    await run(['db', 'backup', 'main', '--help', '--data-dir', dataDir]);
     expect(fs.existsSync(path.join(dataDir, 'backups'))).toBe(false);
     expect(dbHelpers.openEncryptedDb).not.toHaveBeenCalled();
     expect(dbHelpers.openMainDb).not.toHaveBeenCalled();
   });
 
   it('help wins wherever it sits on the line', async () => {
-    await runVerb(['characters', 'archive', 'Lorian', '--write', '--help'], ctxFor(dataDir));
+    await run(['db', 'characters', 'archive', 'Lorian', '--write', '--help', '--data-dir', dataDir]);
     expect(stdout.join('\n')).toContain('quilltap db characters');
   });
 });

@@ -4,7 +4,6 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const {
-  resolveDataDirAndPassphrase,
   printDefaultInstanceHint,
   loadDbKey,
   openMountIndexDb,
@@ -58,252 +57,56 @@ function embedColumnMarker(chunkCount, embeddedChunkCount) {
   return '~';
 }
 
-function printDocsHelp() {
-  console.log(`
-Quilltap Document Store Tool
+// ---------- options ----------
 
-Usage: quilltap docs <subcommand> [options]
-
-Read subcommands:
-  list                                   List all mount points
-  show <mount>                           Details for one mount point
-  files <mount> [--folder <path>]        List files in a mount
-  ls|dir <mount> [path] [options]        ls-style listing of one folder (or file)
-  tree <mount> [path] [options]          ASCII tree view of a folder hierarchy
-  read <mount> <relativePath>            Print file contents to stdout
-  read --rendered <mount> <relativePath> Print extracted plaintext to stdout
-  export <mount> <outputDir>             Export an entire mount to a directory
-  scan <mount>                           Trigger a rescan via the running server
-  find [--mount <name|id|all>] [--type file|folder] [--ext <ext>] [--limit N] <pattern>
-                                         Substring search on file (or folder) names
-  grep [--mount <name|id|all>] [--ignore-case] [-l] [--max N] [--context N] <pattern>
-                                         Substring search inside extracted text
-  status [--mount <name|id>] [--top N]   Per-mount extraction + embedding rollup
-  docker-mounts [--format args|json]     Bind mounts this instance's filesystem
-                                         stores need to be visible in Docker
-
-Server-required subcommands (background-job queue lives in the running server):
-  grep --semantic [--mount <name|id|all>] [--top N] [--threshold 0..1] <query>
-                                         Embedding search over indexed chunks
-                                         (default --top 20, --threshold 0.5)
-  reindex <mount> [path] [--force]       Re-extract text + re-chunk affected files
-  embed <mount> [path] [--force] [--wait]
-                                         Enqueue embedding jobs for un-embedded chunks
-
-Write subcommands (server required):
-  write [--force] [--base64] <mount> <path> [file]  Write a file from <file> or stdin
-  delete <mount> <path>                              Idempotent file delete
-  mkdir <mount> <path>                               Idempotent folder create
-  move <srcMount> <srcPath> <dstMount> <dstPath>                   Move file (relocates the link; no byte copy)
-  copy [--force] <srcMount> <srcPath> <dstMount> <dstPath>         Copy file (independent; shares bytes until either side is written)
-  link <srcMount> <srcPath> <dstMount> <dstPath>                   Hard-link file — one file, two paths; edits show at both (server-required)
-  rmdir <mount> <path>                               Delete an empty folder (server-required)
-  mvdir <mount> <fromPath> <toPath>                  Rename/move a folder (server-required)
-
-<mount> may be a mount name or UUID. Names are case-insensitive; ambiguous
-names print candidates and exit non-zero. A renamed store still answers to a
-name it used to carry, until another store takes that name.
-
-Addressing with qtap:// URIs: anywhere a <mount> <relativePath> pair is taken,
-you may instead pass a single qtap:// URI in its place — e.g.
-  quilltap docs read qtap://notes/today.md
-  quilltap docs move qtap://drafts/foo.md qtap://notes/2026/foo.md
-The CLI addresses document stores only: qtap://self/… needs a character context
-and qtap://project/… and qtap://general/… are not CLI-addressable; pass a store
-name or UUID instead. --mount on find/grep also accepts a qtap://store/ URI.
-
-Options:
-  -d, --data-dir <path>     Override data directory
-  -i, --instance <name>     Use a registered instance (see 'quilltap instances')
-  --passphrase <pass>       Decrypt .dbkey if peppered
-  -p, --port <number>       Server port for the verbs that need the server
-                            (default: the port in the instance's lock when
-                            --instance/--data-dir is given, else 3000)
-  --json                    Machine-readable output (find/grep/ls/files/tree rows
-                            carry a 'uri' field)
-  --uri                     For find/grep/files: show the canonical qtap:// URI
-                            as the locator instead of the mount/path columns
-  --rendered                For 'read': output extracted plaintext
-  --folder <path>           For 'files': narrow to a folder prefix
-  --recursive, -R           For 'ls': list all files recursively, grouped by folder
-  --sort name|time|size|links  For 'ls': sort by name (default), modification time,
-                            file size, or hard-link count
-  -r, --reverse             Reverse sort order
-  --links                   For 'ls' / 'dir': under each file with more than
-                            one hard link, list the other mount/path entries.
-                            Counts deliberate links made with 'docs link' — not
-                            unrelated files that merely share identical bytes
-  --depth N                 For 'tree': maximum nesting depth (default: 20)
-  --max-nodes N             For 'tree': maximum nodes to render (default: 1000)
-  --long                    For 'tree': include text/emb columns (reserved for future)
-  --force                   For 'read': dump binary to TTY anyway
-                            For 'write': overwrite existing destination
-                            For 'copy':  overwrite + force a real byte copy
-                                         (skips the default shared-content path;
-                                          the end state is the same either way)
-  --base64                  For 'write': send content as base64 JSON via PUT
-                                         .../files/{path} (portable path used
-                                         by the file browser; server-required)
-                            For 'read':  fetch raw bytes via GET .../files/{path}
-                                         ?encoding=base64 and emit to stdout
-  -h, --help                Show this help
-
-Reads (list, show, files, ls, tree, read, export, find, grep, status,
-docker-mounts) open the mount-index database directly and work with the server
-down. Anything that changes a store, or uses the search index (write, delete,
-mkdir, move, copy, link, rmdir, mvdir, scan, reindex, embed, grep --semantic,
-read --base64), needs the running Quilltap server; without it the command
-changes nothing and exits with status 6.
-
-Verification: every write computes a SHA-256 on both ends and compares them
-before reporting success. Hard-linked files match trivially.
-
-Examples:
-  quilltap docs ls notes
-  quilltap docs ls notes 2026/may --links
-  quilltap docs dir notes today.md --json
-  quilltap docs write notes today.md < draft.md
-  quilltap docs write --force notes today.md draft.md
-  quilltap docs delete notes today.md
-  quilltap docs mkdir notes 2026/may
-  quilltap docs move drafts foo.md notes 2026/foo.md
-  quilltap docs copy notes today.md archive 2026-05/today.md
-  quilltap docs copy --force notes today.md archive copy.md
-  quilltap docs link notes today.md archive 2026-05/today.md
-  quilltap docs rmdir notes 2026/may
-  quilltap docs mvdir notes drafts/old drafts/archive
-  quilltap docs write --base64 notes image.png < image.png
-  quilltap docs read --base64 notes image.png > image.png
-  quilltap docs find Manifesto
-  quilltap docs find --mount notes --ext md Knowledge
-  quilltap docs grep --mount notes --ignore-case "five-point Calvinist"
-  quilltap docs grep --mount notes -l "TODO"
-  quilltap docs grep --semantic --mount notes --top 10 "what did we decide about pricing"
-  quilltap docs read qtap://notes/today.md
-  quilltap docs find --uri Manifesto
-  quilltap docs status
-  quilltap docs status --mount notes --top 10
-  quilltap docs reindex notes Knowledge --force
-  quilltap docs embed notes --wait
-`);
-}
-
-function parseFlags(args) {
-  const flags = {
-    dataDir: '',
-    instance: '',
-    passphrase: '',
-    // Undefined unless --port is given, so the instance lock can supply it
-    // (resolveServerPort in lock-helpers).
-    port: undefined,
-    json: false,
-    rendered: false,
-    folder: '',
-    force: false,
-    links: false,
-    help: false,
-    // find / grep / reindex / embed / status flags
-    mount: '',
-    type: '',
-    ext: '',
-    limit: 0,
-    max: 0,
-    context: 0,
-    top: -1,
-    ignoreCase: false,
-    pathsOnly: false,
-    wait: false,
-    // ls flags: recursive, sort, reverse
-    recursive: false,
-    sort: 'name',
-    reverse: false,
-    // tree flags: depth, max-nodes, long
-    depth: 20,
-    maxNodes: 1000,
-    long: false,
+/**
+ * The options a docs verb reads, from what the parser read (`input.flags`,
+ * keyed by long flag name). Values arrive as typed; the coercions and
+ * defaults are the verbs' own.
+ */
+function options(input) {
+  const f = input.flags;
+  const int = (v, dflt) => (v === undefined ? dflt : (parseInt(v, 10) || dflt));
+  const out = {
+    json: Boolean(f.json),
+    rendered: Boolean(f.rendered),
+    folder: f.folder !== undefined ? f.folder : '',
+    force: Boolean(f.force),
+    links: Boolean(f.links),
+    // find / grep / reindex / embed / status
+    mount: f.mount !== undefined ? f.mount : '',
+    type: f.type !== undefined ? f.type : '',
+    ext: f.ext !== undefined ? f.ext : '',
+    limit: int(f.limit, 0),
+    max: int(f.max, 0),
+    context: int(f.context, 0),
+    top: f.top === undefined ? -1 : (Number.isNaN(parseInt(f.top, 10)) ? -1 : parseInt(f.top, 10)),
+    ignoreCase: Boolean(f['ignore-case']),
+    pathsOnly: Boolean(f['paths-only']),
+    wait: Boolean(f.wait),
+    // ls
+    recursive: Boolean(f.recursive),
+    sort: f.sort || 'name',
+    reverse: Boolean(f.reverse),
+    // tree
+    depth: int(f.depth, 20),
+    maxNodes: int(f['max-nodes'], 1000),
+    long: Boolean(f.long),
     // semantic search
-    semantic: false,
-    threshold: -1,
-    // base64 read/write flag
-    base64: false,
+    semantic: Boolean(f.semantic),
+    threshold: f.threshold === undefined ? -1 : parseFloat(f.threshold),
+    // base64 read/write
+    base64: Boolean(f.base64),
     // docker-mounts output shape: table (human), args (docker run flags), json
-    format: '',
+    format: f.format !== undefined ? f.format : '',
   };
-  const positional = [];
-  let i = 0;
-  while (i < args.length) {
-    const a = args[i];
-    switch (a) {
-      case '-d': case '--data-dir': flags.dataDir = args[++i]; break;
-      case '-i': case '--instance': flags.instance = args[++i]; break;
-      case '--passphrase': flags.passphrase = args[++i]; break;
-      case '-p': case '--port': {
-        const p = parseInt(args[++i], 10);
-        if (isNaN(p) || p < 1 || p > 65535) {
-          console.error('Error: --port must be between 1 and 65535');
-          process.exit(1);
-        }
-        flags.port = p;
-        break;
-      }
-      case '--json': flags.json = true; break;
-      case '--format': flags.format = args[++i]; break;
-      case '--uri': flags.uri = true; break;
-      case '--rendered': flags.rendered = true; break;
-      case '--folder': flags.folder = args[++i]; break;
-      case '--force': flags.force = true; break;
-      case '--links': flags.links = true; break;
-      case '--mount': flags.mount = args[++i]; break;
-      case '--type': flags.type = args[++i]; break;
-      case '--ext': flags.ext = args[++i]; break;
-      case '--limit': flags.limit = parseInt(args[++i], 10) || 0; break;
-      case '--max': flags.max = parseInt(args[++i], 10) || 0; break;
-      case '--context': flags.context = parseInt(args[++i], 10) || 0; break;
-      case '--top': {
-        const n = parseInt(args[++i], 10);
-        flags.top = isNaN(n) ? -1 : n;
-        break;
-      }
-      case '--ignore-case': flags.ignoreCase = true; break;
-      case '-l': flags.pathsOnly = true; break;
-      case '--wait': flags.wait = true; break;
-      case '-R': case '--recursive': flags.recursive = true; break;
-      case '--sort': flags.sort = args[++i] || 'name'; break;
-      case '-r': case '--reverse': flags.reverse = true; break;
-      case '--depth': flags.depth = parseInt(args[++i], 10) || 20; break;
-      case '--max-nodes': flags.maxNodes = parseInt(args[++i], 10) || 1000; break;
-      case '--long': flags.long = true; break;
-      case '--names-only': flags.namesOnly = true; break;
-      case '--semantic': flags.semantic = true; break;
-      case '--base64': flags.base64 = true; break;
-      case '--threshold': {
-        const v = parseFloat(args[++i]);
-        if (isNaN(v) || v < 0 || v > 1) {
-          console.error('Error: --threshold must be a number between 0 and 1');
-          process.exit(1);
-        }
-        flags.threshold = v;
-        break;
-      }
-      case '-h': case '--help': flags.help = true; break;
-      default:
-        if (a.startsWith('-')) {
-          console.error(`Unknown option: ${a}`);
-          process.exit(1);
-        }
-        positional.push(a);
-    }
-    i++;
-  }
-  return { flags, positional };
+  if (f.uri) out.uri = true;
+  if (f['names-only']) out.namesOnly = true;
+  return out;
 }
 
 async function openDb(flags) {
-  const resolved = resolveDataDirAndPassphrase({
-    dataDir: flags.dataDir,
-    instance: flags.instance,
-    passphrase: flags.passphrase,
-  });
+  const resolved = flags.ctx.instance();
   printDefaultInstanceHint(resolved);
   const { dataDir, passphrase } = resolved;
   const pepper = await loadDbKey(dataDir, passphrase);
@@ -2848,41 +2651,20 @@ function needsServer(verb, flags) {
 }
 
 /**
- * The server's port: `--port`/`-p`, else the port recorded in the lock of the
- * instance named by `--instance`/`--data-dir`, else 3000 (#490). A port read
- * from the lock is noted on stderr.
+ * The server's port: the global `--port`/`-p`, else the port recorded in the
+ * lock of the instance named by `--instance`/`--data-dir`, else 3000 (#490).
+ * A port read from the lock is noted on stderr.
  */
-function resolveDocsServerPort(flags) {
-  const target = resolveServerPort({
-    port: flags.port,
-    instance: flags.instance || undefined,
-    dataDir: flags.dataDir || undefined,
-  });
+function resolveDocsServerPort(ctx) {
+  const target = resolveServerPort({ port: ctx.globals.port, resolved: ctx.namedInstance() });
   if (target.note) process.stderr.write(`${E.dim}${target.note}${E.reset}\n`);
   return target.port;
 }
 
-async function docsCommand(args) {
-  if (args.length === 0) {
-    printDocsHelp();
-    process.exit(1);
-  }
-
-  const parsed = parseFlags(args);
-  const flags = parsed.flags;
-  let positional = parsed.positional;
-
-  if (flags.help) {
-    printDocsHelp();
-    process.exit(0);
-  }
-
-  if (positional.length === 0) {
-    printDocsHelp();
-    process.exit(1);
-  }
-
-  const verb = positional.shift();
+/** Run one docs verb, as the dispatcher calls it. */
+async function runVerb(verb, input, ctx) {
+  const flags = { ...options(input), port: ctx.globals.port, ctx };
+  let positional = [...input.args];
 
   // Verbs that take positional `<mount> <relativePath>` accept a single
   // `qtap://…` URI in its place; expand it before dispatch so every handler
@@ -2890,7 +2672,7 @@ async function docsCommand(args) {
   // mount via `--mount`, handled inside those handlers; export's second
   // positional is a local output dir, so it is excluded.)
   const QTAP_POSITIONAL_VERBS = new Set([
-    'read', 'write', 'delete', 'mkdir', 'ls', 'dir', 'tree', 'files',
+    'read', 'write', 'delete', 'mkdir', 'ls', 'tree', 'files',
     'move', 'copy', 'link', 'rmdir', 'mvdir', 'show', 'scan',
   ]);
 
@@ -2899,7 +2681,7 @@ async function docsCommand(args) {
       positional = expandQtapPositionals(positional);
     }
     if (needsServer(verb, flags)) {
-      flags.port = resolveDocsServerPort(flags);
+      flags.port = resolveDocsServerPort(ctx);
     }
     switch (verb) {
       case 'list':
@@ -2912,7 +2694,6 @@ async function docsCommand(args) {
         await handleFiles(flags, positional[0]);
         break;
       case 'ls':
-      case 'dir':
         await handleLs(flags, positional[0], positional[1]);
         break;
       case 'tree':
@@ -2970,9 +2751,7 @@ async function docsCommand(args) {
         await handleEmbed(flags, positional);
         break;
       default:
-        console.error(`Unknown docs subcommand: ${verb}`);
-        printDocsHelp();
-        process.exit(1);
+        throw new Error(`Unknown docs subcommand: ${verb}`);
     }
   } catch (err) {
     console.error(`Error: ${err.message}`);
@@ -2980,4 +2759,15 @@ async function docsCommand(args) {
   }
 }
 
-module.exports = { docsCommand };
+const VERB_NAMES = [
+  'list', 'show', 'files', 'ls', 'tree', 'read', 'export', 'scan', 'write', 'delete', 'mkdir',
+  'move', 'copy', 'link', 'rmdir', 'mvdir', 'status', 'docker-mounts', 'find', 'grep', 'reindex', 'embed',
+];
+
+/** One handler per verb; `docker-mounts` is `dockerMounts`. */
+const handlers = Object.fromEntries(VERB_NAMES.map((verb) => [
+  verb.replace(/-(\w)/g, (_, c) => c.toUpperCase()),
+  (input, ctx) => runVerb(verb, input, ctx),
+]));
+
+module.exports = { handlers, options };

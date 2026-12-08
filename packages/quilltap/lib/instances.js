@@ -124,7 +124,7 @@ function writeInstances(registry) {
   return filePath;
 }
 
-// Case-insensitive lookup so `--instance friday` works even if stored as `Friday`.
+// Case-insensitive lookup so `--instance sandbox` works even if stored as `Sandbox`.
 function findInstanceKey(registry, name) {
   if (!name) return null;
   const lower = name.toLowerCase();

@@ -82,6 +82,7 @@ describe('cmdBackup round trip', () => {
     // Actually cmdBackup just skips files that don't exist, so only quilltap.db is needed.
 
     const { runVerb, makeCtx } = require(path.join(QUILLTAP_PKG, 'lib', 'db-commands'));
+    const { parse } = require(path.join(QUILLTAP_PKG, 'lib', '__tests__', 'helpers', 'invoke'));
     const ctx = makeCtx(dataDir, pepper);
 
     const outDir = path.join(dataDir, 'snapshot');
@@ -91,7 +92,7 @@ describe('cmdBackup round trip', () => {
     console.log = () => {};
     process.stdout.write = () => true;
     try {
-      await runVerb(['backup', 'main', '--out', outDir, '--json'], ctx);
+      await runVerb('backup', parse(['db', 'backup', 'main', '--out', outDir, '--json']), ctx);
     } finally {
       console.log = log;
       process.stdout.write = w;
@@ -108,6 +109,7 @@ describe('cmdBackup round trip', () => {
   it('refuses to open the snapshot with the wrong key', async () => {
     makeEncryptedDb(dataDir, pepper, 'quilltap.db');
     const { runVerb, makeCtx } = require(path.join(QUILLTAP_PKG, 'lib', 'db-commands'));
+    const { parse } = require(path.join(QUILLTAP_PKG, 'lib', '__tests__', 'helpers', 'invoke'));
     const ctx = makeCtx(dataDir, pepper);
 
     const outDir = path.join(dataDir, 'snapshot');
@@ -116,7 +118,7 @@ describe('cmdBackup round trip', () => {
     console.log = () => {};
     process.stdout.write = () => true;
     try {
-      await runVerb(['backup', 'main', '--out', outDir, '--json'], ctx);
+      await runVerb('backup', parse(['db', 'backup', 'main', '--out', outDir, '--json']), ctx);
     } finally {
       console.log = log;
       process.stdout.write = w;

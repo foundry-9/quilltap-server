@@ -7,7 +7,13 @@
 
 'use strict';
 
-const { parseFlags, renderRepairText } = require('../memories-commands');
+const { options, renderRepairText } = require('../memories-commands');
+const { parse } = require('./helpers/invoke');
+
+/** `quilltap memories <argv>` through the CLI's parser. */
+const parseMemories = (argv) => parse(['memories', ...argv]);
+/** The options that line hands the memories verb. */
+const optionsFor = (argv) => options(parseMemories(argv));
 const {
   parsePhases,
   buildMaintainBody,
@@ -20,25 +26,26 @@ const ID = '11111111-2222-3333-4444-555555555555';
 
 describe('memories maintain flags', () => {
   it('parses verb, character, phases, dry-run, max, threshold, cap and port', () => {
-    const { flags, positional } = parseFlags([
-      'maintain', '--instance', 'Friday', '--character', 'Friday', '--phases', 'consolidate,demote',
+    const parsed = parseMemories([
+      'maintain', '--instance', 'Sandbox', '--character', 'Lorian', '--phases', 'consolidate,demote',
       '--dry-run', '--max', '12', '--threshold', '0.8', '--cap', '500', '--port', '3005', '--json',
     ]);
-    expect(positional).toEqual(['maintain']);
-    expect(flags).toMatchObject({
-      instance: 'Friday', character: 'Friday', phases: 'consolidate,demote', dryRun: true,
-      max: 12, threshold: 0.8, cap: 500, port: 3005, json: true,
+    expect(parsed.entry.name).toBe('memories maintain');
+    expect(parsed.args).toEqual([]);
+    expect(parsed.globals).toMatchObject({ instance: 'Sandbox', port: 3005 });
+    expect(options(parsed)).toMatchObject({
+      character: 'Lorian', phases: 'consolidate,demote', dryRun: true,
+      max: 12, threshold: 0.8, cap: 500, json: true,
     });
   });
 
   it('leaves the port undefined so the instance lock can supply it', () => {
-    expect(parseFlags(['maintain', '--character', 'X']).flags.port).toBeUndefined();
-    expect(parseFlags(['maintain', '-p', '3007']).flags.port).toBe(3007);
+    expect(parseMemories(['maintain', '--character', 'X']).globals.port).toBeUndefined();
+    expect(parseMemories(['maintain', '-p', '3007']).globals.port).toBe(3007);
   });
 
   it('parses --repair and --write for validate', () => {
-    const { flags } = parseFlags(['validate', '--repair', '--write']);
-    expect(flags).toMatchObject({ repair: true, write: true });
+    expect(optionsFor(['validate', '--repair', '--write'])).toMatchObject({ repair: true, write: true });
   });
 });
 
@@ -57,12 +64,12 @@ describe('parsePhases', () => {
 
 describe('buildMaintainBody', () => {
   it('defaults to a real run of every phase with no overrides', () => {
-    const { flags } = parseFlags(['maintain', '--character', 'X']);
+    const flags = optionsFor(['maintain', '--character', 'X']);
     expect(buildMaintainBody(ID, flags)).toEqual({ characterId: ID, dryRun: false });
   });
 
   it('maps the knobs onto settings', () => {
-    const { flags } = parseFlags([
+    const flags = optionsFor([
       'maintain', '--dry-run', '--phases', 'consolidate', '--max', '5', '--threshold', '0.65', '--cap', '300',
     ]);
     expect(buildMaintainBody(ID, flags)).toEqual({
@@ -74,19 +81,19 @@ describe('buildMaintainBody', () => {
   });
 
   it('omits characterId for a user-wide run', () => {
-    const { flags } = parseFlags(['maintain', '--character', 'all']);
+    const flags = optionsFor(['maintain', '--character', 'all']);
     expect(buildMaintainBody(null, flags)).toEqual({ dryRun: false });
   });
 
   it('allows a user-wide dry run of the model-free phases', () => {
-    const { flags } = parseFlags(['maintain', '--dry-run', '--phases', 'demote,retire']);
+    const flags = optionsFor(['maintain', '--dry-run', '--phases', 'demote,retire']);
     expect(buildMaintainBody(null, flags)).toEqual({ dryRun: true, phases: ['demote', 'retire'] });
   });
 
   it('passes bounds through for the server to judge (no local copy of its limits)', () => {
-    expect(buildMaintainBody(ID, parseFlags(['maintain', '--cap', '50']).flags)).toMatchObject({ settings: { cap: 50 } });
-    expect(buildMaintainBody(ID, parseFlags(['maintain', '--max', '5000']).flags)).toMatchObject({ settings: { maxClustersPerRun: 5000 } });
-    expect(buildMaintainBody(null, parseFlags(['maintain', '--dry-run']).flags)).toEqual({ dryRun: true });
+    expect(buildMaintainBody(ID, optionsFor(['maintain', '--cap', '50']))).toMatchObject({ settings: { cap: 50 } });
+    expect(buildMaintainBody(ID, optionsFor(['maintain', '--max', '5000']))).toMatchObject({ settings: { maxClustersPerRun: 5000 } });
+    expect(buildMaintainBody(null, optionsFor(['maintain', '--dry-run']))).toEqual({ dryRun: true });
   });
 });
 

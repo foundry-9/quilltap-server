@@ -1,68 +1,11 @@
 'use strict';
 
 const {
-  resolveDataDirAndPassphrase,
   printDefaultInstanceHint,
   openMainDb,
   loadDbKey,
 } = require('./db-helpers');
 const { extractMigrationId, loadMigrationList } = require('./migrations-source');
-
-// ---------- argument parsing ----------
-
-function parseFlags(args) {
-  const flags = {
-    dataDir: '',
-    instance: '',
-    passphrase: '',
-    json: false,
-    help: false,
-    dryRun: false,
-  };
-  const positional = [];
-  let i = 0;
-  while (i < args.length) {
-    const a = args[i];
-    switch (a) {
-      case '-d': case '--data-dir': flags.dataDir = args[++i]; break;
-      case '-i': case '--instance': flags.instance = args[++i]; break;
-      case '--passphrase': flags.passphrase = args[++i]; break;
-      case '--json': flags.json = true; break;
-      case '-h': case '--help': flags.help = true; break;
-      case '--dry-run': flags.dryRun = true; break;
-      default:
-        if (!a.startsWith('-')) positional.push(a);
-        else console.error(`unknown flag: ${a}`);
-        break;
-    }
-    i++;
-  }
-  return { flags, positional };
-}
-
-// ---------- help text ----------
-
-function printHelp() {
-  console.log(`Usage: quilltap migrations <command> [options]
-
-Commands:
-  status                    Show applied and pending migrations
-  pending                   List pending migrations
-  run --dry-run             Simulate what would run on next startup
-
-Options:
-  -d, --data-dir <path>     Use a specific data directory
-  -i, --instance <name>     Use a named instance
-  --passphrase <pass>       Provide passphrase (prompts if needed)
-  --json                    Output as JSON
-  -h, --help                Show this help message
-
-Examples:
-  quilltap migrations status
-  quilltap migrations pending --instance Friday
-  quilltap migrations run --dry-run --json
-`);
-}
 
 // ---------- database access ----------
 
@@ -83,7 +26,7 @@ function getAppliedMigrations(db) {
 // ---------- command handlers ----------
 
 async function openResolvedMainDb(flags) {
-  const resolved = resolveDataDirAndPassphrase(flags);
+  const resolved = flags.ctx.instance();
   printDefaultInstanceHint(resolved);
   const pepper = await loadDbKey(resolved.dataDir, resolved.passphrase);
   return openMainDb(resolved.dataDir, pepper, { readonly: true });
@@ -219,41 +162,20 @@ async function handleRun(flags) {
   db.close();
 }
 
-// ---------- main entry point ----------
+// ---------- handlers ----------
 
-async function migrationsCommand(args) {
-  const { flags, positional } = parseFlags(args);
-
-  if (flags.help || positional.length === 0) {
-    printHelp();
-    return;
-  }
-
-  const verb = positional[0];
-
-  try {
-    switch (verb) {
-      case 'status':
-        await handleStatus(flags);
-        break;
-      case 'pending':
-        await handlePending(flags);
-        break;
-      case 'run':
-        await handleRun(flags);
-        break;
-      default:
-        console.error(`unknown migrations command: ${verb}`);
-        console.error('Use "quilltap migrations --help" for usage.');
-        process.exit(1);
-    }
-  } catch (err) {
-    console.error(`Error: ${err.message}`);
-    process.exit(1);
-  }
+/** The options a migrations verb reads, with the dispatcher's context. */
+function options(input, ctx) {
+  return { json: Boolean(input.flags.json), dryRun: Boolean(input.flags['dry-run']), ctx };
 }
 
+const handlers = {
+  status: (input, ctx) => handleStatus(options(input, ctx)),
+  pending: (input, ctx) => handlePending(options(input, ctx)),
+  run: (input, ctx) => handleRun(options(input, ctx)),
+};
+
 module.exports = {
-  migrationsCommand,
+  handlers,
   extractMigrationId,
 };

@@ -15,7 +15,14 @@
 
 'use strict';
 
-const { runVerb, splitDbArgs } = require('../db-commands');
+const db = require('../db-commands');
+const { parse } = require('./helpers/invoke');
+
+/** `quilltap db <argv>` through the CLI's parser, run against a stand-in database. */
+async function runVerb(argv, ctx) {
+  const parsed = parse(['db', ...argv]);
+  return db.runVerb(parsed.entry.handler[1], parsed, ctx);
+}
 
 const CHAR_ID = '11111111-2222-3333-4444-555555555555';
 
@@ -87,7 +94,7 @@ describe('an unknown flag is refused', () => {
     [['schema', '--grpe', 'chat']],
   ])('%j', async (args) => {
     const ctx = ctxWith(() => []);
-    await expect(runVerb(args, ctx)).rejects.toThrow(/Unknown option/);
+    await expect(runVerb(args, ctx)).rejects.toThrow(/Unknown flag/);
     expect(queries).toEqual([]);
   });
 
@@ -98,19 +105,22 @@ describe('an unknown flag is refused', () => {
 
 describe('global flags around the verb (#494)', () => {
   it('--port before the verb is taken off, not read as the verb', () => {
-    const split = splitDbArgs(['--port', '3005', 'schema', '--instance', 'Sandbox']);
-    expect(split.verbArgs).toEqual(['schema']);
-    expect(split.port).toBe(3005);
-    expect(split.instance).toBe('Sandbox');
+    const parsed = parse(['db', '--port', '3005', 'schema', '--instance', 'Sandbox']);
+    expect(parsed.entry.name).toBe('db schema');
+    expect(parsed.args).toEqual([]);
+    expect(parsed.globals.port).toBe(3005);
+    expect(parsed.globals.instance).toBe('Sandbox');
   });
 
   it('-p after the verb is taken off too', () => {
-    const split = splitDbArgs(['characters', 'archive', 'Lorian', '-p', '3005', '--write']);
-    expect(split.verbArgs).toEqual(['characters', 'archive', 'Lorian', '--write']);
-    expect(split.port).toBe(3005);
+    const parsed = parse(['db', 'characters', 'archive', 'Lorian', '-p', '3005', '--write']);
+    expect(parsed.entry.name).toBe('db characters archive');
+    expect(parsed.args).toEqual(['Lorian']);
+    expect(parsed.flags).toEqual({ write: true });
+    expect(parsed.globals.port).toBe(3005);
   });
 
   it('refuses a port that is not a port', () => {
-    expect(() => splitDbArgs(['--port', 'abc', 'schema'])).toThrow(/--port/);
+    expect(() => parse(['db', '--port', 'abc', 'schema'])).toThrow(/--port/);
   });
 });

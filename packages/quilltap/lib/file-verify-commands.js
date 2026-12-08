@@ -21,7 +21,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { resolveDataDirAndPassphrase, printDefaultInstanceHint } = require('./db-helpers');
+const { printDefaultInstanceHint } = require('./db-helpers');
 
 const DEFAULT_STALL_MS = 30_000;
 const READ_CHUNK_BYTES = 8 * 1024 * 1024;
@@ -95,75 +95,26 @@ function streamMaterialize(filePath, stallMs) {
   });
 }
 
-// ---------- argument parsing ----------
+// ---------- options ----------
 
-function parseFlags(args) {
-  const flags = {
-    dataDir: '',
-    instance: '',
-    all: false,
-    json: false,
-    help: false,
-    stallMs: DEFAULT_STALL_MS,
+/** The options file-verify reads, from what the parser read (`input.flags`). */
+function options(input) {
+  const f = input.flags;
+  return {
+    all: Boolean(f.all),
+    json: Boolean(f.json),
+    stallMs: f['stall-ms'] !== undefined ? (Number(f['stall-ms']) || DEFAULT_STALL_MS) : DEFAULT_STALL_MS,
   };
-  let i = 0;
-  while (i < args.length) {
-    const a = args[i];
-    switch (a) {
-      case '-d': case '--data-dir': flags.dataDir = args[++i]; break;
-      case '-i': case '--instance': flags.instance = args[++i]; break;
-      case '--all': flags.all = true; break;
-      case '--json': flags.json = true; break;
-      case '--stall-ms': flags.stallMs = Number(args[++i]) || DEFAULT_STALL_MS; break;
-      case '-h': case '--help': flags.help = true; break;
-      default:
-        if (a.startsWith('-')) console.error(`unknown flag: ${a}`);
-        break;
-    }
-    i++;
-  }
-  return flags;
-}
-
-function printHelp() {
-  console.log(`Usage: quilltap file-verify [options]
-
-Force-download the instance's cloud-evicted (dataless) data files so the
-databases are fully local before anything opens them. Reads each placeholder to
-nowhere, which faults it in through the cloud provider (iCloud Drive, etc.).
-Safe to run repeatedly; a no-op when nothing is evicted. macOS only for now.
-
-Only the TOP-LEVEL files of the data directory are considered (the backups/
-subdirectory is left alone).
-
-Options:
-  -d, --data-dir <path>     Use a specific data directory (instance root)
-  -i, --instance <name>     Use a named instance
-  --all                     Read every top-level file, not just dataless ones
-  --stall-ms <ms>           Treat a download as stalled after this many ms with
-                            no bytes (per-chunk, not per-file; default ${DEFAULT_STALL_MS})
-  --json                    Output as JSON
-  -h, --help                Show this help message
-
-Examples:
-  quilltap file-verify --instance Ignite
-  quilltap file-verify --instance Friday --json
-  quilltap file-verify -d ~/iCloud/Quilltap/Ignite
-`);
 }
 
 // ---------- main entry point ----------
 
-async function fileVerifyCommand(args) {
-  const flags = parseFlags(args);
-  if (flags.help) {
-    printHelp();
-    return;
-  }
+async function fileVerify(input, ctx) {
+  const flags = options(input);
 
   let resolved;
   try {
-    resolved = resolveDataDirAndPassphrase({ dataDir: flags.dataDir, instance: flags.instance });
+    resolved = ctx.instance();
   } catch (err) {
     console.error(`Error: ${err.message}`);
     process.exit(1);
@@ -240,7 +191,8 @@ async function fileVerifyCommand(args) {
 }
 
 module.exports = {
-  fileVerifyCommand,
+  handlers: { fileVerify },
+  options,
   isDatalessStat,
   isDetectionSupported,
 };

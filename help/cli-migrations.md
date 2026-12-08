@@ -26,7 +26,7 @@ quilltap migrations run --dry-run   # what the next start would run
 
 `quilltap migrations run` without `--dry-run` refuses and exits with status 1. There is no way to apply migrations from the command line.
 
-All three commands accept these options:
+All three commands accept these options. `--json` and `--dry-run` go after the command words (`quilltap migrations status --json`); the instance flags can go anywhere. A flag a command does not take, or one placed before the command's words, stops it with exit status 2 and a message that says what went wrong.
 
 | Flag | Meaning |
 | --- | --- |
@@ -34,7 +34,7 @@ All three commands accept these options:
 | `-d, --data-dir <path>` | Use a specific instance folder. Do not combine with `--instance`. |
 | `--passphrase <pass>` | The instance passphrase, if it has one. If you leave it out and one is needed, the tool uses the passphrase stored for a registered instance, then `QUILLTAP_DB_PASSPHRASE`, and otherwise asks for it. |
 | `--json` | Print JSON, for scripts. |
-| `-h, --help` | Show the help text. |
+| `-h, --help` | Show the help text. `quilltap help migrations status` prints the same. |
 
 Without `--instance` or `--data-dir`, the tool uses the `QUILLTAP_DATA_DIR` environment variable if it is set. Otherwise it uses your default registered instance, then your operating system's standard location. If your default instance's folder no longer exists, the tool prints a warning and uses the standard location. [Managing Instances with quilltap instances](cli-instances.md) has the full rules.
 

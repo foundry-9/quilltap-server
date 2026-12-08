@@ -11,7 +11,9 @@
 'use strict';
 
 const { parseTimeArg } = require('../cli/time');
-const { parseFlags, buildWhereClause } = require('../memories-commands');
+const { options, buildWhereClause } = require('../memories-commands');
+const { run } = require('../cli/dispatch');
+const { parse } = require('./helpers/invoke');
 
 // Wednesday 10 June 2026, 15:30 UTC. The suite runs with TZ=UTC (jest.config).
 const NOW = new Date('2026-06-10T15:30:00.000Z');
@@ -52,14 +54,14 @@ describe('memories --since / --until', () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
-  it.each([['--since'], ['--until']])('%s with an unreadable value exits 1 with a message', (flag) => {
-    expect(() => parseFlags(['ls', flag, 'last tuesday'])).toThrow('exit:1');
-    expect(exitSpy).toHaveBeenCalledWith(1);
+  it.each([['--since'], ['--until']])('%s with an unreadable value exits 2 (a usage error) with a message', async (flag) => {
+    expect(await run(['memories', 'ls', flag, 'last tuesday'])).toBe(2);
+    expect(exitSpy).not.toHaveBeenCalled();
     expect(errors.join('\n')).toContain(flag);
   });
 
   it('binds an ISO timestamp, not the word, into the query', () => {
-    const { flags } = parseFlags(['ls', '--since', 'yesterday', '--until', '2026-12-31']);
+    const flags = options(parse(['memories', 'ls', '--since', 'yesterday', '--until', '2026-12-31']));
     const { where, params } = buildWhereClause(null, flags);
     expect(where).toContain('m.createdAt >= ?');
     expect(where).toContain('m.createdAt <= ?');

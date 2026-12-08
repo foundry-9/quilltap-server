@@ -79,19 +79,19 @@ describe('palette', () => {
   });
 });
 
-describe('extractNoColorFlag', () => {
-  it('takes the flag off wherever it sits', () => {
-    expect(colour.extractNoColorFlag(['db', '--no-color', '--lock-status'])).toEqual({
-      args: ['db', '--lock-status'],
-      noColor: true,
-    });
+describe('--no-color is a global flag', () => {
+  const { parse } = require('./helpers/invoke');
+
+  it('is taken wherever it sits', () => {
+    const parsed = parse(['db', '--no-color', '--lock-status']);
+    expect(parsed.globals.noColor).toBe(true);
+    expect(parsed.flags).toEqual({ 'lock-status': true });
   });
 
   it('leaves everything after -- alone', () => {
-    expect(colour.extractNoColorFlag(['x', '--', '--no-color'])).toEqual({
-      args: ['x', '--', '--no-color'],
-      noColor: false,
-    });
+    const parsed = parse(['db', '--', '--no-color']);
+    expect(parsed.globals.noColor).toBeUndefined();
+    expect(parsed.args).toEqual(['--no-color']);
   });
 });
 

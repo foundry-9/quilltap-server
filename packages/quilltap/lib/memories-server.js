@@ -20,12 +20,16 @@ const { palette } = require('./cli/colour');
 const E = palette(process.stderr);
 
 
-/** Resolve the server port for a memories verb, printing the lock note (if any) to stderr. */
+/**
+ * Resolve the server port for a memories verb, printing the lock note (if
+ * any) to stderr. `flags.ctx` is the dispatcher's context: the global
+ * `--port`, and the instance `--instance`/`--data-dir` named.
+ */
 function resolveMemoriesServerPort(flags, { quiet = false } = {}) {
+  const ctx = flags.ctx;
   const target = resolveServerPort({
-    port: flags.port,
-    instance: flags.instance || undefined,
-    dataDir: flags.dataDir || undefined,
+    port: ctx ? ctx.globals.port : undefined,
+    resolved: ctx ? ctx.namedInstance() : null,
   });
   if (target.note && !quiet) process.stderr.write(`${E.dim}${target.note}${E.reset}\n`);
   return target;
@@ -83,7 +87,7 @@ async function requestMemoriesApi(flags, method, path, body, opts = {}) {
  * payload. Throws an Error with a readable message on a connection failure
  * or a non-2xx response.
  *
- * @param {object} flags            parsed memories flags (port / instance / dataDir)
+ * @param {object} flags            the memories verb's options, with `ctx` (the dispatcher's context)
  * @param {string} action           the `?action=` name
  * @param {object} body             JSON request body
  * @param {object} [opts]

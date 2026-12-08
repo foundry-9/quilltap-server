@@ -8,7 +8,7 @@ url: /scriptorium
 
 `quilltap docs` lets you list, read, search, write, copy and export your document stores from a terminal. A document store (also called a mount point) is a library of files that Quilltap indexes so that characters can read and search them. In the app you manage them in the Scriptorium. The command-line tool is useful for scripts, backups, bulk changes, and for checking that a file is where you think it is.
 
-The command is `quilltap docs <verb>`. Run `quilltap docs --help` for a short list of verbs. Everything below applies to the same stores you see in the Scriptorium.
+The command is `quilltap docs <verb>`. Run `quilltap docs --help` (or `quilltap help docs`) for a short list of verbs, and `quilltap docs <verb> --help` for one verb's arguments, options and examples. Everything below applies to the same stores you see in the Scriptorium.
 
 ## When the server is needed
 
@@ -99,7 +99,7 @@ quilltap docs grep [--mount <store|all>] [--ignore-case] [-l] [--max N] [--conte
 
 **find** matches your text against file names and paths, ignoring case. By default it looks for files. `--type folder` looks for folders. `--ext md` keeps only files with that extension. The default limit is 100 results.
 
-**grep** looks for your text inside the extracted text of each file. The match is a literal piece of text, not a pattern, and it is case-sensitive unless you add `--ignore-case`. `-l` prints only the file paths. `--max N` limits the matches shown per file (default 5). `--context N` shows N lines around each match.
+**grep** looks for your text inside the extracted text of each file. The match is a literal piece of text, not a pattern, and it is case-sensitive unless you add `--ignore-case` (or `-I`). `-l` prints only the file paths. `--max N` limits the matches shown per file (default 5). `--context N` shows N lines around each match.
 
 Without `--mount`, both search all stores and show a store column. With `--mount`, the column is left out. Neither verb uses an index, so on a very large set of stores `grep` can take a while.
 
@@ -161,9 +161,9 @@ All three need the server. Use them when the index looks out of date or somethin
 When Quilltap runs in Docker, the container can see only the folders you share with it. Database-backed stores live in the instance's data folder, but filesystem and Obsidian stores point at other folders on your computer, and those must be shared as well. `quilltap docs docker-mounts` works out which folders to share:
 
 ```text
-quilltap docs docker-mounts --instance Friday                  # a table
-quilltap docs docker-mounts --instance Friday --format args    # only the -v flags
-quilltap docs docker-mounts --instance Friday --format json    # structured
+quilltap docs docker-mounts --instance Sandbox                  # a table
+quilltap docs docker-mounts --instance Sandbox --format args    # only the -v flags
+quilltap docs docker-mounts --instance Sandbox --format json    # structured
 ```
 
 The folders are shared at the same path inside and outside the container, so the paths recorded in the database stay valid. Stores that share a folder share one entry, and a folder inside another shared folder is left out. A folder that does not exist on this computer is skipped and reported, because Docker would otherwise create an empty folder in its place and the store would look healthy while being empty. The tool warns about macOS folders that Docker Desktop does not share by default, and about file-owner mismatches on Linux. It refuses on Windows, where this layout is not possible. With `--format args`, only the flags go to standard output and all the advice goes to standard error, so you can put the result straight into a `docker run` command.
@@ -184,22 +184,29 @@ This is read-only unless you add `--write`, which needs the server to be stopped
 
 ## Options for every verb
 
+These can go anywhere on the line, before or after the verb:
+
 | Flag | Purpose |
 | --- | --- |
 | `-i, --instance <name>` | Use an instance from your registry. |
 | `-d, --data-dir <path>` | Use a specific instance folder. |
 | `--passphrase <pass>` | The instance passphrase, if it has one. |
 | `-p, --port <number>` | Server port for verbs that need the server. The default is the port recorded by the named instance's server, or 3000. |
-| `--json` | Machine-readable output. |
 | `-h, --help` | Show the help text. |
+
+A verb's own options, such as `--json`, `--mount`, `--force` or `--ignore-case`, go after the verb: `quilltap docs find Manifesto --mount notes`, not `quilltap docs --mount notes find Manifesto`. Each verb takes only the options its help lists. An option it does not take, an option placed before the verb, or a word too many stops the command with exit status 2 and an error that says what went wrong, before anything is read or changed.
 
 ## If something goes wrong
 
 **"Cannot reach the Quilltap server" and exit status 6.** The verb needs the running server and nothing answered on the port. Nothing was changed. Start Quilltap (`quilltap`, or `quilltap --instance <name>`) and run the command again, or use `--port` if the server listens on a different port.
 
+**"... belongs to "quilltap docs find"; put it after the command".** A verb's option was typed before the verb. Move it after the verb. The command did nothing.
+
+**"Unknown flag ... for quilltap docs ...".** That verb does not take the option. The message suggests the one you probably meant; `quilltap docs <verb> --help` lists the rest. The command did nothing.
+
 **A name matches more than one store.** The error lists each store's UUID. Use the UUID.
 
-**`write` or `move` exits with status 2.** The destination already exists. Use `--force` with `write` or `copy`, or choose another path. `move` never overwrites.
+**`write` or `move` exits with status 2 and says the destination exists.** The destination already exists. Use `--force` with `write` or `copy`, or choose another path. `move` never overwrites.
 
 **`ls` shows `!` in the text column.** Extraction failed for that file. Run `quilltap docs reindex <store> <path> --force`, and see the log with `quilltap logs`.
 

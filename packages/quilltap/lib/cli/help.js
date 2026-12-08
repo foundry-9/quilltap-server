@@ -1,0 +1,241 @@
+'use strict';
+
+/**
+ * Help text and `quilltap commands`, generated from the catalogue. Nothing
+ * here resolves an instance, reads a lock, opens a database or loads a
+ * command module: help runs nothing (#489).
+ */
+
+const fs = require('fs');
+const path = require('path');
+const { loadCatalogue } = require('./catalogue');
+const { GLOBAL_FLAGS } = require('./args');
+
+const WIDTH = 78;
+
+function version() {
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'package.json'), 'utf-8'));
+  return pkg.version;
+}
+
+function wrap(text, indent = '') {
+  const words = String(text).split(/\s+/).filter(Boolean);
+  const lines = [];
+  let line = indent;
+  for (const w of words) {
+    if (line.trim() && line.length + 1 + w.length > WIDTH) {
+      lines.push(line);
+      line = indent + w;
+    } else {
+      line = line.trim() ? `${line} ${w}` : indent + w;
+    }
+  }
+  if (line.trim()) lines.push(line);
+  return lines.join('\n');
+}
+
+/** Two columns: a left cell padded to the widest, then the wrapped summary. */
+function columns(rows) {
+  if (rows.length === 0) return '';
+  const left = Math.min(Math.max(...rows.map(([l]) => l.length)) + 2, 34);
+  return rows
+    .map(([l, r]) => {
+      const pad = l.length + 2 > left ? `${l}\n${' '.repeat(left + 2)}` : l.padEnd(left);
+      const body = wrap(r, ' '.repeat(left + 2)).trimStart();
+      return `  ${pad}${body}`;
+    })
+    .join('\n');
+}
+
+function flagLabel(flag) {
+  const long = `--${flag.name}`;
+  const named = flag.short ? `-${flag.short}, ${long}` : `    ${long}`;
+  return flag.type === 'boolean' ? named : `${named} <${flag.value || 'value'}>`;
+}
+
+/** A child's row in a "Commands:" list: its word, and its grammar when that is short. */
+function commandCell(child) {
+  const word = child.path[child.path.length - 1];
+  const grammar = (child.entry.grammar || '').split('\n')[0];
+  return grammar && grammar.length <= 24 ? `${word} ${grammar}` : word;
+}
+
+const SERVER_WORDS = {
+  never: 'not needed',
+  optional: 'used by some forms (see above)',
+  always: 'the running server is required',
+};
+
+function nodeFor(words) {
+  const { root } = loadCatalogue();
+  let node = root;
+  for (const w of words) {
+    const next = node.children &&
+      (node.children.get(w) || [...node.children.values()].find((c) => (c.entry.aliases || []).includes(w)));
+    if (!next) return null;
+    node = next;
+  }
+  return node;
+}
+
+function globalOptionsBlock() {
+  return columns(GLOBAL_FLAGS.map((f) => [flagLabel(f), f.summary]));
+}
+
+function topHelp() {
+  const { root, groups } = loadCatalogue();
+  const out = [];
+  out.push('Quilltap - self-hosted AI workspace');
+  out.push('');
+  out.push('Usage: quilltap [command] [arguments] [options]');
+  out.push('       quilltap              start the server (the same as "quilltap start")');
+  for (const group of groups) {
+    const rows = [...root.children.values()]
+      .filter((n) => n.entry.group === group.id && !n.entry.hidden)
+      .map((n) => [n.path[0], n.entry.summary]);
+    if (rows.length === 0) continue;
+    out.push('');
+    out.push(`${group.title}:`);
+    out.push(columns(rows));
+  }
+  out.push('');
+  out.push('Global options (anywhere on the line, under every command):');
+  out.push(globalOptionsBlock());
+  out.push('');
+  out.push(wrap(
+    'A command\'s own flags go after its command words; -i/--instance, -d/--data-dir, --passphrase, -p/--port ' +
+    'and the other global options go anywhere. A mistake in the command line (an unknown command or flag, a flag ' +
+    'before its command, a bad value) exits with status 2.',
+  ));
+  out.push('');
+  out.push('Data directory defaults:');
+  out.push('  macOS:    ~/Library/Application Support/Quilltap');
+  out.push('  Linux:    ~/.quilltap');
+  out.push('  Windows:  %APPDATA%\\Quilltap');
+  out.push('');
+  out.push('Examples:');
+  for (const ex of [
+    'quilltap                                  # start on port 3000',
+    'quilltap start -p 8080 --instance Sandbox # start Sandbox on port 8080',
+    'quilltap db schema --instance Sandbox',
+    'quilltap help docs ls                     # help for one command',
+  ]) out.push(`  ${ex}`);
+  out.push('');
+  out.push('Run "quilltap help <command>" or "quilltap <command> --help" for a command\'s help.');
+  out.push('More info: https://quilltap.ai');
+  return out.join('\n');
+}
+
+/** The help for the command at `words` (the top-level help for none). */
+function renderHelp(words) {
+  if (!words || words.length === 0) return topHelp();
+  const node = nodeFor(words);
+  if (!node) return null;
+  const e = node.entry;
+  const label = `quilltap ${node.path.join(' ')}`;
+  const out = [];
+
+  const grammar = e.grammar ? e.grammar.split('\n') : [''];
+  const hasChildren = node.children && node.children.size > 0;
+  grammar.forEach((g, i) => {
+    const line = `${label}${hasChildren && !e.handler ? ' <command>' : ''}${g ? ` ${g}` : ''}`;
+    out.push(i === 0 ? `Usage: ${line}` : `       ${line}`);
+  });
+  if (hasChildren && e.handler) out.push(`       ${label} <command> ...`);
+  out.push('');
+  out.push(wrap(`${e.summary}.`));
+  if (e.details) {
+    out.push('');
+    out.push(wrap(e.details));
+  }
+  if (e.aliases && e.aliases.length) {
+    out.push('');
+    out.push(`Also spelled: ${e.aliases.map((a) => `quilltap ${[...node.path.slice(0, -1), a].join(' ')}`).join(', ')}`);
+  }
+  if (hasChildren) {
+    out.push('');
+    out.push('Commands:');
+    out.push(columns([...node.children.values()]
+      .filter((c) => !c.entry.hidden)
+      .map((c) => [commandCell(c), c.entry.summary])));
+  }
+  if (e.args && e.args.length) {
+    out.push('');
+    out.push('Arguments:');
+    out.push(columns(e.args.map((a) => [`${a.required ? `<${a.name}>` : `[${a.name}]`}${a.variadic ? ' ...' : ''}`, a.summary])));
+  }
+  const visible = (e.flags || []).filter((f) => !f.hidden);
+  if (visible.length) {
+    out.push('');
+    out.push('Options:');
+    out.push(columns(visible.map((f) => [flagLabel(f), f.summary])));
+  }
+  out.push('');
+  out.push(wrap('Global options: -i/--instance <name>, -d/--data-dir <path>, --passphrase <pass>, -p/--port <n>, --no-color, -h/--help (see "quilltap --help").'));
+  if (e.handler) {
+    out.push('');
+    out.push(`Effect: ${e.effect}. Server: ${SERVER_WORDS[e.needsServer] || e.needsServer}.`);
+  }
+  if (e.examples && e.examples.length) {
+    out.push('');
+    out.push('Examples:');
+    for (const ex of e.examples) out.push(`  ${ex}`);
+  }
+  return out.join('\n');
+}
+
+/** `{ version, globalFlags, commands }`: the catalogue without its handlers. */
+function describeCatalogue() {
+  const { entries } = loadCatalogue();
+  const strip = (f) => {
+    const { key, ...rest } = f;
+    void key;
+    return rest;
+  };
+  return {
+    version: version(),
+    globalFlags: GLOBAL_FLAGS.map(strip),
+    commands: entries
+      .filter((e) => !e.hidden)
+      .map((e) => {
+        const { handler, ...rest } = e;
+        return { ...rest, runnable: Boolean(handler), flags: (e.flags || []).filter((f) => !f.hidden) };
+      }),
+  };
+}
+
+function commandsText() {
+  const { entries } = loadCatalogue();
+  const rows = entries
+    .filter((e) => !e.hidden && e.handler)
+    .map((e) => [`quilltap ${e.name}`, e.summary]);
+  return columns(rows);
+}
+
+// ---------- the two commands ----------
+
+/** `quilltap help [command ...]`. */
+async function help(input) {
+  const text = renderHelp(input.args);
+  if (text === null) {
+    const { CliUsageError } = require('./errors');
+    throw new CliUsageError('UNKNOWN_COMMAND', `No command "${input.args.join(' ')}". Run "quilltap commands" for the list.`);
+  }
+  console.log(text);
+}
+
+/** `quilltap commands [--json]`. */
+async function commands(input) {
+  if (input.flags.json) {
+    process.stdout.write(JSON.stringify(describeCatalogue(), null, 2) + '\n');
+    return;
+  }
+  console.log(commandsText());
+}
+
+module.exports = {
+  renderHelp,
+  describeCatalogue,
+  version,
+  handlers: { help, commands },
+};

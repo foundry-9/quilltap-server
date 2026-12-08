@@ -2,7 +2,7 @@
 
 const path = require('path');
 const fs = require('fs');
-const { resolveDataDirAndPassphrase, printDefaultInstanceHint } = require('./db-helpers');
+const { printDefaultInstanceHint } = require('./db-helpers');
 
 const { palette, colourEnabled } = require('./cli/colour');
 
@@ -80,76 +80,16 @@ function parseTail(value) {
 }
 
 /**
- * Parse command-line arguments for the logs command.
+ * The options logs reads, from what the parser read (`input.flags`).
  */
-function parseFlags(args) {
-  const flags = {
-    dataDir: '',
-    instance: '',
-    passphrase: '',
-    stream: 'combined',
-    tail: DEFAULT_TAIL,
-    follow: false,
-    grep: '',
-    help: false,
+function options(input) {
+  const f = input.flags;
+  return {
+    stream: f.stream !== undefined ? f.stream : 'combined',
+    tail: f.tail !== undefined ? parseTail(f.tail) : DEFAULT_TAIL,
+    follow: Boolean(f.follow),
+    grep: f.grep !== undefined ? f.grep : '',
   };
-
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-
-    if (arg === '-h' || arg === '--help') {
-      flags.help = true;
-    } else if (arg === '-d' || arg === '--data-dir') {
-      flags.dataDir = args[++i];
-    } else if (arg === '-i' || arg === '--instance') {
-      flags.instance = args[++i];
-    } else if (arg === '--passphrase') {
-      flags.passphrase = args[++i];
-    } else if (arg === '-f' || arg === '--follow') {
-      flags.follow = true;
-    } else if (arg === '--stream') {
-      flags.stream = args[++i];
-    } else if (arg === '--tail') {
-      flags.tail = parseTail(args[++i]);
-    } else if (arg === '--grep') {
-      flags.grep = args[++i];
-    } else {
-      // A mistyped flag used to be dropped without a word (#496).
-      console.error(`Unknown option: ${arg}`);
-      console.error("Run 'quilltap logs --help' for usage.");
-      process.exit(1);
-    }
-  }
-
-  return flags;
-}
-
-/**
- * Print help text for the logs command.
- */
-function printLogsHelp() {
-  console.log(`
-Quilltap Logs Tool
-
-Usage: quilltap logs [options]
-
-Print or follow an instance's log files.
-
-Options:
-  -d, --data-dir <path>        Override data directory
-  -i, --instance <name>        Use a registered instance (see 'quilltap instances')
-  --passphrase <pass>          Decrypt .dbkey if peppered
-  --stream <name>              Which log to read (default: combined)
-                               Values: combined, error, stdout, stderr, startup
-                               Comma-separated for multiple streams
-  --tail N                     Last N lines (default: 100; 0 = full file).
-                               With --grep, the last N matching lines
-  -f, --follow                 Keep streaming as new lines arrive (like tail -F)
-  --grep <pattern>             Print only lines matching this regex. The whole
-                               file is searched; --tail then keeps the last N
-                               matches
-  -h, --help                   Show this help
-`);
 }
 
 /**
@@ -325,20 +265,11 @@ async function followLogs(logsDir, streams, grepPattern) {
 /**
  * Main entry point for the logs command.
  */
-async function logsCommand(args) {
-  const flags = parseFlags(args);
-
-  if (flags.help) {
-    printLogsHelp();
-    return;
-  }
+async function logs(input, ctx) {
+  const flags = options(input);
 
   try {
-    const { dataDir, instanceName, usedPlatformDefault } = resolveDataDirAndPassphrase({
-      dataDir: flags.dataDir,
-      instance: flags.instance,
-      passphrase: flags.passphrase,
-    });
+    const { dataDir, instanceName, usedPlatformDefault } = ctx.instance();
 
     if (usedPlatformDefault) {
       printDefaultInstanceHint();
@@ -398,6 +329,6 @@ async function logsCommand(args) {
 }
 
 module.exports = {
-  logsCommand,
-  parseFlags,
+  handlers: { logs },
+  options,
 };

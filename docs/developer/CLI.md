@@ -8,7 +8,7 @@ namespace (`db`, `docs`, `sync`, `memories`, `logs`, `migrations`, `maintenance`
 there.
 
 This file keeps only what will never belong in a published package README: repo scripts, module
-maps, and the internals of the completion templates.
+maps, the parser and the catalogue, and the internals of the completion templates.
 
 > **Reminder for anyone at a shell here:** databases are encrypted (ChaCha20-Poly1305 via SQLite3
 > Multiple Ciphers), so neither the standard `sqlite3` binary nor `sqlcipher` can open them. Use `npx quilltap`, prefer the high-level subcommands over
@@ -91,26 +91,78 @@ Modules: `packages/quilltap/lib/{memories-commands,memories-maintain-command,mem
 Rendering, phase parsing and the body builder are unit-tested in
 `__tests__/memories-maintain-command.test.js`.
 
+## The parser, the catalogue and the dispatcher
+
+Every command is an entry in the catalogue, `packages/quilltap/lib/cli/catalogue/` (one file per
+namespace, assembled by `index.js`; the entry format is documented at the top of `index.js`). An entry
+names its path (`'docs ls'`), summary, grammar, arguments, flags (each with a type: `boolean`,
+`string`, `integer`, `number`, `enum` or `time`), aliases, effect (`read`, `write`, `destructive`),
+whether it needs the server, how the instance is resolved (`instance`: `all`,
+`no-registered-default`, `explicit-only` or `none`), whether the SQLite driver is checked first, its
+examples (invented names only) and its handler (`[module under lib/, export name]`). An entry with no
+handler only groups others; naming it alone prints its help.
+
+- **`lib/cli/args.js`** (`parseLine`) reads the whole line once against the catalogue. The global
+  flags (`GLOBAL_FLAGS`: `-i`, `-d`, `--passphrase`, `-p`, `--no-color`, `-h`, `-v`) are taken
+  anywhere. Bare words are matched against the command tree greedily until one is not a child; that
+  word and the rest are arguments. A command's own flags must come after its command words: one seen
+  before them is a `FLAG_POSITION` error that names the command it belongs to. Unknown words and flags
+  are `UNKNOWN_COMMAND` / `UNKNOWN_FLAG` with the nearest match (edit distance 2, or a unique prefix).
+  A value is checked against its flag's type and reaches the command as typed (the global `--port` as
+  a number). More words than an entry's `args` is `UNEXPECTED_ARGUMENT`, unless one is variadic.
+  `-h`/`--help` anywhere returns the help of the deepest command named, before anything else is
+  checked. Bare `quilltap` is `start`: the top of the tree takes `start`'s flags. Every mistake throws
+  `CliUsageError` (`lib/cli/errors.js`), which exits 2.
+- **`lib/cli/dispatch.js`** (`run(argv)`) parses, prints help (`lib/cli/help.js`) or the version,
+  checks the SQLite driver for entries that open a database, builds the context and calls the handler
+  as `handler({ args, flags }, ctx)`. `ctx.instance()` is the only way a command gets its instance: it
+  hands the global flags to `resolveDataDirAndPassphrase` with the entry's `instance` fallbacks, once
+  per run; `ctx.namedInstance()` is that instance only when `-i` or `-d` named one (what
+  `resolveServerPort` takes). It returns the exit status; `bin/quilltap.js` is `run`, then
+  `process.exitCode`. An error from a handler prints `Error: <message>` and exits with its
+  `exitCode`, 2 when it is an ambiguous match, else 1.
+- **`lib/cli/help.js`** renders the top-level help, each command's help and `quilltap commands`
+  from the catalogue. It loads no command module: `help-runs-nothing.test.js` replaces every one with
+  a stand-in and checks `--help` on every entry loads none and resolves, locks, opens and fetches
+  nothing.
+- **Command modules** export `handlers` (`module.exports = { handlers, … }`), keyed by the export
+  names their entries give. A handler reads `input.flags` (keyed by long flag name) and
+  `input.args`, never the command line; most modules turn `input` into their own options object with
+  an exported `options(input)`. `bin/quilltap.js` has no command names. The server launcher is
+  `lib/start-command.js`, raw `db` is `lib/db-raw.js`, and the lock arms are `lib/lock-commands.js`.
+
+Adding a command: add its entry to the namespace's catalogue file, export the handler from its module
+under `handlers`, and give it at least one example. The tests that hold the line:
+`catalogue-coverage.test.js` (every handler named exists and every exported handler is named; bin has
+no command switch; nothing in `lib/` reads `process.argv`; only `dispatch.js` calls the resolver),
+`args.test.js`, `help-runs-nothing.test.js`, `help-example-names.test.js` (example instance names are
+`Sandbox`, `Novel` or a `<placeholder>`, in the catalogue, the README and `help/cli-*.md`) and
+`catalogue-examples-parse.test.js`. The last parses every example and compares what reaches the module
+with `fixtures/pre-catalogue-parse.json`, recorded from the parsers the catalogue replaced; a new
+command's examples are covered by its first check only (that they reach the command), so a new
+example needs no fixture.
+
 ## Small shared modules: `lib/cli/`
 
 - `lib/cli/colour.js` is the only file that spells an ANSI escape (`colour.test.js` holds the line,
   generated bundles excepted). A command takes `palette(process.stdout)` (or `process.stderr`) and
   writes `${C.red}…${C.reset}`; each field is the escape when that stream is a terminal, `NO_COLOR` is
-  unset or empty and `--no-color` was not given, and `''` otherwise, decided at each use. bin takes
-  `--no-color` off the line (`extractNoColorFlag`) before any command parses it and calls
-  `disableColour()`. `sync-report.js` stays pure: it takes the raw `CODES` and a boolean.
+  unset or empty and `--no-color` was not given, and `''` otherwise, decided at each use. `--no-color`
+  is a global flag; the dispatcher calls `disableColour()` before any command runs. `sync-report.js` stays pure: it takes the raw `CODES` and a boolean.
 - `lib/cli/time.js` (`parseTimeArg`) reads a time argument — ISO date or date-time, `now`, `today`,
   `yesterday`, or `<n>m|h|d|w` back from now — into an ISO UTC string, and throws a message naming
   the accepted forms otherwise. `memories --since/--until` use it.
 
-## `db` verb arguments
+## `db` verbs
 
-`splitDbArgs` (`db-commands.js`) takes `-d`/`-i`/`--passphrase`/`-p` off a `db` line wherever they sit
-and finds the verb, skipping `--count`'s value. Each verb's flags are declared in `VERB_FLAGS`
-(boolean or value); `parseSubArgs` refuses anything else. `runVerb` prints `VERB_USAGE[verb]` and
-returns when `-h`/`--help` is anywhere on the line, before the handler (bin calls it with no
-context, before resolving the instance or reading the key). A new verb needs entries in `VERBS`,
-`VERB_FLAGS` and `VERB_USAGE`; `db-verb-help.test.js` runs `--help` for every verb in `VERBS`.
+Each `db` verb is a catalogue entry (`lib/cli/catalogue/db.js`) and a function in `VERBS`
+(`db-commands.js`) that takes `(input, ctx)`, `ctx` from `makeCtx(dataDir, pepper, cli)` (`cli` is the
+dispatcher's context, for the verbs that call the server). `handlers` wraps each: resolve the
+instance, load the key, run. `runVerb(verb, input, ctx)` runs one against a ready context (tests use
+it with stand-in databases). The `db characters` verbs are `charactersStatus`, `charactersArchives`,
+`charactersArchive`, `charactersRehydrate` and `charactersExport`. `db-verb-help.test.js` runs
+`--help` for every `db` entry. Raw `db` (SQL, `--tables`, `--count`, `--repl`, the lock flags) is
+`lib/db-raw.js`.
 
 ## Themes: the app's engine, bundled
 
@@ -164,10 +216,12 @@ throws or its folder is gone; then `/app/quilltap` in Docker or `platformAppDir`
 `platformAppDir` and `expandHome` from the same file (`lib/paths.ts`) and keeps its own
 `isDockerEnvironment`, which also counts an existing `/app`; the CLI's Docker test
 (`isDockerContainer` in `db-helpers.js`) is `DOCKER_CONTAINER` or `/.dockerenv` only. The CLI's one
-door is `resolveDataDirAndPassphrase` (`db-helpers.js`): every subcommand, `themes` included,
-calls it with `fallbacks: 'all'`; `resolveServerStartInstance` calls it with
-`'no-registered-default'` and hands the child `QUILLTAP_DATA_DIR` only when a flag named the
-instance; `instances restore-key` (`dbkey-restore.js` `resolveTarget`) uses `'explicit-only'`. An
+door is `resolveDataDirAndPassphrase` (`db-helpers.js`), and only the dispatcher calls it
+(`ctx.instance()` in `lib/cli/dispatch.js`), with the fallbacks the command's catalogue entry names:
+every subcommand, `themes` included, uses `fallbacks: 'all'`; `start` uses
+`'no-registered-default'`, and `serverStartTarget` hands the child `QUILLTAP_DATA_DIR` only when a
+flag named the instance; `instances restore-key` (`dbkey-restore.js` `resolveTarget`, given
+`ctx.instance`) uses `'explicit-only'`. An
 unusable default prints one stderr warning per process and falls through. The registry's own folder
 (`instances.js` `getAppDir`) is `platformAppDir`, not Docker-aware. Nothing else in the CLI reads
 `QUILLTAP_DATA_DIR` or spells an OS folder.
@@ -275,9 +329,9 @@ The shell follows the same rules in its own root:
 User-facing install instructions are in the package README. What follows is for whoever edits the
 templates under `packages/quilltap/lib/completion/`.
 
-- **Completions parse the line, they never count words.** A flag may sit anywhere the CLI itself accepts one, so `quilltap docs --instance Friday <TAB>` still offers the `docs` verbs. zsh gets this from `_arguments` positional specs — `(-)` on the top-level `'(-): :->subcommand'` / `'(-)*::arg:->args'` pair is what stops the outer `_arguments` swallowing a flag typed *after* the subcommand — and bash from a scanner that knows which flags take a value. One trap to respect when editing the templates: `-o` is the valueless global `--open` but themes' valued `--output`. (`-i` is `--instance` everywhere, `memories` included; its ignore-case is `-I`.)
+- **Completions parse the line, they never count words.** A global flag may sit anywhere, so `quilltap docs --instance Sandbox <TAB>` still offers the `docs` verbs. zsh gets this from `_arguments` positional specs — `(-)` on the top-level `'(-): :->subcommand'` / `'(-)*::arg:->args'` pair is what stops the outer `_arguments` swallowing a flag typed *after* the subcommand — and bash from a scanner that knows which flags take a value. One trap to respect when editing the templates: `-o` is the valueless global `--open` but themes' valued `--output`. (`-i` is `--instance` everywhere, `memories` included; its ignore-case is `-I`.)
 - **Store names complete from the addressed instance.** Wherever a verb takes a `<mount>` (`docs ls`, `docs read`, both ends of `docs move`/`copy`/`link`, and `--mount`), bash and zsh offer live store names, re-using the `-i`/`-d`/`--passphrase` already on the line so the lookup reads the instance being addressed rather than the default one. fish completes `--mount` but not the positionals, and always reads the default instance. Dynamic completions shell out to hidden `--names-only` flags (`quilltap instances list --names-only` and the mount/character equivalents).
-- `packages/quilltap/lib/__tests__/completion-behavior.test.js` drives the bash script for real (sourcing it and reading `COMPREPLY` back) and checks the zsh template structurally. `completion-coverage.test.js` guards the surface on three levels: every subcommand in `SUBCOMMANDS` reaches `--help` and all three templates, every subcommand has its own completion arm, and **every long flag a subcommand's `--help` advertises is offered by all three templates** — the help text is the contract, so adding a flag to it without teaching the templates fails the build. It also checks bash's `vf_*` value-flag lists against zsh's `:value:` specs, since bash alone cannot infer which flags swallow the next word.
+- `packages/quilltap/lib/__tests__/completion-behavior.test.js` drives the bash script for real (sourcing it and reading `COMPREPLY` back) and checks the zsh template structurally. `completion-coverage.test.js` guards the surface on three levels: every top-level command in the catalogue reaches the top-level help and all three templates, every one has its own completion arm, and **every long flag the catalogue lists under a command is offered by all three templates** — the catalogue is the contract (help is generated from it), so adding a flag to it without teaching the templates fails the build. It also checks bash's `vf_docs` value-flag list against the valued `docs` flags in the catalogue, since bash alone cannot infer which flags swallow the next word. The templates are still written by hand; generating them from the catalogue is a later phase of the 4.17 CLI-surface spec.
 
 ## See also
 

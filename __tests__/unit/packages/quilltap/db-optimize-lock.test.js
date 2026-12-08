@@ -18,6 +18,7 @@ const { spawn } = require('child_process');
 
 const QUILLTAP_PKG = path.join(__dirname, '..', '..', '..', '..', 'packages', 'quilltap');
 const { runVerb, makeCtx } = require(path.join(QUILLTAP_PKG, 'lib', 'db-commands'));
+const { parse } = require(path.join(QUILLTAP_PKG, 'lib', '__tests__', 'helpers', 'invoke'));
 
 // acquireWriteLock hooks exit and termination signals; take them off again.
 const HOOKED_EVENTS = ['exit', 'SIGINT', 'SIGTERM'];
@@ -61,7 +62,7 @@ describe('quilltap db optimize and the instance lock', () => {
       heldDuringRun.push(lock.pid === process.pid);
     });
 
-    await runVerb(['optimize'], makeCtx(dir, 'unused'));
+    await runVerb('optimize', parse(['db', 'optimize']), makeCtx(dir, 'unused'));
 
     expect(heldDuringRun.length).toBeGreaterThan(0);
     expect(heldDuringRun.every(Boolean)).toBe(true);
@@ -83,7 +84,7 @@ describe('quilltap db optimize and the instance lock', () => {
     fs.writeFileSync(lockPath, JSON.stringify(record, null, 2));
     const log = jest.spyOn(console, 'log').mockImplementation(() => {});
 
-    await expect(runVerb(['optimize'], makeCtx(dir, 'unused'))).rejects.toThrow(/in use/);
+    await expect(runVerb('optimize', parse(['db', 'optimize']), makeCtx(dir, 'unused'))).rejects.toThrow(/in use/);
 
     expect(log).not.toHaveBeenCalled();
     expect(JSON.parse(fs.readFileSync(lockPath, 'utf8')).pid).toBe(liveHolder.pid);

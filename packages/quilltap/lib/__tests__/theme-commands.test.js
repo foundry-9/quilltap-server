@@ -18,7 +18,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const engine = require('../theme-engine.generated');
-const { themesCommand } = require('../theme-commands');
+const { invoke } = require('./helpers/invoke');
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const BUNDLED_THEMES = path.join(REPO_ROOT, 'themes/bundled');
@@ -67,7 +67,7 @@ async function run(args) {
   });
   let code = 0;
   try {
-    await themesCommand([...args, '--data-dir', dataDir]);
+    await invoke(['themes', ...args, '--data-dir', dataDir]);
   } catch (e) {
     if (e.exitCode === undefined) throw e;
     code = e.exitCode;
@@ -255,7 +255,7 @@ describe('which instance `themes` addresses (#505)', () => {
     });
     let code = 0;
     try {
-      await themesCommand(args);
+      await invoke(['themes', ...args]);
     } catch (e) {
       if (e.exitCode === undefined) throw e;
       code = e.exitCode;

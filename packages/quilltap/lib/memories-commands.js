@@ -1,7 +1,6 @@
 'use strict';
 
 const {
-  resolveDataDirAndPassphrase,
   printDefaultInstanceHint,
   loadDbKey,
   openMainDb,
@@ -56,170 +55,66 @@ const SORT_FIELDS = new Set([
 ]);
 
 /**
- * Check a `--since` / `--until` value as it is parsed, so an unreadable one
- * stops the command with a message instead of matching nothing (#497). The
- * value is kept as typed; `buildWhereClause` turns it into a timestamp.
+ * The options a memories verb reads, from what the parser read
+ * (`input.flags`, keyed by long flag name; `--since`/`--until` already
+ * checked by the parser, #497). Values arrive as typed; the coercions and
+ * defaults are the verbs' own.
  */
-function checkedTimeArg(flag, value) {
-  try {
-    parseTimeArg(value, { flag });
-  } catch (err) {
-    console.error(`Error: ${err.message}`);
-    process.exit(1);
-  }
-  return value;
-}
-
-function parseFlags(args) {
-  const flags = {
-    // globals
-    dataDir: '',
-    instance: '',
-    passphrase: '',
-    json: false,
-    help: false,
+function options(input) {
+  const f = input.flags;
+  const str = (v) => (v === undefined ? '' : v);
+  const out = {
+    json: Boolean(f.json),
     // shared filters
-    character: '',
-    about: '',
-    source: '',
-    chat: '',
-    project: '',
-    since: '',
-    until: '',
-    minImportance: null,
-    minReinforced: null,
-    hasEmbedding: null,        // null = unset, true / false otherwise
+    character: str(f.character),
+    about: str(f.about),
+    source: str(f.source),
+    chat: str(f.chat),
+    project: str(f.project),
+    since: str(f.since),
+    until: str(f.until),
+    minImportance: f['min-importance'] === undefined ? null : parseFloat(f['min-importance']),
+    minReinforced: f['min-reinforced'] === undefined ? null : parseFloat(f['min-reinforced']),
+    hasEmbedding: f['no-embedding'] ? false : (f['has-embedding'] ? true : null),
     // ls / find / grep
-    sort: '',
-    reverse: false,
-    limit: 0,
-    fullTitles: false,
+    sort: str(f.sort),
+    reverse: Boolean(f.reverse),
+    limit: parseInt(f.limit, 10) || 0,
+    fullTitles: Boolean(f['full-titles']),
     // find
-    findIn: '',
+    findIn: str(f.in),
     // grep
-    ignoreCase: false,
-    pathsOnly: false,
-    max: 0,
-    context: 0,
+    ignoreCase: Boolean(f['ignore-case']),
+    pathsOnly: Boolean(f['paths-only']),
+    max: parseInt(f.max, 10) || 0,
+    context: parseInt(f.context, 10) || 0,
     // show / tree
-    depth: -1,
-    maxNodes: 0,
-    noRelated: false,
+    depth: f.depth === undefined ? -1 : parseInt(f.depth, 10),
+    maxNodes: parseInt(f['max-nodes'], 10) || 0,
+    noRelated: Boolean(f['no-related']),
     // validate
-    list: false,
-    repair: false,
-    write: false,
+    list: Boolean(f.list),
+    repair: Boolean(f.repair),
+    write: Boolean(f.write),
     // semantic search
-    semantic: false,
-    top: 0,
-    threshold: -1,
-    // Undefined unless --port is given, so the instance lock can supply it
-    // (resolveServerPort in lock-helpers).
-    port: undefined,
+    semantic: Boolean(f.semantic),
+    top: parseInt(f.top, 10) || 0,
+    threshold: f.threshold === undefined ? -1 : parseFloat(f.threshold),
     // maintain
-    dryRun: false,
-    phases: '',
-    cap: null,
+    dryRun: Boolean(f['dry-run']),
+    phases: f.phases || '',
+    cap: f.cap === undefined ? null : Number(f.cap),
   };
-  const positional = [];
-  let i = 0;
-  while (i < args.length) {
-    const a = args[i];
-    switch (a) {
-      case '-d': case '--data-dir': flags.dataDir = args[++i]; break;
-      case '-i': case '--instance': flags.instance = args[++i]; break;
-      case '--passphrase': flags.passphrase = args[++i]; break;
-      case '--json': flags.json = true; break;
-      case '-h': case '--help': flags.help = true; break;
-
-      case '--character': flags.character = args[++i]; break;
-      case '--about': flags.about = args[++i]; break;
-      case '--source': flags.source = args[++i]; break;
-      case '--tier': flags.tier = args[++i]; break;
-      case '--chat': flags.chat = args[++i]; break;
-      case '--project': flags.project = args[++i]; break;
-      case '--since': flags.since = checkedTimeArg(a, args[++i]); break;
-      case '--until': flags.until = checkedTimeArg(a, args[++i]); break;
-      case '--min-importance': flags.minImportance = parseFloat(args[++i]); break;
-      case '--min-reinforced': flags.minReinforced = parseFloat(args[++i]); break;
-      case '--has-embedding': flags.hasEmbedding = true; break;
-      case '--no-embedding': flags.hasEmbedding = false; break;
-
-      case '--sort': flags.sort = args[++i]; break;
-      case '-r': case '--reverse': flags.reverse = true; break;
-      case '--limit': flags.limit = parseInt(args[++i], 10) || 0; break;
-      case '--full-titles': flags.fullTitles = true; break;
-
-      case '--in': flags.findIn = args[++i]; break;
-
-      case '-I': case '--ignore-case': flags.ignoreCase = true; break;
-      case '-l': case '--paths-only': flags.pathsOnly = true; break;
-      case '--max': flags.max = parseInt(args[++i], 10) || 0; break;
-      case '--context': flags.context = parseInt(args[++i], 10) || 0; break;
-
-      case '--depth': flags.depth = parseInt(args[++i], 10); break;
-      case '--max-nodes': flags.maxNodes = parseInt(args[++i], 10) || 0; break;
-      case '--no-related': flags.noRelated = true; break;
-
-      case '--list': flags.list = true; break;
-      case '--repair': flags.repair = true; break;
-      case '--write': flags.write = true; break;
-      case '--keystone': flags.keystone = true; break;
-      case '--off': flags.off = true; break;
-
-      case '--phases': flags.phases = args[++i] || ''; break;
-      case '--cap': {
-        const v = Number(args[++i]);
-        if (!Number.isInteger(v)) {
-          console.error('Error: --cap must be an integer');
-          process.exit(1);
-        }
-        flags.cap = v;
-        break;
-      }
-
-      case '--semantic': flags.semantic = true; break;
-      case '--dry-run': flags.dryRun = true; break;
-      case '--top': flags.top = parseInt(args[++i], 10) || 0; break;
-      case '--threshold': {
-        const v = parseFloat(args[++i]);
-        if (isNaN(v) || v < 0 || v > 1) {
-          console.error('Error: --threshold must be a number between 0 and 1');
-          process.exit(1);
-        }
-        flags.threshold = v;
-        break;
-      }
-      case '-p': case '--port': {
-        const p = parseInt(args[++i], 10);
-        if (isNaN(p) || p < 1 || p > 65535) {
-          console.error('Error: --port must be between 1 and 65535');
-          process.exit(1);
-        }
-        flags.port = p;
-        break;
-      }
-
-      default:
-        if (a.startsWith('-')) {
-          console.error(`Unknown option: ${a}`);
-          process.exit(1);
-        }
-        positional.push(a);
-    }
-    i++;
-  }
-  return { flags, positional };
+  if (f.tier !== undefined) out.tier = f.tier;
+  if (f.keystone) out.keystone = true;
+  if (f.off) out.off = true;
+  return out;
 }
 
 // ---------- db open ----------
 
 async function openDb(flags) {
-  const resolved = resolveDataDirAndPassphrase({
-    dataDir: flags.dataDir,
-    instance: flags.instance,
-    passphrase: flags.passphrase,
-  });
+  const resolved = flags.ctx.instance();
   printDefaultInstanceHint(resolved);
   const { dataDir, passphrase } = resolved;
   const pepper = await loadDbKey(dataDir, passphrase);
@@ -1582,155 +1477,6 @@ async function cmdKeystone(flags, positional) {
 
 // ---------- help ----------
 
-function printMemoriesHelp() {
-  console.log(`
-Quilltap Memories Tool
-
-Usage: quilltap memories <subcommand> [filters] [options]
-
-Subcommands:
-  ls       [filters] [--sort <field>] [-r] [--limit N] [--json]
-                                             List memories (default sort:
-                                             reinforcedImportance DESC).
-  find     [filters] [--in summary|content|both] [--limit N] <pattern>
-                                             Substring search on summary
-                                             and/or content.
-  grep     [filters] [-I] [-l] [--max N] [--context N] <pattern>
-                                             Pattern search inside content
-                                             with snippets.
-  grep --semantic --character <name|id> [--top N] [--threshold 0..1] <query>
-                                             Embedding search via the running
-                                             server (default --top 20,
-                                             --threshold 0.5). One holder at a
-                                             time; --port sets the server port.
-  show     <id|prefix> [--depth N] [--no-related] [--json]
-                                             Full record + related-memory
-                                             neighbourhood.
-  tree     <id|prefix> [--depth N] [--max-nodes N] [--json]
-                                             ASCII walk of the
-                                             related-memory graph.
-  status   [--character <name|id>] [--json] [--port <n>]
-                                             Per-holder rollup, maintenance
-                                             ledger + dangling-edge check.
-  validate [--character <name|id>] [--list] [--json]
-                                             Read-only memory-graph health
-                                             check: dangling relatedMemoryIds,
-                                             consolidatedFrom members and
-                                             supersededById links, plus rows
-                                             with no embedding (a warning).
-                                             Exits 1 if any dangling link
-                                             remains.
-  validate --repair [--write] [--character <name|id>] [--port N]
-                                             Ask the running server to repair
-                                             the graph. Without --write it is
-                                             a dry run: it reports what would
-                                             be repaired and changes nothing.
-                                             With --write the server scrubs
-                                             the dangling links and queues
-                                             embedding jobs for unembedded
-                                             rows. The write runs inside the
-                                             server (the only database
-                                             writer, holder of the instance
-                                             lock), so the server must be up.
-  keystone <id|prefix> [--off] [--write] [--port N]
-                                             Mark a memory a keystone (a
-                                             standing fact, always recalled in
-                                             full, never folded, consolidated
-                                             or demoted), or unmark it with
-                                             --off. Without --write it only
-                                             says what would change; with
-                                             --write the running server makes
-                                             the change (at most 5 keystones
-                                             per holder and subject).
-  maintain --character <name|id|all> [--phases a,b,…] [--dry-run]
-           [--max N] [--threshold 0..1] [--cap N] [--port N] [--json]
-                                             Run memory maintenance by hand on
-                                             the running server. Phases, in
-                                             run order: fold-near-duplicates,
-                                             consolidate, demote, retire,
-                                             mirror (default: all; naming
-                                             consolidate brings mirror).
-                                             --dry-run prints what each phase
-                                             would do and writes nothing;
-                                             otherwise one background job per
-                                             character is queued. 'all' runs
-                                             every character (a dry run over
-                                             'all' must leave out consolidate).
-                                             --max caps clusters consolidated,
-                                             --threshold sets the cluster
-                                             cosine (neural embedding
-                                             profiles), --cap the hot-row cap
-                                             for demotion (100-100000).
-                                             To consolidate only:
-                                             maintain --phases consolidate.
-
-Shared filter flags:
-  --character <name|id|all>   Holder. Default: all.
-  --about <name|id|self|none> Subject (aboutCharacterId).
-  --source AUTO|MANUAL|CONSOLIDATED  Restrict by source.
-  --tier hot|cold             Restrict by recall tier (default: both).
-  --keystone                  Only keystones (marked ◆ in tables).
-  --chat <id|title|none>      Source chat ('none' for manual memories).
-  --project <id|name>         Project context.
-  --since <time>              Floor on createdAt: an ISO date or date-time,
-                              now, today, yesterday, or a span back from
-                              now (30m, 12h, 7d, 2w).
-  --until <time>              Ceiling on createdAt, in the same forms.
-  --min-importance <n>        Floor on raw importance.
-  --min-reinforced <n>        Floor on reinforcedImportance.
-  --has-embedding             Only memories with an embedding.
-  --no-embedding              Only memories WITHOUT an embedding.
-
-Sort flags (ls / find / grep):
-  --sort <field>              reinforced (default) | importance | created |
-                              accessed | reinforcement-count | links
-  -r, --reverse               Flip the sort order.
-  --limit N                   Default 50.
-  --full-titles               Don't truncate chat titles to 32 chars.
-
-Global flags (may appear before or after the subcommand):
-  -d, --data-dir <path>       Override data directory.
-  -i, --instance <name>       Use a registered instance.
-  --passphrase <pass>         Decrypt .dbkey if peppered.
-  -p, --port <n>              Server port for the verbs that call the running
-                              server (default: the port in the instance's
-                              lock when --instance/--data-dir is given, else
-                              3000).
-  --json                      Machine-readable output.
-  -h, --help                  Show this help.
-
-Grep flags:
-  -I, --ignore-case           Case-insensitive match.
-  -l, --paths-only            Print only the IDs of matching memories.
-
-All memories verbs are read-only. They open the main encrypted database
-(quilltap.db) and never write to it. 'maintain', 'keystone' and 'validate
---repair' leave the writing to the running server; 'keystone' and 'validate
---repair' change data only with --write.
-
-Examples:
-  quilltap memories ls
-  quilltap memories ls --character Ariadne --sort created --limit 10
-  quilltap memories find "concrete examples"
-  quilltap memories grep -I --max 3 --context 1 "concrete examples"
-  quilltap memories grep --semantic --character Ariadne --top 10 "the argument about Calvin"
-  quilltap memories show abc12345 --depth 2
-  quilltap memories tree abc12345 --depth 3
-  quilltap memories status --character Ariadne
-  quilltap memories validate
-  quilltap memories validate --list
-  quilltap memories validate --repair                 # rehearse the repair
-  quilltap memories validate --repair --write         # apply it
-  quilltap memories ls --character Friday --keystone
-  quilltap memories keystone abc12345 --write         # mark a standing fact
-  quilltap memories keystone abc12345 --off --write   # unmark it
-  quilltap memories maintain --instance Friday --character Friday --dry-run
-  quilltap memories maintain --instance Friday --character Friday --phases consolidate --max 100
-  quilltap memories maintain --character all --phases demote,retire --dry-run
-  quilltap memories maintain --character all
-`);
-}
-
 // ---------- dispatcher ----------
 
 /** Resolve --character locally to a UUID, for verbs that call the running server. */
@@ -1743,74 +1489,36 @@ async function resolveCharacterIdForServer(flags) {
   }
 }
 
-/** How many positionals (after the verb) each verb takes. */
-const VERB_POSITIONALS = {
-  ls: 0,
-  find: 1,
-  grep: 1,
-  show: 1,
-  tree: 1,
-  status: 0,
-  validate: 0,
-  keystone: 1,
-  maintain: 0,
-};
-
-async function memoriesCommand(args) {
-  if (args.length === 0 || args[0] === '-h' || args[0] === '--help') {
-    printMemoriesHelp();
-    return;
-  }
-  // bin/quilltap.js hands over every argument but the subcommand's own name,
-  // global flags included, wherever they sat; parseFlags reads them all. The
-  // first positional is the verb.
-  const { flags, positional } = parseFlags(args);
-  if (flags.help) { printMemoriesHelp(); return; }
-  const verb = positional.shift();
-  if (!verb) {
-    printMemoriesHelp();
-    return;
-  }
-  // A word the verb does not take is a mistake, not something to ignore: an
-  // instance name typed after a short flag the verb read differently ran
-  // against the default instance and exited 0 (#488).
-  if (Object.prototype.hasOwnProperty.call(VERB_POSITIONALS, verb) && positional.length > VERB_POSITIONALS[verb]) {
-    const extra = positional.slice(VERB_POSITIONALS[verb]);
-    throw new Error(
-      `memories ${verb}: unexpected argument${extra.length === 1 ? '' : 's'} ${extra.map((x) => `'${x}'`).join(' ')}. ` +
-      "Run 'quilltap memories --help' for usage."
-    );
-  }
-  if (flags.repair && verb !== 'validate') {
-    throw new Error('--repair applies only to memories validate.');
-  }
-  if (flags.write && !(verb === 'validate' && flags.repair) && verb !== 'keystone') {
+/** Run one memories verb, as the dispatcher calls it. */
+async function runVerb(verb, input, ctx) {
+  const flags = { ...options(input), port: ctx.globals.port, ctx };
+  const positional = input.args;
+  if (flags.write && verb === 'validate' && !flags.repair) {
     throw new Error('--write applies only to memories validate --repair and memories keystone.');
   }
-  if (flags.off && verb !== 'keystone') {
-    throw new Error('--off applies only to memories keystone.');
-  }
   switch (verb) {
-    case 'ls': await cmdLs(flags); break;
-    case 'find': await cmdFind(flags, positional); break;
-    case 'grep': await cmdGrep(flags, positional); break;
-    case 'show': await cmdShow(flags, positional); break;
-    case 'tree': await cmdTree(flags, positional); break;
-    case 'status': await cmdStatus(flags); break;
-    case 'validate': await cmdValidate(flags); break;
-    case 'keystone': await cmdKeystone(flags, positional); break;
-    case 'maintain': await cmdMaintain(flags, resolveCharacterIdForServer); break;
-    default:
-      console.error(`Unknown memories subcommand: ${verb}`);
-      console.error("Run 'quilltap memories --help' for a list.");
-      process.exit(1);
+    case 'ls': return cmdLs(flags);
+    case 'find': return cmdFind(flags, positional);
+    case 'grep': return cmdGrep(flags, positional);
+    case 'show': return cmdShow(flags, positional);
+    case 'tree': return cmdTree(flags, positional);
+    case 'status': return cmdStatus(flags);
+    case 'validate': return cmdValidate(flags);
+    case 'keystone': return cmdKeystone(flags, positional);
+    case 'maintain': return cmdMaintain(flags, resolveCharacterIdForServer);
+    default: throw new Error(`Unknown memories subcommand: ${verb}`);
   }
 }
 
+const handlers = Object.fromEntries(
+  ['ls', 'find', 'grep', 'show', 'tree', 'status', 'validate', 'keystone', 'maintain']
+    .map((verb) => [verb, (input, ctx) => runVerb(verb, input, ctx)]),
+);
+
 module.exports = {
-  memoriesCommand,
+  handlers,
+  options,
   // Exported for unit tests:
-  parseFlags,
   resolveCharacterIdForServer,
   renderRepairText,
   buildWhereClause,
