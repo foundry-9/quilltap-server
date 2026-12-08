@@ -295,7 +295,7 @@ describe('resolveMemoryId', () => {
     expect(caught.message).toMatch(/at least 8/);
   });
 
-  test('ambiguous 8-char prefix throws', () => {
+  test('ambiguous 8-char prefix throws AMBIGUOUS (exit 4) with the candidates', () => {
     db.prepare('INSERT INTO memories (id) VALUES (?)').run('abc12345-aaaa-bbbb-cccc-dddddddddddd');
     let caught;
     try {
@@ -304,11 +304,21 @@ describe('resolveMemoryId', () => {
       caught = err;
     }
     expect(caught).toBeDefined();
-    expect(caught.ambiguous).toBe(true);
+    expect(caught.code).toBe('AMBIGUOUS');
+    expect(caught.exitCode).toBe(4);
+    expect(caught.candidates.map((c) => c.id).sort()).toEqual([
+      'abc12345-1111-2222-3333-444455556666',
+      'abc12345-aaaa-bbbb-cccc-dddddddddddd',
+    ]);
     expect(caught.message).toMatch(/Multiple memories/);
   });
 
-  test('non-existent prefix throws', () => {
+  test('non-existent prefix throws NOT_FOUND (exit 3)', () => {
     expect(() => resolveMemoryId(db, 'zz000000')).toThrow(/No memory/);
+    expect(() => resolveMemoryId(db, 'zz000000')).toThrow(expect.objectContaining({ code: 'NOT_FOUND', exitCode: 3 }));
+  });
+
+  test('prefix shorter than 8 chars is BAD_VALUE (exit 2)', () => {
+    expect(() => resolveMemoryId(db, 'abc')).toThrow(expect.objectContaining({ code: 'BAD_VALUE', exitCode: 2 }));
   });
 });

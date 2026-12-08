@@ -33,7 +33,14 @@ describe('the verb finder skips --count\'s value', () => {
   });
 
   it('a verb named after a db flag is a usage error (flags go after the command words)', () => {
-    expect(() => parse(['db', '--json', 'chats'])).toThrow(expect.objectContaining({ code: 'FLAG_POSITION', exitCode: 2 }));
+    // --json is global now and may sit anywhere; --tables is raw db's own.
+    expect(() => parse(['db', '--tables', 'chats'])).toThrow(expect.objectContaining({ code: 'FLAG_POSITION', exitCode: 2 }));
+  });
+
+  it('the global --json before a verb no longer swallows it', () => {
+    const parsed = parse(['db', '--json', 'chats']);
+    expect(parsed.entry.name).toBe('db chats');
+    expect(parsed.globals.json).toBe(true);
   });
 
   it('db --count memories reaches the database rather than the verb table', () => {

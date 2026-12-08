@@ -71,7 +71,8 @@ describe('§5.2: flags whose meaning or position changes', () => {
 
   it('--json under a db verb is a boolean and does not take the next word (#491)', () => {
     const parsed = parse(['db', 'find', 'character', '--json', 'Lorian']);
-    expect(parsed.flags).toEqual({ json: true });
+    // --json is a global flag since Phase 3 (the envelope).
+    expect(parsed.globals).toEqual({ json: true });
     expect(parsed.args).toEqual(['character', 'Lorian']);
   });
 
@@ -79,8 +80,8 @@ describe('§5.2: flags whose meaning or position changes', () => {
     [['logs', '--json']],
     [['instances', 'show', 'Sandbox', '--json']],
     [['themes', 'list', '--json']],
-  ])('--json where the command has no JSON output is refused until the envelope (Phase 3): %j', (argv) => {
-    expect(() => parse(argv)).toThrow(usage('UNKNOWN_FLAG'));
+  ])('--json is global: every command takes it (Phase 3, the envelope): %j', (argv) => {
+    expect(parse(argv).globals.json).toBe(true);
   });
 
   it('docs docker-mounts still takes --format', () => {
@@ -146,9 +147,10 @@ describe('the rules', () => {
   });
 
   it('a command flag before its command words names the command it belongs to', () => {
-    expect(() => parse(['docs', '--json', 'list'])).toThrow(/--json belongs to "quilltap docs/);
-    expect(() => parse(['db', '--json', 'schema'])).toThrow(usage('FLAG_POSITION'));
-    expect(() => parse(['instances', '--json'])).toThrow(/belongs to "quilltap instances list"/);
+    // --json is global since Phase 3, so these use command flags.
+    expect(() => parse(['docs', '--names-only', 'list'])).toThrow(/--names-only belongs to "quilltap docs list"/);
+    expect(() => parse(['db', '--tables', 'schema'])).toThrow(usage('FLAG_POSITION'));
+    expect(() => parse(['instances', '--names-only'])).toThrow(/belongs to "quilltap instances list"/);
   });
 
   it('a bare word that is no command at the top level is a usage error; it does not start the server', () => {

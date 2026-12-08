@@ -79,6 +79,10 @@ complete -c quilltap -n '__quilltap_no_subcommand' -l 'version' -s 'v' -d 'Show 
 complete -c quilltap -n '__quilltap_no_subcommand' -l 'help' -s 'h' -d 'Show help'
 complete -c quilltap -n '__quilltap_no_subcommand' -l 'passphrase' -d 'Database passphrase' -x
 complete -c quilltap -l 'no-color' -d 'Print no colour'
+complete -c quilltap -l 'json' -d 'Print one JSON envelope'
+complete -c quilltap -s 'q' -l 'quiet' -d 'No notes or progress'
+complete -c quilltap -l 'full' -d 'Cut no text'
+complete -c quilltap -l 'blobs' -d 'Print BLOB bytes' -xa 'base64 hex'
 
 # Shared --instance completion when any subcommand is present
 complete -c quilltap -n 'not __quilltap_no_subcommand' -l 'instance' -s 'i' -d 'Use registered instance' -x -a '(__quilltap_instance_names)'
@@ -111,6 +115,7 @@ complete -c quilltap -n '__quilltap_using_subverb db characters' -l 'port' -s 'p
 
 # db flags
 complete -c quilltap -n '__quilltap_using_subcommand db' -l 'limit' -d 'Result limit' -x
+complete -c quilltap -n '__quilltap_using_subcommand db' -l 'offset' -d 'Skip rows first (see page.next)' -x
 complete -c quilltap -n '__quilltap_using_subcommand db' -l 'grep' -d 'Substring search' -x
 complete -c quilltap -n '__quilltap_using_subcommand db' -l 'character' -d 'Character name or id' -x
 complete -c quilltap -n '__quilltap_using_subcommand db' -l 'project' -d 'Project name or id' -x
@@ -175,6 +180,7 @@ complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'links' -d 'Includ
 complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'type' -d 'Filter by type' -x -a 'file folder'
 complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'ext' -d 'Extension filter' -x
 complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'limit' -d 'Result limit' -x
+complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'offset' -d 'Skip rows first (see page.next)' -x
 complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'max' -d 'Maximum results' -x
 complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'context' -d 'Context lines' -x
 complete -c quilltap -n '__quilltap_using_subcommand docs' -l 'top' -d 'Top N results' -x
@@ -302,6 +308,7 @@ complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'no-embedding'
 complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'sort' -d 'Sort field' -x -a 'reinforced importance created accessed reinforcement-count links'
 complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'reverse' -s 'r' -d 'Reverse sort'
 complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'limit' -d 'Result limit' -x
+complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'offset' -d 'Skip rows first (see page.next)' -x
 complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'full-titles' -d 'Show full titles'
 complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'in' -d 'Restrict find-in field' -x
 complete -c quilltap -n '__quilltap_using_subcommand memories' -l 'no-related' -d 'Hide related neighbors'

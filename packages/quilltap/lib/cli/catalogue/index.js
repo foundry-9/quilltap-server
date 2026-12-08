@@ -25,6 +25,12 @@
  *                'no-registered-default', 'explicit-only' or 'none'
  *   nativeDriver false when the command never opens a database, so the
  *                SQLite driver check is skipped
+ *   list         true for a list: it takes --limit, --offset and --all
+ *                (added here) and its result carries `page`
+ *   defaultLimit the list's default --limit (50)
+ *   json         false for a command with no JSON form (`start`); --json
+ *                is then a usage error
+ *   output       the name of its `data` schema in catalogue/schemas.js
  *   examples     command lines, with invented names only
  *   handler      [module under lib/, export name in its `handlers`]; absent
  *                for a command that only groups others (its help is shown)
@@ -47,7 +53,18 @@ const GROUPS = Object.freeze([
   { id: 'developer', title: 'Developer' },
 ]);
 
-function withDefaults(entry) {
+/** The class flags of a list entry (§5.2): --limit, --offset, --all. */
+function listFlags(entry) {
+  const limit = entry.defaultLimit || 50;
+  return [
+    { name: 'limit', type: 'integer', min: 0, value: 'n', summary: `Most rows (default ${limit}; 0 counts without rows)` },
+    { name: 'offset', type: 'integer', min: 0, value: 'n', summary: 'Skip this many rows first (see page.next)' },
+    { name: 'all', type: 'boolean', summary: 'No limit' },
+  ];
+}
+
+function withDefaults(raw) {
+  const entry = raw.list ? { ...raw, flags: [...(raw.flags || []), ...listFlags(raw)] } : raw;
   return Object.freeze({
     args: [],
     flags: [],
@@ -58,6 +75,8 @@ function withDefaults(entry) {
     effect: entry.handler ? 'read' : undefined,
     needsServer: entry.handler ? 'never' : undefined,
     grammar: '',
+    list: false,
+    json: true,
     ...entry,
   });
 }

@@ -37,6 +37,8 @@ const {
   cliCore,
 } = require('./db-helpers');
 const { acquireWriteLock, releaseWriteLock } = require('./lock-helpers');
+const { out } = require('./cli/output');
+const { CliError } = require('./cli/errors');
 
 const LAST_SWEEP_KEY = 'lastMaintenanceSweepAt';
 const DATA_RETENTION_KEY = 'dataRetention';
@@ -52,6 +54,16 @@ async function resolveAndKey(flags) {
   printDefaultInstanceHint(resolved);
   const pepper = await loadDbKey(resolved.dataDir, resolved.passphrase);
   return { resolved, pepper };
+}
+
+/**
+ * A failure to reach the database as a CliError: one from the instance or
+ * database doors passes through (NOT_FOUND, INPUT_REQUIRED, DB_OPEN_FAILED…);
+ * anything else is DB_OPEN_FAILED.
+ */
+function openFailure(err) {
+  if (err instanceof CliError) return err;
+  return new CliError('DB_OPEN_FAILED', `Cannot open the database: ${err.message}`);
 }
 
 function readLastSweep(mainDb) {
@@ -104,6 +116,11 @@ function countOrphanedFiles(dataDir, pepper) {
 
 // ---------- command handlers ----------
 
+/**
+ * `data`: `{ lastMaintenanceSweepAt, reapableJobs: { completed, dead },
+ * closedTerminalSessions, orphanedMountIndexFiles, staleChats, staleChatDays,
+ * note }`.
+ */
 async function handleStatus(flags) {
   let resolved;
   let pepper;
@@ -112,8 +129,7 @@ async function handleStatus(flags) {
     ({ resolved, pepper } = await resolveAndKey(flags));
     mainDb = openMainDb(resolved.dataDir, pepper, { readonly: true });
   } catch (err) {
-    console.error(`Error opening database: ${err.message}`);
-    process.exit(1);
+    throw openFailure(err);
   }
 
   const {
@@ -157,37 +173,32 @@ async function handleStatus(flags) {
 
   const orphanedFiles = countOrphanedFiles(resolved.dataDir, pepper);
 
-  if (flags.json) {
-    console.log(
-      JSON.stringify(
-        {
-          lastMaintenanceSweepAt: lastSweep,
-          reapableJobs: { completed: reapableCompleted, dead: reapableDead },
-          closedTerminalSessions: closedTerminals,
-          orphanedMountIndexFiles: orphanedFiles,
-          staleChats,
-          staleChatDays,
-          note:
-            'Stale-chat asset collapse runs on the server tick, not the CLI. ' +
-            'staleChats is informational.',
-        },
-        null,
-        2
-      )
-    );
-  } else {
-    console.log(`Last maintenance sweep:        ${lastSweep || '(never)'}`);
-    console.log(`Reapable COMPLETED jobs:       ${reapableCompleted}  (older than ${COMPLETED_JOB_RETENTION_DAYS}d)`);
-    console.log(`Reapable DEAD jobs:            ${reapableDead}  (older than ${DEAD_JOB_RETENTION_DAYS}d)`);
-    console.log(`Closed terminal sessions:      ${closedTerminals}  (older than ${CLOSED_TERMINAL_RETENTION_DAYS}d)`);
-    console.log(
+  const data = {
+    lastMaintenanceSweepAt: lastSweep,
+    reapableJobs: { completed: reapableCompleted, dead: reapableDead },
+    closedTerminalSessions: closedTerminals,
+    orphanedMountIndexFiles: orphanedFiles,
+    staleChats,
+    staleChatDays,
+    note:
+      'Stale-chat asset collapse runs on the server tick, not the CLI. ' +
+      'staleChats is informational.',
+  };
+  const o = out();
+  if (!o.json) {
+    o.line(`Last maintenance sweep:        ${lastSweep || '(never)'}`);
+    o.line(`Reapable COMPLETED jobs:       ${reapableCompleted}  (older than ${COMPLETED_JOB_RETENTION_DAYS}d)`);
+    o.line(`Reapable DEAD jobs:            ${reapableDead}  (older than ${DEAD_JOB_RETENTION_DAYS}d)`);
+    o.line(`Closed terminal sessions:      ${closedTerminals}  (older than ${CLOSED_TERMINAL_RETENTION_DAYS}d)`);
+    o.line(
       `Orphaned mount-index files:    ${orphanedFiles === null ? '(no mount-index db)' : orphanedFiles}`
     );
-    console.log(`Stale chats:                   ${staleChats}  (no activity for ${staleChatDays}d)`);
-    console.log('');
-    console.log('Note: the stale-chat asset collapse runs on the server\'s daily tick,');
-    console.log('not from this CLI. `maintenance run` reaps jobs, terminals, and orphans.');
+    o.line(`Stale chats:                   ${staleChats}  (no activity for ${staleChatDays}d)`);
+    o.line('');
+    o.line('Note: the stale-chat asset collapse runs on the server\'s daily tick,');
+    o.line('not from this CLI. `maintenance run` reaps jobs, terminals, and orphans.');
   }
+  return data;
 }
 
 /**
@@ -223,22 +234,25 @@ function sweepOrphanedMountFiles(mountsDb) {
   return sweep();
 }
 
+/**
+ * `data`: `{ completedJobs, deadJobs, terminalRows, terminalTranscripts,
+ * orphanedFiles }`, what the sweep removed.
+ */
 async function handleRun(flags) {
   let resolved;
   let pepper;
   try {
     ({ resolved, pepper } = await resolveAndKey(flags));
   } catch (err) {
-    console.error(`Error opening database: ${err.message}`);
-    process.exit(1);
+    throw openFailure(err);
   }
 
   // Lock-gated: refuse while a running server (or another writer) holds it.
   try {
     acquireWriteLock(resolved.dataDir);
   } catch (err) {
-    console.error(err.message);
-    process.exit(1);
+    if (err instanceof CliError) throw err;
+    throw new CliError(err.locked ? 'LOCKED' : 'ERROR', err.message);
   }
 
   const summary = {
@@ -312,7 +326,9 @@ async function handleRun(flags) {
         summary.terminalTranscripts++;
       } catch (e) {
         if (e.code !== 'ENOENT') {
-          console.error(`  warning: could not unlink transcript ${transcriptPath}: ${e.message}`);
+          out().warn('TRANSCRIPT_NOT_REMOVED', `could not unlink transcript ${transcriptPath}: ${e.message}`, {
+            text: `  warning: could not unlink transcript ${transcriptPath}: ${e.message}`,
+          });
         }
       }
     }
@@ -334,36 +350,35 @@ async function handleRun(flags) {
       )
       .run(LAST_SWEEP_KEY, new Date().toISOString());
   } catch (err) {
-    console.error(`Error during maintenance run: ${err.message}`);
     if (mountsDb) try { mountsDb.close(); } catch {}
     if (mainDb) try { mainDb.close(); } catch {}
     releaseWriteLock(resolved.dataDir);
-    process.exit(1);
+    throw new CliError('ERROR', `Maintenance run failed: ${err.message}`);
   }
 
   if (mountsDb) try { mountsDb.close(); } catch {}
   if (mainDb) try { mainDb.close(); } catch {}
   releaseWriteLock(resolved.dataDir);
 
-  if (flags.json) {
-    console.log(JSON.stringify(summary, null, 2));
-  } else {
-    console.log('Maintenance run complete:');
-    console.log(`  Reaped COMPLETED jobs:       ${summary.completedJobs}`);
-    console.log(`  Reaped DEAD jobs:            ${summary.deadJobs}`);
-    console.log(`  Reaped terminal sessions:    ${summary.terminalRows}`);
-    console.log(`  Removed transcript files:    ${summary.terminalTranscripts}`);
-    console.log(`  Swept orphaned mount files:  ${summary.orphanedFiles}`);
-    console.log('');
-    console.log('(Stale-chat asset collapse runs on the server tick, not here.)');
+  const o = out();
+  if (!o.json) {
+    o.line('Maintenance run complete:');
+    o.line(`  Reaped COMPLETED jobs:       ${summary.completedJobs}`);
+    o.line(`  Reaped DEAD jobs:            ${summary.deadJobs}`);
+    o.line(`  Reaped terminal sessions:    ${summary.terminalRows}`);
+    o.line(`  Removed transcript files:    ${summary.terminalTranscripts}`);
+    o.line(`  Swept orphaned mount files:  ${summary.orphanedFiles}`);
+    o.line('');
+    o.line('(Stale-chat asset collapse runs on the server tick, not here.)');
   }
+  return summary;
 }
 
 // ---------- handlers ----------
 
 /** The options a maintenance verb reads, with the dispatcher's context. */
 function options(input, ctx) {
-  return { json: Boolean(input.flags.json), ctx };
+  return { ctx };
 }
 
 const handlers = {

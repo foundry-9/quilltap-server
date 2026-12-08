@@ -3,6 +3,8 @@
 const path = require('path');
 const fs = require('fs');
 const { printDefaultInstanceHint } = require('./db-helpers');
+const { out } = require('./cli/output');
+const { CliUsageError } = require('./cli/errors');
 
 const { palette, colourEnabled } = require('./cli/colour');
 
@@ -142,35 +144,75 @@ function takeTail(lines, n) {
 }
 
 /**
- * Filter lines by a grep pattern (JS regex).
+ * The --grep pattern as a RegExp, or null when there is none. An invalid
+ * pattern is a usage error (BAD_VALUE, exit 2).
  */
-function filterLines(lines, pattern) {
-  if (!pattern) return lines;
-
+function compilePattern(pattern) {
+  if (!pattern) return null;
   try {
-    const re = new RegExp(pattern);
-    return lines.filter(line => re.test(line));
+    return new RegExp(pattern);
   } catch (e) {
-    console.error(`Invalid grep pattern: ${e.message}`);
-    process.exit(1);
+    throw new CliUsageError('BAD_VALUE', `Invalid grep pattern: ${e.message}`);
   }
 }
 
 /**
- * Print lines to stdout, optionally with a stream prefix.
+ * Filter lines by a grep pattern (a RegExp from compilePattern, or null).
+ */
+function filterLines(lines, re) {
+  if (!re) return lines;
+  return lines.filter(line => re.test(line));
+}
+
+/**
+ * One line as JSON data: the parsed log object when the line is a JSON
+ * object, else `{ raw: line }`. With more than one stream, the item also
+ * names its stream (the text prefix `[stream]`).
+ */
+function lineItem(line, stream = null) {
+  let item = null;
+  try {
+    const parsed = JSON.parse(line);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) item = parsed;
+  } catch {
+    item = null;
+  }
+  if (!item) item = { raw: line };
+  return stream ? { ...item, stream } : item;
+}
+
+/**
+ * Print lines to stdout, optionally with a stream prefix. Under --json
+ * nothing is printed. Returns the lines as data items.
  */
 function printLines(lines, prefix = null) {
+  const o = out();
   for (const line of lines) {
+    if (o.json) continue;
     const output = prefix ? `[${prefix}] ${line}` : line;
-    console.log(colorizeLogLine(output));
+    o.line(colorizeLogLine(output));
   }
+  return lines.map((line) => lineItem(line, prefix));
+}
+
+/**
+ * Follow mode's output: text lines as in printLines, or under --json one
+ * NDJSON item per line (no envelope).
+ */
+function emitFollowLines(lines, prefix = null) {
+  const o = out();
+  if (!o.json) {
+    printLines(lines, prefix);
+    return;
+  }
+  for (const line of lines) o.streamItem(lineItem(line, prefix));
 }
 
 /**
  * Follow a log file (or multiple files) as new lines arrive.
  * Handles file rotation: re-opens on inode change or size reduction.
  */
-async function followLogs(logsDir, streams, grepPattern) {
+async function followLogs(logsDir, streams, grepRe) {
   const filePaths = {};
   const fileState = {};
   let lastOutputTime = Date.now();
@@ -179,8 +221,7 @@ async function followLogs(logsDir, streams, grepPattern) {
   for (const stream of streams) {
     const filename = streamToFilename(stream);
     if (!filename) {
-      console.error(`Invalid stream: ${stream}`);
-      process.exit(1);
+      throw new CliUsageError('BAD_VALUE', `Invalid stream: ${stream}`);
     }
 
     const filePath = path.join(logsDir, filename);
@@ -237,10 +278,10 @@ async function followLogs(logsDir, streams, grepPattern) {
               const newContent = buffer.toString('utf-8');
               const newLines = newContent.split('\n').filter(line => line.length > 0);
 
-              let linesToPrint = filterLines(newLines, grepPattern);
+              let linesToPrint = filterLines(newLines, grepRe);
               const streamPrefix = streams.length > 1 ? stream : null;
 
-              printLines(linesToPrint, streamPrefix);
+              emitFollowLines(linesToPrint, streamPrefix);
 
               state.position = stat.size;
               lastOutputTime = Date.now();
@@ -264,68 +305,67 @@ async function followLogs(logsDir, streams, grepPattern) {
 
 /**
  * Main entry point for the logs command.
+ *
+ * `data` (without -f): the printed lines, each the parsed log object when the
+ * line is JSON, else `{ raw: line }` (plus `stream` when several streams were
+ * read). With -f and --json, one NDJSON item per line and no envelope.
  */
 async function logs(input, ctx) {
   const flags = options(input);
+  const o = out();
 
-  try {
-    const { dataDir, instanceName, usedPlatformDefault } = ctx.instance();
+  const { dataDir, usedPlatformDefault } = ctx.instance();
 
-    if (usedPlatformDefault) {
-      printDefaultInstanceHint();
-    }
-
-    const logsDir = getLogsDir(dataDir);
-
-    // Parse stream argument (comma-separated)
-    const streamList = flags.stream
-      .split(',')
-      .map(s => s.trim())
-      .filter(s => s.length > 0);
-
-    // Validate streams
-    for (const stream of streamList) {
-      if (!VALID_STREAMS.has(stream)) {
-        console.error(`Invalid stream: ${stream}. Valid values: ${Array.from(VALID_STREAMS).join(', ')}`);
-        process.exit(1);
-      }
-    }
-
-    if (streamList.length === 0) {
-      console.error('No streams specified.');
-      process.exit(1);
-    }
-
-    // Follow mode
-    if (flags.follow) {
-      await followLogs(logsDir, streamList, flags.grep);
-      return;
-    }
-
-    // Print mode (tail)
-    const allLines = [];
-
-    for (const stream of streamList) {
-      const filename = streamToFilename(stream);
-      const filePath = path.join(logsDir, filename);
-
-      // Filter first, then tail: --grep searches the whole file, and --tail
-      // keeps the last N matches (#496).
-      const filtered = takeTail(filterLines(readLines(filePath), flags.grep), flags.tail);
-
-      const streamPrefix = streamList.length > 1 ? stream : null;
-      printLines(filtered, streamPrefix);
-
-      allLines.push(...filtered);
-    }
-
-    if (allLines.length === 0 && flags.tail > 0) {
-      console.error('No matching log entries.');
-    }
-  } catch (e) {
-    console.error(`Error: ${e.message}`);
-    process.exit(1);
+  if (usedPlatformDefault) {
+    printDefaultInstanceHint();
   }
+
+  const logsDir = getLogsDir(dataDir);
+
+  // Parse stream argument (comma-separated)
+  const streamList = flags.stream
+    .split(',')
+    .map(s => s.trim())
+    .filter(s => s.length > 0);
+
+  // Validate streams
+  for (const stream of streamList) {
+    if (!VALID_STREAMS.has(stream)) {
+      throw new CliUsageError('BAD_VALUE', `Invalid stream: ${stream}. Valid values: ${Array.from(VALID_STREAMS).join(', ')}`);
+    }
+  }
+
+  if (streamList.length === 0) {
+    throw new CliUsageError('BAD_VALUE', 'No streams specified.');
+  }
+
+  const grepRe = compilePattern(flags.grep);
+
+  // Follow mode
+  if (flags.follow) {
+    await followLogs(logsDir, streamList, grepRe);
+    return null;
+  }
+
+  // Print mode (tail)
+  const items = [];
+
+  for (const stream of streamList) {
+    const filename = streamToFilename(stream);
+    const filePath = path.join(logsDir, filename);
+
+    // Filter first, then tail: --grep searches the whole file, and --tail
+    // keeps the last N matches (#496).
+    const filtered = takeTail(filterLines(readLines(filePath), grepRe), flags.tail);
+
+    const streamPrefix = streamList.length > 1 ? stream : null;
+    for (const item of printLines(filtered, streamPrefix)) items.push(item);
+  }
+
+  if (items.length === 0 && flags.tail > 0 && !o.json) {
+    o.note('No matching log entries.');
+  }
+  return items;
 }
 
 module.exports = {

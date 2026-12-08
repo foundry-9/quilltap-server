@@ -229,7 +229,8 @@ describe('docs, sync and db characters take the port from the lock (#490)', () =
 
   it('sync --data-dir calls the port the lock records', async () => {
     writeLiveLock(3005);
-    await expect(invoke(['sync', 'Lore', path.join(root, 'out'), '--data-dir', root])).rejects.toThrow('exit:0');
+    // Phase 3: sync returns its report instead of calling process.exit(0).
+    await invoke(['sync', 'Lore', path.join(root, 'out'), '--data-dir', root]);
     expect(fetchedUrls).toHaveLength(1);
     expect(fetchedUrls[0]).toMatch(/^http:\/\/localhost:3005\//);
   });

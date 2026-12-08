@@ -12,7 +12,7 @@ Shell completion lets you press the Tab key in your terminal to finish a `quillt
 
 Run `quilltap completion <shell>`, where `<shell>` is `bash`, `zsh` or `fish`. The command prints a completion script to the terminal. You either load that script in your shell's startup file or save it in the folder where your shell looks for completions. Nothing is installed or changed until you do one of those two things.
 
-Any other shell name prints an error ("Unknown shell") and exits with status 1. Running `quilltap completion` with no shell name prints an error asking for one and also exits with status 1. `quilltap completion --help` (or `quilltap help completion`) prints the help and exits with status 0.
+Any other shell name prints an error ("Unknown shell") and exits with status 2. Running `quilltap completion` with no shell name prints an error asking for one and also exits with status 2. With `--json`, the script comes back inside a JSON object (`data.shell` and `data.script`) instead of as plain text. `quilltap completion --help` (or `quilltap help completion`) prints the help and exits with status 0.
 
 ## Set up bash
 
@@ -94,7 +94,7 @@ Fish finds new completion files by itself, so you do not need to restart the she
 - **Instance names.** `quilltap --instance ` and Tab suggests names from your instance registry (see the CLI instances page).
 - **Document store names.** Names are offered after `--mount` and in the place where a verb expects a store, for example `quilltap docs ls Qu` and Tab. For `docs move`, `docs copy` and `docs link`, both the source and the destination store are completed.
 
-Completion reads the command line the way `quilltap` itself does, so an instance flag typed early does not confuse it. `quilltap docs --instance Sandbox ` and Tab still offers the `docs` verbs. A verb's own flags belong after the verb (`quilltap docs ls Notes --json`); `quilltap` refuses them before it. In bash and zsh, if you have already typed `-i`, `-d` or `--passphrase`, the store names come from that instance and not from the default one.
+Completion reads the command line the way `quilltap` itself does, so an instance flag typed early does not confuse it. `quilltap docs --instance Sandbox ` and Tab still offers the `docs` verbs. A verb's own flags belong after the verb (`quilltap docs ls Notes --links`); `quilltap` refuses them before it. Completion also offers the options every command takes: `--json`, `--quiet`, `--full`, `--blobs` and, for lists, `--offset`. In bash and zsh, if you have already typed `-i`, `-d` or `--passphrase`, the store names come from that instance and not from the default one.
 
 fish completes `--mount` but not the store name in a verb's own position, and it always reads the default instance.
 

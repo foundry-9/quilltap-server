@@ -17,7 +17,7 @@
  *   - packages/quilltap/lib/lock-helpers.js (assessLock)
  */
 
-import { execFileSync, spawn, type ChildProcess } from 'child_process';
+import { spawnSync, spawn, type ChildProcess } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -68,18 +68,16 @@ function writeLock({
   );
 }
 
-/** Run the real CLI and return what the operator would see, exit code included. */
+/**
+ * Run the real CLI and return what the operator would see (stdout, then
+ * stderr, where errors and warnings go), exit code included.
+ */
 function run(flag: '--lock-status' | '--lock-clean' | '--lock-override'): { output: string; status: number } {
-  try {
-    const output = execFileSync(process.execPath, [CLI, '--data-dir', dataDir, 'db', flag], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    return { output, status: 0 };
-  } catch (error) {
-    const e = error as { stdout?: string; stderr?: string; status?: number };
-    return { output: `${e.stdout ?? ''}${e.stderr ?? ''}`, status: e.status ?? -1 };
-  }
+  const r = spawnSync(process.execPath, [CLI, '--data-dir', dataDir, 'db', flag], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  return { output: `${r.stdout ?? ''}${r.stderr ?? ''}`, status: r.status ?? -1 };
 }
 
 const lockExists = () => fs.existsSync(lockPath);
@@ -227,7 +225,7 @@ describe('quilltap db --lock-clean', () => {
 
     const { output, status } = run('--lock-clean');
 
-    expect(status).toBe(1);
+    expect(status).toBe(5); // LOCKED: the lock is held or changing hands
     expect(output).toContain('another process may still be creating it');
     expect(lockExists()).toBe(true);
   });
@@ -250,7 +248,7 @@ describe('quilltap db --lock-clean', () => {
 
     const { output, status } = run('--lock-clean');
 
-    expect(status).toBe(1);
+    expect(status).toBe(5); // LOCKED: the lock is held or changing hands
     expect(output).toContain(`Lock is held by a live Quilltap process (PID ${process.pid}). Cannot clean.`);
     expect(lockExists()).toBe(true);
   });
@@ -260,7 +258,7 @@ describe('quilltap db --lock-clean', () => {
 
     const { output, status } = run('--lock-clean');
 
-    expect(status).toBe(1);
+    expect(status).toBe(5); // LOCKED: the lock is held or changing hands
     expect(output).toMatch(/Lock heartbeat is still fresh \(8[2-5]s ago\)\. Cannot clean\./);
     expect(lockExists()).toBe(true);
   });
@@ -424,7 +422,7 @@ describe('removing the lock respects the claim mutex', () => {
 
     const { output, status } = run('--lock-clean');
 
-    expect(status).toBe(1);
+    expect(status).toBe(5); // LOCKED: the lock is held or changing hands
     expect(output).toContain('Another process is claiming the lock right now');
     expect(lockExists()).toBe(true);
   });
@@ -435,7 +433,7 @@ describe('removing the lock respects the claim mutex', () => {
 
     const { output, status } = run('--lock-override');
 
-    expect(status).toBe(1);
+    expect(status).toBe(5); // LOCKED: the lock is held or changing hands
     expect(output).toContain('Another process is claiming the lock right now');
     expect(lockExists()).toBe(true);
   });

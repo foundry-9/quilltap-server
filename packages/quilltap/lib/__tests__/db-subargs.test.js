@@ -16,12 +16,19 @@
 'use strict';
 
 const db = require('../db-commands');
+const output = require('../cli/output');
 const { parse } = require('./helpers/invoke');
 
-/** `quilltap db <argv>` through the CLI's parser, run against a stand-in database. */
+/**
+ * `quilltap db <argv>` through the CLI's parser, run against a stand-in
+ * database, with the output sink the line's global flags ask for. Returns
+ * the verb's data (a list's rows unwrapped from its result).
+ */
 async function runVerb(argv, ctx) {
   const parsed = parse(['db', ...argv]);
-  return db.runVerb(parsed.entry.handler[1], parsed, ctx);
+  output.setCurrent(output.createOutput({ json: Boolean(parsed.globals.json) }));
+  const value = await db.runVerb(parsed.entry.handler[1], parsed, ctx);
+  return output.isResult(value) ? value.data : value;
 }
 
 const CHAR_ID = '11111111-2222-3333-4444-555555555555';
@@ -57,32 +64,40 @@ beforeEach(() => {
   jest.spyOn(process.stdout, 'write').mockImplementation((s) => { stdout.push(String(s)); return true; });
 });
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  jest.restoreAllMocks();
+  output.resetCurrent();
+});
 
 describe('a boolean flag does not take the next word', () => {
-  it('db find character --json Lorian searches for Lorian and prints JSON', async () => {
+  // --json is a global flag now: the verb returns its data for the
+  // dispatcher's envelope and prints nothing.
+  it('db find character --json Lorian searches for Lorian and returns the rows', async () => {
     const ctx = ctxWith((sql) => (/LIKE/.test(sql) ? [{ id: CHAR_ID, name: 'Lorian', mp: null }] : []));
-    await runVerb(['find', 'character', '--json', 'Lorian'], ctx);
+    const rows = await runVerb(['find', 'character', '--json', 'Lorian'], ctx);
 
     const like = queries.find((q) => /LIKE/.test(q.sql));
     expect(like).toBeDefined();
     expect(like.params[0]).toBe('%Lorian%');
-    const rows = JSON.parse(stdout.join(''));
     expect(rows).toEqual([expect.objectContaining({ id: CHAR_ID, name: 'Lorian' })]);
+    expect(stdout).toEqual([]);
   });
 
   it('db message --json <id> reads that message', async () => {
     const ctx = ctxWith((sql) => (/FROM chat_messages/.test(sql) ? [{ id: 'm-1', content: 'hello' }] : []));
-    await runVerb(['message', '--json', 'm-1'], ctx);
+    const row = await runVerb(['message', '--json', 'm-1'], ctx);
     expect(queries[0].params).toEqual(['m-1']);
-    expect(JSON.parse(stdout.join('')).id).toBe('m-1');
+    expect(row.id).toBe('m-1');
+    expect(stdout).toEqual([]);
   });
 
   it('a value flag still takes its value, in either spelling', async () => {
-    const ctx = ctxWith(() => []);
+    const ctx = ctxWith((sql) => (/count\(\*\)/.test(sql) ? [{ n: 0 }] : []));
     await runVerb(['chats', '--limit', '3'], ctx);
     await runVerb(['chats', '--limit=4'], ctx);
-    expect(queries.map((q) => q.params[q.params.length - 1])).toEqual([3, 4]);
+    // The row query's parameters end with LIMIT, OFFSET.
+    const rowQueries = queries.filter((q) => /LIMIT \? OFFSET \?/.test(q.sql));
+    expect(rowQueries.map((q) => q.params.slice(-2))).toEqual([[3, 0], [4, 0]]);
   });
 });
 

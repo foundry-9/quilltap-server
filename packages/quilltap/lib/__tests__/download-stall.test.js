@@ -117,12 +117,41 @@ describe('downloadFile', () => {
     expect(fs.readFileSync(path.join(tmp, 'out'), 'utf8')).toBe('hello');
   });
 
-  it('draws no progress bar when stdout is not a terminal', async () => {
+  // The bar is drawn on stderr (spec 4.17 CLI surface, §5.4: progress goes to
+  // stderr, and only on a terminal).
+  it('draws no progress bar when stderr is not a terminal', async () => {
     const base = await serve((req, res) => {
       res.writeHead(200, { 'Content-Length': '4096' });
       res.end(Buffer.alloc(4096));
     });
-    await downloadFile(`${base}/file`, path.join(tmp, 'out'), { inactivityMs: 2000 });
+    const wasTTY = Object.getOwnPropertyDescriptor(process.stderr, 'isTTY');
+    Object.defineProperty(process.stderr, 'isTTY', { value: false, configurable: true });
+    jest.spyOn(process.stderr, 'write').mockImplementation((s) => { written.push(String(s)); return true; });
+    try {
+      await downloadFile(`${base}/file`, path.join(tmp, 'out'), { inactivityMs: 2000 });
+    } finally {
+      if (wasTTY) Object.defineProperty(process.stderr, 'isTTY', wasTTY);
+      else delete process.stderr.isTTY;
+    }
+    expect(written.some((s) => s.includes('\r'))).toBe(false);
+  });
+
+  it('draws the progress bar on stderr, never stdout, when stderr is a terminal', async () => {
+    const base = await serve((req, res) => {
+      res.writeHead(200, { 'Content-Length': '4096' });
+      res.end(Buffer.alloc(4096));
+    });
+    const errWritten = [];
+    const wasTTY = Object.getOwnPropertyDescriptor(process.stderr, 'isTTY');
+    Object.defineProperty(process.stderr, 'isTTY', { value: true, configurable: true });
+    jest.spyOn(process.stderr, 'write').mockImplementation((s) => { errWritten.push(String(s)); return true; });
+    try {
+      await downloadFile(`${base}/file`, path.join(tmp, 'out'), { inactivityMs: 2000 });
+    } finally {
+      if (wasTTY) Object.defineProperty(process.stderr, 'isTTY', wasTTY);
+      else delete process.stderr.isTTY;
+    }
+    expect(errWritten.some((s) => s.includes('\r'))).toBe(true);
     expect(written.some((s) => s.includes('\r'))).toBe(false);
   });
 });

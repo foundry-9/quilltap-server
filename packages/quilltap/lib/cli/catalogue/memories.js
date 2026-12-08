@@ -2,8 +2,6 @@
 
 /** `quilltap memories`: search, browse and look after the Commonplace Book. */
 
-const json = { name: 'json', type: 'boolean', summary: 'Machine-readable output' };
-
 /** The filters every listing verb (ls, find, grep) takes. */
 const FILTERS = [
   { name: 'character', type: 'string', value: 'name|id|all', summary: 'Holder (default all)' },
@@ -24,7 +22,6 @@ const FILTERS = [
 const SORT = [
   { name: 'sort', type: 'string', value: 'field', summary: 'reinforced (default), importance, created, accessed, reinforcement-count or links' },
   { name: 'reverse', short: 'r', type: 'boolean', summary: 'Reverse the sort' },
-  { name: 'limit', type: 'string', value: 'n', summary: 'Most rows (default 50)' },
   { name: 'full-titles', type: 'boolean', summary: 'Do not cut chat titles to 32 characters' },
 ];
 
@@ -47,10 +44,12 @@ module.exports = [
   {
     name: 'memories ls',
     summary: 'List memories (default sort: reinforced importance, highest first)',
-    grammar: '[filters] [--sort <field>] [-r] [--limit N] [--json]',
-    flags: [...FILTERS, ...SORT, json],
+    grammar: '[filters] [--sort <field>] [-r] [--limit N] [--offset N] [--all]',
+    flags: [...FILTERS, ...SORT],
+    list: true,
     effect: 'read',
     needsServer: 'never',
+    output: 'MemoryList',
     examples: [
       'quilltap memories ls --character Lorian --sort created --limit 10 --instance Sandbox',
       'quilltap memories ls --since yesterday --instance Sandbox',
@@ -61,22 +60,26 @@ module.exports = [
   {
     name: 'memories find',
     summary: 'Find memories whose summary or content contains a pattern',
-    grammar: '<pattern> [filters] [--in summary|content|both] [--sort <field>] [-r] [--limit N] [--json]',
+    grammar: '<pattern> [filters] [--in summary|content|both] [--sort <field>] [-r] [--limit N] [--offset N] [--all]',
     args: [{ name: 'pattern', required: true, summary: 'Text to find; quote several words' }],
-    flags: [...FILTERS, { name: 'in', type: 'string', value: 'summary|content|both', summary: 'Where to look (default both)' }, ...SORT, json],
+    flags: [...FILTERS, { name: 'in', type: 'string', value: 'summary|content|both', summary: 'Where to look (default both)' }, ...SORT],
+    list: true,
     effect: 'read',
     needsServer: 'never',
+    output: 'MemoryFind',
     examples: ['quilltap memories find "concrete examples" --instance Sandbox'],
     handler: ['memories-commands', 'find'],
   },
   {
     name: 'memories grep',
     summary: 'Search inside memory content, with snippets; or by meaning with --semantic',
-    grammar: '<pattern> [filters] [-I] [-l] [--max N] [--context N] [--json]\n' +
-      '<query> --semantic --character <name|id> [--top N] [--threshold 0..1] [--json]',
+    grammar: '<pattern> [filters] [-I] [-l] [--max N] [--context N] [--limit N] [--offset N] [--all]\n' +
+      '<query> --semantic --character <name|id> [--top N] [--threshold 0..1]',
     details:
+      '--limit, --offset and --all bound the memories searched; --max bounds the snippets shown for each one. ' +
       '--semantic searches by embedding through the running server (default --top 20, --threshold 0.5), one holder ' +
-      'at a time.',
+      'at a time; there --top is the bound and --limit, --offset and --all do not apply. With --json, data is the ' +
+      "server's answer as it came.",
     args: [{ name: 'pattern', required: true, summary: 'Text to find; quote several words' }],
     flags: [
       ...FILTERS,
@@ -88,10 +91,11 @@ module.exports = [
       { name: 'top', type: 'string', value: 'n', summary: 'With --semantic: most results (default 20)' },
       { name: 'threshold', type: 'number', min: 0, max: 1, value: '0..1', summary: 'With --semantic: lowest similarity (default 0.5)' },
       ...SORT,
-      json,
     ],
+    list: true,
     effect: 'read',
     needsServer: 'optional',
+    output: 'MemoryGrep',
     examples: [
       'quilltap memories grep "concrete examples" -I --max 3 --context 1 --instance Sandbox',
       'quilltap memories grep "the argument about the lighthouse" --semantic --character Lorian --top 10 --instance Sandbox',
@@ -101,52 +105,57 @@ module.exports = [
   {
     name: 'memories show',
     summary: 'One memory in full, with its related memories',
-    grammar: '<id|prefix> [--depth N] [--no-related] [--max-nodes N] [--json]',
+    grammar: '<id|prefix> [--depth N] [--no-related] [--max-nodes N]',
     args: [{ name: 'id', required: true, summary: 'A memory id or the start of one' }],
     flags: [
       { name: 'depth', type: 'string', value: 'n', summary: 'How far to follow related memories' },
       { name: 'no-related', type: 'boolean', summary: 'Leave out related memories' },
       { name: 'max-nodes', type: 'string', value: 'n', summary: 'Most related memories to show (default 100)' },
-      json,
     ],
     effect: 'read',
     needsServer: 'never',
+    output: 'MemoryShow',
     examples: ['quilltap memories show abc12345 --depth 2 --instance Sandbox'],
     handler: ['memories-commands', 'show'],
   },
   {
     name: 'memories tree',
     summary: 'Tree walk of the related-memory graph',
-    grammar: '<id|prefix> [--depth N] [--max-nodes N] [--json]',
+    grammar: '<id|prefix> [--depth N] [--max-nodes N]',
     args: [{ name: 'id', required: true, summary: 'A memory id or the start of one' }],
     flags: [
       { name: 'depth', type: 'string', value: 'n', summary: 'How deep to walk (default 2)' },
       { name: 'max-nodes', type: 'string', value: 'n', summary: 'Most nodes (default 100, at most 1000)' },
-      json,
     ],
     effect: 'read',
     needsServer: 'never',
+    output: 'MemoryTree',
     examples: ['quilltap memories tree abc12345 --depth 3 --instance Sandbox'],
     handler: ['memories-commands', 'tree'],
   },
   {
     name: 'memories status',
     summary: 'Per-holder rollup, the maintenance ledger and a dangling-link check',
-    grammar: '[--character <name|id>] [--json]',
-    details: 'The maintenance ledger comes from the running server when it answers.',
-    flags: [{ name: 'character', type: 'string', value: 'name|id|all', summary: 'Only this holder' }, json],
+    grammar: '[--character <name|id>]',
+    details:
+      'Without --character (or with all) it prints one summary row per holder; --character prints that holder in ' +
+      'full: counts, tiers, embeddings, the graph, the top memories and recent maintenance. --json carries the same: ' +
+      'the summary rows, or the one holder in full. The maintenance ledger comes from the running server when it answers.',
+    flags: [{ name: 'character', type: 'string', value: 'name|id|all', summary: 'Only this holder, in full' }],
     effect: 'read',
     needsServer: 'optional',
+    output: 'MemoryStatus',
     examples: ['quilltap memories status --character Lorian --instance Sandbox'],
     handler: ['memories-commands', 'status'],
   },
   {
     name: 'memories validate',
     summary: 'Check the memory graph; with --repair, ask the server to fix it',
-    grammar: '[--character <name|id>] [--list] [--json]\n--repair [--write] [--character <name|id>] [--json]',
+    grammar: '[--character <name|id>] [--list]\n--repair [--write] [--character <name|id>]',
     details:
       'Read-only by default: finds dangling related, consolidated-from and superseded-by links, and memories with no ' +
-      'embedding (a warning), and exits 1 if a dangling link remains. --repair asks the running server to repair ' +
+      'embedding (a warning), and exits 8 (PROBLEMS_FOUND, the report in error.details under --json) if a dangling ' +
+      'link remains. --repair asks the running server to repair ' +
       'the graph; without --write it is a dry run and changes nothing. With --write the server removes the dangling ' +
       'links and queues embedding jobs for memories without one.',
     flags: [
@@ -154,10 +163,10 @@ module.exports = [
       { name: 'list', type: 'boolean', summary: 'List each problem' },
       { name: 'repair', type: 'boolean', summary: 'Ask the running server to repair the graph' },
       { name: 'write', type: 'boolean', summary: 'With --repair: apply the repair' },
-      json,
     ],
     effect: 'write',
     needsServer: 'optional',
+    output: 'MemoryValidate',
     examples: [
       'quilltap memories validate --instance Sandbox',
       'quilltap memories validate --repair --instance Sandbox',
@@ -168,7 +177,7 @@ module.exports = [
   {
     name: 'memories keystone',
     summary: 'Mark a memory a keystone, or unmark it with --off',
-    grammar: '<id|prefix> [--off] [--write] [--json]',
+    grammar: '<id|prefix> [--off] [--write]',
     details:
       'A keystone is a standing fact: always recalled in full, never folded, consolidated or demoted. Without --write ' +
       'this only says what would change; with --write the running server makes the change (at most 5 keystones per ' +
@@ -177,23 +186,23 @@ module.exports = [
     flags: [
       { name: 'off', type: 'boolean', summary: 'Unmark it' },
       { name: 'write', type: 'boolean', summary: 'Make the change' },
-      json,
     ],
     effect: 'write',
     needsServer: 'always',
+    output: 'MemoryKeystone',
     examples: ['quilltap memories keystone abc12345 --write --instance Sandbox', 'quilltap memories keystone abc12345 --off --write --instance Sandbox'],
     handler: ['memories-commands', 'keystone'],
   },
   {
     name: 'memories maintain',
     summary: 'Run memory maintenance by hand on the running server',
-    grammar: '--character <name|id|all> [--phases a,b,…] [--dry-run] [--max N] [--threshold 0..1] [--cap N] [--json]',
+    grammar: '--character <name|id|all> [--phases a,b,…] [--dry-run] [--max N] [--threshold 0..1] [--cap N]',
     details:
       'Phases, in run order: fold-near-duplicates, consolidate, demote, retire, mirror (default all; naming ' +
       'consolidate brings mirror). --dry-run prints what each phase would do and writes nothing; otherwise one ' +
       "background job per character is queued. 'all' runs every character (a dry run over 'all' must leave out " +
       'consolidate). --max caps the clusters consolidated, --threshold sets the cluster cosine, --cap the hot-row cap ' +
-      'for demotion (100-100000).',
+      "for demotion (100-100000). With --json, data is the server's answer as it came.",
     flags: [
       { name: 'character', type: 'string', value: 'name|id|all', summary: 'Whose memories' },
       { name: 'phases', type: 'string', value: 'a,b,…', summary: 'Which phases (default all)' },
@@ -201,10 +210,10 @@ module.exports = [
       { name: 'max', type: 'string', value: 'n', summary: 'Most clusters to consolidate' },
       { name: 'threshold', type: 'number', min: 0, max: 1, value: '0..1', summary: 'Cluster cosine' },
       { name: 'cap', type: 'integer', value: 'n', summary: 'Hot-row cap for demotion' },
-      json,
     ],
     effect: 'write',
     needsServer: 'always',
+    output: 'MemoryMaintain',
     examples: [
       'quilltap memories maintain --character Lorian --dry-run --instance Sandbox',
       'quilltap memories maintain --character Lorian --phases consolidate --max 100 --instance Sandbox',

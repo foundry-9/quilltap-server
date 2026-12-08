@@ -20,21 +20,22 @@ module.exports = [
     needsServer: 'never',
     instance: 'none',
     examples: ['quilltap instances'],
+    output: 'InstanceList',
     handler: ['instances-commands', 'list'],
   },
   {
     name: 'instances list',
     aliases: ['ls'],
     summary: 'List the registered instances (* marks the default)',
-    grammar: '[--json]',
+    grammar: '',
     flags: [
-      { name: 'json', type: 'boolean', summary: 'Print JSON' },
       { name: 'names-only', type: 'boolean', hidden: true, summary: 'Print only the names (for shell completion)' },
     ],
     effect: 'read',
     needsServer: 'never',
     instance: 'none',
     examples: ['quilltap instances list --json'],
+    output: 'InstanceList',
     handler: ['instances-commands', 'list'],
   },
   {
@@ -47,6 +48,7 @@ module.exports = [
     needsServer: 'never',
     instance: 'none',
     examples: ['quilltap instances show Sandbox'],
+    output: 'InstanceShow',
     handler: ['instances-commands', 'show'],
   },
   {
@@ -58,6 +60,7 @@ module.exports = [
     needsServer: 'never',
     instance: 'none',
     examples: ['quilltap instances path'],
+    output: 'InstancesPath',
     handler: ['instances-commands', 'path'],
   },
   {
@@ -73,6 +76,7 @@ module.exports = [
     instance: 'none',
     interactive: true,
     examples: ['quilltap instances add Sandbox ~/Quilltap/Sandbox', 'quilltap instances add Novel ~/Quilltap/Novel'],
+    output: 'InstanceAdded',
     handler: ['instances-commands', 'add'],
   },
   {
@@ -86,6 +90,7 @@ module.exports = [
     needsServer: 'never',
     instance: 'none',
     examples: ['quilltap instances remove Novel'],
+    output: 'InstanceRemoved',
     handler: ['instances-commands', 'remove'],
   },
   {
@@ -100,21 +105,22 @@ module.exports = [
     instance: 'none',
     interactive: true,
     examples: ['quilltap instances set-passphrase Sandbox'],
+    output: 'InstancePassphrase',
     handler: ['instances-commands', 'setPassphrase'],
   },
   {
     name: 'instances default',
     summary: 'Show, set or clear the default instance',
-    grammar: '[name] [--clear] [--json]',
+    grammar: '[name] [--clear]',
     args: [{ name: 'name', summary: 'A registered name' }],
     flags: [
       { name: 'clear', type: 'boolean', summary: 'Clear the default' },
-      { name: 'json', type: 'boolean', summary: 'Print the current default as JSON' },
     ],
     effect: 'write',
     needsServer: 'never',
     instance: 'none',
     examples: ['quilltap instances default', 'quilltap instances default Sandbox', 'quilltap instances default --clear'],
+    output: 'DefaultInstance',
     handler: ['instances-commands', 'default'],
   },
   {
@@ -127,6 +133,7 @@ module.exports = [
     needsServer: 'never',
     instance: 'none',
     examples: ['quilltap instances rename Sandbox Scratch'],
+    output: 'InstanceRenamed',
     handler: ['instances-commands', 'rename'],
   },
   {
@@ -152,6 +159,7 @@ module.exports = [
     instance: 'explicit-only',
     interactive: true,
     examples: ['quilltap instances restore-key Sandbox', 'quilltap instances restore-key Sandbox --no-passphrase --yes'],
+    output: 'RestoreKey',
     handler: ['instances-commands', 'restoreKey'],
   },
 ];

@@ -36,8 +36,8 @@ function globalsOf(g) {
 /** What the new parser hands a command, in the shape the old parsers gave it. */
 function inOldShape(parsed) {
   const [ns, ...rest] = parsed.path.length ? parsed.path : ['start'];
-  const input = { args: parsed.args, flags: parsed.flags };
   const g = parsed.globals;
+  const input = { args: parsed.args, flags: parsed.flags, globals: g };
   switch (ns) {
     case 'start':
       return {
@@ -143,6 +143,69 @@ const KNOWN_DIFFERENCES = {
   }),
 };
 
+/**
+ * Phase 3 (S4.P3) moved --json and --full to the global flags (the envelope
+ * is the dispatcher's), and made the commands that took --limit into lists
+ * (--limit/--offset/--all, default 50). Each old field is checked against
+ * where it now lives, then removed from both sides:
+ *  - `json`, `asJson` (raw db) and `full` (db messages) → `parsed.globals`;
+ *  - a list's `limit` (old 0 meant "the default") → the number the module
+ *    now receives, its default 50 (`docs find` was 100, now 50); `offset` 0;
+ *  - an unset `limit` that a namespace's shared options carried for a
+ *    command that is no list → dropped.
+ */
+const MOVED_TO_GLOBALS = { json: 'json', asJson: 'json', full: 'full' };
+
+function phase3(oldShape, newShape, parsed) {
+  const isList = Boolean(parsed.entry && parsed.entry.list);
+  const walk = (o, n) => {
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return;
+    for (const [key, value] of Object.entries(o)) {
+      if (key in MOVED_TO_GLOBALS) {
+        expect({ [key]: Boolean(parsed.globals[MOVED_TO_GLOBALS[key]]) }).toEqual({ [key]: Boolean(value) });
+        delete o[key];
+        if (n && typeof n === 'object') delete n[key];
+      } else if (!isList && key === 'limit' && value === 0 && n && typeof n === 'object') {
+        // The namespace's shared options carried an unset --limit for a
+        // command that takes none; the module now gets nothing or the list
+        // default there, which that command never reads.
+        delete o.limit;
+        delete n.limit;
+        delete n.offset;
+      } else if (isList && key === 'limit' && n && typeof n === 'object' && 'offset' in n) {
+        const expected = Number(value) || 50;
+        expect({ limit: Number(n.limit) }).toEqual({ limit: parsed.flags.all ? n.limit : expected });
+        expect(n.offset).toBe(0);
+        delete o.limit;
+        delete n.limit;
+        delete n.offset;
+      } else if (isList && key === 'limit' && n && typeof n === 'object' && !('limit' in n)) {
+        // The module reads --limit/--offset/--all itself (listBounds).
+        delete o.limit;
+      } else if (value && typeof value === 'object') {
+        walk(value, n ? n[key] : undefined);
+      }
+    }
+  };
+  walk(oldShape, newShape);
+  if (isList) {
+    // A list's module may now also receive --offset (and nothing else new).
+    const strip = (n) => {
+      if (!n || typeof n !== 'object') return;
+      if ('offset' in n && !('limit' in n)) delete n.offset;
+      for (const v of Object.values(n)) strip(v);
+    };
+    strip(newShape);
+  }
+  // A module that no longer receives json/full at all.
+  const dropMoved = (n) => {
+    if (!n || typeof n !== 'object') return;
+    for (const key of Object.keys(MOVED_TO_GLOBALS)) delete n[key];
+    for (const v of Object.values(n)) dropMoved(v);
+  };
+  dropMoved(newShape);
+}
+
 describe('every runnable command has an example that reaches it', () => {
   const runnable = loadCatalogue().entries.filter((e) => e.handler);
   it.each(runnable.map((e) => [e.name, e]))('%s', (name, entry) => {
@@ -170,8 +233,11 @@ describe('the new parser hands each module what the old ones did', () => {
     const parsed = parse(record.argv);
     expect(parsed.entry.name).toBe(record.command);
     const fix = KNOWN_DIFFERENCES[example] || ((old) => old);
-    const old = { ...record.old };
+    const old = JSON.parse(JSON.stringify(record.old));
     if (old.ns === 'themes' && old.command === 'registry') delete old.positional;
-    expect(asRecorded(inOldShape(parsed))).toEqual(fix(old));
+    const now = asRecorded(inOldShape(parsed));
+    const expected = fix(old);
+    phase3(expected, now, parsed);
+    expect(now).toEqual(expected);
   });
 });

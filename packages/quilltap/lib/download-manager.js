@@ -19,6 +19,7 @@ const path = require('path');
 const os = require('os');
 const { extractTarGz } = require('./tar-extract');
 const { isPidAlive } = require('./lock-helpers');
+const { out } = require('./cli/output');
 
 const MAX_RETRIES = 3;
 const PROGRESS_THROTTLE_MS = 250;
@@ -211,7 +212,7 @@ function pruneCache(root, keepVersion) {
       removeEntry(root, candidate.name);
       removed.push(candidate.name);
     } catch (err) {
-      console.error(`  Could not remove cached Quilltap ${candidate.name}: ${err.message}`);
+      out().errorLine(`  Could not remove cached Quilltap ${candidate.name}: ${err.message}`);
     }
   }
   return removed;
@@ -313,9 +314,9 @@ function formatSpeed(bytesPerSecond) {
 }
 
 /**
- * Render a terminal progress bar. Only called when stdout is a terminal: in a
- * pipe, a container log or a service journal the carriage-return frames would
- * pile up as lines.
+ * Render a terminal progress bar on stderr. The sink draws it only when stderr
+ * is a terminal (and not under --quiet): in a pipe, a container log or a
+ * service journal the carriage-return frames would pile up as lines.
  * @param {number} percent
  * @param {number} received
  * @param {number} total
@@ -331,7 +332,7 @@ function renderProgress(percent, received, total, speed) {
   const line = `  Downloading: ${bar} ${percent}% (${formatBytes(received)}/${totalStr}) ${speed}`;
 
   // Clear line and write progress
-  process.stdout.write('\r' + line + '   ');
+  out().progress('\r' + line + '   ');
 }
 
 /**
@@ -353,7 +354,6 @@ function renderProgress(percent, received, total, speed) {
 function downloadFile(url, destPath, options = {}) {
   const inactivityMs = options.inactivityMs || DOWNLOAD_INACTIVITY_MS;
   const redirectsLeft = options.redirectsLeft === undefined ? MAX_REDIRECTS : options.redirectsLeft;
-  const showProgress = Boolean(process.stdout.isTTY);
 
   return new Promise((resolve, reject) => {
     const protocol = url.startsWith('https') ? https : http;
@@ -412,7 +412,6 @@ function downloadFile(url, destPath, options = {}) {
 
       response.on('data', (chunk) => {
         bytesReceived += chunk.length;
-        if (!showProgress) return;
 
         const now = Date.now();
         if (now - lastProgressTime >= PROGRESS_THROTTLE_MS) {
@@ -435,10 +434,10 @@ function downloadFile(url, destPath, options = {}) {
           if (settled) return;
           settled = true;
           // Clear progress line
-          if (showProgress) process.stdout.write('\r' + ' '.repeat(80) + '\r');
+          out().progress('\r' + ' '.repeat(80) + '\r');
 
           const totalTime = ((Date.now() - startTime) / 1000).toFixed(1);
-          console.log(`  Downloaded ${formatBytes(bytesReceived)} in ${totalTime}s`);
+          out().line(`  Downloaded ${formatBytes(bytesReceived)} in ${totalTime}s`);
 
           // Move temp file to final location
           fs.renameSync(tempPath, destPath);
@@ -490,12 +489,12 @@ async function ensureStandalone(version, root, options = {}) {
   const tarballPath = path.join(root, `.download-${version}-${process.pid}.tar.gz`);
   const extractDir = path.join(root, `.extract-${version}-${process.pid}`);
 
-  console.log('');
-  console.log(`  Quilltap v${version} — first-run setup`);
-  console.log('');
-  console.log('  The application files need to be downloaded. This only');
-  console.log('  happens once per version and takes about a minute.');
-  console.log('');
+  out().line('');
+  out().line(`  Quilltap v${version} — first-run setup`);
+  out().line('');
+  out().line('  The application files need to be downloaded. This only');
+  out().line('  happens once per version and takes about a minute.');
+  out().line('');
 
   fs.mkdirSync(root, { recursive: true });
 
@@ -508,7 +507,7 @@ async function ensureStandalone(version, root, options = {}) {
       fs.rmSync(extractDir, { recursive: true, force: true });
       fs.mkdirSync(extractDir);
 
-      console.log('  Extracting...');
+      out().line('  Extracting...');
       await extractTarGz(tarballPath, extractDir);
 
       // The version sidecar last: until it is written the folder is incomplete.
@@ -518,8 +517,8 @@ async function ensureStandalone(version, root, options = {}) {
 
       installExtract(extractDir, target, version, Boolean(options.force));
 
-      console.log('  Ready!');
-      console.log('');
+      out().line('  Ready!');
+      out().line('');
 
       return target;
     } catch (err) {
@@ -534,11 +533,11 @@ async function ensureStandalone(version, root, options = {}) {
         throw lastError;
       }
 
-      console.error(`  Download attempt ${attempt}/${MAX_RETRIES} failed: ${lastError.message}`);
+      out().errorLine(`  Download attempt ${attempt}/${MAX_RETRIES} failed: ${lastError.message}`);
 
       if (attempt < MAX_RETRIES) {
         const delayMs = Math.pow(2, attempt) * 1000;
-        console.log(`  Retrying in ${delayMs / 1000}s...`);
+        out().line(`  Retrying in ${delayMs / 1000}s...`);
         await new Promise((resolve) => setTimeout(resolve, delayMs));
       }
     }

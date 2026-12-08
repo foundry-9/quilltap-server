@@ -22,11 +22,13 @@ const {
   expandPath,
 } = require('./instances');
 const { promptPassphrase } = require('./db-helpers');
-const { CliUsageError } = require('./cli/errors');
+const { CliError, CliUsageError } = require('./cli/errors');
+const { out } = require('./cli/output');
 
 function promptLine(prompt) {
   return new Promise((resolve) => {
-    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    // Under --json the question goes to stderr, so stdout keeps one envelope.
+    const rl = readline.createInterface({ input: process.stdin, output: out().json ? process.stderr : process.stdout });
     rl.question(prompt, (answer) => {
       rl.close();
       resolve(answer);
@@ -39,9 +41,26 @@ async function promptHiddenWithConfirm(label) {
   if (!first) return '';
   const second = await promptPassphrase(`${label} (confirm): `);
   if (first !== second) {
-    throw new Error('Passphrases did not match.');
+    throw new CliError('BAD_VALUE', 'Passphrases did not match.');
   }
   return first;
+}
+
+/**
+ * Say what checking a passphrase against the .dbkey found; refuse (BAD_VALUE,
+ * exit 2) when it cannot be the right one.
+ */
+function reportPassphraseCheck(state) {
+  const o = out();
+  if (state === 'valid') {
+    o.line('Passphrase verified against .dbkey.');
+  } else if (state === 'wrong') {
+    throw new CliError('BAD_VALUE', 'Passphrase does not unlock this instance\'s .dbkey. Not saving.');
+  } else if (state === 'no-encryption') {
+    throw new CliError('BAD_VALUE', 'This instance\'s .dbkey does not require a passphrase. Not saving.');
+  } else if (state === 'no-dbkey') {
+    o.line('No .dbkey on disk yet — passphrase will be saved without verification.');
+  }
 }
 
 function formatRow(name, instancePath, hasPassphrase, isDefault) {
@@ -50,54 +69,66 @@ function formatRow(name, instancePath, hasPassphrase, isDefault) {
   return `${marker} ${name.padEnd(20)}  ${tag.padEnd(18)}  ${instancePath}`;
 }
 
+/** `data`: the registered instances, `[{ name, path, expandedPath, hasPassphrase, isDefault }]`. */
 function cmdList(opts = {}) {
+  const o = out();
   const entries = listInstances();
   if (opts.namesOnly) {
     // Hidden flag for completion: print one name per line
-    for (const entry of entries) {
-      console.log(entry.name);
-    }
-    return;
+    if (!o.json) for (const entry of entries) o.line(entry.name);
+    return entries.map((e) => e.name);
   }
-  if (opts.json) {
-    console.log(JSON.stringify(entries, null, 2));
-    return;
-  }
-  console.log(`Instances file: ${getInstancesPath()}`);
+  if (o.json) return entries;
+  o.line(`Instances file: ${getInstancesPath()}`);
   if (entries.length === 0) {
-    console.log('No instances registered. Add one with `quilltap instances add <name>`.');
-    return;
+    o.line('No instances registered. Add one with `quilltap instances add <name>`.');
+    return entries;
   }
-  console.log('');
-  console.log(`* ${'NAME'.padEnd(20)}  ${'PASSPHRASE'.padEnd(18)}  PATH`);
+  o.line('');
+  o.line(`* ${'NAME'.padEnd(20)}  ${'PASSPHRASE'.padEnd(18)}  PATH`);
   for (const entry of entries) {
-    console.log(formatRow(entry.name, entry.path, entry.hasPassphrase, entry.isDefault));
+    o.line(formatRow(entry.name, entry.path, entry.hasPassphrase, entry.isDefault));
   }
+  return entries;
 }
 
+/** `data`: `{ name, path, hasPassphrase, dataDir, dataDirExists, dbkeyPresent, mainDbPresent }`. */
 function cmdShow(name) {
   if (!name) {
-    console.error('Usage: quilltap instances show <name>');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap instances show <name>');
   }
+  const o = out();
   const inst = resolveInstance(name);
-  console.log(`Name:        ${inst.name}`);
-  console.log(`Path:        ${inst.path}`);
-  console.log(`Passphrase:  ${inst.passphrase ? 'set' : 'not set'}`);
-
   const dataDir = path.join(inst.path, 'data');
-  const dbkey = path.join(dataDir, 'quilltap.dbkey');
-  const mainDb = path.join(dataDir, 'quilltap.db');
-  console.log(`Data dir:    ${dataDir}${fs.existsSync(dataDir) ? '' : ' (missing)'}`);
-  console.log(`.dbkey:      ${fs.existsSync(dbkey) ? 'present' : 'missing'}`);
-  console.log(`quilltap.db: ${fs.existsSync(mainDb) ? 'present' : 'missing'}`);
+  const data = {
+    name: inst.name,
+    path: inst.path,
+    hasPassphrase: Boolean(inst.passphrase),
+    dataDir,
+    dataDirExists: fs.existsSync(dataDir),
+    dbkeyPresent: fs.existsSync(path.join(dataDir, 'quilltap.dbkey')),
+    mainDbPresent: fs.existsSync(path.join(dataDir, 'quilltap.db')),
+  };
+  if (o.json) return data;
+  o.line(`Name:        ${data.name}`);
+  o.line(`Path:        ${data.path}`);
+  o.line(`Passphrase:  ${data.hasPassphrase ? 'set' : 'not set'}`);
+  o.line(`Data dir:    ${dataDir}${data.dataDirExists ? '' : ' (missing)'}`);
+  o.line(`.dbkey:      ${data.dbkeyPresent ? 'present' : 'missing'}`);
+  o.line(`quilltap.db: ${data.mainDbPresent ? 'present' : 'missing'}`);
+  return data;
 }
 
+/** `data`: `{ path }`, the registry file. */
 function cmdPath() {
-  console.log(getInstancesPath());
+  const file = getInstancesPath();
+  if (!out().json) out().line(file);
+  return { path: file };
 }
 
+/** `data`: `{ name, path, passphraseRecorded }`. */
 async function cmdAdd(args) {
+  const o = out();
   const [rawName, rawPath] = args;
   let name = rawName;
   let instancePath = rawPath;
@@ -105,15 +136,13 @@ async function cmdAdd(args) {
   if (!name) {
     name = (await promptLine('Instance name: ')).trim();
     if (!name) {
-      console.error('Aborted: no name provided.');
-      process.exit(1);
+      throw new CliError('MISSING_ARGUMENT', 'Aborted: no name provided.');
     }
   }
   if (!instancePath) {
     instancePath = (await promptLine(`Path for "${name}" (instance root, contains data/files/logs): `)).trim();
     if (!instancePath) {
-      console.error('Aborted: no path provided.');
-      process.exit(1);
+      throw new CliError('MISSING_ARGUMENT', 'Aborted: no path provided.');
     }
   }
 
@@ -121,8 +150,7 @@ async function cmdAdd(args) {
   if (!fs.existsSync(expanded)) {
     const proceed = (await promptLine(`Path "${expanded}" does not exist. Save anyway? [y/N] `)).trim().toLowerCase();
     if (proceed !== 'y' && proceed !== 'yes') {
-      console.error('Aborted.');
-      process.exit(1);
+      throw new CliError('ERROR', 'Aborted.');
     }
   }
 
@@ -131,108 +159,91 @@ async function cmdAdd(args) {
   if (wantPass === 'y' || wantPass === 'yes') {
     passphrase = await promptHiddenWithConfirm('Passphrase');
     if (!passphrase) {
-      console.log('Empty passphrase — not recording one.');
+      o.line('Empty passphrase — not recording one.');
     } else {
       const state = await verifyPassphrase(expanded, passphrase);
-      if (state === 'valid') {
-        console.log('Passphrase verified against .dbkey.');
-      } else if (state === 'wrong') {
-        console.error('Passphrase does not unlock this instance\'s .dbkey. Not saving.');
-        process.exit(1);
-      } else if (state === 'no-encryption') {
-        console.error('This instance\'s .dbkey does not require a passphrase. Not saving.');
-        process.exit(1);
-      } else if (state === 'no-dbkey') {
-        console.log('No .dbkey on disk yet — passphrase will be saved without verification.');
-      }
+      reportPassphraseCheck(state);
     }
   }
 
   const key = upsertInstance(name, { instancePath, passphrase });
-  console.log(`Saved instance "${key}" → ${getInstancesPath()}`);
+  o.line(`Saved instance "${key}" → ${getInstancesPath()}`);
+  return { name: key, path: instancePath.trim(), passphraseRecorded: Boolean(passphrase) };
 }
 
+/** `data`: `{ name, wasDefault }`. */
 function cmdRemove(args) {
+  const o = out();
   const [name] = args;
   if (!name) {
-    console.error('Usage: quilltap instances remove <name>');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap instances remove <name>');
   }
   const defaultBefore = getDefaultInstance();
   const key = removeInstance(name);
-  console.log(`Removed instance "${key}".`);
+  o.line(`Removed instance "${key}".`);
   if (defaultBefore === key) {
-    console.log('It was the default instance; the default is now cleared.');
+    o.line('It was the default instance; the default is now cleared.');
   }
+  return { name: key, wasDefault: defaultBefore === key };
 }
 
+/** `data`: `{ name, passphrase: 'cleared' | 'unchanged' | 'set' }`. */
 async function cmdSetPassphrase(args) {
+  const o = out();
   const [name] = args;
   if (!name) {
-    console.error('Usage: quilltap instances set-passphrase <name>');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap instances set-passphrase <name>');
   }
   const inst = resolveInstance(name);
 
   const wantClear = (await promptLine('Clear stored passphrase? [y/N] ')).trim().toLowerCase();
   if (wantClear === 'y' || wantClear === 'yes') {
     setInstancePassphrase(inst.name, '');
-    console.log(`Cleared passphrase for "${inst.name}".`);
-    return;
+    o.line(`Cleared passphrase for "${inst.name}".`);
+    return { name: inst.name, passphrase: 'cleared' };
   }
 
   const passphrase = await promptHiddenWithConfirm('New passphrase');
   if (!passphrase) {
-    console.log('Empty passphrase — not changing the existing entry. Use the "clear" prompt above to remove it.');
-    return;
+    o.line('Empty passphrase — not changing the existing entry. Use the "clear" prompt above to remove it.');
+    return { name: inst.name, passphrase: 'unchanged' };
   }
 
   const state = await verifyPassphrase(inst.path, passphrase);
-  if (state === 'valid') {
-    console.log('Passphrase verified against .dbkey.');
-  } else if (state === 'wrong') {
-    console.error('Passphrase does not unlock this instance\'s .dbkey. Not saving.');
-    process.exit(1);
-  } else if (state === 'no-encryption') {
-    console.error('This instance\'s .dbkey does not require a passphrase. Not saving.');
-    process.exit(1);
-  } else if (state === 'no-dbkey') {
-    console.log('No .dbkey on disk yet — passphrase will be saved without verification.');
-  }
+  reportPassphraseCheck(state);
 
   setInstancePassphrase(inst.name, passphrase);
-  console.log(`Updated passphrase for "${inst.name}".`);
+  o.line(`Updated passphrase for "${inst.name}".`);
+  return { name: inst.name, passphrase: 'set' };
 }
 
-function cmdDefault({ name, clear = false, json = false }) {
+/** `data`: `{ defaultInstance }`, the default after the command (null when none). */
+function cmdDefault({ name, clear = false }) {
+  const o = out();
   if (clear) {
     clearDefaultInstance();
-    console.log('Cleared default instance.');
-    return;
+    o.line('Cleared default instance.');
+    return { defaultInstance: null };
   }
   if (!name) {
     const current = getDefaultInstance();
-    if (json) {
-      console.log(JSON.stringify({ defaultInstance: current }));
-    } else if (current) {
-      console.log(current);
-    } else {
-      console.log('(none)');
-    }
-    return;
+    if (!o.json) o.line(current || '(none)');
+    return { defaultInstance: current };
   }
   const key = setDefaultInstance(name);
-  console.log(`Set default instance to "${key}".`);
+  o.line(`Set default instance to "${key}".`);
+  return { defaultInstance: key };
 }
 
+/** `data`: `{ oldName, newName }`. */
 function cmdRename(args) {
   if (args.length < 2) {
-    console.error('Usage: quilltap instances rename <old> <new>');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap instances rename <old> <new>');
   }
   const [oldName, newName] = args;
   const { oldKey, newKey } = renameInstance(oldName, newName);
-  console.log(`Renamed instance "${oldKey}" → "${newKey}".`);
+  out().line(`Renamed instance "${oldKey}" → "${newKey}".`);
+  return { oldName: oldKey, newName: newKey };
 }
 
 // Rebuild the instance's .dbkey from the pepper — see lib/dbkey-restore.js
@@ -264,15 +275,14 @@ function restoreKeyOptions(input, globals) {
 async function cmdRestoreKey(input, ctx) {
   const opts = { ...restoreKeyOptions(input, ctx.globals), resolve: (overrides) => ctx.instance(overrides) };
   if (!opts.name && !opts.dataDir) {
-    console.error('Usage: quilltap instances restore-key <name> | --data-dir <instance-root>');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap instances restore-key <name> | --data-dir <instance-root>');
   }
   const { restoreKey } = require('./dbkey-restore');
-  await restoreKey(opts);
+  return restoreKey(opts);
 }
 
 const handlers = {
-  list: (input) => cmdList({ namesOnly: Boolean(input.flags['names-only']), json: Boolean(input.flags.json) }),
+  list: (input) => cmdList({ namesOnly: Boolean(input.flags['names-only']) }),
   show: (input) => cmdShow(input.args[0]),
   path: () => cmdPath(),
   add: (input) => cmdAdd(input.args),
@@ -282,7 +292,7 @@ const handlers = {
     if (input.args[0] && input.flags.clear) {
       throw new CliUsageError('FLAG_CONFLICT', 'Specify either an instance name or --clear, not both.');
     }
-    return cmdDefault({ name: input.args[0], clear: Boolean(input.flags.clear), json: Boolean(input.flags.json) });
+    return cmdDefault({ name: input.args[0], clear: Boolean(input.flags.clear) });
   },
   rename: (input) => cmdRename(input.args),
   restoreKey: cmdRestoreKey,

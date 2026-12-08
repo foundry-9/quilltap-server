@@ -77,7 +77,7 @@ Running the command again is harmless. When nothing is evicted it prints "Nothin
 
 ## What the output means
 
-Without `--json`, the tool prints one line per file as it downloads it, then a summary such as `Done — 3 secured, 0 failed.` With `--json`, it prints an object with these fields:
+Without `--json`, the tool prints one line per file as it downloads it, then a summary such as `Done — 3 secured, 0 failed.` With `--json`, it prints one JSON object whose `data` has these fields:
 
 - `dataDir`: the folder it examined.
 - `detectionSupported`: `true` on macOS, `false` elsewhere (no file is reported as evicted there).
@@ -86,7 +86,7 @@ Without `--json`, the tool prints one line per file as it downloads it, then a s
 - `downloaded`: how many it read successfully.
 - `failed` and `failedNames`: the count and the names of files that did not finish.
 
-The exit status is 0 when every file was read, or when there was nothing to read. It is 1 if any file failed or the instance could not be resolved. It is 2 if the command line itself has a mistake, such as an unknown flag; nothing is read then.
+The exit status is 0 when every file was read, or when there was nothing to read. It is 1 if any file failed to download; with `--json` the same fields are then in `error.details`. An instance name that is not registered exits with status 3. It is 2 if the command line itself has a mistake, such as an unknown flag; nothing is read then.
 
 ## If something goes wrong
 

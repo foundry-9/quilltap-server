@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const { loadCatalogue } = require('./catalogue');
 const { GLOBAL_FLAGS } = require('./args');
+const { EXIT_TABLE } = require('./errors');
 
 const WIDTH = 78;
 
@@ -108,6 +109,15 @@ function topHelp() {
     'before its command, a bad value) exits with status 2.',
   ));
   out.push('');
+  out.push('Exit codes:');
+  out.push(columns(EXIT_TABLE.map((row) => [String(row.exit), row.meaning])));
+  out.push('');
+  out.push(wrap(
+    'With --json, stdout carries one envelope: { ok, command, instance, data, page, warnings } on success, ' +
+    '{ ok: false, error: { code, message, hint } } on failure. Lists stop at 50 rows unless --limit or --all says ' +
+    'otherwise; "page" says whether more exist.',
+  ));
+  out.push('');
   out.push('Data directory defaults:');
   out.push('  macOS:    ~/Library/Application Support/Quilltap');
   out.push('  Linux:    ~/.quilltap');
@@ -171,7 +181,7 @@ function renderHelp(words) {
     out.push(columns(visible.map((f) => [flagLabel(f), f.summary])));
   }
   out.push('');
-  out.push(wrap('Global options: -i/--instance <name>, -d/--data-dir <path>, --passphrase <pass>, -p/--port <n>, --no-color, -h/--help (see "quilltap --help").'));
+  out.push(wrap('Global options: -i/--instance <name>, -d/--data-dir <path>, --passphrase <pass>, -p/--port <n>, --json, -q/--quiet, --full, --blobs base64|hex, --no-color, -h/--help (see "quilltap --help").'));
   if (e.handler) {
     out.push('');
     out.push(`Effect: ${e.effect}. Server: ${SERVER_WORDS[e.needsServer] || e.needsServer}.`);
@@ -184,7 +194,10 @@ function renderHelp(words) {
   return out.join('\n');
 }
 
-/** `{ version, globalFlags, commands }`: the catalogue without its handlers. */
+/**
+ * `{ version, globalFlags, exitCodes, commands, schemas }`: the catalogue
+ * without its handlers, and the output schemas its entries name.
+ */
 function describeCatalogue() {
   const { entries } = loadCatalogue();
   const strip = (f) => {
@@ -195,12 +208,14 @@ function describeCatalogue() {
   return {
     version: version(),
     globalFlags: GLOBAL_FLAGS.map(strip),
+    exitCodes: EXIT_TABLE.map((row) => ({ exit: row.exit, meaning: row.meaning, codes: [...row.codes] })),
     commands: entries
       .filter((e) => !e.hidden)
       .map((e) => {
         const { handler, ...rest } = e;
         return { ...rest, runnable: Boolean(handler), flags: (e.flags || []).filter((f) => !f.hidden) };
       }),
+    schemas: require('./catalogue/schemas').loadSchemas(),
   };
 }
 
@@ -214,23 +229,22 @@ function commandsText() {
 
 // ---------- the two commands ----------
 
-/** `quilltap help [command ...]`. */
-async function help(input) {
+/** `quilltap help [command ...]`. Under --json, `data` is `{ text }`. */
+async function help(input, ctx) {
   const text = renderHelp(input.args);
   if (text === null) {
     const { CliUsageError } = require('./errors');
     throw new CliUsageError('UNKNOWN_COMMAND', `No command "${input.args.join(' ')}". Run "quilltap commands" for the list.`);
   }
-  console.log(text);
+  if (!ctx.out.json) ctx.out.line(text);
+  return { text };
 }
 
-/** `quilltap commands [--json]`. */
-async function commands(input) {
-  if (input.flags.json) {
-    process.stdout.write(JSON.stringify(describeCatalogue(), null, 2) + '\n');
-    return;
-  }
-  console.log(commandsText());
+/** `quilltap commands [--json]`: `data` is the catalogue (`describeCatalogue`). */
+async function commands(input, ctx) {
+  if (ctx.out.json) return describeCatalogue();
+  ctx.out.line(commandsText());
+  return undefined;
 }
 
 module.exports = {

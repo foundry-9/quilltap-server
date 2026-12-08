@@ -46,7 +46,7 @@ Some of these files exist only for some ways of running Quilltap. If a file is m
 
 To read several streams at once, separate them with commas, as in `--stream combined,error`. When you do, every line starts with the stream name in square brackets. A one-off print shows each stream in turn, not mixed by time. In follow mode, new lines from every stream appear as they are written.
 
-An unknown stream name prints an error that lists the valid names and exits with status 1.
+An unknown stream name prints an error that lists the valid names and exits with status 2.
 
 ## What a log line looks like
 
@@ -97,7 +97,7 @@ Follow the combined and error logs together:
 quilltap logs --stream combined,error --follow
 ```
 
-The `--grep` pattern is a JavaScript regular expression. It is case-sensitive, and inline flags such as `(?i)` are not supported in JavaScript, so write both spellings with `|`, for example `--grep "error|Error"`. An invalid pattern prints "Invalid grep pattern" and exits with status 1.
+The `--grep` pattern is a JavaScript regular expression. It is case-sensitive, and inline flags such as `(?i)` are not supported in JavaScript, so write both spellings with `|`, for example `--grep "error|Error"`. An invalid pattern prints "Invalid grep pattern" and exits with status 2.
 
 In print mode, the tool searches the whole file for matching lines and then prints the last N of them, where N is the `--tail` value. So `--grep error` prints the last 100 lines that contain "error", however far back they are, and `--grep error --tail 0` prints all of them. Only the active file is searched, not the numbered backups.
 
@@ -127,6 +127,7 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
+- [Using the Command Line in Scripts](cli-scripting.md) — JSON output, exit statuses and long lists
 - [Instance Registry](cli-instances.md) — name and manage the instances `--instance` refers to
 - [LLM Logs](system-llm-logs.md) — the separate record of each model request
 - [Downloading Cloud-Evicted Files with file-verify](cli-file-verify.md) — fix the "file is not a database" startup error

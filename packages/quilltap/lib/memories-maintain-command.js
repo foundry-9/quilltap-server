@@ -13,6 +13,8 @@
 
 const { postMemoriesAction } = require('./memories-server');
 const { palette } = require('./cli/colour');
+const { out, widest } = require('./cli/output');
+const { CliError, CliUsageError } = require('./cli/errors');
 
 // Escapes for stdout; each is empty when stdout may not carry colour.
 const C = palette(process.stdout);
@@ -20,7 +22,7 @@ const C = palette(process.stdout);
 // The phase names, the cap's bounds and maxClustersPerRun's bounds are the
 // server's (lib/memory/maintenance/types.ts, lib/schemas/settings.types.ts).
 // The CLI keeps no copy of them: the request goes as typed, and the server's
-// 400 — whose details postMemoriesAction prints — says what it refused.
+// 400 — whose message postMemoriesAction reports — says what it refused.
 
 
 function clip(text, n) {
@@ -131,7 +133,7 @@ function renderMirror(m, write) {
 }
 
 /** Pretty-print one character's MaintenanceReport: phase lines, then per-phase detail. */
-function renderMaintenanceReport(report, write = (s) => process.stdout.write(s)) {
+function renderMaintenanceReport(report, write = (s) => out().write(s)) {
   const who = report.characterName || short(report.characterId);
   write(`${C.bold}Maintenance ${report.dryRun ? 'dry run' : 'report'}${C.reset}${who ? ` for ${who}` : ''}\n`);
   if (report.skippedReason) {
@@ -152,7 +154,7 @@ function renderMaintenanceReport(report, write = (s) => process.stdout.write(s))
 }
 
 /** One table row per character for a user-wide dry run. */
-function renderReportsTable(reports, write = (s) => process.stdout.write(s)) {
+function renderReportsTable(reports, write = (s) => out().write(s)) {
   const dash = '-';
   const rows = (reports || []).map((r) => {
     if (r.skippedReason) {
@@ -169,7 +171,7 @@ function renderReportsTable(reports, write = (s) => process.stdout.write(s)) {
     ];
   });
   const header = ['character', 'phases ran', 'fold grp/folded', 'demote demotable/cap -n', 'retire', 'mirror subj'];
-  const widths = header.map((h, i) => Math.max(h.length, ...rows.map((row) => String(row[i]).length)));
+  const widths = header.map((h, i) => widest(h.length, rows, (row) => String(row[i]).length));
   const line = (cells) => cells.map((c, i) => String(c).padEnd(widths[i])).join('  ').trimEnd() + '\n';
   write(`${C.bold}Maintenance dry run across ${rows.length} character${rows.length === 1 ? '' : 's'}${C.reset}\n`);
   write(line(header));
@@ -181,49 +183,54 @@ function renderReportsTable(reports, write = (s) => process.stdout.write(s)) {
 // ---------- command ----------
 
 /**
+ * `data`: the server's answer as it came (`{ report }` for a one-character
+ * dry run, `{ reports }` for 'all', `{ jobId }` / `{ jobIds }` for a real run).
+ *
  * @param {object} flags parsed memories flags
  * @param {(flags: object) => Promise<string>} resolveCharacterId resolves --character to a UUID
  */
 async function cmdMaintain(flags, resolveCharacterId) {
+  const o = out();
   if (!flags.character) {
-    throw new Error("memories maintain requires --character <name|id|all> ('all' for every character).");
+    throw new CliUsageError('MISSING_ARGUMENT', "memories maintain requires --character <name|id|all> ('all' for every character).");
   }
   let characterId = null;
   if (flags.character !== 'all') {
     characterId = await resolveCharacterId(flags);
     if (!/^[0-9a-fA-F-]{36}$/.test(characterId)) {
-      throw new Error(`could not resolve --character to a UUID (got "${characterId}").`);
+      throw new CliError('ERROR', `could not resolve --character to a UUID (got "${characterId}").`);
     }
   }
   const body = buildMaintainBody(characterId, flags);
 
   const payload = await postMemoriesAction(flags, 'maintain', body, {
     why: 'Maintenance runs inside the server (the model, the embeddings and the only database writer live there).',
-    announce: flags.json ? undefined : (url) => process.stderr.write(
-      `${C.bold}${body.dryRun ? 'Rehearsing' : 'Queuing'} maintenance${C.reset}` +
-      `${body.phases ? ` [${body.phases.join(',')}]` : ''} via ${C.dim}${url}${C.reset}\n`
-    ),
+    announce: o.json ? undefined : (url) => {
+      const E = o.palette('stderr');
+      o.note(
+        `${E.bold}${body.dryRun ? 'Rehearsing' : 'Queuing'} maintenance${E.reset}` +
+        `${body.phases ? ` [${body.phases.join(',')}]` : ''} via ${E.dim}${url}${E.reset}`
+      );
+    },
   });
 
-  if (flags.json) {
-    process.stdout.write(JSON.stringify(payload, null, 2) + '\n');
-    return;
-  }
+  if (o.json) return payload;
 
   if (body.dryRun) {
     if (payload && payload.report) renderMaintenanceReport(payload.report);
     else renderReportsTable(payload && payload.reports);
-    return;
+    return payload;
   }
 
   const jobIds = (payload && payload.jobIds) || (payload && payload.jobId ? [payload.jobId] : []);
   if (jobIds.length === 0) {
-    console.log('No maintenance jobs were queued (no characters to maintain).');
-    return;
+    o.line('No maintenance jobs were queued (no characters to maintain).');
+    return payload;
   }
-  console.log(`Maintenance queued as ${jobIds.length} job${jobIds.length === 1 ? '' : 's'}:`);
-  for (const id of jobIds) console.log(`  ${id}`);
-  console.log("They run in the background; watch logs/combined.log or 'quilltap memories status'.");
+  o.line(`Maintenance queued as ${jobIds.length} job${jobIds.length === 1 ? '' : 's'}:`);
+  for (const id of jobIds) o.line(`  ${id}`);
+  o.line("They run in the background; watch logs/combined.log or 'quilltap memories status'.");
+  return payload;
 }
 
 module.exports = {

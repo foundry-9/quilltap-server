@@ -39,7 +39,7 @@ Registering an instance does not create, move or change the instance folder. It 
 quilltap instances list
 ```
 
-Shows each instance with its name, whether a passphrase is stored, and its path. The default instance has an asterisk (`*`). Running `quilltap instances` alone does the same. `list --json` prints the list as JSON, and `list --names-only` prints one name per line.
+Shows each instance with its name, whether a passphrase is stored, and its path. The default instance has an asterisk (`*`). Running `quilltap instances` alone does the same. `list --json` prints the list as JSON (see [Using the Command Line in Scripts](cli-scripting.md)), and `list --names-only` prints one name per line.
 
 ### Add an instance
 
@@ -124,7 +124,7 @@ Fix it with `quilltap instances default <name>` to choose another default, or `q
 
 You cannot give both `--data-dir` and `--instance` in one command. The tool stops with "Specify either --instance or --data-dir, not both."
 
-`--instance`, `--data-dir` and `--passphrase` are global flags: they can go anywhere on the line, so `quilltap --instance Sandbox logs` and `quilltap logs --instance Sandbox` mean the same. `-i` is the short form of `--instance` in every command, `quilltap memories` included. A command's own flags are different: they go after the command's words, as in `quilltap instances list --json`. Written before them (`quilltap instances --json list`), the command stops with an error that says where the flag belongs.
+`--instance`, `--data-dir` and `--passphrase` are global flags: they can go anywhere on the line, so `quilltap --instance Sandbox logs` and `quilltap logs --instance Sandbox` mean the same. `-i` is the short form of `--instance` in every command, `quilltap memories` included. `--json` is global too. A command's own flags are different: they go after the command's words, as in `quilltap instances list --names-only`. Written before them (`quilltap instances --names-only list`), the command stops with an error that says where the flag belongs.
 
 If a command falls back to the standard location while you have other instances registered, it prints a one-line hint on screen. Set the environment variable `QUILLTAP_QUIET_HINTS=1` to silence it.
 
@@ -182,7 +182,7 @@ Each version gets its own folder inside. The tool keeps the version it just star
 
 ## If something goes wrong
 
-**"... belongs to "quilltap instances list"; put it after the command".** A command's own flag was typed before the command, as in `quilltap instances --json list`. Move it after: `quilltap instances list --json`. Mistakes in how a command is typed (an unknown command or flag, a misplaced flag, a missing value) stop the command with exit status 2, before it changes anything.
+**"... belongs to "quilltap instances list"; put it after the command".** A command's own flag was typed before the command, as in `quilltap instances --names-only list`. Move it after: `quilltap instances list --names-only`. Mistakes in how a command is typed (an unknown command or flag, a misplaced flag, a missing value) stop the command with exit status 2, before it changes anything.
 
 **"Unknown instance".** The name is not in the registry. The message lists the names that are. Run `quilltap instances list`.
 
@@ -206,6 +206,7 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
+- [Using the Command Line in Scripts](cli-scripting.md) — JSON output, exit statuses and long lists
 - [Database Protection](database-protection.md) — the passphrase, the key file and the pepper
 - [Data Directory](data-directory.md) — what an instance folder holds
 - [Reading Logs from the Command Line](cli-logs.md) — read an instance's logs by name

@@ -67,8 +67,10 @@ describe('docs scan', () => {
   );
 
   it('an unknown store is refused before any request is sent', async () => {
-    await expect(invoke(['docs', 'scan', 'Nonesuch', '--port', '3999'])).rejects.toThrow(/exit:1/);
+    // An unknown store is NOT_FOUND (exit 3).
+    const err = await invoke(['docs', 'scan', 'Nonesuch', '--port', '3999']).then(() => null, (e) => e);
+    expect(err).toMatchObject({ code: 'NOT_FOUND', exitCode: 3 });
     expect(fetchedUrls).toEqual([]);
-    expect(stderr.join('\n')).toContain('Nonesuch');
+    expect(err.message).toContain('Nonesuch');
   });
 });

@@ -270,7 +270,8 @@ function resolveInstanceDataDir(name: string): string | null {
   const out = runCli(['instances', 'list', '--json']);
   if (!out) return null;
   try {
-    const entries = JSON.parse(out) as Array<{ name: string; expandedPath?: string; path: string }>;
+    // The CLI's --json envelope: { ok, command, instance, data, warnings }.
+    const entries = (JSON.parse(out) as { data: Array<{ name: string; expandedPath?: string; path: string }> }).data;
     const match = entries.find(e => e.name.toLowerCase() === name.toLowerCase());
     return match ? (match.expandedPath || match.path) : null;
   } catch {
@@ -288,7 +289,7 @@ function resolveInstanceDataDir(name: string): string | null {
  * missing document store would be a poor trade.
  */
 function resolveStorePlan(opts: Options): StorePlan | null {
-  const args = ['docs', 'docker-mounts', '--format', 'json'];
+  const args = ['docs', 'docker-mounts', '--json'];
   if (opts.instance) {
     args.push('--instance', opts.instance);
   } else {
@@ -303,7 +304,7 @@ function resolveStorePlan(opts: Options): StorePlan | null {
   }
 
   try {
-    return JSON.parse(out) as StorePlan;
+    return (JSON.parse(out) as { data: StorePlan }).data;
   } catch {
     return null;
   }

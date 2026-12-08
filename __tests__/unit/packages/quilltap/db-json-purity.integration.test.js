@@ -54,7 +54,7 @@ describe('db --json output is one JSON document', () => {
   it('db integrity --json', () => {
     const r = runDb(root, ['integrity', '--json']);
     expect(r.status).toBe(0);
-    const doc = JSON.parse(r.stdout);
+    const doc = JSON.parse(r.stdout).data;
     expect(doc.results).toHaveLength(3);
     expect(doc.results.every((x) => x.ok)).toBe(true);
   });
@@ -62,7 +62,7 @@ describe('db --json output is one JSON document', () => {
   it('db optimize --json', () => {
     const r = runDb(root, ['optimize', '--json']);
     expect(r.status).toBe(0);
-    const doc = JSON.parse(r.stdout);
+    const doc = JSON.parse(r.stdout).data;
     expect(doc.results).toHaveLength(3);
     expect(doc.results.every((x) => x.skipped === false)).toBe(true);
   });
@@ -71,7 +71,7 @@ describe('db --json output is one JSON document', () => {
     const out = path.join(root, 'snapshot');
     const r = runDb(root, ['backup', '--json', '--out', out]);
     expect(r.status).toBe(0);
-    const doc = JSON.parse(r.stdout);
+    const doc = JSON.parse(r.stdout).data;
     expect(doc.summary).toEqual(expect.objectContaining({ ok: 3, total: 3 }));
     expect(fs.existsSync(path.join(out, 'quilltap.db'))).toBe(true);
   });

@@ -75,8 +75,10 @@ describe('maintenance status', () => {
 
   it('reports the window with the count in JSON', async () => {
     mockMainDb = () => mainDb(JSON.stringify({ staleChatDays: 90 }));
-    await invoke(['maintenance', 'status', '--json']);
-    expect(JSON.parse(stdout.join('\n'))).toMatchObject({ staleChats: 1, staleChatDays: 90 });
+    // --json returns the record as the envelope's data and prints no text.
+    const data = await invoke(['maintenance', 'status', '--json']);
+    expect(data).toMatchObject({ staleChats: 1, staleChatDays: 90 });
+    expect(stdout).toEqual([]);
   });
 
   it('uses a window shorter than the default', async () => {

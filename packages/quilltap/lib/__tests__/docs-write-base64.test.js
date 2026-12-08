@@ -4,7 +4,8 @@
  *
  * The server is a stubbed `fetch`; the mount-index database is a stub that
  * knows one store. What is pinned:
- *   - DEST_EXISTS from the server exits 2 (as the non-base64 path does);
+ *   - DEST_EXISTS from the server is DEST_EXISTS, exit 7 (as the non-base64
+ *     path's is);
  *   - `--force` is sent as `force: true`;
  *   - a bitmap the server transcoded (stored path differs, sha is of the
  *     stored bytes) is a success, not a "Checksum mismatch";
@@ -84,15 +85,14 @@ afterEach(() => {
 });
 
 describe('docs write --base64', () => {
-  it('exits 2 when the server refuses an existing destination', async () => {
+  it('exits 7 (DEST_EXISTS) when the server refuses an existing destination', async () => {
     const src = path.join(tmpDir, 'draft.md');
     fs.writeFileSync(src, 'new');
     fetchStub(409, { error: 'Destination already exists: today.md. Use force to overwrite.', code: 'DEST_EXISTS' });
     const err = await run(['write', '--base64', MOUNT_ID, 'today.md', src]);
-    // process.exit is the real thing's last word; the stub throws, so only the
-    // first code is the command's own.
-    expect(exitCodes[0]).toBe(2);
-    expect(stderr.join('\n')).toContain('Destination already exists');
+    expect(err).toMatchObject({ code: 'DEST_EXISTS', exitCode: 7 });
+    expect(err.message).toContain('Destination already exists');
+    expect(exitCodes).toEqual([]);
   });
 
   it('sends force: true with --force', async () => {
@@ -127,8 +127,9 @@ describe('docs write --base64', () => {
     const src = path.join(tmpDir, 'pic.png');
     fs.writeFileSync(src, 'png-bytes');
     fetchStub(200, { relativePath: 'pic.webp', sha256: 'f'.repeat(64), sizeBytes: 5 });
-    await run(['write', '--base64', '--json', MOUNT_ID, 'pic.png', src]);
-    const out = JSON.parse(stdout.join(''));
+    // --json is global: the record is the handler's data (the envelope's `data`).
+    const out = await invoke(['docs', 'write', '--base64', '--json', MOUNT_ID, 'pic.png', src]);
+    expect(stdout).toEqual([]);
     expect(out.transcoded).toBe(true);
     expect(out.relativePath).toBe('pic.webp');
   });
@@ -138,8 +139,8 @@ describe('docs write --base64', () => {
     fs.writeFileSync(src, 'new');
     fetchStub(200, { relativePath: 'today.md', sha256: 'e'.repeat(64), sizeBytes: 3 });
     const err = await run(['write', '--base64', MOUNT_ID, 'today.md', src]);
-    expect(exitCodes[0]).toBe(1);
-    expect(stderr.join('\n')).toContain('Checksum mismatch');
+    expect(err).toMatchObject({ code: 'ERROR', exitCode: 1 });
+    expect(err.message).toContain('Checksum mismatch');
   });
 });
 
@@ -161,8 +162,8 @@ describe('docs write (multipart)', () => {
     const src = path.join(tmpDir, 'pic.png');
     fs.writeFileSync(src, 'png-bytes');
     fetchStub(200, { destPath: 'pic.webp', sha256: 'f'.repeat(64), sizeBytes: 5 });
-    await run(['write', '--json', MOUNT_ID, 'pic.png', src]);
-    const out = JSON.parse(stdout.join(''));
+    const out = await invoke(['docs', 'write', '--json', MOUNT_ID, 'pic.png', src]);
+    expect(stdout).toEqual([]);
     expect(out.transcoded).toBe(true);
   });
 
@@ -170,9 +171,9 @@ describe('docs write (multipart)', () => {
     const src = path.join(tmpDir, 'draft.md');
     fs.writeFileSync(src, 'new');
     fetchStub(200, { destPath: 'today.md', sha256: 'e'.repeat(64), sizeBytes: 3 });
-    await run(['write', MOUNT_ID, 'today.md', src]);
-    expect(exitCodes[0]).toBe(1);
-    expect(stderr.join('\n')).toContain('Checksum mismatch');
+    const err = await run(['write', MOUNT_ID, 'today.md', src]);
+    expect(err).toMatchObject({ code: 'ERROR', exitCode: 1 });
+    expect(err.message).toContain('Checksum mismatch');
   });
 });
 
@@ -187,6 +188,7 @@ describe('docs delete', () => {
   it('still fails on other errors', async () => {
     fetchStub(500, { error: 'boom' });
     const err = await run(['delete', MOUNT_ID, 'a.md']);
-    expect(exitCodes[0]).toBe(1);
+    // A server's 5xx is SERVER_ERROR, exit 1.
+    expect(err).toMatchObject({ code: 'SERVER_ERROR', exitCode: 1 });
   });
 });

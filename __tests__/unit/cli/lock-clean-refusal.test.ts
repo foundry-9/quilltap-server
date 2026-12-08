@@ -86,7 +86,7 @@ describe('quilltap db --lock-clean', () => {
 
       // …and the refusal itself is unchanged — deliberate conservatism from
       // bug 126, not something this fix relaxes.
-      expect(status).toBe(1);
+      expect(status).toBe(5); // LOCKED
       expect(lockExists()).toBe(true);
     });
 
@@ -129,7 +129,7 @@ describe('quilltap db --lock-clean', () => {
 
     const { output, status } = lockClean();
 
-    expect(status).toBe(1);
+    expect(status).toBe(5); // LOCKED
     expect(output).toContain('Lock is held by a live Quilltap process');
     expect(output).toMatch(/stop the running instance/i);
     expect(lockExists()).toBe(true);

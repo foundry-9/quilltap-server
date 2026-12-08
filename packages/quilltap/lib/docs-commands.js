@@ -12,6 +12,8 @@ const {
 } = require('./db-helpers');
 const { resolveServerPort } = require('./lock-helpers');
 const { palette } = require('./cli/colour');
+const { out, result, listBounds, pageOf, widest } = require('./cli/output');
+const { CliError, CliUsageError, codeForHttpStatus } = require('./cli/errors');
 
 // Escapes for each stream; each is empty when that stream may not carry colour.
 const C = palette(process.stdout);
@@ -67,8 +69,7 @@ function embedColumnMarker(chunkCount, embeddedChunkCount) {
 function options(input) {
   const f = input.flags;
   const int = (v, dflt) => (v === undefined ? dflt : (parseInt(v, 10) || dflt));
-  const out = {
-    json: Boolean(f.json),
+  const opts = {
     rendered: Boolean(f.rendered),
     folder: f.folder !== undefined ? f.folder : '',
     force: Boolean(f.force),
@@ -77,7 +78,6 @@ function options(input) {
     mount: f.mount !== undefined ? f.mount : '',
     type: f.type !== undefined ? f.type : '',
     ext: f.ext !== undefined ? f.ext : '',
-    limit: int(f.limit, 0),
     max: int(f.max, 0),
     context: int(f.context, 0),
     top: f.top === undefined ? -1 : (Number.isNaN(parseInt(f.top, 10)) ? -1 : parseInt(f.top, 10)),
@@ -100,9 +100,9 @@ function options(input) {
     // docker-mounts output shape: table (human), args (docker run flags), json
     format: f.format !== undefined ? f.format : '',
   };
-  if (f.uri) out.uri = true;
-  if (f['names-only']) out.namesOnly = true;
-  return out;
+  if (f.uri) opts.uri = true;
+  if (f['names-only']) opts.namesOnly = true;
+  return opts;
 }
 
 async function openDb(flags) {
@@ -139,7 +139,7 @@ function assertDocsSchema(db, dataDir) {
   }
 
   const lines = [
-    'Error: this instance has not been migrated to the post-link-table mount-index schema.',
+    'this instance has not been migrated to the post-link-table mount-index schema.',
     `  Database: ${path.join(dataDir, 'quilltap-mount-index.db')}`,
     '  Missing table: doc_mount_file_links',
     '',
@@ -153,8 +153,11 @@ function assertDocsSchema(db, dataDir) {
   } else {
     lines.push('  (no instances registered — see `quilltap instances --help`)');
   }
-  process.stderr.write(lines.join('\n') + '\n');
-  process.exit(1);
+  // The dispatcher prints `Error: ` before the first line, as this block
+  // always began.
+  throw new CliError('ERROR', lines.join('\n'), {
+    details: { database: path.join(dataDir, 'quilltap-mount-index.db'), missingTable: 'doc_mount_file_links' },
+  });
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -167,18 +170,23 @@ const parseQtapUri = (uri) => cliCore().parseQtapUri(uri);
  * Expand a single `qtap://…` argument into the CLI's `[mountSpec, relPath]`
  * pair. The CLI addresses document stores only, so non-`document_store` scopes
  * and the character-context-only `self` authority are rejected with guidance
- * (throws; the docs dispatcher prints `Error: <message>`).
+ * (a usage error, BAD_VALUE: exit 2).
  */
 function expandQtapArg(arg) {
-  const p = parseQtapUri(arg);
+  let p;
+  try {
+    p = parseQtapUri(arg);
+  } catch (err) {
+    throw new CliUsageError('BAD_VALUE', err && err.message ? err.message : String(err));
+  }
   if (p.scope !== 'document_store') {
-    throw new Error(
+    throw new CliUsageError('BAD_VALUE', 
       'The CLI addresses document stores only; project/general scopes ' +
         '(qtap://project/…, qtap://general/…) are not CLI-addressable. Pass a store name or UUID.'
     );
   }
   if (p.mountPoint && p.mountPoint.toLowerCase() === 'self') {
-    throw new Error(
+    throw new CliUsageError('BAD_VALUE', 
       '"self" requires a character context and is not resolvable from the CLI; pass a store name or UUID.'
     );
   }
@@ -193,34 +201,36 @@ function expandQtapArg(arg) {
  * the legacy four positionals.
  */
 function expandQtapPositionals(positional) {
-  const out = [];
+  const expanded = [];
   for (const arg of positional) {
-    if (isQtapUri(arg)) out.push(...expandQtapArg(arg));
-    else out.push(arg);
+    if (isQtapUri(arg)) expanded.push(...expandQtapArg(arg));
+    else expanded.push(arg);
   }
-  return out;
+  return expanded;
 }
 
+/**
+ * The store `spec` names (a name, a former name or a UUID). An ambiguous name
+ * is AMBIGUOUS (exit 4) with the matches as candidates; no match is NOT_FOUND
+ * (exit 3).
+ */
 function requireMount(db, spec) {
   if (!spec) {
-    console.error('Error: mount name or id is required');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'mount name or id is required');
   }
   const found = findStore(db, spec);
   if (found && found.ambiguous) {
-    console.error(`Ambiguous mount name "${spec}" matches multiple mounts:`);
-    for (const r of found.ambiguous) {
-      console.error(`  ${r.id}  ${r.name}  (${r.mountType})`);
-    }
-    console.error('Pass the UUID instead.');
-    process.exit(1);
+    const list = found.ambiguous.map((r) => `  ${r.id}  ${r.name}  (${r.mountType})`).join('\n');
+    throw new CliError('AMBIGUOUS', `Ambiguous mount name "${spec}" matches multiple mounts:\n${list}`, {
+      hint: 'Pass the UUID instead.',
+      candidates: found.ambiguous.map((r) => ({ id: r.id, name: r.name, mountType: r.mountType })),
+    });
   }
   if (!found) {
-    console.error(UUID_RE.test(spec) ? `No mount point found with id ${spec}` : `No mount point found with name "${spec}"`);
-    process.exit(1);
+    throw new CliError('NOT_FOUND', UUID_RE.test(spec) ? `No mount point found with id ${spec}` : `No mount point found with name "${spec}"`);
   }
   if (found.via === 'former-name') {
-    console.error(`Note: "${spec}" is a former name of "${found.store.name}".`);
+    out().note(`Note: "${spec}" is a former name of "${found.store.name}".`);
   }
   return found.store;
 }
@@ -282,18 +292,13 @@ async function handleList(flags) {
     `).all();
     if (flags.namesOnly) {
       // Hidden flag for completion: print one name per line
-      for (const row of rows) {
-        console.log(row.name);
-      }
-      return;
+      if (!out().json) for (const row of rows) out().line(row.name);
+      return rows.map((row) => row.name);
     }
-    if (flags.json) {
-      process.stdout.write(JSON.stringify(rows, null, 2) + '\n');
-      return;
-    }
+    if (out().json) return rows;
     if (rows.length === 0) {
-      console.log('(no mount points)');
-      return;
+      out().line('(no mount points)');
+      return rows;
     }
     const display = rows.map(r => ({
       id: r.id,
@@ -306,7 +311,8 @@ async function handleList(flags) {
       size: formatBytes(r.totalSizeBytes || 0),
       status: r.scanStatus,
     }));
-    console.table(display);
+    out().table(display);
+    return rows;
   } finally {
     db.close();
   }
@@ -324,9 +330,13 @@ async function handleList(flags) {
  * splice them into a `docker run` argv without parsing prose. Everything
  * advisory goes to stderr for exactly that reason: stdout stays machine-clean
  * even when there are warnings worth a human's attention.
+ *
+ * `--format json` is a hidden alias of `--json`: the envelope, whose `data` is
+ * the plan `{ binds, skipped, warnings, unsupported }` (lib/docker-mounts.js).
  */
 async function handleDockerMounts(flags) {
   const { planStoreMounts, toDockerArgs } = require('./docker-mounts');
+  if (flags.format === 'json') out().asJson();
   const { db } = await openDb(flags);
 
   let rows;
@@ -342,38 +352,35 @@ async function handleDockerMounts(flags) {
   }
 
   const plan = planStoreMounts(rows);
-  const format = flags.format || (flags.json ? 'json' : 'table');
-
-  if (format === 'json') {
-    process.stdout.write(JSON.stringify(plan, null, 2) + '\n');
-    return;
-  }
+  if (out().json) return plan;
+  const format = flags.format || 'table';
 
   if (format === 'args') {
     for (const arg of toDockerArgs(plan)) {
-      process.stdout.write(arg + '\n');
+      out().line(arg);
     }
     for (const warning of plan.warnings) {
-      process.stderr.write(`warning: ${warning}\n`);
+      out().warn('DOCKER_MOUNT', warning, { text: `warning: ${warning}` });
     }
-    return;
+    return plan;
   }
 
+  // The table form's warnings go to stderr with the rest (§5.4).
   if (plan.unsupported) {
     for (const warning of plan.warnings) {
-      console.log(`${C.yellow}${warning}${C.reset}`);
+      out().warn('DOCKER_MOUNT', warning, { text: `${E.yellow}${warning}${E.reset}` });
     }
-    return;
+    return plan;
   }
 
   if (plan.binds.length === 0 && plan.skipped.length === 0) {
-    console.log('(no filesystem-backed document stores — nothing to bind)');
-    return;
+    out().line('(no filesystem-backed document stores — nothing to bind)');
+    return plan;
   }
 
   if (plan.binds.length > 0) {
-    console.log(`${C.bold}Bind mounts required:${C.reset}`);
-    console.table(
+    out().line(`${C.bold}Bind mounts required:${C.reset}`);
+    out().table(
       plan.binds.map((b) => ({
         'host path': b.hostPath,
         stores: b.stores.join(', '),
@@ -382,8 +389,8 @@ async function handleDockerMounts(flags) {
   }
 
   if (plan.skipped.length > 0) {
-    console.log(`${C.bold}Skipped:${C.reset}`);
-    console.table(
+    out().line(`${C.bold}Skipped:${C.reset}`);
+    out().table(
       plan.skipped.map((s) => ({
         'host path': s.hostPath,
         stores: s.stores.join(', '),
@@ -393,12 +400,13 @@ async function handleDockerMounts(flags) {
   }
 
   for (const warning of plan.warnings) {
-    console.log(`${C.yellow}warning:${C.reset} ${warning}`);
+    out().warn('DOCKER_MOUNT', warning, { text: `${E.yellow}warning:${E.reset} ${warning}` });
   }
 
-  console.log('');
-  console.log(`${C.dim}Binds are applied when a container is created. Re-run the start script`);
-  console.log(`with --recreate to rebuild the container with these stores included.${C.reset}`);
+  out().line('');
+  out().line(`${C.dim}Binds are applied when a container is created. Re-run the start script`);
+  out().line(`with --recreate to rebuild the container with these stores included.${C.reset}`);
+  return plan;
 }
 
 // ----------------------------------------------------------------------------
@@ -407,8 +415,7 @@ async function handleDockerMounts(flags) {
 
 async function handleShow(flags, id) {
   if (!id) {
-    console.error('Usage: quilltap docs show <mount-id>');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs show <mount-id>');
   }
   const { db } = await openDb(flags);
   try {
@@ -437,25 +444,24 @@ async function handleShow(flags, id) {
       documentsActual: docCount,
     };
 
-    if (flags.json) {
-      process.stdout.write(JSON.stringify({ ...mount, ...liveCounts }, null, 2) + '\n');
-      return;
-    }
+    const data = { ...mount, ...liveCounts };
+    if (out().json) return data;
 
-    console.log(`${C.bold}${mount.name}${C.reset}  ${C.dim}${mount.id}${C.reset}`);
-    console.log(`  Type:           ${mount.mountType} / ${mount.storeType}`);
-    console.log(`  Base path:      ${mount.basePath || C.dim + '(database-backed)' + C.reset}`);
-    console.log(`  Enabled:        ${mount.enabled ? C.green + 'yes' + C.reset : C.red + 'no' + C.reset}`);
-    console.log(`  Scan status:    ${mount.scanStatus}${mount.lastScanError ? '  ' + C.red + mount.lastScanError + C.reset : ''}`);
-    console.log(`  Conversion:     ${mount.conversionStatus}${mount.conversionError ? '  ' + C.red + mount.conversionError + C.reset : ''}`);
-    console.log(`  Last scanned:   ${mount.lastScannedAt || C.dim + 'never' + C.reset}`);
-    console.log(`  Cached counts:  ${mount.fileCount} files, ${mount.chunkCount} chunks, ${formatBytes(mount.totalSizeBytes || 0)}`);
-    console.log(`  Live counts:    ${fileCount} files, ${chunkCount} chunks, ${blobCount} blobs, ${docCount} db-docs`);
+    out().line(`${C.bold}${mount.name}${C.reset}  ${C.dim}${mount.id}${C.reset}`);
+    out().line(`  Type:           ${mount.mountType} / ${mount.storeType}`);
+    out().line(`  Base path:      ${mount.basePath || C.dim + '(database-backed)' + C.reset}`);
+    out().line(`  Enabled:        ${mount.enabled ? C.green + 'yes' + C.reset : C.red + 'no' + C.reset}`);
+    out().line(`  Scan status:    ${mount.scanStatus}${mount.lastScanError ? '  ' + C.red + mount.lastScanError + C.reset : ''}`);
+    out().line(`  Conversion:     ${mount.conversionStatus}${mount.conversionError ? '  ' + C.red + mount.conversionError + C.reset : ''}`);
+    out().line(`  Last scanned:   ${mount.lastScannedAt || C.dim + 'never' + C.reset}`);
+    out().line(`  Cached counts:  ${mount.fileCount} files, ${mount.chunkCount} chunks, ${formatBytes(mount.totalSizeBytes || 0)}`);
+    out().line(`  Live counts:    ${fileCount} files, ${chunkCount} chunks, ${blobCount} blobs, ${docCount} db-docs`);
     if (fileCount !== mount.fileCount || chunkCount !== mount.chunkCount) {
-      console.log(`  ${C.yellow}Note: cached counts disagree with live counts; consider 'docs scan'${C.reset}`);
+      out().line(`  ${C.yellow}Note: cached counts disagree with live counts; consider 'docs scan'${C.reset}`);
     }
-    console.log(`  Created:        ${mount.createdAt}`);
-    console.log(`  Updated:        ${mount.updatedAt}`);
+    out().line(`  Created:        ${mount.createdAt}`);
+    out().line(`  Updated:        ${mount.updatedAt}`);
+    return data;
   } finally {
     db.close();
   }
@@ -467,8 +473,7 @@ async function handleShow(flags, id) {
 
 async function handleFiles(flags, id) {
   if (!id) {
-    console.error('Usage: quilltap docs files <mount-id> [--folder <path>]');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs files <mount-id> [--folder <path>]');
   }
   const { db } = await openDb(flags);
   try {
@@ -499,13 +504,10 @@ async function handleFiles(flags, id) {
       ...r,
       uri: rowQtapUri(mount.name, mount.id, r.relativePath, ambiguousNames),
     }));
-    if (flags.json) {
-      process.stdout.write(JSON.stringify(rowsWithUri, null, 2) + '\n');
-      return;
-    }
+    if (out().json) return rowsWithUri;
     if (rows.length === 0) {
-      console.log('(no files)');
-      return;
+      out().line('(no files)');
+      return rowsWithUri;
     }
     const display = rowsWithUri.map(r => ({
       ...(flags.uri ? { uri: r.uri } : { relativePath: r.relativePath }),
@@ -515,7 +517,8 @@ async function handleFiles(flags, id) {
       chunks: r.chunkCount,
       status: r.conversionStatus,
     }));
-    console.table(display);
+    out().table(display);
+    return rowsWithUri;
   } finally {
     db.close();
   }
@@ -712,8 +715,7 @@ function sortLsFiles(files, sortType, reverse) {
 
 async function handleLs(flags, mountSpec, rawPath) {
   if (!mountSpec) {
-    console.error('Usage: quilltap docs ls <mount> [path] [--recursive|-R] [--sort name|time|size|links] [-r] [--links]');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs ls <mount> [path] [--recursive|-R] [--sort name|time|size|links] [-r] [--links]');
   }
   const { db } = await openDb(flags);
   try {
@@ -757,8 +759,7 @@ async function handleLs(flags, mountSpec, rawPath) {
       const target = resolveLsTarget(db, mount.id, normalizedPath);
 
       if (target.kind === 'none') {
-        console.error(`No file or folder at "${normalizedPath || '/'}" in mount ${mount.name}`);
-        process.exit(1);
+        throw new CliError('NOT_FOUND', `No file or folder at "${normalizedPath || '/'}" in mount ${mount.name}`);
       } else if (target.kind === 'root') {
         ({ folders, files } = fetchLsRows(db, mount.id, ''));
       } else if (target.kind === 'folder') {
@@ -772,20 +773,18 @@ async function handleLs(flags, mountSpec, rawPath) {
     // Apply sort
     files = sortLsFiles(files, flags.sort, flags.reverse);
 
-    // Fetch links for JSON or --links flag
-    const wantLinks = flags.json || flags.links;
-    const linkedGroupIds = wantLinks
-      ? files.filter((f) => f.linkCount > 1 && f.linkGroupId).map((f) => f.linkGroupId)
-      : [];
+    // The other paths of each hard-linked file: the entries' `links` and the
+    // --links lines.
+    const linkedGroupIds = files.filter((f) => f.linkCount > 1 && f.linkGroupId).map((f) => f.linkGroupId);
     const linksByGroup = fetchLinkGroupMembers(db, linkedGroupIds);
 
-    // JSON output
-    if (flags.json) {
+    // The entries: the --json data, and what text mode returns.
+    const entries = [];
+    {
       const ambiguousNames = loadAmbiguousMountNames(db);
-      const out = [];
       if (!flags.recursive) {
         for (const folder of folders) {
-          out.push({
+          entries.push({
             type: 'folder',
             name: folder.name,
             path: folder.path,
@@ -804,7 +803,7 @@ async function handleLs(flags, mountSpec, rawPath) {
               mountName: mount.name,
               relativePath: file.relativePath,
             }];
-        out.push({
+        entries.push({
           type: 'file',
           name: file.fileName,
           relativePath: file.relativePath,
@@ -829,9 +828,8 @@ async function handleLs(flags, mountSpec, rawPath) {
           links,
         });
       }
-      process.stdout.write(JSON.stringify(out, null, 2) + '\n');
-      return;
     }
+    if (out().json) return entries;
 
     // Recursive text output: grouped by folder
     if (flags.recursive) {
@@ -844,7 +842,7 @@ async function handleLs(flags, mountSpec, rawPath) {
         if (folderFiles.length > 0) {
           anyOutput = true;
           const displayPath = folderPath || '/';
-          console.log(`${C.bold}${displayPath}${C.reset}`);
+          out().line(`${C.bold}${displayPath}${C.reset}`);
           for (const file of folderFiles) {
             const cells = [
               '-',
@@ -855,18 +853,18 @@ async function handleLs(flags, mountSpec, rawPath) {
               embedColumnMarker(file.chunkCount, file.embeddedChunkCount),
               file.fileName,
             ];
-            console.log('  ' + cells.join('  '));
+            out().line('  ' + cells.join('  '));
           }
         }
       }
-      if (!anyOutput) console.log('(no files)');
-      return;
+      if (!anyOutput) out().line('(no files)');
+      return entries;
     }
 
     // Non-recursive text output
     if (!singleFile && folders.length === 0 && files.length === 0) {
-      console.log('(empty)');
-      return;
+      out().line('(empty)');
+      return entries;
     }
 
     const headerRow = {
@@ -908,11 +906,11 @@ async function handleLs(flags, mountSpec, rawPath) {
 
     const widths = {
       type: 1,
-      links: Math.max(headerRow.links.length, ...dataRows.map((r) => r.links.length)),
-      size: Math.max(headerRow.size.length, ...dataRows.map((r) => r.size.length)),
-      modified: Math.max(headerRow.modified.length, ...dataRows.map((r) => r.modified.length)),
-      text: Math.max(headerRow.text.length, ...dataRows.map((r) => r.text.length)),
-      emb: Math.max(headerRow.emb.length, ...dataRows.map((r) => r.emb.length)),
+      links: widest(headerRow.links.length, dataRows, (r) => r.links.length),
+      size: widest(headerRow.size.length, dataRows, (r) => r.size.length),
+      modified: widest(headerRow.modified.length, dataRows, (r) => r.modified.length),
+      text: widest(headerRow.text.length, dataRows, (r) => r.text.length),
+      emb: widest(headerRow.emb.length, dataRows, (r) => r.emb.length),
     };
 
     const renderLine = (r, dim) => {
@@ -929,9 +927,9 @@ async function handleLs(flags, mountSpec, rawPath) {
       return dim ? `${C.dim}${line}${C.reset}` : line;
     };
 
-    console.log(renderLine(headerRow, true));
+    out().line(renderLine(headerRow, true));
     for (const r of dataRows) {
-      console.log(renderLine(r, false));
+      out().line(renderLine(r, false));
       if (flags.links && r.type === '-') {
         const others = ((r.linkGroupId && linksByGroup.get(r.linkGroupId)) || []).filter(
           (l) => !(l.mountPointId === mount.id && l.relativePath === r.relativePath)
@@ -943,11 +941,12 @@ async function handleLs(flags, mountSpec, rawPath) {
           for (const link of others) {
             const sameMount = link.mountPointId === mount.id;
             const display = sameMount ? link.relativePath : `${link.mountName}:${link.relativePath}`;
-            console.log(`${indent}${C.dim}→ ${display}${C.reset}`);
+            out().line(`${indent}${C.dim}→ ${display}${C.reset}`);
           }
         }
       }
     }
+    return entries;
   } finally {
     db.close();
   }
@@ -1032,7 +1031,7 @@ function renderTreeAscii(node, prefix, isLast, isRoot, maxNodes, nodeCount) {
     const connector = isLast ? '└─' : '├─';
     const typeMarker = node.type === 'folder' ? 'd' : '-';
     const displayName = node.type === 'folder' ? node.name + '/' : node.name;
-    console.log(`${prefix}${connector} ${typeMarker} ${displayName}`);
+    out().line(`${prefix}${connector} ${typeMarker} ${displayName}`);
     prefix = prefix + (isLast ? '   ' : '│  ');
   }
 
@@ -1067,8 +1066,7 @@ function treeToJson(node, ctx) {
 
 async function handleTree(flags, mountSpec, rawPath) {
   if (!mountSpec) {
-    console.error('Usage: quilltap docs tree <mount> [path] [--depth N] [--max-nodes N] [--long] [--json]');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs tree <mount> [path] [--depth N] [--max-nodes N] [--long]');
   }
   const { db } = await openDb(flags);
   try {
@@ -1078,12 +1076,10 @@ async function handleTree(flags, mountSpec, rawPath) {
     // Validate the path exists
     const target = resolveLsTarget(db, mount.id, normalizedPath);
     if (target.kind === 'none') {
-      console.error(`No file or folder at "${normalizedPath || '/'}" in mount ${mount.name}`);
-      process.exit(1);
+      throw new CliError('NOT_FOUND', `No file or folder at "${normalizedPath || '/'}" in mount ${mount.name}`);
     }
     if (target.kind === 'file') {
-      console.error(`"${normalizedPath}" is a file, not a folder`);
-      process.exit(1);
+      throw new CliError('BAD_VALUE', `"${normalizedPath}" is a file, not a folder`);
     }
 
     const startPath = target.kind === 'folder' ? target.path : '';
@@ -1092,17 +1088,14 @@ async function handleTree(flags, mountSpec, rawPath) {
 
     const tree = buildFolderTree(db, mount.id, startPath, maxDepth);
 
-    if (flags.json) {
-      const ambiguousNames = loadAmbiguousMountNames(db);
-      const output = treeToJson(tree, { mountName: mount.name, mountId: mount.id, ambiguousNames });
-      process.stdout.write(JSON.stringify(output, null, 2) + '\n');
-      return;
-    }
+    const ambiguousNames = loadAmbiguousMountNames(db);
+    const data = treeToJson(tree, { mountName: mount.name, mountId: mount.id, ambiguousNames });
+    if (out().json) return data;
 
     // ASCII render
     const nodeCount = { count: 0, truncated: false };
     const displayRoot = startPath || '/';
-    console.log(`${C.bold}${displayRoot}${C.reset}`);
+    out().line(`${C.bold}${displayRoot}${C.reset}`);
     if (tree.children && tree.children.length > 0) {
       for (let i = 0; i < tree.children.length; i++) {
         if (nodeCount.count >= maxNodes) {
@@ -1116,8 +1109,9 @@ async function handleTree(flags, mountSpec, rawPath) {
     }
 
     if (nodeCount.truncated) {
-      console.log(`${C.dim}… (truncated at ${maxNodes} nodes; use --max-nodes <N> for more)${C.reset}`);
+      out().line(`${C.dim}… (truncated at ${maxNodes} nodes; use --max-nodes <N> for more)${C.reset}`);
     }
+    return data;
   } finally {
     db.close();
   }
@@ -1132,17 +1126,28 @@ function isBinaryFileType(fileType) {
 }
 
 function ttyGuard(fileType, flags, label) {
+  // Under --json the bytes go in the envelope (as a blob), never to the terminal.
+  if (out().json) return;
   if (!process.stdout.isTTY) return;
   if (!isBinaryFileType(fileType)) return;
   if (flags.force) return;
-  console.error(`${label} is binary (${fileType}); redirect to a file (e.g. > out.${fileType}) or pass --force.`);
-  process.exit(1);
+  throw new CliError('ERROR', `${label} is binary (${fileType}); redirect to a file (e.g. > out.${fileType}) or pass --force.`);
+}
+
+/**
+ * The `data` of `docs read`: the store, the path and the content. `content`
+ * is a string for text (`encoding: 'utf8'`) and for `--base64`
+ * (`encoding: 'base64'`); for binary bytes it is a Buffer (`encoding:
+ * 'binary'`), which the envelope prints as `{ blob: { bytes } }`, with the
+ * bytes under `--blobs base64|hex`.
+ */
+function readRecord(mount, relativePath, fields) {
+  return { store: { id: mount.id, name: mount.name }, path: relativePath, ...fields };
 }
 
 async function handleRead(flags, id, relativePath) {
   if (!id || !relativePath) {
-    console.error('Usage: quilltap docs read [--rendered] [--base64] <mount-id> <relativePath>');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs read [--rendered] [--base64] <mount-id> <relativePath>');
   }
 
   // --base64: fetch raw bytes via the item route (server-required).
@@ -1156,25 +1161,24 @@ async function handleRead(flags, id, relativePath) {
     }
     const url = fileItemUrl(flags.port, mount.id, relativePath) + '?encoding=base64';
     const attempt = await tryFetch(url);
-    if (!attempt.ok) exitServerUnreachable('read --base64', flags.port);
+    if (!attempt.ok) throw serverUnreachable('read --base64', flags.port);
     const res = attempt.res;
     if (!res.ok) {
       let body = null;
       try { body = await res.json(); } catch { /* ignore */ }
       const msg = body && body.error ? body.error : `HTTP ${res.status}`;
-      console.error(`Read failed: ${msg}`);
-      process.exit(1);
+      throw httpFailure(`Read failed: ${msg}`, { status: res.status, code: body && body.code ? body.code : null });
     }
     let body = null;
     try { body = await res.json(); } catch { /* ignore */ }
     // A zero-byte file legitimately returns content: "" (falsy), so check the
     // type, not truthiness — otherwise empty files fail to round-trip.
     if (!body || typeof body.content !== 'string') {
-      console.error('Read failed: server returned no content');
-      process.exit(1);
+      throw new CliError('SERVER_ERROR', 'Read failed: server returned no content');
     }
-    process.stdout.write(Buffer.from(body.content, 'base64'));
-    return;
+    if (out().json) return readRecord(mount, relativePath, { encoding: 'base64', content: body.content });
+    out().bytes(Buffer.from(body.content, 'base64'));
+    return null;
   }
 
   const { db } = await openDb(flags);
@@ -1199,53 +1203,57 @@ function readRaw(db, mount, relativePath, flags) {
   `).get(mount.id, relativePath);
 
   if (!file) {
-    console.error(`No file at ${relativePath} in mount ${mount.name}`);
-    process.exit(1);
+    throw new CliError('NOT_FOUND', `No file at ${relativePath} in mount ${mount.name}`);
   }
 
   ttyGuard(file.fileType, flags, relativePath);
+  const isText = TEXT_FILE_TYPES.has(file.fileType);
+  const record = (content) => readRecord(mount, relativePath, {
+    fileType: file.fileType,
+    source: file.source,
+    rendered: false,
+    encoding: typeof content === 'string' ? 'utf8' : 'binary',
+    content,
+  });
 
   if (file.source === 'filesystem') {
     const fullPath = path.join(mount.basePath, relativePath);
     if (!fs.existsSync(fullPath)) {
-      console.error(`File missing on disk: ${fullPath}`);
-      process.exit(1);
+      throw new CliError('NOT_FOUND', `File missing on disk: ${fullPath}`);
     }
-    // Stream so we don't load huge files into memory.
-    const stream = fs.createReadStream(fullPath);
-    stream.pipe(process.stdout);
-    return new Promise((resolve, reject) => {
-      stream.on('end', resolve);
-      stream.on('error', reject);
-    });
+    if (out().json) {
+      const bytes = fs.readFileSync(fullPath);
+      return record(isText ? bytes.toString('utf8') : bytes);
+    }
+    // Stream with backpressure so a huge file is never held in memory.
+    return out().streamFrom(fs.createReadStream(fullPath)).then(() => null);
   }
 
   if (file.source === 'database') {
-    if (TEXT_FILE_TYPES.has(file.fileType)) {
+    if (isText) {
       const doc = db.prepare(
         `SELECT content FROM doc_mount_documents WHERE fileId = ?`
       ).get(file.fileId);
       if (!doc) {
-        console.error(`File row exists but no document content for ${relativePath}`);
-        process.exit(1);
+        throw new CliError('ERROR', `File row exists but no document content for ${relativePath}`);
       }
-      process.stdout.write(doc.content);
-      return;
+      if (out().json) return record(doc.content);
+      out().write(doc.content);
+      return null;
     }
     // Binary stored in doc_mount_blobs
     const blob = db.prepare(
       `SELECT data FROM doc_mount_blobs WHERE fileId = ?`
     ).get(file.fileId);
     if (!blob) {
-      console.error(`File row exists but no blob bytes for ${relativePath}`);
-      process.exit(1);
+      throw new CliError('ERROR', `File row exists but no blob bytes for ${relativePath}`);
     }
-    process.stdout.write(blob.data);
-    return;
+    if (out().json) return record(blob.data);
+    out().bytes(blob.data);
+    return null;
   }
 
-  console.error(`Unknown file source: ${file.source}`);
-  process.exit(1);
+  throw new CliError('ERROR', `Unknown file source: ${file.source}`);
 }
 
 function readRendered(db, mount, relativePath) {
@@ -1259,14 +1267,26 @@ function readRendered(db, mount, relativePath) {
   `).get(mount.id, relativePath);
 
   if (!file) {
-    console.error(`No file at ${relativePath} in mount ${mount.name}`);
-    process.exit(1);
+    throw new CliError('NOT_FOUND', `No file at ${relativePath} in mount ${mount.name}`);
   }
+
+  const emit = (text) => {
+    if (out().json) {
+      return readRecord(mount, relativePath, {
+        fileType: file.fileType,
+        source: file.source,
+        rendered: true,
+        encoding: 'utf8',
+        content: text,
+      });
+    }
+    out().write(text);
+    return null;
+  };
 
   // 2. Extracted text on the link wins.
   if (file.extractedText) {
-    process.stdout.write(file.extractedText);
-    return;
+    return emit(file.extractedText);
   }
 
   // 3. Database-backed text doc — content IS the rendered form.
@@ -1275,8 +1295,7 @@ function readRendered(db, mount, relativePath) {
       `SELECT content FROM doc_mount_documents WHERE fileId = ?`
     ).get(file.fileId);
     if (doc) {
-      process.stdout.write(doc.content);
-      return;
+      return emit(doc.content);
     }
   }
 
@@ -1284,8 +1303,7 @@ function readRendered(db, mount, relativePath) {
   if (file.source === 'filesystem' && TEXT_FILE_TYPES.has(file.fileType)) {
     const fullPath = path.join(mount.basePath, relativePath);
     if (fs.existsSync(fullPath)) {
-      process.stdout.write(fs.readFileSync(fullPath, 'utf8'));
-      return;
+      return emit(fs.readFileSync(fullPath, 'utf8'));
     }
   }
 
@@ -1296,10 +1314,9 @@ function readRendered(db, mount, relativePath) {
     ORDER BY chunkIndex
   `).all(file.linkId);
   if (chunks.length === 0) {
-    console.error(`No rendered text available for ${relativePath}. Run 'quilltap docs scan ${mount.id}' to extract and embed.`);
-    process.exit(1);
+    throw new CliError('NOT_FOUND', `No rendered text available for ${relativePath}. Run 'quilltap docs scan ${mount.id}' to extract and embed.`);
   }
-  process.stdout.write(chunks.map(c => c.content).join('\n\n'));
+  return emit(chunks.map(c => c.content).join('\n\n'));
 }
 
 // ----------------------------------------------------------------------------
@@ -1308,8 +1325,7 @@ function readRendered(db, mount, relativePath) {
 
 async function handleExport(flags, id, outputDir) {
   if (!id || !outputDir) {
-    console.error('Usage: quilltap docs export <mount-id> <outputDir>');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs export <mount-id> <outputDir>');
   }
 
   const resolvedOut = outputDir.startsWith('~')
@@ -1321,14 +1337,19 @@ async function handleExport(flags, id, outputDir) {
   } else {
     const stat = fs.statSync(resolvedOut);
     if (!stat.isDirectory()) {
-      console.error(`Output path exists and is not a directory: ${resolvedOut}`);
-      process.exit(1);
+      throw new CliError('BAD_VALUE', `Output path exists and is not a directory: ${resolvedOut}`);
     }
   }
 
   const { db } = await openDb(flags);
   let writtenFiles = 0;
   let writtenBytes = 0;
+  // Files left out, each also reported on stderr as it is skipped.
+  const skipped = [];
+  const skip = (relativePath, reason) => {
+    skipped.push({ path: relativePath, reason });
+    out().errorLine(`${E.yellow}skip${E.reset} ${relativePath} (${reason})`);
+  };
   try {
     const mount = requireMount(db, id);
 
@@ -1347,7 +1368,7 @@ async function handleExport(flags, id, outputDir) {
       if (file.source === 'filesystem') {
         const src = path.join(mount.basePath, file.relativePath);
         if (!fs.existsSync(src)) {
-          console.error(`${E.yellow}skip${E.reset} ${file.relativePath} (missing on disk: ${src})`);
+          skip(file.relativePath, `missing on disk: ${src}`);
           continue;
         }
         fs.copyFileSync(src, dest);
@@ -1358,7 +1379,7 @@ async function handleExport(flags, id, outputDir) {
             `SELECT content FROM doc_mount_documents WHERE fileId = ?`
           ).get(file.fileId);
           if (!doc) {
-            console.error(`${E.yellow}skip${E.reset} ${file.relativePath} (no document content)`);
+            skip(file.relativePath, 'no document content');
             continue;
           }
           fs.writeFileSync(dest, doc.content, 'utf8');
@@ -1368,20 +1389,27 @@ async function handleExport(flags, id, outputDir) {
             `SELECT data FROM doc_mount_blobs WHERE fileId = ?`
           ).get(file.fileId);
           if (!blob) {
-            console.error(`${E.yellow}skip${E.reset} ${file.relativePath} (no blob bytes)`);
+            skip(file.relativePath, 'no blob bytes');
             continue;
           }
           fs.writeFileSync(dest, blob.data);
           writtenBytes += blob.data.length;
         }
       } else {
-        console.error(`${E.yellow}skip${E.reset} ${file.relativePath} (unknown source: ${file.source})`);
+        skip(file.relativePath, `unknown source: ${file.source}`);
         continue;
       }
       writtenFiles += 1;
     }
 
-    console.log(`${C.green}Exported${C.reset} ${writtenFiles} file(s), ${formatBytes(writtenBytes)} → ${resolvedOut}`);
+    out().line(`${C.green}Exported${C.reset} ${writtenFiles} file(s), ${formatBytes(writtenBytes)} → ${resolvedOut}`);
+    return {
+      store: { id: mount.id, name: mount.name },
+      outputDir: resolvedOut,
+      files: writtenFiles,
+      bytes: writtenBytes,
+      skipped,
+    };
   } finally {
     db.close();
   }
@@ -1393,8 +1421,7 @@ async function handleExport(flags, id, outputDir) {
 
 async function handleScan(flags, mountSpec) {
   if (!mountSpec) {
-    console.error('Usage: quilltap docs scan <mount>');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs scan <mount>');
   }
   // A store name or a UUID, resolved here as every other verb does: the
   // server's scan action looks stores up by id only (#500).
@@ -1407,35 +1434,33 @@ async function handleScan(flags, mountSpec) {
   }
   const url = `http://localhost:${flags.port}/api/v1/mount-points/${encodeURIComponent(mount.id)}?action=scan`;
   const attempt = await tryFetch(url, { method: 'POST' });
-  if (!attempt.ok) exitServerUnreachable('scan', flags.port);
+  if (!attempt.ok) throw serverUnreachable('scan', flags.port);
   const res = attempt.res;
   let body;
   try {
     body = await res.json();
   } catch {
-    console.error(`Server returned status ${res.status} with no JSON body`);
-    process.exit(1);
+    throw new CliError(res.ok ? 'SERVER_ERROR' : codeForHttpStatus(res.status), `Server returned status ${res.status} with no JSON body`);
   }
   if (!res.ok) {
-    console.error(`Scan failed (${res.status}): ${body && body.error ? body.error : JSON.stringify(body)}`);
-    process.exit(1);
+    throw httpFailure(`Scan failed (${res.status}): ${body && body.error ? body.error : JSON.stringify(body)}`,
+      { status: res.status, code: body && body.code ? body.code : null });
   }
 
-  if (flags.json) {
-    process.stdout.write(JSON.stringify(body, null, 2) + '\n');
-    return;
-  }
+  // The server's answer as it came (`{ data: { scanResult, … } }`).
+  if (out().json) return body;
 
   const data = body.data || body;
   const r = data.scanResult || {};
-  console.log(`${C.green}Scan complete${C.reset}`);
-  console.log(`  Files scanned:    ${r.filesScanned ?? '?'}`);
-  console.log(`  New:              ${r.filesNew ?? '?'}`);
-  console.log(`  Modified:         ${r.filesModified ?? '?'}`);
-  console.log(`  Deleted:          ${r.filesDeleted ?? '?'}`);
-  console.log(`  Chunks created:   ${r.chunksCreated ?? '?'}`);
-  console.log(`  Errors:           ${(r.errors && r.errors.length) || 0}`);
-  console.log(`  Embed jobs:       ${data.embeddingJobsEnqueued ?? '?'}`);
+  out().line(`${C.green}Scan complete${C.reset}`);
+  out().line(`  Files scanned:    ${r.filesScanned ?? '?'}`);
+  out().line(`  New:              ${r.filesNew ?? '?'}`);
+  out().line(`  Modified:         ${r.filesModified ?? '?'}`);
+  out().line(`  Deleted:          ${r.filesDeleted ?? '?'}`);
+  out().line(`  Chunks created:   ${r.chunksCreated ?? '?'}`);
+  out().line(`  Errors:           ${(r.errors && r.errors.length) || 0}`);
+  out().line(`  Embed jobs:       ${data.embeddingJobsEnqueued ?? '?'}`);
+  return body;
 }
 
 // ----------------------------------------------------------------------------
@@ -1489,9 +1514,6 @@ function unwrap(body) {
 // Server unreachable — one answer for every docs path that needs the server
 // ----------------------------------------------------------------------------
 
-// Exit status for "the server is needed and nothing answered".
-const EXIT_SERVER_UNREACHABLE = 6;
-
 // The verbs that change a store. Only the running server writes to stores: it
 // holds the store-state rules, the atomic writes and the index updates.
 const STORE_CHANGING_VERBS = new Set([
@@ -1499,17 +1521,28 @@ const STORE_CHANGING_VERBS = new Set([
 ]);
 
 /**
- * Stop because the server is needed and nothing answers on `port`. Every
- * `docs` path that needs the running server and finds none comes here, so
- * nothing is changed on disk and the exit status is always 6.
+ * The error for "the server is needed and nothing answers on `port`"
+ * (SERVER_UNREACHABLE, exit 6). Every `docs` path that needs the running
+ * server and finds none throws it, so nothing is changed on disk.
  */
-function exitServerUnreachable(verb, port) {
+function serverUnreachable(verb, port) {
   const why = STORE_CHANGING_VERBS.has(verb)
     ? 'changes a document store, and only the running server writes to stores'
     : 'needs the running server';
-  console.error(`Cannot reach the Quilltap server at localhost:${port}. 'docs ${verb}' ${why}.`);
-  console.error('Start Quilltap first (quilltap, or quilltap --instance <name>), then run the command again. Pass --port if it runs on another port.');
-  process.exit(EXIT_SERVER_UNREACHABLE);
+  return new CliError('SERVER_UNREACHABLE', `Cannot reach the Quilltap server at localhost:${port}. 'docs ${verb}' ${why}.`, {
+    hint: 'Start Quilltap first (quilltap, or quilltap --instance <name>), then run the command again. Pass --port if it runs on another port.',
+  });
+}
+
+/**
+ * The error for a server's refusal: DEST_EXISTS (exit 7) when the server says
+ * the destination exists, otherwise the code for its HTTP status (400 → 2,
+ * 404 → 3, 409 → 7, 423 → 5, 5xx → 1). `details` carries the status and the
+ * server's own code.
+ */
+function httpFailure(message, { status, code = null }) {
+  const cliCode = code === 'DEST_EXISTS' ? 'DEST_EXISTS' : codeForHttpStatus(status);
+  return new CliError(cliCode, message, { details: { status, code: code || null } });
 }
 
 // ----------------------------------------------------------------------------
@@ -1522,19 +1555,19 @@ async function readWriteSource(filename) {
       ? path.join(require('os').homedir(), filename.slice(1))
       : path.resolve(filename);
     if (!fs.existsSync(resolved)) {
-      throw new Error(`Source file not found: ${resolved}`);
+      throw new CliError('NOT_FOUND', `Source file not found: ${resolved}`);
     }
     return fs.readFileSync(resolved);
   }
   if (process.stdin.isTTY) {
-    throw new Error('No source file given and stdin is a TTY. Pipe content or pass a filename.');
+    throw new CliError('INPUT_REQUIRED', 'No source file given and stdin is a TTY. Pipe content or pass a filename.');
   }
   const chunks = [];
   for await (const chunk of process.stdin) {
     chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
   }
   if (chunks.length === 0) {
-    throw new Error('Empty stdin payload');
+    throw new CliError('INPUT_REQUIRED', 'Empty stdin payload');
   }
   return Buffer.concat(chunks);
 }
@@ -1605,8 +1638,7 @@ async function handleWrite(flags, positional) {
   const force = flags.force;
   const [mountSpec, relativePath, filename] = positional;
   if (!mountSpec || !relativePath) {
-    console.error('Usage: quilltap docs write [--force] <mount> <path> [filename]');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs write [--force] <mount> <path> [filename]');
   }
 
   const data = await readWriteSource(filename);
@@ -1620,49 +1652,30 @@ async function handleWrite(flags, positional) {
     db.close();
   }
 
-  // --base64: use the item-route PUT.
-  if (flags.base64) {
-    const http = await writeViaHttpBase64(flags.port, mount.id, relativePath, data, force);
-    if (!http.reachable) exitServerUnreachable('write', flags.port);
-    if (!http.ok) {
-      console.error(`Write failed: ${http.error}`);
-      process.exit(http.code === 'DEST_EXISTS' ? 2 : 1);
-    }
-    const r = http.result;
-    const { storedPath, transcoded, mismatch } = judgeStoredWrite(relativePath, r.relativePath, r.sha256, sourceSha);
-    if (mismatch) {
-      console.error(`Checksum mismatch: source ${sourceSha} != dest ${r.sha256}`);
-      process.exit(1);
-    }
-    if (flags.json) {
-      process.stdout.write(JSON.stringify({ ...r, sourceSha256: sourceSha, transcoded }, null, 2) + '\n');
-      return;
-    }
-    const note = transcoded ? ` ${C.dim}[stored as ${storedPath}; the store converted it]${C.reset}` : '';
-    console.log(`${C.green}Wrote${C.reset} ${mount.name}:${storedPath} (${formatBytes(r.sizeBytes)}, sha=${r.sha256.slice(0, 12)}…)${note}`);
-    return;
-  }
-
-  const http = await writeViaHttp(flags.port, mount.id, relativePath, data, force);
-  if (!http.reachable) exitServerUnreachable('write', flags.port);
+  // --base64 uses the item-route PUT, which reports the stored path as
+  // `relativePath`; the multipart route reports it as `destPath`.
+  const http = flags.base64
+    ? await writeViaHttpBase64(flags.port, mount.id, relativePath, data, force)
+    : await writeViaHttp(flags.port, mount.id, relativePath, data, force);
+  if (!http.reachable) throw serverUnreachable('write', flags.port);
   if (!http.ok) {
-    console.error(`Write failed: ${http.error}`);
-    process.exit(http.code === 'DEST_EXISTS' ? 2 : 1);
+    throw httpFailure(`Write failed: ${http.error}`, http);
   }
   const r = http.result;
-  // Same judgement as --base64: the multipart route reports the stored path
-  // as `destPath`.
-  const { storedPath, transcoded, mismatch } = judgeStoredWrite(relativePath, r.destPath, r.sha256, sourceSha);
+  // Same judgement for both routes.
+  const { storedPath, transcoded, mismatch } = judgeStoredWrite(
+    relativePath, flags.base64 ? r.relativePath : r.destPath, r.sha256, sourceSha
+  );
   if (mismatch) {
-    console.error(`Checksum mismatch: source ${sourceSha} != dest ${r.sha256}`);
-    process.exit(1);
+    throw new CliError('ERROR', `Checksum mismatch: source ${sourceSha} != dest ${r.sha256}`, {
+      details: { sourceSha256: sourceSha, destSha256: r.sha256 },
+    });
   }
-  if (flags.json) {
-    process.stdout.write(JSON.stringify({ ...r, sourceSha256: sourceSha, transcoded }, null, 2) + '\n');
-    return;
-  }
+  const result = { ...r, sourceSha256: sourceSha, transcoded };
+  if (out().json) return result;
   const note = transcoded ? ` ${C.dim}[stored as ${storedPath}; the store converted it]${C.reset}` : '';
-  console.log(`${C.green}Wrote${C.reset} ${mount.name}:${storedPath} (${formatBytes(r.sizeBytes)}, sha=${r.sha256.slice(0, 12)}…)${note}`);
+  out().line(`${C.green}Wrote${C.reset} ${mount.name}:${storedPath} (${formatBytes(r.sizeBytes)}, sha=${r.sha256.slice(0, 12)}…)${note}`);
+  return result;
 }
 
 // ----------------------------------------------------------------------------
@@ -1679,7 +1692,8 @@ async function deleteViaHttp(port, mountId, relativePath) {
   const body = await readBodyJson(attempt.res);
   if (!attempt.res.ok) {
     const msg = body && body.error ? body.error : `HTTP ${attempt.res.status}`;
-    return { reachable: true, ok: false, status: attempt.res.status, error: msg };
+    const code = body && body.code ? body.code : null;
+    return { reachable: true, ok: false, status: attempt.res.status, error: msg, code };
   }
   return { reachable: true, ok: true, result: unwrap(body) };
 }
@@ -1687,8 +1701,7 @@ async function deleteViaHttp(port, mountId, relativePath) {
 async function handleDelete(flags, positional) {
   const [mountSpec, relativePath] = positional;
   if (!mountSpec || !relativePath) {
-    console.error('Usage: quilltap docs delete <mount> <path>');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs delete <mount> <path>');
   }
 
   const { db } = await openDb(flags);
@@ -1700,32 +1713,26 @@ async function handleDelete(flags, positional) {
   }
 
   const http = await deleteViaHttp(flags.port, mount.id, relativePath);
-  if (!http.reachable) exitServerUnreachable('delete', flags.port);
+  if (!http.reachable) throw serverUnreachable('delete', flags.port);
   if (!http.ok && http.status === 404) {
     // The server answers 404 for a path that holds nothing; for the CLI that
     // is still the no-op it has always been.
     const r = { deleted: false, mountPointId: mount.id, path: relativePath };
-    if (flags.json) {
-      process.stdout.write(JSON.stringify(r, null, 2) + '\n');
-      return;
-    }
-    console.log(`${C.dim}No-op${C.reset} ${mount.name}:${relativePath} (did not exist)`);
-    return;
+    if (out().json) return r;
+    out().line(`${C.dim}No-op${C.reset} ${mount.name}:${relativePath} (did not exist)`);
+    return r;
   }
   if (!http.ok) {
-    console.error(`Delete failed: ${http.error}`);
-    process.exit(1);
+    throw httpFailure(`Delete failed: ${http.error}`, http);
   }
   const r = http.result;
-  if (flags.json) {
-    process.stdout.write(JSON.stringify(r, null, 2) + '\n');
-    return;
-  }
+  if (out().json) return r;
   if (r.deleted) {
-    console.log(`${C.green}Deleted${C.reset} ${mount.name}:${r.path}`);
+    out().line(`${C.green}Deleted${C.reset} ${mount.name}:${r.path}`);
   } else {
-    console.log(`${C.dim}No-op${C.reset} ${mount.name}:${r.path} (did not exist)`);
+    out().line(`${C.dim}No-op${C.reset} ${mount.name}:${r.path} (did not exist)`);
   }
+  return r;
 }
 
 // ----------------------------------------------------------------------------
@@ -1743,7 +1750,8 @@ async function mkdirViaHttp(port, mountId, relativePath) {
   const body = await readBodyJson(attempt.res);
   if (!attempt.res.ok) {
     const msg = body && body.error ? body.error : `HTTP ${attempt.res.status}`;
-    return { reachable: true, ok: false, status: attempt.res.status, error: msg };
+    const code = body && body.code ? body.code : null;
+    return { reachable: true, ok: false, status: attempt.res.status, error: msg, code };
   }
   return { reachable: true, ok: true, result: unwrap(body) };
 }
@@ -1751,8 +1759,7 @@ async function mkdirViaHttp(port, mountId, relativePath) {
 async function handleMkdir(flags, positional) {
   const [mountSpec, relativePath] = positional;
   if (!mountSpec || !relativePath) {
-    console.error('Usage: quilltap docs mkdir <mount> <path>');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs mkdir <mount> <path>');
   }
 
   const { db } = await openDb(flags);
@@ -1764,16 +1771,13 @@ async function handleMkdir(flags, positional) {
   }
 
   const http = await mkdirViaHttp(flags.port, mount.id, relativePath);
-  if (!http.reachable) exitServerUnreachable('mkdir', flags.port);
+  if (!http.reachable) throw serverUnreachable('mkdir', flags.port);
   if (!http.ok) {
-    console.error(`mkdir failed: ${http.error}`);
-    process.exit(1);
+    throw httpFailure(`mkdir failed: ${http.error}`, http);
   }
-  if (flags.json) {
-    process.stdout.write(JSON.stringify(http.result, null, 2) + '\n');
-    return;
-  }
-  console.log(`${C.green}Folder ready${C.reset} ${mount.name}:${http.result.path ?? relativePath}`);
+  if (out().json) return http.result;
+  out().line(`${C.green}Folder ready${C.reset} ${mount.name}:${http.result.path ?? relativePath}`);
+  return http.result;
 }
 
 // ----------------------------------------------------------------------------
@@ -1800,8 +1804,7 @@ async function handleFileOp(flags, positional, action) {
   const [srcMountSpec, srcPath, dstMountSpec, dstPath] = positional;
   if (!srcMountSpec || !srcPath || !dstMountSpec || !dstPath) {
     const flagHint = action === 'copy' ? '[--force] ' : '';
-    console.error(`Usage: quilltap docs ${action} ${flagHint}<srcMount> <srcPath> <dstMount> <dstPath>`);
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', `Usage: quilltap docs ${action} ${flagHint}<srcMount> <srcPath> <dstMount> <dstPath>`);
   }
 
   const { db } = await openDb(flags);
@@ -1819,22 +1822,20 @@ async function handleFileOp(flags, positional, action) {
     destPath: dstPath,
     ...(action === 'copy' ? { force: !!flags.force } : {}),
   });
-  if (!http.reachable) exitServerUnreachable(action, flags.port);
+  if (!http.reachable) throw serverUnreachable(action, flags.port);
   if (!http.ok) {
-    console.error(`${action} failed: ${http.error}`);
-    process.exit(http.code === 'DEST_EXISTS' ? 2 : 1);
+    throw httpFailure(`${action} failed: ${http.error}`, http);
   }
   const r = http.result;
   if (r.sourceSha256 !== r.destSha256) {
-    console.error(`Checksum mismatch: source ${r.sourceSha256} != dest ${r.destSha256}`);
-    process.exit(1);
+    throw new CliError('ERROR', `Checksum mismatch: source ${r.sourceSha256} != dest ${r.destSha256}`, {
+      details: { sourceSha256: r.sourceSha256, destSha256: r.destSha256 },
+    });
   }
-  if (flags.json) {
-    process.stdout.write(JSON.stringify(r, null, 2) + '\n');
-    return;
-  }
+  if (out().json) return r;
   const verb = action === 'move' ? 'Moved' : 'Copied';
-  console.log(`${C.green}${verb}${C.reset} ${sourceMount.name}:${r.sourcePath} → ${destMount.name}:${r.destPath} ${C.dim}(${r.strategy}, ${formatBytes(r.sizeBytes)}, sha=${r.destSha256.slice(0, 12)}…)${C.reset}`);
+  out().line(`${C.green}${verb}${C.reset} ${sourceMount.name}:${r.sourcePath} → ${destMount.name}:${r.destPath} ${C.dim}(${r.strategy}, ${formatBytes(r.sizeBytes)}, sha=${r.destSha256.slice(0, 12)}…)${C.reset}`);
+  return r;
 }
 
 // ----------------------------------------------------------------------------
@@ -1844,8 +1845,7 @@ async function handleFileOp(flags, positional, action) {
 async function handleLink(flags, positional) {
   const [srcMountSpec, srcPath, dstMountSpec, dstPath] = positional;
   if (!srcMountSpec || !srcPath || !dstMountSpec || !dstPath) {
-    console.error('Usage: quilltap docs link <srcMount> <srcPath> <dstMount> <dstPath>');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs link <srcMount> <srcPath> <dstMount> <dstPath>');
   }
 
   const { db } = await openDb(flags);
@@ -1862,33 +1862,29 @@ async function handleLink(flags, positional) {
     destMountPointId: destMount.id,
     destPath: dstPath,
   });
-  if (!http.reachable) exitServerUnreachable('link', flags.port);
+  if (!http.reachable) throw serverUnreachable('link', flags.port);
   if (!http.ok) {
     const r = http;
     if (r.code === 'DEST_EXISTS') {
-      console.error(`Link failed: destination already exists at ${dstPath}`);
-      process.exit(2);
+      throw httpFailure(`Link failed: destination already exists at ${dstPath}`, r);
     }
     if (r.code === 'UNSUPPORTED') {
-      console.error(`Link failed: hard links are not supported across storage types or devices for this mount pair`);
-      process.exit(1);
+      throw httpFailure('Link failed: hard links are not supported across storage types or devices for this mount pair', r);
     }
     if (r.code === 'SOURCE_NOT_FOUND') {
-      console.error(`Link failed: source not found at ${srcPath} in mount ${sourceMount.name}`);
-      process.exit(1);
+      throw new CliError('NOT_FOUND', `Link failed: source not found at ${srcPath} in mount ${sourceMount.name}`, {
+        details: { status: r.status, code: r.code },
+      });
     }
-    console.error(`Link failed: ${r.error}`);
-    process.exit(1);
+    throw httpFailure(`Link failed: ${r.error}`, r);
   }
   const r = http.result;
-  if (flags.json) {
-    process.stdout.write(JSON.stringify(r, null, 2) + '\n');
-    return;
-  }
+  if (out().json) return r;
   const strategy = r.strategy ? ` (${r.strategy})` : '';
   const size = r.sizeBytes != null ? `, ${formatBytes(r.sizeBytes)}` : '';
   const sha = r.destSha256 ? `, sha=${r.destSha256.slice(0, 12)}…` : '';
-  console.log(`${C.green}Linked${C.reset} ${sourceMount.name}:${srcPath} → ${destMount.name}:${dstPath}${C.dim}${strategy}${size}${sha}${C.reset}`);
+  out().line(`${C.green}Linked${C.reset} ${sourceMount.name}:${srcPath} → ${destMount.name}:${dstPath}${C.dim}${strategy}${size}${sha}${C.reset}`);
+  return r;
 }
 
 // ----------------------------------------------------------------------------
@@ -1898,8 +1894,7 @@ async function handleLink(flags, positional) {
 async function handleRmdir(flags, positional) {
   const [mountSpec, folderPath] = positional;
   if (!mountSpec || !folderPath) {
-    console.error('Usage: quilltap docs rmdir <mount> <path>');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs rmdir <mount> <path>');
   }
 
   const { db } = await openDb(flags);
@@ -1915,29 +1910,27 @@ async function handleRmdir(flags, positional) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ path: folderPath }),
   });
-  if (!attempt.ok) exitServerUnreachable('rmdir', flags.port);
+  if (!attempt.ok) throw serverUnreachable('rmdir', flags.port);
   const body = await readBodyJson(attempt.res);
   if (!attempt.res.ok) {
+    const status = attempt.res.status;
     const code = body && body.code ? body.code : null;
-    const msg = body && body.error ? body.error : `HTTP ${attempt.res.status}`;
+    const msg = body && body.error ? body.error : `HTTP ${status}`;
     if (code === 'NOT_EMPTY' || code === 'CONFLICT') {
-      console.error(`rmdir failed: folder is not empty — ${folderPath}`);
-      console.error('Remove all files inside it first, or use delete to remove individual files.');
-      process.exit(1);
+      throw new CliError('CONFLICT', `rmdir failed: folder is not empty — ${folderPath}`, {
+        hint: 'Remove all files inside it first, or use delete to remove individual files.',
+        details: { status, code },
+      });
     }
-    if (code === 'NOT_FOUND' || attempt.res.status === 404) {
-      console.error(`rmdir failed: folder not found — ${folderPath}`);
-      process.exit(1);
+    if (code === 'NOT_FOUND' || status === 404) {
+      throw new CliError('NOT_FOUND', `rmdir failed: folder not found — ${folderPath}`, { details: { status, code } });
     }
-    console.error(`rmdir failed: ${msg}`);
-    process.exit(1);
+    throw httpFailure(`rmdir failed: ${msg}`, { status, code });
   }
   const r = unwrap(body);
-  if (flags.json) {
-    process.stdout.write(JSON.stringify(r, null, 2) + '\n');
-    return;
-  }
-  console.log(`${C.green}Removed${C.reset} ${mount.name}:${folderPath}`);
+  if (out().json) return r;
+  out().line(`${C.green}Removed${C.reset} ${mount.name}:${folderPath}`);
+  return r;
 }
 
 // ----------------------------------------------------------------------------
@@ -1947,8 +1940,7 @@ async function handleRmdir(flags, positional) {
 async function handleMvdir(flags, positional) {
   const [mountSpec, fromPath, toPath] = positional;
   if (!mountSpec || !fromPath || !toPath) {
-    console.error('Usage: quilltap docs mvdir <mount> <fromPath> <toPath>');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs mvdir <mount> <fromPath> <toPath>');
   }
 
   const { db } = await openDb(flags);
@@ -1964,28 +1956,24 @@ async function handleMvdir(flags, positional) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ fromPath, toPath }),
   });
-  if (!attempt.ok) exitServerUnreachable('mvdir', flags.port);
+  if (!attempt.ok) throw serverUnreachable('mvdir', flags.port);
   const body = await readBodyJson(attempt.res);
   if (!attempt.res.ok) {
+    const status = attempt.res.status;
     const code = body && body.code ? body.code : null;
-    const msg = body && body.error ? body.error : `HTTP ${attempt.res.status}`;
+    const msg = body && body.error ? body.error : `HTTP ${status}`;
     if (code === 'DEST_EXISTS') {
-      console.error(`mvdir failed: destination already exists — ${toPath}`);
-      process.exit(2);
+      throw httpFailure(`mvdir failed: destination already exists — ${toPath}`, { status, code });
     }
-    if (code === 'SOURCE_NOT_FOUND' || attempt.res.status === 404) {
-      console.error(`mvdir failed: source folder not found — ${fromPath}`);
-      process.exit(1);
+    if (code === 'SOURCE_NOT_FOUND' || status === 404) {
+      throw new CliError('NOT_FOUND', `mvdir failed: source folder not found — ${fromPath}`, { details: { status, code } });
     }
-    console.error(`mvdir failed: ${msg}`);
-    process.exit(1);
+    throw httpFailure(`mvdir failed: ${msg}`, { status, code });
   }
   const r = unwrap(body);
-  if (flags.json) {
-    process.stdout.write(JSON.stringify(r, null, 2) + '\n');
-    return;
-  }
-  console.log(`${C.green}Moved${C.reset} ${mount.name}:${fromPath} → ${mount.name}:${toPath}`);
+  if (out().json) return r;
+  out().line(`${C.green}Moved${C.reset} ${mount.name}:${fromPath} → ${mount.name}:${toPath}`);
+  return r;
 }
 
 // ----------------------------------------------------------------------------
@@ -2011,19 +1999,22 @@ function resolveSearchMounts(db, mountSpec) {
   return [requireMount(db, mountSpec)];
 }
 
+/**
+ * `docs find`: a list (§5.4). Every match is collected, then one page of them
+ * is returned, so `page.total` is exact. `data` is `{ pattern, type, results }`
+ * with `results` the page's rows.
+ */
 async function handleFind(flags, positional) {
   // --mount may be given as a qtap://store/ URI; reduce it to the store spec.
   if (flags.mount && isQtapUri(flags.mount)) flags.mount = expandQtapArg(flags.mount)[0];
   const pattern = positional[0];
   if (!pattern) {
-    console.error('Usage: quilltap docs find [--mount <name|id|all>] [--type file|folder] [--ext <ext>] [--limit N] [--json] <pattern>');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs find [--mount <name|id|all>] [--type file|folder] [--ext <ext>] [--limit N] <pattern>');
   }
-  const limit = flags.limit > 0 ? flags.limit : 100;
+  const { limit, offset } = listBounds(flags.input.flags);
   const type = flags.type || 'file';
   if (type !== 'file' && type !== 'folder') {
-    console.error(`Error: --type must be file or folder, got "${flags.type}"`);
-    process.exit(1);
+    throw new CliUsageError('BAD_VALUE', `--type must be file or folder, got "${flags.type}"`);
   }
 
   const { db } = await openDb(flags);
@@ -2034,7 +2025,7 @@ async function handleFind(flags, positional) {
 
     const liked = `%${escapeLike(pattern)}%`;
 
-    const out = [];
+    const matches = [];
     if (type === 'file') {
       // LIKE is case-insensitive on NOCASE collation; use COLLATE NOCASE on
       // the comparison to make match independent of stored case.
@@ -2054,7 +2045,7 @@ async function handleFind(flags, positional) {
             const ext = flags.ext.startsWith('.') ? flags.ext.slice(1) : flags.ext;
             if (!r.relativePath.toLowerCase().endsWith('.' + ext.toLowerCase())) continue;
           }
-          out.push({
+          matches.push({
             mount: { id: mount.id, name: mount.name },
             kind: 'file',
             relativePath: r.relativePath,
@@ -2064,9 +2055,7 @@ async function handleFind(flags, positional) {
             lastModified: r.lastModified,
             updatedAt: r.updatedAt,
           });
-          if (out.length >= limit) break;
         }
-        if (out.length >= limit) break;
       }
     } else {
       // folder search (database-backed mounts only — doc_mount_folders is
@@ -2082,7 +2071,7 @@ async function handleFind(flags, positional) {
       for (const mount of mounts) {
         const rows = stmt.all(mount.id, liked);
         for (const r of rows) {
-          out.push({
+          matches.push({
             mount: { id: mount.id, name: mount.name },
             kind: 'folder',
             relativePath: r.path,
@@ -2090,49 +2079,47 @@ async function handleFind(flags, positional) {
             name: r.name,
             updatedAt: r.updatedAt,
           });
-          if (out.length >= limit) break;
         }
-        if (out.length >= limit) break;
       }
     }
 
-    if (flags.json) {
-      process.stdout.write(JSON.stringify({ pattern, type, results: out }, null, 2) + '\n');
-      return;
+    const { rows: results, page } = pageOf(matches, { limit, offset });
+    const data = { pattern, type, results };
+    if (out().json) return result(data, { page });
+    if (matches.length === 0) {
+      out().line('(no matches)');
+      return result(data, { page });
     }
-    if (out.length === 0) {
-      console.log('(no matches)');
-      return;
+    if (results.length > 0) {
+      // Plain text columns. `--uri` swaps the mount/path columns for the
+      // single canonical qtap:// URI.
+      const headers = flags.uri
+        ? ['uri', 'size', 'modified']
+        : showMountColumn
+        ? ['mount', 'path', 'size', 'modified']
+        : ['path', 'size', 'modified'];
+      const rows = results.map(r => {
+        const size = r.size != null ? formatBytes(r.size) : '-';
+        const mod = r.lastModified || r.updatedAt || '';
+        if (flags.uri) return [r.uri, size, mod];
+        return showMountColumn
+          ? [r.mount.name, r.relativePath, size, mod]
+          : [r.relativePath, size, mod];
+      });
+      printColumnar(headers, rows);
     }
-    // Plain text columns. `--uri` swaps the mount/path columns for the single
-    // canonical qtap:// URI.
-    const headers = flags.uri
-      ? ['uri', 'size', 'modified']
-      : showMountColumn
-      ? ['mount', 'path', 'size', 'modified']
-      : ['path', 'size', 'modified'];
-    const rows = out.map(r => {
-      const size = r.size != null ? formatBytes(r.size) : '-';
-      const mod = r.lastModified || r.updatedAt || '';
-      if (flags.uri) return [r.uri, size, mod];
-      return showMountColumn
-        ? [r.mount.name, r.relativePath, size, mod]
-        : [r.relativePath, size, mod];
-    });
-    printColumnar(headers, rows);
-    if (out.length >= limit) {
-      console.log(`${C.dim}(limit ${limit} reached — use --limit to widen)${C.reset}`);
-    }
+    // The dispatcher notes on stderr when there are more rows.
+    return result(data, { page });
   } finally {
     db.close();
   }
 }
 
 function printColumnar(headers, rows) {
-  const widths = headers.map((h, i) => Math.max(h.length, ...rows.map(r => String(r[i] || '').length)));
+  const widths = headers.map((h, i) => widest(h.length, rows, (r) => String(r[i] || '').length));
   const fmt = (cols) => cols.map((c, i) => String(c || '').padEnd(widths[i])).join('  ');
-  console.log(`${C.bold}${fmt(headers)}${C.reset}`);
-  for (const r of rows) console.log(fmt(r));
+  out().line(`${C.bold}${fmt(headers)}${C.reset}`);
+  for (const r of rows) out().line(fmt(r));
 }
 
 // ----------------------------------------------------------------------------
@@ -2161,7 +2148,7 @@ async function handleSemanticGrep(flags, query) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ query, mountPointIds, top, threshold }),
   });
-  if (!attempt.ok) exitServerUnreachable('grep --semantic', port);
+  if (!attempt.ok) throw serverUnreachable('grep --semantic', port);
   const res = attempt.res;
 
   let payload = null;
@@ -2171,46 +2158,47 @@ async function handleSemanticGrep(flags, query) {
   } catch { /* leave payload null */ }
 
   if (!res.ok) {
+    // The server answers both embedding failures with 400, but neither is a
+    // mistake in the command line: they stay unexpected errors (exit 1).
     if (payload && payload.code === 'EMBEDDING_DIMENSION_MISMATCH') {
-      console.error(`Error: ${payload.error}`);
-      console.error(`  Query embedding: ${payload.queryDimensions}-d`);
-      console.error(`  Stored chunks:   ${payload.storedDimensions}-d`);
-      console.error('Re-apply the embedding profile via "quilltap docs reindex" + "quilltap docs embed",');
-      console.error('or switch the active embedding profile back to one that matches the corpus.');
-      process.exit(1);
+      throw new CliError('ERROR',
+        `${payload.error}\n  Query embedding: ${payload.queryDimensions}-d\n  Stored chunks:   ${payload.storedDimensions}-d`, {
+          hint: 'Re-apply the embedding profile via "quilltap docs reindex" + "quilltap docs embed", ' +
+            'or switch the active embedding profile back to one that matches the corpus.',
+          details: payload,
+        });
     }
     if (payload && payload.code === 'EMBEDDING_FAILED') {
-      console.error(`Error: ${payload.error}`);
-      console.error('Configure an embedding provider in /settings (Embeddings tab) and try again.');
-      process.exit(1);
+      throw new CliError('ERROR', payload.error, {
+        hint: 'Configure an embedding provider in /settings (Embeddings tab) and try again.',
+        details: payload,
+      });
     }
     const msg = (payload && payload.error) || `HTTP ${res.status}`;
-    console.error(`Error: ${msg}`);
-    process.exit(1);
+    throw httpFailure(msg, { status: res.status, code: payload && payload.code ? payload.code : null });
   }
 
-  if (flags.json) {
-    process.stdout.write(JSON.stringify(payload, null, 2) + '\n');
-    return;
-  }
+  // The server's answer as it came.
+  if (out().json) return payload;
 
   const results = (payload && payload.results) || [];
   if (results.length === 0) {
-    console.log('(no matches)');
-    return;
+    out().line('(no matches)');
+    return payload;
   }
 
   for (const r of results) {
     const score = r.score.toFixed(3);
     const heading = r.headingContext ? `  [${r.headingContext}]` : '';
-    console.log(`${score}  ${r.mountPointName}:${r.relativePath}${heading}`);
+    out().line(`${score}  ${r.mountPointName}:${r.relativePath}${heading}`);
     const snippet = (r.content || '').replace(/\s+/g, ' ').trim();
     const trimmed = snippet.length > 240 ? snippet.slice(0, 240) + '…' : snippet;
-    console.log(`        ${trimmed}`);
+    out().line(`        ${trimmed}`);
   }
-  console.log('');
-  console.log(`${results.length} match${results.length === 1 ? '' : 'es'}` +
+  out().line('');
+  out().line(`${results.length} match${results.length === 1 ? '' : 'es'}` +
     (payload.embeddingModel ? `  (model: ${payload.embeddingModel}, ${payload.embeddingDimensions}-d)` : ''));
+  return payload;
 }
 
 async function handleGrep(flags, positional) {
@@ -2218,9 +2206,9 @@ async function handleGrep(flags, positional) {
   if (flags.mount && isQtapUri(flags.mount)) flags.mount = expandQtapArg(flags.mount)[0];
   const pattern = positional[0];
   if (!pattern) {
-    console.error('Usage: quilltap docs grep [--mount <name|id|all>] [--ignore-case] [-l] [--max N] [--context N] [--json] <pattern>');
-    console.error('       quilltap docs grep --semantic [--mount <name|id|all>] [--top N] [--threshold 0..1] [--json] <query>');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT',
+      'Usage: quilltap docs grep [--mount <name|id|all>] [--ignore-case] [-l] [--max N] [--context N] <pattern>\n' +
+      '       quilltap docs grep --semantic [--mount <name|id|all>] [--top N] [--threshold 0..1] <query>');
   }
   if (flags.semantic) {
     return handleSemanticGrep(flags, pattern);
@@ -2280,13 +2268,11 @@ async function handleGrep(flags, positional) {
       }
     }
 
-    if (flags.json) {
-      process.stdout.write(JSON.stringify({ pattern, results }, null, 2) + '\n');
-      return;
-    }
+    const data = { pattern, results };
+    if (out().json) return data;
     if (results.length === 0) {
-      console.log('(no matches)');
-      return;
+      out().line('(no matches)');
+      return data;
     }
 
     for (const r of results) {
@@ -2294,14 +2280,15 @@ async function handleGrep(flags, positional) {
       // familiar [mount:]path form.
       const locator = flags.uri ? r.uri : `${showMountColumn ? `${r.mount.name}:` : ''}${r.relativePath}`;
       if (flags.pathsOnly) {
-        console.log(locator);
+        out().line(locator);
         continue;
       }
       for (const m of r.matches) {
         const oneLine = m.snippet.replace(/\n/g, ' ⏎ ');
-        console.log(`${locator}:${m.line}: ${oneLine}`);
+        out().line(`${locator}:${m.line}: ${oneLine}`);
       }
     }
+    return data;
   } finally {
     db.close();
   }
@@ -2349,7 +2336,8 @@ async function callMountAction(port, mountId, action, body) {
   } catch { /* leave parsed null */ }
   if (!res.ok) {
     const msg = parsed && parsed.error ? parsed.error : `HTTP ${res.status}`;
-    return { reachable: true, ok: false, status: res.status, error: msg };
+    const code = parsed && parsed.code ? parsed.code : null;
+    return { reachable: true, ok: false, status: res.status, error: msg, code };
   }
   return { reachable: true, ok: true, result: parsed && parsed.data ? parsed.data : parsed };
 }
@@ -2384,8 +2372,7 @@ async function handleReindex(flags, positional) {
   const mountSpec = positional[0];
   const pathArg = positional[1];
   if (!mountSpec) {
-    console.error('Usage: quilltap docs reindex <mount> [path] [--force] [--json]');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs reindex <mount> [path] [--force]');
   }
 
   const { db } = await openDb(flags);
@@ -2400,39 +2387,35 @@ async function handleReindex(flags, positional) {
     path: pathArg,
     force: !!flags.force,
   });
-  if (!http.reachable) exitServerUnreachable('reindex', flags.port);
+  if (!http.reachable) throw serverUnreachable('reindex', flags.port);
   if (!http.ok) {
-    console.error(`Reindex failed: ${http.error}`);
-    process.exit(1);
+    throw httpFailure(`Reindex failed: ${http.error}`, http);
   }
 
   const r = http.result;
-  if (flags.json) {
-    process.stdout.write(JSON.stringify(r, null, 2) + '\n');
-    return;
-  }
-  console.log(`${C.bold}Reindex${C.reset} ${mount.name}${pathArg ? `:${pathArg}` : ''}`);
-  console.log(`  processed:  ${r.processed}`);
-  console.log(`  succeeded:  ${r.succeeded}`);
-  console.log(`  failed:     ${r.failed}`);
-  console.log(`  skipped:    ${r.skipped}`);
+  if (out().json) return r;
+  out().line(`${C.bold}Reindex${C.reset} ${mount.name}${pathArg ? `:${pathArg}` : ''}`);
+  out().line(`  processed:  ${r.processed}`);
+  out().line(`  succeeded:  ${r.succeeded}`);
+  out().line(`  failed:     ${r.failed}`);
+  out().line(`  skipped:    ${r.skipped}`);
   if (r.errors && r.errors.length > 0) {
-    console.log(`  errors:`);
+    out().line(`  errors:`);
     for (const e of r.errors.slice(0, 10)) {
-      console.log(`    ${e.relativePath}: ${e.error}`);
+      out().line(`    ${e.relativePath}: ${e.error}`);
     }
     if (r.errors.length > 10) {
-      console.log(`    … ${r.errors.length - 10} more`);
+      out().line(`    … ${r.errors.length - 10} more`);
     }
   }
+  return r;
 }
 
 async function handleEmbed(flags, positional) {
   const mountSpec = positional[0];
   const pathArg = positional[1];
   if (!mountSpec) {
-    console.error('Usage: quilltap docs embed <mount> [path] [--force] [--wait] [--json]');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap docs embed <mount> [path] [--force] [--wait]');
   }
 
   const { db } = await openDb(flags);
@@ -2447,59 +2430,53 @@ async function handleEmbed(flags, positional) {
     path: pathArg,
     force: !!flags.force,
   });
-  if (!http.reachable) exitServerUnreachable('embed', flags.port);
+  if (!http.reachable) throw serverUnreachable('embed', flags.port);
   if (!http.ok) {
-    console.error(`Embed failed: ${http.error}`);
-    process.exit(1);
+    throw httpFailure(`Embed failed: ${http.error}`, http);
   }
 
   const r = http.result;
   if (!flags.wait) {
-    if (flags.json) {
-      process.stdout.write(JSON.stringify(r, null, 2) + '\n');
-      return;
-    }
-    console.log(`${C.bold}Embed${C.reset} ${mount.name}${pathArg ? `:${pathArg}` : ''}`);
-    console.log(`  queued:   ${r.queued}`);
-    console.log(`  skipped:  ${r.skipped}`);
+    if (out().json) return r;
+    out().line(`${C.bold}Embed${C.reset} ${mount.name}${pathArg ? `:${pathArg}` : ''}`);
+    out().line(`  queued:   ${r.queued}`);
+    out().line(`  skipped:  ${r.skipped}`);
     if (r.jobs && r.jobs.length > 0 && r.jobs.length <= 5) {
-      console.log(`  jobs:`);
-      for (const j of r.jobs) console.log(`    ${j.id}  (${j.status})`);
+      out().line(`  jobs:`);
+      for (const j of r.jobs) out().line(`    ${j.id}  (${j.status})`);
     } else if (r.jobs && r.jobs.length > 5) {
-      console.log(`  jobs:    ${r.jobs.length} queued (use --json for ids)`);
+      out().line(`  jobs:    ${r.jobs.length} queued (use --json for ids)`);
     }
-    return;
+    return r;
   }
 
   // --wait: poll each job to terminal status.
   const jobs = r.jobs || [];
   if (jobs.length === 0) {
-    if (flags.json) {
-      process.stdout.write(JSON.stringify({ ...r, waited: true, completed: 0, failed: 0 }, null, 2) + '\n');
-    } else {
-      console.log('No jobs queued.');
-    }
-    return;
+    out().line('No jobs queued.');
+    return { ...r, waited: true, completed: 0, failed: 0 };
   }
-  console.log(`Waiting on ${jobs.length} job${jobs.length === 1 ? '' : 's'}…`);
+  out().line(`Waiting on ${jobs.length} job${jobs.length === 1 ? '' : 's'}…`);
   let done = 0;
   let failed = 0;
   for (const j of jobs) {
     const poll = await pollJob(flags.port, j.id);
     if (!poll.ok) {
-      console.error(`Job ${j.id}: ${poll.error}`);
+      out().errorLine(`Job ${j.id}: ${poll.error}`);
       failed++;
       continue;
     }
     if (poll.job.status === 'COMPLETED') done++;
     else failed++;
   }
-  if (flags.json) {
-    process.stdout.write(JSON.stringify({ ...r, waited: true, completed: done, failed }, null, 2) + '\n');
-  } else {
-    console.log(`Embed done: ${done} completed, ${failed} failed.`);
+  const waited = { ...r, waited: true, completed: done, failed };
+  out().line(`Embed done: ${done} completed, ${failed} failed.`);
+  if (failed > 0) {
+    throw new CliError('ERROR', `${failed} of ${jobs.length} embedding job${jobs.length === 1 ? '' : 's'} did not complete.`, {
+      details: waited,
+    });
   }
-  if (failed > 0) process.exit(1);
+  return waited;
 }
 
 // ----------------------------------------------------------------------------
@@ -2519,7 +2496,11 @@ async function handleStatus(flags) {
       ).all();
     }
 
-    const topN = flags.top >= 0 ? flags.top : 5;
+    // Without --mount (and without --top) this is the summary: the counts,
+    // one row per store; the per-file detail (the oldest pending and failed
+    // extractions) needs --mount or --top, and its queries do not run.
+    const detail = Boolean(flags.mount) || flags.top >= 0;
+    const topN = !detail ? 0 : flags.top >= 0 ? flags.top : 5;
 
     // Per-mount aggregates.
     const extractionGroupByStatus = db.prepare(
@@ -2593,42 +2574,56 @@ async function handleStatus(flags) {
       });
     }
 
-    if (flags.json) {
-      process.stdout.write(JSON.stringify({ mounts: report }, null, 2) + '\n');
-      return;
+    const data = { mounts: report };
+    if (out().json) return data;
+
+    if (!detail) {
+      out().table(report.map((r) => ({
+        store: r.mount.name,
+        'text-native': r.files['text-native'],
+        extracted: r.files.extracted,
+        pending: r.files['extraction-pending'],
+        failed: r.files['extraction-failed'],
+        chunks: r.chunks.total,
+        embedded: r.chunks.embedded,
+        'emb-pending': r.chunks['embedding-pending'],
+      })));
+      out().note('(One row per store; --mount <store> or --top <n> for the oldest pending and failed files.)');
+      return data;
     }
 
     // Human text output.
     for (let i = 0; i < report.length; i++) {
-      if (i > 0) console.log('');
+      if (i > 0) out().line('');
       const r = report[i];
-      console.log(`${C.bold}Mount: ${r.mount.name}${C.reset}  ${C.dim}(${r.mount.id})${C.reset}`);
-      console.log('  Files');
-      console.log(`    text-native:         ${String(r.files['text-native']).padStart(7)}`);
-      console.log(`    extracted:           ${String(r.files.extracted).padStart(7)}`);
-      console.log(`    extraction-pending:  ${String(r.files['extraction-pending']).padStart(7)}`);
-      console.log(`    extraction-failed:   ${String(r.files['extraction-failed']).padStart(7)}`);
+      out().line(`${C.bold}Mount: ${r.mount.name}${C.reset}  ${C.dim}(${r.mount.id})${C.reset}`);
+      out().line('  Files');
+      out().line(`    text-native:         ${String(r.files['text-native']).padStart(7)}`);
+      out().line(`    extracted:           ${String(r.files.extracted).padStart(7)}`);
+      out().line(`    extraction-pending:  ${String(r.files['extraction-pending']).padStart(7)}`);
+      out().line(`    extraction-failed:   ${String(r.files['extraction-failed']).padStart(7)}`);
       if (r.files['extraction-skipped']) {
-        console.log(`    extraction-skipped:  ${String(r.files['extraction-skipped']).padStart(7)}`);
+        out().line(`    extraction-skipped:  ${String(r.files['extraction-skipped']).padStart(7)}`);
       }
-      console.log('  Chunks');
-      console.log(`    total:               ${String(r.chunks.total).padStart(7)}`);
-      console.log(`    embedded:            ${String(r.chunks.embedded).padStart(7)}`);
-      console.log(`    embedding-pending:   ${String(r.chunks['embedding-pending']).padStart(7)}`);
+      out().line('  Chunks');
+      out().line(`    total:               ${String(r.chunks.total).padStart(7)}`);
+      out().line(`    embedded:            ${String(r.chunks.embedded).padStart(7)}`);
+      out().line(`    embedding-pending:   ${String(r.chunks['embedding-pending']).padStart(7)}`);
       if (r.oldestPendingExtractions.length > 0) {
-        console.log('  Oldest pending extractions:');
+        out().line('  Oldest pending extractions:');
         for (const row of r.oldestPendingExtractions) {
-          console.log(`    ${row.relativePath}  ${C.dim}queued ${row.updatedAt}${C.reset}`);
+          out().line(`    ${row.relativePath}  ${C.dim}queued ${row.updatedAt}${C.reset}`);
         }
       }
       if (r.oldestFailedExtractions.length > 0) {
-        console.log('  Oldest failed extractions:');
+        out().line('  Oldest failed extractions:');
         for (const row of r.oldestFailedExtractions) {
           const reason = row.extractionError ? `  ("${truncateSnippet(row.extractionError, 60)}")` : '';
-          console.log(`    ${row.relativePath}  ${C.dim}failed ${row.updatedAt}${C.reset}${reason}`);
+          out().line(`    ${row.relativePath}  ${C.dim}failed ${row.updatedAt}${C.reset}${reason}`);
         }
       }
     }
+    return data;
   } finally {
     db.close();
   }
@@ -2657,13 +2652,17 @@ function needsServer(verb, flags) {
  */
 function resolveDocsServerPort(ctx) {
   const target = resolveServerPort({ port: ctx.globals.port, resolved: ctx.namedInstance() });
-  if (target.note) process.stderr.write(`${E.dim}${target.note}${E.reset}\n`);
+  if (target.note) out().note(`${E.dim}${target.note}${E.reset}`);
   return target.port;
 }
 
-/** Run one docs verb, as the dispatcher calls it. */
+/**
+ * Run one docs verb, as the dispatcher calls it. Returns the verb's data (or
+ * a list's CommandResult); a failure is a thrown CliError, whose code sets the
+ * exit status (lib/cli/errors.js).
+ */
 async function runVerb(verb, input, ctx) {
-  const flags = { ...options(input), port: ctx.globals.port, ctx };
+  const flags = { ...options(input), port: ctx.globals.port, ctx, input };
   let positional = [...input.args];
 
   // Verbs that take positional `<mount> <relativePath>` accept a single
@@ -2676,86 +2675,37 @@ async function runVerb(verb, input, ctx) {
     'move', 'copy', 'link', 'rmdir', 'mvdir', 'show', 'scan',
   ]);
 
-  try {
-    if (QTAP_POSITIONAL_VERBS.has(verb)) {
-      positional = expandQtapPositionals(positional);
-    }
-    if (needsServer(verb, flags)) {
-      flags.port = resolveDocsServerPort(ctx);
-    }
-    switch (verb) {
-      case 'list':
-        await handleList(flags);
-        break;
-      case 'show':
-        await handleShow(flags, positional[0]);
-        break;
-      case 'files':
-        await handleFiles(flags, positional[0]);
-        break;
-      case 'ls':
-        await handleLs(flags, positional[0], positional[1]);
-        break;
-      case 'tree':
-        await handleTree(flags, positional[0], positional[1]);
-        break;
-      case 'read':
-        await handleRead(flags, positional[0], positional[1]);
-        break;
-      case 'export':
-        await handleExport(flags, positional[0], positional[1]);
-        break;
-      case 'scan':
-        await handleScan(flags, positional[0]);
-        break;
-      case 'write':
-        await handleWrite(flags, positional);
-        break;
-      case 'delete':
-        await handleDelete(flags, positional);
-        break;
-      case 'mkdir':
-        await handleMkdir(flags, positional);
-        break;
-      case 'move':
-        await handleFileOp(flags, positional, 'move');
-        break;
-      case 'copy':
-        await handleFileOp(flags, positional, 'copy');
-        break;
-      case 'link':
-        await handleLink(flags, positional);
-        break;
-      case 'rmdir':
-        await handleRmdir(flags, positional);
-        break;
-      case 'mvdir':
-        await handleMvdir(flags, positional);
-        break;
-      case 'status':
-        await handleStatus(flags);
-        break;
-      case 'docker-mounts':
-        await handleDockerMounts(flags);
-        break;
-      case 'find':
-        await handleFind(flags, positional);
-        break;
-      case 'grep':
-        await handleGrep(flags, positional);
-        break;
-      case 'reindex':
-        await handleReindex(flags, positional);
-        break;
-      case 'embed':
-        await handleEmbed(flags, positional);
-        break;
-      default:
-        throw new Error(`Unknown docs subcommand: ${verb}`);
-    }
-  } catch (err) {
-    console.error(`Error: ${err.message}`);
-    process.exit(1);
+  if (QTAP_POSITIONAL_VERBS.has(verb)) {
+    positional = expandQtapPositionals(positional);
+  }
+  if (needsServer(verb, flags)) {
+    flags.port = resolveDocsServerPort(ctx);
+  }
+  switch (verb) {
+    case 'list': return handleList(flags);
+    case 'show': return handleShow(flags, positional[0]);
+    case 'files': return handleFiles(flags, positional[0]);
+    case 'ls': return handleLs(flags, positional[0], positional[1]);
+    case 'tree': return handleTree(flags, positional[0], positional[1]);
+    case 'read': return handleRead(flags, positional[0], positional[1]);
+    case 'export': return handleExport(flags, positional[0], positional[1]);
+    case 'scan': return handleScan(flags, positional[0]);
+    case 'write': return handleWrite(flags, positional);
+    case 'delete': return handleDelete(flags, positional);
+    case 'mkdir': return handleMkdir(flags, positional);
+    case 'move': return handleFileOp(flags, positional, 'move');
+    case 'copy': return handleFileOp(flags, positional, 'copy');
+    case 'link': return handleLink(flags, positional);
+    case 'rmdir': return handleRmdir(flags, positional);
+    case 'mvdir': return handleMvdir(flags, positional);
+    case 'status': return handleStatus(flags);
+    case 'docker-mounts': return handleDockerMounts(flags);
+    case 'find': return handleFind(flags, positional);
+    case 'grep': return handleGrep(flags, positional);
+    case 'reindex': return handleReindex(flags, positional);
+    case 'embed': return handleEmbed(flags, positional);
+    default:
+      throw new CliError('UNKNOWN_COMMAND', `Unknown docs subcommand: ${verb}`);
   }
 }
 

@@ -32,7 +32,7 @@ quilltap memories keystone <id|prefix> [--off] [--write]
 quilltap memories maintain --character <name|id|all> [options]
 ```
 
-Every verb accepts `--json`. Run `quilltap memories --help` for the list of verbs, and `quilltap memories <verb> --help` (or `quilltap help memories <verb>`) for one verb's options and examples.
+Every verb accepts `--json` (see [Using the Command Line in Scripts](cli-scripting.md)). Run `quilltap memories --help` for the list of verbs, and `quilltap memories <verb> --help` (or `quilltap help memories <verb>`) for one verb's options and examples.
 
 A verb's options go after the verb: `quilltap memories ls --character Lorian`, not `quilltap memories --character Lorian ls`. Each verb takes only the arguments and options its help lists. An extra word, such as `quilltap memories ls notes`, an option the verb does not take, or an option placed before the verb stops the command with an error and exit status 2, so a mistyped command does not quietly run against the wrong thing.
 
@@ -54,7 +54,7 @@ These filters work with `ls`, `find`, `grep` and, where they make sense, `status
 | `--min-reinforced <n>` | Minimum reinforced importance. |
 | `--has-embedding`, `--no-embedding` | Only memories that do, or do not, have an embedding (a numeric fingerprint of the meaning, used for search by meaning). |
 
-Names are not case-sensitive, accept a character's aliases, and match on part of a name. If a name matches more than one character, the tool lists the candidates and exits with status 2.
+Names are not case-sensitive, accept a character's aliases, and match on part of a name. If a name matches more than one character, the tool lists the candidates and exits with status 4. A name that matches no character exits with status 3.
 
 ## Listing and sorting: ls
 
@@ -106,7 +106,7 @@ The server turns your query into an embedding and returns the closest memories. 
 
 ## Looking at one memory: show and tree
 
-`quilltap memories show <id>` prints one memory in full: holder, subject, source, tier, whether it is a keystone, both importance scores, the dates, the source chat (or "(manual entry)"), keywords, summary, full text and its related memories. The id can be the whole id or the first eight or more characters. If a prefix matches several memories, the tool lists them and exits with status 2.
+`quilltap memories show <id>` prints one memory in full: holder, subject, source, tier, whether it is a keystone, both importance scores, the dates, the source chat (or "(manual entry)"), keywords, summary, full text and its related memories. The id can be the whole id or the first eight or more characters. If a prefix matches several memories, the tool lists them and exits with status 4. An id that matches nothing exits with status 3.
 
 - `--depth N` follows related memories N steps out (default 1, at most 4).
 - `--no-related`, or `--depth 0`, leaves out the related memories.
@@ -135,7 +135,7 @@ Recall uses these tags to decide what to bring forward. If the extractor does no
 
 ## Checking memory health: status and validate
 
-`quilltap memories status` prints a block for each character: total counts, the automatic/manual split, the active/archived/digest split, how many memories are about the holder and how many about others, how many have embeddings, statistics about the links (how many memories have links, how many are isolated, the average and largest number of links), a maintenance section and the five highest-ranked memories. Use `--character <name>` for one holder.
+`quilltap memories status` without `--character` prints one row per character: the totals, the automatic and manual counts, active and archived counts, digests, memories without embeddings, broken links and the last maintenance job. Name a character (`--character <name>`) for the full report, a block with total counts, the automatic/manual split, the active/archived/digest split, how many memories are about the holder and how many about others, how many have embeddings, statistics about the links (how many memories have links, how many are isolated, the average and largest number of links), a maintenance section and the five highest-ranked memories. With `--json`, the output matches what you asked for: one summary row per character without `--character`, or the full report for the character you named.
 
 The maintenance section shows when each maintenance step last ran and whether the last demotion made a difference. The server keeps that record, so `status` asks it, and waits only briefly for an answer. It also shows the three most recent maintenance jobs from the database, whether or not the server answers. `--port <n>` says which server to ask.
 
@@ -146,7 +146,7 @@ The maintenance section shows when each maintenance step last ran and whether th
 - notes that say they were folded into a digest that is gone,
 - memories with no embedding (this one is a warning only).
 
-It exits with status 0 if no broken link remains and 1 if one does. `--list` prints the offending memories. Broken links should not occur in normal use. If you see them, repair them as follows.
+It exits with status 0 if no broken link remains and 8 if one does. With `--json`, the report is then in `error.details`. `--list` prints the offending memories. Broken links should not occur in normal use. If you see them, repair them as follows.
 
 ### Repairing: validate --repair
 
@@ -219,7 +219,7 @@ These can go anywhere on the line, before or after the verb:
 | `-p, --port <n>` | Port of the running server, for verbs that call it. |
 | `-h, --help` | Show the help text. |
 
-Every verb also takes `--json` (machine-readable output), after the verb. `ls`, `find` and `grep` also take `--limit N` (the most rows to show, default 50) and `--full-titles` (do not shorten chat titles).
+Every verb also takes `--json` (machine-readable output), after the verb. `ls`, `find` and `grep` also take `--limit N` (the most rows to show, default 50), `--offset N` (skip that many rows first, to see the next page), `--all` (no limit) and `--full-titles` (do not shorten chat titles). When more rows exist than were shown, a line on standard error says so and gives the `--offset` for the next page.
 
 ## If something goes wrong
 
@@ -231,7 +231,7 @@ Every verb also takes `--json` (machine-readable output), after the verb. `ls`, 
 
 **"Unknown flag ... for quilltap memories ...".** That verb does not take the option. The message suggests the one you probably meant.
 
-**A character name is ambiguous.** The tool lists the matches and exits with status 2. Use the id.
+**A character name is ambiguous.** The tool lists the matches and exits with status 4. Use the id.
 
 **Nothing is listed for a character.** Check the filters. `--tier`, `--source` and `--since` all narrow the list. Also check that you are on the right instance.
 
@@ -255,6 +255,7 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
+- [Using the Command Line in Scripts](cli-scripting.md) — JSON output, exit statuses and long lists
 - [Memory Maintenance](memory-maintenance.md) — what each maintenance step does and its settings
 - [Memory Recall Relevance](memory-recall-relevance.md) — how memories are chosen for a turn, and keystones
 - [Document Stores from the Command Line](cli-docs.md) — the same kind of tool for document stores

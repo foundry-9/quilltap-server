@@ -53,9 +53,9 @@ describe('quilltap db --count <table that is also a verb>', () => {
     expect(r.stdout.trim()).toBe(expected);
   });
 
-  it('db --count memories --json prints the count as JSON', () => {
+  it('db --count memories --json prints the count as the envelope\'s data', () => {
     const r = spawnSync(process.execPath, [BIN, 'db', '--count', 'memories', '--json', '--data-dir', root], { encoding: 'utf8' });
     expect(r.status).toBe(0);
-    expect(JSON.parse(r.stdout)).toEqual({ table: 'memories', count: 3 });
+    expect(JSON.parse(r.stdout).data).toEqual({ table: 'memories', count: 3 });
   });
 });

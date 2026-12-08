@@ -21,6 +21,7 @@ module.exports = [
     needsServer: 'never',
     instance: 'no-registered-default',
     nativeDriver: false,
+    json: false,
     examples: [
       'quilltap',
       'quilltap start -p 8080',
@@ -43,6 +44,7 @@ module.exports = [
     instance: 'none',
     nativeDriver: false,
     examples: ['quilltap help', 'quilltap help docs ls'],
+    output: 'HelpText',
     handler: ['cli/help', 'help'],
   },
   {
@@ -50,13 +52,13 @@ module.exports = [
     group: 'developer',
     summary: 'List every command, or describe them all as JSON',
     grammar: '[--json]',
-    details: '--json prints { version, globalFlags, commands }: every command with its arguments, flags and examples.',
-    flags: [{ name: 'json', type: 'boolean', summary: 'Print the catalogue as JSON' }],
+    details: 'With --json, data is { version, globalFlags, exitCodes, commands }: every command with its arguments, flags and examples, and the exit-code table.',
     effect: 'read',
     needsServer: 'never',
     instance: 'none',
     nativeDriver: false,
     examples: ['quilltap commands', 'quilltap commands --json'],
+    output: 'Catalogue',
     handler: ['cli/help', 'commands'],
   },
 ];

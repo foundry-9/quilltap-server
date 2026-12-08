@@ -17,9 +17,11 @@ const {
   memoryColumns,
 } = require('./graph-integrity');
 const { cmdMaintain } = require('./memories-maintain-command');
-const { postMemoriesAction, putMemory, resolveMemoriesServerPort } = require('./memories-server');
+const { postMemoriesAction, putMemory, resolveMemoriesServerPort, unreachableError } = require('./memories-server');
 const { palette, colourEnabled } = require('./cli/colour');
 const { parseTimeArg } = require('./cli/time');
+const { out, result, makePage, listBounds } = require('./cli/output');
+const { CliError, CliUsageError, codeForHttpStatus } = require('./cli/errors');
 
 // ---------- colour & marker helpers ----------
 
@@ -58,13 +60,14 @@ const SORT_FIELDS = new Set([
  * The options a memories verb reads, from what the parser read
  * (`input.flags`, keyed by long flag name; `--since`/`--until` already
  * checked by the parser, #497). Values arrive as typed; the coercions and
- * defaults are the verbs' own.
+ * defaults are the verbs' own. `limit` and `offset` are the list bounds
+ * (`--limit`, `--offset`, `--all`; `limit` is null under `--all`).
  */
 function options(input) {
   const f = input.flags;
   const str = (v) => (v === undefined ? '' : v);
-  const out = {
-    json: Boolean(f.json),
+  const bounds = listBounds(f);
+  const opts = {
     // shared filters
     character: str(f.character),
     about: str(f.about),
@@ -79,7 +82,8 @@ function options(input) {
     // ls / find / grep
     sort: str(f.sort),
     reverse: Boolean(f.reverse),
-    limit: parseInt(f.limit, 10) || 0,
+    limit: bounds.limit,
+    offset: bounds.offset,
     fullTitles: Boolean(f['full-titles']),
     // find
     findIn: str(f.in),
@@ -105,10 +109,10 @@ function options(input) {
     phases: f.phases || '',
     cap: f.cap === undefined ? null : Number(f.cap),
   };
-  if (f.tier !== undefined) out.tier = f.tier;
-  if (f.keystone) out.keystone = true;
-  if (f.off) out.off = true;
-  return out;
+  if (f.tier !== undefined) opts.tier = f.tier;
+  if (f.keystone) opts.keystone = true;
+  if (f.off) opts.off = true;
+  return opts;
 }
 
 // ---------- db open ----------
@@ -160,7 +164,7 @@ function buildWhereClause(db, flags, openMounts = null) {
   if (flags.source) {
     const s = String(flags.source).toUpperCase();
     if (s !== 'AUTO' && s !== 'MANUAL' && s !== 'CONSOLIDATED') {
-      throw new Error(`--source must be AUTO, MANUAL or CONSOLIDATED (got '${flags.source}')`);
+      throw new CliUsageError('BAD_VALUE', `--source must be AUTO, MANUAL or CONSOLIDATED (got '${flags.source}')`);
     }
     clauses.push('m.source = ?');
     params.push(s);
@@ -174,7 +178,7 @@ function buildWhereClause(db, flags, openMounts = null) {
   if (flags.tier) {
     const t = String(flags.tier).toLowerCase();
     if (t !== 'hot' && t !== 'cold') {
-      throw new Error(`--tier must be hot or cold (got '${flags.tier}')`);
+      throw new CliUsageError('BAD_VALUE', `--tier must be hot or cold (got '${flags.tier}')`);
     }
     // Legacy instances without the column read every row as hot.
     clauses.push(t === 'hot' ? "COALESCE(m.tier, 'hot') = 'hot'" : "m.tier = 'cold'");
@@ -254,7 +258,7 @@ function buildOrderBy(sortFlag, reverse) {
       order = "json_array_length(COALESCE(m.relatedMemoryIds, '[]')) DESC, m.reinforcedImportance DESC";
       break;
     default:
-      throw new Error(`Unknown --sort field '${field}'. Valid: ${[...SORT_FIELDS].join(', ')}`);
+      throw new CliUsageError('BAD_VALUE', `Unknown --sort field '${field}'. Valid: ${[...SORT_FIELDS].join(', ')}`);
   }
   if (reverse) {
     // Flip every DESC→ASC and ASC→DESC in the fragment.
@@ -366,31 +370,39 @@ function summaryWidth() {
   return w;
 }
 
-function renderJson(obj) {
-  process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
+/**
+ * `LIMIT ? OFFSET ?` for a list's bounds, and its parameters. Under `--all`
+ * (limit null) SQLite's `LIMIT -1` means no limit. With `peek`, one row past
+ * the limit is asked for, so the caller can tell whether there are more.
+ */
+function limitClause({ limit, offset }, { peek = false } = {}) {
+  const n = limit === null ? -1 : limit + (peek ? 1 : 0);
+  return { sql: 'LIMIT ? OFFSET ?', params: [n, offset || 0] };
 }
 
 // ---------- ls ----------
 
+/** `data`: `{ sort, count, memories }` (`count` is the rows on this page); a list with `page`. */
 async function cmdLs(flags) {
   const { db, openMounts } = await openDb(flags);
   try {
     const { where, params, meta } = buildWhereClause(db, flags, openMounts);
     const { order, impField } = buildOrderBy(flags.sort, flags.reverse);
-    const limit = flags.limit > 0 ? flags.limit : 50;
-    const sql = `${selectBase(db)} ${where} ORDER BY ${order} LIMIT ?`;
-    const rows = db.prepare(sql).all(...params, limit);
+    const lim = limitClause(flags);
+    const sql = `${selectBase(db)} ${where} ORDER BY ${order} ${lim.sql}`;
+    const rows = db.prepare(sql).all(...params, ...lim.params);
+    const total = db.prepare(`SELECT COUNT(*) AS n FROM memories m ${where}`).get(...params).n;
+    const page = makePage({ limit: flags.limit, offset: flags.offset, returned: rows.length, total });
+    const data = {
+      sort: impField,
+      count: rows.length,
+      memories: rows.map(rowToJson),
+    };
 
-    if (flags.json) {
-      renderJson({
-        sort: impField,
-        count: rows.length,
-        memories: rows.map(rowToJson),
-      });
-      return;
+    if (!out().json) {
+      renderTable(rows, { showHolder: meta.allCharacters, impField, fullTitles: flags.fullTitles });
     }
-
-    renderTable(rows, { showHolder: meta.allCharacters, impField, fullTitles: flags.fullTitles });
+    return result(data, { page });
   } finally {
     db.close();
   }
@@ -437,8 +449,9 @@ function rowToJson(row) {
 }
 
 function renderTable(rows, { showHolder, impField, fullTitles }) {
+  const o = out();
   if (rows.length === 0) {
-    console.log('(no memories matched the filters)');
+    o.line('(no memories matched the filters)');
     return;
   }
   const impHeader = impField === 'importance' ? 'imp' : 'imp';
@@ -455,8 +468,8 @@ function renderTable(rows, { showHolder, impField, fullTitles }) {
     'emb',
     'summary',
   ].filter(Boolean).join('  ');
-  console.log(colorize(header, C.dim));
-  console.log(colorize(header.replace(/[^\s]/g, '-'), C.dim));
+  o.line(colorize(header, C.dim));
+  o.line(colorize(header.replace(/[^\s]/g, '-'), C.dim));
 
   for (const row of rows) {
     const impVal = impField === 'importance' ? row.importance : row.reinforcedImportance;
@@ -481,20 +494,21 @@ function renderTable(rows, { showHolder, impField, fullTitles }) {
       emb,
       summary,
     ].filter(c => c !== null);
-    console.log(cells.join('  '));
+    o.line(cells.join('  '));
   }
 }
 
 // ---------- find ----------
 
+/** `data`: `{ pattern, in, count, memories }` (`count` is the rows on this page); a list with `page`. */
 async function cmdFind(flags, positional) {
   const pattern = positional[0];
   if (!pattern) {
-    throw new Error('memories find: missing <pattern>. Usage: quilltap memories find [filters] <pattern>');
+    throw new CliUsageError('MISSING_ARGUMENT', 'memories find: missing <pattern>. Usage: quilltap memories find [filters] <pattern>');
   }
   const inWhere = flags.findIn || 'summary';
   if (!['summary', 'content', 'both'].includes(inWhere)) {
-    throw new Error(`--in must be one of: summary, content, both (got '${inWhere}')`);
+    throw new CliUsageError('BAD_VALUE', `--in must be one of: summary, content, both (got '${inWhere}')`);
   }
   const { db, openMounts } = await openDb(flags);
   try {
@@ -534,23 +548,24 @@ async function cmdFind(flags, positional) {
       }
     }
 
-    const limit = flags.limit > 0 ? flags.limit : 50;
+    const lim = limitClause(flags);
     const fullWhere = where ? `${where} AND ${matchSql}` : `WHERE ${matchSql}`;
-    const sql = `${selectBase(db)} ${fullWhere} ORDER BY ${order} LIMIT ?`;
-    const allParams = [...params, ...matchParams, ...orderParams, limit];
+    const sql = `${selectBase(db)} ${fullWhere} ORDER BY ${order} ${lim.sql}`;
+    const allParams = [...params, ...matchParams, ...orderParams, ...lim.params];
     const rows = db.prepare(sql).all(...allParams);
+    const total = db.prepare(`SELECT COUNT(*) AS n FROM memories m ${fullWhere}`).get(...params, ...matchParams).n;
+    const page = makePage({ limit: flags.limit, offset: flags.offset, returned: rows.length, total });
+    const data = {
+      pattern,
+      in: inWhere,
+      count: rows.length,
+      memories: rows.map(rowToJson),
+    };
 
-    if (flags.json) {
-      renderJson({
-        pattern,
-        in: inWhere,
-        count: rows.length,
-        memories: rows.map(rowToJson),
-      });
-      return;
+    if (!out().json) {
+      renderTable(rows, { showHolder: meta.allCharacters, impField, fullTitles: flags.fullTitles });
     }
-
-    renderTable(rows, { showHolder: meta.allCharacters, impField, fullTitles: flags.fullTitles });
+    return result(data, { page });
   } finally {
     db.close();
   }
@@ -558,11 +573,17 @@ async function cmdFind(flags, positional) {
 
 // ---------- grep ----------
 
+/**
+ * `data`: the server's search answer as it came (`{ memories, usedEmbedding,
+ * … }`); `page` describes the `--top` results (the server neither counts nor
+ * offsets them, so `total` is null and `more` false).
+ */
 async function cmdSemanticGrep(flags, query) {
+  const o = out();
   if (!flags.character || flags.character === 'all') {
-    console.error('Error: memories grep --semantic requires --character <name|id>.');
-    console.error('The server search endpoint scopes results to one holder at a time.');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'memories grep --semantic requires --character <name|id>.', {
+      hint: 'The server search endpoint scopes results to one holder at a time.',
+    });
   }
 
   // Resolve character locally so the server gets a stable UUID.
@@ -581,9 +602,9 @@ async function cmdSemanticGrep(flags, query) {
   // useful message rather than letting the server emit a generic "Validation
   // error".
   if (!/^[0-9a-fA-F-]{36}$/.test(characterId)) {
-    console.error(`Error: could not resolve --character to a UUID (got "${characterId}").`);
-    console.error('Pass --character <name|id|all> against the same instance the dev server is running.');
-    process.exit(1);
+    throw new CliError('ERROR', `could not resolve --character to a UUID (got "${characterId}").`, {
+      hint: 'Pass --character <name|id|all> against the same instance the dev server is running.',
+    });
   }
 
   const top = flags.top > 0 ? flags.top : 20;
@@ -603,10 +624,12 @@ async function cmdSemanticGrep(flags, query) {
       body: JSON.stringify(body),
     });
   } catch (err) {
-    console.error(`Could not reach Quilltap server at http://localhost:${port}: ${err.message}`);
-    console.error('Semantic search requires the running server (the embedding provider lives there).');
-    console.error('Start Quilltap (`quilltap`, or the desktop app) and run the command again.');
-    process.exit(1);
+    throw unreachableError(
+      err,
+      `Could not reach Quilltap server at http://localhost:${port}: ${err.message}`,
+      'Semantic search requires the running server (the embedding provider lives there).\n' +
+      'Start Quilltap (`quilltap`, or the desktop app) and run the command again.',
+    );
   }
 
   let payload = null;
@@ -616,49 +639,66 @@ async function cmdSemanticGrep(flags, query) {
   } catch { /* leave payload null */ }
 
   if (!res.ok) {
+    const details = { status: res.status, response: payload };
+    // An embedding failure (a dimension mismatch, no provider) comes back as
+    // a 400 but is no mistake in the command line: exit 1, as `docs` does.
+    const code = payload && typeof payload.code === 'string' ? payload.code : '';
     if (payload && payload.error && /dimension/i.test(payload.error)) {
-      console.error(`Error: ${payload.error}`);
-      console.error('Re-apply the embedding profile, or switch the active profile back to one that matches the corpus.');
-      process.exit(1);
+      throw new CliError('ERROR', payload.error, {
+        hint: 'Re-apply the embedding profile, or switch the active profile back to one that matches the corpus.',
+        details,
+      });
+    }
+    if (code.startsWith('EMBEDDING_')) {
+      throw new CliError('ERROR', payload.error || code, {
+        hint: 'Configure an embedding provider in /settings (Embeddings tab) and try again.',
+        details,
+      });
     }
     const msg = (payload && payload.error) || `HTTP ${res.status}`;
-    console.error(`Error: ${msg}`);
-    process.exit(1);
-  }
-
-  if (flags.json) {
-    process.stdout.write(JSON.stringify(payload, null, 2) + '\n');
-    return;
+    throw new CliError(codeForHttpStatus(res.status), msg, { details });
   }
 
   const memories = (payload && payload.memories) || [];
+  const page = makePage({ limit: top, offset: 0, returned: memories.length, total: null, more: false });
+  if (o.json) return result(payload, { page });
+
   if (memories.length === 0) {
-    console.log('(no matches)');
-    return;
+    o.line('(no matches)');
+    return result(payload, { page });
   }
 
   for (const m of memories) {
     const score = (m.score ?? 0).toFixed(3);
     const summary = (m.summary || '').replace(/\s+/g, ' ').trim();
     const trimmed = summary.length > 100 ? summary.slice(0, 100) + '…' : summary;
-    console.log(`${score}  imp ${(m.reinforcedImportance ?? m.importance ?? 0).toFixed(2)}  ${trimmed}`);
+    o.line(`${score}  imp ${(m.reinforcedImportance ?? m.importance ?? 0).toFixed(2)}  ${trimmed}`);
     const content = (m.content || '').replace(/\s+/g, ' ').trim();
     const snippet = content.length > 240 ? content.slice(0, 240) + '…' : content;
-    if (snippet) console.log(`        ${snippet}`);
+    if (snippet) o.line(`        ${snippet}`);
   }
-  console.log('');
-  console.log(`${memories.length} match${memories.length === 1 ? '' : 'es'}` +
+  o.line('');
+  o.line(`${memories.length} match${memories.length === 1 ? '' : 'es'}` +
     (payload.usedEmbedding === false ? '  (fallback keyword search — no usable embeddings)' : ''));
+  return result(payload, { page });
 }
 
+/**
+ * `data`: `{ pattern, ignoreCase, count, matches }` (`count` is the memories
+ * on this page); a list with `page`. The bounds count candidate rows (those
+ * the SQL pre-filter passes); a candidate whose lines do not match after all
+ * is dropped from the page, so `page.next` is the next candidate's offset and
+ * `total` is null (a scan).
+ */
 async function cmdGrep(flags, positional) {
   const pattern = positional[0];
   if (!pattern) {
-    throw new Error('memories grep: missing <pattern>. Usage: quilltap memories grep [filters] <pattern>');
+    throw new CliUsageError('MISSING_ARGUMENT', 'memories grep: missing <pattern>. Usage: quilltap memories grep [filters] <pattern>');
   }
   if (flags.semantic) {
     return cmdSemanticGrep(flags, pattern);
   }
+  const o = out();
   const { db, openMounts } = await openDb(flags);
   try {
     const { where, params } = buildWhereClause(db, flags, openMounts);
@@ -670,11 +710,14 @@ async function cmdGrep(flags, positional) {
       : 'm.content LIKE ?';
     const fullWhere = where ? `${where} AND ${contentClause}` : `WHERE ${contentClause}`;
 
-    const limit = flags.limit > 0 ? flags.limit : 50;
+    // One candidate past the limit says whether there are more.
+    const lim = limitClause(flags, { peek: true });
     const sql = `${selectBase(db)} ${fullWhere}
                  ORDER BY m.reinforcedImportance DESC, m.createdAt DESC
-                 LIMIT ?`;
-    const rows = db.prepare(sql).all(...params, likeNeedle, limit);
+                 ${lim.sql}`;
+    const fetched = db.prepare(sql).all(...params, likeNeedle, ...lim.params);
+    const more = flags.limit !== null && fetched.length > flags.limit;
+    const rows = more ? fetched.slice(0, flags.limit) : fetched;
 
     const maxPerFile = flags.max > 0 ? flags.max : 5;
     const ctxLines = flags.context > 0 ? flags.context : 0;
@@ -690,38 +733,39 @@ async function cmdGrep(flags, positional) {
       results.push({ row, matches });
     }
 
-    if (flags.json) {
-      renderJson({
-        pattern,
-        ignoreCase: flags.ignoreCase,
-        count: results.length,
-        matches: results.map(({ row, matches }) => ({
-          id: row.id,
-          holder: row.holderName,
-          aboutCharacter: row.aboutCharName,
-          chatTitle: row.chatTitle,
-          importance: row.reinforcedImportance,
-          matches,
-        })),
-      });
-      return;
-    }
+    const page = makePage({ limit: flags.limit, offset: flags.offset, returned: results.length, total: null, more });
+    // The next page starts after the last candidate read, matched or not.
+    if (page.more) page.next = { offset: flags.offset + rows.length };
+    const data = {
+      pattern,
+      ignoreCase: flags.ignoreCase,
+      count: results.length,
+      matches: results.map(({ row, matches }) => ({
+        id: row.id,
+        holder: row.holderName,
+        aboutCharacter: row.aboutCharName,
+        chatTitle: row.chatTitle,
+        importance: row.reinforcedImportance,
+        matches,
+      })),
+    };
+    if (o.json) return result(data, { page });
 
     if (results.length === 0) {
-      console.log('(no matches)');
-      return;
+      o.line('(no matches)');
+      return result(data, { page });
     }
 
     if (flags.pathsOnly) {
       for (const { row } of results) {
-        console.log(row.id);
+        o.line(row.id);
       }
-      return;
+      return result(data, { page });
     }
 
     for (const { row, matches } of results) {
       const header = `${colorize(shortId(row.id), C.cyan)}  (holder: ${row.holderName || '?'}, imp ${formatImportance(row.reinforcedImportance).trim()}, chat: "${truncate(chatLabel(row, flags.fullTitles), flags.fullTitles ? 60 : 32)}"):`;
-      console.log(header);
+      o.line(header);
       for (const m of matches) {
         const snippetLines = m.context.map((line, idx) => {
           const isMatchLine = idx === m.matchIndexInContext;
@@ -732,10 +776,11 @@ async function cmdGrep(flags, positional) {
             : colorize(line, C.dim);
           return `${lineNumPrefix}  ${colored}`;
         });
-        console.log(snippetLines.join('\n'));
+        o.line(snippetLines.join('\n'));
       }
-      console.log('');
+      o.line('');
     }
+    return result(data, { page });
   } finally {
     db.close();
   }
@@ -777,17 +822,18 @@ function highlightMatch(line, pattern, ignoreCase) {
 
 // ---------- show ----------
 
+/** `data`: the memory (as one row of `ls`), with `related` and `graphMeta` when related memories were walked. */
 async function cmdShow(flags, positional) {
   const idArg = positional[0];
   if (!idArg) {
-    throw new Error('memories show: missing <id>. Usage: quilltap memories show <id|prefix>');
+    throw new CliUsageError('MISSING_ARGUMENT', 'memories show: missing <id>. Usage: quilltap memories show <id|prefix>');
   }
   const { db } = await openDb(flags);
   try {
     const id = resolveMemoryId(db, idArg);
     const row = db.prepare(`${selectBase(db)} WHERE m.id = ?`).get(id);
     if (!row) {
-      throw new Error(`Memory ${id} not found`);
+      throw new CliError('NOT_FOUND', `Memory ${id} not found`);
     }
 
     const depthRaw = flags.depth;
@@ -802,130 +848,135 @@ async function cmdShow(flags, positional) {
     }
 
     // Pull holder + about character vault IDs so the JSON view is fully resolved.
-    if (flags.json) {
-      const json = rowToJson(row);
-      if (graph) json.related = graphToJson(graph.root);
-      if (graph) {
-        json.graphMeta = {
-          visited: graph.visited,
-          cycles: graph.cycles,
-          truncated: graph.truncated,
-        };
-      }
-      renderJson(json);
-      return;
+    const data = rowToJson(row);
+    if (graph) data.related = graphToJson(graph.root);
+    if (graph) {
+      data.graphMeta = {
+        visited: graph.visited,
+        cycles: graph.cycles,
+        truncated: graph.truncated,
+      };
     }
-
-    renderShowText(row, graph, depth);
+    if (!out().json) renderShowText(row, graph, depth);
+    return data;
   } finally {
     db.close();
   }
 }
 
+/**
+ * A memory id from a full id or a prefix of at least 8 characters. Throws
+ * NOT_FOUND (exit 3) when nothing matches, BAD_VALUE (exit 2) for a short
+ * prefix, and AMBIGUOUS (exit 4) with the first ten matches as `candidates`
+ * when several do.
+ */
 function resolveMemoryId(db, idArg) {
   if (UUID_RE.test(idArg)) {
     const row = db.prepare('SELECT id FROM memories WHERE id = ?').get(idArg);
-    if (!row) throw new Error(`No memory with id ${idArg}`);
+    if (!row) throw new CliError('NOT_FOUND', `No memory with id ${idArg}`);
     return row.id;
   }
   if (idArg.length < 8) {
-    throw new Error('Memory id prefix must be at least 8 characters.');
+    throw new CliUsageError('BAD_VALUE', 'Memory id prefix must be at least 8 characters.');
   }
   const prefix = idArg.toLowerCase();
   const rows = db.prepare("SELECT id FROM memories WHERE LOWER(id) LIKE ? LIMIT 11").all(`${prefix}%`);
   if (rows.length === 0) {
-    throw new Error(`No memory matching prefix '${idArg}'`);
+    throw new CliError('NOT_FOUND', `No memory matching prefix '${idArg}'`);
   }
   if (rows.length > 1) {
     const list = rows.slice(0, 10).map(r => `  ${r.id}`).join('\n');
-    const err = new Error(`Multiple memories match prefix '${idArg}':\n${list}${rows.length > 10 ? '\n  …' : ''}`);
-    err.ambiguous = true;
-    throw err;
+    throw new CliError('AMBIGUOUS', `Multiple memories match prefix '${idArg}':\n${list}${rows.length > 10 ? '\n  …' : ''}`, {
+      hint: 'Pass a longer prefix or the full id.',
+      candidates: rows.slice(0, 10).map((r) => ({ id: r.id })),
+    });
   }
   return rows[0].id;
 }
 
 function renderShowText(row, graph, depth) {
+  const o = out();
   const sep = '─'.repeat(77);
-  console.log(`Memory ${row.id}`);
-  console.log(sep);
+  o.line(`Memory ${row.id}`);
+  o.line(sep);
   const holderName = row.holderName || '?';
   const aboutName = row.aboutCharacterId == null
     ? '(none)'
     : row.aboutCharacterId === row.characterId
       ? 'self'
       : row.aboutCharName || '(unknown)';
-  console.log(`  Holder:        ${holderName}    (${shortId(row.characterId)})`);
-  console.log(`  About:         ${aboutName}${row.aboutCharacterId && row.aboutCharacterId !== row.characterId ? `    (${shortId(row.aboutCharacterId)})` : ''}`);
-  console.log(`  Source:        ${row.source || '(?)'}`);
-  console.log(`  Tier:          ${row.tier || 'hot'}${row.supersededById ? `    (superseded by ${shortId(row.supersededById)})` : ''}`);
-  console.log(`  Keystone:      ${Number(row.keystone) === 1 ? 'yes (standing fact)' : 'no'}`);
+  o.line(`  Holder:        ${holderName}    (${shortId(row.characterId)})`);
+  o.line(`  About:         ${aboutName}${row.aboutCharacterId && row.aboutCharacterId !== row.characterId ? `    (${shortId(row.aboutCharacterId)})` : ''}`);
+  o.line(`  Source:        ${row.source || '(?)'}`);
+  o.line(`  Tier:          ${row.tier || 'hot'}${row.supersededById ? `    (superseded by ${shortId(row.supersededById)})` : ''}`);
+  o.line(`  Keystone:      ${Number(row.keystone) === 1 ? 'yes (standing fact)' : 'no'}`);
   const reinf = row.reinforcedImportance != null ? Number(row.reinforcedImportance).toFixed(2) : '?';
   const baseImp = row.importance != null ? Number(row.importance).toFixed(2) : '?';
-  console.log(`  Importance:    ${reinf} (reinforced from ${baseImp}, count: ${row.reinforcementCount ?? 0})`);
-  if (row.createdAt) console.log(`  Created:       ${row.createdAt}`);
-  if (row.lastAccessedAt) console.log(`  Last access:   ${row.lastAccessedAt}`);
-  if (row.lastReinforcedAt) console.log(`  Last reinf.:   ${row.lastReinforcedAt}`);
-  console.log(`  Embedding:     ${row.hasEmbedding ? 'present' : '(none)'}`);
+  o.line(`  Importance:    ${reinf} (reinforced from ${baseImp}, count: ${row.reinforcementCount ?? 0})`);
+  if (row.createdAt) o.line(`  Created:       ${row.createdAt}`);
+  if (row.lastAccessedAt) o.line(`  Last access:   ${row.lastAccessedAt}`);
+  if (row.lastReinforcedAt) o.line(`  Last reinf.:   ${row.lastReinforcedAt}`);
+  o.line(`  Embedding:     ${row.hasEmbedding ? 'present' : '(none)'}`);
   if (row.chatId) {
-    console.log(`  Chat:          "${row.chatTitle || '(untitled)'}"    (${shortId(row.chatId)})`);
+    o.line(`  Chat:          "${row.chatTitle || '(untitled)'}"    (${shortId(row.chatId)})`);
     if (row.sourceMessageId) {
-      console.log(`  Source msg:    ${shortId(row.sourceMessageId)}    (in chat above)`);
+      o.line(`  Source msg:    ${shortId(row.sourceMessageId)}    (in chat above)`);
     }
   } else {
-    console.log(`  Chat:          (manual entry)`);
+    o.line(`  Chat:          (manual entry)`);
   }
   if (row.projectId) {
-    console.log(`  Project:       ${row.projectName || '(?)'}    (${shortId(row.projectId)})`);
+    o.line(`  Project:       ${row.projectName || '(?)'}    (${shortId(row.projectId)})`);
   } else {
-    console.log(`  Project:       (none)`);
+    o.line(`  Project:       (none)`);
   }
 
   try {
     const kw = JSON.parse(row.keywords || '[]');
-    if (kw.length) console.log(`  Keywords:      [${kw.join(', ')}]`);
+    if (kw.length) o.line(`  Keywords:      [${kw.join(', ')}]`);
   } catch { /* ignore */ }
   try {
     const tags = JSON.parse(row.tags || '[]');
-    if (tags.length) console.log(`  Tags:          [${tags.join(', ')}]`);
+    if (tags.length) o.line(`  Tags:          [${tags.join(', ')}]`);
   } catch { /* ignore */ }
 
-  console.log('');
-  console.log('Summary:');
-  console.log(`  ${row.summary || '(no summary)'}`);
-  console.log('');
-  console.log('Content:');
+  o.line('');
+  o.line('Summary:');
+  o.line(`  ${row.summary || '(no summary)'}`);
+  o.line('');
+  o.line('Content:');
   for (const line of (row.content || '').split('\n')) {
-    console.log(`  ${line}`);
+    o.line(`  ${line}`);
   }
 
   if (depth > 0 && graph && graph.root) {
     const direct = (graph.root.children || []).filter(c => c && !c.cycle && !c.missing);
-    console.log('');
-    console.log(`Related (${direct.length} direct, --depth ${depth}):`);
+    o.line('');
+    o.line(`Related (${direct.length} direct, --depth ${depth}):`);
     for (const child of graph.root.children || []) {
       if (!child) continue;
       if (child.cycle) {
-        console.log(`  ↺ ${shortId(child.id)}  (already shown)`);
+        o.line(`  ↺ ${shortId(child.id)}  (already shown)`);
         continue;
       }
       if (child.missing) {
-        console.log(`  ✗ ${shortId(child.id)}  (deleted or missing)`);
+        o.line(`  ✗ ${shortId(child.id)}  (deleted or missing)`);
         continue;
       }
       const imp = child.reinforcedImportance != null ? Number(child.reinforcedImportance).toFixed(2) : '?';
       const sum = truncate(child.summary || '', 80);
-      console.log(`  ▸ ${shortId(child.id)}  (imp ${imp})  "${sum}"`);
+      o.line(`  ▸ ${shortId(child.id)}  (imp ${imp})  "${sum}"`);
     }
   }
 }
 
 // ---------- tree ----------
 
+/** `data`: `{ root, visited, cycles, truncated, depth, maxNodes }`, `root` the nested graph. */
 async function cmdTree(flags, positional) {
   const idArg = positional[0];
   if (!idArg) {
-    throw new Error('memories tree: missing <id>. Usage: quilltap memories tree <id|prefix>');
+    throw new CliUsageError('MISSING_ARGUMENT', 'memories tree: missing <id>. Usage: quilltap memories tree <id|prefix>');
   }
   const { db } = await openDb(flags);
   try {
@@ -936,27 +987,27 @@ async function cmdTree(flags, positional) {
 
     const graph = traverseMemoryGraph(db, id, depth, maxNodes);
 
-    if (flags.json) {
-      renderJson({
-        root: graphToJson(graph.root),
-        visited: graph.visited,
-        cycles: graph.cycles,
-        truncated: graph.truncated,
-        depth,
-        maxNodes,
-      });
-      return;
-    }
+    const data = {
+      root: graphToJson(graph.root),
+      visited: graph.visited,
+      cycles: graph.cycles,
+      truncated: graph.truncated,
+      depth,
+      maxNodes,
+    };
+    const o = out();
+    if (o.json) return data;
 
     if (!graph.root) {
-      console.log('(no nodes — max-nodes cap hit before root could render)');
-      return;
+      o.line('(no nodes — max-nodes cap hit before root could render)');
+      return data;
     }
 
     renderTreeNode(graph.root, '', true, true);
-    console.log('');
+    o.line('');
     const depthSuffix = graph.truncated ? `, depth ${depth} reached (max-nodes ${maxNodes} hit)` : `, depth ${depth} reached`;
-    console.log(`${graph.visited} nodes visited, ${graph.cycles} cycles detected${depthSuffix}.`);
+    o.line(`${graph.visited} nodes visited, ${graph.cycles} cycles detected${depthSuffix}.`);
+    return data;
   } finally {
     db.close();
   }
@@ -965,19 +1016,19 @@ async function cmdTree(flags, positional) {
 function renderTreeNode(node, prefix, isLast, isRoot) {
   if (!node) return;
   if (node.cycle) {
-    console.log(`${prefix}${isLast ? '└─' : '├─'} ↺ ${shortId(node.id)}  (already shown)`);
+    out().line(`${prefix}${isLast ? '└─' : '├─'} ↺ ${shortId(node.id)}  (already shown)`);
     return;
   }
   if (node.missing) {
-    console.log(`${prefix}${isLast ? '└─' : '├─'} ✗ ${shortId(node.id)}  (deleted or missing)`);
+    out().line(`${prefix}${isLast ? '└─' : '├─'} ✗ ${shortId(node.id)}  (deleted or missing)`);
     return;
   }
   const imp = node.reinforcedImportance != null ? Number(node.reinforcedImportance).toFixed(2) : '?';
   const sum = truncate(node.summary || '', 80);
   if (isRoot) {
-    console.log(`${shortId(node.id)}  (imp ${imp})  "${sum}"`);
+    out().line(`${shortId(node.id)}  (imp ${imp})  "${sum}"`);
   } else {
-    console.log(`${prefix}${isLast ? '└─' : '├─'} ${shortId(node.id)}  (imp ${imp})  "${sum}"`);
+    out().line(`${prefix}${isLast ? '└─' : '├─'} ${shortId(node.id)}  (imp ${imp})  "${sum}"`);
   }
   const children = node.children || [];
   for (let i = 0; i < children.length; i++) {
@@ -1029,11 +1080,20 @@ function graphToJson(node) {
 
 // ---------- status ----------
 
+/**
+ * With --character (a name or id): `data` is `{ holders: [{ holder, counts,
+ * tiers, aboutDistribution, embeddings, graph, top, maintenance }] }`, the
+ * holder in full, and text mode prints its block. Without it (or with
+ * `all`): one summary row per holder, the same in text and JSON (§5.4,
+ * settled item 6): `{ holders: [{ holder, total, auto, manual, hot, cold,
+ * digests, missingEmbeddings, danglingEdges, lastJob }] }`.
+ */
 async function cmdStatus(flags) {
   const { db, openMounts } = await openDb(flags);
   try {
+    const oneHolder = Boolean(flags.character && flags.character !== 'all');
     let holderRows;
-    if (flags.character && flags.character !== 'all') {
+    if (oneHolder) {
       const c = resolveCharacter(db, flags.character, openMounts);
       holderRows = [{ id: c.id, name: c.name }];
     } else {
@@ -1050,47 +1110,57 @@ async function cmdStatus(flags) {
     // The parent's maintenance ledger (last run per phase, last demotion's
     // effectiveness) lives in the running server; ask it, briefly. Without a
     // server the job rows still say when maintenance last ran.
-    let ledgerPort = 3000;
-    try {
-      ledgerPort = resolveMemoriesServerPort(flags, { quiet: true }).port;
-    } catch { /* openDb already validated the instance; fall back to the default */ }
-    const ledger = await fetchMaintenanceLedger(ledgerPort);
+    // The summary (no --character) needs neither: it is the counts and the
+    // newest job only, so it asks no server and reads no top memories.
+    let ledger = null;
+    if (oneHolder) {
+      let ledgerPort = 3000;
+      try {
+        ledgerPort = resolveMemoriesServerPort(flags, { quiet: true }).port;
+      } catch { /* openDb already validated the instance; fall back to the default */ }
+      ledger = await fetchMaintenanceLedger(ledgerPort);
+    }
 
     const report = [];
     for (const holder of holderRows) {
-      const stats = computeHolderStats(db, holder.id);
+      const stats = computeHolderStats(db, holder.id, { summary: !oneHolder });
       stats.maintenance = {
-        recentJobs: recentMaintenanceJobs(db, holder.id),
+        recentJobs: recentMaintenanceJobs(db, holder.id, oneHolder ? 3 : 1),
         ledger: ledger ? ledger.find((e) => e.characterId === holder.id) || null : null,
         ledgerReachable: !!ledger,
       };
       report.push({ holder, stats });
     }
 
-    if (flags.json) {
-      renderJson({
-        holders: report.map(({ holder, stats }) => ({
-          holder: { id: holder.id, name: holder.name },
-          ...stats,
-        })),
-      });
-      return;
+    const data = {
+      holders: oneHolder
+        ? report.map(({ holder, stats }) => ({ holder: { id: holder.id, name: holder.name }, ...stats }))
+        : report.map(statusSummaryRow),
+    };
+    const o = out();
+
+    if (!o.json) {
+      if (oneHolder) {
+        for (const { holder, stats } of report) {
+          renderStatusBlock(holder, stats);
+          o.line('');
+        }
+      } else {
+        renderStatusSummary(data.holders);
+      }
     }
 
-    for (const { holder, stats } of report) {
-      renderStatusBlock(holder, stats);
-      console.log('');
-    }
-
-    // After per-holder rendering, log any dangling edges to stderr so the user
+    // After the holders, report any dangling edges on stderr so the user
     // notices the inconsistency without it cluttering the structured output.
     const danglingTotal = report.reduce((sum, r) => sum + r.stats.graph.danglingEdges, 0);
     if (danglingTotal > 0) {
-      process.stderr.write(
-        `Warning: ${danglingTotal} dangling related-memory edges across all holders. ` +
-        `These are JSON UUIDs in relatedMemoryIds that no longer resolve to a memory.\n`
+      o.warn(
+        'DANGLING_EDGES',
+        `${danglingTotal} dangling related-memory edges across all holders. ` +
+        `These are JSON UUIDs in relatedMemoryIds that no longer resolve to a memory.`
       );
     }
+    return data;
   } finally {
     db.close();
   }
@@ -1111,7 +1181,7 @@ async function fetchMaintenanceLedger(port) {
 }
 
 /** The character's most recent MEMORY_MAINTENANCE job rows, newest first. */
-function recentMaintenanceJobs(db, characterId) {
+function recentMaintenanceJobs(db, characterId, limit = 3) {
   try {
     return db.prepare(`
       SELECT id, status, updatedAt, lastError,
@@ -1121,8 +1191,8 @@ function recentMaintenanceJobs(db, characterId) {
       WHERE type = 'MEMORY_MAINTENANCE'
         AND json_extract(payload, '$.characterId') = ?
       ORDER BY updatedAt DESC
-      LIMIT 3
-    `).all(characterId).map((row) => ({
+      LIMIT ?
+    `).all(characterId, limit).map((row) => ({
       ...row,
       phases: row.phases ? JSON.parse(row.phases) : null,
     }));
@@ -1131,7 +1201,11 @@ function recentMaintenanceJobs(db, characterId) {
   }
 }
 
-function computeHolderStats(db, characterId) {
+/**
+ * One holder's statistics. `summary` (the no-filter `status`) skips the top
+ * memories, which only the full report prints.
+ */
+function computeHolderStats(db, characterId, { summary = false } = {}) {
   const counts = db.prepare(`
     SELECT
       COUNT(*) AS total,
@@ -1161,7 +1235,7 @@ function computeHolderStats(db, characterId) {
 
   const graph = scanDanglingEdges(db, { characterId });
 
-  const topMemories = db.prepare(`
+  const topMemories = summary ? [] : db.prepare(`
     SELECT id, summary, reinforcedImportance
     FROM memories
     WHERE characterId = ?
@@ -1196,74 +1270,126 @@ function computeHolderStats(db, characterId) {
   };
 }
 
+/**
+ * One holder's summary row (`memories status` without --character): the
+ * counts of each block of the full report, and the newest maintenance job.
+ * The per-holder detail (top memories, every job, the ledger) needs
+ * --character.
+ */
+function statusSummaryRow({ holder, stats }) {
+  const job = stats.maintenance && stats.maintenance.recentJobs[0];
+  return {
+    holder: { id: holder.id, name: holder.name },
+    total: stats.counts.total,
+    auto: stats.counts.auto,
+    manual: stats.counts.manual,
+    hot: stats.tiers.hot,
+    cold: stats.tiers.cold,
+    digests: stats.tiers.consolidated,
+    missingEmbeddings: stats.embeddings.missing,
+    danglingEdges: stats.graph.danglingEdges,
+    lastJob: job ? { id: job.id, status: job.status, updatedAt: job.updatedAt } : null,
+  };
+}
+
+function renderStatusSummary(rows) {
+  const o = out();
+  if (rows.length === 0) return;
+  o.table(rows.map((r) => ({
+    holder: r.holder.name,
+    id: shortId(r.holder.id),
+    total: r.total,
+    auto: r.auto,
+    manual: r.manual,
+    hot: r.hot,
+    cold: r.cold,
+    digests: r.digests,
+    'no-emb': r.missingEmbeddings,
+    dangling: r.danglingEdges,
+    'last job': r.lastJob ? `${r.lastJob.status} ${r.lastJob.updatedAt}` : '-',
+  })));
+  o.note('(One row per holder; --character <name|id> for the full report.)');
+}
+
 function renderStatusBlock(holder, stats) {
-  console.log(`Holder: ${holder.name}   (${shortId(holder.id)})`);
-  console.log(`  Total memories:        ${stats.counts.total}`);
-  console.log(`    AUTO:                ${stats.counts.auto}`);
-  console.log(`    MANUAL:              ${stats.counts.manual}`);
-  console.log(`  Tiers:`);
-  console.log(`    hot:                 ${stats.tiers.hot}`);
-  console.log(`    cold:                ${stats.tiers.cold}`);
-  console.log(`    digests (CONSOLIDATED): ${stats.tiers.consolidated}`);
-  console.log(`  About-distribution:`);
-  console.log(`    self-referential:    ${stats.aboutDistribution.selfReferential}`);
-  console.log(`    about-others:        ${stats.aboutDistribution.aboutOthers}`);
+  const o = out();
+  o.line(`Holder: ${holder.name}   (${shortId(holder.id)})`);
+  o.line(`  Total memories:        ${stats.counts.total}`);
+  o.line(`    AUTO:                ${stats.counts.auto}`);
+  o.line(`    MANUAL:              ${stats.counts.manual}`);
+  o.line(`  Tiers:`);
+  o.line(`    hot:                 ${stats.tiers.hot}`);
+  o.line(`    cold:                ${stats.tiers.cold}`);
+  o.line(`    digests (CONSOLIDATED): ${stats.tiers.consolidated}`);
+  o.line(`  About-distribution:`);
+  o.line(`    self-referential:    ${stats.aboutDistribution.selfReferential}`);
+  o.line(`    about-others:        ${stats.aboutDistribution.aboutOthers}`);
   const legacySuffix = stats.aboutDistribution.legacy > 0 ? '   ⚠ run alignment migration?' : '';
-  console.log(`    legacy (NULL):       ${stats.aboutDistribution.legacy}${legacySuffix}`);
-  console.log(`  Embeddings:`);
-  console.log(`    present:             ${stats.embeddings.present}`);
+  o.line(`    legacy (NULL):       ${stats.aboutDistribution.legacy}${legacySuffix}`);
+  o.line(`  Embeddings:`);
+  o.line(`    present:             ${stats.embeddings.present}`);
   const missingSuffix = stats.embeddings.missing > 0 ? '   ⚠ may not be recallable' : '';
-  console.log(`    missing:             ${stats.embeddings.missing}${missingSuffix}`);
-  console.log(`  Graph:`);
-  console.log(`    nodes with links:    ${stats.graph.withLinks}`);
-  console.log(`    isolated (0 links):  ${stats.graph.isolated}`);
-  console.log(`    avg degree:          ${stats.graph.avgDegree}`);
-  console.log(`    max degree:          ${stats.graph.maxDegree}`);
+  o.line(`    missing:             ${stats.embeddings.missing}${missingSuffix}`);
+  o.line(`  Graph:`);
+  o.line(`    nodes with links:    ${stats.graph.withLinks}`);
+  o.line(`    isolated (0 links):  ${stats.graph.isolated}`);
+  o.line(`    avg degree:          ${stats.graph.avgDegree}`);
+  o.line(`    max degree:          ${stats.graph.maxDegree}`);
   const danglingSuffix = stats.graph.danglingEdges > 0 ? '   ⚠ JSON UUIDs that no longer resolve' : '';
-  console.log(`    dangling edges:      ${stats.graph.danglingEdges}${danglingSuffix}`);
+  o.line(`    dangling edges:      ${stats.graph.danglingEdges}${danglingSuffix}`);
   if (stats.maintenance) renderMaintenance(stats.maintenance);
   if (stats.top.length) {
-    console.log(`  Top by reinforcedImportance:`);
+    o.line(`  Top by reinforcedImportance:`);
     for (const t of stats.top) {
       const imp = t.reinforcedImportance != null ? Number(t.reinforcedImportance).toFixed(2) : '?';
-      console.log(`    ${shortId(t.id)}  (imp ${imp})  "${truncate(t.summary || '', 80)}"`);
+      o.line(`    ${shortId(t.id)}  (imp ${imp})  "${truncate(t.summary || '', 80)}"`);
     }
   }
 }
 
 function renderMaintenance(m) {
-  console.log(`  Maintenance:`);
+  const o = out();
+  o.line(`  Maintenance:`);
   if (m.ledger) {
     // The phases are the server's; print the ones it reports a run for.
     const runs = Object.entries(m.ledger.lastRun || {});
-    if (runs.length === 0) console.log('    no phase has run since the server started');
+    if (runs.length === 0) o.line('    no phase has run since the server started');
     for (const [phase, run] of runs) {
-      console.log(`    ${(phase + ':').padEnd(22)}${run.at} (${run.reason})`);
+      o.line(`    ${(phase + ':').padEnd(22)}${run.at} (${run.reason})`);
     }
     const d = m.ledger.lastDemotion;
     if (d) {
       if (d.excess === 0) {
-        console.log(`    last demotion:       within the cap${d.effective ? '' : '; automatic demotion looks again in an hour'}`);
+        o.line(`    last demotion:       within the cap${d.effective ? '' : '; automatic demotion looks again in an hour'}`);
       } else {
-        console.log(`    last demotion:       ${d.demoted} of ${d.excess} over the cap${d.effective ? '' : '   ⚠ ineffective; watermark backing off'}`);
+        o.line(`    last demotion:       ${d.demoted} of ${d.excess} over the cap${d.effective ? '' : '   ⚠ ineffective; watermark backing off'}`);
       }
     }
   } else if (!m.ledgerReachable) {
-    console.log(`    ledger:              (server not reachable; job history only)`);
+    o.line(`    ledger:              (server not reachable; job history only)`);
   }
   if (m.recentJobs.length === 0) {
-    console.log(`    jobs:                none recorded`);
+    o.line(`    jobs:                none recorded`);
   }
   for (const job of m.recentJobs) {
     const phases = Array.isArray(job.phases) ? job.phases.join(',') : 'all';
     const err = job.lastError ? `  ⚠ ${truncate(job.lastError, 60)}` : '';
-    console.log(`    job ${shortId(job.id)}  ${job.status.padEnd(10)} ${job.updatedAt}  ${job.reason || '?'}  [${phases}]${err}`);
+    o.line(`    job ${shortId(job.id)}  ${job.status.padEnd(10)} ${job.updatedAt}  ${job.reason || '?'}  [${phases}]${err}`);
   }
 }
 
 // ---------- validate ----------
 
+/**
+ * `data`: `{ scanned, characterIds, totals, holders, repair? }`. While a
+ * dangling link remains (always after a read-only validate or a rehearsal;
+ * after a --write repair only if the server reported nothing repaired), the
+ * command fails with PROBLEMS_FOUND (exit 8) and that report as
+ * `error.details`. A memory without an embedding alone is a warning
+ * (MISSING_EMBEDDINGS), never a failure.
+ */
 async function cmdValidate(flags) {
+  const o = out();
   let characterId = null;
   let local;
   const { db, openMounts } = await openDb(flags);
@@ -1297,39 +1423,51 @@ async function cmdValidate(flags) {
     if (characterId) body.characterId = characterId;
     const payload = await postMemoriesAction(flags, 'repair', body, {
       why: 'The repair runs inside the server (it is the only database writer, and it queues the embedding jobs).',
-      announce: flags.json ? undefined : (url) => process.stderr.write(
-        `${body.dryRun ? 'Rehearsing' : 'Running'} graph repair via ${url}\n`
+      announce: o.json ? undefined : (url) => o.note(
+        `${body.dryRun ? 'Rehearsing' : 'Running'} graph repair via ${url}`
       ),
     });
     repair = (payload && payload.report) || null;
   }
 
-  if (flags.json) {
-    renderJson({
-      scanned: characterId ? 'single' : 'all',
-      characterIds: local.perHolder.map(({ holder }) => holder.id),
-      totals: local.totals,
-      holders: local.perHolder.map(({ holder, stats, digests }) => ({
-        holder: { id: holder.id, name: holder.name },
-        ...stats,
-        ...digests,
-      })),
-      ...(flags.repair ? { repair } : {}),
-    });
-  } else {
+  const data = {
+    scanned: characterId ? 'single' : 'all',
+    characterIds: local.perHolder.map(({ holder }) => holder.id),
+    totals: local.totals,
+    holders: local.perHolder.map(({ holder, stats, digests }) => ({
+      holder: { id: holder.id, name: holder.name },
+      ...stats,
+      ...digests,
+    })),
+    ...(flags.repair ? { repair } : {}),
+  };
+
+  const t = local.totals;
+  if (t.missingEmbeddings > 0) {
+    const Y = o.palette('stderr');
+    const message = `${t.missingEmbeddings} memories have no embedding and cannot be recalled by meaning.`;
+    o.warn('MISSING_EMBEDDINGS', message, { text: `${Y.yellow}Warning: ${message}${Y.reset}` });
+  }
+  if (!o.json) {
     renderValidateText(local, characterId, flags);
     if (flags.repair) renderRepairText(repair);
   }
 
-  // Exit 1 while dangling links remain: always after a read-only validate or
-  // a rehearsal; after a --write repair only if the server reported nothing
-  // repaired (a missing embedding alone is a warning, never a failure).
-  const t = local.totals;
+  // Problems found while dangling links remain: always after a read-only
+  // validate or a rehearsal; after a --write repair only if the server
+  // reported nothing repaired (a missing embedding alone is a warning, never
+  // a failure).
   const dangling = t.danglingEdges + t.danglingConsolidatedFrom + t.danglingSupersededBy;
   const repaired = Boolean(flags.repair && flags.write && repair && repair.repaired);
   if (dangling > 0 && !repaired) {
-    process.exitCode = 1;
+    throw new CliError(
+      'PROBLEMS_FOUND',
+      `${dangling} dangling memory link${dangling === 1 ? '' : 's'} (${t.danglingEdges} related, ` +
+      `${t.danglingConsolidatedFrom} consolidatedFrom, ${t.danglingSupersededBy} supersededById).`,
+      { details: data },
+    );
   }
+  return data;
 }
 
 /** Run every read-only integrity scan over the holders. */
@@ -1362,71 +1500,71 @@ function scanForValidate(db, holderRows, includePairs) {
 }
 
 function renderValidateText(local, characterId, flags) {
+  const o = out();
   const { totals: t, perHolder } = local;
   const scope = characterId ? `holder ${perHolder[0].holder.name}` : `${perHolder.length} holders`;
   const drift = t.edges > 0 ? ((t.danglingEdges / t.edges) * 100).toFixed(2) : '0.00';
-  console.log(`Scanned ${scope}: ${t.nodes} memories, ${t.edges} edges, ${t.danglingEdges} dangling (${drift}%).`);
-  console.log(`Digests: ${t.danglingConsolidatedFrom} dangling consolidatedFrom member(s) across ` +
+  o.line(`Scanned ${scope}: ${t.nodes} memories, ${t.edges} edges, ${t.danglingEdges} dangling (${drift}%).`);
+  o.line(`Digests: ${t.danglingConsolidatedFrom} dangling consolidatedFrom member(s) across ` +
     `${t.digestsWithDanglingMembers} digest(s); ${t.danglingSupersededBy} dangling supersededById.`);
-  if (t.missingEmbeddings > 0) {
-    console.log(colorize(`Warning: ${t.missingEmbeddings} memories have no embedding and cannot be recalled by meaning.`, C.yellow));
-  }
+  // The missing-embedding warning is cmdValidate's (on stderr, and in the envelope).
 
   const dangling = t.danglingEdges + t.danglingConsolidatedFrom + t.danglingSupersededBy;
   if (dangling === 0) {
-    console.log(colorize('Graph is clean.', C.green));
+    o.line(colorize('Graph is clean.', C.green));
   } else if (flags.list) {
-    console.log('');
+    o.line('');
     for (const { holder, stats, digests } of perHolder) {
       const related = stats.danglingPairs || [];
       const members = digests.consolidatedFromPairs || [];
       const superseded = digests.supersededByPairs || [];
       if (related.length + members.length + superseded.length === 0) continue;
-      console.log(colorize(`${holder.name}  (${shortId(holder.id)})`, C.bold));
+      o.line(colorize(`${holder.name}  (${shortId(holder.id)})`, C.bold));
       for (const pair of related) {
-        console.log(`  related     ${shortId(pair.sourceId)}  →  ${pair.targetIds.map(shortId).join(', ')}`);
+        o.line(`  related     ${shortId(pair.sourceId)}  →  ${pair.targetIds.map(shortId).join(', ')}`);
       }
       for (const pair of members) {
-        console.log(`  digest      ${shortId(pair.digestId)}  ⊃  ${pair.memberIds.map(shortId).join(', ')}`);
+        o.line(`  digest      ${shortId(pair.digestId)}  ⊃  ${pair.memberIds.map(shortId).join(', ')}`);
       }
       for (const pair of superseded) {
-        console.log(`  superseded  ${shortId(pair.memberId)}  →  ${shortId(pair.digestId)}`);
+        o.line(`  superseded  ${shortId(pair.memberId)}  →  ${shortId(pair.digestId)}`);
       }
     }
   } else {
-    console.log(colorize('Run with --list to see the offending memory IDs and dangling targets.', C.yellow));
+    o.line(colorize('Run with --list to see the offending memory IDs and dangling targets.', C.yellow));
   }
   if ((dangling > 0 || t.missingEmbeddings > 0) && !flags.repair) {
-    console.log(colorize('Run with --repair to rehearse the fix on the running server (add --write to apply it).', C.yellow));
+    o.line(colorize('Run with --repair to rehearse the fix on the running server (add --write to apply it).', C.yellow));
   }
 }
 
 function renderRepairText(report) {
+  const o = out();
   if (!report) {
-    console.log(colorize('The server returned no repair report.', C.yellow));
+    o.line(colorize('The server returned no repair report.', C.yellow));
     return;
   }
   const f = report.found || {};
   const related = f.related || { links: 0, rows: 0 };
   const cf = f.consolidatedFrom || { links: 0, digests: 0 };
-  console.log('');
-  console.log(colorize(`Server graph repair (${report.dryRun ? 'dry run' : 'applied'}${report.characterId ? '' : ', every memory'}):`, C.bold));
-  console.log(`  found: ${related.links} dangling related link(s) on ${related.rows} row(s); ` +
+  o.line('');
+  o.line(colorize(`Server graph repair (${report.dryRun ? 'dry run' : 'applied'}${report.characterId ? '' : ', every memory'}):`, C.bold));
+  o.line(`  found: ${related.links} dangling related link(s) on ${related.rows} row(s); ` +
     `${cf.links} dangling consolidatedFrom member(s) on ${cf.digests} digest(s); ` +
     `${f.supersededBy || 0} dangling supersededById; ${f.missingEmbeddings || 0} row(s) without an embedding.`);
   if (report.dryRun) {
     const anything = related.links + cf.links + (f.supersededBy || 0) + (f.missingEmbeddings || 0);
-    console.log(anything > 0
+    o.line(anything > 0
       ? colorize('  Nothing was changed. Add --write to scrub the links and queue the embedding jobs.', C.yellow)
       : colorize('  Nothing to repair.', C.green));
     return;
   }
   const r = report.repaired || {};
-  console.log(`  repaired: ${r.relatedRowsTouched || 0} row(s) relinked, ${r.digestsTouched || 0} digest(s) touched, ` +
+  o.line(`  repaired: ${r.relatedRowsTouched || 0} row(s) relinked, ${r.digestsTouched || 0} digest(s) touched, ` +
     `${r.membersCut || 0} member(s) cut loose, ${r.charactersAffected || 0} character(s) affected; ` +
     `${r.embeddingJobsQueued || 0} embedding job(s) queued.`);
   if (r.embeddingSkippedReason) {
-    console.log(colorize(`  Embedding jobs not queued: ${r.embeddingSkippedReason} (set a default embedding profile, then run again).`, C.yellow));
+    o.line(colorize(`  Embedding jobs not queued: ${r.embeddingSkippedReason} (set a default embedding profile, then run again).`, C.yellow));
   }
 }
 
@@ -1437,18 +1575,23 @@ function renderRepairText(report) {
  * itself goes to the running server's memory PUT, through the edit chokepoint
  * that enforces the per-subject limit and invalidates the frozen archive.
  */
+/**
+ * `data`: `{ id, keystone, changed }`, or `{ id, keystone, wouldBe, changed:
+ * false, dryRun: true }` without --write.
+ */
 async function cmdKeystone(flags, positional) {
   const idArg = positional[0];
   if (!idArg) {
-    throw new Error('memories keystone: missing <id>. Usage: quilltap memories keystone <id|prefix> [--off] [--write]');
+    throw new CliUsageError('MISSING_ARGUMENT', 'memories keystone: missing <id>. Usage: quilltap memories keystone <id|prefix> [--off] [--write]');
   }
+  const o = out();
   const want = !flags.off;
   const { db } = await openDb(flags);
   let row;
   try {
     const id = resolveMemoryId(db, idArg);
     row = db.prepare(`${selectBase(db)} WHERE m.id = ?`).get(id);
-    if (!row) throw new Error(`Memory ${id} not found`);
+    if (!row) throw new CliError('NOT_FOUND', `Memory ${id} not found`);
   } finally {
     db.close();
   }
@@ -1456,23 +1599,20 @@ async function cmdKeystone(flags, positional) {
   const label = `${shortId(row.id)} (${truncate(row.summary || '', 60)})`;
   if (is === want) {
     const msg = `${label} is ${want ? 'already' : 'not'} a keystone; nothing to do.`;
-    if (flags.json) renderJson({ id: row.id, keystone: is, changed: false }); else console.log(msg);
-    return;
+    if (!o.json) o.line(msg);
+    return { id: row.id, keystone: is, changed: false };
   }
   if (!flags.write) {
     const msg = `Would ${want ? 'mark' : 'unmark'} ${label} as a keystone. Re-run with --write to apply.`;
-    if (flags.json) renderJson({ id: row.id, keystone: is, wouldBe: want, changed: false, dryRun: true }); else console.log(msg);
-    return;
+    if (!o.json) o.line(msg);
+    return { id: row.id, keystone: is, wouldBe: want, changed: false, dryRun: true };
   }
   const payload = await putMemory(flags, row.id, { keystone: want }, {
     why: 'Changing a keystone needs the running server (the only database writer).',
   });
   const now = Boolean(payload && payload.memory && payload.memory.keystone);
-  if (flags.json) {
-    renderJson({ id: row.id, keystone: now, changed: now === want });
-  } else {
-    console.log(`${want ? 'Marked' : 'Unmarked'} ${label} as a keystone.`);
-  }
+  if (!o.json) o.line(`${want ? 'Marked' : 'Unmarked'} ${label} as a keystone.`);
+  return { id: row.id, keystone: now, changed: now === want };
 }
 
 // ---------- help ----------
@@ -1494,7 +1634,7 @@ async function runVerb(verb, input, ctx) {
   const flags = { ...options(input), port: ctx.globals.port, ctx };
   const positional = input.args;
   if (flags.write && verb === 'validate' && !flags.repair) {
-    throw new Error('--write applies only to memories validate --repair and memories keystone.');
+    throw new CliUsageError('FLAG_CONFLICT', '--write applies only to memories validate --repair and memories keystone.');
   }
   switch (verb) {
     case 'ls': return cmdLs(flags);
@@ -1506,7 +1646,7 @@ async function runVerb(verb, input, ctx) {
     case 'validate': return cmdValidate(flags);
     case 'keystone': return cmdKeystone(flags, positional);
     case 'maintain': return cmdMaintain(flags, resolveCharacterIdForServer);
-    default: throw new Error(`Unknown memories subcommand: ${verb}`);
+    default: throw new CliError('ERROR', `Unknown memories subcommand: ${verb}`);
   }
 }
 

@@ -355,19 +355,35 @@ function registerExitHandlers(dataDir) {
   if (exitHandlersRegistered) return;
   exitHandlersRegistered = true;
   // 'exit' can only run sync work — releaseWriteLock's unlink is sync, so this works.
+  // It also runs when an uncaught exception ends the process (Node prints the
+  // stack and exits 1), so that case needs no handler of its own.
   process.once('exit', () => { releaseWriteLock(dataDir); });
-  process.once('SIGINT', () => { releaseWriteLock(dataDir); process.exit(130); });
-  process.once('SIGTERM', () => { releaseWriteLock(dataDir); process.exit(143); });
-  process.once('uncaughtException', (err) => {
+  // A signal: release the lock, then die of the same signal (exit 130 / 143 to
+  // the shell), as the process would have without us. `once` has already taken
+  // this listener off, so the re-raised signal meets the default action.
+  const dieOf = (signal) => () => {
     releaseWriteLock(dataDir);
-    console.error(err && err.stack ? err.stack : String(err));
-    process.exit(1);
-  });
+    process.kill(process.pid, signal);
+  };
+  process.once('SIGINT', dieOf('SIGINT'));
+  process.once('SIGTERM', dieOf('SIGTERM'));
 }
 
 /**
- * Acquire the instance lock for a read-write CLI session. Throws (with
- * `.locked = true` when a live instance holds it) if the lock is not free.
+ * The refusal when another process holds the lock: a CliError LOCKED (exit
+ * 5), still marked `.locked = true` for callers that ask.
+ */
+function lockedError(message) {
+  const { CliError } = require('./cli/errors');
+  const err = new CliError('LOCKED', message);
+  err.locked = true;
+  return err;
+}
+
+/**
+ * Acquire the instance lock for a read-write CLI session. Throws a CliError
+ * LOCKED (exit 5, `.locked = true`) when a live instance holds it, and a plain
+ * Error (exit 1) when the lock file is corrupt.
  * On success the lock is held until releaseWriteLock() / process exit.
  */
 function acquireWriteLock(dataDir) {
@@ -381,12 +397,10 @@ function acquireWriteLock(dataDir) {
     const status = getLockStatus(dataDir);
 
     if (lostRace && (status.state === 'active' || status.state === 'suspect' || status.state === 'corrupt')) {
-      const e = new Error(
+      throw lockedError(
         `Database is currently in use — ${status.reason || 'lock just claimed by another process'}.\n` +
         'Stop the running Quilltap instance before opening the database read-write.',
       );
-      e.locked = true;
-      throw e;
     }
 
     if (status.state === 'active' || status.state === 'suspect') {
@@ -399,9 +413,7 @@ function acquireWriteLock(dataDir) {
         lines.push(`heartbeat is ${Math.round(HEARTBEAT_FRESH_MS / 60000)} minutes old; try again then.`);
       }
       lines.push('(See `quilltap db --lock-status` for details.)');
-      const err = new Error(lines.join('\n'));
-      err.locked = true;
-      throw err;
+      throw lockedError(lines.join('\n'));
     }
     if (status.state === 'corrupt') {
       throw new Error(
@@ -421,12 +433,10 @@ function acquireWriteLock(dataDir) {
       // finish, then decide again on what it wrote.
       lostRace = true;
       if (claim.outcome === 'busy' && !core().waitForClaimMutex(lockPath)) {
-        const e = new Error(
+        throw lockedError(
           'Database is currently in use — another Quilltap process is taking over the instance lock right now.\n' +
           'Try again in a few seconds. (See `quilltap db --lock-status` for details.)',
         );
-        e.locked = true;
-        throw e;
       }
       continue;
     }
@@ -442,12 +452,10 @@ function acquireWriteLock(dataDir) {
     lostRace = true;
   }
 
-  const e = new Error(
+  throw lockedError(
     'Database is currently in use — the instance lock kept changing hands while this command tried to take it.\n' +
     'Try again in a few seconds. (See `quilltap db --lock-status` for details.)',
   );
-  e.locked = true;
-  throw e;
 }
 
 /**

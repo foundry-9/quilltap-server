@@ -22,6 +22,8 @@
 const fs = require('fs');
 const path = require('path');
 const { printDefaultInstanceHint } = require('./db-helpers');
+const { out } = require('./cli/output');
+const { CliError } = require('./cli/errors');
 
 const DEFAULT_STALL_MS = 30_000;
 const READ_CHUNK_BYTES = 8 * 1024 * 1024;
@@ -102,33 +104,34 @@ function options(input) {
   const f = input.flags;
   return {
     all: Boolean(f.all),
-    json: Boolean(f.json),
     stallMs: f['stall-ms'] !== undefined ? (Number(f['stall-ms']) || DEFAULT_STALL_MS) : DEFAULT_STALL_MS,
   };
 }
 
 // ---------- main entry point ----------
 
+/**
+ * `data`: `{ dataDir, detectionSupported, checked, targeted, downloaded,
+ * failed, failedNames }`. Evicted files are what the command is for, not a
+ * problem it reports: finding and fetching them is success (exit 0). A file
+ * that did not finish downloading is ERROR (exit 1), with the summary as the
+ * error's `details`.
+ */
 async function fileVerify(input, ctx) {
   const flags = options(input);
+  const o = out();
 
-  let resolved;
-  try {
-    resolved = ctx.instance();
-  } catch (err) {
-    console.error(`Error: ${err.message}`);
-    process.exit(1);
-  }
+  const resolved = ctx.instance();
   printDefaultInstanceHint(resolved);
   // resolved.dataDir already points at the instance's data/ directory.
   const targetDir = resolved.dataDir;
 
   const supported = isDetectionSupported();
-  if (!supported && !flags.json) {
-    console.log(
+  if (!supported) {
+    const message =
       'Evicted-file detection is supported on macOS only; on this platform no file is reported as evicted.' +
-        (flags.all ? '' : ' Pass --all to read every top-level file anyway.'),
-    );
+      (flags.all ? '' : ' Pass --all to read every top-level file anyway.');
+    o.warn('DETECTION_UNSUPPORTED', message, { text: message });
   }
 
   const files = listTopLevelFiles(targetDir);
@@ -145,18 +148,16 @@ async function fileVerify(input, ctx) {
   };
 
   if (targets.length === 0) {
-    if (flags.json) {
-      console.log(JSON.stringify(summary, null, 2));
-    } else {
-      console.log(
+    if (!o.json) {
+      o.line(
         `Nothing to fetch — all ${files.length} top-level file(s) in ${targetDir} are already ashore.`,
       );
     }
-    return;
+    return summary;
   }
 
-  if (!flags.json) {
-    console.log(
+  if (!o.json) {
+    o.line(
       `Fetching ${targets.length} file(s) down from the cloud (of ${files.length} top-level):`,
     );
   }
@@ -164,30 +165,35 @@ async function fileVerify(input, ctx) {
   for (let i = 0; i < targets.length; i++) {
     const file = targets[i];
     const mb = (file.size / (1024 * 1024)).toFixed(1);
-    if (!flags.json) {
-      process.stdout.write(`  Coaxing «${file.name}» (${mb} MB) down — ${i + 1}/${targets.length}… `);
+    if (!o.json) {
+      o.write(`  Coaxing «${file.name}» (${mb} MB) down — ${i + 1}/${targets.length}… `);
     }
     try {
       await streamMaterialize(file.full, flags.stallMs);
       summary.downloaded++;
-      if (!flags.json) console.log('secured.');
+      if (!o.json) o.line('secured.');
     } catch (err) {
       summary.failed++;
       summary.failedNames.push(file.name);
-      if (!flags.json) console.log(`failed (${err.message}).`);
+      if (!o.json) o.line(`failed (${err.message}).`);
     }
   }
 
-  if (flags.json) {
-    console.log(JSON.stringify(summary, null, 2));
-  } else {
-    console.log(
+  if (!o.json) {
+    o.line(
       `Done — ${summary.downloaded} secured, ${summary.failed} failed.` +
         (summary.failed ? ` Failed: ${summary.failedNames.join(', ')}` : ''),
     );
   }
 
-  if (summary.failed > 0) process.exit(1);
+  if (summary.failed > 0) {
+    throw new CliError(
+      'ERROR',
+      `${summary.failed} file(s) did not finish downloading: ${summary.failedNames.join(', ')}`,
+      { hint: 'Check the connection and the cloud service, then run it again (with a larger --stall-ms for a very large file).', details: summary },
+    );
+  }
+  return summary;
 }
 
 module.exports = {

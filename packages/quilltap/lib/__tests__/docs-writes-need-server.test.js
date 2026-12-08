@@ -2,7 +2,7 @@
  * Store writes need the running server (#502, #530).
  *
  * With nothing answering on `--port`, every `docs` verb that needs the server
- * stops with one message and exit status 6, and a folder-backed store's
+ * stops with one error (SERVER_UNREACHABLE, exit status 6), and a folder-backed store's
  * folder is left exactly as it was. Before this, `write`, `delete`, `mkdir`,
  * `move` and `copy` fell back to raw `fs` calls on the store's folder: a copy
  * was a hard link, `copy --force` onto the same file deleted it, and no
@@ -187,16 +187,17 @@ describe('with no server answering', () => {
   it.each(CASES)('docs %s exits 6 with the message and changes nothing', async (_label, args, verb, changesStore) => {
     const before = snapshot(storeDir);
 
-    await run(args(path.join(tmpDir, 'source.md')));
+    const err = await run(args(path.join(tmpDir, 'source.md')));
 
-    // The stubbed exit throws, and the docs verb's catch-all then exits 1; only
-    // the first code is the command's own.
-    expect(exitCodes[0]).toBe(6);
+    // The error is thrown for the dispatcher, which prints `Error: <message>`
+    // and `Hint: <hint>` on stderr and exits with the code's status.
+    expect(err).toMatchObject({ code: 'SERVER_UNREACHABLE', exitCode: 6 });
+    expect(exitCodes).toEqual([]);
     const why = changesStore
       ? 'changes a document store, and only the running server writes to stores.'
       : 'needs the running server.';
-    expect(stderr[0]).toBe(`Cannot reach the Quilltap server at localhost:${closedPort}. 'docs ${verb}' ${why}`);
-    expect(stderr[1]).toBe(MESSAGE_LINE_2);
+    expect(err.message).toBe(`Cannot reach the Quilltap server at localhost:${closedPort}. 'docs ${verb}' ${why}`);
+    expect(err.hint).toBe(MESSAGE_LINE_2);
     expect(stdout).toEqual([]);
     expect(fetchedUrls.length).toBe(1);
     expect(fetchedUrls[0]).toContain(`http://localhost:${closedPort}/api/v1/`);

@@ -182,16 +182,17 @@ describe('a store named Project prints its id (#504)', () => {
 
     it('prints the id for a store named Project', async () => {
       mockOpenIndex = () => index('Project');
-      await invoke(['docs', 'files', '--json', 'Project']);
-      const [row] = JSON.parse(stdout.join(''));
+      // --json is global: the rows are the handler's data (the envelope's `data`).
+      const [row] = await invoke(['docs', 'files', '--json', 'Project']);
+      expect(stdout).toEqual([]);
       expect(row.uri).toBe(`qtap://${STORE_ID}/plan.md`);
       expect(parseQtapUri(row.uri).scope).toBe('document_store');
     });
 
     it('prints the name for an ordinary store', async () => {
       mockOpenIndex = () => index('Project Notes');
-      await invoke(['docs', 'files', '--json', 'Project Notes']);
-      expect(JSON.parse(stdout.join(''))[0].uri).toBe('qtap://Project%20Notes/plan.md');
+      const rows = await invoke(['docs', 'files', '--json', 'Project Notes']);
+      expect(rows[0].uri).toBe('qtap://Project%20Notes/plan.md');
     });
   });
 });

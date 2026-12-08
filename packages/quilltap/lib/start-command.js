@@ -4,6 +4,12 @@
  * `quilltap start` (and bare `quilltap`): download this version's server files
  * into the CLI's cache, link the native modules into them, and fork the
  * Next.js standalone server.
+ *
+ * The handler resolves when the server exits: with nothing when it exits 0 or
+ * dies of a signal, and with a CliError carrying the server's own exit status
+ * when it exits with any other status, so `quilltap` ends as the server did.
+ * It prints through the CLI's sink (lib/cli/output.js) and never exits the
+ * process itself.
  */
 
 const { fork, exec } = require('child_process');
@@ -18,6 +24,8 @@ const {
 } = require('./download-manager');
 const { serverStartTarget } = require('./db-helpers');
 const { resolveModuleDir, ensureNativeModules } = require('./native-modules');
+const { out } = require('./cli/output');
+const { CliError, CliUsageError } = require('./cli/errors');
 
 const PACKAGE_DIR = path.resolve(__dirname, '..');
 
@@ -41,7 +49,7 @@ function openBrowser(url) {
   }
   exec(cmd, (err) => {
     if (err) {
-      console.log(`Could not open browser automatically. Visit: ${url}`);
+      out().line(`Could not open browser automatically. Visit: ${url}`);
     }
   });
 }
@@ -86,7 +94,9 @@ function linkNativeModules(standaloneDir) {
       fs.symlinkSync(sourceDir, targetPath, symlinkType);
     } catch (err) {
       // If symlink fails (e.g. permissions), try copying as fallback
-      console.error(`  Warning: Could not symlink ${name}: ${err.message}`);
+      out().warn('SYMLINK_FAILED', `Could not symlink ${name}: ${err.message}`, {
+        text: `  Warning: Could not symlink ${name}: ${err.message}`,
+      });
     }
   }
 
@@ -143,14 +153,23 @@ function linkNativeModules(standaloneDir) {
               fs.chmodSync(helper, 0o755);
             } catch (err) {
               if (err && err.code === 'EPERM') {
-                console.error('');
-                console.error(`  Warning: Could not make node-pty spawn-helper executable:`);
-                console.error(`    ${helper}`);
-                console.error(`  The file is owned by another user (likely root from a sudo'd`);
-                console.error(`  global install). Terminal sessions will fail to spawn with`);
-                console.error(`  "posix_spawnp failed" until this is fixed. Run:`);
-                console.error(`    sudo chmod 755 "${helper}"`);
-                console.error('');
+                out().warn(
+                  'SPAWN_HELPER_NOT_EXECUTABLE',
+                  `Could not make node-pty spawn-helper executable: ${helper}. Terminal sessions will fail to spawn ` +
+                    `with "posix_spawnp failed" until this is fixed. Run: sudo chmod 755 "${helper}"`,
+                  {
+                    text: [
+                      '',
+                      `  Warning: Could not make node-pty spawn-helper executable:`,
+                      `    ${helper}`,
+                      `  The file is owned by another user (likely root from a sudo'd`,
+                      `  global install). Terminal sessions will fail to spawn with`,
+                      `  "posix_spawnp failed" until this is fixed. Run:`,
+                      `    sudo chmod 755 "${helper}"`,
+                      '',
+                    ].join('\n'),
+                  },
+                );
               }
               // Other errors are non-fatal — node-pty may still work if the bit was already set.
             }
@@ -220,8 +239,7 @@ function options(input, globals) {
 async function start(input, ctx) {
   const opts = options(input, ctx.globals);
   if (input.flags.host !== undefined && !opts.host) {
-    console.error('Error: --host needs an address (e.g. 127.0.0.1 or 0.0.0.0)');
-    process.exit(1);
+    throw new CliUsageError('BAD_VALUE', '--host needs an address (e.g. 127.0.0.1 or 0.0.0.0)');
   }
 
   const version = getVersion();
@@ -234,9 +252,9 @@ async function start(input, ctx) {
   try {
     standaloneDir = await ensureStandalone(version, cacheRoot, { force: opts.update });
   } catch (err) {
-    console.error('');
-    console.error(err.message);
-    process.exit(1);
+    // The download's own failure text, after a blank line as before.
+    out().errorLine('');
+    throw new CliError('ERROR', err.message);
   }
 
   // Hold the version with this launcher's PID until the server's own marker
@@ -251,9 +269,9 @@ async function start(input, ctx) {
   const serverJs = path.join(standaloneDir, 'server.js');
 
   if (!fs.existsSync(serverJs)) {
-    console.error('Error: server.js not found in cached standalone directory.');
-    console.error('Try running "quilltap --update" to re-download.');
-    process.exit(1);
+    throw new CliError('ERROR', 'server.js not found in cached standalone directory.', {
+      hint: 'Try running "quilltap --update" to re-download.',
+    });
   }
 
   // Ensure native modules load under the current Node.js version
@@ -277,13 +295,9 @@ async function start(input, ctx) {
   // entry resolves with 'no-registered-default'). The server gets
   // QUILLTAP_DATA_DIR from here only when a flag named the instance; otherwise
   // it applies its own rule to the environment it inherits.
-  let startInstance;
-  try {
-    startInstance = serverStartTarget(ctx.instance());
-  } catch (err) {
-    console.error(`Error: ${err.message}`);
-    process.exit(1);
-  }
+  // A failure here is the resolver's own CliError, or an unexpected error
+  // (ERROR, exit 1) the dispatcher prints as `Error: <message>`.
+  const startInstance = serverStartTarget(ctx.instance());
   if (startInstance.childDataDir) {
     env.QUILLTAP_DATA_DIR = startInstance.childDataDir;
   }
@@ -299,19 +313,19 @@ async function start(input, ctx) {
 
   const url = `http://localhost:${opts.port}`;
 
-  console.log('');
-  console.log(`  Quilltap v${version}`);
-  console.log('');
-  console.log(`  URL:       ${url}`);
+  out().line('');
+  out().line(`  Quilltap v${version}`);
+  out().line('');
+  out().line(`  URL:       ${url}`);
   if (bindHost !== '127.0.0.1' && bindHost !== 'localhost' && bindHost !== '::1') {
-    console.log(`  Bind:      ${bindHost} — reachable from the network; Quilltap has no login`);
+    out().line(`  Bind:      ${bindHost} — reachable from the network; Quilltap has no login`);
   }
   if (startInstance.childDataDir) {
-    console.log(`  Data dir:  ${startInstance.childDataDir}`);
+    out().line(`  Data dir:  ${startInstance.childDataDir}`);
   }
-  console.log('');
-  console.log('  Starting server...');
-  console.log('');
+  out().line('');
+  out().line('  Starting server...');
+  out().line('');
 
   // Fork the Next.js standalone server
   const child = fork(serverJs, [], {
@@ -328,35 +342,54 @@ async function start(input, ctx) {
     clearInUse(standaloneDir, process.pid);
     try {
       for (const removed of pruneCache(cacheRoot, version)) {
-        console.log(`  Removed the cached files of Quilltap ${removed}.`);
+        out().line(`  Removed the cached files of Quilltap ${removed}.`);
       }
     } catch (err) {
-      console.error(`  Could not tidy the server cache: ${err.message}`);
+      out().errorLine(`  Could not tidy the server cache: ${err.message}`);
     }
   }
 
   // Open browser once server is listening
-  if (opts.open) {
-    setTimeout(() => openBrowser(url), 2000);
-  }
+  const openTimer = opts.open ? setTimeout(() => openBrowser(url), 2000) : null;
 
   // Forward stop signals for a graceful shutdown. A terminal's Ctrl-C has
   // already reached the server (it shares our process group), so SIGINT is
   // not sent twice; see lib/signal-forwarding.js.
   const { installSignalForwarding } = require('./signal-forwarding');
-  installSignalForwarding(child);
+  const forwarders = installSignalForwarding(child);
 
-  child.on('exit', (code, signal) => {
-    if (signal) {
-      process.exit(0);
-    }
-    process.exit(code || 0);
-  });
+  // Wait for the server to end. Then nothing of the launcher's may hold the
+  // process open: the browser timer is cleared and the forwarders removed, so
+  // the launcher ends once the dispatcher has set its status.
+  await new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (err) => {
+      if (settled) return;
+      settled = true;
+      if (openTimer) clearTimeout(openTimer);
+      for (const [signal, handler] of Object.entries(forwarders)) process.removeListener(signal, handler);
+      if (err) reject(err);
+      else resolve();
+    };
 
-  child.on('error', (err) => {
-    console.error('Failed to start server:', err.message);
-    process.exit(1);
+    child.on('exit', (code, signal) => {
+      // A server stopped by a signal, or one that exits 0, ends the launcher
+      // with 0, as before.
+      if (signal || !code) {
+        finish(null);
+        return;
+      }
+      // The server's own exit status passes through unchanged.
+      const err = new CliError('ERROR', `The Quilltap server exited with status ${code}.`);
+      err.exitCode = code;
+      finish(err);
+    });
+
+    child.on('error', (err) => {
+      finish(new CliError('ERROR', `Failed to start server: ${err.message}`));
+    });
   });
+  return null;
 }
 
 module.exports = { handlers: { start }, options };

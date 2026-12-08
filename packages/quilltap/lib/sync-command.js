@@ -36,8 +36,10 @@ const {
   findStore,
   cliCore,
 } = require('./db-helpers');
-const { formatActionLines, formatSummary, exitCodeFor } = require('./sync-report');
+const { formatActionLines, formatSummary, errorCodeFor } = require('./sync-report');
 const { resolveServerPort } = require('./lock-helpers');
+const { out } = require('./cli/output');
+const { CliError, CliUsageError, codeForHttpStatus } = require('./cli/errors');
 
 const { palette, colourEnabled } = require('./cli/colour');
 
@@ -48,7 +50,6 @@ const E = palette(process.stderr);
 function options(input) {
   const f = input.flags;
   return {
-    json: Boolean(f.json),
     dryRun: Boolean(f['dry-run']),
     direction: f.direction !== undefined ? f.direction : 'both',
     prefer: f.prefer !== undefined ? f.prefer : 'newer',
@@ -74,15 +75,16 @@ function resolveStoreSpec(spec) {
   if (!isQtapUri(spec)) return spec;
   const parsed = parseQtapUri(spec);
   if (parsed.scope !== 'document_store') {
-    throw new Error(
+    throw new CliUsageError(
+      'BAD_VALUE',
       'sync addresses document stores only; qtap://project/… and qtap://general/… are not CLI-addressable.'
     );
   }
   if (parsed.path) {
-    throw new Error(`sync takes a whole store, not a path inside one: ${spec}`);
+    throw new CliUsageError('BAD_VALUE', `sync takes a whole store, not a path inside one: ${spec}`);
   }
   if (!parsed.mountPoint || parsed.mountPoint.toLowerCase() === 'self') {
-    throw new Error('"self" requires a character context and is not resolvable from the CLI.');
+    throw new CliUsageError('BAD_VALUE', '"self" requires a character context and is not resolvable from the CLI.');
   }
   return parsed.mountPoint;
 }
@@ -95,17 +97,20 @@ function resolveStoreSpec(spec) {
 function requireMount(db, spec) {
   const found = findStore(db, spec);
   if (found && found.ambiguous) {
-    console.error(`Ambiguous store name "${spec}" matches multiple stores:`);
-    for (const r of found.ambiguous) console.error(`  ${r.id}  ${r.name}  (${r.mountType})`);
-    console.error('Pass the UUID instead.');
-    process.exit(1);
+    const list = found.ambiguous.map((r) => `  ${r.id}  ${r.name}  (${r.mountType})`).join('\n');
+    throw new CliError('AMBIGUOUS', `Ambiguous store name "${spec}" matches multiple stores:\n${list}`, {
+      hint: 'Pass the UUID instead.',
+      candidates: found.ambiguous.map((r) => ({ id: r.id, name: r.name, mountType: r.mountType })),
+    });
   }
   if (!found) {
-    console.error(UUID_RE.test(spec) ? `No document store found with id ${spec}` : `No document store found with name "${spec}"`);
-    process.exit(1);
+    throw new CliError(
+      'NOT_FOUND',
+      UUID_RE.test(spec) ? `No document store found with id ${spec}` : `No document store found with name "${spec}"`
+    );
   }
   if (found.via === 'former-name') {
-    console.error(`Note: "${spec}" is a former name of "${found.store.name}".`);
+    out().note(`Note: "${spec}" is a former name of "${found.store.name}".`);
   }
   return found.store;
 }
@@ -117,22 +122,23 @@ function isConnectionRefused(err) {
          code === 'EHOSTUNREACH' || code === 'ECONNRESET';
 }
 
+/**
+ * `data`: the server's sync report, `{ summary, actions, warnings, elapsedMs,
+ * dryRun, … }`, as `--json` printed it. A report with failed actions is
+ * ERROR (exit 1), one with an unresolved conflict SYNC_CONFLICT (exit 7); the
+ * report is then the error's `details`. `--dry-run` uses the same codes.
+ */
 async function sync(input, ctx) {
   const flags = options(input);
+  const o = out();
   const [storeSpec, targetSpec] = input.args;
   if (!targetSpec) {
-    console.error('Usage: quilltap sync <store> <path> [options]');
-    console.error("Run 'quilltap sync --help' for the full list of options.");
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap sync <store> <path> [options]', {
+      hint: "Run 'quilltap sync --help' for the full list of options.",
+    });
   }
 
-  let storeName;
-  try {
-    storeName = resolveStoreSpec(storeSpec);
-  } catch (err) {
-    console.error(`Error: ${err.message}`);
-    process.exit(1);
-  }
+  const storeName = resolveStoreSpec(storeSpec);
 
   const targetPath = expandPath(targetSpec);
 
@@ -150,17 +156,17 @@ async function sync(input, ctx) {
   }
 
   if (mount.mountType !== 'database') {
-    console.error(
+    throw new CliUsageError(
+      'BAD_VALUE',
       `"${mount.name}" is a ${mount.mountType} store — it already IS a directory` +
-      (mount.basePath ? ` (${mount.basePath})` : '') + '.'
+      (mount.basePath ? ` (${mount.basePath})` : '') + '.',
+      { hint: 'sync mirrors database-backed stores only.' }
     );
-    console.error('sync mirrors database-backed stores only.');
-    process.exit(1);
   }
 
   // `--port`, else the port in the named instance's lock, else 3000 (#490).
   const target = resolveServerPort({ port: ctx.globals.port, resolved: ctx.namedInstance() });
-  if (target.note) console.error(`${E.dim}${target.note}${E.reset}`);
+  if (target.note) o.note(`${E.dim}${target.note}${E.reset}`);
   const url =
     `http://localhost:${target.port}/api/v1/mount-points/${encodeURIComponent(mount.id)}?action=sync`;
 
@@ -185,11 +191,11 @@ async function sync(input, ctx) {
     });
   } catch (err) {
     if (isConnectionRefused(err)) {
-      console.error(
-        `Cannot sync database-backed store "${mount.name}" without the Quilltap server.`
+      throw new CliError(
+        'SERVER_UNREACHABLE',
+        `Cannot sync database-backed store "${mount.name}" without the Quilltap server.`,
+        { hint: 'Start the server (`quilltap`) or pass --port to match a non-default port.' }
       );
-      console.error('Start the server (`quilltap`) or pass --port to match a non-default port.');
-      process.exit(1);
     }
     throw err;
   }
@@ -197,32 +203,41 @@ async function sync(input, ctx) {
   const payload = await res.json().catch(() => null);
   if (!res.ok) {
     const message = payload && payload.error ? payload.error : `HTTP ${res.status}`;
-    console.error(`Error: ${message}`);
-    process.exit(1);
+    throw new CliError(codeForHttpStatus(res.status), message, { details: payload === null ? undefined : payload });
   }
 
   const report = payload && payload.data !== undefined ? payload.data : payload;
+  const failure = errorCodeFor(report.summary);
 
-  if (flags.json) {
-    console.log(JSON.stringify(report, null, 2));
-    process.exit(exitCodeFor(report.summary));
+  if (!o.json) {
+    for (const line of formatActionLines(report.actions, colourEnabled(process.stdout))) {
+      o.line(line);
+    }
+
+    // Advisory text goes to stderr so stdout stays greppable.
+    for (const warning of report.warnings || []) {
+      o.errorLine(`${E.yellow}warning:${E.reset} ${warning}`);
+    }
+    const summary = formatSummary(report.summary, report.elapsedMs, report.dryRun);
+    o.errorLine(`${E.dim}${summary}${E.reset}`);
+    if (report.summary.conflicts > 0) {
+      o.errorLine(`${E.dim}Re-run with --prefer store or --prefer disk to resolve the conflicts.${E.reset}`);
+    }
   }
 
-  for (const line of formatActionLines(report.actions, colourEnabled(process.stdout))) {
-    console.log(line);
+  if (failure === 'ERROR') {
+    const n = report.summary.failed;
+    throw new CliError('ERROR', `${n} sync action${n === 1 ? '' : 's'} failed.`, { details: report });
   }
-
-  // Advisory text goes to stderr so stdout stays greppable.
-  for (const warning of report.warnings || []) {
-    console.error(`${E.yellow}warning:${E.reset} ${warning}`);
+  if (failure === 'SYNC_CONFLICT') {
+    const n = report.summary.conflicts;
+    throw new CliError('SYNC_CONFLICT', `${n} conflict${n === 1 ? ' was' : 's were'} left unresolved.`, {
+      // Text mode has just said this under the summary.
+      hint: o.json ? 'Re-run with --prefer store or --prefer disk to resolve the conflicts.' : null,
+      details: report,
+    });
   }
-  const summary = formatSummary(report.summary, report.elapsedMs, report.dryRun);
-  console.error(`${E.dim}${summary}${E.reset}`);
-  if (report.summary.conflicts > 0) {
-    console.error(`${E.dim}Re-run with --prefer store or --prefer disk to resolve the conflicts.${E.reset}`);
-  }
-
-  process.exit(exitCodeFor(report.summary));
+  return report;
 }
 
 module.exports = { handlers: { sync }, options, expandPath, resolveStoreSpec };

@@ -17,6 +17,7 @@ const {
   formatActionLines,
   formatSummary,
   exitCodeFor,
+  errorCodeFor,
   displayPath,
   formatBytes,
 } = require('../sync-report');
@@ -135,12 +136,18 @@ describe('the exit code', () => {
     expect(exitCodeFor(summary({ created: 5, touched: 2 }))).toBe(0);
   });
 
-  it('is 2 for an unresolved conflict', () => {
-    expect(exitCodeFor(summary({ conflicts: 1 }))).toBe(2);
+  it('is 7 (SYNC_CONFLICT) for an unresolved conflict', () => {
+    expect(exitCodeFor(summary({ conflicts: 1 }))).toBe(7);
+    expect(errorCodeFor(summary({ conflicts: 1 }))).toBe('SYNC_CONFLICT');
   });
 
-  it('is 1 when something failed outright, even alongside a conflict', () => {
+  it('is 1 (ERROR) when something failed outright, even alongside a conflict', () => {
     expect(exitCodeFor(summary({ conflicts: 1, failed: 1 }))).toBe(1);
+    expect(errorCodeFor(summary({ conflicts: 1, failed: 1 }))).toBe('ERROR');
+  });
+
+  it('has no error code when the run was clean', () => {
+    expect(errorCodeFor(summary({ created: 5 }))).toBeNull();
   });
 });
 

@@ -6,6 +6,8 @@ const {
   loadDbKey,
 } = require('./db-helpers');
 const { extractMigrationId, loadMigrationList } = require('./migrations-source');
+const { out } = require('./cli/output');
+const { CliError, CliUsageError } = require('./cli/errors');
 
 // ---------- database access ----------
 
@@ -25,21 +27,26 @@ function getAppliedMigrations(db) {
 
 // ---------- command handlers ----------
 
+/**
+ * The instance's main database, read-only. A CliError from the instance or
+ * database doors passes through (NOT_FOUND, INPUT_REQUIRED, DB_OPEN_FAILED…);
+ * anything else is DB_OPEN_FAILED.
+ */
 async function openResolvedMainDb(flags) {
-  const resolved = flags.ctx.instance();
-  printDefaultInstanceHint(resolved);
-  const pepper = await loadDbKey(resolved.dataDir, resolved.passphrase);
-  return openMainDb(resolved.dataDir, pepper, { readonly: true });
+  try {
+    const resolved = flags.ctx.instance();
+    printDefaultInstanceHint(resolved);
+    const pepper = await loadDbKey(resolved.dataDir, resolved.passphrase);
+    return openMainDb(resolved.dataDir, pepper, { readonly: true });
+  } catch (err) {
+    if (err instanceof CliError) throw err;
+    throw new CliError('DB_OPEN_FAILED', `Cannot open the database: ${err.message}`);
+  }
 }
 
+/** `data`: `{ sourceTotal, recordedApplied, pending, retired, pendingList, retiredList, mostRecent }`. */
 async function handleStatus(flags) {
-  let db;
-  try {
-    db = await openResolvedMainDb(flags);
-  } catch (err) {
-    console.error(`Error opening database: ${err.message}`);
-    process.exit(1);
-  }
+  const db = await openResolvedMainDb(flags);
 
   const applied = getAppliedMigrations(db);
   const source = loadMigrationList();
@@ -49,46 +56,42 @@ async function handleStatus(flags) {
   const pending = source.filter(m => !appliedIds.has(m.id));
   const retired = applied.filter(m => !sourceIds.has(m.id));
 
-  if (flags.json) {
-    console.log(JSON.stringify({
-      sourceTotal: source.length,
-      recordedApplied: applied.length,
-      pending: pending.length,
-      retired: retired.length,
-      pendingList: pending,
-      retiredList: retired.map(m => ({ id: m.id, completedAt: m.completedAt })),
-      mostRecent: applied.length > 0 ? applied[applied.length - 1] : null,
-    }, null, 2));
-  } else {
-    console.log(`Migrations in source:     ${source.length}`);
-    console.log(`Recorded as applied:      ${applied.length}` +
+  const data = {
+    sourceTotal: source.length,
+    recordedApplied: applied.length,
+    pending: pending.length,
+    retired: retired.length,
+    pendingList: pending,
+    retiredList: retired.map(m => ({ id: m.id, completedAt: m.completedAt })),
+    mostRecent: applied.length > 0 ? applied[applied.length - 1] : null,
+  };
+  const o = out();
+  if (!o.json) {
+    o.line(`Migrations in source:     ${source.length}`);
+    o.line(`Recorded as applied:      ${applied.length}` +
       (retired.length > 0 ? ` (${retired.length} retired from active list)` : ''));
-    console.log(`Not yet recorded:         ${pending.length}` +
+    o.line(`Not yet recorded:         ${pending.length}` +
       (pending.length > 0 ? '  (may include migrations whose shouldRun() returns false on this instance)' : ''));
     if (applied.length > 0) {
       const latest = applied[applied.length - 1];
-      console.log(`Most recent applied:      ${latest.id} at ${latest.completedAt}`);
+      o.line(`Most recent applied:      ${latest.id} at ${latest.completedAt}`);
     }
     if (pending.length > 0) {
-      console.log('');
-      console.log('Not yet recorded as applied:');
+      o.line('');
+      o.line('Not yet recorded as applied:');
       pending.forEach(m => {
-        console.log(`  ${m.id.padEnd(50)} ${m.description}`);
+        o.line(`  ${m.id.padEnd(50)} ${m.description}`);
       });
     }
   }
 
   db.close();
+  return data;
 }
 
+/** `data`: the pending migrations, `[{ id, description, … }]`. */
 async function handlePending(flags) {
-  let db;
-  try {
-    db = await openResolvedMainDb(flags);
-  } catch (err) {
-    console.error(`Error opening database: ${err.message}`);
-    process.exit(1);
-  }
+  const db = await openResolvedMainDb(flags);
 
   const applied = getAppliedMigrations(db);
   const source = loadMigrationList();
@@ -96,37 +99,33 @@ async function handlePending(flags) {
   const appliedIds = new Set(applied.map(m => m.id));
   const pending = source.filter(m => !appliedIds.has(m.id));
 
-  if (flags.json) {
-    console.log(JSON.stringify(pending, null, 2));
-  } else {
+  const o = out();
+  if (!o.json) {
     if (pending.length === 0) {
-      console.log('No pending migrations.');
+      o.line('No pending migrations.');
     } else {
       pending.forEach(m => {
-        console.log(`${m.id.padEnd(50)} ${m.description}`);
+        o.line(`${m.id.padEnd(50)} ${m.description}`);
       });
     }
   }
 
   db.close();
+  return pending;
 }
 
+/** `data` (with --dry-run): `{ pending, migrations: [{ id, description, note }] }`. */
 async function handleRun(flags) {
   if (!flags.dryRun) {
-    console.error('Error: migrations run requires --dry-run flag.');
-    console.error('Actual migration execution happens at server startup, where the loading screen');
-    console.error('and progress reporting are available. To see what would run on the next startup,');
-    console.error('use: quilltap migrations run --dry-run');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'migrations run requires --dry-run flag.', {
+      hint:
+        'Actual migration execution happens at server startup, where the loading screen\n' +
+        'and progress reporting are available. To see what would run on the next startup,\n' +
+        'use: quilltap migrations run --dry-run',
+    });
   }
 
-  let db;
-  try {
-    db = await openResolvedMainDb(flags);
-  } catch (err) {
-    console.error(`Error opening database: ${err.message}`);
-    process.exit(1);
-  }
+  const db = await openResolvedMainDb(flags);
 
   const applied = getAppliedMigrations(db);
   const source = loadMigrationList();
@@ -134,39 +133,40 @@ async function handleRun(flags) {
   const appliedIds = new Set(applied.map(m => m.id));
   const pending = source.filter(m => !appliedIds.has(m.id));
 
-  if (flags.json) {
-    console.log(JSON.stringify({
-      pending: pending.length,
-      migrations: pending.map(m => ({
-        id: m.id,
-        description: m.description,
-        note: 'shouldRun() predicate is evaluated at startup; inspect migration source for details',
-      })),
-    }, null, 2));
-  } else {
-    console.log(`Dry run: ${pending.length} migrations would run on next startup`);
+  const data = {
+    pending: pending.length,
+    migrations: pending.map(m => ({
+      id: m.id,
+      description: m.description,
+      note: 'shouldRun() predicate is evaluated at startup; inspect migration source for details',
+    })),
+  };
+  const o = out();
+  if (!o.json) {
+    o.line(`Dry run: ${pending.length} migrations would run on next startup`);
     if (pending.length > 0) {
-      console.log('');
+      o.line('');
       pending.forEach(m => {
-        console.log(`  ${m.id.padEnd(50)} ${m.description}`);
+        o.line(`  ${m.id.padEnd(50)} ${m.description}`);
       });
-      console.log('');
-      console.log('Note: shouldRun() predicate is evaluated at startup.');
-      console.log('Inspect the migration source in migrations/scripts/ for conditional logic.');
+      o.line('');
+      o.line('Note: shouldRun() predicate is evaluated at startup.');
+      o.line('Inspect the migration source in migrations/scripts/ for conditional logic.');
     } else {
-      console.log('');
-      console.log('All migrations have been applied.');
+      o.line('');
+      o.line('All migrations have been applied.');
     }
   }
 
   db.close();
+  return data;
 }
 
 // ---------- handlers ----------
 
 /** The options a migrations verb reads, with the dispatcher's context. */
 function options(input, ctx) {
-  return { json: Boolean(input.flags.json), dryRun: Boolean(input.flags['dry-run']), ctx };
+  return { dryRun: Boolean(input.flags['dry-run']), ctx };
 }
 
 const handlers = {

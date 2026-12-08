@@ -24,9 +24,9 @@ quilltap migrations pending         # only the not-yet-recorded list
 quilltap migrations run --dry-run   # what the next start would run
 ```
 
-`quilltap migrations run` without `--dry-run` refuses and exits with status 1. There is no way to apply migrations from the command line.
+`quilltap migrations run` without `--dry-run` refuses and exits with status 2. There is no way to apply migrations from the command line.
 
-All three commands accept these options. `--json` and `--dry-run` go after the command words (`quilltap migrations status --json`); the instance flags can go anywhere. A flag a command does not take, or one placed before the command's words, stops it with exit status 2 and a message that says what went wrong.
+All three commands accept these options. `--dry-run` goes after the command words (`quilltap migrations run --dry-run`); `--json` and the instance flags can go anywhere. A flag a command does not take, or one placed before the command's words, stops it with exit status 2 and a message that says what went wrong.
 
 | Flag | Meaning |
 | --- | --- |
@@ -58,7 +58,7 @@ Not yet recorded as applied:
 
 `pending` prints only the not-yet-recorded list, or "No pending migrations." `run --dry-run` prints the same list under the heading "Dry run: N migrations would run on next startup", or "All migrations have been applied."
 
-With `--json`, `status` reports `sourceTotal`, `recordedApplied`, `pending`, `retired`, `pendingList`, `retiredList` and `mostRecent`.
+With `--json`, `status` reports, in `data`, `sourceTotal`, `recordedApplied`, `pending`, `retired`, `pendingList`, `retiredList` and `mostRecent`.
 
 A brand-new instance that has never been started has no migration record yet. Every migration shows as not yet recorded until the first start.
 

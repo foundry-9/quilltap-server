@@ -39,6 +39,8 @@ const {
 const { promptPassphrase, openEncryptedDb, resolveDataDirAndPassphrase } = require('./db-helpers');
 const { acquireWriteLock, releaseWriteLock } = require('./lock-helpers');
 const { expandPath, setInstancePassphrase, readInstances } = require('./instances');
+const { out } = require('./cli/output');
+const { CliError, CliUsageError } = require('./cli/errors');
 
 /** Mirror of lib/startup/db-encryption-state.ts. */
 const SQLITE_MAGIC = 'SQLite format 3\0';
@@ -52,7 +54,8 @@ const DATABASES = [
 
 function promptLine(prompt) {
   return new Promise((resolve) => {
-    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    // Under --json the question goes to stderr, so stdout keeps one envelope.
+    const rl = readline.createInterface({ input: process.stdin, output: out().json ? process.stderr : process.stdout });
     let answered = false;
     // A closed stdin (piped, /dev/null, CI) never fires `question` — treat the
     // EOF as an empty answer so the caller's default (no) still applies.
@@ -70,8 +73,33 @@ function promptLine(prompt) {
   });
 }
 
-async function confirm(question, assumeYes) {
+/**
+ * A transcript of the lines a confirmation rests on. `say` prints a line as
+ * any other (stdout in text mode) and remembers it; `confirm` shows the
+ * remembered lines on stderr before it asks, when --json or --quiet kept
+ * them from the screen.
+ */
+function makeSayer(o) {
+  let pending = [];
+  return {
+    say(text) {
+      o.line(text);
+      pending.push(text);
+    },
+    warn(code, message, text) {
+      o.warn(code, message, { text });
+      pending.push(text);
+    },
+    flushForPrompt() {
+      if (o.json || o.quiet) for (const line of pending) o.errorLine(line);
+      pending = [];
+    },
+  };
+}
+
+async function confirm(question, assumeYes, sayer = null) {
   if (assumeYes) return true;
+  if (sayer) sayer.flushForPrompt();
   const answer = (await promptLine(`${question} [y/N] `)).trim().toLowerCase();
   return answer === 'y' || answer === 'yes';
 }
@@ -152,14 +180,16 @@ function backupDbKey(dataDir) {
  */
 function resolveTarget(name, dataDirFlag, resolve = resolveDataDirAndPassphrase) {
   if (name && dataDirFlag) {
-    throw new Error('Specify either an instance name or --data-dir, not both.');
+    throw new CliUsageError('FLAG_CONFLICT', 'Specify either an instance name or --data-dir, not both.');
   }
   let resolved;
   try {
     resolved = resolve({ instance: name, dataDir: dataDirFlag, fallbacks: 'explicit-only' });
   } catch (err) {
-    if (err && err.code === 'no-target') {
-      throw new Error('Usage: quilltap instances restore-key <name> | --data-dir <instance-root>');
+    // The resolver's "no target" (InstanceRootError 'no-target'; the CLI's
+    // door turns it into MISSING_ARGUMENT) gets restore-key's own usage line.
+    if (err && (err.code === 'no-target' || err.code === 'MISSING_ARGUMENT')) {
+      throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap instances restore-key <name> | --data-dir <instance-root>');
     }
     throw err;
   }
@@ -187,71 +217,109 @@ function resolveTarget(name, dataDirFlag, resolve = resolveDataDirAndPassphrase)
  * @param {boolean} opts.force          Proceed when no encrypted database exists to prove against
  * @param {boolean} opts.yes            Skip confirmation prompts
  * @param {Function} [opts.resolve]    The instance resolver (the dispatcher's ctx.instance)
+ * @returns {Promise<object>} what was done (the command's `data`): `{ instance,
+ *   dataDir, dbkeyPath, pepperSource, databases, proved, existing,
+ *   backupPath, passphrase, registryPassphrase, archivesNeedOldPassphrase }`
+ *
+ * Text goes through the output sink: stdout in text mode, nothing under
+ * --json or --quiet. What a confirmation prompt rests on (the proof table,
+ * the different-pepper warning) is the exception: when the prompt is asked
+ * under --json or --quiet, those lines are shown on stderr first, so the
+ * person answering always sees why they are asked (`say` / `confirm`).
  */
 async function restoreKey(opts) {
+  const o = out();
+  const sayer = makeSayer(o);
   const target = resolveTarget(opts.name, opts.dataDir, opts.resolve);
   const { dataDir } = target;
 
   if (!fs.existsSync(dataDir)) {
-    throw new Error(`Data directory does not exist: ${dataDir}`);
+    throw new CliError('NOT_FOUND', `Data directory does not exist: ${dataDir}`);
   }
 
-  console.log(`Instance:    ${target.instanceName || '(unregistered)'}`);
-  console.log(`Data dir:    ${dataDir}`);
+  o.line(`Instance:    ${target.instanceName || '(unregistered)'}`);
+  o.line(`Data dir:    ${dataDir}`);
 
   // The server keeps the pepper and the effective passphrase in memory; a file
   // rewritten underneath it would leave both stale (archive encryption reads
   // the cached passphrase). Recovery happens with the instance down.
-  acquireWriteLock(dataDir);
+  try {
+    acquireWriteLock(dataDir);
+  } catch (err) {
+    if (err instanceof CliError) throw err;
+    throw new CliError(err && err.locked ? 'LOCKED' : 'ERROR', err && err.message ? err.message : String(err));
+  }
+
+  const record = {
+    instance: target.instanceName || null,
+    dataDir,
+    dbkeyPath: getDbKeyPath(dataDir),
+    pepperSource: null,
+    databases: [],
+    proved: false,
+    existing: 'none',
+    backupPath: null,
+    passphrase: null,
+    registryPassphrase: null,
+    archivesNeedOldPassphrase: false,
+  };
 
   try {
     // ---- 1. The pepper. Never a flag: a command line lands in shell history
     // and in `ps`. Environment or hidden prompt only.
     let pepper = (process.env.ENCRYPTION_MASTER_PEPPER || '').trim();
     if (pepper) {
-      console.log('Pepper:      from ENCRYPTION_MASTER_PEPPER');
+      record.pepperSource = 'environment';
+      o.line('Pepper:      from ENCRYPTION_MASTER_PEPPER');
     } else {
       pepper = (await promptPassphrase('Encryption master pepper (hidden): ')).trim();
       if (!pepper) {
-        throw new Error('No pepper provided. Set ENCRYPTION_MASTER_PEPPER or paste it at the prompt.');
+        throw new CliError('INPUT_REQUIRED', 'No pepper provided. Set ENCRYPTION_MASTER_PEPPER or paste it at the prompt.');
       }
+      record.pepperSource = 'prompt';
     }
     if (Buffer.from(pepper, 'base64').length !== 32) {
-      console.log('Warning:     that does not look like a Quilltap pepper (44-char base64 of 32 bytes).');
+      o.warn('PEPPER_SHAPE', 'that does not look like a Quilltap pepper (44-char base64 of 32 bytes).', {
+        text: 'Warning:     that does not look like a Quilltap pepper (44-char base64 of 32 bytes).',
+      });
     }
 
     // ---- 2. Prove it against the databases before writing anything.
     const { proved, results } = provePepper(dataDir, pepper);
-    console.log('');
+    record.databases = results;
+    record.proved = proved;
+    sayer.say('');
     for (const r of results) {
       if (r.state === 'absent') {
-        console.log(`  ${r.filename.padEnd(28)} absent`);
+        sayer.say(`  ${r.filename.padEnd(28)} absent`);
       } else if (r.state === 'plaintext') {
-        console.log(`  ${r.filename.padEnd(28)} unencrypted (nothing to check against)`);
+        sayer.say(`  ${r.filename.padEnd(28)} unencrypted (nothing to check against)`);
       } else if (r.ok) {
-        console.log(`  ${r.filename.padEnd(28)} opens with this pepper ✓`);
+        sayer.say(`  ${r.filename.padEnd(28)} opens with this pepper ✓`);
       } else {
-        console.log(`  ${r.filename.padEnd(28)} DOES NOT OPEN — ${r.error.split('\n')[0]}`);
+        sayer.say(`  ${r.filename.padEnd(28)} DOES NOT OPEN — ${r.error.split('\n')[0]}`);
       }
     }
-    console.log('');
+    sayer.say('');
 
     const failures = results.filter((r) => r.ok === false);
     if (failures.length > 0) {
-      throw new Error(
+      throw new CliError(
+        'ERROR',
         'This pepper does not open the databases on disk. Refusing to write a .dbkey that\n' +
         'would make an intact instance look corrupt. If the files are cloud-evicted rather\n' +
         'than wrongly keyed, run `quilltap file-verify` first and try again.',
+        { details: { databases: results } },
       );
     }
     if (!proved) {
-      console.log('No encrypted database exists here, so the pepper cannot be proved.');
+      sayer.say('No encrypted database exists here, so the pepper cannot be proved.');
       if (results.some((r) => r.state === 'plaintext')) {
-        console.log('The databases are still unencrypted — the server will encrypt them with');
-        console.log('this pepper on its next start, whether or not it is the original one.');
+        sayer.say('The databases are still unencrypted — the server will encrypt them with');
+        sayer.say('this pepper on its next start, whether or not it is the original one.');
       }
-      if (!opts.force && !(await confirm('Write the .dbkey anyway?', opts.yes))) {
-        throw new Error('Aborted.');
+      if (!opts.force && !(await confirm('Write the .dbkey anyway?', opts.yes, sayer))) {
+        throw new CliError('ERROR', 'Aborted.');
       }
     }
 
@@ -260,15 +328,21 @@ async function restoreKey(opts) {
     let replacingDifferentPepper = false;
     if (existing) {
       if (existing.pepperHash === hashPepper(pepper)) {
-        console.log('An existing .dbkey already holds this pepper — rewrapping it.');
+        record.existing = 'same-pepper';
+        o.line('An existing .dbkey already holds this pepper — rewrapping it.');
       } else {
         replacingDifferentPepper = true;
-        console.log('WARNING: the existing .dbkey holds a DIFFERENT pepper than the one given.');
+        record.existing = 'different-pepper';
+        sayer.warn(
+          'DIFFERENT_PEPPER',
+          'the existing .dbkey holds a DIFFERENT pepper than the one given.',
+          'WARNING: the existing .dbkey holds a DIFFERENT pepper than the one given.',
+        );
         if (proved) {
-          console.log('The databases opened with the new one, so the file on disk is the stale part.');
+          sayer.say('The databases opened with the new one, so the file on disk is the stale part.');
         }
-        if (!(await confirm('Replace it? (a timestamped backup is kept)', opts.yes))) {
-          throw new Error('Aborted.');
+        if (!(await confirm('Replace it? (a timestamped backup is kept)', opts.yes, sayer))) {
+          throw new CliError('ERROR', 'Aborted.');
         }
       }
     }
@@ -286,7 +360,7 @@ async function restoreKey(opts) {
       if (newPassphrase) {
         const again = await promptPassphrase('Confirm passphrase: ');
         if (again !== newPassphrase) {
-          throw new Error('Passphrases did not match.');
+          throw new CliError('BAD_VALUE', 'Passphrases did not match.');
         }
       }
     }
@@ -308,20 +382,22 @@ async function restoreKey(opts) {
     writeDbKeyFile(dataDir, preserveExtraFields(existing, encryptDbKey(pepper, effective)));
 
     const written = readDbKeyFile(dataDir);
+    record.backupPath = backupPath;
+    record.passphrase = newPassphrase ? 'set' : 'none';
     const roundTrip = written && tryDecryptDbKey(written, effective);
     if (roundTrip !== pepper) {
       if (backupPath) {
         fs.copyFileSync(backupPath, getDbKeyPath(dataDir));
       }
-      throw new Error('Wrote the .dbkey but could not read the pepper back — restored the previous file.');
+      throw new CliError('ERROR', 'Wrote the .dbkey but could not read the pepper back — restored the previous file.');
     }
 
-    console.log('');
-    console.log(`Wrote ${getDbKeyPath(dataDir)} (mode 0600).`);
+    o.line('');
+    o.line(`Wrote ${getDbKeyPath(dataDir)} (mode 0600).`);
     if (backupPath) {
-      console.log(`Previous file kept at ${path.basename(backupPath)}.`);
+      o.line(`Previous file kept at ${path.basename(backupPath)}.`);
     }
-    console.log(
+    o.line(
       newPassphrase
         ? 'The instance now unlocks with the passphrase you just set.'
         : 'The instance now opens with no passphrase.',
@@ -330,7 +406,8 @@ async function restoreKey(opts) {
     // ---- 6. Keep the registry's stored passphrase honest.
     if (target.instanceName) {
       setInstancePassphrase(target.instanceName, newPassphrase);
-      console.log(
+      record.registryPassphrase = newPassphrase ? 'updated' : 'cleared';
+      o.line(
         newPassphrase
           ? `Updated the stored passphrase for "${target.instanceName}".`
           : `Cleared the stored passphrase for "${target.instanceName}".`,
@@ -343,12 +420,14 @@ async function restoreKey(opts) {
       hadUserPassphrase !== (newPassphrase.length > 0) ||
       (hadUserPassphrase && newPassphrase.length > 0);
     if (existing && passphraseChanged) {
-      console.log('');
-      console.log('Note: character ARCHIVE bundles in files/ are encrypted with the passphrase,');
-      console.log('not the pepper. This command does not rewrite them — bundles made under the');
-      console.log('old passphrase still want the old one. The server\'s Change Passphrase card');
-      console.log('re-encrypts them; this offline path cannot.');
+      record.archivesNeedOldPassphrase = true;
+      o.line('');
+      o.line('Note: character ARCHIVE bundles in files/ are encrypted with the passphrase,');
+      o.line('not the pepper. This command does not rewrite them — bundles made under the');
+      o.line('old passphrase still want the old one. The server\'s Change Passphrase card');
+      o.line('re-encrypts them; this offline path cannot.');
     }
+    return record;
   } finally {
     releaseWriteLock(dataDir);
   }

@@ -1,0 +1,79 @@
+/**
+ * The CLI's output and exit chokepoints (spec 4.17 CLI surface, §5.1, §5.4,
+ * §7 Phase 3):
+ *
+ * - `process.exit` appears only in bin/quilltap.js: a command throws a
+ *   CliError and lib/cli/errors.js's table picks the status.
+ * - Nothing in lib/ writes to the terminal itself: `console.*` and
+ *   `process.stdout.write` / `process.stderr.write` appear only in
+ *   lib/cli/output.js (so `console.log(JSON.stringify` does too).
+ * - The ANSI escape `\x1b[` appears only in lib/cli/output.js and
+ *   lib/cli/colour.js.
+ * - The literal 3000 appears only as `start`'s default listen port, and in the
+ *   client-side port fallbacks Phase 5 (the server client) removes.
+ *
+ * Generated bundles (`*.generated.js`) are built from the server's own
+ * modules and are not scanned. Comments are stripped first.
+ *
+ * @jest-environment node
+ */
+
+'use strict';
+
+const { readSourceFiles, stripComments } = require('../../../../__tests__/helpers/source-tree');
+
+const OUTPUT = 'packages/quilltap/lib/cli/output.js';
+const COLOUR = 'packages/quilltap/lib/cli/colour.js';
+const BIN = 'packages/quilltap/bin/quilltap.js';
+
+const files = readSourceFiles({
+  roots: ['packages/quilltap/lib', 'packages/quilltap/bin'],
+  extensions: ['.js'],
+  exclude: [/\.generated\.js$/, /\/__tests__\//, /\/completion\//],
+});
+
+/** `file:line` for every line (comments stripped) matching `re`, outside `allowed`. */
+function offenders(re, allowed) {
+  return files
+    .filter(({ rel }) => !allowed.includes(rel))
+    .flatMap(({ rel, text }) => stripComments(text).split('\n')
+      .map((line, i) => ({ rel, line, n: i + 1 })))
+    .filter(({ line }) => re.test(line))
+    .map(({ rel, n, line }) => `${rel}:${n}: ${line.trim()}`);
+}
+
+describe('CLI chokepoints', () => {
+  it('scans the CLI', () => {
+    expect(files.map((f) => f.rel)).toEqual(expect.arrayContaining([OUTPUT, COLOUR, BIN]));
+  });
+
+  it('process.exit appears only in bin/quilltap.js', () => {
+    expect(offenders(/\bprocess\.exit\b/, [BIN])).toEqual([]);
+  });
+
+  it('only lib/cli/output.js writes to stdout or stderr', () => {
+    expect(offenders(/\bconsole\.[a-z]+\s*\(|process\.std(out|err)\.write\b/, [OUTPUT, BIN])).toEqual([]);
+  });
+
+  it('console.log(JSON.stringify appears nowhere but lib/cli/output.js', () => {
+    expect(offenders(/console\.log\(\s*JSON\.stringify/, [OUTPUT])).toEqual([]);
+  });
+
+  it('the ANSI escape appears only in lib/cli/output.js and lib/cli/colour.js', () => {
+    expect(offenders(/\\x1b\[|\\u001b\[|\x1b\[/, [OUTPUT, COLOUR])).toEqual([]);
+  });
+
+  it('the literal 3000 appears only as start\'s default and the fallbacks Phase 5 removes', () => {
+    const found = offenders(/(^|[^\d.])3000(?!\d)/, []);
+    expect(found.map((f) => f.replace(/:\d+:.*$/, '')).sort()).toEqual([
+      // start's default listen port (code and its help text)
+      'packages/quilltap/lib/cli/catalogue/core.js',
+      'packages/quilltap/lib/cli/help.js',
+      // the client fallback when no instance names a port (#490; Phase 5's server client removes it)
+      'packages/quilltap/lib/lock-helpers.js',
+      // `memories status` asks the server for its ledger at the fallback port (Phase 5 likewise)
+      'packages/quilltap/lib/memories-commands.js',
+      'packages/quilltap/lib/start-command.js',
+    ]);
+  });
+});

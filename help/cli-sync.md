@@ -52,7 +52,7 @@ quilltap sync <store|qtap://store/> <path> [options]
 | `--prefer <which>` | Which side wins when file contents differ: `newer` (default), `store` or `disk`. `store` or `disk` also settles conflicts. |
 | `--no-delete` | Never carry a deletion to the other side. |
 | `--no-manifest` | Ignore the record of the last run and treat this as a first run. |
-| `--json` | Print the plan and results as JSON. |
+| `--json` | Print the plan and results as JSON (in `data`, or in `error.details` when the run failed or left a conflict). |
 | `-p, --port <n>` | Server port. The default is the port recorded by the named instance's server, or 3000. A value that is not a port number (1 to 65535) stops the command with exit status 2. |
 | `-i, --instance <name>`, `-d, --data-dir <path>`, `--passphrase <pass>` | Choose the instance. These are used only to find the store by name. |
 
@@ -123,7 +123,11 @@ The action lines go to standard output. Warnings and the one-line summary go to 
 | --- | --- |
 | 0 | Success, or nothing to do. |
 | 1 | An error, or at least one action failed. |
-| 2 | At least one conflict is unresolved, or the command line has a mistake (an unknown option, a bad `--port`, an extra word). |
+| 2 | The command line has a mistake (an unknown option, a bad `--port`, an extra word), or the store is not database-backed. |
+| 3 | No store has that name. |
+| 4 | Two stores share that name; use the UUID. |
+| 6 | The Quilltap server could not be reached. |
+| 7 | At least one conflict is unresolved. |
 
 A dry run uses the same codes, so a script can check for a clean plan before running the real sync. A mistake in the command line prints `Error:` and changes nothing; a conflict prints the report.
 

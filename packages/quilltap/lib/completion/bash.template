@@ -58,7 +58,7 @@ _quilltap_complete() {
   cword=$COMP_CWORD
 
   # Global options that can appear before subcommands
-  local global_opts="-d --data-dir -i --instance -p --port -v --version -h --help --passphrase --no-color"
+  local global_opts="-d --data-dir -i --instance -p --port -v --version -h --help --passphrase --no-color --json -q --quiet --full --blobs"
 
   # Top-level subcommands
   local top_cmds="start help commands db docs sync themes instances memories memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion"
@@ -68,11 +68,11 @@ _quilltap_complete() {
   # makes a flag's value look like the subcommand's verb, which is how
   # `quilltap docs --limit 5 <TAB>` used to lose the verb list.
   local vf_global=" -d --data-dir -i --instance -p --port --host --passphrase "
-  local vf_db=" --limit --grep --character --project --about --source --tier --chat --message --field --tail --last --from --type --out --id --count "
-  local vf_docs=" --mount --folder --type --ext --limit --max --context --top --threshold --sort --depth --max-nodes --format "
+  local vf_db=" --limit --offset --grep --character --project --about --source --tier --chat --message --field --tail --last --from --type --out --id --count "
+  local vf_docs=" --mount --folder --type --ext --limit --offset --max --context --top --threshold --sort --depth --max-nodes --format "
   local vf_sync=" --direction --prefer "
   local vf_themes=" -o --output -k --key -n --name "
-  local vf_memories=" -d --data-dir -i --instance --passphrase -p --port --phases --cap --character --about --source --tier --chat --project --since --until --min-importance --min-reinforced --sort --limit --in --max --context --depth --max-nodes --top --threshold "
+  local vf_memories=" -d --data-dir -i --instance --passphrase -p --port --phases --cap --character --about --source --tier --chat --project --since --until --min-importance --min-reinforced --sort --limit --offset --in --max --context --depth --max-nodes --top --threshold "
   local vf_logs=" --stream --tail --grep "
   local vf_memory_diff=" --concurrency --out "
   local vf_recall_replay=" --turn --char --limit --memory-budget --tuning --tuning-file --signals-from --port "
@@ -222,7 +222,7 @@ _quilltap_complete() {
   case "$subcommand" in
     db)
       local db_verbs="schema find chats messages logs message log memories characters optimize backup integrity"
-      local db_flags="--instance --data-dir --passphrase --json --limit --grep \
+      local db_flags="--instance --data-dir --passphrase --json --limit --offset --all --grep \
         --character --project --about --source --tier --chat --message --rendered --field \
         --tail --last --full --from --type --out --id --diverged --blocked --help \
         --tables --count --repl --write --llm-logs --mount-points \
@@ -235,7 +235,7 @@ _quilltap_complete() {
         fi
       elif [[ "$subverb" == "characters" ]]; then
         local char_verbs="status archives archive rehydrate export"
-        local char_flags="--instance --data-dir --passphrase --json --limit --diverged --blocked --id \
+        local char_flags="--instance --data-dir --passphrase --json --limit --offset --all --diverged --blocked --id \
           --write -p --port --out --help"
         if [[ "$cur" == -* ]]; then
           COMPREPLY=($(compgen -W "$char_flags" -- "$cur"))
@@ -249,7 +249,7 @@ _quilltap_complete() {
     docs)
       local docs_verbs="list show files ls dir tree read export scan write delete mkdir move copy link rmdir mvdir status docker-mounts find grep reindex embed"
       local docs_flags="--mount --instance --data-dir --passphrase -p --port --json --help \
-        --uri --base64 --force --rendered --links --folder --type --ext --limit --max --context --top --threshold \
+        --uri --base64 --force --rendered --links --folder --type --ext --limit --offset --all --max --context --top --threshold \
         --ignore-case -l --wait -R --recursive --sort -r --reverse --depth --max-nodes --long --semantic \
         --format"
       if [[ "$cur" == -* ]]; then
@@ -326,7 +326,7 @@ _quilltap_complete() {
       local mem_verbs="ls find grep show tree status validate keystone maintain"
       local mem_flags="--character --about --source --tier --chat --project --since --until \
         --min-importance --min-reinforced --has-embedding --no-embedding \
-        --sort -r --reverse --limit --full-titles --in --no-related --list \
+        --sort -r --reverse --limit --offset --all --full-titles --in --no-related --list \
         --ignore-case -I --paths-only -l --max --context --depth --max-nodes \
         --semantic --top --threshold --dry-run --phases --cap --repair --write --keystone --off \
         -i --instance --data-dir --passphrase -p --port --json --help"

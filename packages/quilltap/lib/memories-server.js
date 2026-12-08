@@ -14,10 +14,21 @@
  */
 
 const { resolveServerPort } = require('./lock-helpers');
-const { palette } = require('./cli/colour');
+const { out } = require('./cli/output');
+const { CliError, codeForHttpStatus } = require('./cli/errors');
 
-// Escapes for stderr, where the lock note goes; empty when it may not carry colour.
-const E = palette(process.stderr);
+/**
+ * The CliError for a request that never got an answer: SERVER_NOT_RUNNING
+ * (exit 6) when the connection was refused, so nothing listens on the port;
+ * SERVER_UNREACHABLE (exit 6) for any other failure to connect. `message` is
+ * the first line said to a person, `hint` the advice after it.
+ */
+function unreachableError(err, message, hint) {
+  const cause = err && (err.cause || err);
+  const refused = Boolean(cause && (cause.code === 'ECONNREFUSED' ||
+    (Array.isArray(cause.errors) && cause.errors.some((e) => e && e.code === 'ECONNREFUSED'))));
+  return new CliError(refused ? 'SERVER_NOT_RUNNING' : 'SERVER_UNREACHABLE', message, { hint: hint || null });
+}
 
 
 /**
@@ -31,14 +42,20 @@ function resolveMemoriesServerPort(flags, { quiet = false } = {}) {
     port: ctx ? ctx.globals.port : undefined,
     resolved: ctx ? ctx.namedInstance() : null,
   });
-  if (target.note && !quiet) process.stderr.write(`${E.dim}${target.note}${E.reset}\n`);
+  if (target.note && !quiet) {
+    // Escapes for stderr, where the lock note goes; empty when it may not carry colour.
+    const E = out().palette('stderr');
+    out().note(`${E.dim}${target.note}${E.reset}`);
+  }
   return target;
 }
 
 /**
  * Send `body` to a memories API path on the running server and return the
- * parsed payload. Throws an Error with a readable message on a connection
- * failure or a non-2xx response.
+ * parsed payload. Throws a CliError: SERVER_NOT_RUNNING / SERVER_UNREACHABLE
+ * (exit 6) when no answer came, or the code for the HTTP status
+ * (`codeForHttpStatus`: 400 → 2, 404 → 3, 409 → 7, 423 → 5, 5xx → 1) on a
+ * non-2xx response, with the server's answer as `details`.
  */
 async function requestMemoriesApi(flags, method, path, body, opts = {}) {
   const { why, announce, fetchImpl = fetch, action } = opts;
@@ -54,10 +71,10 @@ async function requestMemoriesApi(flags, method, path, body, opts = {}) {
       body: JSON.stringify(body),
     });
   } catch (err) {
-    throw new Error(
-      `Could not reach the Quilltap server at http://localhost:${target.port}: ${err.message}\n` +
-      (why ? `${why}\n` : '') +
-      target.hint
+    throw unreachableError(
+      err,
+      `Could not reach the Quilltap server at http://localhost:${target.port}: ${err.message}`,
+      (why ? `${why}\n` : '') + target.hint,
     );
   }
 
@@ -77,15 +94,15 @@ async function requestMemoriesApi(flags, method, path, body, opts = {}) {
     if (action && res.status === 400 && /unknown action|invalid action/i.test(msg)) {
       msg += ` (is the server older than this CLI? '${action}' needs a matching Quilltap server)`;
     }
-    throw new Error(msg);
+    throw new CliError(codeForHttpStatus(res.status), msg, { details: { status: res.status, response: payload } });
   }
   return payload;
 }
 
 /**
  * POST `body` to `/api/v1/memories?action=<action>` and return the parsed
- * payload. Throws an Error with a readable message on a connection failure
- * or a non-2xx response.
+ * payload. Throws a CliError on a connection failure or a non-2xx response
+ * (see requestMemoriesApi).
  *
  * @param {object} flags            the memories verb's options, with `ctx` (the dispatcher's context)
  * @param {string} action           the `?action=` name
@@ -108,4 +125,4 @@ async function putMemory(flags, id, body, opts = {}) {
   return requestMemoriesApi(flags, 'PUT', `/api/v1/memories/${encodeURIComponent(id)}`, body, opts);
 }
 
-module.exports = { postMemoriesAction, putMemory, resolveMemoriesServerPort };
+module.exports = { postMemoriesAction, putMemory, resolveMemoriesServerPort, unreachableError };

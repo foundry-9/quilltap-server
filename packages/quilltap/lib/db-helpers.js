@@ -2,6 +2,7 @@
 
 const path = require('path');
 const fs = require('fs');
+const { CliError } = require('./cli/errors');
 
 // The server's own modules for what the CLI shares with it (`lib/cli-core/`,
 // bundled into cli-core.generated.js by scripts/build-cli-core.mjs). Required
@@ -44,9 +45,8 @@ function warnUnusableDefault(resolved) {
   if (_warnedUnusableDefaults.has(name)) return;
   _warnedUnusableDefaults.add(name);
   const oneLine = String(reason).replace(/\s*\n\s*/g, ' ');
-  process.stderr.write(
-    `Warning: the registered default instance "${name}" could not be used (${oneLine}); using ${resolved.root} instead.\n`
-  );
+  const message = `the registered default instance "${name}" could not be used (${oneLine}); using ${resolved.root} instead.`;
+  require('./cli/output').out().warn('UNUSABLE_DEFAULT_INSTANCE', message, { text: `Warning: ${message}` });
 }
 
 // The CLI's one door for "which instance": the core's resolveInstanceRoot
@@ -68,10 +68,26 @@ function warnUnusableDefault(resolved) {
 // used (unknown name, unreadable entry, missing folder) prints one warning
 // line to stderr and falls through to the platform default.
 // `usedPlatformDefault` lets callers offer a "did you forget --instance?" hint.
+/**
+ * The resolver, with its two refusals as usage errors (exit 2): both
+ * --instance and --data-dir, or neither for a command that needs one.
+ */
+function resolveRoot(input) {
+  try {
+    return cliCore().resolveInstanceRoot(input);
+  } catch (err) {
+    if (err && err.name === 'InstanceRootError') {
+      const { CliUsageError } = require('./cli/errors');
+      throw new CliUsageError(err.code === 'both-flags' ? 'FLAG_CONFLICT' : 'MISSING_ARGUMENT', err.message);
+    }
+    throw err;
+  }
+}
+
 function resolveDataDirAndPassphrase({ dataDir, instance, passphrase, fallbacks = 'all' }) {
   const os = require('os');
   const instances = require('./instances');
-  const resolved = cliCore().resolveInstanceRoot({
+  const resolved = resolveRoot({
     dataDir: dataDir || undefined,
     instance: instance || undefined,
     fallbacks,
@@ -132,10 +148,10 @@ function printDefaultInstanceHint(resolved) {
   if (!registered || registered.length === 0) return;
   _instanceHintPrinted = true;
   const names = registered.map((r) => r.name).join(', ');
-  process.stderr.write(
+  require('./cli/output').out().note(
     `Hint: using the default instance (${resolved.dataDir}). ` +
     `Registered: ${names}. Pass --instance <name> to target one. ` +
-    `(set QUILLTAP_QUIET_HINTS=1 to silence)\n`
+    `(set QUILLTAP_QUIET_HINTS=1 to silence)`
   );
 }
 
@@ -143,10 +159,12 @@ function promptPassphrase(prompt) {
   return new Promise((resolve, reject) => {
     const readline = require('readline');
     if (!process.stdin.isTTY) {
-      reject(new Error('This database requires a passphrase. Use --passphrase <pass> or set QUILLTAP_DB_PASSPHRASE'));
+      const { CliError } = require('./cli/errors');
+      reject(new CliError('INPUT_REQUIRED', 'This database requires a passphrase. Use --passphrase <pass> or set QUILLTAP_DB_PASSPHRASE'));
       return;
     }
-    process.stdout.write(prompt || 'Passphrase: ');
+    const out = require('./cli/output').out();
+    out.prompt(prompt || 'Passphrase: ');
     const rl = readline.createInterface({ input: process.stdin, terminal: false });
     process.stdin.setRawMode(true);
     process.stdin.resume();
@@ -158,15 +176,16 @@ function promptPassphrase(prompt) {
         process.stdin.removeListener('data', onData);
         process.stdin.pause();
         rl.close();
-        process.stdout.write('\n');
+        out.prompt('\n');
         resolve(passphrase);
       } else if (c === CTRL_C) {
         process.stdin.setRawMode(false);
         process.stdin.removeListener('data', onData);
         process.stdin.pause();
         rl.close();
-        process.stdout.write('\n');
-        process.exit(130);
+        out.prompt('\n');
+        // Ctrl-C at the prompt: die of SIGINT, as the terminal meant.
+        process.kill(process.pid, 'SIGINT');
       } else if (c === DEL || c === '\b') {
         if (passphrase.length > 0) {
           passphrase = passphrase.slice(0, -1);
@@ -200,7 +219,7 @@ async function loadDbKey(dataDir, passphrase) {
   if (!passphrase) {
     passphrase = await promptPassphrase('Database passphrase: ');
     if (!passphrase) {
-      throw new Error('No passphrase provided');
+      throw new CliError('INPUT_REQUIRED', 'No passphrase provided');
     }
   }
 
@@ -226,7 +245,7 @@ const CONNECTION_SPECS = {
 // never decides it.
 function openEncryptedDb(dbPath, pepper, { readonly = true, friendlyName = 'database', connection = 'main' } = {}) {
   if (!fs.existsSync(dbPath)) {
-    throw new Error(`${friendlyName} not found: ${dbPath}`);
+    throw new CliError('NOT_FOUND', `${friendlyName} not found: ${dbPath}`);
   }
   const core = cliCore();
   const spec = core[CONNECTION_SPECS[connection]];
@@ -246,7 +265,7 @@ function openEncryptedDb(dbPath, pepper, { readonly = true, friendlyName = 'data
     core.prepareConnection(db, spec, pepper || null);
   } catch (err) {
     db.close();
-    throw new Error(`Cannot open ${friendlyName}: ${err.message}\n` +
+    throw new CliError('DB_OPEN_FAILED', `Cannot open ${friendlyName}: ${err.message}\n` +
       'The database may be encrypted with a different key, or the .dbkey file may be missing.');
   }
 
@@ -303,7 +322,7 @@ function decodeCompressedTextInRows(rows) {
 // ---------- shared name resolvers ----------
 // Used by `db` and `memories` (and any future CLI namespace) to turn fuzzy
 // user input — a UUID, a name, an alias, a substring — into a concrete row.
-// Throws an `ambiguous` error (with `.ambiguous = true`) when multiple rows
+// Throws a CliError AMBIGUOUS (exit 4, the matches as candidates) when multiple rows
 // match so callers can surface a clean list instead of a stack trace.
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -311,9 +330,9 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 function ambiguous(kind, rows) {
   const list = rows.slice(0, 10).map(r => `  ${r.id}  ${r.name || r.title || ''}`).join('\n');
   const more = rows.length > 10 ? `\n  … and ${rows.length - 10} more` : '';
-  const err = new Error(`Multiple ${kind}s match. Use a UUID or a more specific name:\n${list}${more}`);
-  err.ambiguous = true;
-  return err;
+  return new CliError('AMBIGUOUS', `Multiple ${kind}s match. Use a UUID or a more specific name:\n${list}${more}`, {
+    candidates: rows.map((r) => ({ id: r.id, name: r.name || r.title || null })),
+  });
 }
 
 // Read the `aliases` array out of a character vault's `properties.json`.
@@ -372,7 +391,7 @@ function resolveCharactersByAlias(db, mounts, query) {
 function resolveCharacter(db, query, openMounts = null) {
   if (UUID_RE.test(query)) {
     const row = db.prepare('SELECT id, name FROM characters WHERE id = ?').get(query);
-    if (!row) throw new Error(`No character with id ${query}`);
+    if (!row) throw new CliError('NOT_FOUND', `No character with id ${query}`);
     return row;
   }
   const exact = db.prepare(
@@ -411,7 +430,7 @@ function resolveCharacter(db, query, openMounts = null) {
     }
   }
 
-  if (candidates.length === 0) throw new Error(`No character matching '${query}'`);
+  if (candidates.length === 0) throw new CliError('NOT_FOUND', `No character matching '${query}'`);
   if (candidates.length > 1) throw ambiguous('character', candidates);
   return candidates[0];
 }
@@ -419,13 +438,13 @@ function resolveCharacter(db, query, openMounts = null) {
 function resolveChat(db, query) {
   if (UUID_RE.test(query)) {
     const row = db.prepare('SELECT id, title, chatType, projectId FROM chats WHERE id = ?').get(query);
-    if (!row) throw new Error(`No chat with id ${query}`);
+    if (!row) throw new CliError('NOT_FOUND', `No chat with id ${query}`);
     return row;
   }
   const fuzzy = db.prepare(
     "SELECT id, title, chatType, projectId, lastMessageAt FROM chats WHERE LOWER(title) LIKE LOWER(?) ORDER BY lastMessageAt DESC"
   ).all(`%${query}%`);
-  if (fuzzy.length === 0) throw new Error(`No chat matching '${query}'`);
+  if (fuzzy.length === 0) throw new CliError('NOT_FOUND', `No chat matching '${query}'`);
   if (fuzzy.length > 1) throw ambiguous('chat', fuzzy);
   return fuzzy[0];
 }
@@ -433,13 +452,13 @@ function resolveChat(db, query) {
 function resolveProject(db, query) {
   if (UUID_RE.test(query)) {
     const row = db.prepare('SELECT id, name FROM projects WHERE id = ?').get(query);
-    if (!row) throw new Error(`No project with id ${query}`);
+    if (!row) throw new CliError('NOT_FOUND', `No project with id ${query}`);
     return row;
   }
   const fuzzy = db.prepare(
     'SELECT id, name FROM projects WHERE LOWER(name) LIKE LOWER(?) ORDER BY name'
   ).all(`%${query}%`);
-  if (fuzzy.length === 0) throw new Error(`No project matching '${query}'`);
+  if (fuzzy.length === 0) throw new CliError('NOT_FOUND', `No project matching '${query}'`);
   if (fuzzy.length > 1) throw ambiguous('project', fuzzy);
   return fuzzy[0];
 }

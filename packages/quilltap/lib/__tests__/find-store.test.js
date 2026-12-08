@@ -186,9 +186,11 @@ describe('docs show finds the store by the name the app would accept', () => {
   afterEach(() => jest.restoreAllMocks());
 
   it.each([['Émile Notes'], ['émile notes'], [' Émile Notes '], ['ÉMILE NOTES']])('docs show %p', async (spec) => {
-    await invoke(['docs', 'show', '--json', spec]);
+    // --json is global: the record is the handler's data (the envelope's `data`).
+    const data = await invoke(['docs', 'show', '--json', spec]);
     expect(stderr).toEqual([]);
-    expect(JSON.parse(stdout.join(''))).toMatchObject({ id: EMILE, name: 'Émile Notes' });
+    expect(stdout).toEqual([]);
+    expect(data).toMatchObject({ id: EMILE, name: 'Émile Notes' });
   });
 
   it('lists both stores and stops when the name is ambiguous', async () => {
@@ -197,10 +199,13 @@ describe('docs show finds the store by the name the app would accept', () => {
       insert(db, LORE, 'émile Notes');
       return db;
     };
-    await expect(invoke(['docs', 'show', '--json', 'émile notes'])).rejects.toThrow(/exit:1/);
-    expect(stderr[0]).toBe('Ambiguous mount name "émile notes" matches multiple mounts:');
-    expect(stderr.join('\n')).toContain(EMILE);
-    expect(stderr.join('\n')).toContain(LORE);
+    // An ambiguous name is AMBIGUOUS (exit 4), the matches its candidates.
+    const err = await invoke(['docs', 'show', '--json', 'émile notes']).then(() => null, (e) => e);
+    expect(err).toMatchObject({ code: 'AMBIGUOUS', exitCode: 4, hint: 'Pass the UUID instead.' });
+    expect(err.message.split('\n')[0]).toBe('Ambiguous mount name "émile notes" matches multiple mounts:');
+    expect(err.message).toContain(EMILE);
+    expect(err.message).toContain(LORE);
+    expect(err.candidates.map((c) => c.id).sort()).toEqual([EMILE, LORE].sort());
     expect(stdout).toEqual([]);
   });
 });

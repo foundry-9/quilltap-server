@@ -25,7 +25,7 @@ maps, the parser and the catalogue, and the internals of the completion template
 | `--no-store-mounts` | Skip store enumeration entirely |
 | `--dry-run` | Print the `docker run` argv without executing |
 
-Store enumeration shells out to `quilltap docs docker-mounts --format json`. **A failure there is non-fatal** — it warns and starts without store binds, because an unreadable store list is a poor reason to refuse to start Quilltap. The usual cause is an encrypted instance reached by `--data-dir`; pass `--instance` instead.
+Store enumeration shells out to `quilltap docs docker-mounts --json` and reads the envelope's `data` (`instances list --json` likewise, for `--instance`). **A failure there is non-fatal** — it warns and starts without store binds, because an unreadable store list is a poor reason to refuse to start Quilltap. The usual cause is an encrypted instance reached by `--data-dir`; pass `--instance` instead.
 
 Because binds are fixed at container creation, a store added later is invisible to a running container. When the container already exists, the script diffs its `.Mounts` against the current plan and names the stores that are unreachable, pointing at `--recreate`.
 
@@ -50,7 +50,7 @@ The engine lives in the server because the sync writes through `linkDocumentCont
 `linkBlobContent`, `ensureFolderPath`, the hard-link fan-out, and the post-write re-chunk — all
 TypeScript in `lib/`, unreachable from this plain-JS package, and a lock-gated direct-SQLite writer
 could not re-chunk at all. Every `docs` write requires the server for the same reason, and with
-none answering exits 6 through `exitServerUnreachable` (`docs-commands.js`).
+none answering throws `SERVER_UNREACHABLE` (exit 6) from `serverUnreachable` (`docs-commands.js`).
 
 Modules: `lib/mount-index/sync/{index,walk-store,walk-disk,manifest,planner,apply-store,apply-disk,sidecar,types}.ts`;
 CLI `packages/quilltap/lib/{sync-command,sync-report}.js`. The planner is pure and table-tested;
@@ -103,8 +103,8 @@ examples (invented names only) and its handler (`[module under lib/, export name
 handler only groups others; naming it alone prints its help.
 
 - **`lib/cli/args.js`** (`parseLine`) reads the whole line once against the catalogue. The global
-  flags (`GLOBAL_FLAGS`: `-i`, `-d`, `--passphrase`, `-p`, `--no-color`, `-h`, `-v`) are taken
-  anywhere. Bare words are matched against the command tree greedily until one is not a child; that
+  flags (`GLOBAL_FLAGS`: `-i`, `-d`, `--passphrase`, `-p`, `--json`, `-q`/`--quiet`, `--full`,
+  `--blobs`, `--no-color`, `-h`, `-v`) are taken anywhere. Bare words are matched against the command tree greedily until one is not a child; that
   word and the rest are arguments. A command's own flags must come after its command words: one seen
   before them is a `FLAG_POSITION` error that names the command it belongs to. Unknown words and flags
   are `UNKNOWN_COMMAND` / `UNKNOWN_FLAG` with the nearest match (edit distance 2, or a unique prefix).
@@ -114,20 +114,26 @@ handler only groups others; naming it alone prints its help.
   checked. Bare `quilltap` is `start`: the top of the tree takes `start`'s flags. Every mistake throws
   `CliUsageError` (`lib/cli/errors.js`), which exits 2.
 - **`lib/cli/dispatch.js`** (`run(argv)`) parses, prints help (`lib/cli/help.js`) or the version,
-  checks the SQLite driver for entries that open a database, builds the context and calls the handler
-  as `handler({ args, flags }, ctx)`. `ctx.instance()` is the only way a command gets its instance: it
+  checks the SQLite driver for entries that open a database, installs the run's output sink
+  (`lib/cli/output.js`), builds the context and calls the handler as
+  `handler({ args, flags, globals }, ctx)`. `ctx.instance()` is the only way a command gets its instance: it
   hands the global flags to `resolveDataDirAndPassphrase` with the entry's `instance` fallbacks, once
   per run; `ctx.namedInstance()` is that instance only when `-i` or `-d` named one (what
-  `resolveServerPort` takes). It returns the exit status; `bin/quilltap.js` is `run`, then
-  `process.exitCode`. An error from a handler prints `Error: <message>` and exits with its
-  `exitCode`, 2 when it is an ambiguous match, else 1.
+  `resolveServerPort` takes). Under `--json` it prints the handler's result as the envelope, or the
+  error envelope; in text mode the handler has printed its text and an error prints as `Error:` and
+  `Hint:` on stderr. It returns the exit status from the error's code (`lib/cli/errors.js`);
+  `bin/quilltap.js` is `run`, then `process.exitCode`, and is the only file that may say
+  `process.exit`. A `json: false` entry (`start`) refuses `--json` with `FLAG_CONFLICT`.
 - **`lib/cli/help.js`** renders the top-level help, each command's help and `quilltap commands`
   from the catalogue. It loads no command module: `help-runs-nothing.test.js` replaces every one with
   a stand-in and checks `--help` on every entry loads none and resolves, locks, opens and fetches
   nothing.
 - **Command modules** export `handlers` (`module.exports = { handlers, … }`), keyed by the export
-  names their entries give. A handler reads `input.flags` (keyed by long flag name) and
-  `input.args`, never the command line; most modules turn `input` into their own options object with
+  names their entries give. A handler reads `input.flags` (keyed by long flag name), `input.args`
+  and `input.globals`, never the command line; it returns its data (or `result(data, { page })` for a
+  list) and throws a `CliError` to fail. It prints, in text mode only, through the sink (`ctx.out`, or
+  `out()` from `lib/cli/output.js` deeper down), and never calls `process.exit` or writes to a stream
+  itself; most modules turn `input` into their own options object with
   an exported `options(input)`. `bin/quilltap.js` has no command names. The server launcher is
   `lib/start-command.js`, raw `db` is `lib/db-raw.js`, and the lock arms are `lib/lock-commands.js`.
 
@@ -142,10 +148,58 @@ with `fixtures/pre-catalogue-parse.json`, recorded from the parsers the catalogu
 command's examples are covered by its first check only (that they reach the command), so a new
 example needs no fixture.
 
+## Output and exit codes: `lib/cli/output.js`, `lib/cli/errors.js`
+
+The output module is the one door for everything a command prints (spec
+[refactor-4-17-cli-surface.md](features/refactor-4-17-cli-surface.md) §5.4; the user-facing account is
+the README's "Output and exit codes").
+
+- **The sink.** `createOutput({ json, quiet, full, blobs })`, installed per run by the dispatcher and
+  reached as `ctx.out` or `out()`: `line`/`write`/`bytes` (the text result, stdout; nothing under
+  `--json`), `table(rows, { columns })` (the compact table: aligned, no index column, cells cut at 120,
+  BLOBs as `<blob N bytes>`), `note` (stderr; silenced by `--quiet`), `errorLine` (stderr, never
+  silenced: a per-item failure in a command that carries on), `warn(code, message, { text, always })` (the
+  envelope's `warnings[]`, and stderr in text mode; `always` prints it even under `--json`/`--quiet`, for a
+  risk taken now such as overriding a live lock), `streamFrom(readable)` (a file copied to stdout with
+  backpressure), `progress` (stderr, terminal only), `prompt` (a
+  question: stdout, or stderr under `--json`), `streamItem` (NDJSON, for `logs -f --json`), `palette`,
+  and `asJson()` for a command flag that aliases `--json` (`docs docker-mounts --format json`). Text
+  lines go through `console.log`/`console.error`, so a test that watches the console still sees them.
+- **A reader that goes away.** `output.js` listens for `EPIPE` on the process's stdout and stderr
+  (`guardProcessStreams`): a reader that closes the pipe early (`quilltap … | head -1`) stops the
+  output without a stack trace, the command finishes, and `bin/quilltap.js` exits with the status the
+  command earned (`onPipeClosed`). Any other write error is thrown. `epipe.integration.test.js` holds
+  the line.
+- **The envelope.** `successEnvelope` / `errorEnvelope` / `writeEnvelope`. `data` goes through
+  `prepareForJson`: Buffers become `{ blob: { bytes } }` (`--blobs` adds `base64` or `hex`), and in a
+  list (a result with `page`) strings over 2,000 characters are cut, counted in one `TRUNCATED_TEXT`
+  warning, unless `--full`. `instance` is `{ name, source }` from whatever `ctx.instance()` resolved;
+  `ctx` records a `DEFAULT_INSTANCE` warning (envelope only) when the source was a default.
+- **Lists.** An entry with `list: true` gets `--limit` (integer, default 50 or `defaultLimit`),
+  `--offset` and `--all` from `catalogue/index.js`. The handler calls `listBounds(input.flags)`, applies
+  them (in SQL, or `pageOf` for an in-memory list) and returns `result(rows, { page: makePage(…) })`.
+  The dispatcher adds a stderr note in text mode when `page.more`.
+- **Errors.** `CliError(code, message, { hint, candidates, details })`; `EXIT_TABLE` maps each code to
+  its status (0 ok, 1 error, 2 usage, 3 not found, 4 ambiguous, 5 locked, 6 server, 7 conflict, 8
+  problems found). `codeForHttpStatus` maps a server answer (400 → 2, 404 → 3, 409 → 7, 423 → 5, 5xx →
+  1). A command whose check finds problems prints its report in text mode, then throws
+  `PROBLEMS_FOUND` with the report as `details`. `CliUsageError` is the parser's (always 2). A thrown
+  value that is not a `CliError` is `ERROR` (1).
+- **Schemas.** Each runnable entry names its `data` schema (`output`), defined once under
+  `catalogue/schemas/<namespace>.js` and assembled by `catalogue/schemas.js`; `commands --json`
+  carries them. `output-schemas.integration.test.js` runs every read command against a fixture
+  instance built from `docs/developer/DDL.md` (`__tests__/helpers/cli-fixture-instance.js`) and checks
+  `data` with the validator in `lib/__tests__/helpers/schema-validate.js`.
+- **The tests that hold the line:** `cli-chokepoints.test.js` (`process.exit` only in bin; `console.*`
+  and `process.std*.write` only in `output.js`; `\x1b[` only in `output.js` and `colour.js`; the literal
+  3000 only as `start`'s default and the two client fallbacks Phase 5 removes), `envelope.test.js`,
+  `exit-codes.integration.test.js` (one case per row of the table) and the schema test above.
+
 ## Small shared modules: `lib/cli/`
 
-- `lib/cli/colour.js` is the only file that spells an ANSI escape (`colour.test.js` holds the line,
-  generated bundles excepted). A command takes `palette(process.stdout)` (or `process.stderr`) and
+- `lib/cli/colour.js` (with `output.js`) is the only file that spells an ANSI escape (`colour.test.js`
+  and `cli-chokepoints.test.js` hold the line, generated bundles excepted). Colour is off under
+  `--json`. A command takes `palette(process.stdout)` (or `process.stderr`) and
   writes `${C.red}…${C.reset}`; each field is the escape when that stream is a terminal, `NO_COLOR` is
   unset or empty and `--no-color` was not given, and `''` otherwise, decided at each use. `--no-color`
   is a global flag; the dispatcher calls `disableColour()` before any command runs. `sync-report.js` stays pure: it takes the raw `CODES` and a boolean.

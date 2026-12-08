@@ -16,6 +16,12 @@ const { execSync } = require('child_process');
 
 const PACKAGE_DIR = path.resolve(__dirname, '..');
 
+// The CLI's output door (lib/cli/output.js). Under the dispatcher it is the
+// run's sink; run as the postinstall script it is a plain text sink.
+function out() {
+  return require('./cli/output').out();
+}
+
 // Resolve a native module's directory, handling npm hoisting.
 // Returns the directory containing package.json, or null if not found.
 function resolveModuleDir(moduleName) {
@@ -88,21 +94,20 @@ function classifyDriverLoadFailure({ platform, arch, prebuildPath, error }) {
 // friendly notice rather than throwing; returns true on success, false on
 // failure. Backfills node-pty's spawn-helper afterward.
 function rebuildModules(moduleNames) {
-  console.log(`  Rebuilding native modules for Node.js ${process.version}...`);
+  out().line(`  Rebuilding native modules for Node.js ${process.version}...`);
   try {
     execSync(`npm rebuild ${moduleNames.join(' ')}`, {
       cwd: PACKAGE_DIR,
       stdio: 'inherit',
     });
-    console.log('  Done.');
-    console.log('');
+    out().line('  Done.');
+    out().line('');
     reconcileNodePtySpawnHelper();
     return true;
   } catch (err) {
-    console.error('');
-    console.error(`  Warning: Failed to rebuild native modules: ${err.message}`);
-    console.error('  Try running: npm rebuild --prefix ' + PACKAGE_DIR);
-    console.error('');
+    out().warn('NATIVE_REBUILD_FAILED', `Failed to rebuild native modules: ${err.message}`, {
+      text: `\n  Warning: Failed to rebuild native modules: ${err.message}\n  Try running: npm rebuild --prefix ${PACKAGE_DIR}\n`,
+    });
     return false;
   }
 }
@@ -128,10 +133,9 @@ function ensureDatabaseNativeModule() {
     prebuildPath,
     error,
   });
-  console.error('');
-  console.error(`  Warning: ${message}`);
-  console.error(`  Try: ${hint}`);
-  console.error('');
+  out().warn('NATIVE_DRIVER', `${message.charAt(0).toUpperCase()}${message.slice(1)} ${hint}`, {
+    text: `\n  Warning: ${message}\n  Try: ${hint}\n`,
+  });
   return false;
 }
 
@@ -169,7 +173,7 @@ function reconcileNodePtySpawnHelper() {
       } else if (fs.existsSync(builtAddon) && fs.existsSync(prebuiltHelper)) {
         fs.copyFileSync(prebuiltHelper, builtHelper);
         fs.chmodSync(builtHelper, 0o755);
-        console.log(`  node-pty: backfilled build/${buildType}/spawn-helper from prebuilds`);
+        out().line(`  node-pty: backfilled build/${buildType}/spawn-helper from prebuilds`);
       }
     }
   } catch {
@@ -233,7 +237,9 @@ module.exports = {
 // Allow this file to be invoked directly as a postinstall script:
 //   node lib/native-modules.js
 // Exits 0 on success or graceful warning; never blocks npm install on failure.
+// ensureNativeModules() never throws and reports trouble as warnings, and
+// nothing it loads keeps the event loop alive, so the script ends by itself
+// with status 0 (the explicit exit it once had was not needed).
 if (require.main === module) {
   ensureNativeModules();
-  process.exit(0);
 }

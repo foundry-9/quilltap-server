@@ -2,6 +2,8 @@
 
 const { resolveServerPort } = require('./lock-helpers');
 const { palette } = require('./cli/colour');
+const { out } = require('./cli/output');
+const { CliError, CliUsageError, codeForHttpStatus } = require('./cli/errors');
 
 // Escapes for each stream; each is empty when that stream may not carry colour.
 const C = palette(process.stdout);
@@ -16,6 +18,11 @@ const E = palette(process.stderr);
  * extraction is performed by the running server via
  * POST /api/v1/chats/<chatId>?action=extract-memories-dry-run, which streams
  * NDJSON progress events. Nothing is persisted server-side.
+ *
+ * Its data (under --json) is a summary of what it wrote: the two files, their
+ * counts, and the turns the server re-extracted. A fatal error the server
+ * reports mid-run still writes the partial files, then fails with
+ * SERVER_ERROR carrying that summary as its details.
  */
 
 const path = require('path');
@@ -55,25 +62,11 @@ async function readExistingMemories(ctx, chatId) {
   const { dataDir, passphrase } = resolved;
   const dbPath = path.join(dataDir, 'quilltap.db');
   if (!fs.existsSync(dbPath)) {
-    console.error(`Database not found: ${dbPath}`);
-    process.exit(1);
+    throw new CliError('NOT_FOUND', `Database not found: ${dbPath}`);
   }
 
-  let pepper;
-  try {
-    pepper = await loadDbKey(dataDir, passphrase);
-  } catch (err) {
-    console.error(`Error: ${err.message}`);
-    process.exit(1);
-  }
-
-  let db;
-  try {
-    db = openMainDb(dataDir, pepper, { readonly: true });
-  } catch (err) {
-    console.error(err.message);
-    process.exit(1);
-  }
+  const pepper = await loadDbKey(dataDir, passphrase);
+  const db = openMainDb(dataDir, pepper, { readonly: true });
 
   let rows;
   try {
@@ -119,7 +112,9 @@ async function streamNdjson(res, onEvent) {
       try {
         event = JSON.parse(line);
       } catch (err) {
-        process.stderr.write(`${E.yellow}[warn] could not parse server line: ${line.slice(0, 200)}${E.reset}\n`);
+        out().warn('UNPARSEABLE_SERVER_LINE', `could not parse server line: ${line.slice(0, 200)}`, {
+          text: `${E.yellow}[warn] could not parse server line: ${line.slice(0, 200)}${E.reset}`,
+        });
         continue;
       }
       onEvent(event);
@@ -140,26 +135,18 @@ async function memoryDiff(input, ctx) {
   const flags = options(input);
   const chatId = input.args[0];
   if (!chatId) {
-    console.error('Usage: quilltap memory-diff <chatId> [--out <dir>] [--concurrency N]');
-    process.exit(1);
+    throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap memory-diff <chatId> [--out <dir>] [--concurrency N]');
   }
 
-  let target;
-  try {
-    target = resolveServerPort({ port: ctx.globals.port, resolved: ctx.namedInstance() });
-  } catch (err) {
-    console.error(`Error: ${err.message}`);
-    process.exit(1);
-  }
+  const target = resolveServerPort({ port: ctx.globals.port, resolved: ctx.namedInstance() });
   const port = target.port;
-  if (target.note) process.stderr.write(`${E.dim}${target.note}${E.reset}\n`);
+  if (target.note) out().note(`${E.dim}${target.note}${E.reset}`);
 
   if (!fs.existsSync(flags.out)) {
     try {
       fs.mkdirSync(flags.out, { recursive: true });
     } catch (err) {
-      console.error(`Cannot create output directory ${flags.out}: ${err.message}`);
-      process.exit(1);
+      throw new CliError('ERROR', `Cannot create output directory ${flags.out}: ${err.message}`);
     }
   }
 
@@ -167,26 +154,26 @@ async function memoryDiff(input, ctx) {
   const extractedPath = path.join(flags.out, `${chatId}-extracted.json`);
 
   // -------- 1. Read existing memories from the encrypted DB ----------------
-  process.stderr.write(`${E.bold}Reading existing memories${E.reset} for chat ${E.dim}${chatId}${E.reset}...\n`);
+  out().note(`${E.bold}Reading existing memories${E.reset} for chat ${E.dim}${chatId}${E.reset}...`);
   const existing = await readExistingMemories(ctx, chatId);
   fs.writeFileSync(existingPath, JSON.stringify(existing, null, 2) + '\n');
-  process.stderr.write(`  wrote ${E.green}${existing.length}${E.reset} memories to ${existingPath}\n`);
+  out().note(`  wrote ${E.green}${existing.length}${E.reset} memories to ${existingPath}`);
 
   // -------- 2. Stream dry-run re-extraction from the server ----------------
   const url =
     `http://localhost:${port}/api/v1/chats/${encodeURIComponent(chatId)}` +
     `?action=extract-memories-dry-run&concurrency=${flags.concurrency}`;
-  process.stderr.write(
-    `${C.bold}Streaming re-extraction${C.reset} (concurrency ${C.cyan}${flags.concurrency}${C.reset}) from ${C.dim}${url}${C.reset}\n`
+  out().note(
+    `${C.bold}Streaming re-extraction${C.reset} (concurrency ${C.cyan}${flags.concurrency}${C.reset}) from ${C.dim}${url}${C.reset}`
   );
 
   let res;
   try {
     res = await fetch(url, { method: 'POST' });
   } catch (err) {
-    console.error(`${E.red}Could not reach Quilltap server at http://localhost:${port}: ${err.message}${E.reset}`);
-    console.error(target.hint);
-    process.exit(1);
+    throw new CliError('SERVER_UNREACHABLE', `Could not reach Quilltap server at http://localhost:${port}: ${err.message}`, {
+      hint: target.hint,
+    });
   }
 
   if (!res.ok) {
@@ -196,49 +183,48 @@ async function memoryDiff(input, ctx) {
     } catch {
       body = '';
     }
-    console.error(`${E.red}Server returned ${res.status}: ${body.slice(0, 500)}${E.reset}`);
-    process.exit(1);
+    throw new CliError(codeForHttpStatus(res.status), `Server returned ${res.status}: ${body.slice(0, 500)}`);
   }
 
   if (!res.body) {
-    console.error(`${E.red}Server response had no body${E.reset}`);
-    process.exit(1);
+    throw new CliError('SERVER_ERROR', 'Server response had no body');
   }
 
   const candidates = [];
   let turnCount = 0;
   let totalCandidates = null;
   let fatal = null;
+  let failedTurns = 0;
 
   await streamNdjson(res, (event) => {
     switch (event.type) {
       case 'start':
         turnCount = event.turnCount;
-        process.stderr.write(`  re-extracting ${E.cyan}${turnCount}${E.reset} turns...\n`);
+        out().note(`  re-extracting ${E.cyan}${turnCount}${E.reset} turns...`);
         break;
       case 'candidate':
         candidates.push(event);
         break;
       case 'turn':
-        process.stderr.write(
+        out().note(
           `  [${String(event.index + 1).padStart(String(turnCount).length)}/${turnCount}] ` +
           `turn ${C.dim}${event.sourceMessageId ?? '?'}${C.reset}: ` +
-          `${C.green}${event.candidatesAdded}${C.reset} candidate(s)\n`
+          `${C.green}${event.candidatesAdded}${C.reset} candidate(s)`
         );
         break;
       case 'fold':
         // The fold passes run after every turn, over the history a regenerate
         // would rebuild; their candidates arrive with turnIndex null.
-        process.stderr.write(
+        out().note(
           `  ${C.cyan}[${event.pass}]${C.reset} ${event.slices} slice(s): ` +
           `${C.green}${event.candidatesAdded}${C.reset} candidate(s)` +
-          `${event.skippedReason ? ` ${C.dim}(${event.skippedReason})${C.reset}` : ''}\n`
+          `${event.skippedReason ? ` ${C.dim}(${event.skippedReason})${C.reset}` : ''}`
         );
         break;
       case 'turn-error':
-        process.stderr.write(
-          `  ${C.red}[${event.index + 1}/${turnCount}] FAILED${C.reset}: ${event.error}\n`
-        );
+        // One turn failed; the run carries on with the rest.
+        failedTurns++;
+        out().errorLine(`  ${C.red}[${event.index + 1}/${turnCount}] FAILED${C.reset}: ${event.error}`);
         break;
       case 'ping':
         // Server-side heartbeat keeping the connection warm during long
@@ -251,28 +237,44 @@ async function memoryDiff(input, ctx) {
         fatal = event.error;
         break;
       default:
-        process.stderr.write(`  ${E.yellow}[unknown event] ${JSON.stringify(event)}${E.reset}\n`);
+        out().warn('UNKNOWN_SERVER_EVENT', `unknown event from the server: ${JSON.stringify(event)}`, {
+          text: `  ${E.yellow}[unknown event] ${JSON.stringify(event)}${E.reset}`,
+        });
     }
   });
 
-  if (fatal) {
-    console.error(`${E.red}Server reported fatal error: ${fatal}${E.reset}`);
-    // Still write what we collected so the user can inspect partial output.
-  }
-
+  // On a fatal error, still write what we collected so the user can inspect
+  // partial output; the command fails below, once the files are written.
   fs.writeFileSync(extractedPath, JSON.stringify(candidates, null, 2) + '\n');
-  process.stderr.write(`  wrote ${E.green}${candidates.length}${E.reset} candidates to ${extractedPath}\n`);
+  out().note(`  wrote ${E.green}${candidates.length}${E.reset} candidates to ${extractedPath}`);
 
   if (totalCandidates !== null && totalCandidates !== candidates.length) {
-    process.stderr.write(
-      `  ${C.yellow}note: server reported ${totalCandidates} total candidates but stream delivered ${candidates.length}${C.reset}\n`
+    out().warn(
+      'CANDIDATE_COUNT_MISMATCH',
+      `server reported ${totalCandidates} total candidates but stream delivered ${candidates.length}`,
+      { text: `  ${C.yellow}note: server reported ${totalCandidates} total candidates but stream delivered ${candidates.length}${C.reset}` },
     );
   }
 
   // -------- 3. Summary on stdout ------------------------------------------
-  console.log(`${existing.length} existing → ${candidates.length} re-extracted`);
+  out().line(`${existing.length} existing → ${candidates.length} re-extracted`);
 
-  if (fatal) process.exit(2);
+  const summary = {
+    chatId,
+    existingFile: existingPath,
+    existingCount: existing.length,
+    extractedFile: extractedPath,
+    extractedCount: candidates.length,
+    serverReportedCount: totalCandidates,
+    turns: turnCount,
+    failedTurns,
+  };
+  if (fatal) {
+    throw new CliError('SERVER_ERROR', `Server reported fatal error: ${fatal}`, {
+      details: summary,
+    });
+  }
+  return summary;
 }
 
 module.exports = { handlers: { memoryDiff }, options };

@@ -31,6 +31,10 @@ _quilltap() {
     '(-h --help)'{-h,--help}'[Show help message]'
     '--passphrase[Database passphrase]:passphrase:'
     '--no-color[Print no colour]'
+    '--json[Print one JSON envelope]'
+    '(-q --quiet)'{-q,--quiet}'[No notes or progress]'
+    '--full[Cut no text]'
+    '--blobs[Print BLOB bytes]:format:(base64 hex)'
   )
 
   subcommands=(
@@ -158,6 +162,7 @@ _quilltap_db() {
     '--passphrase[Database passphrase]:passphrase:'
     '--json[JSON output]'
     '--limit[Result limit]:limit:'
+    '--offset[Skip rows first]:offset:'
     '--grep[Substring search]:text:'
     '--character[Character name or id]:character:'
     '--project[Project name or id]:project:'
@@ -232,6 +237,7 @@ _quilltap_db_characters() {
     '--passphrase[Database passphrase]:passphrase:'
     '--json[JSON output]'
     '--limit[Result limit]:limit:'
+    '--offset[Skip rows first]:offset:'
     '--diverged[Only characters whose DB and vault differ]'
     '--blocked[Only characters with vault issues]'
     '--id[Single character by name or id]:character:'
@@ -299,6 +305,7 @@ _quilltap_docs() {
     '--type[Filter by type]:type:(file folder)'
     '--ext[Extension filter]:ext:'
     '--limit[Result limit]:n:'
+    '--offset[Skip rows first]:n:'
     '--max[Maximum results]:n:'
     '--context[Context lines]:n:'
     '--top[Top N results]:n:'
@@ -585,6 +592,7 @@ _quilltap_memories() {
     '--sort[Sort field]:field:(reinforced importance created accessed reinforcement-count links)'
     '(-r --reverse)'{-r,--reverse}'[Reverse sort]'
     '--limit[Result limit]:n:'
+    '--offset[Skip rows first]:n:'
     '--full-titles[Show full titles]'
     '--in[Restrict find-in field]:field:'
     '--no-related[Hide related neighbors]'

@@ -19,7 +19,7 @@ The verbs work in one of two ways.
 
 ## Naming a store and a file
 
-Wherever a verb takes `<mount>`, give the store's name or its UUID. Names are not case-sensitive, accented letters included, and spaces before or after the name are ignored, so `"émile notes"` finds a store named "Émile Notes", as it does in the app. If two stores have the same name, the tool lists them with their UUIDs and exits with an error, so you can try again with the UUID.
+Wherever a verb takes `<mount>`, give the store's name or its UUID. Names are not case-sensitive, accented letters included, and spaces before or after the name are ignored, so `"émile notes"` finds a store named "Émile Notes", as it does in the app. If two stores have the same name, the tool lists them with their UUIDs and exits with status 4, so you can try again with the UUID. A name that matches no store exits with status 3.
 
 A store that has been renamed still answers to its old name, so a script written before the rename keeps working. The command prints a note such as `Note: "Lore" is a former name of "World Lore".` and carries on. An old name stops working once another store is given that name. The UUID never changes, so use it in a script that must not depend on names.
 
@@ -36,7 +36,7 @@ quilltap docs tree <mount> [path]               # an ASCII tree
 quilltap docs status                            # extraction and indexing summary
 ```
 
-Add `--json` to any verb except `read` and `export` for machine-readable output. `read` always prints the file itself, and `export` writes files. In JSON output of `find`, `grep`, `ls`, `files` and `tree`, every row has a `uri` field with its `qtap://` address. Add `--uri` to `find`, `grep` and `files` to print that address instead of separate store and path columns. An address normally uses the store's name. It uses the store's UUID instead when two stores share the name, or when the store is named `Self`, `Project` or `General` (in any capitalization), because in a chat those words mean a character's own vault, the project's files and the general files. The UUID address still points at the store.
+Add `--json` to any verb for machine-readable output (see [Using the Command Line in Scripts](cli-scripting.md)). For `read`, the JSON holds the file's text in `data.content`; for a binary file, `content` reports only the size unless you also add `--blobs base64`. For `export`, the JSON lists the files written and skipped. In JSON output of `find`, `grep`, `ls`, `files` and `tree`, every row has a `uri` field with its `qtap://` address. Add `--uri` to `find`, `grep` and `files` to print that address instead of separate store and path columns. An address normally uses the store's name. It uses the store's UUID instead when two stores share the name, or when the store is named `Self`, `Project` or `General` (in any capitalization), because in a chat those words mean a character's own vault, the project's files and the general files. The UUID address still points at the store.
 
 ### ls
 
@@ -74,7 +74,7 @@ Options for `ls`:
 
 ### status
 
-`quilltap docs status` shows, for each store, how many files are text, extracted, waiting or failed, plus chunk and embedding totals. If any are waiting or failed, the oldest few are listed. Use `--mount <store>` for one store and `--top N` to list more.
+`quilltap docs status` prints one row per store: how many files are text, extracted, waiting (`pending`) or failed, and how many chunks there are, how many have embeddings and how many are still waiting for one. To see which files are waiting or failed, ask for the detail: `--mount <store>` shows one store in full, including its five oldest waiting and failed files, and `--top N` shows that detail for every store with N files each. With `--json`, the summary has the same counts, and its lists of oldest files are empty unless you asked for the detail.
 
 ## Reading and exporting
 
@@ -128,13 +128,13 @@ quilltap docs rmdir <mount> <path>
 quilltap docs mvdir <mount> <fromPath> <toPath>
 ```
 
-- **write** stores a file, taking the content from `localFile` or, if you leave it out, from standard input (`cat draft.md | quilltap docs write notes today.md`). It will not overwrite an existing file unless you add `--force`; it exits with status 2 if the destination exists. With `--force` the new content replaces the old file in place: the file keeps its caption and its place in search, and if the write fails (for example, the disk is full) the old file is left as it was. This holds with or without `--base64`. Use `--base64` for binary files such as images. A store kept in the database saves pictures as WebP, so `photo.png` is stored as `photo.webp`. The command prints the stored name, and the existing-file check looks at that name.
+- **write** stores a file, taking the content from `localFile` or, if you leave it out, from standard input (`cat draft.md | quilltap docs write notes today.md`). It will not overwrite an existing file unless you add `--force`; it exits with status 7 if the destination exists. With `--force` the new content replaces the old file in place: the file keeps its caption and its place in search, and if the write fails (for example, the disk is full) the old file is left as it was. This holds with or without `--base64`. Use `--base64` for binary files such as images. A store kept in the database saves pictures as WebP, so `photo.png` is stored as `photo.webp`. The command prints the stored name, and the existing-file check looks at that name.
 - **delete** removes a file. Deleting a file that is already gone is not an error.
 - **mkdir** creates a folder. If it already exists, nothing happens.
-- **move** relocates a file. It never overwrites, and it exits with status 2 if the destination exists.
+- **move** relocates a file. It never overwrites, and it exits with status 7 if the destination exists.
 - **copy** makes an independent file. `--force` replaces an existing destination in place, as `write --force` does: if the copy fails, the old file is left as it was.
 - **rmdir** removes a folder only if it is empty.
-- **mvdir** renames or moves a folder. It exits with status 2 if the destination already exists.
+- **mvdir** renames or moves a folder. It exits with status 7 if the destination already exists.
 
 Every write checks a SHA-256 fingerprint of the file on both ends and reports an error unless the two match. When a picture is converted to WebP on the way in, the stored file cannot match the original, so `write` does not count that as a mismatch; it prints the stored name and says the store converted it (`--json` output adds `transcoded`). This holds with or without `--base64`.
 
@@ -163,7 +163,7 @@ When Quilltap runs in Docker, the container can see only the folders you share w
 ```text
 quilltap docs docker-mounts --instance Sandbox                  # a table
 quilltap docs docker-mounts --instance Sandbox --format args    # only the -v flags
-quilltap docs docker-mounts --instance Sandbox --format json    # structured
+quilltap docs docker-mounts --instance Sandbox --json           # structured (--format json does the same)
 ```
 
 The folders are shared at the same path inside and outside the container, so the paths recorded in the database stay valid. Stores that share a folder share one entry, and a folder inside another shared folder is left out. A folder that does not exist on this computer is skipped and reported, because Docker would otherwise create an empty folder in its place and the store would look healthy while being empty. The tool warns about macOS folders that Docker Desktop does not share by default, and about file-owner mismatches on Linux. It refuses on Windows, where this layout is not possible. With `--format args`, only the flags go to standard output and all the advice goes to standard error, so you can put the result straight into a `docker run` command.
@@ -206,7 +206,7 @@ A verb's own options, such as `--json`, `--mount`, `--force` or `--ignore-case`,
 
 **A name matches more than one store.** The error lists each store's UUID. Use the UUID.
 
-**`write` or `move` exits with status 2 and says the destination exists.** The destination already exists. Use `--force` with `write` or `copy`, or choose another path. `move` never overwrites.
+**`write` or `move` exits with status 7 and says the destination exists.** The destination already exists. Use `--force` with `write` or `copy`, or choose another path. `move` never overwrites.
 
 **`ls` shows `!` in the text column.** Extraction failed for that file. Run `quilltap docs reindex <store> <path> --force`, and see the log with `quilltap logs`.
 
@@ -222,6 +222,7 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
+- [Using the Command Line in Scripts](cli-scripting.md) — JSON output, exit statuses and long lists
 - [Syncing a Document Store with a Folder](cli-sync.md) — keep a store and a folder matching in both directions
 - [The Scriptorium: Document Stores](mount-points.md) — the same stores in the app
 - [Memories from the Command Line](cli-memories.md) — the same kind of tool for character memories

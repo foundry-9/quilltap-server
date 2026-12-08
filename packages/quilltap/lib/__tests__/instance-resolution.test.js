@@ -29,6 +29,7 @@ let savedEnv;
 let homedirSpy;
 let stderrLines;
 let stderrSpy;
+let consoleErrorSpy;
 let helpers;
 
 /** The host's own platform default under the scratch home. */
@@ -80,12 +81,18 @@ beforeEach(() => {
     stderrLines.push(String(chunk));
     return true;
   });
+  // Phase 3: warnings and hints reach stderr through lib/cli/output.js, which
+  // writes a line with console.error.
+  consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation((...parts) => {
+    stderrLines.push(`${parts.join(' ')}\n`);
+  });
 
   helpers = require('../db-helpers');
 });
 
 afterEach(() => {
   stderrSpy.mockRestore();
+  consoleErrorSpy.mockRestore();
   homedirSpy.mockRestore();
   for (const [key, value] of Object.entries(savedEnv)) {
     if (value === undefined) delete process.env[key];

@@ -91,8 +91,10 @@ describe('db schema <table> looks in main, then the LLM logs, then the mount ind
   });
 
   it('names the database in --json', () => {
-    schemaForTable('only_in_logs', { json: true, ctx: makeCtx(dataDir, null) });
-    const out = JSON.parse(writeSpy.mock.calls[0][0]);
+    // Under --json the data is returned for the dispatcher's envelope; nothing prints.
+    const out = schemaForTable('only_in_logs', { json: true, ctx: makeCtx(dataDir, null) });
+    expect(writeSpy).not.toHaveBeenCalled();
+    expect(logSpy).not.toHaveBeenCalled();
     expect(out.database).toBe('logs');
     expect(out.table).toBe('only_in_logs');
     expect(out.columns.map((c) => c.name)).toEqual(['id', 'message']);
@@ -100,7 +102,7 @@ describe('db schema <table> looks in main, then the LLM logs, then the mount ind
 
   it('answers clearly when no database holds the table', () => {
     expect(() => schemaForTable('nowhere', { json: false, ctx: makeCtx(dataDir, null) }))
-      .toThrow("Table 'nowhere' not found in any database.");
+      .toThrow(expect.objectContaining({ code: 'NOT_FOUND', message: "Table 'nowhere' not found in any database." }));
   });
 
   it('skips a database that is absent', () => {
@@ -119,9 +121,9 @@ describe('db schema with no table lists each database from sqlite_master', () =>
     });
   });
 
-  it('prints --json as { databases } with no domains', () => {
-    schemaOverview({ json: true, ctx: makeCtx(dataDir, null) });
-    const out = JSON.parse(writeSpy.mock.calls[0][0]);
+  it('returns --json as { databases } with no domains', () => {
+    const out = schemaOverview({ json: true, ctx: makeCtx(dataDir, null) });
+    expect(writeSpy).not.toHaveBeenCalled();
     expect(Object.keys(out)).toEqual(['databases']);
     expect(out.databases.main).toEqual(['apples', 'counted', 'zebras']);
   });

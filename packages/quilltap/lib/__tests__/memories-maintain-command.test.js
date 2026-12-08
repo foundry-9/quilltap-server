@@ -32,10 +32,11 @@ describe('memories maintain flags', () => {
     ]);
     expect(parsed.entry.name).toBe('memories maintain');
     expect(parsed.args).toEqual([]);
-    expect(parsed.globals).toMatchObject({ instance: 'Sandbox', port: 3005 });
+    // --json is a global flag now (spec 4.17 §5.2): it lands in globals, not the verb's options.
+    expect(parsed.globals).toMatchObject({ instance: 'Sandbox', port: 3005, json: true });
     expect(options(parsed)).toMatchObject({
       character: 'Lorian', phases: 'consolidate,demote', dryRun: true,
-      max: 12, threshold: 0.8, cap: 500, json: true,
+      max: 12, threshold: 0.8, cap: 500,
     });
   });
 

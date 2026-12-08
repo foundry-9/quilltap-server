@@ -15,6 +15,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { CliError } = require('./cli/errors');
 
 const SCHEMA_VERSION = 1;
 const FILENAME = 'instances.json';
@@ -142,7 +143,7 @@ function resolveInstance(name) {
     const hint = known.length
       ? ` Known instances: ${known.join(', ')}.`
       : ' No instances are registered yet — use `quilltap instances add <name>`.';
-    throw new Error(`Unknown instance "${name}".${hint}`);
+    throw new CliError('NOT_FOUND', `Unknown instance "${name}".${hint}`);
   }
   const entry = registry.instances[key];
   return {
@@ -166,10 +167,10 @@ function listInstances() {
 
 function upsertInstance(name, { instancePath, passphrase }) {
   if (!name || !name.trim()) {
-    throw new Error('Instance name is required.');
+    throw new CliError('MISSING_ARGUMENT', 'Instance name is required.');
   }
   if (!instancePath || !instancePath.trim()) {
-    throw new Error('Instance path is required.');
+    throw new CliError('MISSING_ARGUMENT', 'Instance path is required.');
   }
   const registry = readInstances();
   const existingKey = findInstanceKey(registry, name);
@@ -190,7 +191,7 @@ function removeInstance(name) {
   const registry = readInstances();
   const key = findInstanceKey(registry, name);
   if (!key) {
-    throw new Error(`Unknown instance "${name}".`);
+    throw new CliError('NOT_FOUND', `Unknown instance "${name}".`);
   }
   delete registry.instances[key];
   // A default that names a removed instance would send every flagless command
@@ -206,7 +207,7 @@ function setInstancePassphrase(name, passphrase) {
   const registry = readInstances();
   const key = findInstanceKey(registry, name);
   if (!key) {
-    throw new Error(`Unknown instance "${name}".`);
+    throw new CliError('NOT_FOUND', `Unknown instance "${name}".`);
   }
   if (passphrase) {
     registry.instances[key].passphrase = passphrase;
@@ -225,7 +226,7 @@ function setDefaultInstance(name) {
     const hint = known.length
       ? ` Known instances: ${known.join(', ')}.`
       : ' No instances are registered yet — use `quilltap instances add <name>`.';
-    throw new Error(`Unknown instance "${name}".${hint}`);
+    throw new CliError('NOT_FOUND', `Unknown instance "${name}".${hint}`);
   }
   registry.defaultInstance = key;
   writeInstances(registry);
@@ -245,20 +246,20 @@ function getDefaultInstance() {
 
 function renameInstance(oldName, newName) {
   if (!oldName || !oldName.trim()) {
-    throw new Error('Old instance name is required.');
+    throw new CliError('MISSING_ARGUMENT', 'Old instance name is required.');
   }
   if (!newName || !newName.trim()) {
-    throw new Error('New instance name is required.');
+    throw new CliError('MISSING_ARGUMENT', 'New instance name is required.');
   }
   const registry = readInstances();
   const oldKey = findInstanceKey(registry, oldName);
   if (!oldKey) {
-    throw new Error(`Unknown instance "${oldName}".`);
+    throw new CliError('NOT_FOUND', `Unknown instance "${oldName}".`);
   }
   const newTrimmed = newName.trim();
   const existingKey = findInstanceKey(registry, newTrimmed);
   if (existingKey) {
-    throw new Error(`Instance "${newTrimmed}" already exists.`);
+    throw new CliError('CONFLICT', `Instance "${newTrimmed}" already exists.`);
   }
   const entry = registry.instances[oldKey];
   delete registry.instances[oldKey];
