@@ -7,37 +7,60 @@
   "module": "dist/index.mjs",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.js"
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
     },
     "./runtime": {
-      "types": "./dist/runtime.d.ts",
-      "import": "./dist/runtime.mjs",
-      "require": "./dist/runtime.js"
+      "import": {
+        "types": "./dist/runtime.d.mts",
+        "default": "./dist/runtime.mjs"
+      },
+      "require": {
+        "types": "./dist/runtime.d.ts",
+        "default": "./dist/runtime.js"
+      }
     },
     "./openai-compatible": {
-      "types": "./dist/openai-compatible.d.ts",
-      "import": "./dist/openai-compatible.mjs",
-      "require": "./dist/openai-compatible.js"
+      "import": {
+        "types": "./dist/openai-compatible.d.mts",
+        "default": "./dist/openai-compatible.mjs"
+      },
+      "require": {
+        "types": "./dist/openai-compatible.d.ts",
+        "default": "./dist/openai-compatible.js"
+      }
     },
     "./testing": {
-      "types": "./dist/testing.d.ts",
-      "import": "./dist/testing.mjs",
-      "require": "./dist/testing.js"
-    }
+      "import": {
+        "types": "./dist/testing.d.mts",
+        "default": "./dist/testing.mjs"
+      },
+      "require": {
+        "types": "./dist/testing.d.ts",
+        "default": "./dist/testing.js"
+      }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist/",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
+  "sideEffects": false,
   "scripts": {
     "build": "tsup",
-    "prebuild": "node scripts/generate-version.mjs",
+    "prebuild": "node scripts/check-no-local-deps.mjs && node scripts/generate-version.mjs",
     "clean": "rm -rf dist",
-    "prepublishOnly": "npm run clean && npm run build",
     "typecheck": "tsc --noEmit",
-    "pretypecheck": "node scripts/generate-version.mjs"
+    "pretypecheck": "node scripts/generate-version.mjs",
+    "prepack": "npm run clean && npm run build && node scripts/check-package.mjs"
   },
   "peerDependencies": {
     "openai": "^7.0.0",
@@ -47,13 +70,6 @@
     "openai": {
       "optional": true
     }
-  },
-  "devDependencies": {
-    "@types/node": "^24.19.4",
-    "openai": "^7.71.0",
-    "tsup": "^9.0.0",
-    "typescript": "^6.0.3",
-    "zod": "^4.6.7"
   },
   "keywords": [
     "quilltap",

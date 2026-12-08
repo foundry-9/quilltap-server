@@ -4,6 +4,11 @@
 
 ### 4.17-dev
 
+#### `@quilltap/plugin-sdk` ready to publish (S1.P8, part A)
+
+- `@quilltap/plugin-sdk` 1.0.0 is ready to publish: `npm pack` in `packages/plugin-sdk/` builds CommonJS and ESM with type declarations for all four entries (`.`, `/runtime`, `/openai-compatible`, `/testing`), checks the result (`scripts/check-package.mjs`, run from `prepack`), and packs `dist/`, the README and the MIT `LICENSE`. The exports map gives each entry its own `import` and `require` types. The README is rewritten for npm.
+- Internal: the SDK is built with the repository root's tools. `tsup` is a new root devDependency; the SDK has no devDependencies, lockfile or `node_modules` of its own, because the host, Jest and the bundled plugins compile its `src/` in the tree and a local `openai` or `zod` would be resolved instead of the root's (a local `openai` broke the bundled plugins' type-check). `packages/plugin-sdk/.npmrc` sets `legacy-peer-deps`, and `check-no-local-deps.mjs` (in `npm run lint` and the SDK's `prebuild`) fails if the folder gets its own `zod` or `openai`.
+
 #### The plugin kit: `quilltap plugins create`, `validate`, `link` (S1.P7)
 
 - New: `quilltap plugins create <tool|provider|search|moderation|system-prompt> [dir] [--name <name>]` writes a working contract-1 plugin built against `@quilltap/plugin-sdk`: `package.json`, `manifest.json`, `tsconfig.json`, a `build.mjs` that bundles with esbuild (the SDK, `zod` and Node built-ins external) and stamps both `manifest.json` and `package.json`, `src/index.ts`, a `node --test` suite against the built bundle, and a README. It refuses a folder that exists and is not empty (exit 7).
