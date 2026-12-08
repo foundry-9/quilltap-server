@@ -2,7 +2,7 @@
 
 Quilltap provider plugin for [DeepSeek](https://www.deepseek.com) — gives Quilltap direct access to DeepSeek's V4 family (`deepseek-v4-flash` and `deepseek-v4-pro`) over DeepSeek's OpenAI-compatible Chat Completions API.
 
-This plugin is built on the shared `OpenAICompatibleProvider` base class shipped in `@quilltap/plugin-utils`. The DeepSeek subclass extends the base to add tool forwarding, JSON response formats, and DeepSeek's prompt-cache usage reporting.
+This plugin is built on the shared `OpenAICompatibleProvider` base class in `@quilltap/plugin-sdk/openai-compatible`, which the Quilltap host lends, and on the SDK's `defineProvider`. The base class owns the client and the stream loop; the DeepSeek subclass supplies its own request body (tool forwarding, JSON response formats, `user_id`), its `reasoning_content` field and DeepSeek's prompt-cache counters.
 
 ## Features
 

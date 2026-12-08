@@ -1,24 +1,22 @@
 /**
  * OpenAI-Compatible Provider Implementation for Quilltap Plugin
  *
- * The wire implementation lives in @quilltap/plugin-utils — re-exported below
- * so bundled and external plugins share one base class. What this file adds is
+ * The wire implementation lives in the SDK's lent
+ * `@quilltap/plugin-sdk/openai-compatible` entry — re-exported below so
+ * bundled and external plugins share one base class. What this file adds is
  * the knowledge that belongs to *this* endpoint kind rather than to every
  * OpenAI-compatible service: which profile parameters a local runtime accepts,
  * and how one of them has to be shaped.
  */
 
-import {
-  OpenAICompatibleProvider,
-  type OpenAICompatibleProviderConfig,
-} from '@quilltap/plugin-utils/openai-compatible';
-import type { LLMParams } from './types';
+import type { LLMParams } from '@quilltap/plugin-sdk';
+import { OpenAICompatibleProvider } from '@quilltap/plugin-sdk/openai-compatible';
 
 // Re-export the base class so external plugins can extend the same code.
 export {
   OpenAICompatibleProvider,
   type OpenAICompatibleProviderConfig,
-} from '@quilltap/plugin-utils/openai-compatible';
+} from '@quilltap/plugin-sdk/openai-compatible';
 
 /**
  * Profile parameters forwarded to the endpoint, in application order.

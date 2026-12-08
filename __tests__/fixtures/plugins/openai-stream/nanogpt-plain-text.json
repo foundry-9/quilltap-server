@@ -1,0 +1,145 @@
+{
+  "provider": "nanogpt",
+  "case": "plain-text",
+  "model": "openai/gpt-5-mini",
+  "stream": {
+    "request": {
+      "body": {
+        "model": "openai/gpt-5-mini",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a patient archivist."
+          },
+          {
+            "role": "user",
+            "content": "What is the date on the ledger?"
+          }
+        ],
+        "temperature": 0.7,
+        "max_tokens": 4096,
+        "top_p": 1,
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        }
+      },
+      "budget": {
+        "timeout": 300000,
+        "maxRetries": 2
+      },
+      "client": {
+        "apiKey": "sk-test-key",
+        "baseURL": "https://api.nano-gpt.com/api/v1",
+        "quilltapUserAgent": true
+      }
+    },
+    "chunks": [
+      {
+        "content": "The ledger ",
+        "done": false
+      },
+      {
+        "content": "reads the ninth.",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 120,
+          "completionTokens": 30,
+          "totalTokens": 150
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": []
+        },
+        "rawResponse": {
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": ""
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 120,
+            "completion_tokens": 30,
+            "total_tokens": 150
+          }
+        },
+        "rawProviderUsage": {
+          "prompt_tokens": 120,
+          "completion_tokens": 30,
+          "total_tokens": 150
+        }
+      }
+    ]
+  },
+  "send": {
+    "request": {
+      "body": {
+        "model": "openai/gpt-5-mini",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a patient archivist."
+          },
+          {
+            "role": "user",
+            "content": "What is the date on the ledger?"
+          }
+        ],
+        "temperature": 0.7,
+        "max_tokens": 4096,
+        "top_p": 1,
+        "stream": false
+      },
+      "budget": {
+        "timeout": 300000,
+        "maxRetries": 2
+      },
+      "client": {
+        "apiKey": "sk-test-key",
+        "baseURL": "https://api.nano-gpt.com/api/v1",
+        "quilltapUserAgent": true
+      }
+    },
+    "response": {
+      "content": "The ledger reads the ninth.",
+      "finishReason": "stop",
+      "usage": {
+        "promptTokens": 120,
+        "completionTokens": 30,
+        "totalTokens": 150
+      },
+      "raw": {
+        "id": "chatcmpl-2",
+        "object": "chat.completion",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "The ledger reads the ninth."
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 120,
+          "completion_tokens": 30,
+          "total_tokens": 150
+        }
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": []
+      }
+    }
+  }
+}

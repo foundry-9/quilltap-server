@@ -1,0 +1,201 @@
+/**
+ * One embedding client for OpenAI-style `/embeddings` endpoints.
+ *
+ * `POST {baseUrl}/embeddings` with `{ model, input, dimensions? }`, answered
+ * with `{ data: [{ embedding }], usage? }`. Every request carries
+ * `Content-Type`, `Authorization` and the Quilltap User-Agent, is bounded by
+ * the `embedding` budget (model lists by `modelList`), and every vector is
+ * checked for NaN and Infinity before it is handed back. A refusal is an
+ * error with one of the contract's codes: 401 and 403 `AUTH`, 429
+ * `RATE_LIMIT`, 404 `MODEL_NOT_FOUND`, no answer at all `NETWORK`.
+ *
+ * `fetch`-based; nothing here imports a third-party package.
+ *
+ * @module @quilltap/plugin-sdk/runtime/providers/embedding-client
+ */
+
+import {
+  PLUGIN_ERROR_CODES,
+  type EmbeddingOptions,
+  type EmbeddingProvider,
+  type EmbeddingResult,
+  type PluginErrorCode,
+} from '@quilltap/plugin-sdk';
+import { pluginError } from '../errors';
+import { createPluginLogger } from '../logging/plugin-logger';
+import { getQuilltapUserAgent } from '../version';
+import { callSignal } from './call-budget';
+import { assertFiniteEmbedding } from './transport';
+
+/** How to list a provider's embedding models. */
+export interface EmbeddingModelListing {
+  /** The path under the base URL (`/embedding-models`). */
+  path: string;
+  /** Keeps only the IDs that are embedding models, when the listing has others. */
+  filter?: (id: string) => boolean;
+  /** Answered when the listing fails, is refused, or lists nothing. Without it a failure throws. */
+  fallbackModelIds?: readonly string[];
+}
+
+/** What {@link createOpenAIStyleEmbeddingProvider} needs. */
+export interface OpenAIStyleEmbeddingConfig {
+  /** The provider's name, for messages and logs (`NanoGPT`). */
+  providerName: string;
+  /** The plugin, for its log lines (`qtap-plugin-nanogpt`). */
+  pluginName: string;
+  /** The API root, without a trailing slash (`https://nano-gpt.com/api/v1`). */
+  baseUrl: string;
+  /** The embeddings path under the base URL. Default `/embeddings`. */
+  embeddingsPath?: string;
+  /** How to list models; without it the provider has no `getAvailableModels`. */
+  listModels?: EmbeddingModelListing;
+  /** Headers every request carries besides the three standard ones. */
+  extraHeaders?: Record<string, string>;
+}
+
+interface EmbeddingsAnswer {
+  data?: Array<{ embedding?: unknown }>;
+  usage?: { prompt_tokens?: number; total_tokens?: number };
+}
+
+/** The contract's code for an HTTP refusal, when it has one. */
+function codeForStatus(status: number): PluginErrorCode | undefined {
+  if (status === 401 || status === 403) return PLUGIN_ERROR_CODES.AUTH;
+  if (status === 429) return PLUGIN_ERROR_CODES.RATE_LIMIT;
+  if (status === 404) return PLUGIN_ERROR_CODES.MODEL_NOT_FOUND;
+  return undefined;
+}
+
+/** Seconds or an HTTP date in `Retry-After`, as milliseconds. */
+function retryAfterMs(response: Response): number | undefined {
+  const header = response.headers.get('retry-after');
+  if (!header) return undefined;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const date = Date.parse(header);
+  return Number.isFinite(date) ? Math.max(0, date - Date.now()) : undefined;
+}
+
+/**
+ * An `EmbeddingProvider` for an OpenAI-style embeddings endpoint.
+ *
+ * @param config - The provider's name, base URL and listing
+ * @returns The provider
+ */
+export function createOpenAIStyleEmbeddingProvider(config: OpenAIStyleEmbeddingConfig): EmbeddingProvider {
+  const { providerName, baseUrl } = config;
+  const log = createPluginLogger(config.pluginName);
+  const embeddingsUrl = `${baseUrl}${config.embeddingsPath ?? '/embeddings'}`;
+
+  const headers = (apiKey: string, json: boolean): Record<string, string> => ({
+    ...(json ? { 'Content-Type': 'application/json' } : {}),
+    Authorization: `Bearer ${apiKey}`,
+    'User-Agent': getQuilltapUserAgent(),
+    ...(config.extraHeaders ?? {}),
+  });
+
+  /** POST the input; the answer, or an error naming the provider and carrying a code. */
+  async function embed(input: string | string[], model: string, apiKey: string, options: EmbeddingOptions | undefined, what: string): Promise<EmbeddingsAnswer> {
+    const payload: Record<string, unknown> = { model, input };
+    // Only when asked: not every model takes a dimension count.
+    if (options?.dimensions) payload.dimensions = options.dimensions;
+    const context = `${providerName}Embeddings.${Array.isArray(input) ? 'generateBatchEmbeddings' : 'generateEmbedding'}`;
+    log.debug(`${providerName} ${what} request`, { context, model, inputs: Array.isArray(input) ? input.length : 1 });
+
+    let response: Response;
+    try {
+      response = await fetch(embeddingsUrl, {
+        method: 'POST',
+        headers: headers(apiKey, true),
+        body: JSON.stringify(payload),
+        signal: callSignal('embedding'),
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      log.error(`${providerName} ${what} failed`, { context, error: reason });
+      throw pluginError(PLUGIN_ERROR_CODES.NETWORK, `${providerName} ${what} failed: ${reason}`, { cause: error });
+    }
+
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as { error?: { message?: string } };
+      const reason = body.error?.message || response.statusText;
+      log.error(`${providerName} ${what} failed`, { context, status: response.status, error: reason });
+      const message = `${providerName} ${what} failed: ${reason}`;
+      const code = codeForStatus(response.status);
+      if (!code) throw new Error(message);
+      throw pluginError(code, message, code === PLUGIN_ERROR_CODES.RATE_LIMIT ? { retryAfterMs: retryAfterMs(response) } : {});
+    }
+
+    return (await response.json()) as EmbeddingsAnswer;
+  }
+
+  function result(embedding: unknown, model: string, answer: EmbeddingsAnswer): EmbeddingResult {
+    assertFiniteEmbedding(embedding, providerName);
+    return {
+      embedding,
+      model,
+      dimensions: embedding.length,
+      usage: answer.usage
+        ? { promptTokens: answer.usage.prompt_tokens ?? 0, totalTokens: answer.usage.total_tokens ?? 0 }
+        : undefined,
+    };
+  }
+
+  const provider: EmbeddingProvider = {
+    async generateEmbedding(text, model, apiKey, options) {
+      const answer = await embed(text, model, apiKey, options, 'embedding');
+      return result(answer.data?.[0]?.embedding, model, answer);
+    },
+
+    async generateBatchEmbeddings(texts, model, apiKey, options) {
+      const answer = await embed(texts, model, apiKey, options, 'batch embedding');
+      return (answer.data ?? []).map((item) => result(item.embedding, model, answer));
+    },
+  };
+
+  const listing = config.listModels;
+  if (listing) {
+    const fallback = (reason: string): string[] => {
+      if (!listing.fallbackModelIds) throw new Error(`${providerName} embedding model listing failed: ${reason}`);
+      log.debug(`${providerName} embedding models: answering the built-in list`, {
+        context: `${providerName}Embeddings.getAvailableModels`,
+        reason,
+      });
+      return [...listing.fallbackModelIds];
+    };
+
+    provider.getAvailableModels = async (apiKey: string) => {
+      const context = `${providerName}Embeddings.getAvailableModels`;
+      try {
+        const response = await fetch(`${baseUrl}${listing.path}`, {
+          headers: headers(apiKey, false),
+          signal: callSignal('modelList'),
+        });
+        if (!response.ok) return fallback(`HTTP ${response.status}`);
+        const data = (await response.json()) as { data?: Array<{ id?: unknown }> };
+        const ids = Array.isArray(data.data)
+          ? data.data.map((m) => m.id).filter((id): id is string => typeof id === 'string')
+          : [];
+        const models = listing.filter ? ids.filter(listing.filter) : ids;
+        log.debug(`Listed ${providerName} embedding models`, { context, count: models.length });
+        return models.length > 0 ? models : fallback('none listed');
+      } catch (error) {
+        if (!listing.fallbackModelIds) throw error;
+        log.error(`Failed to fetch ${providerName} embedding models`, { context }, error instanceof Error ? error : undefined);
+        return [...listing.fallbackModelIds];
+      }
+    };
+
+    provider.isAvailable = async (apiKey?: string) => {
+      if (!apiKey) return false;
+      try {
+        const models = await provider.getAvailableModels!(apiKey);
+        return models.length > 0;
+      } catch {
+        return false;
+      }
+    };
+  }
+
+  return provider;
+}

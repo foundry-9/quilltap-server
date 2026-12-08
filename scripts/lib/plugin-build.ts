@@ -97,16 +97,18 @@ export type SdkMode = 'contract' | 'legacy';
  * Third-party packages a plugin's own source may import, by plugin directory.
  * Each is a root `dependencies` or `devDependencies` entry (a test holds this),
  * and esbuild inlines it into that plugin's bundle.
+ *
+ * DeepSeek, NanoGPT, OpenAI-compatible and Z.AI are not listed: since spec 2
+ * Phase 9 they reach `openai` only through the lent
+ * `@quilltap/plugin-sdk/openai-compatible` (`openAIClient` and the base
+ * class) and import it for types only, which esbuild erases before this
+ * guard sees an import; a value import of `openai` from them fails the build.
  */
 export const VENDOR_PACKAGES: Readonly<Record<string, readonly string[]>> = {
   'qtap-plugin-anthropic': ['@anthropic-ai/sdk'],
   'qtap-plugin-google': ['@google/genai'],
-  'qtap-plugin-deepseek': ['openai'],
   'qtap-plugin-grok': ['openai'],
-  'qtap-plugin-nanogpt': ['openai'],
   'qtap-plugin-openai': ['openai'],
-  'qtap-plugin-openai-compatible': ['openai'],
-  'qtap-plugin-z-ai': ['openai'],
   'qtap-plugin-mcp': ['@modelcontextprotocol/sdk'],
   'qtap-plugin-curl': ['html-to-text'],
 };

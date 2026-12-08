@@ -87,10 +87,13 @@ function loadBuiltPluginDeclarations(): Record<string, AttachmentSupport> {
     const plugin = ((loaded as { default?: unknown }).default ?? loaded) as {
       metadata?: { providerName?: string }
       attachmentSupport?: AttachmentSupport
+      text?: { attachmentSupport?: AttachmentSupport }
     }
     const name = plugin.metadata?.providerName
-    if (!name || !plugin.attachmentSupport) continue
-    declarations[name.toUpperCase()] = plugin.attachmentSupport
+    // A contract-1 plugin declares it on its text part; a contract-0 one at the top.
+    const attachmentSupport = plugin.text?.attachmentSupport ?? plugin.attachmentSupport
+    if (!name || !attachmentSupport) continue
+    declarations[name.toUpperCase()] = attachmentSupport
   }
   return declarations
 }

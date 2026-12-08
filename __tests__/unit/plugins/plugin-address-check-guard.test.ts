@@ -10,21 +10,15 @@
  * `net` is about to do that job a second time. This reads every plugin
  * source's imports with the TypeScript parser and fails on one.
  *
- * NanoGPT's and Z.AI's image downloads (`remote-image.ts`) still carry their
- * own copies until spec Phase 9 moves them onto `hostFetch` (`downloadImage`);
- * they are the only allowance, and it must shrink to nothing then.
+ * NanoGPT's and Z.AI's image downloads carried their own copies until spec
+ * Phase 9 moved them onto `hostFetch` (`downloadImage` in `/runtime`); there
+ * is no allowance.
  */
 
 import ts from 'typescript'
 import { readSourceFiles } from '../../helpers/source-tree'
 
 const ADDRESS_MODULES = new Set(['dns', 'node:dns', 'dns/promises', 'node:dns/promises', 'net', 'node:net'])
-
-/** Removed in spec Phase 9, when both image downloads move onto `hostFetch`. */
-const UNTIL_PHASE_9: readonly string[] = [
-  'plugins/dist/qtap-plugin-nanogpt/remote-image.ts',
-  'plugins/dist/qtap-plugin-z-ai/remote-image.ts',
-]
 
 function addressImports(text: string): string[] {
   return ts
@@ -40,19 +34,9 @@ describe('bundled plugins leave address checks to the host', () => {
     expect(files.map((f) => f.rel)).toContain('plugins/dist/qtap-plugin-curl/curl-handler.ts')
   })
 
-  it('no plugin source imports dns or net, beyond the two image downloads', () => {
-    const found = files
-      .filter((f) => !UNTIL_PHASE_9.includes(f.rel))
-      .flatMap((f) => addressImports(f.text).map((name) => `${f.rel} imports ${name}`))
+  it('no plugin source imports dns or net', () => {
+    const found = files.flatMap((f) => addressImports(f.text).map((name) => `${f.rel} imports ${name}`))
     expect(found).toEqual([])
-  })
-
-  it('the allowance names only files that still need it', () => {
-    const stale = UNTIL_PHASE_9.filter((rel) => {
-      const file = files.find((f) => f.rel === rel)
-      return !file || addressImports(file.text).length === 0
-    })
-    expect(stale).toEqual([])
   })
 
   it('catches the import forms it is meant to', () => {

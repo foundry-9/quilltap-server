@@ -34,12 +34,22 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // packages/plugin-sdk/src/openai-compatible.ts
 var openai_compatible_exports = {};
 __export(openai_compatible_exports, {
-  OpenAICompatibleProvider: () => OpenAICompatibleProvider
+  OpenAICompatibleProvider: () => OpenAICompatibleProvider,
+  openAIClient: () => openAIClient
 });
 module.exports = __toCommonJS(openai_compatible_exports);
 var import_openai = __toESM(require("openai"));
 var import_runtime = require("@quilltap/plugin-sdk/runtime");
-var DEFAULT_MAX_RETRIES = 2;
+function openAIClient(options) {
+  const budget = typeof options.call === "string" ? (0, import_runtime.sdkCallOptions)(options.call) : (0, import_runtime.buildSdkClientOptions)(options.call);
+  return new import_openai.default({
+    apiKey: options.apiKey,
+    ...options.baseURL !== void 0 ? { baseURL: options.baseURL } : {},
+    defaultHeaders: { "User-Agent": (0, import_runtime.getQuilltapUserAgent)(), ...options.headers ?? {} },
+    ...budget
+  });
+}
+var DEFAULT_ATTACHMENT_ERROR = "OpenAI-compatible provider file attachment support varies by implementation (not yet implemented)";
 var OpenAICompatibleProvider = class {
   /**
    * Creates a new OpenAI-compatible provider instance.
@@ -57,14 +67,42 @@ var OpenAICompatibleProvider = class {
      * Whether the endpoint tolerates more than one leading `system` message.
      *
      * True for every hosted service — and so the default, which keeps the
-     * outbound bytes of OpenRouter, Z.AI and every other subclass exactly as they
-     * were. A subclass that points at a local runtime applying the *model's* chat
-     * template sets this false: several template families reject a system message
-     * anywhere but index 0, and Quilltap's context builder deliberately emits up
-     * to three of them so its cache breakpoints survive. See Bug 82 and
+     * outbound bytes of every hosted subclass exactly as they were. A subclass
+     * that points at a local runtime applying the *model's* chat template sets
+     * this false: several template families reject a system message anywhere
+     * but index 0, and Quilltap's context builder deliberately emits up to three
+     * of them so its cache breakpoints survive. See Bug 82 and
      * {@link collapseLeadingSystemMessages}.
      */
     this.acceptsRepeatedSystemMessages = true;
+    /**
+     * The delta and message fields that carry the model's reasoning, read in
+     * order (the first that is present wins). **None by default**: a server
+     * whose reasoning field this class does not know shows no thinking. Shown
+     * in the Salon's thinking fold and never sent back (display only), except
+     * through {@link assistantWireMessage} where a server demands it.
+     */
+    this.reasoningFields = [];
+    /**
+     * Whether reasoning that only repeats the reply is dropped. A gateway that
+     * sometimes echoes the answer down the reasoning channel after the content
+     * (NanoGPT, depending on the route) would otherwise repeat the whole reply
+     * under a thinking fold. While streaming, reasoning that arrives after the
+     * content has started and still replays it from its start is held back; a
+     * held run that diverges is real thinking and is committed in full, one
+     * still mirroring the reply at the end is dropped. Without streaming,
+     * reasoning equal to the content is dropped. Off by default.
+     */
+    this.dropsReasoningEcho = false;
+    /**
+     * Whether the final stream chunk reports everything on every turn: usage
+     * (zero when the server sent none), `rawProviderUsage` (`null` when none),
+     * and a synthesized `rawResponse` carrying the finish reason, the usage and
+     * the reasoning even when the turn called no tool. Off by default, where the
+     * final chunk carries usage only when the server sent some, and a
+     * `rawResponse` only when the stream carried tool calls.
+     */
+    this.completeFinalChunk = false;
     /**
      * Profile-parameter keys this provider forwards from
      * `LLMParams.profileParameters` onto the request body.
@@ -75,27 +113,16 @@ var OpenAICompatibleProvider = class {
      * `stream_options` and `tools` must never appear in one.
      */
     this.profileParamAllowlist = [];
-    if (typeof config === "string") {
-      this.baseUrl = config;
-      this.providerName = "OpenAICompatible";
-      this.requireApiKey = false;
-      this.attachmentErrorMessage = "OpenAI-compatible provider file attachment support varies by implementation (not yet implemented)";
-      this.requestTimeoutMs = import_runtime.DEFAULT_REQUEST_TIMEOUT_MS;
-      this.maxRetries = DEFAULT_MAX_RETRIES;
-    } else {
-      this.baseUrl = config.baseUrl;
-      this.providerName = config.providerName ?? "OpenAICompatible";
-      this.requireApiKey = config.requireApiKey ?? false;
-      this.attachmentErrorMessage = config.attachmentErrorMessage ?? "OpenAI-compatible provider file attachment support varies by implementation (not yet implemented)";
-      this.requestTimeoutMs = config.requestTimeoutMs ?? import_runtime.DEFAULT_REQUEST_TIMEOUT_MS;
-      this.maxRetries = config.maxRetries ?? DEFAULT_MAX_RETRIES;
-    }
+    const options = typeof config === "string" ? { baseUrl: config } : config;
+    this.baseUrl = options.baseUrl;
+    this.providerName = options.providerName ?? "OpenAICompatible";
+    this.requireApiKey = options.requireApiKey ?? false;
+    this.attachmentErrorMessage = options.attachmentErrorMessage ?? DEFAULT_ATTACHMENT_ERROR;
     this.logger = (0, import_runtime.createPluginLogger)(`${this.providerName}Provider`);
   }
   /**
    * Apply {@link acceptsRepeatedSystemMessages} to a mapped wire-message array.
-   * Called by both body builds so the streaming and non-streaming shapes cannot
-   * drift apart.
+   * Called by every body build so the shapes cannot drift apart.
    */
   applySystemMessagePolicy(messages) {
     return this.acceptsRepeatedSystemMessages ? messages : (0, import_runtime.collapseLeadingSystemMessages)(messages);
@@ -110,13 +137,8 @@ var OpenAICompatibleProvider = class {
   collectAttachmentFailures(params) {
     const failed = [];
     for (const msg of params.messages) {
-      if (msg.attachments) {
-        for (const attachment of msg.attachments) {
-          failed.push({
-            id: attachment.id,
-            error: this.attachmentErrorMessage
-          });
-        }
+      for (const attachment of msg.attachments ?? []) {
+        failed.push({ id: attachment.id, error: this.attachmentErrorMessage });
       }
     }
     return { sent: [], failed };
@@ -138,37 +160,15 @@ var OpenAICompatibleProvider = class {
     return this.requireApiKey ? apiKey : apiKey || "not-needed";
   }
   /**
-   * Creates an OpenAI client configured with the provider's base URL,
-   * API key, and Quilltap User-Agent header.
+   * An OpenAI client for one call against this provider's base URL, through
+   * {@link openAIClient}: the call's budget, its retries and the Quilltap
+   * User-Agent.
    *
    * @param apiKey - API key for authentication
-   * @returns Configured OpenAI client instance
+   * @param call - What the client is for: a call kind, or a chat turn's budget
    */
-  createClient(apiKey) {
-    return new import_openai.default({
-      apiKey: this.getEffectiveApiKey(apiKey),
-      baseURL: this.baseUrl,
-      defaultHeaders: { "User-Agent": (0, import_runtime.getQuilltapUserAgent)() },
-      timeout: this.requestTimeoutMs,
-      maxRetries: this.maxRetries
-    });
-  }
-  /**
-   * Builds the per-request options for a single call.
-   *
-   * When the caller supplied `params.requestTimeoutMs` it is a hard ceiling:
-   * the request uses that budget and does not retry, so the total time spent is
-   * what the caller asked for rather than a multiple of it. Otherwise the
-   * client-level defaults apply.
-   *
-   * Subclasses that build their own request bodies should pass the result as
-   * the second argument to `client.chat.completions.create(...)`.
-   *
-   * @param params - LLM parameters for the request
-   * @returns Request options for the OpenAI SDK, or undefined to use defaults
-   */
-  buildRequestOptions(params) {
-    return (0, import_runtime.buildSdkRequestOptions)(params);
+  createClient(apiKey, call) {
+    return openAIClient({ apiKey: this.getEffectiveApiKey(apiKey), baseURL: this.baseUrl, call });
   }
   /**
    * Per-key hook for allow-listed profile parameters. The default forwards the
@@ -183,8 +183,7 @@ var OpenAICompatibleProvider = class {
   }
   /**
    * Apply {@link profileParamAllowlist} to a request body under construction.
-   * Called by both body builds so the streaming and non-streaming shapes cannot
-   * drift apart.
+   * Called by every body build so the shapes cannot drift apart.
    */
   applyProfileParams(body, params) {
     (0, import_runtime.applyProfileParameters)(
@@ -195,16 +194,35 @@ var OpenAICompatibleProvider = class {
     );
   }
   /**
+   * Add `response_format` for `params.responseFormat`: `json_object`, or
+   * `json_schema` with its schema. Nothing for `text` or a schema request
+   * without a schema.
+   */
+  applyResponseFormat(body, params) {
+    const format = params.responseFormat;
+    if (!format) return;
+    if (format.type === "json_object") {
+      body.response_format = { type: "json_object" };
+    } else if (format.type === "json_schema" && format.jsonSchema) {
+      body.response_format = { type: "json_schema", json_schema: format.jsonSchema };
+    }
+  }
+  /**
    * Normalize an OpenAI-shaped `tool_calls` array into Quilltap's `ToolCall`
    * shape, tolerating servers that hand back already-parsed argument objects
-   * where the OpenAI wire format specifies a JSON string.
+   * where the OpenAI wire format specifies a JSON string. A call with no
+   * function name cannot be executed and is dropped, with a debug log.
    */
   normalizeToolCalls(toolCalls) {
     if (!toolCalls || toolCalls.length === 0) return [];
     const out = [];
+    let nameless = 0;
     for (const raw of toolCalls) {
       const tc = raw;
-      if (!tc?.function?.name) continue;
+      if (!tc?.function?.name) {
+        nameless++;
+        continue;
+      }
       const args = tc.function.arguments;
       out.push({
         id: tc.id ?? "",
@@ -215,18 +233,125 @@ var OpenAICompatibleProvider = class {
         }
       });
     }
+    if (nameless > 0) this.logNamelessToolCalls(nameless, "normalizeToolCalls");
     return out;
+  }
+  logNamelessToolCalls(count, where) {
+    this.logger.debug(`${this.providerName}: dropped tool calls with no function name`, {
+      context: `${this.providerName}Provider.${where}`,
+      dropped: count
+    });
+  }
+  // --------------------------------------------------------------------------
+  // The request
+  // --------------------------------------------------------------------------
+  /**
+   * An assistant turn that called tools, as the wire carries it. The default
+   * is the OpenAI shape; a server that needs more on that turn (DeepSeek and
+   * Z.AI want the turn's own `reasoning_content` back) adds it here.
+   *
+   * @param msg - The assistant message, with `toolCalls`
+   * @param wire - Its OpenAI-shape wire message
+   * @returns The wire message to send
+   */
+  assistantWireMessage(_msg, wire) {
+    return wire;
+  }
+  /**
+   * A user message's wire `content`. The default sends the text and leaves
+   * its attachments out (the request's attachment results come from
+   * {@link collectAttachmentFailures}); a server that reads images returns
+   * {@link imageContentParts} and records what it sent and refused.
+   *
+   * @param msg - The user message
+   * @param _results - Where to record the attachments sent and refused
+   */
+  userWireContent(msg, _results) {
+    return msg.content;
+  }
+  /**
+   * A user message as text and `image_url` parts, for a server that reads
+   * images. The bytes win whenever there are any; a URL is used only when it
+   * is one the server can fetch (absolute http or https). An attachment of
+   * another type, or with neither, is recorded as refused.
+   *
+   * @param msg - The user message
+   * @param results - Where to record the attachments sent and refused
+   * @param supportedMimeTypes - The image types the server takes
+   * @param unsupported - The refusal for an attachment of another type
+   * @returns The text alone when there are no attachments, else the parts
+   */
+  imageContentParts(msg, results, supportedMimeTypes, unsupported) {
+    const attachments = msg.attachments ?? [];
+    if (attachments.length === 0) return msg.content;
+    const parts = [];
+    if (msg.content) parts.push({ type: "text", text: msg.content });
+    for (const attachment of attachments) {
+      if (!supportedMimeTypes.includes(attachment.mimeType)) {
+        results.failed.push({ id: attachment.id, error: unsupported(attachment.mimeType) });
+        continue;
+      }
+      const url = imageUrlFor(attachment);
+      if (!url) {
+        results.failed.push({ id: attachment.id, error: "Attachment missing data or URL" });
+        continue;
+      }
+      parts.push({ type: "image_url", image_url: { url } });
+      results.sent.push(attachment.id);
+    }
+    if (parts.length === 0) parts.push({ type: "text", text: "" });
+    return parts;
+  }
+  /**
+   * Quilltap messages as Chat Completions wire messages, keeping a tool loop
+   * intact: a tool result goes with its call's id (one with no id is left
+   * out), an assistant turn that called tools carries its `tool_calls`
+   * (through {@link assistantWireMessage}), and a user message's content
+   * comes from {@link userWireContent}. {@link applySystemMessagePolicy} is
+   * applied to the result.
+   *
+   * @param messages - The request's messages
+   * @param results - Where {@link userWireContent} records attachments
+   */
+  wireMessages(messages, results) {
+    const out = [];
+    for (const msg of messages) {
+      if (msg.role === "tool") {
+        if (!msg.toolCallId) continue;
+        out.push({ role: "tool", tool_call_id: msg.toolCallId, content: msg.content });
+        continue;
+      }
+      if (msg.role === "assistant" && msg.toolCalls && msg.toolCalls.length > 0) {
+        const wire = {
+          role: "assistant",
+          content: msg.content || null,
+          tool_calls: msg.toolCalls.map((tc) => ({
+            id: tc.id,
+            type: "function",
+            function: { name: tc.function.name, arguments: tc.function.arguments }
+          }))
+        };
+        out.push(this.assistantWireMessage(msg, wire));
+        continue;
+      }
+      if (msg.role === "system" || msg.role === "assistant") {
+        out.push({ role: msg.role, content: msg.content });
+        continue;
+      }
+      out.push({ role: "user", content: this.userWireContent(msg, results) });
+    }
+    return this.applySystemMessagePolicy(out);
   }
   /**
    * Build the Chat Completions request body — the ONE build both
-   * {@link sendMessage} and {@link streamMessage} call, so the streaming and
-   * non-streaming shapes cannot drift apart. Maps Quilltap messages to the
-   * OpenAI wire format (tool results and assistant tool calls included),
-   * applies {@link applySystemMessagePolicy}, assembles the body literal, and
-   * finishes with {@link applyProfileParams}.
+   * {@link sendMessage} and {@link streamMessage} call (through
+   * {@link buildRequest}), so the streaming and non-streaming shapes cannot
+   * drift apart. Maps Quilltap messages to the OpenAI wire format (tool
+   * results and assistant tool calls included), applies
+   * {@link applySystemMessagePolicy}, assembles the body literal, and finishes
+   * with {@link applyProfileParams}.
    *
-   * Subclasses that keep the base class's send/stream loops can override this
-   * to reshape the body in one place.
+   * Subclasses override this to send their own body.
    *
    * @param params - LLM parameters for the request
    * @param stream - Whether the body is for a streaming request; adds
@@ -281,33 +406,75 @@ var OpenAICompatibleProvider = class {
     return body;
   }
   /**
+   * The request body and what became of the request's attachments, for one
+   * call. The default is {@link buildRequestBody}, with every attachment
+   * refused ({@link collectAttachmentFailures}); a subclass whose message
+   * mapping sends attachments overrides this and reports what it sent.
+   *
+   * @param params - LLM parameters for the request
+   * @param stream - Whether the body is for a streaming request
+   */
+  buildRequest(params, stream) {
+    const attachmentResults = this.collectAttachmentFailures(params);
+    return { body: this.buildRequestBody(params, stream), attachmentResults };
+  }
+  // --------------------------------------------------------------------------
+  // Usage and reasoning
+  // --------------------------------------------------------------------------
+  /**
+   * Prompt tokens the answer read from the provider's cache. The default is
+   * OpenAI's `prompt_tokens_details.cached_tokens`.
+   */
+  cacheReadsFrom(usage) {
+    return usage.prompt_tokens_details?.cached_tokens ?? 0;
+  }
+  /** Prompt tokens the answer wrote to the provider's cache. None by default. */
+  cacheWritesFrom(_usage) {
+    return 0;
+  }
+  /**
    * Normalizes a Chat Completions `usage` block into Quilltap's shape.
    *
-   * OpenAI-compatible endpoints fold prompt-cache hits into `prompt_tokens`
-   * (reported separately as `prompt_tokens_details.cached_tokens`). Quilltap's
-   * convention is that `promptTokens` / `totalTokens` EXCLUDE cache reads, so
-   * cached input never counts against token budgets; `cacheUsage` still
-   * carries the cache reads for display. Endpoints that report no
-   * `cached_tokens` are unaffected.
+   * OpenAI-compatible endpoints fold prompt-cache hits into `prompt_tokens`.
+   * Quilltap's convention is that `promptTokens` / `totalTokens` EXCLUDE
+   * cache reads, so cached input never counts against token budgets;
+   * `cacheUsage` still carries the cache reads (and writes) for display.
+   * Where the provider reports them is {@link cacheReadsFrom} and
+   * {@link cacheWritesFrom}; the arithmetic is `normalizeCacheUsage`'s.
    */
   normalizeUsage(usage) {
-    const cachedTokens = usage?.prompt_tokens_details?.cached_tokens ?? 0;
-    if (cachedTokens > 0) {
+    const counted = usage ? usage : void 0;
+    const cacheReads = counted ? this.cacheReadsFrom(counted) : 0;
+    const cacheWrites = counted ? this.cacheWritesFrom(counted) : 0;
+    if (cacheReads > 0 || cacheWrites > 0) {
       this.logger.debug(`${this.providerName} usage: excluding prompt-cache hits from prompt/total`, {
         context: `${this.providerName}Provider.normalizeUsage`,
         promptTokens: usage?.prompt_tokens ?? 0,
-        cachedTokens
+        cacheReads,
+        cacheWrites
       });
     }
-    return {
-      usage: {
-        promptTokens: Math.max(0, (usage?.prompt_tokens ?? 0) - cachedTokens),
-        completionTokens: usage?.completion_tokens ?? 0,
-        totalTokens: Math.max(0, (usage?.total_tokens ?? 0) - cachedTokens)
-      },
-      ...cachedTokens > 0 ? { cacheUsage: { cacheReadInputTokens: cachedTokens, cachedTokens } } : {}
-    };
+    const normalized = (0, import_runtime.normalizeCacheUsage)({
+      prompt: usage?.prompt_tokens,
+      completion: usage?.completion_tokens,
+      total: usage?.total_tokens,
+      cacheReads,
+      cacheWrites
+    });
+    return normalized.cacheUsage ? normalized : { usage: normalized.usage };
   }
+  /** The first of {@link reasoningFields} the delta or message carries (null and undefined skipped). */
+  reasoningIn(source) {
+    if (!source || typeof source !== "object") return void 0;
+    for (const field of this.reasoningFields) {
+      const value = source[field];
+      if (value !== void 0 && value !== null) return typeof value === "string" ? value : void 0;
+    }
+    return void 0;
+  }
+  // --------------------------------------------------------------------------
+  // The calls
+  // --------------------------------------------------------------------------
   /**
    * Sends a message and returns the complete response.
    *
@@ -317,23 +484,31 @@ var OpenAICompatibleProvider = class {
    */
   async sendMessage(params, apiKey) {
     this.validateApiKeyRequirement(apiKey);
-    const attachmentResults = this.collectAttachmentFailures(params);
-    const client = this.createClient(apiKey);
-    const body = this.buildRequestBody(params, false);
+    const { body, attachmentResults } = this.buildRequest(params, false);
+    const client = this.createClient(apiKey, { requestTimeoutMs: params.requestTimeoutMs });
+    this.logger.debug(`${this.providerName} sendMessage`, {
+      context: `${this.providerName}Provider.sendMessage`,
+      model: params.model,
+      messages: params.messages.length
+    });
     try {
       const response = await client.chat.completions.create(
-        body,
-        this.buildRequestOptions(params)
+        body
       );
       const choice = response.choices[0];
-      const toolCalls = this.normalizeToolCalls(choice.message.tool_calls);
+      const message = choice.message;
+      const content = message.content ?? "";
+      const toolCalls = this.normalizeToolCalls(message.tool_calls);
+      const reasoning = this.reasoningIn(message);
+      const reasoningContent = this.dropsReasoningEcho && reasoning === content ? void 0 : reasoning;
       return {
-        content: choice.message.content ?? "",
+        content,
         finishReason: choice.finish_reason,
         ...this.normalizeUsage(response.usage),
         raw: response,
         attachmentResults,
-        ...toolCalls.length > 0 ? { toolCalls } : {}
+        ...toolCalls.length > 0 ? { toolCalls } : {},
+        ...reasoningContent ? { reasoningContent } : {}
       };
     } catch (error) {
       this.logger.error(
@@ -345,7 +520,17 @@ var OpenAICompatibleProvider = class {
     }
   }
   /**
-   * Sends a message and streams the response.
+   * Sends a message and streams the response: the one Chat Completions
+   * stream loop.
+   *
+   * Each content delta is yielded as it arrives. Reasoning (from
+   * {@link reasoningFields}) is yielded cumulatively, as `reasoningContent`
+   * on an empty-content chunk. Tool-call fragments arrive index-keyed, with
+   * `arguments` split across deltas as raw string pieces; they are assembled
+   * at the end, and a call with no function name is dropped. Usage may come
+   * in its own final chunk, with no choices. The final chunk is `done`, and
+   * carries the usage, the tool calls, the attachment results and the
+   * reasoning (see {@link completeFinalChunk}).
    *
    * @param params - LLM parameters including messages, model, and settings
    * @param apiKey - API key for authentication
@@ -353,28 +538,44 @@ var OpenAICompatibleProvider = class {
    */
   async *streamMessage(params, apiKey) {
     this.validateApiKeyRequirement(apiKey);
-    const attachmentResults = this.collectAttachmentFailures(params);
-    const client = this.createClient(apiKey);
-    const body = this.buildRequestBody(params, true);
+    const { body, attachmentResults } = this.buildRequest(params, true);
+    const client = this.createClient(apiKey, { requestTimeoutMs: params.requestTimeoutMs });
+    this.logger.debug(`${this.providerName} streamMessage`, {
+      context: `${this.providerName}Provider.streamMessage`,
+      model: params.model,
+      messages: params.messages.length
+    });
     try {
       const stream = await client.chat.completions.create(
-        body,
-        this.buildRequestOptions(params)
+        body
       );
-      let chunkCount = 0;
-      let accumulatedUsage = null;
+      let usage = null;
       const toolCallAccumulator = /* @__PURE__ */ new Map();
       let finishReason = null;
+      let reasoningContent = "";
+      let contentSoFar = "";
+      let pendingReasoning = "";
       for await (const chunk of stream) {
-        chunkCount++;
-        const choice = chunk.choices[0];
-        const content = choice?.delta?.content;
-        const hasUsage = chunk.usage;
-        if (hasUsage) {
-          accumulatedUsage = chunk.usage ?? null;
+        if (chunk.usage) usage = chunk.usage;
+        const choice = chunk.choices?.[0];
+        if (!choice) continue;
+        const delta = choice.delta;
+        if (delta?.content) {
+          contentSoFar += delta.content;
+          yield { content: delta.content, done: false };
         }
-        if (choice?.delta?.tool_calls) {
-          for (const tcDelta of choice.delta.tool_calls) {
+        const deltaReasoning = this.reasoningIn(delta);
+        if (deltaReasoning) {
+          pendingReasoning += deltaReasoning;
+          const looksLikeEcho = this.dropsReasoningEcho && reasoningContent === "" && contentSoFar.length > 0 && contentSoFar.startsWith(pendingReasoning);
+          if (!looksLikeEcho) {
+            reasoningContent += pendingReasoning;
+            pendingReasoning = "";
+            yield { content: "", done: false, reasoningContent };
+          }
+        }
+        if (delta?.tool_calls) {
+          for (const tcDelta of delta.tool_calls) {
             const idx = tcDelta.index ?? 0;
             const existing = toolCallAccumulator.get(idx) ?? { id: "", name: "", arguments: "" };
             if (tcDelta.id) existing.id = tcDelta.id;
@@ -383,43 +584,17 @@ var OpenAICompatibleProvider = class {
             toolCallAccumulator.set(idx, existing);
           }
         }
-        if (choice?.finish_reason) finishReason = choice.finish_reason;
-        if (content) {
-          yield {
-            content,
-            done: false
-          };
-        }
+        if (choice.finish_reason) finishReason = choice.finish_reason;
       }
-      const toolCalls = Array.from(toolCallAccumulator.values()).filter((tc) => tc.name).map((tc) => ({
-        id: tc.id,
-        type: "function",
-        function: { name: tc.name, arguments: tc.arguments }
-      }));
-      yield {
-        content: "",
-        done: true,
-        ...accumulatedUsage ? {
-          ...this.normalizeUsage(accumulatedUsage),
-          rawProviderUsage: accumulatedUsage
-        } : {},
-        attachmentResults,
-        // Only synthesized when the stream actually carried tool calls: the
-        // host's tool detection reads `rawResponse`, and an empty one on every
-        // ordinary turn would be noise in the logs for no gain.
-        ...toolCalls.length > 0 ? {
-          toolCalls,
-          rawResponse: {
-            choices: [
-              {
-                index: 0,
-                message: { role: "assistant", content: "", tool_calls: toolCalls },
-                finish_reason: finishReason
-              }
-            ]
-          }
-        } : {}
-      };
+      if (pendingReasoning && !contentSoFar.startsWith(pendingReasoning)) {
+        reasoningContent += pendingReasoning;
+      }
+      const accumulated = Array.from(toolCallAccumulator.values());
+      const toolCalls = accumulated.filter((tc) => tc.name).map((tc) => ({ id: tc.id, type: "function", function: { name: tc.name, arguments: tc.arguments } }));
+      if (toolCalls.length < accumulated.length) {
+        this.logNamelessToolCalls(accumulated.length - toolCalls.length, "streamMessage");
+      }
+      yield this.finalStreamChunk({ usage, toolCalls, finishReason, reasoningContent, attachmentResults });
     } catch (error) {
       this.logger.error(
         `${this.providerName} API error in streamMessage`,
@@ -429,8 +604,48 @@ var OpenAICompatibleProvider = class {
       throw error;
     }
   }
+  /** The `done` chunk that ends a stream (see {@link completeFinalChunk}). */
+  finalStreamChunk(end) {
+    const { usage, toolCalls, finishReason, reasoningContent, attachmentResults } = end;
+    const complete = this.completeFinalChunk;
+    const hasToolCalls = toolCalls.length > 0;
+    const reportUsage = complete || usage !== null;
+    const reportRaw = complete || hasToolCalls;
+    return {
+      content: "",
+      done: true,
+      ...reportUsage ? {
+        ...this.normalizeUsage(usage),
+        // Kept as the provider sent it, so cache health can be audited from
+        // the provider's own numbers on the LLM log.
+        rawProviderUsage: usage ?? null
+      } : {},
+      attachmentResults,
+      ...hasToolCalls ? { toolCalls } : {},
+      // The host reads tool calls and the finish reason from `rawResponse`.
+      ...reportRaw ? {
+        rawResponse: {
+          choices: [
+            {
+              index: 0,
+              message: {
+                role: "assistant",
+                content: "",
+                ...hasToolCalls ? { tool_calls: toolCalls } : {},
+                ...reasoningContent ? { reasoning_content: reasoningContent } : {}
+              },
+              finish_reason: finishReason
+            }
+          ],
+          ...complete ? { usage } : {}
+        }
+      } : {},
+      ...reasoningContent ? { reasoningContent } : {}
+    };
+  }
   /**
-   * Validates an API key by attempting to list models.
+   * Validates an API key by attempting to list models, under the `keyCheck`
+   * budget.
    *
    * @param apiKey - API key to validate
    * @returns true if the API key is valid, false otherwise
@@ -440,8 +655,11 @@ var OpenAICompatibleProvider = class {
       return false;
     }
     try {
-      const client = this.createClient(apiKey);
+      const client = this.createClient(apiKey, "keyCheck");
       await client.models.list();
+      this.logger.debug(`${this.providerName} API key accepted`, {
+        context: `${this.providerName}Provider.validateApiKey`
+      });
       return true;
     } catch (error) {
       this.logger.error(
@@ -453,7 +671,7 @@ var OpenAICompatibleProvider = class {
     }
   }
   /**
-   * Fetches available models from the API.
+   * Fetches available models from the API, under the `modelList` budget.
    *
    * @param apiKey - API key for authentication
    * @returns Sorted array of model IDs, or empty array on failure
@@ -466,9 +684,13 @@ var OpenAICompatibleProvider = class {
       return [];
     }
     try {
-      const client = this.createClient(apiKey);
+      const client = this.createClient(apiKey, "modelList");
       const models = await client.models.list();
       const modelList = models.data.map((m) => m.id).sort();
+      this.logger.debug(`Listed ${this.providerName} models`, {
+        context: `${this.providerName}Provider.getAvailableModels`,
+        count: modelList.length
+      });
       return modelList;
     } catch (error) {
       this.logger.error(
@@ -480,7 +702,13 @@ var OpenAICompatibleProvider = class {
     }
   }
 };
+function imageUrlFor(attachment) {
+  if (attachment.data) return `data:${attachment.mimeType};base64,${attachment.data}`;
+  if (attachment.url && /^https?:\/\//i.test(attachment.url)) return attachment.url;
+  return null;
+}
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
-  OpenAICompatibleProvider
+  OpenAICompatibleProvider,
+  openAIClient
 });

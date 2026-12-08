@@ -10,7 +10,6 @@
  * schema from.
  */
 
-import OpenAI from 'openai';
 import type { Images } from 'openai/resources';
 import type {
   ImageProvider as ImageProviderBase,
@@ -20,14 +19,14 @@ import type {
   ImageLoraSupport,
   ProviderOptionField,
   ProviderOptionsSchema,
-} from './types';
+} from '@quilltap/plugin-sdk';
 import {
-  DEFAULT_REQUEST_TIMEOUT_MS,
-  buildRequestAbortSignal,
-  buildSdkClientOptions,
+  callSignal,
   createPluginLogger,
+  downloadImage,
   getQuilltapUserAgent,
-} from '@quilltap/plugin-utils';
+} from '@quilltap/plugin-sdk/runtime';
+import { openAIClient } from '@quilltap/plugin-sdk/openai-compatible';
 import { NANOGPT_BASE_URL, STATIC_IMAGE_MODELS, STATIC_IMAGE_MODEL_IDS } from './models';
 import {
   applyLoras,
@@ -36,7 +35,6 @@ import {
   NANOGPT_LORA_FAMILIES,
 } from './image-loras';
 import { fitImageShape } from './image-sizes';
-import { downloadRemoteImage } from './remote-image';
 
 const logger = createPluginLogger('qtap-plugin-nanogpt');
 
@@ -164,12 +162,7 @@ export class NanoGPTImageProvider implements ImageProviderBase {
       throw new Error('NanoGPT provider requires an API key');
     }
 
-    const client = new OpenAI({
-      apiKey,
-      baseURL: this.baseUrl,
-      defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
-      ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
-    });
+    const client = openAIClient({ apiKey, baseURL: this.baseUrl, call: 'image' });
 
     // hidream is NanoGPT's own server-side default; make it explicit.
     const model = params.model ?? 'hidream';
@@ -330,7 +323,7 @@ export class NanoGPTImageProvider implements ImageProviderBase {
         let data = img.b64_json;
         let mimeType = 'image/png';
         if (!data && img.url) {
-          const downloaded = await downloadRemoteImage(img.url, 'NanoGPT');
+          const downloaded = await downloadImage(img.url, { label: 'NanoGPT' });
           data = downloaded.data;
           mimeType = downloaded.mimeType;
         }
@@ -426,7 +419,7 @@ export class NanoGPTImageProvider implements ImageProviderBase {
         Authorization: `Bearer ${apiKey}`,
         'User-Agent': getQuilltapUserAgent(),
       },
-      signal: buildRequestAbortSignal({}),
+      signal: callSignal('modelList'),
     });
     if (!response.ok) {
       throw new Error(`NanoGPT image-model listing failed: HTTP ${response.status}`);

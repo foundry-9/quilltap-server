@@ -188,7 +188,6 @@ describe('defineProvider', () => {
     it.each([
       ['qtap-plugin-anthropic', 'anthropic', 'xml'],
       ['qtap-plugin-google', 'google', 'tool-use'],
-      ['qtap-plugin-deepseek', 'openai', 'xml'],
     ] as const)('%s (%s tools, %s markers)', (dir, format, textMarkers) => {
       const base = spec()
       const derived = defineProvider({ ...base, text: { ...base.text, tools: { format, textMarkers } } }).text?.tools

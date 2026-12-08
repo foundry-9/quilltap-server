@@ -6,40 +6,28 @@
  * OpenAI SDK works for requests; responses include URLs valid for 30 days.
  */
 
-import OpenAI from 'openai';
 import type { Images } from 'openai/resources';
-import type { ImageProvider as ImageProviderBase, ImageGenParams, ImageGenResponse } from './types';
-import { DEFAULT_REQUEST_TIMEOUT_MS, buildSdkClientOptions, createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
+import type { ImageProvider as ImageProviderBase, ImageGenParams, ImageGenResponse } from '@quilltap/plugin-sdk';
+import { createPluginLogger, downloadImage, toModerationRejection } from '@quilltap/plugin-sdk/runtime';
+import { openAIClient } from '@quilltap/plugin-sdk/openai-compatible';
 import { IMAGE_GEN_MODEL_PATTERN } from './models';
-import { ModerationRejectionError } from '@quilltap/plugin-types';
-import { downloadRemoteImage } from './remote-image';
 
 const logger = createPluginLogger('qtap-plugin-z-ai');
 
-/** Z.AI's "sensitive content" business code, as a string or a number. */
-const ZAI_SENSITIVE_CONTENT_CODE = '1301';
-
 /**
  * Turn a Z.AI Images error into `ModerationRejectionError` when it is the
- * provider's sensitive-content refusal (business code 1301, or its wording),
- * and leave every other error exactly as thrown.
+ * provider's sensitive-content refusal (business code 1301, as a string or a
+ * number, or its wording), and leave every other error exactly as thrown.
  */
 export function toZaiImageModerationError(error: unknown): unknown {
-  if (!error || typeof error !== 'object') return error;
-  const err = error as { code?: unknown; status?: unknown; message?: unknown; error?: { code?: unknown } };
-  const rawCode = err.code ?? err.error?.code;
-  const code = typeof rawCode === 'number' || typeof rawCode === 'string' ? String(rawCode) : undefined;
-  const message = typeof err.message === 'string' ? err.message : '';
-  const lowered = message.toLowerCase();
-  if (code === ZAI_SENSITIVE_CONTENT_CODE || lowered.includes('sensitive content') || lowered.includes('unsafe or sensitive')) {
-    return new ModerationRejectionError(
-      message || 'Z.AI refused this image request as sensitive content',
-      typeof err.status === 'number' ? err.status : undefined,
-      code ?? ZAI_SENSITIVE_CONTENT_CODE,
-      'qtap-plugin-z-ai',
-    );
-  }
-  return error;
+  return toModerationRejection(error, {
+    pluginName: 'qtap-plugin-z-ai',
+    providerName: 'Z.AI',
+    message: 'Z.AI refused this image request as sensitive content',
+    codes: ['1301'],
+    phrases: ['sensitive content', 'unsafe or sensitive'],
+    defaultReason: '1301',
+  });
 }
 
 const SUPPORTED_MODELS = ['cogview-4-250304', 'glm-image'];
@@ -55,12 +43,7 @@ export class ZAIImageProvider implements ImageProviderBase {
       throw new Error('Z.AI provider requires an API key');
     }
 
-    const client = new OpenAI({
-      apiKey,
-      baseURL: this.baseUrl,
-      defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
-      ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
-    });
+    const client = openAIClient({ apiKey, baseURL: this.baseUrl, call: 'image' });
 
     const model = params.model ?? 'cogview-4-250304';
 
@@ -111,7 +94,7 @@ export class ZAIImageProvider implements ImageProviderBase {
         let data = img.b64_json;
         let mimeType = 'image/png';
         if (!data && img.url) {
-          const downloaded = await downloadRemoteImage(img.url, 'Z.AI');
+          const downloaded = await downloadImage(img.url, { label: 'Z.AI' });
           data = downloaded.data;
           mimeType = downloaded.mimeType;
         }
@@ -157,12 +140,7 @@ export class ZAIImageProvider implements ImageProviderBase {
       return [...this.supportedModels];
     }
 
-    const client = new OpenAI({
-      apiKey,
-      baseURL: this.baseUrl,
-      defaultHeaders: { 'User-Agent': getQuilltapUserAgent() },
-      ...buildSdkClientOptions({ requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
-    });
+    const client = openAIClient({ apiKey, baseURL: this.baseUrl, call: 'modelList' });
     const response = await client.models.list();
     const merged = new Set<string>(
       response.data.map((m) => m.id).filter((id) => IMAGE_GEN_MODEL_PATTERN.test(id))

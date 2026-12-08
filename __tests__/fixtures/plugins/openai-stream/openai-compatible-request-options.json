@@ -1,0 +1,227 @@
+{
+  "provider": "openai-compatible",
+  "case": "request-options",
+  "model": "local-model",
+  "stream": {
+    "request": {
+      "body": {
+        "model": "local-model",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a patient archivist."
+          },
+          {
+            "role": "assistant",
+            "content": "Good evening."
+          },
+          {
+            "role": "user",
+            "content": "Read these."
+          }
+        ],
+        "temperature": 0.2,
+        "max_tokens": 200000,
+        "top_p": 1,
+        "stop": [
+          "###"
+        ],
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "user": "qt-character-0123456789",
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "The weather in a town",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "town": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "town"
+                ]
+              }
+            }
+          }
+        ],
+        "tool_choice": "required",
+        "chat_template_kwargs": {
+          "enable_thinking": false,
+          "reasoning_effort": "low"
+        },
+        "top_k": 20,
+        "frequency_penalty": 0.3
+      },
+      "budget": {
+        "timeout": 45000,
+        "maxRetries": 0
+      },
+      "client": {
+        "apiKey": "sk-test-key",
+        "baseURL": "http://localhost:8080/v1",
+        "quilltapUserAgent": true
+      }
+    },
+    "chunks": [
+      {
+        "content": "{\"date\":\"the ninth\"}",
+        "done": false
+      },
+      {
+        "content": "",
+        "done": true,
+        "usage": {
+          "promptTokens": 120,
+          "completionTokens": 30,
+          "totalTokens": 150
+        },
+        "rawProviderUsage": {
+          "prompt_tokens": 120,
+          "completion_tokens": 30,
+          "total_tokens": 150
+        },
+        "attachmentResults": {
+          "sent": [],
+          "failed": [
+            {
+              "id": "att-1",
+              "error": "OpenAI-compatible provider file attachment support varies by implementation (not yet implemented)"
+            },
+            {
+              "id": "att-2",
+              "error": "OpenAI-compatible provider file attachment support varies by implementation (not yet implemented)"
+            },
+            {
+              "id": "att-3",
+              "error": "OpenAI-compatible provider file attachment support varies by implementation (not yet implemented)"
+            },
+            {
+              "id": "att-4",
+              "error": "OpenAI-compatible provider file attachment support varies by implementation (not yet implemented)"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "send": {
+    "request": {
+      "body": {
+        "model": "local-model",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a patient archivist."
+          },
+          {
+            "role": "assistant",
+            "content": "Good evening."
+          },
+          {
+            "role": "user",
+            "content": "Read these."
+          }
+        ],
+        "temperature": 0.2,
+        "max_tokens": 200000,
+        "top_p": 1,
+        "stop": [
+          "###"
+        ],
+        "user": "qt-character-0123456789",
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "The weather in a town",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "town": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "town"
+                ]
+              }
+            }
+          }
+        ],
+        "tool_choice": "required",
+        "chat_template_kwargs": {
+          "enable_thinking": false,
+          "reasoning_effort": "low"
+        },
+        "top_k": 20,
+        "frequency_penalty": 0.3
+      },
+      "budget": {
+        "timeout": 45000,
+        "maxRetries": 0
+      },
+      "client": {
+        "apiKey": "sk-test-key",
+        "baseURL": "http://localhost:8080/v1",
+        "quilltapUserAgent": true
+      }
+    },
+    "response": {
+      "content": "{\"date\":\"the ninth\"}",
+      "finishReason": "stop",
+      "usage": {
+        "promptTokens": 120,
+        "completionTokens": 30,
+        "totalTokens": 150
+      },
+      "raw": {
+        "id": "chatcmpl-2",
+        "object": "chat.completion",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "{\"date\":\"the ninth\"}"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 120,
+          "completion_tokens": 30,
+          "total_tokens": 150
+        }
+      },
+      "attachmentResults": {
+        "sent": [],
+        "failed": [
+          {
+            "id": "att-1",
+            "error": "OpenAI-compatible provider file attachment support varies by implementation (not yet implemented)"
+          },
+          {
+            "id": "att-2",
+            "error": "OpenAI-compatible provider file attachment support varies by implementation (not yet implemented)"
+          },
+          {
+            "id": "att-3",
+            "error": "OpenAI-compatible provider file attachment support varies by implementation (not yet implemented)"
+          },
+          {
+            "id": "att-4",
+            "error": "OpenAI-compatible provider file attachment support varies by implementation (not yet implemented)"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -13,6 +13,7 @@
  */
 
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@quilltap/plugin-utils'
+import { callBudgetMs } from '@quilltap/plugin-sdk/runtime'
 import { mockHangingSdkCall } from '../../helpers/hanging-sdk-call'
 import { OpenAIProvider } from '@/plugins/dist/qtap-plugin-openai/provider'
 import { OpenAIImageProvider } from '@/plugins/dist/qtap-plugin-openai/image-provider'
@@ -64,14 +65,17 @@ afterEach(() => {
   jest.useRealTimers()
 })
 
-/** Unsettled one millisecond before the budget, settled at it. */
-async function settlesAtBudget(run: () => Promise<unknown>): Promise<void> {
+/**
+ * Unsettled one millisecond before the budget, settled at it. A plugin moved
+ * onto the SDK's call-budget table passes its kind's budget (spec 2 Phase 9).
+ */
+async function settlesAtBudget(run: () => Promise<unknown>, budgetMs: number = DEFAULT_REQUEST_TIMEOUT_MS): Promise<void> {
   let settled = false
   const done = run().then(
     () => { settled = true },
     () => { settled = true },
   )
-  await jest.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS - 1)
+  await jest.advanceTimersByTimeAsync(budgetMs - 1)
   expect(settled).toBe(false)
   await jest.advanceTimersByTimeAsync(1)
   expect(settled).toBe(true)
@@ -93,7 +97,7 @@ describe('model list', () => {
   it('OpenAI', () => settlesAtBudget(() => new OpenAIProvider().getAvailableModels('k')))
   it('OpenAI images', () => settlesAtBudget(() => new OpenAIImageProvider().getAvailableModels('k')))
   it('Grok', () => settlesAtBudget(() => new GrokProvider().getAvailableModels('k')))
-  it('Z.AI images', () => settlesAtBudget(() => new ZAIImageProvider().getAvailableModels('k')))
+  it('Z.AI images', () => settlesAtBudget(() => new ZAIImageProvider().getAvailableModels('k'), callBudgetMs('modelList')))
   it('Anthropic', () => settlesAtBudget(() => new AnthropicProvider().getAvailableModels('k')))
   it('Anthropic cheap model', () => settlesAtBudget(() => new AnthropicProvider().resolveCheapModel('k')))
   it('Google', () => settlesAtBudget(() => new GoogleProvider().getAvailableModels('k')))
@@ -102,6 +106,6 @@ describe('model list', () => {
 describe('image', () => {
   it('OpenAI', () => settlesAtBudget(() => new OpenAIImageProvider().generateImage({ ...IMAGE, model: 'gpt-image-1' }, 'k')))
   it('Grok', () => settlesAtBudget(() => new GrokImageProvider().generateImage(IMAGE, 'k')))
-  it('NanoGPT', () => settlesAtBudget(() => new NanoGPTImageProvider().generateImage(IMAGE, 'k')))
-  it('Z.AI', () => settlesAtBudget(() => new ZAIImageProvider().generateImage(IMAGE, 'k')))
+  it('NanoGPT', () => settlesAtBudget(() => new NanoGPTImageProvider().generateImage(IMAGE, 'k'), callBudgetMs('image')))
+  it('Z.AI', () => settlesAtBudget(() => new ZAIImageProvider().generateImage(IMAGE, 'k'), callBudgetMs('image')))
 })

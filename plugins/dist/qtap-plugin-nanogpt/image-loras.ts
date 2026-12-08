@@ -26,8 +26,8 @@
  * @module qtap-plugin-nanogpt/image-loras
  */
 
-import { createPluginLogger } from '@quilltap/plugin-utils';
-import type { ImageLoraSpec, ImageLoraSupport } from './types';
+import { createPluginLogger } from '@quilltap/plugin-sdk/runtime';
+import type { ImageLoraSpec, ImageLoraSupport } from '@quilltap/plugin-sdk';
 
 const logger = createPluginLogger('qtap-plugin-nanogpt');
 

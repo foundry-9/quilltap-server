@@ -18,14 +18,14 @@ const HYBRID_REASONING_MODELS = [
 ]
 
 function modelFacts(id: string) {
-  const model = plugin.getModelInfo?.().find((m) => m.id === id)
+  const model = plugin.text?.getModelInfo?.().find((m) => m.id === id)
   if (!model) throw new Error(`Z.AI static model ${id} not found`)
   return model
 }
 
 function runsThinkingTurn(modelId: string, parameters: Record<string, unknown>): boolean {
   return evaluateThinkingTurn({
-    rule: plugin.thinkingTurnRule ?? null,
+    rule: plugin.text?.thinkingTurnRule ?? null,
     parameters,
     model: modelFacts(modelId),
   })
@@ -33,7 +33,7 @@ function runsThinkingTurn(modelId: string, parameters: Record<string, unknown>):
 
 describe('Z.AI thinking-turn facts', () => {
   it('declares the thinking option as its thinking-turn rule', () => {
-    expect(plugin.thinkingTurnRule).toEqual({
+    expect(plugin.text?.thinkingTurnRule).toEqual({
       optionKey: 'thinking',
       enabledValues: ['enabled'],
       disabledValues: ['disabled'],
@@ -41,7 +41,7 @@ describe('Z.AI thinking-turn facts', () => {
   })
 
   it('marks exactly the hybrid-reasoning text models as thinking by default', () => {
-    const thinkers = (plugin.getModelInfo?.() ?? [])
+    const thinkers = (plugin.text?.getModelInfo?.() ?? [])
       .filter((m) => m.thinksByDefault === true)
       .map((m) => m.id)
     expect(thinkers.sort()).toEqual([...HYBRID_REASONING_MODELS].sort())

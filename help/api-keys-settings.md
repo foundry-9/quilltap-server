@@ -139,7 +139,7 @@ Providers come from plugins, so the list can grow. See [Plugins](plugins.md).
 
 **Test says Connection failed.** Quilltap could not reach the provider. Check your internet connection, any proxy or firewall, and the provider's status page.
 
-**Test runs for minutes and then says the key is invalid.** The provider accepted the request but never answered. Quilltap stops waiting after five minutes and reports the key as invalid. Some providers are tried again before Quilltap gives up, so the test can take longer. A web search key (Serper or Brave) is tested with one small search, and Quilltap stops waiting for it after 15 seconds. Check the provider's status page and test the key again later.
+**Test runs for a while and then says the key is invalid.** The provider accepted the request but never answered, so Quilltap stopped waiting and reported the key as invalid. How long it waits depends on the provider: 15 seconds for DeepSeek, NanoGPT, Z.AI, OpenAI-compatible and Ollama, 10 seconds for llama.cpp, and five minutes for the others. Some of those others are tried again before Quilltap gives up, so their test can take longer. A web search key (Serper or Brave) is tested with one small search, and Quilltap stops waiting for it after 15 seconds. Check the provider's status page and test the key again later.
 
 **A profile says "No API Key".** Its key was deleted or never set. Open the profile and choose a key.
 

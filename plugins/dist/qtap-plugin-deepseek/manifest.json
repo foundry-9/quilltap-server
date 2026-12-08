@@ -10,18 +10,11 @@
     "url": "https://foundry-9.com"
   },
   "license": "MIT",
-  "compatibility": {
-    "quilltapVersion": ">=1.7.0",
-    "nodeVersion": ">=18.0.0"
-  },
   "capabilities": [
     "LLM_PROVIDER"
   ],
   "category": "PROVIDER",
   "main": "index.js",
-  "typescript": true,
-  "frontend": "REACT",
-  "styling": "TAILWIND",
   "enabledByDefault": true,
   "status": "STABLE",
   "keywords": [
@@ -37,11 +30,6 @@
     "displayName": "DeepSeek",
     "description": "DeepSeek V4 chat and reasoning models via DeepSeek's OpenAI-compatible API",
     "abbreviation": "DSK",
-    "colors": {
-      "bg": "bg-sky-100",
-      "text": "text-sky-800",
-      "icon": "text-sky-600"
-    },
     "requiresApiKey": true,
     "requiresBaseUrl": false,
     "apiKeyLabel": "DeepSeek API Key",
@@ -63,5 +51,7 @@
     ],
     "userData": false,
     "database": false
-  }
+  },
+  "contract": 1,
+  "sdkVersion": "1.0.0"
 }

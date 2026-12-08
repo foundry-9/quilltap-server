@@ -3,7 +3,8 @@
  *
  * Logging into the host's log, the application version, the reserved
  * tool-name check, the host's guarded fetch (`hostFetch`), request budgets, the call-budget table and the transport
- * helpers, the provider plugin kit (`defineProvider`), the web-search provider skeleton, tool-call parsers and
+ * helpers, the provider plugin kit (`defineProvider`, `normalizeCacheUsage`, the OpenAI-style embedding client,
+ * `downloadImage`, `toModerationRejection`), the web-search provider skeleton, tool-call parsers and
  * converters, the text-tool parsers, the system-prompt plugin builder, the
  * localhost rewrite for containers, and the errors the host classifies by
  * code.
@@ -55,6 +56,22 @@ export {
 } from './providers/transport';
 
 export { applyProfileParameters, type ProfileParamNormalizer } from './providers/profile-parameters';
+export {
+  normalizeCacheUsage,
+  type CacheUsageCounts,
+  type NormalizedCacheUsage,
+} from './providers/cache-usage';
+export {
+  createOpenAIStyleEmbeddingProvider,
+  type EmbeddingModelListing,
+  type OpenAIStyleEmbeddingConfig,
+} from './providers/embedding-client';
+export {
+  downloadImage,
+  type DownloadImageOptions,
+  type DownloadedImage,
+} from './providers/download-image';
+export { toModerationRejection, type ModerationRejectionRule } from './providers/moderation-rejection';
 export {
   defineProvider,
   type ProviderSpec,

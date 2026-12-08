@@ -3,6 +3,7 @@
 exports[`the plugin SDK surface \`/openai-compatible\` 1`] = `
 [
   "OpenAICompatibleProvider",
+  "openAIClient",
 ]
 `;
 
@@ -30,11 +31,13 @@ exports[`the plugin SDK surface \`/runtime\` 1`] = `
   "convertToolsTo",
   "createConsoleLogger",
   "createNoopLogger",
+  "createOpenAIStyleEmbeddingProvider",
   "createPluginLogger",
   "createSystemPromptPlugin",
   "defineProvider",
   "defineSearchProvider",
   "detectToolCallFormat",
+  "downloadImage",
   "formatSearchResults",
   "getLogLevelFromEnv",
   "getQuilltapUserAgent",
@@ -50,6 +53,7 @@ exports[`the plugin SDK surface \`/runtime\` 1`] = `
   "hostFetch",
   "isReservedToolName",
   "isVMEnvironment",
+  "normalizeCacheUsage",
   "normalizeToolName",
   "openWithFirstByteTimeout",
   "parseAllXMLAsToolCalls",
@@ -75,6 +79,7 @@ exports[`the plugin SDK surface \`/runtime\` 1`] = `
   "stripInvokeMarkers",
   "stripToolCallMarkers",
   "stripToolUseMarkers",
+  "toModerationRejection",
   "validateSystemPromptPlugin",
 ]
 `;

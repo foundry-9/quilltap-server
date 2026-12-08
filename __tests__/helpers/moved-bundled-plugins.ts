@@ -21,4 +21,9 @@ export const MOVED_BUNDLED_PLUGINS: readonly string[] = [
   // Phase 8 (batch C)
   'qtap-plugin-llamacpp',
   'qtap-plugin-ollama',
+  // Phase 9 (batch D)
+  'qtap-plugin-deepseek',
+  'qtap-plugin-nanogpt',
+  'qtap-plugin-openai-compatible',
+  'qtap-plugin-z-ai',
 ]

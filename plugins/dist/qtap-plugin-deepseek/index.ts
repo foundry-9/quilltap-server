@@ -9,37 +9,21 @@
  * - Thinking mode on `deepseek-v4-pro` via the `thinking` / `reasoning_effort`
  *   profile parameters
  *
- * Built on the OpenAICompatibleProvider base class shipped in
- * @quilltap/plugin-utils. The DeepSeek provider extends it to add
- * tool forwarding, response_format, and prompt-cache usage reporting.
+ * Built on the SDK's OpenAICompatibleProvider base class (the lent
+ * `@quilltap/plugin-sdk/openai-compatible`) and `defineProvider`. The
+ * DeepSeek provider extends the base class with its own request body,
+ * reasoning field and prompt-cache counters.
  */
 
-import type { TextProviderPlugin, ProviderOptionsSchema } from './types';
+import type { ProviderOptionsSchema } from '@quilltap/plugin-sdk';
+import { defineProvider } from '@quilltap/plugin-sdk/runtime';
 import { DeepSeekProvider } from './provider';
 import { STATIC_MODELS, STATIC_MODEL_IDS } from './models';
-import {
-  createPluginLogger,
-  parseOpenAIToolCalls,
-  type OpenAIToolDefinition,
-  type ToolCallRequest,
-} from '@quilltap/plugin-utils';
-import {
-  hasAnyXMLToolMarkers,
-  parseAllXMLAsToolCalls,
-  stripAllXMLToolMarkers,
-} from '@quilltap/plugin-utils/tools';
-
-const logger = createPluginLogger('qtap-plugin-deepseek');
 
 const metadata = {
   providerName: 'DEEPSEEK',
   displayName: 'DeepSeek',
   description: 'DeepSeek V4 chat and reasoning models',
-  colors: {
-    bg: 'bg-sky-100',
-    text: 'text-sky-800',
-    icon: 'text-sky-600',
-  },
   abbreviation: 'DSK',
 } as const;
 
@@ -49,10 +33,8 @@ const config = {
   apiKeyLabel: 'DeepSeek API Key',
 } as const;
 
+/** What the chat provider supports beyond plain chat; the plugin exports a text part only. */
 const capabilities = {
-  chat: true,
-  imageGeneration: false,
-  embeddings: false,
   webSearch: false,
   toolUse: true,
 } as const;
@@ -116,8 +98,10 @@ const optionsSchema: ProviderOptionsSchema = {
   ],
 };
 
-export const plugin: TextProviderPlugin = {
+export const plugin = defineProvider({
+  pluginName: 'qtap-plugin-deepseek',
   metadata,
+  config,
 
   icon: {
     viewBox: '0 0 24 24',
@@ -130,136 +114,47 @@ export const plugin: TextProviderPlugin = {
     ],
   },
 
-  config,
-
-  capabilities,
-
-  attachmentSupport,
-
-  messageFormat,
-  charsPerToken: 3.5,
-  toolFormat: 'openai',
-  cheapModels,
-  defaultContextWindow: 131072,
+  provider: () => new DeepSeekProvider(),
 
   /**
-   * Connection-profile options schema rendered by the host's profile editor.
+   * Added to the live /models list so the chat picker keeps working if
+   * DeepSeek omits a flagship name, and answered alone if listing fails.
    */
-  getProviderOptionsSchema: () => optionsSchema,
+  staticModelIds: STATIC_MODEL_IDS,
 
-  /**
-   * Which profile option decides whether a turn will be a thinking turn.
-   * The host needs the answer to pick the multi-character turn anchor:
-   * DeepSeek's thinking mode reads a trailing assistant `[Name]` prefill as a
-   * turn to continue and 400s demanding the `reasoning_content` that produced
-   * it, which a synthetic prefill has none of (bug 85). `(model default)` —
-   * the empty string — leaves the answer to the model's `thinksByDefault`
-   * flag, and both V4 models reason unasked.
-   */
-  thinkingTurnRule: {
-    optionKey: 'thinking',
-    enabledValues: ['enabled'],
-    disabledValues: ['disabled'],
+  text: {
+    capabilities,
+    attachmentSupport,
+    messageFormat,
+    charsPerToken: 3.5,
+    cheapModels,
+    defaultContextWindow: 131072,
+
+    /**
+     * Connection-profile options schema rendered by the host's profile editor.
+     */
+    getProviderOptionsSchema: () => optionsSchema,
+
+    /**
+     * Which profile option decides whether a turn will be a thinking turn.
+     * The host needs the answer to pick the multi-character turn anchor:
+     * DeepSeek's thinking mode reads a trailing assistant `[Name]` prefill as a
+     * turn to continue and 400s demanding the `reasoning_content` that produced
+     * it, which a synthetic prefill has none of (bug 85). `(model default)` —
+     * the empty string — leaves the answer to the model's `thinksByDefault`
+     * flag, and both V4 models reason unasked.
+     */
+    thinkingTurnRule: {
+      optionKey: 'thinking',
+      enabledValues: ['enabled'],
+      disabledValues: ['disabled'],
+    },
+
+    getModelInfo: () => STATIC_MODELS,
+
+    // DeepSeek's API is OpenAI-compatible, so tools are passed through verbatim.
+    tools: { format: 'openai' },
   },
-
-  createProvider: (_baseUrl?: string) => {
-    return new DeepSeekProvider();
-  },
-
-  getAvailableModels: async (apiKey: string, _baseUrl?: string) => {
-    try {
-      const provider = new DeepSeekProvider();
-      const dynamic = await provider.getAvailableModels(apiKey);
-      // Merge dynamic /models output with our static catalog so the
-      // chat picker keeps working if DeepSeek omits a flagship name.
-      const merged = new Set<string>(dynamic);
-      for (const id of STATIC_MODEL_IDS) merged.add(id);
-      return Array.from(merged).sort();
-    } catch (error) {
-      logger.error(
-        'Failed to fetch DeepSeek models',
-        { context: 'plugin.getAvailableModels' },
-        error instanceof Error ? error : undefined
-      );
-      return [...STATIC_MODEL_IDS].sort();
-    }
-  },
-
-  validateApiKey: async (apiKey: string, _baseUrl?: string) => {
-    try {
-      const provider = new DeepSeekProvider();
-      return await provider.validateApiKey(apiKey);
-    } catch (error) {
-      logger.error(
-        'Error validating DeepSeek API key',
-        { context: 'plugin.validateApiKey' },
-        error instanceof Error ? error : undefined
-      );
-      return false;
-    }
-  },
-
-  getModelInfo: () => STATIC_MODELS,
-
-  /**
-   * DeepSeek's API is OpenAI-compatible, so tools are passed through verbatim.
-   */
-  formatTools: (
-    tools: (OpenAIToolDefinition | Record<string, unknown>)[]
-  ): OpenAIToolDefinition[] => {
-    try {
-      const formatted: OpenAIToolDefinition[] = [];
-      for (const tool of tools) {
-        if (!('function' in tool)) {
-          logger.warn('Skipping tool with invalid format', { context: 'plugin.formatTools' });
-          continue;
-        }
-        formatted.push(tool as OpenAIToolDefinition);
-      }
-      return formatted;
-    } catch (error) {
-      logger.error(
-        'Error formatting tools for DeepSeek',
-        { context: 'plugin.formatTools' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  parseToolCalls: (response: unknown): ToolCallRequest[] => {
-    try {
-      return parseOpenAIToolCalls(response);
-    } catch (error) {
-      logger.error(
-        'Error parsing tool calls from DeepSeek response',
-        { context: 'plugin.parseToolCalls' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  hasTextToolMarkers(text: string): boolean {
-    return hasAnyXMLToolMarkers(text);
-  },
-
-  parseTextToolCalls(text: string): ToolCallRequest[] {
-    try {
-      return parseAllXMLAsToolCalls(text);
-    } catch (error) {
-      logger.error(
-        'Error parsing text tool calls',
-        { context: 'deepseek.parseTextToolCalls' },
-        error instanceof Error ? error : undefined
-      );
-      return [];
-    }
-  },
-
-  stripTextToolMarkers(text: string): string {
-    return stripAllXMLToolMarkers(text);
-  },
-};
+});
 
 export default plugin;

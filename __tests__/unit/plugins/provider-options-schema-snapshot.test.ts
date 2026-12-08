@@ -43,11 +43,11 @@ describe('Provider options schemas', () => {
   })
 
   it('DeepSeek exposes an options schema', () => {
-    expect(deepseekPlugin.getProviderOptionsSchema?.()).toMatchSnapshot()
+    expect(deepseekPlugin.text.getProviderOptionsSchema?.()).toMatchSnapshot()
   })
 
   it('Z.AI exposes an options schema', () => {
-    expect(zaiPlugin.getProviderOptionsSchema?.()).toMatchSnapshot()
+    expect(zaiPlugin.text.getProviderOptionsSchema?.()).toMatchSnapshot()
   })
 
   it('Ollama exposes an options schema', () => {
@@ -55,13 +55,13 @@ describe('Provider options schemas', () => {
   })
 
   it('NanoGPT exposes an options schema', () => {
-    expect(nanogptPlugin.getProviderOptionsSchema?.()).toMatchSnapshot()
+    expect(nanogptPlugin.text.getProviderOptionsSchema?.()).toMatchSnapshot()
   })
 
   // Added with the Bug 71 fix: this plugin had no schema at all, so every
   // endpoint setting a local runtime accepts was unreachable from the editor.
   it('OpenAI-compatible exposes an options schema', () => {
-    expect(openaiCompatiblePlugin.getProviderOptionsSchema?.()).toMatchSnapshot()
+    expect(openaiCompatiblePlugin.text.getProviderOptionsSchema?.()).toMatchSnapshot()
   })
 
   it('llama.cpp exposes an options schema', () => {

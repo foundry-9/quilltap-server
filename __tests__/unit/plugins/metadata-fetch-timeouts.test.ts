@@ -19,7 +19,7 @@ import { fetchNanoGPTModelCatalog } from '@/plugins/dist/qtap-plugin-nanogpt/mod
 import { NANOGPT_CHECK_TIMEOUT_MS } from '@/plugins/dist/qtap-plugin-nanogpt/models'
 import { OllamaEmbeddingProvider as OllamaEmbeddings } from '@/plugins/dist/qtap-plugin-ollama/embedding-provider'
 import { OpenAIEmbeddingProvider } from '@/plugins/dist/qtap-plugin-openai/embedding-provider'
-import { NanoGPTEmbeddingProvider } from '@/plugins/dist/qtap-plugin-nanogpt/embedding-provider'
+import { createNanoGPTEmbeddingProvider } from '@/plugins/dist/qtap-plugin-nanogpt/embedding-provider'
 import { NanoGPTImageProvider } from '@/plugins/dist/qtap-plugin-nanogpt/image-provider'
 import { GoogleImagenProvider } from '@/plugins/dist/qtap-plugin-google/image-provider'
 import { fetchGoogleModelCatalog } from '@/plugins/dist/qtap-plugin-google/model-catalog'
@@ -165,9 +165,11 @@ describe('non-chat provider calls settle at the default budget (#484)', () => {
     it('Google image models', () => settlesAtBudget(() => new GoogleImagenProvider().getAvailableModels('k')))
     it('OpenRouter model catalog', () => settlesAtBudget(() => fetchOpenRouterModelCatalog('k')))
     it('Grok image models', () => settlesAtBudget(() => new GrokImageProvider().getAvailableModels('k')))
-    it('NanoGPT image models', () => settlesAtBudget(() => new NanoGPTImageProvider().getAvailableModels('k')))
+    it('NanoGPT image models', () =>
+      settlesAtBudget(() => new NanoGPTImageProvider().getAvailableModels('k'), callBudgetMs('modelList')))
     it('OpenAI embedding models', () => settlesAtBudget(() => new OpenAIEmbeddingProvider().getAvailableModels('k')))
-    it('NanoGPT embedding models', () => settlesAtBudget(() => new NanoGPTEmbeddingProvider().getAvailableModels('k')))
+    it('NanoGPT embedding models', () =>
+      settlesAtBudget(() => createNanoGPTEmbeddingProvider().getAvailableModels!('k'), callBudgetMs('modelList')))
   })
 
   describe('embedding', () => {
@@ -176,9 +178,15 @@ describe('non-chat provider calls settle at the default budget (#484)', () => {
     it('OpenAI batch', () =>
       settlesAtBudget(() => new OpenAIEmbeddingProvider().generateBatchEmbeddings(['a', 'b'], 'text-embedding-3-small', 'k')))
     it('NanoGPT single text', () =>
-      settlesAtBudget(() => new NanoGPTEmbeddingProvider().generateEmbedding('hello', 'text-embedding-3-small', 'k')))
+      settlesAtBudget(
+        () => createNanoGPTEmbeddingProvider().generateEmbedding('hello', 'text-embedding-3-small', 'k'),
+        callBudgetMs('embedding'),
+      ))
     it('NanoGPT batch', () =>
-      settlesAtBudget(() => new NanoGPTEmbeddingProvider().generateBatchEmbeddings(['a', 'b'], 'text-embedding-3-small', 'k')))
+      settlesAtBudget(
+        () => createNanoGPTEmbeddingProvider().generateBatchEmbeddings!(['a', 'b'], 'text-embedding-3-small', 'k'),
+        callBudgetMs('embedding'),
+      ))
     it('Ollama', () => {
       // The /api/show lookup answers at once, so only /api/embed is left hanging.
       answer = (url) => (url.endsWith('/api/show') ? ({ ok: false, status: 404 } as Response) : undefined)

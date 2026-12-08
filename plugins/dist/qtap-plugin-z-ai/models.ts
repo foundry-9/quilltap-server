@@ -12,7 +12,7 @@
  * "(model default)" case is not covered until a model metadata source exists.
  */
 
-import type { ModelInfo } from './types';
+import type { ModelInfo } from '@quilltap/plugin-sdk';
 
 // Image-generation model IDs are owned by the image provider; keep them out of
 // the chat model list merge so they don't leak into the chat picker.

@@ -32,6 +32,11 @@ const RECORDED: Readonly<Record<string, Pick<ProviderToolsSpec, 'format' | 'text
   // Phase 8 (batch C)
   'qtap-plugin-llamacpp': { format: 'openai', textMarkers: 'xml' },
   'qtap-plugin-ollama': { format: 'openai', textMarkers: 'xml' },
+  // Phase 9 (batch D)
+  'qtap-plugin-deepseek': { format: 'openai', textMarkers: 'xml' },
+  'qtap-plugin-nanogpt': { format: 'openai', textMarkers: 'xml' },
+  'qtap-plugin-openai-compatible': { format: 'openai', textMarkers: 'xml' },
+  'qtap-plugin-z-ai': { format: 'openai', textMarkers: 'xml' },
 }
 
 function recorded(dir: string): ToolHookOutputs {

@@ -46,11 +46,13 @@ __export(runtime_exports, {
   convertToolsTo: () => convertToolsTo,
   createConsoleLogger: () => createConsoleLogger,
   createNoopLogger: () => createNoopLogger,
+  createOpenAIStyleEmbeddingProvider: () => createOpenAIStyleEmbeddingProvider,
   createPluginLogger: () => createPluginLogger,
   createSystemPromptPlugin: () => createSystemPromptPlugin,
   defineProvider: () => defineProvider,
   defineSearchProvider: () => defineSearchProvider,
   detectToolCallFormat: () => detectToolCallFormat,
+  downloadImage: () => downloadImage,
   formatSearchResults: () => formatSearchResults,
   getLogLevelFromEnv: () => getLogLevelFromEnv,
   getQuilltapUserAgent: () => getQuilltapUserAgent,
@@ -66,6 +68,7 @@ __export(runtime_exports, {
   hostFetch: () => hostFetch,
   isReservedToolName: () => isReservedToolName,
   isVMEnvironment: () => isVMEnvironment,
+  normalizeCacheUsage: () => normalizeCacheUsage,
   normalizeToolName: () => normalizeToolName,
   openWithFirstByteTimeout: () => openWithFirstByteTimeout,
   parseAllXMLAsToolCalls: () => parseAllXMLAsToolCalls,
@@ -91,6 +94,7 @@ __export(runtime_exports, {
   stripInvokeMarkers: () => stripInvokeMarkers,
   stripToolCallMarkers: () => stripToolCallMarkers,
   stripToolUseMarkers: () => stripToolUseMarkers,
+  toModerationRejection: () => toModerationRejection,
   validateSystemPromptPlugin: () => validateSystemPromptPlugin
 });
 module.exports = __toCommonJS(runtime_exports);
@@ -345,6 +349,248 @@ function applyProfileParameters(body, params, allowlist, normalize) {
     if (value === void 0) continue;
     body[key] = value;
   }
+}
+
+// packages/plugin-sdk/src/runtime/providers/cache-usage.ts
+function count(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+function normalizeCacheUsage(counts) {
+  const reads = Math.max(0, count(counts.cacheReads));
+  const writes = Math.max(0, count(counts.cacheWrites));
+  const usage = {
+    promptTokens: Math.max(0, count(counts.prompt) - reads),
+    completionTokens: count(counts.completion),
+    totalTokens: Math.max(0, count(counts.total) - reads)
+  };
+  if (reads <= 0 && writes <= 0) return { usage };
+  return {
+    usage,
+    cacheUsage: {
+      ...reads > 0 ? { cacheReadInputTokens: reads, cachedTokens: reads } : {},
+      ...writes > 0 ? { cacheCreationInputTokens: writes } : {}
+    }
+  };
+}
+
+// packages/plugin-sdk/src/runtime/providers/embedding-client.ts
+var import_plugin_sdk6 = require("@quilltap/plugin-sdk");
+
+// packages/plugin-sdk/src/runtime/errors.ts
+var import_plugin_sdk5 = require("@quilltap/plugin-sdk");
+function pluginError(code, message, options = {}) {
+  const error = new Error(message, options.cause === void 0 ? void 0 : { cause: options.cause });
+  error.name = "PluginError";
+  error.code = code;
+  if (options.retryAfterMs !== void 0) error.retryAfterMs = options.retryAfterMs;
+  return error;
+}
+var ModerationRejectionError = class extends Error {
+  constructor(message, statusCode, providerReason, pluginName) {
+    super(message);
+    this.statusCode = statusCode;
+    this.providerReason = providerReason;
+    this.pluginName = pluginName;
+    this.code = import_plugin_sdk5.PLUGIN_ERROR_CODES.MODERATION_REJECTED;
+    this.name = "ModerationRejectionError";
+  }
+};
+
+// packages/plugin-sdk/src/runtime/providers/embedding-client.ts
+function codeForStatus(status) {
+  if (status === 401 || status === 403) return import_plugin_sdk6.PLUGIN_ERROR_CODES.AUTH;
+  if (status === 429) return import_plugin_sdk6.PLUGIN_ERROR_CODES.RATE_LIMIT;
+  if (status === 404) return import_plugin_sdk6.PLUGIN_ERROR_CODES.MODEL_NOT_FOUND;
+  return void 0;
+}
+function retryAfterMs(response) {
+  const header = response.headers.get("retry-after");
+  if (!header) return void 0;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1e3;
+  const date = Date.parse(header);
+  return Number.isFinite(date) ? Math.max(0, date - Date.now()) : void 0;
+}
+function createOpenAIStyleEmbeddingProvider(config) {
+  const { providerName, baseUrl } = config;
+  const log = createPluginLogger(config.pluginName);
+  const embeddingsUrl = `${baseUrl}${config.embeddingsPath ?? "/embeddings"}`;
+  const headers = (apiKey, json) => ({
+    ...json ? { "Content-Type": "application/json" } : {},
+    Authorization: `Bearer ${apiKey}`,
+    "User-Agent": getQuilltapUserAgent(),
+    ...config.extraHeaders ?? {}
+  });
+  async function embed(input, model, apiKey, options, what) {
+    const payload = { model, input };
+    if (options?.dimensions) payload.dimensions = options.dimensions;
+    const context = `${providerName}Embeddings.${Array.isArray(input) ? "generateBatchEmbeddings" : "generateEmbedding"}`;
+    log.debug(`${providerName} ${what} request`, { context, model, inputs: Array.isArray(input) ? input.length : 1 });
+    let response;
+    try {
+      response = await fetch(embeddingsUrl, {
+        method: "POST",
+        headers: headers(apiKey, true),
+        body: JSON.stringify(payload),
+        signal: callSignal("embedding")
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      log.error(`${providerName} ${what} failed`, { context, error: reason });
+      throw pluginError(import_plugin_sdk6.PLUGIN_ERROR_CODES.NETWORK, `${providerName} ${what} failed: ${reason}`, { cause: error });
+    }
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      const reason = body.error?.message || response.statusText;
+      log.error(`${providerName} ${what} failed`, { context, status: response.status, error: reason });
+      const message = `${providerName} ${what} failed: ${reason}`;
+      const code = codeForStatus(response.status);
+      if (!code) throw new Error(message);
+      throw pluginError(code, message, code === import_plugin_sdk6.PLUGIN_ERROR_CODES.RATE_LIMIT ? { retryAfterMs: retryAfterMs(response) } : {});
+    }
+    return await response.json();
+  }
+  function result(embedding, model, answer) {
+    assertFiniteEmbedding(embedding, providerName);
+    return {
+      embedding,
+      model,
+      dimensions: embedding.length,
+      usage: answer.usage ? { promptTokens: answer.usage.prompt_tokens ?? 0, totalTokens: answer.usage.total_tokens ?? 0 } : void 0
+    };
+  }
+  const provider = {
+    async generateEmbedding(text, model, apiKey, options) {
+      const answer = await embed(text, model, apiKey, options, "embedding");
+      return result(answer.data?.[0]?.embedding, model, answer);
+    },
+    async generateBatchEmbeddings(texts, model, apiKey, options) {
+      const answer = await embed(texts, model, apiKey, options, "batch embedding");
+      return (answer.data ?? []).map((item) => result(item.embedding, model, answer));
+    }
+  };
+  const listing = config.listModels;
+  if (listing) {
+    const fallback = (reason) => {
+      if (!listing.fallbackModelIds) throw new Error(`${providerName} embedding model listing failed: ${reason}`);
+      log.debug(`${providerName} embedding models: answering the built-in list`, {
+        context: `${providerName}Embeddings.getAvailableModels`,
+        reason
+      });
+      return [...listing.fallbackModelIds];
+    };
+    provider.getAvailableModels = async (apiKey) => {
+      const context = `${providerName}Embeddings.getAvailableModels`;
+      try {
+        const response = await fetch(`${baseUrl}${listing.path}`, {
+          headers: headers(apiKey, false),
+          signal: callSignal("modelList")
+        });
+        if (!response.ok) return fallback(`HTTP ${response.status}`);
+        const data = await response.json();
+        const ids = Array.isArray(data.data) ? data.data.map((m) => m.id).filter((id) => typeof id === "string") : [];
+        const models = listing.filter ? ids.filter(listing.filter) : ids;
+        log.debug(`Listed ${providerName} embedding models`, { context, count: models.length });
+        return models.length > 0 ? models : fallback("none listed");
+      } catch (error) {
+        if (!listing.fallbackModelIds) throw error;
+        log.error(`Failed to fetch ${providerName} embedding models`, { context }, error instanceof Error ? error : void 0);
+        return [...listing.fallbackModelIds];
+      }
+    };
+    provider.isAvailable = async (apiKey) => {
+      if (!apiKey) return false;
+      try {
+        const models = await provider.getAvailableModels(apiKey);
+        return models.length > 0;
+      } catch {
+        return false;
+      }
+    };
+  }
+  return provider;
+}
+
+// packages/plugin-sdk/src/runtime/providers/download-image.ts
+var DEFAULT_IMAGE_DOWNLOAD_MAX_BYTES = 25 * 1024 * 1024;
+function failure(message, code) {
+  const error = new Error(message);
+  if (code !== void 0) error.code = code;
+  return error;
+}
+function messageFor(code, hostMessage, label) {
+  switch (code) {
+    case "BAD_SCHEME":
+      return "Image URL must use https";
+    case "BAD_URL":
+      return /credential/i.test(hostMessage) ? "Image URL must not carry credentials" : "Image URL is not valid";
+    case "BLOCKED_ADDRESS":
+      return "Image URL points at a non-public address";
+    case "TOO_MANY_REDIRECTS":
+      return `Failed to download ${label} image: too many redirects`;
+    case "TOO_LARGE":
+      return `${label} image exceeds the size limit`;
+    default:
+      return `Failed to download ${label} image: ${hostMessage}`;
+  }
+}
+async function downloadImage(url, options) {
+  const { label } = options;
+  const maxBytes = options.maxBytes ?? DEFAULT_IMAGE_DOWNLOAD_MAX_BYTES;
+  const log = createPluginLogger("plugin-sdk:download-image");
+  log.debug("Downloading a provider image", { context: "downloadImage", label, maxBytes });
+  let response;
+  try {
+    response = await hostFetch(url, {
+      maxBytes,
+      schemes: ["https:"],
+      maxRedirects: options.maxRedirects ?? 3,
+      timeoutMs: options.timeoutMs ?? callBudgetMs("imageDownload")
+    });
+  } catch (error) {
+    const code = error.code;
+    const hostMessage = error instanceof Error ? error.message : String(error);
+    const message = messageFor(typeof code === "string" ? code : void 0, hostMessage, label);
+    log.debug("Provider image download refused or failed", { context: "downloadImage", label, code, message });
+    throw failure(message, typeof code === "string" ? code : void 0);
+  }
+  if (!response.ok) {
+    log.debug("Provider image download answered with an error", { context: "downloadImage", label, status: response.status });
+    throw failure(`Failed to download ${label} image: HTTP ${response.status}`);
+  }
+  if (response.body.length === 0) {
+    throw failure(`Failed to download ${label} image: empty body`);
+  }
+  const contentType = response.headers.get("content-type");
+  const mimeType = contentType && contentType.startsWith("image/") ? contentType.split(";")[0] : "image/png";
+  log.debug("Downloaded a provider image", { context: "downloadImage", label, bytes: response.body.length, mimeType });
+  return { data: Buffer.from(response.body).toString("base64"), mimeType };
+}
+
+// packages/plugin-sdk/src/runtime/providers/moderation-rejection.ts
+function toModerationRejection(error, rule) {
+  if (!error || typeof error !== "object") return error;
+  const err = error;
+  const rawCode = err.code ?? err.error?.code;
+  const code = typeof rawCode === "number" || typeof rawCode === "string" ? String(rawCode) : void 0;
+  const message = typeof err.message === "string" ? err.message : "";
+  const lowered = message.toLowerCase();
+  const byCode = code !== void 0 && (rule.codes ?? []).includes(code);
+  const byPhrase = (rule.phrases ?? []).some((phrase) => lowered.includes(phrase.toLowerCase()));
+  const byPattern = (rule.patterns ?? []).some((pattern) => pattern.test(message));
+  if (!byCode && !byPhrase && !byPattern) return error;
+  createPluginLogger(rule.pluginName).debug("Provider refused the request on content grounds", {
+    context: "toModerationRejection",
+    provider: rule.providerName,
+    code,
+    matchedBy: byCode ? "code" : byPhrase ? "phrase" : "pattern"
+  });
+  return new ModerationRejectionError(
+    message || rule.message || `${rule.providerName} refused this request on content grounds`,
+    typeof err.status === "number" ? err.status : void 0,
+    code ?? rule.defaultReason,
+    rule.pluginName
+  );
 }
 
 // packages/plugin-sdk/src/runtime/tools/parsers.ts
@@ -1209,7 +1455,7 @@ function toFetchInit(request, signal) {
 }
 function defineSearchProvider(spec) {
   const log = () => createPluginLogger(spec.pluginName);
-  const failure = (query, error) => ({
+  const failure2 = (query, error) => ({
     success: false,
     error,
     totalFound: 0,
@@ -1227,7 +1473,7 @@ function defineSearchProvider(spec) {
           const errorText = await response.text();
           const message = spec.errorMessage?.(response.status, errorText) ?? spec.statusMessages[response.status] ?? `${spec.apiName} error: ${response.status} ${response.statusText} - ${errorText}`;
           log().debug("Web search refused", { provider: spec.metadata.providerName, status: response.status });
-          return failure(query, message);
+          return failure2(query, message);
         }
         const results = spec.parse(await response.json(), maxResults);
         log().debug("Web search answered", { provider: spec.metadata.providerName, results: results.length });
@@ -1235,7 +1481,7 @@ function defineSearchProvider(spec) {
       } catch (error) {
         const message = messageOf(error) ?? `Unknown error during ${spec.apiName} search`;
         log().debug("Web search failed", { provider: spec.metadata.providerName, error: message });
-        return failure(query, message);
+        return failure2(query, message);
       }
     },
     formatResults: formatSearchResults,
@@ -1332,26 +1578,6 @@ function rewriteLocalhostUrl(url) {
   });
   return rewritten;
 }
-
-// packages/plugin-sdk/src/runtime/errors.ts
-var import_plugin_sdk5 = require("@quilltap/plugin-sdk");
-function pluginError(code, message, options = {}) {
-  const error = new Error(message, options.cause === void 0 ? void 0 : { cause: options.cause });
-  error.name = "PluginError";
-  error.code = code;
-  if (options.retryAfterMs !== void 0) error.retryAfterMs = options.retryAfterMs;
-  return error;
-}
-var ModerationRejectionError = class extends Error {
-  constructor(message, statusCode, providerReason, pluginName) {
-    super(message);
-    this.statusCode = statusCode;
-    this.providerReason = providerReason;
-    this.pluginName = pluginName;
-    this.code = import_plugin_sdk5.PLUGIN_ERROR_CODES.MODERATION_REJECTED;
-    this.name = "ModerationRejectionError";
-  }
-};
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   CALL_BUDGETS_MS,
@@ -1376,11 +1602,13 @@ var ModerationRejectionError = class extends Error {
   convertToolsTo,
   createConsoleLogger,
   createNoopLogger,
+  createOpenAIStyleEmbeddingProvider,
   createPluginLogger,
   createSystemPromptPlugin,
   defineProvider,
   defineSearchProvider,
   detectToolCallFormat,
+  downloadImage,
   formatSearchResults,
   getLogLevelFromEnv,
   getQuilltapUserAgent,
@@ -1396,6 +1624,7 @@ var ModerationRejectionError = class extends Error {
   hostFetch,
   isReservedToolName,
   isVMEnvironment,
+  normalizeCacheUsage,
   normalizeToolName,
   openWithFirstByteTimeout,
   parseAllXMLAsToolCalls,
@@ -1421,5 +1650,6 @@ var ModerationRejectionError = class extends Error {
   stripInvokeMarkers,
   stripToolCallMarkers,
   stripToolUseMarkers,
+  toModerationRejection,
   validateSystemPromptPlugin
 });
