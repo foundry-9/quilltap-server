@@ -77,10 +77,18 @@ export function listSourceFiles(q: SourceQuery): string[] {
 }
 
 export function readSourceFiles(q: SourceQuery): SourceFile[] {
-  return listSourceFiles(q).map((rel) => {
+  const out: SourceFile[] = []
+  for (const rel of listSourceFiles(q)) {
     const abs = path.join(REPO_ROOT, rel)
-    return { rel, abs, text: fs.readFileSync(abs, 'utf8') }
-  })
+    try {
+      out.push({ rel, abs, text: fs.readFileSync(abs, 'utf8') })
+    } catch (error) {
+      // A file listed a moment ago may be gone: another suite's temporary
+      // probe file, deleted between the listing and this read. Skip it.
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+  }
+  return out
 }
 
 /** Characters after which a `/` begins a regular-expression literal, not a division. */
