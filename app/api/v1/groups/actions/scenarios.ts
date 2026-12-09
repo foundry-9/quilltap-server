@@ -27,7 +27,7 @@ import { groupMountsFor } from '@/lib/mount-index/reach';
 import { compareTitles } from '@/lib/utils/title-sort';
 
 /** GET /api/v1/groups?action=scenarios&characterIds=… */
-export async function handleGroupScenarios(req: NextRequest, { user, repos }: RequestContext) {
+export async function handleGroupScenarios(req: NextRequest, { repos }: RequestContext) {
     const includeArchived = readIncludeArchived(req);
     const raw = req.nextUrl.searchParams.get('characterIds') ?? '';
     const requestedIds = raw
@@ -73,7 +73,7 @@ export async function handleGroupScenarios(req: NextRequest, { user, repos }: Re
     for (const groupId of groupIds) {
       try {
         // A read never provisions (#136): a group with no store yet has no scenarios.
-        const location = await resolveScenarioLocation('group', groupId, repos, user.id);
+        const location = await resolveScenarioLocation('group', groupId, repos);
         if (!location?.id) continue;
 
         const { scenarios, warnings } = await location.list({ includeArchived });

@@ -134,8 +134,8 @@ export interface WebSearchProviderChoice {
  * order. What the "Web search provider" pickers offer (only the ready ones are
  * selectable). Display names and readiness only — never a key. Never throws.
  */
-export async function listWebSearchProviders(userId: string): Promise<WebSearchProviderChoice[]> {
-  const keys = createKeyLookup(userId)
+export async function listWebSearchProviders(): Promise<WebSearchProviderChoice[]> {
+  const keys = createKeyLookup()
   const providers = await Promise.all(
     searchProviderRegistry.getAllProviders().map(async (provider) => ({
       providerName: provider.metadata.providerName,
@@ -145,7 +145,6 @@ export async function listWebSearchProviders(userId: string): Promise<WebSearchP
     })),
   )
   logger.debug('Listed web search providers', {
-    userId,
     registered: providers.length,
     ready: providers.filter((p) => p.ready).length,
   })
@@ -163,7 +162,7 @@ export async function describeWebSearchBackends(userId: string): Promise<{
   active: string | null
   legacySerperEnv: boolean
 }> {
-  const providers = await listWebSearchProviders(userId)
+  const providers = await listWebSearchProviders()
   const resolved = await resolveSearchProvider({ userId })
   const first = resolved?.candidates[0]
   logger.debug('Described web search backends', {
@@ -226,7 +225,7 @@ async function resolveSearchProvider(scope: WebSearchScope): Promise<SearchResol
   }
 
   const selected = await readSelections(scope)
-  const keys = createKeyLookup(scope.userId)
+  const keys = createKeyLookup()
   const order: Array<{ provider: SearchProviderPlugin; source: SearchCandidateSource }> = []
   const seen = new Set<string>()
   // The levels' order is the chat-setting ladder's (`webSearchProvider`).
@@ -344,15 +343,13 @@ async function readSelections(scope: WebSearchScope): Promise<SearchResolution['
  * A lookup of the user's active API key for a search provider, reading the
  * stored keys at most once. A lookup that fails reads as no key.
  */
-function createKeyLookup(userId: string): (providerName: string) => Promise<string | null> {
+function createKeyLookup(): (providerName: string) => Promise<string | null> {
   let keysPromise: Promise<Array<{ provider: string; isActive: boolean; key_value: string }> | null> | null = null
   const load = async () => {
     try {
       return await getRepositories().connections.getApiKeys()
     } catch (error) {
-      logger.error('Failed to retrieve API keys for search providers', {
-        userId,
-      }, error instanceof Error ? error : undefined)
+      logger.error('Failed to retrieve API keys for search providers', error instanceof Error ? error : undefined)
       return null
     }
   }

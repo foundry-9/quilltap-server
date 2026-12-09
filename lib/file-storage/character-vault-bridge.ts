@@ -42,7 +42,6 @@ import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
 import { buildMountBlobStorageKey } from './mount-blob-key';
 import { sanitizeLeafName } from './bridge-path-helpers';
 import { writeStoreBlob, type StoredBlob } from './store-blob';
-import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 interface CharacterVaultTarget {
   mountPointId: string;
@@ -72,7 +71,7 @@ export async function getCharacterVaultStore(
     const repos = getRepositories();
     const row = await repos.characters.findByIdRaw(characterId);
     if (!row) return null;
-    const owned = await resolveOwnerStore('character', characterId, repos, SINGLE_USER_ID, {
+    const owned = await resolveOwnerStore('character', characterId, repos, {
       archived: 'allow',
       context: 'character-vault-bridge',
     });

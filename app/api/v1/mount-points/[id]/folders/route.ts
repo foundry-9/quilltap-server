@@ -21,7 +21,7 @@ import { createFolderSchema } from '@/lib/api/contract/schemas/mount-points';
 
 // No actions on POST: an unknown `?action=` is a 400 and creates nothing.
 export const POST = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }: RequestContext, { id }) => {
+  async (req: NextRequest, { repos }: RequestContext, { id }) => {
     try {
       const body = await req.json().catch(() => ({}));
       const parsed = createFolderSchema.safeParse(body);
@@ -53,7 +53,6 @@ export const POST = createContextParamsHandler<{ id: string }>(
         logger.info('[Mount Points v1] Database folder created', {
           mountPointId: id,
           path: result.path,
-          userId: user.id,
         });
         publishMountChange(id);
         return successResponse({ path: result.path });
@@ -76,7 +75,6 @@ export const POST = createContextParamsHandler<{ id: string }>(
             basePath: baseDir,
             reason: folderErr.reason,
             containerized: folderErr.containerized,
-            userId: user.id,
           });
           return errorResponse(folderErr.message, 409);
         }
@@ -89,7 +87,6 @@ export const POST = createContextParamsHandler<{ id: string }>(
       logger.info('[Mount Points v1] Filesystem folder created', {
         mountPointId: id,
         path: rel,
-        userId: user.id,
       });
 
       publishMountChange(id);

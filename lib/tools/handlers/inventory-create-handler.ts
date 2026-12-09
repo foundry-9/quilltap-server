@@ -35,7 +35,7 @@ export async function executeInventoryCreateTool(
   }
   const repos = getRepositories();
   try {
-    const vault = await resolveInventoryLocation('character', context.characterId, repos, context.userId);
+    const vault = await resolveInventoryLocation('character', context.characterId, repos);
     if (!vault) return { success: false, error: 'You have no vault to keep a new object in.' };
     const body = createInventorySchema.parse({
       kind: 'item',

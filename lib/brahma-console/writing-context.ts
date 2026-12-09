@@ -94,7 +94,6 @@ async function storeName(repos: Repos, mountPointId: string): Promise<string | n
  */
 export async function resolveConsoleContext(
   repos: Repos,
-  userId: string,
   refs: readonly ConsoleContextRef[] | null | undefined,
 ): Promise<ResolvedConsoleContext> {
   const resolved: ResolvedConsoleContext = {
@@ -112,7 +111,7 @@ export async function resolveConsoleContext(
   const listedStoreIds = new Set<string>()
   const vaultByCharacter = new Map<string, { characterId: string; name: string; storeName: string; storeId: string; via: string[] }>()
   let generalId: string | null = null
-  const generalOwner = await resolveOwnerStore('general', null, repos, userId, { archived: 'allow', context: 'brahma-writing-context' })
+  const generalOwner = await resolveOwnerStore('general', null, repos, { archived: 'allow', context: 'brahma-writing-context' })
   if (generalOwner) generalId = generalOwner.mountPointId
 
   const markMissing = (ref: ConsoleContextRef, reason: string) => {
@@ -141,7 +140,7 @@ export async function resolveConsoleContext(
         let archived = false
         let vaultStoreName: string | null = null
         try {
-          const owner = await resolveOwnerStore('character', p.characterId, repos, userId, {
+          const owner = await resolveOwnerStore('character', p.characterId, repos, {
             archived: 'allow',
             context: 'brahma-writing-context',
           })

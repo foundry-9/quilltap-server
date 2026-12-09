@@ -131,8 +131,7 @@ export const CATEGORY_LABELS: Record<string, string> = {
  * @returns The decrypted API key, or null if no matching profile/key is found
  */
 async function autoDetectModerationApiKey(
-  providerName: string,
-  userId: string
+  providerName: string
 ): Promise<string | null> {
   try {
     const repos = getRepositories()
@@ -169,7 +168,6 @@ async function autoDetectModerationApiKey(
  * @returns The provider and its key, or null when none is registered or keyed
  */
 async function selectModerationProvider(
-  userId: string,
   chatId?: string
 ): Promise<{ provider: ModerationProviderPlugin; apiKey: string } | null> {
   const registered = moderationProviderRegistry.getAllProviders()
@@ -188,7 +186,7 @@ async function selectModerationProvider(
   const ordered = [...registered.filter(isFree), ...registered.filter(p => !isFree(p))]
 
   for (const provider of ordered) {
-    const apiKey = await autoDetectModerationApiKey(provider.metadata.providerName, userId)
+    const apiKey = await autoDetectModerationApiKey(provider.metadata.providerName)
     if (apiKey) {
       logger.debug('[Gatekeeper] Moderation provider selected', {
         chatId,
@@ -270,7 +268,7 @@ async function classifyWithModerationProvider(
   conciergePolicy: ResolvedConciergePolicy,
   chatId?: string
 ): Promise<DangerClassificationResult | null> {
-  const selected = await selectModerationProvider(userId, chatId)
+  const selected = await selectModerationProvider(chatId)
   if (!selected) return null
   const { provider, apiKey } = selected
 
@@ -381,7 +379,7 @@ async function runClassification(
 
     // Fall back to cheap LLM classification
     // Get API key
-    const apiKey = await getApiKeyForCheapLLMSelection(cheapLLMSelection, userId)
+    const apiKey = await getApiKeyForCheapLLMSelection(cheapLLMSelection)
     if (apiKey === null) {
       logger.warn('[Gatekeeper] No API key available for classification, failing safe')
       return safeFallback

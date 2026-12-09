@@ -290,7 +290,7 @@ export const PUT = createContextParamsHandler<{ name: string }>(
       // which reads the saved choices, rebuilds every capability registry
       // (providers, tools, search, moderation, system prompts, API routes),
       // re-seeds the built-in prompts and tells the job child (#476).
-      await persistPluginEnablement(user.id, pluginName, enabled);
+      await persistPluginEnablement(pluginName, enabled);
       logger.debug('[Plugins v1] Plugin choice saved; reloading the plugins', { pluginName, enabled });
       const reload = await reloadPlugins();
 

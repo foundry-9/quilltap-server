@@ -189,8 +189,7 @@ export interface ResolveVisionProfileOptions {
  * operator choose a vision profile by hand.
  */
 export async function listVisionProfiles(
-  repos: Pick<VisionRepos, 'connections'>,
-  userId: string
+  repos: Pick<VisionRepos, 'connections'>
 ): Promise<ConnectionProfile[]> {
   return (await repos.connections.findAll()).filter(p =>
     profileCanReceiveAttachment(p, 'image/jpeg')
@@ -204,10 +203,9 @@ export async function listVisionProfiles(
  */
 export async function resolveChosenVisionProfile(
   repos: Pick<VisionRepos, 'connections'>,
-  userId: string,
   profileId: string
 ): Promise<ConnectionProfile | null> {
-  const chosen = (await listVisionProfiles(repos, userId)).find(p => p.id === profileId) ?? null
+  const chosen = (await listVisionProfiles(repos)).find(p => p.id === profileId) ?? null
   moduleLogger.debug('[Vision] Resolving a hand-picked vision profile', {
     profileId,
     found: chosen !== null,
@@ -224,7 +222,6 @@ export async function resolveChosenVisionProfile(
  */
 export async function resolveVisionProfile(
   repos: VisionRepos,
-  userId: string,
   options: ResolveVisionProfileOptions
 ): Promise<ConnectionProfile | null> {
   const chatSettings = await getInstanceSettings()
@@ -248,9 +245,9 @@ export async function resolveVisionProfile(
     }
   }
 
-  const visionProfiles = await listVisionProfiles(repos, userId)
+  const visionProfiles = await listVisionProfiles(repos)
   if (visionProfiles.length === 0) {
-    moduleLogger.debug('[Vision] No profile can receive images', { userId })
+    moduleLogger.debug('[Vision] No profile can receive images')
     return null
   }
 

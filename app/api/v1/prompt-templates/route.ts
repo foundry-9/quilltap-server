@@ -14,7 +14,7 @@ import { createTemplateSchema } from '@/lib/api/contract/schemas/prompt-template
 // GET Handler
 // ============================================================================
 
-export const GET = createContextHandler(async (req: NextRequest, { user, repos }) => {
+export const GET = createContextHandler(async (req: NextRequest, { repos }) => {
   const templates = await repos.promptTemplates.findAll();
   return NextResponse.json({
     templates,
@@ -26,7 +26,7 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
 // POST Handler
 // ============================================================================
 
-export const POST = createContextHandler(async (req: NextRequest, { user, repos }) => {
+export const POST = createContextHandler(async (req: NextRequest, { repos }) => {
   const body = await req.json();
   const validatedData = createTemplateSchema.parse(body);
   const template = await repos.promptTemplates.create({
@@ -41,7 +41,6 @@ export const POST = createContextHandler(async (req: NextRequest, { user, repos 
 
   logger.info('[Prompt Templates v1] Template created', {
     templateId: template.id,
-    userId: user.id,
     name: validatedData.name,
   });
 

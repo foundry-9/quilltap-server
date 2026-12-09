@@ -97,12 +97,12 @@ export function createScenarioItemHandlers<P extends ItemParams>(config: Scenari
    */
   async function loadLocation(
     ownerId: string | undefined,
-    { user, repos }: RequestContext,
+    { repos }: RequestContext,
     forWrite = false,
   ): Promise<{ ok: true; location: StoreScenarioLocation } | { ok: false; response: NextResponse }> {
-    let location = await resolveScenarioLocation(scope, ownerId, repos, user.id);
+    let location = await resolveScenarioLocation(scope, ownerId, repos);
     if (location && forWrite) {
-      location = await resolveScenarioLocation(scope, ownerId, repos, user.id, { ensure: true });
+      location = await resolveScenarioLocation(scope, ownerId, repos, { ensure: true });
       if (location && afterEnsure) await afterEnsure(location.mountPointId);
     }
     if (location) return { ok: true, location };
@@ -317,7 +317,7 @@ export function createScenarioCollectionBodies<P extends Record<string, string>>
 
   async function ensureLocation(
     ownerId: string | undefined,
-    { user, repos }: RequestContext,
+    { repos }: RequestContext,
     forWrite: boolean,
   ): Promise<{ ok: true; location: StoreScenarioLocation } | { ok: false; response: NextResponse }> {
     if (scope !== 'general' && ownerId) {
@@ -327,7 +327,7 @@ export function createScenarioCollectionBodies<P extends Record<string, string>>
       if (!row) return { ok: false, response: notFound(ownerLabel) };
     }
     // Only a writer provisions (#136); a read probe takes the store as it is.
-    const location = await resolveScenarioLocation(scope, ownerId, repos, user.id, { ensure: forWrite });
+    const location = await resolveScenarioLocation(scope, ownerId, repos, { ensure: forWrite });
     if (!location) {
       if (!forWrite) {
         logger.debug(`${logTag} No ${owner} store yet; no scenarios`, { [logIdKey]: ownerId ?? null });

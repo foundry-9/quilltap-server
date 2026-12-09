@@ -226,9 +226,9 @@ describe('reconcileConversationRendering', () => {
       failed: 0,
     });
     expect(enqueueConversationRender).toHaveBeenCalledTimes(3);
-    expect(enqueueConversationRender).toHaveBeenNthCalledWith(1, 'user-1', { chatId: 'chat-a' }, { lane: 'backfill' });
-    expect(enqueueConversationRender).toHaveBeenNthCalledWith(2, 'user-1', { chatId: 'chat-b' }, { lane: 'backfill' });
-    expect(enqueueConversationRender).toHaveBeenNthCalledWith(3, 'user-2', { chatId: 'chat-c' }, { lane: 'backfill' });
+    expect(enqueueConversationRender).toHaveBeenNthCalledWith(1, { chatId: 'chat-a' }, { lane: 'backfill' });
+    expect(enqueueConversationRender).toHaveBeenNthCalledWith(2, { chatId: 'chat-b' }, { lane: 'backfill' });
+    expect(enqueueConversationRender).toHaveBeenNthCalledWith(3, { chatId: 'chat-c' }, { lane: 'backfill' });
   });
 
   it('continues past a failed enqueue and tallies it', async () => {
@@ -302,7 +302,7 @@ describe('reconcileConversationRendering', () => {
       failed: 0,
     });
     expect(enqueueConversationRender).toHaveBeenCalledTimes(2);
-    expect(enqueueConversationRender).toHaveBeenCalledWith('user-1', { chatId: 'chat-active' }, { lane: 'backfill' });
-    expect(enqueueConversationRender).toHaveBeenCalledWith('user-1', { chatId: 'chat-quiet' }, { lane: 'backfill' });
+    expect(enqueueConversationRender).toHaveBeenCalledWith({ chatId: 'chat-active' }, { lane: 'backfill' });
+    expect(enqueueConversationRender).toHaveBeenCalledWith({ chatId: 'chat-quiet' }, { lane: 'backfill' });
   });
 });

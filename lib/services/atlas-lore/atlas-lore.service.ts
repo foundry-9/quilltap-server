@@ -83,11 +83,10 @@ function targetLabelOf(scope: AtlasScope, ownerName: string | null): string {
 /** The tier's label and the names its live entries already answer to. Never throws. */
 async function describeTarget(
   repos: RunAtlasLoreDraftOptions['repos'],
-  userId: string,
   target: AtlasLoreDraftInput['target'],
 ): Promise<{ label: string; takenNames: string[] }> {
   try {
-    const location = await resolveAtlasLocation(target.scope, target.id, repos, userId)
+    const location = await resolveAtlasLocation(target.scope, target.id, repos)
     if (!location) return { label: targetLabelOf(target.scope, null), takenNames: [] }
     const entries = await location.readEntries(false)
     const takenNames = entries.flatMap((e) => [e.name, ...(e.aliases ?? [])])
@@ -122,7 +121,7 @@ export async function runAtlasLoreDraft(
   const chatId = randomUUID()
 
   try {
-    const target = await describeTarget(repos, userId, input.target)
+    const target = await describeTarget(repos, input.target)
     const maxAgentTurns = await resolveBrahmaMaxAgentTurns()
 
     logger.debug('Atlas lore draft starting', {

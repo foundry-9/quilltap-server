@@ -17,7 +17,7 @@ import { removeFromCharacterGallery } from '@/lib/photos/character-gallery-servi
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string; linkId: string }>(
-  async (_req, { user, repos }, { id, linkId }) => {
+  async (_req, { repos }, { id, linkId }) => {
     try {
       if (!id) return badRequest('Missing character id');
       if (!linkId) return badRequest('Missing photo link id');
@@ -35,7 +35,7 @@ export const DELETE = createContextParamsHandler<{ id: string; linkId: string }>
       if (message.startsWith('Character not found')) {
         return notFound('Character');
       }
-      logger.error('[Characters/Photos v1] Error deleting photo', { userId: user.id, characterId: id, linkId }, error instanceof Error ? error : undefined);
+      logger.error('[Characters/Photos v1] Error deleting photo', { characterId: id, linkId }, error instanceof Error ? error : undefined);
       return serverError(message);
     }
   }

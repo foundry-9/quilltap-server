@@ -65,7 +65,7 @@ describe('quilltap-export-service', () => {
       configureFindAll(mockUserRepos.characters.findAll, characters);
       configureFindById(mockUserRepos.characters.findById, characters);
 
-      const preview = await previewExport(testUserId, {
+      const preview = await previewExport({
         type: 'characters',
         scope: 'all',
       });
@@ -89,7 +89,7 @@ describe('quilltap-export-service', () => {
       configureFindById(mockUserRepos.characters.findById, [character]);
       mockUserRepos.memories.findByCharacterId.mockResolvedValue(memories);
 
-      const preview = await previewExport(testUserId, {
+      const preview = await previewExport({
         type: 'characters',
         scope: 'selected',
         selectedIds: [character.id],
@@ -103,7 +103,7 @@ describe('quilltap-export-service', () => {
       const character = createMockCharacter();
       configureFindById(mockUserRepos.characters.findById, [character]);
 
-      const preview = await previewExport(testUserId, {
+      const preview = await previewExport({
         type: 'characters',
         scope: 'selected',
         selectedIds: [character.id],
@@ -121,7 +121,7 @@ describe('quilltap-export-service', () => {
       configureFindAll(mockUserRepos.chats.findAll, chats);
       configureFindById(mockUserRepos.chats.findById, chats);
 
-      const preview = await previewExport(testUserId, {
+      const preview = await previewExport({
         type: 'chats',
         scope: 'all',
       });
@@ -134,7 +134,7 @@ describe('quilltap-export-service', () => {
     it('should handle empty results', async () => {
       configureFindAll(mockUserRepos.tags.findAll, []);
 
-      const preview = await previewExport(testUserId, {
+      const preview = await previewExport({
         type: 'tags',
         scope: 'all',
       });
@@ -149,7 +149,7 @@ describe('quilltap-export-service', () => {
       ];
       configureFindById(mockUserRepos.characters.findById, characters);
 
-      const preview = await previewExport(testUserId, {
+      const preview = await previewExport({
         type: 'characters',
         scope: 'selected',
         selectedIds: [characters[0].id],
@@ -161,7 +161,7 @@ describe('quilltap-export-service', () => {
 
     it('should throw for unknown export type', async () => {
       await expect(
-        previewExport(testUserId, {
+        previewExport({
           type: 'unknown-type' as any,
           scope: 'all',
         })

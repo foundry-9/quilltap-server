@@ -240,7 +240,7 @@ async function handleCost(
   ctx: RequestContext,
   chatId: string
 ): Promise<NextResponse> {
-  const { user, repos } = ctx;
+  const { repos } = ctx;
 
   try {
     const chat = await repos.chats.findById(chatId);
@@ -252,8 +252,8 @@ async function handleCost(
     const detailed = searchParams.get('detailed') === 'true';
 
     const breakdown = detailed
-      ? await getDetailedChatCostBreakdown(chatId, user.id)
-      : await getChatCostBreakdown(chatId, user.id);
+      ? await getDetailedChatCostBreakdown(chatId)
+      : await getChatCostBreakdown(chatId);
     return successResponse(breakdown);
   } catch (error) {
     logger.error('[Chats v1] Failed to get cost breakdown', { chatId }, error instanceof Error ? error : undefined);
@@ -302,7 +302,6 @@ async function handleGetChat(
       chatId,
       chatMetadata,
       repos,
-      user.id,
     );
 
     // What each live setting's Inherit choice gives, and where it comes from,

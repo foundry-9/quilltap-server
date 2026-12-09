@@ -74,7 +74,7 @@ const ALL = ['fold-near-duplicates', 'consolidate', 'demote', 'retire', 'mirror'
 
 describe('one maintenance job per character (bug 221)', () => {
   it('a user-wide run fans out into one job per live character, reading pending jobs once', async () => {
-    const ids = await enqueueMemoryMaintenanceForUser('user-1', { reason: 'scheduled' });
+    const ids = await enqueueMemoryMaintenanceForUser({ reason: 'scheduled' });
     expect(ids).toHaveLength(2);
     expect(jobs.map((j) => [j.type, j.payload])).toEqual([
       ['MEMORY_MAINTENANCE', { reason: 'scheduled', characterId: 'char-a', exemptPhases: [] }],
@@ -85,21 +85,21 @@ describe('one maintenance job per character (bug 221)', () => {
   });
 
   it('a watermark run collides with the scheduled run for the same character', async () => {
-    await enqueueMemoryMaintenanceForUser('user-1', { reason: 'scheduled' });
-    const id = await enqueueMemoryMaintenance('user-1', { characterId: 'char-a', reason: 'watermark', phases: ['demote'] });
+    await enqueueMemoryMaintenanceForUser({ reason: 'scheduled' });
+    const id = await enqueueMemoryMaintenance({ characterId: 'char-a', reason: 'watermark', phases: ['demote'] });
     expect(id).toBe('job-1');
     expect(jobs).toHaveLength(2);
   });
 
   it('a different character gets its own job', async () => {
-    await enqueueMemoryMaintenance('user-1', { characterId: 'char-a', reason: 'watermark', phases: ['demote'] });
-    await enqueueMemoryMaintenance('user-1', { characterId: 'char-b', reason: 'watermark', phases: ['demote'] });
+    await enqueueMemoryMaintenance({ characterId: 'char-a', reason: 'watermark', phases: ['demote'] });
+    await enqueueMemoryMaintenance({ characterId: 'char-b', reason: 'watermark', phases: ['demote'] });
     expect(jobs).toHaveLength(2);
   });
 
   it('a waiting job widens to the phases asked for; only the hand-asked phases are exempt', async () => {
-    await enqueueMemoryMaintenance('user-1', { characterId: 'char-a', reason: 'watermark', phases: ['demote'] });
-    await enqueueMemoryMaintenance('user-1', {
+    await enqueueMemoryMaintenance({ characterId: 'char-a', reason: 'watermark', phases: ['demote'] });
+    await enqueueMemoryMaintenance({
       characterId: 'char-a',
       reason: 'manual',
       phases: ['consolidate', 'mirror'],
@@ -116,8 +116,8 @@ describe('one maintenance job per character (bug 221)', () => {
   });
 
   it('a manual ask merged into a scheduled job does not lend it the exemption', async () => {
-    await enqueueMemoryMaintenance('user-1', { characterId: 'char-a', reason: 'scheduled' });
-    await enqueueMemoryMaintenance('user-1', { characterId: 'char-a', reason: 'manual', phases: ['fold-near-duplicates'] });
+    await enqueueMemoryMaintenance({ characterId: 'char-a', reason: 'scheduled' });
+    await enqueueMemoryMaintenance({ characterId: 'char-a', reason: 'manual', phases: ['fold-near-duplicates'] });
     const merged = jobs[0].payload as any;
     expect(merged.phases).toBeUndefined();
     expect(merged.exemptPhases).toEqual(['fold-near-duplicates']);
@@ -139,20 +139,20 @@ describe('one maintenance job per character (bug 221)', () => {
   });
 
   it('an unscoped manual ask exempts every phase', async () => {
-    await enqueueMemoryMaintenance('user-1', { characterId: 'char-a', reason: 'manual' });
+    await enqueueMemoryMaintenance({ characterId: 'char-a', reason: 'manual' });
     expect((jobs[0].payload as any).exemptPhases).toEqual(ALL);
   });
 
   it('a waiting job that runs every phase stays unscoped', async () => {
-    await enqueueMemoryMaintenance('user-1', { characterId: 'char-a', reason: 'scheduled' });
-    await enqueueMemoryMaintenance('user-1', { characterId: 'char-a', reason: 'watermark', phases: ['demote'] });
+    await enqueueMemoryMaintenance({ characterId: 'char-a', reason: 'scheduled' });
+    await enqueueMemoryMaintenance({ characterId: 'char-a', reason: 'watermark', phases: ['demote'] });
     expect(jobs[0].payload).toEqual({ characterId: 'char-a', reason: 'scheduled', exemptPhases: [] });
   });
 
   it('a running job never absorbs a request: a new waiting job is made', async () => {
-    await enqueueMemoryMaintenance('user-1', { characterId: 'char-a', reason: 'watermark', phases: ['demote'] });
+    await enqueueMemoryMaintenance({ characterId: 'char-a', reason: 'watermark', phases: ['demote'] });
     jobs[0].status = 'PROCESSING';
-    const id = await enqueueMemoryMaintenance('user-1', { characterId: 'char-a', reason: 'manual', phases: ['consolidate'] });
+    const id = await enqueueMemoryMaintenance({ characterId: 'char-a', reason: 'manual', phases: ['consolidate'] });
     expect(id).toBe('job-2');
     expect(jobs[0].payload.phases).toEqual(['demote']);
     expect(jobs[1].payload).toMatchObject({ characterId: 'char-a', phases: ['consolidate'], exemptPhases: ['consolidate'] });
@@ -160,7 +160,7 @@ describe('one maintenance job per character (bug 221)', () => {
   });
 
   it('bug 223: a manual run carries the requested cluster threshold', async () => {
-    await enqueueMemoryMaintenance('user-1', {
+    await enqueueMemoryMaintenance({
       characterId: 'char-a',
       reason: 'manual',
       phases: ['consolidate'],

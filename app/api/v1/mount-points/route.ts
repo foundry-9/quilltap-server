@@ -142,19 +142,19 @@ async function handleSearchFiles(req: NextRequest): Promise<NextResponse> {
 // Stray files (loose in the files directory, in no store)
 // ============================================================================
 
-async function handleStrayFilesSurvey({ user, repos }: RequestContext): Promise<NextResponse> {
+async function handleStrayFilesSurvey({ repos }: RequestContext): Promise<NextResponse> {
   try {
-    return successResponse(await surveyStrayFiles(repos, user.id));
+    return successResponse(await surveyStrayFiles(repos));
   } catch (error) {
     logger.error('[Mount Points v1] Error surveying stray files', {}, error instanceof Error ? error : undefined);
     return serverError('Failed to survey stray files');
   }
 }
 
-async function handleSettleStrayFiles(req: NextRequest, { user, repos }: RequestContext): Promise<NextResponse> {
+async function handleSettleStrayFiles(req: NextRequest, { repos }: RequestContext): Promise<NextResponse> {
   const { mode } = settleStrayFilesSchema.parse(await req.json());
   try {
-    return successResponse(await settleStrayFiles(repos, user.id, mode));
+    return successResponse(await settleStrayFiles(repos, mode));
   } catch (error) {
     logger.error('[Mount Points v1] Error settling stray files', { mode }, error instanceof Error ? error : undefined);
     return serverError('Failed to settle stray files');
@@ -165,7 +165,7 @@ async function handleSettleStrayFiles(req: NextRequest, { user, repos }: Request
 // POST Handler
 // ============================================================================
 
-async function handleSemanticSearch(req: NextRequest, userId: string) {
+async function handleSemanticSearch(req: NextRequest) {
   let body: unknown;
   try {
     body = await req.json();
@@ -180,10 +180,10 @@ async function handleSemanticSearch(req: NextRequest, userId: string) {
 
   let embedding;
   try {
-    embedding = await generateEmbeddingForUser(query, userId, undefined, { priority: 'interactive' });
+    embedding = await generateEmbeddingForUser(query, undefined, { priority: 'interactive' });
   } catch (err) {
     if (err instanceof EmbeddingError) {
-      logger.warn('[Mount Points v1] Embedding failed for semantic search', { userId, message: err.message });
+      logger.warn('[Mount Points v1] Embedding failed for semantic search', { message: err.message });
       return NextResponse.json(
         { error: err.message, code: 'EMBEDDING_FAILED' },
         { status: 400 },
@@ -233,7 +233,7 @@ export const POST = createContextHandler(async (req: NextRequest, ctx) =>
     req,
     API['/api/v1/mount-points'].POST,
     {
-      'semantic-search': () => handleSemanticSearch(req, ctx.user.id),
+      'semantic-search': () => handleSemanticSearch(req),
       'settle-stray-files': () => handleSettleStrayFiles(req, ctx),
     },
     () => handleCreateMountPoint(req)

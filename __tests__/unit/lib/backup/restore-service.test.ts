@@ -68,7 +68,7 @@ describe('backup restore service - delete preview', () => {
     }
     mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-1')
+    const summary = await previewDeleteAllUserData()
 
     expect(summary.characters).toBe(2)
     expect(summary.chats).toBe(1)
@@ -103,7 +103,7 @@ describe('backup restore service - delete preview', () => {
     }
     mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-empty')
+    const summary = await previewDeleteAllUserData()
     expect(summary.characters).toBe(0)
     expect(summary.chats).toBe(0)
     expect(summary.memories).toBe(0)
@@ -138,7 +138,7 @@ describe('backup restore service - delete preview', () => {
     }
     mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-1')
+    const summary = await previewDeleteAllUserData()
     expect(summary.memories).toBe(5) // 2 + 0 + 3
   })
 
@@ -165,7 +165,7 @@ describe('backup restore service - delete preview', () => {
     }
     mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-1')
+    const summary = await previewDeleteAllUserData()
     expect(summary.files).toBe(4) // total files
     expect(summary.backups).toBe(2) // only backup files
   })
@@ -196,7 +196,7 @@ describe('backup restore service - delete preview', () => {
     }
     mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-1')
+    const summary = await previewDeleteAllUserData()
     expect(summary.apiKeys).toBe(4)
     expect(summary.profiles.connection).toBe(2)
   })
@@ -229,7 +229,7 @@ describe('backup restore service - delete preview', () => {
     }
     mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-1')
+    const summary = await previewDeleteAllUserData()
     expect(summary.profiles).toEqual({ connection: 0, image: 3, embedding: 2 })
   })
 
@@ -258,7 +258,7 @@ describe('backup restore service - delete preview', () => {
     }
     mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-1')
+    const summary = await previewDeleteAllUserData()
     expect(summary.tags).toBe(3)
   })
 
@@ -295,7 +295,7 @@ describe('backup restore service - delete preview', () => {
     }
     mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-1')
+    const summary = await previewDeleteAllUserData()
     expect(summary.templates).toEqual({ prompt: 3, roleplay: 2 })
   })
 
@@ -324,7 +324,7 @@ describe('backup restore service - delete preview', () => {
     }
     mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-1')
+    const summary = await previewDeleteAllUserData()
     expect(summary.projects).toBe(3)
   })
 
@@ -359,7 +359,7 @@ describe('backup restore service - delete preview', () => {
     }
     mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-1')
+    const summary = await previewDeleteAllUserData()
     expect(summary.characters).toBe(50)
     expect(summary.chats).toBe(200)
     expect(summary.files).toBe(100)
@@ -397,7 +397,7 @@ describe('backup restore service - delete preview', () => {
     }
     mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-1')
+    const summary = await previewDeleteAllUserData()
     expect(summary.files).toBe(6)
     expect(summary.backups).toBe(3)
   })
@@ -423,7 +423,7 @@ describe('backup restore service - delete preview', () => {
     }
     mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-1')
+    const summary = await previewDeleteAllUserData()
     expect(summary.templates).toEqual({ prompt: 0, roleplay: 0 })
   })
 
@@ -448,7 +448,7 @@ describe('backup restore service - delete preview', () => {
     }
     mockedGetRepositories.mockReturnValue(plainRepositoryMocks(withRawReaders(globalRepos), userRepos) as any)
 
-    const summary = await previewDeleteAllUserData('user-1')
+    const summary = await previewDeleteAllUserData()
     expect(summary.profiles).toEqual({ connection: 0, image: 0, embedding: 0 })
   })
 })

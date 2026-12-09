@@ -68,13 +68,12 @@ export class HelpSearchError extends Error {
  */
 async function semanticSearch(
   query: string,
-  limit: number,
-  userId: string
+  limit: number
 ): Promise<HelpSearchResult[]> {
   const helpSearch = getHelpSearch()
 
   // Generate embedding for the query using the user's profile
-  const embeddingResult = await generateEmbeddingForUser(query, userId)
+  const embeddingResult = await generateEmbeddingForUser(query)
 
   // Pass the query through so HelpSearch can apply its literal-phrase boost
   // alongside the embedding score (see lib/embedding/literal-boost.ts).
@@ -170,7 +169,7 @@ export async function executeHelpSearchTool(
 
     // Try semantic search first using the user's embedding profile
     try {
-      results = await semanticSearch(query, limit, context.userId)
+      results = await semanticSearch(query, limit)
       searchMethod = 'semantic'
     } catch (error) {
       // Fall back to keyword search on embedding error

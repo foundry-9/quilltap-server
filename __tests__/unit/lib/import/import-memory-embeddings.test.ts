@@ -114,7 +114,6 @@ describe('import → memory re-embedding', () => {
     expect(result.imported.memories).toBe(3);
     expect(enqueueEmbeddingGenerate).toHaveBeenCalledTimes(3);
     expect(enqueueEmbeddingGenerate).toHaveBeenCalledWith(
-      testUserId,
       expect.objectContaining({
         entityType: 'MEMORY',
         profileId: 'profile-1',
@@ -231,7 +230,6 @@ describe('import → memory re-embedding', () => {
     // rides along, exactly as manual memory creation does.
     expect(enqueueEmbeddingGenerate).toHaveBeenCalledTimes(2);
     expect(enqueueEmbeddingGenerate).toHaveBeenCalledWith(
-      testUserId,
       expect.objectContaining({ entityType: 'MEMORY', profileId: 'profile-builtin' }),
       { lane: 'backfill' }
     );

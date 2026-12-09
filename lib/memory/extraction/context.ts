@@ -183,7 +183,6 @@ export function pickExtractionConnectionProfileId(chat: Pick<ChatMetadata, 'part
  */
 export async function resolveChatExtractionProfileId(
   chat: Pick<ChatMetadata, 'participants'>,
-  userId: string,
 ): Promise<string | null> {
   const seatProfileId = pickExtractionConnectionProfileId(chat)
   if (seatProfileId) return seatProfileId
@@ -263,7 +262,7 @@ export async function buildExtractionContext(
   const [chatSettings, availableProfiles, settings, timeZone, parallelCalls] = await Promise.all([
     getInstanceSettings(),
     repos.connections.findAll(),
-    resolveMemorySettings(userId),
+    resolveMemorySettings(),
     refreshMemoryTimeZone(),
     opts.modelCalls ? null : getChatParallelCallsSettings(),
   ])

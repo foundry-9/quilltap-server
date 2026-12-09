@@ -26,7 +26,6 @@ jest.mock('@/lib/services/console-engine/engine', () => {
 import { getCalliopeSettings } from '@/lib/instance-settings'
 import { consoleProfileRefusal } from '@/lib/services/console-engine/engine'
 
-const USER = 'user-1'
 const NO_TOOLS = { id: 'plain', allowToolUse: false }
 const WITH_TOOLS = { id: 'tools', allowToolUse: true }
 const HERS = { id: 'hers', allowToolUse: true }
@@ -56,23 +55,23 @@ describe('Calliope runs only on tool-enabled profiles', () => {
   it('uses her setting when it names a tool-enabled profile', async () => {
     jest.mocked(getCalliopeSettings).mockResolvedValue({ connectionProfileId: 'hers' } as never)
     const repos = makeRepos({ byId: { hers: HERS }, defaultProfile: WITH_TOOLS })
-    expect((await resolveCalliopeConnectionProfile(repos as never, USER, null))?.id).toBe('hers')
+    expect((await resolveCalliopeConnectionProfile(repos as never, null))?.id).toBe('hers')
   })
 
   it('passes over her setting when it names a no-tools profile', async () => {
     jest.mocked(getCalliopeSettings).mockResolvedValue({ connectionProfileId: 'plain' } as never)
     const repos = makeRepos({ byId: { plain: NO_TOOLS }, defaultProfile: WITH_TOOLS })
-    expect((await resolveCalliopeConnectionProfile(repos as never, USER, null))?.id).toBe('tools')
+    expect((await resolveCalliopeConnectionProfile(repos as never, null))?.id).toBe('tools')
   })
 
   it('passes over a no-tools default for the first profile that allows tools', async () => {
     const repos = makeRepos({ defaultProfile: NO_TOOLS, all: [NO_TOOLS, WITH_TOOLS] })
-    expect((await resolveCalliopeConnectionProfile(repos as never, USER, null))?.id).toBe('tools')
+    expect((await resolveCalliopeConnectionProfile(repos as never, null))?.id).toBe('tools')
   })
 
   it('returns the no-tools default when nothing allows tools, to be refused', async () => {
     const repos = makeRepos({ defaultProfile: NO_TOOLS, all: [NO_TOOLS] })
-    const profile = await resolveCalliopeConnectionProfile(repos as never, USER, null)
+    const profile = await resolveCalliopeConnectionProfile(repos as never, null)
     expect(profile?.id).toBe('plain')
     expect(consoleProfileRefusal(CALLIOPE_PERSONA, profile as never)).not.toBeNull()
   })

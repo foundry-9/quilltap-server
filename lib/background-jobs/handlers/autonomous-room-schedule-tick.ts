@@ -159,7 +159,7 @@ export async function handleAutonomousRoomScheduleTick(job: BackgroundJob): Prom
   }
 
   // Defense-in-depth: re-engage any room left `running` with nothing in flight.
-  const healedCount = await healWedgedRuns(userId);
+  const healedCount = await healWedgedRuns();
 
   logger.info('Autonomous-room scheduler tick complete', {
     context: HANDLER,
@@ -191,7 +191,7 @@ export async function handleAutonomousRoomScheduleTick(job: BackgroundJob): Prom
  * double-enqueue is harmless: the turn handler's stale/concurrency guards let at
  * most one turn proceed.
  */
-export async function healWedgedRuns(userId: string): Promise<number> {
+export async function healWedgedRuns(): Promise<number> {
   const repos = getRepositories();
   const userChats = await repos.chats.findAll();
   const running = userChats.filter(
@@ -211,7 +211,7 @@ export async function healWedgedRuns(userId: string): Promise<number> {
     if (inFlight.some((j) => j.type === 'AUTONOMOUS_ROOM_TURN')) continue;
 
     try {
-      const jobId = await enqueueAutonomousRoomTurn(userId, {
+      const jobId = await enqueueAutonomousRoomTurn({
         chatId: chat.id,
         runId: chat.currentRunId,
       });

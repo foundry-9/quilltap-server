@@ -61,7 +61,7 @@ export const GET = createContextParamsHandler<Params>(
 
 // PUT /api/v1/characters/[id]/subprompts/[subpromptId]
 export const PUT = createContextParamsHandler<Params>(
-  async (request, { user, repos }, { id: characterId, subpromptId }) => {
+  async (request, { repos }, { id: characterId, subpromptId }) => {
     const body = await request.json();
     const validated = updateSubpromptSchema.parse(body);
     if (!isValidSubpromptId(subpromptId)) {
@@ -77,7 +77,6 @@ export const PUT = createContextParamsHandler<Params>(
       const fanout = await fanOutSubpromptChange(characterId, subpromptId);
       logger.info('[Characters v1] Subprompt updated', {
         characterId,
-        userId: user.id,
         subpromptId,
         updatedFields: Object.keys(validated),
         ...fanout,
@@ -103,7 +102,7 @@ export const PUT = createContextParamsHandler<Params>(
 // DELETE /api/v1/characters/[id]/subprompts/[subpromptId]
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<Params>(
-  async (_request, { user, repos }, { id: characterId, subpromptId }) => {
+  async (_request, { repos }, { id: characterId, subpromptId }) => {
     if (!isValidSubpromptId(subpromptId)) {
       return badRequest('Invalid subprompt id');
     }
@@ -120,7 +119,6 @@ export const DELETE = createContextParamsHandler<Params>(
       const fanout = await fanOutSubpromptChange(characterId, subpromptId, { removeSelection: true });
       logger.info('[Characters v1] Subprompt deleted', {
         characterId,
-        userId: user.id,
         subpromptId,
         ...fanout,
       });

@@ -46,7 +46,7 @@ async function handleGet(
   context: RequestContext,
   id: string
 ): Promise<NextResponse> {
-  const { user, repos } = context;
+  const { repos } = context;
 
   const result = await verifyBrahmaChat(id, context);
   if (result instanceof NextResponse) return result;
@@ -64,7 +64,7 @@ async function handleGet(
       consoleMode: chat.consoleMode ?? null,
       // Resolved here so the client renders chips from one read and never
       // resolves names itself.
-      context: writing ? await resolveConsoleContext(repos, user.id, chat.consoleContext) : null,
+      context: writing ? await resolveConsoleContext(repos, chat.consoleContext) : null,
       contextRefs: writing ? (chat.consoleContext ?? []) : null,
       messageCount: messages.length,
       createdAt: chat.createdAt,
@@ -110,7 +110,7 @@ async function handleSetModel(
   context: RequestContext,
   id: string
 ): Promise<NextResponse> {
-  const { user, repos } = context;
+  const { repos } = context;
 
   const result = await verifyBrahmaChat(id, context);
   if (result instanceof NextResponse) return result;
@@ -119,7 +119,7 @@ async function handleSetModel(
   const { connectionProfileId } = setModelSchema.parse(body);
 
   // The profile must exist, belong to this user and allow tools.
-  const pinned = await resolveConsolePinnedProfile(BRAHMA_CONSOLE_PERSONA, repos, user.id, connectionProfileId);
+  const pinned = await resolveConsolePinnedProfile(BRAHMA_CONSOLE_PERSONA, repos, connectionProfileId);
   if (!pinned.ok) {
     logger.debug('Brahma Console model switch refused', { chatId: id, connectionProfileId, reason: pinned.message });
     return badRequest(pinned.message);
@@ -147,7 +147,7 @@ async function handleSetContext(
   context: RequestContext,
   id: string
 ): Promise<NextResponse> {
-  const { user, repos } = context;
+  const { repos } = context;
 
   const result = await verifyBrahmaChat(id, context);
   if (result instanceof NextResponse) return result;
@@ -171,7 +171,7 @@ async function handleSetContext(
 
   return successResponse({
     contextRefs: refs,
-    context: await resolveConsoleContext(repos, user.id, refs),
+    context: await resolveConsoleContext(repos, refs),
   });
 }
 

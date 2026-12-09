@@ -50,7 +50,7 @@ const body = (name: string, extra: Record<string, unknown> = {}) =>
 beforeEach(async () => {
   resetStore()
   jest.clearAllMocks()
-  general = (await resolveDisguiseLocation('general', null, repos(), 'user-1')) as DisguiseLocation
+  general = (await resolveDisguiseLocation('general', null, repos())) as DisguiseLocation
 })
 
 describe('create and the name rule', () => {
@@ -80,7 +80,7 @@ describe('create and the name rule', () => {
 
   it('allows the same name on another shelf', async () => {
     addCharacter('c-a', 'Agatha')
-    const own = (await resolveDisguiseLocation('character', 'c-a', repos(), 'user-1')) as DisguiseLocation
+    const own = (await resolveDisguiseLocation('character', 'c-a', repos())) as DisguiseLocation
     await createDisguise(general, body('Orlov'))
     await expect(createDisguise(own, body('Orlov'))).resolves.toMatchObject({ name: 'Orlov' })
   })
@@ -110,7 +110,7 @@ describe('reads publish nothing', () => {
     await general.readDisguises(true)
     await general.findDisguise('nope')
     await general.listFolders()
-    await resolveDisguiseLocation('general', null, repos(), 'user-1')
+    await resolveDisguiseLocation('general', null, repos())
     expect(publishRealtime).not.toHaveBeenCalled()
   })
 })

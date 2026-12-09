@@ -55,7 +55,7 @@ export function createSetStateHandler(cfg: StateHandlerConfig) {
   return async function handleSetState(
     req: NextRequest,
     entityId: string,
-    { user, repos }: RequestContext,
+    { repos }: RequestContext,
   ): Promise<NextResponse> {
     const repo = cfg.selectRepo(repos);
     const entity = await repo.findById(entityId);
@@ -69,7 +69,6 @@ export function createSetStateHandler(cfg: StateHandlerConfig) {
 
     logger.info(`[${cfg.entityName}s v1] State updated`, {
       [cfg.idLogKey]: entityId,
-      userId: user.id,
       stateKeys: Object.keys(validated.state),
     });
 
@@ -83,7 +82,7 @@ export function createSetStateHandler(cfg: StateHandlerConfig) {
 export function createResetStateHandler(cfg: StateHandlerConfig) {
   return async function handleResetState(
     entityId: string,
-    { user, repos }: RequestContext,
+    { repos }: RequestContext,
   ): Promise<NextResponse> {
     try {
       const repo = cfg.selectRepo(repos);
@@ -97,7 +96,6 @@ export function createResetStateHandler(cfg: StateHandlerConfig) {
 
       logger.info(`[${cfg.entityName}s v1] State reset`, {
         [cfg.idLogKey]: entityId,
-        userId: user.id,
       });
 
       return successResponse({ success: true, previousState });

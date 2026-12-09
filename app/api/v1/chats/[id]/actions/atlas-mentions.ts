@@ -18,7 +18,7 @@ import { loadCastAtlasView } from '@/lib/atlas/pool';
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 
 /** GET ?action=atlas-mentions */
-export async function handleGetAtlasMentions(chatId: string, { user, repos }: RequestContext): Promise<NextResponse> {
+export async function handleGetAtlasMentions(chatId: string, { repos }: RequestContext): Promise<NextResponse> {
   const chat = await repos.chats.findById(chatId);
   if (!chat) return notFound('Chat');
 

@@ -165,7 +165,7 @@ async function handleUpdateSettings(
   }
 
   try {
-    const result = await updateAutonomousRoomSettings(id, ctx.user.id, parsed);
+    const result = await updateAutonomousRoomSettings(id, parsed);
     if (!result.ok) {
       if (result.reason === 'chat_not_found') return notFound('Chat');
       return badRequest(result.message);

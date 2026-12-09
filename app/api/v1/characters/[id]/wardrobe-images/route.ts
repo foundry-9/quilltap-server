@@ -17,14 +17,13 @@ import { successResponse, badRequest, notFound, serverError } from '@/lib/api/re
 import { listWardrobeGalleryImages } from '@/lib/wardrobe/gallery-images';
 
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (_req: NextRequest, { user, repos }, { id }) => {
+  async (_req: NextRequest, { repos }, { id }) => {
     try {
       if (!id) return badRequest('Missing character id');
 
       const result = await listWardrobeGalleryImages(repos, id);
 
       logger.debug('[Characters/WardrobeImages v1] Listed wardrobe pictures', {
-        userId: user.id,
         characterId: id,
         total: result.total,
       });
@@ -37,7 +36,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
       }
       logger.error(
         '[Characters/WardrobeImages v1] Error listing wardrobe pictures',
-        { userId: user.id, characterId: id },
+        { characterId: id },
         error instanceof Error ? error : undefined
       );
       return serverError(message);

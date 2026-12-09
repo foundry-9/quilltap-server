@@ -119,7 +119,7 @@ export async function beginAutonomousRun(
 
   let jobId: string;
   try {
-    jobId = await enqueueAutonomousRoomTurn(userId, { chatId, runId });
+    jobId = await enqueueAutonomousRoomTurn({ chatId, runId });
   } catch (error) {
     // The row already flipped to `running`; with no turn on the queue it would
     // wedge (the scheduler filter excludes `running`). Roll it back so it's

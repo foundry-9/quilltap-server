@@ -50,7 +50,7 @@ import { API } from '@/lib/api/contract';
  * List chats
  */
 async function handleList(req: NextRequest, context: RequestContext) {
-  const { user, repos } = context;
+  const { repos } = context;
 
   try {
     const { searchParams } = req.nextUrl;
@@ -214,7 +214,7 @@ async function handleImport(req: NextRequest, context: RequestContext) {
       };
 
       try {
-        const result = await importLegacyChat(user.id, options, repos);
+        const result = await importLegacyChat(options, repos);
 
         const character = result.chat.participants.find((p) => p.type === 'CHARACTER')?.character;
 

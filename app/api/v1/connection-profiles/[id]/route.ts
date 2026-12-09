@@ -67,7 +67,7 @@ async function enrichProfile(profile: Record<string, unknown>, repos: RequestCon
  * GET /api/v1/connection-profiles/[id] - Get a specific connection profile
  */
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id }) => {
+  async (req, { repos }, { id }) => {
     try {const profile = await repos.connections.findById(id);
 
       if (!profile) {
@@ -172,7 +172,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
  */
 // No actions on DELETE: an unknown `?action=` is a 400, never a deleted profile.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id }) => {
+  async (req, { repos }, { id }) => {
     try {
       // Verify ownership
       const existingProfile = await repos.connections.findById(id);

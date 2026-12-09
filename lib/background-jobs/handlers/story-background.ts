@@ -222,7 +222,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   // 6. Get cheap LLM selection for prompt crafting. The standard cheap LLM
   // makes the initial attempt at story backgrounds (the Concierge desk's
   // imagePromptProfileId is used as a retry fallback if the safe provider returns empty).
-  const resolvedCheapLLM = await resolveCheapLLMSelectionForUser(repos, SINGLE_USER_ID, chatSettings);
+  const resolvedCheapLLM = await resolveCheapLLMSelectionForUser(repos, chatSettings);
 
   if (!resolvedCheapLLM) {
     logger.warn('[StoryBackground] No connection profiles available for prompt crafting', {

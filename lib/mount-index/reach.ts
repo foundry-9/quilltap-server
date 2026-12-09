@@ -146,7 +146,6 @@ export async function resolveOwnerStore(
   scope: OwnerScope,
   id: string | null | undefined,
   repos: Pick<RepositoryContainer, 'characters' | 'projects' | 'groups'>,
-  userId: string,
   opts: ResolveOwnerStoreOptions,
 ): Promise<OwnerStore | null> {
   const { ensure, context } = opts;
@@ -256,7 +255,7 @@ export async function resolveProjectStore(
   if (!projectId) return none('no-project');
 
   // The project scope has no per-user check and no archive flag.
-  const owned = await resolveOwnerStore('project', projectId, repos, '', { archived: 'allow', context });
+  const owned = await resolveOwnerStore('project', projectId, repos, { archived: 'allow', context });
   if (!owned) {
     const project = await repos.projects.findByIdRaw(projectId);
     const status: ProjectStoreStatus = project ? 'unset' : 'no-project';

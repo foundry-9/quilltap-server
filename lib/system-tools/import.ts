@@ -165,7 +165,7 @@ export async function handleImportPreview(req: NextRequest, context: RequestCont
       exportType: exportData.manifest.exportType,
     });
 
-    const preview = await previewImport(user.id, exportData);
+    const preview = await previewImport(exportData);
     return successResponse(preview);
   } catch (error) {
     if (error instanceof z.ZodError) throw error;

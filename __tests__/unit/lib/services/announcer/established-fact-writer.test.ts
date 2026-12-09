@@ -58,7 +58,7 @@ describe('postEstablishedFact', () => {
 
   it('enqueues the memory job for the posted row', async () => {
     const message = await postEstablishedFact({ chatId: CHAT_ID, userId: 'user-1', contentMarkdown: 'A fact.' })
-    expect(mockEnqueue).toHaveBeenCalledWith('user-1', { chatId: CHAT_ID, messageId: message!.id })
+    expect(mockEnqueue).toHaveBeenCalledWith({ chatId: CHAT_ID, messageId: message!.id })
   })
 
   it('stands when the enqueue fails', async () => {

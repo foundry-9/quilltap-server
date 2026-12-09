@@ -95,17 +95,17 @@ describe('story-background enqueue participant filtering', () => {
   })
 
   it('auto-trigger enqueues only present (active/silent) characters', async () => {
-    await queueStoryBackgroundIfEnabled('user-1', chat, chatSettings, 'A Quiet Evening')
+    await queueStoryBackgroundIfEnabled(chat, chatSettings, 'A Quiet Evening')
 
     expect(mockEnqueue).toHaveBeenCalledTimes(1)
-    expect(mockEnqueue.mock.calls[0][1].characterIds).toEqual(['char-active', 'char-silent'])
+    expect(mockEnqueue.mock.calls[0][0].characterIds).toEqual(['char-active', 'char-silent'])
   })
 
   it('manual regeneration enqueues only present (active/silent) characters', async () => {
     await handleRegenerateBackground('chat-1', chat, ctx)
 
     expect(mockEnqueue).toHaveBeenCalledTimes(1)
-    expect(mockEnqueue.mock.calls[0][1].characterIds).toEqual(['char-active', 'char-silent'])
+    expect(mockEnqueue.mock.calls[0][0].characterIds).toEqual(['char-active', 'char-silent'])
   })
 
   it('does not enqueue at all when every participant has left the scene', async () => {
@@ -114,7 +114,7 @@ describe('story-background enqueue participant filtering', () => {
       participants: participants.filter(p => p.status === 'absent' || p.status === 'removed'),
     } as unknown as ChatMetadata
 
-    await queueStoryBackgroundIfEnabled('user-1', emptyScene, chatSettings, 'A Quiet Evening')
+    await queueStoryBackgroundIfEnabled(emptyScene, chatSettings, 'A Quiet Evening')
 
     expect(mockEnqueue).not.toHaveBeenCalled()
   })

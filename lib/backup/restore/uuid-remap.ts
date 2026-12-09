@@ -409,7 +409,6 @@ function restoreResolver(remapper: UuidRemapper): IdResolver {
  */
 export function remapBackupData(
   data: BackupData,
-  targetUserId: string,
   remapper: UuidRemapper
 ): BackupData {
   issueBackupRowIds(data, remapper);

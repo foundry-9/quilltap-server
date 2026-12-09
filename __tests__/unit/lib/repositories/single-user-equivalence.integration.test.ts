@@ -297,7 +297,7 @@ async function seed(): Promise<void> {
   // A plugin config, a queued job, an embedding status row and a TF-IDF vocabulary.
   await repos.pluginConfigs.upsertForPlugin('qtap-plugin-tide-tables', { units: 'fathoms' }, true);
   await repos.backgroundJobs.create(
-    newJobRow(U, 'MEMORY_MAINTENANCE' as never, { characterId: seeded.characters[0] }, { scheduledAt: new Date(at(90)) }),
+    newJobRow('MEMORY_MAINTENANCE' as never, { characterId: seeded.characters[0] }, { scheduledAt: new Date(at(90)) }),
     opts(90),
   );
   await repos.embeddingStatus.markAsEmbedded('MEMORY' as never, seeded.memories[0], seeded.embeddingProfile);
@@ -447,10 +447,10 @@ async function readEverything(): Promise<Record<string, unknown>> {
   await record('llmLogs.getStatsByType', () => repos.llmLogs.getStatsByType());
 
   // --- The backup's enumerators.
-  await record('owned-rows.readOwnedCharacters', () => readOwnedCharacters(U));
-  await record('owned-rows.readOwnedProjects', () => readOwnedProjects(U, { strict: true }));
-  await record('owned-rows.readOwnedGroups', () => readOwnedGroups(U, { strict: true }));
-  await record('owned-rows.readAllLlmLogs', () => readAllLlmLogs(U));
+  await record('owned-rows.readOwnedCharacters', () => readOwnedCharacters());
+  await record('owned-rows.readOwnedProjects', () => readOwnedProjects({ strict: true }));
+  await record('owned-rows.readOwnedGroups', () => readOwnedGroups({ strict: true }));
+  await record('owned-rows.readAllLlmLogs', () => readAllLlmLogs());
 
   return out;
 }
@@ -478,7 +478,7 @@ async function exportEverything(): Promise<Record<string, unknown[]>> {
   const out: Record<string, unknown[]> = {};
   for (const type of EXPORT_TYPES) {
     const records: unknown[] = [];
-    for await (const record of streamExportRecords(U, { type, scope: 'all', includeMemories: true })) {
+    for await (const record of streamExportRecords({ type, scope: 'all', includeMemories: true })) {
       records.push(record);
     }
     out[type] = records;

@@ -185,7 +185,7 @@ describe('handleMemoryExtraction (per-turn)', () => {
 
     await handleMemoryExtraction(buildJob() as any);
 
-    expect(estimateMessageCost).toHaveBeenCalledWith('OPENAI', 'gpt-test', 100, 50, SINGLE_USER_ID);
+    expect(estimateMessageCost).toHaveBeenCalledWith('OPENAI', 'gpt-test', 100, 50);
     expect(createMemoryExtractionEvent).toHaveBeenCalledWith(
       'chat-1',
       { promptTokens: 100, completionTokens: 50, totalTokens: 150 },
@@ -280,7 +280,7 @@ describe('handleMemoryExtraction (fold catch-up)', () => {
 
     await handleMemoryExtraction(foldJob({ ignoreIdle: true }) as any);
 
-    expect(enqueueMemoryExtraction).toHaveBeenCalledWith(SINGLE_USER_ID, {
+    expect(enqueueMemoryExtraction).toHaveBeenCalledWith({
       chatId: 'chat-1',
       turnOpenerMessageId: null,
       extractionAnchorMessageId: null,
@@ -303,7 +303,7 @@ describe('handleMemoryExtraction (fold catch-up)', () => {
     mockRunFoldCatchup.mockResolvedValue(foldResult({ slicesDeferred: 3, cursorAdvancedTo: 'msg-240' }));
     await handleMemoryExtraction(foldJob({ backfill: true }) as any);
     expect(mockBuildContext).toHaveBeenCalledWith('chat-1', SINGLE_USER_ID, expect.objectContaining({ backfill: true }));
-    expect(enqueueMemoryExtraction).toHaveBeenCalledWith(SINGLE_USER_ID, expect.objectContaining({ backfill: true, cursor: 'msg-240' }));
+    expect(enqueueMemoryExtraction).toHaveBeenCalledWith(expect.objectContaining({ backfill: true, cursor: 'msg-240' }));
   });
 
   it('fails for a retry, without a follow-up, when a slice was lost to a timeout', async () => {

@@ -191,7 +191,7 @@ describe('regenerateMessageAsSwipe', () => {
 
     // The responder was resolved from the target's own participant.
     expect(resolveRespondingParticipant).toHaveBeenCalledWith(
-      repos, chat, 'user-1', 'p-abigail', true
+      repos, chat, 'p-abigail', true
     )
 
     // The original is anchored at index 0 of the new group (persisted, not just in-memory).
@@ -310,11 +310,10 @@ describe('regenerateMessageAsSwipe', () => {
       })
 
       expect(regenerateEditedMessageMemories).toHaveBeenCalledTimes(1)
-      const [passedChat, transcript, passedTarget, passedUser, options] = regenerateEditedMessageMemories.mock.calls[0] as any[]
+      const [passedChat, transcript, passedTarget, options] = regenerateEditedMessageMemories.mock.calls[0] as any[]
       expect(passedChat).toBe(chat)
       expect(transcript.map((m: MessageEvent) => m.id)).toEqual(['msg-user', 'msg-abigail', newSwipe.id])
       expect(passedTarget).toMatchObject({ id: 'msg-abigail', swipeGroupId: 'swipe-msg-abigail', swipeIndex: 0 })
-      expect(passedUser).toBe('user-1')
       expect(options).toEqual({ reason: 'swipe-regenerate' })
       // The helper retired them; no second retire beside it.
       expect(retireMemories).not.toHaveBeenCalled()

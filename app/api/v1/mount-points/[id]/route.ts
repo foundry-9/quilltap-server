@@ -178,7 +178,7 @@ const handleDeconvert: ActionHandler<IdParams> = async (req, _ctx, { id }) => {
   }
 };
 
-const handleSync: ActionHandler<IdParams> = async (req, { user, repos }, { id }) => {
+const handleSync: ActionHandler<IdParams> = async (req, { repos }, { id }) => {
   const body = await parseActionBody(
     req,
     syncSchema,
@@ -199,7 +199,6 @@ const handleSync: ActionHandler<IdParams> = async (req, { user, repos }, { id })
       dryRun: body.data.dryRun,
       direction: body.data.direction,
       prefer: body.data.prefer,
-      userId: user.id,
     });
 
     const report = await syncMountPoint(mountPoint, body.data);
@@ -259,7 +258,7 @@ function fileOpAction<S extends z.ZodType, R extends object | null>(spec: {
   missing?: (result: R) => boolean;
   missingLabel?: string;
 }): ActionHandler<IdParams> {
-  return async (req, { user }, { id }) => {
+  return async (req, _ctx, { id }) => {
     const body = await parseActionBody(req, spec.schema, spec.invalid);
     if (!body.ok) return body.response;
     try {
@@ -274,7 +273,6 @@ function fileOpAction<S extends z.ZodType, R extends object | null>(spec: {
       logger.info('[Mount Points v1] File operation completed', {
         operation: spec.label,
         ...(result ?? {}),
-        userId: user.id,
       });
       return successResponse(result);
     } catch (err) {
@@ -348,7 +346,7 @@ const handleUnlinkFile = fileOpAction({
   missingLabel: 'File',
 });
 
-const handleWriteFile: ActionHandler<IdParams> = async (req, { user }, { id }) => {
+const handleWriteFile: ActionHandler<IdParams> = async (req, _ctx, { id }) => {
   try {
     const contentType = req.headers.get('content-type') || '';
     if (!contentType.includes('multipart/form-data')) {
@@ -373,7 +371,6 @@ const handleWriteFile: ActionHandler<IdParams> = async (req, { user }, { id }) =
     });
     logger.info('[Mount Points v1] Wrote file', {
       ...result,
-      userId: user.id,
     });
     return successResponse(result);
   } catch (err) {

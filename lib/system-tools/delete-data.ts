@@ -44,7 +44,7 @@ export async function handleDeleteData(req: NextRequest, context: RequestContext
       keepArchivedCharacterBundles,
     });
 
-    const summary = await deleteAllUserData(user.id, { keepArchivedCharacterBundles });
+    const summary = await deleteAllUserData({ keepArchivedCharacterBundles });
 
     logger.info('[System Tools v1] Complete data deletion finished', { userId: user.id, summary });
 
@@ -66,7 +66,7 @@ export async function handleDeleteDataPreview(_req: NextRequest, context: Reques
   try {
     logger.debug('[System Tools v1] Generating delete preview', { userId: user.id });
 
-    const summary = await previewDeleteAllUserData(user.id);
+    const summary = await previewDeleteAllUserData();
 
     logger.info('[System Tools v1] Delete preview generated', { userId: user.id, summary });
 

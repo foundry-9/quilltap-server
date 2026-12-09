@@ -21,18 +21,14 @@ export const GET = createContextHandler(async (req, { user, repos }) =>
   dispatchAction(req, API['/api/v1/system/conversation-summaries'].GET, { regenerate: () => handleRegenerateStatus(req, { user, repos }) })
 );
 
-export const POST = createContextHandler(async (req, { user, repos }) =>
-  dispatchAction(req, API['/api/v1/system/conversation-summaries'].POST, { regenerate: () => handleRegenerate(req, { user, repos }) })
+export const POST = createContextHandler(async (req) =>
+  dispatchAction(req, API['/api/v1/system/conversation-summaries'].POST, { regenerate: () => handleRegenerate(req) })
 );
 
-async function handleRegenerate(
-  _req: NextRequest,
-  { user }: { user: { id: string }; repos: unknown },
-) {
+async function handleRegenerate(_req: NextRequest) {
   try {
-    const { jobId, isNew } = await enqueueRegenerateConversationSummaries(user.id);
+    const { jobId, isNew } = await enqueueRegenerateConversationSummaries();
     logger.info('[ConversationSummaries API] Enqueued summary regeneration', {
-      userId: user.id,
       jobId,
       isNew,
     });
@@ -45,7 +41,6 @@ async function handleRegenerate(
     });
   } catch (error) {
     logger.error('[ConversationSummaries API] Failed to enqueue summary regeneration', {
-      userId: user.id,
       error: error instanceof Error ? error.message : String(error),
     });
     return serverError('Failed to enqueue summary regeneration');
@@ -54,10 +49,10 @@ async function handleRegenerate(
 
 async function handleRegenerateStatus(
   _req: NextRequest,
-  { user, repos }: { user: { id: string }; repos: any },
+  { repos }: { user: { id: string }; repos: any },
 ) {
   const counts = await repos.backgroundJobs.countByTypes(['REGENERATE_CONVERSATION_SUMMARIES'], ['PENDING', 'PROCESSING']);
   const inFlight = counts.REGENERATE_CONVERSATION_SUMMARIES ?? 0;
-  logger.debug('[ConversationSummaries API] Regeneration status', { userId: user.id, inFlight });
+  logger.debug('[ConversationSummaries API] Regeneration status', { inFlight });
   return NextResponse.json({ success: true, inFlight });
 }

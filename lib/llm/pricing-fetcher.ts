@@ -311,8 +311,7 @@ async function fetchOpenRouterPricing(apiKey: string): Promise<ModelPricing[]> {
  */
 async function getApiKeyForProvider(
   provider: Provider,
-  profiles: ConnectionProfile[],
-  userId: string
+  profiles: ConnectionProfile[]
 ): Promise<{ apiKey: string; baseUrl?: string } | null> {
   // A local provider needs no key, so any profile on it will do.
   const local = isLocalProvider(provider)
@@ -336,11 +335,10 @@ async function getApiKeyForProvider(
  */
 async function fetchProviderCatalogPricing(
   provider: Provider,
-  profiles: ConnectionProfile[],
-  userId: string
+  profiles: ConnectionProfile[]
 ): Promise<ModelPricing[]> {
   const local = isLocalProvider(provider)
-  const creds = await getApiKeyForProvider(provider, profiles, userId)
+  const creds = await getApiKeyForProvider(provider, profiles)
   if (!creds || (!creds.apiKey && !local)) return []
 
   const catalog = await readProviderModelCatalog(
@@ -383,12 +381,11 @@ async function fetchProviderCatalogPricing(
 async function fetchProviderPricing(
   provider: Provider,
   profiles: ConnectionProfile[],
-  userId: string,
   onCatalogFailure?: () => void
 ): Promise<ModelPricing[]> {
   // OpenRouter has API pricing
   if (provider === 'OPENROUTER') {
-    const creds = await getApiKeyForProvider(provider, profiles, userId)
+    const creds = await getApiKeyForProvider(provider, profiles)
     if (creds?.apiKey) {
       return fetchOpenRouterPricing(creds.apiKey)
     }
@@ -399,7 +396,7 @@ async function fetchProviderPricing(
   // it, and so is a local provider's (Ollama, llama.cpp), at zero.
   if (hasModelCatalog(provider)) {
     try {
-      const models = await fetchProviderCatalogPricing(provider, profiles, userId)
+      const models = await fetchProviderCatalogPricing(provider, profiles)
       if (models.length > 0) return models
     } catch (error) {
       onCatalogFailure?.()
@@ -421,12 +418,11 @@ async function fetchProviderPricing(
  */
 async function fetchPricingFor(
   providers: Provider[],
-  profiles: ConnectionProfile[],
-  userId: string
+  profiles: ConnectionProfile[]
 ): Promise<{ results: Array<{ provider: Provider; models: ModelPricing[] }>; failed: Provider[] }> {
   const failed: Provider[] = []
   const results = await Promise.all(providers.map(async provider => {
-    const models = await fetchProviderPricing(provider, profiles, userId, () => { failed.push(provider) })
+    const models = await fetchProviderPricing(provider, profiles, () => { failed.push(provider) })
     return { provider, models }
   }))
   return { results, failed }
@@ -462,7 +458,7 @@ function scheduleCatalogRetry(failed: Provider[]): void {
 /**
  * Refresh pricing cache for all configured providers
  */
-async function refreshPricingCache(userId: string): Promise<PricingCache> {
+async function refreshPricingCache(): Promise<PricingCache> {
   const repos = getRepositories()
   const profiles = await repos.connections.findAll()
 
@@ -475,7 +471,7 @@ async function refreshPricingCache(userId: string): Promise<PricingCache> {
     providers: {},
   }
 
-  const { results, failed } = await fetchPricingFor(providers, profiles, userId)
+  const { results, failed } = await fetchPricingFor(providers, profiles)
   storePricing(cache, results)
 
   // Update in-memory cache. A provider whose catalog failed is retried on its
@@ -497,14 +493,14 @@ async function refreshPricingCache(userId: string): Promise<PricingCache> {
  * refresh, leaving every other provider's entry (and the cache's lifetime)
  * alone.
  */
-async function retryFailedCatalogs(cache: PricingCache, userId: string): Promise<PricingCache> {
+async function retryFailedCatalogs(cache: PricingCache): Promise<PricingCache> {
   const retry = catalogRetry
   if (!retry) return cache
   // Cleared first so concurrent readers do not retry the same providers too.
   catalogRetry = null
   const profiles = await getRepositories().connections.findAll()
   const providers = getUniqueProviders(profiles).filter(provider => retry.providers.has(provider))
-  const { results, failed } = await fetchPricingFor(providers, profiles, userId)
+  const { results, failed } = await fetchPricingFor(providers, profiles)
   storePricing(cache, results)
   cache.updatedAt = new Date().toISOString()
   scheduleCatalogRetry(failed)
@@ -519,27 +515,26 @@ async function retryFailedCatalogs(cache: PricingCache, userId: string): Promise
 /**
  * Get cached pricing data, refreshing if stale
  */
-export async function getPricingCache(userId: string): Promise<PricingCache> {
+export async function getPricingCache(): Promise<PricingCache> {
   // Check if cache is fresh
   if (pricingCache && Date.now() < pricingCacheExpiresAt) {
     if (catalogRetry && Date.now() >= catalogRetry.at) {
-      return retryFailedCatalogs(pricingCache, userId)
+      return retryFailedCatalogs(pricingCache)
     }
     return pricingCache
   }
 
   // Refresh cache
-  return refreshPricingCache(userId)
+  return refreshPricingCache()
 }
 
 /**
  * Get pricing for a specific provider
  */
 export async function getProviderPricing(
-  provider: Provider,
-  userId: string
+  provider: Provider
 ): Promise<ModelPricing[]> {
-  const cache = await getPricingCache(userId)
+  const cache = await getPricingCache()
   return cache.providers[provider]?.models || FALLBACK_PRICING[provider] || []
 }
 
@@ -548,10 +543,9 @@ export async function getProviderPricing(
  */
 export async function getModelPricing(
   provider: Provider,
-  modelId: string,
-  userId: string
+  modelId: string
 ): Promise<ModelPricing | null> {
-  const models = await getProviderPricing(provider, userId)
+  const models = await getProviderPricing(provider)
   return models.find(m => m.modelId === modelId) || null
 }
 

@@ -17,7 +17,7 @@ import { successResponse, badRequest, notFound, serverError } from '@/lib/api/re
 import { listAvatarRolls } from '@/lib/photos/avatar-rolls-service';
 
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }, { id }) => {
+  async (req: NextRequest, { repos }, { id }) => {
     try {
       if (!id) return badRequest('Missing character id');
 
@@ -42,7 +42,6 @@ export const GET = createContextParamsHandler<{ id: string }>(
       });
 
       logger.debug('[Characters/AvatarRolls v1] Listed avatar rolls', {
-        userId: user.id,
         characterId: id,
         returned: result.entries.length,
         total: result.total,
@@ -56,7 +55,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
       }
       logger.error(
         '[Characters/AvatarRolls v1] Error listing avatar rolls',
-        { userId: user.id, characterId: id },
+        { characterId: id },
         error instanceof Error ? error : undefined
       );
       return serverError(message);

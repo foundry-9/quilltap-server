@@ -292,7 +292,6 @@ describe('executeImport — message ids of a chat imported under a fresh id (bug
     }
 
     await importMemories(
-      generateId(),
       [memory] as never,
       { conflictStrategy: 'duplicate', includeMemories: true, includeRelatedEntities: true },
       idMaps as never,

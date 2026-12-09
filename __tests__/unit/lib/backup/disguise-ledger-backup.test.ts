@@ -413,7 +413,7 @@ describe('remapBackupData — disguise ledger and held mail in a new-account res
 
   it('renames each row with its chat, seat, wearer and Host post', () => {
     const remapper = new UuidRemapper();
-    const result = remapBackupData(backup(), 'target-user', remapper);
+    const result = remapBackupData(backup(), remapper);
     const mapping = remapper.getMapping();
     const rows = result.disguiseTimeline ?? [];
     const [wearerSeat, confidantSeat] = result.chats[0].participants;
@@ -440,13 +440,13 @@ describe('remapBackupData — disguise ledger and held mail in a new-account res
   });
 
   it('drops a row whose seat the backup does not carry', () => {
-    const result = remapBackupData(backup(), 'target-user', new UuidRemapper());
+    const result = remapBackupData(backup(), new UuidRemapper());
     expect(result.disguiseTimeline?.some((r) => r.id === STRANGER_ROW.id)).toBe(false);
   });
 
   it("re-ids held mail, follows a carried character sender and keeps a disguise's", () => {
     const remapper = new UuidRemapper();
-    const result = remapBackupData(backup(), 'target-user', remapper);
+    const result = remapBackupData(backup(), remapper);
     const mapping = remapper.getMapping();
     const letters = result.heldMail ?? [];
 

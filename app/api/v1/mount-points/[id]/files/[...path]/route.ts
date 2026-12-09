@@ -184,7 +184,7 @@ const writeBodySchema = z.object({
 
 // No actions on PUT: an unknown `?action=` is a 400 and writes nothing.
 export const PUT = createContextParamsHandler<Params>(
-  async (req: NextRequest, { user }: RequestContext, { id, path }) => {
+  async (req: NextRequest, _ctx: RequestContext, { id, path }) => {
     // Raw (still-encoded) join for error-logging context until we can safely
     // decode; joinPath() may throw FileOpError on malformed encoding.
     let relativePath = path.join('/');
@@ -244,7 +244,6 @@ export const PUT = createContextParamsHandler<Params>(
         relativePath: result.relativePath,
         kind: result.kind,
         sizeBytes: result.sizeBytes,
-        userId: user.id,
       });
 
       return successResponse({
@@ -270,7 +269,7 @@ export const PUT = createContextParamsHandler<Params>(
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 // (`path` is a catch-all array, so `withActionDispatch`'s string params don't fit.)
 export const DELETE = createContextParamsHandler<Params>(
-  async (req: NextRequest, { user }: RequestContext, { id, path }) => {
+  async (req: NextRequest, _ctx: RequestContext, { id, path }) => {
     // Raw (still-encoded) join for error-logging context until we can safely
     // decode; joinPath() may throw FileOpError on malformed encoding.
     let relativePath = path.join('/');
@@ -281,7 +280,6 @@ export const DELETE = createContextParamsHandler<Params>(
         mountPointId: id,
         relativePath,
         deleted: result.deleted,
-        userId: user.id,
       });
       if (!result.deleted) return notFound('File');
       return successResponse(result);
@@ -306,7 +304,7 @@ const patchBodySchema = z
 
 // No actions on PATCH: an unknown `?action=` is a 400 and changes nothing.
 export const PATCH = createContextParamsHandler<Params>(
-  async (req: NextRequest, { user, repos }: RequestContext, { id, path }) => {
+  async (req: NextRequest, { repos }: RequestContext, { id, path }) => {
     // Raw (still-encoded) join for error-logging context until we can safely
     // decode; joinPath() may throw FileOpError on malformed encoding.
     let relativePath = path.join('/');
@@ -346,7 +344,6 @@ export const PATCH = createContextParamsHandler<Params>(
           mountPointId: id,
           from: relativePath,
           to: currentPath,
-          userId: user.id,
         });
       }
 

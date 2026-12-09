@@ -28,7 +28,7 @@ import { z } from 'zod';
  * registry, grouped by activity kind. The per-type breakdown costs a full
  * read of every active row, so it is opt-in via `includeByType`.
  */
-export const GET = createContextHandler(async (req: NextRequest, { user, repos }: RequestContext) => {
+export const GET = createContextHandler(async (req: NextRequest, { repos }: RequestContext) => {
   try {
     const { searchParams } = req.nextUrl;
     const includeJobs = searchParams.get('includeJobs') === 'true';
@@ -40,8 +40,8 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
     // "stop" from the tasks queue).
 
     // Get stats
-    const stats = await getQueueStats(user.id);
-    const { active: activeByKind, started: startedByKind } = await getActivitySnapshot(user.id);
+    const stats = await getQueueStats();
+    const { active: activeByKind, started: startedByKind } = await getActivitySnapshot();
     const processorStatus = getProcessorStatus();
 
     const response: Record<string, unknown> = {
@@ -53,7 +53,7 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
 
     // Per-type breakdown reads every active row, so it stays opt-in.
     if (includeByType) {
-      response.activeByType = await getActiveCountsByType(user.id);
+      response.activeByType = await getActiveCountsByType();
     }
 
     // Optionally include recent jobs
@@ -101,16 +101,16 @@ const CreateJobSchema = z
  *   maxAttempts?: integer 1–20
  * }
  */
-export const POST = createContextHandler(async (req: NextRequest, { user }: RequestContext) => {
+export const POST = createContextHandler(async (req: NextRequest) => {
   // A malformed body is the middleware's 400.
   const { type, payload, lane, maxAttempts } = CreateJobSchema.parse(await req.json());
 
-  logger.info('[System Jobs v1] Creating job', { userId: user.id, type });
+  logger.info('[System Jobs v1] Creating job', { type });
 
   ensureProcessorRunning();
 
   // `enqueueJob` is typed per job; this endpoint takes any type by design.
-  const jobId = await enqueueJob(user.id, type, payload as never, { lane, maxAttempts });
+  const jobId = await enqueueJob(type, payload as never, { lane, maxAttempts });
 
   return created({ jobId, message: 'Job created successfully' });
 });

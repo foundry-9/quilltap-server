@@ -145,7 +145,7 @@ describe('conversation-render handler', () => {
     expect(mockUpdateChat).not.toHaveBeenCalled()
     expect(mockUpsertChunk).toHaveBeenCalledTimes(2)
     expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledTimes(1)
-    expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith(SINGLE_USER_ID, {
+    expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith({
       entityType: 'CONVERSATION_CHUNK',
       entityId: 'chunk-0',
       chatId: 'chat-1',
@@ -174,7 +174,6 @@ describe('conversation-render handler', () => {
     await handleConversationRender({ ...job, priority: 100 } as any)
 
     expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith(
-      SINGLE_USER_ID,
       expect.objectContaining({ entityType: 'CONVERSATION_CHUNK' }),
       { lane: 'backfill' },
     )
@@ -252,7 +251,7 @@ describe('conversation-render handler', () => {
 
       expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledTimes(1)
       // The existing row's id, never the child's synthetic one.
-      expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith(SINGLE_USER_ID, {
+      expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith({
         entityType: 'CONVERSATION_CHUNK',
         entityId: 'chunk-1',
         chatId: 'chat-1',
@@ -270,7 +269,7 @@ describe('conversation-render handler', () => {
       await handleConversationRender(job as any)
 
       expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledTimes(1)
-      expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith(SINGLE_USER_ID, expect.objectContaining({
+      expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith(expect.objectContaining({
         entityId: 'new-1',
       }), { lane: 'indexing' })
     })

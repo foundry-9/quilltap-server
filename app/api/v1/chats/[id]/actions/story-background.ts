@@ -86,7 +86,7 @@ export async function handleRegenerateBackground(
     excludeImageProfileIds?: string[];
   } = {}
 ): Promise<NextResponse> {
-  const { user, repos } = ctx;
+  const { repos } = ctx;
   const forceUncensored = options.forceUncensored === true;
   const excludeImageProfileIds = forceUncensored ? options.excludeImageProfileIds ?? [] : [];
 
@@ -100,7 +100,7 @@ export async function handleRegenerateBackground(
     }
 
     // Resolve the image profile to use
-    const imageProfileId = await resolveImageProfileForChat(user.id, chat, chatSettings, repos);
+    const imageProfileId = await resolveImageProfileForChat(chat, chatSettings, repos);
     if (!imageProfileId) {
       return badRequest('No image profile available for story background generation. Configure an image profile in Chat Settings.');
     }
@@ -117,7 +117,7 @@ export async function handleRegenerateBackground(
     }
 
     // Queue the story background generation job
-    const { jobId, isNew } = await enqueueStoryBackgroundGeneration(user.id, {
+    const { jobId, isNew } = await enqueueStoryBackgroundGeneration({
       chatId: chat.id,
       imageProfileId,
       characterIds,

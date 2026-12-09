@@ -104,7 +104,6 @@ async function resolveTagNames(
 
 async function resolveApiKeyLabel(
   repos: RepositoryContainer,
-  userId: string,
   apiKeyId?: string | null
 ): Promise<string | undefined> {
   if (!apiKeyId) return undefined;
@@ -215,7 +214,6 @@ async function exportedWardrobeImageFiles(
 }
 
 async function* streamCharacters(
-  userId: string,
   ids: string[],
   includeMemories: boolean,
   counts: QuilltapExportCounts,
@@ -337,7 +335,6 @@ async function* streamCharacters(
 }
 
 async function* streamChats(
-  userId: string,
   ids: string[],
   includeMemories: boolean,
   counts: QuilltapExportCounts
@@ -518,7 +515,6 @@ async function* streamChats(
 }
 
 async function* streamRoleplayTemplates(
-  userId: string,
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
@@ -539,7 +535,6 @@ async function* streamRoleplayTemplates(
 }
 
 async function* streamConnectionProfiles(
-  userId: string,
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
@@ -547,7 +542,7 @@ async function* streamConnectionProfiles(
   for (const id of ids) {
     const profile = await repos.connections.findById(id);
     if (!profile) continue;
-    const label = await resolveApiKeyLabel(repos, userId, profile.apiKeyId);
+    const label = await resolveApiKeyLabel(repos, profile.apiKeyId);
     yield {
       kind: 'connection_profile',
       data: sanitizeProfile(profile, label) as SanitizedConnectionProfile,
@@ -557,7 +552,6 @@ async function* streamConnectionProfiles(
 }
 
 async function* streamImageProfiles(
-  userId: string,
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
@@ -565,7 +559,7 @@ async function* streamImageProfiles(
   for (const id of ids) {
     const profile = await repos.imageProfiles.findById(id);
     if (!profile) continue;
-    const label = await resolveApiKeyLabel(repos, userId, profile.apiKeyId);
+    const label = await resolveApiKeyLabel(repos, profile.apiKeyId);
     yield {
       kind: 'image_profile',
       data: sanitizeProfile(profile, label) as SanitizedImageProfile,
@@ -575,7 +569,6 @@ async function* streamImageProfiles(
 }
 
 async function* streamEmbeddingProfiles(
-  userId: string,
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
@@ -583,7 +576,7 @@ async function* streamEmbeddingProfiles(
   for (const id of ids) {
     const profile = await repos.embeddingProfiles.findById(id);
     if (!profile) continue;
-    const label = await resolveApiKeyLabel(repos, userId, profile.apiKeyId);
+    const label = await resolveApiKeyLabel(repos, profile.apiKeyId);
     yield {
       kind: 'embedding_profile',
       data: sanitizeProfile(profile, label) as SanitizedEmbeddingProfile,
@@ -593,7 +586,6 @@ async function* streamEmbeddingProfiles(
 }
 
 async function* streamTags(
-  userId: string,
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
@@ -607,7 +599,6 @@ async function* streamTags(
 }
 
 async function* streamProjects(
-  userId: string,
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
@@ -640,7 +631,6 @@ async function* streamProjects(
 }
 
 async function* streamGroups(
-  userId: string,
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
@@ -870,7 +860,6 @@ async function* streamOneStore(
 }
 
 async function* streamDocumentStores(
-  _userId: string,
   ids: string[],
   counts: QuilltapExportCounts,
   wardrobeItemIds: Set<string>,
@@ -960,7 +949,6 @@ async function* streamHeldMail(
  * the same shape as the document-store blob pair.
  */
 async function* streamFiles(
-  userId: string,
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
@@ -989,7 +977,6 @@ async function* streamFiles(
     }
   } catch (error) {
     logger.warn('Failed to load folders for file export', {
-      userId,
       error: error instanceof Error ? error.message : String(error),
     });
   }
@@ -1052,7 +1039,6 @@ async function* streamFiles(
 }
 
 async function* streamPromptTemplates(
-  userId: string,
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
@@ -1068,7 +1054,6 @@ async function* streamPromptTemplates(
 }
 
 async function* streamProviderModels(
-  _userId: string,
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
@@ -1084,7 +1069,6 @@ async function* streamProviderModels(
 }
 
 async function* streamPluginConfigs(
-  userId: string,
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
@@ -1116,7 +1100,6 @@ async function* streamPluginConfigs(
 }
 
 async function* streamInstanceSettings(
-  userId: string,
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
@@ -1125,14 +1108,14 @@ async function* streamInstanceSettings(
   // each record carries the names behind the ids in its value, so the
   // importer can find the same profile, template or tag on another instance.
   const settings = await listPortableInstanceSettings();
-  const names = createInstanceSettingNameIndex(userId);
+  const names = createInstanceSettingNameIndex();
   for (const setting of settings) {
     if (!idSet.has(setting.key)) continue;
     const refs = await instanceSettingRefs(setting.key, setting.value, names);
     yield { kind: 'instance_setting', data: { ...setting, ...(refs.length > 0 && { refs }) } };
     bump(counts, 'instanceSettings');
   }
-  logger.debug('Streamed instance settings', { userId, count: counts.instanceSettings ?? 0 });
+  logger.debug('Streamed instance settings', { count: counts.instanceSettings ?? 0 });
 }
 
 // ============================================================================
@@ -1144,7 +1127,6 @@ async function* streamInstanceSettings(
  * materializing any of the heavy payload. Returns an array of IDs only.
  */
 async function resolveExportIds(
-  userId: string,
   options: ExportOptions
 ): Promise<string[]> {
   if (options.scope === 'selected') return options.selectedIds ?? [];
@@ -1200,17 +1182,15 @@ async function resolveExportIds(
  * footer last.
  */
 export async function* streamExportRecords(
-  userId: string,
   options: ExportOptions
 ): AsyncGenerator<QtapRecord> {
   logger.info('Creating NDJSON export', {
-    userId,
     type: options.type,
     scope: options.scope,
   });
 
   const counts: QuilltapExportCounts = {};
-  const ids = await resolveExportIds(userId, options);
+  const ids = await resolveExportIds(options);
 
   // Envelope with an empty counts object — footer carries the authoritative
   // counts once we've actually emitted every record.
@@ -1229,49 +1209,49 @@ export async function* streamExportRecords(
 
   switch (options.type) {
     case 'characters':
-      yield* streamCharacters(userId, ids, includeMemories, counts, wardrobeItemIds, disguiseIds);
+      yield* streamCharacters(ids, includeMemories, counts, wardrobeItemIds, disguiseIds);
       break;
     case 'chats':
-      yield* streamChats(userId, ids, includeMemories, counts);
+      yield* streamChats(ids, includeMemories, counts);
       break;
     case 'roleplay-templates':
-      yield* streamRoleplayTemplates(userId, ids, counts);
+      yield* streamRoleplayTemplates(ids, counts);
       break;
     case 'connection-profiles':
-      yield* streamConnectionProfiles(userId, ids, counts);
+      yield* streamConnectionProfiles(ids, counts);
       break;
     case 'image-profiles':
-      yield* streamImageProfiles(userId, ids, counts);
+      yield* streamImageProfiles(ids, counts);
       break;
     case 'embedding-profiles':
-      yield* streamEmbeddingProfiles(userId, ids, counts);
+      yield* streamEmbeddingProfiles(ids, counts);
       break;
     case 'tags':
-      yield* streamTags(userId, ids, counts);
+      yield* streamTags(ids, counts);
       break;
     case 'projects':
-      yield* streamProjects(userId, ids, counts);
+      yield* streamProjects(ids, counts);
       break;
     case 'groups':
-      yield* streamGroups(userId, ids, counts);
+      yield* streamGroups(ids, counts);
       break;
     case 'document-stores':
-      yield* streamDocumentStores(userId, ids, counts, wardrobeItemIds, disguiseIds);
+      yield* streamDocumentStores(ids, counts, wardrobeItemIds, disguiseIds);
       break;
     case 'files':
-      yield* streamFiles(userId, ids, counts);
+      yield* streamFiles(ids, counts);
       break;
     case 'prompt-templates':
-      yield* streamPromptTemplates(userId, ids, counts);
+      yield* streamPromptTemplates(ids, counts);
       break;
     case 'provider-models':
-      yield* streamProviderModels(userId, ids, counts);
+      yield* streamProviderModels(ids, counts);
       break;
     case 'plugin-configs':
-      yield* streamPluginConfigs(userId, ids, counts);
+      yield* streamPluginConfigs(ids, counts);
       break;
     case 'instance-settings':
-      yield* streamInstanceSettings(userId, ids, counts);
+      yield* streamInstanceSettings(ids, counts);
       break;
     default:
       throw new Error(`Unknown export type: ${options.type}`);
@@ -1283,7 +1263,6 @@ export async function* streamExportRecords(
   yield { kind: '__footer__', counts };
 
   logger.info('NDJSON export stream complete', {
-    userId,
     type: options.type,
     counts,
   });
@@ -1295,7 +1274,6 @@ export async function* streamExportRecords(
  * enqueue — we never build a string larger than a single record.
  */
 export function createNdjsonStream(
-  userId: string,
   options: ExportOptions
 ): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
@@ -1303,7 +1281,7 @@ export function createNdjsonStream(
 
   return new ReadableStream<Uint8Array>({
     async start() {
-      iterator = streamExportRecords(userId, options);
+      iterator = streamExportRecords(options);
     },
     async pull(controller) {
       if (!iterator) {
@@ -1320,7 +1298,7 @@ export function createNdjsonStream(
       } catch (err) {
         logger.error(
           'NDJSON export stream failed',
-          { userId, type: options.type },
+          { type: options.type },
           err instanceof Error ? err : undefined
         );
         controller.error(err);
@@ -1328,7 +1306,6 @@ export function createNdjsonStream(
     },
     async cancel(reason) {
       logger.warn('NDJSON export stream cancelled', {
-        userId,
         type: options.type,
         reason: reason instanceof Error ? reason.message : String(reason),
       });

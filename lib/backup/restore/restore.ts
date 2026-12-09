@@ -103,9 +103,9 @@ export async function restore(
   zipPath: string,
   options: RestoreOptions
 ): Promise<RestoreSummary> {
-  const { mode, targetUserId } = options;
+  const { mode } = options;
 
-  moduleLogger.info('Starting restore operation', { mode, targetUserId });
+  moduleLogger.info('Starting restore operation', { mode });
 
   const warnings: string[] = [];
 
@@ -125,7 +125,7 @@ export async function restore(
     // bundles survive by default (spec §4.7) — the restore replaces the
     // tombstone rows, so what's kept is a loose, importable bundle.
     if (mode === 'replace') {
-      await deleteUserData(targetUserId, {
+      await deleteUserData({
         keepArchivedCharacterBundles: options.keepArchivedCharacterBundles !== false,
       });
     }
@@ -144,7 +144,7 @@ export async function restore(
       wardrobeImagePointerFixes = planWardrobeImagePointerFixes(data, remapper);
       inventoryImagePointerFixes = planInventoryImagePointerFixes(data, remapper);
       atlasImagePointerFixes = planAtlasImagePointerFixes(data, remapper);
-      data = remapBackupData(data, targetUserId, remapper);
+      data = remapBackupData(data, remapper);
     }
 
     const repos = getRepositories();
@@ -1379,11 +1379,10 @@ export async function restore(
     // reconcile's own dedup sees this job and doesn't stack a second one.
     if (parsedData.manifest?.compact) {
       try {
-        const profile = await getDefaultEmbeddingProfile(targetUserId);
+        const profile = await getDefaultEmbeddingProfile();
         if (profile) {
-          await enqueueEmbeddingReindexAll(targetUserId, { profileId: profile.id, scope: 'all' });
+          await enqueueEmbeddingReindexAll({ profileId: profile.id, scope: 'all' });
           moduleLogger.debug('Queued full re-index for compact backup restore', {
-            targetUserId,
             profileId: profile.id,
           });
           warnings.push(
@@ -1498,7 +1497,6 @@ export async function restore(
     };
 
     moduleLogger.info('Restore operation completed', {
-      targetUserId,
       mode,
       summary,
       warningCount: warnings.length,

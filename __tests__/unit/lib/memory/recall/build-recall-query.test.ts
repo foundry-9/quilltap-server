@@ -42,7 +42,7 @@ describe('buildRecallQuery', () => {
     const trace: RecallTrace = []
     const query = await buildRecallQuery({ userId: 'u1', text: 'the recent window', signals: { keywords: ['x'], paraphrase: 'They talk of the fair.' } }, trace)
     expect(mockEmbed).toHaveBeenCalledTimes(1)
-    expect(mockEmbed).toHaveBeenCalledWith('They talk of the fair.', 'u1', undefined)
+    expect(mockEmbed).toHaveBeenCalledWith('They talk of the fair.', undefined)
     expect(query.text).toBe('They talk of the fair.')
     expect(query.embedding).not.toBeNull()
     expect(query.probes).toEqual([])

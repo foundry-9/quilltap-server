@@ -108,8 +108,7 @@ async function handlePreview(
 
   // Get preview counts
   const preview = await getSearchReplacePreview(
-    validatedRequest,
-    ctx.user.id
+    validatedRequest
   );
 
   return NextResponse.json(preview);

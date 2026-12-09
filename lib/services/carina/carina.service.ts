@@ -488,7 +488,6 @@ async function answerAsBrahma(opts: RunCarinaQueryOptions): Promise<CarinaResult
  */
 async function resolveCarinaProfile(
   repos: ReturnType<typeof getRepositories>,
-  userId: string,
   character: Character,
 ): Promise<ConnectionProfile | null> {
   if (character.defaultConnectionProfileId) {
@@ -511,7 +510,7 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
   //    itself an answerer. So match the name first (all matches, oldest first),
   //    then decide reachability from both sides. The name match is the shared
   //    resolver; Carina layers its reachability gate on top.
-  const nameMatches = await findCharactersByName(userId, characterName);
+  const nameMatches = await findCharactersByName(characterName);
 
   // Prefer a Carina-enabled answerer (reachable by anyone). Only when none of the
   // name matches is itself an answerer do we consult the asker side: the human
@@ -576,7 +575,7 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
 
   try {
     // 2. Resolve connection profile (custom chain) + API key.
-    const connectionProfile = await resolveCarinaProfile(repos, userId, answerer);
+    const connectionProfile = await resolveCarinaProfile(repos, answerer);
     if (!connectionProfile) {
       logger.info('[Carina] No connection profile resolvable', {
         context: 'carina',
@@ -911,7 +910,7 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
     // happened to the answerer regardless of who could see it. A failure to
     // enqueue must never undo a posted answer.
     try {
-      await enqueueCarinaMemoryExtraction(userId, {
+      await enqueueCarinaMemoryExtraction({
         chatId,
         carinaMessageId: posted.id,
         answererId: answerer.id,

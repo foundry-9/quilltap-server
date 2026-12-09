@@ -199,7 +199,7 @@ describe('quilltap-import-service', () => {
 
       configureFindById(mockUserRepos.characters.findById, [existingChar]);
 
-      const preview = await previewImport(testUserId, exportData);
+      const preview = await previewImport(exportData);
 
       expect(preview.manifest).toBeDefined();
       expect(preview.entities.characters).toHaveLength(2);
@@ -212,7 +212,7 @@ describe('quilltap-import-service', () => {
       const chat = createMockExportedChat({ title: 'Adventure Chat' });
       const exportData = createMockChatsExport({ chats: [chat] });
 
-      const preview = await previewImport(testUserId, exportData);
+      const preview = await previewImport(exportData);
 
       expect(preview.entities.chats).toHaveLength(1);
       expect(preview.entities.chats![0].name).toBe('Adventure Chat');
@@ -222,7 +222,7 @@ describe('quilltap-import-service', () => {
       const tag = createMockTag({ name: 'Important' });
       const exportData = createMockTagsExport({ tags: [tag] });
 
-      const preview = await previewImport(testUserId, exportData);
+      const preview = await previewImport(exportData);
 
       expect(preview.entities.tags).toHaveLength(1);
       expect(preview.entities.tags![0].name).toBe('Important');
@@ -236,7 +236,7 @@ describe('quilltap-import-service', () => {
         memories,
       });
 
-      const preview = await previewImport(testUserId, exportData);
+      const preview = await previewImport(exportData);
 
       expect(preview.entities.memories).toBeDefined();
       expect(preview.entities.memories!.count).toBe(2);
@@ -253,7 +253,7 @@ describe('quilltap-import-service', () => {
         ],
       });
 
-      const preview = await previewImport(testUserId, exportData);
+      const preview = await previewImport(exportData);
 
       const stores = preview.entities.documentStores!;
       expect(stores[0].basePath).toBe('/home/someone/notes');
@@ -264,7 +264,7 @@ describe('quilltap-import-service', () => {
     it('should report no conflicts when all entities are new', async () => {
       const exportData = createMockQuilltapExport();
 
-      const preview = await previewImport(testUserId, exportData);
+      const preview = await previewImport(exportData);
 
       expect(preview.conflictCounts).toEqual({});
     });

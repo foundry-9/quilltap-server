@@ -36,7 +36,7 @@ export async function handlePut(
 async function handleUpdateChat(
   req: NextRequest,
   chatId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const existingChat = await repos.chats.findById(chatId);
   if (!existingChat) {
@@ -50,7 +50,7 @@ async function handleUpdateChat(
     return badRequest(UNKNOWN_SEARCH_PROVIDER_MESSAGE);
   }
 
-  const result = await processChatUpdates(chatId, existingChat, validatedData, user.id, repos);
+  const result = await processChatUpdates(chatId, existingChat, validatedData, repos);
 
   if ('error' in result) {
     if (result.status === 404) {

@@ -22,7 +22,7 @@ import type { RequestContext } from '@/lib/api/middleware';
  */
 export async function handleToggleAvatarGeneration(
   chatId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   try {
     const chat = await repos.chats.findById(chatId);
@@ -53,7 +53,7 @@ export async function handleToggleAvatarGeneration(
       try {
         // Chat-level first, then the user's default, each checked for an API key.
         const imageProfileId =
-          (await resolveAvatarImageProfile(user.id, repos, { chat }))?.id ?? null;
+          (await resolveAvatarImageProfile(repos, { chat }))?.id ?? null;
 
         if (!imageProfileId) {
           logger.debug('[Chats v1] No usable image profile; skipping initial avatar generation', {
@@ -68,7 +68,7 @@ export async function handleToggleAvatarGeneration(
 
           for (const participant of llmCharacterParticipants) {
             try {
-              await enqueueCharacterAvatarGeneration(user.id, {
+              await enqueueCharacterAvatarGeneration({
                 chatId,
                 characterId: participant.characterId!,
                 imageProfileId,

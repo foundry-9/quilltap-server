@@ -227,7 +227,7 @@ function validateResult(raw: Record<string, unknown>): EstimatedSettings {
  * Returns '' for a profile with no key on a provider that does not require
  * one (Ollama, a llama-server without `--api-key`).
  */
-async function getApiKey(profile: ConnectionProfile, userId: string): Promise<string> {
+async function getApiKey(profile: ConnectionProfile): Promise<string> {
   if (!profile.apiKeyId) {
     if (!requiresApiKey(profile.provider)) return ''
     throw new Error(`Profile "${profile.name}" has no API key configured`)
@@ -357,7 +357,7 @@ async function analyzeWithProfile(
   userId: string,
   allProfiles: ConnectionProfile[]
 ): Promise<EstimatedSettings> {
-  const apiKey = await getApiKey(profile, userId)
+  const apiKey = await getApiKey(profile)
   const llmProvider = await createLLMProvider(profile.provider, profile.baseUrl ?? undefined)
 
   const startedAt = Date.now()
@@ -412,7 +412,7 @@ async function analyzeWithProfile(
  * none (keyless providers, a new profile with no key chosen yet, a key that
  * no longer resolves). A missing key only costs the live catalog.
  */
-async function resolveTargetApiKey(target: AutoConfigureTarget, userId: string): Promise<string> {
+async function resolveTargetApiKey(target: AutoConfigureTarget): Promise<string> {
   if (!target.apiKeyId) return ''
   try {
     const key = await getRepositories().connections.findApiKeyById(target.apiKeyId)
@@ -431,7 +431,7 @@ async function resolveTargetApiKey(target: AutoConfigureTarget, userId: string):
  * base URL), whose logs are the observed tool evidence. Empty when they
  * cannot be read: the observation is only skipped.
  */
-async function resolveRouteProfileIds(target: AutoConfigureTarget, userId: string): Promise<string[]> {
+async function resolveRouteProfileIds(target: AutoConfigureTarget): Promise<string[]> {
   try {
     const profiles = await getRepositories().connections.findAll()
     const ids = sameRouteProfileIds(profiles, target)
@@ -519,8 +519,8 @@ export async function autoConfigureProfile(
 
   // 1. Known facts.
   const [apiKey, routeProfileIds] = await Promise.all([
-    resolveTargetApiKey(target, userId),
-    resolveRouteProfileIds(target, userId),
+    resolveTargetApiKey(target),
+    resolveRouteProfileIds(target),
   ])
   const facts = await lookupModelFacts({ provider, modelName, apiKey, baseUrl, routeProfileIds })
   const limitsKnown = facts.maxContext !== undefined && facts.maxTokens !== undefined

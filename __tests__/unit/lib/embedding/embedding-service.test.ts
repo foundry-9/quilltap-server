@@ -107,7 +107,7 @@ describe('embedding service', () => {
     mockCreateEmbeddingProvider.mockReturnValue(mockProvider as any)
     mockGetProvider.mockReturnValue({ config: { requiresApiKey: true } } as any)
 
-    const embedding = await generateEmbedding('hello world', profile, userId)
+    const embedding = await generateEmbedding('hello world', profile)
 
     expect(mockCreateEmbeddingProvider).toHaveBeenCalledWith('OPENAI', profile.baseUrl)
     expect(mockProvider.generateEmbedding).toHaveBeenCalledWith(
@@ -132,7 +132,7 @@ describe('embedding service', () => {
     mockCreateEmbeddingProvider.mockReturnValue(mockProvider as any)
     mockGetProvider.mockReturnValue({ config: { requiresApiKey: false } } as any)
 
-    const embedding = await generateEmbedding('text to embed', profile, userId)
+    const embedding = await generateEmbedding('text to embed', profile)
 
     expect(mockCreateEmbeddingProvider).toHaveBeenCalledWith('OLLAMA', profile.baseUrl)
     expect(embedding.provider).toBe('OLLAMA')
@@ -146,7 +146,7 @@ describe('embedding service', () => {
       generateEmbedding: jest.fn(),
     } as any)
 
-    await expect(generateEmbedding('missing key', profile, userId)).rejects.toThrow('No API key found')
+    await expect(generateEmbedding('missing key', profile)).rejects.toThrow('No API key found')
   })
 
   it('selects explicit profile IDs before using defaults', async () => {
@@ -158,7 +158,7 @@ describe('embedding service', () => {
     mockCreateEmbeddingProvider.mockReturnValue(mockProvider as any)
     mockGetProvider.mockReturnValue({ config: { requiresApiKey: false } } as any)
 
-    const result = await generateEmbeddingForUser('text', userId, profile.id)
+    const result = await generateEmbeddingForUser('text', profile.id)
     expect(Array.from(result.embedding)).toEqual([expect.closeTo(0.6, 5), expect.closeTo(0.8, 5)])
     expect(mockRepos.embeddingProfiles.findDefault).not.toHaveBeenCalled()
   })
@@ -199,17 +199,17 @@ describe('embedding service', () => {
   it('reports embedding availability for the current user', async () => {
     const profile = makeProfile()
     mockRepos.embeddingProfiles.findDefault.mockResolvedValueOnce(profile)
-    expect(await isEmbeddingAvailable(userId)).toBe(true)
+    expect(await isEmbeddingAvailable()).toBe(true)
 
     mockRepos.embeddingProfiles.findDefault.mockResolvedValueOnce(null)
-    expect(await isEmbeddingAvailable(userId)).toBe(false)
+    expect(await isEmbeddingAvailable()).toBe(false)
   })
 
   it('exposes helper accessors for profiles', async () => {
     const profile = makeProfile()
     mockRepos.embeddingProfiles.findById.mockResolvedValue(profile)
 
-    expect(await getDefaultEmbeddingProfile(userId)).toBeNull()
+    expect(await getDefaultEmbeddingProfile()).toBeNull()
     expect(await getEmbeddingProfile(profile.id)).toBe(profile)
   })
 })

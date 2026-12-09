@@ -46,7 +46,7 @@ export const GET = createContextHandler(async (req, context) =>
   )
 );
 
-async function handleListProfiles({ user, repos }: RequestContext): Promise<NextResponse> {
+async function handleListProfiles({ repos }: RequestContext): Promise<NextResponse> {
   try {
 
     // Get all embedding profiles for user
@@ -170,7 +170,6 @@ async function handleFetchModels(req: NextRequest, context: RequestContext) {
     // says "Leave empty for default URL"), which the instance above already has.
     const target = await resolveProviderTarget(
       context.repos,
-      context.user.id,
       { provider, apiKeyId: searchParams.get('apiKeyId'), baseUrl },
       { baseUrlOptional: true },
     );
@@ -272,7 +271,7 @@ async function handleListModels(req: NextRequest, context: RequestContext) {
 /**
  * POST /api/v1/embedding-profiles - Create a new embedding profile
  */
-async function handleCreateEmbeddingProfile(req: NextRequest, { user, repos }: RequestContext) {
+async function handleCreateEmbeddingProfile(req: NextRequest, { repos }: RequestContext) {
   // A malformed body is the middleware's 400.
   const input = EmbeddingProfileCreateSchema.parse(await req.json());
   logger.debug('[Embedding Profiles v1] Create requested', { provider: input.provider, modelName: input.modelName });
@@ -313,7 +312,7 @@ async function handleCreateEmbeddingProfile(req: NextRequest, { user, repos }: R
   if (profile.isDefault) {
     try {
       const { enqueueEmbeddingReindexAll } = await import('@/lib/background-jobs/queue-service');
-      await enqueueEmbeddingReindexAll(user.id, { profileId: profile.id });
+      await enqueueEmbeddingReindexAll({ profileId: profile.id });
       logger.info('[Embedding Profiles v1] Triggered initial embedding for new default profile', {
         profileId: profile.id,
       });
@@ -372,7 +371,7 @@ async function handleTestEmbedding(req: NextRequest, { user, repos }: RequestCon
 
   try {
     const { generateEmbedding } = await import('@/lib/embedding/embedding-service');
-    const result = await generateEmbedding('Quilltap embedding connection test', transientProfile, user.id);
+    const result = await generateEmbedding('Quilltap embedding connection test', transientProfile);
     logger.debug('[Embedding Profiles v1] Test embedding succeeded', {
       provider: input.provider,
       modelName: input.modelName,

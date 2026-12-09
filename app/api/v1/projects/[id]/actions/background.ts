@@ -17,7 +17,7 @@ import type { RequestContext } from '@/lib/api/middleware';
  */
 export async function handleGetBackground(
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   try {
     const project = await repos.projects.findById(projectId);

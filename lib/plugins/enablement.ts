@@ -128,7 +128,6 @@ export async function settleDeferredPluginEnablement(
  * config values are left as they are.
  */
 export async function persistPluginEnablement(
-  userId: string,
   pluginName: string,
   enabled: boolean,
 ): Promise<void> {

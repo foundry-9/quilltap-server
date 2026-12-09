@@ -143,7 +143,7 @@ async function runEmbeddingPass(mountPointId: string): Promise<number> {
 
   for (const chunk of unembeddedChunks) {
     try {
-      const result = await enqueueEmbeddingGenerate(userId, {
+      const result = await enqueueEmbeddingGenerate({
         entityType: 'MOUNT_CHUNK',
         entityId: chunk.id,
         profileId: defaultProfile.id,

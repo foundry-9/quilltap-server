@@ -76,7 +76,7 @@ describe('reconcileRelationships — character-keyed chat columns', () => {
     const { repos, update } = setup({
       equippedOutfit: { 'char-src': { ...empty, top: ['item-src', 'item-unknown'] } },
     });
-    await reconcileRelationships('user-1', repos, makeIdMaps(), [], {
+    await reconcileRelationships(repos, makeIdMaps(), [], {
       wardrobeItemIds: new Map([['item-src', 'item-dest']]),
     });
     const [, updates] = update.mock.calls[0];
@@ -89,7 +89,7 @@ describe('reconcileRelationships — character-keyed chat columns', () => {
     const { repos, update } = setup({
       characterAvatars: { 'char-src': { imageId: 'link-src', generatedAt: 't', afterMessageCount: 1 } },
     });
-    await reconcileRelationships('user-1', repos, makeIdMaps(), []);
+    await reconcileRelationships(repos, makeIdMaps(), []);
     expect(update.mock.calls[0][1].characterAvatars).toEqual({
       'char-dest': { imageId: 'link-dest', generatedAt: 't', afterMessageCount: 1 },
     });
@@ -100,7 +100,7 @@ describe('reconcileRelationships — character-keyed chat columns', () => {
       courierCheckpoints: { 'char-src': { lastResolvedMessageId: 'msg-new', resolvedAt: 't' } },
       pendingOutfitNotifications: { 'char-src': { text: 'changed' } },
     });
-    await reconcileRelationships('user-1', repos, makeIdMaps(), []);
+    await reconcileRelationships(repos, makeIdMaps(), []);
     const [, updates] = update.mock.calls[0];
     expect(updates.courierCheckpoints).toEqual({ 'char-dest': { lastResolvedMessageId: 'msg-new', resolvedAt: 't' } });
     expect(updates.pendingOutfitNotifications).toEqual({ 'char-dest': { text: 'changed' } });
@@ -108,7 +108,7 @@ describe('reconcileRelationships — character-keyed chat columns', () => {
 
   it('keeps a character the bundle did not carry under its own id', async () => {
     const { repos, update } = setup({ equippedOutfit: { 'char-local': { ...empty, hair: ['bob'] } } });
-    await reconcileRelationships('user-1', repos, makeIdMaps(), []);
+    await reconcileRelationships(repos, makeIdMaps(), []);
     expect(update.mock.calls[0][1].equippedOutfit).toEqual({ 'char-local': { ...empty, hair: ['bob'] } });
   });
 });

@@ -141,7 +141,7 @@ it('redraws on the understudy and posts a new TOOL message beside the original, 
     expect.objectContaining({ profileId: 'desk-img', primaryVia: 'concierge', callingParticipantId: 'seat-1' }),
   )
 
-  const [, chatId, , toolMessages, images, characterId, participantId, , options] = mockSave.mock.calls[0]
+  const [, chatId, toolMessages, images, characterId, participantId, , options] = mockSave.mock.calls[0]
   expect(chatId).toBe('chat-1')
   expect(images.map(i => i.id)).toEqual(['img-9'])
   expect(characterId).toBe('char-1')

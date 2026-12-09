@@ -77,7 +77,6 @@ export class PreserveIdsCollisionError extends Error {
  *   to skip. A hit anywhere else still throws, atomically.
  */
 async function preflightPreserveIds(
-  userId: string,
   data: ReturnType<typeof getExportData>,
   options: ImportOptions,
   repos: RepositoryContainer,
@@ -91,7 +90,6 @@ async function preflightPreserveIds(
   const skipTarget = mode.mode === 'skip-if-present' ? mode : null;
 
   moduleLogger.debug('Running preserveIds preflight', {
-    userId,
     mode: mode.mode,
     targetCharacterId: skipTarget?.targetCharacterId,
     targetVaultMountPointId: skipTarget?.targetVaultMountPointId,
@@ -308,7 +306,6 @@ async function preflightPreserveIds(
 
   if (idMaps.preserveIdsSkips.size > 0) {
     moduleLogger.debug('Preserve IDs preflight sanctioned skip-if-present ids', {
-      userId,
       skipCount: idMaps.preserveIdsSkips.size,
     });
   }
@@ -351,7 +348,7 @@ async function enqueueImportedMemoryEmbeddings(
 
   let profile: { id: string; provider: string } | null = null;
   try {
-    profile = await getDefaultEmbeddingProfile(userId);
+    profile = await getDefaultEmbeddingProfile();
   } catch (error) {
     moduleLogger.warn('Failed to resolve default embedding profile after import', {
       userId,
@@ -375,7 +372,7 @@ async function enqueueImportedMemoryEmbeddings(
   let enqueued = 0;
   for (const ref of memoryRefs) {
     try {
-      const result = await enqueueEmbeddingGenerate(userId, {
+      const result = await enqueueEmbeddingGenerate({
         entityType: 'MEMORY',
         entityId: ref.id,
         characterId: ref.characterId,
@@ -492,7 +489,7 @@ async function executeImportStrict(
   const data = applyImportSelection(getExportData(exportData), options.selectedIds);
 
   try {
-    await preflightPreserveIds(userId, data, options, repos, globalRepos, warnings, idMaps);
+    await preflightPreserveIds(data, options, repos, globalRepos, warnings, idMaps);
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     moduleLogger.warn('Preserve IDs preflight failed', { userId, error: errorMessage });
@@ -522,7 +519,6 @@ async function executeImportStrict(
     // 1. Tags (no dependencies)
     if (data.tags && data.tags.length > 0) {
       const tagCounts = await importTags(
-        userId,
         data.tags,
         options,
         idMaps,
@@ -536,7 +532,6 @@ async function executeImportStrict(
     // 2. Connection Profiles
     if (data.connectionProfiles && data.connectionProfiles.length > 0) {
       const counts = await importConnectionProfiles(
-        userId,
         data.connectionProfiles,
         options,
         idMaps,
@@ -550,7 +545,6 @@ async function executeImportStrict(
     // 3. Image Profiles
     if (data.imageProfiles && data.imageProfiles.length > 0) {
       const counts = await importImageProfiles(
-        userId,
         data.imageProfiles,
         options,
         idMaps,
@@ -564,7 +558,6 @@ async function executeImportStrict(
     // 4. Embedding Profiles
     if (data.embeddingProfiles && data.embeddingProfiles.length > 0) {
       const counts = await importEmbeddingProfiles(
-        userId,
         data.embeddingProfiles,
         options,
         idMaps,
@@ -578,7 +571,6 @@ async function executeImportStrict(
     // 5. Roleplay Templates
     if (data.roleplayTemplates && data.roleplayTemplates.length > 0) {
       const counts = await importRoleplayTemplates(
-        userId,
         data.roleplayTemplates,
         options,
         idMaps,
@@ -592,7 +584,6 @@ async function executeImportStrict(
     // 5.5. Projects (before characters since projects reference characters in roster)
     if (data.projects && data.projects.length > 0) {
       const counts = await importProjects(
-        userId,
         data.projects,
         options,
         idMaps,
@@ -606,7 +597,6 @@ async function executeImportStrict(
     // 5.6. Groups (before characters since groups reference characters in membership)
     if (data.groups && data.groups.length > 0) {
       const counts = await importGroups(
-        userId,
         data.groups,
         options,
         idMaps,
@@ -620,7 +610,6 @@ async function executeImportStrict(
     // 6. Characters
     if (data.characters && data.characters.length > 0) {
       const counts = await importCharacters(
-        userId,
         data.characters,
         options,
         idMaps,
@@ -634,7 +623,6 @@ async function executeImportStrict(
     // 7. Chats
     if (data.chats && data.chats.length > 0) {
       const counts = await importChats(
-        userId,
         data.chats,
         options,
         idMaps,
@@ -1029,7 +1017,6 @@ async function executeImportStrict(
     // 8. Memories (if includeMemories option is enabled)
     if (options.includeMemories && data.memories && data.memories.length > 0) {
       const counts = await importMemories(
-        userId,
         data.memories,
         options,
         idMaps,
@@ -1045,9 +1032,8 @@ async function executeImportStrict(
     //    projectId) and after characters/chats (linkedTo resolution).
     if (data.files && data.files.length > 0) {
       const counts = await importFiles(
-        userId,
         data.files,
-        (data.folders ?? []) as Parameters<typeof importFiles>[2],
+        (data.folders ?? []) as Parameters<typeof importFiles>[1],
         options,
         repos,
         idMaps,
@@ -1061,7 +1047,7 @@ async function executeImportStrict(
     // 10. Configuration-shaped types. None of these are referenced by id, so
     //     they have no ordering constraint against the entity importers.
     if (data.promptTemplates && data.promptTemplates.length > 0) {
-      const counts = await importPromptTemplates(userId, data.promptTemplates, options, warnings);
+      const counts = await importPromptTemplates(data.promptTemplates, options, warnings);
       imported.promptTemplates = counts.imported;
       skipped.promptTemplates = counts.skipped;
     }
@@ -1073,19 +1059,19 @@ async function executeImportStrict(
     }
 
     if (data.pluginConfigs && data.pluginConfigs.length > 0) {
-      const counts = await importPluginConfigs(userId, data.pluginConfigs, warnings);
+      const counts = await importPluginConfigs(data.pluginConfigs, warnings);
       imported.pluginConfigs = counts.imported;
       skipped.pluginConfigs = counts.skipped;
     }
 
     if (data.instanceSettings && data.instanceSettings.length > 0) {
-      const counts = await importInstanceSettings(userId, data.instanceSettings, warnings);
+      const counts = await importInstanceSettings(data.instanceSettings, warnings);
       imported.instanceSettings = counts.imported;
       skipped.instanceSettings = counts.skipped;
     }
 
     // Post-import reconciliation
-    await reconcileRelationships(userId, repos, idMaps, warnings, {
+    await reconcileRelationships(repos, idMaps, warnings, {
       wardrobeItemIds: buildImportedWardrobeItemIdMap(data.documents ?? [], idMaps),
     });
 
@@ -1093,7 +1079,7 @@ async function executeImportStrict(
     // point at the vault the bundle carried, whose blobs hold the bytes and
     // whose Wardrobe/*.md the item update writes back to.
     if (data.characters && data.characters.length > 0) {
-      await importWardrobeItemImages(userId, data.characters, idMaps, warnings);
+      await importWardrobeItemImages(data.characters, idMaps, warnings);
     }
 
     // Store names: an imported vault arrives as "… (2)" when its name was

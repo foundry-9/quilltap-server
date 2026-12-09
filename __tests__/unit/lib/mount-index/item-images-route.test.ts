@@ -54,7 +54,7 @@ class Archived extends Error {}
 
 function kindFor(name: 'wardrobe' | 'inventory'): ItemImagesKind<Home, 'link-image'> & { mocks: Record<string, jest.Mock> } {
   const mocks = {
-    resolveHome: jest.fn(async (_r, _u, _s, _id, itemId: string) =>
+    resolveHome: jest.fn(async (_r, _s, _id, itemId: string) =>
       itemId === 'item-1' ? { item: { id: 'item-1', title: 'Opera coat', imageFileId: 'f-own' } } : null,
     ),
     // The Inventory's list falls through to an archetype's pictures, marked inherited.

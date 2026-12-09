@@ -100,7 +100,7 @@ async function loadHomeCandidates(repos: Repos): Promise<FileEntry[]> {
   return keepStoryBackgrounds(await repos.files.findGeneratedImages(), repos);
 }
 
-async function loadProjectCandidates(projectId: string, userId: string, repos: Repos): Promise<FileEntry[]> {
+async function loadProjectCandidates(projectId: string, repos: Repos): Promise<FileEntry[]> {
   const project = await repos.projects.findById(projectId);
   if (!project) throw new CollageScopeNotFoundError('project', projectId);
   const chatIds = (await repos.chats.findByProjectId(projectId)).map((c) => c.id);
@@ -132,14 +132,14 @@ export async function loadCollagePool(
   settings: Pick<DynamicBackgroundsSettings, 'allowUncensored'>,
   repos: Repos = getRepositories(),
 ): Promise<CollageSource[]> {
-  const { scope, id, userId } = target;
+  const { scope, id } = target;
   let candidates: FileEntry[];
   switch (scope) {
     case 'home':
       candidates = await loadHomeCandidates(repos);
       break;
     case 'project':
-      candidates = await loadProjectCandidates(id as string, userId, repos);
+      candidates = await loadProjectCandidates(id as string, repos);
       break;
     case 'character':
       candidates = await loadCharacterCandidates(id as string, repos);

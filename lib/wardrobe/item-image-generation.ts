@@ -219,7 +219,7 @@ export async function generateWardrobeItemImage(
   // Refuse a tombstone before spending a provider call.
   await home.resolveMount();
 
-  const profile = (await resolveWardrobeImageProfile(userId, repos, args.imageProfileId)) as ImageProfile | null;
+  const profile = (await resolveWardrobeImageProfile(repos, args.imageProfileId)) as ImageProfile | null;
   if (!profile || !profile.apiKeyId) throw new NoWardrobeImageProfileError();
 
   const apiKey = await repos.connections.findApiKeyById(profile.apiKeyId);

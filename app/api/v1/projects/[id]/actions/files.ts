@@ -39,7 +39,7 @@ function mimeForMountFile(file: DocMountFileLinkWithContent): string {
  */
 export async function handleListFiles(
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   try {
     const project = await repos.projects.findById(projectId);
@@ -127,7 +127,7 @@ export async function handleListFiles(
 export async function handleAddFile(
   req: NextRequest,
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const project = await repos.projects.findById(projectId);
   if (!exists(project)) {
@@ -157,7 +157,7 @@ export async function handleAddFile(
 export async function handleRemoveFile(
   req: NextRequest,
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const project = await repos.projects.findById(projectId);
   if (!exists(project)) {

@@ -48,7 +48,7 @@ describe('tool support', () => {
     })
 
     const supportsTools = await checkModelSupportsTools('OPENROUTER', 'custom-model', 'user-1')
-    expect(mockedGetPricingCache).toHaveBeenCalledWith('user-1')
+    expect(mockedGetPricingCache).toHaveBeenCalledWith()
     expect(supportsTools).toBe(false)
   })
 

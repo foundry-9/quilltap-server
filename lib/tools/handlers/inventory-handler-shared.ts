@@ -107,7 +107,7 @@ export async function loadOwnRecord(
   context: InventoryToolContext,
   itemId: string,
 ): Promise<{ vault: InventoryLocation; record: InventoryRecord } | null> {
-  const vault = await resolveInventoryLocation('character', context.characterId, repos, context.userId);
+  const vault = await resolveInventoryLocation('character', context.characterId, repos);
   const record = vault ? await vault.findItem(itemId) : null;
   return vault && record ? { vault, record } : null;
 }

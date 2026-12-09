@@ -117,7 +117,7 @@ describe('checkBuiltinRefit', () => {
   it('enqueues a refit with reindex when the corpus has drifted across characters', async () => {
     repos({ perCharacter: [{ total: 60, newSince: 15 }, { total: 40, newSince: 10 }] })
     await expect(checkBuiltinRefit()).resolves.toMatchObject({ reason: 'drift', enqueued: true })
-    expect(mockEnqueue).toHaveBeenCalledWith(SINGLE_USER_ID, { profileId: 'p-tf', triggerReindex: true })
+    expect(mockEnqueue).toHaveBeenCalledWith({ profileId: 'p-tf', triggerReindex: true })
   })
 
   it('enqueues the one-time text-shape refit for a vocabulary fitted with anchor lines', async () => {
@@ -203,7 +203,7 @@ describe('scheduleRefit (debounced, gated)', () => {
     await scheduleRefit('u-1', 'p-tf')
     await fire()
     expect(mockEnqueue).toHaveBeenCalledTimes(1)
-    expect(mockEnqueue).toHaveBeenCalledWith(SINGLE_USER_ID, { profileId: 'p-tf', triggerReindex: true })
+    expect(mockEnqueue).toHaveBeenCalledWith({ profileId: 'p-tf', triggerReindex: true })
   })
 
   it('ignores neural profiles', async () => {

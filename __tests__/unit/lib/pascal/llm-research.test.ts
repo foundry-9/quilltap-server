@@ -448,7 +448,7 @@ describe('what the researcher is given', () => {
 describe('the model', () => {
   it('is Brahma\'s inline profile for the chat', async () => {
     const result = await consult()
-    expect(mockInlineProfile).toHaveBeenCalledWith(expect.anything(), 'user-1', 'chat-1')
+    expect(mockInlineProfile).toHaveBeenCalledWith(expect.anything(), 'chat-1')
     expect(mockLoop.mock.calls[0][0]).toMatchObject({ connectionProfile: PROFILE, apiKey: 'sk-test' })
     expect(result).toEqual({
       ok: true,

@@ -92,10 +92,9 @@ function formatSize(bytes: number): string {
 async function targetStores(
   scope: ResearchScope,
   storeRef: string | undefined,
-  userId: string,
 ): Promise<{ ok: true; stores: AccessibleMountPoint[] } | { ok: false; error: string }> {
   if (storeRef && storeRef.trim()) {
-    const resolved = await resolveStoreArg(scope, storeRef, userId)
+    const resolved = await resolveStoreArg(scope, storeRef)
     return resolved.ok ? { ok: true, stores: [resolved.store] } : resolved
   }
   return { ok: true, stores: await storesInScope(scope) }
@@ -193,7 +192,7 @@ export async function findDocuments(
   const limit = Math.min(Math.max(query.limit ?? 10, 1), 30)
   const folder = normalizeFolder(query.folder)
 
-  const target = await targetStores(scope, query.store, ctx.userId)
+  const target = await targetStores(scope, query.store)
   if (!target.ok) return target
   const stores = target.stores
   const storeById = new Map(stores.map((s) => [s.id, s]))
@@ -380,7 +379,7 @@ export async function listDocuments(
     }
   }
 
-  const resolved = await resolveStoreArg(scope, query.store, ctx.userId)
+  const resolved = await resolveStoreArg(scope, query.store)
   if (!resolved.ok) return resolved
   const store = resolved.store
   const folder = normalizeFolder(query.folder)

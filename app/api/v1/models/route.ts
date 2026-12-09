@@ -88,9 +88,9 @@ export const POST = createContextHandler((req: NextRequest, ctx: RequestContext)
   )
 );
 
-async function handleFetchModels(req: NextRequest, { user, repos }: RequestContext) {
+async function handleFetchModels(req: NextRequest, { repos }: RequestContext) {
   const body = await req.json();
-  const target = await resolveProviderTarget(repos, user.id, providerTargetSchema.parse(body));
+  const target = await resolveProviderTarget(repos, providerTargetSchema.parse(body));
   if (!target.ok) return errorResponse(target.message, target.status);
   const { provider, apiKey: decryptedKey, baseUrl } = target;
   logger.debug('[Models v1] Fetching models from provider', { provider, hasBaseUrl: !!baseUrl });
@@ -176,13 +176,13 @@ type ModelServerTarget = { provider: string; apiKey: string; baseUrl: string | u
  */
 async function resolveModelServer(
   input: z.infer<typeof providerTargetSchema>,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<ModelServerTarget | NextResponse> {
   const provider = input.provider.toUpperCase();
   if (!providerManagesModels(provider)) {
     return badRequest(`${provider} does not manage models`);
   }
-  const target = await resolveProviderTarget(repos, user.id, input);
+  const target = await resolveProviderTarget(repos, input);
   if (!target.ok) return errorResponse(target.message, target.status);
   return { provider: target.provider, apiKey: target.apiKey, baseUrl: target.baseUrl };
 }

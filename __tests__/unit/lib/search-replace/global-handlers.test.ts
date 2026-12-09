@@ -135,7 +135,7 @@ describe('messages', () => {
 
     const outcomes = await messagesHandler.apply(run, wanted('messages', 'staff-messages'), noReport);
 
-    expect(replaceInChatMessages).toHaveBeenCalledWith('a', run.matcher, 'user-1', ['spoken', 'staff']);
+    expect(replaceInChatMessages).toHaveBeenCalledWith('a', run.matcher, ['spoken', 'staff']);
     expect(outcomes[0]).toMatchObject({ id: 'messages', recordsChanged: 3, occurrences: 5, reembedQueued: 1 });
     expect(outcomes[1]).toMatchObject({ id: 'staff-messages', recordsChanged: 0, reembedQueued: 0 });
     expect(noReport).toHaveBeenLastCalledWith('messages', 1, 1);

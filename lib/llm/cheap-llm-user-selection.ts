@@ -71,7 +71,6 @@ export function selectCheapLLMFromProfiles(
  */
 export async function resolveCheapLLMSelectionForUser(
   repos: CheapLLMSelectionRepos,
-  userId: string,
   chatSettings: { cheapLLMSettings?: CheapLLMSettings | null } | null | undefined,
 ): Promise<UserCheapLLMSelection | null> {
   const allProfiles = await repos.connections.findAll()

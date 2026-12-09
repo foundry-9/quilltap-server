@@ -45,7 +45,6 @@ export type ProviderTargetResult =
  */
 export async function resolveProviderTarget(
   repos: Pick<RepositoryContainer, 'connections'>,
-  userId: string,
   input: ProviderTargetInput,
   options: ProviderTargetOptions = {},
 ): Promise<ProviderTargetResult> {

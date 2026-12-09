@@ -31,7 +31,7 @@ import { API } from '@/lib/api/contract';
  * The lightweight listing: stored `type === 'message'` events, unprojected.
  * The Salon's own read is `?action=transcript` below.
  */
-async function handleListMessages(req: NextRequest, { user, repos }: RequestContext): Promise<NextResponse> {
+async function handleListMessages(req: NextRequest, { repos }: RequestContext): Promise<NextResponse> {
   const { searchParams } = req.nextUrl;
   const chatId = searchParams.get('chatId');
 
@@ -82,7 +82,7 @@ async function handleListMessages(req: NextRequest, { user, repos }: RequestCont
  * projection back, identical to the transcript embedded in
  * `GET /api/v1/chats/[id]` because both come from `projectChatTranscript`.
  */
-async function handleTranscript(req: NextRequest, { user, repos }: RequestContext): Promise<NextResponse> {
+async function handleTranscript(req: NextRequest, { repos }: RequestContext): Promise<NextResponse> {
   const { searchParams } = req.nextUrl;
   const chatId = searchParams.get('chatId');
 
@@ -114,7 +114,6 @@ async function handleTranscript(req: NextRequest, { user, repos }: RequestContex
       chatId,
       chat,
       repos,
-      user.id,
     );
 
     logger.debug('[Messages API v1] Transcript read', {

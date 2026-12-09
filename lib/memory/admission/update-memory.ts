@@ -174,7 +174,6 @@ export async function updateMemory(
       const merged = { ...existing, ...update } as Memory
       embedding = (await generateEmbeddingForUser(
         embeddingTextFor(merged, await refreshMemoryTimeZone()),
-        options.userId,
         undefined,
         { lexicalText: lexicalEmbeddingTextFor(merged) },
       )).embedding

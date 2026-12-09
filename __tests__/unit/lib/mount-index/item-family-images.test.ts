@@ -82,7 +82,7 @@ it('deleting the current picture makes the next-newest current; a foreign one is
 })
 
 it('resolves a home in the named tier', async () => {
-  const home = await images.resolveHome(repos, 'user-1', 'general', null, 't9')
+  const home = await images.resolveHome(repos, 'general', null, 't9')
   expect(home?.record).toEqual({ id: 't9' })
   expect(home?.item).toEqual({ id: 't9' })
 })

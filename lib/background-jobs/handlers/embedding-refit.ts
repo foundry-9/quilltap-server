@@ -16,7 +16,6 @@ import { logger } from '@/lib/logger';
 import { lexicalEmbeddingTextFor, LEXICAL_TEXT_SHAPE_VERSION } from '@/lib/memory/index-store';
 import type { EmbeddingRefitPayload } from '../queue-service';
 import { enqueueEmbeddingReindexAll } from '../queue-service';
-import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 // Import the TF-IDF vectorizer from the plugin
 // We dynamically require the plugin to avoid circular dependencies
@@ -146,7 +145,7 @@ export async function handleEmbeddingRefit(job: BackgroundJob): Promise<void> {
 
   // Trigger reindex if requested
   if (payload.triggerReindex !== false) {
-    await enqueueEmbeddingReindexAll(SINGLE_USER_ID, { profileId: payload.profileId });
+    await enqueueEmbeddingReindexAll({ profileId: payload.profileId });
 
     logger.info('[EmbeddingRefit] Enqueued reindex job', {
       context: 'handleEmbeddingRefit',

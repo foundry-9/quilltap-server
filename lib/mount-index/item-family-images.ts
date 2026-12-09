@@ -102,7 +102,7 @@ export interface ItemImagesConfig<R extends { id: string; imageFileId?: string |
   /** An item's parent whose pictures show through when it has none (the Inventory's archetype). */
   parentOf?(item: I): string | null | undefined;
   /** Resolve a tier for a read (never provisions). */
-  resolveLocation(scope: ItemImagesScope, containerId: string | null | undefined, repos: RepositoryContainer, userId: string): Promise<L | null>;
+  resolveLocation(scope: ItemImagesScope, containerId: string | null | undefined, repos: RepositoryContainer): Promise<L | null>;
   /** Find a record in a tier. */
   find(location: L, id: string): Promise<R | null>;
   /** The item as the family shows it. */
@@ -252,12 +252,11 @@ export function createItemImages<
   /** Find an item in the named tier, or null. A read: nothing is provisioned. */
   async function resolveHome(
     repos: RepositoryContainer,
-    userId: string,
     scope: ItemImagesScope,
     containerId: string | null | undefined,
     itemId: string,
   ): Promise<Home | null> {
-    const location = await config.resolveLocation(scope, containerId, repos, userId);
+    const location = await config.resolveLocation(scope, containerId, repos);
     if (!location) return null;
     const record = await config.find(location, itemId);
     if (!record) return null;
@@ -273,7 +272,7 @@ export function createItemImages<
     // Refuse a tombstone before spending a provider call.
     await home.location.writableMountPointId();
 
-    const profile = (await resolveWardrobeImageProfile(userId, repos, args.imageProfileId)) as ImageProfile | null;
+    const profile = (await resolveWardrobeImageProfile(repos, args.imageProfileId)) as ImageProfile | null;
     if (!profile || !profile.apiKeyId) throw new NoProfileError();
     const apiKey = await repos.connections.findApiKeyById(profile.apiKeyId);
     if (!apiKey?.key_value) throw new NoProfileError();

@@ -97,7 +97,6 @@ describe('importCharacters — vault bookkeeping', () => {
     const idMaps = makeIdMaps();
 
     const counts = await importCharacters(
-      'user-1',
       [exportedCharacter()],
       { conflictStrategy: 'duplicate', includeMemories: false, includeRelatedEntities: false } as any,
       idMaps,
@@ -115,7 +114,6 @@ describe('importCharacters — vault bookkeeping', () => {
     const idMaps = makeIdMaps();
 
     await importCharacters(
-      'user-1',
       [exportedCharacter({ characterDocumentMountPointId: null })],
       { conflictStrategy: 'duplicate', includeMemories: false, includeRelatedEntities: false } as any,
       idMaps,
@@ -133,7 +131,6 @@ describe('importCharacters — vault bookkeeping', () => {
     const idMaps = makeIdMaps();
 
     const counts = await importCharacters(
-      'user-1',
       [exportedCharacter()],
       { conflictStrategy: 'skip', includeMemories: false, includeRelatedEntities: false } as any,
       idMaps,
@@ -163,7 +160,6 @@ describe('importCharacters — wardrobe item id bookkeeping', () => {
     const idMaps = makeIdMaps();
 
     await importCharacters(
-      'user-1',
       [
         exportedCharacter({
           characterDocumentMountPointId: null,

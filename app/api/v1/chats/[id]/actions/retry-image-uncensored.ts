@@ -74,7 +74,7 @@ export async function handleRetryImageUncensored(
 
   // --- The Lantern's backdrop -------------------------------------------------
   if ('kind' in parsed.data) {
-    const imageProfileId = await resolveImageProfileForChat(user.id, chat, chatSettings, repos);
+    const imageProfileId = await resolveImageProfileForChat(chat, chatSettings, repos);
     let refusalTrail: RouteAttempt[] | null = null;
     if (parsed.data.refusalMessageId) {
       const { refusalMessageId } = parsed.data;
@@ -213,7 +213,6 @@ export async function handleRetryImageUncensored(
   const { firstToolMessageId } = await saveToolMessages(
     repos,
     chatId,
-    user.id,
     [retryToolMessage],
     generatedImages,
     participant?.characterId ?? undefined,

@@ -74,7 +74,7 @@ export async function executeWardrobeArchiveTool(
       return buildFailureResponse(sharedWardrobeItemReadOnlyMessage(item.title, 'archived'));
     }
 
-    const location = await resolveWardrobeLocation('character', context.characterId, repos, context.userId);
+    const location = await resolveWardrobeLocation('character', context.characterId, repos);
     if (!location) {
       return buildFailureResponse(`Failed to archive wardrobe item "${item.title}"`);
     }

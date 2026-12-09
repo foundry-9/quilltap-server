@@ -67,22 +67,20 @@ export type ChatSettingsPut = z.infer<typeof ChatSettingsPutSchema>
  * Write a validated patch. The only check the schema cannot make is that a
  * named roleplay template exists.
  */
-async function updateChatSettings(userId: string, repos: RequestContext['repos'], patch: ChatSettingsPut) {
+async function updateChatSettings(repos: RequestContext['repos'], patch: ChatSettingsPut) {
   if (patch.defaultRoleplayTemplateId) {
     const template = await repos.roleplayTemplates.findById(patch.defaultRoleplayTemplateId)
     if (!template) {
       logger.warn('[Settings v1] Rejected an unknown default roleplay template', {
-        userId,
         templateId: patch.defaultRoleplayTemplateId,
       })
       return badRequest('Invalid roleplay template ID')
     }
   }
 
-  logger.debug('[Settings v1] Updating chat settings', { userId, keys: Object.keys(patch) })
+  logger.debug('[Settings v1] Updating chat settings', { keys: Object.keys(patch) })
   if (patch.conciergeSettings) {
     logger.debug('[Settings v1] Updating Concierge settings', {
-      userId,
       enabled: patch.conciergeSettings.enabled,
       preScreen: patch.conciergeSettings.preScreen.enabled,
       summaryClassification: patch.conciergeSettings.preScreen.summaryClassification,
@@ -98,13 +96,13 @@ async function updateChatSettings(userId: string, repos: RequestContext['repos']
  * has been saved yet (answered, not written; a read never writes). The row's
  * identity fields (`id`, `userId`, timestamps) are not part of the answer.
  */
-export const GET = createContextHandler(async (req: NextRequest, { user }: RequestContext) => {
+export const GET = createContextHandler(async (req: NextRequest) => {
   try {
     const chatSettings = await getInstanceSettings()
-    logger.debug('[Settings v1] Answering chat settings', { userId: user.id })
+    logger.debug('[Settings v1] Answering chat settings')
     return successResponse(chatSettings)
   } catch (error) {
-    logger.error('[Settings v1] Error fetching chat settings', { userId: user.id }, error instanceof Error ? error : undefined)
+    logger.error('[Settings v1] Error fetching chat settings', error instanceof Error ? error : undefined)
     return serverError('Failed to fetch chat settings')
   }
 })
@@ -113,14 +111,14 @@ export const GET = createContextHandler(async (req: NextRequest, { user }: Reque
  * PUT /api/v1/settings/chat
  * Update chat settings for the authenticated user
  */
-export const PUT = createContextHandler(async (req: NextRequest, { user, repos }: RequestContext) => {
+export const PUT = createContextHandler(async (req: NextRequest, { repos }: RequestContext) => {
   const body = await req.json()
 
   // Settings the Concierge's own object replaced (phase 4). A stale client
   // must fail loudly rather than write a column nothing reads any more.
   const retired = findRetiredConciergeKeys(body)
   if (retired.length > 0) {
-    logger.warn('[Settings v1] Rejected a PUT carrying retired Concierge settings', { userId: user.id, retired })
+    logger.warn('[Settings v1] Rejected a PUT carrying retired Concierge settings', { retired })
     return badRequest(
       `Invalid settings: ${retired.join(', ')} ${retired.length === 1 ? 'was' : 'were'} replaced by conciergeSettings`,
     )
@@ -129,5 +127,5 @@ export const PUT = createContextHandler(async (req: NextRequest, { user, repos }
   // A malformed body throws a ZodError, which the middleware answers with a
   // 400 and the issues (#166). Anything else is a real 500.
   const patch = ChatSettingsPutSchema.parse(body)
-  return updateChatSettings(user.id, repos, patch)
+  return updateChatSettings(repos, patch)
 })

@@ -49,7 +49,7 @@ beforeEach(() => {
 
 describe('a character scenario location with two files claiming one id', () => {
   it('lists them under two ids: the first file keeps it, the later takes its path-derived one', async () => {
-    const location = await resolveScenarioLocation('character', 'char-1', stores.repos, USER)
+    const location = await resolveScenarioLocation('character', 'char-1', stores.repos)
     const { scenarios } = await location!.list()
 
     const byPath = new Map(scenarios.map((s) => [s.path, s.id]))
@@ -60,7 +60,7 @@ describe('a character scenario location with two files claiming one id', () => {
   })
 
   it('reads the later file under the same separated id the list gives it', async () => {
-    const location = await resolveScenarioLocation('character', 'char-1', stores.repos, USER)
+    const location = await resolveScenarioLocation('character', 'char-1', stores.repos)
     const { scenarios } = await location!.list()
     const listed = scenarios.find((s) => s.path === 'Scenarios/Tavern.md')!
 

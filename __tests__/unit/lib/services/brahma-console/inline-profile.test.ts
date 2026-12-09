@@ -52,7 +52,7 @@ describe('resolveInlineBrahmaConnectionProfile', () => {
       defaultProfile: profile('default-p'),
     })
 
-    const result = await resolveInlineBrahmaConnectionProfile(repos, USER, CHAT)
+    const result = await resolveInlineBrahmaConnectionProfile(repos, CHAT)
 
     expect(result?.id).toBe('project-p')
     expect(repos.projects.findById).toHaveBeenCalledWith(PROJECT)
@@ -68,7 +68,7 @@ describe('resolveInlineBrahmaConnectionProfile', () => {
       defaultProfile: profile('default-p'),
     })
 
-    const result = await resolveInlineBrahmaConnectionProfile(repos, USER, CHAT)
+    const result = await resolveInlineBrahmaConnectionProfile(repos, CHAT)
 
     expect(result?.id).toBe('global-p')
   })
@@ -81,7 +81,7 @@ describe('resolveInlineBrahmaConnectionProfile', () => {
       defaultProfile: profile('default-p'),
     })
 
-    const result = await resolveInlineBrahmaConnectionProfile(repos, USER, CHAT)
+    const result = await resolveInlineBrahmaConnectionProfile(repos, CHAT)
 
     expect(result?.id).toBe('global-p')
     expect(repos.projects.findById).not.toHaveBeenCalled()
@@ -96,7 +96,7 @@ describe('resolveInlineBrahmaConnectionProfile', () => {
       defaultProfile: profile('default-p'),
     })
 
-    await expect(resolveInlineBrahmaConnectionProfile(repos, USER, CHAT)).resolves.toMatchObject({ id: 'global-p' })
+    await expect(resolveInlineBrahmaConnectionProfile(repos, CHAT)).resolves.toMatchObject({ id: 'global-p' })
   })
 
   it('falls through a stale global id to the default profile', async () => {
@@ -107,7 +107,7 @@ describe('resolveInlineBrahmaConnectionProfile', () => {
       defaultProfile: profile('default-p'),
     })
 
-    const result = await resolveInlineBrahmaConnectionProfile(repos, USER, CHAT)
+    const result = await resolveInlineBrahmaConnectionProfile(repos, CHAT)
 
     expect(result?.id).toBe('default-p')
     expect(repos.connections.findDefault).toHaveBeenCalledWith()
@@ -119,7 +119,7 @@ describe('resolveInlineBrahmaConnectionProfile', () => {
       defaultProfile: profile('default-p'),
     })
 
-    await expect(resolveInlineBrahmaConnectionProfile(repos, USER, CHAT)).resolves.toMatchObject({ id: 'default-p' })
+    await expect(resolveInlineBrahmaConnectionProfile(repos, CHAT)).resolves.toMatchObject({ id: 'default-p' })
   })
 
   it('still reaches the default when the settings read throws', async () => {
@@ -129,13 +129,13 @@ describe('resolveInlineBrahmaConnectionProfile', () => {
       defaultProfile: profile('default-p'),
     })
 
-    await expect(resolveInlineBrahmaConnectionProfile(repos, USER, CHAT)).resolves.toMatchObject({ id: 'default-p' })
+    await expect(resolveInlineBrahmaConnectionProfile(repos, CHAT)).resolves.toMatchObject({ id: 'default-p' })
   })
 
   it('returns null when the user has no profiles at all', async () => {
     const repos = makeRepos({ chat: null, defaultProfile: null })
 
-    await expect(resolveInlineBrahmaConnectionProfile(repos, USER, CHAT)).resolves.toBeNull()
+    await expect(resolveInlineBrahmaConnectionProfile(repos, CHAT)).resolves.toBeNull()
   })
 
   it('passes over a project profile with tool use switched off', async () => {
@@ -147,7 +147,7 @@ describe('resolveInlineBrahmaConnectionProfile', () => {
       defaultProfile: profile('default-p'),
     })
 
-    expect((await resolveInlineBrahmaConnectionProfile(repos, USER, CHAT))?.id).toBe('global-p')
+    expect((await resolveInlineBrahmaConnectionProfile(repos, CHAT))?.id).toBe('global-p')
   })
 
   it('passes over a global profile with tool use switched off', async () => {
@@ -158,7 +158,7 @@ describe('resolveInlineBrahmaConnectionProfile', () => {
       defaultProfile: profile('default-p'),
     })
 
-    expect((await resolveInlineBrahmaConnectionProfile(repos, USER, CHAT))?.id).toBe('default-p')
+    expect((await resolveInlineBrahmaConnectionProfile(repos, CHAT))?.id).toBe('default-p')
   })
 
   it('passes over a no-tools default for the first profile that allows tools', async () => {
@@ -168,7 +168,7 @@ describe('resolveInlineBrahmaConnectionProfile', () => {
       defaultProfile: profile('plain-p', false),
     })
 
-    expect((await resolveInlineBrahmaConnectionProfile(repos, USER, CHAT))?.id).toBe('tools-p')
+    expect((await resolveInlineBrahmaConnectionProfile(repos, CHAT))?.id).toBe('tools-p')
   })
 
   it('returns null when no profile allows tools', async () => {
@@ -178,6 +178,6 @@ describe('resolveInlineBrahmaConnectionProfile', () => {
       defaultProfile: profile('plain-p', false),
     })
 
-    await expect(resolveInlineBrahmaConnectionProfile(repos, USER, CHAT)).resolves.toBeNull()
+    await expect(resolveInlineBrahmaConnectionProfile(repos, CHAT)).resolves.toBeNull()
   })
 })

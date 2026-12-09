@@ -14,7 +14,7 @@ import type { ChatMetadata } from '@/lib/schemas/types';
  * Strict: a failed read throws (and the engine notes the class as not
  * rewritten) rather than reading as "no chats", which would report 0 changed.
  */
-export async function listReplaceableChats(userId: string): Promise<ChatMetadata[]> {
+export async function listReplaceableChats(): Promise<ChatMetadata[]> {
   const chats = await getRepositories().chats.findAllOrThrow();
   return chats.filter((chat) => isListedInGlobalSearch(chat.chatType));
 }

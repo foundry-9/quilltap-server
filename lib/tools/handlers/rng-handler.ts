@@ -45,7 +45,7 @@ export class RngError extends Error {
  * Get all active participants from a chat for spin the bottle
  * Includes both AI-controlled and user-controlled characters
  */
-async function getChatParticipants(chatId: string, userId: string): Promise<string[]> {
+async function getChatParticipants(chatId: string): Promise<string[]> {
   const repos = getRepositories();
   const chat = await repos.chats.findById(chatId);
 
@@ -75,10 +75,9 @@ async function getChatParticipants(chatId: string, userId: string): Promise<stri
  */
 async function spinTheBottle(
   count: number,
-  chatId: string,
-  userId: string
+  chatId: string
 ): Promise<{ results: string[]; error?: string }> {
-  const participants = await getChatParticipants(chatId, userId);
+  const participants = await getChatParticipants(chatId);
 
   if (participants.length === 0) {
     return { results: [], error: 'No active participants found in chat' };
@@ -175,7 +174,7 @@ export async function executeRngTool(
 
     // Handle spin the bottle
     if (type === 'spin_the_bottle') {
-      const { results, error } = await spinTheBottle(rolls, context.chatId, context.userId);
+      const { results, error } = await spinTheBottle(rolls, context.chatId);
 
       if (error) {
         logger.warn('RNG spin the bottle failed', {

@@ -69,7 +69,6 @@ export interface ImageUnderstudy {
 
 async function decryptKey(
   profile: { id: string; apiKeyId?: string | null },
-  userId: string,
 ): Promise<string | null> {
   try {
     if (!profile.apiKeyId) return null
@@ -129,7 +128,7 @@ export async function resolveUncensoredTextUnderstudy(
     if (explicitId && !excluded.has(explicitId)) {
       const explicit = await repos.connections.findById(explicitId)
       if (explicit && eligible(explicit)) {
-        const apiKey = await decryptKey(explicit, userId)
+        const apiKey = await decryptKey(explicit)
         if (apiKey !== null) {
           logger.debug('Text understudy: the configured uncensored profile', {
             profileId: explicit.id,
@@ -168,7 +167,7 @@ export async function resolveUncensoredTextUnderstudy(
     }
 
     for (const profile of [...canCarry, ...cannotCarry]) {
-      const apiKey = await decryptKey(profile, userId)
+      const apiKey = await decryptKey(profile)
       if (apiKey !== null) {
         logger.debug('Text understudy: a discovered uncensored-compatible profile', {
           profileId: profile.id,
@@ -207,7 +206,7 @@ export async function resolveUncensoredImageUnderstudy(
     if (explicitId && !excluded.has(explicitId)) {
       const explicit = await repos.imageProfiles.findById(explicitId)
       if (explicit) {
-        const apiKey = await decryptKey(explicit, userId)
+        const apiKey = await decryptKey(explicit)
         if (apiKey !== null) {
           logger.debug('Image understudy: the configured uncensored profile', {
             profileId: explicit.id,
@@ -236,7 +235,7 @@ export async function resolveUncensoredImageUnderstudy(
     )
 
     for (const profile of compatible) {
-      const apiKey = await decryptKey(profile, userId)
+      const apiKey = await decryptKey(profile)
       if (apiKey !== null) {
         logger.debug('Image understudy: a discovered uncensored-compatible profile', {
           profileId: profile.id,

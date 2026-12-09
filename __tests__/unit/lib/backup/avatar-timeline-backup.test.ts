@@ -330,7 +330,7 @@ describe('remapBackupData — avatar timeline in a new-account restore', () => {
 
   it('renames each row with its chat and character, and follows imageId through the same remap', () => {
     const remapper = new UuidRemapper();
-    const result = remapBackupData(backup(), 'target-user', remapper);
+    const result = remapBackupData(backup(), remapper);
     const mapping = remapper.getMapping();
     const rows = result.avatarTimeline ?? [];
 
@@ -347,12 +347,12 @@ describe('remapBackupData — avatar timeline in a new-account restore', () => {
   });
 
   it("keeps a null imageId (the character's own avatar) null", () => {
-    const result = remapBackupData(backup(), 'target-user', new UuidRemapper());
+    const result = remapBackupData(backup(), new UuidRemapper());
     expect(result.avatarTimeline?.[0].imageId).toBeNull();
   });
 
   it('keeps dates and source as they were', () => {
-    const result = remapBackupData(backup(), 'target-user', new UuidRemapper());
+    const result = remapBackupData(backup(), new UuidRemapper());
     expect(result.avatarTimeline?.[1]).toMatchObject({
       effectiveAt: GENERATED_ROW.effectiveAt,
       source: 'generated',
@@ -361,7 +361,7 @@ describe('remapBackupData — avatar timeline in a new-account restore', () => {
   });
 
   it('drops a row for a character the backup does not carry', () => {
-    const result = remapBackupData(backup(), 'target-user', new UuidRemapper());
+    const result = remapBackupData(backup(), new UuidRemapper());
     expect(result.avatarTimeline?.some((r) => r.id === STRANGER_ROW.id)).toBe(false);
     expect(result.avatarTimeline).toHaveLength(2);
   });

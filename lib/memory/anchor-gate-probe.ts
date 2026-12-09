@@ -136,7 +136,7 @@ export async function runAnchorGateProbe(input: RunAnchorGateProbeInput): Promis
   // `lexicalText` mirrors admission: a lexical profile embeds that instead.
   const embed = async (text: string, lexicalText?: string): Promise<Float32Array> => {
     embeddingsGenerated++
-    const result = await generateEmbeddingForUser(text, input.userId, input.embeddingProfileId, {
+    const result = await generateEmbeddingForUser(text, input.embeddingProfileId, {
       priority: 'background',
       ...(lexicalText !== undefined ? { lexicalText } : {}),
     })

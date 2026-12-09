@@ -291,7 +291,7 @@ interface GallerySource {
  * FileEntry by `fileId`, or an album picture by `linkId`.
  */
 async function resolveGallerySource(input: SaveToUserGalleryInput): Promise<GallerySource> {
-  const { fileId, linkId, userId, repos } = input;
+  const { fileId, linkId, repos } = input;
   if ((fileId ? 1 : 0) + (linkId ? 1 : 0) !== 1) {
     throw new Error('Provide exactly one of fileId or linkId');
   }
@@ -365,7 +365,7 @@ async function resolveGallerySource(input: SaveToUserGalleryInput): Promise<Gall
 export async function listUserGallery(
   input: ListUserGalleryInput
 ): Promise<ListUserGalleryOutput> {
-  const { mountPointId, query, tags, limit, offset, userId, repos } = input;
+  const { mountPointId, query, tags, limit, offset, repos } = input;
 
   const effectiveLimit = Math.max(1, Math.min(limit ?? DEFAULT_LIMIT, 200));
   const effectiveOffset = Math.max(0, offset ?? 0);
@@ -416,7 +416,7 @@ export async function listUserGallery(
 
   if (query && query.trim().length > 0) {
     const photoMountIds = Array.from(new Set(allPhotoLinks.map(e => e.mountPointId)));
-    const queryEmbedding = await generateEmbeddingForUser(query, userId);
+    const queryEmbedding = await generateEmbeddingForUser(query);
     const hits = await searchDocumentChunks(queryEmbedding.embedding, {
       mountPointIds: photoMountIds,
       pathPrefix: `${PHOTOS_FOLDER}/`,
@@ -583,7 +583,6 @@ function extractPromptExcerpt(extractedText: string | null): string {
  */
 export async function getUserGalleryEntry(
   linkId: string,
-  _userId: string,
   repos: ReturnType<typeof getRepositories>
 ): Promise<UserGalleryEntry | null> {
   const link = await repos.docMountFileLinks.findByIdWithContent(linkId);

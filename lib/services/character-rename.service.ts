@@ -331,7 +331,7 @@ export async function runCharacterRename(
         if (messagesToChange === 0) continue;
         for (const matcher of matchers) {
           try {
-            const outcome = await replaceInChatMessages(chatId, matcher, userId, RENAME_MESSAGE_CLASSES);
+            const outcome = await replaceInChatMessages(chatId, matcher, RENAME_MESSAGE_CLASSES);
             logger.debug('[CharacterRename] Replaced in chat messages', {
               characterId,
               chatId,

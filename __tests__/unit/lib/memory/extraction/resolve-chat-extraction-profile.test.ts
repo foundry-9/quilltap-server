@@ -66,14 +66,14 @@ describe('resolveChatExtractionProfileId', () => {
         seat({ connectionProfileId: 'p-llm' }),
       ],
     }
-    await expect(resolveChatExtractionProfileId(chat, 'u1')).resolves.toBe('p-llm')
+    await expect(resolveChatExtractionProfileId(chat)).resolves.toBe('p-llm')
     expect(findByUserId).not.toHaveBeenCalled()
   })
 
   it('falls back to any seat with a profile', async () => {
     setup({})
     const chat = { participants: [seat({ controlledBy: 'user', connectionProfileId: 'p-user' })] }
-    await expect(resolveChatExtractionProfileId(chat, 'u1')).resolves.toBe('p-user')
+    await expect(resolveChatExtractionProfileId(chat)).resolves.toBe('p-user')
   })
 
   it('with no seat profile, uses the user\'s cheap default when it exists', async () => {
@@ -81,7 +81,7 @@ describe('resolveChatExtractionProfileId', () => {
       cheapLLMSettings: { defaultCheapProfileId: 'cheap', strategy: 'PROVIDER_CHEAPEST' },
       profiles: { cheap: {} },
     })
-    await expect(resolveChatExtractionProfileId({ participants: [seat({})] }, 'u1')).resolves.toBe('cheap')
+    await expect(resolveChatExtractionProfileId({ participants: [seat({})] })).resolves.toBe('cheap')
   })
 
   it('skips a cheap default that is missing, then tries USER_DEFINED', async () => {
@@ -93,7 +93,7 @@ describe('resolveChatExtractionProfileId', () => {
       },
       profiles: { mine: {} },
     })
-    await expect(resolveChatExtractionProfileId({ participants: [] }, 'u1')).resolves.toBe('mine')
+    await expect(resolveChatExtractionProfileId({ participants: [] })).resolves.toBe('mine')
   })
 
   it('ignores userDefinedProfileId unless the strategy is USER_DEFINED', async () => {
@@ -101,11 +101,11 @@ describe('resolveChatExtractionProfileId', () => {
       cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST', userDefinedProfileId: 'mine' },
       profiles: { mine: {} },
     })
-    await expect(resolveChatExtractionProfileId({ participants: [] }, 'u1')).resolves.toBeNull()
+    await expect(resolveChatExtractionProfileId({ participants: [] })).resolves.toBeNull()
   })
 
   it('is null with no seat profile and no settings row', async () => {
     setup({})
-    await expect(resolveChatExtractionProfileId({ participants: [] }, 'u1')).resolves.toBeNull()
+    await expect(resolveChatExtractionProfileId({ participants: [] })).resolves.toBeNull()
   })
 })

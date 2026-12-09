@@ -77,7 +77,7 @@ const byName = (a: { name: string }, b: { name: string }) =>
   compareTitles(a.name, b.name);
 
 /** Every owner that has a scenario store, in browser order. */
-async function collectOwners(repos: RepositoryContainer, userId: string): Promise<Owner[]> {
+async function collectOwners(repos: RepositoryContainer): Promise<Owner[]> {
   const owners: Owner[] = [];
 
   const generalMountPointId = await getGeneralMountPointId();
@@ -131,10 +131,9 @@ async function collectOwners(repos: RepositoryContainer, userId: string): Promis
  */
 export async function listScenariosEverywhere(
   repos: RepositoryContainer,
-  userId: string,
   options: { includeArchived?: boolean } = {},
 ): Promise<EverywhereSource[]> {
-  const owners = await collectOwners(repos, userId);
+  const owners = await collectOwners(repos);
   const mountIds = [...new Set(owners.map((o) => o.mountPointId))];
 
   const docs = await repos.docMountDocuments.findManyByMountPointsInFolder(mountIds, SCENARIOS_FOLDER, '.md');

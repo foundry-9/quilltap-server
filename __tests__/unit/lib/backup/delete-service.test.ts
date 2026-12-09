@@ -146,7 +146,7 @@ describe('delete-service keepArchivedCharacterBundles', () => {
     mockProjectsFindAllRaw.mockResolvedValue([{ id: 'proj-broken' }]);
     mockMemoriesFindByCharacterId.mockResolvedValue([{ id: 'mem-of-broken' }]);
 
-    await deleteUserData(USER);
+    await deleteUserData();
 
     expect(mockCharactersDelete).toHaveBeenCalledWith('char-broken');
     expect(mockProjectsDelete).toHaveBeenCalledWith('proj-broken');
@@ -156,19 +156,19 @@ describe('delete-service keepArchivedCharacterBundles', () => {
   it('deletes every LLM log, not only the newest 10,000', async () => {
     mockLlmLogsDeleteAll.mockResolvedValue(12_345);
 
-    await deleteUserData(USER);
+    await deleteUserData();
 
     expect(mockLlmLogsDeleteAll).toHaveBeenCalledWith();
   });
 
   it('clears the Log, which the per-user deletes never reach', async () => {
-    await deleteUserData(USER);
+    await deleteUserData();
 
     expect(mockLogEntriesDeleteAll).toHaveBeenCalledTimes(1);
   });
 
   it('clears the instance-wide preferences, which a replace restore writes afresh', async () => {
-    await deleteUserData(USER);
+    await deleteUserData();
 
     expect(mockDeleteInstancePreferences).toHaveBeenCalledTimes(1);
   });
@@ -179,7 +179,7 @@ describe('delete-service keepArchivedCharacterBundles', () => {
       .mockResolvedValueOnce([{ id: 'mem-1' }, { id: 'mem-2' }])
       .mockResolvedValueOnce([{ id: 'mem-3' }]);
 
-    await deleteUserData(USER);
+    await deleteUserData();
 
     expect(mockRetireMemories).toHaveBeenCalledTimes(1);
     expect(mockRetireMemories).toHaveBeenCalledWith(['mem-1', 'mem-2', 'mem-3'], { reason: 'restore-replace' });
@@ -191,7 +191,7 @@ describe('delete-service keepArchivedCharacterBundles', () => {
   });
 
   it('spares ARCHIVE bundles (row and bytes) by default', async () => {
-    await deleteUserData(USER);
+    await deleteUserData();
 
     const deletedIds = mockFilesDelete.mock.calls.map((c) => c[0]);
     expect(deletedIds).toEqual(['file-plain']);
@@ -200,7 +200,7 @@ describe('delete-service keepArchivedCharacterBundles', () => {
   });
 
   it('wipes ARCHIVE bundles when keepArchivedCharacterBundles is false', async () => {
-    await deleteUserData(USER, { keepArchivedCharacterBundles: false });
+    await deleteUserData({ keepArchivedCharacterBundles: false });
 
     const deletedIds = mockFilesDelete.mock.calls.map((c) => c[0]);
     expect(deletedIds).toEqual(expect.arrayContaining(['file-archive', 'file-plain']));
@@ -208,7 +208,7 @@ describe('delete-service keepArchivedCharacterBundles', () => {
   });
 
   it('deleteAllUserData reports kept bundles and excludes them from the files count', async () => {
-    const summary = await deleteAllUserData(USER);
+    const summary = await deleteAllUserData();
 
     expect(summary.archiveBundles).toBe(1);
     expect(summary.archiveBundlesKept).toBe(true);
@@ -217,7 +217,7 @@ describe('delete-service keepArchivedCharacterBundles', () => {
   });
 
   it('deleteAllUserData with keep=false counts every file as wiped', async () => {
-    const summary = await deleteAllUserData(USER, { keepArchivedCharacterBundles: false });
+    const summary = await deleteAllUserData({ keepArchivedCharacterBundles: false });
 
     expect(summary.archiveBundles).toBe(1);
     expect(summary.archiveBundlesKept).toBe(false);
@@ -225,7 +225,7 @@ describe('delete-service keepArchivedCharacterBundles', () => {
   });
 
   it('previewDeleteAllUserData counts bundles without deleting anything', async () => {
-    const summary = await previewDeleteAllUserData(USER);
+    const summary = await previewDeleteAllUserData();
 
     expect(summary.archiveBundles).toBe(1);
     expect(summary.files).toBe(2);

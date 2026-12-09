@@ -109,7 +109,7 @@ describe('GET /api/v1/mount-points', () => {
     const res = await get('?action=stray-files');
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual(SURVEY);
-    expect(surveyMock).toHaveBeenCalledWith(expect.anything(), 'user-1');
+    expect(surveyMock).toHaveBeenCalledWith(expect.anything());
     expect(repos.docMountPoints.findAll).not.toHaveBeenCalled();
   });
 
@@ -124,7 +124,7 @@ describe('POST /api/v1/mount-points?action=settle-stray-files', () => {
   it.each(['file', 'discard'] as const)('settles the strays in %s mode', async (mode) => {
     const res = await post('?action=settle-stray-files', { mode });
     expect(res.status).toBe(200);
-    expect(settleMock).toHaveBeenCalledWith(expect.anything(), 'user-1', mode);
+    expect(settleMock).toHaveBeenCalledWith(expect.anything(), mode);
     expect((await res.json()).filed).toBe(1);
   });
 

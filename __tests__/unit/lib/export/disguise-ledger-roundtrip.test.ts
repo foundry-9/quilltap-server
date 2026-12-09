@@ -223,7 +223,7 @@ describe('NDJSON export — disguise_timeline records', () => {
 
   async function exportText() {
     return readAllText(
-      createNdjsonStream('user-1', { type: 'chats', scope: 'selected', selectedIds: [CHAT_ID], includeMemories: false })
+      createNdjsonStream({ type: 'chats', scope: 'selected', selectedIds: [CHAT_ID], includeMemories: false })
     );
   }
 
@@ -372,7 +372,7 @@ describe('NDJSON export — held_mail records', () => {
   it('carries the letters held for the disguises the export carries, and only those', async () => {
     primeRepos();
     const text = await readAllText(
-      createNdjsonStream('user-1', { type: 'document-stores', scope: 'selected', selectedIds: ['mp-1'] })
+      createNdjsonStream({ type: 'document-stores', scope: 'selected', selectedIds: ['mp-1'] })
     );
     const result = await assembleExportFromStream(toRecords(text));
     const data = result.data as { heldMail?: HeldMailRow[] };

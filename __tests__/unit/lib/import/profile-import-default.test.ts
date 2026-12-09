@@ -86,7 +86,7 @@ async function runImport(
   const repos = plainRepositoryMocks({}, { [k.repoKey]: table }) as never
   const warnings: string[] = []
   await (k.run as (...args: unknown[]) => Promise<unknown>)(
-    USER, bundle, options(strategy), createIdMappingState(), repos, warnings,
+    bundle, options(strategy), createIdMappingState(), repos, warnings,
   )
   expect(warnings).toEqual([])
 }

@@ -111,7 +111,7 @@ export async function handleCharacterHeadShouldersBackfill(job: BackgroundJob): 
   }
   const { selection } = resolved;
 
-  const apiKey = await getApiKeyForCheapLLMSelection(selection, SINGLE_USER_ID);
+  const apiKey = await getApiKeyForCheapLLMSelection(selection);
   if (apiKey === null) {
     logger.warn('[HeadShouldersBackfill] No API key for cheap LLM selection, skipping', {
       context: CONTEXT,

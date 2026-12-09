@@ -40,10 +40,9 @@ const IMAGE_DESCRIPTION_INSTRUCTION =
  * images, cheap first — it runs on every unseen image.
  */
 async function getImageDescriptionProfile(
-  repos: any,
-  userId: string
+  repos: any
 ): Promise<ConnectionProfile | null> {
-  return resolveVisionProfile(repos, userId, { prefer: 'cheap', configured: 'honour' })
+  return resolveVisionProfile(repos, { prefer: 'cheap', configured: 'honour' })
 }
 
 /**
@@ -57,7 +56,6 @@ async function getImageDescriptionProfile(
  */
 async function getUncensoredImageDescriptionProfile(
   repos: any,
-  userId: string,
   chatId?: string | null
 ): Promise<ConnectionProfile | null> {
   const chatSettings = await getInstanceSettings()
@@ -69,7 +67,6 @@ async function getUncensoredImageDescriptionProfile(
   const id = policy.desk.visionProfileId
   if (!id) {
     logger.debug('Uncensored vision fallback unavailable for this chat', {
-      userId,
       chatId: chatId ?? null,
       conciergeSource: policy.source,
     })
@@ -466,7 +463,7 @@ async function runGenerateImageDescription(
   }
 
   // Get image description profile
-  const imageDescProfile = await getImageDescriptionProfile(repos, userId)
+  const imageDescProfile = await getImageDescriptionProfile(repos)
 
   if (!imageDescProfile) {
     return {
@@ -508,7 +505,7 @@ async function runGenerateImageDescription(
 
   // Primary and its understudies failed/refused. If an uncensored fallback is
   // configured and it's a *different* profile, give it a shot.
-  const fallbackProfile = await getUncensoredImageDescriptionProfile(repos, userId, options.chatId)
+  const fallbackProfile = await getUncensoredImageDescriptionProfile(repos, options.chatId)
   if (!fallbackProfile || fallbackProfile.id === imageDescProfile.id) {
     return withAttemptTrail(primaryResult, attemptTrail)
   }

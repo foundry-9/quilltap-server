@@ -44,7 +44,7 @@ export async function handleOptimizeImagePrompts(
   const items = (await location.readItems(false)).filter((item) => !wanted || wanted.has(item.id));
 
   const chatSettings = await getInstanceSettings();
-  const resolved = await resolveCheapLLMSelectionForUser(ctx.repos, ctx.user.id, chatSettings);
+  const resolved = await resolveCheapLLMSelectionForUser(ctx.repos, chatSettings);
   if (!resolved) return badRequest(NO_CHEAP_LLM_MESSAGE);
 
   logger.debug('[Wardrobe v1] Optimizing image prompts', {

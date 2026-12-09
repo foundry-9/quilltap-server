@@ -102,7 +102,6 @@ async function buildSeat(
  */
 function validateAutonomousRoomRequest(
   input: CreateChatInput,
-  userId: string,
 ): { ok: true; nextRunAt: string | null } | { ok: false; message: string } {
   if (input.participants.some((p) => p.controlledBy === 'user')) {
     return { ok: false, message: 'Autonomous rooms cannot include user-controlled participants' }
@@ -115,7 +114,7 @@ function validateAutonomousRoomRequest(
   if (expr.length === 0) return { ok: true, nextRunAt: null }
   const nextRun = computeNextRunFromCron(expr)
   if (!nextRun.ok) {
-    logger.warn('[Casting] Invalid cron expression on autonomous-room create', { userId, scheduleCron: expr, error: nextRun.error })
+    logger.warn('[Casting] Invalid cron expression on autonomous-room create', { scheduleCron: expr, error: nextRun.error })
     return { ok: false, message: nextRun.message }
   }
   return { ok: true, nextRunAt: nextRun.nextRunAt }
@@ -139,7 +138,7 @@ export async function castChat(
 
   let autonomousNextRunAt: string | null = null
   if (isAutonomous) {
-    const autonomous = validateAutonomousRoomRequest(input, userId)
+    const autonomous = validateAutonomousRoomRequest(input)
     if (!autonomous.ok) return refuse(400, autonomous.message)
     autonomousNextRunAt = autonomous.nextRunAt
   }

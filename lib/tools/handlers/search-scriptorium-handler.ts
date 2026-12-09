@@ -350,7 +350,6 @@ export async function executeSearchScriptoriumTool(
         // Generate embedding for the query
         const embeddingResult = await generateEmbeddingForUser(
           query,
-          context.userId,
           context.embeddingProfileId
         )
 
@@ -407,7 +406,6 @@ export async function executeSearchScriptoriumTool(
         try {
           const embeddingResult = await generateEmbeddingForUser(
             query,
-            context.userId,
             context.embeddingProfileId
           )
 
@@ -446,7 +444,6 @@ export async function executeSearchScriptoriumTool(
         try {
           const embeddingResult = await generateEmbeddingForUser(
             query,
-            context.userId,
             context.embeddingProfileId
           )
 

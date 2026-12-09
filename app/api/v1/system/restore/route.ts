@@ -55,7 +55,7 @@ function cleanupExpiredUploads(): void {
 /**
  * Look up a pending upload, validating ownership and existence.
  */
-function getPendingUpload(uploadId: string, userId: string): PendingUpload | null {
+function getPendingUpload(uploadId: string): PendingUpload | null {
   if (!UUID_REGEX.test(uploadId)) return null;
   const upload = pendingUploads.get(uploadId);
   if (!upload) return null;
@@ -144,13 +144,13 @@ async function handleUpload(req: NextRequest, userId: string): Promise<NextRespo
  * Accepts JSON body: { uploadId }
  * Looks up the temp file and previews it without deleting.
  */
-async function handlePreview(req: NextRequest, userId: string): Promise<NextResponse> {
+async function handlePreview(req: NextRequest): Promise<NextResponse> {
   cleanupExpiredUploads();
 
   // A malformed body is the middleware's 400.
   const { uploadId } = RestorePreviewSchema.parse(await req.json());
 
-  const upload = getPendingUpload(uploadId, userId);
+  const upload = getPendingUpload(uploadId);
   if (!upload) {
     return badRequest('Upload not found or expired');
   }
@@ -158,7 +158,7 @@ async function handlePreview(req: NextRequest, userId: string): Promise<NextResp
   try {
     const preview = await previewRestore(upload.path);
 
-    logger.info('[System Restore v1] Preview generated', { userId, uploadId, preview });
+    logger.info('[System Restore v1] Preview generated', { uploadId, preview });
 
     return NextResponse.json({
       success: true,
@@ -176,7 +176,7 @@ async function handlePreview(req: NextRequest, userId: string): Promise<NextResp
  * Accepts JSON body: { uploadId, mode, keepArchivedCharacterBundles? }
  * Performs the restore and cleans up the temp file.
  */
-async function handleRestore(req: NextRequest, userId: string): Promise<NextResponse> {
+async function handleRestore(req: NextRequest): Promise<NextResponse> {
   cleanupExpiredUploads();
 
   // A malformed body is the middleware's 400. Replace mode spares
@@ -184,14 +184,13 @@ async function handleRestore(req: NextRequest, userId: string): Promise<NextResp
   // (spec §4.7).
   const { uploadId, mode, keepArchivedCharacterBundles } = RestoreSchema.parse(await req.json());
 
-  const upload = getPendingUpload(uploadId, userId);
+  const upload = getPendingUpload(uploadId);
   if (!upload) {
     return badRequest('Upload not found or expired');
   }
 
   try {
     logger.info('[System Restore v1] Starting restore', {
-      userId,
       uploadId,
       mode,
       keepArchivedCharacterBundles,
@@ -199,12 +198,10 @@ async function handleRestore(req: NextRequest, userId: string): Promise<NextResp
 
     const summary = await restore(upload.path, {
       mode,
-      targetUserId: userId,
       keepArchivedCharacterBundles,
     });
 
     logger.info('[System Restore v1] Restore completed', {
-      userId,
       uploadId,
       mode,
       restoreCounts: {
@@ -238,8 +235,8 @@ export const POST = createContextHandler(async (req, { user }) =>
     API['/api/v1/system/restore'].POST,
     {
       upload: () => handleUpload(req, user.id),
-      preview: () => handlePreview(req, user.id),
+      preview: () => handlePreview(req),
     },
-    () => handleRestore(req, user.id)
+    () => handleRestore(req)
   )
 );

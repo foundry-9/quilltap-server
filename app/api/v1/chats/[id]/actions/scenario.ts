@@ -225,7 +225,7 @@ export async function handleSetScenario(
  */
 export async function handleGetScenarioSource(
   chatId: string,
-  { user, repos }: RequestContext,
+  { repos }: RequestContext,
 ): Promise<NextResponse> {
   const chat = await repos.chats.findById(chatId);
   if (!chat) {
@@ -238,7 +238,7 @@ export async function handleGetScenarioSource(
     return successResponse({ source: null, owner: null, scenarioName: null, scenarioId: null, exists: false, changed: false, notes });
   }
 
-  const lookup = await lookupScenarioRef(source, repos, user.id);
+  const lookup = await lookupScenarioRef(source, repos);
   const location = lookup.status === 'refused' ? null : lookup.location;
   const owner = location ? { scope: location.scope, id: location.id, name: location.ownerName } : null;
   const exists = lookup.status === 'ok';

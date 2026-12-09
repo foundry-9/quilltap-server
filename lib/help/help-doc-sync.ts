@@ -450,7 +450,7 @@ async function enqueueHelpDocEmbeddings(docIds: string[]): Promise<void> {
 
     let enqueued = 0
     for (const docId of docIds) {
-      const { isNew } = await enqueueEmbeddingGenerate(userId, {
+      const { isNew } = await enqueueEmbeddingGenerate({
         entityType: 'HELP_DOC',
         entityId: docId,
         profileId: defaultProfile.id,

@@ -955,7 +955,7 @@ function conciergeFeatureConfig(
 }
 
 /** Every feature dial on `chat_settings`, with its effective value. */
-export async function collectFeatureConfig(userId: string): Promise<FeatureConfigInfo> {
+export async function collectFeatureConfig(): Promise<FeatureConfigInfo> {
   const chatSettings = await getInstanceSettings();
 
   const cc = chatSettings?.contextCompressionSettings;

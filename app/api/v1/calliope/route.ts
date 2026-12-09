@@ -39,7 +39,7 @@ const logger = createServiceLogger('CalliopeRoute');
 
 /** The conversations about one draft, most recent first. */
 async function handleList(req: NextRequest, context: RequestContext) {
-  const { user, repos } = context;
+  const { repos } = context;
   const { draftId } = listSchema.parse({ draftId: req.nextUrl.searchParams.get('draftId') ?? '' });
 
   const chats = (await repos.chats.findCalliopeByThemeDraft(draftId))
@@ -68,7 +68,7 @@ async function handleList(req: NextRequest, context: RequestContext) {
 
 /** Open a conversation about a draft that exists. */
 async function handleCreate(req: NextRequest, context: RequestContext) {
-  const { user, repos } = context;
+  const { repos } = context;
 
   const body = await req.json().catch(() => ({}));
   const validated = createCalliopeChatSchema.parse(body ?? {});
@@ -85,7 +85,6 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
   const pinned = await resolveConsolePinnedProfile(
     CALLIOPE_PERSONA,
     repos,
-    user.id,
     validated.connectionProfileId,
     { noProfileMessage: 'No connection profile available — establish one before summoning Calliope.' },
   );

@@ -71,7 +71,7 @@ describe('handleWardrobeItemImageGeneration', () => {
 
   it("draws the item from its owner's wardrobe, under the chat's Concierge state", async () => {
     await handleWardrobeItemImageGeneration(job)
-    expect(mockResolveHome).toHaveBeenCalledWith(repos, SINGLE_USER_ID, 'character', 'char-1', 'item-1')
+    expect(mockResolveHome).toHaveBeenCalledWith(repos, 'character', 'char-1', 'item-1')
     expect(mockGenerate).toHaveBeenCalledWith(repos, {
       userId: SINGLE_USER_ID,
       home,

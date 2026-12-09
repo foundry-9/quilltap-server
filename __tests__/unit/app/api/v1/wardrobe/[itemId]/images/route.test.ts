@@ -179,7 +179,7 @@ describe('GET', () => {
     const body = await res.json()
     expect(body.current).toBe('file-b')
     expect(body.images.map((i: { fileId: string }) => i.fileId)).toEqual(['file-b', 'file-a'])
-    expect(mockResolveHome).toHaveBeenCalledWith(mockCtx.repos, 'user-1', 'character', 'char-1', ITEM_ID)
+    expect(mockResolveHome).toHaveBeenCalledWith(mockCtx.repos, 'character', 'char-1', ITEM_ID)
   })
 
   it('404s for an item not in the named container', async () => {

@@ -51,14 +51,12 @@ interface ProjectRepo {
  * key; the user's default only to have an API key. The project and the
  * default are read only when the walk reaches them.
  *
- * @param userId - The user ID
  * @param chat - The chat metadata
  * @param chatSettings - The chat settings (nullable for API route contexts)
  * @param repos - The repositories (or an object with imageProfiles and optionally projects)
  * @returns The image profile ID to use, or null if none available
  */
 export async function resolveImageProfileForChat(
-  userId: string,
   chat: ChatMetadata,
   chatSettings: InstanceSettings | null,
   repos: { imageProfiles: ImageProfileRepo; projects?: ProjectRepo }
@@ -124,7 +122,6 @@ interface WardrobeProfileRepos<P extends ProfileResult> {
  * provider might refuse.
  */
 export async function resolveWardrobeImageProfile<P extends ProfileResult>(
-  userId: string,
   repos: WardrobeProfileRepos<P>,
   override?: string | null,
 ): Promise<P | null> {
@@ -173,7 +170,6 @@ interface AvatarProfileRepos<P extends ProfileResult> {
  * to a job that would only skip for want of a key.
  */
 export async function resolveAvatarImageProfile<P extends ProfileResult>(
-  userId: string,
   repos: AvatarProfileRepos<P>,
   options: {
     override?: string | null;
@@ -207,6 +203,6 @@ export async function resolveAvatarImageProfile<P extends ProfileResult>(
   const fallback = await repos.imageProfiles.findDefault();
   if (fallback && fallback.apiKeyId) return fallback;
 
-  logger.debug('[ProfileResolution] No usable avatar image profile', { context: LOG_CONTEXT, userId });
+  logger.debug('[ProfileResolution] No usable avatar image profile', { context: LOG_CONTEXT });
   return null;
 }

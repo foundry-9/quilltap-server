@@ -64,7 +64,6 @@ function idMaps() {
 async function run(memories: ReturnType<typeof memory>[]) {
   const warnings: string[] = []
   const result = await importMemories(
-    'user-1',
     memories as never,
     { conflictStrategy: 'duplicate', includeMemories: true, includeRelatedEntities: true },
     idMaps() as never,

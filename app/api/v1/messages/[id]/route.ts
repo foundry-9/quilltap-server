@@ -45,7 +45,6 @@ interface MessageSearchResult {
 
 async function findMessageInUserChats(
   repos: any,
-  userId: string,
   messageId: string
 ): Promise<MessageSearchResult | null> {
   // Resolve the owning chat with a single indexed lookup on the message id,
@@ -82,14 +81,14 @@ async function findMessageInUserChats(
 // =============================================================================
 
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id: messageId }) =>
+  async (req, { repos }, { id: messageId }) =>
     dispatchAction(
       req,
       API['/api/v1/messages/[id]'].GET,
-      { 'edit-impact': () => handleEditImpact(repos, user.id, messageId) },
+      { 'edit-impact': () => handleEditImpact(repos, messageId) },
       async () => {
         try {
-          const result = await findMessageInUserChats(repos, user.id, messageId);
+          const result = await findMessageInUserChats(repos, messageId);
           if (!result) {
             return notFound('Message');
           }
@@ -113,12 +112,12 @@ function messageEventsOf(result: MessageSearchResult): MessageEvent[] {
  * so it can warn that a model already read the old text and offer to
  * regenerate the memories that text formed.
  */
-async function handleEditImpact(repos: any, userId: string, messageId: string): Promise<NextResponse> {
-  const result = await findMessageInUserChats(repos, userId, messageId);
+async function handleEditImpact(repos: any, messageId: string): Promise<NextResponse> {
+  const result = await findMessageInUserChats(repos, messageId);
   if (!result) {
     return notFound('Message');
   }
-  const impact = await assessMessageEditImpact(result.chat, messageEventsOf(result), result.message, userId);
+  const impact = await assessMessageEditImpact(result.chat, messageEventsOf(result), result.message);
   return successResponse({ impact });
 }
 
@@ -127,10 +126,10 @@ async function handleEditImpact(repos: any, userId: string, messageId: string): 
 // =============================================================================
 
 export const PUT = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id: messageId }) => {
+  async (req, { repos }, { id: messageId }) => {
     const body = await req.json();
     const { content, regenerateMemories } = editMessageSchema.parse(body);
-    const result = await findMessageInUserChats(repos, user.id, messageId);
+    const result = await findMessageInUserChats(repos, messageId);
     if (!result) {
       return notFound('Message');
     }
@@ -178,7 +177,6 @@ export const PUT = createContextParamsHandler<{ id: string }>(
           result.chat,
           messageEventsOf(result),
           result.message,
-          user.id,
         );
         memoriesRetired = regen.memoriesRetired;
         memoryJobId = regen.jobId;
@@ -203,7 +201,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id: messageId }) => {
+  async (req, { repos }, { id: messageId }) => {
     try {
       // Parse query params for memory handling
       const { searchParams } = req.nextUrl;
@@ -214,7 +212,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
       }
       const memoryAction = parsedMemoryAction?.data ?? null;
       const skipConfirmation = searchParams.get('skipConfirmation') === 'true';
-const result = await findMessageInUserChats(repos, user.id, messageId);
+const result = await findMessageInUserChats(repos, messageId);
       if (!result) {
         return notFound('Message');
       }
@@ -327,7 +325,7 @@ async function handleSwipeAction(
 
   // If swipeIndex is provided, this is a switch operation (like PUT)
   if (parsed.data.swipeIndex !== undefined) {
-    return handleSwitchSwipe(repos, user.id, messageId, parsed.data.swipeIndex);
+    return handleSwitchSwipe(repos, messageId, parsed.data.swipeIndex);
   }
 
   // Otherwise, generate a new swipe. `stream=1` narrates it as it happens —
@@ -345,13 +343,12 @@ async function handleSwipeAction(
  */
 async function resolveSwipeTarget(
   repos: any,
-  userId: string,
   messageId: string
 ): Promise<
   | { ok: true; result: MessageSearchResult }
   | { ok: false; response: NextResponse }
 > {
-  const result = await findMessageInUserChats(repos, userId, messageId);
+  const result = await findMessageInUserChats(repos, messageId);
   if (!result) {
     return { ok: false, response: notFound('Message') };
   }
@@ -386,7 +383,7 @@ async function handleGenerateSwipeStreaming(
   userId: string,
   messageId: string
 ): Promise<NextResponse> {
-  const target = await resolveSwipeTarget(repos, userId, messageId);
+  const target = await resolveSwipeTarget(repos, messageId);
   if (!target.ok) return target.response;
   const { result } = target;
 
@@ -410,7 +407,7 @@ async function handleGenerateSwipe(
   userId: string,
   messageId: string
 ): Promise<NextResponse> {
-  const target = await resolveSwipeTarget(repos, userId, messageId);
+  const target = await resolveSwipeTarget(repos, messageId);
   if (!target.ok) return target.response;
   const { result } = target;
 
@@ -444,11 +441,10 @@ async function handleGenerateSwipe(
 
 async function handleSwitchSwipe(
   repos: any,
-  userId: string,
   messageId: string,
   swipeIndex: number
 ): Promise<NextResponse> {
-  const result = await findMessageInUserChats(repos, userId, messageId);
+  const result = await findMessageInUserChats(repos, messageId);
   if (!result) {
     return notFound('Message');
   }
@@ -474,12 +470,12 @@ async function handleSwitchSwipe(
 
 async function handleReattributeAction(
   req: NextRequest,
-  { user, repos }: { user: { id: string }; repos: any },
+  { repos }: { user: { id: string }; repos: any },
   messageId: string
 ): Promise<NextResponse> {
   const body = await req.json();
   const { newParticipantId } = reattributeActionSchema.parse(body);
-  const result = await findMessageInUserChats(repos, user.id, messageId);
+  const result = await findMessageInUserChats(repos, messageId);
   if (!result) {
     return notFound('Message');
   }

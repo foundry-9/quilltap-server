@@ -101,7 +101,6 @@ export interface ItemImagesKind<H extends { item: { imageFileId?: string | null 
   };
   resolveHome: (
     repos: RepositoryContainer,
-    userId: string,
     scope: ItemImagesScope,
     id: string | null,
     itemId: string,
@@ -153,7 +152,7 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
    */
   async function findHome(
     req: NextRequest,
-    { user, repos }: RequestContext,
+    { repos }: RequestContext,
     itemId: string,
   ): Promise<{ ok: true; found: FoundItemHome<H> } | { ok: false; response: NextResponse }> {
     const sp = req.nextUrl.searchParams;
@@ -161,7 +160,7 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
     if (!parsed.success) {
       return { ok: false, response: badRequest(parsed.error.issues.map((i) => i.message).join('; ')) };
     }
-    const home = await kind.resolveHome(repos, user.id, parsed.data.scope, parsed.data.id ?? null, itemId);
+    const home = await kind.resolveHome(repos, parsed.data.scope, parsed.data.id ?? null, itemId);
     if (!home) {
       logger.debug(`${logTag} Item not in the named container`, { itemId, scope: parsed.data.scope, context });
       return { ok: false, response: notFound(messages.itemNotFound) };

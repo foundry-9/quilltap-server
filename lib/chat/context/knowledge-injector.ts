@@ -171,7 +171,6 @@ export async function retrieveKnowledgeForTurn(
   try {
     embeddingResult = await generateEmbeddingForUser(
       params.query,
-      params.userId,
       params.embeddingProfileId,
     );
   } catch (error) {

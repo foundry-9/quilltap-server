@@ -94,7 +94,7 @@ describe('bug 204 — background memory embeds carry the anchor line', () => {
     const expected = embeddingTextFor(anchoredMemory)
     expect(expected).toContain('place: Gullhaven')
     // The canonical text, plus the anchor-free text a lexical profile embeds instead.
-    expect(mockGenerate).toHaveBeenCalledWith(expected, SINGLE_USER_ID, 'p-1', {
+    expect(mockGenerate).toHaveBeenCalledWith(expected, 'p-1', {
       priority: 'background',
       lexicalText: 'Lighthouse picnic\n\nWe ate sandwiches at the lighthouse.',
     })

@@ -84,7 +84,6 @@ export async function handleContextSummary(job: BackgroundJob): Promise<void> {
       });
     } else {
       await enqueueChatDangerClassification(
-        SINGLE_USER_ID,
         {
           chatId: payload.chatId,
           connectionProfileId: payload.connectionProfileId,

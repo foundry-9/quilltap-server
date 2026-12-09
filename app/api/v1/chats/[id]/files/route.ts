@@ -413,7 +413,7 @@ async function handleAttachMountFile(
  * GET /api/v1/chats/[id]/files - List files for a chat (includes uploaded files and generated images)
  */
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }, { id: chatId }) => {
+  async (req: NextRequest, { repos }, { id: chatId }) => {
     try {
       // Verify chat belongs to user
       const chat = await repos.chats.findById(chatId);

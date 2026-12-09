@@ -36,7 +36,7 @@ import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types';
 
 /** The connection profile a chat's extraction runs against (`resolveChatExtractionProfileId`). */
 function resolveExtractionProfileId(chat: ChatMetadata, ctx: RequestContext): Promise<string | null> {
-  return resolveChatExtractionProfileId(chat, ctx.user.id);
+  return resolveChatExtractionProfileId(chat);
 }
 
 /**
@@ -94,7 +94,7 @@ export async function handleReextractMemories(
   const prepared = await prepareExtraction(chatId, chat, ctx);
   if (!prepared.ok) return prepared.response;
 
-  const jobId = await enqueueMemoryRegenerateChat(ctx.user.id, {
+  const jobId = await enqueueMemoryRegenerateChat({
     chatId,
     connectionProfileId: prepared.connectionProfileId,
   });
@@ -130,7 +130,6 @@ export async function handleQueueMemories(
   chat: ChatMetadata,
   ctx: RequestContext,
 ): Promise<NextResponse> {
-  const { user } = ctx;
   const prepared = await prepareExtraction(chatId, chat, ctx);
   if (!prepared.ok) return prepared.response;
   const { connectionProfileId, turns: batchEntries } = prepared;
@@ -142,7 +141,6 @@ export async function handleQueueMemories(
   });
 
   const jobIds = await enqueueMemoryExtractionBatch(
-    user.id,
     chatId,
     connectionProfileId,
     batchEntries,

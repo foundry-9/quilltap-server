@@ -1209,8 +1209,7 @@ describe('runCarinaQuery', () => {
       await runCarinaQuery(BASE_OPTS);
 
       expect(enqueueCarinaMemoryExtraction).toHaveBeenCalledTimes(1);
-      const [userId, payload] = jest.mocked(enqueueCarinaMemoryExtraction).mock.calls[0];
-      expect(userId).toBe('user-1');
+      const [payload] = jest.mocked(enqueueCarinaMemoryExtraction).mock.calls[0];
       expect(payload).toEqual({
         chatId: 'chat-1',
         carinaMessageId: 'msg-123',

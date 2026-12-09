@@ -25,7 +25,6 @@ const importLogger = logger.child({ module: 'sillytavern-import' })
  */
 async function importedChatRoleplayTemplateId(
   repos: RepositoryContainer,
-  userId: string,
 ): Promise<string | null> {
   const defaultId = (await getInstanceSettings()).defaultRoleplayTemplateId
   if (!defaultId) return null
@@ -350,7 +349,7 @@ export async function importMultiCharacterChat(
   const chat = await repos.chats.create({
     participants,
     title: chatTitle,
-    roleplayTemplateId: await importedChatRoleplayTemplateId(repos, userId),
+    roleplayTemplateId: await importedChatRoleplayTemplateId(repos),
     sillyTavernMetadata: chatMetadata,
     tags: Array.from(tagIds),
     messageCount: 0,
@@ -444,7 +443,6 @@ export async function importMultiCharacterChat(
   let memoryJobCount = 0
   if (createMemories) {
     memoryJobCount = await queueMemoryExtractionJobs(
-      userId,
       chat.id,
       participants,
       repos
@@ -472,14 +470,12 @@ export async function importMultiCharacterChat(
  * Import a SillyTavern chat with single character (legacy mode)
  */
 export async function importLegacyChat(
-  userId: string,
   options: LegacyImportOptions,
   repos: RepositoryContainer
 ): Promise<ImportResult> {
   const { chatData, characterId, connectionProfileId, title } = options
 
   importLogger.info('Legacy single-character import starting', {
-    userId,
     characterId,
     connectionProfileId,
   })
@@ -497,7 +493,7 @@ export async function importLegacyChat(
   }
 
   // Import chat from SillyTavern format
-  const importedData = importSTChat(chatData, characterId, userId)
+  const importedData = importSTChat(chatData, characterId)
 
   // Collect tags
   const tagIds = new Set<string>()
@@ -536,7 +532,7 @@ export async function importLegacyChat(
   const chat = await repos.chats.create({
     participants,
     title: title || `Chat with ${character.name}`,
-    roleplayTemplateId: await importedChatRoleplayTemplateId(repos, userId),
+    roleplayTemplateId: await importedChatRoleplayTemplateId(repos),
     sillyTavernMetadata: importedData.metadata || null,
     tags: Array.from(tagIds),
     messageCount: importedData.messages.length,
@@ -623,7 +619,6 @@ async function triggerTitleGenerationAsync(
 }
 
 async function queueMemoryExtractionJobs(
-  userId: string,
   chatId: string,
   participants: ChatParticipantBase[],
   repos: RepositoryContainer
@@ -649,7 +644,6 @@ async function queueMemoryExtractionJobs(
   })
 
   const jobIds = await enqueueMemoryExtractionBatch(
-    userId,
     chatId,
     profileSource.connectionProfileId,
     turns,

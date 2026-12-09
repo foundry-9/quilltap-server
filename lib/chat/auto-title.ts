@@ -49,7 +49,7 @@ export interface ApplyAutoTitleOptions {
  * made while the LLM call was in flight still wins.
  */
 export async function applyAutoTitle(opts: ApplyAutoTitleOptions): Promise<AutoTitleOutcome> {
-  const { userId, chatId, chatSettings, source, clearManualRename = false } = opts
+  const { chatId, chatSettings, source, clearManualRename = false } = opts
   const extraPatch: Partial<ChatMetadata> | undefined = clearManualRename
     ? { ...opts.extraPatch, isManuallyRenamed: false }
     : opts.extraPatch
@@ -90,7 +90,7 @@ export async function applyAutoTitle(opts: ApplyAutoTitleOptions): Promise<AutoT
   // Story backgrounds are for normal chats only — help chats are skipped
   // here, autonomous rooms inside queueStoryBackgroundIfEnabled.
   if (chatSettings && !isHelpLikeChatType(chat.chatType)) {
-    await queueStoryBackgroundIfEnabled(userId, { ...chat, title }, chatSettings, title)
+    await queueStoryBackgroundIfEnabled({ ...chat, title }, chatSettings, title)
   }
 
   return 'applied'
@@ -100,7 +100,6 @@ export async function applyAutoTitle(opts: ApplyAutoTitleOptions): Promise<AutoT
  * Queue a story background generation job if the feature is enabled
  */
 export async function queueStoryBackgroundIfEnabled(
-  userId: string,
   chat: ChatMetadata,
   chatSettings: InstanceSettings,
   newTitle: string
@@ -122,7 +121,7 @@ export async function queueStoryBackgroundIfEnabled(
 
   // Determine the image profile to use
   const repos = getRepositories()
-  const imageProfileId = await resolveImageProfileForChat(userId, chat, chatSettings, repos)
+  const imageProfileId = await resolveImageProfileForChat(chat, chatSettings, repos)
   if (!imageProfileId) {
     return
   }
@@ -142,7 +141,7 @@ export async function queueStoryBackgroundIfEnabled(
 
   // Queue the story background generation job
   try {
-    const { jobId, isNew } = await enqueueStoryBackgroundGeneration(userId, {
+    const { jobId, isNew } = await enqueueStoryBackgroundGeneration({
       chatId: chat.id,
       imageProfileId,
       characterIds,

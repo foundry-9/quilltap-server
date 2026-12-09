@@ -49,7 +49,7 @@ const carried = (characterId: string) =>
   ((state.chats.get('chat-1')?.equippedInventory ?? {}) as Record<string, string[]>)[characterId] ?? []
 
 async function loc(scope: 'project' | 'character', id: string): Promise<InventoryLocation> {
-  return (await resolveInventoryLocation(scope, id, repos(), 'user-1')) as InventoryLocation
+  return (await resolveInventoryLocation(scope, id, repos())) as InventoryLocation
 }
 
 const give = (itemId: string, receiver: { id: string; name: string }) =>

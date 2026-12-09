@@ -22,7 +22,7 @@ import { getConciergeProvenance, getConciergeReason, getConciergeState } from '@
 export async function handleListChats(
   req: NextRequest,
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   try {
     const project = await repos.projects.findById(projectId);
@@ -130,7 +130,7 @@ export async function handleListChats(
 export async function handleAddChat(
   req: NextRequest,
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const project = await repos.projects.findById(projectId);
   if (!exists(project)) {
@@ -160,7 +160,7 @@ export async function handleAddChat(
 export async function handleRemoveChat(
   req: NextRequest,
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const project = await repos.projects.findById(projectId);
   if (!exists(project)) {

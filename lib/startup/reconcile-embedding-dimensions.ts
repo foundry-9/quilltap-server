@@ -203,7 +203,7 @@ async function runReconcile(): Promise<EmbeddingDimensionReconcileResult> {
     result.mismatched.mountChunks
 
   if (totalMismatched > 0) {
-    result.reindexEnqueued = await enqueueMismatchedReindex(profile.userId, profile.id)
+    result.reindexEnqueued = await enqueueMismatchedReindex(profile.id)
   }
 
   if (totalMismatched > 0) {
@@ -308,7 +308,7 @@ async function countNonconformingMountChunks(
  * already pending/processing so repeated boots while a backlog drains cannot
  * stack duplicate sweeps.
  */
-async function enqueueMismatchedReindex(userId: string, profileId: string): Promise<boolean> {
+async function enqueueMismatchedReindex(profileId: string): Promise<boolean> {
   const { getRepositories } = await import('@/lib/repositories/factory')
   const { enqueueEmbeddingReindexAll } = await import('@/lib/background-jobs/queue-service')
 
@@ -322,6 +322,6 @@ async function enqueueMismatchedReindex(userId: string, profileId: string): Prom
     return false
   }
 
-  await enqueueEmbeddingReindexAll(userId, { profileId, scope: 'mismatched-dim' })
+  await enqueueEmbeddingReindexAll({ profileId, scope: 'mismatched-dim' })
   return true
 }

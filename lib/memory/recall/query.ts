@@ -476,7 +476,7 @@ export async function buildRecallQuery(
     const key = `${input.embeddingProfileId ?? 'default'}|${value}`
     const cached = input.embeddingMemo?.get(key)
     if (cached) return cached
-    const result = await generateEmbeddingForUser(value, input.userId, input.embeddingProfileId)
+    const result = await generateEmbeddingForUser(value, input.embeddingProfileId)
     input.embeddingMemo?.set(key, result)
     return result
   }

@@ -1,6 +1,6 @@
 # Refactor 4.17 — Data-model leftovers
 
-**Status:** In progress (Phases 1–9 landed 2026-12-09). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). It removes the second copy of the chat schema, the unread `context-summary` message rows, four never-read fields and the unused authentication columns on `users`, gives a subprompt an identity that survives a file rename, makes the project roster default agree with itself, corrects three DDL.md statements, and takes `userId` out of the one-user data model in four phases. It fixes no filed issue: the two defect candidates in its slice (a character's default roleplay template, a renamed subprompt) were judged not bugs and are handled here as cleanups.
+**Status:** All ten phases landed 2026-12-09. Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). It removes the second copy of the chat schema, the unread `context-summary` message rows, four never-read fields and the unused authentication columns on `users`, gives a subprompt an identity that survives a file rename, makes the project roster default agree with itself, corrects three DDL.md statements, and takes `userId` out of the one-user data model in four phases. It fixes no filed issue: the two defect candidates in its slice (a character's default roleplay template, a renamed subprompt) were judged not bugs and are handled here as cleanups.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -406,3 +406,27 @@ Found, not changed:
 - Raw SQL still filters or reads the column: the Almanack (`lib/tools/almanack/phase2`–`phase6`, about 37 `WHERE "userId" = ?`), `lib/startup/reconcile-conversation-rendering.ts` and `reconcile-embedding-dimensions.ts`. They are correct, since every row's column holds the single user's id, but they are readers this phase's grep-test does not see; they belong with Phase 10 or a follow-up.
 - `userId` locals and parameters that now feed nothing (`const { user } = context` in about 20 routes, several `userId` parameters) are left for Phase 10, as planned.
 - The frozen `chatSettings.updateForUser(otherId)` would now write a row owned by the single user that its own owner lookup does not find; nothing calls it.
+
+**Phase 10, U4: unused `userId` parameters are gone (2026-12-09).** Found with `npx tsc --noEmit --noUnusedParameters`: the list held 294 TS6133 errors, 159 of them named `userId`, `targetUserId` or `user` (a parameter, or an unused `{ user }` in a route's context destructuring); after the sweep it holds 141, none of them named for a user. Rounds ran by directory (`lib/` leaves first, then `app/`, then the roots `first-startup/` and `instrumentation.ts`), each ending with a clean `npx tsc`, repeated until the filtered list was empty; each removal was made at the declaration and at every call, by index. `grep -r "userId: string"` over `lib/` and `app/` counts 635 occurrences before (the 699 above was an earlier count) and 377 after, in 282 and 221 files; about 110 unused `user` destructurings from the request context went as well.
+
+Beyond the compiler's list, three sweeps for what it cannot see:
+
+- Parameters whose only reads were fields in a logger call's context (`logger.debug('…', { userId })`): about 110, found with a checker script, the log field and the parameter removed together, repeated until none were left (removing one exposes its callers). `RestoreOptions.targetUserId` was one of them, a property read only by log calls, and is gone with its three log fields, the route's argument and the tests' option.
+- `_userId` parameters, which the compiler never reports: five (`buildThumbnailStorageKey`, two export `stream*` helpers, `getUserGalleryEntry`, `saveToolMessages`).
+- Locals and imports the removals orphaned (`const { user } = context`, `const userId = user.id`, `SINGLE_USER_ID` imports), and `@param userId` lines in doc comments for parameters that are gone.
+
+Two families were changed whole, not left alone, because every implementation was unused: the item tier resolvers (`resolveAtlasLocation`, `resolveDisguiseLocation`, `resolveInventoryLocation`, `resolveWardrobeLocation`, `resolveScenarioLocation` with the three shared config types they satisfy in `lib/mount-index/`: the folder routes' `resolve`, the transfer route's `resolveLocation`, the image family's `resolveLocation` and `resolveHome`) and `ConsolePersona.defaultConnectionProfile`. `RestoreOptions.targetUserId`, `deleteUserData` and the export entry points (`previewExport`, `createNdjsonStream`, `streamExportRecords` and the `stream*` helpers under it) lost theirs as the spec said; the compiler agreed for each once its log field was gone.
+
+Tests: the tests' own call sites were updated through `tsconfig.tests.json` (the same by-index removal), then `toHaveBeenCalledWith` / `toHaveBeenNthCalledWith` assertions and `mock.calls[n][k]` positions from failing runs; no assertion about behaviour changed, and an assertion that a removed id was passed was dropped. The `typecheck:tests` baseline stayed at 1339, the repository equivalence snapshot is byte-identical, and the unit and integration suites pass.
+
+Kept, with the reason:
+
+- The request context's `user`, `getServerSession`, `lib/auth/**`, the `users` repository: the `users` row holds the name and avatar shown as "you".
+- Job payloads: `LLMLogCleanupPayload.userId` is still written by `scheduled-cleanup.ts` (`triggerUserCleanup` takes a `userId` for it) and read by no handler. The persisted payload shape was left alone; nothing else in `queue-service.ts` has a payload `userId`.
+- `ToolExecutionContext.userId` (plugin SDK, published surface) and what the host passes into it; `packages/` and `plugins/` untouched.
+- Raw SQL filtering or reading `"userId"`: the Almanack (`lib/tools/almanack/phase2`–`phase6`), `reconcile-conversation-rendering.ts`, `reconcile-embedding-dimensions.ts` (its `enqueueMismatchedReindex` lost its parameter; the `SELECT` did not change). `migrations/`, `rehome-owner-rows.ts`, `legacy-owner-columns.ts`, the `users` and `chat-settings` repositories and `lib/instance-settings/legacy-row.ts` were not touched.
+- `chatsWithCatchupInFlight`'s loop variable `userId` in `lib/background-jobs/maintenance/fold-catchup.ts` iterates a set of owners and reads nothing, but removing it would change what an empty set returns, so it stays. `options.userId` on structs (`MemoryBackfillOptions` and the like) and the pending upload's `userId` field are properties, not parameters, and stay.
+- No Zod request-body schema declares `userId`, so no contract changed.
+
+Positional care: every function that lost a non-last `userId` was verified by the compiler at each call (a shifted argument of the same type would not have failed it, so the removals were made by the declaration's index, never by name at the call), and the 33 whose next parameter was also a `string` were each read at their call sites.
+

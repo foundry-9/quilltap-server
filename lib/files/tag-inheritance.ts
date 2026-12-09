@@ -18,12 +18,10 @@ import { logger } from '@/lib/logger';
  * and collects all their tags into a merged set.
  *
  * @param linkedEntityIds - Array of entity UUIDs that a file is linked to
- * @param userId - The user ID to verify ownership of entities
  * @returns Array of unique tag UUIDs inherited from all linked entities
  */
 export async function getInheritedTags(
-  linkedEntityIds: string[],
-  userId: string
+  linkedEntityIds: string[]
 ): Promise<string[]> {
   if (!linkedEntityIds || linkedEntityIds.length === 0) {
     return [];

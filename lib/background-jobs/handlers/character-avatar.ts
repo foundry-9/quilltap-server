@@ -322,7 +322,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
   } else if (conciergePolicy.preScreen.enabled && conciergePolicy.preScreen.scanImagePrompts) {
     let cheapLLMSelection: CheapLLMSelection | null = null;
     try {
-      const resolved = await resolveCheapLLMSelectionForUser(repos, SINGLE_USER_ID, chatSettings);
+      const resolved = await resolveCheapLLMSelectionForUser(repos, chatSettings);
       cheapLLMSelection = resolved?.selection ?? null;
     } catch (error) {
       logger.warn('[CharacterAvatar] Failed to build cheap LLM selection for danger classification', {

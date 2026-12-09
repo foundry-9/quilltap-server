@@ -13,7 +13,7 @@ import { notFound, serverError, badRequest } from '@/lib/api/responses';
 
 // GET /api/v1/characters/[id]/plugin-data/[pluginName]
 export const GET = createContextParamsHandler<{ id: string; pluginName: string }>(
-  async (req, { user, repos }, { id, pluginName }) => {
+  async (req, { repos }, { id, pluginName }) => {
     try {
       const character = await repos.characters.findById(id);
 
@@ -37,7 +37,7 @@ export const GET = createContextParamsHandler<{ id: string; pluginName: string }
 
 // PUT /api/v1/characters/[id]/plugin-data/[pluginName]
 export const PUT = createContextParamsHandler<{ id: string; pluginName: string }>(
-  async (req, { user, repos }, { id, pluginName }) => {
+  async (req, { repos }, { id, pluginName }) => {
     const character = await repos.characters.findById(id);
 
     if (!exists(character)) {
@@ -82,7 +82,7 @@ export const PUT = createContextParamsHandler<{ id: string; pluginName: string }
 // DELETE /api/v1/characters/[id]/plugin-data/[pluginName]
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string; pluginName: string }>(
-  async (req, { user, repos }, { id, pluginName }) => {
+  async (req, { repos }, { id, pluginName }) => {
     const character = await repos.characters.findById(id);
 
     if (!exists(character)) {

@@ -17,16 +17,16 @@ import {
 } from '@/lib/photos/user-gallery-service';
 
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (_req, { user, repos }, { id }) => {
+  async (_req, { repos }, { id }) => {
     try {
       if (!id) return badRequest('Missing gallery entry id');
 
-      const entry = await getUserGalleryEntry(id, user.id, repos);
+      const entry = await getUserGalleryEntry(id, repos);
       if (!entry) return notFound('Gallery entry');
 
       return successResponse(entry);
     } catch (error) {
-      logger.error('[Photos v1] Error getting gallery entry', { userId: user.id }, error instanceof Error ? error : undefined);
+      logger.error('[Photos v1] Error getting gallery entry', error instanceof Error ? error : undefined);
       return serverError('Failed to get gallery entry');
     }
   }

@@ -432,7 +432,7 @@ export async function lookupWardrobe(q: LookupWardrobeQuery, ctx: { userId: stri
       if ('nearest' in found) return { ok: false, error: `No ${scope} matches "${shorthand![2]}".` }
       ownerId = found.id
     }
-    const location = await resolveWardrobeLocation(scope, ownerId, repos, ctx.userId)
+    const location = await resolveWardrobeLocation(scope, ownerId, repos)
     if (!location) return { ok: true, text: `${trimmed} has no wardrobe store yet.`, data: { pieces: 0 } }
     const items = await location.readItems(!!q.include_archived)
     const lines: WardrobeLine[] = []
@@ -469,7 +469,7 @@ export async function lookupWardrobe(q: LookupWardrobeQuery, ctx: { userId: stri
   const mountFor = async (origin: { scope: string; id: string | null }): Promise<string | null> => {
     const key = `${origin.scope}:${origin.id ?? ''}`
     if (!mountByOrigin.has(key)) {
-      const owned = await resolveOwnerStore(origin.scope as OwnerScope, origin.id, repos, ctx.userId, { archived: 'allow', context: 'research' })
+      const owned = await resolveOwnerStore(origin.scope as OwnerScope, origin.id, repos, { archived: 'allow', context: 'research' })
         .catch(() => null)
       mountByOrigin.set(key, owned?.mountPointId ?? null)
     }
@@ -511,33 +511,33 @@ export interface LookupAtlasQuery {
 }
 
 /** Every Atlas tier in the instance (operator): General, projects, groups, live characters. */
-async function everyAtlasLocation(userId: string): Promise<AtlasLocation[]> {
+async function everyAtlasLocation(): Promise<AtlasLocation[]> {
   const repos = getRepositories()
   const out: AtlasLocation[] = []
-  const general = await resolveAtlasLocation('general', null, repos, userId)
+  const general = await resolveAtlasLocation('general', null, repos)
   if (general) out.push(general)
   for (const p of await repos.projects.findAllRaw()) {
-    const loc = await resolveAtlasLocation('project', p.id, repos, userId)
+    const loc = await resolveAtlasLocation('project', p.id, repos)
     if (loc) out.push(loc)
   }
   for (const g of await repos.groups.findAllRaw()) {
-    const loc = await resolveAtlasLocation('group', g.id, repos, userId)
+    const loc = await resolveAtlasLocation('group', g.id, repos)
     if (loc) out.push(loc)
   }
   for (const c of await repos.characters.findAllRaw()) {
     if (c.archivedAt) continue
-    const loc = await resolveAtlasLocation('character', c.id, repos, userId)
+    const loc = await resolveAtlasLocation('character', c.id, repos)
     if (loc) out.push(loc)
   }
   return out
 }
 
-async function atlasLocationsFor(owner: string | undefined, userId: string): Promise<AtlasLocation[] | { error: string }> {
-  if (!owner || !owner.trim()) return everyAtlasLocation(userId)
+async function atlasLocationsFor(owner: string | undefined): Promise<AtlasLocation[] | { error: string }> {
+  if (!owner || !owner.trim()) return everyAtlasLocation()
   const repos = getRepositories()
   const trimmed = owner.trim()
   if (/^general$/i.test(trimmed)) {
-    const loc = await resolveAtlasLocation('general', null, repos, userId)
+    const loc = await resolveAtlasLocation('general', null, repos)
     return loc ? [loc] : []
   }
   const m = /^(character|project|group)\s*:\s*(.+)$/i.exec(trimmed)
@@ -554,7 +554,7 @@ async function atlasLocationsFor(owner: string | undefined, userId: string): Pro
     if ('nearest' in found) return { error: `No ${scope} matches "${m[2]}".` }
     id = found.id
   }
-  const loc = await resolveAtlasLocation(scope, id, repos, userId)
+  const loc = await resolveAtlasLocation(scope, id, repos)
   return loc ? [loc] : []
 }
 
@@ -563,7 +563,7 @@ function tierLabel(loc: AtlasLocation): string {
 }
 
 export async function lookupAtlas(q: LookupAtlasQuery, ctx: { userId: string }): Promise<ResearchOutcome<{ entries: number }>> {
-  const locations = await atlasLocationsFor(q.owner, ctx.userId)
+  const locations = await atlasLocationsFor(q.owner)
   if ('error' in locations) return { ok: false, error: locations.error }
 
   const tiers: Array<{ loc: AtlasLocation; entries: AtlasRecord[] }> = []

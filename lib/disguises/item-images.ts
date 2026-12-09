@@ -75,7 +75,7 @@ export const disguiseImages = createItemImages<DisguiseRecord, DisguiseRecord, D
   buildPrompt: buildDisguisePortraitPrompt,
   noProfileMessage: 'No image profile is configured. Set one in Settings → Images before drawing portraits of disguises.',
   errorNames: { noProfile: 'NoDisguiseImageProfileError', generation: 'DisguiseImageGenerationError' },
-  resolveLocation: (scope, containerId, repos, userId) => resolveDisguiseLocation(scope, containerId, repos, userId),
+  resolveLocation: (scope, containerId, repos) => resolveDisguiseLocation(scope, containerId, repos),
   find: (location, disguiseId) => location.findDisguise(disguiseId),
   resolveItem: async (_repos, _location, record) => record,
 });

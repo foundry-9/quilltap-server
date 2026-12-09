@@ -20,7 +20,7 @@ import { listFilesystemFolders } from '@/lib/mount-index/scanner';
 // ============================================================================
 
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }: RequestContext, { id }) => {
+  async (req: NextRequest, { repos }: RequestContext, { id }) => {
     try {
 
       const mountPoint = await repos.docMountPoints.findById(id);

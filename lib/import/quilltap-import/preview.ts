@@ -50,17 +50,15 @@ function describeMissingReferences(missing: MissingInstanceSettingReference[]): 
  * duplicates their data (Bug 79).
  */
 export async function previewImport(
-  userId: string,
   exportData: QuilltapExport
 ): Promise<ImportPreview> {
-  return withStrictRepositoryFailures(() => previewImportStrict(userId, exportData));
+  return withStrictRepositoryFailures(() => previewImportStrict(exportData));
 }
 
 async function previewImportStrict(
-  userId: string,
   exportData: QuilltapExport
 ): Promise<ImportPreview> {
-  moduleLogger.info('Starting import preview', { userId });
+  moduleLogger.info('Starting import preview');
 
   const repos = getRepositories();
   const conflictCounts: Record<string, number> = {};
@@ -279,7 +277,7 @@ async function previewImportStrict(
   // Instance settings always overwrite — that's the point of the type.
   const instanceSettings: ImportPreviewEntity[] = [];
   if (data.instanceSettings && data.instanceSettings.length > 0) {
-    const names = createInstanceSettingNameIndex(userId);
+    const names = createInstanceSettingNameIndex();
     for (const setting of data.instanceSettings) {
       const plan = await planInstanceSettingImport(setting, names);
       if (plan.action === 'skip') continue;
@@ -325,7 +323,6 @@ async function previewImportStrict(
   };
 
   moduleLogger.info('Import preview completed', {
-    userId,
     conflicts: Object.keys(conflictCounts).length,
   });
 

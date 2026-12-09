@@ -41,7 +41,7 @@ export const GET = createContextHandler(async (req, context) =>
   )
 );
 
-async function handleListProfiles(req: NextRequest, { user, repos }: RequestContext): Promise<NextResponse> {
+async function handleListProfiles(req: NextRequest, { repos }: RequestContext): Promise<NextResponse> {
   try {
     const { searchParams } = req.nextUrl;
     const sortByCharacter = searchParams.get('sortByCharacter');
@@ -446,7 +446,7 @@ export const POST = createContextHandler(async (req, context) =>
   )
 );
 
-async function handleCreateProfile(req: NextRequest, { user, repos }: RequestContext): Promise<NextResponse> {
+async function handleCreateProfile(req: NextRequest, { repos }: RequestContext): Promise<NextResponse> {
   // A malformed body (the LoRA list included) is the middleware's 400.
   const input = ImageProfileCreateSchema.parse(await req.json());
 

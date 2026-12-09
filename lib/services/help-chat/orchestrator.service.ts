@@ -512,7 +512,6 @@ async function processHelpResponse(
         await saveToolMessages(
           repos,
           chatId,
-          userId,
           toolResult.toolMessages,
           toolResult.generatedImagePaths,
           character.id,

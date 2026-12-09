@@ -207,7 +207,7 @@ describe('buildFiledDocument', () => {
 describe('applyFileEffects — where a filing goes', () => {
   it('files into the chat\'s project, as a writer, without asking the roster', async () => {
     await applyFileEffects(params())
-    expect(mockOwnerStore).toHaveBeenCalledWith('project', 'proj-1', expect.anything(), 'user-1', {
+    expect(mockOwnerStore).toHaveBeenCalledWith('project', 'proj-1', expect.anything(), {
       ensure: { folder: 'Archive Answers', onFolderFailure: 'throw' },
       archived: 'refuse',
       context: 'pascal-file-effect',

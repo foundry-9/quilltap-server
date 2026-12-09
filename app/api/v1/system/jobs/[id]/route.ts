@@ -20,7 +20,7 @@ import { API } from '@/lib/api/contract';
  * GET /api/v1/system/jobs/[id] - Get detailed information about a specific job
  */
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }: RequestContext, { id }) => {
+  async (req: NextRequest, { repos }: RequestContext, { id }) => {
     try {
 
       const job = await repos.backgroundJobs.findById(id);
@@ -43,7 +43,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
  */
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }: RequestContext, { id }) => {
+  async (req: NextRequest, { repos }: RequestContext, { id }) => {
     try {
 
       const job = await repos.backgroundJobs.findById(id);
@@ -62,7 +62,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
         return serverError('Failed to delete job');
       }
 
-      logger.info('[System Jobs v1] Job deleted', { jobId: id, userId: user.id });
+      logger.info('[System Jobs v1] Job deleted', { jobId: id });
       return NextResponse.json({ success: true });
     } catch (error) {
       const errorMessage = getErrorMessage(error);
@@ -84,7 +84,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
 );
 
 async function handleJobStatusChange(
-  { user, repos }: RequestContext,
+  { repos }: RequestContext,
   id: string,
   action: 'pause' | 'resume'
 ): Promise<NextResponse> {
@@ -120,7 +120,6 @@ async function handleJobStatusChange(
 
       logger.info('[System Jobs v1] Job action completed', {
         jobId: id,
-        userId: user.id,
         action,
         newStatus: updatedJob.status,
       });

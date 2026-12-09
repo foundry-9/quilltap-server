@@ -111,7 +111,7 @@ export async function runScheduledMemoryMaintenance(): Promise<{ charactersScann
   }
   for (const [userId, characterIds] of byUser) {
     try {
-      const ids = await enqueueMemoryMaintenanceMany(userId, characterIds, { reason: 'scheduled' })
+      const ids = await enqueueMemoryMaintenanceMany(characterIds, { reason: 'scheduled' })
       result.jobsEnqueued += ids.length
     } catch (error) {
       log.warn('Failed to enqueue scheduled maintenance for a user', {

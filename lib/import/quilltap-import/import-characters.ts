@@ -69,7 +69,6 @@ function rememberBundleVault(
 }
 
 export async function importCharacters(
-  userId: string,
   characters: Character[],
   options: ImportOptions,
   idMaps: IdMappingState,

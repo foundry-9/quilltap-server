@@ -16,7 +16,7 @@ import { updateTagSchema } from '@/lib/api/contract/schemas/tags';
 // GET Handler
 // ============================================================================
 
-export const GET = createContextParamsHandler<{ id: string }>(async (req, { user, repos }, { id }) => {
+export const GET = createContextParamsHandler<{ id: string }>(async (req, { repos }, { id }) => {
   const tag = await repos.tags.findById(id);
 
   if (!exists(tag)) {
@@ -61,7 +61,7 @@ export const GET = createContextParamsHandler<{ id: string }>(async (req, { user
 // PUT Handler
 // ============================================================================
 
-export const PUT = createContextParamsHandler<{ id: string }>(async (req, { user, repos }, { id }) => {
+export const PUT = createContextParamsHandler<{ id: string }>(async (req, { repos }, { id }) => {
   const existingTag = await repos.tags.findById(id);
 
   if (!exists(existingTag)) {
@@ -82,7 +82,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(async (req, { user
   // Update - the repository will automatically handle nameLower if name is provided
   const tag = await repos.tags.update(id, validatedData);
 
-  logger.info('[Tags v1] Tag updated', { tagId: id, userId: user.id });
+  logger.info('[Tags v1] Tag updated', { tagId: id });
 
   return successResponse({ tag });
 });
@@ -92,7 +92,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(async (req, { user
 // ============================================================================
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
-export const DELETE = createContextParamsHandler<{ id: string }>(async (req, { user, repos }, { id }) => {
+export const DELETE = createContextParamsHandler<{ id: string }>(async (req, { repos }, { id }) => {
   const existingTag = await repos.tags.findById(id);
 
   if (!exists(existingTag)) {
@@ -151,7 +151,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(async (req, { u
   // Delete the tag
   await repos.tags.delete(id);
 
-  logger.info('[Tags v1] Tag deleted', { tagId: id, userId: user.id });
+  logger.info('[Tags v1] Tag deleted', { tagId: id });
 
   return successResponse({ success: true });
 });

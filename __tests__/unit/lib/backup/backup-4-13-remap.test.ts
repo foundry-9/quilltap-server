@@ -102,7 +102,7 @@ describe('the cheap LLM settings — outfitSelectionProfileId in a new-account r
   it("follows the profile's new id", () => {
     const remapper = new UuidRemapper()
     const data = backup()
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
     const mapping = remapper.getMapping()
     const cheap = writtenCheapLLMSettings(result, remapper)
 
@@ -117,7 +117,7 @@ describe('the cheap LLM settings — outfitSelectionProfileId in a new-account r
     ;(data.chatSettings![0] as unknown as { cheapLLMSettings: Record<string, unknown> })
       .cheapLLMSettings.outfitSelectionProfileId = null
     const remapper = new UuidRemapper()
-    const result = remapBackupData(data, 'target-user', remapper)
+    const result = remapBackupData(data, remapper)
     const cheap = writtenCheapLLMSettings(result, remapper)
 
     expect(cheap.outfitSelectionProfileId).toBeNull()
@@ -126,14 +126,14 @@ describe('the cheap LLM settings — outfitSelectionProfileId in a new-account r
 
 describe('Atlas entries in a new-account restore', () => {
   it('carries the entry file verbatim, id and all', () => {
-    const result = remapBackupData(backup(), 'target-user', new UuidRemapper())
+    const result = remapBackupData(backup(), new UuidRemapper())
     expect(result.docMountDocuments?.[0].content).toBe(ATLAS_ENTRY)
     expect(result.docMountFileLinks?.[0].relativePath).toBe('Atlas/Places/The Lighthouse.md')
   })
 
   it("keeps a picture's link to its entry while renaming the picture", () => {
     const remapper = new UuidRemapper()
-    const result = remapBackupData(backup(), 'target-user', remapper)
+    const result = remapBackupData(backup(), remapper)
     const picture = result.files[0]
 
     expect(picture.id).toBe(remapper.getMapping()[PICTURE_ID])
@@ -145,7 +145,7 @@ describe('Atlas entries in a new-account restore', () => {
     const remapper = new UuidRemapper()
     const original = backup()
     const fixes = planAtlasImagePointerFixes(original, remapper)
-    const result = remapBackupData(original, 'target-user', remapper)
+    const result = remapBackupData(original, remapper)
 
     expect(fixes).toEqual([
       {
@@ -198,7 +198,7 @@ describe('Calliope in a new-account restore', () => {
 
   it("her setting follows the profile's new id, as Brahma's does", () => {
     const remapper = new UuidRemapper()
-    const result = remapBackupData(withCalliope(), 'target-user', remapper)
+    const result = remapBackupData(withCalliope(), remapper)
     const mapping = remapper.getMapping()
     const remap = instanceSettingValueRemapper(remapper)
     const setting = (key: string) => {
@@ -210,7 +210,7 @@ describe('Calliope in a new-account restore', () => {
   })
 
   it('a conversation keeps its type and its draft, which is a folder name, not a row id', () => {
-    const result = remapBackupData(withCalliope(), 'target-user', new UuidRemapper())
+    const result = remapBackupData(withCalliope(), new UuidRemapper())
     expect(result.chats[0]).toMatchObject({ chatType: 'calliope', themeDraftId: 'rains' })
     expect(result.chats[0].id).not.toBe(CHAT_ID)
   })

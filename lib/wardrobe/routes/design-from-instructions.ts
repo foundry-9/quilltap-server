@@ -77,7 +77,7 @@ export async function handleWardrobeDesign(req: NextRequest, { user, repos }: Re
   }
 
   // A read probe: never provisions a store for a design that may be discarded.
-  const location = await resolveWardrobeLocation(target.scope, target.id, repos, user.id)
+  const location = await resolveWardrobeLocation(target.scope, target.id, repos)
   if (!location) {
     logger.debug('Wardrobe design target did not resolve', { scope: target.scope })
     return notFound('Wardrobe')

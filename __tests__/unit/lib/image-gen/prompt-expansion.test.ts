@@ -149,7 +149,6 @@ describe('image prompt expansion utilities', () => {
   it('resolves "{{me}}" to the calling participant', async () => {
     const resolved = await resolvePlaceholders(
       [{ placeholder: '{{me}}', name: 'me' }],
-      userId,
       mockChat.id,
       'participant-1'
     )
@@ -258,14 +257,14 @@ describe('image prompt expansion utilities', () => {
   })
 
   it('returns passthrough context when no placeholders exist', async () => {
-    const context = await preparePromptExpansion('Describe the sky', userId, 'OPENAI')
+    const context = await preparePromptExpansion('Describe the sky', 'OPENAI')
     expect(context.hasPlaceholders).toBe(false)
     expect(context.originalPrompt).toBe('Describe the sky')
     expect(context.targetLength).toBeGreaterThan(0)
   })
 
   it('prepares expansion data when placeholders are detected', async () => {
-    const context = await preparePromptExpansion('Draw {{Mirel}} beside {{me}}', userId, 'OPENAI', mockChat.id, 'participant-1')
+    const context = await preparePromptExpansion('Draw {{Mirel}} beside {{me}}', 'OPENAI', mockChat.id, 'participant-1')
     expect(context.hasPlaceholders).toBe(true)
     expect(context.placeholders?.length).toBe(2)
     expect(context.placeholders?.[0].tiers.short).toBe('short desc')

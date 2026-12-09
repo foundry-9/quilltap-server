@@ -20,7 +20,6 @@ export interface FileAssociation {
  * @param fileId - The file ID to look up associations for
  * @param linkedTo - Array of entity IDs that reference this file
  * @param repos - Repositories for database access
- * @param userId - The owner whose characters and chats are searched
  * @returns FileAssociation object with characters and messages arrays
  *
  * @example
@@ -33,8 +32,7 @@ export interface FileAssociation {
 export async function getFileAssociations(
   fileId: string,
   linkedTo: string[],
-  repos: RepositoryContainer,
-  userId: string
+  repos: RepositoryContainer
 ): Promise<FileAssociation> {
   logger.debug('Resolving file associations', { context: 'getFileAssociations', fileId, linkedToCount: linkedTo.length });
   // Log the start of the operation

@@ -236,7 +236,7 @@ describe('generateWardrobeItemImage', () => {
       imageProfileId: 'prof-primary',
     })
 
-    expect(mockResolveProfile).toHaveBeenCalledWith('user-1', repos, 'prof-primary')
+    expect(mockResolveProfile).toHaveBeenCalledWith(repos, 'prof-primary')
     expect(result.subject).toBe('worn')
     expect(result.prompt).toContain('emerald velvet opera coat')
     expect(result.prompt).toContain('Lady Agatha')

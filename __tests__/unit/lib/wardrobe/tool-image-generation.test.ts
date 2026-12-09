@@ -87,7 +87,7 @@ describe('maybeQueueWardrobeToolImage', () => {
     findByUserId.mockResolvedValue(settings(true))
     const result = await maybeQueueWardrobeToolImage(repos, { ...ARGS, requested: undefined, defaultWhenEnabled: true })
     expect(result?.status).toBe('queued')
-    expect(mockEnqueue).toHaveBeenCalledWith('user-1', { chatId: 'chat-1', characterId: 'char-1', itemId: 'item-1' })
+    expect(mockEnqueue).toHaveBeenCalledWith({ chatId: 'chat-1', characterId: 'char-1', itemId: 'item-1' })
   })
 
   it('does not queue when the tool defaults off and the model said nothing', async () => {

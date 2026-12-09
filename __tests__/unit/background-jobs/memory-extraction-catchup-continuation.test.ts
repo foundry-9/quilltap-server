@@ -80,7 +80,7 @@ describe.each(['other-fold', 'episode-fold'] as const)('%s catch-up job', pass =
     mockCatchup.mockResolvedValue(result({ pass, slicesDeferred: 6 }))
     await handleMemoryExtraction(job({ pass, ignoreIdle: true }))
     expect(mockCatchup).toHaveBeenCalledWith(ctx, pass, { ignoreIdle: true })
-    expect(mockEnqueue).toHaveBeenCalledWith(SINGLE_USER_ID, {
+    expect(mockEnqueue).toHaveBeenCalledWith({
       chatId: 'chat-1',
       turnOpenerMessageId: null,
       extractionAnchorMessageId: null,
@@ -94,7 +94,7 @@ describe.each(['other-fold', 'episode-fold'] as const)('%s catch-up job', pass =
   it('does not carry ignoreIdle into a successor of an ordinary sweep job', async () => {
     mockCatchup.mockResolvedValue(result({ pass, slicesDeferred: 2 }))
     await handleMemoryExtraction(job({ pass }))
-    expect(mockEnqueue.mock.calls[0][1]).not.toHaveProperty('ignoreIdle')
+    expect(mockEnqueue.mock.calls[0][0]).not.toHaveProperty('ignoreIdle')
   })
 
   it('enqueues nothing when the backlog is done', async () => {
@@ -115,7 +115,7 @@ describe('rows queued before Phase D', () => {
     mockCatchup.mockResolvedValue(result({ slicesDeferred: 1 }))
     await handleMemoryExtraction(job({ pass: undefined, foldOtherCatchup: true, foldOtherIgnoreIdle: true }))
     expect(mockCatchup).toHaveBeenCalledWith(ctx, 'other-fold', { ignoreIdle: true })
-    expect(mockEnqueue.mock.calls[0][1]).toMatchObject({ pass: 'other-fold', cursor: 'h240', ignoreIdle: true })
+    expect(mockEnqueue.mock.calls[0][0]).toMatchObject({ pass: 'other-fold', cursor: 'h240', ignoreIdle: true })
   })
 
   it('reads foldEpisodeCatchup as an episode-fold catch-up', async () => {

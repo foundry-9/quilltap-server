@@ -40,8 +40,7 @@ export function planMemoryReplacement(
  * Get chat IDs based on scope
  */
 async function getChatIdsForScope(
-  scope: SearchReplaceScope,
-  userId: string
+  scope: SearchReplaceScope
 ): Promise<string[]> {
   const repos = getRepositories();
 
@@ -51,7 +50,6 @@ async function getChatIdsForScope(
       if (!chat) {
         logger.warn('Chat not found', {
           chatId: scope.chatId,
-          userId,
         });
         return [];
       }
@@ -89,8 +87,7 @@ function getMemoryQueryForScope(scope: SearchReplaceScope): {
  * Get preview counts for a search/replace operation
  */
 export async function getSearchReplacePreview(
-  request: SearchReplaceRequest,
-  userId: string
+  request: SearchReplaceRequest
 ): Promise<SearchReplacePreview> {
   const repos = getRepositories();
   let messageMatches = 0;
@@ -101,7 +98,7 @@ export async function getSearchReplacePreview(
   try {
     // Count message matches
     if (request.includeMessages) {
-      const chatIds = await getChatIdsForScope(request.scope, userId);
+      const chatIds = await getChatIdsForScope(request.scope);
       for (const chatId of chatIds) {
         const count = await repos.chats.countMessagesWithText(chatId, request.searchText);
         if (count > 0) {
@@ -184,7 +181,7 @@ async function runScopedReplace(
   try {
     // Process messages
     if (request.includeMessages) {
-      const chatIds = await getChatIdsForScope(request.scope, userId);
+      const chatIds = await getChatIdsForScope(request.scope);
       for (let i = 0; i < chatIds.length; i++) {
         const chatId = chatIds[i];
         onProgress?.('Updating messages', i + 1, chatIds.length);
@@ -192,7 +189,7 @@ async function runScopedReplace(
         try {
           // The shared door: rewrites the rows and queues the archive render
           // that brings the chat's chunks and embeddings up to date.
-          const { messagesUpdated: updated } = await replaceInChatMessages(chatId, matcher, userId);
+          const { messagesUpdated: updated } = await replaceInChatMessages(chatId, matcher);
           if (updated > 0) {
             messagesUpdated += updated;
             chatsAffected++;

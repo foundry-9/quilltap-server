@@ -173,7 +173,7 @@ async function saveGeneratedImage(
       subfolder: 'tool',
     });
     // Inherit tags from linked entities (e.g., the chat)
-    const inheritedTags = await getInheritedTags(linkedTo, userId);
+    const inheritedTags = await getInheritedTags(linkedTo);
 
     // Create metadata in repository. The bridge may have transcoded the
     // bytes (bitmaps → WebP), so the FileEntry's mime/size must reflect
@@ -276,8 +276,7 @@ function toolInputOverrides(
  * Validate and load image profile with error handling
  */
 async function loadAndValidateProfile(
-  profileId: string,
-  userId: string
+  profileId: string
 ): Promise<{ success: boolean; profile?: any; output?: ImageGenerationToolOutput }> {
   try {
     const repos = getRepositories();
@@ -465,7 +464,6 @@ const PERSON_PLACEHOLDERS = new Set(['me', 'i', 'char', 'user']);
  */
 async function resolvePromptAtlas(
   prompt: string,
-  userId: string,
   chatId?: string,
 ): Promise<{ prompt: string; knownThings: KnownThing[] }> {
   try {
@@ -533,7 +531,7 @@ async function expandPromptWithDescriptions(
     // The Atlas: things the prompt names, with what each looks like. A
     // `{{Name}}` that names no character but an Atlas term becomes the
     // entry's canonical name. With no reference the call is exactly as it was.
-    const atlas = await resolvePromptAtlas(originalPrompt, userId, chatId);
+    const atlas = await resolvePromptAtlas(originalPrompt, chatId);
     const workingPrompt = atlas.prompt;
     const knownThings = atlas.knownThings;
 
@@ -549,7 +547,6 @@ async function expandPromptWithDescriptions(
     const resolvedPlaceholders = rawPlaceholders.length > 0
       ? await resolvePlaceholders(
           rawPlaceholders,
-          userId,
           chatId,
           callingParticipantId
         )
@@ -723,7 +720,7 @@ async function validateAndLoadProfile(
   const toolInput = parsed;
 
   // 2. Load and validate profile
-  const profileResult = await loadAndValidateProfile(context.profileId, context.userId);
+  const profileResult = await loadAndValidateProfile(context.profileId);
   if (!profileResult.success) {
     return profileResult.output as ImageGenerationToolOutput;
   }
@@ -798,7 +795,7 @@ async function classifyAndRouteForDangerousContent(
       );
       if (routeResult.rerouted) {
         effectiveImageProfile = { ...routeResult.imageProfile, apiKey: imageProfile.apiKey };
-        const reroutedProfileResult = await loadAndValidateProfile(routeResult.imageProfile.id, context.userId);
+        const reroutedProfileResult = await loadAndValidateProfile(routeResult.imageProfile.id);
         if (reroutedProfileResult.success && reroutedProfileResult.profile) {
           effectiveImageProfile = reroutedProfileResult.profile;
         }
@@ -855,7 +852,7 @@ async function classifyAndRouteForDangerousContent(
           if (routeResult.rerouted) {
             effectiveImageProfile = { ...routeResult.imageProfile, apiKey: imageProfile.apiKey };
             // Reload the full profile with API key for the rerouted provider
-            const reroutedProfileResult = await loadAndValidateProfile(routeResult.imageProfile.id, context.userId);
+            const reroutedProfileResult = await loadAndValidateProfile(routeResult.imageProfile.id);
             if (reroutedProfileResult.success && reroutedProfileResult.profile) {
               effectiveImageProfile = reroutedProfileResult.profile;
             }
@@ -959,7 +956,7 @@ async function resolveAppearances(
       // Build a cheap LLM selection for appearance resolution
       let appearanceLLMSelection = cheapLLMSelection;
       if (!appearanceLLMSelection) {
-        const resolved = await resolveCheapLLMSelectionForUser(repos, context.userId, chatSettings);
+        const resolved = await resolveCheapLLMSelectionForUser(repos, chatSettings);
         appearanceLLMSelection = resolved?.selection ?? null;
       }
 
@@ -979,7 +976,6 @@ async function resolveAppearances(
         const rawPlaceholders = parsePlaceholders(toolInput.prompt);
         const resolvedPlaceholders = await resolvePlaceholders(
           rawPlaceholders,
-          context.userId,
           context.chatId,
           context.callingParticipantId
         );
@@ -1127,7 +1123,7 @@ async function expandPromptWithContext(
           );
 
           if (routeResult.rerouted) {
-            const reroutedProfileResult = await loadAndValidateProfile(routeResult.imageProfile.id, context.userId);
+            const reroutedProfileResult = await loadAndValidateProfile(routeResult.imageProfile.id);
             if (reroutedProfileResult.success && reroutedProfileResult.profile) {
               effectiveImageProfile = reroutedProfileResult.profile;
             }
@@ -1155,7 +1151,6 @@ async function expandPromptWithContext(
  * Load chat settings and build the cheap LLM selection for dangerous content classification
  */
 async function loadSettingsAndBuildCheapLLM(
-  userId: string,
   chatSettings: InstanceSettings | undefined,
   chat?: ConciergeChat | null
 ): Promise<{
@@ -1179,7 +1174,7 @@ async function loadSettingsAndBuildCheapLLM(
     (conciergePolicy.preScreen.scanImagePrompts || conciergePolicy.preScreen.scanImageGeneration)
   ) {
     try {
-      const resolved = await resolveCheapLLMSelectionForUser(getRepositories(), userId, chatSettings);
+      const resolved = await resolveCheapLLMSelectionForUser(getRepositories(), chatSettings);
       cheapLLMSelection = resolved?.selection ?? null;
     } catch (error) {
       logger.warn('[Image Generation] Failed to build cheap LLM selection for danger classification', {
@@ -1248,7 +1243,6 @@ async function runImageGenerationTool(
 
     // 4b-4c. Resolve the Concierge policy and build cheap LLM selection
     const { conciergePolicy, cheapLLMSelection } = await loadSettingsAndBuildCheapLLM(
-      context.userId,
       chatSettings,
       chatForOverride
     );
@@ -1368,8 +1362,7 @@ async function runImageGenerationTool(
  * Validate that a profile can be used for image generation
  */
 export async function validateImageProfile(
-  profileId: string,
-  userId: string
+  profileId: string
 ): Promise<{ valid: boolean; error?: string }> {
   try {
     const repos = getRepositories();
@@ -1417,7 +1410,7 @@ export async function validateImageProfile(
 /**
  * Get default image profile for user
  */
-export async function getDefaultImageProfile(userId: string) {
+export async function getDefaultImageProfile() {
   try {
     const repos = getRepositories();
     const profile = await repos.imageProfiles.findDefault();

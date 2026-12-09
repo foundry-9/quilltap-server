@@ -13,7 +13,7 @@ import { notFound, serverError, badRequest, created } from '@/lib/api/responses'
 
 // GET /api/v1/characters/[id]/plugin-data
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id }) => {
+  async (req, { repos }, { id }) => {
     try {
       const character = await repos.characters.findById(id);
 
@@ -32,7 +32,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
 
 // POST /api/v1/characters/[id]/plugin-data
 export const POST = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id }) => {
+  async (req, { repos }, { id }) => {
     const character = await repos.characters.findById(id);
 
     if (!exists(character)) {

@@ -254,7 +254,7 @@ export async function resumeAutonomousRoom(
     // deliberately left untouched — this continues the existing run.
   } as unknown as Partial<ChatMetadataBase>);
 
-  const jobId = await enqueueAutonomousRoomTurn(userId, { chatId, runId });
+  const jobId = await enqueueAutonomousRoomTurn({ chatId, runId });
 
   logger.info('Autonomous-room: resumed (continuing run)', {
     context: HANDLER,
@@ -330,7 +330,6 @@ export type UpdateAutonomousRoomSettingsResult =
  */
 export async function updateAutonomousRoomSettings(
   chatId: string,
-  userId: string,
   patch: AutonomousRoomSettingsPatch,
 ): Promise<UpdateAutonomousRoomSettingsResult> {
   const repos = getRepositories();

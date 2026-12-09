@@ -75,12 +75,12 @@ async function handleRename(req: NextRequest, context: RequestContext, id: strin
 
 /** Switch the model; the same conversation continues from the next turn. */
 async function handleSetModel(req: NextRequest, context: RequestContext, id: string): Promise<NextResponse> {
-  const { user, repos } = context;
+  const { repos } = context;
   const result = await verifyCalliopeChat(id, context);
   if (result instanceof NextResponse) return result;
 
   const { connectionProfileId } = setModelSchema.parse(await req.json());
-  const pinned = await resolveConsolePinnedProfile(CALLIOPE_PERSONA, repos, user.id, connectionProfileId);
+  const pinned = await resolveConsolePinnedProfile(CALLIOPE_PERSONA, repos, connectionProfileId);
   if (!pinned.ok) {
     logger.debug('Calliope model switch refused', { chatId: id, connectionProfileId, reason: pinned.message });
     return badRequest(pinned.message);

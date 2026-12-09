@@ -13,7 +13,6 @@ import { createLogger } from '@/lib/logging/create-logger';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { canResizeImage } from '@/lib/files/image-processing';
 import type { FileEntry } from '@/lib/schemas/file.types';
-import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 const logger = createLogger('files:thumbnails');
 
@@ -48,11 +47,10 @@ export const THUMBNAIL_KEY_PREFIX = '_thumbnails';
  * This MUST be the single source of truth for thumbnail cache keys.
  * Both cache reads and cache writes must use this function.
  *
- * @param _userId - Deprecated, kept for API compatibility (ignored)
  * @param fileId - File UUID
  * @param size - Thumbnail size in pixels
  */
-export function buildThumbnailStorageKey(_userId: string, fileId: string, size: number): string {
+export function buildThumbnailStorageKey(fileId: string, size: number): string {
   return `${THUMBNAIL_KEY_PREFIX}/${fileId}_${size}.webp`;
 }
 
@@ -113,7 +111,7 @@ export async function generateThumbnail(
   size: number = DEFAULT_THUMBNAIL_SIZE
 ): Promise<ThumbnailResult> {
   const clampedSize = Math.min(size, MAX_THUMBNAIL_SIZE);
-  const thumbnailKey = buildThumbnailStorageKey(SINGLE_USER_ID, fileEntry.id, clampedSize);
+  const thumbnailKey = buildThumbnailStorageKey(fileEntry.id, clampedSize);
 
   // Build a synthetic FileEntry pointing at the thumbnail key for cache lookup
   const thumbnailFileEntry = { ...fileEntry, storageKey: thumbnailKey };
@@ -163,7 +161,7 @@ export async function generateThumbnail(
  */
 export async function cleanupThumbnails(fileEntry: FileEntry): Promise<void> {
   for (const size of COMMON_THUMBNAIL_SIZES) {
-    const key = buildThumbnailStorageKey(SINGLE_USER_ID, fileEntry.id, size);
+    const key = buildThumbnailStorageKey(fileEntry.id, size);
     try {
       await fileStorageManager.deleteRaw(key);
     } catch (error) {

@@ -131,7 +131,7 @@ describe('NDJSON export — wardrobe_history records', () => {
 
   async function exportText() {
     return readAllText(
-      createNdjsonStream('user-1', { type: 'chats', scope: 'selected', selectedIds: [CHAT_ID], includeMemories: false })
+      createNdjsonStream({ type: 'chats', scope: 'selected', selectedIds: [CHAT_ID], includeMemories: false })
     );
   }
 

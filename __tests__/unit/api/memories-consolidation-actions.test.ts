@@ -146,7 +146,7 @@ describe('POST ?action=maintain, the consolidate phase', () => {
     mockEnqueue.mockResolvedValue('job-9')
     const res: any = await POST(req({ characterId: CHAR_ID, phases: ['consolidate'], settings: { maxClustersPerRun: 100 } }))
     expect(res.body).toEqual({ success: true, dryRun: false, jobId: 'job-9', jobIds: ['job-9'] })
-    expect(mockEnqueue).toHaveBeenCalledWith('user-1', {
+    expect(mockEnqueue).toHaveBeenCalledWith({
       characterId: CHAR_ID,
       reason: 'manual',
       phases: ['consolidate', 'mirror'],
@@ -160,7 +160,7 @@ describe('POST ?action=maintain, the consolidate phase', () => {
     mockEnqueue.mockResolvedValue('job-10')
     await POST(req({ characterId: CHAR_ID, phases: ['consolidate'], settings: { consolidation: { clusterThreshold: 0.65 } } }))
     // Bug 244: no other consolidation knob rides along at its default.
-    expect(mockEnqueue).toHaveBeenCalledWith('user-1', {
+    expect(mockEnqueue).toHaveBeenCalledWith({
       characterId: CHAR_ID,
       reason: 'manual',
       phases: ['consolidate', 'mirror'],
@@ -300,12 +300,12 @@ describe('POST ?action=maintain', () => {
     mockEnqueue.mockResolvedValue('job-1')
     const one: any = await POST(req({ characterId: CHAR_ID, phases: ['consolidate'] }))
     expect((one.body ?? (await one.json())).jobIds).toEqual(['job-1'])
-    expect(mockEnqueue).toHaveBeenCalledWith('user-1', { characterId: CHAR_ID, reason: 'manual', phases: ['consolidate', 'mirror'] })
+    expect(mockEnqueue).toHaveBeenCalledWith({ characterId: CHAR_ID, reason: 'manual', phases: ['consolidate', 'mirror'] })
 
     mockSweep.mockResolvedValue(['j-a', 'j-b'])
     const all: any = await POST(req({}))
     expect((all.body ?? (await all.json())).jobIds).toEqual(['j-a', 'j-b'])
-    expect(mockSweep).toHaveBeenCalledWith('user-1', { reason: 'manual' })
+    expect(mockSweep).toHaveBeenCalledWith({ reason: 'manual' })
   })
 
   it('rejects an unknown phase', async () => {

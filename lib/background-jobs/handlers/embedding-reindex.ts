@@ -32,7 +32,6 @@ import { newJobRow, type EmbeddingReindexAllPayload } from '../queue-service';
 import { ensureProcessorRunning } from '../processor';
 import { syncHelpDocs } from '@/lib/help/help-doc-sync';
 import { memoryIndex } from '@/lib/memory/index-store';
-import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 /** Max jobs per batch insert (SQLite variable limit is 999; stay well under). */
 const BATCH_SIZE = 200;
@@ -58,10 +57,9 @@ function embeddingMatchesDim(
  * every row goes to the backfill lane whatever its entity type.
  */
 function buildJobRecord(
-  userId: string,
   payload: Record<string, unknown>,
 ): Omit<BackgroundJob, 'id' | 'createdAt' | 'updatedAt'> {
-  return newJobRow(userId, 'EMBEDDING_GENERATE', payload, { lane: 'backfill' });
+  return newJobRow('EMBEDDING_GENERATE', payload, { lane: 'backfill' });
 }
 
 /**
@@ -171,7 +169,7 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
         failedSkipped++;
         continue;
       }
-      jobRecords.push(buildJobRecord(SINGLE_USER_ID, {
+      jobRecords.push(buildJobRecord({
         entityType,
         entityId: row.id,
         ...extra(row),

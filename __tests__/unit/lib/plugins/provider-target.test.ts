@@ -27,7 +27,7 @@ beforeEach(() => {
 
 describe('resolveProviderTarget', () => {
   it('upper-cases the provider and reads the stored key', async () => {
-    await expect(resolveProviderTarget(repos, 'u1', { provider: 'openai', apiKeyId: 'k1' })).resolves.toEqual({
+    await expect(resolveProviderTarget(repos, { provider: 'openai', apiKeyId: 'k1' })).resolves.toEqual({
       ok: true, provider: 'OPENAI', apiKey: 'sekrit', baseUrl: undefined,
     })
     expect(findApiKeyById).toHaveBeenCalledWith('k1')
@@ -37,38 +37,38 @@ describe('resolveProviderTarget', () => {
   it('refuses a stored key that was saved for another provider', async () => {
     // The OpenAI key must never be sent to whatever address an Ollama request names.
     await expect(
-      resolveProviderTarget(repos, 'u1', { provider: 'OLLAMA', apiKeyId: 'k1', baseUrl: 'http://elsewhere.example' }),
+      resolveProviderTarget(repos, { provider: 'OLLAMA', apiKeyId: 'k1', baseUrl: 'http://elsewhere.example' }),
     ).resolves.toEqual({ ok: false, status: 400, message: 'API key provider does not match the requested provider' })
   })
 
   it('is a 404 for a key that does not exist', async () => {
-    await expect(resolveProviderTarget(repos, 'u1', { provider: 'OLLAMA', apiKeyId: 'nope' })).resolves.toEqual({
+    await expect(resolveProviderTarget(repos, { provider: 'OLLAMA', apiKeyId: 'nope' })).resolves.toEqual({
       ok: false, status: 404, message: 'API key not found',
     })
   })
 
   it('is a 400 when a required base URL or key is missing', async () => {
-    await expect(resolveProviderTarget(repos, 'u1', { provider: 'OPENAI_COMPATIBLE', baseUrl: '' })).resolves.toEqual({
+    await expect(resolveProviderTarget(repos, { provider: 'OPENAI_COMPATIBLE', baseUrl: '' })).resolves.toEqual({
       ok: false, status: 400, message: 'Base URL is required for OPENAI_COMPATIBLE provider',
     })
-    await expect(resolveProviderTarget(repos, 'u1', { provider: 'OPENAI' })).resolves.toEqual({
+    await expect(resolveProviderTarget(repos, { provider: 'OPENAI' })).resolves.toEqual({
       ok: false, status: 400, message: 'API key is required for OPENAI provider',
     })
   })
 
   it('does not refuse a missing base URL for a caller that falls back to the provider default', async () => {
     await expect(
-      resolveProviderTarget(repos, 'u1', { provider: 'OPENAI_COMPATIBLE', baseUrl: '' }, { baseUrlOptional: true }),
+      resolveProviderTarget(repos, { provider: 'OPENAI_COMPATIBLE', baseUrl: '' }, { baseUrlOptional: true }),
     ).resolves.toEqual({ ok: true, provider: 'OPENAI_COMPATIBLE', apiKey: '', baseUrl: undefined })
     // The key requirement still holds.
     await expect(
-      resolveProviderTarget(repos, 'u1', { provider: 'OPENAI' }, { baseUrlOptional: true }),
+      resolveProviderTarget(repos, { provider: 'OPENAI' }, { baseUrlOptional: true }),
     ).resolves.toMatchObject({ ok: false, status: 400 })
   })
 
   it('passes a keyless local provider with its base URL', async () => {
     await expect(
-      resolveProviderTarget(repos, 'u1', { provider: 'LLAMA_CPP', apiKeyId: null, baseUrl: 'http://localhost:9931' }),
+      resolveProviderTarget(repos, { provider: 'LLAMA_CPP', apiKeyId: null, baseUrl: 'http://localhost:9931' }),
     ).resolves.toEqual({ ok: true, provider: 'LLAMA_CPP', apiKey: '', baseUrl: 'http://localhost:9931' })
     expect(findApiKeyById).not.toHaveBeenCalled()
   })

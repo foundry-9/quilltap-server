@@ -89,7 +89,7 @@ beforeEach(() => {
 describe('resolveConsoleContext', () => {
   it('resolves every kind, derives the cast vaults, and marks archived characters with no vault', async () => {
     const repos = makeRepos()
-    const resolved = await resolveConsoleContext(repos as never, 'u1', [
+    const resolved = await resolveConsoleContext(repos as never, [
       { kind: 'chat', id: CHAT },
       { kind: 'project', id: PROJECT },
       { kind: 'store', id: STORE },
@@ -114,7 +114,7 @@ describe('resolveConsoleContext', () => {
 
   it('lists a store named twice once in the manifest', async () => {
     const repos = makeRepos()
-    const resolved = await resolveConsoleContext(repos as never, 'u1', [
+    const resolved = await resolveConsoleContext(repos as never, [
       { kind: 'chat', id: CHAT },
       { kind: 'store', id: VAULT_VIV },
       { kind: 'store', id: GENERAL },
@@ -129,7 +129,7 @@ describe('resolveConsoleContext', () => {
 
   it('reports missing refs and refuses non-conversation chats, without throwing', async () => {
     const repos = makeRepos()
-    const resolved = await resolveConsoleContext(repos as never, 'u1', [
+    const resolved = await resolveConsoleContext(repos as never, [
       { kind: 'chat', id: GONE_CHAT },
       { kind: 'chat', id: HELP_CHAT },
       { kind: 'project', id: GONE_CHAT },
@@ -147,12 +147,12 @@ describe('resolveConsoleContext', () => {
 
 describe('renderConsoleContextManifest', () => {
   it('is empty when nothing is named', async () => {
-    const resolved = await resolveConsoleContext(makeRepos() as never, 'u1', [])
+    const resolved = await resolveConsoleContext(makeRepos() as never, [])
     expect(renderConsoleContextManifest(resolved)).toBe('')
   })
 
   it('names stores by their real names and carries no content', async () => {
-    const resolved = await resolveConsoleContext(makeRepos() as never, 'u1', [
+    const resolved = await resolveConsoleContext(makeRepos() as never, [
       { kind: 'chat', id: CHAT },
       { kind: 'project', id: PROJECT },
       { kind: 'store', id: STORE },

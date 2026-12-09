@@ -166,7 +166,6 @@ describe('restore — a backup carrying a retired context-summary row', () => {
   it('restores the chat without the row and without a warning', async () => {
     const result = await restore('/tmp/qt-retired-rows-test.zip', {
       mode: 'replace',
-      targetUserId: 'user-retired-rows',
     } as never);
 
     expect(result.warnings.filter((w: string) => /message/i.test(w))).toEqual([]);

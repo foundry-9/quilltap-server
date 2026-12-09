@@ -102,7 +102,7 @@ export async function runBrahmaQuery(opts: RunBrahmaQueryOptions): Promise<Brahm
 
   // Profile (model): project override → global inline setting → the user's
   // default. The standalone Console's per-chat picker does not apply here.
-  const connectionProfile = await resolveInlineBrahmaConnectionProfile(repos, userId, chatId)
+  const connectionProfile = await resolveInlineBrahmaConnectionProfile(repos, chatId)
   if (!connectionProfile) {
     logger.debug('No connection profile resolvable for Brahma query', { chatId })
     return { ok: false, detail: 'no-profile' }

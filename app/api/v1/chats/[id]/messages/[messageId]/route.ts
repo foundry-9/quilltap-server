@@ -50,7 +50,7 @@ import { getInstanceSettings } from '@/lib/instance-settings';
  */
 async function handleOverrideDangerFlag(
   _req: NextRequest,
-  { user, repos }: RequestContext,
+  { repos }: RequestContext,
   { id, messageId }: { id: string; messageId: string }
 ) {
   try {
@@ -84,7 +84,6 @@ async function handleOverrideDangerFlag(
     logger.info('[DangerousContent] Danger flags overridden by user', {
       chatId: id,
       messageId,
-      userId: user.id,
       flagCount: dangerFlags.length,
     });
 
@@ -246,7 +245,7 @@ async function handleResolveExternalTurn(
  */
 async function handleCancelExternalTurn(
   _req: NextRequest,
-  { user, repos }: RequestContext,
+  { repos }: RequestContext,
   { id, messageId }: { id: string; messageId: string }
 ) {
   try {
@@ -270,7 +269,6 @@ async function handleCancelExternalTurn(
     logger.info('[Courier] External turn cancelled', {
       chatId: id,
       messageId,
-      userId: user.id,
     });
 
     return successResponse({ cancelled: true, messageId });

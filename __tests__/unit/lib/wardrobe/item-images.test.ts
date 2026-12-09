@@ -441,7 +441,7 @@ describe('resolveWardrobeItemHome', () => {
   it('finds an item its tier holds, reading archived items too', async () => {
     const loc = location([{ id: 'own', characterId: 'char-1' }])
     resolveWardrobeLocation.mockResolvedValue(loc)
-    const home = await resolveWardrobeItemHome(repos, 'user-1', 'character', 'char-1', 'own')
+    const home = await resolveWardrobeItemHome(repos, 'character', 'char-1', 'own')
     expect(home?.item.id).toBe('own')
     expect(home?.characterId).toBe('char-1')
     expect(home?.location).toBe(loc)
@@ -450,24 +450,24 @@ describe('resolveWardrobeItemHome', () => {
 
   it('resolves the location as a read — never provisioning a store', async () => {
     resolveWardrobeLocation.mockResolvedValue(null)
-    await resolveWardrobeItemHome(repos, 'user-1', 'project', 'proj-x', 'own')
-    expect(resolveWardrobeLocation).toHaveBeenCalledWith('project', 'proj-x', repos, 'user-1')
+    await resolveWardrobeItemHome(repos, 'project', 'proj-x', 'own')
+    expect(resolveWardrobeLocation).toHaveBeenCalledWith('project', 'proj-x', repos)
   })
 
   it("does not find a General item through a character's tier (the folder holds only the vault's own)", async () => {
     resolveWardrobeLocation.mockResolvedValue(location([{ id: 'own', characterId: 'char-1' }]))
-    expect(await resolveWardrobeItemHome(repos, 'user-1', 'character', 'char-1', 'arche')).toBeNull()
+    expect(await resolveWardrobeItemHome(repos, 'character', 'char-1', 'arche')).toBeNull()
   })
 
   it('returns null when the tier does not resolve', async () => {
     resolveWardrobeLocation.mockResolvedValue(null)
-    expect(await resolveWardrobeItemHome(repos, 'user-1', 'project', 'proj-x', 'own')).toBeNull()
+    expect(await resolveWardrobeItemHome(repos, 'project', 'proj-x', 'own')).toBeNull()
   })
 
   it('writes and resolves its mount through the location (so the tombstone check applies)', async () => {
     const loc = location([{ id: 'own', characterId: 'char-1' }])
     resolveWardrobeLocation.mockResolvedValue(loc)
-    const home = await resolveWardrobeItemHome(repos, 'user-1', 'character', 'char-1', 'own')
+    const home = await resolveWardrobeItemHome(repos, 'character', 'char-1', 'own')
     await home!.update({ imageFileId: 'file-z' })
     expect(loc.update).toHaveBeenCalledWith('own', { imageFileId: 'file-z' })
     expect(await home!.resolveMount()).toBe('vault-src')

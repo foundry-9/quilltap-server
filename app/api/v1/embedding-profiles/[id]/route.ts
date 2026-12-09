@@ -29,7 +29,7 @@ import { API } from '@/lib/api/contract';
  * GET /api/v1/embedding-profiles/[id]
  */
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id }) => {
+  async (req, { repos }, { id }) => {
     try {
 
       const profile = await repos.embeddingProfiles.findById(id);
@@ -56,7 +56,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
  * PUT /api/v1/embedding-profiles/[id]
  */
 export const PUT = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id }) => {
+  async (req, { repos }, { id }) => {
     try {
       const existingProfile = await repos.embeddingProfiles.findById(id);
       if (!existingProfile) {
@@ -137,18 +137,18 @@ export const PUT = createContextParamsHandler<{ id: string }>(
         });
 
         // Invalidate all existing embeddings
-        await invalidateAllEmbeddings(user.id, id);
+        await invalidateAllEmbeddings(id);
 
         // Trigger appropriate re-embedding job
         if (updatedProfile.provider === 'BUILTIN') {
           // For BUILTIN, refit vocabulary first (which will trigger reindex)
-          await enqueueEmbeddingRefit(user.id, {
+          await enqueueEmbeddingRefit({
             profileId: id,
             triggerReindex: true,
           });
         } else {
           // For external providers, directly reindex all
-          await enqueueEmbeddingReindexAll(user.id, {
+          await enqueueEmbeddingReindexAll({
             profileId: id,
           });
         }
@@ -165,15 +165,15 @@ export const PUT = createContextParamsHandler<{ id: string }>(
             oldEffective,
             newTarget,
           });
-          await enqueueEmbeddingReapplyProfile(user.id, { profileId: id });
+          await enqueueEmbeddingReapplyProfile({ profileId: id });
         } else {
           logger.info('[Embedding Profiles v1] Truncation widened, triggering full re-embedding', {
             profileId: id,
             oldEffective,
             newTarget,
           });
-          await invalidateAllEmbeddings(user.id, id);
-          await enqueueEmbeddingReindexAll(user.id, { profileId: id });
+          await invalidateAllEmbeddings(id);
+          await enqueueEmbeddingReindexAll({ profileId: id });
         }
       }
 
@@ -196,7 +196,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
  */
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id }) => {
+  async (req, { repos }, { id }) => {
     try {
 
       // Verify ownership
@@ -225,7 +225,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
  */
 export const POST = createContextParamsHandler<{ id: string }>(
   withActionDispatch(API['/api/v1/embedding-profiles/[id]'].POST, {
-    refit: async (req, { user, repos }, { id }) => {
+    refit: async (req, { repos }, { id }) => {
       try {
         // Verify ownership
         const profile = await repos.embeddingProfiles.findById(id);
@@ -242,7 +242,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
         logger.info('[Embedding Profiles v1] Manual refit triggered', { profileId: id });
 
         // Enqueue refit job (which will trigger reindex after)
-        const jobId = await enqueueEmbeddingRefit(user.id, {
+        const jobId = await enqueueEmbeddingRefit({
           profileId: id,
           triggerReindex: true,
         });
@@ -257,7 +257,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
       }
     },
 
-    reindex: async (req, { user, repos }, { id }) => {
+    reindex: async (req, { repos }, { id }) => {
       try {
         // Verify ownership
         const profile = await repos.embeddingProfiles.findById(id);
@@ -307,11 +307,11 @@ export const POST = createContextParamsHandler<{ id: string }>(
         // about to enqueue will mark the affected rows themselves.
         let invalidatedCount = 0;
         if (scope === 'all') {
-          invalidatedCount = await invalidateAllEmbeddings(user.id, id);
+          invalidatedCount = await invalidateAllEmbeddings(id);
         }
 
         // Enqueue reindex job
-        const jobId = await enqueueEmbeddingReindexAll(user.id, {
+        const jobId = await enqueueEmbeddingReindexAll({
           profileId: id,
           scope,
         });
@@ -331,7 +331,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
       }
     },
 
-    reapply: async (req, { user, repos }, { id }) => {
+    reapply: async (req, { repos }, { id }) => {
       try {
         const profile = await repos.embeddingProfiles.findById(id);
 
@@ -351,7 +351,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
           normalizeL2: profile.normalizeL2,
         });
 
-        const jobId = await enqueueEmbeddingReapplyProfile(user.id, {
+        const jobId = await enqueueEmbeddingReapplyProfile({
           profileId: id,
         });
 

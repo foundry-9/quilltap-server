@@ -110,17 +110,17 @@ describe('resolveOwnerStore', () => {
   const read = { archived: 'allow' as const }
 
   it('resolves General, a character vault, and a project or group official store', async () => {
-    await expect(resolveOwnerStore('general', null, repos() as never, USER, read)).resolves.toMatchObject({
+    await expect(resolveOwnerStore('general', null, repos() as never, read)).resolves.toMatchObject({
       scope: 'general',
       mountPointId: 'general',
       owner: { id: null },
     })
-    await expect(resolveOwnerStore('character', 'ada', repos() as never, USER, read)).resolves.toMatchObject({
+    await expect(resolveOwnerStore('character', 'ada', repos() as never, read)).resolves.toMatchObject({
       scope: 'character',
       mountPointId: 'vault-ada',
       owner: { id: 'ada', name: 'Ada' },
     })
-    await expect(resolveOwnerStore('project', 'manor', repos() as never, USER, read)).resolves.toMatchObject({
+    await expect(resolveOwnerStore('project', 'manor', repos() as never, read)).resolves.toMatchObject({
       scope: 'project',
       mountPointId: 'proj-official',
       owner: { id: 'manor', name: 'Manor' },
@@ -128,13 +128,13 @@ describe('resolveOwnerStore', () => {
   })
 
   it('a read never provisions: an owner with no store is null', async () => {
-    await expect(resolveOwnerStore('project', 'bare', repos() as never, USER, read)).resolves.toBeNull()
+    await expect(resolveOwnerStore('project', 'bare', repos() as never, read)).resolves.toBeNull()
     expect(mockEnsureOwnerOfficialStore).not.toHaveBeenCalled()
     expect(mockEnsureFolderPath).not.toHaveBeenCalled()
   })
 
   it('a writer provisions the store and heals its folder', async () => {
-    const store = await resolveOwnerStore('project', 'bare', repos() as never, USER, {
+    const store = await resolveOwnerStore('project', 'bare', repos() as never, {
       ...read,
       ensure: { folder: 'Wardrobe', onFolderFailure: 'swallow' },
     })
@@ -146,24 +146,24 @@ describe('resolveOwnerStore', () => {
   it("a folder failure is swallowed or rethrown as the caller asks", async () => {
     mockEnsureFolderPath.mockRejectedValue(new Error('disk full'))
     await expect(
-      resolveOwnerStore('general', null, repos() as never, USER, { ...read, ensure: { folder: 'Inventory', onFolderFailure: 'swallow' } }),
+      resolveOwnerStore('general', null, repos() as never, { ...read, ensure: { folder: 'Inventory', onFolderFailure: 'swallow' } }),
     ).resolves.toMatchObject({ mountPointId: 'general' })
     await expect(
-      resolveOwnerStore('general', null, repos() as never, USER, { ...read, ensure: { folder: 'Scenarios', onFolderFailure: 'throw' } }),
+      resolveOwnerStore('general', null, repos() as never, { ...read, ensure: { folder: 'Scenarios', onFolderFailure: 'throw' } }),
     ).rejects.toThrow('disk full')
   })
 
   it("refuses an archived character only under archived: 'refuse'", async () => {
-    await expect(resolveOwnerStore('character', 'gone', repos() as never, USER, read)).resolves.toMatchObject({
+    await expect(resolveOwnerStore('character', 'gone', repos() as never, read)).resolves.toMatchObject({
       mountPointId: 'vault-gone',
     })
     await expect(
-      resolveOwnerStore('character', 'gone', repos() as never, USER, { archived: 'refuse' }),
+      resolveOwnerStore('character', 'gone', repos() as never, { archived: 'refuse' }),
     ).resolves.toBeNull()
   })
 
   it('a non-General scope without an id is null', async () => {
-    await expect(resolveOwnerStore('group', null, repos() as never, USER, read)).resolves.toBeNull()
+    await expect(resolveOwnerStore('group', null, repos() as never, read)).resolves.toBeNull()
   })
 })
 

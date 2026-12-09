@@ -25,7 +25,7 @@ import { storeMountFile } from '@/lib/mount-index/store-file';
 import { fileOpFailure } from '@/lib/api/file-op-failure';
 
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }: RequestContext, { id }) => {
+  async (req: NextRequest, { repos }: RequestContext, { id }) => {
     try {
       const mountPoint = await repos.docMountPoints.findById(id);
       if (!mountPoint) return notFound('Mount point');
@@ -47,7 +47,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
 
 // No actions on POST: an unknown `?action=` is a 400 and uploads nothing.
 export const POST = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }: RequestContext, { id }) => {
+  async (req: NextRequest, { repos }: RequestContext, { id }) => {
     try {
       const mountPoint = await repos.docMountPoints.findById(id);
       if (!mountPoint) return notFound('Mount point');
@@ -96,7 +96,6 @@ export const POST = createContextParamsHandler<{ id: string }>(
           relativePath: result.relativePath,
           fileType: result.fileType,
           sizeBytes: result.sizeBytes,
-          userId: user.id,
         });
         return created({
           document: {
@@ -119,7 +118,6 @@ export const POST = createContextParamsHandler<{ id: string }>(
         storedMimeType: result.storedMimeType,
         sizeBytes: result.sizeBytes,
         fileType: result.fileType,
-        userId: user.id,
       });
       return created({ blob });
     } catch (error) {

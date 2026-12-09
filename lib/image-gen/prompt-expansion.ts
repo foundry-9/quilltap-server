@@ -97,14 +97,12 @@ function figurePlaceholder(placeholder: string, figure: DepictedFigure): Placeho
  * to the workspace's characters, as themselves.
  *
  * @param placeholders - Parsed placeholders
- * @param userId - Current user ID
  * @param chatId - Optional chat ID for context
  * @param callingParticipantId - Optional participant ID of who's calling the tool (for {{me}}/{{I}})
  * @returns Array of resolved placeholder info
  */
 export async function resolvePlaceholders(
   placeholders: Array<{ placeholder: string; name: string }>,
-  userId: string,
   chatId?: string,
   callingParticipantId?: string
 ): Promise<PlaceholderInfo[]> {
@@ -382,7 +380,6 @@ export function buildExpansionContext(
  * This prepares the data needed for the cheap LLM to craft the final prompt
  *
  * @param prompt - Original prompt with placeholders
- * @param userId - Current user ID
  * @param provider - Target image generation provider
  * @param chatId - Optional chat ID for context
  * @param callingParticipantId - Optional participant ID of who's calling the tool
@@ -390,7 +387,6 @@ export function buildExpansionContext(
  */
 export async function preparePromptExpansion(
   prompt: string,
-  userId: string,
   provider: ImageProvider,
   chatId?: string,
   callingParticipantId?: string
@@ -421,7 +417,7 @@ export async function preparePromptExpansion(
     };
   }
 
-  const resolved = await resolvePlaceholders(placeholders, userId, chatId, callingParticipantId);
+  const resolved = await resolvePlaceholders(placeholders, chatId, callingParticipantId);
   const context = buildExpansionContext(prompt, resolved, provider);
 
   return {

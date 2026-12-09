@@ -157,7 +157,7 @@ async function readAllText(stream: ReadableStream<Uint8Array>): Promise<string> 
 /** Export Instance Settings from `instance`: the archive's text and its records as the importer reads them. */
 async function exportFrom(instance: Instance): Promise<{ text: string; settings: ExportedInstanceSetting[] }> {
   switchTo(instance)
-  const text = await readAllText(createNdjsonStream(USER, { type: 'instance-settings', scope: 'all' }))
+  const text = await readAllText(createNdjsonStream({ type: 'instance-settings', scope: 'all' }))
   const lines = text.split('\n').filter((line) => line.length > 0).map((line) => JSON.parse(line))
   const assembled = await assembleExportFromStream(
     (async function* () {
@@ -170,7 +170,7 @@ async function exportFrom(instance: Instance): Promise<{ text: string; settings:
 async function importInto(instance: Instance, settings: ExportedInstanceSetting[]) {
   switchTo(instance)
   const warnings: string[] = []
-  const counts = await importInstanceSettings(USER, settings, warnings)
+  const counts = await importInstanceSettings(settings, warnings)
   return { counts, warnings }
 }
 
@@ -353,7 +353,7 @@ describe('the import preview', () => {
     const b = track(makeInstance({ connections: [{ id: B_NIGHT_DESK, name: 'Night Desk' }] }))
     switchTo(b)
 
-    const preview = await previewImport(USER, {
+    const preview = await previewImport({
       manifest: {
         format: 'quilltap-export',
         version: '1.0',

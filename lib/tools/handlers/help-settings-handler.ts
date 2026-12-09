@@ -93,8 +93,7 @@ function sanitizeImageProfile(profile: Record<string, unknown>): Record<string, 
  * Fetch settings for a specific category
  */
 async function fetchCategorySettings(
-  category: HelpSettingsCategory,
-  userId: string
+  category: HelpSettingsCategory
 ): Promise<Record<string, unknown>> {
   const repos = getRepositories()
 
@@ -248,7 +247,7 @@ export async function executeHelpSettingsTool(
 
     const { category } = parsed
 
-    const data = await fetchCategorySettings(category, context.userId)
+    const data = await fetchCategorySettings(category)
 
     return {
       success: true,

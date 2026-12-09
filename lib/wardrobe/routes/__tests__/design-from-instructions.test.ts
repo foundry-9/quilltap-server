@@ -136,7 +136,7 @@ describe('POST design-from-instructions — refusals', () => {
     const res = await handleWardrobeDesign(req(body({ target: { scope: 'project', id: CHAR_ID } })), ctx())
     expect(res.status).toBe(404)
     // A read probe: no `ensure` option is passed.
-    expect(jest.mocked(resolveWardrobeLocation).mock.calls[0]).toHaveLength(4)
+    expect(jest.mocked(resolveWardrobeLocation).mock.calls[0]).toHaveLength(3)
   })
 
   it('refuses a no-tools profile only when the run would build a tool', async () => {

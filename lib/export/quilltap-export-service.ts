@@ -39,7 +39,6 @@ async function collectCharacterMemories(
  */
 async function collectChatMemories(
   repos: RepositoryContainer,
-  userId: string,
   chatId: string
 ): Promise<Memory[]> {
   try {
@@ -105,7 +104,6 @@ async function summarizeCharacterVaults(
  * Returns entity names and counts for UI display
  */
 export async function previewExport(
-  userId: string,
   options: ExportOptions
 ): Promise<ExportPreview> {
   try {
@@ -156,7 +154,7 @@ export async function previewExport(
           if (chat) {
             entities.push({ id: chat.id, name: chat.title });
             if (options.includeMemories) {
-              const memories = await collectChatMemories(repos, userId, id);
+              const memories = await collectChatMemories(repos, id);
               memoryCount += memories.length;
             }
           }
@@ -384,7 +382,7 @@ export async function previewExport(
       ...(vaults && vaults.stores > 0 && { vaults }),
     };
   } catch (error) {
-    logger.error('Error previewing export', { userId, type: options.type }, error as Error);
+    logger.error('Error previewing export', { type: options.type }, error as Error);
     throw error;
   }
 }

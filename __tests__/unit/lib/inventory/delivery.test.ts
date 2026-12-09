@@ -44,7 +44,7 @@ beforeEach(async () => {
   resetStore()
   addCharacter('c-viv', 'Vivienne')
   state.chats.set('chat-1', { id: 'chat-1', projectId: null, participants: [{ id: 'p', characterId: 'c-viv', status: 'active' }] })
-  viv = (await resolveInventoryLocation('character', 'c-viv', repos(), 'user-1')) as InventoryLocation
+  viv = (await resolveInventoryLocation('character', 'c-viv', repos())) as InventoryLocation
 })
 
 describe('the trailing section', () => {

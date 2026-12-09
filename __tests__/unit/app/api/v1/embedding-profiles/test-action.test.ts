@@ -56,7 +56,6 @@ describe('POST /api/v1/embedding-profiles?action=test', () => {
     expect(generateEmbedding).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({ provider: 'OPENAI', modelName: 'text-embedding-3-small', apiKeyId: KEY_ID }),
-      expect.any(String),
     )
     expect(mockRepos.embeddingProfiles.create).not.toHaveBeenCalled()
   })

@@ -600,10 +600,10 @@ describe('wardrobe transfer route', () => {
       const calls = (resolveWardrobeLocation as jest.Mock).mock.calls
       const probes = calls.filter(([scope, id]: [string, string]) => !(scope === 'character' && id === 'char-dst'))
       expect(probes.map(([scope]: [string]) => scope)).toEqual(['character', 'project', 'general'])
-      for (const call of probes) expect(call[4]?.ensure ?? false).toBe(false)
+      for (const call of probes) expect(call[3]?.ensure ?? false).toBe(false)
       // Only the destination asks to provision.
-      expect(calls.filter((call: any[]) => call[4]?.ensure === true)).toEqual([
-        ['character', 'char-dst', mockCtx.repos, 'user-1', { ensure: true }],
+      expect(calls.filter((call: any[]) => call[3]?.ensure === true)).toEqual([
+        ['character', 'char-dst', mockCtx.repos, { ensure: true }],
       ])
     })
 

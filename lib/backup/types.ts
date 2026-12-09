@@ -521,9 +521,6 @@ export interface RestoreOptions {
    */
   mode: 'replace' | 'new-account';
 
-  /** UUID of the target user for restoration */
-  targetUserId: string;
-
   /**
    * Replace mode only: when true (the default), archived-character `.qtap`
    * bundles (`files` rows of category `ARCHIVE` and their on-disk bytes)

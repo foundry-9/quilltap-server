@@ -93,7 +93,7 @@ describe('triggerChatDangerClassification', () => {
     const repos = buildRepos();
     await triggerChatDangerClassification(repos as any, baseOptions);
 
-    expect(mockEnqueue).toHaveBeenCalledWith('user-1', {
+    expect(mockEnqueue).toHaveBeenCalledWith({
       chatId: 'chat-1',
       connectionProfileId: 'profile-1',
     });

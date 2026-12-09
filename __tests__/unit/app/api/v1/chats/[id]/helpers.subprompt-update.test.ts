@@ -89,7 +89,6 @@ describe('handleParticipantUpdate — selectedSubpromptIds', () => {
     await handleParticipantUpdate(
       chatId,
       { participantId, selectedSubpromptIds: ['terse', 'verse'] } as any,
-      'user-1',
       repos,
     )
     expect(repos.chats.updateParticipant).toHaveBeenCalledWith(
@@ -107,7 +106,6 @@ describe('handleParticipantUpdate — selectedSubpromptIds', () => {
     await handleParticipantUpdate(
       chatId,
       { participantId, selectedSubpromptIds: [] } as any,
-      'user-1',
       repos,
     )
     expect(compileIdentityStackForParticipant).toHaveBeenCalledTimes(1)
@@ -118,7 +116,6 @@ describe('handleParticipantUpdate — selectedSubpromptIds', () => {
     await handleParticipantUpdate(
       chatId,
       { participantId, selectedSubpromptIds: ['b', 'a'] } as any,
-      'user-1',
       repos,
     )
     expect(compileIdentityStackForParticipant).not.toHaveBeenCalled()
@@ -129,7 +126,6 @@ describe('handleParticipantUpdate — selectedSubpromptIds', () => {
     await handleParticipantUpdate(
       chatId,
       { participantId, talkativeness: 0.7 } as any,
-      'user-1',
       repos,
     )
     expect(compileIdentityStackForParticipant).not.toHaveBeenCalled()

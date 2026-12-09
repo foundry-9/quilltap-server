@@ -88,7 +88,7 @@ describe("an OpenRouter profile's prices", () => {
     })
     fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => CATALOG })
 
-    const dear = await getModelPricing('OPENROUTER', 'vendor/dear', 'user-1')
+    const dear = await getModelPricing('OPENROUTER', 'vendor/dear')
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
@@ -110,7 +110,7 @@ describe("an OpenRouter profile's prices", () => {
       supportsTools: true,
     })
     // Cheapest first, as before.
-    const all = await getProviderPricing('OPENROUTER', 'user-1')
+    const all = await getProviderPricing('OPENROUTER')
     expect(all.map(m => m.modelId)).toEqual(['vendor/cheap', 'openai/gpt-4o', 'vendor/dear'])
     expect(all[0]).toMatchObject({ supportsVision: false, supportsTools: false })
   })
@@ -118,7 +118,7 @@ describe("an OpenRouter profile's prices", () => {
   it('are empty on an HTTP error, so no price is found', async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 401, json: async () => ({}) })
 
-    await expect(getModelPricing('OPENROUTER', 'vendor/dear', 'user-1')).resolves.toBeNull()
+    await expect(getModelPricing('OPENROUTER', 'vendor/dear')).resolves.toBeNull()
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
@@ -135,7 +135,7 @@ describe("an OpenRouter profile's prices", () => {
 
     let settled = false
     let result: unknown
-    const done = getModelPricing('OPENROUTER', 'vendor/dear', 'user-1').then((r) => {
+    const done = getModelPricing('OPENROUTER', 'vendor/dear').then((r) => {
       settled = true
       result = r
     })

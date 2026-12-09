@@ -160,7 +160,7 @@ describe('NDJSON export — chat_inform records', () => {
 
   async function exportText() {
     return readAllText(
-      createNdjsonStream(testUserId, {
+      createNdjsonStream({
         type: 'chats',
         scope: 'selected',
         selectedIds: [chatId],

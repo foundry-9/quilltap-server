@@ -94,7 +94,7 @@ function backup(): BackupData {
 
 describe('restore remaps through the id-field table', () => {
   const remapper = new UuidRemapper()
-  const result = remapBackupData(backup(), 'target-user', remapper)
+  const result = remapBackupData(backup(), remapper)
   const map = remapper.getMapping()
   const chat = result.chats[0] as unknown as Record<string, any>
 

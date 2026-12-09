@@ -22,10 +22,10 @@ jest.mock('@/lib/logger', () => {
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
 jest.mock('@/lib/memory/settings', () => ({ resolveMemorySettings: jest.fn() }))
 const mockEnqueue = jest.fn(async () => 'job-new')
-const mockEnqueueMany = jest.fn(async (_u: string, ids: string[]) => ids.map((id) => `job-${id}`))
+const mockEnqueueMany = jest.fn(async (ids: string[]) => ids.map((id) => `job-${id}`))
 jest.mock('@/lib/background-jobs/queue-service', () => ({
   enqueueMemoryMaintenance: (...args: unknown[]) => mockEnqueue(...(args as [])),
-  enqueueMemoryMaintenanceMany: (...args: unknown[]) => mockEnqueueMany(...(args as [string, string[]])),
+  enqueueMemoryMaintenanceMany: (...args: unknown[]) => mockEnqueueMany(...(args as [string[]])),
 }))
 jest.mock('@/lib/memory/maintenance/run', () => ({
   runMaintenance: jest.fn(),
@@ -203,7 +203,7 @@ describe('maybeEnqueueMaintenance', () => {
   it('measures, enqueues the due phases, and holds the debounce', async () => {
     const enqueued = await maybeEnqueueMaintenance(['char-a'], T0)
     expect(enqueued).toEqual(['char-a'])
-    expect(mockEnqueue).toHaveBeenCalledWith(SINGLE_USER_ID, {
+    expect(mockEnqueue).toHaveBeenCalledWith({
       characterId: 'char-a',
       reason: 'watermark',
       phases: ['fold-near-duplicates', 'demote', 'retire'],
@@ -238,7 +238,7 @@ describe('scheduler', () => {
     const result = await runScheduledMemoryMaintenance()
     expect(result).toEqual({ charactersScanned: 3, jobsEnqueued: 2 })
     expect(mockEnqueueMany).toHaveBeenCalledTimes(1)
-    expect(mockEnqueueMany).toHaveBeenCalledWith(SINGLE_USER_ID, ['char-a', 'char-b'], { reason: 'scheduled' })
+    expect(mockEnqueueMany).toHaveBeenCalledWith(['char-a', 'char-b'], { reason: 'scheduled' })
   })
 
   it('skips the startup tick when a scheduled run completed within 20 hours', async () => {
@@ -308,8 +308,7 @@ describe('MEMORY_MAINTENANCE handler', () => {
     await handleMemoryMaintenance(job)
     expect(runMaintenance).not.toHaveBeenCalled()
     expect(setJobResult).not.toHaveBeenCalled()
-    const [userId, payload, options] = mockEnqueue.mock.calls[0] as unknown as [string, unknown, { scheduledAt: Date }]
-    expect(userId).toBe(SINGLE_USER_ID)
+    const [payload, options] = mockEnqueue.mock.calls[0] as unknown as [unknown, { scheduledAt: Date }]
     expect(payload).toEqual({ characterId: 'char-a', reason: 'watermark', phases: ['demote'] })
     expect(options.scheduledAt.getTime()).toBeGreaterThan(Date.now())
   })

@@ -271,7 +271,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(async (req, { u
 // POST Handler - Actions
 // ============================================================================
 
-export const POST = createContextParamsHandler<{ id: string }>(async (req, { user, repos }, { id }) => {
+export const POST = createContextParamsHandler<{ id: string }>(async (req, { repos }, { id }) => {
   // Verify ownership first
   const image = await repos.files.findById(id);
   if (!image) {
@@ -279,8 +279,8 @@ export const POST = createContextParamsHandler<{ id: string }>(async (req, { use
   }
 
   return dispatchAction(req, API['/api/v1/images/[id]'].POST, {
-    'add-tag': () => handleAddTag(req, user, repos, id, image),
-    'remove-tag': () => handleRemoveTag(req, user, repos, id, image),
+    'add-tag': () => handleAddTag(req, repos, id, image),
+    'remove-tag': () => handleRemoveTag(req, repos, id, image),
   });
 });
 
@@ -288,7 +288,7 @@ export const POST = createContextParamsHandler<{ id: string }>(async (req, { use
 // Helper: Add Tag
 // ============================================================================
 
-async function handleAddTag(req: NextRequest, user: any, repos: any, imageId: string, image: any): Promise<NextResponse> {
+async function handleAddTag(req: NextRequest, repos: any, imageId: string, image: any): Promise<NextResponse> {
   const body = await req.json();
   const { tagType, tagId } = addTagSchema.parse(body);
 
@@ -298,7 +298,7 @@ async function handleAddTag(req: NextRequest, user: any, repos: any, imageId: st
   }
 
   // Verify the tagged entity exists and belongs to user
-  const entityError = await verifyTaggedEntity(tagType, tagId, user.id, repos);
+  const entityError = await verifyTaggedEntity(tagType, tagId, repos);
   if (entityError) {
     return entityError;
   }
@@ -342,7 +342,7 @@ async function handleAddTag(req: NextRequest, user: any, repos: any, imageId: st
 // Helper: Remove Tag
 // ============================================================================
 
-async function handleRemoveTag(req: NextRequest, user: any, repos: any, imageId: string, image: any): Promise<NextResponse> {
+async function handleRemoveTag(req: NextRequest, repos: any, imageId: string, image: any): Promise<NextResponse> {
   const body = await req.json();
   const { tagId } = removeTagSchema.parse(body);
 
@@ -364,7 +364,6 @@ async function handleRemoveTag(req: NextRequest, user: any, repos: any, imageId:
 async function verifyTaggedEntity(
   tagType: 'CHAT' | 'THEME',
   tagId: string,
-  userId: string,
   repos: any
 ): Promise<NextResponse | null> {
   if (tagType === 'CHAT') {

@@ -153,8 +153,8 @@ export function collectApiKeyTypes(): string[] {
 }
 
 /** Provider registry, annotated with whether this instance has it configured. */
-export async function collectProviderInfo(userId: string): Promise<ProviderInfo[]> {
-  moduleLogger.debug('Collecting provider information', { userId });
+export async function collectProviderInfo(): Promise<ProviderInfo[]> {
+  moduleLogger.debug('Collecting provider information');
 
   const repos = getRepositories();
   const apiKeys = await repos.connections.getApiKeys();
@@ -194,8 +194,8 @@ export async function collectProviderInfo(userId: string): Promise<ProviderInfo[
  * cache is empty, which is why it sits inside a phase that runs its collectors
  * in parallel.
  */
-export async function collectModels(userId: string): Promise<ModelInfo[]> {
-  moduleLogger.debug('Collecting models from providers', { userId });
+export async function collectModels(): Promise<ModelInfo[]> {
+  moduleLogger.debug('Collecting models from providers');
 
   const repos = getRepositories();
   const globalRepos = getRepositories();
@@ -386,10 +386,10 @@ function designated(
  * from the Cheap LLM settings — not merely the first profile flagged isCheap,
  * which the strategy may not use.
  */
-export async function collectCheapLLMInfo(userId: string): Promise<DesignatedProfileInfo> {
+export async function collectCheapLLMInfo(): Promise<DesignatedProfileInfo> {
   const repos = getRepositories();
   const chatSettings = await getInstanceSettings();
-  const resolved = await resolveCheapLLMSelectionForUser(repos, userId, chatSettings);
+  const resolved = await resolveCheapLLMSelectionForUser(repos, chatSettings);
   if (!resolved) return {};
   const { selection, allProfiles } = resolved;
   const profile = allProfiles.find(p => p.id === selection.connectionProfileId);
@@ -401,7 +401,7 @@ export async function collectCheapLLMInfo(userId: string): Promise<DesignatedPro
 }
 
 /** The Concierge desk's image prompt crafter, if configured. */
-export async function collectImagePromptLLMInfo(userId: string): Promise<DesignatedProfileInfo> {
+export async function collectImagePromptLLMInfo(): Promise<DesignatedProfileInfo> {
   const repos = getRepositories();
   const chatSettings = await getInstanceSettings();
 
@@ -412,7 +412,7 @@ export async function collectImagePromptLLMInfo(userId: string): Promise<Designa
 }
 
 /** The default embedding profile. */
-export async function collectEmbeddingInfo(userId: string): Promise<DesignatedProfileInfo> {
+export async function collectEmbeddingInfo(): Promise<DesignatedProfileInfo> {
   return designated(await getRepositories().embeddingProfiles.findDefault());
 }
 
@@ -496,7 +496,7 @@ export function emptyMCPServers(): MCPServersInfo {
 }
 
 /** MCP server configuration — names only, never URLs or auth fields. */
-export async function collectMCPServers(userId: string): Promise<MCPServersInfo> {
+export async function collectMCPServers(): Promise<MCPServersInfo> {
   const defaults = emptyMCPServers();
 
   try {
@@ -559,7 +559,7 @@ export function emptyThemeInfo(): ThemeReportInfo {
  * An override whose name is not a canonical `IconName` takes effect on exactly
  * nothing — it is a typo the theme author cannot see, so the report counts it.
  */
-export async function collectThemeInfo(userId: string): Promise<ThemeReportInfo> {
+export async function collectThemeInfo(): Promise<ThemeReportInfo> {
   const chatSettings = await getInstanceSettings();
 
   const activeThemeId = chatSettings?.themePreference?.activeThemeId ?? null;

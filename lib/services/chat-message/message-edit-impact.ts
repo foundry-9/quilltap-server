@@ -168,7 +168,6 @@ export async function assessMessageEditImpact(
   chat: ChatMetadata,
   messages: MessageEvent[],
   target: MessageEvent,
-  userId: string,
 ): Promise<MessageEditImpact> {
   const repos = getRepositories()
   const landedAt = target.createdAt
@@ -197,7 +196,7 @@ export async function assessMessageEditImpact(
   const source = locateMemorySource(messages, target, chat.chatType)
   const memoryCount = source ? (await findSourcedMemoryIds(source)).length : 0
   const canRegenerateMemories =
-    !!source && memoryCount > 0 && (await resolveChatExtractionProfileId(chat, userId)) !== null
+    !!source && memoryCount > 0 && (await resolveChatExtractionProfileId(chat)) !== null
 
   const impact: MessageEditImpact = {
     seenByLlm: laterLlmCalls > 0 || laterCharacterLines > 0,
@@ -237,7 +236,6 @@ export async function regenerateEditedMessageMemories(
   chat: Pick<ChatMetadata, 'id' | 'participants' | 'chatType'>,
   messages: MessageEvent[],
   target: MessageEvent,
-  userId: string,
   options: RegenerateMemoriesOptions = {},
 ): Promise<RegenerateEditedMemoriesResult> {
   const reason = options.reason ?? 'message-edit'
@@ -250,7 +248,7 @@ export async function regenerateEditedMessageMemories(
   // The established-fact job admits verbatim and needs no model.
   const connectionProfileId = source.kind === 'established-fact'
     ? null
-    : await resolveChatExtractionProfileId(chat, userId)
+    : await resolveChatExtractionProfileId(chat)
   if (source.kind !== 'established-fact' && !connectionProfileId) {
     logger.warn('[MessageEdit] No connection profile to regenerate memories; keeping the old ones', { chatId: chat.id, messageId: target.id })
     return { memoriesRetired: 0, jobId: null }
@@ -264,7 +262,7 @@ export async function regenerateEditedMessageMemories(
   let jobId: string
   switch (source.kind) {
     case 'turn':
-      jobId = await enqueueMemoryExtraction(userId, {
+      jobId = await enqueueMemoryExtraction({
         chatId: chat.id,
         turnOpenerMessageId: source.locator.turnOpenerMessageId,
         extractionAnchorMessageId: source.locator.extractionAnchorMessageId ?? null,
@@ -275,7 +273,7 @@ export async function regenerateEditedMessageMemories(
       })
       break
     case 'carina':
-      jobId = await enqueueCarinaMemoryExtraction(userId, {
+      jobId = await enqueueCarinaMemoryExtraction({
         chatId: chat.id,
         carinaMessageId: source.messageId,
         answererId: source.answererId,
@@ -283,7 +281,7 @@ export async function regenerateEditedMessageMemories(
       })
       break
     case 'established-fact':
-      jobId = await enqueueEstablishedFactMemories(userId, { chatId: chat.id, messageId: source.messageId })
+      jobId = await enqueueEstablishedFactMemories({ chatId: chat.id, messageId: source.messageId })
       break
   }
   ensureProcessorRunning()

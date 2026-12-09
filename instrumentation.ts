@@ -971,8 +971,7 @@ export async function register() {
       try {
         const { resolveScenarioLocation } = await import('./lib/scenarios/location');
         const { getRepositories } = await import('./lib/repositories/factory');
-        const { SINGLE_USER_ID } = await import('./lib/auth/single-user');
-        await resolveScenarioLocation('general', null, getRepositories(), SINGLE_USER_ID, { ensure: true });
+        await resolveScenarioLocation('general', null, getRepositories(), { ensure: true });
       } catch (ensureError) {
         logger.warn('Error ensuring general scenarios folder, continuing startup', {
           context: 'instrumentation.register',

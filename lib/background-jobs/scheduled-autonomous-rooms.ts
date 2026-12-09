@@ -48,7 +48,7 @@ async function runAutonomousRoomsScheduleTick(): Promise<void> {
   // is not a user to tick for).
   moduleLogger.debug('Enqueueing the autonomous-room schedule tick', { userId: SINGLE_USER_ID });
   try {
-    await enqueueAutonomousRoomScheduleTick(SINGLE_USER_ID);
+    await enqueueAutonomousRoomScheduleTick();
   } catch (error) {
     moduleLogger.warn('Failed to enqueue autonomous-room schedule tick for user', {
       userId: SINGLE_USER_ID,

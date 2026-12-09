@@ -96,7 +96,7 @@ const WRITERS: Record<string, () => Promise<string>> = {
     key_value: 'sk-test-owner-stamp-not-a-real-key', isActive: true,
   } as never)).id,
   background_jobs: async () => (await getRepositories().backgroundJobs.create(
-    newJobRow(SINGLE_USER_ID, 'MEMORY_MAINTENANCE' as never, { characterId: 'c0ffee00-0000-4000-8000-000000000001' }),
+    newJobRow('MEMORY_MAINTENANCE' as never, { characterId: 'c0ffee00-0000-4000-8000-000000000001' }),
   )).id,
   characters: async () => (await getRepositories().characters.create({ userId: RETIRED_USER_ID, name: 'Percival Odell' } as never)).id,
   chat_settings: async () => {
@@ -159,8 +159,8 @@ describe('the insert fills the legacy owner column (U3)', () => {
 
   it('createBatch (insertMany) fills it on every job row', async () => {
     const ids = await getRepositories().backgroundJobs.createBatch([
-      newJobRow(SINGLE_USER_ID, 'MEMORY_MAINTENANCE' as never, { characterId: 'c0ffee00-0000-4000-8000-000000000005' }),
-      newJobRow(SINGLE_USER_ID, 'MEMORY_MAINTENANCE' as never, { characterId: 'c0ffee00-0000-4000-8000-000000000006' }),
+      newJobRow('MEMORY_MAINTENANCE' as never, { characterId: 'c0ffee00-0000-4000-8000-000000000005' }),
+      newJobRow('MEMORY_MAINTENANCE' as never, { characterId: 'c0ffee00-0000-4000-8000-000000000006' }),
     ]);
     expect(ids).toHaveLength(2);
     for (const id of ids) expect(ownerOf('background_jobs', id)).toBe(SINGLE_USER_ID);

@@ -57,7 +57,7 @@ async function testProviderApiKey(
  * GET /api/v1/api-keys/[id] - Get a specific API key (masked)
  */
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id }) => {
+  async (req, { repos }, { id }) => {
     try {
 
       const apiKey = await repos.connections.findApiKeyById(id);
@@ -90,7 +90,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
  * PUT /api/v1/api-keys/[id] - Update an API key
  */
 export const PUT = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id }) => {
+  async (req, { repos }, { id }) => {
     try {
 
       // Verify key exists
@@ -141,7 +141,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
  */
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id }) => {
+  async (req, { repos }, { id }) => {
     try {
 
       // Verify key exists
@@ -176,7 +176,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
 
 async function handleTestKey(
   req: NextRequest,
-  { user, repos }: RequestContext,
+  { repos }: RequestContext,
   id: string
 ): Promise<NextResponse> {
     try {

@@ -39,7 +39,6 @@ type Repos = ReturnType<typeof getRepositories>
 /** Look up a configured profile id; null (with a warning) when it is stale. */
 async function findConfiguredProfile(
   repos: Repos,
-  userId: string,
   profileId: string,
   source: 'project' | 'global',
   context: Record<string, unknown>,
@@ -68,7 +67,6 @@ async function findConfiguredProfile(
  */
 export async function resolveInlineBrahmaConnectionProfile(
   repos: Repos,
-  userId: string,
   chatId: string,
 ): Promise<ConnectionProfile | null> {
   let projectId: string | null = null
@@ -81,7 +79,7 @@ export async function resolveInlineBrahmaConnectionProfile(
       error: error instanceof Error ? error.message : String(error),
     })
   }
-  return resolveBrahmaConnectionProfileForProject(repos, userId, projectId, { chatId })
+  return resolveBrahmaConnectionProfileForProject(repos, projectId, { chatId })
 }
 
 /**
@@ -91,7 +89,6 @@ export async function resolveInlineBrahmaConnectionProfile(
  */
 export async function resolveBrahmaConnectionProfileForProject(
   repos: Repos,
-  userId: string,
   projectId: string | null,
   context: Record<string, unknown> = {},
 ): Promise<ConnectionProfile | null> {
@@ -111,7 +108,7 @@ export async function resolveBrahmaConnectionProfileForProject(
     async (profileId, source): Promise<ConnectionProfile | null | undefined> => {
       if (source === 'project') {
         try {
-          const profile = await findConfiguredProfile(repos, userId, profileId!, 'project', { ...context, projectId })
+          const profile = await findConfiguredProfile(repos, profileId!, 'project', { ...context, projectId })
           if (!profile) return undefined
           logger.debug('Brahma using project connection profile', { ...context, projectId, profileId: profile.id })
           return profile
@@ -121,13 +118,13 @@ export async function resolveBrahmaConnectionProfileForProject(
         }
       }
       if (source === 'instance') {
-        const profile = await findConfiguredProfile(repos, userId, profileId!, 'global', context)
+        const profile = await findConfiguredProfile(repos, profileId!, 'global', context)
         if (!profile) return undefined
         logger.debug('Brahma using global connection profile', { ...context, profileId: profile.id })
         return profile
       }
       // The user's default profile, or the first that allows tools
-      const fallback = await findToolEnabledProfile(repos, userId)
+      const fallback = await findToolEnabledProfile(repos)
       logger.debug('Brahma using default connection profile', { ...context, profileId: fallback?.id ?? null })
       return fallback
     },

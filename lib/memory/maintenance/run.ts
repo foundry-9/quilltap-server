@@ -238,7 +238,7 @@ export async function runMaintenance(
   }
   const userId = ctx.userId ?? SINGLE_USER_ID
 
-  const settings = await resolveMemorySettings(userId)
+  const settings = await resolveMemorySettings()
   if (request.settings?.consolidation) {
     settings.maintenance.consolidation = { ...settings.maintenance.consolidation, ...request.settings.consolidation }
   }

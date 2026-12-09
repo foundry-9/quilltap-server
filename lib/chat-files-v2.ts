@@ -405,7 +405,7 @@ async function uploadFileToProject(
     });
   }
   // Inherit tags from the chat (and any other linked entities)
-  const inheritedTags = await getInheritedTags(linkedTo, userId);
+  const inheritedTags = await getInheritedTags(linkedTo);
   // Create metadata in repository
   // IMPORTANT: Pass the fileId to ensure metadata matches storage path
   const fileEntry = await repos.files.create({

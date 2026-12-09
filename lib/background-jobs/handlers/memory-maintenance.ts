@@ -93,7 +93,7 @@ export async function handleMemoryMaintenance(job: BackgroundJob): Promise<void>
   const running = await findOtherRunningMaintenance(job);
   if (running) {
     const { enqueueMemoryMaintenance } = await import('../queue-service');
-    const successorId = await enqueueMemoryMaintenance(SINGLE_USER_ID, payload, {
+    const successorId = await enqueueMemoryMaintenance(payload, {
       scheduledAt: new Date(Date.now() + MAINTENANCE_DEFER_MS),
     });
     log.info('Another maintenance run is under way for the character; deferred', {

@@ -135,7 +135,7 @@ export async function archiveCharacter(
   // the bundle, and never touch the tombstone fields again.
   if (character.archivedAt) {
     logger.info('Character already archived; re-running the prune only', { characterId });
-    const pruneComplete = await pruneArchivedCharacterState(userId, characterId);
+    const pruneComplete = await pruneArchivedCharacterState(characterId);
     return {
       archived: true,
       archiveFileId: character.archiveFileId ?? null,
@@ -150,7 +150,7 @@ export async function archiveCharacter(
   // beats discovering it after the export has already streamed.
   const passphrase = resolveArchivePassphrase();
 
-  const bundle = await createArchiveBundle(userId, characterId, passphrase);
+  const bundle = await createArchiveBundle(characterId, passphrase);
   await verifyArchiveBundle(bundle, {
     characterId,
     expectedMemoryCount: memories.length,
@@ -177,13 +177,13 @@ export async function archiveCharacter(
 
     // Seats are parked only once the tombstone is committed, so a failed
     // commit leaves every chat exactly as it was.
-    await parkCharacterSeats(userId, characterId);
+    await parkCharacterSeats(characterId);
 
-    const pruneComplete = await pruneArchivedCharacterState(userId, characterId);
+    const pruneComplete = await pruneArchivedCharacterState(characterId);
 
     return { archived: true, archiveFileId, pruneComplete };
   } catch (error) {
-    await discardWrittenFiles(userId, repos, written);
+    await discardWrittenFiles(repos, written);
     throw error;
   }
 }
@@ -270,7 +270,7 @@ export async function rehydrateCharacter(
     }
   }
 
-  await restoreCharacterSeats(userId, characterId);
+  await restoreCharacterSeats(characterId);
 
   // Re-chunk + re-embed the restored vault content (§6 step 5). Non-fatal:
   // the boot reconcile sweep is the backstop, and the character is already
@@ -468,11 +468,10 @@ interface ArchiveBundle {
  * rather than what we meant to write.
  */
 async function createArchiveBundle(
-  userId: string,
   characterId: string,
   passphrase: string
 ): Promise<ArchiveBundle> {
-  const stream = createNdjsonStream(userId, {
+  const stream = createNdjsonStream({
     type: 'characters',
     scope: 'selected',
     selectedIds: [characterId],
@@ -651,7 +650,6 @@ async function createArchiveFileRecord(
 
 /** Roll back the file rows a failed pre-commit attempt created. */
 async function discardWrittenFiles(
-  userId: string,
   repos: RepositoryContainer,
   fileIds: string[]
 ): Promise<void> {
@@ -660,7 +658,6 @@ async function discardWrittenFiles(
       await repos.files.delete(fileId);
     } catch (error) {
       logger.warn('Failed to discard an archive file after a failed archive attempt', {
-        userId,
         fileId,
         error: error instanceof Error ? error.message : String(error),
       });
@@ -674,7 +671,6 @@ async function discardWrittenFiles(
  * or the rehydrate, so failures are logged and swallowed.
  */
 async function forEachCharacterSeat(
-  userId: string,
   characterId: string,
   label: string,
   visit: (chatId: string, participant: ChatParticipantBase) => Promise<unknown> | null,
@@ -706,9 +702,9 @@ async function forEachCharacterSeat(
  * the chat before the archive and is not touched (parking it would clear its
  * `removedAt`).
  */
-async function parkCharacterSeats(userId: string, characterId: string): Promise<void> {
+async function parkCharacterSeats(characterId: string): Promise<void> {
   const repos = getRepositories();
-  await forEachCharacterSeat(userId, characterId, 'parked', (chatId, participant) => {
+  await forEachCharacterSeat(characterId, 'parked', (chatId, participant) => {
     const status = participant.status ?? 'active';
     if (status === 'removed') return null;
     return repos.chats.setParticipantStatus(chatId, participant.id, 'absent', {
@@ -723,9 +719,9 @@ async function parkCharacterSeats(userId: string, characterId: string): Promise<
  * it comes back `active`, as it always did. A seat whose status was changed
  * while the character was archived keeps it. The record is cleared either way.
  */
-async function restoreCharacterSeats(userId: string, characterId: string): Promise<void> {
+async function restoreCharacterSeats(characterId: string): Promise<void> {
   const repos = getRepositories();
-  await forEachCharacterSeat(userId, characterId, 'restored', (chatId, participant) => {
+  await forEachCharacterSeat(characterId, 'restored', (chatId, participant) => {
     const recorded = participant.archivedFromStatus ?? null;
     const status = participant.status ?? 'active';
     if (status === 'absent') {
@@ -746,9 +742,9 @@ async function restoreCharacterSeats(userId: string, characterId: string): Promi
  * done", or the failure semantics are a fiction. Steps do not abort each other:
  * a vault link that refuses to delete should not also strand the memories.
  */
-async function pruneArchivedCharacterState(userId: string, characterId: string): Promise<boolean> {
+async function pruneArchivedCharacterState(characterId: string): Promise<boolean> {
   const steps = [
-    await deleteOwnMemories(userId, characterId),
+    await deleteOwnMemories(characterId),
     await pruneVault(characterId),
   ];
   const complete = steps.every(Boolean);
@@ -758,7 +754,7 @@ async function pruneArchivedCharacterState(userId: string, characterId: string):
   return complete;
 }
 
-async function deleteOwnMemories(userId: string, characterId: string): Promise<boolean> {
+async function deleteOwnMemories(characterId: string): Promise<boolean> {
   const repos = getRepositories();
   const globalRepos = getRepositories();
   try {

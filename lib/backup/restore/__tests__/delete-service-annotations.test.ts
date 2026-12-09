@@ -66,7 +66,7 @@ jest.mock('@/lib/repositories/factory', () => ({
 import { deleteUserData } from '../delete-service';
 
 it('truncates conversation_annotations on a replace-mode / delete-all clear', async () => {
-  await deleteUserData('user-1');
+  await deleteUserData();
 
   const truncated = rawQuery.mock.calls.map((c) => c[0] as string);
   expect(truncated).toContain('DELETE FROM "conversation_annotations"');
@@ -74,7 +74,7 @@ it('truncates conversation_annotations on a replace-mode / delete-all clear', as
 
 it('truncates wardrobe_wear_stats so a replace-mode restore replaces the ledger', async () => {
   rawQuery.mockClear();
-  await deleteUserData('user-1');
+  await deleteUserData();
 
   const truncated = rawQuery.mock.calls.map((c) => c[0] as string);
   expect(truncated).toContain('DELETE FROM "wardrobe_wear_stats"');

@@ -45,9 +45,9 @@ const { list, create } = createScenarioCollectionBodies<Record<string, never>>({
   logIdKey: 'ownerId',
 });
 
-async function handleEverywhere(req: NextRequest, { user, repos }: RequestContext) {
+async function handleEverywhere(req: NextRequest, { repos }: RequestContext) {
   try {
-    const sources = await listScenariosEverywhere(repos, user.id, { includeArchived: readIncludeArchived(req) });
+    const sources = await listScenariosEverywhere(repos, { includeArchived: readIncludeArchived(req) });
     return successResponse({ sources });
   } catch (error) {
     logger.error('[General v1] Failed to list scenarios everywhere', {}, error instanceof Error ? error : undefined);
@@ -55,11 +55,11 @@ async function handleEverywhere(req: NextRequest, { user, repos }: RequestContex
   }
 }
 
-async function handleRead(req: NextRequest, { user, repos }: RequestContext) {
+async function handleRead(req: NextRequest, { repos }: RequestContext) {
   const mountPointId = req.nextUrl.searchParams.get('mountPointId');
   const path = req.nextUrl.searchParams.get('path');
   if (!mountPointId || !path) return badRequest('mountPointId and path are required');
-  const lookup = await lookupScenarioRef({ mountPointId, path }, repos, user.id);
+  const lookup = await lookupScenarioRef({ mountPointId, path }, repos);
   if (lookup.status === 'refused') return badRequest(`Invalid scenario ref: ${lookup.reason}`);
   if (lookup.status === 'missing') return notFound('Scenario');
   const { location, scenario } = lookup;

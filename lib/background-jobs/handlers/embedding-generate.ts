@@ -17,7 +17,6 @@ import { logger } from '@/lib/logger';
 import { memoryIndex, embeddingTextFor, lexicalEmbeddingTextFor } from '@/lib/memory/index-store';
 import { refreshMemoryTimeZone } from '@/lib/memory/time/calendar-refresh';
 import type { EmbeddingGeneratePayload } from '../queue-service';
-import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 type EmbeddingEntityType = 'MEMORY' | 'CONVERSATION_CHUNK' | 'HELP_DOC' | 'MOUNT_CHUNK';
 
@@ -164,7 +163,6 @@ export async function handleEmbeddingGenerate(job: BackgroundJob): Promise<void>
     }
     const embeddingResult = await generateEmbeddingForUser(
       textToEmbed,
-      SINGLE_USER_ID,
       payload.profileId,
       { priority: 'background', lexicalText: lexicalEmbeddingTextFor(memory) }
     );
@@ -243,7 +241,6 @@ async function handleConversationChunkEmbedding(
     }
     const embeddingResult = await generateEmbeddingForUser(
       chunk.content,
-      SINGLE_USER_ID,
       payload.profileId,
       { priority: 'background' }
     );
@@ -372,7 +369,6 @@ async function embedHelpDocSections(
     try {
       const result = await generateEmbeddingForUser(
         text,
-        SINGLE_USER_ID,
         payload.profileId,
         { priority: 'background' }
       );
@@ -583,7 +579,6 @@ async function handleMountChunkEmbedding(
     }
     const embeddingResult = await generateEmbeddingForUser(
       chunk.content,
-      SINGLE_USER_ID,
       payload.profileId,
       { priority: 'background' }
     );

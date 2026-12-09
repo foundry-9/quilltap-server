@@ -72,7 +72,7 @@ async function enrichProject(project: StoredProject, repos: Repos) {
  */
 export async function handleGetDefault(
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   try {
     const project = await repos.projects.findById(projectId);
@@ -94,7 +94,7 @@ export async function handleGetDefault(
 export async function handlePutDefault(
   req: NextRequest,
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const existingProject = await repos.projects.findById(projectId);
 
@@ -113,7 +113,7 @@ export async function handlePutDefault(
     return notFound('Project');
   }
 
-  logger.info('[Projects v1] Project updated', { projectId, userId: user.id });
+  logger.info('[Projects v1] Project updated', { projectId });
 
   return successResponse({ project: await enrichProject(project, repos) });
 }
@@ -123,7 +123,7 @@ export async function handlePutDefault(
  */
 export async function handleDeleteProject(
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   try {
     const existingProject = await repos.projects.findById(projectId);
@@ -148,7 +148,7 @@ export async function handleDeleteProject(
     // Delete the project
     await repos.projects.delete(projectId);
 
-    logger.info('[Projects v1] Project deleted', { projectId, userId: user.id });
+    logger.info('[Projects v1] Project deleted', { projectId });
 
     return successResponse({ success: true });
   } catch (error) {

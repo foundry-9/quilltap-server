@@ -912,9 +912,9 @@ export async function runCharacterOptimizer(
           // Try semantic search first, fall back to text search
           let usedSemantic = false;
           try {
-            const embeddingAvailable = await isEmbeddingAvailable(userId);
+            const embeddingAvailable = await isEmbeddingAvailable();
             if (embeddingAvailable) {
-              const embeddingResult = await generateEmbeddingForUser(searchQuery, userId, undefined, { priority: 'background' });
+              const embeddingResult = await generateEmbeddingForUser(searchQuery, undefined, { priority: 'background' });
               const results = await memoryIndex.search(characterId, embeddingResult.embedding, { limit: 500, hotOnly: true });
               const matchedIds = new Set(results.map(r => r.id));
               const aboutSelf = await repos.memories.findByCharacterAboutCharacter(characterId, characterId);

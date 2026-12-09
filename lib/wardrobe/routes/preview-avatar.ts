@@ -78,7 +78,7 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
   }
 
   // The one-shot pick, else the user's default — each checked for an API key.
-  const imageProfile = (await resolveAvatarImageProfile(user.id, repos, {
+  const imageProfile = (await resolveAvatarImageProfile(repos, {
     override: imageProfileId ?? null,
   })) as ImageProfile | null;
   if (!imageProfile?.apiKeyId) {

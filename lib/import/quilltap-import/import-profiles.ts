@@ -38,7 +38,6 @@ function profileFields<P extends { id: string; userId?: string; createdAt?: stri
 }
 
 export async function importConnectionProfiles(
-  userId: string,
   profiles: ConnectionProfile[],
   options: ImportOptions,
   idMaps: IdMappingState,
@@ -116,7 +115,6 @@ export async function importConnectionProfiles(
 }
 
 export async function importImageProfiles(
-  userId: string,
   profiles: ImageProfile[],
   options: ImportOptions,
   idMaps: IdMappingState,
@@ -151,7 +149,6 @@ export async function importImageProfiles(
 }
 
 export async function importEmbeddingProfiles(
-  userId: string,
   profiles: EmbeddingProfile[],
   options: ImportOptions,
   idMaps: IdMappingState,

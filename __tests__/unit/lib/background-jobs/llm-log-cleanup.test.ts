@@ -89,7 +89,7 @@ function jobWith(payload: Record<string, unknown>): BackgroundJob {
 /** Run the scheduler, then the job it enqueued (if any), as the queue would. */
 async function runSweep(): Promise<void> {
   await runScheduledCleanup()
-  for (const [, payload] of jest.mocked(enqueueLLMLogCleanup).mock.calls) {
+  for (const [payload] of jest.mocked(enqueueLLMLogCleanup).mock.calls) {
     await handleLLMLogCleanup(jobWith(payload as unknown as Record<string, unknown>))
   }
 }
@@ -133,7 +133,7 @@ describe('the Log keeps its own retention', () => {
     const result = await runScheduledCleanup()
 
     expect(enqueueLLMLogCleanup).toHaveBeenCalledTimes(1)
-    expect(enqueueLLMLogCleanup).toHaveBeenCalledWith(SINGLE_USER_ID, {
+    expect(enqueueLLMLogCleanup).toHaveBeenCalledWith({
       userId: SINGLE_USER_ID,
       logRetentionDays: 7,
     })

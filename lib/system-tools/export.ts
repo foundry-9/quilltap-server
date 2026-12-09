@@ -94,7 +94,7 @@ export async function handleExport(req: NextRequest, context: RequestContext) {
       includeMemories: includeMemories || false,
     });
 
-    const stream = createNdjsonStream(user.id, {
+    const stream = createNdjsonStream({
       type,
       scope: scope || 'all',
       selectedIds: selectedIds ?? undefined,
@@ -316,7 +316,7 @@ export async function handleExportPreview(req: NextRequest, context: RequestCont
       includeMemories,
     });
 
-    const preview = await previewExport(user.id, {
+    const preview = await previewExport({
       type,
       scope,
       selectedIds,

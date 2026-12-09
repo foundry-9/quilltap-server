@@ -87,7 +87,7 @@ describe('surveyStrayFiles', () => {
       file('ordinary'),
     ], [{ defaultImageId: 'avatar', avatarOverrides: [] }])
 
-    const survey = await surveyStrayFiles(repos as never, 'user-1')
+    const survey = await surveyStrayFiles(repos as never)
 
     expect(survey).toEqual({
       strayCount: 2,
@@ -107,7 +107,7 @@ describe('surveyStrayFiles', () => {
       file('same-bytes', { fileStatus: 'orphaned', sha256: 'sha-linked' }),
     ])
 
-    const survey = await surveyStrayFiles(repos as never, 'user-1')
+    const survey = await surveyStrayFiles(repos as never)
 
     expect(survey.referencedCount).toBe(2)
     expect(survey.strayCount).toBe(0)
@@ -120,7 +120,7 @@ describe('surveyStrayFiles', () => {
       file('project-file', { folderPath: '/orphans/', projectId: 'project-1' }),
     ])
 
-    const survey = await surveyStrayFiles(repos as never, 'user-1')
+    const survey = await surveyStrayFiles(repos as never)
 
     expect(survey.strayCount).toBe(1)
     expect(survey.uniqueCount).toBe(1)
@@ -129,7 +129,7 @@ describe('surveyStrayFiles', () => {
   it('never counts a store-resident row, whatever its status', async () => {
     const repos = makeRepos([file('in-store', { fileStatus: 'orphaned', storageKey: 'mount-blob:mp:b2' })])
 
-    expect((await surveyStrayFiles(repos as never, 'user-1')).strayCount).toBe(0)
+    expect((await surveyStrayFiles(repos as never)).strayCount).toBe(0)
   })
 })
 
@@ -144,7 +144,7 @@ describe('settleStrayFiles', () => {
     })
     mockDeleteBytes.mockImplementation(async () => { order.push('remove-bytes') })
 
-    const outcome = await settleStrayFiles(repos as never, 'user-1', 'file')
+    const outcome = await settleStrayFiles(repos as never, 'file')
 
     expect(mockWrite).toHaveBeenCalledWith(expect.objectContaining({
       filename: 'unique.txt',
@@ -179,7 +179,7 @@ describe('settleStrayFiles', () => {
     ]
 
     const filing = makeRepos(rows)
-    const filed = await settleStrayFiles(filing as never, 'user-1', 'file')
+    const filed = await settleStrayFiles(filing as never, 'file')
     expect(filing.files.delete).toHaveBeenCalledTimes(1)
     expect(filing.files.delete).toHaveBeenCalledWith('copy')
     expect(mockCleanupThumbnails).toHaveBeenCalledTimes(1)
@@ -187,7 +187,7 @@ describe('settleStrayFiles', () => {
 
     jest.clearAllMocks()
     const discarding = makeRepos(rows)
-    const discarded = await settleStrayFiles(discarding as never, 'user-1', 'discard')
+    const discarded = await settleStrayFiles(discarding as never, 'discard')
     expect(discarding.files.delete).toHaveBeenCalledWith('copy')
     expect(discarding.files.delete).toHaveBeenCalledWith('unique')
     expect(mockWrite).not.toHaveBeenCalled()
@@ -200,7 +200,7 @@ describe('settleStrayFiles', () => {
       [{ defaultImageId: null, avatarOverrides: [{ imageId: 'avatar' }] }],
     )
 
-    const outcome = await settleStrayFiles(repos as never, 'user-1', 'discard')
+    const outcome = await settleStrayFiles(repos as never, 'discard')
 
     expect(repos.files.update).toHaveBeenCalledWith('avatar', { fileStatus: 'ok' })
     expect(repos.files.delete).not.toHaveBeenCalled()
@@ -215,7 +215,7 @@ describe('settleStrayFiles', () => {
     ])
     mockDownload.mockRejectedValueOnce(new Error('unreadable'))
 
-    const outcome = await settleStrayFiles(repos as never, 'user-1', 'file')
+    const outcome = await settleStrayFiles(repos as never, 'file')
 
     expect(outcome.filed).toBe(1)
     expect(outcome.errors).toEqual(['first.txt: unreadable'])

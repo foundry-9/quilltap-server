@@ -23,7 +23,7 @@ import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 
 // GET /api/v1/characters/[id]/scenarios
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (request, { user, repos }, { id: characterId }) => {
+  async (request, { repos }, { id: characterId }) => {
     try {
       const character = await repos.characters.findById(characterId);
 
@@ -45,7 +45,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
 
 // POST /api/v1/characters/[id]/scenarios
 export const POST = createContextParamsHandler<{ id: string }>(
-  async (request, { user, repos }, { id: characterId }) => {
+  async (request, { repos }, { id: characterId }) => {
     const body = await request.json();
     const validated = createScenarioSchema.parse(body);
 
@@ -65,14 +65,12 @@ export const POST = createContextParamsHandler<{ id: string }>(
     if (!scenario) {
       logger.error('[Characters v1] Failed to add scenario to character', {
         characterId,
-        userId: user.id,
       });
       return serverError('Failed to add scenario');
     }
 
     logger.info('[Characters v1] Scenario added to character', {
       characterId,
-      userId: user.id,
       scenarioId: scenario.id,
       scenarioTitle: validated.title,
     });
@@ -84,7 +82,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
 
 // PUT /api/v1/characters/[id]/scenarios?scenarioId=xxx
 export const PUT = createContextParamsHandler<{ id: string }>(
-  async (request, { user, repos }, { id: characterId }) => {
+  async (request, { repos }, { id: characterId }) => {
     const url = new URL(request.url);
     const scenarioId = url.searchParams.get('scenarioId');
 
@@ -109,7 +107,6 @@ export const PUT = createContextParamsHandler<{ id: string }>(
 
     logger.info('[Characters v1] Scenario updated on character', {
       characterId,
-      userId: user.id,
       scenarioId,
     });
 
@@ -121,7 +118,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
 // DELETE /api/v1/characters/[id]/scenarios?scenarioId=xxx
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  async (request, { user, repos }, { id: characterId }) => {
+  async (request, { repos }, { id: characterId }) => {
     try {
       const url = new URL(request.url);
       const scenarioId = url.searchParams.get('scenarioId');
@@ -151,7 +148,6 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
 
       logger.info('[Characters v1] Scenario removed from character', {
         characterId,
-        userId: user.id,
         scenarioId,
       });
 

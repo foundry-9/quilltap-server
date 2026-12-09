@@ -35,7 +35,6 @@ const moduleLogger = logger.child({ module: 'import:wardrobe-images' });
  * warnings and the item is left without that picture.
  */
 export async function importWardrobeItemImages(
-  userId: string,
   characters: readonly ExportedCharacter[],
   idMaps: IdMappingState,
   warnings: string[],

@@ -17,10 +17,9 @@ export async function handleRenderConversation(
   chatId: string,
   ctx: RequestContext
 ): Promise<NextResponse> {
-  const { user } = ctx;
 
   try {
-    const result = await enqueueConversationRender(user.id, {
+    const result = await enqueueConversationRender({
       chatId,
       fullReembed: true,
     });

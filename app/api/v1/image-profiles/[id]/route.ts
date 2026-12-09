@@ -35,7 +35,7 @@ const generateImageSchema = z.object({
  * GET /api/v1/image-profiles/[id]
  */
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id }) => {
+  async (req, { repos }, { id }) => {
     try {
 
       const profile = await repos.imageProfiles.findById(id);
@@ -62,7 +62,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
  * PUT /api/v1/image-profiles/[id]
  */
 export const PUT = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id }) => {
+  async (req, { repos }, { id }) => {
     const existingProfile = await repos.imageProfiles.findById(id);
     if (!existingProfile) {
       return notFound('Image profile');
@@ -113,7 +113,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
  */
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id }) => {
+  async (req, { repos }, { id }) => {
     try {
 
       // Verify ownership

@@ -35,7 +35,6 @@ const CHARACTER_TARGETS = { side: 'import' as const, targets: new Set<IdTarget>(
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
 
 export async function importTags(
-  userId: string,
   tags: Tag[],
   options: ImportOptions,
   idMaps: IdMappingState,
@@ -108,7 +107,6 @@ function migrateLegacyTemplateFields(template: RoleplayTemplate): void {
 }
 
 export async function importRoleplayTemplates(
-  userId: string,
   templates: RoleplayTemplate[],
   options: ImportOptions,
   idMaps: IdMappingState,
@@ -146,7 +144,6 @@ export async function importRoleplayTemplates(
 }
 
 export async function importProjects(
-  userId: string,
   projects: Project[],
   options: ImportOptions,
   idMaps: IdMappingState,
@@ -180,7 +177,6 @@ export async function importProjects(
 }
 
 export async function importGroups(
-  userId: string,
   groups: Group[],
   options: ImportOptions,
   idMaps: IdMappingState,
@@ -288,7 +284,6 @@ async function addImportedMessages(
 }
 
 export async function importChats(
-  userId: string,
   chats: (ChatMetadata & { messages: MessageEvent[] })[],
   options: ImportOptions,
   idMaps: IdMappingState,
@@ -370,7 +365,6 @@ export async function importChats(
  * embedding by design (see below).
  */
 export async function importMemories(
-  userId: string,
   memories: Memory[],
   options: ImportOptions,
   idMaps: IdMappingState,

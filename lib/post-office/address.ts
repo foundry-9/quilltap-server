@@ -164,7 +164,7 @@ export async function resolveMailRecipient(
     if (disguise) return disguise;
   }
 
-  const character = await resolveCharacterByNameOrId(ctx.userId, token);
+  const character = await resolveCharacterByNameOrId(token);
   if (character) return { kind: 'character', character };
 
   const wanted = foldItemName(token.trim());

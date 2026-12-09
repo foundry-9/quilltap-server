@@ -210,7 +210,7 @@ export const POST = createContextHandler(async (req, { user, repos }) =>
       maintain: () => handleMaintain(req, { user, repos }),
       repair: () => handleRepair(req, { user, repos }),
       embeddings: () => handleGenerateEmbeddings(req, { user, repos }),
-      'maintenance-config': () => handleWriteMaintenanceConfig(req, { user, repos }),
+      'maintenance-config': () => handleWriteMaintenanceConfig(req),
       'extraction-limits-config': () => handleWriteExtractionLimitsConfig(req, { user, repos }),
       'recall-config': () => handleWriteRecallConfig(req, { user, repos }),
       'consolidation-config': () => handleWriteConsolidationConfig(req),
@@ -252,7 +252,7 @@ export const DELETE = createContextHandler(async (req, { user, repos }) => {
 
 async function listMemoriesByCharacter(
   req: NextRequest,
-  { user, repos }: { user: { id: string }; repos: any },
+  { repos }: { user: { id: string }; repos: any },
   characterId: string
 ) {
   // Verify character ownership
@@ -320,7 +320,7 @@ async function listMemoriesByCharacter(
 
 async function countMemoriesByChat(
   req: NextRequest,
-  { user, repos }: { user: { id: string }; repos: any },
+  { repos }: { user: { id: string }; repos: any },
   chatId: string
 ) {
   // Verify chat ownership
@@ -339,7 +339,7 @@ async function countMemoriesByChat(
 
 async function getMemoriesByMessage(
   req: NextRequest,
-  { user, repos }: { user: { id: string }; repos: any },
+  { repos }: { user: { id: string }; repos: any },
   messageId: string
 ) {
   // Find the message across user's chats
@@ -738,8 +738,8 @@ async function handleMaintain(
       ...(settings ? { settings } : {}),
     };
     const jobIds = characterId
-      ? [await enqueueMemoryMaintenance(user.id, { ...payload, characterId })]
-      : await enqueueMemoryMaintenanceForUser(user.id, payload);
+      ? [await enqueueMemoryMaintenance({ ...payload, characterId })]
+      : await enqueueMemoryMaintenanceForUser(payload);
     logger.info('[Memories API] Maintenance enqueued', { userId: user.id, characterId: characterId ?? 'all', phases: phases ?? 'all', jobs: jobIds.length });
     return successResponse({ success: true, dryRun: false, jobId: jobIds[0] ?? null, jobIds });
   } catch (error) {
@@ -801,10 +801,7 @@ async function handleReadMaintenanceConfig(
   return successResponse({ success: true, settings });
 }
 
-async function handleWriteMaintenanceConfig(
-  req: NextRequest,
-  { user }: { user: { id: string }; repos: any }
-) {
+async function handleWriteMaintenanceConfig(req: NextRequest) {
   const body = await req.json();
   const parsed = maintenanceConfigSchema.safeParse(body);
   if (!parsed.success) {
@@ -820,7 +817,6 @@ async function handleWriteMaintenanceConfig(
   });
 
   logger.info('[Memories API] Memory maintenance settings updated', {
-    userId: user.id,
     enabled: settings.enabled,
     perCharacterCap: settings.perCharacterCap,
     capOverrides: Object.keys(settings.perCharacterCapOverrides).length,
@@ -953,7 +949,7 @@ async function handleWriteExtractionModeConfig(req: NextRequest) {
 
 async function handleCharacterMemoryCounts(
   _req: NextRequest,
-  { user, repos }: { user: { id: string }; repos: any }
+  { repos }: { user: { id: string }; repos: any }
 ) {
   const characters = await repos.characters.findAll();
   // The housekeeping cap measures demotable rows only (hot AUTO; bug 210), so
@@ -977,7 +973,6 @@ async function handleCharacterMemoryCounts(
   // Sort by the cap-measured count descending so characters nearest their cap surface first
   results.sort((a, b) => b.demotable - a.demotable || b.memoryCount - a.memoryCount);
   logger.debug('[Memories API] Character memory counts computed', {
-    userId: user.id,
     characters: results.length,
   });
   return NextResponse.json({ success: true, characters: results });
@@ -985,7 +980,7 @@ async function handleCharacterMemoryCounts(
 
 async function handleBackfillProgress(
   _req: NextRequest,
-  { user, repos }: { user: { id: string }; repos: any }
+  { repos }: { user: { id: string }; repos: any }
 ) {
   // Count memories still missing embeddings (across this user's characters)
   const remaining = await repos.memories.countWithoutEmbedding();
@@ -994,7 +989,7 @@ async function handleBackfillProgress(
   // not a read, so a batch of any size is counted whole.
   const counts = await repos.backgroundJobs.countByTypes(['EMBEDDING_GENERATE'], ['PENDING', 'PROCESSING'], { payloadField: 'entityType', payloadValue: 'MEMORY' });
   const inFlight = counts.EMBEDDING_GENERATE ?? 0;
-  logger.debug('[Memories API] Backfill progress', { userId: user.id, remaining, inFlight });
+  logger.debug('[Memories API] Backfill progress', { remaining, inFlight });
 
   return NextResponse.json({
     success: true,
@@ -1108,7 +1103,7 @@ async function handleGenerateEmbeddings(
 
 async function handleEmbeddingStatus(
   req: NextRequest,
-  { user, repos }: { user: { id: string }; repos: any },
+  { repos }: { user: { id: string }; repos: any },
   characterId: string | null
 ) {
   if (!characterId) {
@@ -1143,7 +1138,7 @@ async function handleEmbeddingStatus(
 
 async function handleRebuildIndex(
   req: NextRequest,
-  { user, repos }: { user: { id: string }; repos: any }
+  { repos }: { user: { id: string }; repos: any }
 ) {
   const body = await req.json();
   const { characterId } = rebuildIndexSchema.parse(body);
@@ -1165,7 +1160,7 @@ async function handleRebuildIndex(
 
 async function handleDeleteByChatId(
   req: NextRequest,
-  { user, repos }: { user: { id: string }; repos: any },
+  { repos }: { user: { id: string }; repos: any },
   chatId: string
 ) {
   // Verify chat ownership
@@ -1196,7 +1191,7 @@ async function handleDeleteByChatId(
 
 async function handleRegenerateAll(
   _req: NextRequest,
-  { user, repos }: { user: { id: string }; repos: any },
+  { repos }: { user: { id: string }; repos: any },
 ) {
   // Pressing the button again is an explicit "kill the previous sweep and
   // start over" gesture — wipe every PENDING/PROCESSING job from the
@@ -1215,7 +1210,6 @@ async function handleRegenerateAll(
   );
   if (cleared > 0) {
     logger.info('[Memories API] Cleared in-flight regenerate jobs before fresh sweep', {
-      userId: user.id,
       cleared,
     });
   }
@@ -1258,13 +1252,12 @@ async function handleRegenerateAll(
   // returns in milliseconds even on instances with tens of thousands of
   // memories. Dedupes on userId so a double-click doesn't produce two
   // fan-outs.
-  const { jobId, isNew } = await enqueueMemoryRegenerateAll(user.id, {
+  const { jobId, isNew } = await enqueueMemoryRegenerateAll({
     standardProfileId,
     dangerousProfileId,
   });
 
   logger.info('[Memories API] Regenerate-all fan-out enqueued', {
-    userId: user.id,
     jobId,
     isNew,
     standardProfileId,
@@ -1288,14 +1281,13 @@ async function handleRegenerateAll(
 
 async function handleRegenerateAllStatus(
   _req: NextRequest,
-  { user, repos }: { user: { id: string }; repos: any },
+  { repos }: { user: { id: string }; repos: any },
 ) {
   const counts = await repos.backgroundJobs.countByTypes(['MEMORY_REGENERATE_ALL', 'MEMORY_REGENERATE_CHAT', 'MEMORY_EXTRACTION'], ['PENDING', 'PROCESSING']);
   const inFlightFanOut = counts.MEMORY_REGENERATE_ALL ?? 0;
   const inFlightWipes = counts.MEMORY_REGENERATE_CHAT ?? 0;
   const inFlightExtractions = counts.MEMORY_EXTRACTION ?? 0;
   logger.debug('[Memories API] Regenerate-all status', {
-    userId: user.id,
     inFlightFanOut,
     inFlightWipes,
     inFlightExtractions,

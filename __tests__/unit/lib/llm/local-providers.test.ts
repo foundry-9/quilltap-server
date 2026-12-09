@@ -114,18 +114,18 @@ describe('getApiKeyForCheapLLMSelection', () => {
   it('sends the key a local profile holds — local is not keyless', async () => {
     findById.mockResolvedValue({ id: 'lc', apiKeyId: 'k9' })
     findApiKeyById.mockResolvedValue({ key_value: 'sekrit' })
-    await expect(getApiKeyForCheapLLMSelection(local as never, 'u')).resolves.toBe('sekrit')
+    await expect(getApiKeyForCheapLLMSelection(local as never)).resolves.toBe('sekrit')
   })
 
   it('resolves to an empty key for a local profile that holds none', async () => {
     findById.mockResolvedValue({ id: 'lc', apiKeyId: null })
-    await expect(getApiKeyForCheapLLMSelection(local as never, 'u')).resolves.toBe('')
-    await expect(getApiKeyForCheapLLMSelection({ ...local, connectionProfileId: undefined } as never, 'u')).resolves.toBe('')
+    await expect(getApiKeyForCheapLLMSelection(local as never)).resolves.toBe('')
+    await expect(getApiKeyForCheapLLMSelection({ ...local, connectionProfileId: undefined } as never)).resolves.toBe('')
   })
 
   it('still resolves to null for a hosted profile with no key', async () => {
     findById.mockResolvedValue({ id: 'oa', apiKeyId: null })
-    await expect(getApiKeyForCheapLLMSelection(hosted as never, 'u')).resolves.toBeNull()
-    await expect(getApiKeyForCheapLLMSelection({ ...hosted, connectionProfileId: undefined } as never, 'u')).resolves.toBeNull()
+    await expect(getApiKeyForCheapLLMSelection(hosted as never)).resolves.toBeNull()
+    await expect(getApiKeyForCheapLLMSelection({ ...hosted, connectionProfileId: undefined } as never)).resolves.toBeNull()
   })
 })

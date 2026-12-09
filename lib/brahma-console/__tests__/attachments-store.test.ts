@@ -81,7 +81,7 @@ beforeEach(() => {
 describe('storeConsoleAttachment', () => {
   it('provisions Brahma/ in General and picks a free flat name', async () => {
     const out = await storeConsoleAttachment({ bytes: Buffer.from('hi'), filename: 'notes.md', mimeType: 'text/markdown', userId: 'u1', repos: repos as never })
-    expect(jest.mocked(resolveOwnerStore).mock.calls[0][4]).toMatchObject({ ensure: { folder: 'Brahma' } })
+    expect(jest.mocked(resolveOwnerStore).mock.calls[0][3]).toMatchObject({ ensure: { folder: 'Brahma' } })
     expect(jest.mocked(storeMountFile).mock.calls[0][0]).toMatchObject({ mountPointId: GENERAL, relativePath: 'Brahma/notes-2.md' })
     expect(out).toMatchObject({ id: 'new-link', path: 'Brahma/notes-2.md', filename: 'notes-2.md', isImage: false })
   })

@@ -43,7 +43,7 @@ export const chatRowsHandler: ReplaceTargetHandler<ChatRowTargetId> = {
     const titles = new PreviewTally('chat-titles');
     const summaries = new PreviewTally('summaries');
 
-    for (const chat of await listReplaceableChats(run.userId)) {
+    for (const chat of await listReplaceableChats()) {
       const location = chatLabel(chat);
       if (wanted.has('chat-titles')) {
         const count = run.matcher.count(chat.title);
@@ -69,7 +69,7 @@ export const chatRowsHandler: ReplaceTargetHandler<ChatRowTargetId> = {
     const titles = new OutcomeTally('chat-titles');
     const summaries = new OutcomeTally('summaries');
     const repos = getRepositories();
-    const chats = await listReplaceableChats(run.userId);
+    const chats = await listReplaceableChats();
 
     for (let i = 0; i < chats.length; i++) {
       if (run.stopRequested()) break;

@@ -48,7 +48,6 @@ export async function handleWardrobeItemImageGeneration(job: BackgroundJob): Pro
 
   const home = await resolveWardrobeItemHome(
     repos,
-    SINGLE_USER_ID,
     'character',
     payload.characterId,
     payload.itemId,

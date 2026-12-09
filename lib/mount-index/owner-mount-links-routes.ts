@@ -82,7 +82,7 @@ export function createOwnerMountLinkRoutes(config: MountLinkOwnerConfig) {
   );
 
   const POST = createContextParamsHandler<{ id: string }>(
-    async (req: NextRequest, { user, repos }: RequestContext, { id }) => {
+    async (req: NextRequest, { repos }: RequestContext, { id }) => {
       const owner = await config.findOwner(repos, id);
       if (!owner) return notFound(label);
 
@@ -92,7 +92,7 @@ export function createOwnerMountLinkRoutes(config: MountLinkOwnerConfig) {
       if (!mountPoint) return notFound('Mount point');
 
       const link = await config.links(repos).link(id, mountPointId);
-      log.info('Mount point linked', { ownerId: id, mountPointId, linkId: link.id, userId: user.id });
+      log.info('Mount point linked', { ownerId: id, mountPointId, linkId: link.id });
 
       return created({ link, mountPoint });
     }
@@ -100,7 +100,7 @@ export function createOwnerMountLinkRoutes(config: MountLinkOwnerConfig) {
 
   // No actions on DELETE: an `?action=` is the request wrapper's 400, never a deletion.
   const DELETE = createContextParamsHandler<{ id: string }>(
-    async (req: NextRequest, { user, repos }: RequestContext, { id }) => {
+    async (req: NextRequest, { repos }: RequestContext, { id }) => {
       const owner = await config.findOwner(repos, id);
       if (!owner) return notFound(label);
 
@@ -111,7 +111,7 @@ export function createOwnerMountLinkRoutes(config: MountLinkOwnerConfig) {
         return badRequest(`No link exists between this ${label.toLowerCase()} and mount point`);
       }
 
-      log.info('Mount point unlinked', { ownerId: id, mountPointId, userId: user.id });
+      log.info('Mount point unlinked', { ownerId: id, mountPointId });
       return successResponse({ message: `Mount point unlinked from ${label.toLowerCase()}` });
     }
   );

@@ -129,7 +129,7 @@ async function readFromScope(
     logger.warn(`${logTag} ${field} is not a scenario path; ignoring`, { [field]: rawPath, reason: normalized.error });
     return null;
   }
-  const location = await resolveScenarioLocation(scope, ownerId, options.repos, options.userId);
+  const location = await resolveScenarioLocation(scope, ownerId, options.repos);
   if (!location) {
     logger.warn(`${logTag} ${field} provided but its ${scope} has no scenario store`, {
       ownerId: ownerId ?? null,
@@ -152,7 +152,7 @@ async function readCharacterScenarioById(
 ): Promise<Preset | null> {
   const logTag = options.logTag ?? '[Scenario]';
   const location = options.characterId
-    ? await resolveScenarioLocation('character', options.characterId, options.repos, options.userId)
+    ? await resolveScenarioLocation('character', options.characterId, options.repos)
     : null;
   if (location) {
     const { scenarios } = await location.list({ includeArchived: true });
@@ -174,12 +174,12 @@ export async function resolveScenarioSelection(
   fields: ScenarioSelectionFields,
   options: ResolveScenarioSelectionOptions,
 ): Promise<ResolvedScenario> {
-  const { repos, userId, projectId, logTag = '[Scenario]' } = options;
+  const { repos, projectId, logTag = '[Scenario]' } = options;
 
   let preset: Preset | null = null;
 
   if (fields.scenarioRef) {
-    const lookup = await lookupScenarioRef(fields.scenarioRef, repos, userId);
+    const lookup = await lookupScenarioRef(fields.scenarioRef, repos);
     if (lookup.status === 'refused') throw new ScenarioRefRefusedError(lookup.reason);
     if (lookup.status === 'ok') {
       preset = { location: lookup.location, scenario: lookup.scenario };

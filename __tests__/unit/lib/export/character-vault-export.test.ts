@@ -217,7 +217,7 @@ function installRepos(options: {
 }
 
 async function exportCharacter(): Promise<Array<Record<string, any>>> {
-  const stream = createNdjsonStream(USER_ID, {
+  const stream = createNdjsonStream({
     type: 'characters',
     scope: 'selected',
     selectedIds: [CHARACTER_ID],

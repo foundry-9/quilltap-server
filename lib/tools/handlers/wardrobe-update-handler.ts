@@ -109,7 +109,7 @@ export async function executeWardrobeUpdateTool(
     if (replace !== undefined) patch.replace = replace;
     if (component_item_ids !== undefined) patch.componentItemIds = component_item_ids;
 
-    const location = await resolveWardrobeLocation('character', context.characterId, repos, context.userId);
+    const location = await resolveWardrobeLocation('character', context.characterId, repos);
     const updated = location
       ? await updateItem(location, item, patch, { lookup: pool.byId })
       : null;

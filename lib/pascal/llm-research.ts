@@ -213,8 +213,8 @@ async function resolveResearchModel(
   // Brahma's inline profile: the project's override, the global inline
   // setting, then the default profile. The Workbench has no chat and no project.
   const profile = chat
-    ? await resolveInlineBrahmaConnectionProfile(repos, userId, chat.id)
-    : await resolveBrahmaConnectionProfileForProject(repos, userId, null, { surface: 'custom-tool-research' });
+    ? await resolveInlineBrahmaConnectionProfile(repos, chat.id)
+    : await resolveBrahmaConnectionProfileForProject(repos, null, { surface: 'custom-tool-research' });
   if (!profile) return { ok: false, reason: 'no connection profile is available for a researched consult' };
 
   const key = await resolveConnectionProfileApiKey(repos, profile);

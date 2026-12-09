@@ -297,7 +297,6 @@ export async function processToolCalls(
 export async function saveToolMessages(
   repos: ReturnType<typeof getRepositories>,
   chatId: string,
-  _userId: string,
   toolMessages: ToolMessage[],
   generatedImagePaths: GeneratedImage[],
   characterId?: string,

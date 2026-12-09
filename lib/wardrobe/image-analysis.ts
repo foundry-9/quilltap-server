@@ -170,8 +170,8 @@ async function runAnalyzeImageForWardrobeItems(
   // A hand-picked profile from the dialog wins, but only one that can
   // genuinely receive the picture — never a silent fallback to another.
   const profile = params.profileId
-    ? await resolveChosenVisionProfile(repos, userId, params.profileId)
-    : await resolveVisionProfile(repos, userId, {
+    ? await resolveChosenVisionProfile(repos, params.profileId)
+    : await resolveVisionProfile(repos, {
         prefer: 'capable',
         configured: 'skip-incapable',
       })

@@ -108,7 +108,7 @@ async function waitForInteractiveQuiet(): Promise<void> {
 /**
  * Get the default embedding profile for a user
  */
-export async function getDefaultEmbeddingProfile(userId: string): Promise<EmbeddingProfile | null> {
+export async function getDefaultEmbeddingProfile(): Promise<EmbeddingProfile | null> {
   const repos = getRepositories()
   return repos.embeddingProfiles.findDefault()
 }
@@ -125,8 +125,7 @@ export async function getEmbeddingProfile(profileId: string): Promise<EmbeddingP
  * Get the decrypted API key for an embedding profile
  */
 async function getApiKeyForProfile(
-  profile: EmbeddingProfile,
-  userId: string
+  profile: EmbeddingProfile
 ): Promise<string | null> {
   if (!profile.apiKeyId) return null
 
@@ -143,8 +142,7 @@ async function getApiKeyForProfile(
  */
 async function generateApiEmbedding(
   text: string,
-  profile: EmbeddingProfile,
-  userId: string
+  profile: EmbeddingProfile
 ): Promise<EmbeddingResult> {
   const providerName = profile.provider
 
@@ -161,7 +159,7 @@ async function generateApiEmbedding(
   const keyOffered = !!profile.apiKeyId && !!plugin && providerAcceptsApiKey(plugin.config)
 
   if (keyRequired || keyOffered) {
-    const key = await getApiKeyForProfile(profile, userId)
+    const key = await getApiKeyForProfile(profile)
     if (!key) {
       throw new EmbeddingError(`No API key found for ${providerName} embedding profile`, providerName)
     }
@@ -276,7 +274,6 @@ async function generateBuiltinEmbedding(
 export async function generateEmbedding(
   text: string,
   profile: EmbeddingProfile,
-  userId: string,
   opts: Pick<EmbeddingCallOptions, 'lexicalText'> = {}
 ): Promise<EmbeddingResult> {
   try {
@@ -286,7 +283,7 @@ export async function generateEmbedding(
     }
 
     // All other providers use the API-based flow
-    return generateApiEmbedding(text, profile, userId)
+    return generateApiEmbedding(text, profile)
   } catch (error) {
     if (error instanceof EmbeddingError) {
       throw error
@@ -308,7 +305,6 @@ export async function generateEmbedding(
  */
 export async function generateEmbeddingForUser(
   text: string,
-  userId: string,
   profileId?: string,
   opts: EmbeddingCallOptions = {}
 ): Promise<EmbeddingResult> {
@@ -316,12 +312,11 @@ export async function generateEmbeddingForUser(
   // interactive quiet — an embedding minted to answer a search counts as much
   // as one minted by an indexing job. Re-entrant by kind, so an embedding job
   // is not counted twice.
-  return trackActivity('embedding', () => runEmbeddingForUser(text, userId, profileId, opts))
+  return trackActivity('embedding', () => runEmbeddingForUser(text, profileId, opts))
 }
 
 async function runEmbeddingForUser(
   text: string,
-  userId: string,
   profileId?: string,
   opts: EmbeddingCallOptions = {}
 ): Promise<EmbeddingResult> {
@@ -345,7 +340,7 @@ async function runEmbeddingForUser(
     }
 
     if (!profile) {
-      profile = await getDefaultEmbeddingProfile(userId)
+      profile = await getDefaultEmbeddingProfile()
       profileSource = profileId ? 'default (explicit not found)' : 'default'
     }
 
@@ -353,7 +348,7 @@ async function runEmbeddingForUser(
       throw new EmbeddingError('No embedding profile configured')
     }
 
-    return await generateEmbedding(text, profile, userId, { lexicalText: opts.lexicalText })
+    return await generateEmbedding(text, profile, { lexicalText: opts.lexicalText })
   } finally {
     if (priority === 'interactive') {
       interactive.pending--
@@ -574,8 +569,8 @@ export function textSimilarity(
 /**
  * Check if embedding is available for a user
  */
-export async function isEmbeddingAvailable(userId: string): Promise<boolean> {
-  const profile = await getDefaultEmbeddingProfile(userId)
+export async function isEmbeddingAvailable(): Promise<boolean> {
+  const profile = await getDefaultEmbeddingProfile()
   return profile !== null
 }
 
@@ -583,19 +578,16 @@ export async function isEmbeddingAvailable(userId: string): Promise<boolean> {
  * Invalidate all embeddings for a profile
  * Marks all embedding statuses as PENDING so they will be re-embedded
  *
- * @param userId The user ID
  * @param profileId The embedding profile ID
  * @returns Number of embeddings invalidated
  */
 export async function invalidateAllEmbeddings(
-  userId: string,
   profileId: string
 ): Promise<number> {
   const repos = getRepositories()
 
   logger.info('Invalidating all embeddings for profile', {
     context: 'embedding-service.invalidateAllEmbeddings',
-    userId,
     profileId,
   })
 
@@ -604,7 +596,6 @@ export async function invalidateAllEmbeddings(
 
   logger.info('Embeddings invalidated', {
     context: 'embedding-service.invalidateAllEmbeddings',
-    userId,
     profileId,
     invalidatedCount,
   })

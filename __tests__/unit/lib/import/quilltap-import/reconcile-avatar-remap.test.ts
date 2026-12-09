@@ -121,7 +121,6 @@ describe('reconcileRelationships avatar remapping', () => {
     const { repos, update } = makeRepos(character);
 
     await reconcileRelationships(
-      'user-1',
       repos,
       makeIdMaps({ docMountFileLinks: new Map([['source-link-id', 'imported-link-id']]) }),
       []
@@ -151,7 +150,7 @@ describe('reconcileRelationships avatar remapping', () => {
     const { repos, update } = makeRepos(character, { 'legacy-file-id': { id: 'legacy-file-id' } });
     const warnings: string[] = [];
 
-    await reconcileRelationships('user-1', repos, makeIdMaps(), warnings);
+    await reconcileRelationships(repos, makeIdMaps(), warnings);
 
     expect(warnings).toEqual([]);
     // Nothing moved, so nothing is written.
@@ -175,7 +174,6 @@ describe('reconcileRelationships avatar remapping', () => {
     const warnings: string[] = [];
 
     await reconcileRelationships(
-      'user-1',
       repos,
       makeIdMaps({ docMountFileLinks: new Map([['source-link-id', 'imported-link-id']]) }),
       warnings
@@ -206,7 +204,7 @@ describe('reconcileRelationships avatar remapping', () => {
     };
     const { repos, update } = makeRepos(character, { 'legacy-file-id': { id: 'legacy-file-id' } });
 
-    await reconcileRelationships('user-1', repos, makeIdMaps(), []);
+    await reconcileRelationships(repos, makeIdMaps(), []);
 
     expect(update).not.toHaveBeenCalled();
   });
@@ -232,7 +230,6 @@ describe('reconcileRelationships scaffold-vault replacement', () => {
     ]);
 
     await reconcileRelationships(
-      'user-1',
       repos,
       makeIdMaps({
         characterVaultMounts: new Map([['char-1', 'source-mount']]),
@@ -268,7 +265,6 @@ describe('reconcileRelationships scaffold-vault replacement', () => {
     });
 
     await reconcileRelationships(
-      'user-1',
       repos,
       makeIdMaps({
         characterVaultMounts: new Map([['char-1', 'source-mount']]),
@@ -290,7 +286,6 @@ describe('reconcileRelationships scaffold-vault replacement', () => {
     ]);
 
     await reconcileRelationships(
-      'user-1',
       repos,
       makeIdMaps({
         characterVaultMounts: new Map([['char-1', 'source-mount']]),
@@ -315,7 +310,6 @@ describe('reconcileRelationships scaffold-vault replacement', () => {
     );
 
     await reconcileRelationships(
-      'user-1',
       repos,
       makeIdMaps({
         characterVaultMounts: new Map([['char-1', 'source-mount']]),
@@ -334,7 +328,7 @@ describe('reconcileRelationships scaffold-vault replacement', () => {
     const { repos, update } = makeRepos(character());
     installGlobalRepos([{ id: 'scaffold-mount', name: 'Ada Character Vault' }]);
 
-    await reconcileRelationships('user-1', repos, makeIdMaps(), []);
+    await reconcileRelationships(repos, makeIdMaps(), []);
 
     expect(deleteStoreCascade).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
@@ -345,7 +339,6 @@ describe('reconcileRelationships scaffold-vault replacement', () => {
     installGlobalRepos([{ id: 'scaffold-mount', name: 'Ada Character Vault' }]);
 
     await reconcileRelationships(
-      'user-1',
       repos,
       makeIdMaps({
         characterVaultMounts: new Map([['char-1', 'source-mount']]),

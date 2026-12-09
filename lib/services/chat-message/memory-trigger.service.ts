@@ -80,7 +80,7 @@ export async function triggerTurnMemoryExtraction(
     const extractionAnchorMessageId =
       turnOpenerMessageId === null ? findAutonomousTurnAnchorMessageId(messageEvents) : null
 
-    await enqueueMemoryExtraction(options.userId, {
+    await enqueueMemoryExtraction({
       chatId: options.chatId,
       turnOpenerMessageId,
       extractionAnchorMessageId,
@@ -201,7 +201,7 @@ export async function triggerChatDangerClassification(
     }
 
     // Enqueue the classification job
-    await enqueueChatDangerClassification(options.userId, {
+    await enqueueChatDangerClassification({
       chatId: options.chatId,
       connectionProfileId: options.connectionProfile.id,
     })
@@ -232,7 +232,7 @@ export async function triggerSceneStateTracking(
       return
     }
 
-    await enqueueSceneStateTracking(options.userId, {
+    await enqueueSceneStateTracking({
       chatId: options.chatId,
       characterIds: options.characterIds,
       connectionProfileId: options.connectionProfile.id,
@@ -256,7 +256,7 @@ export async function triggerConversationRender(
   }
 ): Promise<void> {
   try {
-    await enqueueConversationRender(options.userId, {
+    await enqueueConversationRender({
       chatId: options.chatId,
     })
   } catch (error) {

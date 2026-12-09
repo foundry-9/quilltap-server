@@ -19,7 +19,7 @@ import type { RequestContext } from '@/lib/api/middleware';
  */
 export async function handleGetAvatars(
   chatId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   try {
 
@@ -71,7 +71,7 @@ export async function handleGetAvatars(
 export async function handleSetAvatar(
   req: NextRequest,
   chatId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const body = await req.json();
   const { characterId, imageId } = avatarOverrideSchema.parse(body);
@@ -119,7 +119,7 @@ export async function handleSetAvatar(
 export async function handleRemoveAvatar(
   req: NextRequest,
   chatId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const body = await req.json();
   const { characterId } = removeAvatarSchema.parse(body);

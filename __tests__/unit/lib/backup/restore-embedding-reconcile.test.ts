@@ -155,7 +155,7 @@ describe('restore — post-restore embedding repair', () => {
   it('runs the reconcile exactly once and records the result in the summary', async () => {
     primeArchive({ backupFormat: 4 })
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    const summary = await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(mockedReconcile).toHaveBeenCalledTimes(1)
     expect(summary.embeddingReconcile).toEqual({
@@ -175,7 +175,7 @@ describe('restore — post-restore embedding repair', () => {
       skippedReason: 'no-profile',
     } as never)
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    const summary = await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(summary.embeddingReconcile?.skippedReason).toBe('no-profile')
     expect(summary.warnings.some((w) => w.includes('no-profile'))).toBe(true)
@@ -185,7 +185,7 @@ describe('restore — post-restore embedding repair', () => {
     primeArchive({ backupFormat: 4 })
     mockedReconcile.mockResolvedValue({ ...CLEAN_RECONCILE, reindexEnqueued: true } as never)
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    const summary = await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(summary.warnings.some((w) => w.includes('re-indexing has been queued'))).toBe(true)
   })
@@ -193,7 +193,7 @@ describe('restore — post-restore embedding repair', () => {
   it('does not queue a full re-index for an ordinary archive', async () => {
     primeArchive({ backupFormat: 4 })
 
-    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(enqueueEmbeddingReindexAll).not.toHaveBeenCalled()
   })
@@ -201,10 +201,10 @@ describe('restore — post-restore embedding repair', () => {
   it('queues one full re-index for a compact archive, before the reconcile', async () => {
     primeArchive({ backupFormat: 4, compact: true })
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    const summary = await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(enqueueEmbeddingReindexAll).toHaveBeenCalledTimes(1)
-    expect(enqueueEmbeddingReindexAll).toHaveBeenCalledWith('user-1', {
+    expect(enqueueEmbeddingReindexAll).toHaveBeenCalledWith({
       profileId: 'profile-1',
       scope: 'all',
     })
@@ -221,7 +221,7 @@ describe('restore — post-restore embedding repair', () => {
     primeArchive({ backupFormat: 4, compact: true })
     ;(getDefaultEmbeddingProfile as jest.Mock).mockResolvedValue(null)
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+    const summary = await restore('/tmp/backup.zip', { mode: 'merge' })
 
     expect(enqueueEmbeddingReindexAll).not.toHaveBeenCalled()
     expect(summary.warnings.some((w) => w.includes('no default embedding profile'))).toBe(true)

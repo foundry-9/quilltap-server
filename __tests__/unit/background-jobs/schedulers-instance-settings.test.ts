@@ -174,7 +174,7 @@ describe('LLM log cleanup scheduler', () => {
     const result = await runScheduledCleanup();
 
     expect(enqueueLLMLogCleanup).toHaveBeenCalledTimes(1);
-    expect(enqueueLLMLogCleanup).toHaveBeenCalledWith(SINGLE_USER_ID, {
+    expect(enqueueLLMLogCleanup).toHaveBeenCalledWith({
       userId: SINGLE_USER_ID,
       llmRetentionDays: 90,
     });
@@ -193,7 +193,7 @@ describe('LLM log cleanup scheduler', () => {
     await runScheduledCleanup();
 
     expect(enqueueLLMLogCleanup).toHaveBeenCalledTimes(1);
-    expect(enqueueLLMLogCleanup).toHaveBeenCalledWith(SINGLE_USER_ID, {
+    expect(enqueueLLMLogCleanup).toHaveBeenCalledWith({
       userId: SINGLE_USER_ID,
       llmRetentionDays: 90,
     });
@@ -214,7 +214,7 @@ describe('LLM log cleanup scheduler', () => {
 
     // The default retention (30 days), not the legacy row's 5, for the instance user.
     expect(enqueueLLMLogCleanup).toHaveBeenCalledTimes(1);
-    expect(enqueueLLMLogCleanup).toHaveBeenCalledWith(SINGLE_USER_ID, {
+    expect(enqueueLLMLogCleanup).toHaveBeenCalledWith({
       userId: SINGLE_USER_ID,
       llmRetentionDays: 30,
     });
@@ -234,7 +234,7 @@ describe('autonomous-room scheduler', () => {
     await flush();
 
     expect(enqueueAutonomousRoomScheduleTick).toHaveBeenCalledTimes(1);
-    expect(enqueueAutonomousRoomScheduleTick).toHaveBeenCalledWith(SINGLE_USER_ID);
+    expect(enqueueAutonomousRoomScheduleTick).toHaveBeenCalledWith();
   });
 
   it('still ticks when the live row holds one field the schema refuses', async () => {
@@ -244,7 +244,7 @@ describe('autonomous-room scheduler', () => {
     await flush();
 
     expect(enqueueAutonomousRoomScheduleTick).toHaveBeenCalledTimes(1);
-    expect(enqueueAutonomousRoomScheduleTick).toHaveBeenCalledWith(SINGLE_USER_ID);
+    expect(enqueueAutonomousRoomScheduleTick).toHaveBeenCalledWith();
   });
 
   it('ticks for the instance user, never a legacy row\'s user, when only a legacy row exists', async () => {
@@ -254,7 +254,7 @@ describe('autonomous-room scheduler', () => {
     await flush();
 
     expect(enqueueAutonomousRoomScheduleTick).toHaveBeenCalledTimes(1);
-    expect(enqueueAutonomousRoomScheduleTick).toHaveBeenCalledWith(SINGLE_USER_ID);
+    expect(enqueueAutonomousRoomScheduleTick).toHaveBeenCalledWith();
   });
 });
 
@@ -288,7 +288,6 @@ describe('danger scan scheduler', () => {
     expect(chats.findAll).toHaveBeenCalledTimes(1);
     expect(chats.findAll).toHaveBeenCalledWith();
     expect(enqueueChatDangerClassification).toHaveBeenCalledWith(
-      SINGLE_USER_ID,
       { chatId: 'chat-1', connectionProfileId: 'profile-1' },
       { lane: 'backfill' },
     );

@@ -76,11 +76,10 @@ export async function insertRow(row: AdmissionRow, embedding: Float32Array): Pro
  * (tier kept). Best-effort: a failure leaves the old vector and returns null;
  * otherwise the new vector.
  */
-export async function reembedRow(memory: Memory, userId: string): Promise<Float32Array | null> {
+export async function reembedRow(memory: Memory): Promise<Float32Array | null> {
   try {
     const { embedding } = await generateEmbeddingForUser(
       embeddingTextFor(memory, await refreshMemoryTimeZone()),
-      userId,
       undefined,
       { priority: 'background', lexicalText: lexicalEmbeddingTextFor(memory) },
     )
@@ -183,7 +182,7 @@ export async function applyFold(
   let reembedded = false
   if (plan.reembed && landed) {
     if (opts.userId) {
-      const embedding = await reembedRow(current, opts.userId)
+      const embedding = await reembedRow(current)
       if (embedding) {
         current = { ...current, embedding }
         reembedded = true

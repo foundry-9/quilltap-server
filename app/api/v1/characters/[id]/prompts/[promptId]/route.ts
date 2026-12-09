@@ -15,7 +15,7 @@ import { notFound, serverError, successResponse } from '@/lib/api/responses';
 
 // GET /api/v1/characters/[id]/prompts/[promptId]
 export const GET = createContextParamsHandler<{ id: string; promptId: string }>(
-  async (request, { user, repos }, { id: characterId, promptId }) => {
+  async (request, { repos }, { id: characterId, promptId }) => {
     try {const character = await repos.characters.findById(characterId);
 
       if (!exists(character)) {
@@ -28,7 +28,6 @@ export const GET = createContextParamsHandler<{ id: string; promptId: string }>(
         logger.warn('[Characters v1] System prompt not found on character', {
           characterId,
           promptId,
-          userId: user.id,
         });
         return notFound('Prompt');
       }return successResponse({ prompt });
@@ -41,7 +40,7 @@ export const GET = createContextParamsHandler<{ id: string; promptId: string }>(
 
 // PUT /api/v1/characters/[id]/prompts/[promptId]
 export const PUT = createContextParamsHandler<{ id: string; promptId: string }>(
-  async (request, { user, repos }, { id: characterId, promptId }) => {
+  async (request, { repos }, { id: characterId, promptId }) => {
     const body = await request.json();
     const validated = updatePromptSchema.parse(body);// Verify character exists and belongs to user
     const character = await repos.characters.findById(characterId);
@@ -56,7 +55,6 @@ export const PUT = createContextParamsHandler<{ id: string; promptId: string }>(
       logger.warn('[Characters v1] System prompt not found for update', {
         characterId,
         promptId,
-        userId: user.id,
       });
       return notFound('Prompt');
     }
@@ -72,7 +70,6 @@ export const PUT = createContextParamsHandler<{ id: string; promptId: string }>(
       logger.error('[Characters v1] Failed to update system prompt', {
         characterId,
         promptId,
-        userId: user.id,
       });
       return serverError('Failed to update system prompt');
     }
@@ -91,7 +88,7 @@ export const PUT = createContextParamsHandler<{ id: string; promptId: string }>(
 // DELETE /api/v1/characters/[id]/prompts/[promptId]
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string; promptId: string }>(
-  async (request, { user, repos }, { id: characterId, promptId }) => {
+  async (request, { repos }, { id: characterId, promptId }) => {
     try {// Verify character exists and belongs to user
       const character = await repos.characters.findById(characterId);
 
@@ -105,7 +102,6 @@ export const DELETE = createContextParamsHandler<{ id: string; promptId: string 
         logger.warn('[Characters v1] System prompt not found for deletion', {
           characterId,
           promptId,
-          userId: user.id,
         });
         return notFound('Prompt');
       }
@@ -116,7 +112,6 @@ export const DELETE = createContextParamsHandler<{ id: string; promptId: string 
         logger.error('[Characters v1] Failed to delete system prompt', {
           characterId,
           promptId,
-          userId: user.id,
         });
         return serverError('Failed to delete system prompt');
       }

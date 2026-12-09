@@ -19,7 +19,7 @@ import { updateMemorySchema } from '@/lib/api/contract/schemas/memories';
  * GET /api/v1/memories/[id] - Get a specific memory
  */
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req, { user, repos }, { id: memoryId }) => {
+  async (req, { repos }, { id: memoryId }) => {
     try {// Find the memory - need to check ownership via character
       const memory = await repos.memories.findById(memoryId);
       if (!memory) {

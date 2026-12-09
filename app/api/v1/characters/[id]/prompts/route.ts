@@ -13,7 +13,7 @@ import { notFound, serverError, created, successResponse } from '@/lib/api/respo
 
 // GET /api/v1/characters/[id]/prompts
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (request, { user, repos }, { id: characterId }) => {
+  async (request, { repos }, { id: characterId }) => {
     try {
 
       const character = await repos.characters.findById(characterId);
@@ -32,7 +32,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
 
 // POST /api/v1/characters/[id]/prompts
 export const POST = createContextParamsHandler<{ id: string }>(
-  async (request, { user, repos }, { id: characterId }) => {
+  async (request, { repos }, { id: characterId }) => {
     const body = await request.json();
     const validated = createPromptSchema.parse(body);// First verify the character exists and belongs to the user
     const character = await repos.characters.findByIdRaw(characterId);
@@ -50,14 +50,12 @@ export const POST = createContextParamsHandler<{ id: string }>(
     if (!prompt) {
       logger.error('[Characters v1] Failed to add system prompt to character', {
         characterId,
-        userId: user.id,
       });
       return serverError('Failed to add system prompt');
     }
 
     logger.info('[Characters v1] System prompt added to character', {
       characterId,
-      userId: user.id,
       promptId: prompt.id,
       promptName: validated.name,
     });

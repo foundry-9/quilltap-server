@@ -176,7 +176,6 @@ describe('runScheduledDangerScan', () => {
     await runScheduledDangerScan();
 
     expect(mockEnqueueDangerClassification).toHaveBeenCalledWith(
-      SINGLE_USER_ID,
       { chatId: 'chat-with-summary', connectionProfileId: 'profile-1' },
       { lane: 'backfill' }
     );
@@ -190,7 +189,6 @@ describe('runScheduledDangerScan', () => {
     await runScheduledDangerScan();
 
     expect(mockEnqueueContextSummary).toHaveBeenCalledWith(
-      SINGLE_USER_ID,
       { chatId: 'chat-long', connectionProfileId: 'profile-1', forceRegenerate: false },
       { lane: 'backfill' }
     );
@@ -205,7 +203,6 @@ describe('runScheduledDangerScan', () => {
     await runScheduledDangerScan();
 
     expect(mockEnqueueDangerClassification).toHaveBeenCalledWith(
-      SINGLE_USER_ID,
       { chatId: 'chat-short', connectionProfileId: 'profile-1' },
       { lane: 'backfill' }
     );
@@ -277,19 +274,16 @@ describe('runScheduledDangerScan', () => {
 
     // Chat with summary → danger classification in backfill
     expect(mockEnqueueDangerClassification).toHaveBeenCalledWith(
-      expect.anything(),
       expect.objectContaining({ chatId: 'chat-1' }),
       { lane: 'backfill' }
     );
     // Long chat without summary → context summary in backfill
     expect(mockEnqueueContextSummary).toHaveBeenCalledWith(
-      expect.anything(),
       expect.objectContaining({ chatId: 'chat-2' }),
       { lane: 'backfill' }
     );
     // Short chat without summary → danger classification in backfill
     expect(mockEnqueueDangerClassification).toHaveBeenCalledWith(
-      expect.anything(),
       expect.objectContaining({ chatId: 'chat-3' }),
       { lane: 'backfill' }
     );

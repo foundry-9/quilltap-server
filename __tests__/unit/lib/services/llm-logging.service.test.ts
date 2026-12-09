@@ -70,7 +70,7 @@ describe('llm-logging.service', () => {
         },
       } as never)
 
-      const result = await isLoggingEnabled('user-1')
+      const result = await isLoggingEnabled()
 
       expect(result).toEqual({
         enabled: true,
@@ -86,7 +86,7 @@ describe('llm-logging.service', () => {
         },
       } as never)
 
-      const result = await isLoggingEnabled('user-1')
+      const result = await isLoggingEnabled()
 
       expect(result).toBeNull()
     })
@@ -94,7 +94,7 @@ describe('llm-logging.service', () => {
     it('defaults to enabled when settings missing', async () => {
       mockGetInstanceSettings.mockResolvedValue(defaultInstanceSettings())
 
-      const result = await isLoggingEnabled('user-1')
+      const result = await isLoggingEnabled()
 
       expect(result).toEqual({
         enabled: true,
@@ -244,7 +244,7 @@ describe('llm-logging.service', () => {
         totalTokens: 15,
       })
 
-      const result = await getTotalTokenUsage('user-1')
+      const result = await getTotalTokenUsage()
 
       expect(result).toEqual({ promptTokens: 10, completionTokens: 5, totalTokens: 15 })
     })
@@ -254,7 +254,7 @@ describe('llm-logging.service', () => {
     it('returns the count when successful', async () => {
       mockRepos.llmLogs.cleanupOldLogs.mockResolvedValue(4)
 
-      const cleanupResult = await cleanupOldLogs('user-1', 30)
+      const cleanupResult = await cleanupOldLogs(30)
 
       expect(cleanupResult).toBe(4)
     })
@@ -262,7 +262,7 @@ describe('llm-logging.service', () => {
     it('returns 0 on cleanup error', async () => {
       mockRepos.llmLogs.cleanupOldLogs.mockRejectedValue(new Error('boom'))
 
-      const result = await cleanupOldLogs('user-1', 30)
+      const result = await cleanupOldLogs(30)
 
       expect(result).toBe(0)
     })

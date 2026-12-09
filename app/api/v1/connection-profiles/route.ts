@@ -42,7 +42,7 @@ export const revalidate = 0;
  * GET /api/v1/connection-profiles
  * List all connection profiles for the authenticated user
  */
-export const GET = createContextHandler(async (req, { user, repos }) => {
+export const GET = createContextHandler(async (req, { repos }) => {
   try {
     const { searchParams } = req.nextUrl;
     const imageCapable = searchParams.get('imageCapable') === 'true';// Get all connection profiles for user
@@ -197,7 +197,7 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
  * Test connection settings
  */
 async function handleTestConnection(req: NextRequest, context: RequestContext) {
-  const { user, repos } = context;
+  const { repos } = context;
 
   const body = await req.json();
   const { provider, apiKeyId, apiKey: unsavedKey, baseUrl } = testConnectionSchema.parse(body);
@@ -267,7 +267,7 @@ async function handleTestConnection(req: NextRequest, context: RequestContext) {
  * Send test message to verify provider functionality
  */
 async function handleTestMessage(req: NextRequest, context: RequestContext) {
-  const { user, repos } = context;
+  const { repos } = context;
 
   const body = await req.json();
   const { provider, apiKeyId, baseUrl, modelName, parameters = {} } = testMessageSchema.parse(body);
@@ -363,7 +363,7 @@ async function handleTestMessage(req: NextRequest, context: RequestContext) {
  * Reorder profiles - bulk update sort indices
  */
 async function handleReorder(req: NextRequest, context: RequestContext) {
-  const { user, repos } = context;
+  const { repos } = context;
 
   try {
     const body = await req.json();
@@ -410,7 +410,7 @@ async function handleReorder(req: NextRequest, context: RequestContext) {
  * Reset sort order to default: default first, then non-cheap alphabetically, then cheap alphabetically
  */
 async function handleResetSort(req: NextRequest, context: RequestContext) {
-  const { user, repos } = context;
+  const { repos } = context;
 
   try {
     const profiles = await repos.connections.findAll();

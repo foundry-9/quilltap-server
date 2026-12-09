@@ -76,7 +76,7 @@ describe('persistPluginEnablement', () => {
   it('saves the choice without touching the plugin config values', async () => {
     const { upsertForPlugin } = reposWith([])
 
-    await persistPluginEnablement('user-1', 'qtap-plugin-curl', false)
+    await persistPluginEnablement('qtap-plugin-curl', false)
 
     expect(upsertForPlugin).toHaveBeenCalledWith('qtap-plugin-curl', {}, false)
   })

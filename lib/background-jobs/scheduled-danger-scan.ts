@@ -94,7 +94,7 @@ export async function runScheduledDangerScan(): Promise<{ usersProcessed: number
     if (!wantsSummaryClassification(settings)) {
       logger.debug('Skipping user without summary classification', { userId: SINGLE_USER_ID });
     } else {
-      const swept = await sweepUnclassifiedChats(SINGLE_USER_ID);
+      const swept = await sweepUnclassifiedChats();
       totalChats = swept.totalChats;
       chatsEnqueued = swept.chatsEnqueued;
       usersProcessed = 1;
@@ -119,7 +119,7 @@ export async function runScheduledDangerScan(): Promise<{ usersProcessed: number
  * Enqueue classification (or the summary that chains into it) for each of the
  * user's chats that needs one.
  */
-async function sweepUnclassifiedChats(userId: string): Promise<{ totalChats: number; chatsEnqueued: number }> {
+async function sweepUnclassifiedChats(): Promise<{ totalChats: number; chatsEnqueued: number }> {
   const repos = getRepositories();
 
   // Get all chats for this user
@@ -188,7 +188,6 @@ async function sweepUnclassifiedChats(userId: string): Promise<{ totalChats: num
         // disguised as a summary, so this branch already took every
         // scenario-bearing chat; naming it changes nothing but the log.
         await enqueueChatDangerClassification(
-          userId,
           { chatId: chat.id, connectionProfileId },
           { lane: 'backfill' }
         );
@@ -196,7 +195,6 @@ async function sweepUnclassifiedChats(userId: string): Promise<{ totalChats: num
       } else if ((chat.messageCount ?? 0) > 50) {
         // No summary and no scenario, long chat → summarize first (chaining handles classification)
         await enqueueContextSummary(
-          userId,
           { chatId: chat.id, connectionProfileId, forceRegenerate: false },
           { lane: 'backfill' }
         );
@@ -204,7 +202,6 @@ async function sweepUnclassifiedChats(userId: string): Promise<{ totalChats: num
       } else {
         // No summary and no scenario, short chat → classify from raw messages
         await enqueueChatDangerClassification(
-          userId,
           { chatId: chat.id, connectionProfileId },
           { lane: 'backfill' }
         );
@@ -213,7 +210,6 @@ async function sweepUnclassifiedChats(userId: string): Promise<{ totalChats: num
     } catch (enqueueError) {
       logger.warn('Failed to enqueue job for chat', {
         chatId: chat.id,
-        userId: userId,
         error: enqueueError instanceof Error ? enqueueError.message : String(enqueueError),
       });
     }

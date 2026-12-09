@@ -47,7 +47,7 @@ export async function handleDeleteFile(
     }
 
     if (!force && !dissociate && fileEntry.linkedTo.length > 0) {
-      const associations = await getFileAssociations(fileId, fileEntry.linkedTo, ctx.repos, ctx.user.id);
+      const associations = await getFileAssociations(fileId, fileEntry.linkedTo, ctx.repos);
       const hasRealAssociations =
         associations.characters.length > 0 || associations.messages.length > 0;
 

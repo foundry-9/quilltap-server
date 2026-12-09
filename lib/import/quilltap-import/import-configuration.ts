@@ -28,7 +28,6 @@ const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
  * user-created. Dedup is by name, which is what a user recognises.
  */
 export async function importPromptTemplates(
-  userId: string,
   templates: PromptTemplate[],
   options: ImportOptions,
   warnings: string[]
@@ -38,7 +37,6 @@ export async function importPromptTemplates(
   let skipped = 0;
 
   moduleLogger.debug('Importing prompt templates', {
-    userId,
     count: templates.length,
     conflictStrategy: options.conflictStrategy,
   });
@@ -84,7 +82,7 @@ export async function importPromptTemplates(
     }
   }
 
-  moduleLogger.debug('Prompt template import complete', { userId, imported, skipped });
+  moduleLogger.debug('Prompt template import complete', { imported, skipped });
   return { imported, skipped };
 }
 
@@ -141,7 +139,6 @@ export async function importProviderModels(
  * secrets they have to re-enter by hand.
  */
 export async function importPluginConfigs(
-  userId: string,
   configs: ExportedPluginConfig[],
   warnings: string[]
 ): Promise<ImportCounts> {
@@ -149,7 +146,7 @@ export async function importPluginConfigs(
   let imported = 0;
   let skipped = 0;
 
-  moduleLogger.debug('Importing plugin configs', { userId, count: configs.length });
+  moduleLogger.debug('Importing plugin configs', { count: configs.length });
 
   for (const config of configs) {
     try {
@@ -180,7 +177,7 @@ export async function importPluginConfigs(
     }
   }
 
-  moduleLogger.debug('Plugin config import complete', { userId, imported, skipped });
+  moduleLogger.debug('Plugin config import complete', { imported, skipped });
   return { imported, skipped };
 }
 
@@ -195,15 +192,14 @@ export async function importPluginConfigs(
  * does not apply.
  */
 export async function importInstanceSettings(
-  userId: string,
   settings: ExportedInstanceSetting[],
   warnings: string[]
 ): Promise<ImportCounts> {
   let imported = 0;
   let skipped = 0;
-  const names = createInstanceSettingNameIndex(userId);
+  const names = createInstanceSettingNameIndex();
 
-  moduleLogger.debug('Importing instance settings', { userId, count: settings.length });
+  moduleLogger.debug('Importing instance settings', { count: settings.length });
 
   for (const setting of settings) {
     try {

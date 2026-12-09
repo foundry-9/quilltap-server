@@ -213,7 +213,7 @@ export function importResolver(idMaps: IdMappingState, local: LocalIds = {}): Id
 }
 
 /** Load the ids of the targets whose fields clear when unresolved. */
-async function loadLocalIds(repos: RepositoryContainer, userId: string): Promise<LocalIds> {
+async function loadLocalIds(repos: RepositoryContainer): Promise<LocalIds> {
   const globalRepos = getRepositories();
   const load = async (target: IdTarget, read: () => Promise<Array<{ id: string }>>): Promise<[IdTarget, ReadonlySet<string> | null]> => {
     try {
@@ -252,7 +252,6 @@ const RECONCILE_TARGETS: ReadonlySet<IdTarget> = new Set<IdTarget>([
  * Rows the import skipped are the instance's own and are left alone.
  */
 export async function reconcileRelationships(
-  userId: string,
   repos: RepositoryContainer,
   idMaps: IdMappingState,
   warnings: string[],
@@ -265,9 +264,9 @@ export async function reconcileRelationships(
     wardrobeItemIds?: ReadonlyMap<string, string>;
   } = {}
 ): Promise<void> {
-  moduleLogger.info('Starting post-import reconciliation', { userId });
+  moduleLogger.info('Starting post-import reconciliation');
 
-  const resolve = importResolver(idMaps, await loadLocalIds(repos, userId));
+  const resolve = importResolver(idMaps, await loadLocalIds(repos));
   const tableOptions = { side: 'import' as const, targets: RECONCILE_TARGETS };
   /** Destination ids of the rows of one kind that this import wrote. */
   const writtenOf = (idMap: Map<string, string>): string[] =>

@@ -17,7 +17,7 @@ import { createTagSchema } from '@/lib/api/contract/schemas/tags';
 // GET Handler
 // ============================================================================
 
-export const GET = createContextHandler(async (req: NextRequest, { user, repos }) => {
+export const GET = createContextHandler(async (req: NextRequest, { repos }) => {
   const searchParams = req.nextUrl.searchParams;
   const search = searchParams.get('search');
 
@@ -80,7 +80,7 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
 // POST Handler
 // ============================================================================
 
-export const POST = createContextHandler(async (req: NextRequest, { user, repos }) => {
+export const POST = createContextHandler(async (req: NextRequest, { repos }) => {
   const body = await req.json();
   const validatedData = createTagSchema.parse(body);
 
@@ -101,7 +101,6 @@ export const POST = createContextHandler(async (req: NextRequest, { user, repos 
   });
 
   logger.info('[Tags v1] Tag created', {
-    userId: user.id,
     tagId: tag.id,
     tagName: tag.name,
   });

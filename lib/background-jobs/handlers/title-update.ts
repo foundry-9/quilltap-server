@@ -187,7 +187,6 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
         cheapLLMSelection.modelName,
         result.usage.promptTokens,
         result.usage.completionTokens,
-        SINGLE_USER_ID,
       );
       await createTitleGenerationEvent(
         payload.chatId,

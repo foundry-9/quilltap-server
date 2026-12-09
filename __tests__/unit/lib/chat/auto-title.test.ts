@@ -59,7 +59,7 @@ describe('applyAutoTitle', () => {
     expect(await call()).toBe('applied')
 
     expect(update).toHaveBeenCalledWith('chat-1', expect.objectContaining({ title: 'Stars Over Bear Lodge' }))
-    expect(mockEnqueue).toHaveBeenCalledWith('user-1', expect.objectContaining({
+    expect(mockEnqueue).toHaveBeenCalledWith(expect.objectContaining({
       chatId: 'chat-1',
       characterIds: ['char-amy'],
       sceneContext: 'Stars Over Bear Lodge',

@@ -54,7 +54,7 @@ function setup(otherPass: 'turn' | 'fold' | 'hybrid', opts: { chatType?: string;
 }
 
 const job = { id: 'job-9', userId: 'user-1', payload: { chatId: 'chat-1', connectionProfileId: 'profile-1' } }
-const payloads = () => (enqueueMemoryExtraction as jest.Mock).mock.calls.map(c => c[1] as Record<string, unknown>)
+const payloads = () => (enqueueMemoryExtraction as jest.Mock).mock.calls.map(c => c[0] as Record<string, unknown>)
 const catchups = () => payloads().filter(p => p.pass && p.pass !== 'turn')
 
 beforeEach(() => {
@@ -96,7 +96,7 @@ describe('memory regenerate — turn jobs', () => {
       { chatId: 'chat-1', turnOpenerMessageId: 'u1', extractionAnchorMessageId: null, connectionProfileId: 'profile-1', backfill: true },
       { chatId: 'chat-1', turnOpenerMessageId: 'u2', extractionAnchorMessageId: null, connectionProfileId: 'profile-1', backfill: true },
     ])
-    expect((enqueueMemoryExtraction as jest.Mock).mock.calls.every(c => c[2]?.skipDedupCheck === true)).toBe(true)
+    expect((enqueueMemoryExtraction as jest.Mock).mock.calls.every(c => c[1]?.skipDedupCheck === true)).toBe(true)
   })
 
   it('gives an autonomous room one anchored turn per closing ASSISTANT line', async () => {

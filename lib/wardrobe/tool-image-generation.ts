@@ -62,7 +62,7 @@ export async function maybeQueueWardrobeToolImage(
   repos: Pick<RepositoryContainer, 'imageProfiles'>,
   args: QueueWardrobeToolImageArgs,
 ): Promise<WardrobeToolImageResult | undefined> {
-  const { userId, chatId, characterId, itemId, requested, defaultWhenEnabled, callerContext } = args;
+  const { chatId, characterId, itemId, requested, defaultWhenEnabled, callerContext } = args;
 
   try {
     const settings = await getInstanceSettings();
@@ -90,7 +90,7 @@ export async function maybeQueueWardrobeToolImage(
       };
     }
 
-    const profile = await resolveWardrobeImageProfile(userId, repos);
+    const profile = await resolveWardrobeImageProfile(repos);
     if (!profile) {
       return {
         status: 'no-image-profile',
@@ -98,7 +98,7 @@ export async function maybeQueueWardrobeToolImage(
       };
     }
 
-    const { jobId, isNew } = await enqueueWardrobeItemImageGeneration(userId, {
+    const { jobId, isNew } = await enqueueWardrobeItemImageGeneration({
       chatId,
       characterId,
       itemId,

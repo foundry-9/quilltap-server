@@ -140,7 +140,6 @@ describe('importFiles', () => {
 
   it('discards the exporting instance storage key and records this instance\'s', async () => {
     const counts = await importFiles(
-      'user-1',
       [makeFile()] as never,
       [],
       OPTIONS,
@@ -159,7 +158,7 @@ describe('importFiles', () => {
   })
 
   it('records the post-bridge mime type and size, not the archive\'s', async () => {
-    await importFiles('user-1', [makeFile()] as never, [], OPTIONS, repos as never, emptyIdMaps(), warnings)
+    await importFiles([makeFile()] as never, [], OPTIONS, repos as never, emptyIdMaps(), warnings)
 
     const created = filesCreate.mock.calls[0][0] as Record<string, unknown>
     // The archive said image/png at 1234 bytes; the bridge transcoded.
@@ -172,7 +171,6 @@ describe('importFiles', () => {
     idMaps.projects.set('proj-old', 'proj-new')
 
     await importFiles(
-      'user-1',
       [makeFile({ projectId: 'proj-old' })] as never,
       [],
       OPTIONS,
@@ -190,7 +188,6 @@ describe('importFiles', () => {
 
   it('skips a file whose bytes never made it into the archive', async () => {
     const counts = await importFiles(
-      'user-1',
       [makeFile({ dataBase64: undefined, _bytesMissing: true })] as never,
       [],
       OPTIONS,
@@ -214,7 +211,6 @@ describe('importFiles', () => {
     )
 
     await importFiles(
-      'user-1',
       [makeFile({ linkedTo: ['char-old', 'chat-already-here', 'ghost-entity'] })] as never,
       [],
       OPTIONS,
@@ -239,7 +235,6 @@ describe('importFiles', () => {
     ])
 
     await importFiles(
-      'user-1',
       [makeFile({ linkedTo: ['chat-1', 'msg-1'] })] as never,
       [],
       OPTIONS,
@@ -258,7 +253,6 @@ describe('importFiles', () => {
     idMaps.messages.set('chat-old', new Map([['msg-old', 'msg-copy']]))
 
     await importFiles(
-      'user-1',
       [makeFile({ linkedTo: ['chat-old', 'msg-old'] })] as never,
       [],
       OPTIONS,
@@ -280,7 +274,6 @@ describe('importFiles', () => {
     idMaps.messages.set('chat-b', new Map([['msg-x', 'msg-x-in-b']]))
 
     await importFiles(
-      'user-1',
       [makeFile({ linkedTo: ['chat-a', 'msg-x'] })] as never,
       [],
       OPTIONS,
@@ -299,7 +292,6 @@ describe('importFiles', () => {
     )
 
     const counts = await importFiles(
-      'user-1',
       [],
       [
         { id: 'f-child', path: '/plates/etchings/', name: 'etchings', parentFolderId: 'f-parent' },

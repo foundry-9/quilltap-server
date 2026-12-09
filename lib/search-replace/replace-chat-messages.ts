@@ -38,7 +38,6 @@ export interface ChatMessageReplaceOutcome {
 export async function replaceInChatMessages(
   chatId: string,
   matcher: TextMatcher,
-  userId: string,
   classes?: readonly MessageReplaceClass[],
 ): Promise<ChatMessageReplaceOutcome> {
   const counts = await getRepositories().chats.replaceInMessages(
@@ -53,7 +52,7 @@ export async function replaceInChatMessages(
   let renderQueued = false;
   try {
     // A bulk rewrite is rebuild work: it must not stand ahead of a live turn.
-    const queued = await enqueueConversationRender(userId, { chatId }, { lane: 'backfill' });
+    const queued = await enqueueConversationRender({ chatId }, { lane: 'backfill' });
     renderQueued = true;
     log.debug('Queued an archive render after replacing message text', {
       chatId,

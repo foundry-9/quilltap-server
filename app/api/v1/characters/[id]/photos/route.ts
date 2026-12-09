@@ -25,7 +25,7 @@ import {
 } from '@/lib/photos/character-gallery-service';
 
 export const GET = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }, { id }) => {
+  async (req: NextRequest, { repos }, { id }) => {
     try {
       if (!id) return badRequest('Missing character id');
 
@@ -55,7 +55,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
       if (message.startsWith('Character not found')) {
         return notFound('Character');
       }
-      logger.error('[Characters/Photos v1] Error listing character gallery', { userId: user.id, characterId: id }, error instanceof Error ? error : undefined);
+      logger.error('[Characters/Photos v1] Error listing character gallery', { characterId: id }, error instanceof Error ? error : undefined);
       return serverError(message);
     }
   }
@@ -74,7 +74,7 @@ const saveByIdSchema = z
   );
 
 export const POST = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }, { id }) => {
+  async (req: NextRequest, { repos }, { id }) => {
     try {
       if (!id) return badRequest('Missing character id');
 
@@ -148,7 +148,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
       ) {
         return badRequest(message);
       }
-      logger.error('[Characters/Photos v1] Error saving photo', { userId: user.id, characterId: id }, error instanceof Error ? error : undefined);
+      logger.error('[Characters/Photos v1] Error saving photo', { characterId: id }, error instanceof Error ? error : undefined);
       return serverError(message);
     }
   }

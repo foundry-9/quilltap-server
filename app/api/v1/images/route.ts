@@ -537,7 +537,7 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
 
 
       // Inherit tags from linked entities
-      const inheritedTags = await getInheritedTags(linkedTo, user.id);
+      const inheritedTags = await getInheritedTags(linkedTo);
 
       // Create database record. The Lantern bridge transcodes bitmaps to
       // WebP; record the stored mime/size so vision providers don't reject

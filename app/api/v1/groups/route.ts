@@ -29,7 +29,7 @@ export const GET = createContextHandler((req: NextRequest, ctx: RequestContext) 
   dispatchAction(req, API['/api/v1/groups'].GET, { scenarios: () => handleGroupScenarios(req, ctx) }, () => handleListGroups(req, ctx))
 );
 
-async function handleListGroups(req: NextRequest, { user, repos }: RequestContext) {
+async function handleListGroups(req: NextRequest, { repos }: RequestContext) {
   let groups = await repos.groups.findAll();
 
   // Optional membership filter. Only ids that name an existing character are
@@ -46,7 +46,6 @@ async function handleListGroups(req: NextRequest, { user, repos }: RequestContex
     }
     groups = groups.filter((g) => memberGroupIds.has(g.id));
     logger.debug('[Groups v1] Filtered groups by character membership', {
-      userId: user.id,
       requested: requested.length,
       matched: groups.length,
     });
@@ -75,7 +74,7 @@ async function handleListGroups(req: NextRequest, { user, repos }: RequestContex
 // POST Handler
 // ============================================================================
 
-async function handleCreateGroup(req: NextRequest, { user, repos }: RequestContext) {
+async function handleCreateGroup(req: NextRequest, { repos }: RequestContext) {
   const body = await req.json();
   const validatedData = createGroupSchema.parse(body);
 
@@ -102,7 +101,7 @@ async function handleCreateGroup(req: NextRequest, { user, repos }: RequestConte
     if (group.officialMountPointId) {
       const { resolveScenarioLocation } = await import('@/lib/scenarios/location');
       const { ensureGroupKnowledgeFolder } = await import('@/lib/mount-index/group-knowledge');
-      await resolveScenarioLocation('group', group.id, repos, user.id, { ensure: true });
+      await resolveScenarioLocation('group', group.id, repos, { ensure: true });
       await ensureGroupKnowledgeFolder(group.officialMountPointId);
     }
   } catch (ensureError) {

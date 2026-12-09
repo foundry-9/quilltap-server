@@ -190,7 +190,7 @@ it('runs an inline action (cost) with the request it needs', async () => {
 
   expect(response.status).toBe(200)
   expect(body).toEqual({ totalCost: 0.25 })
-  expect(getChatCostBreakdown).toHaveBeenCalledWith(CHAT_ID, 'user-1')
+  expect(getChatCostBreakdown).toHaveBeenCalledWith(CHAT_ID)
   expect(projectChatTranscript).not.toHaveBeenCalled()
 })
 

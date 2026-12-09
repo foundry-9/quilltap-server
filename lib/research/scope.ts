@@ -118,7 +118,6 @@ async function findOwnerIdByName(kind: 'character' | 'project' | 'group', name: 
 export async function resolveStoreArg(
   scope: ResearchScope,
   ref: string,
-  userId: string,
 ): Promise<StoreResolution> {
   const stores = await storesInScope(scope)
   const trimmed = ref.trim()
@@ -129,7 +128,7 @@ export async function resolveStoreArg(
     const kind = (shorthand ? shorthand[1].toLowerCase() : 'general') as OwnerScope
     const ownerId = kind === 'general' ? null : await findOwnerIdByName(kind as 'character' | 'project' | 'group', shorthand![2])
     if (kind === 'general' || ownerId) {
-      const owned = await resolveOwnerStore(kind, ownerId, getRepositories(), userId, { archived: 'allow', context: 'research' })
+      const owned = await resolveOwnerStore(kind, ownerId, getRepositories(), { archived: 'allow', context: 'research' })
       targetId = owned?.mountPointId ?? null
     }
   } else {

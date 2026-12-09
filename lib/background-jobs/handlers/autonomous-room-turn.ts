@@ -418,7 +418,6 @@ function recomputeNextRun(cronExpr: string | null | undefined, anchor: Date): st
 async function grantGraceTurn(
   repos: ReturnType<typeof getRepositories>,
   chatId: string,
-  userId: string,
   runId: string,
   currentMask: number,
 ): Promise<void> {
@@ -429,7 +428,7 @@ async function grantGraceTurn(
     runMilestonesAnnounced: currentMask | MILESTONE_GRACE,
   } as unknown as Partial<ChatMetadataBase>);
   await postAutonomousRoomAnnouncement(chatId, 'autonomous-room-grace', GRACE_CONTENT, GRACE_OPAQUE);
-  await enqueueAutonomousRoomTurn(userId, { chatId, runId });
+  await enqueueAutonomousRoomTurn({ chatId, runId });
 }
 
 export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void> {
@@ -588,7 +587,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
     } else {
       // Budget reached without a near-end warning ever firing — grant one
       // grace turn so the company gets a final word before the run closes.
-      await grantGraceTurn(repos, chatId, userId, runId, mask);
+      await grantGraceTurn(repos, chatId, runId, mask);
       return;
     }
   }
@@ -752,7 +751,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   let newSpendUSD = chat.runSpendUSD ?? 0;
   if (chat.budgetEstimatedSpendCapUSD != null) {
     const usageByModel = await repos.llmLogs.getUsageByModelForRun(runId);
-    const { spendUSD, unpricedModels } = await estimateRunSpendUSD(usageByModel, userId);
+    const { spendUSD, unpricedModels } = await estimateRunSpendUSD(usageByModel);
     newSpendUSD = Math.max(spendUSD, chat.runSpendUSD ?? 0);
     if (unpricedModels.length > 0) {
       logger.warn('Autonomous-room turn: spend cap set, but some models have no price data and count as $0', {
@@ -813,7 +812,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
       // single turn vaulted the [90%, 100%) band). Grant one grace turn so the
       // company gets a final word; this turn's own post-turn check will end the
       // run once the grace bit is set.
-      await grantGraceTurn(repos, chatId, userId, runId, mask);
+      await grantGraceTurn(repos, chatId, runId, mask);
       return;
     }
     // Either the grace turn just completed (grace bit set), or the near-end
@@ -925,5 +924,5 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   }
 
   // Loop continues — enqueue the next turn.
-  await enqueueAutonomousRoomTurn(userId, { chatId, runId });
+  await enqueueAutonomousRoomTurn({ chatId, runId });
 }

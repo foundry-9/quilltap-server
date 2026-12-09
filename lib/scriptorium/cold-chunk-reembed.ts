@@ -53,7 +53,6 @@ export function _resetColdChunkReembedDebounceForTesting(): void {
  * chunkless, or no embedding profile is configured).
  */
 export async function maybeEnqueueColdChunkReembed(
-  userId: string,
   chatId: string,
 ): Promise<number> {
   const now = Date.now();
@@ -88,7 +87,7 @@ export async function maybeEnqueueColdChunkReembed(
   for (const chunk of chunks) {
     if (chunk.embedding != null && chunk.embedding.length > 0) continue;
     if (!chunk.content || chunk.content.trim().length === 0) continue;
-    const result = await enqueueEmbeddingGenerate(userId, {
+    const result = await enqueueEmbeddingGenerate({
       entityType: 'CONVERSATION_CHUNK',
       entityId: chunk.id,
       chatId,

@@ -20,7 +20,7 @@ import { compareTitles } from '@/lib/utils/title-sort';
  * List all roleplay templates available to the authenticated user
  * Returns both built-in templates and user-created templates
  */
-export const GET = createContextHandler(async (req, { user, repos }) => {
+export const GET = createContextHandler(async (req, { repos }) => {
   try {// Get all templates available to user (built-in + user's own)
     const templates = await repos.roleplayTemplates.findAll();// Sort: built-in first, then by name
     templates.sort((a, b) => {
@@ -56,7 +56,7 @@ export const GET = createContextHandler(async (req, { user, repos }) => {
  *   systemPrompt: string
  * }
  */
-async function handleCreateRoleplayTemplate(req: NextRequest, { user, repos }: RequestContext) {
+async function handleCreateRoleplayTemplate(req: NextRequest, { repos }: RequestContext) {
   // A malformed body is the middleware's 400 (rethrown below).
   const input = RoleplayTemplateCreateSchema.parse(await req.json());
   try {
@@ -105,7 +105,6 @@ async function handleCreateRoleplayTemplate(req: NextRequest, { user, repos }: R
     });
 
     logger.info('Roleplay template created', {
-      userId: user.id,
       templateId: template.id,
       templateName: template.name,
     });

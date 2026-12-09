@@ -262,7 +262,7 @@ describe('restore binds entities to their archived stores (bug 185)', () => {
       })
     )
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'replace', targetUserId: 'user-1' })
+    const summary = await restore('/tmp/backup.zip', { mode: 'replace' })
 
     expect(mocks.characterCreate).not.toHaveBeenCalled()
     expect(mocks.projectCreate).not.toHaveBeenCalled()
@@ -294,7 +294,7 @@ describe('restore binds entities to their archived stores (bug 185)', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'new-account', targetUserId: 'user-2' })
+    await restore('/tmp/backup.zip', { mode: 'new-account' })
 
     // Each store's row is restored under a new id …
     const restoredStoreIds = mocks.docMountPointsCreate.mock.calls.map((call) => (call[1] as { id: string }).id)
@@ -320,7 +320,7 @@ describe('restore binds entities to their archived stores (bug 185)', () => {
       })
     )
 
-    await restore('/tmp/backup.zip', { mode: 'new-account', targetUserId: 'user-2' })
+    await restore('/tmp/backup.zip', { mode: 'new-account' })
 
     expect(mocks.docMountPointsCreate.mock.calls.map((call) => (call[0] as { name: string }).name)).toEqual([
       'friday character vault (2)',
@@ -339,7 +339,7 @@ describe('restore binds entities to their archived stores (bug 185)', () => {
       })
     )
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'replace', targetUserId: 'user-1' })
+    const summary = await restore('/tmp/backup.zip', { mode: 'replace' })
 
     expect(mocks.characterCreateBound).toHaveBeenCalledTimes(1)
     expect(mocks.characterCreateBound.mock.calls[0][2]).toEqual({ id: CHAR_A, ...CHARACTER_ARCHIVED_AT })
@@ -358,7 +358,7 @@ describe('restore binds entities to their archived stores (bug 185)', () => {
       })
     )
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'replace', targetUserId: 'user-1' })
+    const summary = await restore('/tmp/backup.zip', { mode: 'replace' })
 
     expect(mocks.characterCreateBound).not.toHaveBeenCalled()
     expect(mocks.characterCreate).toHaveBeenCalledTimes(2)
@@ -382,7 +382,7 @@ describe('restore binds entities to their archived stores (bug 185)', () => {
       })
     )
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'replace', targetUserId: 'user-1' })
+    const summary = await restore('/tmp/backup.zip', { mode: 'replace' })
 
     // The backup's own record (with its content) gets a fresh vault, through
     // the same provisioning a create performs.
@@ -410,7 +410,7 @@ describe('restore binds entities to their archived stores (bug 185)', () => {
       })
     )
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'replace', targetUserId: 'user-1' })
+    const summary = await restore('/tmp/backup.zip', { mode: 'replace' })
 
     expect(mocks.characterCreateBound).toHaveBeenCalledTimes(1)
     expect(mockedEnsureCharacterVault).not.toHaveBeenCalled()
@@ -430,7 +430,7 @@ describe('restore binds entities to their archived stores (bug 185)', () => {
       })
     )
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'replace', targetUserId: 'user-1' })
+    const summary = await restore('/tmp/backup.zip', { mode: 'replace' })
 
     expect(mocks.memoriesCreate).toHaveBeenCalledTimes(1)
     expect(mocks.memoriesCreate.mock.calls[0][1]).toEqual({ id: 'mem-1' })
@@ -455,7 +455,7 @@ describe('restore binds entities to their archived stores (bug 185)', () => {
       })
     )
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'replace', targetUserId: 'user-1' })
+    const summary = await restore('/tmp/backup.zip', { mode: 'replace' })
 
     // The carried file is recorded against the archived blob, never re-ingested.
     const carriedRow = mocks.filesCreate.mock.calls.find((call) => (call[1] as { id: string }).id === 'file-carried')
@@ -481,7 +481,7 @@ describe('plugins in a backup', () => {
       buildRepoMocks()
       mockedParseBackupZip.mockResolvedValue({ data: makeBackupData({}) as never, extractDir, rootFolder: '' })
 
-      const summary = await restore('/tmp/backup.zip', { mode: 'replace', targetUserId: 'user-1' })
+      const summary = await restore('/tmp/backup.zip', { mode: 'replace' })
 
       expect(summary.npmPlugins).toBe(0)
       expect(summary.npmPluginNames).toEqual(['qtap-plugin-example'])

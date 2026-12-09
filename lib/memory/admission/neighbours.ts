@@ -139,7 +139,6 @@ async function unindexedNeighbourHits(
     try {
       const { embedding: fresh } = await generateEmbeddingForUser(
         embeddingTextFor(memory, timeZone),
-        probe.userId,
         undefined,
         { priority: 'background', lexicalText: lexicalEmbeddingTextFor(memory) },
       )

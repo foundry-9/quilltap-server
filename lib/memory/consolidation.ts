@@ -308,7 +308,6 @@ interface ModelRoute {
 /** The configured consolidation profile, else the user's cheap LLM. */
 async function resolveModelRoute(
   settings: MemoryConsolidationSettings,
-  userId: string,
 ): Promise<ModelRoute | null> {
   const repos = getRepositories()
   const chatSettings = await getInstanceSettings()
@@ -651,7 +650,7 @@ export async function consolidate(
   const outcomeBucketKey: string[] = []
   let route: ModelRoute | null = null
   if (selection.selected.length > 0) {
-    route = await resolveModelRoute(settings, userId)
+    route = await resolveModelRoute(settings)
     if (!route) {
       log.warn('Consolidation has clusters to fold but no model to fold them with', { characterId })
     }
@@ -813,7 +812,6 @@ export async function consolidate(
             narrativeTime: digest.narrativeTime,
             entities: digest.entities,
           }, memoryTimeZone),
-          userId,
           undefined,
           { priority: 'background', lexicalText: lexicalEmbeddingTextFor(digest) },
         )

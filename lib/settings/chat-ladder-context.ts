@@ -45,7 +45,6 @@ export interface LoadChatLadderContextInput {
 /** The instance's default image profile id, when it has a key; null otherwise or on a failed read. */
 export async function loadInstanceDefaultImageProfileId(
   repos: Pick<RepositoryContainer, 'imageProfiles'>,
-  userId: string,
 ): Promise<string | null> {
   try {
     const profile = await repos.imageProfiles.findDefault()
@@ -53,7 +52,6 @@ export async function loadInstanceDefaultImageProfileId(
   } catch (error) {
     logger.warn('[ChatLadder] Could not read the default image profile', {
       context: LOG_CONTEXT,
-      userId,
       error: getErrorMessage(error),
     })
     return null
@@ -128,7 +126,7 @@ export async function loadChatLadderContext(input: LoadChatLadderContextInput): 
     : await getInstanceSettings()
 
   const instanceDefaultImageProfileId = input.instanceDefaultImageProfile && input.userId
-    ? await loadInstanceDefaultImageProfileId(repos, input.userId)
+    ? await loadInstanceDefaultImageProfileId(repos)
     : undefined
 
   logger.debug('[ChatLadder] Loaded chat ladder context', {

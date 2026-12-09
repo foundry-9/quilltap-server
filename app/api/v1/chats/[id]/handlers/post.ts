@@ -90,7 +90,7 @@ export async function handlePost(
   }
 
   return dispatchAction(req, API['/api/v1/chats/[id]'].POST, {
-    visit: () => handleVisit(chatId, chat, ctx),
+    visit: () => handleVisit(chatId, chat),
     'regenerate-title': () => handleRegenerateTitle(chatId, chat, ctx),
     'rebuild-summary': () => handleRebuildSummary(chatId, chat, ctx),
     'add-tag': () => handleAddTag(req, chatId, ctx),

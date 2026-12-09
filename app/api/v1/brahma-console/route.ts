@@ -46,7 +46,7 @@ const logger = createServiceLogger('BrahmaConsoleRoute');
  * List the user's Brahma Console chats (most-recent first).
  */
 async function handleList(_req: NextRequest, context: RequestContext) {
-  const { user, repos } = context;
+  const { repos } = context;
 
   const allChats = await repos.chats.findAll();
   const brahmaChats = allChats
@@ -95,7 +95,6 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
   const pinned = await resolveConsolePinnedProfile(
     BRAHMA_CONSOLE_PERSONA,
     repos,
-    user.id,
     validatedData.connectionProfileId,
     { noProfileMessage: 'No connection profile available — establish one before opening the Console.' },
   );

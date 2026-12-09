@@ -110,8 +110,7 @@ export async function accountLLMCall(call: AccountableCall): Promise<void> {
         completionTokens: tally.completionTokens,
         cacheReadTokens: tally.cacheReadTokens,
         cacheWriteTokens: tally.cacheWriteTokens,
-      },
-      call.userId
+      }
     )
     if (cost.cost !== null && cost.cost > 0) {
       await repos.chats.addEstimatedCost(call.chatId, cost.cost, cost.source)

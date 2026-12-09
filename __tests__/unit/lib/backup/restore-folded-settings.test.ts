@@ -160,7 +160,7 @@ describe('restoring a format-4 archive (the row in chat-settings.json)', () => {
   it('replace mode: the archived row becomes the instance settings', async () => {
     archive(4, { chatSettings: [archivedRow({ timezone: 'Asia/Tokyo', customTools: false, composerEmoji: false })] })
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'replace', targetUserId: SINGLE_USER_ID })
+    const summary = await restore('/tmp/backup.zip', { mode: 'replace' })
 
     expect(settingsFailures(summary.warnings)).toEqual([])
     const settings = await getInstanceSettings()
@@ -172,7 +172,7 @@ describe('restoring a format-4 archive (the row in chat-settings.json)', () => {
   it('new-account mode into an empty instance: the archived row is written', async () => {
     archive(4, { chatSettings: [archivedRow({ timezone: 'Asia/Tokyo', autoScrollOnResponseComplete: true })] })
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'new-account', targetUserId: SINGLE_USER_ID })
+    const summary = await restore('/tmp/backup.zip', { mode: 'new-account' })
 
     expect(settingsFailures(summary.warnings)).toEqual([])
     expect(await getInstanceSettings()).toMatchObject({ timezone: 'Asia/Tokyo', autoScrollOnResponseComplete: true })
@@ -182,7 +182,7 @@ describe('restoring a format-4 archive (the row in chat-settings.json)', () => {
     await updateInstanceSettings({ timezone: 'Europe/Paris', customTools: false })
     archive(4, { chatSettings: [archivedRow({ timezone: 'Asia/Tokyo', customTools: true })] })
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'new-account', targetUserId: SINGLE_USER_ID })
+    const summary = await restore('/tmp/backup.zip', { mode: 'new-account' })
 
     expect(settingsFailures(summary.warnings)).toEqual([])
     expect(await getInstanceSettings()).toMatchObject({ timezone: 'Europe/Paris', customTools: false })
@@ -203,7 +203,7 @@ describe('restoring a format-4 archive (the row in chat-settings.json)', () => {
   it('T-d: new-account mode re-keys tag styles by the restored tags', async () => {
     archiveWithTagAndCharacter()
 
-    await restore('/tmp/backup.zip', { mode: 'new-account', targetUserId: SINGLE_USER_ID })
+    await restore('/tmp/backup.zip', { mode: 'new-account' })
 
     const newTagId = issued.get(OLD_TAG_ID)
     expect(newTagId).toBeDefined()
@@ -215,7 +215,7 @@ describe('restoring a format-4 archive (the row in chat-settings.json)', () => {
   it('T-d: new-account mode re-keys per-character cap overrides by the restored characters', async () => {
     archiveWithTagAndCharacter()
 
-    await restore('/tmp/backup.zip', { mode: 'new-account', targetUserId: SINGLE_USER_ID })
+    await restore('/tmp/backup.zip', { mode: 'new-account' })
 
     const newCharacterId = issued.get(OLD_CHARACTER_ID)
     expect(newCharacterId).toBeDefined()
@@ -229,7 +229,7 @@ describe('restoring a format-4 archive (the row in chat-settings.json)', () => {
       ],
     })
 
-    await restore('/tmp/backup.zip', { mode: 'replace', targetUserId: SINGLE_USER_ID })
+    await restore('/tmp/backup.zip', { mode: 'replace' })
 
     expect((await getInstanceSettings()).timezone).toBe('America/Denver')
   })
@@ -246,7 +246,7 @@ describe('restoring a format-5 archive (preferences as keys)', () => {
     await updateInstanceSettings({ timezone: 'Europe/Paris' })
     archive(5, { instanceSettings: dump })
 
-    await restore('/tmp/backup.zip', { mode: 'replace', targetUserId: SINGLE_USER_ID })
+    await restore('/tmp/backup.zip', { mode: 'replace' })
 
     expect(await getInstanceSettings()).toMatchObject({ timezone: 'Asia/Tokyo', composerEmoji: false })
   })
@@ -255,7 +255,7 @@ describe('restoring a format-5 archive (preferences as keys)', () => {
     await updateInstanceSettings({ timezone: 'Europe/Paris' })
     archive(5, { instanceSettings: dump })
 
-    const summary = await restore('/tmp/backup.zip', { mode: 'new-account', targetUserId: SINGLE_USER_ID })
+    const summary = await restore('/tmp/backup.zip', { mode: 'new-account' })
 
     expect(settingsFailures(summary.warnings)).toEqual([])
     expect(await getInstanceSettings()).toMatchObject({ timezone: 'Europe/Paris', composerEmoji: false })
@@ -271,7 +271,7 @@ describe('an archive with both shapes', () => {
       instanceSettings: [{ key: 'timezone', value: JSON.stringify('Asia/Tokyo') }],
     })
 
-    await restore('/tmp/backup.zip', { mode: 'replace', targetUserId: SINGLE_USER_ID })
+    await restore('/tmp/backup.zip', { mode: 'replace' })
 
     // The key wins where both speak; the row still supplies what only it holds.
     expect(await getInstanceSettings()).toMatchObject({ timezone: 'Asia/Tokyo', customTools: false })

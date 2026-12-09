@@ -27,7 +27,6 @@ import {
 } from '../queue-service';
 import { logger } from '@/lib/logger';
 import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override';
-import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 export async function handleMemoryRegenerateAll(job: BackgroundJob): Promise<void> {
   const payload = job.payload as unknown as MemoryRegenerateAllPayload;
@@ -73,7 +72,7 @@ export async function handleMemoryRegenerateAll(job: BackgroundJob): Promise<voi
       dangerousRouted++;
     }
     try {
-      await enqueueMemoryRegenerateChat(SINGLE_USER_ID, {
+      await enqueueMemoryRegenerateChat({
         chatId: chat.id,
         connectionProfileId: profileId,
       });
@@ -100,7 +99,7 @@ export async function handleMemoryRegenerateAll(job: BackgroundJob): Promise<voi
   let orphansQueued = 0;
   for (const orphanChatId of orphanChatIds) {
     try {
-      await enqueueMemoryRegenerateChat(SINGLE_USER_ID, {
+      await enqueueMemoryRegenerateChat({
         chatId: orphanChatId,
         connectionProfileId: payload.standardProfileId,
       });

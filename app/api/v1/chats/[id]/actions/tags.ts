@@ -16,7 +16,7 @@ import type { RequestContext } from '@/lib/api/middleware';
 export async function handleAddTag(
   req: NextRequest,
   chatId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const body = await req.json();
   const validatedData = addTagSchema.parse(body);

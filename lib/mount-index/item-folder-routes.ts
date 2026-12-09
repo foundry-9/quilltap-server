@@ -290,7 +290,6 @@ export interface ItemRouteKind<L extends ItemFolderLocation> {
     scope: ItemTierScope,
     id: string | null,
     repos: RepositoryContainer,
-    userId: string,
     opts: { ensure?: boolean },
   ) => Promise<L | null>;
   errors: ItemErrorKind;
@@ -315,7 +314,7 @@ export function itemRoutePreamble<P, L extends ItemFolderLocation>(
    * it.
    */
   async function resolveLocation(ctx: RequestContext, params: P, ensure: boolean): Promise<ResolvedLocation<L>> {
-    const location = await kind.resolve(scope, config.paramsToId(params), ctx.repos, ctx.user.id, { ensure });
+    const location = await kind.resolve(scope, config.paramsToId(params), ctx.repos, { ensure });
     if (location) return { ok: true, location };
     logger.debug(`${logTag} No ${noun} location`, { scope, ensure, context: noun });
     if (scope === 'general') {
@@ -331,7 +330,7 @@ export function itemRoutePreamble<P, L extends ItemFolderLocation>(
    */
   async function probe(ctx: RequestContext, params: P): Promise<ProbedLocation<L>> {
     const id = config.paramsToId(params);
-    const location = await kind.resolve(scope, id, ctx.repos, ctx.user.id, { ensure: false });
+    const location = await kind.resolve(scope, id, ctx.repos, { ensure: false });
     if (location) return { ok: true, location };
     if (scope === 'general') {
       logger.debug(`${logTag} General not provisioned; nothing to read`, { context: noun });

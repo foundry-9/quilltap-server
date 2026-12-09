@@ -31,11 +31,11 @@ const analyzeImageSchema = z.object({
 })
 
 /** GET ?action=analyze-image — the vision profiles the dialog may offer. */
-export async function handleAnalyzeImageProfiles(_req: NextRequest, { repos, user }: RequestContext) {
+export async function handleAnalyzeImageProfiles(_req: NextRequest, { repos }: RequestContext) {
   const [profiles, defaultProfile] = await Promise.all([
-    listVisionProfiles(repos, user.id),
+    listVisionProfiles(repos),
     // The same resolution the POST uses when no profile is chosen.
-    resolveVisionProfile(repos, user.id, { prefer: 'capable', configured: 'skip-incapable' }),
+    resolveVisionProfile(repos, { prefer: 'capable', configured: 'skip-incapable' }),
   ])
 
   logger.debug('[Wardrobe Image Analysis API] Listed vision profiles', {

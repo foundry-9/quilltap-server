@@ -77,7 +77,6 @@ export interface ApplyChatMergeResult {
  */
 async function resolveMergedProfileId(
   sourceProfileId: string | null | undefined,
-  userId: string,
   repos: Repos,
 ): Promise<string | null> {
   if (sourceProfileId) {
@@ -176,7 +175,6 @@ export async function applyChatMerge(
 
       const connectionProfileId = await resolveMergedProfileId(
         sourceParticipant.connectionProfileId,
-        userId,
         repos,
       );
 

@@ -362,7 +362,7 @@ describe('help-doc-sync', () => {
         'existing-id',
         expect.arrayContaining([expect.objectContaining({ chunkIndex: 0 })])
       )
-      expect(mockedEnqueue).toHaveBeenCalledWith('user-1', {
+      expect(mockedEnqueue).toHaveBeenCalledWith({
         entityType: 'HELP_DOC',
         entityId: 'existing-id',
         profileId: 'profile-1',
@@ -379,7 +379,7 @@ describe('help-doc-sync', () => {
 
       await reconcileHelpDocs()
 
-      expect(mockedEnqueue).toHaveBeenCalledWith('user-1', expect.objectContaining({ entityId: 'existing-id' }))
+      expect(mockedEnqueue).toHaveBeenCalledWith(expect.objectContaining({ entityId: 'existing-id' }))
     })
 
     it('queues a page with any section still unembedded', async () => {
@@ -393,7 +393,7 @@ describe('help-doc-sync', () => {
       await reconcileHelpDocs()
 
       expect(mockHelpDocChunks.replaceForDoc).not.toHaveBeenCalled()
-      expect(mockedEnqueue).toHaveBeenCalledWith('user-1', expect.objectContaining({ entityId: 'existing-id' }))
+      expect(mockedEnqueue).toHaveBeenCalledWith(expect.objectContaining({ entityId: 'existing-id' }))
     })
 
     it('still completes when no embedding profile is configured', async () => {

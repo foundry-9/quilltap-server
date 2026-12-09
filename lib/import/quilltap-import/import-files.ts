@@ -44,7 +44,6 @@ export interface FileImportCounts {
  * "duplicate" would just produce two identical paths.
  */
 async function importFolders(
-  userId: string,
   folders: ExportedFolder[],
   idMaps: IdMappingState,
   warnings: string[]
@@ -195,7 +194,6 @@ async function remapLinkedTo(
  * content is a broken thumbnail waiting to happen.
  */
 export async function importFiles(
-  userId: string,
   files: ExportedFileWithBytes[],
   folders: ExportedFolder[],
   options: ImportOptions,
@@ -204,13 +202,12 @@ export async function importFiles(
   warnings: string[]
 ): Promise<FileImportCounts> {
   moduleLogger.debug('Importing file library', {
-    userId,
     fileCount: files.length,
     folderCount: folders.length,
     conflictStrategy: options.conflictStrategy,
   });
 
-  const { imported: foldersImported } = await importFolders(userId, folders, idMaps, warnings);
+  const { imported: foldersImported } = await importFolders(folders, idMaps, warnings);
 
   const tally = new OutcomeTally();
   let droppedLinks = 0;
@@ -330,7 +327,6 @@ export async function importFiles(
   }
 
   moduleLogger.debug('File library import complete', {
-    userId,
     imported: tally.written,
     skipped: tally.skipped,
     failed: tally.failed,

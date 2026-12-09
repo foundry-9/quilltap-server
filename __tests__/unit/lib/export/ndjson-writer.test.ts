@@ -254,7 +254,7 @@ describe('ndjson-writer', () => {
   describe('streamExportRecords() framing', () => {
     it('emits __envelope__ first and __footer__ last for an empty selection', async () => {
       const records = await drain(
-        streamExportRecords(testUserId, {
+        streamExportRecords({
           type: 'tags',
           scope: 'selected',
           selectedIds: [],
@@ -279,7 +279,7 @@ describe('ndjson-writer', () => {
 
     it('puts the correct exportType on the envelope manifest', async () => {
       const records = await drain(
-        streamExportRecords(testUserId, {
+        streamExportRecords({
           type: 'characters',
           scope: 'selected',
           selectedIds: [],
@@ -300,7 +300,7 @@ describe('ndjson-writer', () => {
       );
 
       const records = await drain(
-        streamExportRecords(testUserId, {
+        streamExportRecords({
           type: 'characters',
           scope: 'selected',
           selectedIds: [character.id],
@@ -319,7 +319,7 @@ describe('ndjson-writer', () => {
     it('throws on an unknown export type', async () => {
       await expect(
         drain(
-          streamExportRecords(testUserId, {
+          streamExportRecords({
             // deliberately invalid
             type: 'bogus' as unknown as never,
             scope: 'selected',
@@ -346,7 +346,7 @@ describe('ndjson-writer', () => {
       userRepos.memories.findByCharacterId.mockResolvedValue([mem1, mem2]);
 
       const records = (await drain(
-        streamExportRecords(testUserId, {
+        streamExportRecords({
           type: 'characters',
           scope: 'selected',
           selectedIds: [character.id],
@@ -388,7 +388,7 @@ describe('ndjson-writer', () => {
       ]);
 
       const records = (await drain(
-        streamExportRecords(testUserId, {
+        streamExportRecords({
           type: 'characters',
           scope: 'selected',
           selectedIds: [character.id],
@@ -433,7 +433,7 @@ describe('ndjson-writer', () => {
       (globalRepos as unknown as { files: unknown }).files = { findByLinkedTo };
 
       const records = (await drain(
-        streamExportRecords(testUserId, {
+        streamExportRecords({
           type: 'characters',
           scope: 'selected',
           selectedIds: [character.id],
@@ -533,7 +533,7 @@ describe('ndjson-writer', () => {
       globalRepos.wardrobeWear.findRowsForItems.mockResolvedValue(rows);
 
       const records = (await drain(
-        streamExportRecords(testUserId, {
+        streamExportRecords({
           type: 'characters',
           scope: 'selected',
           selectedIds: [character.id],
@@ -567,7 +567,7 @@ describe('ndjson-writer', () => {
       globalRepos.wardrobeWear.findRowsForItems.mockResolvedValue([wearRow(SCARF_ID)]);
 
       const records = (await drain(
-        streamExportRecords(testUserId, {
+        streamExportRecords({
           type: 'document-stores',
           scope: 'selected',
           selectedIds: [storeId],
@@ -588,7 +588,7 @@ describe('ndjson-writer', () => {
       globalRepos.wardrobeWear.findRowsForItems.mockResolvedValue([wearRow(SCARF_ID), wearRow(COAT_ID)]);
 
       const records = (await drain(
-        streamExportRecords(testUserId, {
+        streamExportRecords({
           type: 'document-stores',
           scope: 'selected',
           selectedIds: [storeId],
@@ -607,7 +607,7 @@ describe('ndjson-writer', () => {
       ]);
 
       const records = (await drain(
-        streamExportRecords(testUserId, {
+        streamExportRecords({
           type: 'document-stores',
           scope: 'selected',
           selectedIds: [storeId],
@@ -627,7 +627,7 @@ describe('ndjson-writer', () => {
       globalRepos.wardrobeWear.findRowsForItems.mockRejectedValue(new Error('ledger busy') as never);
 
       const records = (await drain(
-        streamExportRecords(testUserId, {
+        streamExportRecords({
           type: 'document-stores',
           scope: 'selected',
           selectedIds: [storeId],
@@ -649,7 +649,7 @@ describe('ndjson-writer', () => {
 
       const { assembleExportFromStream } = await import('@/lib/import/quilltap-import-stream');
       const records = await drain(
-        streamExportRecords(testUserId, {
+        streamExportRecords({
           type: 'document-stores',
           scope: 'selected',
           selectedIds: [storeId],
@@ -676,7 +676,7 @@ describe('ndjson-writer', () => {
         id === character.id ? character : null
       );
 
-      const stream = createNdjsonStream(testUserId, {
+      const stream = createNdjsonStream({
         type: 'characters',
         scope: 'selected',
         selectedIds: [character.id],
@@ -707,7 +707,7 @@ describe('ndjson-writer', () => {
         new Error('database is on fire')
       );
 
-      const stream = createNdjsonStream(testUserId, {
+      const stream = createNdjsonStream({
         type: 'characters',
         scope: 'all',
       });
@@ -789,7 +789,7 @@ describe('ndjson-writer', () => {
       globalRepos.projectDocMountLinks.findByMountPointId.mockResolvedValue([]);
 
       const records = (await drain(
-        streamExportRecords(testUserId, {
+        streamExportRecords({
           type: 'document-stores',
           scope: 'selected',
           selectedIds: [mountPointId],
@@ -875,7 +875,7 @@ describe('ndjson-writer', () => {
       globalRepos.projectDocMountLinks.findByMountPointId.mockResolvedValue([]);
 
       const records = (await drain(
-        streamExportRecords(testUserId, {
+        streamExportRecords({
           type: 'document-stores',
           scope: 'selected',
           selectedIds: [mountPointId],
@@ -966,7 +966,7 @@ describe('ndjson-writer', () => {
 
     async function exportStore(storeId: string) {
       return (await drain(
-        streamExportRecords(testUserId, { type: 'document-stores', scope: 'selected', selectedIds: [storeId] })
+        streamExportRecords({ type: 'document-stores', scope: 'selected', selectedIds: [storeId] })
       )) as Array<Record<string, unknown>>;
     }
 

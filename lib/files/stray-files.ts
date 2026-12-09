@@ -108,7 +108,7 @@ async function referencedSets(
   return { ids, hashes };
 }
 
-async function partitionStrayFiles(repos: StrayRepos, userId: string): Promise<StrayPartition> {
+async function partitionStrayFiles(repos: StrayRepos): Promise<StrayPartition> {
   const allFiles = await repos.files.findAll();
   const loose = allFiles.filter(isLoose);
   if (loose.length === 0) return { referenced: [], duplicates: [], unique: [] };
@@ -146,9 +146,9 @@ function surveyOf(partition: StrayPartition): StrayFileSurvey {
 }
 
 /** Count the stray files without touching any. */
-export async function surveyStrayFiles(repos: StrayRepos, userId: string): Promise<StrayFileSurvey> {
-  const survey = surveyOf(await partitionStrayFiles(repos, userId));
-  logger.debug('[StrayFiles] Surveyed', { userId, ...survey });
+export async function surveyStrayFiles(repos: StrayRepos): Promise<StrayFileSurvey> {
+  const survey = surveyOf(await partitionStrayFiles(repos));
+  logger.debug('[StrayFiles] Surveyed', { ...survey });
   return survey;
 }
 
@@ -198,10 +198,9 @@ async function fileIntoUploads(repos: StrayRepos, file: FileEntry): Promise<void
  */
 export async function settleStrayFiles(
   repos: StrayRepos,
-  userId: string,
   mode: StrayFileMode,
 ): Promise<StrayFileOutcome> {
-  const partition = await partitionStrayFiles(repos, userId);
+  const partition = await partitionStrayFiles(repos);
   const outcome: StrayFileOutcome = { ...surveyOf(partition), mode, filed: 0, discarded: 0, kept: 0, errors: [] };
 
   const attempt = async (file: FileEntry, what: string, work: () => Promise<void>): Promise<boolean> => {
@@ -237,7 +236,6 @@ export async function settleStrayFiles(
   }
 
   logger.info('[StrayFiles] Settled', {
-    userId,
     mode,
     filed: outcome.filed,
     discarded: outcome.discarded,

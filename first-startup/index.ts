@@ -114,12 +114,10 @@ export function getSeedCharacters(): SeedCharacterData[] {
  * Converts seed data to the format expected by the repository
  *
  * @param seedData The seed character data
- * @param userId The user ID to assign to the character
  * @returns Character data ready for repository.create()
  */
 export function prepareSeedCharacter(
-  seedData: SeedCharacterData,
-  userId: string
+  seedData: SeedCharacterData
 ): Omit<CharacterInput, 'id' | 'createdAt' | 'updatedAt'> {
   const now = getCurrentTimestamp();
 
@@ -315,12 +313,10 @@ export function getSeedEmbeddingProfiles(): SeedEmbeddingProfileData[] {
  * Prepare seed embedding profile data for insertion into the database
  *
  * @param seedData The seed embedding profile data
- * @param userId The user ID to assign to the profile
  * @returns Embedding profile data ready for repository.create()
  */
 export function prepareSeedEmbeddingProfile(
-  seedData: SeedEmbeddingProfileData,
-  userId: string
+  seedData: SeedEmbeddingProfileData
 ): Omit<EmbeddingProfile, 'id' | 'createdAt' | 'updatedAt'> {
   return {
     name: seedData.name,

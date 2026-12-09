@@ -148,11 +148,10 @@ function isArchiveBundle(file: FileEntry): boolean {
  * Also used for the "delete all data" feature
  */
 export async function deleteUserData(
-  userId: string,
   options?: DeleteUserDataOptions
 ): Promise<void> {
   const keepArchives = options?.keepArchivedCharacterBundles !== false;
-  moduleLogger.info('Deleting existing user data for replace mode', { userId, keepArchives });
+  moduleLogger.info('Deleting existing user data for replace mode', { keepArchives });
 
   const repos = getRepositories();
   const globalRepos = getRepositories();
@@ -160,7 +159,7 @@ export async function deleteUserData(
   // Get all entities to delete
   const [characters, chats, tags, files, connectionProfiles, imageProfiles, embeddingProfiles, promptTemplates, roleplayTemplates, projects, groups, folders] =
     await Promise.all([
-      readOwnedCharacters(userId).then((owned) => owned.rows),
+      readOwnedCharacters().then((owned) => owned.rows),
       repos.chats.findAll(),
       repos.tags.findAll(),
       repos.files.findAll(),
@@ -169,8 +168,8 @@ export async function deleteUserData(
       repos.embeddingProfiles.findAll(),
       globalRepos.promptTemplates.findUserCreated(),
       globalRepos.roleplayTemplates.findUserCreated(),
-      readOwnedProjects(userId).then((owned) => owned.rows),
-      readOwnedGroups(userId).then((owned) => owned.rows),
+      readOwnedProjects().then((owned) => owned.rows),
+      readOwnedGroups().then((owned) => owned.rows),
       globalRepos.folders.findAll(),
     ]);
 
@@ -234,7 +233,6 @@ export async function deleteUserData(
   }
   if (archiveBundlesKept > 0) {
     moduleLogger.info('Spared archived character bundles from wipe', {
-      userId,
       archiveBundlesKept,
     });
   }
@@ -246,7 +244,6 @@ export async function deleteUserData(
   await clearFormat3Entities();
 
   moduleLogger.info('Deleted existing user data', {
-    userId,
     deletedCounts: {
       characters: characters.length,
       chats: chats.length,
@@ -304,11 +301,10 @@ export interface DeleteSummary {
  * This is a complete account reset
  */
 export async function deleteAllUserData(
-  userId: string,
   options?: DeleteUserDataOptions
 ): Promise<DeleteSummary> {
   const keepArchives = options?.keepArchivedCharacterBundles !== false;
-  moduleLogger.info('Starting complete user data deletion', { userId, keepArchives });
+  moduleLogger.info('Starting complete user data deletion', { keepArchives });
 
   const repos = getRepositories();
   const globalRepos = getRepositories();
@@ -316,7 +312,7 @@ export async function deleteAllUserData(
   // First, count everything before deletion
   const [characters, chats, tags, files, connectionProfiles, imageProfiles, embeddingProfiles, apiKeys, promptTemplates, roleplayTemplates, projects] =
     await Promise.all([
-      readOwnedCharacters(userId).then((owned) => owned.rows),
+      readOwnedCharacters().then((owned) => owned.rows),
       repos.chats.findAll(),
       repos.tags.findAll(),
       repos.files.findAll(),
@@ -326,7 +322,7 @@ export async function deleteAllUserData(
       repos.connections.getApiKeys(),
       globalRepos.promptTemplates.findUserCreated(),
       globalRepos.roleplayTemplates.findUserCreated(),
-      readOwnedProjects(userId).then((owned) => owned.rows),
+      readOwnedProjects().then((owned) => owned.rows),
     ]);
 
   // Count memories
@@ -347,7 +343,7 @@ export async function deleteAllUserData(
   const archiveBundlesCount = files.filter(isArchiveBundle).length;
 
   // Now delete everything using the existing function (includes templates)
-  await deleteUserData(userId, options);
+  await deleteUserData(options);
 
   // Delete API keys
   for (const apiKey of apiKeys) {
@@ -389,7 +385,7 @@ export async function deleteAllUserData(
     },
   };
 
-  moduleLogger.info('Complete user data deletion finished', { userId, summary });
+  moduleLogger.info('Complete user data deletion finished', { summary });
 
   return summary;
 }
@@ -397,13 +393,13 @@ export async function deleteAllUserData(
 /**
  * Preview what will be deleted (counts only, no actual deletion)
  */
-export async function previewDeleteAllUserData(userId: string): Promise<DeleteSummary> {
+export async function previewDeleteAllUserData(): Promise<DeleteSummary> {
   const repos = getRepositories();
   const globalRepos = getRepositories();
 
   const [characters, chats, tags, files, connectionProfiles, imageProfiles, embeddingProfiles, apiKeys, promptTemplates, roleplayTemplates, projects] =
     await Promise.all([
-      readOwnedCharacters(userId).then((owned) => owned.rows),
+      readOwnedCharacters().then((owned) => owned.rows),
       repos.chats.findAll(),
       repos.tags.findAll(),
       repos.files.findAll(),
@@ -413,7 +409,7 @@ export async function previewDeleteAllUserData(userId: string): Promise<DeleteSu
       repos.connections.getApiKeys(),
       globalRepos.promptTemplates.findUserCreated(),
       globalRepos.roleplayTemplates.findUserCreated(),
-      readOwnedProjects(userId).then((owned) => owned.rows),
+      readOwnedProjects().then((owned) => owned.rows),
     ]);
 
   // Count memories

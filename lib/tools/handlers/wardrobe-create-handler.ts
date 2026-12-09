@@ -229,7 +229,7 @@ export async function executeWardrobeCreateTool(
       throw new WardrobeCreateError('A wardrobe item must cover at least one slot', 'VALIDATION_ERROR');
     }
 
-    const location = await resolveWardrobeLocation('character', targetCharacterId, repos, context.userId);
+    const location = await resolveWardrobeLocation('character', targetCharacterId, repos);
     if (!location) {
       throw new WardrobeCreateError('That character has no wardrobe to hang this in', 'NOT_FOUND');
     }

@@ -94,7 +94,7 @@ function hydratedGetHandlers(
   id: string,
   character: Character
 ): { actions: Record<HydratedAction, () => Promise<NextResponse>>; fallback: () => Promise<NextResponse> } {
-  const { user, repos } = ctx;
+  const { repos } = ctx;
 
   const handleGetDefault = async (): Promise<NextResponse> => {
     try {
@@ -375,7 +375,7 @@ function hydratedGetHandlers(
           mountPointId ? repos.docMountFileLinks.findByMountPointId(mountPointId) : Promise.resolve([]),
           repos.groupCharacterMembers.findByCharacterId(id),
           // Read probe only — never `ensure`, so the stats never provision a folder.
-          resolveInventoryLocation('character', id, repos, user.id),
+          resolveInventoryLocation('character', id, repos),
         ]);
 
         // The character's own Inventory shelf (live objects only), split the

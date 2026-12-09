@@ -73,32 +73,32 @@ describe('embedding API key resolution', () => {
   })
 
   it('sends the key a llama.cpp profile names', async () => {
-    await generateEmbedding('hello', profile('LLAMA_CPP', 'k1'), 'u-1')
+    await generateEmbedding('hello', profile('LLAMA_CPP', 'k1'))
     expect(keySent()).toBe('sekrit')
     expect(mockCreate).toHaveBeenCalledWith('LLAMA_CPP', 'http://localhost:9932')
   })
 
   it('sends no key for a llama.cpp profile that names none', async () => {
-    await generateEmbedding('hello', profile('LLAMA_CPP', null), 'u-1')
+    await generateEmbedding('hello', profile('LLAMA_CPP', null))
     expect(keySent()).toBe('')
     expect(findApiKeyById).not.toHaveBeenCalled()
   })
 
   it('fails, rather than go out unauthenticated, when the named key is gone', async () => {
     findApiKeyById.mockResolvedValue(null)
-    await expect(generateEmbedding('hello', profile('LLAMA_CPP', 'k1'), 'u-1')).rejects.toThrow('No API key found')
+    await expect(generateEmbedding('hello', profile('LLAMA_CPP', 'k1'))).rejects.toThrow('No API key found')
     expect(generate).not.toHaveBeenCalled()
   })
 
   it('never looks a key up for Ollama, which accepts none', async () => {
-    await generateEmbedding('hello', profile('OLLAMA', 'stray'), 'u-1')
+    await generateEmbedding('hello', profile('OLLAMA', 'stray'))
     expect(keySent()).toBe('')
     expect(findApiKeyById).not.toHaveBeenCalled()
   })
 
   it('still demands a key where one is required', async () => {
-    await expect(generateEmbedding('hello', profile('OPENAI', null), 'u-1')).rejects.toThrow('No API key found')
-    await generateEmbedding('hello', profile('OPENAI', 'k1'), 'u-1')
+    await expect(generateEmbedding('hello', profile('OPENAI', null))).rejects.toThrow('No API key found')
+    await generateEmbedding('hello', profile('OPENAI', 'k1'))
     expect(keySent()).toBe('sekrit')
   })
 })

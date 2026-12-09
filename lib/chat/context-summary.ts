@@ -599,8 +599,7 @@ async function runContextSummaryFold(
           cheapLLM.provider,
           cheapLLM.modelName,
           result.usage.promptTokens,
-          result.usage.completionTokens,
-          userId
+          result.usage.completionTokens
         )
         await createContextSummaryEvent(
           chatId,
@@ -748,8 +747,7 @@ async function generateFoldTitle(input: {
             cheapLLM.provider,
             cheapLLM.modelName,
             titleResult.usage.promptTokens,
-            titleResult.usage.completionTokens,
-            userId
+            titleResult.usage.completionTokens
           )
           await createTitleGenerationEvent(
             chatId,
@@ -944,7 +942,7 @@ export async function checkAndGenerateSummaryIfNeeded(
     // back to the parent normally. Dedup on chatId folds repeat firings
     // at the same checkpoint into a single pending job.
     try {
-      await enqueueTitleUpdate(userId, {
+      await enqueueTitleUpdate({
         chatId,
         connectionProfileId: connectionProfile.id,
         currentInterchange,

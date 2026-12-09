@@ -139,7 +139,7 @@ export async function resolveCastingDefaults(input: ResolveCastingDefaultsInput)
 
   // The instance's default image profile is read only when nothing above it is set.
   const imageProfileId = (await walkChatSetting('imageProfile', ladder, (value) => value, {
-    instanceDefaultImageProfileId: () => loadInstanceDefaultImageProfileId(repos, userId),
+    instanceDefaultImageProfileId: () => loadInstanceDefaultImageProfileId(repos),
   }))?.value ?? null
 
   const roleplayTemplateId = resolveChatSetting('roleplayTemplate', ladder).value
@@ -240,7 +240,7 @@ async function defaultScenario(input: {
   }
   const fromStore = async (scope: 'project' | 'general', id: string | null): Promise<string | null> => {
     try {
-      const location = await resolveScenarioLocation(scope, id, input.repos, input.userId)
+      const location = await resolveScenarioLocation(scope, id, input.repos)
       if (!location) return null
       const { scenarios } = await location.list()
       return scenarios.find((s) => s.isDefault && !s.archived)?.path ?? null

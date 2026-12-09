@@ -67,7 +67,7 @@ export interface DefaultBackgroundRoute {
  * Provider Cheapest; this is the common case, for the settings card's warning.
  * Null when there is no profile to resolve against or the read fails.
  */
-export async function resolveDefaultBackgroundRoute(userId: string): Promise<DefaultBackgroundRoute | null> {
+export async function resolveDefaultBackgroundRoute(): Promise<DefaultBackgroundRoute | null> {
   try {
     const repos = getRepositories()
     const [profiles, chatSettings] = await Promise.all([

@@ -61,13 +61,11 @@ export type ProjectedTranscript = Awaited<ReturnType<typeof projectChatTranscrip
  * @param chatId The chat to read.
  * @param chatMetadata The chat row, already loaded and ownership-checked.
  * @param repos The request's repository container.
- * @param userId The owner, whose chat settings decide display typography.
  */
 export async function projectChatTranscript(
   chatId: string,
   chatMetadata: ChatMetadata,
   repos: RepositoryContainer,
-  userId: string,
 ) {
   // Get roleplay template for rendering patterns
   let renderingPatterns: RenderingPattern[] | undefined;

@@ -105,7 +105,7 @@ describe('handleRebuildSummary', () => {
     await handleRebuildSummary(CHAT_ID, makeChat(), ctx);
 
     expect(enqueue).toHaveBeenCalledTimes(1);
-    expect(enqueue).toHaveBeenCalledWith('user-1', {
+    expect(enqueue).toHaveBeenCalledWith({
       chatId: CHAT_ID,
       connectionProfileId: PROFILE_B,
       forceRegenerate: false,
@@ -122,7 +122,6 @@ describe('handleRebuildSummary', () => {
     );
 
     expect(enqueue).toHaveBeenCalledWith(
-      'user-1',
       expect.objectContaining({ connectionProfileId: PROFILE_A })
     );
   });

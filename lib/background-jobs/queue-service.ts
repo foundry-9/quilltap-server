@@ -453,11 +453,10 @@ export interface SceneStateTrackingEnqueueResult {
  * not.
  */
 export async function enqueueChatDangerClassification(
-  userId: string,
   payload: ChatDangerClassificationPayload,
   options?: EnqueueJobOptions
 ): Promise<ChatDangerClassificationEnqueueResult> {
-  return enqueueDeduped(userId, 'CHAT_DANGER_CLASSIFICATION', payload, {
+  return enqueueDeduped('CHAT_DANGER_CLASSIFICATION', payload, {
     key: p => p.chatId,
     absorbs: 'pending',
     scope: 'chatId',
@@ -470,11 +469,10 @@ export async function enqueueChatDangerClassification(
  * runs, so a queued job absorbs the request and a running one does not.
  */
 export async function enqueueSceneStateTracking(
-  userId: string,
   payload: SceneStateTrackingPayload,
   options?: EnqueueJobOptions
 ): Promise<SceneStateTrackingEnqueueResult> {
-  return enqueueDeduped(userId, 'SCENE_STATE_TRACKING', payload, {
+  return enqueueDeduped('SCENE_STATE_TRACKING', payload, {
     key: p => p.chatId,
     absorbs: 'pending',
     scope: 'chatId',
@@ -488,11 +486,10 @@ export async function enqueueSceneStateTracking(
  * does not.
  */
 export async function enqueueConversationRender(
-  userId: string,
   payload: ConversationRenderPayload,
   options?: EnqueueJobOptions
 ): Promise<ConversationRenderEnqueueResult> {
-  return enqueueDeduped(userId, 'CONVERSATION_RENDER', payload, {
+  return enqueueDeduped('CONVERSATION_RENDER', payload, {
     key: p => p.chatId,
     absorbs: 'pending',
     scope: 'chatId',
@@ -541,7 +538,6 @@ export interface DedupedEnqueueResult {
  * duplicate job is wasteful, a lost one is not recoverable.
  */
 export async function enqueueDeduped<P extends object>(
-  userId: string,
   type: BackgroundJobType,
   payload: P,
   rule: DedupeRule<P>,
@@ -577,7 +573,7 @@ export async function enqueueDeduped<P extends object>(
     }
   }
 
-  const jobId = await enqueueJob(userId, type, payload as unknown as Record<string, unknown>, options);
+  const jobId = await enqueueJob(type, payload as unknown as Record<string, unknown>, options);
   return { jobId, isNew: true };
 }
 
@@ -588,7 +584,6 @@ export async function enqueueDeduped<P extends object>(
  * Every insert path (`enqueueJob` and the `createBatch` callers) uses it.
  */
 export function newJobRow(
-  userId: string,
   type: BackgroundJobType,
   payload: Record<string, unknown>,
   options?: EnqueueJobOptions,
@@ -621,17 +616,16 @@ export function newJobRow(
  * Enqueue a single background job
  */
 export async function enqueueJob(
-  userId: string,
   type: BackgroundJobType,
   payload: Record<string, unknown>,
   options?: EnqueueJobOptions
 ): Promise<string> {
   const repos = getRepositories();
-  const row = newJobRow(userId, type, payload, options);
+  const row = newJobRow(type, payload, options);
 
   const job = await repos.backgroundJobs.create(row);
 
-  logger.info('Background job enqueued', { jobId: job.id, type, userId, lane: options?.lane ?? laneForJob(type, payload) });
+  logger.info('Background job enqueued', { jobId: job.id, type, lane: options?.lane ?? laneForJob(type, payload) });
 
   // Tell every open tab the queue moved. The bus coalesces, so a batch of
   // enqueues arrives as one hint rather than one per job.
@@ -660,11 +654,10 @@ export async function enqueueJob(
  * attempt, not per turn), so a running job stands for the turn.
  */
 export async function enqueueMemoryExtraction(
-  userId: string,
   payload: MemoryExtractionPayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  const { jobId } = await enqueueDeduped(userId, 'MEMORY_EXTRACTION', payload, {
+  const { jobId } = await enqueueDeduped('MEMORY_EXTRACTION', payload, {
     key: p => JSON.stringify([
       p.chatId,
       p.turnOpenerMessageId ?? null,
@@ -691,11 +684,10 @@ export async function enqueueMemoryExtraction(
  * exactly as the per-turn extractor already does.
  */
 export async function enqueueCarinaMemoryExtraction(
-  userId: string,
   payload: CarinaMemoryExtractionPayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  const { jobId } = await enqueueDeduped(userId, 'CARINA_MEMORY_EXTRACTION', payload, {
+  const { jobId } = await enqueueDeduped('CARINA_MEMORY_EXTRACTION', payload, {
     key: p => p.carinaMessageId,
     absorbs: 'active',
     scope: 'chatId',
@@ -710,11 +702,10 @@ export async function enqueueCarinaMemoryExtraction(
  * so a running job covers it (`'active'`).
  */
 export async function enqueueEstablishedFactMemories(
-  userId: string,
   payload: EstablishedFactMemoriesPayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  const { jobId } = await enqueueDeduped(userId, 'ESTABLISHED_FACT_MEMORIES', payload, {
+  const { jobId } = await enqueueDeduped('ESTABLISHED_FACT_MEMORIES', payload, {
     key: p => p.messageId,
     absorbs: 'active',
     scope: 'chatId',
@@ -761,7 +752,6 @@ function widenPayload(prior: MemoryMaintenancePayload, payload: MemoryMaintenanc
  * list of the user's PENDING maintenance jobs, which it keeps up to date.
  */
 async function enqueueMaintenanceAgainst(
-  userId: string,
   payload: MemoryMaintenancePayload,
   pending: BackgroundJob[] | null,
   options?: EnqueueJobOptions
@@ -784,7 +774,6 @@ async function enqueueMaintenanceAgainst(
     return existing.id;
   }
   const id = await enqueueJob(
-    userId,
     'MEMORY_MAINTENANCE',
     normalized as unknown as Record<string, unknown>,
     { ...options, maxAttempts: options?.maxAttempts ?? 1 },
@@ -794,7 +783,7 @@ async function enqueueMaintenanceAgainst(
 }
 
 /** The user's PENDING maintenance jobs, or null when they cannot be read. */
-async function findPendingMaintenance(userId: string, characterId?: string): Promise<BackgroundJob[] | null> {
+async function findPendingMaintenance(characterId?: string): Promise<BackgroundJob[] | null> {
   try {
     // PENDING only: a running maintenance job has already read the corpus.
     return await getRepositories().backgroundJobs.findAbsorbers('MEMORY_MAINTENANCE', ['PENDING']);
@@ -828,12 +817,11 @@ async function findPendingMaintenance(userId: string, characterId?: string): Pro
  * watermark pass picks up whatever this one left, so attempts default to 1.
  */
 export async function enqueueMemoryMaintenance(
-  userId: string,
   payload: MemoryMaintenancePayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  const pending = await findPendingMaintenance(userId, payload.characterId);
-  return enqueueMaintenanceAgainst(userId, payload, pending, options);
+  const pending = await findPendingMaintenance(payload.characterId);
+  return enqueueMaintenanceAgainst(payload, pending, options);
 }
 
 /**
@@ -842,15 +830,14 @@ export async function enqueueMemoryMaintenance(
  * id, new or widened, without duplicates.
  */
 export async function enqueueMemoryMaintenanceMany(
-  userId: string,
   characterIds: readonly string[],
   payload: Omit<MemoryMaintenancePayload, 'characterId'>,
   options?: EnqueueJobOptions
 ): Promise<string[]> {
-  const pending = await findPendingMaintenance(userId);
+  const pending = await findPendingMaintenance();
   const ids: string[] = [];
   for (const characterId of characterIds) {
-    const id = await enqueueMaintenanceAgainst(userId, { ...payload, characterId }, pending, options);
+    const id = await enqueueMaintenanceAgainst({ ...payload, characterId }, pending, options);
     if (id && !ids.includes(id)) ids.push(id);
   }
   return ids;
@@ -861,15 +848,13 @@ export async function enqueueMemoryMaintenanceMany(
  * character). Returns every job id, new or widened.
  */
 export async function enqueueMemoryMaintenanceForUser(
-  userId: string,
   payload: Omit<MemoryMaintenancePayload, 'characterId'>,
   options?: EnqueueJobOptions
 ): Promise<string[]> {
   const characters = await getRepositories().characters.findAll();
   const live = characters.filter(c => !c.archivedAt).map(c => c.id);
-  const ids = await enqueueMemoryMaintenanceMany(userId, live, payload, options);
+  const ids = await enqueueMemoryMaintenanceMany(live, payload, options);
   logger.debug('[Maintenance] User-wide run fanned out per character', {
-    userId,
     reason: payload.reason,
     characters: live.length,
     jobs: ids.length,
@@ -895,11 +880,10 @@ export interface CharacterHeadShouldersBackfillPayload {
  * (provider not yet ready) retries instead of giving up.
  */
 export async function enqueueCharacterHeadShouldersBackfill(
-  userId: string,
   payload: CharacterHeadShouldersBackfillPayload,
   options?: EnqueueJobOptions,
 ): Promise<DedupedEnqueueResult> {
-  return enqueueDeduped(userId, 'CHARACTER_HEADSHOULDERS_BACKFILL', payload, {
+  return enqueueDeduped('CHARACTER_HEADSHOULDERS_BACKFILL', payload, {
     key: p => p.characterId,
     absorbs: 'active',
     label: 'HeadShouldersBackfill',
@@ -917,11 +901,10 @@ export async function enqueueCharacterHeadShouldersBackfill(
  * extraction jobs spawned by the first attempt.
  */
 export async function enqueueMemoryRegenerateChat(
-  userId: string,
   payload: MemoryRegenerateChatPayload,
   options?: EnqueueJobOptions,
 ): Promise<string> {
-  const { jobId } = await enqueueDeduped(userId, 'MEMORY_REGENERATE_CHAT', payload, {
+  const { jobId } = await enqueueDeduped('MEMORY_REGENERATE_CHAT', payload, {
     key: p => p.chatId,
     absorbs: 'active',
     scope: 'chatId',
@@ -941,11 +924,10 @@ export async function enqueueMemoryRegenerateChat(
  * every per-chat wipe.
  */
 export async function enqueueMemoryRegenerateAll(
-  userId: string,
   payload: MemoryRegenerateAllPayload,
   options?: EnqueueJobOptions,
 ): Promise<DedupedEnqueueResult> {
-  return enqueueDeduped(userId, 'MEMORY_REGENERATE_ALL', payload, {
+  return enqueueDeduped('MEMORY_REGENERATE_ALL', payload, {
     key: () => 'all',
     absorbs: 'active',
     label: 'MemoryRegenerateAll',
@@ -966,10 +948,9 @@ export async function enqueueMemoryRegenerateAll(
  * a retry would re-walk every chat.
  */
 export async function enqueueRegenerateConversationSummaries(
-  userId: string,
   options?: EnqueueJobOptions,
 ): Promise<DedupedEnqueueResult> {
-  return enqueueDeduped(userId, 'REGENERATE_CONVERSATION_SUMMARIES', {}, {
+  return enqueueDeduped('REGENERATE_CONVERSATION_SUMMARIES', {}, {
     key: () => 'all',
     absorbs: 'active',
     label: 'RegenerateConversationSummaries',
@@ -980,11 +961,10 @@ export async function enqueueRegenerateConversationSummaries(
  * Enqueue a context summary job
  */
 export async function enqueueContextSummary(
-  userId: string,
   payload: ContextSummaryPayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  return enqueueJob(userId, 'CONTEXT_SUMMARY', payload as unknown as Record<string, unknown>, options);
+  return enqueueJob('CONTEXT_SUMMARY', payload as unknown as Record<string, unknown>, options);
 }
 
 /**
@@ -997,11 +977,10 @@ export async function enqueueContextSummary(
  * chat's title cursor past it, and the next checkpoint fires again.
  */
 export async function enqueueTitleUpdate(
-  userId: string,
   payload: TitleUpdatePayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  const { jobId } = await enqueueDeduped(userId, 'TITLE_UPDATE', payload, {
+  const { jobId } = await enqueueDeduped('TITLE_UPDATE', payload, {
     key: p => p.chatId,
     absorbs: 'active',
     scope: 'chatId',
@@ -1014,11 +993,10 @@ export async function enqueueTitleUpdate(
  * Enqueue an LLM log cleanup job
  */
 export async function enqueueLLMLogCleanup(
-  userId: string,
   payload: LLMLogCleanupPayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  return enqueueJob(userId, 'LLM_LOG_CLEANUP', payload as unknown as Record<string, unknown>, options);
+  return enqueueJob('LLM_LOG_CLEANUP', payload as unknown as Record<string, unknown>, options);
 }
 
 /**
@@ -1034,12 +1012,10 @@ export async function enqueueLLMLogCleanup(
  * processor's automatic retry would muddle that lifecycle.
  */
 export async function enqueueAutonomousRoomTurn(
-  userId: string,
   payload: AutonomousRoomTurnPayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
   return enqueueJob(
-    userId,
     'AUTONOMOUS_ROOM_TURN',
     payload as unknown as Record<string, unknown>,
     { ...options, maxAttempts: options?.maxAttempts ?? 1 },
@@ -1055,10 +1031,9 @@ export async function enqueueAutonomousRoomTurn(
  * already read the schedule, so it does not (`'pending'`).
  */
 export async function enqueueAutonomousRoomScheduleTick(
-  userId: string,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  const { jobId } = await enqueueDeduped(userId, 'AUTONOMOUS_ROOM_SCHEDULE_TICK', {}, {
+  const { jobId } = await enqueueDeduped('AUTONOMOUS_ROOM_SCHEDULE_TICK', {}, {
     key: () => 'tick',
     absorbs: 'pending',
     label: 'AutonomousRoomScheduleTick',
@@ -1114,11 +1089,10 @@ const EMBEDDING_GENERATE_ABSORBS: Record<EmbeddingGeneratePayload['entityType'],
  * type (job-lanes.ts).
  */
 export async function enqueueEmbeddingGenerate(
-  userId: string,
   payload: EmbeddingGeneratePayload,
   options?: EnqueueJobOptions
 ): Promise<EmbeddingGenerateEnqueueResult> {
-  return enqueueDeduped(userId, 'EMBEDDING_GENERATE', payload, {
+  return enqueueDeduped('EMBEDDING_GENERATE', payload, {
     key: p => p.entityId,
     absorbs: EMBEDDING_GENERATE_ABSORBS[payload.entityType],
     scope: 'entityId',
@@ -1135,7 +1109,6 @@ export async function enqueueEmbeddingGenerate(
  * number actually queued.
  */
 export async function enqueueEmbeddingGenerateMany(
-  userId: string,
   payloads: readonly EmbeddingGeneratePayload[],
   options?: EnqueueJobOptions
 ): Promise<string[]> {
@@ -1174,7 +1147,7 @@ export async function enqueueEmbeddingGenerateMany(
     return [];
   }
   const jobIds = await repos.backgroundJobs.createBatch(
-    fresh.map((payload) => newJobRow(userId, 'EMBEDDING_GENERATE', payload as unknown as Record<string, unknown>, options))
+    fresh.map((payload) => newJobRow('EMBEDDING_GENERATE', payload as unknown as Record<string, unknown>, options))
   );
   logger.info('Embedding generate batch enqueued', {
     lane: options?.lane ?? 'by entity type',
@@ -1193,22 +1166,20 @@ export async function enqueueEmbeddingGenerateMany(
  * Enqueue an embedding refit job (TF-IDF vocabulary rebuild)
  */
 export async function enqueueEmbeddingRefit(
-  userId: string,
   payload: EmbeddingRefitPayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  return enqueueJob(userId, 'EMBEDDING_REFIT', payload as unknown as Record<string, unknown>, options);
+  return enqueueJob('EMBEDDING_REFIT', payload as unknown as Record<string, unknown>, options);
 }
 
 /**
  * Enqueue an embedding reindex all job
  */
 export async function enqueueEmbeddingReindexAll(
-  userId: string,
   payload: EmbeddingReindexAllPayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  return enqueueJob(userId, 'EMBEDDING_REINDEX_ALL', payload as unknown as Record<string, unknown>, options);
+  return enqueueJob('EMBEDDING_REINDEX_ALL', payload as unknown as Record<string, unknown>, options);
 }
 
 /**
@@ -1217,11 +1188,10 @@ export async function enqueueEmbeddingReindexAll(
  * truncateToDimensions to migrate the existing corpus.
  */
 export async function enqueueEmbeddingReapplyProfile(
-  userId: string,
   payload: EmbeddingReapplyProfilePayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  return enqueueJob(userId, 'EMBEDDING_REAPPLY_PROFILE', payload as unknown as Record<string, unknown>, options);
+  return enqueueJob('EMBEDDING_REAPPLY_PROFILE', payload as unknown as Record<string, unknown>, options);
 }
 
 /**
@@ -1238,11 +1208,10 @@ export interface StoryBackgroundEnqueueResult {
  * not.
  */
 export async function enqueueStoryBackgroundGeneration(
-  userId: string,
   payload: StoryBackgroundGenerationPayload,
   options?: EnqueueJobOptions
 ): Promise<StoryBackgroundEnqueueResult> {
-  return enqueueDeduped(userId, 'STORY_BACKGROUND_GENERATION', payload, {
+  return enqueueDeduped('STORY_BACKGROUND_GENERATION', payload, {
     key: p => p.chatId,
     absorbs: 'pending',
     scope: 'chatId',
@@ -1273,7 +1242,6 @@ export type MemoryExtractionBatchEntry =
     };
 
 export async function enqueueMemoryExtractionBatch(
-  userId: string,
   chatId: string,
   connectionProfileId: string,
   entries: MemoryExtractionBatchEntry[],
@@ -1292,7 +1260,7 @@ export async function enqueueMemoryExtractionBatch(
       typeof entry === 'object' && entry !== null ? entry.extractionAnchorMessageId ?? null : null;
     const extractAfterMessageId =
       typeof entry === 'object' && entry !== null ? entry.extractAfterMessageId ?? null : null;
-    return newJobRow(userId, 'MEMORY_EXTRACTION', {
+    return newJobRow('MEMORY_EXTRACTION', {
       chatId,
       turnOpenerMessageId,
       extractionAnchorMessageId,
@@ -1331,7 +1299,7 @@ export async function getJobStatus(jobId: string) {
 /**
  * Get queue statistics
  */
-export async function getQueueStats(userId?: string): Promise<QueueStats> {
+export async function getQueueStats(): Promise<QueueStats> {
   const repos = getRepositories();
   return repos.backgroundJobs.getStats();
 }
@@ -1339,7 +1307,7 @@ export async function getQueueStats(userId?: string): Promise<QueueStats> {
 /**
  * Get active (PENDING + PROCESSING) job counts grouped by type
  */
-export async function getActiveCountsByType(userId?: string): Promise<Record<string, number>> {
+export async function getActiveCountsByType(): Promise<Record<string, number>> {
   const repos = getRepositories();
   return repos.backgroundJobs.getActiveCountsByType();
 }
@@ -1352,7 +1320,7 @@ export async function getActiveCountsByType(userId?: string): Promise<Record<str
  * the work it names, whether that work is a queued job or something running
  * inline in a request.
  */
-export async function getActivitySnapshot(userId?: string): Promise<{
+export async function getActivitySnapshot(): Promise<{
   active: Record<ActivityKind, number>;
   started: Record<ActivityKind, number>;
 }> {
@@ -1400,12 +1368,11 @@ export async function getPendingJobsForChat(chatId: string) {
  * absorbed by a held job, which would park the button's request.
  */
 export async function enqueueCharacterAvatarGeneration(
-  userId: string,
   payload: CharacterAvatarGenerationPayload,
   options?: EnqueueJobOptions
 ): Promise<DedupedEnqueueResult> {
   const held = payload.awaitingTurn === true;
-  const result = await enqueueDeduped(userId, 'CHARACTER_AVATAR_GENERATION', payload, {
+  const result = await enqueueDeduped('CHARACTER_AVATAR_GENERATION', payload, {
     key: p => `${p.characterId}:${p.awaitingTurn === true ? 'held' : 'now'}`,
     absorbs: 'pending',
     scope: 'chatId',
@@ -1502,11 +1469,10 @@ export async function cancelHeldAvatarRefreshes(chatId: string): Promise<number>
  * is enqueued.
  */
 export async function enqueueWardrobeItemImageGeneration(
-  userId: string,
   payload: WardrobeItemImageGenerationPayload,
 ): Promise<DedupedEnqueueResult> {
   // One try: a refusal or a provider failure would only be paid for again.
-  const result = await enqueueDeduped(userId, 'WARDROBE_ITEM_IMAGE_GENERATION', payload, {
+  const result = await enqueueDeduped('WARDROBE_ITEM_IMAGE_GENERATION', payload, {
     key: p => p.itemId,
     absorbs: 'pending',
     scope: 'chatId',
@@ -1547,11 +1513,10 @@ export interface WardrobeOutfitAnnouncementPayload {
  * with no follow-up announcement.
  */
 export async function enqueueWardrobeOutfitAnnouncement(
-  userId: string,
   payload: WardrobeOutfitAnnouncementPayload,
 ): Promise<DedupedEnqueueResult> {
   const scheduledAt = new Date();
-  const result = await enqueueDeduped(userId, 'WARDROBE_OUTFIT_ANNOUNCEMENT', payload, {
+  const result = await enqueueDeduped('WARDROBE_OUTFIT_ANNOUNCEMENT', payload, {
     key: p => p.characterId,
     absorbs: 'pending',
     scope: 'chatId',

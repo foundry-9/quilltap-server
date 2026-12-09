@@ -111,10 +111,10 @@ describe('healWedgedRuns — self-heal sweep', () => {
       { id: 'chat-wedged', chatType: 'autonomous', runState: 'running', currentRunId: 'run-wedged', updatedAt: minutesAgoIso(5) },
     ])
 
-    const healed = await healWedgedRuns('user-1')
+    const healed = await healWedgedRuns()
 
     expect(healed).toBe(1)
-    expect(mockEnqueue).toHaveBeenCalledWith('user-1', { chatId: 'chat-wedged', runId: 'run-wedged' })
+    expect(mockEnqueue).toHaveBeenCalledWith({ chatId: 'chat-wedged', runId: 'run-wedged' })
   })
 
   it('leaves a running room alone while a turn job is in flight', async () => {
@@ -123,7 +123,7 @@ describe('healWedgedRuns — self-heal sweep', () => {
       { 'chat-ok': [{ type: 'AUTONOMOUS_ROOM_TURN', status: 'PENDING' }] },
     )
 
-    const healed = await healWedgedRuns('user-1')
+    const healed = await healWedgedRuns()
     expect(healed).toBe(0)
     expect(mockEnqueue).not.toHaveBeenCalled()
   })
@@ -132,7 +132,7 @@ describe('healWedgedRuns — self-heal sweep', () => {
     makeRepos([
       { id: 'chat-fresh', chatType: 'autonomous', runState: 'running', currentRunId: 'r1', updatedAt: minutesAgoIso(0) },
     ])
-    const healed = await healWedgedRuns('user-1')
+    const healed = await healWedgedRuns()
     expect(healed).toBe(0)
     expect(mockEnqueue).not.toHaveBeenCalled()
   })
@@ -142,7 +142,7 @@ describe('healWedgedRuns — self-heal sweep', () => {
       { id: 'chat-paused', chatType: 'autonomous', runState: 'paused', currentRunId: 'r1', updatedAt: minutesAgoIso(30) },
       { id: 'chat-norun', chatType: 'autonomous', runState: 'running', currentRunId: null, updatedAt: minutesAgoIso(30) },
     ])
-    const healed = await healWedgedRuns('user-1')
+    const healed = await healWedgedRuns()
     expect(healed).toBe(0)
     expect(mockEnqueue).not.toHaveBeenCalled()
   })

@@ -98,7 +98,7 @@ export async function handleStopImpersonate(
   req: NextRequest,
   chatId: string,
   chat: ChatMetadata,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const body = await req.json();
   const { participantId, newConnectionProfileId } = stopImpersonateSchema.parse(body);
@@ -285,7 +285,7 @@ export async function handleAddParticipantAction(
     }
   }
 
-  const result = await handleAddParticipant(chatId, validatedData, chat.participants.length, user.id, repos);
+  const result = await handleAddParticipant(chatId, validatedData, chat.participants.length, repos);
 
   if ('error' in result) {
     if (result.status === 404) return errorResponse(result.error, 404);
@@ -385,7 +385,7 @@ export async function handleRebuildSystemPromptAction(
 export async function handleUpdateParticipantAction(
   req: NextRequest,
   chatId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const body = await req.json();
   // Support both wrapped ({ updateParticipant: { ... } }) and unwrapped ({ participantId, ... }) formats
@@ -402,7 +402,7 @@ export async function handleUpdateParticipantAction(
 
   const { participantId, ...updateFields } = validatedData;
 
-  const result = await handleParticipantUpdate(chatId, validatedData, user.id, repos);
+  const result = await handleParticipantUpdate(chatId, validatedData, repos);
 
   if ('error' in result) {
     logger.warn('[Chats v1] Participant update failed', {

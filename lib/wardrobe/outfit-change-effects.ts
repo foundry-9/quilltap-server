@@ -110,7 +110,7 @@ export async function scheduleWardrobeAnnouncement(
   args: { userId: string; chatId: string; characterId: string },
 ): Promise<void> {
   try {
-    await enqueueWardrobeOutfitAnnouncement(args.userId, {
+    await enqueueWardrobeOutfitAnnouncement({
       chatId: args.chatId,
       characterId: args.characterId,
     });

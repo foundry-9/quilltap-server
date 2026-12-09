@@ -67,7 +67,7 @@ describe('importGroups', () => {
     const idMaps = emptyIdMaps()
     const warnings: string[] = []
 
-    const counts = await importGroups('u1', [makeGroup()], makeOptions('skip'), idMaps, repos, warnings)
+    const counts = await importGroups([makeGroup()], makeOptions('skip'), idMaps, repos, warnings)
 
     expect(counts).toEqual({ imported: 1, skipped: 0 })
     expect(create).toHaveBeenCalledTimes(1)
@@ -84,7 +84,7 @@ describe('importGroups', () => {
   it('skip strategy: an existing group is skipped and maps to itself (no create)', async () => {
     findById.mockResolvedValue(makeGroup())
     const idMaps = emptyIdMaps()
-    const counts = await importGroups('u1', [makeGroup()], makeOptions('skip'), idMaps, repos, [])
+    const counts = await importGroups([makeGroup()], makeOptions('skip'), idMaps, repos, [])
 
     expect(counts).toEqual({ imported: 0, skipped: 1 })
     expect(create).not.toHaveBeenCalled()
@@ -94,7 +94,7 @@ describe('importGroups', () => {
   it('duplicate strategy: an existing group is recreated under a new id with a suffixed name', async () => {
     findById.mockResolvedValue(makeGroup())
     const idMaps = emptyIdMaps()
-    const counts = await importGroups('u1', [makeGroup()], makeOptions('duplicate'), idMaps, repos, [])
+    const counts = await importGroups([makeGroup()], makeOptions('duplicate'), idMaps, repos, [])
 
     expect(counts).toEqual({ imported: 1, skipped: 0 })
     expect(create).toHaveBeenCalledTimes(1)
@@ -107,7 +107,7 @@ describe('importGroups', () => {
   it('overwrite strategy: the existing group is updated in place and keeps its id (#188)', async () => {
     findById.mockResolvedValue(makeGroup())
     const idMaps = emptyIdMaps()
-    const counts = await importGroups('u1', [makeGroup({ description: 'Rewritten' })], makeOptions('overwrite'), idMaps, repos, [])
+    const counts = await importGroups([makeGroup({ description: 'Rewritten' })], makeOptions('overwrite'), idMaps, repos, [])
 
     expect(del).not.toHaveBeenCalled()
     expect(create).not.toHaveBeenCalled()
@@ -123,7 +123,7 @@ describe('importGroups', () => {
     create.mockRejectedValue(new Error('store provisioning failed'))
     const warnings: string[] = []
 
-    const counts = await importGroups('u1', [makeGroup()], makeOptions('skip'), emptyIdMaps(), repos, warnings)
+    const counts = await importGroups([makeGroup()], makeOptions('skip'), emptyIdMaps(), repos, warnings)
 
     expect(counts).toEqual({ imported: 0, skipped: 0 })
     expect(warnings).toHaveLength(1)

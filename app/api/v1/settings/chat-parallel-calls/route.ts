@@ -31,5 +31,5 @@ export const { GET, PUT } = createInstanceSettingHandlers({
   set: setChatParallelCallsSettings,
   schema: ChatParallelCallsSettingsSchema,
   logSummary: (settings) => ({ maxParallelCalls: settings.maxParallelCalls }),
-  extras: async ({ user }) => ({ backgroundRoute: await resolveDefaultBackgroundRoute(user.id) }),
+  extras: async () => ({ backgroundRoute: await resolveDefaultBackgroundRoute() }),
 });

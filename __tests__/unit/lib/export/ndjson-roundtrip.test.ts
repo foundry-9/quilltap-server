@@ -150,7 +150,7 @@ describe('NDJSON export → import round-trip', () => {
     (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));
 
     // Export → bytes → records → reassembled export.
-    const stream = createNdjsonStream(testUserId, {
+    const stream = createNdjsonStream({
       type: 'chats',
       scope: 'selected',
       selectedIds: [chatId],
@@ -236,7 +236,7 @@ describe('NDJSON export — memory embeddings', () => {
     (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));
 
     const text = await readAllText(
-      createNdjsonStream(testUserId, {
+      createNdjsonStream({
         type: 'characters',
         scope: 'selected',
         selectedIds: [characterId],
@@ -363,7 +363,7 @@ describe('NDJSON export → import round-trip — groups and document stores', (
     (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks({}, userRepos));
 
     const text = await readAllText(
-      createNdjsonStream(testUserId, {
+      createNdjsonStream({
         type: 'groups',
         scope: 'selected',
         selectedIds: ['group-1'],
@@ -452,7 +452,7 @@ describe('NDJSON export → import round-trip — groups and document stores', (
     (getRepositories as jest.Mock).mockReturnValue(globalRepos);
 
     const text = await readAllText(
-      createNdjsonStream(testUserId, {
+      createNdjsonStream({
         type: 'document-stores',
         scope: 'selected',
         selectedIds: ['mp-1'],
@@ -533,7 +533,7 @@ describe('NDJSON export → import round-trip — new export types', () => {
     (fileStorageManager.downloadFile as jest.Mock).mockResolvedValue(bytes);
 
     const text = await readAllText(
-      createNdjsonStream(testUserId, {
+      createNdjsonStream({
         type: 'files',
         scope: 'selected',
         selectedIds: ['file-1', 'file-backup', 'file-archive'],
@@ -588,7 +588,7 @@ describe('NDJSON export → import round-trip — new export types', () => {
     });
 
     const text = await readAllText(
-      createNdjsonStream(testUserId, {
+      createNdjsonStream({
         type: 'prompt-templates',
         scope: 'selected',
         selectedIds: ['pt-1', 'pt-builtin'],
@@ -618,7 +618,7 @@ describe('NDJSON export → import round-trip — new export types', () => {
     });
 
     const text = await readAllText(
-      createNdjsonStream(testUserId, { type: 'provider-models', scope: 'all' })
+      createNdjsonStream({ type: 'provider-models', scope: 'all' })
     );
     const result = await assembleExportFromStream(ndjsonToRecords(text));
 
@@ -656,7 +656,7 @@ describe('NDJSON export → import round-trip — new export types', () => {
     });
 
     const text = await readAllText(
-      createNdjsonStream(testUserId, { type: 'plugin-configs', scope: 'all' })
+      createNdjsonStream({ type: 'plugin-configs', scope: 'all' })
     );
 
     // The secret must not survive anywhere in the archive text.
@@ -707,7 +707,7 @@ describe('NDJSON export → import round-trip — new export types', () => {
     });
 
     const text = await readAllText(
-      createNdjsonStream(testUserId, { type: 'plugin-configs', scope: 'all' })
+      createNdjsonStream({ type: 'plugin-configs', scope: 'all' })
     );
     expect(text).not.toContain('tok-secret-123');
 
@@ -736,7 +736,7 @@ describe('NDJSON export → import round-trip — new export types', () => {
     (getPlugin as jest.Mock).mockReturnValue(null);
 
     const text = await readAllText(
-      createNdjsonStream(testUserId, { type: 'plugin-configs', scope: 'all' })
+      createNdjsonStream({ type: 'plugin-configs', scope: 'all' })
     );
     expect(text).not.toContain('could be a secret');
 
@@ -759,7 +759,7 @@ describe('NDJSON export → import round-trip — new export types', () => {
     (getRepositories as jest.Mock).mockReturnValue({});
 
     const text = await readAllText(
-      createNdjsonStream(testUserId, { type: 'instance-settings', scope: 'all' })
+      createNdjsonStream({ type: 'instance-settings', scope: 'all' })
     );
     const result = await assembleExportFromStream(ndjsonToRecords(text));
 

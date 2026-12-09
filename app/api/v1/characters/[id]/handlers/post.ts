@@ -379,7 +379,7 @@ function hydratedPostHandlers(
         let queued = 0;
         for (const chat of chats) {
           try {
-            await enqueueConversationRender(user.id, {
+            await enqueueConversationRender({
               chatId: chat.id,
               fullReembed: true,
             }, { lane: 'backfill' }); // a rebuild of every chat's archive, not live work

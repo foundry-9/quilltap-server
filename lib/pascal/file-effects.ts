@@ -174,7 +174,7 @@ async function resolveDestination(
   if (store === 'project' && !ownerId) return { ok: false, reason: 'the chat has no project' };
   if (store === 'character' && !ownerId) return { ok: false, reason: 'nobody in particular made the run' };
 
-  const owned = await resolveOwnerStore(store, ownerId, getRepositories(), params.userId, {
+  const owned = await resolveOwnerStore(store, ownerId, getRepositories(), {
     ensure: { folder, onFolderFailure: 'throw' },
     archived: 'refuse',
     context: 'pascal-file-effect',

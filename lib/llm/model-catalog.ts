@@ -537,7 +537,7 @@ export async function resolveNativeToolSupport(query: NativeToolSupportQuery): P
   // 5. OpenRouter's pricing cache.
   if (query.provider === 'OPENROUTER') {
     try {
-      const cache = await getPricingCache(query.userId)
+      const cache = await getPricingCache()
       const model = cache.providers[query.provider]?.models?.find(m => m.modelId === query.modelName)
       if (model) {
         return answer(model.supportsTools ?? true, 'openrouter-cache')

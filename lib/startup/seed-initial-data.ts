@@ -105,7 +105,7 @@ export async function seedInitialData(): Promise<void> {
       // Create each seed character
       for (const seedData of seedCharacters) {
         try {
-          const characterData = prepareSeedCharacter(seedData, SINGLE_USER_ID);
+          const characterData = prepareSeedCharacter(seedData);
           const created = await repos.characters.create(characterData);
 
           logger.info('Seeded initial character', {
@@ -194,7 +194,7 @@ async function seedEmbeddingProfiles(
     // Create each seed embedding profile
     for (const seedData of seedProfiles) {
       try {
-        const profileData = prepareSeedEmbeddingProfile(seedData, SINGLE_USER_ID);
+        const profileData = prepareSeedEmbeddingProfile(seedData);
         const created = await repos.embeddingProfiles.create(profileData);
 
         logger.info('Seeded embedding profile', {

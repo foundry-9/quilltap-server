@@ -107,7 +107,7 @@ describe('startAutonomousRoomManually', () => {
     expect(patch.currentRunId).toBe(result.runId)
 
     // The turn job is enqueued with the freshly minted run id.
-    expect(mockEnqueue).toHaveBeenCalledWith('user-1', { chatId: 'chat-1', runId: result.runId })
+    expect(mockEnqueue).toHaveBeenCalledWith({ chatId: 'chat-1', runId: result.runId })
 
     // A Host "run begun" banner is posted.
     expect(messages).toHaveLength(1)
@@ -180,7 +180,7 @@ describe('resumeAutonomousRoom — continuing a paused run', () => {
     expect(patch).not.toHaveProperty('runTokensConsumed')
 
     // The turn job reuses the existing run id (so the stale-run guard passes).
-    expect(mockEnqueue).toHaveBeenCalledWith('user-1', { chatId: 'chat-1', runId: RUN_ID })
+    expect(mockEnqueue).toHaveBeenCalledWith({ chatId: 'chat-1', runId: RUN_ID })
   })
 
   it('accumulates the paused interval into runPausedAccumMs and leaves runStartedAt untouched', async () => {
@@ -236,7 +236,7 @@ describe('resumeAutonomousRoom — falling back to a fresh start', () => {
       expect(patch.runPausedAt).toBeNull()
       if (result.ok) {
         expect(result.runId).toBe(patch.currentRunId)
-        expect(mockEnqueue).toHaveBeenCalledWith('user-1', { chatId: 'chat-1', runId: result.runId })
+        expect(mockEnqueue).toHaveBeenCalledWith({ chatId: 'chat-1', runId: result.runId })
       }
     },
   )

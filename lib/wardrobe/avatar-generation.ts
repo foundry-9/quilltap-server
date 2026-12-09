@@ -61,7 +61,6 @@ export async function triggerAvatarGeneration(
   params: AvatarGenerationParams
 ): Promise<AvatarGenerationResult> {
   const {
-    userId,
     chatId,
     characterId,
     callerContext,
@@ -78,7 +77,7 @@ export async function triggerAvatarGeneration(
     }
 
     // Override → chat-level → the user's default, each checked for an API key.
-    const profile = await resolveAvatarImageProfile(userId, repos, {
+    const profile = await resolveAvatarImageProfile(repos, {
       override: imageProfileIdOverride,
       chat,
     });
@@ -100,7 +99,7 @@ export async function triggerAvatarGeneration(
       };
     }
 
-    await enqueueCharacterAvatarGeneration(userId, {
+    await enqueueCharacterAvatarGeneration({
       chatId,
       characterId,
       imageProfileId,

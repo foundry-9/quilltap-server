@@ -42,7 +42,6 @@ describe('resolveImageProfileForChat', () => {
     })
 
     const result = await resolveImageProfileForChat(
-      'user-1',
       { id: 'chat-1', imageProfileId: 'profile-chat' } as any,
       null,
       repos as any,
@@ -61,7 +60,6 @@ describe('resolveImageProfileForChat', () => {
     })
 
     const result = await resolveImageProfileForChat(
-      'user-1',
       { id: 'chat-1', projectId: 'project-1' } as any,
       null,
       repos as any,
@@ -80,7 +78,6 @@ describe('resolveImageProfileForChat', () => {
     }))
 
     const result = await resolveImageProfileForChat(
-      'user-1',
       { id: 'chat-1', projectId: 'project-1', imageProfileId: null } as any,
       { storyBackgroundsSettings: { enabled: true, defaultImageProfileId: 'profile-settings' } } as any,
       repos as any,
@@ -99,7 +96,6 @@ describe('resolveImageProfileForChat', () => {
     }))
 
     const result = await resolveImageProfileForChat(
-      'user-1',
       { id: 'chat-1', projectId: 'project-1' } as any,
       { storyBackgroundsSettings: { enabled: true, defaultImageProfileId: 'profile-settings' } } as any,
       repos as any,
@@ -121,7 +117,6 @@ describe('resolveImageProfileForChat', () => {
     })
 
     const result = await resolveImageProfileForChat(
-      'user-1',
       { id: 'chat-1', projectId: 'project-1' } as any,
       null,
       repos as any,
@@ -138,7 +133,6 @@ describe('resolveImageProfileForChat', () => {
     })
 
     const result = await resolveImageProfileForChat(
-      'user-1',
       { id: 'chat-1', projectId: 'project-1' } as any,
       null,
       repos as any,
@@ -176,39 +170,39 @@ describe('resolveWardrobeImageProfile', () => {
   })
 
   it('prefers the per-generation override', async () => {
-    const result = await resolveWardrobeImageProfile('user-1', repos as any, 'override')
+    const result = await resolveWardrobeImageProfile(repos as any, 'override')
     expect(result?.id).toBe('override')
     expect(getInstanceSettings).not.toHaveBeenCalled()
     expect(repos.imageProfiles.findDefault).not.toHaveBeenCalled()
   })
 
   it('falls to the designated wardrobe profile without an override', async () => {
-    const result = await resolveWardrobeImageProfile('user-1', repos as any)
+    const result = await resolveWardrobeImageProfile(repos as any)
     expect(result?.id).toBe('designated')
     expect(repos.imageProfiles.findDefault).not.toHaveBeenCalled()
   })
 
   it('falls to the default profile when nothing is designated', async () => {
     jest.mocked(getInstanceSettings).mockResolvedValue({ wardrobeImageSettings: { imageProfileId: null } } as never)
-    const result = await resolveWardrobeImageProfile('user-1', repos as any)
+    const result = await resolveWardrobeImageProfile(repos as any)
     expect(result?.id).toBe('default')
   })
 
   it('rejects an override without an API key and moves on', async () => {
     profiles.override = { ...good('override'), apiKeyId: null }
-    const result = await resolveWardrobeImageProfile('user-1', repos as any, 'override')
+    const result = await resolveWardrobeImageProfile(repos as any, 'override')
     expect(result?.id).toBe('designated')
   })
 
   it('rejects a designated profile without an API key', async () => {
     profiles.designated = { ...good('designated'), apiKeyId: null }
-    expect((await resolveWardrobeImageProfile('user-1', repos as any))?.id).toBe('default')
+    expect((await resolveWardrobeImageProfile(repos as any))?.id).toBe('default')
   })
 
   it('rejects a default profile without an API key, returning null', async () => {
     profiles.designated = { ...good('designated'), apiKeyId: null }
     repos.imageProfiles.findDefault.mockResolvedValue({ ...good('default'), apiKeyId: null })
-    expect(await resolveWardrobeImageProfile('user-1', repos as any)).toBeNull()
+    expect(await resolveWardrobeImageProfile(repos as any)).toBeNull()
   })
 
   it('never consults the Lantern\'s storyBackgroundsSettings profile', async () => {
@@ -217,7 +211,7 @@ describe('resolveWardrobeImageProfile', () => {
     } as never)
     repos.imageProfiles.findDefault.mockResolvedValue(null)
 
-    const result = await resolveWardrobeImageProfile('user-1', repos as any)
+    const result = await resolveWardrobeImageProfile(repos as any)
     expect(result).toBeNull()
     expect(repos.imageProfiles.findById).not.toHaveBeenCalledWith('lantern')
   })
@@ -242,18 +236,18 @@ describe('resolveAvatarImageProfile', () => {
   })
 
   it('takes the override first, then the chat, then the default', async () => {
-    expect((await resolveAvatarImageProfile('user-1', repos as never, { override: 'override', chat: { imageProfileId: 'chat' } }))?.id).toBe('override')
-    expect((await resolveAvatarImageProfile('user-1', repos as never, { chat: { imageProfileId: 'chat' } }))?.id).toBe('chat')
-    expect((await resolveAvatarImageProfile('user-1', repos as never))?.id).toBe('default')
+    expect((await resolveAvatarImageProfile(repos as never, { override: 'override', chat: { imageProfileId: 'chat' } }))?.id).toBe('override')
+    expect((await resolveAvatarImageProfile(repos as never, { chat: { imageProfileId: 'chat' } }))?.id).toBe('chat')
+    expect((await resolveAvatarImageProfile(repos as never))?.id).toBe('default')
   })
 
   it('passes over a keyless or missing candidate', async () => {
-    expect((await resolveAvatarImageProfile('user-1', repos as never, { override: 'keyless', chat: { imageProfileId: 'gone' } }))?.id).toBe('default')
-    expect((await resolveAvatarImageProfile('user-1', repos as never, { override: 'gone', chat: { imageProfileId: 'chat' } }))?.id).toBe('chat')
+    expect((await resolveAvatarImageProfile(repos as never, { override: 'keyless', chat: { imageProfileId: 'gone' } }))?.id).toBe('default')
+    expect((await resolveAvatarImageProfile(repos as never, { override: 'gone', chat: { imageProfileId: 'chat' } }))?.id).toBe('chat')
   })
 
   it('answers null when even the default has no key', async () => {
     repos.imageProfiles.findDefault.mockResolvedValue(profile('default', { apiKeyId: null }) as never)
-    expect(await resolveAvatarImageProfile('user-1', repos as never)).toBeNull()
+    expect(await resolveAvatarImageProfile(repos as never)).toBeNull()
   })
 })

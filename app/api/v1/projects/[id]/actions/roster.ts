@@ -18,7 +18,7 @@ import type { RequestContext } from '@/lib/api/middleware';
  */
 export async function handleListCharacters(
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   try {
     const project = await repos.projects.findById(projectId);
@@ -56,7 +56,7 @@ export async function handleListCharacters(
 export async function handleAddCharacter(
   req: NextRequest,
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const project = await repos.projects.findById(projectId);
   if (!exists(project)) {
@@ -95,7 +95,7 @@ export async function handleAddCharacter(
 export async function handleRemoveCharacter(
   req: NextRequest,
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const project = await repos.projects.findById(projectId);
   if (!exists(project)) {

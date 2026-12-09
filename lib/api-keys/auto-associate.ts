@@ -92,11 +92,9 @@ function findAnyMatchingKey(
  * 2. Either have no apiKeyId or have an apiKeyId referencing a non-existent key
  * 3. Have a matching provider to any available key
  *
- * @param userId - The user ID to process
  * @returns Result containing successful associations and any errors
  */
 export async function autoAssociateAllKeys(
-  userId: string
 ): Promise<AutoAssociateResult> {
   const result: AutoAssociateResult = {
     associations: [],
@@ -222,7 +220,6 @@ export async function autoAssociateAllKeys(
 
     logger.info('API key auto-association (all keys) complete', {
       context: 'auto-associate.autoAssociateAllKeys',
-      userId,
       associations: result.associations.length,
       errors: result.errors.length,
     });
@@ -233,7 +230,6 @@ export async function autoAssociateAllKeys(
     result.errors.push(message);
     logger.error(message, {
       context: 'auto-associate.autoAssociateAllKeys',
-      userId,
     }, error instanceof Error ? error : undefined);
     return result;
   }
@@ -249,12 +245,10 @@ export async function autoAssociateAllKeys(
  * 2. Either have no apiKeyId or have an apiKeyId referencing a non-existent key
  * 3. Have a matching provider to one of the new keys
  *
- * @param userId - The user ID to process
  * @param newKeyIds - IDs of newly created/imported API keys
  * @returns Result containing successful associations and any errors
  */
 export async function autoAssociateApiKeys(
-  userId: string,
   newKeyIds: string[]
 ): Promise<AutoAssociateResult> {
   const result: AutoAssociateResult = {
@@ -268,7 +262,6 @@ export async function autoAssociateApiKeys(
 
   logger.info('Starting API key auto-association', {
     context: 'auto-associate.autoAssociateApiKeys',
-    userId,
     newKeyCount: newKeyIds.length,
   });
 
@@ -388,7 +381,6 @@ export async function autoAssociateApiKeys(
 
     logger.info('API key auto-association complete', {
       context: 'auto-associate.autoAssociateApiKeys',
-      userId,
       associations: result.associations.length,
       errors: result.errors.length,
     });
@@ -399,7 +391,6 @@ export async function autoAssociateApiKeys(
     result.errors.push(message);
     logger.error(message, {
       context: 'auto-associate.autoAssociateApiKeys',
-      userId,
     }, error instanceof Error ? error : undefined);
     return result;
   }

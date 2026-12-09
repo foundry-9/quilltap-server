@@ -120,7 +120,6 @@ export async function regenerateMessageAsSwipe({
   const participantResult = await resolveRespondingParticipant(
     repos,
     chat,
-    userId,
     requestedParticipantId,
     !!requestedParticipantId
   )
@@ -382,7 +381,6 @@ export async function regenerateMessageAsSwipe({
         chat,
         transcript,
         { ...targetMessage, swipeGroupId, swipeIndex: targetMessage.swipeIndex ?? 0 },
-        userId,
         { reason: 'swipe-regenerate' }
       )
       if (regen.jobId) {

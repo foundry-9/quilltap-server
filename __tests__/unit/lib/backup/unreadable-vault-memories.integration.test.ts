@@ -121,7 +121,7 @@ describe('a character whose vault cannot be read', () => {
   });
 
   it('has its memories counted by the Delete All preview', async () => {
-    const summary = await previewDeleteAllUserData(U);
+    const summary = await previewDeleteAllUserData();
     expect(summary.characters).toBe(1);
     expect(summary.memories).toBe(1);
   });
@@ -145,7 +145,6 @@ describe('a character whose vault cannot be read', () => {
       updatedAt: '2026-11-02T09:00:00.000Z',
     } as unknown as Memory;
     const result = await importMemories(
-      U,
       [bundled],
       { conflictStrategy: 'duplicate', includeMemories: true, includeRelatedEntities: true } as never,
       createIdMappingState(),
@@ -159,7 +158,7 @@ describe('a character whose vault cannot be read', () => {
   });
 
   it('has its memories deleted by a replace-mode restore\'s delete pass', async () => {
-    await deleteUserData(U);
+    await deleteUserData();
     expect(await getRepositories().memories.findById(memoryId)).toBeNull();
     expect(await getRepositories().memories.findByCharacterId(characterId)).toEqual([]);
   });

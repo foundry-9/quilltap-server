@@ -146,7 +146,6 @@ describe('handleEmbeddingGenerate — HELP_DOC entity type', () => {
     expect(mockGenerateEmbeddingForUser).toHaveBeenCalledTimes(2)
     expect(mockGenerateEmbeddingForUser).toHaveBeenCalledWith(
       'Welcome › Section 0\n\nBody 0.',
-      SINGLE_USER_ID,
       'profile-1',
       { priority: 'background' }
     )
@@ -321,7 +320,6 @@ describe('handleEmbeddingGenerate — MOUNT_CHUNK entity type', () => {
 
     expect(mockGenerateEmbeddingForUser).toHaveBeenCalledWith(
       chunk.content,
-      SINGLE_USER_ID,
       'profile-1',
       { priority: 'background' }
     )

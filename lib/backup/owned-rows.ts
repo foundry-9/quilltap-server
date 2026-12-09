@@ -48,7 +48,7 @@ function overlay<T extends { id: string }>(raw: T[], hydrated: T[], kind: string
   return { rows, unreadable };
 }
 
-export async function readOwnedCharacters(userId: string): Promise<OwnedRows<Character>> {
+export async function readOwnedCharacters(): Promise<OwnedRows<Character>> {
   const [raw, hydrated] = await Promise.all([
     getRepositories().characters.findAllRaw(),
     getRepositories().characters.findAll(),
@@ -66,7 +66,7 @@ export interface OwnedRowsOptions {
 }
 
 /** Projects are global (no owner column): every project is the user's. */
-export async function readOwnedProjects(userId: string, options: OwnedRowsOptions = {}): Promise<OwnedRows<Project>> {
+export async function readOwnedProjects(options: OwnedRowsOptions = {}): Promise<OwnedRows<Project>> {
   const projects = getRepositories().projects;
   const [raw, hydrated] = await Promise.all([
     options.strict ? projects.findAllRawOrThrow() : projects.findAllRaw(),
@@ -76,7 +76,7 @@ export async function readOwnedProjects(userId: string, options: OwnedRowsOption
 }
 
 /** Groups are global (no owner column): every group is the user's. */
-export async function readOwnedGroups(userId: string, options: OwnedRowsOptions = {}): Promise<OwnedRows<Group>> {
+export async function readOwnedGroups(options: OwnedRowsOptions = {}): Promise<OwnedRows<Group>> {
   const groups = getRepositories().groups;
   const [raw, hydrated] = await Promise.all([
     options.strict ? groups.findAllRawOrThrow() : groups.findAllRaw(),
@@ -86,7 +86,7 @@ export async function readOwnedGroups(userId: string, options: OwnedRowsOptions 
 }
 
 /** Every LLM log of the user, newest first, read a page at a time. */
-export async function readAllLlmLogs(userId: string): Promise<LLMLog[]> {
+export async function readAllLlmLogs(): Promise<LLMLog[]> {
   const repo = getRepositories().llmLogs;
   const logs: LLMLog[] = [];
   for (let offset = 0; ; offset += LLM_LOG_PAGE) {
@@ -94,7 +94,7 @@ export async function readAllLlmLogs(userId: string): Promise<LLMLog[]> {
     logs.push(...page);
     if (page.length < LLM_LOG_PAGE) break;
   }
-  moduleLogger.debug('Read every LLM log', { userId, count: logs.length });
+  moduleLogger.debug('Read every LLM log', { count: logs.length });
   return logs;
 }
 

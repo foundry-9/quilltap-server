@@ -95,7 +95,7 @@ export interface SearchVaultConversationSummariesOptions {
 export async function searchVaultConversationSummaries(
   options: SearchVaultConversationSummariesOptions,
 ): Promise<VaultConversationMatch[]> {
-  const { characterId, query, userId, embeddingProfileId, excludeConversationId } = options
+  const { characterId, query, embeddingProfileId, excludeConversationId } = options
   const limit = options.limit ?? 10
   if (limit <= 0) return []
   const trimmedQuery = query?.trim()
@@ -114,7 +114,6 @@ export async function searchVaultConversationSummaries(
     try {
       const result = await generateEmbeddingForUser(
         trimmedQuery,
-        userId,
         embeddingProfileId ?? undefined,
       )
       queryEmbedding = result.embedding

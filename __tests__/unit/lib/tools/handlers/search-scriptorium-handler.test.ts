@@ -182,7 +182,6 @@ describe('search-scriptorium-handler', () => {
     )
     expect(mockGenerateEmbeddingForUser).toHaveBeenCalledWith(
       'blueprints',
-      'user-1',
       'embed-1'
     )
     expect(mockSearchConversationChunks).toHaveBeenCalledWith(

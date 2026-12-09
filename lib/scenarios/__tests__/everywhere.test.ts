@@ -34,7 +34,6 @@ import { stableUuidFromString } from '@/lib/utils/stable-uuid'
 import { listScenariosEverywhere, scenarioExcerpt, SCENARIO_EXCERPT_LENGTH } from '@/lib/scenarios/everywhere'
 import { makeScenarioStores } from '../../../__tests__/helpers/scenario-stores'
 
-const USER = 'user-1'
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -67,7 +66,7 @@ function seeded() {
 describe('listScenariosEverywhere', () => {
   it('reads every shelf in a single document query', async () => {
     const stores = seeded()
-    await listScenariosEverywhere(stores.repos, USER)
+    await listScenariosEverywhere(stores.repos)
     expect(stores.calls.findManyByMountPointsInFolder).toHaveBeenCalledTimes(1)
     expect(stores.calls.findManyByMountPointsInFolder.mock.calls[0][0].sort()).toEqual(
       ['general-mount', 'group-club', 'proj-blackwood', 'proj-wren', 'vault-ada', 'vault-zed'].sort(),
@@ -76,7 +75,7 @@ describe('listScenariosEverywhere', () => {
 
   it('orders owners General, projects, groups, characters — each A to Z — and skips the storeless', async () => {
     const stores = seeded()
-    const sources = await listScenariosEverywhere(stores.repos, USER)
+    const sources = await listScenariosEverywhere(stores.repos)
     expect(sources.map((s) => `${s.scope}:${s.name}`)).toEqual([
       'general:Quilltap General',
       'project:Blackwood',
@@ -90,13 +89,13 @@ describe('listScenariosEverywhere', () => {
 
   it('lists an empty shelf rather than hiding it', async () => {
     const stores = seeded()
-    const sources = await listScenariosEverywhere(stores.repos, USER)
+    const sources = await listScenariosEverywhere(stores.repos)
     expect(sources.find((s) => s.name === 'Wren')?.scenarios).toEqual([])
   })
 
   it('carries an excerpt, never the body, and hides archived scenarios unless asked', async () => {
     const stores = seeded()
-    const blackwood = (await listScenariosEverywhere(stores.repos, USER)).find((s) => s.name === 'Blackwood')!
+    const blackwood = (await listScenariosEverywhere(stores.repos)).find((s) => s.name === 'Blackwood')!
     expect(blackwood.scenarios).toHaveLength(1)
     expect(blackwood.scenarios[0]).toMatchObject({
       path: 'Scenarios/reading-room.md',
@@ -106,7 +105,7 @@ describe('listScenariosEverywhere', () => {
     })
     expect(blackwood.scenarios[0]).not.toHaveProperty('body')
 
-    const withArchived = (await listScenariosEverywhere(stores.repos, USER, { includeArchived: true })).find(
+    const withArchived = (await listScenariosEverywhere(stores.repos, { includeArchived: true })).find(
       (s) => s.name === 'Blackwood',
     )!
     expect(withArchived.scenarios).toHaveLength(2)
@@ -114,7 +113,7 @@ describe('listScenariosEverywhere', () => {
 
   it('gives a character row the id a scenarioId pick carries', async () => {
     const stores = seeded()
-    const ada = (await listScenariosEverywhere(stores.repos, USER)).find((s) => s.name === 'Ada')!
+    const ada = (await listScenariosEverywhere(stores.repos)).find((s) => s.name === 'Ada')!
     expect(ada.scenarios[0]).toMatchObject({
       name: 'Tavern',
       scenarioId: stableUuidFromString(`scenario:${'vault-ada'}:${'Scenarios/Tavern.md'}`),

@@ -55,7 +55,7 @@ export interface InstanceSettingNameIndex {
  * strict-failure scope a failed read throws, so it is reported against the
  * setting rather than read as "not on this instance".
  */
-export function createInstanceSettingNameIndex(userId: string): InstanceSettingNameIndex {
+export function createInstanceSettingNameIndex(): InstanceSettingNameIndex {
   const loaded = new Map<Exclude<InstanceSettingIdKind, 'character'>, Promise<KindRows>>();
   const characters = new Map<string, Promise<string | null>>();
 

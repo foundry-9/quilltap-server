@@ -19,7 +19,7 @@ export async function handleReclassifyDanger(
   chat: ChatMetadataBase,
   ctx: RequestContext
 ): Promise<NextResponse> {
-  const { user, repos } = ctx;
+  const { repos } = ctx;
 
   try {
     // Clear the classifier's telemetry. This never moves the chat's Concierge
@@ -41,7 +41,7 @@ export async function handleReclassifyDanger(
 
     if (participant?.connectionProfileId) {
       // Enqueue a new classification job
-      const result = await enqueueChatDangerClassification(user.id, {
+      const result = await enqueueChatDangerClassification({
         chatId,
         connectionProfileId: participant.connectionProfileId,
       });

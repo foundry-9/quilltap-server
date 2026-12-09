@@ -138,11 +138,10 @@ export async function resolveDisguiseLocation(
   scope: DisguiseScope,
   id: string | null | undefined,
   repos: RepositoryContainer,
-  userId: string,
   opts: ResolveDisguiseLocationOptions = {},
 ): Promise<DisguiseLocation | null> {
   const ensure = opts.ensure === true;
-  const store = await resolveOwnerStore(scope, id ?? null, repos, userId, {
+  const store = await resolveOwnerStore(scope, id ?? null, repos, {
     ensure: ensure ? { folder: DISGUISES_FOLDER, onFolderFailure: 'swallow' } : undefined,
     archived: 'allow',
     context: 'disguises',
@@ -250,7 +249,7 @@ export async function lookupDisguiseRef(
   const owner = await classifyMount(ref.mountPointId, repos);
   if (owner) {
     origin = owner.scope === 'general' ? GENERAL_DISGUISE_ORIGIN : { scope: owner.scope, id: owner.ownerId, name: owner.ownerName };
-    location = userId ? await resolveDisguiseLocation(owner.scope, owner.ownerId, repos, userId) : null;
+    location = userId ? await resolveDisguiseLocation(owner.scope, owner.ownerId, repos) : null;
   }
   logger.debug('[DisguiseLocation] Looked up disguise ref', {
     mountPointId: ref.mountPointId,

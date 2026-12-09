@@ -929,7 +929,6 @@ export async function saveAssistantMessage(
     await saveToolMessages(
       repos,
       chatId,
-      '',
       toolMessages,
       generatedImagePaths,
       character.id,

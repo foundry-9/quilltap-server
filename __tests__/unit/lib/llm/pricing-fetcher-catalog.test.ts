@@ -66,7 +66,7 @@ describe('pricing from a provider model catalog', () => {
       { id: 'vendor/unpriced', name: 'Unpriced' },
     ] as never)
 
-    const priced = await getModelPricing('NANOGPT' as never, 'vendor/priced', 'user-1')
+    const priced = await getModelPricing('NANOGPT' as never, 'vendor/priced')
     expect(mockCatalog).toHaveBeenCalledWith('NANOGPT', 'ngpt-key', undefined)
     expect(priced).toMatchObject({
       modelId: 'vendor/priced',
@@ -78,25 +78,25 @@ describe('pricing from a provider model catalog', () => {
       supportsTools: true,
     })
 
-    await expect(getModelPricing('NANOGPT' as never, 'vendor/unpriced', 'user-1')).resolves.toBeNull()
+    await expect(getModelPricing('NANOGPT' as never, 'vendor/unpriced')).resolves.toBeNull()
     // The second lookup is served from the cache.
     expect(mockCatalog).toHaveBeenCalledTimes(1)
   })
 
   it('retries a failed catalog read after five minutes, not a day', async () => {
     mockCatalog.mockRejectedValueOnce(new Error('NanoGPT is down'))
-    await expect(getModelPricing('NANOGPT' as never, 'vendor/priced', 'user-1')).resolves.toBeNull()
+    await expect(getModelPricing('NANOGPT' as never, 'vendor/priced')).resolves.toBeNull()
 
     mockCatalog.mockResolvedValue([
       { id: 'vendor/priced', name: 'Priced', pricing: { input: 1, output: 2 } },
     ] as never)
 
     now += 60 * 1000
-    await expect(getModelPricing('NANOGPT' as never, 'vendor/priced', 'user-1')).resolves.toBeNull()
+    await expect(getModelPricing('NANOGPT' as never, 'vendor/priced')).resolves.toBeNull()
     expect(mockCatalog).toHaveBeenCalledTimes(1)
 
     now += 5 * 60 * 1000
-    const priced = await getModelPricing('NANOGPT' as never, 'vendor/priced', 'user-1')
+    const priced = await getModelPricing('NANOGPT' as never, 'vendor/priced')
     expect(priced?.promptCostPer1M).toBe(1)
     expect(mockCatalog).toHaveBeenCalledTimes(2)
   })
@@ -109,7 +109,7 @@ describe('pricing from a provider model catalog', () => {
       },
     } as never)
 
-    await expect(getModelPricing('NANOGPT' as never, 'vendor/priced', 'user-1')).resolves.toBeNull()
+    await expect(getModelPricing('NANOGPT' as never, 'vendor/priced')).resolves.toBeNull()
     expect(mockCatalog).not.toHaveBeenCalled()
   })
 
@@ -125,7 +125,7 @@ describe('pricing from a provider model catalog', () => {
       { id: 'qwen3:8b', name: 'qwen3:8b', contextWindow: 40960, supportsTools: true, supportsImages: false },
     ] as never)
 
-    const priced = await getModelPricing('OLLAMA' as never, 'qwen3:8b', 'user-1')
+    const priced = await getModelPricing('OLLAMA' as never, 'qwen3:8b')
     expect(mockCatalog).toHaveBeenCalledWith('OLLAMA', '', undefined)
     expect(priced).toMatchObject({
       provider: 'OLLAMA',
@@ -154,7 +154,7 @@ describe('pricing from a provider model catalog', () => {
       return [{ id: 'vendor/priced', name: 'Priced', pricing: { input: 1, output: 2 } }] as never
     })
 
-    expect((await getModelPricing('NANOGPT' as never, 'vendor/priced', 'user-1'))?.promptCostPer1M).toBe(1)
+    expect((await getModelPricing('NANOGPT' as never, 'vendor/priced'))?.promptCostPer1M).toBe(1)
     expect(nanoCalls()).toBe(1)
 
     // Past the retry delay: Ollama is asked again, NanoGPT is not.
@@ -163,9 +163,9 @@ describe('pricing from a provider model catalog', () => {
       if (provider === 'OLLAMA') return [{ id: 'qwen3:8b', name: 'qwen3:8b' }] as never
       return [{ id: 'vendor/priced', name: 'Priced', pricing: { input: 9, output: 9 } }] as never
     })
-    const local = await getModelPricing('OLLAMA' as never, 'qwen3:8b', 'user-1')
+    const local = await getModelPricing('OLLAMA' as never, 'qwen3:8b')
     expect(local?.promptCostPer1M).toBe(0)
-    expect((await getModelPricing('NANOGPT' as never, 'vendor/priced', 'user-1'))?.promptCostPer1M).toBe(1)
+    expect((await getModelPricing('NANOGPT' as never, 'vendor/priced'))?.promptCostPer1M).toBe(1)
     expect(nanoCalls()).toBe(1)
   })
 })

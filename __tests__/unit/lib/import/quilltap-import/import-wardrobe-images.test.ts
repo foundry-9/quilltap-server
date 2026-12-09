@@ -93,7 +93,7 @@ beforeEach(() => {
 describe('importWardrobeItemImages', () => {
   it('re-mints the file row against the imported vault blob, preserving the free exported id', async () => {
     const warnings: string[] = []
-    const created = await importWardrobeItemImages('user-1', [makeCharacter()], makeIdMaps(), warnings)
+    const created = await importWardrobeItemImages([makeCharacter()], makeIdMaps(), warnings)
 
     expect(created).toBe(1)
     expect(warnings).toEqual([])
@@ -121,7 +121,7 @@ describe('importWardrobeItemImages', () => {
 
   it('mints a fresh id when the exported one is taken, and repoints the item', async () => {
     repos.files.findById.mockResolvedValue({ id: 'file-1' })
-    const created = await importWardrobeItemImages('user-1', [makeCharacter()], makeIdMaps(), [])
+    const created = await importWardrobeItemImages([makeCharacter()], makeIdMaps(), [])
 
     expect(created).toBe(1)
     expect(repos.files.create.mock.calls[0][1]).toMatchObject({ id: 'minted-file-id' })
@@ -131,7 +131,7 @@ describe('importWardrobeItemImages', () => {
   it('clears the pointer and warns when the bytes did not travel', async () => {
     repos.docMountFileLinks.findByMountPointAndPath.mockResolvedValue(null)
     const warnings: string[] = []
-    const created = await importWardrobeItemImages('user-1', [makeCharacter()], makeIdMaps(), warnings)
+    const created = await importWardrobeItemImages([makeCharacter()], makeIdMaps(), warnings)
 
     expect(created).toBe(0)
     expect(repos.files.create).not.toHaveBeenCalled()
@@ -142,7 +142,7 @@ describe('importWardrobeItemImages', () => {
   it('does nothing for a character with no imported vault', async () => {
     const idMaps = makeIdMaps()
     idMaps.characterVaultMounts.clear()
-    const created = await importWardrobeItemImages('user-1', [makeCharacter()], idMaps, [])
+    const created = await importWardrobeItemImages([makeCharacter()], idMaps, [])
     expect(created).toBe(0)
     expect(repos.files.create).not.toHaveBeenCalled()
     expect(repos.wardrobe.update).not.toHaveBeenCalled()
@@ -151,14 +151,14 @@ describe('importWardrobeItemImages', () => {
   it('skips characters the importer did not create', async () => {
     const idMaps = makeIdMaps()
     idMaps.characters.clear()
-    expect(await importWardrobeItemImages('user-1', [makeCharacter()], idMaps, [])).toBe(0)
+    expect(await importWardrobeItemImages([makeCharacter()], idMaps, [])).toBe(0)
     expect(repos.docMountFileLinks.findByMountPointAndPath).not.toHaveBeenCalled()
   })
 
   it('turns a create failure into a warning, never a throw', async () => {
     repos.files.create.mockRejectedValue(new Error('constraint'))
     const warnings: string[] = []
-    await expect(importWardrobeItemImages('user-1', [makeCharacter()], makeIdMaps(), warnings)).resolves.toBe(0)
+    await expect(importWardrobeItemImages([makeCharacter()], makeIdMaps(), warnings)).resolves.toBe(0)
     expect(warnings.some((w) => w.includes('constraint'))).toBe(true)
   })
 })

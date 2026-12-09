@@ -88,7 +88,6 @@ async function createFile(params: CreateFileParams): Promise<FileEntry> {
   const {
     source,
     category,
-    userId,
     linkedTo = [],
     tags = [],
     width,
@@ -157,7 +156,7 @@ async function createFile(params: CreateFileParams): Promise<FileEntry> {
     subfolder: 'images',
   });
   // Inherit tags from linked entities and merge with any explicitly provided tags
-  const inheritedTags = await getInheritedTags(linkedTo, userId);
+  const inheritedTags = await getInheritedTags(linkedTo);
   const finalTags = mergeTags(tags, inheritedTags);
   // Create metadata in repository. The bridge may transcode bitmap uploads
   // to WebP; record the stored mime/size, not the input — vision providers

@@ -15,7 +15,7 @@ import { createProjectSchema } from '@/lib/api/contract/schemas/projects';
 // GET Handler
 // ============================================================================
 
-export const GET = createContextHandler(async (req: NextRequest, { user, repos }) => {
+export const GET = createContextHandler(async (req: NextRequest, { repos }) => {
   try {
 
     let projects = await repos.projects.findAll();
@@ -61,7 +61,7 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
 // POST Handler
 // ============================================================================
 
-export const POST = createContextHandler(async (req: NextRequest, { user, repos }) => {
+export const POST = createContextHandler(async (req: NextRequest, { repos }) => {
   const body = await req.json();
   const validatedData = createProjectSchema.parse(body);
 
@@ -94,7 +94,7 @@ export const POST = createContextHandler(async (req: NextRequest, { user, repos 
   try {
     if (project.officialMountPointId) {
       const { resolveScenarioLocation } = await import('@/lib/scenarios/location');
-      await resolveScenarioLocation('project', project.id, repos, user.id, { ensure: true });
+      await resolveScenarioLocation('project', project.id, repos, { ensure: true });
     }
   } catch (ensureError) {
     logger.warn('[Projects v1] Failed to ensure project Scenarios folder on create', {

@@ -403,7 +403,6 @@ async function callLLM(
 async function buildSourceContext(
   sourceFileIds: string[],
   sourceText: string,
-  userId: string,
   repos: RepositoryContainer,
   analysis?: string
 ): Promise<string> {
@@ -413,7 +412,7 @@ async function buildSourceContext(
   for (const fileId of sourceFileIds) {
     const file = await repos.files.findById(fileId);
     if (!file) {
-      logger.warn('[AIImport] Source file not found or unauthorized', { fileId, userId });
+      logger.warn('[AIImport] Source file not found or unauthorized', { fileId });
       continue;
     }
 
@@ -957,7 +956,6 @@ export async function runAIImportStreaming(
     const sourceContext = await buildSourceContext(
       request.sourceFileIds,
       request.sourceText,
-      userId,
       repos,
       stepResults.analyzing
     );

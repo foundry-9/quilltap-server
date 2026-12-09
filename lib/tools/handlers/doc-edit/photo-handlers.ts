@@ -285,7 +285,7 @@ export async function handleListImages(
   // Branch 1: semantic search across the visible vaults' photos/ folders.
   if (trimmedQuery.length > 0) {
     try {
-      const embeddingResult = await generateEmbeddingForUser(trimmedQuery, context.userId);
+      const embeddingResult = await generateEmbeddingForUser(trimmedQuery);
       const overscan = Math.max(limit * 3, 30);
       const hits = await searchDocumentChunks(embeddingResult.embedding, {
         mountPointIds,

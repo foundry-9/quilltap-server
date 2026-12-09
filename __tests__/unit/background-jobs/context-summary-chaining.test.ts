@@ -141,7 +141,6 @@ describe('Context Summary → Danger Classification Chaining', () => {
     await handleContextSummary(buildJob());
 
     expect(mockEnqueueDangerClassification).toHaveBeenCalledWith(
-      SINGLE_USER_ID,
       { chatId: 'chat-1', connectionProfileId: 'profile-1' },
       { lane: 'foreground' }
     );
@@ -194,7 +193,6 @@ describe('Context Summary → Danger Classification Chaining', () => {
     await handleContextSummary({ ...buildJob(), priority: 100 });
 
     expect(mockEnqueueDangerClassification).toHaveBeenCalledWith(
-      expect.anything(),
       expect.anything(),
       { lane: 'backfill' }
     );

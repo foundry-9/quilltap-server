@@ -38,7 +38,7 @@ import { loadAtlasPool, loadCastAtlasView, shadowAtlasLayers } from '@/lib/atlas
 
 const repos = () => getFakeRepos() as never
 const at = async (scope: 'character' | 'group' | 'project' | 'general', id: string | null) =>
-  (await resolveAtlasLocation(scope, id, repos(), 'user-1')) as AtlasLocation
+  (await resolveAtlasLocation(scope, id, repos())) as AtlasLocation
 const make = (loc: AtlasLocation, name: string, knowledge: string) =>
   createAtlasEntry(loc, { name, aliases: [], knowledge, metadata: {} } as never)
 

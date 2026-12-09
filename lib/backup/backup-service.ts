@@ -133,7 +133,7 @@ function* streamDocMountBlobsWithData(): Generator<{ meta: DocMountBlobMetadata;
 /**
  * Collects all user data from database repositories
  */
-async function collectUserData(userId: string): Promise<{ data: Omit<BackupData, 'manifest'>; warnings: string[] }> {
+async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; warnings: string[] }> {
   const repos = getRepositories();
   const globalRepos = getRepositories();
 
@@ -158,7 +158,7 @@ async function collectUserData(userId: string): Promise<{ data: Omit<BackupData,
     // Raw rows laid under the hydrated ones: a character, project or group
     // whose store cannot be read is still backed up, as its bare row, with
     // its memories (#202).
-    readOwnedCharacters(userId),
+    readOwnedCharacters(),
     repos.chats.findAll(),
     repos.tags.findAll(),
     repos.connections.findAll(),
@@ -171,11 +171,11 @@ async function collectUserData(userId: string): Promise<{ data: Omit<BackupData,
     // Get provider models
     globalRepos.providerModels.findAll(),
     // Get projects
-    readOwnedProjects(userId),
+    readOwnedProjects(),
     // Groups (hydrated from each group's official document store, like projects)
-    readOwnedGroups(userId),
+    readOwnedGroups(),
     // Every LLM log, a page at a time — not the newest 10,000 (#202)
-    readAllLlmLogs(userId),
+    readAllLlmLogs(),
     // Get plugin configurations
     globalRepos.pluginConfigs.findAll(),
     // Get folders
@@ -661,7 +661,7 @@ export async function createBackup(
   }
 
   // Collect all user data
-  const { data: collected, warnings: readWarnings } = await collectUserData(userId);
+  const { data: collected, warnings: readWarnings } = await collectUserData();
   const data = options?.compact ? compactBackupData(collected) : collected;
   const manifest = createManifest(userId, data, { ...options, warnings: readWarnings });
   for (const warning of readWarnings) moduleLogger.warn('Backup carries a row without its store', { userId, warning });

@@ -146,13 +146,13 @@ async function embedRow(
   const call = { priority: 'background' as const, lexicalText: lexicalEmbeddingTextFor(row) }
   const describe = (e: unknown) => (e instanceof EmbeddingError ? e.message : String(e))
   try {
-    const { embedding, provider } = await generateEmbeddingForUser(text, opts.userId, undefined, call)
+    const { embedding, provider } = await generateEmbeddingForUser(text, undefined, call)
     return { embedding, provider: provider ?? null, attempts: 1 }
   } catch (first) {
     notes.push(`embedding attempt 1 failed (${describe(first)})`)
     try {
       await new Promise((resolve) => setTimeout(resolve, EMBEDDING_RETRY_DELAY_MS))
-      const { embedding, provider } = await generateEmbeddingForUser(text, opts.userId, undefined, call)
+      const { embedding, provider } = await generateEmbeddingForUser(text, undefined, call)
       return { embedding, provider: provider ?? null, attempts: 2 }
     } catch (second) {
       notes.push(`embedding failed after retry (${describe(second)})`)

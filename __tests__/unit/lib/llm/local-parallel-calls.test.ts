@@ -86,7 +86,7 @@ describe('resolveDefaultBackgroundRoute', () => {
     const ollama = profile('ollama', 'OLLAMA', { baseUrl: 'http://localhost:11434' })
     stubRepos([hosted, ollama], { strategy: 'PROVIDER_CHEAPEST', defaultCheapProfileId: 'ollama', fallbackToLocal: false })
 
-    await expect(resolveDefaultBackgroundRoute('user-1')).resolves.toEqual({
+    await expect(resolveDefaultBackgroundRoute()).resolves.toEqual({
       isLocal: true,
       provider: 'OLLAMA',
       modelName: 'ollama-model',
@@ -96,19 +96,19 @@ describe('resolveDefaultBackgroundRoute', () => {
 
   it('reports a hosted background model as not local', async () => {
     stubRepos([profile('hosted', 'OPENAI', { isDefault: true })], { strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: false })
-    const route = await resolveDefaultBackgroundRoute('user-1')
+    const route = await resolveDefaultBackgroundRoute()
     expect(route?.isLocal).toBe(false)
   })
 
   it('answers null with no profiles, and on a failed read', async () => {
     stubRepos([], null)
-    await expect(resolveDefaultBackgroundRoute('user-1')).resolves.toBeNull()
+    await expect(resolveDefaultBackgroundRoute()).resolves.toBeNull()
 
     jest.mocked(getRepositories).mockReturnValue({
       connections: { findAll: jest.fn(async () => { throw new Error('locked') }) },
     } as never)
     jest.mocked(getInstanceSettings).mockResolvedValue(defaultInstanceSettings())
-    await expect(resolveDefaultBackgroundRoute('user-1')).resolves.toBeNull()
+    await expect(resolveDefaultBackgroundRoute()).resolves.toBeNull()
     expect(warn).toHaveBeenCalledWith('[Parallel Calls] Could not resolve the default background route', { error: 'locked' })
   })
 })

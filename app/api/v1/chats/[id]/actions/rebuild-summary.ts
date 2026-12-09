@@ -29,7 +29,7 @@ import type { ChatMetadata } from '@/lib/schemas/types';
 export async function handleRebuildSummary(
   chatId: string,
   chat: ChatMetadata,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   try {
     // An autonomous room in flight owns its own summary cadence; pulling the
@@ -68,7 +68,7 @@ export async function handleRebuildSummary(
       updatedAt: new Date().toISOString(),
     });
 
-    const jobId = await enqueueContextSummary(user.id, {
+    const jobId = await enqueueContextSummary({
       chatId,
       connectionProfileId: connectionProfile.id,
       forceRegenerate: false,

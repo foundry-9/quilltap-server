@@ -75,7 +75,7 @@ This document tracks planned features and improvements for Quilltap.
   - [ ] profiles: three tables, one code path
   - [ ] one instance-settings store; one inheritance rule
   - [ ] one identity for a stored file; one Library browser
-  - [ ] data-model leftovers
+  - [x] data-model leftovers — complete 2026-12-09
   - [ ] the API's contract as data
   - [ ] server layering and process state
   - [ ] shared utilities

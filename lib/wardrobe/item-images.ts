@@ -78,12 +78,11 @@ export interface WardrobeItemHome {
  */
 export async function resolveWardrobeItemHome(
   repos: RepositoryContainer,
-  userId: string,
   scope: WardrobeContainerScope,
   containerId: string | null | undefined,
   itemId: string,
 ): Promise<WardrobeItemHome | null> {
-  const location = await resolveWardrobeLocation(scope, containerId, repos, userId);
+  const location = await resolveWardrobeLocation(scope, containerId, repos);
   if (!location) return null;
 
   const containerItems = await location.readItems(true);

@@ -22,7 +22,6 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { readInstanceSettingTextSync, writeInstanceSettingTextSync } from '@/lib/instance-settings/raw-sync';
 import { enqueueCharacterHeadShouldersBackfill } from '@/lib/background-jobs/queue-service';
 import { hasPhysicalDescription, isHumanoid } from '@/lib/characters/physical-description';
-import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 const logger = createServiceLogger('Startup:HeadShouldersBackfill');
 
@@ -83,7 +82,6 @@ export async function enqueueHeadShouldersBackfill(): Promise<HeadShouldersBackf
       // maxAttempts: 3 — a cold job child whose plugins/provider aren't ready
       // yet should retry, not burn its one shot. Generation is idempotent.
       const { isNew } = await enqueueCharacterHeadShouldersBackfill(
-        SINGLE_USER_ID,
         { characterId: character.id },
         { maxAttempts: 3 },
       );

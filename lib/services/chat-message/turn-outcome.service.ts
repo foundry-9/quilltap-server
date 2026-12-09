@@ -445,7 +445,6 @@ async function closeToolsOnly(params: SettleTurnParams): Promise<ProcessMessageR
   const toolSaveResult = await saveToolMessages(
     repos,
     chatId,
-    params.userId,
     params.toolMessages,
     params.generatedImagePaths,
     params.character.id,

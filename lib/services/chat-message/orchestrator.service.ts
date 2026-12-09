@@ -564,7 +564,6 @@ async function processMessage(
   } = await resolveRespondingParticipant(
     repos,
     chat,
-    userId,
     respondingId,
     isContinueMode,
     speakingAsParticipantId

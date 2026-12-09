@@ -40,7 +40,7 @@ describe('owned rows', () => {
     ])
     hydratedCharacters.mockResolvedValue([{ id: 'c-ok', userId: 'u', name: 'Whole' }])
 
-    const owned = await readOwnedCharacters('u')
+    const owned = await readOwnedCharacters()
 
     expect(owned.rows).toEqual([{ id: 'c-ok', userId: 'u', name: 'Whole' }, { id: 'c-broken', userId: 'u' }])
     expect(owned.unreadable).toEqual(['c-broken'])
@@ -55,7 +55,7 @@ describe('owned rows', () => {
       .mockResolvedValueOnce(page(1000, 1000))
       .mockResolvedValueOnce(page(345, 2000))
 
-    const logs = await readAllLlmLogs('u')
+    const logs = await readAllLlmLogs()
 
     expect(logs).toHaveLength(2345)
     expect(findLogs).toHaveBeenNthCalledWith(3, 1000, 2000)

@@ -71,7 +71,6 @@ export interface ConsoleSendOptions {
  */
 export async function resolveConsoleConnectionProfile<Plan extends ConsoleTurnPlanBase>(
   repos: ConsoleRepos,
-  userId: string,
   consoleConnectionProfileId: string | null | undefined,
   persona: Pick<ConsolePersona<Plan>, 'defaultConnectionProfile'>,
 ): Promise<ConnectionProfile | null> {
@@ -79,7 +78,7 @@ export async function resolveConsoleConnectionProfile<Plan extends ConsoleTurnPl
     const pinned = await repos.connections.findById(consoleConnectionProfileId)
     if (pinned) return pinned
   }
-  return persona.defaultConnectionProfile(repos, userId)
+  return persona.defaultConnectionProfile(repos)
 }
 
 /**
@@ -113,7 +112,6 @@ export type ConsolePinnedProfileResult =
 export async function resolveConsolePinnedProfile<Plan extends ConsoleTurnPlanBase>(
   persona: Pick<ConsolePersona<Plan>, 'requiresTools' | 'label' | 'defaultConnectionProfile'>,
   repos: ConsoleRepos,
-  userId: string,
   requestedProfileId: string | null | undefined,
   fallback?: { noProfileMessage: string },
 ): Promise<ConsolePinnedProfileResult> {
@@ -125,7 +123,7 @@ export async function resolveConsolePinnedProfile<Plan extends ConsoleTurnPlanBa
       return { ok: false, message: 'Connection profile not found' }
     }
   } else {
-    profile = await persona.defaultConnectionProfile(repos, userId)
+    profile = await persona.defaultConnectionProfile(repos)
     if (!profile) {
       logger.debug('Console has no profile to fall back on', { persona: persona.label })
       return { ok: false, message: fallback.noProfileMessage }
@@ -178,7 +176,6 @@ export async function runConsoleTurn<Plan extends ConsoleTurnPlanBase>(
         // Resolve the active connection profile (model)
         const connectionProfile = await resolveConsoleConnectionProfile(
           repos,
-          userId,
           chat.consoleConnectionProfileId,
           persona,
         )
@@ -460,7 +457,6 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
         await saveToolMessages(
           repos,
           chatId,
-          userId,
           toolResult.toolMessages,
           toolResult.generatedImagePaths,
         )

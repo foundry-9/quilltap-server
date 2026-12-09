@@ -91,7 +91,7 @@ export async function runScheduledCleanup(): Promise<{ usersProcessed: number; j
       if (llmRetentionDays !== undefined) payload.llmRetentionDays = llmRetentionDays;
       if (logRetentionDays !== undefined) payload.logRetentionDays = logRetentionDays;
       try {
-        await enqueueLLMLogCleanup(userId, payload);
+        await enqueueLLMLogCleanup(payload);
         jobsEnqueued++;
         usersProcessed++;
       } catch (error) {
@@ -132,5 +132,5 @@ export async function triggerUserCleanup(userId: string, retentionDayOverride?: 
     payload.llmRetentionDays = retentionDayOverride;
     payload.logRetentionDays = retentionDayOverride;
   }
-  return enqueueLLMLogCleanup(userId, payload);
+  return enqueueLLMLogCleanup(payload);
 }

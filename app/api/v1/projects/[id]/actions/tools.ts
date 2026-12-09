@@ -17,7 +17,7 @@ import type { RequestContext } from '@/lib/api/middleware';
 export async function handleUpdateToolSettings(
   req: NextRequest,
   projectId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const project = await repos.projects.findById(projectId);
   if (!exists(project)) {

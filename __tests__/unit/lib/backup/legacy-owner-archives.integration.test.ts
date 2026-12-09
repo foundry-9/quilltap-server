@@ -140,7 +140,7 @@ describe('a backup whose rows carry a retired owner', () => {
     });
     (parseBackupZip as jest.Mock).mockResolvedValue({ data, extractDir: instance.baseDir, rootFolder: '' });
 
-    await restore('/nonexistent/backup.zip', { mode: 'replace', targetUserId: SINGLE_USER_ID });
+    await restore('/nonexistent/backup.zip', { mode: 'replace' });
 
     for (const [table, rowId] of [
       ['tags', id(1)], ['connection_profiles', id(2)], ['image_profiles', id(3)], ['embedding_profiles', id(4)],
@@ -167,16 +167,16 @@ describe('a .qtap bundle whose rows carry a retired owner', () => {
     const warnings: string[] = [];
     const owned = { userId: RETIRED_USER_ID, ...AT };
 
-    await importTags(SINGLE_USER_ID, [{ id: id(21), name: 'Speakeasy', nameLower: 'speakeasy', quickHide: false, ...owned }] as never, options, idMaps, repos, warnings);
-    await importRoleplayTemplates(SINGLE_USER_ID, [{
+    await importTags([{ id: id(21), name: 'Speakeasy', nameLower: 'speakeasy', quickHide: false, ...owned }] as never, options, idMaps, repos, warnings);
+    await importRoleplayTemplates([{
       id: id(22), name: 'Flapper Slang', description: null, systemPrompt: 'Be the bee\'s knees.', isBuiltIn: false, tags: [],
       delimiters: [], renderingPatterns: [], dialogueDetection: null, narrationDelimiters: '*', ...owned,
     }] as never, options, idMaps, repos, warnings);
-    await importPromptTemplates(SINGLE_USER_ID, [{
+    await importPromptTemplates([{
       id: id(23), name: 'Gossip Column', content: 'Write it as a society column.', description: null,
       isBuiltIn: false, category: null, modelHint: null, tags: [], ...owned,
     }] as never, options, warnings);
-    await importChats(SINGLE_USER_ID, [{ id: id(24), title: 'Dancing the Charleston', participants: [], tags: [], messages: [], ...owned }] as never, options, idMaps, repos, warnings);
+    await importChats([{ id: id(24), title: 'Dancing the Charleston', participants: [], tags: [], messages: [], ...owned }] as never, options, idMaps, repos, warnings);
 
     expect(warnings).toEqual([]);
     expect(ownerOf('tags', id(21))).toBe(SINGLE_USER_ID);

@@ -25,7 +25,6 @@
 
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { SINGLE_USER_ID } from '@/lib/auth/single-user';
 import { resolveScenarioLocation } from '@/lib/scenarios/location';
 
 export async function ensureProjectScenariosForAllProjects(): Promise<{
@@ -62,7 +61,7 @@ export async function ensureProjectScenariosForAllProjects(): Promise<{
       // `ensure: true` finds, adopts or creates the official store and heals
       // the `Scenarios/` folder inside it; a folder failure throws, and is
       // counted as a failure below rather than reported as healthy.
-      const location = await resolveScenarioLocation('project', project.id, repos, SINGLE_USER_ID, { ensure: true });
+      const location = await resolveScenarioLocation('project', project.id, repos, { ensure: true });
       if (!location) {
         failed++;
         continue;

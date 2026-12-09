@@ -92,7 +92,7 @@ export async function enqueueFoldCatchups(
       continue;
     }
     try {
-      await enqueueMemoryExtraction(candidate.userId, {
+      await enqueueMemoryExtraction({
         chatId: candidate.chatId,
         turnOpenerMessageId: null,
         extractionAnchorMessageId: candidate.anchorMessageId,

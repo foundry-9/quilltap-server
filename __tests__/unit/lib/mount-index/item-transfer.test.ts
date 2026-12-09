@@ -45,7 +45,7 @@ const carry = carryAtlasEntryImages as jest.MockedFunction<typeof carryAtlasEntr
 const cleanup = cleanupAtlasEntryImages as jest.MockedFunction<typeof cleanupAtlasEntryImages>
 
 async function locate(scope: 'project' | 'character' | 'general', id: string | null): Promise<AtlasLocation> {
-  const location = await resolveAtlasLocation(scope, id, getFakeRepos() as unknown as RepositoryContainer, 'user-1', { ensure: true })
+  const location = await resolveAtlasLocation(scope, id, getFakeRepos() as unknown as RepositoryContainer, { ensure: true })
   if (!location) throw new Error(`no ${scope} location`)
   return location
 }
