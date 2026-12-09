@@ -226,7 +226,11 @@ describe('the bash scanner knows which flags take a value', () => {
     fs.writeFileSync(file, SCRIPTS.bash);
     const lines = checks.map(([key, token]) =>
       `_qt_r=; if _quilltap_flag ${JSON.stringify(key)} ${JSON.stringify(token)}; then printf 'Y\\t%s\\n' "$_qt_r"; else printf 'N\\t\\n'; fi`);
-    const outText = execFileSync('bash', ['-c', `source ${JSON.stringify(file)}\n${lines.join('\n')}`], { encoding: 'utf8' });
+    // The checks go in a file, not on the command line: Linux refuses one
+    // argument longer than 128 KiB (E2BIG), and this list is longer.
+    const runner = path.join(dir, 'checks.bash');
+    fs.writeFileSync(runner, `source ${JSON.stringify(file)}\n${lines.join('\n')}\n`);
+    const outText = execFileSync('bash', [runner], { encoding: 'utf8' });
     return outText.split('\n').slice(0, checks.length);
   }
 
