@@ -164,8 +164,8 @@ pins that each old spelling hands its new command what the old one received.
 Spec §5.5. `lib/cli/effects.js` answers, from an entry and a line, the class (`effectOf`: the entry's
 `effect`, raised by `raises` — `{ force: 'destructive' }`, or `'<name>'` for an argument, as
 `instances default <name>`) and whether it needs `--write` (`isGuarded`: every destructive line, and
-the four writes whose `writeGuard` says so — `true`, or a flag name, `'repair'` for `memories
-validate`). `catalogue/index.js` adds the class flags: `--write` (short `-y`, alias `--yes`) on every
+the five writes whose `writeGuard` says so — `true`, or a flag name, `'repair'` for `memories
+validate`; §5.5's four and `plugins upgrade`, which installs plugin code from npm into the server). `catalogue/index.js` adds the class flags: `--write` (short `-y`, alias `--yes`) on every
 entry that can write, `--dry-run` on every entry that can need `--write` (an entry's own `dry-run`,
 `stores sync` and `memories maintain`, keeps its meaning).
 
@@ -502,7 +502,7 @@ file's are `dbkey-cli-format.test.ts` and `dbkey-core-round-trip.test.ts` in
 `__tests__/unit/lib/startup/` (both directions over real files, the archive bundle through
 `tryDecryptArchiveBundle`) and `dbkey-restore.test.js` in `packages/quilltap/lib/__tests__/`.
 
-## Plugins: the kit, bundled (`lib/plugin-commands.js`)
+## Plugins: the kit, bundled (`lib/plugin-commands.js`), and the server verbs
 
 `quilltap plugins create|validate|link|unlink` (refactor-4-17-plugin-contract.md §5.10) run the
 server's own code from `plugin-kit.generated.js`, the second bundle `scripts/build-cli-core.mjs`
@@ -526,7 +526,28 @@ run), `unlink` a write (it removes only a link). `link` and `unlink` refuse an i
 does not exist and never replace or remove anything that is not a link. After either, the server
 the instance's lock records (or `--port` names) is asked `POST /api/v1/plugins?action=reload`; no
 server means a note, a failed request a `RELOAD_FAILED` warning, and the link stands either way.
-There is no identity check yet (the server client is the CLI-surface spec's Phase 5).
+The reload goes through the server client, so the identity check applies (a wrong server is a `RELOAD_FAILED` warning).
+
+`plugins ls`, `check` and `upgrade` (`lib/plugin-server-commands.js`; plugin contract spec Phase 10)
+ask the running server for everything (`needsServer: 'always'`; no offline fallback, since only the
+server knows what loaded). `ls` (read, a list) reads `GET /api/v1/plugins` (each plugin's `contract`,
+`registryErrors` and `loadErrors`; the scan's refusals in `errors`) and the start-up check, `GET
+/api/v1/system/plugins?action=upgrades`, which costs no network call and is skipped quietly on an
+older server. A plugin's `state` is `loaded`, `off`, `failed` (switched on, `loadErrors` not empty)
+or `refused` (in `errors`); sources print as `bundled`, `npm`, `linked`. `check` (read) runs `GET
+/api/v1/plugins?action=check-upgrades`, the Upgrades view's own read, which asks npm and records
+nothing; each npm plugin is `update`, `no-update`, `needs-newer-quilltap` or
+`built-for-older-contract`, with the newest version not offered and why. `upgrade` is a guarded write
+(`writeGuard: true`): it plans from the same two reads (with a name and `--to`, that version, and no
+check), previews, asks `confirmWrite`, then posts `?action=install { packageName, version }` once per
+plugin, one at a time, with `LONG_TIMEOUT_MS`, and reads the list again to report the version each
+now runs. A refusal (400, "Kept version X: …" when the new copy failed to load) marks that plugin
+failed and the rest still run; any failure throws `ERROR` (1) with the per-plugin results as
+details; a server that stops answering stops the run (exit 6). Bundled and linked plugins are
+`CONFLICT` (7); a name is matched exactly (manifest name, package name, `@scope--name`), else by
+substring, `NOT_FOUND` (3) or `AMBIGUOUS` (4). The flag is `--to`, not the spec's `--version`: the
+parser reads global flags first, and `-v`/`--version` is global. The `plugins` namespace is never an
+MCP tool.
 
 Tests: `plugin-commands.test.js` (`packages/quilltap/lib/__tests__/`) runs the binary against the
 fixtures in `__tests__/fixtures/plugins/kit/` and a create → build → `node --test` → validate round
@@ -534,7 +555,10 @@ trip per kind in a temp folder whose `node_modules` holds the in-tree SDK built 
 (`helpers/plugin-sdk-install.js`, no network); `plugin-kit-templates.test.ts`,
 `plugin-kit-check.test.ts` and `load-module-sdk-from-node-modules.test.ts` in
 `__tests__/unit/lib/cli-core/`; the reload action in
-`__tests__/unit/app/api/v1/plugins/reload-action.test.ts`.
+`__tests__/unit/app/api/v1/plugins/reload-action.test.ts`. The server verbs:
+`plugin-server-commands.test.js` against a stand-in server (`helpers/server-stub.js`); the list's
+fields in `__tests__/unit/app/api/v1/plugins/list-plugins.test.ts` and
+`__tests__/unit/lib/plugins/loader-load-failures.test.ts`.
 
 ## Migrations: a generated list for the installed CLI
 

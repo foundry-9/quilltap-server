@@ -998,7 +998,11 @@ Routes: [`photos`](#photos). Service: `lib/photos/user-gallery-service.ts`.
 
 `POST /api/v1/plugins?action=install` extracts the download into a staging folder and checks it there (package name, manifest, Quilltap compatibility, main file); only then does it replace the working copy by rename and reload the plugins. If the new version fails to load, the previous copy is put back and the answer is `400` with the error `Kept version X: <reason>`. A failed or refused install never removes the working copy. Success is `201`.
 
-`GET /api/v1/plugins?action=check-upgrades` installs nothing. An upgrade whose newest version fails this Quilltap's compatibility check carries `needsQuilltapVersion` (the range its manifest asks for), and the UI shows it without an install button.
+`GET /api/v1/plugins?action=check-upgrades` installs nothing and records nothing. An upgrade whose newest version fails this Quilltap's compatibility check carries `needsQuilltapVersion` (the range its manifest asks for), and the UI shows it without an install button. `quilltap plugins check` reads it, and `quilltap plugins upgrade` installs each version it offers with `?action=install` and an explicit `version`, as the Upgrade button does.
+
+#### The list
+
+`GET /api/v1/plugins` answers `{ plugins, stats, errors, count }`. Each plugin carries the registry's facts (`name`, `title`, `version`, `enabled`, `capabilities`, `source`, `packageName`, `contract` and `sdkVersion` from its stamp, `hasConfigSchema`), `registryErrors` (a capability registry's refusals) and `loadErrors` (why the last load could not take it although it is switched on: its module failed to load, or lacked an export a capability needs; `getPluginLoadFailures()`, `lib/plugins/loader.ts`). `errors` are the plugins the scan refused (`{ name, error, source, packageName }`). `quilltap plugins ls` reads it.
 
 #### Enable and disable
 

@@ -65,7 +65,7 @@ Developer:
   commands       List every command, or describe them all as JSON
   completion     Print a shell completion script
   dev            Developer diagnostics: memory-diff, recall-replay, anchor-probe
-  plugins        Write, check and try out a Quilltap plugin
+  plugins        List, check and upgrade plugins; write and try out your own
   mcp            Serve one instance's commands to an MCP client (an AI assistant) over stdio
 
 Global options (anywhere on the line, under every command):
@@ -186,7 +186,7 @@ Every command is one of three classes; its help (`quilltap help <command>`) says
 | `write` | changes data through a server route, or writes a file (`--out`, an export directory, a backup) | refused by `--read-only` |
 | `destructive` | removes or overwrites stored data, rewrites a database file, or forces a lock | needs `--write`; refused by `--read-only` |
 
-The destructive commands: `db sql` with a statement that changes data, `db repl --write`, `db optimize`, `maintenance run`, `lock override`, `instances restore-key`, `stores delete`, `stores rmdir`, and `stores write` / `stores copy` / `plugins link` with `--force`. Four writes keep the `--write` guard they always had: `memories keystone`, `memories validate --repair`, `characters archive` and `characters rehydrate`.
+The destructive commands: `db sql` with a statement that changes data, `db repl --write`, `db optimize`, `maintenance run`, `lock override`, `instances restore-key`, `stores delete`, `stores rmdir`, and `stores write` / `stores copy` / `plugins link` with `--force`. Four writes keep the `--write` guard they always had: `memories keystone`, `memories validate --repair`, `characters archive` and `characters rehydrate`. `plugins upgrade` needs it too, because it installs plugin code from npm into the running server.
 
 `--write` has two short forms, `-y` and `--yes`, and is accepted by every command that writes (an unguarded one ignores it). Without `--write`, a guarded command first works out what it would do and prints that preview, then:
 
@@ -194,7 +194,7 @@ The destructive commands: `db sql` with a statement that changes data, `db repl 
 - **anywhere else** it changes nothing and exits 2 with `WRITE_REQUIRED` ("Nothing was changed; add --write to apply, or --dry-run to preview."), the preview in `error.details`. A command that was asked to change something and did not never exits 0;
 - **with `--dry-run`** the preview is the result: exit 0, `data.dryRun: true`.
 
-The previews: `db sql` runs the statement inside a transaction, reports `changes` and rolls back (it takes the instance lock, as `--write` does; a statement that cannot run in a transaction, such as `VACUUM`, and `ATTACH`/`DETACH`, are not run, and the preview says so). `db optimize` lists the databases and their sizes. `maintenance run` prints what `maintenance status` prints. `lock override` shows the lock it would remove. `instances restore-key` proves the pepper and says what it would write. `characters archive`/`rehydrate` find the character and say what would happen. `memories keystone` says what would change. `memories validate --repair` asks the server for a rehearsal. `stores delete`, `rmdir`, `write --force` and `copy --force` look the path up in the store, offline. `plugins link --force` names the link it would replace. A command that finds nothing to change (the memory is already a keystone, there is no lock to override, the repair rehearsal finds nothing) says so and exits 0. `--write` with `--dry-run` exits 2.
+The previews: `db sql` runs the statement inside a transaction, reports `changes` and rolls back (it takes the instance lock, as `--write` does; a statement that cannot run in a transaction, such as `VACUUM`, and `ATTACH`/`DETACH`, are not run, and the preview says so). `db optimize` lists the databases and their sizes. `maintenance run` prints what `maintenance status` prints. `lock override` shows the lock it would remove. `instances restore-key` proves the pepper and says what it would write. `characters archive`/`rehydrate` find the character and say what would happen. `memories keystone` says what would change. `memories validate --repair` asks the server for a rehearsal. `stores delete`, `rmdir`, `write --force` and `copy --force` look the path up in the store, offline. `plugins link --force` names the link it would replace. `plugins upgrade` lists each plugin with its current and new version, from the server's update check. A command that finds nothing to change (the memory is already a keystone, there is no lock to override, the repair rehearsal finds nothing) says so and exits 0. `--write` with `--dry-run` exits 2.
 
 ### Read-only mode
 
@@ -647,7 +647,7 @@ Flags: `--limit <n>` (1–200, default 50), `--instance <name>` / `--data-dir <p
 
 ### Finding the server
 
-`dev memory-diff`, `dev recall-replay`, `dev anchor-probe`, the `memories` verbs that call the server, the `stores` verbs that need it, `stores sync`, `characters archive` / `rehydrate` / `export` (a live character), `plugins link` / `unlink` (the reload), `status` and `doctor` call a running server over HTTP, all through one client (`lib/cli/server-client.js`). It looks in this order:
+`dev memory-diff`, `dev recall-replay`, `dev anchor-probe`, the `memories` verbs that call the server, the `stores` verbs that need it, `stores sync`, `characters archive` / `rehydrate` / `export` (a live character), `plugins link` / `unlink` (the reload), `plugins ls` / `check` / `upgrade`, `status` and `doctor` call a running server over HTTP, all through one client (`lib/cli/server-client.js`). It looks in this order:
 
 1. `--server-url <url>` (a global flag), else the `QUILLTAP_URL` environment variable.
 2. `--port <n>` / `-p` (global): `http://localhost:<n>`.
@@ -805,7 +805,27 @@ Bundles are checked by the same theme engine the app uses, so `validate` reports
 
 `create <name>` writes a blank version 2 bundle — `theme.json` and an empty `tokens.json`, both naming their published schema — to `./<id>/`, the id derived from the name as the Atelier derives one (`"Brass Parlour"` → `brass-parlour`). It is the same pair of files a new draft in the Atelier starts from, and it refuses a directory that already exists. From there, pack the folder as a `.qtap-theme` and open it in the Atelier with **Open a theme file**; the Atelier is where a theme is made.
 
-## Plugin Development
+## Plugins
+
+### Installed plugins and their updates
+
+`ls`, `check` and `upgrade` ask the instance's running server (exit 6 when none is running): it knows what loaded, it holds the update check, and it does the install.
+
+```bash
+quilltap plugins ls --instance Sandbox                        # Every plugin: version, source, state, contract, update
+quilltap plugins check --instance Sandbox                     # Ask npm (through the server) for newer versions
+quilltap plugins upgrade --dry-run --instance Sandbox         # What an upgrade would install
+quilltap plugins upgrade --write --instance Sandbox           # Install every update offered
+quilltap plugins upgrade qtap-plugin-word-count --to 1.2.0 --write --instance Novel   # One plugin, one version
+```
+
+**`ls`** is a read and a list. Each plugin has its `version`, `source` (`bundled`, `npm` or `linked` for a development plugin), `state` (`loaded`; `off`; `failed`, switched on but its code did not load, with the `reason`; `refused`, not registered when the plugins were scanned, such as an npm plugin built for an older plugin contract, with the `reason`), the `contract` it was built for, its `capabilities`, `registryErrors` (a tool refused for a reserved name) and, for an npm plugin, the `update` the start-up check found. That check costs nothing; `check` asks npm again.
+
+**`check`** is a read. It runs the update check the Upgrades view in Settings > Plugins runs and records nothing. For each plugin installed from npm, `data.plugins` has `current`, `latest` (the newest version this Quilltap can run, by the contract stamp each published version carries, or `null`), `breaking` (a new major version), `status` (`update`, `no-update`, `needs-newer-quilltap` or `built-for-older-contract`) and `newest` with `why` (the newest version that is not offered, and why). `available` counts the updates. A plugin npm could not be asked about shows as `no-update`. Bundled plugins are updated with Quilltap.
+
+**`upgrade [name] [--to <version>]`** is a write that needs `--write` (or a `y` at the terminal). Without a name it installs every update `check` offers; with a name (exact, or a unique part of one) that plugin's; with `--to`, that version, an older one included. The preview lists each plugin with `from`, `to`, `breaking` and `downgrade`, and `skipped` names those with nothing installable and why. Each install is the server's safe install, the one behind the Upgrade button: the new version is downloaded and checked beside the old one and replaces it only once it has loaded, so a failed upgrade leaves the old version loaded ("Kept version X: …"). Plugins are installed one at a time and a failure does not stop the rest; each result has `state`, `installed`, `error` and the `loadedVersion` the server runs afterwards. Any failure exits 1 with the results in `error.details`. A bundled or development plugin exits 7, an unknown name 3, a name that matches several 4. The flag is `--to` because `--version` prints the CLI's version anywhere on the line. `upgrade` downloads plugin code from npm and runs it in the server.
+
+### Plugin development
 
 For plugin authors: write a plugin against `@quilltap/plugin-sdk`, check it the way Quilltap will load it, and try it in an instance without publishing it.
 

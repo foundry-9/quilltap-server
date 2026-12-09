@@ -2,7 +2,7 @@
 
 A search provider plugin supplies the backend for Quilltap's built-in `search_web` tool. The tool is part of Quilltap; your plugin says how to ask a search API and how to read its answer. This guide covers plugin contract 1 (Quilltap 4.17 and later). It starts from the plugin kit in the `quilltap` command line and then explains the interface.
 
-Related guides: [Tool plugins](TOOL_PLUGIN_DEVELOPMENT.md), [Provider plugins](PROVIDER_PLUGIN_DEVELOPMENT.md), [System prompt plugins](SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md), the [manifest reference](PLUGIN_MANIFEST.md), the [SDK README](../../packages/plugin-sdk/README.md), the user-facing [Writing Plugins with the Command Line](../../help/cli-plugins.md) and [Web Search Provider](../../help/web-search-provider.md).
+Related guides: [Tool plugins](TOOL_PLUGIN_DEVELOPMENT.md), [Provider plugins](PROVIDER_PLUGIN_DEVELOPMENT.md), [System prompt plugins](SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md), the [manifest reference](PLUGIN_MANIFEST.md), the [SDK README](../../packages/plugin-sdk/README.md), the user-facing [Plugins from the Command Line](../../help/cli-plugins.md) and [Web Search Provider](../../help/web-search-provider.md).
 
 ## Moving a plugin from @quilltap/plugin-types / plugin-utils to contract 1
 

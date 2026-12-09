@@ -27,7 +27,100 @@ const reload = {
   },
 };
 
+const bool = { type: 'boolean' };
+const boolOrNull = { type: ['boolean', 'null'] };
+
+/** One update the server's check judged (`plugins check`, `plugins ls`'s update). */
+const judged = {
+  type: 'object',
+  required: ['name', 'current', 'latest', 'breaking', 'status', 'newest', 'why'],
+  additionalProperties: false,
+  properties: {
+    name: str,
+    current: strOrNull,
+    latest: strOrNull,
+    breaking: boolOrNull,
+    status: { enum: ['update', 'no-update', 'needs-newer-quilltap', 'built-for-older-contract'] },
+    newest: strOrNull,
+    why: strOrNull,
+  },
+};
+
+/** One planned upgrade. */
+const step = {
+  name: str,
+  from: strOrNull,
+  to: str,
+  breaking: bool,
+  downgrade: bool,
+};
+const stepRequired = ['name', 'from', 'to', 'breaking', 'downgrade'];
+const skipped = {
+  type: 'array',
+  items: { type: 'object', required: ['name', 'reason'], additionalProperties: false, properties: { name: str, reason: str } },
+};
+
 module.exports = {
+  PluginList: {
+    type: 'array',
+    items: {
+      type: 'object',
+      required: [
+        'name', 'title', 'packageName', 'version', 'source', 'enabled', 'state', 'reason',
+        'contract', 'capabilities', 'registryErrors', 'update',
+      ],
+      additionalProperties: false,
+      properties: {
+        name: str,
+        title: strOrNull,
+        packageName: strOrNull,
+        version: strOrNull,
+        source: strOrNull,
+        enabled: boolOrNull,
+        state: { enum: ['loaded', 'off', 'failed', 'refused'] },
+        reason: strOrNull,
+        contract: { type: ['integer', 'null'] },
+        capabilities: strings,
+        registryErrors: strings,
+        update: { anyOf: [{ type: 'null' }, judged] },
+      },
+    },
+  },
+  PluginUpdateCheck: {
+    type: 'object',
+    required: ['checkedAt', 'available', 'plugins'],
+    additionalProperties: false,
+    properties: {
+      checkedAt: str,
+      available: { type: 'integer' },
+      plugins: { type: 'array', items: judged },
+    },
+  },
+  PluginUpgrade: {
+    type: 'object',
+    required: ['plugins', 'skipped', 'upgraded', 'failed'],
+    properties: {
+      plugins: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: [...stepRequired, 'state', 'installed', 'error', 'loadedVersion', 'nowState'],
+          additionalProperties: false,
+          properties: {
+            ...step,
+            state: { enum: ['upgraded', 'failed'] },
+            installed: strOrNull,
+            error: strOrNull,
+            loadedVersion: strOrNull,
+            nowState: { anyOf: [{ type: 'null' }, { enum: ['loaded', 'off', 'failed', 'refused'] }] },
+          },
+        },
+      },
+      skipped,
+      upgraded: { type: 'integer' },
+      failed: { type: 'integer' },
+    },
+  },
   PluginCreated: {
     type: 'object',
     required: ['kind', 'name', 'dir', 'files'],

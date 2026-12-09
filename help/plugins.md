@@ -90,7 +90,7 @@ The button appears only for plugins installed from npm (the **NPM** and **Instal
 
 ## The Upgrades view
 
-Quilltap checks npm for newer versions of the plugins you installed from npm, when the card loads. The tab title shows the number of upgrades available. Quilltap never upgrades a plugin by itself; an upgrade happens only when you click **Upgrade**.
+Quilltap checks npm for newer versions of the plugins you installed from npm, when the card loads. The tab title shows the number of upgrades available. Quilltap never upgrades a plugin by itself; an upgrade happens only when you click **Upgrade** or run `quilltap plugins upgrade`.
 
 1. Open the **Upgrades** view. Click **Check for Updates** to check again. The time of the last check is shown.
 2. Each upgrade shows the current and new version, a short description, and links to the **Repository**, the **Changelog** and **npm**.
@@ -102,6 +102,8 @@ Quilltap offers only versions it can run, and installs the exact version the lis
 - If the newest version needs a newer Quilltap than the one you are running, and no other newer version will run, the card says "Needs a newer Quilltap" with what it asks for, and its **Upgrade** button is greyed out. Update Quilltap first, then upgrade the plugin.
 - If a newer version will run but an even newer one needs a newer Quilltap, the card offers the one that runs and adds a line such as "Version 2.1.0 needs a newer Quilltap".
 - If the newest version was built for an older version of Quilltap, the card shows the rebuild message instead, and its **Upgrade** button is greyed out. Only the plugin's author can fix that.
+
+You can also check and upgrade from a terminal with `quilltap plugins check` and `quilltap plugins upgrade` (see [Plugins from the Command Line](cli-plugins.md)).
 
 An empty list reads "All Plugins Up to Date". Bundled plugins are upgraded together with Quilltap itself, so they do not appear here. Read the changelog before a breaking upgrade, and take a backup first if the plugin matters to you. See [Backup & Restore](system-backup-restore.md).
 
@@ -146,7 +148,7 @@ If the plugin shows an error in the **Installed** view instead, it failed to loa
 
 Plugins installed from npm are stored in the `plugins/npm` folder inside your Quilltap data directory (see [Data Directory](data-directory.md)), so they survive upgrades of Quilltap. Bundled plugins ship inside the application.
 
-A plugin you are writing yourself, or one you have as a folder rather than on npm, goes in the `plugins/dev` folder inside the data directory. The quickest way to put it there is `quilltap plugins link`, which checks the plugin, links its folder into `plugins/dev` and, if Quilltap is running, reloads the plugins so it appears at once (see [Writing Plugins with the Command Line](cli-plugins.md)). To do it by hand:
+A plugin you are writing yourself, or one you have as a folder rather than on npm, goes in the `plugins/dev` folder inside the data directory. The quickest way to put it there is `quilltap plugins link`, which checks the plugin, links its folder into `plugins/dev` and, if Quilltap is running, reloads the plugins so it appears at once (see [Plugins from the Command Line](cli-plugins.md)). To do it by hand:
 
 1. Put the plugin's folder (the one that holds its `manifest.json`) in `plugins/dev`, or put a symbolic link to it there. The name must start with `qtap-plugin-`. `plugins/dev` is the only plugin folder where Quilltap follows symbolic links.
 2. Restart Quilltap.
@@ -154,7 +156,7 @@ A plugin you are writing yourself, or one you have as a folder rather than on np
 
 Quilltap never upgrades or removes a plugin in `plugins/dev`, and it has no **Uninstall** button. To remove it, run `quilltap plugins unlink` with the plugin's name, or delete its folder or link and restart. If you run Quilltap in Docker, a link to a folder outside the container does not work there; copy or mount the folder into `plugins/dev` instead.
 
-To write your own plugin, start with `quilltap plugins create`, which writes a working example of each kind of plugin (see [Writing Plugins with the Command Line](cli-plugins.md)). The plugin development guides in the Quilltap repository (`docs/developer`, starting with `PROVIDER_PLUGIN_DEVELOPMENT.md`, `TOOL_PLUGIN_DEVELOPMENT.md`, `SEARCH_PLUGIN_DEVELOPMENT.md` and `SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md`) go into more detail. The bundled plugins are built differently, as part of Quilltap itself.
+To write your own plugin, start with `quilltap plugins create`, which writes a working example of each kind of plugin (see [Plugins from the Command Line](cli-plugins.md)). The plugin development guides in the Quilltap repository (`docs/developer`, starting with `PROVIDER_PLUGIN_DEVELOPMENT.md`, `TOOL_PLUGIN_DEVELOPMENT.md`, `SEARCH_PLUGIN_DEVELOPMENT.md` and `SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md`) go into more detail. The bundled plugins are built differently, as part of Quilltap itself.
 
 ## If something goes wrong
 
@@ -202,7 +204,7 @@ Characters with help tools enabled can navigate directly to this page:
 - [Connection Profiles](connection-profiles.md) — profiles for provider plugins
 - [Themes](themes.md) — themes are installed separately from plugins
 - [Data Directory](data-directory.md) — where the `plugins/npm` and `plugins/dev` folders are
-- [Writing Plugins with the Command Line](cli-plugins.md) — create, check and link a plugin of your own
+- [Plugins from the Command Line](cli-plugins.md) — list, check and upgrade plugins from a terminal; create, check and link a plugin of your own
 - [Tools Usage](tools-usage.md) — turn tools on or off per chat
 - [Tools Settings](tools-settings.md) — tool options, including web search and curl
 - [Web Search Provider](web-search-provider.md) — choosing which search plugin web search uses

@@ -68,7 +68,7 @@ This document tracks planned features and improvements for Quilltap.
 ### Refactor programmes
 
 - [ ] Refactor 4.17 — fourteen specs from the deep-refactor audit of 2026-12-07, with the owner's sixteen decisions, a suggested order, the 61 bugs filed (#470–#530) and what was examined and left alone (index: [refactor-4-17.md](refactor-4-17.md); order and ledger: [refactor-4-17-runbook.md](refactor-4-17-runbook.md), run with `/refactor-4-17`) — proposed 2026-12-07
-  - [ ] one plugin SDK, one contract, one loader
+  - [x] one plugin SDK, one contract, one loader — complete 2026-12-09
   - [x] first-party plugins built in-tree; the provider kit — complete 2026-12-08
   - [x] one instance core for the server and the CLI — complete 2026-12-08
   - [x] the CLI as a tool for agents and people — complete 2026-12-09

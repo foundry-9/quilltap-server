@@ -2,7 +2,7 @@
 
 A system prompt plugin supplies ready-made system prompt templates that users can import into a character as a starting point. The prompts appear alongside the built-in ones when a user edits a character's system prompts. This guide covers plugin contract 1 (Quilltap 4.17 and later). It starts from the plugin kit in the `quilltap` command line and then explains the interface.
 
-Related guides: [Tool plugins](TOOL_PLUGIN_DEVELOPMENT.md), [Search plugins](SEARCH_PLUGIN_DEVELOPMENT.md), [Provider plugins](PROVIDER_PLUGIN_DEVELOPMENT.md), the [manifest reference](PLUGIN_MANIFEST.md), [PROMPT_ARCHITECTURE.md](PROMPT_ARCHITECTURE.md), the [SDK README](../../packages/plugin-sdk/README.md), and the user-facing [Writing Plugins with the Command Line](../../help/cli-plugins.md) and [Character System Prompts](../../help/character-system-prompts.md).
+Related guides: [Tool plugins](TOOL_PLUGIN_DEVELOPMENT.md), [Search plugins](SEARCH_PLUGIN_DEVELOPMENT.md), [Provider plugins](PROVIDER_PLUGIN_DEVELOPMENT.md), the [manifest reference](PLUGIN_MANIFEST.md), [PROMPT_ARCHITECTURE.md](PROMPT_ARCHITECTURE.md), the [SDK README](../../packages/plugin-sdk/README.md), and the user-facing [Plugins from the Command Line](../../help/cli-plugins.md) and [Character System Prompts](../../help/character-system-prompts.md).
 
 ## Moving a plugin from @quilltap/plugin-types / plugin-utils to contract 1
 

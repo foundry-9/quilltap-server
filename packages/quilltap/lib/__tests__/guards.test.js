@@ -150,6 +150,9 @@ const INVENTORY = {
   'plugins validate': ['read', {}, false],
   'plugins link': ['write', { force: 'destructive' }, 'force'],
   'plugins unlink': ['write', {}, false],
+  'plugins ls': ['read', {}, false],
+  'plugins check': ['read', {}, false],
+  'plugins upgrade': ['write', {}, true],
 };
 
 // ---------- the stand-ins ----------
@@ -292,9 +295,11 @@ describe('the inventory matches the catalogue', () => {
     expect(raisedToDestructive).toEqual(['db repl write', 'plugins link force', 'stores copy force', 'stores write force']);
   });
 
-  it('the four writes that keep their --write guard are the §5.5 four', () => {
+  it('the guarded writes are the §5.5 four and plugins upgrade', () => {
+    // `plugins upgrade` (plugin contract spec, Phase 10) installs plugin code
+    // from npm into the server, so it previews and asks like the four.
     const kept = RUNNABLE.filter((e) => e.writeGuard).map((e) => e.name).sort();
-    expect(kept).toEqual(['characters archive', 'characters rehydrate', 'memories keystone', 'memories validate']);
+    expect(kept).toEqual(['characters archive', 'characters rehydrate', 'memories keystone', 'memories validate', 'plugins upgrade']);
   });
 });
 

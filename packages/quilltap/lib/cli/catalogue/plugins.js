@@ -12,6 +12,14 @@
  *   unlink    write: it removes only a link the kit could have made, never a
  *             folder or stored data, and the plugin's own folder is untouched;
  *             `link` puts it back
+ *   ls        read: the server's plugin list and its start-up update check
+ *   check     read: the server asks npm and answers; nothing is recorded
+ *             (the Upgrades view's own read)
+ *   upgrade   write, guarded: the server's install route replaces plugin
+ *             code, which then runs in the server; it downloads it from npm,
+ *             a run without a name can change several plugins, and the
+ *             Upgrades view asks before a new major. So it previews and
+ *             needs --write, like the four §5.5 writes that kept the guard
  */
 
 /** The plugin kinds `create` takes (the kit's PLUGIN_KINDS; checked by completion-coverage.test.js). */
@@ -22,9 +30,11 @@ module.exports = [
   {
     name: 'plugins',
     group: 'developer',
-    summary: 'Write, check and try out a Quilltap plugin',
-    details: 'For plugin authors. create writes a new plugin built against @quilltap/plugin-sdk; validate checks a plugin folder the way Quilltap will; link makes an instance load a plugin from its folder while you work on it.',
+    summary: 'List, check and upgrade plugins; write and try out your own',
+    details: 'ls, check and upgrade ask the instance\'s running server about its installed plugins and their updates. For plugin authors: create writes a new plugin built against @quilltap/plugin-sdk; validate checks a plugin folder the way Quilltap will; link makes an instance load a plugin from its folder while you work on it.',
     examples: [
+      'quilltap plugins ls --instance Sandbox',
+      'quilltap plugins check --instance Sandbox',
       'quilltap plugins create tool ./qtap-plugin-word-count',
       'quilltap plugins validate ./qtap-plugin-word-count',
       'quilltap plugins link ./qtap-plugin-word-count --instance Sandbox',
@@ -95,5 +105,48 @@ module.exports = [
     handler: ['plugin-commands', 'unlink'],
     output: 'PluginUnlinked',
     examples: ['quilltap plugins unlink qtap-plugin-word-count --instance Sandbox'],
+  },
+  {
+    name: 'plugins ls',
+    summary: 'The installed plugins, as the running server has loaded them',
+    details: 'Asks the instance\'s running server, which knows what loaded: each plugin\'s version, source (bundled, npm or linked), state (loaded; off; failed, switched on but its code did not load; not loaded, refused when the plugins were scanned), the contract it was built for, its capabilities, and the update the start-up check found for an npm plugin ("quilltap plugins check" asks npm again). A failed or refused plugin\'s reason is printed under the table. With --json, each plugin is { name, title, packageName, version, source, enabled, state, reason, contract, capabilities, registryErrors, update }.',
+    effect: 'read',
+    needsServer: 'always',
+    nativeDriver: false,
+    list: true,
+    handler: ['plugin-server-commands', 'ls'],
+    output: 'PluginList',
+    examples: ['quilltap plugins ls --instance Sandbox', 'quilltap plugins ls --json --instance Novel'],
+  },
+  {
+    name: 'plugins check',
+    summary: 'Ask npm, through the server, for newer versions of the npm plugins',
+    details: 'Runs the same update check as the Upgrades view in Settings > Plugins: for each plugin installed from npm, the newest version this Quilltap can run (by the contract stamp each version carries), whether it is a new major version, and the newest version that is not offered with why (it needs a newer Quilltap, or was built for an older plugin contract). It installs nothing and records nothing. Bundled plugins are updated with Quilltap itself. A plugin npm could not be asked about is reported as "no update found".',
+    effect: 'read',
+    needsServer: 'always',
+    nativeDriver: false,
+    handler: ['plugin-server-commands', 'check'],
+    output: 'PluginUpdateCheck',
+    examples: ['quilltap plugins check --instance Sandbox', 'quilltap plugins check --json --instance Novel'],
+  },
+  {
+    name: 'plugins upgrade',
+    summary: 'Upgrade one npm plugin, or every one with an update, through the server',
+    grammar: '[name] [--to <version>]',
+    details: 'Without a name, installs every update "plugins check" offers; with one, that plugin\'s; with --to, exactly that version (an older one too). The preview lists each plugin with its current and new version, and it needs --write (or a "y" at the terminal) to go ahead. Each install is the server\'s safe install, the one the Upgrade button uses: the new version is downloaded and checked beside the old one and replaces it only once it has loaded, so a failed upgrade keeps the old version loaded. Bundled and development (linked) plugins are refused (exit 7). Plugins are installed one at a time; when any fails the others still run, every result is reported, and the command exits 1. This downloads and runs plugin code from npm in the server.',
+    args: [{ name: 'name', summary: 'The plugin (its npm name); default every npm plugin with an update' }],
+    // Not --version: that word is the global -v/--version, which the parser reads first.
+    flags: [{ name: 'to', type: 'string', value: 'version', summary: 'Install this version of the named plugin (an older one too)' }],
+    effect: 'write',
+    writeGuard: true,
+    needsServer: 'always',
+    nativeDriver: false,
+    handler: ['plugin-server-commands', 'upgrade'],
+    output: 'PluginUpgrade',
+    examples: [
+      'quilltap plugins upgrade --dry-run --instance Sandbox',
+      'quilltap plugins upgrade --write --instance Sandbox',
+      'quilltap plugins upgrade qtap-plugin-word-count --to 1.2.0 --write --instance Novel',
+    ],
   },
 ];

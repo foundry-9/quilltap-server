@@ -166,6 +166,11 @@ interface LoaderState {
   modules: Map<string, unknown>;
   /** Each capability export now held by a registry, with its plugin's name. */
   active: Map<object, string>;
+  /**
+   * Why each plugin the last registry fill could not take failed (its module
+   * did not load, or lacked the export a capability needs), by plugin name.
+   */
+  loadFailures: Map<string, string[]>;
   /** Told after every reload, by key. */
   listeners: Map<string, PluginReloadListener>;
 }
@@ -175,6 +180,7 @@ const state = processSingleton<LoaderState>('plugins.loader.state', () => ({
   loading: null,
   modules: new Map(),
   active: new Map(),
+  loadFailures: new Map(),
   listeners: new Map(),
 }));
 
@@ -377,6 +383,11 @@ export async function syncRegistries(): Promise<PluginLoadFailure[]> {
   }
 
   await disposeDeparted(nowActive);
+  state.loadFailures = new Map();
+  for (const failure of failures) {
+    state.loadFailures.set(failure.plugin, [...(state.loadFailures.get(failure.plugin) ?? []), failure.error]);
+  }
+  logger.debug('Registry fill finished', { context: CONTEXT, failedPlugins: [...state.loadFailures.keys()] });
   return failures;
 }
 
@@ -670,6 +681,22 @@ export function getPluginCapabilityErrors(): Map<string, string[]> {
 }
 
 /**
+ * Why each enabled plugin that the last load could not take did not load (its
+ * module failed to load, or lacked an export its capabilities need), by plugin
+ * name. A plugin in this map is registered and switched on but provides
+ * nothing; the plugin list reports it (`quilltap plugins ls`).
+ */
+export function getPluginLoadFailures(): Map<string, string[]> {
+  // `?? []`: a state object made by an older copy of this module (a dev
+  // server's hot reload keeps the process singleton) has no map yet.
+  const failures = new Map([...(state.loadFailures ?? [])].map(([name, errors]) => [name, [...errors]]));
+  if (failures.size > 0) {
+    logger.debug('Plugin load failures read for the plugin list', { context: CONTEXT, plugins: [...failures.keys()] });
+  }
+  return failures;
+}
+
+/**
  * Reset the plugin system (for tests): forget the load and the kept modules,
  * empty every registry and withdraw the host services. Reload listeners stay.
  */
@@ -678,6 +705,7 @@ export function resetPluginSystem(): void {
   state.loading = null;
   state.modules.clear();
   state.active.clear();
+  state.loadFailures = new Map();
   pluginRegistry.reset();
   pluginRouteRegistry.routes.clear();
   pluginRouteRegistry.initialized = false;

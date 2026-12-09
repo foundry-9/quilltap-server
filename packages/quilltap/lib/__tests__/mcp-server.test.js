@@ -449,7 +449,7 @@ describe('a tool call', () => {
 
   it('a handler that throws anything becomes an error result, and the server keeps serving', async () => {
     standIn('status-commands', 'status', () => { throw new TypeError('boom'); });
-    standIn('status-commands', 'doctor', async () => { throw 'a string'; }); // eslint-disable-line no-throw-literal
+    standIn('status-commands', 'doctor', async () => { throw 'a string'; });
     const h = harness();
     await h.init();
     const r = await h.call('status', {});

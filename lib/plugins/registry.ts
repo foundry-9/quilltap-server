@@ -233,6 +233,9 @@ class PluginRegistry extends AbstractRegistry<PluginRegistryState> {
           path: plugin.pluginPath,
           source: plugin.source,
           packageName: plugin.packageName,
+          // The contract stamp the plugin was built for (`quilltap plugins ls`).
+          contract: plugin.manifest.contract ?? null,
+          sdkVersion: plugin.manifest.sdkVersion ?? null,
           hasConfigSchema: Array.isArray(plugin.manifest.configSchema) && plugin.manifest.configSchema.length > 0,
         };
       }),

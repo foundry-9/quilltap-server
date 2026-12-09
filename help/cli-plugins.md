@@ -2,13 +2,72 @@
 url: /settings?section=plugins
 ---
 
-# Writing Plugins with the Command Line
+# Plugins from the Command Line
 
 > **[Open this page in Quilltap](/settings?section=plugins)**
 
-A plugin adds something to Quilltap: a chat model provider, a tool that models can call, a web search backend, a moderation service, or a set of system prompts. The `quilltap plugins` commands help you write one. `create` starts a new plugin from a template, `validate` checks a plugin folder the way Quilltap will when it loads it, and `link` makes one of your Quilltap instances load the plugin straight from its folder while you work on it.
+A plugin adds something to Quilltap: a chat model provider, a tool that models can call, a web search backend, a moderation service, or a set of system prompts. The `quilltap plugins` commands do two jobs.
 
-These commands are for plugin authors. To install a published plugin, use the **Browse npm** view on the **Plugins** card instead (see [Plugins](plugins.md)).
+- For everyone: `ls` lists the plugins an instance has and whether each one loaded, `check` looks for newer versions of the plugins you installed from npm (the public package registry for JavaScript software), and `upgrade` installs them. These are the command-line way to do what the **Installed** and **Upgrades** views on the **Plugins** card do.
+- For plugin authors: `create` starts a new plugin from a template, `validate` checks a plugin folder the way Quilltap will when it loads it, and `link` makes one of your Quilltap instances load the plugin straight from its folder while you work on it.
+
+To install a new published plugin, use the **Browse npm** view on the **Plugins** card (see [Plugins](plugins.md)).
+
+## List an instance's plugins with ls
+
+```text
+quilltap plugins ls --instance Sandbox
+```
+
+`ls`, `check` and `upgrade` ask the instance's running Quilltap server, because only the server knows which plugins loaded. Start Quilltap first. If no server is running for the instance, they stop with exit status 6 (see [Checking an Instance from the Command Line](cli-status.md) for how the command finds the server).
+
+`ls` prints one row per plugin:
+
+- **version**: the installed version.
+- **source**: `bundled` (it comes with Quilltap), `npm` (you installed it from npm) or `linked` (a development plugin in the `plugins/dev` folder).
+- **state**: `loaded`; `off` (turned off on the **Plugins** card); `failed` (turned on, but its code did not load); or `not loaded` (Quilltap would not load it at all, for example because it was built for an older Quilltap). For `failed` and `not loaded`, the reason is printed under the table.
+- **contract**: the plugin contract it was built for. A plugin contract is the version of the agreement between Quilltap and its plugins.
+- **capabilities**: what the plugin provides, such as `LLM_PROVIDER` or `TOOL_PROVIDER`.
+- **update**: for an npm plugin, a newer version that Quilltap found when it started.
+
+`ls` only reads, so it runs under `--read-only`.
+
+## Check for plugin updates with check
+
+```text
+quilltap plugins check --instance Sandbox
+```
+
+`check` asks npm, through the running server, whether any plugin you installed from npm has a newer version. It is the same check as the **Check for Updates** button in the **Upgrades** view. It installs nothing.
+
+For each npm plugin it shows the version you have, the version it offers, and whether that is a major version (one that may change how the plugin behaves; read its changelog first). It offers the newest version that this Quilltap can run. If an even newer version exists that this Quilltap cannot run, the last column says so and why: it needs a newer Quilltap, or it was built for an older one.
+
+A plugin shows "no update found" when nothing newer was published, and also when npm could not be reached for it. Bundled plugins are not listed; they are updated together with Quilltap.
+
+## Upgrade plugins with upgrade
+
+```text
+quilltap plugins upgrade --instance Sandbox
+quilltap plugins upgrade --write --instance Sandbox
+quilltap plugins upgrade qtap-plugin-word-count --write --instance Sandbox
+quilltap plugins upgrade qtap-plugin-word-count --to 1.2.0 --write --instance Sandbox
+```
+
+Without a plugin name, `upgrade` installs every update that `check` offers. With a name, it upgrades that plugin only. With `--to` and a version number, it installs exactly that version, which can also be an older one.
+
+`upgrade` first shows what it will do: each plugin with its current and new version, and a warning for a major version. On a terminal it then asks `Apply? [y/N]`. Add `--write` to go ahead without the question, or `--dry-run` to see the list and change nothing. In a script without `--write`, it changes nothing and stops with exit status 2.
+
+Each upgrade works like the **Upgrade** button: Quilltap downloads the new version, checks it beside the old one, and swaps it in only after it has loaded. If the new version fails, the old version stays installed and in use. Plugins are upgraded one at a time, and a failure does not stop the others. At the end, `upgrade` lists each result and the version the server now runs.
+
+`upgrade` downloads plugin code from npm and runs it inside Quilltap, so upgrade only plugins you trust. `--read-only` refuses it.
+
+## Why an upgrade was refused or failed
+
+- **"is bundled with Quilltap"** (exit status 7): bundled plugins are upgraded when you update Quilltap.
+- **"is a development plugin"** (exit status 7): a linked plugin is upgraded by rebuilding it in its own folder and running `link` again.
+- **"No installed plugin is named"** (exit status 3), or **several plugins match** (exit status 4): give the plugin's full name as `ls` shows it.
+- **"Kept version …"**: the new version was installed but failed to load, so Quilltap put the old one back. The plugin keeps working as before.
+- **Exit status 1**: at least one upgrade failed. The message names each plugin and why. The others were upgraded.
 
 ## What you need
 
@@ -96,7 +155,9 @@ quilltap plugins unlink qtap-plugin-word-count --instance Sandbox
 
 Every `plugins` command takes `--json` (see [Using the Command Line in Scripts](cli-scripting.md)). For `validate`, the answer's `data` is the full report: `errors` and `warnings`, each with a `code`, a `path` and a `message`, plus the plugin's name, capabilities, tools and declared permissions. When the plugin is not valid, the same report is in `error.details`.
 
-`validate` only reads, so it runs under `--read-only`. `create`, `link` and `unlink` write files, so `--read-only` refuses them.
+For `ls`, `data` is a list of plugins, each with `name`, `version`, `source`, `state`, `reason`, `contract`, `capabilities` and `update`. For `check`, `data.plugins` has each npm plugin's `current`, `latest` (the version offered, or `null`), `breaking`, `status` (`update`, `no-update`, `needs-newer-quilltap` or `built-for-older-contract`), and `newest` and `why` for a newer version that is not offered. For `upgrade`, `data.plugins` has each plugin's `from`, `to`, `state` (`upgraded` or `failed`), `error` and `loadedVersion`; when any failed, the same object is in `error.details`.
+
+`validate`, `ls` and `check` only read, so they run under `--read-only`. `create`, `link`, `unlink` and `upgrade` change files, so `--read-only` refuses them.
 
 ## If something goes wrong
 
@@ -120,7 +181,8 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
-- [Plugins](plugins.md) — install, turn on and off, and upgrade plugins
+- [Plugins](plugins.md) — install, turn on and off, and upgrade plugins in the app
+- [Checking an Instance from the Command Line](cli-status.md) — how the command-line tool finds the running server
 - [Using the Command Line in Scripts](cli-scripting.md) — JSON output and exit statuses
 - [Managing Instances with quilltap instances](cli-instances.md) — naming the instance a command works on
 - [Data Directory](data-directory.md) — where the `plugins/dev` folder is

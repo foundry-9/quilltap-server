@@ -2,7 +2,7 @@
 
 A tool plugin gives the model tools it can call during a chat: fetch a page, look something up, run a calculation, talk to another system. This guide covers plugin contract 1 (Quilltap 4.17 and later). It starts from the plugin kit in the `quilltap` command line, then explains the interface behind what the kit writes.
 
-Related guides: [Provider plugins](PROVIDER_PLUGIN_DEVELOPMENT.md), [Search plugins](SEARCH_PLUGIN_DEVELOPMENT.md), [System prompt plugins](SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md), the [manifest reference](PLUGIN_MANIFEST.md), the [SDK README](../../packages/plugin-sdk/README.md), and the user-facing [Writing Plugins with the Command Line](../../help/cli-plugins.md).
+Related guides: [Provider plugins](PROVIDER_PLUGIN_DEVELOPMENT.md), [Search plugins](SEARCH_PLUGIN_DEVELOPMENT.md), [System prompt plugins](SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md), the [manifest reference](PLUGIN_MANIFEST.md), the [SDK README](../../packages/plugin-sdk/README.md), and the user-facing [Plugins from the Command Line](../../help/cli-plugins.md).
 
 ## Moving a plugin from @quilltap/plugin-types / plugin-utils to contract 1
 

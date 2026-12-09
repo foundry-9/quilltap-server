@@ -1,7 +1,7 @@
 /**
  * Plugins API v1 - Collection Endpoint
  *
- * GET /api/v1/plugins - List all registered plugins
+ * GET /api/v1/plugins - List all registered plugins (each with its contract stamp, registry and load errors)
  * GET /api/v1/plugins?filter=installed - List only installed plugins
  * POST /api/v1/plugins?action=search - Search npm registry for plugins
  * POST /api/v1/plugins?action=install - Install or upgrade a plugin (`version` optional; else latest)
@@ -13,7 +13,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { pluginRegistry } from '@/lib/plugins/registry';
 import { initializePlugins } from '@/lib/startup/plugin-initialization';
-import { getPluginCapabilityErrors, reloadPlugins } from '@/lib/plugins/loader';
+import { getPluginCapabilityErrors, getPluginLoadFailures, reloadPlugins } from '@/lib/plugins/loader';
 import { installPlugin, uninstallPlugin } from '@/lib/plugins/installer';
 import { checkForUpdatesWithMetadata } from '@/lib/plugins/version-checker';
 import { installPluginSchema, searchPluginsSchema, uninstallPluginSchema } from '@/lib/api/contract/schemas/plugins';
@@ -282,10 +282,21 @@ async function handleListPlugins(req: NextRequest, context: RequestContext): Pro
     // A capability registry's error against a loaded plugin (a tool refused
     // for a reserved name) goes on that plugin's card.
     const capabilityErrors = getPluginCapabilityErrors();
+    // A switched-on plugin whose module failed to load (or lacked an export
+    // its capabilities need) is registered but provides nothing: why, so a
+    // caller can tell it from one that loaded (`quilltap plugins ls`).
+    const loadFailures = getPluginLoadFailures();
     const plugins = state.plugins.map((plugin) => ({
       ...plugin,
       registryErrors: capabilityErrors.get(plugin.name) ?? [],
+      loadErrors: loadFailures.get(plugin.name) ?? [],
     }));
+    logger.debug('[Plugins v1] Listing plugins', {
+      plugins: plugins.length,
+      refused: state.errors.length,
+      failedToLoad: plugins.filter((p) => p.loadErrors.length > 0).map((p) => p.name),
+      filter,
+    });
 
     // Apply filter
     let filteredPlugins = plugins;
