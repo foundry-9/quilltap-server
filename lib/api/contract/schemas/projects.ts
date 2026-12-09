@@ -1,9 +1,11 @@
 /**
  * Request schemas for the `/api/v1/projects` routes (Prospero). The routes
  * parse with these objects and the registry (`../resources/projects.ts`)
- * declares them, so the two never disagree. Data layer: imports only `zod`.
+ * declares them, so the two never disagree. Data layer: imports `zod` and the
+ * project schema's own defaults.
  */
 import { z } from 'zod';
+import { DEFAULT_ALLOW_ANY_CHARACTER } from '@/lib/schemas/project.types';
 
 // Nullable-optional fields mirror updateProjectSchema (below): the
 // create dialogs send `description || null` for a blank field, so `null` must
@@ -12,7 +14,7 @@ export const createProjectSchema = z.object({
   name: z.string().min(1, 'Name is required').max(100),
   description: z.string().max(2000).nullable().optional(),
   instructions: z.string().max(10000).nullable().optional(),
-  allowAnyCharacter: z.boolean().prefault(true),
+  allowAnyCharacter: z.boolean().prefault(DEFAULT_ALLOW_ANY_CHARACTER),
   characterRoster: z.array(z.uuid()).prefault([]),
   color: z.string().regex(/^#(?:[0-9a-fA-F]{3}){1,2}$/).nullable().optional(),
   icon: z.string().max(50).nullable().optional(),

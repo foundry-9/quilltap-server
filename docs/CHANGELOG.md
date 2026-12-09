@@ -6,6 +6,12 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### The roster default (S8.P3)
+
+- Fixed: a project whose `properties.json` lacks `allowAnyCharacter` (hand-edited in the Scriptorium, or written outside the repository) now reads as open to any character, as new projects are. Before, it read as roster-only, so characters off the roster lost the project's files, wardrobe and inventory, and the next write of any project setting saved `"allowAnyCharacter": false` into the file. A file that already says `false` is unchanged.
+- Internal: `DEFAULT_ALLOW_ANY_CHARACTER` (`true`) in `lib/schemas/project.types.ts` is the one default. `ProjectPropertiesSchema`, `ProjectsRepository.prepareCreateData` and `createProjectSchema` read it.
+- Tests: `__tests__/unit/lib/projects/roster-default.test.ts` (keyless file hydrates open, `projectRosterAdmits` admits an off-roster character, the next property write stores `true`, an explicit `false` still closes the roster, and the three sites read the constant by name).
+
 #### The sample-prompts loader goes; DDL.md caught up (S8.P2)
 
 - Removed: `lib/prompts/sample-prompts-loader.ts`, the deprecated fallback that read a `prompts/` directory deleted when the system-prompt plugin capability landed. It could only find nothing. Built-in prompt templates come from the system-prompt plugin registry alone; when no system-prompt plugin is registered, seeding logs a warning and stops. `upsertBuiltInPrompt` no longer takes a source argument. No behavior change.

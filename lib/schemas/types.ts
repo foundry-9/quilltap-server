@@ -264,6 +264,7 @@ export {
   ProjectPropertiesSchema,
   ProjectContextSchema,
   PROJECT_STORE_MANAGED_FIELDS,
+  DEFAULT_ALLOW_ANY_CHARACTER,
 } from './project.types';
 
 export type {

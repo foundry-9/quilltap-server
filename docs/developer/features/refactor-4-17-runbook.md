@@ -198,7 +198,7 @@ Small deletions first, then the fold of `chat_settings` into instance settings, 
 |---|---|---|---|---|---|
 | S8.P1 | One chat schema | | n | | 2026-12-09 |
 | S8.P2 | The sample-prompts loader goes; `DDL.md` caught up | | n | | 2026-12-09 |
-| S8.P3 | The roster default | | B | | |
+| S8.P3 | The roster default | | B | | 2026-12-09 |
 | S8.P4 | No `context-summary` rows | | n M | | |
 | S8.P5 | Dead fields and columns dropped | | B M | | |
 | S8.P6 | A subprompt keeps its identity through a rename | | B | | |
@@ -424,6 +424,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-09 — S8.P3 landed: `DEFAULT_ALLOW_ANY_CHARACTER` (`true`) is the one roster default; T-b reproduced, and on the old code the next property write did save the `false` into the file.
 - 2026-12-09 — S8.P2 landed: the sample-prompts loader is deleted and `DDL.md` corrected. The `log_entries` move had already been made by S3.P7; the layer map, its baseline and the `error-message` ratchet each lose the loader's line.
 - 2026-12-09 — S8.P1 landed: the chat and participant schemas are declared once. Departure: Zod 4's `.refine` gives the refined schema its own `.shape` record, so the guard test compares field schemas one by one instead of the two `.shape` objects.
 - 2026-12-09 — Stage 8 checkpoint answered: as written. All six §5 questions take the spec's choice (S8.P3 open roster, S8.P5 physical drops and a 400, S6.P3 backup format 5, S6.P5 the three copied fields stay copied, S6.P6 project over the Story Backgrounds card with existing chats following, S8.P7 re-home). The four migrations (S8.P4, S8.P5, S6.P3, S8.P7) are approved by name. Standing instruction for stage 8: commit each row on `main` when its checks pass, push, watch CI.
