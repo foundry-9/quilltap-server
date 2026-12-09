@@ -23,9 +23,9 @@ import { publishRealtime } from '@/lib/realtime/bus';
 import { computeNextRunFromCron } from './autonomous-room-cron';
 import type { ChatMetadataBase } from '@/lib/schemas/types';
 import { getInstanceSettings } from '@/lib/instance-settings';
+import { resolveChatSetting } from '@/lib/settings/chat-ladder';
 
 const HANDLER = 'autonomous-room.service';
-const DEFAULT_FRESHNESS_WINDOW_MS = 12 * 60 * 60 * 1000;
 
 export type StartManualRunResult =
   | { ok: true; runId: string; jobId: string }
@@ -62,9 +62,14 @@ export async function startAutonomousRoomManually(
   const nowIso = new Date(now).toISOString();
   const runId = randomUUID();
 
-  const chatSettings = await getInstanceSettings();
-  const defaultFreshnessMs = chatSettings?.autonomousRoomSettings?.defaultFreshnessWindowMs ?? DEFAULT_FRESHNESS_WINDOW_MS;
-  const freshnessWindowMs = chat.scheduleFreshnessWindowMs ?? defaultFreshnessMs;
+  const freshness = resolveChatSetting('freshnessWindowMs', { chat, instance: await getInstanceSettings() });
+  const freshnessWindowMs = freshness.value;
+  logger.debug('Manual start: resolved freshness window', {
+    context: HANDLER,
+    chatId,
+    freshnessWindowMs,
+    source: freshness.source,
+  });
 
   // Consume the upcoming cron slot if it falls inside the freshness window:
   // a manual start that happens close to the scheduled slot replaces it,

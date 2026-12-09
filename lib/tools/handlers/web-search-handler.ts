@@ -24,6 +24,7 @@ import type { SearchProviderPlugin } from '@quilltap/plugin-sdk'
 
 import { getUserRepositories } from '@/lib/repositories/user-scoped'
 import { getWebSearchSettings } from '@/lib/instance-settings'
+import { chatSettingCandidates } from '@/lib/settings/chat-ladder'
 
 /** How long one provider search may take before the tool call gives up on it. */
 const WEB_SEARCH_TIMEOUT_MS = 30_000
@@ -228,11 +229,15 @@ async function resolveSearchProvider(scope: WebSearchScope): Promise<SearchResol
   const keys = createKeyLookup(scope.userId)
   const order: Array<{ provider: SearchProviderPlugin; source: SearchCandidateSource }> = []
   const seen = new Set<string>()
-  const levels: Array<[SearchCandidateSource, string | null]> = [
-    ['chat', selected.chat],
-    ['project', selected.project],
-    ['global', selected.global],
-  ]
+  // The levels' order is the chat-setting ladder's (`webSearchProvider`).
+  const levels = chatSettingCandidates('webSearchProvider', {
+    chat: { webSearchProviderName: selected.chat },
+    project: { webSearchProviderName: selected.project },
+    instance: { webSearch: { providerName: selected.global } },
+  }).map(({ value, source }): [SearchCandidateSource, string | null] => [
+    source === 'instance' ? 'global' : source === 'project' ? 'project' : 'chat',
+    value,
+  ])
   for (const [source, name] of levels) {
     if (!name || seen.has(name)) continue
     const provider = searchProviderRegistry.getProvider(name)
@@ -311,7 +316,7 @@ async function readSelections(scope: WebSearchScope): Promise<SearchResolution['
   if (projectId) {
     try {
       const row = await getUserRepositories(scope.userId).projects.findById(projectId)
-      project = row?.webSearchProviderName ?? null
+      project = chatSettingCandidates('webSearchProvider', { project: row })[0]?.value ?? null
     } catch (error) {
       logger.warn('Could not read the project\'s web search provider; ignoring it', {
         userId: scope.userId,
@@ -323,7 +328,8 @@ async function readSelections(scope: WebSearchScope): Promise<SearchResolution['
 
   let global: string | null = null
   try {
-    global = (await getWebSearchSettings()).providerName ?? null
+    const webSearch = await getWebSearchSettings()
+    global = chatSettingCandidates('webSearchProvider', { instance: { webSearch } })[0]?.value ?? null
   } catch (error) {
     logger.warn('Could not read the instance web search provider; ignoring it', {
       userId: scope.userId,

@@ -122,6 +122,7 @@ import { useTerminalMode, TerminalModeContext } from './hooks/useTerminalMode'
 import { Icon } from '@/components/ui/icon'
 import { ChatHeaderBreadcrumb } from '@/components/chat/ChatHeaderBreadcrumb'
 import { ReplyAnnouncer } from '@/components/chat/ReplyAnnouncer'
+import { resolveChatSetting } from '@/lib/settings/chat-ladder'
 
 export interface SalonViewProps {
   /** The conversation this Salon tab renders. */
@@ -1513,7 +1514,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
           userParticipantIdSet={userParticipantIdSet}
           isDangerousChat={shouldShowDangerStyling(chat)}
           conciergeDisplay={resolveConciergeSettings(chatSettings, chat).display}
-          showThinking={chat?.showThinking ?? chatSettings?.thinkingDisplay?.defaultVisible ?? true}
+          showThinking={resolveChatSetting('showThinking', { chat, instance: chatSettings }).value}
           thinkingCollapsedByDefault={chatSettings?.thinkingDisplay?.defaultCollapsed ?? true}
           streamingReasoning={sseStreaming.streamingReasoning}
           showScrollToBottom={isSettled && !isAtBottom}
@@ -1596,7 +1597,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
                 respondingParticipantId: seat.id,
                 respondingCharacter: seat.character as unknown as Character,
                 summoned: false,
-                turnSkippingEnabled: chat?.turnSkippingEnabled !== false,
+                turnSkippingEnabled: resolveChatSetting('turnSkipping', { chat }).value,
               })
               mustSpeak = eligibility.mustSpeakReason === 'all-others-skipped'
             }

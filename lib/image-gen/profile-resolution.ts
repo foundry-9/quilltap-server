@@ -11,6 +11,7 @@
 import { logger } from '@/lib/logger';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { getInstanceSettings, type InstanceSettings } from '@/lib/instance-settings';
+import { walkChatSetting } from '@/lib/settings/chat-ladder';
 
 const LOG_CONTEXT = 'image-gen.profile-resolution';
 
@@ -40,13 +41,16 @@ interface ProjectRepo {
 /**
  * Resolve the image profile to use for story background generation.
  *
- * Priority order:
+ * Priority order (the chat-setting ladder's `storyBackgroundImageProfile`
+ * row, in today's order):
  * 1. Chat-level image profile (most specific)
  * 2. Story backgrounds default image profile from chat settings
  * 3. Project-level default image profile (if chat belongs to a project)
  * 4. User's default image profile
  *
- * Each candidate is verified to exist, belong to the user, and have an API key.
+ * Each candidate is verified to exist, belong to the user, and have an API
+ * key; the user's default only to have an API key. The project and the
+ * default are read only when the walk reaches them.
  *
  * @param userId - The user ID
  * @param chat - The chat metadata
@@ -60,41 +64,42 @@ export async function resolveImageProfileForChat(
   chatSettings: InstanceSettings | null,
   repos: { imageProfiles: ImageProfileRepo; projects?: ProjectRepo }
 ): Promise<string | null> {
-  // First, check the chat's image profile (most specific, chat-level)
-  if (chat.imageProfileId) {
-    const profile = await repos.imageProfiles.findById(chat.imageProfileId);
-    if (profile && profile.userId === userId && profile.apiKeyId) {
-      return profile.id;
-    }
-  }
+  const projectRepo = repos.projects;
+  const projectId = chat.projectId;
+  const found = await walkChatSetting(
+    'storyBackgroundImageProfile',
+    { chat, instance: chatSettings },
+    async (candidateId, source): Promise<string | undefined> => {
+      // The default rung is already checked for a key by its loader.
+      if (source === 'default') return candidateId ?? undefined;
+      if (!candidateId) return undefined;
+      const profile = await repos.imageProfiles.findById(candidateId);
+      if (profile && profile.userId === userId && profile.apiKeyId) return profile.id;
+      logger.debug('[ProfileResolution] Story background candidate unusable; trying the next', {
+        context: LOG_CONTEXT,
+        source,
+        candidateId,
+        found: !!profile,
+      });
+      return undefined;
+    },
+    {
+      // Read only if the walk reaches the project, as before.
+      project: projectId && projectRepo ? () => projectRepo.findById(projectId) : undefined,
+      instanceDefaultImageProfileId: async () => {
+        const defaultProfile = await repos.imageProfiles.findDefault(userId);
+        return defaultProfile && defaultProfile.apiKeyId ? defaultProfile.id : null;
+      },
+    },
+  );
 
-  // Second, check if story backgrounds settings has a default profile
-  const storyBackgroundsSettings = chatSettings?.storyBackgroundsSettings;
-  if (storyBackgroundsSettings?.defaultImageProfileId) {
-    const profile = await repos.imageProfiles.findById(storyBackgroundsSettings.defaultImageProfileId);
-    if (profile && profile.userId === userId && profile.apiKeyId) {
-      return profile.id;
-    }
-  }
-
-  // Third, check the project's default image profile (if chat belongs to a project)
-  if (chat.projectId && repos.projects) {
-    const project = await repos.projects.findById(chat.projectId);
-    if (project?.defaultImageProfileId) {
-      const profile = await repos.imageProfiles.findById(project.defaultImageProfileId);
-      if (profile && profile.userId === userId && profile.apiKeyId) {
-        return profile.id;
-      }
-    }
-  }
-
-  // Fourth, try the user's default image profile
-  const defaultProfile = await repos.imageProfiles.findDefault(userId);
-  if (defaultProfile && defaultProfile.apiKeyId) {
-    return defaultProfile.id;
-  }
-
-  return null;
+  logger.debug('[ProfileResolution] Story background image profile resolved', {
+    context: LOG_CONTEXT,
+    chatId: chat.id,
+    profileId: found?.value ?? null,
+    source: found?.source ?? null,
+  });
+  return found?.value ?? null;
 }
 
 /** Minimal repository interface for wardrobe image profile resolution */

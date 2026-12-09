@@ -1,6 +1,6 @@
 # Refactor 4.17 — One instance-settings store; one inheritance rule
 
-**Status:** In progress (Phase 1 landed 2026-12-07, Phases 2, 3 and 4 2026-12-09). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Folds the `chat_settings` row into `instance_settings` keys behind one reader and one writer, makes the Instance Settings export carry every setting with profiles matched by name, puts every inherited chat setting on one declared ladder, and gives the characters' Log its own retention. Fixes #514.
+**Status:** In progress (Phase 1 landed 2026-12-07, Phases 2, 3, 4 and 5 2026-12-09). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Folds the `chat_settings` row into `instance_settings` keys behind one reader and one writer, makes the Instance Settings export carry every setting with profiles matched by name, puts every inherited chat setting on one declared ladder, and gives the characters' Log its own retention. Fixes #514.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -352,3 +352,40 @@ Departures and additions:
 - **Found, not fixed:** `memoryConsolidation.connectionProfileId` names a connection profile but is not among the registry's `idFields` (§5.1 omits it, and its schema is `z.string()`, so `id-fields-guard.test.ts` cannot see it). It travels as a raw id and is not remapped by a new-account restore; on another instance it names nothing and consolidation falls back to the cheap LLM with a warning in the log. Adding it is one `idFields` entry plus the guard test's pinned list, and changes restore as well as import.
 - **Tests.** New: `instance-settings-portability.test.ts` (the §7 cases, tag-style re-keying and cap overrides, and the preview). Edited: `portable-settings.test.ts` as §7 says (the preference keys now travel; the one-shot markers and an unregistered key do not; the exclusion-list case became a declaration case over the registry's key lists), and `character-generation.test.ts` and `chat-parallel-calls.test.ts`, whose "is portable" case read the removed constant and now asks `isPortableInstanceSettingKey`.
 
+### Phase 5 (S6.P5), 2026-12-09
+
+Landed as §5.7 specifies, in today's orders. `lib/settings/chat-ladder.ts` (domain layer, pure, client-safe, no logging) holds `CHAT_SETTING_LADDER`, a total record over 17 names (`agentMode`, `answerConfirmation`, `coreWhisperEnabled`, `coreWhisperInterval`, `webSearchProvider`, `lanternImageAlerts`, `showThinking`, `turnSkipping`, `freshnessWindowMs`, `storyBackgroundImageProfile`, `brahmaInlineProfile`, `timestampConfig`, `imageProfile`, `roleplayTemplate`, `avatarGeneration`, `disabledTools`, `compositionMode`), each with only the rungs §5.7 shows, its fallback and its timing; `resolveChatSetting`, `chatSettingCandidates` (with `skip`) and the codecs (`decodeOnOffOverride`, NULL unset, empty id unset). A `creation` row's chat rung reads the request when there is one, else the chat's stored value, which is how the turn's timestamp fallback (chat, then instance) uses row 12. `lib/settings/chat-ladder-context.ts` (server-only) has `loadChatLadderContext` (project, the named character, `getInstanceSettings()`, the keyed default image profile on request; each failed read is absent with a warning; reads only, so it runs in the job child) and `loadInstanceDefaultImageProfileId`. Row 10 keeps the instance's Story Backgrounds profile ahead of the project's.
+
+The orders, read on `HEAD` (e3e5273ef) before each move, and the ladder's:
+
+| # | Resolver (file) | Order on `HEAD` | Ladder |
+|---|---|---|---|
+| 1 | `resolveAgentModeSetting` (`agent-mode-resolver.service.ts`) | instance `agentModeSettings.defaultEnabled` (default off), overwritten in turn by character, project, chat when not null: chat → project → character → instance → off | same; `maxTurns` and the flavour stay in the resolver; source `instance`/`default` reported as `global` |
+| 2 | `isAnswerConfirmationActive` and `maybeConfirmAnswer` (`answer-confirmation.service.ts`), `message-finalizer.service.ts` | chat `'ON'`/`'OFF'` → project `'ON'`/`'OFF'` (read only when the chat's override is empty) → instance `enabled === true`, which the finalizer sets false for a stopped turn | same; the project is still read only then; the finalizer asks the instance rung alone |
+| 3 | `resolveCoreWhisperConfig` (`core-whisper.ts`), on/off | chat `??` character `??` instance `??` on | same |
+| 4 | the same, cadence | chat `??` instance `??` 12 | same |
+| 5 | `resolveSearchProvider` (`web-search-handler.ts`) | chat → project → instance → every other installed provider in registration order; an empty name, an uninstalled provider or one with no key is passed over | the three levels from `chatSettingCandidates`; the pass-over and the automatic tail stay in the handler |
+| 6 | `isLanternImageAlertEnabled` (`lantern-notifications/resolver.ts`) | chat `!= null` → project `!= null` → off | same |
+| 7 | `SalonView.tsx`, thinking | chat `??` instance `thinkingDisplay.defaultVisible` `??` on | same |
+| 8 | `SalonView.tsx`, `turn-preparation.service.ts`, `actions/turn.ts`, turn skipping | `chat.turnSkippingEnabled !== false` | chat → on |
+| 9 | `autonomous-room.service.ts` and `autonomous-room-schedule-tick.ts`, two copies | chat `??` instance `??` 12 h | same, one copy (`DEFAULT_FRESHNESS_WINDOW_MS` in the ladder) |
+| 10 | `resolveImageProfileForChat` (`profile-resolution.ts`) | chat → instance Story Backgrounds → project (read only when reached) → the user's default (key checked, owner not); each other candidate must exist, be the user's and have a key | same, by `walkChatSetting`, which loads the project and the default only when it reaches them |
+| 11 | `resolveBrahmaConnectionProfileForProject` (`inline-profile.ts`) | project → `brahmaConsole.inlineConnectionProfileId` → default tool-enabled profile; a stale or tool-less id falls through | same, by `walkChatSetting`; the instance setting is read only when the project gives nothing |
+| 12 | `resolveCastingDefaults` (`opening/defaults.ts`), timestamp; `context-builder.service.ts` at use | request `??` primary character `??` instance `??` null; at use chat `\|\|` instance `\|\|` null | same |
+| 13 | the same, image profile | request (an explicit null kept) : project `??` primary character `??` keyed default (read only when reached) | same, by `walkChatSetting` |
+| 14 | the same, roleplay template | request (an explicit null kept) : project `\|\|` instance `\|\|` null | same |
+| 15 | the same, avatar generation | autonomous → off; else request `??` project `??` null | same; the autonomous rule stays in the caster |
+| 16 | the same, disabled tools | project `\|\|` [] for each list | same |
+| 17 | the same, composition mode | instance `??` off | same |
+
+No row of §5.7's "today" column contradicted the code.
+
+Departures and additions:
+
+- **The context's types.** `ChatSettingContext.instance` is an optional `InstanceLike` (the fields the rungs read), not a required `InstanceSettings`: the resolvers accept null settings and partial objects today, and two rungs read setting keys outside `InstanceSettings` (`webSearch`, `brahmaConsole`). `chat`, `project`, `character` and `request` are structural too (`ChatLike` …), so the client's chat type and a create request fit; `lib/settings` (domain) cannot import `CreateChatInput` from `lib/chat`.
+- **`walkChatSetting`**, beside `chatSettingCandidates`: rows 10, 11 and 13 read their project, instance setting or default image profile only when the walk reaches them, and the existing tests pin that (`profile-resolution.test.ts` asserts the project is not read when the chat's profile draws). The default image profile is the `default` rung of rows 10 and 13 (`ctx.instanceDefaultImageProfileId`).
+- **Where `loadChatLadderContext` is used:** the agent-mode toggle (`actions/agent-mode.ts`), which loaded the same three by hand; casting uses its `loadInstanceDefaultImageProfileId` (the helper moved from `defaults.ts`; its warning now reads `[ChatLadder]`). The chat GET handler is unchanged until Phase 6.
+- **The grep-test** derives a pattern per `LADDER_RUNG_FIELDS` entry (`group.field` for an instance key's field; a name the chat row shares — `answerConfirmationOverride`, `webSearchProviderName`, `coreWhisperEnabled` — only on a receiver named for a project or character). It cannot see a read through a getter's result (`(await getWebSearchSettings()).providerName`) or of a sub-object passed in (`globalSettings.enabled`). Besides §7's allowances it lets through the Almanack (`lib/tools/almanack/`) and the help chat's settings tool, which report the instance settings themselves; the key registry; the start-up template re-key; the API routes for projects, characters and settings; the Markdown export (`lib/export/` and its route, whose transcript falls back chat → instance → the built-in format); and `orchestrator.service.ts`, which hands the instance timestamp format to `buildMessageContext`.
+- **Row 15's fallback** is null ("not set", which a chat reads as off), as the code has it; §5.7 writes "off".
+- **Malformed instance values:** an `agentModeSettings` without `defaultEnabled` now resolves to false where it resolved to `undefined`; both read as off.
+- **Existing tests:** none edited.

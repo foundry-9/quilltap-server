@@ -20,6 +20,7 @@ Read before changing anything under `lib/memory/`, or any code that creates, edi
 Read before changing how a chat is created, how a turn is run, what goes into a prompt, or how a reply is streamed.
 
 - Casting and opening a chat: `castChat`, `runOpening`
+- Inherited chat settings: the ladder
 - Recording an operator's post: `recordOperatorPost`
 - Building a turn's context: `buildContext`
 - Stream frames: `StreamFrame`

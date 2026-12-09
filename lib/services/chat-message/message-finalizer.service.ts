@@ -44,6 +44,7 @@ import { buildRouteTrail } from './route-trail'
 import type { RouteAttempt } from '@/lib/schemas/chat.types'
 import type { StorytellerTurnContext } from '@/lib/storyteller/types'
 import type { ToolEffect } from '@/lib/tools/effects'
+import { resolveChatSetting } from '@/lib/settings/chat-ladder'
 
 const logger = createServiceLogger('MessageFinalizer')
 
@@ -247,7 +248,8 @@ export async function finalizeMessageResponse({
     messageId: assistantMessageId,
     toolMessages,
     participantCharacters,
-    globalEnabled: chatSettings?.answerConfirmationSettings?.enabled === true && !turnStopped,
+    // The instance rung alone; a stopped turn is vetted only when the chat or project says ON.
+    globalEnabled: !turnStopped && resolveChatSetting('answerConfirmation', { instance: chatSettings }).value,
     cheapLLMSelection,
     connectionProfile,
     conciergePolicy,

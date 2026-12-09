@@ -37,6 +37,7 @@ import { turnActionSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types';
 import { isParticipantPresent } from '@/lib/schemas/chat.types';
+import { resolveChatSetting } from '@/lib/settings/chat-ladder';
 
 /** The `?action=` names and the turn action each one is. */
 export const TURN_ACTION_KINDS = {
@@ -147,7 +148,7 @@ export async function handleTurnAction(
             : skipChar,
           otherSeats: seatTerms?.others ?? [],
           summoned: false,
-          turnSkippingEnabled: chat.turnSkippingEnabled !== false,
+          turnSkippingEnabled: resolveChatSetting('turnSkipping', { chat }).value,
         });
         if (eligibility.mustSpeakReason === 'all-others-skipped') {
           return badRequest(`Everyone else has passed — it falls to ${skipChar.name} to say something.`);

@@ -32,6 +32,7 @@ import { getParticipantName } from '@/lib/chat/context/message-attribution'
 import { loadSpeakerNames, type SpeakerNames } from '@/lib/chat/speaker-names'
 import { isUserDrivenSeat } from '@/lib/chat/turn-manager/utils'
 import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override'
+import { resolveChatSetting } from '@/lib/settings/chat-ladder'
 import type { ToolMessage } from './types'
 
 const logger = createServiceLogger('AnswerConfirmation')
@@ -75,21 +76,23 @@ const CONSISTENCY_CHECK_TIMEOUT_MS = 25_000
 const REAFFIRMATION_TIMEOUT_MS = 60_000
 
 /**
- * Resolve whether the answer-confirmation check is active for a chat, given the
- * three-level gate: per-chat override wins, then the per-project override, then
- * the global default. `'OFF'` always beats an inherited `'ON'` at its own level
- * because it is checked first.
+ * Resolve whether the answer-confirmation check is active for a chat, on the
+ * chat-setting ladder (`answerConfirmation`: chat → project → instance → off).
+ * The per-chat override wins, then the per-project override, then the global
+ * default; `'OFF'` at a level beats an inherited `'ON'`.
  */
 export function isAnswerConfirmationActive(
   chatOverride: AnswerConfirmationOverride,
   projectOverride: AnswerConfirmationOverride,
   globalEnabled: boolean | undefined,
 ): boolean {
-  if (chatOverride === 'ON') return true
-  if (chatOverride === 'OFF') return false
-  if (projectOverride === 'ON') return true
-  if (projectOverride === 'OFF') return false
-  return globalEnabled === true
+  const { value, source } = resolveChatSetting('answerConfirmation', {
+    chat: { answerConfirmationOverride: chatOverride },
+    project: { answerConfirmationOverride: projectOverride },
+    instance: { answerConfirmationSettings: { enabled: globalEnabled === true } },
+  })
+  logger.debug('Answer confirmation gate resolved', { active: value, source })
+  return value
 }
 
 /**
@@ -522,13 +525,17 @@ export async function maybeConfirmAnswer(opts: MaybeConfirmAnswerOptions): Promi
   }
   if (characterParticipant.status === 'silent') return null
 
-  const chatOverride = chat.answerConfirmationOverride as AnswerConfirmationOverride
-  let projectOverride: AnswerConfirmationOverride
-  if (!chatOverride && chat.projectId) {
-    const project = await repos.projects.findById(chat.projectId).catch(() => null)
-    projectOverride = (project?.answerConfirmationOverride as AnswerConfirmationOverride) ?? undefined
-  }
-  if (!isAnswerConfirmationActive(chatOverride, projectOverride, globalEnabled)) return null
+  // The project is read only when the chat leaves the choice to it.
+  const project = !chat.answerConfirmationOverride && chat.projectId
+    ? await repos.projects.findById(chat.projectId).catch(() => null)
+    : null
+  const gate = resolveChatSetting('answerConfirmation', {
+    chat,
+    project,
+    instance: { answerConfirmationSettings: { enabled: globalEnabled === true } },
+  })
+  logger.debug('Answer confirmation gate resolved', { chatId, active: gate.value, source: gate.source })
+  if (!gate.value) return null
 
   const priorMessages = await repos.chats.getMessages(chatId)
   const priorEvents = priorMessages.filter(

@@ -18,10 +18,10 @@ import { logger } from '@/lib/logger';
 import { enqueueAutonomousRoomTurn } from '../queue-service';
 import { startScheduledAutonomousRun } from './autonomous-run-start';
 import { computeNextRunFromCron } from '@/lib/services/chat-message/autonomous-room-cron';
-import { getInstanceSettings } from '@/lib/instance-settings';
+import { getInstanceSettings, type InstanceSettings } from '@/lib/instance-settings';
+import { resolveChatSetting } from '@/lib/settings/chat-ladder';
 
 const HANDLER = 'background-jobs.autonomous-room-schedule-tick';
-const DEFAULT_FRESHNESS_WINDOW_MS = 12 * 60 * 60 * 1000; // 12h
 
 /**
  * Grace window for the self-heal sweep. A run that just started has a
@@ -30,8 +30,9 @@ const DEFAULT_FRESHNESS_WINDOW_MS = 12 * 60 * 60 * 1000; // 12h
  */
 const WEDGE_GRACE_MS = 60 * 1000; // 60s
 
-function freshnessWindowFor(chat: ChatMetadataBase, fallbackMs: number): number {
-  return chat.scheduleFreshnessWindowMs ?? fallbackMs;
+/** The room's freshness window, on the chat-setting ladder (chat → instance → 12 h). */
+function freshnessWindowFor(chat: ChatMetadataBase, instance: InstanceSettings): number {
+  return resolveChatSetting('freshnessWindowMs', { chat, instance }).value;
 }
 
 /**
@@ -57,7 +58,6 @@ export async function handleAutonomousRoomScheduleTick(job: BackgroundJob): Prom
   const repos = getRepositories();
   const userId = job.userId;
   const chatSettings = await getInstanceSettings();
-  const defaultFreshnessMs = chatSettings?.autonomousRoomSettings?.defaultFreshnessWindowMs ?? DEFAULT_FRESHNESS_WINDOW_MS;
 
   // Enumerate user-owned autonomous chats with a cron and a non-terminal
   // run state. Stopped / running rooms are skipped — the scheduler only
@@ -93,7 +93,7 @@ export async function handleAutonomousRoomScheduleTick(job: BackgroundJob): Prom
       continue;
     }
     dueCount++;
-    const window = freshnessWindowFor(chat, defaultFreshnessMs);
+    const window = freshnessWindowFor(chat, chatSettings);
     const overdueBy = now - nextRunMs;
 
     if (overdueBy > window) {

@@ -30,6 +30,7 @@ import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser';
 import { estimateTokens } from '@/lib/tokens/token-counter';
+import { resolveChatSetting } from '@/lib/settings/chat-ladder';
 import type { MessageEvent } from '@/lib/schemas/types';
 import type {
   ChatMetadataBase,
@@ -86,34 +87,34 @@ export interface CorePacket {
 
 /**
  * Resolve effective Core whisper settings for a (chat, character, global)
- * tuple. Precedence on every read is chat → character → global default.
- * Only `enabled` and `interval` have per-entity overrides today; the other
- * knobs come from the global settings unchanged.
+ * tuple. `enabled` and `interval` are chat-setting ladder rows
+ * (`coreWhisperEnabled`: chat → character → instance → on;
+ * `coreWhisperInterval`: chat → instance → 12). The other knobs come from the
+ * global settings unchanged.
  */
 export function resolveCoreWhisperConfig(
   chat: Pick<ChatMetadataBase, 'coreWhisperEnabled' | 'coreWhisperInterval'> | null | undefined,
   character: Pick<Character, 'coreWhisperEnabled'> | null | undefined,
   globalSettings: CoreWhisperSettings | null | undefined,
 ): CoreWhisperSettings {
-  const defaults: CoreWhisperSettings = {
-    enabled: globalSettings?.enabled ?? true,
-    interval: globalSettings?.interval ?? 12,
+  const ctx = { chat, character, instance: { coreWhisper: globalSettings } };
+  const enabled = resolveChatSetting('coreWhisperEnabled', ctx);
+  const interval = resolveChatSetting('coreWhisperInterval', ctx);
+
+  logger.debug('[CoreWhisper] Resolved Core whisper config', {
+    context: LOG_CONTEXT,
+    enabled: enabled.value,
+    enabledSource: enabled.source,
+    interval: interval.value,
+    intervalSource: interval.source,
+  });
+
+  return {
+    enabled: enabled.value,
+    interval: interval.value,
     silenceThreshold: globalSettings?.silenceThreshold ?? 3,
     packetTokenBudget: globalSettings?.packetTokenBudget ?? 4096,
     fireOnContextTransition: globalSettings?.fireOnContextTransition ?? true,
-  };
-
-  const enabled =
-    chat?.coreWhisperEnabled ??
-    character?.coreWhisperEnabled ??
-    defaults.enabled;
-
-  const interval = chat?.coreWhisperInterval ?? defaults.interval;
-
-  return {
-    ...defaults,
-    enabled,
-    interval,
   };
 }
 

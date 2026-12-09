@@ -54,6 +54,7 @@ import {
 } from '@/lib/chat/context/doc-references-section';
 import { resolveToolResultVerbatimTurns } from '@/lib/llm/connection-profile-utils'
 import { DEFAULT_TOOL_RESULT_VERBATIM_TURNS } from '@/lib/schemas/profile.types'
+import { resolveChatSetting } from '@/lib/settings/chat-ladder'
 
 const logger = createServiceLogger('ContextBuilderService')
 
@@ -1298,8 +1299,9 @@ export async function buildMessageContext(
   // opening whispers already sit in history, which is why it is named outright.
   const shouldGenerateRecap = requestMemoryRecap ?? (options.purpose === 'opening' || isCharacterFirstResponse)
 
-  // Get timestamp config from chat or user defaults
-  const timestampConfig = chat.timestampConfig || chatSettings?.defaultTimestampConfig || null
+  // The chat's timestamp config, else the instance's (the ladder's `timestampConfig`
+  // row at use: no request, and no character, so chat → instance)
+  const timestampConfig = resolveChatSetting('timestampConfig', { chat, instance: chatSettings }).value
 
   // Resolve timezone from fallback chain: per-chat → Salon settings → QUILLTAP_TIMEZONE env var → system default
   const timezone = resolveTimezone(

@@ -6,7 +6,9 @@
  * only what the operator changed; casting calls the same function with the
  * request layered on top. What the form showed is what the chat got, and an
  * API client that sends nothing but a cast gets the same chat the dialog would
- * have made.
+ * have made. The copied settings below (all but the title, Concierge state,
+ * scenario and outfit modes) are rows of the chat-setting ladder
+ * (`lib/settings/chat-ladder.ts`), with the request on the chat rung:
  *
  *   title             the server names the chat from its LLM cast
  *   timestampConfig   request > primary character > global
@@ -42,6 +44,8 @@ import { requestedConciergeStateAtCreation } from './concierge'
 import { chatHasOutfitFor, defaultDisguiseMode, defaultOutfitMode } from './arrival'
 import { SCENARIO_KEYS, type CreateChatInput } from './schema'
 import { getInstanceSettings } from '@/lib/instance-settings'
+import { resolveChatSetting, walkChatSetting, type ChatSettingContext } from '@/lib/settings/chat-ladder'
+import { loadInstanceDefaultImageProfileId } from '@/lib/settings/chat-ladder-context'
 
 /** A prospective seat, as the defaults need to see it. */
 export interface CastingSeat {
@@ -127,20 +131,23 @@ export async function resolveCastingDefaults(input: ResolveCastingDefaultsInput)
   // The primary character: the first LLM seat, as listed.
   const primary = llmSeats[0]?.character ?? null
 
-  const timestampConfig =
-    request?.timestampConfig ?? primary?.defaultTimestampConfig ?? chatSettings?.defaultTimestampConfig ?? null
+  // Each copied setting is a chat-setting ladder row; the request takes the
+  // chat rung, and the primary character the character rung.
+  const ladder: ChatSettingContext = { request: request ?? null, project, character: primary, instance: chatSettings }
 
-  const imageProfileId = request && request.imageProfileId !== undefined
-    ? request.imageProfileId
-    : project?.defaultImageProfileId ?? primary?.defaultImageProfileId ?? await instanceDefaultImageProfileId(repos, userId)
+  const timestampConfig = resolveChatSetting('timestampConfig', ladder).value
 
-  const roleplayTemplateId = request && request.roleplayTemplateId !== undefined
-    ? request.roleplayTemplateId
-    : project?.defaultRoleplayTemplateId || chatSettings?.defaultRoleplayTemplateId || null
+  // The instance's default image profile is read only when nothing above it is set.
+  const imageProfileId = (await walkChatSetting('imageProfile', ladder, (value) => value, {
+    instanceDefaultImageProfileId: () => loadInstanceDefaultImageProfileId(repos, userId),
+  }))?.value ?? null
 
+  const roleplayTemplateId = resolveChatSetting('roleplayTemplate', ladder).value
+
+  // An autonomous room never generates avatars, whatever the ladder says.
   const avatarGenerationEnabled = isAutonomous
     ? false
-    : request?.avatarGenerationEnabled ?? project?.defaultAvatarGenerationEnabled ?? null
+    : resolveChatSetting('avatarGeneration', ladder).value
 
   const conciergeState =
     requestedConciergeStateAtCreation(request?.conciergeState, chatSettings, { chatType: input.chatType ?? 'salon' }) ?? 'moderated'
@@ -196,11 +203,8 @@ export async function resolveCastingDefaults(input: ResolveCastingDefaultsInput)
     imageProfileId,
     roleplayTemplateId,
     avatarGenerationEnabled,
-    toolDefaults: {
-      disabledTools: project?.defaultDisabledTools || [],
-      disabledToolGroups: project?.defaultDisabledToolGroups || [],
-    },
-    documentEditingMode: chatSettings?.compositionModeDefault ?? false,
+    toolDefaults: resolveChatSetting('disabledTools', ladder).value,
+    documentEditingMode: resolveChatSetting('compositionMode', ladder).value,
     conciergeState,
     scenario,
     outfitModes,
@@ -222,24 +226,6 @@ export async function resolveCastingDefaults(input: ResolveCastingDefaultsInput)
     outfitModes,
   })
   return defaults
-}
-
-/**
- * The instance's default image profile, if it can actually draw (it has a key).
- * The setup wizard marks the profile it creates as the default; without this a
- * new chat showed "No image generation" beside a profile labelled [Default].
- */
-async function instanceDefaultImageProfileId(
-  repos: RepositoryContainer,
-  userId: string,
-): Promise<string | null> {
-  try {
-    const profile = await repos.imageProfiles.findDefault(userId)
-    return profile?.apiKeyId ? profile.id : null
-  } catch (error) {
-    logger.warn('[Casting] Could not read the default image profile', { userId, error: getErrorMessage(error) })
-    return null
-  }
 }
 
 /** The scenario a cast opens in by default: character > project > General > none. */

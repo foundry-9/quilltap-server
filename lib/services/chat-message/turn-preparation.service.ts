@@ -24,6 +24,7 @@ import { ContextCompressionSettingsSchema, type InstanceSettings, type ContextCo
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { Character, ChatEvent, ChatMetadataBase, ChatParticipantBase, ConnectionProfile } from '@/lib/schemas/types'
 import type { TurnSkipOffer } from './turn-outcome.service'
+import { resolveChatSetting } from '@/lib/settings/chat-ladder'
 
 const logger = createServiceLogger('TurnPreparation')
 
@@ -143,7 +144,7 @@ export function resolveTurnSkipOffer(params: {
       : character,
     otherSeats: params.otherSeats ?? [],
     summoned: params.summoned,
-    turnSkippingEnabled: chat.turnSkippingEnabled !== false,
+    turnSkippingEnabled: resolveChatSetting('turnSkipping', { chat }).value,
   })
   return {
     offerSkip: eligibility.offerSkip,

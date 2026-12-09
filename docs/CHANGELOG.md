@@ -6,6 +6,12 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### One ladder for inherited chat settings (S6.P5)
+
+- Internal: every per-chat setting that inherits is a row of one table, `CHAT_SETTING_LADDER` in `lib/settings/chat-ladder.ts`, resolved by `resolveChatSetting`, `chatSettingCandidates` or `walkChatSetting` (17 rows: agent mode, answer confirmation, Core whisper on/off and cadence, web search provider, Lantern image announcements, thinking shown, turn skipping, autonomous freshness window, story background image profile, inline `@Brahma` profile, and the creation defaults for timestamp format, image profile, roleplay template, avatar generation, disabled tools and composition mode). Each row keeps the order its code used. No behaviour change.
+- Internal: `resolveAgentModeSetting`, `isAnswerConfirmationActive`, `resolveCoreWhisperConfig`, `isLanternImageAlertEnabled`, `resolveSearchProvider`, `resolveImageProfileForChat`, `resolveBrahmaConnectionProfileForProject`, `resolveCastingDefaults`, the turn timestamp fallback, the Salon's thinking and turn-skipping switches and the autonomous freshness window call the ladder. The two copies of the freshness window are one. `loadChatLadderContext` (`lib/settings/chat-ladder-context.ts`) reads a chat's project, character and instance settings for it; the agent-mode toggle uses it.
+- Tests: `__tests__/unit/lib/settings/chat-ladder.test.ts` (each rung alone and every pair, per row); `chat-ladder-chokepoint.test.ts` fails when a project, character or instance field the ladder reads is read elsewhere.
+
 #### The complete Instance Settings export (S6.P4)
 
 - Fixed: an Instance Settings export now carries every instance-wide setting, including the ones that were on the `chat_settings` row: time zone, theme, the Concierge, cheap LLM, composer and display switches, auto-lock, agent mode, story backgrounds, wardrobe images, token display, context compression, LLM logging, custom tools, dynamic backgrounds and the rest. Fixes #514.
