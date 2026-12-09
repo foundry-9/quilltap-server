@@ -7,7 +7,7 @@
 
 import { logger } from '@/lib/logger';
 import { Tag, TagSchema } from '@/lib/schemas/types';
-import { UserOwnedBaseRepository, CreateOptions } from './base.repository';
+import { UserOwnedBaseRepository, CreateOptions, type OwnedCreateInput } from './base.repository';
 
 /**
  * Tags Repository
@@ -40,7 +40,7 @@ export class TagsRepository extends UserOwnedBaseRepository<Tag> {
    * @param options Optional CreateOptions to specify ID and createdAt (for sync)
    */
   async create(
-    data: Omit<Tag, 'id' | 'createdAt' | 'updatedAt'>,
+    data: OwnedCreateInput<Tag>,
     options?: CreateOptions
   ): Promise<Tag> {
     return this.safeQuery(

@@ -12,7 +12,6 @@ import { takeBundleCursors, restoreBundleCursors } from '@/lib/memory/extraction
 import fs from 'fs';
 import path from 'path';
 import { logger } from '@/lib/logger';
-import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import { getRepositories } from '@/lib/repositories/factory';
 import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
 import { stripScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary';
@@ -147,7 +146,7 @@ export async function restore(
       data = remapBackupData(data, targetUserId, remapper);
     }
 
-    const repos = getUserRepositories(targetUserId);
+    const repos = getRepositories();
     const globalRepos = getRepositories();
 
     // Bug 185: a character's vault and a project's or group's official store
@@ -228,7 +227,7 @@ export async function restore(
     // Names are unique per user (DB index). Pre-migration backups can carry
     // duplicate names, and merge restores can collide with existing profiles —
     // rename on collision rather than letting the constraint drop the profile.
-    const existingConnectionProfiles = await repos.connections.findAll();
+    const existingConnectionProfiles = await repos.connections.findByUserId(targetUserId);
     const takenConnectionNames = new Set(existingConnectionProfiles.map((p) => normalizeProfileName(p.name)));
     const connectionProfileTally = new OutcomeTally();
     for (const profile of data.connectionProfiles) {
@@ -381,7 +380,7 @@ export async function restore(
     // to the correct (preserved) character IDs — no remapping needed.
     //
     // Ownership is checked against the characters just restored rather than by
-    // the user-scoped repository's read, which goes through the vault overlay
+    // a hydrated character read, which goes through the vault overlay
     // and would throw for a character bound to a vault not yet restored (22a).
     //
     // The memory's own id is preserved too, and that matters: memories reference

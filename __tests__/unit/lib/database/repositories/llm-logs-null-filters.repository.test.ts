@@ -8,6 +8,7 @@
  * collection, which is how a filter that matched nothing in SQL survived (#196).
  */
 
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import path from 'path';
 import type { Database as DatabaseType } from 'better-sqlite3';
 
@@ -35,7 +36,8 @@ import type { LLMLog } from '@/lib/schemas/types';
 // binding by absolute path so this suite runs actual SQL.
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
 
-const USER = '11111111-1111-4111-8111-111111111111';
+// Creates stamp the single user's id (refactor 4.17 data-model leftovers, Phase 8), so the suite's rows belong to that user.
+const USER = SINGLE_USER_ID;
 const OTHER_USER = '22222222-2222-4222-8222-222222222222';
 const MESSAGE = '33333333-3333-4333-8333-333333333333';
 const CHAT = '44444444-4444-4444-8444-444444444444';
@@ -71,7 +73,9 @@ describe('LLMLogsRepository null filters (real SQLite)', () => {
     await repo.create(log({ messageId: MESSAGE }));
     await repo.create(log({ chatId: CHAT }));
     await repo.create(log({ characterId: CHARACTER }));
-    await repo.create(log({ userId: OTHER_USER }));
+    // Another owner's row: a create stamps the single user, so the column is written directly.
+    const others = await repo.create(log());
+    mockDb.prepare('UPDATE "llm_logs" SET "userId" = ? WHERE "id" = ?').run(OTHER_USER, others.id);
 
     const found = await repo.findStandalone(USER);
 

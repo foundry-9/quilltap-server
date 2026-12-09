@@ -20,7 +20,6 @@
 import { createMockChat, createMockMessage } from '../fixtures/test-factories';
 
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(),
 }));
 
@@ -51,7 +50,8 @@ jest.mock('@/lib/instance-settings', () => ({
 
 import { createNdjsonStream } from '@/lib/export/ndjson-writer';
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/factory';
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 import { remapDisguiseTimelineRows } from '@/lib/import/quilltap-import/import-disguise-timeline';
 import { remapHeldMailRows } from '@/lib/import/quilltap-import/import-held-mail';
 import type { ChatDisguiseTimelineRow } from '@/lib/schemas/chat-disguise-timeline.types';
@@ -200,7 +200,7 @@ describe('NDJSON export — disguise_timeline records', () => {
       participants: [],
       tags: [],
     };
-    (getUserRepositories as jest.Mock).mockReturnValue({
+    const userRepos = {
       chats: {
         findById: jest.fn(async (id: string) => (id === CHAT_ID ? chat : null)),
         findAll: jest.fn(async () => [chat]),
@@ -209,15 +209,16 @@ describe('NDJSON export — disguise_timeline records', () => {
       characters: { findById: jest.fn(async () => null), findAll: jest.fn(async () => []) },
       tags: { findById: jest.fn(async () => null), findAll: jest.fn(async () => []) },
       memories: { findByCharacterId: jest.fn(async () => []) },
-    });
-    (getRepositories as jest.Mock).mockReturnValue({
+    };
+    const globalRepos = {
       conversationAnnotations: { findByChatId: jest.fn(async () => []) },
       chatDocuments: { findByChatId: jest.fn(async () => []) },
       chatInforms: { findByChatId: jest.fn(async () => []) },
       wardrobeHistory: { findByChatId: jest.fn(async () => []) },
       avatarTimeline: { findByChatId: jest.fn(async () => []) },
       disguiseTimeline: { findByChatId: jest.fn(async (id: string) => (id === CHAT_ID ? ledger : [])) },
-    });
+    };
+    (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));
   }
 
   async function exportText() {
@@ -356,8 +357,7 @@ describe('NDJSON export — held_mail records', () => {
   };
 
   function primeRepos() {
-    (getUserRepositories as jest.Mock).mockReturnValue({});
-    (getRepositories as jest.Mock).mockReturnValue({
+        (getRepositories as jest.Mock).mockReturnValue({
       docMountPoints: { findById: jest.fn(async () => MOUNT), findAll: jest.fn(async () => [MOUNT]) },
       docMountFolders: { findByMountPointId: jest.fn(async () => []) },
       docMountDocuments: { findByMountPointId: jest.fn(async () => [DISGUISE_DOC]) },

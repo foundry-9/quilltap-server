@@ -8,7 +8,7 @@
 
 import { randomUUID } from 'crypto';
 import { logger } from '@/lib/logger';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import type { Character } from '@/lib/schemas/types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import type { ExportedCharacter, ExportedWardrobeItem } from '@/lib/export/types';
@@ -73,13 +73,13 @@ export async function importCharacters(
   characters: Character[],
   options: ImportOptions,
   idMaps: IdMappingState,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   warnings: string[]
 ): Promise<ImportCounts> {
   const tally = new OutcomeTally();
 
   // Pre-fetch existing characters for name-based matching (cross-instance imports)
-  const existingCharacters = await repos.characters.findAll();
+  const existingCharacters = await repos.characters.findByUserId(userId);
   const existingByName = new Map<string, Character>();
   for (const char of existingCharacters) {
     existingByName.set(char.name.toLowerCase(), char);

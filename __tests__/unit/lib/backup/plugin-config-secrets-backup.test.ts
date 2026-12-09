@@ -21,10 +21,6 @@ jest.mock('@/lib/logger', () => ({
   },
 }));
 
-jest.mock('@/lib/repositories/user-scoped', () => ({
-  getUserRepositories: jest.fn(),
-}));
-
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
 }));
@@ -80,8 +76,8 @@ jest.mock('child_process', () => ({
 }));
 
 import { createBackup } from '@/lib/backup/backup-service';
-import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import { getRepositories } from '@/lib/repositories/factory';
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 import { getPlugin } from '@/lib/plugins/registry';
 
 function methodStub(overrides: Record<string, unknown> = {}) {
@@ -108,10 +104,10 @@ function repoStub(overrides: Record<string, unknown> = {}) {
 
 it('removes secret plugin config keys from the backup and names them', async () => {
   const now = new Date().toISOString();
-  (getUserRepositories as jest.Mock).mockReturnValue(repoStub({
+  const userRepos = repoStub({
     llmLogs: methodStub({ findAll: jest.fn().mockResolvedValue([]) }),
-  }));
-  (getRepositories as jest.Mock).mockReturnValue(repoStub({
+  });
+  const globalRepos = repoStub({
     textReplacementRules: methodStub({ list: jest.fn().mockResolvedValue([]) }),
     pluginConfigs: methodStub({
       findByUserId: jest.fn().mockResolvedValue([
@@ -122,7 +118,8 @@ it('removes secret plugin config keys from the backup and names them', async () 
         },
       ]),
     }),
-  }));
+  });
+  (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));
   (getPlugin as jest.Mock).mockReturnValue({
     manifest: { configSchema: [{ key: 'servers', type: 'textarea', secret: true }, { key: 'discoveryTimeout', type: 'number' }] },
   });

@@ -17,7 +17,6 @@
 import { createMockExportManifest, generateId } from '../../fixtures/test-factories'
 
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(),
 }))
 
@@ -36,7 +35,8 @@ jest.mock('@/lib/logger', () => {
 
 import { executeImport } from '@/lib/import/quilltap-import-service'
 import { remintChatMessageIds } from '@/lib/import/quilltap-import/message-id-remap'
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory'
+import { getRepositories } from '@/lib/repositories/factory'
+import { plainRepositoryMocks } from '../../../../helpers/plain-repository-mocks'
 import { logger } from '@/lib/logger'
 import { ChatEventSchema, isRetiredChatEventType } from '@/lib/schemas/types'
 
@@ -106,8 +106,9 @@ describe('import — a bundle carrying a retired context-summary row', () => {
         return repoStub()
       },
     })
-    ;(getUserRepositories as jest.Mock).mockReturnValue(userRepos)
-    ;(getRepositories as jest.Mock).mockReturnValue(new Proxy({} as Record<string, unknown>, { get: () => repoStub() }))
+    ;(getRepositories as jest.Mock).mockReturnValue(
+      plainRepositoryMocks(new Proxy({} as Record<string, unknown>, { get: () => repoStub() }), userRepos)
+    )
   })
 
   function archive() {

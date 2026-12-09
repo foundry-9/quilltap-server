@@ -14,6 +14,7 @@
 import { logger } from '@/lib/logger';
 import { LLMLog, LLMLogSchema, LLMLogType } from '@/lib/schemas/types';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
+import { withSingleOwner, type CreateOptions } from './base.repository';
 import { TypedQueryFilter, QueryOptions } from '../interfaces';
 import { getRawLLMLogsDatabase, isLLMLogsDegraded } from '../backends/sqlite/llm-logs-client';
 import { requireLLMLogsDb } from '../backends/sqlite/llm-logs-guard';
@@ -92,6 +93,18 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
       acquireDb: requireLLMLogsDb,
       compressedColumns: LLM_LOG_COMPRESSED_COLUMNS,
     });
+  }
+
+  /**
+   * Create a log row owned by the single user (`withSingleOwner`), whatever
+   * owner the data carries: a restored log from an old backup cannot bring a
+   * retired user id back.
+   */
+  async create(
+    data: Omit<LLMLog, 'id' | 'createdAt' | 'updatedAt' | 'userId'> & { userId?: string },
+    options?: CreateOptions
+  ): Promise<LLMLog> {
+    return super.create(withSingleOwner(data, this.collectionName) as Omit<LLMLog, 'id' | 'createdAt' | 'updatedAt'>, options);
   }
 
   /**

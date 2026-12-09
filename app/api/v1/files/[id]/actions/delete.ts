@@ -3,7 +3,7 @@ import type { RequestContext } from '@/lib/api/middleware';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { logger } from '@/lib/logger';
 import { getFileAssociations } from '@/lib/files/get-file-associations';
-import { getRepositories, getUserRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/factory';
 import { canGenerateThumbnail, cleanupThumbnails } from '@/lib/files/thumbnail-utils';
 import { badRequest, forbidden, notFound, serverError, successResponse } from '@/lib/api/responses';
 import { dissociateFileFromAll } from '../shared';
@@ -56,8 +56,7 @@ export async function handleDeleteFile(
     }
 
     if (!force && !dissociate && fileEntry.linkedTo.length > 0) {
-      const userRepos = getUserRepositories(ctx.user.id);
-      const associations = await getFileAssociations(fileId, fileEntry.linkedTo, userRepos);
+      const associations = await getFileAssociations(fileId, fileEntry.linkedTo, ctx.repos, ctx.user.id);
       const hasRealAssociations =
         associations.characters.length > 0 || associations.messages.length > 0;
 

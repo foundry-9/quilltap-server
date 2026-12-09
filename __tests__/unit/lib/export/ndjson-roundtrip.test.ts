@@ -18,7 +18,6 @@ import { createMockChat, createMockMessage } from '../fixtures/test-factories';
 
 // Mock the repository factory before importing the modules under test.
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(),
 }));
 
@@ -55,7 +54,8 @@ jest.mock('@/lib/instance-settings', () => ({
 
 import { createNdjsonStream } from '@/lib/export/ndjson-writer';
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/factory';
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { getPlugin } from '@/lib/plugins/registry';
 import { listPortableInstanceSettings } from '@/lib/instance-settings';
@@ -147,8 +147,7 @@ describe('NDJSON export → import round-trip', () => {
       },
     };
 
-    (getUserRepositories as jest.Mock).mockReturnValue(userRepos);
-    (getRepositories as jest.Mock).mockReturnValue(globalRepos);
+    (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));
 
     // Export → bytes → records → reassembled export.
     const stream = createNdjsonStream(testUserId, {
@@ -234,8 +233,7 @@ describe('NDJSON export — memory embeddings', () => {
       characterPluginData: { getPluginDataMap: jest.fn(async () => ({})) },
     };
 
-    (getUserRepositories as jest.Mock).mockReturnValue(userRepos);
-    (getRepositories as jest.Mock).mockReturnValue(globalRepos);
+    (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));
 
     const text = await readAllText(
       createNdjsonStream(testUserId, {
@@ -362,8 +360,7 @@ describe('NDJSON export → import round-trip — groups and document stores', (
       },
     };
 
-    (getUserRepositories as jest.Mock).mockReturnValue(userRepos);
-    (getRepositories as jest.Mock).mockReturnValue({});
+    (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks({}, userRepos));
 
     const text = await readAllText(
       createNdjsonStream(testUserId, {
@@ -452,7 +449,6 @@ describe('NDJSON export → import round-trip — groups and document stores', (
       },
     };
 
-    (getUserRepositories as jest.Mock).mockReturnValue({});
     (getRepositories as jest.Mock).mockReturnValue(globalRepos);
 
     const text = await readAllText(
@@ -521,16 +517,20 @@ describe('NDJSON export → import round-trip — new export types', () => {
     // for the same reason a backup is.
     const archiveFile = { ...file, id: 'file-archive', category: 'ARCHIVE', folderPath: '/archives' };
 
-    (getUserRepositories as jest.Mock).mockReturnValue({
-      files: { findAll: jest.fn(async () => [file, backupFile, archiveFile]) },
-    });
-    (getRepositories as jest.Mock).mockReturnValue({
+    (getRepositories as jest.Mock).mockReturnValue(
+      plainRepositoryMocks(
+        {
       folders: {
         findByUserId: jest.fn(async () => [
           { id: 'folder-1', path: '/plates/', name: 'plates', parentFolderId: null, projectId: null },
         ]),
       },
-    });
+        },
+        {
+      files: { findAll: jest.fn(async () => [file, backupFile, archiveFile]) },
+        }
+      )
+    );
     (fileStorageManager.downloadFile as jest.Mock).mockResolvedValue(bytes);
 
     const text = await readAllText(
@@ -582,7 +582,6 @@ describe('NDJSON export → import round-trip — new export types', () => {
     };
     const builtIn = { ...mine, id: 'pt-builtin', name: 'House Standard', isBuiltIn: true };
 
-    (getUserRepositories as jest.Mock).mockReturnValue({});
     (getRepositories as jest.Mock).mockReturnValue({
       promptTemplates: {
         findById: jest.fn(async (id: string) => (id === 'pt-1' ? mine : builtIn)),
@@ -616,7 +615,6 @@ describe('NDJSON export → import round-trip — new export types', () => {
       updatedAt: new Date().toISOString(),
     };
 
-    (getUserRepositories as jest.Mock).mockReturnValue({});
     (getRepositories as jest.Mock).mockReturnValue({
       providerModels: { findAll: jest.fn(async () => [model]) },
     });
@@ -646,7 +644,6 @@ describe('NDJSON export → import round-trip — new export types', () => {
       updatedAt: new Date().toISOString(),
     };
 
-    (getUserRepositories as jest.Mock).mockReturnValue({});
     (getRepositories as jest.Mock).mockReturnValue({
       pluginConfigs: { findByUserId: jest.fn(async () => [config]) },
     });
@@ -699,7 +696,6 @@ describe('NDJSON export → import round-trip — new export types', () => {
       updatedAt: new Date().toISOString(),
     };
 
-    (getUserRepositories as jest.Mock).mockReturnValue({});
     (getRepositories as jest.Mock).mockReturnValue({
       pluginConfigs: { findByUserId: jest.fn(async () => [config]) },
     });
@@ -735,7 +731,6 @@ describe('NDJSON export → import round-trip — new export types', () => {
       updatedAt: new Date().toISOString(),
     };
 
-    (getUserRepositories as jest.Mock).mockReturnValue({});
     (getRepositories as jest.Mock).mockReturnValue({
       pluginConfigs: { findByUserId: jest.fn(async () => [config]) },
     });
@@ -763,7 +758,6 @@ describe('NDJSON export → import round-trip — new export types', () => {
       { key: 'maxConcurrentJobs', value: '8' },
       { key: 'memoryRecall', value: '{"scopePolicy":"down-weight"}' },
     ]);
-    (getUserRepositories as jest.Mock).mockReturnValue({});
     (getRepositories as jest.Mock).mockReturnValue({});
 
     const text = await readAllText(

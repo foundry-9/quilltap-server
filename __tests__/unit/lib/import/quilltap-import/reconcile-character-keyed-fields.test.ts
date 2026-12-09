@@ -16,7 +16,6 @@ jest.mock('@/lib/logger', () => ({
 }));
 jest.mock('@/lib/mount-index/delete-store-cascade', () => ({ deleteStoreCascade: jest.fn() }));
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(),
 }));
 

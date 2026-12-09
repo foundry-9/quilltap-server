@@ -54,8 +54,7 @@ jest.mock('@/lib/memory/retire', () => ({
   retireMemories: (...args: unknown[]) => mockRetireMemories(...args),
 }));
 
-jest.mock('@/lib/repositories/user-scoped', () => ({
-  getUserRepositories: () => ({
+const mockScopedRepos = () => ({
     characters: {
       findAll: (...args: unknown[]) => mockCharactersFindAll(...args),
       delete: (...args: unknown[]) => mockCharactersDelete(...args),
@@ -76,16 +75,14 @@ jest.mock('@/lib/repositories/user-scoped', () => ({
     embeddingProfiles: { findAll: jest.fn().mockResolvedValue([]), delete: jest.fn() },
     projects: { findAll: jest.fn().mockResolvedValue([]), delete: (...args: unknown[]) => mockProjectsDelete(...args) },
     groups: { findAll: jest.fn().mockResolvedValue([]), delete: jest.fn() },
-    llmLogs: { findAll: jest.fn().mockResolvedValue([]), delete: jest.fn() },
     memories: {
       findByCharacterId: (...args: unknown[]) => mockMemoriesFindByCharacterId(...args),
       delete: (...args: unknown[]) => mockMemoriesDelete(...args),
     },
-  }),
-}));
+});
 
 jest.mock('@/lib/repositories/factory', () => ({
-  getRepositories: () => ({
+  getRepositories: () => require('../../../helpers/plain-repository-mocks').plainRepositoryMocks({
     promptTemplates: { findByUserId: jest.fn().mockResolvedValue([]), delete: jest.fn() },
     roleplayTemplates: { findByUserId: jest.fn().mockResolvedValue([]), delete: jest.fn() },
     folders: { findByUserId: jest.fn().mockResolvedValue([]), delete: jest.fn() },
@@ -98,7 +95,7 @@ jest.mock('@/lib/repositories/factory', () => ({
       findByUserId: jest.fn().mockResolvedValue([]),
       deleteByUserId: (...args: unknown[]) => mockLlmLogsDeleteByUserId(...args),
     },
-  }),
+  }, mockScopedRepos()),
 }));
 
 import {

@@ -61,10 +61,23 @@ jest.mock('@/lib/database/backends/sqlite/instance-lock', () => ({
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
 import { getRepositories } from '@/lib/repositories/factory';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { requireMainDb } from '@/lib/database/repositories/main-db';
+import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-client';
 
 const LEGACY_USER_ID = '3c4d5e6f-0000-4000-8000-0000000001e9';
 
 let instance: RealInstance;
+
+/**
+ * Put a row under another owner. A repository create always stamps the single
+ * user's id (Phase 8), so a legacy owner's row is made the way an old
+ * database holds one: by writing the column directly.
+ */
+function setOwner(table: string, id: string, owner: string): void {
+  const db = table === 'llm_logs' ? getRawLLMLogsDatabase() : requireMainDb('users-migrate-user-id test');
+  if (!db) throw new Error('LLM logs database is not open');
+  db.prepare(`UPDATE "${table}" SET "userId" = ? WHERE "id" = ?`).run(owner, id);
+}
 
 beforeAll(async () => {
   instance = await startRealInstance('qt-migrate-user-id');
@@ -81,10 +94,15 @@ it('moves every covered owner table, settling collisions, and then the user id',
     { id: LEGACY_USER_ID },
   );
   const character = await repos.characters.create({ userId: LEGACY_USER_ID, name: 'Rosalind Pike' } as never);
-  await repos.tags.create({ userId: SINGLE_USER_ID, name: 'Lamplight', nameLower: 'lamplight' } as never);
+  setOwner('characters', character.id, LEGACY_USER_ID);
+  // The legacy tag and config are written (and moved to the legacy owner)
+  // before the single user's, whose unique keys they would otherwise collide with.
   const legacyTag = await repos.tags.create({ userId: LEGACY_USER_ID, name: 'Lamplight', nameLower: 'lamplight' } as never);
+  setOwner('tags', legacyTag.id, LEGACY_USER_ID);
+  await repos.tags.create({ userId: SINGLE_USER_ID, name: 'Lamplight', nameLower: 'lamplight' } as never);
+  const legacyConfig = await repos.pluginConfigs.upsertForUserPlugin(LEGACY_USER_ID, 'qtap-plugin-orrery', { old: true }, true);
+  setOwner('plugin_configs', legacyConfig.id, LEGACY_USER_ID);
   await repos.pluginConfigs.upsertForUserPlugin(SINGLE_USER_ID, 'qtap-plugin-orrery', { mine: true }, true);
-  await repos.pluginConfigs.upsertForUserPlugin(LEGACY_USER_ID, 'qtap-plugin-orrery', { old: true }, true);
   const template = await repos.promptTemplates.create({
     userId: LEGACY_USER_ID, name: 'Almanac Entry', content: 'Write it as an almanac entry.', isBuiltIn: false, tags: [],
   } as never);
@@ -92,6 +110,7 @@ it('moves every covered owner table, settling collisions, and then the user id',
     userId: LEGACY_USER_ID, type: 'TITLE_GENERATION', provider: 'OPENAI', modelName: 'gpt-4o-mini',
     request: { messageCount: 0, messages: [], toolCount: 0 }, response: { content: '', contentLength: 0 },
   } as never);
+  setOwner('llm_logs', log.id, LEGACY_USER_ID);
 
   await repos.users.migrateUserId(LEGACY_USER_ID, SINGLE_USER_ID);
 

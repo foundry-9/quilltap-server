@@ -10,7 +10,7 @@
 import { takeBundleCursors, restoreBundleCursors } from '@/lib/memory/extraction/cursor-bundle';
 import { randomUUID } from 'crypto';
 import { logger } from '@/lib/logger';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import type {
   Tag,
   ChatMetadata,
@@ -38,7 +38,7 @@ export async function importTags(
   tags: Tag[],
   options: ImportOptions,
   idMaps: IdMappingState,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   warnings: string[]
 ): Promise<ImportCounts> {
   const tally = new OutcomeTally();
@@ -150,7 +150,7 @@ export async function importProjects(
   projects: Project[],
   options: ImportOptions,
   idMaps: IdMappingState,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   warnings: string[]
 ): Promise<ImportCounts> {
   const tally = new OutcomeTally();
@@ -184,7 +184,7 @@ export async function importGroups(
   groups: Group[],
   options: ImportOptions,
   idMaps: IdMappingState,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   warnings: string[]
 ): Promise<ImportCounts> {
   const tally = new OutcomeTally();
@@ -233,7 +233,7 @@ async function addImportedMessages(
   chat: ChatMetadata & { messages: MessageEvent[] },
   reminted: RemintedChatMessages | null,
   idMaps: IdMappingState,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   warnings: string[]
 ): Promise<number> {
   // Character ids inside message payloads (a Carina answerer, a Host
@@ -292,7 +292,7 @@ export async function importChats(
   chats: (ChatMetadata & { messages: MessageEvent[] })[],
   options: ImportOptions,
   idMaps: IdMappingState,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   warnings: string[]
 ): Promise<ImportCounts> {
   const tally = new OutcomeTally();
@@ -374,7 +374,7 @@ export async function importMemories(
   memories: Memory[],
   options: ImportOptions,
   idMaps: IdMappingState,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   warnings: string[]
 ): Promise<ImportCounts & { createdIds: Array<{ id: string; characterId: string }> }> {
   let imported = 0;

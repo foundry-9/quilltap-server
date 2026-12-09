@@ -9,7 +9,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import type {
   ExportedDocumentStore,
   ExportedDocumentStoreDocument,
@@ -59,7 +59,7 @@ export async function importDocumentStores(
   blobs: ExportedDocumentStoreBlob[],
   projectLinks: ExportedProjectDocMountLink[],
   options: ImportOptions,
-  _userRepos: ReturnType<typeof getUserRepositories>,
+  _userRepos: RepositoryContainer,
   idMaps: IdMappingState,
   warnings: string[]
 ): Promise<DocumentStoreImportCounts> {

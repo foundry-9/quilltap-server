@@ -31,7 +31,6 @@ import {
 } from '../fixtures/mock-repositories';
 
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(),
 }));
 
@@ -60,7 +59,8 @@ jest.mock('@/lib/embedding/embedding-job-scheduler', () => ({
 }));
 
 import { executeImport } from '@/lib/import/quilltap-import-service';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/factory';
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 import {
   enqueueEmbeddingGenerate,
   enqueueEmbeddingReindexAll,
@@ -81,8 +81,7 @@ describe('import → memory re-embedding', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    (getUserRepositories as jest.Mock).mockReturnValue(mockUserRepos);
-    (getRepositories as jest.Mock).mockReturnValue(mockGlobalRepos);
+    (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(mockGlobalRepos, mockUserRepos));
     configureCreate(mockUserRepos.characters.create);
     configureCreate(mockUserRepos.memories.create);
     (enqueueEmbeddingGenerate as jest.Mock).mockResolvedValue({ jobId: 'job-1', isNew: true });

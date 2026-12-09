@@ -9,7 +9,6 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import { getRepositories } from '@/lib/repositories/factory';
 import { retireMemories } from '@/lib/memory/retire';
 import { fileStorageManager } from '@/lib/file-storage/manager';
@@ -155,19 +154,19 @@ export async function deleteUserData(
   const keepArchives = options?.keepArchivedCharacterBundles !== false;
   moduleLogger.info('Deleting existing user data for replace mode', { userId, keepArchives });
 
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   const globalRepos = getRepositories();
 
   // Get all entities to delete
   const [characters, chats, tags, files, connectionProfiles, imageProfiles, embeddingProfiles, promptTemplates, roleplayTemplates, projects, groups, folders] =
     await Promise.all([
       readOwnedCharacters(userId).then((owned) => owned.rows),
-      repos.chats.findAll(),
-      repos.tags.findAll(),
-      repos.files.findAll(),
-      repos.connections.findAll(),
-      repos.imageProfiles.findAll(),
-      repos.embeddingProfiles.findAll(),
+      repos.chats.findByUserId(userId),
+      repos.tags.findByUserId(userId),
+      repos.files.findByUserId(userId),
+      repos.connections.findByUserId(userId),
+      repos.imageProfiles.findByUserId(userId),
+      repos.embeddingProfiles.findByUserId(userId),
       globalRepos.promptTemplates.findByUserId(userId),
       globalRepos.roleplayTemplates.findByUserId(userId),
       readOwnedProjects(userId).then((owned) => owned.rows),
@@ -311,20 +310,20 @@ export async function deleteAllUserData(
   const keepArchives = options?.keepArchivedCharacterBundles !== false;
   moduleLogger.info('Starting complete user data deletion', { userId, keepArchives });
 
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   const globalRepos = getRepositories();
 
   // First, count everything before deletion
   const [characters, chats, tags, files, connectionProfiles, imageProfiles, embeddingProfiles, apiKeys, promptTemplates, roleplayTemplates, projects] =
     await Promise.all([
       readOwnedCharacters(userId).then((owned) => owned.rows),
-      repos.chats.findAll(),
-      repos.tags.findAll(),
-      repos.files.findAll(),
-      repos.connections.findAll(),
-      repos.imageProfiles.findAll(),
-      repos.embeddingProfiles.findAll(),
-      repos.connections.getAllApiKeys(),
+      repos.chats.findByUserId(userId),
+      repos.tags.findByUserId(userId),
+      repos.files.findByUserId(userId),
+      repos.connections.findByUserId(userId),
+      repos.imageProfiles.findByUserId(userId),
+      repos.embeddingProfiles.findByUserId(userId),
+      repos.connections.getApiKeysByUserId(userId),
       globalRepos.promptTemplates.findByUserId(userId),
       globalRepos.roleplayTemplates.findByUserId(userId),
       readOwnedProjects(userId).then((owned) => owned.rows),
@@ -399,19 +398,19 @@ export async function deleteAllUserData(
  * Preview what will be deleted (counts only, no actual deletion)
  */
 export async function previewDeleteAllUserData(userId: string): Promise<DeleteSummary> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   const globalRepos = getRepositories();
 
   const [characters, chats, tags, files, connectionProfiles, imageProfiles, embeddingProfiles, apiKeys, promptTemplates, roleplayTemplates, projects] =
     await Promise.all([
       readOwnedCharacters(userId).then((owned) => owned.rows),
-      repos.chats.findAll(),
-      repos.tags.findAll(),
-      repos.files.findAll(),
-      repos.connections.findAll(),
-      repos.imageProfiles.findAll(),
-      repos.embeddingProfiles.findAll(),
-      repos.connections.getAllApiKeys(),
+      repos.chats.findByUserId(userId),
+      repos.tags.findByUserId(userId),
+      repos.files.findByUserId(userId),
+      repos.connections.findByUserId(userId),
+      repos.imageProfiles.findByUserId(userId),
+      repos.embeddingProfiles.findByUserId(userId),
+      repos.connections.getApiKeysByUserId(userId),
       globalRepos.promptTemplates.findByUserId(userId),
       globalRepos.roleplayTemplates.findByUserId(userId),
       readOwnedProjects(userId).then((owned) => owned.rows),

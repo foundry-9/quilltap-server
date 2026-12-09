@@ -19,7 +19,7 @@ import {
   CharacterSystemPrompt,
   CharacterScenario,
 } from '@/lib/schemas/types';
-import { CreateOptions } from './base.repository';
+import { CreateOptions, withSingleOwner, withoutOwner } from './base.repository';
 import { AbstractStoreBackedRepository, type StoreOverlayBinding } from './store-backed.repository';
 import { logger } from '@/lib/logger';
 import { TypedQueryFilter, UpdateSpec } from '../interfaces';
@@ -48,6 +48,9 @@ import { CharacterArchivedError, validateCharacterArchivePatch } from '@/lib/cha
  * `updateScenario`, …) and never as a whole array (D6).
  */
 export type CharacterUpdate = Partial<Omit<Character, 'systemPrompts' | 'scenarios'>>;
+
+/** What `create()` takes: the input shape, with the owner optional (`create` stamps it). */
+export type CharacterCreateInput = Omit<CharacterInput, 'userId'> & { userId?: string };
 
 /**
  * One write chain per key, process-wide. Run `fn` after every earlier write
@@ -156,25 +159,30 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
   }
 
   /** `update()` takes everything but the two sub-collections (see {@link CharacterUpdate}). */
+  /** An update never moves a character to another owner: `userId` is dropped from the patch. */
   async update(id: string, data: CharacterUpdate): Promise<Character | null> {
-    return super.update(id, data);
+    return super.update(id, withoutOwner(data, 'characters') as CharacterUpdate);
   }
 
-  /** Create a character; the input type allows fields with defaults to be omitted. */
+  /**
+   * Create a character; the input type allows fields with defaults to be
+   * omitted. The owner is always the single user (`withSingleOwner`), whatever
+   * the data carries.
+   */
   async create(
-    data: Omit<CharacterInput, 'id' | 'createdAt' | 'updatedAt'>,
+    data: Omit<CharacterCreateInput, 'id' | 'createdAt' | 'updatedAt'>,
     options?: CreateOptions,
   ): Promise<Character> {
-    return super.create(data as Omit<Character, 'id' | 'createdAt' | 'updatedAt'>, options);
+    return super.create(withSingleOwner(data, 'characters') as Omit<Character, 'id' | 'createdAt' | 'updatedAt'>, options);
   }
 
-  /** Restore a character row bound to its archived vault (see the base). */
+  /** Restore a character row bound to its archived vault (see the base); owned by the single user. */
   async createBoundToStore(
-    data: Omit<CharacterInput, 'id' | 'createdAt' | 'updatedAt'>,
+    data: Omit<CharacterCreateInput, 'id' | 'createdAt' | 'updatedAt'>,
     mountPointId: string,
     options?: CreateOptions,
   ): Promise<CharacterRow> {
-    return super.createBoundToStore(data as Omit<Character, 'id' | 'createdAt' | 'updatedAt'>, mountPointId, options);
+    return super.createBoundToStore(withSingleOwner(data, 'characters') as Omit<Character, 'id' | 'createdAt' | 'updatedAt'>, mountPointId, options);
   }
 
   // ============================================================================

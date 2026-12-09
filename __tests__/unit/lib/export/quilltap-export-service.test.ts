@@ -22,7 +22,6 @@ import {
 
 // Mock the repository factory
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(),
 }));
 
@@ -40,7 +39,8 @@ jest.mock('@/lib/logger', () => ({
 
 // Import after mocking
 import { previewExport } from '@/lib/export/quilltap-export-service';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/factory';
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 
 describe('quilltap-export-service', () => {
   const mockUserRepos = createMockUserRepositories();
@@ -49,8 +49,7 @@ describe('quilltap-export-service', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    (getUserRepositories as jest.Mock).mockReturnValue(mockUserRepos);
-    (getRepositories as jest.Mock).mockReturnValue(mockGlobalRepos);
+    (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(mockGlobalRepos, mockUserRepos));
   });
 
   // ============================================================================

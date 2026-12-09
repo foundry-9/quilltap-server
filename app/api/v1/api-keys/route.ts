@@ -12,7 +12,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
-import { getUserRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/factory';
 import { maskApiKey, encryptWithPassphrase, decryptWithPassphrase, signWithPassphrase, verifyWithPassphrase } from '@/lib/encryption';
 import { Provider } from '@/lib/schemas/types';
 import { getAllAvailableProviders } from '@/lib/llm';
@@ -77,8 +77,8 @@ function openExportFile(
 export const GET = createContextHandler(async (req, { user }) => {
   try {
 
-    const repos = getUserRepositories(user.id);
-    const apiKeys = await repos.connections.getAllApiKeys();
+    const repos = getRepositories();
+    const apiKeys = await repos.connections.getApiKeysByUserId(user.id);
 
     // Sort by creation date (newest first)
     const sortedKeys = apiKeys.sort(
@@ -122,7 +122,7 @@ async function handleCreate(req: NextRequest, user: { id: string }) {
     logger.warn('[API Keys v1] Key created for unregistered provider', { provider });
   }
 
-  const repos = getUserRepositories(user.id);
+  const repos = getRepositories();
   const newKey = await repos.connections.createApiKey({
     provider: provider as Provider,
     label,
@@ -186,8 +186,8 @@ async function handleExport(req: NextRequest, user: { id: string }) {
   const { passphrase } = ApiKeyExportSchema.parse(await req.json());
   try {
 
-    const repos = getUserRepositories(user.id);
-    const apiKeys = await repos.connections.getAllApiKeys();
+    const repos = getRepositories();
+    const apiKeys = await repos.connections.getApiKeysByUserId(user.id);
 
     if (apiKeys.length === 0) {
       return badRequest('No API keys to export');
@@ -257,8 +257,8 @@ async function handleImport(req: NextRequest, user: { id: string }) {
       return badRequest('Invalid passphrase or corrupted file');
     }
 
-    const repos = getUserRepositories(user.id);
-    const existingKeys = await repos.connections.getAllApiKeys();
+    const repos = getRepositories();
+    const existingKeys = await repos.connections.getApiKeysByUserId(user.id);
 
     const result = {
       imported: 0,
@@ -395,8 +395,8 @@ async function handleImportPreview(req: NextRequest, user: { id: string }) {
     }
 
     // Get existing keys to check for duplicates
-    const repos = getUserRepositories(user.id);
-    const existingKeys = await repos.connections.getAllApiKeys();
+    const repos = getRepositories();
+    const existingKeys = await repos.connections.getApiKeysByUserId(user.id);
 
     // Build preview response
     const previewKeys: Array<{

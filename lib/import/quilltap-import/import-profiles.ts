@@ -7,7 +7,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getUserRepositories } from '@/lib/repositories/factory';
+import { type RepositoryContainer } from '@/lib/repositories/factory';
 import type {
   ConnectionProfile,
   ImageProfile,
@@ -42,7 +42,7 @@ export async function importConnectionProfiles(
   profiles: ConnectionProfile[],
   options: ImportOptions,
   idMaps: IdMappingState,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   warnings: string[]
 ): Promise<ImportCounts> {
   const tally = new OutcomeTally();
@@ -50,7 +50,7 @@ export async function importConnectionProfiles(
   // Connection-profile names are unique per user (enforced by a DB index), so
   // an insert must never reuse a name already present. Seed the taken-name set
   // from existing profiles and add each freshly-inserted name as we go.
-  const existingProfiles = await repos.connections.findAll();
+  const existingProfiles = await repos.connections.findByUserId(userId);
   const takenNames = new Set(existingProfiles.map((p) => normalizeProfileName(p.name)));
   const claimName = (wanted: string): string => {
     const unique = makeUniqueProfileName(wanted, takenNames);
@@ -120,7 +120,7 @@ export async function importImageProfiles(
   profiles: ImageProfile[],
   options: ImportOptions,
   idMaps: IdMappingState,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   warnings: string[]
 ): Promise<ImportCounts> {
   const tally = new OutcomeTally();
@@ -155,7 +155,7 @@ export async function importEmbeddingProfiles(
   profiles: EmbeddingProfile[],
   options: ImportOptions,
   idMaps: IdMappingState,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   warnings: string[]
 ): Promise<ImportCounts> {
   const tally = new OutcomeTally();

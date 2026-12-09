@@ -7,7 +7,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/factory';
 import type { Character } from '@/lib/schemas/types';
 import type { QuilltapExport, ExportedCharacter } from '@/lib/export/types';
 import { getExportData, type ImportPreview, type ImportPreviewEntity } from './types';
@@ -62,7 +62,7 @@ async function previewImportStrict(
 ): Promise<ImportPreview> {
   moduleLogger.info('Starting import preview', { userId });
 
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   const conflictCounts: Record<string, number> = {};
 
   // Helper to check existence
@@ -107,7 +107,7 @@ async function previewImportStrict(
     let conflicts = 0;
 
     // Pre-fetch all existing characters for name matching
-    const existingCharacters = await repos.characters.findAll();
+    const existingCharacters = await repos.characters.findByUserId(userId);
     const existingByName = new Map<string, Character>();
     for (const char of existingCharacters) {
       existingByName.set(char.name.toLowerCase(), char);

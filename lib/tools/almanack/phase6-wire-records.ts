@@ -19,7 +19,6 @@
 import { truncateText } from '@/lib/utils/truncate-text';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import { getErrorMessage } from '@/lib/error-utils';
 import { IMAGE_SPEND_LOG_TYPES } from '@/lib/schemas/llm-log.types';
 import { mainRows, num } from './db';
@@ -82,7 +81,7 @@ export function emptyWireRecords(): WireRecordsInfo {
 
 /** The whole wire-records phase. */
 export async function collectWireRecords(userId: string): Promise<WireRecordsInfo> {
-  const repos = getUserRepositories(userId).llmLogs;
+  const repos = getRepositories().llmLogs;
   const globalRepos = getRepositories();
 
   let loggingEnabled = true;
@@ -114,19 +113,19 @@ export async function collectWireRecords(userId: string): Promise<WireRecordsInf
     profileNames,
     imageProfileNames,
   ] = await Promise.all([
-    repos.countByUserId(),
+    repos.countByUserId(userId),
     globalRepos.logEntries.countEntries(),
-    repos.getTotalTokenUsage(),
-    repos.getStatsByType(),
+    repos.getTotalTokenUsage(userId),
+    repos.getStatsByType(userId),
     collectProfileLifetime(userId),
-    repos.getStatsByProfile(connectionGroupBy),
-    repos.getMedianDurationByProfile(connectionGroupBy),
+    repos.getStatsByProfile(userId, connectionGroupBy, {}),
+    repos.getMedianDurationByProfile(userId, connectionGroupBy),
     // Every image-provider call counts, wardrobe pictures included (bug 196).
-    repos.getStatsByProfile(imageGroupBy, { type: IMAGE_SPEND_LOG_TYPES }),
-    repos.getMedianDurationByProfile(imageGroupBy),
-    repos.getCacheStats('provider'),
+    repos.getStatsByProfile(userId, imageGroupBy, { type: IMAGE_SPEND_LOG_TYPES }),
+    repos.getMedianDurationByProfile(userId, imageGroupBy),
+    repos.getCacheStats(userId, 'provider'),
     exactAttribution
-      ? repos.getCacheStats('connectionProfileId')
+      ? repos.getCacheStats(userId, 'connectionProfileId')
       : Promise.resolve([]),
     mainRows<{ id: string; name: string }>(
       `SELECT "id", "name" FROM "connection_profiles" WHERE "userId" = ?`,

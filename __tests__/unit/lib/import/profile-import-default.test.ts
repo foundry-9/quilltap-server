@@ -11,7 +11,6 @@
  */
 
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(),
 }))
 jest.mock('@/lib/logger', () => ({
@@ -24,6 +23,7 @@ import {
   importEmbeddingProfiles,
 } from '@/lib/import/quilltap-import/import-profiles'
 import { createIdMappingState, type ImportOptions } from '@/lib/import/quilltap-import/types'
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
 import type { ConflictStrategy } from '@/lib/backup/insert-policy'
 
 const USER = '11111111-1111-4111-8111-111111111111'
@@ -83,7 +83,7 @@ async function runImport(
   bundle: Row[],
   strategy: ConflictStrategy,
 ) {
-  const repos = { [k.repoKey]: table } as never
+  const repos = plainRepositoryMocks({}, { [k.repoKey]: table }) as never
   const warnings: string[] = []
   await (k.run as (...args: unknown[]) => Promise<unknown>)(
     USER, bundle, options(strategy), createIdMappingState(), repos, warnings,

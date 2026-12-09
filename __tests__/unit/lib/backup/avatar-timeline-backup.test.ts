@@ -33,13 +33,8 @@ jest.mock('@/lib/logger', () => ({
   },
 }));
 
-jest.mock('@/lib/repositories/user-scoped', () => ({
-  getUserRepositories: jest.fn(),
-}));
-
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
-  getUserRepositories: jest.fn(),
 }));
 
 jest.mock('@/lib/memory/index-store', () => ({
@@ -125,8 +120,8 @@ import { restore } from '@/lib/backup/restore/restore';
 import { remapBackupData } from '@/lib/backup/restore/uuid-remap';
 import { UuidRemapper } from '@/lib/backup/uuid-remapper';
 import { parseBackupZip } from '@/lib/backup/restore/archive';
-import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import { getRepositories } from '@/lib/repositories/factory';
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 import type { BackupData } from '@/lib/backup/types';
 
 const CHAT_ID = '11111111-1111-4111-8111-111111111111';
@@ -207,8 +202,7 @@ describe('createBackup — avatar timeline', () => {
       textReplacementRules: methodStub({ list: jest.fn().mockResolvedValue([]) }),
     });
 
-    (getUserRepositories as jest.Mock).mockReturnValue(userRepos);
-    (getRepositories as jest.Mock).mockReturnValue(globalRepos);
+    (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));
   });
 
   async function runBackup() {
@@ -265,9 +259,8 @@ describe('restore — avatar timeline', () => {
 
     upsertRows = jest.fn(async (rows: unknown[]) => rows.length);
 
-    (getUserRepositories as jest.Mock).mockReturnValue(repoStub({}));
     (getRepositories as jest.Mock).mockReturnValue(
-      repoStub({ avatarTimeline: methodStub({ upsertRows }) })
+      plainRepositoryMocks(repoStub({ avatarTimeline: methodStub({ upsertRows }) }), repoStub({}))
     );
   });
 

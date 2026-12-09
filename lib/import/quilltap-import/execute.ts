@@ -8,7 +8,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import type { QuilltapExport, QuilltapExportCounts } from '@/lib/export/types';
 import {
   type ImportOptions,
@@ -80,7 +80,7 @@ async function preflightPreserveIds(
   userId: string,
   data: ReturnType<typeof getExportData>,
   options: ImportOptions,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   globalRepos: ReturnType<typeof getRepositories>,
   warnings: string[],
   idMaps: IdMappingState
@@ -452,7 +452,7 @@ async function executeImportStrict(
     selectedKinds: options.selectedIds ? Object.keys(options.selectedIds) : [],
   });
 
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   const globalRepos = getRepositories();
   const warnings: string[] = [];
 

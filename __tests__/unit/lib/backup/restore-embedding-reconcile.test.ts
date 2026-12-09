@@ -17,8 +17,8 @@
 
 import { restore } from '@/lib/backup/restore/restore'
 import { parseBackupZip } from '@/lib/backup/restore/archive'
-import { getUserRepositories } from '@/lib/repositories/user-scoped'
 import { getRepositories } from '@/lib/repositories/factory'
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
 import { reconcileEmbeddingDimensions } from '@/lib/startup/reconcile-embedding-dimensions'
 import { enqueueEmbeddingReindexAll } from '@/lib/background-jobs/queue-service'
 import { getDefaultEmbeddingProfile } from '@/lib/embedding/embedding-service'
@@ -31,10 +31,6 @@ jest.mock('@/lib/backup/restore/archive', () => ({
 
 jest.mock('@/lib/backup/restore/delete-service', () => ({
   deleteUserData: jest.fn(),
-}))
-
-jest.mock('@/lib/repositories/user-scoped', () => ({
-  getUserRepositories: jest.fn(),
 }))
 
 jest.mock('@/lib/repositories/factory', () => ({
@@ -146,11 +142,11 @@ function primeArchive(manifest: Record<string, unknown>) {
 describe('restore — post-restore embedding repair', () => {
   beforeEach(() => {
     jest.clearAllMocks()
-    ;(getUserRepositories as jest.Mock).mockReturnValue(
-      new Proxy({} as Record<string, unknown>, { get: () => repoStub() }) as never
-    )
     ;(getRepositories as jest.Mock).mockReturnValue(
-      new Proxy({} as Record<string, unknown>, { get: () => repoStub() }) as never
+      plainRepositoryMocks(
+        new Proxy({} as Record<string, unknown>, { get: () => repoStub() }),
+        new Proxy({} as Record<string, unknown>, { get: () => repoStub() }),
+      ) as never
     )
     mockedReconcile.mockResolvedValue(CLEAN_RECONCILE as never)
     ;(getDefaultEmbeddingProfile as jest.Mock).mockResolvedValue({ id: 'profile-1' })

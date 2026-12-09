@@ -14,7 +14,6 @@
 import { createMockExportManifest, generateId } from '../fixtures/test-factories'
 
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(),
 }))
 
@@ -36,7 +35,8 @@ jest.mock('@/lib/import/quilltap-import/import-document-stores', () => ({
 }))
 
 import { executeImport } from '@/lib/import/quilltap-import-service'
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory'
+import { getRepositories } from '@/lib/repositories/factory'
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
 import { importDocumentStores } from '@/lib/import/quilltap-import/import-document-stores'
 
 /**
@@ -80,9 +80,8 @@ describe('executeImport — document stores precede group↔store links', () => 
       },
     })
 
-    ;(getUserRepositories as jest.Mock).mockReturnValue(userRepos)
     ;(getRepositories as jest.Mock).mockReturnValue(
-      new Proxy({} as Record<string, unknown>, { get: () => repoStub() })
+      plainRepositoryMocks(new Proxy({} as Record<string, unknown>, { get: () => repoStub() }), userRepos)
     )
 
     // Stand in for the real importer: populate the mount-point id map the way

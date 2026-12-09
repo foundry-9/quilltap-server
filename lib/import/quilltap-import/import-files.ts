@@ -22,7 +22,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
 import type { ExportedFolder, ExportedFileWithBytes } from '@/lib/export/types';
 import type { ImportOptions, IdMappingState } from './types';
@@ -122,7 +122,7 @@ async function importFolders(
 async function remapLinkedTo(
   linkedTo: string[],
   idMaps: IdMappingState,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   messageIdCache: Map<string, Set<string>>
 ): Promise<{ kept: string[]; dropped: string[] }> {
   const kept: string[] = [];
@@ -200,7 +200,7 @@ export async function importFiles(
   files: ExportedFileWithBytes[],
   folders: ExportedFolder[],
   options: ImportOptions,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   idMaps: IdMappingState,
   warnings: string[]
 ): Promise<FileImportCounts> {

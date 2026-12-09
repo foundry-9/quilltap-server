@@ -29,13 +29,8 @@ jest.mock('@/lib/logger', () => ({
   },
 }));
 
-jest.mock('@/lib/repositories/user-scoped', () => ({
-  getUserRepositories: jest.fn(),
-}));
-
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
-  getUserRepositories: jest.fn(),
 }));
 
 // The restore drops the memory-index cache once the rows are in.
@@ -121,8 +116,8 @@ jest.mock('child_process', () => ({
 }));
 
 import { createBackup } from '@/lib/backup/backup-service';
-import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import { getRepositories } from '@/lib/repositories/factory';
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 
 const CHAT_ID = 'chat-with-terminal';
 
@@ -194,8 +189,7 @@ describe('createBackup — terminal sessions are left out', () => {
       terminalSessions: methodStub(terminalSessions),
     });
 
-    (getUserRepositories as jest.Mock).mockReturnValue(userRepos);
-    (getRepositories as jest.Mock).mockReturnValue(globalRepos);
+    (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));
   });
 
   async function runBackup() {

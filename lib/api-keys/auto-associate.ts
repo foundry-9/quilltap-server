@@ -10,7 +10,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getUserRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/factory';
 import { requiresApiKey } from '@/lib/plugins/provider-validation';
 import type { ApiKey, ConnectionProfile, ImageProfile, EmbeddingProfile } from '@/lib/schemas/types';
 
@@ -103,10 +103,10 @@ export async function autoAssociateAllKeys(
     errors: [],
   };
   try {
-    const repos = getUserRepositories(userId);
+    const repos = getRepositories();
 
     // Get all API keys for the user
-    const allApiKeys = await repos.connections.getAllApiKeys();
+    const allApiKeys = await repos.connections.getApiKeysByUserId(userId);
 
     if (!allApiKeys.length) {
       return result;
@@ -114,9 +114,9 @@ export async function autoAssociateAllKeys(
 
     // Get all profiles
     const [connectionProfiles, imageProfiles, embeddingProfiles] = await Promise.all([
-      repos.connections.findAll(),
-      repos.imageProfiles.findAll(),
-      repos.embeddingProfiles.findAll(),
+      repos.connections.findByUserId(userId),
+      repos.imageProfiles.findByUserId(userId),
+      repos.embeddingProfiles.findByUserId(userId),
     ]);
     // Process connection profiles
     for (const profile of connectionProfiles) {
@@ -273,16 +273,16 @@ export async function autoAssociateApiKeys(
   });
 
   try {
-    const repos = getUserRepositories(userId);
+    const repos = getRepositories();
 
     // Get all API keys for the user (to check for valid references)
-    const allApiKeys = await repos.connections.getAllApiKeys();
+    const allApiKeys = await repos.connections.getApiKeysByUserId(userId);
 
     // Get all profiles
     const [connectionProfiles, imageProfiles, embeddingProfiles] = await Promise.all([
-      repos.connections.findAll(),
-      repos.imageProfiles.findAll(),
-      repos.embeddingProfiles.findAll(),
+      repos.connections.findByUserId(userId),
+      repos.imageProfiles.findByUserId(userId),
+      repos.embeddingProfiles.findByUserId(userId),
     ]);
     // Process connection profiles
     for (const profile of connectionProfiles) {

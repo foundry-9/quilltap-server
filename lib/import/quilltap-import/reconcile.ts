@@ -8,7 +8,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import type {
   Character,
   ChatMetadata,
@@ -213,7 +213,7 @@ export function importResolver(idMaps: IdMappingState, local: LocalIds = {}): Id
 }
 
 /** Load the ids of the targets whose fields clear when unresolved. */
-async function loadLocalIds(repos: ReturnType<typeof getUserRepositories>): Promise<LocalIds> {
+async function loadLocalIds(repos: RepositoryContainer, userId: string): Promise<LocalIds> {
   const globalRepos = getRepositories();
   const load = async (target: IdTarget, read: () => Promise<Array<{ id: string }>>): Promise<[IdTarget, ReadonlySet<string> | null]> => {
     try {
@@ -227,9 +227,9 @@ async function loadLocalIds(repos: ReturnType<typeof getUserRepositories>): Prom
     }
   };
   const entries = await Promise.all([
-    load('connectionProfile', () => repos.connections.findAll()),
-    load('imageProfile', () => repos.imageProfiles.findAll()),
-    load('embeddingProfile', () => repos.embeddingProfiles.findAll()),
+    load('connectionProfile', () => repos.connections.findByUserId(userId)),
+    load('imageProfile', () => repos.imageProfiles.findByUserId(userId)),
+    load('embeddingProfile', () => repos.embeddingProfiles.findByUserId(userId)),
     load('roleplayTemplate', () => globalRepos.roleplayTemplates.findAll()),
   ]);
   // Terminal sessions never travel: an imported pointer to one always clears.
@@ -253,7 +253,7 @@ const RECONCILE_TARGETS: ReadonlySet<IdTarget> = new Set<IdTarget>([
  */
 export async function reconcileRelationships(
   userId: string,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   idMaps: IdMappingState,
   warnings: string[],
   options: {
@@ -267,7 +267,7 @@ export async function reconcileRelationships(
 ): Promise<void> {
   moduleLogger.info('Starting post-import reconciliation', { userId });
 
-  const resolve = importResolver(idMaps, await loadLocalIds(repos));
+  const resolve = importResolver(idMaps, await loadLocalIds(repos, userId));
   const tableOptions = { side: 'import' as const, targets: RECONCILE_TARGETS };
   /** Destination ids of the rows of one kind that this import wrote. */
   const writtenOf = (idMap: Map<string, string>): string[] =>

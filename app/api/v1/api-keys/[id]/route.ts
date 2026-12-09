@@ -10,7 +10,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
-import { getUserRepositories } from '@/lib/repositories/factory';
 import { maskApiKey } from '@/lib/encryption';
 import { Provider } from '@/lib/schemas/types';
 import { providerRegistry } from '@/lib/plugins/provider-registry';

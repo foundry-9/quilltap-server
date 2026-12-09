@@ -13,7 +13,7 @@ import {
   ApiKey,
   ApiKeySchema,
 } from '@/lib/schemas/types';
-import { TaggableBaseRepository, CreateOptions } from './base.repository';
+import { TaggableBaseRepository, CreateOptions, withSingleOwner, withoutOwner, type OwnedCreateInput } from './base.repository';
 import { TypedQueryFilter, UpdateSpec } from '../interfaces';
 import { getCollection, ensureCollection } from '../manager';
 import { acceptsSamplingParameters } from '@/lib/plugins/provider-validation';
@@ -90,7 +90,7 @@ export class ConnectionProfilesRepository extends TaggableBaseRepository<Connect
    * @param options Optional CreateOptions to specify ID and createdAt (for sync)
    */
   async create(
-    data: Omit<ConnectionProfile, 'id' | 'createdAt' | 'updatedAt'>,
+    data: OwnedCreateInput<ConnectionProfile>,
     options?: CreateOptions
   ): Promise<ConnectionProfile> {
     return this.safeQuery(
@@ -335,16 +335,19 @@ export class ConnectionProfilesRepository extends TaggableBaseRepository<Connect
   }
 
   /**
-   * Create a new API key
+   * Create a new API key, owned by the single user (`withSingleOwner`)
    */
-  async createApiKey(data: Omit<ApiKey, 'id' | 'createdAt' | 'updatedAt'>): Promise<ApiKey> {
+  async createApiKey(
+    data: Omit<ApiKey, 'id' | 'createdAt' | 'updatedAt' | 'userId'> & { userId?: string }
+  ): Promise<ApiKey> {
     return this.safeQuery(
       async () => {
         const id = this.generateId();
         const now = this.getCurrentTimestamp();
 
+        // Owned by the single user, whatever the data carries.
         const apiKey: ApiKey = {
-          ...data,
+          ...withSingleOwner(data, 'api_keys'),
           id,
           createdAt: now,
           updatedAt: now,
@@ -381,9 +384,10 @@ export class ConnectionProfilesRepository extends TaggableBaseRepository<Connect
         }
 
         const now = this.getCurrentTimestamp();
+        // An update never moves a key to another owner.
         const updated: ApiKey = {
           ...existing,
-          ...data,
+          ...withoutOwner(data, 'api_keys'),
           id: existing.id, // Preserve ID
           createdAt: existing.createdAt, // Preserve creation timestamp
           updatedAt: now,

@@ -18,6 +18,7 @@
  * helper never did: it had already turned the failure into null / [].
  */
 
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import path from 'path';
 import type { Database as DatabaseType } from 'better-sqlite3';
 import type { z } from 'zod';
@@ -82,7 +83,8 @@ import {
 // binding by absolute path so this suite runs actual SQL.
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
 
-const USER = '11111111-1111-4111-8111-111111111111';
+// Creates stamp the single user's id (refactor 4.17 data-model leftovers, Phase 8), so the suite's rows belong to that user.
+const USER = SINGLE_USER_ID;
 const CHAT_A = '22222222-2222-4222-8222-222222222222';
 const CHAT_B = '33333333-3333-4333-8333-333333333333';
 

@@ -6,6 +6,14 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### The per-user repository layer is gone (S8.P8)
+
+- Fixed: a backup, a replace-mode restore and Delete All failed outright when a character's vault could not be read, and a memory imported onto such a character failed with a "Failed to import memory" warning. These paths list characters from their raw rows, but then re-read each character through its vault before touching its memories. They now read the memories directly, so that character's memories are backed up, deleted or imported like any other.
+- Changed: an import that keeps source ids now treats a memory whose character no longer exists as an id collision, as it does any other existing row, instead of overlooking it.
+- Internal: `lib/repositories/user-scoped.ts` (`getUserRepositories`) is deleted. Its callers use `getRepositories()` and the base methods it called: `findByUserId(userId)` for its `findAll()`, `getApiKeysByUserId`, `findApiKeyByIdAndUserId` and `findDefault(userId)` for its key and default lookups, and the plain `findById`, `update` and `delete`. A grep-test (`no-user-scoped-repositories.test.ts`) keeps it gone.
+- Internal: the repositories now own the owner column. Every create of a row with an owner stamps the single user's id over whatever the data carries, and every update drops `userId` from its patch: `UserOwnedBaseRepository` (in `_create` / `_update`, so overriding `create` methods are covered), characters, LLM logs and API keys (`withSingleOwner` / `withoutOwner` in `base.repository.ts`). A row from an old backup or bundle cannot bring back a retired user id.
+- Docs: `docs/developer/rules/data-and-jobs.md`, `docs/developer/TESTING_GUIDE.md`.
+
 #### Rows saved under a retired user id come back (S8.P7)
 
 - Fixed: rows saved under a user id other than the single user's (left by a pre-2.8 account, or by the legacy-user fold, which moved only eight tables) could be opened by id but were missing from lists, `.qtap` exports, backups and a replace-mode restore's delete pass. The migration `rehome-retired-user-rows-v1` gives them to the single user at the next start, so they reappear everywhere. It covers characters, chats, connection, image and embedding profiles, API keys, tags, files, user-made prompt and roleplay templates (including one with no owner), plugin configs, background jobs, embedding status, TF-IDF vocabularies and LLM logs. Built-in templates, `chat_settings` and `folders` are left alone.

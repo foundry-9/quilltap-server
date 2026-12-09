@@ -59,7 +59,8 @@ jest.mock('@/lib/database/backends/sqlite/instance-lock', () => ({
 }));
 
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
-import { getRepositories, getUserRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/factory';
+import { requireMainDb } from '@/lib/database/repositories/main-db';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { rehomeRetiredUserRowsMigration } from '@/migrations/scripts/rehome-retired-user-rows-v1';
 import { closeSQLite } from '@/migrations/lib/database-utils';
@@ -78,6 +79,11 @@ beforeAll(async () => {
     description: 'A cartographer who signs every map in the margin.',
   } as never);
   characterId = character.id;
+  // A create always stamps the single user's id (Phase 8); a row under a
+  // retired id is what an old database holds, written to the column directly.
+  requireMainDb('retired-user-rows test')
+    .prepare('UPDATE "characters" SET "userId" = ? WHERE "id" = ?')
+    .run(RETIRED_USER_ID, characterId);
 
   // The next start: the migration finds the row and re-homes it, on its own
   // connection, as it does before the server opens its databases.
@@ -104,12 +110,14 @@ describe('a character saved under a retired user id', () => {
   });
 
   it('is found by id through the scoped repositories', async () => {
-    const found = await getUserRepositories(SINGLE_USER_ID).characters.findById(characterId);
+    // The retired scoped container's findById is the base findById (Phase 8).
+    const found = await getRepositories().characters.findById(characterId);
     expect(found?.id).toBe(characterId);
   });
 
   it('is listed by the scoped findAll', async () => {
-    const listed = await getUserRepositories(SINGLE_USER_ID).characters.findAll();
+    // The retired scoped container's findAll is findByUserId(SINGLE_USER_ID) (Phase 8).
+    const listed = await getRepositories().characters.findByUserId(SINGLE_USER_ID);
     expect(listed.map((c) => c.id)).toContain(characterId);
   });
 });

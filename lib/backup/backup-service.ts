@@ -21,7 +21,6 @@ import { pipeline } from 'stream/promises';
 import { logger } from '@/lib/logger';
 import { redactPluginConfigSecrets } from '@/lib/plugins/config-secrets';
 import { blobToFloat32 } from '@/lib/embedding/float32-conversion';
-import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import { getRepositories } from '@/lib/repositories/factory';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { getNpmPluginsDir, getThemesDir } from '@/lib/paths';
@@ -135,7 +134,7 @@ function* streamDocMountBlobsWithData(): Generator<{ meta: DocMountBlobMetadata;
  * Collects all user data from database repositories
  */
 async function collectUserData(userId: string): Promise<{ data: Omit<BackupData, 'manifest'>; warnings: string[] }> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   const globalRepos = getRepositories();
 
   // Collect all entities in parallel
@@ -160,12 +159,12 @@ async function collectUserData(userId: string): Promise<{ data: Omit<BackupData,
     // whose store cannot be read is still backed up, as its bare row, with
     // its memories (#202).
     readOwnedCharacters(userId),
-    repos.chats.findAll(),
-    repos.tags.findAll(),
-    repos.connections.findAll(),
-    repos.imageProfiles.findAll(),
-    repos.embeddingProfiles.findAll(),
-    repos.files.findAll(),
+    repos.chats.findByUserId(userId),
+    repos.tags.findByUserId(userId),
+    repos.connections.findByUserId(userId),
+    repos.imageProfiles.findByUserId(userId),
+    repos.embeddingProfiles.findByUserId(userId),
+    repos.files.findByUserId(userId),
     // Get user-created templates (excludes built-in templates)
     globalRepos.promptTemplates.findByUserId(userId),
     globalRepos.roleplayTemplates.findByUserId(userId),

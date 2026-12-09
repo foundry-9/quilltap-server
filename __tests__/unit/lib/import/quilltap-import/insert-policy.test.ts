@@ -13,7 +13,6 @@
 import { describe, it, expect, jest, beforeEach } from '@jest/globals'
 
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(),
 }))
 
@@ -32,7 +31,8 @@ import {
 import { importTags, importRoleplayTemplates, importProjects } from '@/lib/import/quilltap-import/import-entities'
 import { createIdMappingState, type ImportOptions } from '@/lib/import/quilltap-import/types'
 import { executeImport } from '@/lib/import/quilltap-import-service'
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory'
+import { getRepositories } from '@/lib/repositories/factory'
+import { plainRepositoryMocks } from '../../../../helpers/plain-repository-mocks'
 import { createMockExportManifest } from '../../fixtures/test-factories'
 
 function options(conflictStrategy: ImportOptions['conflictStrategy']): ImportOptions {
@@ -142,7 +142,7 @@ describe('#195 — Duplicate maps to the created row', () => {
   ] as const)('%s profiles', async (_kind, importer, repoKey, mapKey) => {
     const repo = memoryRepo([{ ...profile }])
     const idMaps = createIdMappingState()
-    await importer('u', [profile as never], options('duplicate'), idMaps, { [repoKey]: repo } as never, [])
+    await importer('u', [profile as never], options('duplicate'), idMaps, plainRepositoryMocks({}, { [repoKey]: repo }) as never, [])
     const mapped = idMaps[mapKey].get('p1')
     expect(mapped).toBeDefined()
     expect(mapped).not.toBe('p1')
@@ -169,7 +169,7 @@ describe('#188 — Overwrite keeps the existing id', () => {
     const counts = await importConnectionProfiles(
       'u',
       [{ id: 'p1', name: 'Workhorse', provider: 'OPENAI', modelName: 'new-model', apiKeyId: null, tags: [] } as never],
-      options('overwrite'), idMaps, { connections: repo } as never, [],
+      options('overwrite'), idMaps, plainRepositoryMocks({}, { connections: repo }) as never, [],
     )
     expect(counts).toEqual({ imported: 1, skipped: 0 })
     expect(repo.delete).not.toHaveBeenCalled()
@@ -244,8 +244,7 @@ describe('#193 — a skipped chat does not take the bundle sidecars again', () =
         return repoStub({ findAll: jest.fn(async () => []) })
       },
     })
-    ;(getUserRepositories as jest.Mock).mockReturnValue(userRepos)
-    ;(getRepositories as jest.Mock).mockReturnValue(globalRepos)
+    ;(getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos))
   })
 
   it('skips annotations, chat documents and informs of the skipped chat', async () => {

@@ -32,8 +32,8 @@ export const GET = createContextHandler((req: NextRequest, ctx: RequestContext) 
 async function handleListGroups(req: NextRequest, { user, repos }: RequestContext) {
   let groups = await repos.groups.findAll();
 
-  // Optional membership filter. Only character ids this user can read are
-  // trusted (`repos.characters` is user-scoped), mirroring `?action=scenarios`.
+  // Optional membership filter. Only ids that name an existing character are
+  // trusted, mirroring `?action=scenarios`.
   const rawCharacterIds = req.nextUrl.searchParams.get('characterIds');
   if (rawCharacterIds !== null) {
     const requested = rawCharacterIds.split(',').map((s) => s.trim()).filter(Boolean);

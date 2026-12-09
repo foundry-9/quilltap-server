@@ -29,7 +29,6 @@ jest.mock('@/lib/logger', () => ({
 }))
 
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(),
 }))
 

@@ -21,8 +21,8 @@
 import { restore } from '@/lib/backup/restore/restore';
 import { parseBackupZip, getFileFromExtractedBackup } from '@/lib/backup/restore/archive';
 import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
-import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import { getRepositories } from '@/lib/repositories/factory';
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 import { ChatMetadataBaseSchema } from '@/lib/schemas/chat.types';
 import { assembleInstanceSettings } from '@/lib/instance-settings/preference-rows';
 
@@ -45,10 +45,6 @@ jest.mock('@/lib/backup/restore/archive', () => ({
 
 jest.mock('@/lib/backup/restore/delete-service', () => ({
   deleteUserData: jest.fn(),
-}))
-
-jest.mock('@/lib/repositories/user-scoped', () => ({
-  getUserRepositories: jest.fn(),
 }))
 
 jest.mock('@/lib/repositories/factory', () => ({
@@ -108,7 +104,6 @@ jest.mock('@/lib/llm/connection-profile-names', () => ({
 }))
 
 const mockedParseBackupZip = parseBackupZip as jest.MockedFunction<typeof parseBackupZip>
-const mockedGetUserRepositories = getUserRepositories as jest.MockedFunction<typeof getUserRepositories>
 const mockedGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>
 
 const EMPTY_COLLECTIONS = [
@@ -293,8 +288,7 @@ function buildRepoMocks() {
     },
   })
 
-  mockedGetUserRepositories.mockReturnValue(userRepos as never)
-  mockedGetRepositories.mockReturnValue(globalRepos as never)
+  mockedGetRepositories.mockReturnValue(plainRepositoryMocks(globalRepos, userRepos) as never)
 
   return {
     chatsCreate,
@@ -1190,19 +1184,11 @@ describe('restore field fidelity — 4.11 data-model additions', () => {
     mockedIsLLMLogsDegraded.mockReturnValue(false)
     const llmLogsCreate = jest.fn().mockResolvedValue({})
     const logEntriesCreate = jest.fn().mockResolvedValue({})
-    const userRepos = mockedGetUserRepositories('user-1') as unknown as Record<string, unknown>
     const globalRepos = mockedGetRepositories() as unknown as Record<string, unknown>
-    mockedGetUserRepositories.mockReturnValue(
-      new Proxy(userRepos, {
-        get(target, prop: string) {
-          if (prop === 'llmLogs') return repoStub({ create: llmLogsCreate })
-          return target[prop]
-        },
-      }) as never
-    )
     mockedGetRepositories.mockReturnValue(
       new Proxy(globalRepos, {
         get(target, prop: string) {
+          if (prop === 'llmLogs') return repoStub({ create: llmLogsCreate })
           if (prop === 'logEntries') return repoStub({ create: logEntriesCreate })
           return target[prop]
         },

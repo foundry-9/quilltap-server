@@ -35,7 +35,6 @@ jest.mock('@/lib/mount-index/delete-store-cascade', () => ({
 
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(() => globalRepos),
-  getUserRepositories: jest.fn(() => ({})),
 }));
 
 import { importDocumentStores } from '../import-document-stores';

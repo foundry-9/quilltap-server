@@ -26,7 +26,6 @@ jest.mock('@/lib/files/get-file-associations', () => ({
 const mockFindAllRaw = jest.fn();
 
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(() => ({
     characters: { findAllRaw: mockFindAllRaw },
   })),

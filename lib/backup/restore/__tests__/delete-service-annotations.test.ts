@@ -57,11 +57,10 @@ const globalRepos = {
   llmLogs: { deleteByUserId: jest.fn().mockResolvedValue(0) },
 };
 
-jest.mock('@/lib/repositories/user-scoped', () => ({
-  getUserRepositories: jest.fn(() => emptyUserRepos),
-}));
 jest.mock('@/lib/repositories/factory', () => ({
-  getRepositories: jest.fn(() => globalRepos),
+  getRepositories: jest.fn(() =>
+    require('../../../../__tests__/helpers/plain-repository-mocks').plainRepositoryMocks(globalRepos, emptyUserRepos),
+  ),
 }));
 
 import { deleteUserData } from '../delete-service';

@@ -28,13 +28,8 @@ jest.mock('@/lib/logger', () => ({
   },
 }));
 
-jest.mock('@/lib/repositories/user-scoped', () => ({
-  getUserRepositories: jest.fn(),
-}));
-
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
-  getUserRepositories: jest.fn(),
 }));
 
 // The restore drops the memory-index cache once the rows are in.
@@ -126,8 +121,8 @@ jest.mock('child_process', () => ({
 import { createBackup } from '@/lib/backup/backup-service';
 import { restore } from '@/lib/backup/restore/restore';
 import { parseBackupZip } from '@/lib/backup/restore/archive';
-import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import { getRepositories } from '@/lib/repositories/factory';
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 
 const LEDGER_ROWS = [
   {
@@ -217,8 +212,7 @@ describe('createBackup — wardrobe wear ledger', () => {
       textReplacementRules: methodStub({ list: jest.fn().mockResolvedValue([]) }),
     });
 
-    (getUserRepositories as jest.Mock).mockReturnValue(userRepos);
-    (getRepositories as jest.Mock).mockReturnValue(globalRepos);
+    (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));
   });
 
   async function runBackup() {
@@ -284,12 +278,14 @@ describe('restore — wardrobe wear ledger', () => {
     jest.clearAllMocks();
     upsertRows = jest.fn().mockResolvedValue(undefined);
     upsertHistoryRows = jest.fn(async (rows: unknown[]) => rows.length);
-    (getUserRepositories as jest.Mock).mockReturnValue(repoStub({}));
     (getRepositories as jest.Mock).mockReturnValue(
-      repoStub({
-        wardrobeWear: methodStub({ upsertRows }),
-        wardrobeHistory: methodStub({ upsertRows: upsertHistoryRows }),
-      })
+      plainRepositoryMocks(
+        repoStub({
+          wardrobeWear: methodStub({ upsertRows }),
+          wardrobeHistory: methodStub({ upsertRows: upsertHistoryRows }),
+        }),
+        repoStub({})
+      )
     );
   });
 

@@ -16,7 +16,6 @@
 
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import type { Character, Project, Group, LLMLog } from '@/lib/schemas/types';
 
 const moduleLogger = logger.child({ module: 'backup:owned-rows' });
@@ -52,7 +51,7 @@ function overlay<T extends { id: string }>(raw: T[], hydrated: T[], kind: string
 export async function readOwnedCharacters(userId: string): Promise<OwnedRows<Character>> {
   const [raw, hydrated] = await Promise.all([
     getRepositories().characters.findAllRaw(),
-    getUserRepositories(userId).characters.findAll(),
+    getRepositories().characters.findByUserId(userId),
   ]);
   const owned = (raw as unknown as Character[]).filter((row) => row.userId === userId);
   return overlay(owned, hydrated, 'character');
@@ -72,7 +71,7 @@ export async function readOwnedProjects(userId: string, options: OwnedRowsOption
   const projects = getRepositories().projects;
   const [raw, hydrated] = await Promise.all([
     options.strict ? projects.findAllRawOrThrow() : projects.findAllRaw(),
-    getUserRepositories(userId).projects.findAll(),
+    getRepositories().projects.findAll(),
   ]);
   return overlay(raw as unknown as Project[], hydrated, 'project');
 }
@@ -82,7 +81,7 @@ export async function readOwnedGroups(userId: string, options: OwnedRowsOptions 
   const groups = getRepositories().groups;
   const [raw, hydrated] = await Promise.all([
     options.strict ? groups.findAllRawOrThrow() : groups.findAllRaw(),
-    getUserRepositories(userId).groups.findAll(),
+    getRepositories().groups.findAll(),
   ]);
   return overlay(raw as unknown as Group[], hydrated, 'group');
 }

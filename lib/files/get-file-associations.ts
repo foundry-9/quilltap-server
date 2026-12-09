@@ -7,8 +7,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getRepositories } from '@/lib/repositories/factory';
-import type { UserScopedRepositoryContainer } from '@/lib/repositories/user-scoped';
+import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 
 export interface FileAssociation {
   characters: { id: string; name: string; usage: 'default' | 'override' }[];
@@ -20,12 +19,13 @@ export interface FileAssociation {
  *
  * @param fileId - The file ID to look up associations for
  * @param linkedTo - Array of entity IDs that reference this file
- * @param repos - User-scoped repositories for database access
+ * @param repos - Repositories for database access
+ * @param userId - The owner whose characters and chats are searched
  * @returns FileAssociation object with characters and messages arrays
  *
  * @example
  * ```typescript
- * const associations = await getFileAssociations(fileId, file.linkedTo, repos);
+ * const associations = await getFileAssociations(fileId, file.linkedTo, repos, userId);
  * console.log(associations.characters); // [{ id, name, usage }...]
  * console.log(associations.messages); // [{ chatId, chatName, messageId }...]
  * ```
@@ -33,8 +33,10 @@ export interface FileAssociation {
 export async function getFileAssociations(
   fileId: string,
   linkedTo: string[],
-  repos: UserScopedRepositoryContainer
+  repos: RepositoryContainer,
+  userId: string
 ): Promise<FileAssociation> {
+  logger.debug('Resolving file associations', { context: 'getFileAssociations', fileId, linkedToCount: linkedTo.length });
   // Log the start of the operation
   const result: FileAssociation = {
     characters: [],
@@ -47,12 +49,12 @@ export async function getFileAssociations(
   // Query characters using this file as default image
   const allDefaultImageCharacters = await baseRepos.characters.findByDefaultImageId(fileId);
   // Filter to user's characters only
-  const defaultImageCharacters = allDefaultImageCharacters.filter(char => char.userId === repos.userId);
+  const defaultImageCharacters = allDefaultImageCharacters.filter(char => char.userId === userId);
   const defaultCharacterCount = defaultImageCharacters.length;
   // Query characters using this file in avatar overrides
   const allOverrideImageCharacters = await baseRepos.characters.findByAvatarOverrideImageId(fileId);
   // Filter to user's characters only
-  const overrideImageCharacters = allOverrideImageCharacters.filter(char => char.userId === repos.userId);
+  const overrideImageCharacters = allOverrideImageCharacters.filter(char => char.userId === userId);
   const overrideCharacterCount = overrideImageCharacters.length;
   // Build a map to deduplicate characters by ID
   const characterMap = new Map<string, { id: string; name: string; usage: 'default' | 'override' }>();
@@ -88,7 +90,7 @@ export async function getFileAssociations(
   result.characters = Array.from(characterMap.values());
   // For each ID in linkedTo, check if it's a message in any chat
   // Get all user's chats
-  const chats = await repos.chats.findAll();
+  const chats = await repos.chats.findByUserId(userId);
   // For each chat, get messages and check for matching attachments
   // linkedTo can contain either chatId or messageId, so we check both:
   // 1. If chatId is in linkedTo, check all messages in that chat for this file

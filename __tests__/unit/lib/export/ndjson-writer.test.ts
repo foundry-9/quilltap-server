@@ -18,7 +18,6 @@ import { generateId, createMockCharacter, createMockMemory } from '../fixtures/t
 
 // Mock the repository factory before importing the module under test.
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(),
 }));
 
@@ -46,7 +45,8 @@ import {
   createNdjsonStream,
   QTAP_NDJSON_CONTENT_TYPE,
 } from '@/lib/export/ndjson-writer';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/factory';
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 
 // ============================================================================
 // REPO SHAPES
@@ -238,8 +238,7 @@ describe('ndjson-writer', () => {
     jest.clearAllMocks();
     userRepos = makeUserRepos();
     globalRepos = makeGlobalRepos();
-    (getUserRepositories as jest.Mock).mockReturnValue(userRepos);
-    (getRepositories as jest.Mock).mockReturnValue(globalRepos);
+    (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));
   });
 
   describe('QTAP_NDJSON_CONTENT_TYPE', () => {

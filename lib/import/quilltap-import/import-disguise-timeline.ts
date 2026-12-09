@@ -42,7 +42,7 @@
 
 import { randomUUID } from 'crypto';
 import { logger } from '@/lib/logger';
-import { getRepositories, getUserRepositories } from '@/lib/repositories/factory';
+import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import {
   ChatDisguiseTimelineRowSchema,
   type ChatDisguiseTimelineRow,
@@ -163,7 +163,7 @@ export function remapDisguiseTimelineRows(
 
 /** Read the seats and message ids of each destination chat the rows name. */
 async function loadLandedChats(
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   chatIds: Iterable<string>,
 ): Promise<Map<string, LandedChat>> {
   const landed = new Map<string, LandedChat>();
@@ -194,7 +194,7 @@ async function loadLandedChats(
 export async function importDisguiseTimeline(
   incoming: readonly unknown[],
   idMaps: IdMappingState,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   warnings: string[],
 ): Promise<number> {
   if (incoming.length === 0) return 0;

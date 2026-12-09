@@ -47,7 +47,6 @@ import { CharacterRowSchema } from '@/lib/schemas/character.types';
 
 // Mock the repository factory
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(),
 }));
 
@@ -71,7 +70,8 @@ import {
   executeImport,
 } from '@/lib/import/quilltap-import-service';
 import { PreserveIdsCollisionError } from '@/lib/import/quilltap-import/execute';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/factory';
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 import { strictRepositoryFailuresActive } from '@/lib/database/repositories/strict-failures';
 
 describe('quilltap-import-service', () => {
@@ -81,8 +81,7 @@ describe('quilltap-import-service', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    (getUserRepositories as jest.Mock).mockReturnValue(mockUserRepos);
-    (getRepositories as jest.Mock).mockReturnValue(mockGlobalRepos);
+    (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(mockGlobalRepos, mockUserRepos));
 
     // Configure default create behavior to return input with generated ID
     configureCreate(mockUserRepos.characters.create);

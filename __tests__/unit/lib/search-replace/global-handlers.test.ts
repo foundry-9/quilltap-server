@@ -15,7 +15,6 @@ import { replaceInChatMessages } from '@/lib/search-replace/replace-chat-message
 import { rewriteContextSummary } from '@/lib/chat/context-summary';
 import { updateMemory } from '@/lib/memory/admission';
 import { getRepositories } from '@/lib/repositories/factory';
-import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import type { ReplaceTargetId } from '@/lib/search-replace/targets';
 
 jest.mock('@/lib/logger', () => {
@@ -27,7 +26,6 @@ jest.mock('@/lib/logger', () => {
 jest.mock('@/lib/search-replace/replace-chat-messages', () => ({ replaceInChatMessages: jest.fn() }));
 jest.mock('@/lib/chat/context-summary', () => ({ rewriteContextSummary: jest.fn() }));
 jest.mock('@/lib/memory/admission', () => ({ updateMemory: jest.fn() }));
-jest.mock('@/lib/repositories/user-scoped', () => ({ getUserRepositories: jest.fn() }));
 
 const NOW = '2026-12-04T10:00:00.000Z';
 const run = { matcher: createTextMatcher('Old Town', 'New Town'), userId: 'user-1', stopRequested: () => false };
@@ -86,7 +84,6 @@ beforeEach(() => {
     repos[kind].findAll.mockImplementation(async () => repos[kind].findAllRawOrThrow());
   }
   jest.mocked(getRepositories).mockReturnValue(repos as never);
-  jest.mocked(getUserRepositories).mockReturnValue(repos as never);
 });
 
 describe('messages', () => {

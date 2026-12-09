@@ -14,20 +14,23 @@ const rawCharacters = jest.fn()
 const hydratedCharacters = jest.fn()
 const findLogs = jest.fn()
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
-jest.mock('@/lib/repositories/user-scoped', () => ({ getUserRepositories: jest.fn() }))
 
 import { getRepositories } from '@/lib/repositories/factory'
-import { getUserRepositories } from '@/lib/repositories/user-scoped'
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
 import { readOwnedCharacters, readAllLlmLogs, unreadableStoreWarning, unreadableRowsWarning } from '@/lib/backup/owned-rows'
 
 describe('owned rows', () => {
   beforeEach(() => {
     jest.clearAllMocks()
-    ;(getRepositories as jest.Mock).mockReturnValue({
-      characters: { findAllRaw: () => rawCharacters() },
-      llmLogs: { findByUserId: (...args: unknown[]) => findLogs(...args) },
-    })
-    ;(getUserRepositories as jest.Mock).mockReturnValue({ characters: { findAll: () => hydratedCharacters() } })
+    ;(getRepositories as jest.Mock).mockReturnValue(
+      plainRepositoryMocks(
+        {
+          characters: { findAllRaw: () => rawCharacters() },
+          llmLogs: { findByUserId: (...args: unknown[]) => findLogs(...args) },
+        },
+        { characters: { findAll: () => hydratedCharacters() } },
+      ),
+    )
   })
 
   it('carries a character whose store cannot be read as its raw row, and names it', async () => {

@@ -15,15 +15,16 @@ import {
 jest.mock('@/lib/plugins/search-provider-registry', () => ({
   searchProviderRegistry: { getAllProviders: jest.fn(), getProvider: jest.fn() },
 }))
-jest.mock('@/lib/repositories/user-scoped', () => ({
-  getUserRepositories: jest.fn(),
+jest.mock('@/lib/repositories/factory', () => ({
+  getRepositories: jest.fn(),
 }))
 jest.mock('@/lib/instance-settings', () => ({
   getWebSearchSettings: jest.fn(async () => ({ providerName: null })),
 }))
 
 import { searchProviderRegistry } from '@/lib/plugins/search-provider-registry'
-import { getUserRepositories } from '@/lib/repositories/user-scoped'
+import { getRepositories } from '@/lib/repositories/factory'
+import { plainRepositoryMocks } from '../helpers/plain-repository-mocks'
 import { getWebSearchSettings } from '@/lib/instance-settings'
 
 const provider = (requiresApiKey: boolean, providerName = 'SERPER') =>
@@ -41,10 +42,13 @@ const registered = (...providers: never[]) => {
   )
 }
 
-const withKeys = (keys: Array<{ provider: string; isActive: boolean; key_value: string }>) =>
-  jest.mocked(getUserRepositories).mockReturnValue({
-    connections: { getAllApiKeys: jest.fn(async () => keys) },
+const getApiKeysByUserId = jest.fn()
+const withKeys = (keys: Array<{ provider: string; isActive: boolean; key_value: string }>) => {
+  getApiKeysByUserId.mockImplementation(async () => keys)
+  jest.mocked(getRepositories).mockReturnValue({
+    connections: { getApiKeysByUserId },
   } as never)
+}
 
 const originalEnv = process.env
 
@@ -64,7 +68,7 @@ describe('isWebSearchConfigured', () => {
     registered(provider(true))
     withKeys([{ provider: 'SERPER', isActive: true, key_value: 'k' }])
     await expect(isWebSearchConfigured('user-1')).resolves.toBe(true)
-    expect(getUserRepositories).toHaveBeenCalledWith('user-1')
+    expect(getApiKeysByUserId).toHaveBeenCalledWith('user-1')
   })
 
   it('is false for a registered provider with no key, an inactive key, or another provider\'s key', async () => {
@@ -88,12 +92,12 @@ describe('isWebSearchConfigured', () => {
   it('is true for a provider that needs no key, without reading any', async () => {
     registered(provider(false))
     await expect(isWebSearchConfigured('user-1')).resolves.toBe(true)
-    expect(getUserRepositories).not.toHaveBeenCalled()
+    expect(getRepositories).not.toHaveBeenCalled()
   })
 
   it('reads as not configured when the key lookup fails', async () => {
     registered(provider(true))
-    jest.mocked(getUserRepositories).mockImplementation(() => {
+    jest.mocked(getRepositories).mockImplementation(() => {
       throw new Error('database closed')
     })
     await expect(isWebSearchConfigured('user-1')).resolves.toBe(false)
@@ -184,13 +188,13 @@ const withScope = (opts: {
 }) => {
   const chats = { findById: jest.fn(async () => opts.chat ?? null) }
   const projects = { findById: jest.fn(async () => opts.project ?? null) }
-  jest.mocked(getUserRepositories).mockReturnValue({
+  jest.mocked(getRepositories).mockReturnValue(plainRepositoryMocks({}, {
     connections: {
       getAllApiKeys: jest.fn(async () => opts.keys.map((provider) => ({ provider, isActive: true, key_value: `${provider}-key` }))),
     },
     chats,
     projects,
-  } as never)
+  }) as never)
   return { chats, projects }
 }
 

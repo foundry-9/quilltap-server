@@ -20,13 +20,8 @@ jest.mock('@/lib/logger', () => {
   return { logger: { child: jest.fn().mockReturnValue(child) } };
 });
 
-jest.mock('@/lib/repositories/user-scoped', () => ({
-  getUserRepositories: jest.fn(),
-}));
-
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
-  getUserRepositories: jest.fn(),
 }));
 
 jest.mock('@/lib/memory/index-store', () => ({
@@ -72,8 +67,8 @@ jest.mock('@/lib/llm/connection-profile-names', () => ({
 
 import { restore } from '@/lib/backup/restore/restore';
 import { parseBackupZip } from '@/lib/backup/restore/archive';
-import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import { getRepositories } from '@/lib/repositories/factory';
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 import { logger } from '@/lib/logger';
 import { ChatEventSchema } from '@/lib/schemas/types';
 
@@ -160,8 +155,7 @@ describe('restore — a backup carrying a retired context-summary row', () => {
       getLastPlayedMessageAt: jest.fn(async () => null),
       update: jest.fn(async () => null),
     });
-    (getUserRepositories as jest.Mock).mockReturnValue(repoStub({ chats }));
-    (getRepositories as jest.Mock).mockReturnValue(repoStub({ chats }));
+    (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(repoStub({ chats }), repoStub({ chats })));
     (parseBackupZip as jest.Mock).mockResolvedValue({
       data: backupData(),
       extractDir: '/tmp/qt-retired-rows-test-extract',

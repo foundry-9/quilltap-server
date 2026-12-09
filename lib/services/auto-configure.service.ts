@@ -33,7 +33,7 @@ import { lookupModelFacts, type ModelFacts, type ModelFactSource } from '@/lib/l
 import { sameRouteProfileIds } from '@/lib/llm/tool-reliability'
 import { getProviderMetadata } from '@/lib/plugins/provider-registry'
 import { requiresApiKey } from '@/lib/plugins/provider-validation'
-import { getUserRepositories } from '@/lib/repositories/user-scoped'
+import { getRepositories } from '@/lib/repositories/factory'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
 import { logger } from '@/lib/logger'
 import type { LLMMessage } from '@/lib/llm/base'
@@ -232,8 +232,8 @@ async function getApiKey(profile: ConnectionProfile, userId: string): Promise<st
     if (!requiresApiKey(profile.provider)) return ''
     throw new Error(`Profile "${profile.name}" has no API key configured`)
   }
-  const repos = getUserRepositories(userId)
-  const apiKey = await repos.connections.findApiKeyById(profile.apiKeyId)
+  const repos = getRepositories()
+  const apiKey = await repos.connections.findApiKeyByIdAndUserId(profile.apiKeyId, userId)
   if (!apiKey) {
     throw new Error(`Could not retrieve API key for profile "${profile.name}"`)
   }
@@ -296,10 +296,10 @@ async function cleanupWithCheapLLM(
 
   let cheapApiKey = ''
   if (cheapSelection.connectionProfileId) {
-    const repos = getUserRepositories(userId)
+    const repos = getRepositories()
     const cheapProfile = await repos.connections.findById(cheapSelection.connectionProfileId)
     if (cheapProfile?.apiKeyId) {
-      const key = await repos.connections.findApiKeyById(cheapProfile.apiKeyId)
+      const key = await repos.connections.findApiKeyByIdAndUserId(cheapProfile.apiKeyId, userId)
       if (key) cheapApiKey = key.key_value
     }
   }
@@ -415,7 +415,7 @@ async function analyzeWithProfile(
 async function resolveTargetApiKey(target: AutoConfigureTarget, userId: string): Promise<string> {
   if (!target.apiKeyId) return ''
   try {
-    const key = await getUserRepositories(userId).connections.findApiKeyById(target.apiKeyId)
+    const key = await getRepositories().connections.findApiKeyByIdAndUserId(target.apiKeyId, userId)
     return key?.key_value ?? ''
   } catch (error) {
     logger.warn('[Auto-Configure] Could not read the target profile\'s API key; skipping its live catalog', {
@@ -433,7 +433,7 @@ async function resolveTargetApiKey(target: AutoConfigureTarget, userId: string):
  */
 async function resolveRouteProfileIds(target: AutoConfigureTarget, userId: string): Promise<string[]> {
   try {
-    const profiles = await getUserRepositories(userId).connections.findAll()
+    const profiles = await getRepositories().connections.findByUserId(userId)
     const ids = sameRouteProfileIds(profiles, target)
     logger.debug('[Auto-Configure] Route profiles for observed tool reliability', {
       provider: target.provider,
@@ -459,13 +459,13 @@ async function estimateWithLLM(
   messages: LLMMessage[],
   userId: string
 ): Promise<{ estimate: EstimatedSettings | null; failures: string[] }> {
-  const repos = getUserRepositories(userId)
-  const defaultProfile = await repos.connections.findDefault()
+  const repos = getRepositories()
+  const defaultProfile = await repos.connections.findDefault(userId)
   if (!defaultProfile) {
     return { estimate: null, failures: ['No default connection profile configured.'] }
   }
 
-  const allProfiles = await repos.connections.findAll()
+  const allProfiles = await repos.connections.findByUserId(userId)
   const candidates = pickAutoConfigureCandidates(allProfiles, defaultProfile)
   const failures: string[] = []
 

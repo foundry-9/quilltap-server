@@ -2,7 +2,7 @@
  * Mock Repository Objects
  *
  * Pre-configured mock implementations of repository interfaces for testing.
- * These mocks match the return type of `getUserRepositories()` and `getRepositories()`.
+ * These mocks match the user-owned repositories and `getRepositories()` return shapes.
  */
 
 import { jest } from '@jest/globals';
@@ -436,7 +436,7 @@ export function createMockPluginConfigsRepository(): MockPluginConfigsRepository
 // ============================================================================
 
 /**
- * Create all user repositories (equivalent to getUserRepositories() return)
+ * Create all user repositories (the owner-filtered repositories, as one container)
  */
 export function createMockUserRepositories(): MockUserRepositories {
   return {

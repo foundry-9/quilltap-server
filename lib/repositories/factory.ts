@@ -13,11 +13,6 @@ import {
   getRepositories as getDatabaseRepos,
   RepositoryContainer as DatabaseRepositoryContainer,
 } from '@/lib/database/repositories';
-import {
-  getUserRepositories,
-  clearUserRepositoryCache,
-  type UserScopedRepositoryContainer,
-} from './user-scoped';
 import { startupState } from '@/lib/startup/startup-state';
 import { dryRepositories, isInDryScope } from './dry-scope';
 
@@ -135,7 +130,3 @@ export async function getRepositoriesSafe(): Promise<RepositoryContainer> {
 
   return getRepositories();
 }
-
-// Re-export user-scoped repository functions
-export { getUserRepositories, clearUserRepositoryCache };
-export type { UserScopedRepositoryContainer };

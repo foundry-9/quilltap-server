@@ -66,7 +66,7 @@ async function handleBuild(req: NextRequest, context: RequestContext): Promise<N
     return badRequest(describeProfileApiKeyFailure(keyResolution.reason))
   }
 
-  // Cast: keep only ids this user can read. `repos.characters` is user-scoped.
+  // Cast: keep only ids that name an existing character.
   const characterIds: string[] = []
   for (const id of [...new Set(body.characterIds)]) {
     try {

@@ -41,7 +41,7 @@
 
 import { createHash, randomUUID } from 'crypto';
 import { logger } from '@/lib/logger';
-import { getRepositories, getUserRepositories } from '@/lib/repositories/factory';
+import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import {
   encryptArchive,
   decryptArchive,
@@ -124,7 +124,7 @@ export async function archiveCharacter(
   userId: string,
   characterId: string
 ): Promise<ArchiveCharacterResult> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   const character = await repos.characters.findById(characterId);
   if (!character) {
     throw new Error(`Character ${characterId} not found`);
@@ -224,7 +224,7 @@ export async function rehydrateCharacter(
   userId: string,
   characterId: string
 ): Promise<RehydrateCharacterResult> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   const character = await repos.characters.findById(characterId);
   if (!character) {
     throw new Error(`Character ${characterId} not found`);
@@ -305,7 +305,7 @@ async function restoreArchiveBundle(
   character: { characterDocumentMountPointId?: string | null },
   archiveFileId: string
 ): Promise<{ restored: NonNullable<RehydrateCharacterResult['restored']>; warnings: string[] }> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
 
   const fileRow = await repos.files.findById(archiveFileId);
   if (!fileRow) {
@@ -607,7 +607,7 @@ async function countLiveVault(mountPointId: string): Promise<{ documents: number
  */
 async function createArchiveFileRecord(
   userId: string,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   bundle: ArchiveBundle
 ): Promise<string> {
   const sha256 = createHash('sha256').update(bundle.plaintext).digest('hex');
@@ -652,7 +652,7 @@ async function createArchiveFileRecord(
 /** Roll back the file rows a failed pre-commit attempt created. */
 async function discardWrittenFiles(
   userId: string,
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   fileIds: string[]
 ): Promise<void> {
   for (const fileId of fileIds) {
@@ -679,7 +679,7 @@ async function forEachCharacterSeat(
   label: string,
   visit: (chatId: string, participant: ChatParticipantBase) => Promise<unknown> | null,
 ): Promise<void> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   try {
     const chats = await repos.chats.findByCharacterId(characterId);
     const results = await Promise.allSettled(
@@ -707,7 +707,7 @@ async function forEachCharacterSeat(
  * `removedAt`).
  */
 async function parkCharacterSeats(userId: string, characterId: string): Promise<void> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   await forEachCharacterSeat(userId, characterId, 'parked', (chatId, participant) => {
     const status = participant.status ?? 'active';
     if (status === 'removed') return null;
@@ -724,7 +724,7 @@ async function parkCharacterSeats(userId: string, characterId: string): Promise<
  * while the character was archived keeps it. The record is cleared either way.
  */
 async function restoreCharacterSeats(userId: string, characterId: string): Promise<void> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   await forEachCharacterSeat(userId, characterId, 'restored', (chatId, participant) => {
     const recorded = participant.archivedFromStatus ?? null;
     const status = participant.status ?? 'active';
@@ -759,7 +759,7 @@ async function pruneArchivedCharacterState(userId: string, characterId: string):
 }
 
 async function deleteOwnMemories(userId: string, characterId: string): Promise<boolean> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   const globalRepos = getRepositories();
   try {
     const memories = await repos.memories.findByCharacterId(characterId);
@@ -806,7 +806,7 @@ async function deleteOwnMemories(userId: string, characterId: string): Promise<b
 async function pruneVault(characterId: string): Promise<boolean> {
   const globalRepos = getRepositories();
   try {
-    // Raw read (global repo — the user-scoped one doesn't expose it): the
+    // Raw read: the
     // prune needs only pointer + avatar ids, and must work even if the overlay
     // is somehow broken mid-archive. Ownership was checked at entry.
     const character = await globalRepos.characters.findByIdRaw(characterId);

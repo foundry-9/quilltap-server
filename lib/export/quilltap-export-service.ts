@@ -8,7 +8,7 @@
  */
 
 import { logger as baseLogger } from '@/lib/logger';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import type { ExportOptions, ExportPreview } from './types';
 import type { Memory } from '@/lib/schemas/types';
 import { listPortableInstanceSettings } from '@/lib/instance-settings';
@@ -24,7 +24,7 @@ const logger = baseLogger.child({ module: 'export:quilltap-export-service' });
  * Collect all memories for a character
  */
 async function collectCharacterMemories(
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   characterId: string
 ): Promise<Memory[]> {
   try {
@@ -38,12 +38,13 @@ async function collectCharacterMemories(
  * Collect all memories for a chat
  */
 async function collectChatMemories(
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
+  userId: string,
   chatId: string
 ): Promise<Memory[]> {
   try {
     // Get all characters and collect their memories filtered by chatId
-    const characters = await repos.characters.findAll();
+    const characters = await repos.characters.findByUserId(userId);
     const memoriesArrays = await Promise.all(
       characters.map(char => repos.memories.findByCharacterId(char.id))
     );
@@ -108,7 +109,7 @@ export async function previewExport(
   options: ExportOptions
 ): Promise<ExportPreview> {
   try {
-    const repos = getUserRepositories(userId);
+    const repos = getRepositories();
     const entities: Array<{ id: string; name: string }> = [];
     let memoryCount = 0;
     let vaults: ExportPreview['vaults'];
@@ -118,7 +119,7 @@ export async function previewExport(
     switch (options.type) {
       case 'characters': {
         const allCharacters = options.scope === 'all'
-          ? await repos.characters.findAll()
+          ? await repos.characters.findByUserId(userId)
           : [];
         const ids = options.scope === 'all'
           ? allCharacters.map(c => c.id)
@@ -144,7 +145,7 @@ export async function previewExport(
 
       case 'chats': {
         const allChats = options.scope === 'all'
-          ? await repos.chats.findAll()
+          ? await repos.chats.findByUserId(userId)
           : [];
         const ids = options.scope === 'all'
           ? allChats.map(c => c.id)
@@ -155,7 +156,7 @@ export async function previewExport(
           if (chat) {
             entities.push({ id: chat.id, name: chat.title });
             if (options.includeMemories) {
-              const memories = await collectChatMemories(repos, id);
+              const memories = await collectChatMemories(repos, userId, id);
               memoryCount += memories.length;
             }
           }
@@ -185,7 +186,7 @@ export async function previewExport(
 
       case 'connection-profiles': {
         const allProfiles = options.scope === 'all'
-          ? await repos.connections.findAll()
+          ? await repos.connections.findByUserId(userId)
           : [];
         const ids = options.scope === 'all'
           ? allProfiles.map(p => p.id)
@@ -202,7 +203,7 @@ export async function previewExport(
 
       case 'image-profiles': {
         const allProfiles = options.scope === 'all'
-          ? await repos.imageProfiles.findAll()
+          ? await repos.imageProfiles.findByUserId(userId)
           : [];
         const ids = options.scope === 'all'
           ? allProfiles.map(p => p.id)
@@ -219,7 +220,7 @@ export async function previewExport(
 
       case 'embedding-profiles': {
         const allProfiles = options.scope === 'all'
-          ? await repos.embeddingProfiles.findAll()
+          ? await repos.embeddingProfiles.findByUserId(userId)
           : [];
         const ids = options.scope === 'all'
           ? allProfiles.map(p => p.id)
@@ -236,7 +237,7 @@ export async function previewExport(
 
       case 'tags': {
         const allTags = options.scope === 'all'
-          ? await repos.tags.findAll()
+          ? await repos.tags.findByUserId(userId)
           : [];
         const ids = options.scope === 'all'
           ? allTags.map(t => t.id)
@@ -304,7 +305,7 @@ export async function previewExport(
 
       case 'files': {
         const allFiles = options.scope === 'all'
-          ? (await repos.files.findAll()).filter((f) => !isFileExcludedFromExport(f))
+          ? (await repos.files.findByUserId(userId)).filter((f) => !isFileExcludedFromExport(f))
           : [];
         const ids = options.scope === 'all'
           ? allFiles.map(f => f.id)

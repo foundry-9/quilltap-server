@@ -15,8 +15,8 @@
 
 import { restore } from '@/lib/backup/restore/restore';
 import { parseBackupZip } from '@/lib/backup/restore/archive';
-import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import { getRepositories } from '@/lib/repositories/factory';
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
 import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
 
@@ -28,10 +28,6 @@ jest.mock('@/lib/backup/restore/archive', () => ({
 
 jest.mock('@/lib/backup/restore/delete-service', () => ({
   deleteUserData: jest.fn(),
-}))
-
-jest.mock('@/lib/repositories/user-scoped', () => ({
-  getUserRepositories: jest.fn(),
 }))
 
 jest.mock('@/lib/repositories/factory', () => ({
@@ -76,7 +72,6 @@ jest.mock('@/lib/llm/connection-profile-names', () => ({
 
 const { getFileFromExtractedBackup } = jest.requireMock('@/lib/backup/restore/archive')
 const mockedParseBackupZip = parseBackupZip as jest.MockedFunction<typeof parseBackupZip>
-const mockedGetUserRepositories = getUserRepositories as jest.MockedFunction<typeof getUserRepositories>
 const mockedGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>
 const mockedWriteLibraryFileBytes = writeLibraryFileBytes as jest.MockedFunction<typeof writeLibraryFileBytes>
 const mockedEnsureCharacterVault = ensureCharacterVault as jest.MockedFunction<typeof ensureCharacterVault>
@@ -221,8 +216,7 @@ function buildRepoMocks() {
     },
   })
 
-  mockedGetUserRepositories.mockReturnValue(userRepos as never)
-  mockedGetRepositories.mockReturnValue(globalRepos as never)
+  mockedGetRepositories.mockReturnValue(plainRepositoryMocks(globalRepos, userRepos) as never)
 
   mockedWriteLibraryFileBytes.mockImplementation(async () => {
     order.push('writeLibraryFileBytes')

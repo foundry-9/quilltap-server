@@ -24,7 +24,8 @@ import { createLLMProvider } from '@/lib/llm'
 import { parseLLMJson } from '@/lib/llm/llm-json'
 import { getCheapLLMProvider } from '@/lib/llm/cheap-llm'
 import { REASONING_HEADROOM_TOKENS } from '@/lib/llm/reasoning-headroom'
-import { getUserRepositories } from '@/lib/repositories/user-scoped'
+import { getRepositories } from '@/lib/repositories/factory'
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
 
 // ============================================================================
@@ -63,10 +64,6 @@ jest.mock('@/lib/llm/cheap-llm', () => ({
       : undefined,
 }))
 
-jest.mock('@/lib/repositories/user-scoped', () => ({
-  getUserRepositories: jest.fn(),
-}))
-
 jest.mock('@/lib/services/llm-logging.service', () => ({
   logLLMCall: jest.fn(),
 }))
@@ -90,7 +87,7 @@ const mockIsWebSearchConfigured = jest.mocked(isWebSearchConfigured)
 const mockCreateLLMProvider = jest.mocked(createLLMProvider)
 const mockParseLLMJson = jest.mocked(parseLLMJson)
 const mockGetCheapLLMProvider = jest.mocked(getCheapLLMProvider)
-const mockGetUserRepositories = jest.mocked(getUserRepositories)
+const mockGetRepositories = jest.mocked(getRepositories)
 const mockLogLLMCall = jest.mocked(logLLMCall)
 const mockLookupModelFacts = jest.mocked(lookupModelFacts)
 
@@ -168,7 +165,7 @@ describe('autoConfigureProfile', () => {
     mockIsWebSearchConfigured.mockResolvedValue(true)
 
     const mockRepos = createMockRepos()
-    mockGetUserRepositories.mockReturnValue(mockRepos)
+    mockGetRepositories.mockReturnValue(plainRepositoryMocks({}, mockRepos) as never)
 
     mockExecuteWebSearchTool.mockResolvedValue(
       createSuccessfulSearchResult(['https://docs.anthropic.com/specs', 'https://example.com/review'])
@@ -334,7 +331,7 @@ describe('autoConfigureProfile', () => {
     const repos = createMockRepos({
       findDefault: jest.fn().mockResolvedValue(null),
     })
-    mockGetUserRepositories.mockReturnValue(repos)
+    mockGetRepositories.mockReturnValue(plainRepositoryMocks({}, repos) as never)
 
     await expect(autoConfigureProfile(TARGET, TEST_USER_ID)).rejects.toThrow(
       'No default connection profile configured'
@@ -345,7 +342,7 @@ describe('autoConfigureProfile', () => {
     const repos = createMockRepos({
       findDefault: jest.fn().mockResolvedValue(null),
     })
-    mockGetUserRepositories.mockReturnValue(repos)
+    mockGetRepositories.mockReturnValue(plainRepositoryMocks({}, repos) as never)
     mockLookupModelFacts.mockResolvedValue({
       maxContext: 1_000_000,
       maxTokens: 65_536,
@@ -460,7 +457,7 @@ describe('autoConfigureProfile', () => {
       ),
       findAll: jest.fn().mockResolvedValue([defaultProfile, fallbackProfile]),
     })
-    mockGetUserRepositories.mockReturnValue(repos)
+    mockGetRepositories.mockReturnValue(plainRepositoryMocks({}, repos) as never)
 
     const failingSend = jest.fn().mockRejectedValue(new Error('429 rate_limit_exceeded'))
     const succeedingSend = jest.fn().mockResolvedValue({
@@ -557,14 +554,14 @@ describe('autoConfigureProfile', () => {
 
     it('should hand over the profiles on the same route as the observed-tool evidence', async () => {
       const route = { provider: 'GOOGLE', modelName: 'gemini-2.5-pro', baseUrl: null }
-      mockGetUserRepositories.mockReturnValue(createMockRepos({
+      mockGetRepositories.mockReturnValue(plainRepositoryMocks({}, createMockRepos({
         findAll: jest.fn().mockResolvedValue([
           { ...createMockDefaultProfile(), id: 'g-1', ...route },
           { ...createMockDefaultProfile(), id: 'g-2', ...route, baseUrl: '' },
           { ...createMockDefaultProfile(), id: 'g-other-url', ...route, baseUrl: 'https://proxy.test/v1' },
           { ...createMockDefaultProfile(), id: 'nano', provider: 'NANOGPT', modelName: 'gemini-2.5-pro', baseUrl: null },
         ]),
-      }) as unknown as ReturnType<typeof getUserRepositories>)
+      })) as never)
 
       await autoConfigureProfile({ provider: 'GOOGLE', modelName: 'gemini-2.5-pro' }, TEST_USER_ID)
 

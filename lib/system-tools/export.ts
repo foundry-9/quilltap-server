@@ -18,7 +18,7 @@ import { listPortableInstanceSettings } from '@/lib/instance-settings';
 import { previewExport } from '@/lib/export/quilltap-export-service';
 import { isFileExcludedFromExport } from '@/lib/export/excluded-files';
 import { createNdjsonStream, QTAP_NDJSON_CONTENT_TYPE } from '@/lib/export/ndjson-writer';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/factory';
 import type { ExportEntityType } from '@/lib/export/types';
 
 // ============================================================================
@@ -133,7 +133,7 @@ export async function handleExportEntities(req: NextRequest, context: RequestCon
   try {
     logger.debug('[System Tools v1] Fetching entities for export', { userId: user.id, type });
 
-    const repos = getUserRepositories(user.id);
+    const repos = getRepositories();
     const globalRepos = getRepositories();
 
     let entities: Array<{ id: string; name: string; memoryCount?: number }> = [];
@@ -144,7 +144,7 @@ export async function handleExportEntities(req: NextRequest, context: RequestCon
         // Archived characters don't appear in the export picker: a tombstone
         // export would carry the pruned vault only, and the full bundle
         // already exists as an ARCHIVE file (spec §4.1 — "block it").
-        const characters = (await repos.characters.findAll()).filter((c) => !c.archivedAt);
+        const characters = (await repos.characters.findByUserId(user.id)).filter((c) => !c.archivedAt);
         for (const char of characters) {
           const memories = await repos.memories.findByCharacterId(char.id);
           const charMemoryCount = memories.length;
@@ -159,8 +159,8 @@ export async function handleExportEntities(req: NextRequest, context: RequestCon
       }
 
       case 'chats': {
-        const chats = await repos.chats.findAll();
-        const characters = await repos.characters.findAll();
+        const chats = await repos.chats.findByUserId(user.id);
+        const characters = await repos.characters.findByUserId(user.id);
         const allMemoriesArrays = await Promise.all(
           characters.map((char) => repos.memories.findByCharacterId(char.id))
         );
@@ -189,25 +189,25 @@ export async function handleExportEntities(req: NextRequest, context: RequestCon
       }
 
       case 'connection-profiles': {
-        const profiles = await repos.connections.findAll();
+        const profiles = await repos.connections.findByUserId(user.id);
         entities = profiles.map((p) => ({ id: p.id, name: p.name }));
         break;
       }
 
       case 'image-profiles': {
-        const profiles = await repos.imageProfiles.findAll();
+        const profiles = await repos.imageProfiles.findByUserId(user.id);
         entities = profiles.map((p) => ({ id: p.id, name: p.name }));
         break;
       }
 
       case 'embedding-profiles': {
-        const profiles = await repos.embeddingProfiles.findAll();
+        const profiles = await repos.embeddingProfiles.findByUserId(user.id);
         entities = profiles.map((p) => ({ id: p.id, name: p.name }));
         break;
       }
 
       case 'tags': {
-        const tags = await repos.tags.findAll();
+        const tags = await repos.tags.findByUserId(user.id);
         entities = tags.map((t) => ({ id: t.id, name: t.name }));
         break;
       }
@@ -235,7 +235,7 @@ export async function handleExportEntities(req: NextRequest, context: RequestCon
       case 'files': {
         // Backups and character-archive bundles are never offered — they are
         // `.qtap` files themselves and don't nest inside another export.
-        const files = (await repos.files.findAll()).filter((f) => !isFileExcludedFromExport(f));
+        const files = (await repos.files.findByUserId(user.id)).filter((f) => !isFileExcludedFromExport(f));
         entities = files.map((f) => ({ id: f.id, name: f.originalFilename }));
         break;
       }

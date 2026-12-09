@@ -22,7 +22,8 @@
 
 import path from 'path'
 import { rawQuery } from '@/lib/database/manager'
-import { getRepositories, getUserRepositories } from '@/lib/repositories/factory'
+import { getRepositories } from '@/lib/repositories/factory'
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
 import { createNdjsonStream } from '@/lib/export/ndjson-writer'
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream'
 import { importInstanceSettings } from '@/lib/import/quilltap-import/import-configuration'
@@ -117,15 +118,18 @@ beforeEach(() => {
     const statement = current.db.prepare(sql)
     return statement.reader ? statement.all(...params) : (statement.run(...params), [])
   }) as never)
-  jest.mocked(getUserRepositories).mockImplementation((() => ({
-    connections: finder(() => current.connections),
-    imageProfiles: finder(() => current.imageProfiles),
-    tags: finder(() => current.tags),
-    characters: finder(() => current.characters),
-  })) as never)
-  jest.mocked(getRepositories).mockImplementation((() => ({
-    roleplayTemplates: finder(() => current.roleplayTemplates),
-  })) as never)
+  jest.mocked(getRepositories).mockImplementation((() =>
+    plainRepositoryMocks(
+      {
+        roleplayTemplates: finder(() => current.roleplayTemplates),
+      },
+      {
+        connections: finder(() => current.connections),
+        imageProfiles: finder(() => current.imageProfiles),
+        tags: finder(() => current.tags),
+        characters: finder(() => current.characters),
+      }
+    )) as never)
 })
 
 afterEach(() => {

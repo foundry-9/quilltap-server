@@ -22,7 +22,7 @@ import { withTimeout } from '@/lib/promise-timeout'
 import { searchProviderRegistry } from '@/lib/plugins/search-provider-registry'
 import type { SearchProviderPlugin } from '@quilltap/plugin-sdk'
 
-import { getUserRepositories } from '@/lib/repositories/user-scoped'
+import { getRepositories } from '@/lib/repositories/factory'
 import { getWebSearchSettings } from '@/lib/instance-settings'
 import { chatSettingCandidates } from '@/lib/settings/chat-ladder'
 
@@ -300,7 +300,7 @@ async function readSelections(scope: WebSearchScope): Promise<SearchResolution['
   let projectId = scope.projectId ?? null
   if (scope.chatId) {
     try {
-      const row = await getUserRepositories(scope.userId).chats.findById(scope.chatId)
+      const row = await getRepositories().chats.findById(scope.chatId)
       chat = row?.webSearchProviderName ?? null
       projectId = projectId ?? row?.projectId ?? null
     } catch (error) {
@@ -315,7 +315,7 @@ async function readSelections(scope: WebSearchScope): Promise<SearchResolution['
   let project: string | null = null
   if (projectId) {
     try {
-      const row = await getUserRepositories(scope.userId).projects.findById(projectId)
+      const row = await getRepositories().projects.findById(projectId)
       project = chatSettingCandidates('webSearchProvider', { project: row })[0]?.value ?? null
     } catch (error) {
       logger.warn('Could not read the project\'s web search provider; ignoring it', {
@@ -348,7 +348,7 @@ function createKeyLookup(userId: string): (providerName: string) => Promise<stri
   let keysPromise: Promise<Array<{ provider: string; isActive: boolean; key_value: string }> | null> | null = null
   const load = async () => {
     try {
-      return await getUserRepositories(userId).connections.getAllApiKeys()
+      return await getRepositories().connections.getApiKeysByUserId(userId)
     } catch (error) {
       logger.error('Failed to retrieve API keys for search providers', {
         userId,

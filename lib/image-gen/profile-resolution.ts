@@ -55,7 +55,7 @@ interface ProjectRepo {
  * @param userId - The user ID
  * @param chat - The chat metadata
  * @param chatSettings - The chat settings (nullable for API route contexts)
- * @param repos - User-scoped repositories (or an object with imageProfiles and optionally projects)
+ * @param repos - The repositories (or an object with imageProfiles and optionally projects)
  * @returns The image profile ID to use, or null if none available
  */
 export async function resolveImageProfileForChat(

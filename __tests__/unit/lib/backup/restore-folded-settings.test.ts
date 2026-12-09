@@ -24,8 +24,8 @@
 import path from 'path'
 import { restore } from '@/lib/backup/restore/restore'
 import { parseBackupZip } from '@/lib/backup/restore/archive'
-import { getUserRepositories } from '@/lib/repositories/user-scoped'
 import { getRepositories } from '@/lib/repositories/factory'
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
 import { rawQuery } from '@/lib/database/manager'
 import {
   getInstanceSettings,
@@ -42,7 +42,6 @@ jest.mock('@/lib/backup/restore/archive', () => ({
   cleanupDir: jest.fn(),
 }))
 jest.mock('@/lib/backup/restore/delete-service', () => ({ deleteUserData: jest.fn() }))
-jest.mock('@/lib/repositories/user-scoped', () => ({ getUserRepositories: jest.fn() }))
 jest.mock('@/lib/memory/index-store', () => ({ memoryIndex: { reloadAll: jest.fn() } }))
 jest.mock('@/lib/file-storage/library-file-writer', () => ({ writeLibraryFileBytes: jest.fn() }))
 jest.mock('@/lib/paths', () => ({
@@ -138,8 +137,7 @@ beforeEach(() => {
       return repoStub()
     },
   })
-  jest.mocked(getRepositories).mockReturnValue(globalRepos as never)
-  jest.mocked(getUserRepositories).mockReturnValue(userRepos as never)
+  jest.mocked(getRepositories).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos) as never)
 
   issued = new Map()
   const remap = UuidRemapper.prototype.remap

@@ -74,7 +74,7 @@ jest.mock('@/lib/database/backends/sqlite/instance-lock', () => ({
 import fs from 'fs';
 
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
-import { getRepositories, getUserRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/factory';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { newJobRow } from '@/lib/background-jobs/queue-service';
 import { streamExportRecords } from '@/lib/export/ndjson-writer';
@@ -334,49 +334,53 @@ async function seed(): Promise<void> {
 /** Every `userId` read the repositories and the scoped layer offer. */
 async function readEverything(): Promise<Record<string, unknown>> {
   const repos = getRepositories();
-  const scoped = getUserRepositories(U);
+  // The retired scoped container's reads, made as the code makes them now
+  // (Phase 8): its owner-filtered `findAll()` is `findByUserId(U)`, its other
+  // reads are the base methods it called. Labels keep their `scoped.` names
+  // so the snapshot is compared line for line.
+  const scoped = getRepositories();
   const out: Record<string, unknown> = {};
   const record = async (label: string, read: () => Promise<unknown> | unknown) => {
     out[label] = await read();
   };
 
   // --- The scoped layer.
-  await record('scoped.characters.findAll', () => scoped.characters.findAll());
+  await record('scoped.characters.findAll', () => scoped.characters.findByUserId(U));
   for (const [i, id] of seeded.characters.entries()) await record(`scoped.characters.findById[${i}]`, () => scoped.characters.findById(id));
-  await record('scoped.chats.findAll', () => scoped.chats.findAll());
+  await record('scoped.chats.findAll', () => scoped.chats.findByUserId(U));
   await record('scoped.chats.findById', () => scoped.chats.findById(seeded.chat));
   await record('scoped.chats.findByCharacterId', () => scoped.chats.findByCharacterId(seeded.characters[0]));
   await record('scoped.chats.getMessages', () => scoped.chats.getMessages(seeded.chat));
-  await record('scoped.tags.findAll', () => scoped.tags.findAll());
+  await record('scoped.tags.findAll', () => scoped.tags.findByUserId(U));
   for (const [i, id] of seeded.tags.entries()) await record(`scoped.tags.findById[${i}]`, () => scoped.tags.findById(id));
-  await record('scoped.connections.findAll', () => scoped.connections.findAll());
-  await record('scoped.connections.findDefault', () => scoped.connections.findDefault());
-  await record('scoped.connections.getAllApiKeys', () => scoped.connections.getAllApiKeys());
-  await record('scoped.connections.findApiKeyById', () => scoped.connections.findApiKeyById(seeded.apiKey));
-  await record('scoped.imageProfiles.findAll', () => scoped.imageProfiles.findAll());
+  await record('scoped.connections.findAll', () => scoped.connections.findByUserId(U));
+  await record('scoped.connections.findDefault', () => scoped.connections.findDefault(U));
+  await record('scoped.connections.getAllApiKeys', () => scoped.connections.getApiKeysByUserId(U));
+  await record('scoped.connections.findApiKeyById', () => scoped.connections.findApiKeyByIdAndUserId(seeded.apiKey, U));
+  await record('scoped.imageProfiles.findAll', () => scoped.imageProfiles.findByUserId(U));
   await record('scoped.imageProfiles.findById', () => scoped.imageProfiles.findById(seeded.imageProfile));
-  await record('scoped.embeddingProfiles.findAll', () => scoped.embeddingProfiles.findAll());
+  await record('scoped.embeddingProfiles.findAll', () => scoped.embeddingProfiles.findByUserId(U));
   await record('scoped.embeddingProfiles.findById', () => scoped.embeddingProfiles.findById(seeded.embeddingProfile));
   await record('scoped.memories.findByCharacterId', () => scoped.memories.findByCharacterId(seeded.characters[0]));
   for (const [i, id] of seeded.memories.entries()) await record(`scoped.memories.findById[${i}]`, () => scoped.memories.findById(id));
-  await record('scoped.files.findAll', () => scoped.files.findAll());
+  await record('scoped.files.findAll', () => scoped.files.findByUserId(U));
   await record('scoped.files.findById', () => scoped.files.findById(seeded.file));
   await record('scoped.projects.findAll', () => scoped.projects.findAll());
   await record('scoped.groups.findAll', () => scoped.groups.findAll());
-  await record('scoped.llmLogs.findAll', () => scoped.llmLogs.findAll());
+  await record('scoped.llmLogs.findAll', () => scoped.llmLogs.findByUserId(U));
   for (const [i, id] of seeded.llmLogs.entries()) await record(`scoped.llmLogs.findById[${i}]`, () => scoped.llmLogs.findById(id));
-  await record('scoped.llmLogs.countByUserId', () => scoped.llmLogs.countByUserId());
-  await record('scoped.llmLogs.getTotalTokenUsage', () => scoped.llmLogs.getTotalTokenUsage());
+  await record('scoped.llmLogs.countByUserId', () => scoped.llmLogs.countByUserId(U));
+  await record('scoped.llmLogs.getTotalTokenUsage', () => scoped.llmLogs.getTotalTokenUsage(U));
   await record('scoped.llmLogs.hasProfileAttributionColumns', () => scoped.llmLogs.hasProfileAttributionColumns());
-  await record('scoped.llmLogs.getStatsByType', () => scoped.llmLogs.getStatsByType());
+  await record('scoped.llmLogs.getStatsByType', () => scoped.llmLogs.getStatsByType(U));
   for (const groupBy of ['connectionProfileId', 'imageProfileId', 'providerModel'] as const) {
-    await record(`scoped.llmLogs.getStatsByProfile(${groupBy})`, () => scoped.llmLogs.getStatsByProfile(groupBy));
-    await record(`scoped.llmLogs.getMedianDurationByProfile(${groupBy})`, () => scoped.llmLogs.getMedianDurationByProfile(groupBy));
+    await record(`scoped.llmLogs.getStatsByProfile(${groupBy})`, () => scoped.llmLogs.getStatsByProfile(U, groupBy, {}));
+    await record(`scoped.llmLogs.getMedianDurationByProfile(${groupBy})`, () => scoped.llmLogs.getMedianDurationByProfile(U, groupBy));
   }
   await record('scoped.llmLogs.getStatsByProfile(connectionProfileId, CHAT_MESSAGE)', () =>
-    scoped.llmLogs.getStatsByProfile('connectionProfileId', { type: 'CHAT_MESSAGE' }));
+    scoped.llmLogs.getStatsByProfile(U, 'connectionProfileId', { type: 'CHAT_MESSAGE' }));
   for (const groupBy of ['provider', 'connectionProfileId'] as const) {
-    await record(`scoped.llmLogs.getCacheStats(${groupBy})`, () => scoped.llmLogs.getCacheStats(groupBy));
+    await record(`scoped.llmLogs.getCacheStats(${groupBy})`, () => scoped.llmLogs.getCacheStats(U, groupBy));
   }
 
   // --- The `userId` methods on the repositories.

@@ -22,7 +22,6 @@ import { getNpmPluginsDir } from '@/lib/paths';
 import { getAllThemes, getThemeStats } from '@/lib/themes/theme-registry';
 import { isIconName } from '@/components/ui/icons/icon-registry';
 import { getRepositories } from '@/lib/repositories/factory';
-import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import { resolveCheapLLMSelectionForUser } from '@/lib/llm/cheap-llm-user-selection';
 import { getErrorMessage } from '@/lib/error-utils';
 import { readConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
@@ -157,11 +156,11 @@ export function collectApiKeyTypes(): string[] {
 export async function collectProviderInfo(userId: string): Promise<ProviderInfo[]> {
   moduleLogger.debug('Collecting provider information', { userId });
 
-  const repos = getUserRepositories(userId);
-  const apiKeys = await repos.connections.getAllApiKeys();
+  const repos = getRepositories();
+  const apiKeys = await repos.connections.getApiKeysByUserId(userId);
   const configuredProviders = new Set(apiKeys.map(k => k.provider));
 
-  const connectionProfiles = await repos.connections.findAll();
+  const connectionProfiles = await repos.connections.findByUserId(userId);
   for (const profile of connectionProfiles) {
     configuredProviders.add(profile.provider);
   }
@@ -198,10 +197,10 @@ export async function collectProviderInfo(userId: string): Promise<ProviderInfo[
 export async function collectModels(userId: string): Promise<ModelInfo[]> {
   moduleLogger.debug('Collecting models from providers', { userId });
 
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   const globalRepos = getRepositories();
-  const apiKeys = await repos.connections.getAllApiKeys();
-  const connectionProfiles = await repos.connections.findAll();
+  const apiKeys = await repos.connections.getApiKeysByUserId(userId);
+  const connectionProfiles = await repos.connections.findByUserId(userId);
   const modelsByProvider: ModelInfo[] = [];
 
   const keysByProvider = new Map<string, typeof apiKeys[0]>();
@@ -403,7 +402,7 @@ export async function collectCheapLLMInfo(userId: string): Promise<DesignatedPro
 
 /** The Concierge desk's image prompt crafter, if configured. */
 export async function collectImagePromptLLMInfo(userId: string): Promise<DesignatedProfileInfo> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   const chatSettings = await getInstanceSettings();
 
   const profileId = readConciergeSettings(chatSettings).imagePromptProfileId;

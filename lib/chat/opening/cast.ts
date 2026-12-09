@@ -128,7 +128,7 @@ export async function castChat(
 ): Promise<CastChatResult> {
   const isAutonomous = input.chatType === 'autonomous'
 
-  // The continuation source must be the operator's own (a user-scoped read).
+  // The continuation source must be an existing chat.
   if (input.continuationFromChatId && !(await repos.chats.findById(input.continuationFromChatId))) {
     logger.warn('[Casting] continuationFromChatId names a chat not owned by the current user', {
       userId,

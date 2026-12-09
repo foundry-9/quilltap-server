@@ -16,7 +16,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getRepositories, getUserRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/factory';
 import { normalizeProfileName } from '@/lib/llm/connection-profile-names';
 import { parseJsonOr } from '@/lib/utils/safe-json';
 import { instanceSettingIdOccurrences } from '@/lib/instance-settings/portable';
@@ -62,11 +62,11 @@ export function createInstanceSettingNameIndex(userId: string): InstanceSettingN
   const loadRows = async (kind: Exclude<InstanceSettingIdKind, 'character'>): Promise<NamedRow[]> => {
     switch (kind) {
       case 'connectionProfile':
-        return getUserRepositories(userId).connections.findAll();
+        return getRepositories().connections.findByUserId(userId);
       case 'imageProfile':
-        return getUserRepositories(userId).imageProfiles.findAll();
+        return getRepositories().imageProfiles.findByUserId(userId);
       case 'tag':
-        return getUserRepositories(userId).tags.findAll();
+        return getRepositories().tags.findByUserId(userId);
       case 'roleplayTemplate':
         return getRepositories().roleplayTemplates.findAll();
     }
@@ -94,7 +94,7 @@ export function createInstanceSettingNameIndex(userId: string): InstanceSettingN
   const characterName = (id: string): Promise<string | null> => {
     let name = characters.get(id);
     if (!name) {
-      name = getUserRepositories(userId).characters.findById(id).then((character) => character?.name ?? null);
+      name = getRepositories().characters.findById(id).then((character) => character?.name ?? null);
       characters.set(id, name);
     }
     return name;

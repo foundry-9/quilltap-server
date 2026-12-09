@@ -107,8 +107,9 @@ configureFindById(mockRepos.charactersRepository, character)
 ```
 
 Available utilities:
-- `createMockUserRepositories()` - Full set of user-scoped repositories
+- `createMockUserRepositories()` - The user's repositories (characters, chats, tags, profiles, memories, files, LLM logs), shaped as the retired per-user container was
 - `createMockGlobalRepositories()` - Global/system repositories
+- `plainRepositoryMocks(global, user)` (`__tests__/helpers/plain-repository-mocks.ts`) - One `getRepositories()` mock from the two: the user mock's `findAll()`, `getAllApiKeys()`, `findApiKeyById()` and `findDefault()` answer the base names the code calls (`findByUserId(userId)`, `getApiKeysByUserId`, `findApiKeyByIdAndUserId`, `findDefault(userId)`). A method both mocks define and the code could reach either way throws, so the suite picks one
 - `configureFindById()` - Set up findById mock responses
 - `configureFindAll()` - Set up findAll/list mock responses
 - `configureCreate()` - Set up create mock responses

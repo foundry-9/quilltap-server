@@ -729,11 +729,68 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
 // ============================================================================
 
 import { UserOwnedEntity } from '../interfaces';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+
+/** A create input whose owner is optional, because the create stamps it (`withSingleOwner`). */
+export type OwnedCreateInput<T> = Omit<T, 'id' | 'createdAt' | 'updatedAt' | 'userId'> & { userId?: string };
 
 /**
- * Base repository for user-owned entities
+ * The data with its owner set to the single user. Every create of a row with
+ * an owner column goes through this (the user-owned base's `_create`,
+ * `CharactersRepository`, `LLMLogsRepository`, `createApiKey`), overwriting
+ * any owner the data carries, so a row from a backup or a bundle cannot bring
+ * a retired user id back.
+ */
+export function withSingleOwner<D extends object>(data: D, collection: string): D & { userId: string } {
+  const carried = (data as { userId?: unknown }).userId;
+  if (carried !== undefined && carried !== SINGLE_USER_ID) {
+    logger.debug('Owner id on create replaced with the single user', { collection, carried });
+  }
+  return { ...data, userId: SINGLE_USER_ID };
+}
+
+/**
+ * The patch without `userId`: an update never moves a row to another owner.
+ * Re-homing rows is `rehomeOwnerRows`'s job alone.
+ */
+export function withoutOwner<D extends object>(patch: D, collection: string): Omit<D, 'userId'> {
+  if (!('userId' in patch)) return patch;
+  const { userId: _dropped, ...rest } = patch as D & { userId?: unknown };
+  logger.debug('Owner id dropped from an update patch', { collection });
+  return rest as Omit<D, 'userId'>;
+}
+
+/**
+ * Base repository for user-owned entities.
+ *
+ * The owner is not the caller's to choose: `_create` stamps the single user's
+ * id and `_update` drops `userId` from the patch. Both are the protected
+ * helpers, so a subclass whose `create` / `update` calls them directly is
+ * covered too.
  */
 export abstract class UserOwnedBaseRepository<T extends UserOwnedEntity> extends AbstractBaseRepository<T> {
+  /** As the base `create`, with the owner optional: `_create` supplies it. */
+  async create(
+    data: OwnedCreateInput<T> | Omit<T, 'id' | 'createdAt' | 'updatedAt'>,
+    options?: CreateOptions
+  ): Promise<T> {
+    return this._create(data, options);
+  }
+
+  protected async _create(
+    data: OwnedCreateInput<T> | Omit<T, 'id' | 'createdAt' | 'updatedAt'>,
+    options?: CreateOptions
+  ): Promise<T> {
+    return super._create(
+      withSingleOwner(data, this.collectionName) as unknown as Omit<T, 'id' | 'createdAt' | 'updatedAt'>,
+      options
+    );
+  }
+
+  protected async _update(id: string, data: Partial<T>): Promise<T | null> {
+    return super._update(id, withoutOwner(data, this.collectionName) as Partial<T>);
+  }
+
   /**
    * Find entities by user ID
    */

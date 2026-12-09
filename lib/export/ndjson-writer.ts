@@ -10,7 +10,7 @@
 
 import { loadBundleCursors, withBundleCursorFields } from '@/lib/memory/extraction/cursor-bundle';
 import { logger as baseLogger } from '@/lib/logger';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import packageJson from '@/package.json';
 import type {
   ExportOptions,
@@ -86,7 +86,7 @@ function* chunkBase64(
 // ============================================================================
 
 async function resolveTagNames(
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
   tagIds: string[] | undefined
 ): Promise<string[]> {
   if (!tagIds || tagIds.length === 0) return [];
@@ -103,12 +103,13 @@ async function resolveTagNames(
 }
 
 async function resolveApiKeyLabel(
-  repos: ReturnType<typeof getUserRepositories>,
+  repos: RepositoryContainer,
+  userId: string,
   apiKeyId?: string | null
 ): Promise<string | undefined> {
   if (!apiKeyId) return undefined;
   try {
-    const apiKey = await repos.connections.findApiKeyById(apiKeyId);
+    const apiKey = await repos.connections.findApiKeyByIdAndUserId(apiKeyId, userId);
     return apiKey?.label;
   } catch {
     return undefined;
@@ -221,7 +222,7 @@ async function* streamCharacters(
   wardrobeItemIds: Set<string>,
   disguiseIds: Set<string>
 ): AsyncGenerator<QtapRecord> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   const globalRepos = getRepositories();
 
   for (const id of ids) {
@@ -341,11 +342,11 @@ async function* streamChats(
   includeMemories: boolean,
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
 
   // For chat-memory collection we filter all characters' memories by chatId.
   // Load the character list once up front so we're not doing it per chat.
-  const allCharacters = includeMemories ? await repos.characters.findAll() : [];
+  const allCharacters = includeMemories ? await repos.characters.findByUserId(userId) : [];
 
   // The fold passes' cursors for every exported chat, in one read.
   const bundleCursors = ids.length > 1 ? await loadBundleCursors() : null;
@@ -521,7 +522,7 @@ async function* streamRoleplayTemplates(
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   const globalRepos = getRepositories();
 
   for (const id of ids) {
@@ -542,11 +543,11 @@ async function* streamConnectionProfiles(
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   for (const id of ids) {
     const profile = await repos.connections.findById(id);
     if (!profile) continue;
-    const label = await resolveApiKeyLabel(repos, profile.apiKeyId);
+    const label = await resolveApiKeyLabel(repos, userId, profile.apiKeyId);
     yield {
       kind: 'connection_profile',
       data: sanitizeProfile(profile, label) as SanitizedConnectionProfile,
@@ -560,11 +561,11 @@ async function* streamImageProfiles(
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   for (const id of ids) {
     const profile = await repos.imageProfiles.findById(id);
     if (!profile) continue;
-    const label = await resolveApiKeyLabel(repos, profile.apiKeyId);
+    const label = await resolveApiKeyLabel(repos, userId, profile.apiKeyId);
     yield {
       kind: 'image_profile',
       data: sanitizeProfile(profile, label) as SanitizedImageProfile,
@@ -578,11 +579,11 @@ async function* streamEmbeddingProfiles(
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   for (const id of ids) {
     const profile = await repos.embeddingProfiles.findById(id);
     if (!profile) continue;
-    const label = await resolveApiKeyLabel(repos, profile.apiKeyId);
+    const label = await resolveApiKeyLabel(repos, userId, profile.apiKeyId);
     yield {
       kind: 'embedding_profile',
       data: sanitizeProfile(profile, label) as SanitizedEmbeddingProfile,
@@ -596,7 +597,7 @@ async function* streamTags(
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   for (const id of ids) {
     const tag = await repos.tags.findById(id);
     if (!tag) continue;
@@ -610,7 +611,7 @@ async function* streamProjects(
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   for (const id of ids) {
     const project = await repos.projects.findById(id);
     if (!project) continue;
@@ -624,7 +625,7 @@ async function* streamProjects(
     const chatCount = await getRepositories().chats.count({ projectId: id, userId });
     logger.debug('Counted project chats for export', { projectId: id, chatCount });
 
-    const allFiles = await repos.files.findAll();
+    const allFiles = await repos.files.findByUserId(userId);
     const fileCount = allFiles.filter((f) => f.linkedTo?.includes(id)).length;
 
     const data: ExportedProject = {
@@ -643,7 +644,7 @@ async function* streamGroups(
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   for (const id of ids) {
     const group = await repos.groups.findById(id);
     if (!group) continue;
@@ -963,7 +964,7 @@ async function* streamFiles(
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   const globalRepos = getRepositories();
 
   // Folders are cheap metadata and the whole tree is emitted regardless of
@@ -994,7 +995,7 @@ async function* streamFiles(
   }
 
   const idSet = new Set(ids);
-  const allFiles = await repos.files.findAll();
+  const allFiles = await repos.files.findByUserId(userId);
 
   for (const file of allFiles) {
     if (!idSet.has(file.id)) continue;
@@ -1148,26 +1149,26 @@ async function resolveExportIds(
 ): Promise<string[]> {
   if (options.scope === 'selected') return options.selectedIds ?? [];
 
-  const repos = getUserRepositories(userId);
+  const repos = getRepositories();
   const globalRepos = getRepositories();
 
   switch (options.type) {
     case 'characters':
-      return (await repos.characters.findAll()).map((c) => c.id);
+      return (await repos.characters.findByUserId(userId)).map((c) => c.id);
     case 'chats':
-      return (await repos.chats.findAll()).map((c) => c.id);
+      return (await repos.chats.findByUserId(userId)).map((c) => c.id);
     case 'roleplay-templates':
       return (await globalRepos.roleplayTemplates.findAll())
         .filter((t) => !t.isBuiltIn && t.userId === userId)
         .map((t) => t.id);
     case 'connection-profiles':
-      return (await repos.connections.findAll()).map((p) => p.id);
+      return (await repos.connections.findByUserId(userId)).map((p) => p.id);
     case 'image-profiles':
-      return (await repos.imageProfiles.findAll()).map((p) => p.id);
+      return (await repos.imageProfiles.findByUserId(userId)).map((p) => p.id);
     case 'embedding-profiles':
-      return (await repos.embeddingProfiles.findAll()).map((p) => p.id);
+      return (await repos.embeddingProfiles.findByUserId(userId)).map((p) => p.id);
     case 'tags':
-      return (await repos.tags.findAll()).map((t) => t.id);
+      return (await repos.tags.findByUserId(userId)).map((t) => t.id);
     case 'projects':
       return (await repos.projects.findAll()).map((p) => p.id);
     case 'groups':
@@ -1175,7 +1176,7 @@ async function resolveExportIds(
     case 'document-stores':
       return (await globalRepos.docMountPoints.findAll()).map((s) => s.id);
     case 'files':
-      return (await repos.files.findAll())
+      return (await repos.files.findByUserId(userId))
         .filter((f) => !isFileExcludedFromExport(f))
         .map((f) => f.id);
     case 'prompt-templates':

@@ -13,7 +13,6 @@
 import { createMockChat, createMockMessage } from '../fixtures/test-factories';
 
 jest.mock('@/lib/repositories/factory', () => ({
-  getUserRepositories: jest.fn(),
   getRepositories: jest.fn(),
 }));
 
@@ -42,7 +41,8 @@ jest.mock('@/lib/instance-settings', () => ({
 
 import { createNdjsonStream } from '@/lib/export/ndjson-writer';
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream';
-import { getUserRepositories, getRepositories } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/factory';
+import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 import { remapWardrobeHistoryRows } from '@/lib/import/quilltap-import/import-wardrobe-history';
 import { hashEquippedSlots } from '@/lib/wardrobe/outfit-hash';
 
@@ -110,7 +110,7 @@ describe('NDJSON export — wardrobe_history records', () => {
       participants: [],
       tags: [],
     };
-    (getUserRepositories as jest.Mock).mockReturnValue({
+    const userRepos = {
       chats: {
         findById: jest.fn(async (id: string) => (id === CHAT_ID ? chat : null)),
         findAll: jest.fn(async () => [chat]),
@@ -119,13 +119,14 @@ describe('NDJSON export — wardrobe_history records', () => {
       characters: { findById: jest.fn(async () => null), findAll: jest.fn(async () => []) },
       tags: { findById: jest.fn(async () => null), findAll: jest.fn(async () => []) },
       memories: { findByCharacterId: jest.fn(async () => []) },
-    });
-    (getRepositories as jest.Mock).mockReturnValue({
+    };
+    const globalRepos = {
       conversationAnnotations: { findByChatId: jest.fn(async () => []) },
       chatDocuments: { findByChatId: jest.fn(async () => []) },
       chatInforms: { findByChatId: jest.fn(async () => []) },
       wardrobeHistory: { findByChatId: jest.fn(async (id: string) => (id === CHAT_ID ? history : [])) },
-    });
+    };
+    (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));
   }
 
   async function exportText() {
