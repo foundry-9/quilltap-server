@@ -22,7 +22,7 @@ import { rawQuery } from '@/lib/database/manager'
 import {
   getCharacterGenerationSettings,
   setCharacterGenerationSettings,
-  NON_PORTABLE_INSTANCE_SETTING_KEYS,
+  isPortableInstanceSettingKey,
 } from '@/lib/instance-settings'
 
 const mockRawQuery = jest.mocked(rawQuery)
@@ -67,6 +67,6 @@ describe('characterGeneration instance setting', () => {
   })
 
   it('is portable: it travels with an instance-settings export', () => {
-    expect(NON_PORTABLE_INSTANCE_SETTING_KEYS.has('characterGeneration')).toBe(false)
+    expect(isPortableInstanceSettingKey('characterGeneration')).toBe(true)
   })
 })

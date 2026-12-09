@@ -1,16 +1,15 @@
 /**
- * The `instance-settings` export type dumps the whole key/value table minus a
- * named exclusion list, which means a *new* setting is portable by default.
- * That's the right default — it is how "move my setup" keeps working as
- * settings are added — but it makes the exclusion list load-bearing, so it is
- * pinned here.
+ * The `instance-settings` export type carries the keys the registry declares
+ * portable, and nothing else (refactor 4.17 spec 6, §5.5). Portability is by
+ * declaration: a key of class `preference` or `setting` travels; a `state`
+ * key, and any key the registry does not name, never does.
  *
- * Each excluded key would do specific damage if it travelled: the three
+ * Each withheld key would do specific damage if it travelled: the three
  * mount-point pointers are UUIDs into the exporting instance's own mount-index
  * database, `lastMaintenanceSweepAt` would make the receiving instance skip a
- * sweep it never ran, and `highest_app_version` is the version guard's
- * downgrade tripwire — an imported value could lock a healthy instance out of
- * its own database.
+ * sweep it never ran, `highest_app_version` is the version guard's downgrade
+ * tripwire, and a one-shot upgrade marker would make the receiving instance
+ * skip the work it records.
  */
 
 jest.mock('@/lib/database/manager', () => ({
@@ -21,26 +20,16 @@ jest.mock('@/lib/logger', () => ({
   logger: { warn: jest.fn(), info: jest.fn(), debug: jest.fn(), error: jest.fn() },
 }))
 
-import {
-  listPortableInstanceSettings,
-  NON_PORTABLE_INSTANCE_SETTING_KEYS,
-} from '@/lib/instance-settings'
+import { listPortableInstanceSettings, isPortableInstanceSettingKey } from '@/lib/instance-settings'
+import { PREFERENCE_KEYS, SETTING_KEYS, STATE_KEYS } from '@/lib/instance-settings/keys'
 import { rawQuery } from '@/lib/database/manager'
-
-const NON_PORTABLE = [
-  'lanternBackgroundsMountPointId',
-  'userUploadsMountPointId',
-  'generalMountPointId',
-  'lastMaintenanceSweepAt',
-  'highest_app_version',
-]
 
 describe('listPortableInstanceSettings', () => {
   beforeEach(() => {
     jest.clearAllMocks()
   })
 
-  it('withholds every instance-local key and keeps the rest', async () => {
+  it('withholds every state key and keeps the settings', async () => {
     ;(rawQuery as jest.Mock).mockResolvedValue([
       { key: 'maxConcurrentJobs', value: '8' },
       { key: 'lanternBackgroundsMountPointId', value: 'mp-lantern' },
@@ -61,14 +50,9 @@ describe('listPortableInstanceSettings', () => {
       'dataRetention',
       'taboo',
     ])
-    for (const key of NON_PORTABLE) {
-      expect(settings.some((s) => s.key === key)).toBe(false)
-    }
   })
 
-  it('withholds the preference keys folded from the chat_settings row, as before the fold', async () => {
-    // They travel once the export matches their profile choices by name
-    // (refactor 4.17 spec 6, Phase 4); until then the export is what it was.
+  it('carries the preference keys folded from the chat_settings row', async () => {
     ;(rawQuery as jest.Mock).mockResolvedValue([
       { key: 'composer', value: '{"composerEmoji":false}' },
       { key: 'conciergeSettings', value: '{"enabled":false}' },
@@ -76,11 +60,31 @@ describe('listPortableInstanceSettings', () => {
       { key: 'timezone', value: '"Asia/Tokyo"' },
     ])
 
-    expect((await listPortableInstanceSettings()).map((s) => s.key)).toEqual(['taboo'])
+    expect((await listPortableInstanceSettings()).map((s) => s.key)).toEqual([
+      'composer',
+      'conciergeSettings',
+      'taboo',
+      'timezone',
+    ])
   })
 
-  it('exposes the exclusion list itself, so the writer and the docs agree', () => {
-    expect([...NON_PORTABLE_INSTANCE_SETTING_KEYS].sort()).toEqual([...NON_PORTABLE].sort())
+  it('withholds the one-shot upgrade markers and any key the registry does not name', async () => {
+    ;(rawQuery as jest.Mock).mockResolvedValue([
+      { key: 'builtInRoleplayTemplateRekeys', value: '{}' },
+      { key: 'headshoulders_backfill_enqueued_v1', value: 'true' },
+      { key: 'shared_wardrobe_moved_to_general_v1', value: 'true' },
+      { key: 'wardrobe_folder_migrated_v1', value: 'true' },
+      { key: 'someKeyNoReleaseDeclared', value: '{}' },
+      { key: 'characterLog', value: '{"retentionDays":0}' },
+    ])
+
+    expect((await listPortableInstanceSettings()).map((s) => s.key)).toEqual(['characterLog'])
+  })
+
+  it('declares exactly the preference and setting keys portable', () => {
+    for (const key of [...PREFERENCE_KEYS, ...SETTING_KEYS]) expect({ key, portable: isPortableInstanceSettingKey(key) }).toEqual({ key, portable: true })
+    for (const key of STATE_KEYS) expect({ key, portable: isPortableInstanceSettingKey(key) }).toEqual({ key, portable: false })
+    expect(isPortableInstanceSettingKey('someKeyNoReleaseDeclared')).toBe(false)
   })
 
   it('returns [] rather than throwing when the table is missing', async () => {

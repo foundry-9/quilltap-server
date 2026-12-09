@@ -1079,7 +1079,7 @@ async function executeImportStrict(
     }
 
     if (data.instanceSettings && data.instanceSettings.length > 0) {
-      const counts = await importInstanceSettings(data.instanceSettings, warnings);
+      const counts = await importInstanceSettings(userId, data.instanceSettings, warnings);
       imported.instanceSettings = counts.imported;
       skipped.instanceSettings = counts.skipped;
     }

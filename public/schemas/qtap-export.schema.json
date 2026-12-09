@@ -2126,12 +2126,26 @@
 
     "ExportedInstanceSetting": {
       "type": "object",
-      "description": "One row of the instance_settings key/value table — the 'move my setup' export. Keys meaningful only inside the exporting instance are withheld by the writer: the three mount-point pointers (lanternBackgroundsMountPointId, userUploadsMountPointId, generalMountPointId), lastMaintenanceSweepAt, and the version-guard key highest_app_version. Import overwrites the receiving instance's values by key.",
+      "description": "One row of the instance_settings key/value table — the 'move my setup' export. From 4.17 only the keys the instance-settings registry declares portable travel (class 'preference': the settings folded from the old chat_settings row, such as timezone, conciergeSettings, themePreference and the composer, display and pascal groups; class 'setting': memory, retention, taboo, web search and the like). A 'state' key (store pointers, lastMaintenanceSweepAt, highest_app_version, builtInRoleplayTemplateRekeys, one-shot upgrade markers) and any key the registry does not name never travel, and import skips one an older archive carries. Import validates each value against its key's schema (a value that fails is skipped with a warning), swaps the ids inside it for the receiving instance's rows of the names in `refs`, and overwrites the receiving instance's value by key.",
       "required": ["key", "value"],
       "additionalProperties": false,
       "properties": {
         "key": { "type": "string", "minLength": 1 },
-        "value": { "type": "string" }
+        "value": { "type": "string", "description": "The value as stored: a JSON document." },
+        "refs": {
+          "type": "array",
+          "description": "Optional and additive (4.17): for every id inside `value`, the name of the row it named on the exporting instance. On import the receiving instance's row of that kind whose name matches (trimmed, any case) supplies the id; with no match the field is cleared to its default with a warning to import profiles first. A built-in roleplay template id is kept as it is. Per-character cap overrides are kept only for character ids the receiving instance has. Absent when the value names nothing, and in archives from before 4.17, whose ids are kept where the receiving instance has them and cleared otherwise.",
+          "items": {
+            "type": "object",
+            "required": ["path", "kind", "name"],
+            "additionalProperties": false,
+            "properties": {
+              "path": { "type": "string", "description": "Where the id sits in the value: a field path ('' when the value itself is the id), or for a map keyed by id (tagStyles, memoryMaintenance.perCharacterCapOverrides) the entry's path, '<path>.<id>' or '<id>' when the value is the map." },
+              "kind": { "type": "string", "enum": ["connectionProfile", "imageProfile", "roleplayTemplate", "tag", "character"] },
+              "name": { "type": "string" }
+            }
+          }
+        }
       }
     }
   }

@@ -36,6 +36,7 @@ import { fileStorageManager } from '@/lib/file-storage/manager';
 import { docStoreExportExclusion, isFileExcludedFromExport } from './excluded-files';
 import { redactPluginConfigSecrets } from '@/lib/plugins/config-secrets';
 import { listPortableInstanceSettings } from '@/lib/instance-settings';
+import { createInstanceSettingNameIndex, instanceSettingRefs } from './instance-setting-names';
 import { isWardrobeItemDocumentPath, wardrobeItemIdForDocument } from '@/lib/wardrobe/vault-parsers';
 import { isDisguiseDocumentPath, parseDisguiseFile } from '@/lib/disguises/vault-readers';
 
@@ -1114,19 +1115,23 @@ async function* streamPluginConfigs(
 }
 
 async function* streamInstanceSettings(
-  _userId: string,
+  userId: string,
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
   const idSet = new Set(ids);
-  // The exclusion of instance-local keys lives with the key constants in
-  // lib/instance-settings so a new setting is a conscious decision.
+  // Which keys travel is the registry's call (listPortableInstanceSettings);
+  // each record carries the names behind the ids in its value, so the
+  // importer can find the same profile, template or tag on another instance.
   const settings = await listPortableInstanceSettings();
+  const names = createInstanceSettingNameIndex(userId);
   for (const setting of settings) {
     if (!idSet.has(setting.key)) continue;
-    yield { kind: 'instance_setting', data: setting };
+    const refs = await instanceSettingRefs(setting.key, setting.value, names);
+    yield { kind: 'instance_setting', data: { ...setting, ...(refs.length > 0 && { refs }) } };
     bump(counts, 'instanceSettings');
   }
+  logger.debug('Streamed instance settings', { userId, count: counts.instanceSettings ?? 0 });
 }
 
 // ============================================================================

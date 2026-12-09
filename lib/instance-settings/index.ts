@@ -45,6 +45,7 @@ import {
   readGroupFields,
   type StoredSettingRow,
 } from './preference-rows';
+import { isPortableInstanceSettingKey } from './portable';
 import {
   BrahmaConsoleSettingsSchema,
   type BrahmaConsoleSettings,
@@ -95,33 +96,6 @@ const KEY_CHARACTER_LOG = 'characterLog';
 
 /** Key the version guard writes (see `lib/startup/version-guard.ts`). */
 const KEY_HIGHEST_APP_VERSION = 'highest_app_version';
-
-/**
- * Settings that must never leave the instance that wrote them.
- *
- * Keep this list beside the key constants above so adding a setting is a
- * conscious include/exclude decision rather than an accident: the
- * `instance-settings` export type dumps the whole table minus this set, so a
- * new key is portable by default.
- *
- *  - The three mount-point pointers are UUIDs into *this* instance's
- *    mount-index database (the same set backup restore has to remap — see
- *    `MOUNT_POINT_SETTING_KEYS` in `lib/backup/restore/uuid-remap.ts`).
- *    Carrying them over would aim the Lantern, uploads, and general stores at
- *    mount points that don't exist on the receiving instance.
- *  - `lastMaintenanceSweepAt` is local timing state; importing it would make
- *    the receiving instance skip a sweep it never ran.
- *  - `highest_app_version` is the version guard's downgrade tripwire. An
- *    imported value could lock a perfectly healthy instance out of its own
- *    database.
- */
-export const NON_PORTABLE_INSTANCE_SETTING_KEYS: ReadonlySet<string> = new Set([
-  KEY_LANTERN_BACKGROUNDS_MOUNT_POINT_ID,
-  KEY_USER_UPLOADS_MOUNT_POINT_ID,
-  KEY_GENERAL_MOUNT_POINT_ID,
-  KEY_LAST_MAINTENANCE_SWEEP_AT,
-  KEY_HIGHEST_APP_VERSION,
-]);
 
 // Every default is the registry's (`./keys.ts`): one copy each.
 const DEFAULTS = INSTANCE_SETTING_KEYS;
@@ -590,12 +564,12 @@ export async function getHighestAppVersion(): Promise<string | null> {
 
 /**
  * Every portable `instance_settings` row, in key order — the payload behind
- * the `instance-settings` export type ("move my setup"). Keys in
- * {@link NON_PORTABLE_INSTANCE_SETTING_KEYS} are withheld, and so are the
- * preference keys folded from the `chat_settings` row: the export carried
- * none of them before the fold, and they travel only once the export matches
- * their profile, template and tag choices by name on import (refactor 4.17
- * spec 6, §5.5).
+ * the `instance-settings` export type ("move my setup"). Portability is by
+ * declaration (refactor 4.17 spec 6, §5.5): a key of class `preference` or
+ * `setting` in the registry travels; a `state` key (store pointers, timing,
+ * the version tripwire, one-shot upgrade markers) and any key the registry
+ * does not name never do. The export writer, its entity picker and the
+ * System Tools picker all list from here.
  *
  * Returns [] when the table is missing (very old databases predating the
  * instance_settings provisioning migration), matching `dumpInstanceSettings`
@@ -609,9 +583,12 @@ export async function listPortableInstanceSettings(): Promise<
       (await rawQuery<Array<{ key: string; value: string }>>(
         'SELECT "key", "value" FROM "instance_settings" ORDER BY "key"',
       )) ?? [];
-    return rows.filter(
-      (row) => !NON_PORTABLE_INSTANCE_SETTING_KEYS.has(row.key) && classOfInstanceSettingKey(row.key) !== 'preference',
-    );
+    const portable = rows.filter((row) => isPortableInstanceSettingKey(row.key));
+    logger.debug('[InstanceSettings] Listed the portable instance settings', {
+      stored: rows.length,
+      portable: portable.length,
+    });
+    return portable;
   } catch (error) {
     logger.warn('[InstanceSettings] Failed to list settings for export', {
       error: getErrorMessage(error),
@@ -621,15 +598,24 @@ export async function listPortableInstanceSettings(): Promise<
 }
 
 /**
- * Upsert one raw `instance_settings` row.
- *
- * Exposed for the `instance-settings` importer, which writes values it cannot
- * interpret — the whole point of "move my setup" is that a setting travels
- * without the import path needing a typed helper for it. Prefer the typed
- * setters above everywhere else.
+ * Write one setting an Instance Settings import brought in, replacing the
+ * instance's own value. Only a portable key is accepted (see
+ * {@link listPortableInstanceSettings}); the value is validated against the
+ * key's schema and stored as JSON, and the validated value is returned. The
+ * importer (`importInstanceSettings`) has already swapped the ids inside it
+ * for this instance's. Writes are serialized with the preference writer's.
  */
-export async function writeInstanceSetting(key: string, value: string): Promise<void> {
-  await writeSetting(key, value);
+export async function writeImportedInstanceSetting(key: string, value: unknown): Promise<unknown> {
+  if (!isPortableInstanceSettingKey(key)) {
+    throw new Error(`"${key}" is not a setting that moves between instances`);
+  }
+  const validated = INSTANCE_SETTING_KEYS[key].schema.parse(value);
+  await settingsWriteChain('instance', () => writeSetting(key, encodePreferenceValue(validated)));
+  logger.debug('[InstanceSettings] Wrote an imported instance setting', {
+    key,
+    class: classOfInstanceSettingKey(key),
+  });
+  return validated;
 }
 
 // ============================================================================
@@ -747,6 +733,7 @@ export {
   classOfInstanceSettingKey,
   defaultInstanceSettings,
 } from './keys';
+export { isPortableInstanceSettingKey } from './portable';
 export type {
   InstanceSettingClass,
   InstanceSettingKey,

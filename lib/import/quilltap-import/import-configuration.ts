@@ -3,18 +3,21 @@
  * the provider model catalogue, plugin configuration, and instance settings.
  *
  * These carry setup rather than content, so they behave a little differently
- * from the entity importers: nothing is id-remapped (nothing references them
- * by id), and the last three upsert by natural key instead of minting rows.
+ * from the entity importers: nothing references them by id, and the last three
+ * upsert by natural key instead of minting rows. Instance settings name other
+ * rows themselves, and are matched to this instance's by name.
  *
  * @module import/quilltap-import/import-configuration
  */
 
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { writeInstanceSetting } from '@/lib/instance-settings';
+import { writeImportedInstanceSetting } from '@/lib/instance-settings';
+import { createInstanceSettingNameIndex } from '@/lib/export/instance-setting-names';
 import type { PromptTemplate, ProviderModel } from '@/lib/schemas/types';
 import type { ExportedPluginConfig, ExportedInstanceSetting } from '@/lib/export/types';
 import type { ImportOptions, ImportCounts } from './types';
+import { planInstanceSettingImport } from './instance-setting-plan';
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
 
@@ -188,28 +191,42 @@ export async function importPluginConfigs(
 }
 
 /**
- * Instance settings — the "move my setup" import.
- *
- * Values overwrite the receiving instance's own, unconditionally: that *is*
- * the point of the type, so the conflict strategy does not apply. Keys that
- * only make sense inside the exporting instance (mount-point pointers, sweep
- * timing, the version guard) never make it into an archive in the first place;
- * see `NON_PORTABLE_INSTANCE_SETTING_KEYS`.
+ * Instance settings — the "move my setup" import (refactor 4.17 spec 6,
+ * §5.5). Each archived setting goes through `planInstanceSettingImport`: a
+ * key that does not move between instances is skipped, a value its schema
+ * refuses is skipped with a warning, and the ids inside a value are swapped
+ * for the receiving instance's rows of the same name, or cleared with a
+ * warning to import profiles first. The value then overwrites the receiving
+ * instance's own: that is the point of the type, so the conflict strategy
+ * does not apply.
  */
 export async function importInstanceSettings(
+  userId: string,
   settings: ExportedInstanceSetting[],
   warnings: string[]
 ): Promise<ImportCounts> {
   let imported = 0;
   let skipped = 0;
+  const names = createInstanceSettingNameIndex(userId);
 
-  moduleLogger.debug('Importing instance settings', { count: settings.length });
+  moduleLogger.debug('Importing instance settings', { userId, count: settings.length });
 
   for (const setting of settings) {
     try {
-      await writeInstanceSetting(setting.key, setting.value);
+      const plan = await planInstanceSettingImport(setting, names);
+      if (plan.action === 'skip') {
+        skipped++;
+        continue;
+      }
+      if (plan.action === 'invalid') {
+        warnings.push(plan.warning);
+        skipped++;
+        continue;
+      }
+      await writeImportedInstanceSetting(plan.key, plan.value);
+      warnings.push(...plan.warnings);
       imported++;
-      moduleLogger.debug('Imported instance setting', { key: setting.key });
+      moduleLogger.debug('Imported instance setting', { key: setting.key, warnings: plan.warnings.length });
     } catch (error) {
       warnings.push(
         `Failed to import instance setting "${setting.key}": ${

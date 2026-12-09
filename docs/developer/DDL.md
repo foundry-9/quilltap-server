@@ -2130,16 +2130,24 @@ the registry's `idFields`, listed in the id-field table as entity
 
 | Class | Keys | Instance Settings export | Restore, replace mode | Restore, new-account mode |
 |---|---|---|---|---|
-| `preference` | the 25 keys above | not yet (4.17 Phase 4 adds them, matched by name) | cleared (`deleteInstancePreferences`), then written from the archive | written only where the key is absent |
+| `preference` | the 25 keys above | yes, with the ids inside them matched by name on import | cleared (`deleteInstancePreferences`), then written from the archive | written only where the key is absent |
 | `setting` | `memoryExtractionLimits`, `memoryRecall`, `memoryConsolidation`, `memoryExtractionMode`, `memoryMaintenance`, `dataRetention`, `brahmaConsole`, `calliope`, `taboo`, `characterGeneration`, `chatParallelCalls`, `webSearch`, `maxConcurrentJobs`, `characterLog` | yes | upserted | upserted |
-| `state` | the three mount-point pointers, `lastMaintenanceSweepAt`, `highest_app_version`, `builtInRoleplayTemplateRekeys`, the one-shot flags, any unregistered key | the export withholds `NON_PORTABLE_INSTANCE_SETTING_KEYS` (the pointers, `lastMaintenanceSweepAt`, `highest_app_version`); the one-shot flags still travel until 4.17 Phase 4 | upserted | upserted |
+| `state` | the three mount-point pointers, `lastMaintenanceSweepAt`, `highest_app_version`, `builtInRoleplayTemplateRekeys`, the one-shot flags, any unregistered key | no; import skips one an older archive carries | upserted | upserted |
 
 Restore writes through `restoreInstanceSettingRows` (`lib/instance-settings/restore-rows.ts`); in new-account mode the
 mount-point pointers follow their stores and the `instanceSetting` id fields
 are remapped (`instanceSettingValueRemapper`, `lib/backup/restore/uuid-remap.ts`).
-Backups (format 5) dump every key, preferences included. Import of the
-`instance-settings` `.qtap` type upserts each archived key, overwriting the
-receiving instance's values.
+Backups (format 5) dump every key, preferences included. The
+`instance-settings` `.qtap` type carries every `preference` and `setting` key
+that has a stored value (`listPortableInstanceSettings`, from the registry),
+each record with `refs`: the name of the row each id field names. Its import
+(`importInstanceSettings`) skips a key of any other class, validates each value
+with its key's schema, swaps each id for the receiving instance's row of the
+same name (a built-in roleplay template id is kept; a `tagStyles` entry is
+re-keyed by tag name; a cap override is kept only for a character id the
+instance has; an archive without `refs` keeps an id the instance has), clears
+one with no match with a warning, and overwrites the receiving instance's
+value.
 
 ### quilltap_meta
 

@@ -140,7 +140,7 @@ const IMPORT_DISGUISE_LEDGER = 'importDisguiseTimeline: remapped at insert, veri
 const DISGUISE_KNOWN_TO = 'remapDisguiseKnownTo (backup/disguise-known-to.ts): the value may be the string "everyone", kept as is; an unknown seat is dropped from the array';
 const IMPORT_HELD_MAIL = 'importHeldMail: remapped at insert through the character map';
 
-const IMPORT_INSTANCE_SETTING = 'importInstanceSettings: written as archived (refactor 4.17 spec 6 Phase 4 matches them by name)';
+const IMPORT_INSTANCE_SETTING = "planInstanceSettingImport: matched by the name in the record's refs; a built-in template id is kept; no match clears the field (a map drops the entry)";
 
 /**
  * The `instanceSetting` entries: every `idFields` entry of the key registry

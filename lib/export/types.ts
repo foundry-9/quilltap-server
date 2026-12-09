@@ -20,6 +20,7 @@ import type {
   Group,
 } from '@/lib/schemas/types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
+import type { InstanceSettingIdKind } from '@/lib/instance-settings/keys';
 
 // ============================================================================
 // EXPORT ENTITY TYPES
@@ -600,17 +601,40 @@ export interface PluginConfigsExportData {
 // INSTANCE SETTINGS
 // ============================================================================
 
+/**
+ * The name of the row an id inside an exported setting named on the exporting
+ * instance. The importer finds the receiving instance's row of that kind by
+ * name and puts its id in place of the archived one.
+ */
+export interface InstanceSettingRef {
+  /**
+   * Where the id sits in the setting's value: a field path (`''` for a value
+   * that is itself the id), or for a map keyed by id, the entry's path
+   * (`<path>.<id>`, or `<id>` when the value is the map).
+   */
+  path: string;
+  kind: InstanceSettingIdKind;
+  name: string;
+}
+
 /** One row of the `instance_settings` key/value table. */
 export interface ExportedInstanceSetting {
   key: string;
+  /** The value as stored: JSON. */
   value: string;
+  /**
+   * The names behind the ids in `value` (refactor 4.17 spec 6, §5.5).
+   * Optional and additive: absent when the value names nothing, and in
+   * archives written before 4.17.
+   */
+  refs?: InstanceSettingRef[];
 }
 
 /**
- * The "move my setup" export: configuration rather than content. Keys that are
- * meaningful only inside the exporting instance (mount-point pointers, timing
- * state, the version guard) are excluded at the writer — see
- * `NON_PORTABLE_INSTANCE_SETTING_KEYS` in `lib/instance-settings`.
+ * The "move my setup" export: configuration rather than content. Only keys
+ * the instance-settings registry declares portable (class `preference` or
+ * `setting`) travel; this instance's own bookkeeping never does — see
+ * `listPortableInstanceSettings` in `lib/instance-settings`.
  */
 export interface InstanceSettingsExportData {
   instanceSettings: ExportedInstanceSetting[];
