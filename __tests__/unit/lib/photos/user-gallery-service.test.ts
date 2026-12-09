@@ -92,7 +92,6 @@ const BYTES_SHA = sha256OfBuffer(BYTES);
 
 const baseFile = {
   id: 'file-1',
-  userId: 'user-1',
   mimeType: 'image/png',
   sha256: SHA,
   category: 'IMAGE' as const,
@@ -127,14 +126,6 @@ describe('saveToUserGallery', () => {
     await expect(
       saveToUserGallery({ fileId: 'file-1', userId: 'user-1', repos: repos as any })
     ).rejects.toThrow('not an image');
-  });
-
-  it('rejects files owned by another user', async () => {
-    const repos = buildRepos();
-    repos.files.findById.mockResolvedValue({ ...baseFile, userId: 'someone-else' });
-    await expect(
-      saveToUserGallery({ fileId: 'file-1', userId: 'user-1', repos: repos as any })
-    ).rejects.toThrow('not owned');
   });
 
   it('refuses a second save of the same image into the gallery', async () => {

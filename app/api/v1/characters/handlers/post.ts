@@ -45,7 +45,7 @@ async function handleResetBuiltins(_req: NextRequest, context: RequestContext) {
   const actionContext = 'characters-reset-builtins';
 
   try {
-    const allCharacters = await repos.characters.findByUserId(user.id);
+    const allCharacters = await repos.characters.findAll();
     const existingByName = new Map(
       allCharacters
         .filter(character => BUILTIN_CHARACTER_NAMES.some(name => name.toLowerCase() === character.name.toLowerCase()))
@@ -127,7 +127,7 @@ async function handleResetBuiltins(_req: NextRequest, context: RequestContext) {
 
     await reseedAvatarsForCharacters([...BUILTIN_CHARACTER_NAMES], actionContext);
 
-    const refreshedCharacters = await repos.characters.findByUserId(user.id);
+    const refreshedCharacters = await repos.characters.findAll();
     const postResetIds: Record<string, string | null> = {
       Lorian: refreshedCharacters.find(character => character.name.toLowerCase() === 'lorian')?.id ?? null,
       Riya: refreshedCharacters.find(character => character.name.toLowerCase() === 'riya')?.id ?? null,
@@ -189,7 +189,6 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
 
   const character = await repos.characters.create({
     ...fields,
-    userId: user.id,
     controlledBy: fields.controlledBy ?? 'llm',
     npc: fields.npc ?? false,
     isFavorite: fields.isFavorite ?? false,
@@ -229,7 +228,6 @@ async function handleQuickCreate(req: NextRequest, context: RequestContext) {
   });
 
   const character = await repos.characters.create({
-    userId: user.id,
     name: validatedData.name,
     title: null,
     description: 'Character created during chat import',
@@ -305,7 +303,6 @@ async function handleImport(req: NextRequest, context: RequestContext) {
     const importedData = importSTCharacter(characterData);
 
     const character = await repos.characters.create({
-      userId: user.id,
       ...importedData,
       isFavorite: false,
       tags: [] as string[],

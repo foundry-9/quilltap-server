@@ -97,7 +97,6 @@ export async function handleListFiles(
       .filter(f => f.projectId === projectId)
       .map(f => ({
         id: f.id,
-        userId: f.userId,
         originalFilename: f.originalFilename,
         filename: f.originalFilename,
         mimeType: f.mimeType,

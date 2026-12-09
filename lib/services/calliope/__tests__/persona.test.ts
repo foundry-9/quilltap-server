@@ -27,16 +27,16 @@ import { getCalliopeSettings } from '@/lib/instance-settings'
 import { consoleProfileRefusal } from '@/lib/services/console-engine/engine'
 
 const USER = 'user-1'
-const NO_TOOLS = { id: 'plain', userId: USER, allowToolUse: false }
-const WITH_TOOLS = { id: 'tools', userId: USER, allowToolUse: true }
-const HERS = { id: 'hers', userId: USER, allowToolUse: true }
+const NO_TOOLS = { id: 'plain', allowToolUse: false }
+const WITH_TOOLS = { id: 'tools', allowToolUse: true }
+const HERS = { id: 'hers', allowToolUse: true }
 
 function makeRepos(opts: { byId?: Record<string, unknown>; defaultProfile?: unknown; all?: unknown[] }) {
   return {
     connections: {
       findById: jest.fn(async (id: string) => opts.byId?.[id] ?? null),
       findDefault: jest.fn().mockResolvedValue(opts.defaultProfile ?? null),
-      findByUserId: jest.fn().mockResolvedValue(opts.all ?? []),
+      findAll: jest.fn().mockResolvedValue(opts.all ?? []),
     },
   }
 }

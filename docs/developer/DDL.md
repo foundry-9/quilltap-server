@@ -251,7 +251,7 @@ CREATE INDEX "idx_users_username" ON "users" ("username");
 ```sql
 CREATE TABLE "api_keys" (
   "id" TEXT PRIMARY KEY,
-  "userId" TEXT NOT NULL,
+  "userId" TEXT NOT NULL,  -- legacy: filled with the single user's id at insert, never read
   "label" TEXT NOT NULL,
   "provider" TEXT NOT NULL,
   "key_value" TEXT NOT NULL,
@@ -320,7 +320,7 @@ what is absent.
 ```sql
 CREATE TABLE "characters" (
   "id" TEXT PRIMARY KEY,
-  "userId" TEXT NOT NULL,
+  "userId" TEXT NOT NULL,  -- legacy: filled with the single user's id at insert, never read
   "name" TEXT NOT NULL,
   "defaultImageId" TEXT,                  -- Vault link id (doc_mount_file_links.id) of the character's portrait.
   "defaultConnectionProfileId" TEXT,
@@ -785,7 +785,7 @@ restore ignore it in older files.
 ```sql
 CREATE TABLE "chats" (
   "id" TEXT PRIMARY KEY,
-  "userId" TEXT NOT NULL,
+  "userId" TEXT NOT NULL,  -- legacy: filled with the single user's id at insert, never read
   "participants" TEXT DEFAULT '[]',  -- JSON array of ChatParticipantBase (lib/schemas/chat.types.ts); per-seat prompt choice in selectedSystemPromptId, subprompts in play in selectedSubpromptIds (each file's frontmatter id, else its file name sans .md; the frontmatter id since 4.17) since 4.10; archivedFromStatus (the seat's status before its character was archived, restored on rehydrate) since 4.16
   "title" TEXT NOT NULL,
   "contextSummary" TEXT,             -- the folded summary of what was SAID; written only by lib/chat/context-summary.ts. Not the scenario: creation seeded this with scenarioText until 4.10 (bug 158), cleared by clear-scenario-seeded-chat-summaries-v1 and stripped on import/restore
@@ -1320,7 +1320,7 @@ Facts that constrain anything touching this:
 ```sql
 CREATE TABLE "chat_settings" (
   "id" TEXT PRIMARY KEY,
-  "userId" TEXT NOT NULL,
+  "userId" TEXT NOT NULL,  -- legacy: filled at insert; read only by the settings fold and migrateUserId
   "avatarDisplayMode" TEXT DEFAULT 'ALWAYS',
   "avatarDisplayStyle" TEXT DEFAULT 'CIRCULAR',
   "tagStyles" TEXT DEFAULT '{}',
@@ -1400,7 +1400,7 @@ Participates in **backup/restore** (since 4.6) as `data/text-replacement-rules.j
 ```sql
 CREATE TABLE "connection_profiles" (
   "id" TEXT PRIMARY KEY,
-  "userId" TEXT NOT NULL,
+  "userId" TEXT NOT NULL,  -- legacy: filled with the single user's id at insert, never read
   "name" TEXT NOT NULL,
   "provider" TEXT NOT NULL,
   "apiKeyId" TEXT,
@@ -1566,7 +1566,7 @@ CREATE INDEX "idx_groups_name" ON "groups" ("name");
 ```sql
 CREATE TABLE "files" (
   "id" TEXT PRIMARY KEY,
-  "userId" TEXT NOT NULL,
+  "userId" TEXT NOT NULL,  -- legacy: filled with the single user's id at insert, never read
   "sha256" TEXT NOT NULL,
   "originalFilename" TEXT NOT NULL,
   "mimeType" TEXT NOT NULL,
@@ -1632,7 +1632,7 @@ CREATE INDEX "idx_files_userId" ON "files" ("userId");
 ```sql
 CREATE TABLE "folders" (
   "id" TEXT PRIMARY KEY,
-  "userId" TEXT NOT NULL,
+  "userId" TEXT NOT NULL,  -- legacy: filled with the single user's id at insert, never read
   "path" TEXT NOT NULL,
   "name" TEXT NOT NULL,
   "parentFolderId" TEXT,
@@ -1783,7 +1783,7 @@ Tiers (4.10+): `tier` is `'hot'` (default; eligible for recall) or `'cold'`. A `
 ```sql
 CREATE TABLE "prompt_templates" (
   "id" TEXT PRIMARY KEY,
-  "userId" TEXT,
+  "userId" TEXT,  -- legacy, never read: NULL for built-ins and for user templates created from 4.17
   "name" TEXT NOT NULL,
   "content" TEXT NOT NULL,
   "description" TEXT,
@@ -1804,7 +1804,7 @@ CREATE INDEX "idx_prompt_templates_userId" ON "prompt_templates" ("userId");
 ```sql
 CREATE TABLE "roleplay_templates" (
   "id" TEXT PRIMARY KEY,
-  "userId" TEXT,
+  "userId" TEXT,  -- legacy, never read: NULL for built-ins and for user templates created from 4.17
   "name" TEXT NOT NULL,
   "description" TEXT,
   "systemPrompt" TEXT NOT NULL,
@@ -1862,7 +1862,7 @@ CREATE INDEX "idx_roleplay_templates_userId" ON "roleplay_templates" ("userId");
 ```sql
 CREATE TABLE "tags" (
   "id" TEXT PRIMARY KEY,
-  "userId" TEXT NOT NULL,
+  "userId" TEXT NOT NULL,  -- legacy: filled with the single user's id at insert, never read
   "name" TEXT NOT NULL,
   "nameLower" TEXT NOT NULL,
   "quickHide" INTEGER DEFAULT 0,
@@ -1881,7 +1881,7 @@ CREATE INDEX "idx_tags_userId" ON "tags" ("userId");
 ```sql
 CREATE TABLE "background_jobs" (
   "id" TEXT PRIMARY KEY,
-  "userId" TEXT NOT NULL,
+  "userId" TEXT NOT NULL,  -- legacy: filled with the single user's id at insert, never read
   "type" TEXT NOT NULL,
   "status" TEXT DEFAULT 'PENDING',
   "payload" TEXT DEFAULT '{}',
@@ -1909,7 +1909,7 @@ CREATE INDEX "idx_background_jobs_userId" ON "background_jobs" ("userId");
 ```sql
 CREATE TABLE "embedding_profiles" (
   "id" TEXT PRIMARY KEY,
-  "userId" TEXT NOT NULL,
+  "userId" TEXT NOT NULL,  -- legacy: filled with the single user's id at insert, never read
   "name" TEXT NOT NULL,
   "provider" TEXT NOT NULL,
   "apiKeyId" TEXT,
@@ -1934,7 +1934,7 @@ CREATE INDEX "idx_embedding_profiles_userId" ON "embedding_profiles" ("userId");
 ```sql
 CREATE TABLE "embedding_status" (
   "id" TEXT PRIMARY KEY,
-  "userId" TEXT NOT NULL,
+  "userId" TEXT NOT NULL,  -- legacy: filled with the single user's id at insert, never read
   "entityType" TEXT NOT NULL,
   "entityId" TEXT NOT NULL,
   "profileId" TEXT NOT NULL,
@@ -1957,7 +1957,7 @@ CREATE INDEX "idx_embedding_status_userId" ON "embedding_status" ("userId");
 ```sql
 CREATE TABLE "image_profiles" (
   "id" TEXT PRIMARY KEY,
-  "userId" TEXT NOT NULL,
+  "userId" TEXT NOT NULL,  -- legacy: filled with the single user's id at insert, never read
   "name" TEXT NOT NULL,
   "provider" TEXT NOT NULL,
   "apiKeyId" TEXT,
@@ -2022,7 +2022,7 @@ CREATE UNIQUE INDEX "idx_provider_models_identity" ON "provider_models" ("provid
 ```sql
 CREATE TABLE "plugin_configs" (
   "id" TEXT PRIMARY KEY,
-  "userId" TEXT NOT NULL,
+  "userId" TEXT NOT NULL,  -- legacy: filled with the single user's id at insert, never read
   "pluginName" TEXT NOT NULL,
   "config" TEXT NOT NULL,
   "enabled" INTEGER,                     -- the operator's on/off choice from Settings > Plugins; NULL = no choice, use the manifest's enabledByDefault. Written by persistPluginEnablement, read at plugin load by applyStoredPluginEnablement (lib/plugins/enablement.ts)
@@ -2042,7 +2042,7 @@ CREATE INDEX "idx_plugin_configs_userId" ON "plugin_configs" ("userId");
 CREATE TABLE "tfidf_vocabularies" (
   "id" TEXT PRIMARY KEY,
   "profileId" TEXT NOT NULL UNIQUE,
-  "userId" TEXT NOT NULL,
+  "userId" TEXT NOT NULL,  -- legacy: filled with the single user's id at insert, never read
   "vocabulary" TEXT NOT NULL,
   "idf" TEXT NOT NULL,
   "avgDocLength" REAL NOT NULL,
@@ -2198,7 +2198,7 @@ This database uses the same encryption mechanism as the main database — the sa
 ```sql
 CREATE TABLE "llm_logs" (
   "id" TEXT PRIMARY KEY,
-  "userId" TEXT NOT NULL,
+  "userId" TEXT NOT NULL,  -- legacy: filled with the single user's id at insert, never read
   "type" TEXT NOT NULL,
   "messageId" TEXT,
   "chatId" TEXT,
@@ -2591,7 +2591,7 @@ Cascade off `doc_mount_files` reaps the blob row (and its bytes) when the last l
 - Columns added by migrations appear after the original `CREATE TABLE` columns (SQLite `ALTER TABLE ADD COLUMN` appends to the end). `chat_messages.reasoningContent` / `reasoningSegments` were added by `add-chat-message-reasoning-columns-v1`.
 - `chat_messages.reasoningContent` (full chain-of-thought) and `reasoningSegments` (JSON array of `{ anchorOffset, content, seq }` positioning blocks) hold reasoning models' "thinking". They are **DISPLAY ONLY** — surfaced in the Salon but never re-fed to any model as history, summary, or memory. The only in-request reuse of reasoning is the in-turn tool round-trip, which uses an in-memory value, not these columns.
 - The `request` and `response` columns in `llm_logs` contain full JSON payloads of the LLM API calls; these can be large.
-- **Owner columns (`userId`).** Quilltap has one user per instance, `ffffffff-ffff-ffff-ffff-ffffffffffff`. Seventeen tables keep a `userId` column: `api_keys`, `background_jobs`, `characters`, `chat_settings`, `chats`, `connection_profiles`, `embedding_profiles`, `embedding_status`, `files`, `folders`, `image_profiles`, `plugin_configs`, `prompt_templates`, `roleplay_templates`, `tags`, `tfidf_vocabularies` (main) and `llm_logs` (LLM logs). All are `NOT NULL` but the two template tables', where `NULL` marks a built-in. The unique keys that include it are `connection_profiles (userId, lower(trim(name)))`, `tags (userId, nameLower)`, `plugin_configs (userId, pluginName)`, `folders (userId, COALESCE(projectId, ''), path)` and `chat_settings (userId)`. Lists, exports, backups and a replace-mode restore's delete pass read rows by the single user's id, so `rehome-retired-user-rows-v1` (4.17) gives every row saved under another id to the single user: every table above but `chat_settings`, `folders` and `users`; in the template tables only rows with `isBuiltIn = 0` (a user-made row with a `NULL` owner too). On a collision a connection profile or tag is renamed with a ` (2)`, ` (3)` … suffix (`makeUniqueProfileName`), a plugin config the single user already has for that plugin is deleted (it was never read), and a moved default profile loses its `isDefault` flag when the single user already has a default of that kind. `UsersRepository.migrateUserId` (folding a legacy user into the single user) moves the same tables through the same code, `lib/database/rehome-owner-rows.ts`.
+- **Owner columns (`userId`).** Quilltap has one user per instance, `ffffffff-ffff-ffff-ffff-ffffffffffff`. Seventeen tables keep a `userId` column: `api_keys`, `background_jobs`, `characters`, `chat_settings`, `chats`, `connection_profiles`, `embedding_profiles`, `embedding_status`, `files`, `folders`, `image_profiles`, `plugin_configs`, `prompt_templates`, `roleplay_templates`, `tags`, `tfidf_vocabularies` (main) and `llm_logs` (LLM logs). All are `NOT NULL` but the two template tables'. The unique keys that include it are `connection_profiles (userId, lower(trim(name)))`, `tags (userId, nameLower)`, `plugin_configs (userId, pluginName)`, `folders (userId, COALESCE(projectId, ''), path)` and `chat_settings (userId)`. **Since 4.17 the columns are legacy: no schema declares `userId`, nothing reads or filters by it, and exports and backups no longer carry it.** They stay physically (dropping a column a unique key names means rebuilding the table). The insert fills them: `SQLiteCollection.insertOne` / `insertMany` set `userId` to the single user's id on every table in `LEGACY_OWNER_COLUMN_TABLES` (`lib/database/legacy-owner-columns.ts`: the fifteen `NOT NULL` tables above) that physically has the column, checked once per table, whatever the row carries. Every repository write reaches those two builders, the dedicated databases' and the parent's apply of the job child's buffered writes included. The template tables are not registered: a built-in and every user template created from 4.17 have a `NULL` owner, and built-ins are told apart by `isBuiltIn` alone. Restore and import take a legacy `userId` off the rows of an older file (`withoutLegacyOwner`). Until 4.17, lists, exports, backups and a replace-mode restore's delete pass read rows by the single user's id, so `rehome-retired-user-rows-v1` (4.17) gives every row saved under another id to the single user: every table above but `chat_settings`, `folders` and `users`; in the template tables only rows with `isBuiltIn = 0` (a user-made row with a `NULL` owner too). On a collision a connection profile or tag is renamed with a ` (2)`, ` (3)` … suffix (`makeUniqueProfileName`), a plugin config the single user already has for that plugin is deleted (it was never read), and a moved default profile loses its `isDefault` flag when the single user already has a default of that kind. `UsersRepository.migrateUserId` (folding a legacy user into the single user) moves the same tables through the same code, `lib/database/rehome-owner-rows.ts`.
 
 ## Key source files
 

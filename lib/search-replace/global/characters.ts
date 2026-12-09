@@ -6,7 +6,7 @@
  * Which fields are covered and how they are written is `planCharacterRewrite`
  * / `applyCharacterRewrite`, shared with a character's own Rename / Replace.
  * An archived character is a tombstone and is never rewritten; a character
- * whose vault cannot be read is not in the list at all (`findByUserId` drops
+ * whose vault cannot be read is not in the list at all (`findAll` drops
  * it), so nothing is written over files that could not be read.
  *
  * @module search-replace/global/characters
@@ -31,7 +31,7 @@ const log = logger.child({ module: 'search-replace:global:characters' });
 const IDS = ['characters'] as const;
 
 async function liveCharacters(userId: string): Promise<Character[]> {
-  const characters = await getRepositories().characters.findByUserId(userId);
+  const characters = await getRepositories().characters.findAll();
   return characters.filter((character) => !character.archivedAt);
 }
 

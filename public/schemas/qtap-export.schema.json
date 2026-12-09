@@ -405,11 +405,11 @@
     "ExportedCharacter": {
       "type": "object",
       "description": "A character with optional resolved relationship metadata. Fields prefixed with '_' are informational and not used during import.",
-      "required": ["id", "userId", "name", "createdAt", "updatedAt"],
+      "required": ["id", "name", "createdAt", "updatedAt"],
       "additionalProperties": true,
       "properties": {
         "id": { "$ref": "#/$defs/UUID" },
-        "userId": { "$ref": "#/$defs/UUID" },
+        "userId": { "$ref": "#/$defs/UUID", "description": "Legacy owner id, written by versions before 4.17. Optional; ignored on import." },
         "name": { "type": "string" },
         "title": { "type": "string" },
         "identity": { "type": "string" },
@@ -543,11 +543,11 @@
     "ExportedChat": {
       "type": "object",
       "description": "A chat with its messages and optional resolved participant info. Fields prefixed with '_' are informational.",
-      "required": ["id", "userId", "title", "participants", "messages", "createdAt", "updatedAt"],
+      "required": ["id", "title", "participants", "messages", "createdAt", "updatedAt"],
       "additionalProperties": true,
       "properties": {
         "id": { "$ref": "#/$defs/UUID" },
-        "userId": { "$ref": "#/$defs/UUID" },
+        "userId": { "$ref": "#/$defs/UUID", "description": "Legacy owner id, written by versions before 4.17. Optional; ignored on import." },
         "title": { "type": "string" },
         "participants": {
           "type": "array",
@@ -1284,7 +1284,7 @@
       "additionalProperties": true,
       "properties": {
         "id": { "$ref": "#/$defs/UUID" },
-        "userId": { "$ref": "#/$defs/UUID" },
+        "userId": { "$ref": "#/$defs/UUID", "description": "Legacy owner id, written by versions before 4.17. Optional; ignored on import." },
         "name": { "type": "string", "minLength": 1, "maxLength": 100 },
         "description": { "type": "string" },
         "systemPrompt": { "type": "string", "minLength": 1 },
@@ -1334,12 +1334,12 @@
     "SanitizedConnectionProfile": {
       "type": "object",
       "description": "A connection profile with the API key reference removed for security. The '_apiKeyLabel' field preserves the key's display name for reference.",
-      "required": ["id", "userId", "name", "provider", "modelName", "createdAt", "updatedAt"],
+      "required": ["id", "name", "provider", "modelName", "createdAt", "updatedAt"],
       "additionalProperties": true,
       "not": { "required": ["apiKeyId"] },
       "properties": {
         "id": { "$ref": "#/$defs/UUID" },
-        "userId": { "$ref": "#/$defs/UUID" },
+        "userId": { "$ref": "#/$defs/UUID", "description": "Legacy owner id, written by versions before 4.17. Optional; ignored on import." },
         "name": { "type": "string" },
         "provider": { "type": "string", "minLength": 1 },
         "modelName": { "type": "string" },
@@ -1427,12 +1427,12 @@
     "SanitizedImageProfile": {
       "type": "object",
       "description": "An image generation profile with the API key reference removed for security.",
-      "required": ["id", "userId", "name", "provider", "modelName", "createdAt", "updatedAt"],
+      "required": ["id", "name", "provider", "modelName", "createdAt", "updatedAt"],
       "additionalProperties": true,
       "not": { "required": ["apiKeyId"] },
       "properties": {
         "id": { "$ref": "#/$defs/UUID" },
-        "userId": { "$ref": "#/$defs/UUID" },
+        "userId": { "$ref": "#/$defs/UUID", "description": "Legacy owner id, written by versions before 4.17. Optional; ignored on import." },
         "name": { "type": "string" },
         "provider": { "type": "string", "minLength": 1 },
         "modelName": { "type": "string" },
@@ -1456,12 +1456,12 @@
     "SanitizedEmbeddingProfile": {
       "type": "object",
       "description": "An embedding profile with the API key reference removed for security.",
-      "required": ["id", "userId", "name", "provider", "modelName", "createdAt", "updatedAt"],
+      "required": ["id", "name", "provider", "modelName", "createdAt", "updatedAt"],
       "additionalProperties": true,
       "not": { "required": ["apiKeyId"] },
       "properties": {
         "id": { "$ref": "#/$defs/UUID" },
-        "userId": { "$ref": "#/$defs/UUID" },
+        "userId": { "$ref": "#/$defs/UUID", "description": "Legacy owner id, written by versions before 4.17. Optional; ignored on import." },
         "name": { "type": "string" },
         "provider": {
           "type": "string",
@@ -1493,11 +1493,11 @@
     "Tag": {
       "type": "object",
       "description": "A user-defined tag for categorization.",
-      "required": ["id", "userId", "name", "nameLower", "createdAt", "updatedAt"],
+      "required": ["id", "name", "nameLower", "createdAt", "updatedAt"],
       "additionalProperties": true,
       "properties": {
         "id": { "$ref": "#/$defs/UUID" },
-        "userId": { "$ref": "#/$defs/UUID" },
+        "userId": { "$ref": "#/$defs/UUID", "description": "Legacy owner id, written by versions before 4.17. Optional; ignored on import." },
         "name": { "type": "string" },
         "nameLower": { "type": "string" },
         "quickHide": { "type": "boolean" },
@@ -2071,7 +2071,7 @@
       "additionalProperties": true,
       "properties": {
         "id": { "$ref": "#/$defs/UUID" },
-        "userId": { "$ref": "#/$defs/UUID" },
+        "userId": { "$ref": "#/$defs/UUID", "description": "Legacy owner id, written by versions before 4.17. Optional; ignored on import." },
         "name": { "type": "string", "minLength": 1 },
         "description": { "type": ["string", "null"] },
         "isBuiltIn": { "const": false },

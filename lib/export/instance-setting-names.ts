@@ -62,11 +62,11 @@ export function createInstanceSettingNameIndex(userId: string): InstanceSettingN
   const loadRows = async (kind: Exclude<InstanceSettingIdKind, 'character'>): Promise<NamedRow[]> => {
     switch (kind) {
       case 'connectionProfile':
-        return getRepositories().connections.findByUserId(userId);
+        return getRepositories().connections.findAll();
       case 'imageProfile':
-        return getRepositories().imageProfiles.findByUserId(userId);
+        return getRepositories().imageProfiles.findAll();
       case 'tag':
-        return getRepositories().tags.findByUserId(userId);
+        return getRepositories().tags.findAll();
       case 'roleplayTemplate':
         return getRepositories().roleplayTemplates.findAll();
     }

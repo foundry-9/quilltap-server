@@ -81,7 +81,6 @@ export async function handleHelpChatMessage(
         // Get chat metadata
         const chat = await repos.chats.findById(chatId)
         if (!chat) throw new Error('Chat not found')
-        if (chat.userId !== userId) throw new Error('Unauthorized')
         if (chat.chatType !== 'help') throw new Error('Not a help chat')
 
 

@@ -112,7 +112,7 @@ function makeRepos(overrides: RepoOverrides = {}) {
       clearAllEmbeddings: jest.fn(async () => undefined),
     },
     memories: {
-      // 'char-vaultless' would be DROPPED by characters.findByUserId — the
+      // 'char-vaultless' would be DROPPED by characters.findAll — the
       // handler must reach its memories anyway.
       findDistinctCharacterIds: jest.fn(async () => ['char-ok', 'char-vaultless']),
       findByCharacterId: jest.fn(async (characterId: string) =>
@@ -125,7 +125,7 @@ function makeRepos(overrides: RepoOverrides = {}) {
       ),
     },
     chats: {
-      findByUserId: jest.fn(async () => [
+      findAll: jest.fn(async () => [
         { id: 'live-chat', updatedAt: '2026-07-01T00:00:00.000Z' },
         { id: 'stale-chat', updatedAt: '2025-01-01T00:00:00.000Z' },
       ]),

@@ -186,56 +186,50 @@ export class FilesRepository extends TaggableBaseRepository<FileEntry> {
 
   /**
    * Find files by project ID
-   * @param userId - The user ID for ownership verification
    * @param projectId - The project ID
    */
-  async findByProjectId(userId: string, projectId: string): Promise<FileEntry[]> {
+  async findByProjectId(projectId: string): Promise<FileEntry[]> {
     return this.safeQuery(
       async () => {
-        const files = await this.findByFilter({ userId, projectId });
+        const files = await this.findByFilter({ projectId });
         return files;
       },
       'Error finding files by project ID',
-      { userId, projectId }
+      { projectId }
     );
   }
 
   /**
    * Find files by original filename within a project
    * Used for duplicate detection when uploading files
-   * @param userId - The user ID for ownership verification
    * @param projectId - The project ID
    * @param filename - The original filename to search for
    */
   async findByFilenameInProject(
-    userId: string,
     projectId: string,
     filename: string
   ): Promise<FileEntry[]> {
     return this.safeQuery(
       async () => {
         const files = await this.findByFilter({
-          userId,
           projectId,
           originalFilename: filename,
         });
         return files;
       },
       'Error finding files by filename in project',
-      { userId, projectId, filename }
+      { projectId, filename }
     );
   }
 
   /**
-   * Find files by exact filename within a scope (userId + projectId + folderPath)
+   * Find files by exact filename within a scope (projectId + folderPath)
    * Used for detecting duplicate filenames before creating/overwriting files
-   * @param userId - The user ID for ownership verification
    * @param projectId - The project ID (null for general files)
    * @param folderPath - The folder path to search in
    * @param filename - The original filename to match
    */
   async findByFilenameInScope(
-    userId: string,
     projectId: string | null,
     folderPath: string,
     filename: string
@@ -243,7 +237,6 @@ export class FilesRepository extends TaggableBaseRepository<FileEntry> {
     return this.safeQuery(
       async () => {
         const query: Record<string, unknown> = {
-          userId,
           originalFilename: filename,
           folderPath,
           ...this.createNullableFilter('projectId', projectId),
@@ -253,7 +246,7 @@ export class FilesRepository extends TaggableBaseRepository<FileEntry> {
         return files;
       },
       'Error finding files by filename in scope',
-      { userId, projectId, folderPath, filename }
+      { projectId, folderPath, filename }
     );
   }
 

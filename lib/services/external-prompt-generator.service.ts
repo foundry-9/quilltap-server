@@ -114,7 +114,7 @@ export async function generateExternalPrompt(
 
   let apiKey = '';
   if (profile.apiKeyId) {
-    const keyRecord = await repos.connections.findApiKeyByIdAndUserId(profile.apiKeyId, userId);
+    const keyRecord = await repos.connections.findApiKeyById(profile.apiKeyId);
     if (keyRecord) {
       apiKey = keyRecord.key_value;
     }

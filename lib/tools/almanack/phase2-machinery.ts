@@ -157,10 +157,10 @@ export async function collectProviderInfo(userId: string): Promise<ProviderInfo[
   moduleLogger.debug('Collecting provider information', { userId });
 
   const repos = getRepositories();
-  const apiKeys = await repos.connections.getApiKeysByUserId(userId);
+  const apiKeys = await repos.connections.getApiKeys();
   const configuredProviders = new Set(apiKeys.map(k => k.provider));
 
-  const connectionProfiles = await repos.connections.findByUserId(userId);
+  const connectionProfiles = await repos.connections.findAll();
   for (const profile of connectionProfiles) {
     configuredProviders.add(profile.provider);
   }
@@ -199,8 +199,8 @@ export async function collectModels(userId: string): Promise<ModelInfo[]> {
 
   const repos = getRepositories();
   const globalRepos = getRepositories();
-  const apiKeys = await repos.connections.getApiKeysByUserId(userId);
-  const connectionProfiles = await repos.connections.findByUserId(userId);
+  const apiKeys = await repos.connections.getApiKeys();
+  const connectionProfiles = await repos.connections.findAll();
   const modelsByProvider: ModelInfo[] = [];
 
   const keysByProvider = new Map<string, typeof apiKeys[0]>();
@@ -413,7 +413,7 @@ export async function collectImagePromptLLMInfo(userId: string): Promise<Designa
 
 /** The default embedding profile. */
 export async function collectEmbeddingInfo(userId: string): Promise<DesignatedProfileInfo> {
-  return designated(await getRepositories().embeddingProfiles.findDefault(userId));
+  return designated(await getRepositories().embeddingProfiles.findDefault());
 }
 
 /** A provider plugin as {@link collectProvidersWithModels} sees it. */
@@ -500,10 +500,7 @@ export async function collectMCPServers(userId: string): Promise<MCPServersInfo>
   const defaults = emptyMCPServers();
 
   try {
-    const mcpConfig = await getRepositories().pluginConfigs.findByUserAndPlugin(
-      userId,
-      'qtap-plugin-mcp',
-    );
+    const mcpConfig = await getRepositories().pluginConfigs.findByPlugin('qtap-plugin-mcp');
     if (!mcpConfig) return defaults;
 
     const config = mcpConfig.config as Record<string, unknown>;

@@ -13,7 +13,6 @@ import {
 } from '@/lib/plugins/enablement'
 import { startupState } from '@/lib/startup/startup-state'
 import { getRepositories } from '@/lib/repositories/factory'
-import { SINGLE_USER_ID } from '@/lib/auth/single-user'
 import type { LoadedPlugin } from '@/lib/plugins/manifest-loader'
 
 jest.mock('@/lib/repositories/factory', () => ({
@@ -27,20 +26,20 @@ function plugin(name: string, enabled: boolean): LoadedPlugin {
 }
 
 function reposWith(configs: Array<{ pluginName: string; enabled?: boolean }>) {
-  const findByUserId = jest.fn(async () => configs)
-  const upsertForUserPlugin = jest.fn(async () => ({}))
-  mockGetRepositories.mockReturnValue({ pluginConfigs: { findByUserId, upsertForUserPlugin } } as never)
-  return { findByUserId, upsertForUserPlugin }
+  const findAll = jest.fn(async () => configs)
+  const upsertForPlugin = jest.fn(async () => ({}))
+  mockGetRepositories.mockReturnValue({ pluginConfigs: { findAll, upsertForPlugin } } as never)
+  return { findAll, upsertForPlugin }
 }
 
 describe('applyStoredPluginEnablement', () => {
   it('turns off a default-on plugin the operator switched off', async () => {
-    const { findByUserId } = reposWith([{ pluginName: 'qtap-plugin-curl', enabled: false }])
+    const { findAll } = reposWith([{ pluginName: 'qtap-plugin-curl', enabled: false }])
     const plugins = [plugin('qtap-plugin-curl', true), plugin('qtap-plugin-openai', true)]
 
     const overridden = await applyStoredPluginEnablement(plugins)
 
-    expect(findByUserId).toHaveBeenCalledWith(SINGLE_USER_ID)
+    expect(findAll).toHaveBeenCalledWith()
     expect(overridden).toBe(1)
     expect(plugins.map((p) => p.enabled)).toEqual([false, true])
   })
@@ -75,11 +74,11 @@ describe('applyStoredPluginEnablement', () => {
 
 describe('persistPluginEnablement', () => {
   it('saves the choice without touching the plugin config values', async () => {
-    const { upsertForUserPlugin } = reposWith([])
+    const { upsertForPlugin } = reposWith([])
 
     await persistPluginEnablement('user-1', 'qtap-plugin-curl', false)
 
-    expect(upsertForUserPlugin).toHaveBeenCalledWith('user-1', 'qtap-plugin-curl', {}, false)
+    expect(upsertForPlugin).toHaveBeenCalledWith('qtap-plugin-curl', {}, false)
   })
 })
 
@@ -106,17 +105,17 @@ describe('a load made while the instance is locked', () => {
   }
 
   it('does not read the saved choices while locked', async () => {
-    const { findByUserId } = reposWith([{ pluginName: 'qtap-plugin-curl', enabled: false }])
+    const { findAll } = reposWith([{ pluginName: 'qtap-plugin-curl', enabled: false }])
     lock(true)
     const plugins = [plugin('qtap-plugin-curl', true)]
 
     expect(await applyStoredPluginEnablement(plugins)).toBe(0)
-    expect(findByUserId).not.toHaveBeenCalled()
+    expect(findAll).not.toHaveBeenCalled()
     expect(plugins[0].enabled).toBe(true)
   })
 
   it('applies the deferred choices to the live registry once unlocked, once', async () => {
-    const { findByUserId } = reposWith([
+    const { findAll } = reposWith([
       { pluginName: 'qtap-plugin-curl', enabled: false },
       { pluginName: 'qtap-plugin-openai', enabled: true },
       { pluginName: 'qtap-plugin-gone', enabled: false },
@@ -127,7 +126,7 @@ describe('a load made while the instance is locked', () => {
 
     // Still locked: nothing yet.
     expect(await settleDeferredPluginEnablement(registry.setEnabled, registry.currentlyEnabled)).toBe(0)
-    expect(findByUserId).not.toHaveBeenCalled()
+    expect(findAll).not.toHaveBeenCalled()
 
     lock(false)
     expect(await settleDeferredPluginEnablement(registry.setEnabled, registry.currentlyEnabled)).toBe(1)
@@ -136,7 +135,7 @@ describe('a load made while the instance is locked', () => {
 
     // Settled: a later call reads nothing.
     expect(await settleDeferredPluginEnablement(registry.setEnabled, registry.currentlyEnabled)).toBe(0)
-    expect(findByUserId).toHaveBeenCalledTimes(1)
+    expect(findAll).toHaveBeenCalledTimes(1)
   })
 
   it('keeps the choices owed when the read after unlock fails', async () => {
@@ -157,11 +156,11 @@ describe('a load made while the instance is locked', () => {
   })
 
   it('owes nothing after an unlocked load', async () => {
-    const { findByUserId } = reposWith([{ pluginName: 'qtap-plugin-curl', enabled: false }])
+    const { findAll } = reposWith([{ pluginName: 'qtap-plugin-curl', enabled: false }])
     await applyStoredPluginEnablement([plugin('qtap-plugin-curl', true)])
     const registry = liveRegistry({ 'qtap-plugin-curl': false })
 
     expect(await settleDeferredPluginEnablement(registry.setEnabled, registry.currentlyEnabled)).toBe(0)
-    expect(findByUserId).toHaveBeenCalledTimes(1)
+    expect(findAll).toHaveBeenCalledTimes(1)
   })
 })

@@ -9,10 +9,10 @@
 
 import { describe, it, expect, beforeEach } from '@jest/globals';
 
-const mockFindByUserId = jest.fn();
+const mockFindAll = jest.fn();
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: () => ({
-    characters: { findByUserId: (...args: unknown[]) => mockFindByUserId(...args) },
+    characters: { findAll: (...args: unknown[]) => mockFindAll(...args) },
   }),
 }));
 
@@ -47,7 +47,7 @@ const jeeves = {
 describe('character-resolver archived rules', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockFindByUserId.mockResolvedValue([archivedBertie, liveBertie, jeeves]);
+    mockFindAll.mockResolvedValue([archivedBertie, liveBertie, jeeves]);
   });
 
   describe('findCharactersByName', () => {
@@ -57,7 +57,7 @@ describe('character-resolver archived rules', () => {
     });
 
     it('returns empty when the only namesake is archived', async () => {
-      mockFindByUserId.mockResolvedValue([archivedBertie, jeeves]);
+      mockFindAll.mockResolvedValue([archivedBertie, jeeves]);
       const matches = await findCharactersByName(USER, 'Bertie');
       expect(matches).toEqual([]);
     });
@@ -70,7 +70,7 @@ describe('character-resolver archived rules', () => {
     });
 
     it('returns null for a name whose only holder is archived', async () => {
-      mockFindByUserId.mockResolvedValue([archivedBertie, jeeves]);
+      mockFindAll.mockResolvedValue([archivedBertie, jeeves]);
       const resolved = await resolveCharacterByNameOrId(USER, 'Bertie');
       expect(resolved).toBeNull();
     });

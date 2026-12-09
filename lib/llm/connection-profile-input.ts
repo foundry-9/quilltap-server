@@ -157,7 +157,7 @@ export async function checkConnectionProfileReferences(
       return { status: 400, message: 'A connection profile cannot be its own fallback' };
     }
     const target = await ctx.repos.connections.findById(fallbackProfileId);
-    if (!target || target.userId !== ctx.user.id) {
+    if (!target) {
       return { status: 400, message: 'Fallback profile not found' };
     }
     if (target.transport === 'courier') {

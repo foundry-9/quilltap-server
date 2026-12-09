@@ -92,17 +92,17 @@ import { sanitizeAppearancesIfNeeded } from '@/lib/image-gen/appearance-resoluti
 const USER = 'user-1'
 const CHAT = 'chat-1'
 const HOUSE = {
-  id: '11111111-1111-4111-8111-111111111111', userId: USER, name: 'House Painter',
+  id: '11111111-1111-4111-8111-111111111111', name: 'House Painter',
   provider: 'GOOGLE', modelName: 'gemini-2.5-flash-image', apiKeyId: 'key-house',
   isDangerousCompatible: false, parameters: {},
 }
 const KESTREL = {
-  id: '22222222-2222-4222-8222-222222222222', userId: USER, name: 'Kestrel Studio',
+  id: '22222222-2222-4222-8222-222222222222', name: 'Kestrel Studio',
   provider: 'GROK', modelName: 'grok-2-image', apiKeyId: 'key-kestrel',
   isDangerousCompatible: true, parameters: {},
 }
 const MERLIN = {
-  id: '33333333-3333-4333-8333-333333333333', userId: USER, name: 'Merlin Atelier',
+  id: '33333333-3333-4333-8333-333333333333', name: 'Merlin Atelier',
   provider: 'OPENAI', modelName: 'merlin-image', apiKeyId: 'key-merlin',
   isDangerousCompatible: true, parameters: {},
 }
@@ -127,8 +127,8 @@ function wire(conciergeMode: 'moderated' | 'unmoderated' | 'locked' = 'moderated
       findAll: jest.fn(async () => [HOUSE, KESTREL, MERLIN]),
     },
     connections: {
-      findApiKeyByIdAndUserId: jest.fn(async (id: string) => ({ id, key_value: `sk-${id}` })),
-      findByUserId: jest.fn(async () => []),
+      findApiKeyById: jest.fn(async (id: string) => ({ id, key_value: `sk-${id}` })),
+      findAll: jest.fn(async () => []),
     },
     chats: {
       findById: jest.fn(async () => ({ id: CHAT, participants: [], conciergeMode, isDangerousChat: false })),

@@ -944,14 +944,14 @@ export async function runCharacterWizardStreaming(
   try {
     // Get primary profile
     const primaryProfile = await repos.connections.findById(request.primaryProfileId);
-    if (!primaryProfile || primaryProfile.userId !== userId) {
+    if (!primaryProfile) {
       throw new Error('Primary profile not found');
     }
 
     // Get primary profile API key
     let primaryApiKey = '';
     if (primaryProfile.apiKeyId) {
-      const apiKey = await repos.connections.findApiKeyByIdAndUserId(primaryProfile.apiKeyId, userId);
+      const apiKey = await repos.connections.findApiKeyById(primaryProfile.apiKeyId);
       if (apiKey) {
         primaryApiKey = apiKey.key_value;
       }
@@ -972,7 +972,7 @@ export async function runCharacterWizardStreaming(
     let imageDescription: string | undefined;
     if ((request.sourceType === 'upload' || request.sourceType === 'gallery') && request.imageId) {
       const imageFile = await repos.files.findById(request.imageId);
-      if (!imageFile || imageFile.userId !== userId) {
+      if (!imageFile) {
         throw new Error('Image not found');
       }
 
@@ -985,12 +985,12 @@ export async function runCharacterWizardStreaming(
         }
 
         const secondaryProfile = await repos.connections.findById(request.visionProfileId);
-        if (!secondaryProfile || secondaryProfile.userId !== userId) {
+        if (!secondaryProfile) {
           throw new Error('Vision profile not found');
         }
 
         if (secondaryProfile.apiKeyId) {
-          const apiKey = await repos.connections.findApiKeyByIdAndUserId(secondaryProfile.apiKeyId, userId);
+          const apiKey = await repos.connections.findApiKeyById(secondaryProfile.apiKeyId);
           if (apiKey) {
             visionApiKey = apiKey.key_value;
           }
@@ -1012,7 +1012,7 @@ export async function runCharacterWizardStreaming(
     let documentContent: string | undefined;
     if (request.sourceType === 'document' && request.documentId) {
       const documentFile = await repos.files.findById(request.documentId);
-      if (!documentFile || documentFile.userId !== userId) {
+      if (!documentFile) {
         throw new Error('Document not found');
       }
 

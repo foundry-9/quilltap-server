@@ -31,7 +31,6 @@ const findKey = jest.fn()
 function profile(id: string, provider: string, over: Partial<ConnectionProfile> = {}): ConnectionProfile {
   return {
     id,
-    userId: 'user-1',
     name: id,
     provider,
     modelName: `${id}-model`,
@@ -53,7 +52,7 @@ beforeEach(() => {
   validate.mockReset()
   findKey.mockReset()
   jest.mocked(getRepositories).mockReturnValue({
-    connections: { findApiKeyByIdAndUserId: findKey },
+    connections: { findApiKeyById: findKey },
   } as never)
 })
 
@@ -128,7 +127,7 @@ describe('isLocalProfileReachable', () => {
 
     await refreshLocalReachability(keyed)
 
-    expect(findKey).toHaveBeenCalledWith('k9', 'user-1')
+    expect(findKey).toHaveBeenCalledWith('k9')
     expect(validate).toHaveBeenCalledWith('LLAMA_CPP', 'secret', 'http://localhost:8080')
   })
 })

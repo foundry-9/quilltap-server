@@ -31,7 +31,7 @@ function ctx() {
         getMessages: async () => [],
       },
       characters: {
-        findByUserId: async () => [
+        findAll: async () => [
           { id: 'riya', name: 'Riya', defaultImageId: 'link-riya' },
           { id: 'lorian', name: 'Lorian', defaultImageId: null },
           { id: 'sam', name: 'Sam', defaultImageId: 'link-gone' },

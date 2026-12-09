@@ -137,7 +137,7 @@ const BASE_OPTS = {
 function makeMockRepos(overrides: Record<string, unknown> = {}) {
   return {
     characters: {
-      findByUserId: jest.fn().mockResolvedValue([MOCK_CHARACTER]),
+      findAll: jest.fn().mockResolvedValue([MOCK_CHARACTER]),
       // Asker resolution for either-side reachability (overlay-free raw read).
       // Defaults to "asker not found" → not Carina-enabled; tests that exercise
       // the enabled-asker line override this.
@@ -146,7 +146,7 @@ function makeMockRepos(overrides: Record<string, unknown> = {}) {
     connections: {
       findById: jest.fn().mockResolvedValue(MOCK_CONNECTION_PROFILE),
       findDefault: jest.fn().mockResolvedValue(MOCK_CONNECTION_PROFILE),
-      findByUserId: jest.fn().mockResolvedValue([MOCK_CONNECTION_PROFILE]),
+      findAll: jest.fn().mockResolvedValue([MOCK_CONNECTION_PROFILE]),
       findApiKeyById: jest.fn().mockResolvedValue(MOCK_API_KEY),
     },
     chats: {
@@ -323,7 +323,7 @@ describe('runCarinaQuery', () => {
     it('does NOT invoke onPosted when no answerer is found', async () => {
       jest.mocked(getRepositories).mockReturnValue(
         makeMockRepos({
-          characters: { findByUserId: jest.fn().mockResolvedValue([]) },
+          characters: { findAll: jest.fn().mockResolvedValue([]) },
         }) as never,
       );
       const onPosted = jest.fn();
@@ -368,7 +368,7 @@ describe('runCarinaQuery', () => {
     it('returns not-found when no character matches the name', async () => {
       jest.mocked(getRepositories).mockReturnValue(
         makeMockRepos({
-          characters: { findByUserId: jest.fn().mockResolvedValue([]) },
+          characters: { findAll: jest.fn().mockResolvedValue([]) },
         }) as never,
       );
 
@@ -382,7 +382,7 @@ describe('runCarinaQuery', () => {
       jest.mocked(getRepositories).mockReturnValue(
         makeMockRepos({
           characters: {
-            findByUserId: jest.fn().mockResolvedValue([
+            findAll: jest.fn().mockResolvedValue([
               { ...MOCK_CHARACTER, canBeCarina: false },
             ]),
           },
@@ -399,7 +399,7 @@ describe('runCarinaQuery', () => {
       jest.mocked(getRepositories).mockReturnValue(
         makeMockRepos({
           characters: {
-            findByUserId: jest.fn().mockResolvedValue([
+            findAll: jest.fn().mockResolvedValue([
               { ...MOCK_CHARACTER, canBeCarina: null },
             ]),
           },
@@ -416,7 +416,7 @@ describe('runCarinaQuery', () => {
       jest.mocked(getRepositories).mockReturnValue(
         makeMockRepos({
           characters: {
-            findByUserId: jest.fn().mockResolvedValue([
+            findAll: jest.fn().mockResolvedValue([
               { ...MOCK_CHARACTER, name: 'Beatrix' },
             ]),
           },
@@ -448,7 +448,7 @@ describe('runCarinaQuery', () => {
       jest.mocked(getRepositories).mockReturnValue(
         makeMockRepos({
           characters: {
-            findByUserId: jest.fn().mockResolvedValue([NON_ANSWERER]),
+            findAll: jest.fn().mockResolvedValue([NON_ANSWERER]),
             findByIdRaw,
           },
           chats: {
@@ -483,7 +483,7 @@ describe('runCarinaQuery', () => {
       jest.mocked(getRepositories).mockReturnValue(
         makeMockRepos({
           characters: {
-            findByUserId: jest.fn().mockResolvedValue([NON_ANSWERER]),
+            findAll: jest.fn().mockResolvedValue([NON_ANSWERER]),
             findByIdRaw,
           },
           chats: {
@@ -516,7 +516,7 @@ describe('runCarinaQuery', () => {
       jest.mocked(getRepositories).mockReturnValue(
         makeMockRepos({
           characters: {
-            findByUserId: jest.fn().mockResolvedValue([NON_ANSWERER]),
+            findAll: jest.fn().mockResolvedValue([NON_ANSWERER]),
             findByIdRaw,
           },
         }) as never,
@@ -540,7 +540,7 @@ describe('runCarinaQuery', () => {
       jest.mocked(getRepositories).mockReturnValue(
         makeMockRepos({
           characters: {
-            findByUserId: jest.fn().mockResolvedValue([NON_ANSWERER]),
+            findAll: jest.fn().mockResolvedValue([NON_ANSWERER]),
             findByIdRaw,
           },
           chats: {
@@ -573,7 +573,7 @@ describe('runCarinaQuery', () => {
       jest.mocked(getRepositories).mockReturnValue(
         makeMockRepos({
           characters: {
-            findByUserId: jest.fn().mockResolvedValue([MOCK_CHARACTER]),
+            findAll: jest.fn().mockResolvedValue([MOCK_CHARACTER]),
             findByIdRaw,
           },
         }) as never,
@@ -592,7 +592,7 @@ describe('runCarinaQuery', () => {
     it('(a) uses defaultConnectionProfileId when present', async () => {
       const charWithDefault = { ...MOCK_CHARACTER, defaultConnectionProfileId: 'conn-1' };
       const repos = makeMockRepos({
-        characters: { findByUserId: jest.fn().mockResolvedValue([charWithDefault]) },
+        characters: { findAll: jest.fn().mockResolvedValue([charWithDefault]) },
       });
       jest.mocked(getRepositories).mockReturnValue(repos as never);
 
@@ -611,17 +611,17 @@ describe('runCarinaQuery', () => {
       await runCarinaQuery(BASE_OPTS);
 
       expect(repos.connections.findById).not.toHaveBeenCalled();
-      expect(repos.connections.findDefault).toHaveBeenCalledWith('user-1');
+      expect(repos.connections.findDefault).toHaveBeenCalledWith();
     });
 
     it('(a) falls through when defaultConnectionProfileId resolves to null', async () => {
       const charWithDefault = { ...MOCK_CHARACTER, defaultConnectionProfileId: 'conn-dead' };
       const repos = makeMockRepos({
-        characters: { findByUserId: jest.fn().mockResolvedValue([charWithDefault]) },
+        characters: { findAll: jest.fn().mockResolvedValue([charWithDefault]) },
         connections: {
           findById: jest.fn().mockResolvedValue(null),
           findDefault: jest.fn().mockResolvedValue(MOCK_CONNECTION_PROFILE),
-          findByUserId: jest.fn().mockResolvedValue([]),
+          findAll: jest.fn().mockResolvedValue([]),
           findApiKeyById: jest.fn().mockResolvedValue(MOCK_API_KEY),
         },
       });
@@ -630,16 +630,16 @@ describe('runCarinaQuery', () => {
       const result = await runCarinaQuery(BASE_OPTS);
 
       expect(result).toMatchObject({ ok: true });
-      expect(repos.connections.findDefault).toHaveBeenCalledWith('user-1');
+      expect(repos.connections.findDefault).toHaveBeenCalledWith();
     });
 
-    it('(b) falls through to findByUserId when findDefault returns null', async () => {
+    it('(b) falls through to findAll when findDefault returns null', async () => {
       const webSearchProfile = { ...MOCK_CONNECTION_PROFILE, id: 'conn-web' };
       const repos = makeMockRepos({
         connections: {
           findById: jest.fn().mockResolvedValue(null),
           findDefault: jest.fn().mockResolvedValue(null),
-          findByUserId: jest.fn().mockResolvedValue([webSearchProfile]),
+          findAll: jest.fn().mockResolvedValue([webSearchProfile]),
           findApiKeyById: jest.fn().mockResolvedValue(MOCK_API_KEY),
         },
       });
@@ -649,7 +649,7 @@ describe('runCarinaQuery', () => {
       const result = await runCarinaQuery(BASE_OPTS);
 
       expect(result).toMatchObject({ ok: true });
-      expect(repos.connections.findByUserId).toHaveBeenCalledWith('user-1');
+      expect(repos.connections.findAll).toHaveBeenCalledWith();
       expect(supportsCapability).toHaveBeenCalledWith(webSearchProfile.provider, 'webSearch');
     });
 
@@ -658,7 +658,7 @@ describe('runCarinaQuery', () => {
         connections: {
           findById: jest.fn().mockResolvedValue(null),
           findDefault: jest.fn().mockResolvedValue(null),
-          findByUserId: jest.fn().mockResolvedValue([]),
+          findAll: jest.fn().mockResolvedValue([]),
           findApiKeyById: jest.fn().mockResolvedValue(null),
         },
       });
@@ -670,13 +670,13 @@ describe('runCarinaQuery', () => {
       expect(postCarinaResponse).not.toHaveBeenCalled();
     });
 
-    it('(c) returns no-profile when findByUserId profiles exist but none support webSearch', async () => {
+    it('(c) returns no-profile when findAll profiles exist but none support webSearch', async () => {
       const noWebSearchProfile = { ...MOCK_CONNECTION_PROFILE, id: 'conn-no-ws' };
       const repos = makeMockRepos({
         connections: {
           findById: jest.fn().mockResolvedValue(null),
           findDefault: jest.fn().mockResolvedValue(null),
-          findByUserId: jest.fn().mockResolvedValue([noWebSearchProfile]),
+          findAll: jest.fn().mockResolvedValue([noWebSearchProfile]),
           findApiKeyById: jest.fn().mockResolvedValue(null),
         },
       });
@@ -1046,7 +1046,7 @@ describe('runCarinaQuery', () => {
       const older = { ...MOCK_CHARACTER, id: 'char-old', createdAt: '2023-01-01T00:00:00.000Z' };
       const newer = { ...MOCK_CHARACTER, id: 'char-new', createdAt: '2024-01-01T00:00:00.000Z' };
       const repos = makeMockRepos({
-        characters: { findByUserId: jest.fn().mockResolvedValue([newer, older]) },
+        characters: { findAll: jest.fn().mockResolvedValue([newer, older]) },
         chats: {
           findById: jest.fn().mockResolvedValue({
             ...MOCK_CHAT,
@@ -1072,7 +1072,7 @@ describe('runCarinaQuery', () => {
         connections: {
           findById: jest.fn().mockResolvedValue(null),
           findDefault: jest.fn().mockResolvedValue(profileNoKey),
-          findByUserId: jest.fn().mockResolvedValue([]),
+          findAll: jest.fn().mockResolvedValue([]),
           findApiKeyById: jest.fn().mockResolvedValue(null),
         },
       });
@@ -1255,7 +1255,7 @@ describe('runCarinaQuery', () => {
           addMessage: jest.fn().mockResolvedValue(undefined),
         },
         characters: {
-          findByUserId: jest.fn().mockResolvedValue([MOCK_CHARACTER]),
+          findAll: jest.fn().mockResolvedValue([MOCK_CHARACTER]),
           findByIdRaw: jest.fn().mockResolvedValue({ id: 'char-2', systemTransparency: transparency }),
         },
       });
@@ -1354,7 +1354,7 @@ describe('runCarinaQuery', () => {
       jest.mocked(getRepositories).mockReturnValue(
         makeMockRepos({
           characters: {
-            findByUserId: jest.fn().mockResolvedValue([realBrahma]),
+            findAll: jest.fn().mockResolvedValue([realBrahma]),
             findByIdRaw: jest.fn().mockResolvedValue(null),
           },
         }) as never,

@@ -45,7 +45,7 @@ async function handleGetConfig(req: NextRequest, context: any, name: string) {
     const configSchema = plugin.manifest.configSchema || [];
 
     // Get user's current configuration
-    const userConfig = await repos.pluginConfigs.findByUserAndPlugin(user.id, name);
+    const userConfig = await repos.pluginConfigs.findByPlugin(name);
 
     // Build default config from schema
     const defaultConfig: Record<string, unknown> = {};
@@ -182,11 +182,7 @@ async function handleSetConfig(req: NextRequest, context: any, name: string) {
   }
 
   // Upsert the configuration
-  const updatedConfig = await repos.pluginConfigs.upsertForUserPlugin(
-    user.id,
-    name,
-    validatedConfig
-  );
+  const updatedConfig = await repos.pluginConfigs.upsertForPlugin(name, validatedConfig);
 
   logger.info('[Plugins v1] Plugin config updated', {
     pluginName: name,

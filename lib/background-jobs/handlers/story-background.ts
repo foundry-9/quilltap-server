@@ -63,6 +63,7 @@ import { figureInCast, type DepictedFigure } from '@/lib/image-gen/depicted-figu
 import { isHumanoid, pickPhysicalDescription } from '@/lib/characters/physical-description';
 import { loadImageAtlasView, resolveAtlasImageReferences, type KnownThing } from '@/lib/atlas/image-reference';
 import { getInstanceSettings } from '@/lib/instance-settings';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -167,7 +168,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
     return;
   }
 
-  const apiKey = await repos.connections.findApiKeyByIdAndUserId(imageProfile.apiKeyId, job.userId);
+  const apiKey = await repos.connections.findApiKeyById(imageProfile.apiKeyId);
   if (!apiKey?.key_value) {
     logger.warn('[StoryBackground] API key not found or invalid, skipping generation', {
       context: 'background-jobs.story-background',
@@ -221,7 +222,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   // 6. Get cheap LLM selection for prompt crafting. The standard cheap LLM
   // makes the initial attempt at story backgrounds (the Concierge desk's
   // imagePromptProfileId is used as a retry fallback if the safe provider returns empty).
-  const resolvedCheapLLM = await resolveCheapLLMSelectionForUser(repos, job.userId, chatSettings);
+  const resolvedCheapLLM = await resolveCheapLLMSelectionForUser(repos, SINGLE_USER_ID, chatSettings);
 
   if (!resolvedCheapLLM) {
     logger.warn('[StoryBackground] No connection profiles available for prompt crafting', {
@@ -260,7 +261,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   let forcedUnderstudy: ImageUnderstudy | null = null;
   if (payload.forceUncensored) {
     const gate = await resolveImageRetryUnderstudy({
-      userId: job.userId,
+      userId: SINGLE_USER_ID,
       chat,
       chatSettings,
       // The chat's own painter, and every painter the refused backdrop's
@@ -398,7 +399,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
             speakerNames: sceneSpeakerNames,
           },
           cheapLLMSelection,
-          job.userId,
+          SINGLE_USER_ID,
           payload.chatId
         )
       : Promise.resolve(null),
@@ -409,7 +410,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
           recentMessages,
           scenePromptForAppearance,
           appearanceLLMSelection,
-          job.userId,
+          SINGLE_USER_ID,
           payload.chatId,
           sceneStateData
         ).catch(error => {
@@ -467,7 +468,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
         recentMessages,
         scenePromptForAppearance,
         uncensoredLLMSelection,
-        job.userId,
+        SINGLE_USER_ID,
         payload.chatId,
         sceneStateData
       );
@@ -511,7 +512,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
         // under a Moderated chat's pre-screen.
         forcedUnderstudy !== null || paintsOnUncensoredProfile || routesDirectToDesk,
         cheapLLMSelection,
-        job.userId,
+        SINGLE_USER_ID,
         payload.chatId,
         // This crafter carries the concealment guidance, so an undressed
         // character is flagged for draping rather than re-dressed — the
@@ -603,7 +604,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
       imageProfile,
       apiKey.key_value,
       conciergePolicy,
-      job.userId,
+      SINGLE_USER_ID,
     );
     if (route.rerouted) {
       primaryImageProfile = route.imageProfile;
@@ -626,7 +627,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   try {
     const atlasView = await loadImageAtlasView(repos, { chat, path: 'story-background' });
     if (atlasView.entries.length > 0) {
-      const people = await repos.characters.findByUserId(job.userId);
+      const people = await repos.characters.findAll();
       // Every seat's outward names are people's, not things — a disguise
       // that shares a term with an Atlas entry is someone in the room. The
       // depicted cast above holds only the present characters, so the whole
@@ -681,7 +682,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
       ...(knownThings.length > 0 && { knownThings }),
     },
     cheapLLMSelection,
-    job.userId,
+    SINGLE_USER_ID,
     payload.chatId
   );
 
@@ -728,7 +729,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
           ...(knownThings.length > 0 && { knownThings }),
         },
         uncensoredLLMSelection,
-        job.userId,
+        SINGLE_USER_ID,
         payload.chatId
       );
 
@@ -784,7 +785,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
     for (const p of chat.participants ?? []) {
       if (p.characterId && !isParticipantPresent(p.status)) excludedIds.add(p.characterId);
     }
-    const userCharacters = await repos.characters.findByUserId(job.userId);
+    const userCharacters = await repos.characters.findAll();
     nonParticipantCharacters = userCharacters
       .filter(c => !excludedIds.has(c.id))
       .map(c => outwardOf(c, ROOM_VIEWER));
@@ -862,7 +863,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
         ...(knownThings.length > 0 && { knownThings }),
       },
       selection,
-      job.userId,
+      SINGLE_USER_ID,
       payload.chatId
     );
     const firstSelection = uncensoredLLMSelection ?? cheapLLMSelection;
@@ -880,7 +881,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
         // or failed. Ask the uncensored text understudy — the desk's text
         // profile, else any uncensored-compatible one — before giving up.
         const textUnderstudy = await resolveUncensoredTextUnderstudy({
-          userId: job.userId,
+          userId: SINGLE_USER_ID,
           conciergePolicy,
           exclude: firstSelection.connectionProfileId ? [firstSelection.connectionProfileId] : [],
         });
@@ -945,7 +946,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
       : firstPrompt;
     sentPrompt = prompt;
     return makeLoggedImageAttempt({
-      userId: job.userId,
+      userId: SINGLE_USER_ID,
       logType: 'IMAGE_GENERATION',
       prompt,
       primaryProfileId: imageProfile.id,
@@ -964,7 +965,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
       { profile: primaryImageProfile, apiKey: primaryImageKey },
       attemptBackground,
       {
-        userId: job.userId,
+        userId: SINGLE_USER_ID,
         chatId: payload.chatId,
         purpose: 'lantern',
         conciergePolicy,
@@ -1091,7 +1092,6 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
     // connection, so the return value is the synthetic `undefined` (bug 114).
     if (!usedLantern) {
       await repos.folders.ensureByPath({
-        userId: job.userId,
         path: '/story-backgrounds/',
         name: 'story-backgrounds',
         parentFolderId: null,
@@ -1103,7 +1103,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
     // the prompt is the account of record.
     await createGeneratedFileRow(repos, {
       id: fileId,
-      userId: job.userId,
+      userId: SINGLE_USER_ID,
       originalFilename,
       stored,
       width: decoded.width,

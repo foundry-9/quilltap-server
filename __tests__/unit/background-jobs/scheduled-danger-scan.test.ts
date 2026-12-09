@@ -86,10 +86,10 @@ beforeEach(() => {
 
   repositories = {
     chats: {
-      findByUserId: jest.fn().mockResolvedValue([]),
+      findAll: jest.fn().mockResolvedValue([]),
     },
     connections: {
-      findByUserId: jest.fn().mockResolvedValue([
+      findAll: jest.fn().mockResolvedValue([
         { id: 'profile-1', provider: 'OPENAI', modelName: 'gpt-4o-mini' },
       ]),
     },
@@ -115,7 +115,7 @@ describe('runScheduledDangerScan', () => {
 
     const result = await runScheduledDangerScan();
 
-    expect(repositories.chats.findByUserId).not.toHaveBeenCalled();
+    expect(repositories.chats.findAll).not.toHaveBeenCalled();
     expect(mockEnqueueDangerClassification).not.toHaveBeenCalled();
     expect(result.chatsEnqueued).toBe(0);
   });
@@ -127,7 +127,7 @@ describe('runScheduledDangerScan', () => {
 
     const result = await runScheduledDangerScan();
 
-    expect(repositories.chats.findByUserId).not.toHaveBeenCalled();
+    expect(repositories.chats.findAll).not.toHaveBeenCalled();
     expect(result.chatsEnqueued).toBe(0);
   });
 
@@ -136,7 +136,7 @@ describe('runScheduledDangerScan', () => {
 
     const result = await runScheduledDangerScan();
 
-    expect(repositories.chats.findByUserId).not.toHaveBeenCalled();
+    expect(repositories.chats.findAll).not.toHaveBeenCalled();
     expect(result.chatsEnqueued).toBe(0);
   });
 
@@ -145,19 +145,19 @@ describe('runScheduledDangerScan', () => {
 
     const result = await runScheduledDangerScan();
 
-    expect(repositories.chats.findByUserId).not.toHaveBeenCalled();
+    expect(repositories.chats.findAll).not.toHaveBeenCalled();
     expect(result).toEqual({ usersProcessed: 0, chatsEnqueued: 0 });
   });
 
   it("sweeps the instance user's chats when it opted in", async () => {
     await runScheduledDangerScan();
 
-    expect(repositories.chats.findByUserId).toHaveBeenCalledTimes(1);
-    expect(repositories.chats.findByUserId).toHaveBeenCalledWith(SINGLE_USER_ID);
+    expect(repositories.chats.findAll).toHaveBeenCalledTimes(1);
+    expect(repositories.chats.findAll).toHaveBeenCalledWith();
   });
 
   it('skips Unmoderated and Locked chats', async () => {
-    repositories.chats.findByUserId.mockResolvedValue([
+    repositories.chats.findAll.mockResolvedValue([
       buildChat({ id: 'unmod', contextSummary: 'x', conciergeMode: 'unmoderated' }),
       buildChat({ id: 'locked', contextSummary: 'x', conciergeMode: 'locked' }),
     ]);
@@ -169,7 +169,7 @@ describe('runScheduledDangerScan', () => {
   });
 
   it('enqueues classification for chats with context summary', async () => {
-    repositories.chats.findByUserId.mockResolvedValue([
+    repositories.chats.findAll.mockResolvedValue([
       buildChat({ id: 'chat-with-summary', contextSummary: 'A conversation about cats.' }),
     ]);
 
@@ -183,7 +183,7 @@ describe('runScheduledDangerScan', () => {
   });
 
   it('enqueues context summary for long chats without summary (messageCount > 50)', async () => {
-    repositories.chats.findByUserId.mockResolvedValue([
+    repositories.chats.findAll.mockResolvedValue([
       buildChat({ id: 'chat-long', messageCount: 100 }),
     ]);
 
@@ -198,7 +198,7 @@ describe('runScheduledDangerScan', () => {
   });
 
   it('enqueues classification for short chats without summary (messageCount <= 50)', async () => {
-    repositories.chats.findByUserId.mockResolvedValue([
+    repositories.chats.findAll.mockResolvedValue([
       buildChat({ id: 'chat-short', messageCount: 20 }),
     ]);
 
@@ -213,7 +213,7 @@ describe('runScheduledDangerScan', () => {
   });
 
   it('skips already-classified chats', async () => {
-    repositories.chats.findByUserId.mockResolvedValue([
+    repositories.chats.findAll.mockResolvedValue([
       buildChat({ id: 'chat-safe', isDangerousChat: false }),
       buildChat({ id: 'chat-dangerous', isDangerousChat: true }),
     ]);
@@ -226,7 +226,7 @@ describe('runScheduledDangerScan', () => {
   });
 
   it.each(['help', 'brahma'])('never enqueues %s chats, even with a context summary', async (chatType) => {
-    repositories.chats.findByUserId.mockResolvedValue([
+    repositories.chats.findAll.mockResolvedValue([
       buildChat({ id: `chat-${chatType}`, chatType, contextSummary: 'A conversation about cats.' }),
     ]);
 
@@ -238,7 +238,7 @@ describe('runScheduledDangerScan', () => {
   });
 
   it('skips chats without available connection profile', async () => {
-    repositories.chats.findByUserId.mockResolvedValue([
+    repositories.chats.findAll.mockResolvedValue([
       buildChat({
         id: 'chat-no-profile',
         participants: [
@@ -246,7 +246,7 @@ describe('runScheduledDangerScan', () => {
         ],
       }),
     ]);
-    repositories.connections.findByUserId.mockResolvedValue([]);
+    repositories.connections.findAll.mockResolvedValue([]);
 
     const result = await runScheduledDangerScan();
 
@@ -255,7 +255,7 @@ describe('runScheduledDangerScan', () => {
   });
 
   it('handles enqueue errors gracefully', async () => {
-    repositories.chats.findByUserId.mockResolvedValue([
+    repositories.chats.findAll.mockResolvedValue([
       buildChat({ id: 'chat-error', contextSummary: 'Some content' }),
     ]);
     mockEnqueueDangerClassification.mockRejectedValue(new Error('Queue full'));
@@ -267,7 +267,7 @@ describe('runScheduledDangerScan', () => {
   });
 
   it('queues every job in the backfill lane', async () => {
-    repositories.chats.findByUserId.mockResolvedValue([
+    repositories.chats.findAll.mockResolvedValue([
       buildChat({ id: 'chat-1', contextSummary: 'Summary text' }),
       buildChat({ id: 'chat-2', messageCount: 200 }),
       buildChat({ id: 'chat-3', messageCount: 5 }),
@@ -325,7 +325,7 @@ describe('scheduleDangerScan', () => {
 
     expect(isDangerScanSchedulerRunning()).toBe(true);
     expect(mockGetInstanceSettings).toHaveBeenCalled();
-    expect(repositories.chats.findByUserId).not.toHaveBeenCalled();
+    expect(repositories.chats.findAll).not.toHaveBeenCalled();
   });
 
   it('starts, and sweeps at once, when the instance has summary classification on', async () => {
@@ -333,7 +333,7 @@ describe('scheduleDangerScan', () => {
     await flush();
 
     expect(isDangerScanSchedulerRunning()).toBe(true);
-    expect(repositories.chats.findByUserId).toHaveBeenCalledWith(SINGLE_USER_ID);
+    expect(repositories.chats.findAll).toHaveBeenCalledWith();
   });
 
   it('picks up the classifier switched on after start-up, at the next run', async () => {
@@ -342,12 +342,12 @@ describe('scheduleDangerScan', () => {
     );
     await scheduleDangerScan(20);
     await flush();
-    expect(repositories.chats.findByUserId).not.toHaveBeenCalled();
+    expect(repositories.chats.findAll).not.toHaveBeenCalled();
 
     mockGetInstanceSettings.mockResolvedValue(settingsRow(SINGLE_USER_ID) as never);
     await new Promise<void>((resolve) => setTimeout(resolve, 60));
 
-    expect(repositories.chats.findByUserId).toHaveBeenCalledWith(SINGLE_USER_ID);
+    expect(repositories.chats.findAll).toHaveBeenCalledWith();
   });
 
   it('still starts when the settings cannot be read', async () => {

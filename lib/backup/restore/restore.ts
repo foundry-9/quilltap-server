@@ -52,6 +52,7 @@ import { updateInventoryManyInMount } from '@/lib/inventory/vault-writes';
 import { updateAtlasManyInMount } from '@/lib/atlas/vault-writes';
 import { coerceDocMountPointRow, coerceDocMountFileLinkRow } from './mount-index-coercion';
 import { isUniqueConstraintError } from '@/lib/database/sqlite-errors';
+import { withoutLegacyOwner } from '@/lib/database/legacy-owner-columns';
 import { insertUnderPolicy, OutcomeTally, type InsertOutcome } from '../insert-policy';
 import { decodeIndexKeyedEmbedding } from './index-keyed-embedding';
 import { makeStoreClaimMap, type StoreClaim, type StoreOwnerKind } from './store-claims';
@@ -206,7 +207,7 @@ export async function restore(
     // 1. Tags (no dependencies)
     const tagTally = new OutcomeTally();
     for (const tag of data.tags) {
-      const { userId, createdAt, updatedAt, ...tagData } = tag;
+      const { createdAt, updatedAt, ...tagData } = withoutLegacyOwner(tag);
       await restoreRow(tagTally, 'tag', tag.name, tag.id, () =>
         repos.tags.create({ ...tagData, nameLower: tagData.nameLower || tagData.name.toLowerCase() }, { id: tag.id, ...archivedTimestamps(tag) }));
     }
@@ -227,12 +228,12 @@ export async function restore(
     // Names are unique per user (DB index). Pre-migration backups can carry
     // duplicate names, and merge restores can collide with existing profiles —
     // rename on collision rather than letting the constraint drop the profile.
-    const existingConnectionProfiles = await repos.connections.findByUserId(targetUserId);
+    const existingConnectionProfiles = await repos.connections.findAll();
     const takenConnectionNames = new Set(existingConnectionProfiles.map((p) => normalizeProfileName(p.name)));
     const connectionProfileTally = new OutcomeTally();
     for (const profile of data.connectionProfiles) {
       await restoreRow(connectionProfileTally, 'connection profile', profile.name, profile.id, async () => {
-        const { userId, createdAt, updatedAt, apiKeyId, ...rawProfileData } = profile;
+        const { createdAt, updatedAt, apiKeyId, ...rawProfileData } = withoutLegacyOwner(profile);
         // Note: apiKeyId is not restored as API keys are encrypted and can't be restored
         // Columns the archive predates would otherwise be decided by the table
         // DEFAULT rather than by the profile's owner — see the module docs.
@@ -264,7 +265,7 @@ export async function restore(
     // 3. Image profiles
     const imageProfilesTally = new OutcomeTally();
     for (const profile of data.imageProfiles) {
-      const { userId, createdAt, updatedAt, apiKeyId, ...profileData } = profile;
+      const { createdAt, updatedAt, apiKeyId, ...profileData } = withoutLegacyOwner(profile);
       await restoreRow(imageProfilesTally, 'image profile', profile.name, profile.id, () =>
         repos.imageProfiles.create({ ...profileData, ...restoredDefaultFlag(profile), apiKeyId: null }, { id: profile.id, ...archivedTimestamps(profile) }));
     }
@@ -272,7 +273,7 @@ export async function restore(
     // 4. Embedding profiles
     const embeddingProfilesTally = new OutcomeTally();
     for (const profile of data.embeddingProfiles) {
-      const { userId, createdAt, updatedAt, apiKeyId, ...profileData } = profile;
+      const { createdAt, updatedAt, apiKeyId, ...profileData } = withoutLegacyOwner(profile);
       await restoreRow(embeddingProfilesTally, 'embedding profile', profile.name, profile.id, () =>
         repos.embeddingProfiles.create({ ...profileData, ...restoredDefaultFlag(profile), apiKeyId: null }, { id: profile.id, ...archivedTimestamps(profile) }));
     }
@@ -297,11 +298,11 @@ export async function restore(
     const characterTally = new OutcomeTally();
     for (const character of data.characters) {
       const outcome = await restoreRow(characterTally, 'character', character.name, character.id, async () => {
-        const { userId, createdAt, updatedAt, ...charData } = character;
+        const { createdAt, updatedAt, ...charData } = withoutLegacyOwner(character);
         const claim = storeClaims.claim('character', character.id, character.characterDocumentMountPointId);
         if (claim.bound) {
           const created = await globalRepos.characters.createBoundToStore(
-            { ...charData, userId: targetUserId },
+            charData,
             claim.mountPointId,
             { id: character.id, ...archivedTimestamps(character) }
           );
@@ -321,7 +322,7 @@ export async function restore(
     const chatTally = new OutcomeTally();
     for (const chat of data.chats) {
       await restoreRow(chatTally, 'chat', chat.title, chat.id, async () => {
-        const { userId, createdAt, updatedAt, messages, ...bundledChat } = chat;
+        const { createdAt, updatedAt, messages, ...bundledChat } = withoutLegacyOwner(chat);
         // Cursors travel on the chat under their legacy names; they are written
         // to memory_extraction_cursors once the chat exists.
         const { chat: chatData, cursors } = takeBundleCursors(bundledChat);
@@ -390,13 +391,13 @@ export async function restore(
     // exists, quietly flattening the Commonplace Book's graph on restore.
     const memoryTally = new OutcomeTally();
     // A character this restore wrote is the target user's; any other must
-    // already belong to them, read raw (no overlay) and remembered.
+    // already exist, read raw (no overlay) and remembered.
     const memoryOwnerChecks = new Map<string, boolean>();
     const memoryOwnerIsTargetUser = async (characterId: string): Promise<boolean> => {
       if (restoredCharacterIds.has(characterId)) return true;
       let owned = memoryOwnerChecks.get(characterId);
       if (owned === undefined) {
-        owned = (await globalRepos.characters.findByIdRaw(characterId))?.userId === targetUserId;
+        owned = (await globalRepos.characters.findByIdRaw(characterId)) !== null;
         memoryOwnerChecks.set(characterId, owned);
       }
       return owned;
@@ -449,16 +450,16 @@ export async function restore(
     // already holding the id is kept and the backup's skipped.
     const promptTemplateTally = new OutcomeTally();
     for (const template of data.promptTemplates) {
-      const { id, userId, createdAt, updatedAt, ...templateData } = template;
+      const { id, createdAt, updatedAt, ...templateData } = withoutLegacyOwner(template);
       await restoreRow(promptTemplateTally, 'prompt template', template.name, template.id,
-        () => globalRepos.promptTemplates.create({ ...templateData, userId: targetUserId }, { id: template.id, ...archivedTimestamps(template) }),
+        () => globalRepos.promptTemplates.create(templateData, { id: template.id, ...archivedTimestamps(template) }),
         () => globalRepos.promptTemplates.findById(template.id));
     }
     const roleplayTemplateTally = new OutcomeTally();
     for (const template of data.roleplayTemplates) {
-      const { id, userId, createdAt, updatedAt, ...templateData } = template;
+      const { id, createdAt, updatedAt, ...templateData } = withoutLegacyOwner(template);
       await restoreRow(roleplayTemplateTally, 'roleplay template', template.name, template.id,
-        () => globalRepos.roleplayTemplates.create({ ...templateData, userId: targetUserId }, { id: template.id, ...archivedTimestamps(template) }),
+        () => globalRepos.roleplayTemplates.create(templateData, { id: template.id, ...archivedTimestamps(template) }),
         () => globalRepos.roleplayTemplates.findById(template.id));
     }
 
@@ -518,7 +519,7 @@ export async function restore(
       warnings.push('LLM logs were not restored because the logs database is in degraded mode');
     } else {
       for (const log of data.llmLogs) {
-        const { id, createdAt, ...logData } = log;
+        const { id, createdAt, ...logData } = withoutLegacyOwner(log);
         await restoreRow(llmLogTally, 'LLM log', log.id, log.id, () => repos.llmLogs.create(logData, { id, createdAt }));
       }
     }
@@ -531,12 +532,7 @@ export async function restore(
         // Use upsert to merge with existing configs or create new ones.
         // `enabled` rides along: without it a plugin the user had switched
         // off silently came back on after a restore.
-        await globalRepos.pluginConfigs.upsertForUserPlugin(
-          targetUserId,
-          configData.pluginName,
-          configData.config as Record<string, unknown>,
-          configData.enabled
-        );
+        await globalRepos.pluginConfigs.upsertForPlugin(configData.pluginName, configData.config as Record<string, unknown>, configData.enabled);
         pluginConfigsRestored++;
         const redacted = _redactedKeys ?? [];
         if (redacted.length > 0) {
@@ -561,8 +557,8 @@ export async function restore(
     let foldersRestored = 0;
     for (const folder of data.folders || []) {
       try {
-        const { id, createdAt, updatedAt, ...folderData } = folder;
-        await globalRepos.folders.create({ ...folderData, userId: targetUserId }, { id: folder.id, ...archivedTimestamps(folder) });
+        const { id, createdAt, updatedAt, ...folderData } = withoutLegacyOwner(folder);
+        await globalRepos.folders.create(folderData, { id: folder.id, ...archivedTimestamps(folder) });
         foldersRestored++;
       } catch (error) {
         // A backup taken before bug 114 was collapsed can carry many rows for
@@ -1102,9 +1098,9 @@ export async function restore(
     const tfidfVocabulariesTally = new OutcomeTally();
     for (const voc of data.tfidfVocabularies || []) {
       await restoreRow(tfidfVocabulariesTally, 'TF-IDF vocabulary', String(voc.id), voc.id, async () => {
-        const { id, createdAt, updatedAt, ...vocData } = voc;
+        const { id, createdAt, updatedAt, ...vocData } = withoutLegacyOwner(voc);
         await globalRepos.tfidfVocabularies.create(
-          { ...vocData, userId: targetUserId },
+          vocData,
           { id: voc.id, ...archivedTimestamps(voc) }
         );
       });
@@ -1114,9 +1110,9 @@ export async function restore(
     const embeddingStatusTally = new OutcomeTally();
     for (const es of data.embeddingStatus || []) {
       await restoreRow(embeddingStatusTally, 'embedding status', String(es.id), es.id, async () => {
-        const { id, createdAt, updatedAt, ...esData } = es;
+        const { id, createdAt, updatedAt, ...esData } = withoutLegacyOwner(es);
         await globalRepos.embeddingStatus.create(
-          { ...esData, userId: targetUserId },
+          esData,
           { id: es.id, ...archivedTimestamps(es) }
         );
       });

@@ -79,7 +79,7 @@ export async function importCharacters(
   const tally = new OutcomeTally();
 
   // Pre-fetch existing characters for name-based matching (cross-instance imports)
-  const existingCharacters = await repos.characters.findByUserId(userId);
+  const existingCharacters = await repos.characters.findAll();
   const existingByName = new Map<string, Character>();
   for (const char of existingCharacters) {
     existingByName.set(char.name.toLowerCase(), char);

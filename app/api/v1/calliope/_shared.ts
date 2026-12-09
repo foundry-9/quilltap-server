@@ -21,7 +21,7 @@ export async function verifyCalliopeChat(
   const { user, repos } = context;
   const chat = await repos.chats.findById(id);
 
-  if (!chat || chat.userId !== user.id || chat.chatType !== 'calliope' || !chat.themeDraftId) {
+  if (!chat || chat.chatType !== 'calliope' || !chat.themeDraftId) {
     return notFound('Calliope conversation');
   }
 

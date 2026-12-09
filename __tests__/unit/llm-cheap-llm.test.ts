@@ -42,7 +42,6 @@ function createMockProfile(
 ): ConnectionProfile {
   return {
     id,
-    userId: 'test-user-id',
     name: `Test ${provider} Profile`,
     provider,
     modelName,

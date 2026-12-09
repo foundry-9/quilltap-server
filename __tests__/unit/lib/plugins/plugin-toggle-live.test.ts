@@ -64,9 +64,9 @@ const seedSamplePrompts = jest.fn(async () => undefined);
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: () => ({
     pluginConfigs: {
-      findByUserId: async () =>
+      findAll: async () =>
         Array.from(savedChoices.entries()).map(([pluginName, enabled]) => ({ pluginName, enabled })),
-      upsertForUserPlugin: async (_userId: string, pluginName: string, _config: unknown, enabled: boolean) => {
+      upsertForPlugin: async (pluginName: string, _config: unknown, enabled: boolean) => {
         savedChoices.set(pluginName, enabled);
       },
     },

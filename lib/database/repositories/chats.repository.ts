@@ -22,7 +22,7 @@
  */
 
 import type { ChatTurnMode } from '@/lib/schemas/storyteller.types';
-import { TaggableBaseRepository, CreateOptions, type OwnedCreateInput } from './base.repository';
+import { TaggableBaseRepository, CreateOptions } from './base.repository';
 import {
   ChatMetadata,
   ChatMetadataBaseSchema,
@@ -241,7 +241,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
    * @param options Optional CreateOptions to specify ID and createdAt (for sync)
    */
   async create(
-    data: OwnedCreateInput<ChatMetadataInput>,
+    data: Omit<ChatMetadataInput, 'id' | 'createdAt' | 'updatedAt'>,
     options?: CreateOptions
   ): Promise<ChatMetadata> {
     return this.safeQuery(
@@ -258,7 +258,6 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
 
         logger.info('Chat created successfully', {
           chatId: chat.id,
-          userId: data.userId,
           title: data.title,
         });
 

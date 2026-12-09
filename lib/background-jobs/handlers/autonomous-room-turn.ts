@@ -47,6 +47,7 @@ import {
   type AutonomousRoomKind,
 } from './autonomous-room-announce';
 import { getInstanceSettings } from '@/lib/instance-settings';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 const HANDLER = 'background-jobs.autonomous-room-turn';
 
@@ -434,7 +435,7 @@ async function grantGraceTurn(
 export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void> {
   const payload = job.payload as unknown as AutonomousRoomTurnPayload;
   const { chatId, runId } = payload;
-  const userId = job.userId;
+  const userId = SINGLE_USER_ID;
   const repos = getRepositories();
 
   // 1. Resolve chat
@@ -548,7 +549,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   let dailyTokensSpent = 0;
   if (dailyTokenBudget != null) {
     const since = lastLocalMidnightIso(now);
-    const usage = await repos.llmLogs.getAutonomousTokenUsageSince(userId, since);
+    const usage = await repos.llmLogs.getAutonomousTokenUsageSince(since);
     dailyTokensSpent = usage.totalTokens;
   }
 
@@ -777,7 +778,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   let postDailySpent = 0;
   if (dailyTokenBudget != null) {
     const since = lastLocalMidnightIso(Date.now());
-    const usage = await repos.llmLogs.getAutonomousTokenUsageSince(userId, since);
+    const usage = await repos.llmLogs.getAutonomousTokenUsageSince(since);
     postDailySpent = usage.totalTokens;
   }
   // Pass the freshly-computed counter values into the budget check rather
@@ -897,7 +898,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   //     Best-effort: a fold failure must never wedge the run, so it's caught.
   if (chatSettings?.cheapLLMSettings) {
     try {
-      const availableProfiles = await repos.connections.findByUserId(userId);
+      const availableProfiles = await repos.connections.findAll();
       const respondingParticipant = chat.participants.find((p) => p.id === respondingParticipantId);
       const foldProfile =
         availableProfiles.find((p) => p.id === respondingParticipant?.connectionProfileId)

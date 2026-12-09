@@ -181,7 +181,7 @@ export async function uploadChatFile(
     const contentDuplicate = existingByHash.find(f => f.projectId === projectId);
 
     // Check for filename duplicate in project
-    const existingByName = await repos.files.findByFilenameInProject(userId, projectId, file.name);
+    const existingByName = await repos.files.findByFilenameInProject(projectId, file.name);
     const filenameDuplicate = existingByName.length > 0 ? existingByName[0] : null;
 
     // Determine conflict type
@@ -266,7 +266,7 @@ export async function uploadChatFile(
       // For 'keepBoth', generate a unique filename
       let finalFilename = file.name;
       if (resolution === 'keepBoth') {
-        const projectFiles = await repos.files.findByProjectId(userId, projectId);
+        const projectFiles = await repos.files.findByProjectId(projectId);
         const existingFilenames = new Set(projectFiles.map(f => f.originalFilename));
         finalFilename = generateUniqueFilename(file.name, existingFilenames);
       }
@@ -409,7 +409,6 @@ async function uploadFileToProject(
   // Create metadata in repository
   // IMPORTANT: Pass the fileId to ensure metadata matches storage path
   const fileEntry = await repos.files.create({
-    userId,
     sha256: storedSha256,
     originalFilename: filename,
     mimeType: storedMimeType,

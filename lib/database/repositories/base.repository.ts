@@ -725,87 +725,27 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
 }
 
 // ============================================================================
-// User-Owned Base Repository
+// Taggable Base Repository
 // ============================================================================
 
-import { UserOwnedEntity } from '../interfaces';
-import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
-
-/** A create input whose owner is optional, because the create stamps it (`withSingleOwner`). */
-export type OwnedCreateInput<T> = Omit<T, 'id' | 'createdAt' | 'updatedAt' | 'userId'> & { userId?: string };
+import { TaggableEntity } from '../interfaces';
 
 /**
- * The data with its owner set to the single user. Every create of a row with
- * an owner column goes through this (the user-owned base's `_create`,
- * `CharactersRepository`, `LLMLogsRepository`, `createApiKey`), overwriting
- * any owner the data carries, so a row from a backup or a bundle cannot bring
- * a retired user id back.
+ * Base repository for taggable entities (chats, files and the three profile
+ * kinds).
  */
-export function withSingleOwner<D extends object>(data: D, collection: string): D & { userId: string } {
-  const carried = (data as { userId?: unknown }).userId;
-  if (carried !== undefined && carried !== SINGLE_USER_ID) {
-    logger.debug('Owner id on create replaced with the single user', { collection, carried });
-  }
-  return { ...data, userId: SINGLE_USER_ID };
-}
-
-/**
- * The patch without `userId`: an update never moves a row to another owner.
- * Re-homing rows is `rehomeOwnerRows`'s job alone.
- */
-export function withoutOwner<D extends object>(patch: D, collection: string): Omit<D, 'userId'> {
-  if (!('userId' in patch)) return patch;
-  const { userId: _dropped, ...rest } = patch as D & { userId?: unknown };
-  logger.debug('Owner id dropped from an update patch', { collection });
-  return rest as Omit<D, 'userId'>;
-}
-
-/**
- * Base repository for user-owned entities.
- *
- * The owner is not the caller's to choose: `_create` stamps the single user's
- * id and `_update` drops `userId` from the patch. Both are the protected
- * helpers, so a subclass whose `create` / `update` calls them directly is
- * covered too.
- */
-export abstract class UserOwnedBaseRepository<T extends UserOwnedEntity> extends AbstractBaseRepository<T> {
-  /** As the base `create`, with the owner optional: `_create` supplies it. */
-  async create(
-    data: OwnedCreateInput<T> | Omit<T, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<T> {
-    return this._create(data, options);
-  }
-
-  protected async _create(
-    data: OwnedCreateInput<T> | Omit<T, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<T> {
-    return super._create(
-      withSingleOwner(data, this.collectionName) as unknown as Omit<T, 'id' | 'createdAt' | 'updatedAt'>,
-      options
-    );
-  }
-
-  protected async _update(id: string, data: Partial<T>): Promise<T | null> {
-    return super._update(id, withoutOwner(data, this.collectionName) as Partial<T>);
-  }
-
+export abstract class TaggableBaseRepository<T extends TaggableEntity> extends AbstractBaseRepository<T> {
   /**
-   * Find entities by user ID
-   */
-  async findByUserId(userId: string): Promise<T[]> {
-    return this.findByFilter({ userId } as TypedQueryFilter<T>);
-  }
-
-  /**
-   * {@link findByUserId} without the fallback: a failed read throws instead
-   * of answering `[]`.
+   * Every row, or a throw when the read fails: the strict enumerator, for a
+   * caller that must not mistake "could not be read" for "none" (Search &
+   * Replace). Rows that fail validation are dropped, as in `findAll`.
    *
    * @throws whatever the underlying query threw
    */
-  async findByUserIdOrThrow(userId: string): Promise<T[]> {
-    return this.findByFilterOrThrow({ userId } as TypedQueryFilter<T>);
+  async findAllOrThrow(): Promise<T[]> {
+    const rows = await this._findAllOrThrow();
+    logger.debug('Read every row (strict)', { collection: this.collectionName, found: rows.length });
+    return rows;
   }
 
   /**
@@ -818,18 +758,7 @@ export abstract class UserOwnedBaseRepository<T extends UserOwnedEntity> extends
 
     return this.findByFilter({ id: { $in: ids } } as TypedQueryFilter<T>);
   }
-}
 
-// ============================================================================
-// Taggable Base Repository
-// ============================================================================
-
-import { TaggableEntity } from '../interfaces';
-
-/**
- * Base repository for taggable entities
- */
-export abstract class TaggableBaseRepository<T extends TaggableEntity> extends UserOwnedBaseRepository<T> {
   /**
    * Find entities by tag ID
    */

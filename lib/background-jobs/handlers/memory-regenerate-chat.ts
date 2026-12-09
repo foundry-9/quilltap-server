@@ -27,6 +27,7 @@ import { getMemoryExtractionModeSettings } from '@/lib/instance-settings';
 import { enqueueMemoryExtraction } from '../queue-service';
 import { logger } from '@/lib/logger';
 import type { MemoryRegenerateChatPayload } from '../queue-service';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 export async function handleMemoryRegenerateChat(job: BackgroundJob): Promise<void> {
   const payload = job.payload as unknown as MemoryRegenerateChatPayload;
@@ -71,7 +72,7 @@ export async function handleMemoryRegenerateChat(job: BackgroundJob): Promise<vo
   // two queries a turn.
   for (const turn of turns) {
     await enqueueMemoryExtraction(
-      job.userId,
+      SINGLE_USER_ID,
       {
         chatId: payload.chatId,
         turnOpenerMessageId: turn.turnOpenerMessageId,
@@ -90,7 +91,7 @@ export async function handleMemoryRegenerateChat(job: BackgroundJob): Promise<vo
     mode.otherPass === 'turn' ? ['episode-fold'] : ['other-fold', 'episode-fold'];
   for (const pass of catchups) {
     await enqueueMemoryExtraction(
-      job.userId,
+      SINGLE_USER_ID,
       {
         chatId: payload.chatId,
         turnOpenerMessageId: null,

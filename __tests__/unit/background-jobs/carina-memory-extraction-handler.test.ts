@@ -79,7 +79,7 @@ function primeRepos(chat: Record<string, unknown>, project: Record<string, unkno
   mockRepos.mockReturnValue({
     connections: {
       findById: jest.fn(async () => ({ id: 'prof-1', provider: 'OPENAI', modelName: 'm' })),
-      findByUserId: jest.fn(async () => []),
+      findAll: jest.fn(async () => []),
     },
     chats: {
       findById: jest.fn(async () => chat),

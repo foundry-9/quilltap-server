@@ -72,7 +72,7 @@ export async function handleAtlasLoreDraft(req: NextRequest, { user, repos }: Re
   const connectionProfile = body.connectionProfileId
     ? await repos.connections.findById(body.connectionProfileId)
     : await resolveBrahmaConnectionProfileForProject(repos, user.id, projectOf(target), { surface: 'atlas-lore' })
-  if (!connectionProfile || connectionProfile.userId !== user.id) {
+  if (!connectionProfile) {
     logger.debug('Atlas lore draft profile not found for user', { profileId: body.connectionProfileId ?? null })
     return notFound('Connection profile')
   }

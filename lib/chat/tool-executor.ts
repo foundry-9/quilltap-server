@@ -436,7 +436,7 @@ export async function executeToolCallWithContext(
         if (isStaticTool) {
           // For static tools, look up config by tool name pattern
           const pluginName = `qtap-plugin-${toolCall.name}`;
-          const userConfig = await repos.pluginConfigs.findByUserAndPlugin(userId, pluginName);
+          const userConfig = await repos.pluginConfigs.findByPlugin(pluginName);
           if (userConfig) {
             toolConfig = userConfig.config;
           } else {
@@ -448,7 +448,7 @@ export async function executeToolCallWithContext(
           const multiToolPluginNames = toolRegistry.getPluginNames();
           for (const pluginName of multiToolPluginNames) {
             const fullPluginName = `qtap-plugin-${pluginName}`;
-            const userConfig = await repos.pluginConfigs.findByUserAndPlugin(userId, fullPluginName);
+            const userConfig = await repos.pluginConfigs.findByPlugin(fullPluginName);
             if (userConfig) {
               // Pass the config under the plugin name key so executeTool can find it
               toolConfig[pluginName] = userConfig.config;

@@ -5,19 +5,21 @@
  * through a per-user scoped container (retired in Phase 8) and
  * everything else through `getRepositories()`, and many suites mock the two
  * separately. The code now reads both through `getRepositories()`, calling
- * the base methods the scoped container used to call:
+ * the base methods the scoped container used to call, which since Phase 9 take
+ * no `userId`:
  *
- * | scoped (retired)               | base, as called now                        |
- * |--------------------------------|--------------------------------------------|
- * | `X.findAll()`                  | `X.findByUserId(userId)`                   |
- * | `connections.getAllApiKeys()`  | `connections.getApiKeysByUserId(userId)`   |
- * | `connections.findApiKeyById(id)` | `connections.findApiKeyByIdAndUserId(id, userId)` |
- * | `connections.findDefault()`    | `connections.findDefault(userId)`          |
- * | `llmLogs.countByUserId()` and the statistics | the same with `userId` first |
+ * | scoped (retired)                 | base, as called now               |
+ * |----------------------------------|-----------------------------------|
+ * | `X.findAll()`                    | `X.findAll()`                     |
+ * | `connections.getAllApiKeys()`    | `connections.getApiKeys()`        |
+ * | `connections.findApiKeyById(id)` | `connections.findApiKeyById(id)`  |
+ * | `connections.findDefault()`      | `connections.findDefault()`       |
+ * | `llmLogs.countByUserId()`        | `llmLogs.count()`                 |
+ * | the `llmLogs` statistics         | the same                          |
  *
  * `plainRepositoryMocks(global, scoped)` lays the scoped mock under those base
- * names (each forwards to the suite's own `jest.fn`, without the `userId`
- * argument, so the suite's assertions on its mocks hold unchanged) and merges
+ * names (each forwards to the suite's own `jest.fn`, so the suite's assertions
+ * on its mocks hold unchanged) and merges
  * it with the global mock, key by key. Where both mocks define a method:
  *
  * - a method the retired scoped container never exposed on that repository
@@ -50,9 +52,8 @@ const SCOPED_SURFACE: Record<string, readonly string[] | '*'> = {
 
 /** The names the scoped surface is called by now (see the table above). */
 const RENAMED_TO: Record<string, string> = {
-  findAll: 'findByUserId',
-  getAllApiKeys: 'getApiKeysByUserId',
-  findApiKeyById: 'findApiKeyByIdAndUserId',
+  getAllApiKeys: 'getApiKeys',
+  countByUserId: 'count',
 };
 
 function onScopedSurface(key: string, method: string): boolean {
@@ -74,20 +75,10 @@ const OWNER_FILTERED = new Set([
   'llmLogs',
 ]);
 
-/** Scoped method name → the base name it is called by now; the base call carries `userId` first. */
-const RENAMED_WITH_USER_ID_FIRST: Record<string, Record<string, string>> = {
-  connections: {
-    getAllApiKeys: 'getApiKeysByUserId',
-    findDefault: 'findDefault',
-  },
-  llmLogs: {
-    countByUserId: 'countByUserId',
-    getTotalTokenUsage: 'getTotalTokenUsage',
-    getStatsByType: 'getStatsByType',
-    getStatsByProfile: 'getStatsByProfile',
-    getMedianDurationByProfile: 'getMedianDurationByProfile',
-    getCacheStats: 'getCacheStats',
-  },
+/** Scoped method name → the base name it is called by now. */
+const RENAMED_PER_REPOSITORY: Record<string, Record<string, string>> = {
+  connections: { getAllApiKeys: 'getApiKeys' },
+  llmLogs: { countByUserId: 'count' },
 };
 
 type Fn = (...args: unknown[]) => unknown;
@@ -99,22 +90,12 @@ function asBaseRepository(key: string, scoped: Repo): Repo {
   const out: Repo = { ...scoped };
   if (!OWNER_FILTERED.has(key)) return out;
 
-  if (typeof scoped.findAll === 'function') {
-    const findAll = scoped.findAll as Fn;
-    out.findByUserId = (..._args: unknown[]) => findAll();
-    delete out.findAll;
-  }
-  for (const [from, to] of Object.entries(RENAMED_WITH_USER_ID_FIRST[key] ?? {})) {
+  for (const [from, to] of Object.entries(RENAMED_PER_REPOSITORY[key] ?? {})) {
     if (typeof scoped[from] === 'function') {
       const fn = scoped[from] as Fn;
-      if (from !== to) delete out[from];
-      out[to] = (_userId: unknown, ...rest: unknown[]) => fn(...rest);
+      delete out[from];
+      out[to] = (...args: unknown[]) => fn(...args);
     }
-  }
-  if (key === 'connections' && typeof scoped.findApiKeyById === 'function') {
-    const fn = scoped.findApiKeyById as Fn;
-    out.findApiKeyByIdAndUserId = (id: unknown) => fn(id);
-    delete out.findApiKeyById;
   }
   return out;
 }

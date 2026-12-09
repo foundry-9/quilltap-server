@@ -44,7 +44,7 @@ async function collectChatMemories(
 ): Promise<Memory[]> {
   try {
     // Get all characters and collect their memories filtered by chatId
-    const characters = await repos.characters.findByUserId(userId);
+    const characters = await repos.characters.findAll();
     const memoriesArrays = await Promise.all(
       characters.map(char => repos.memories.findByCharacterId(char.id))
     );
@@ -119,7 +119,7 @@ export async function previewExport(
     switch (options.type) {
       case 'characters': {
         const allCharacters = options.scope === 'all'
-          ? await repos.characters.findByUserId(userId)
+          ? await repos.characters.findAll()
           : [];
         const ids = options.scope === 'all'
           ? allCharacters.map(c => c.id)
@@ -145,7 +145,7 @@ export async function previewExport(
 
       case 'chats': {
         const allChats = options.scope === 'all'
-          ? await repos.chats.findByUserId(userId)
+          ? await repos.chats.findAll()
           : [];
         const ids = options.scope === 'all'
           ? allChats.map(c => c.id)
@@ -171,13 +171,13 @@ export async function previewExport(
           : [];
         const ids = options.scope === 'all'
           ? allTemplates
-              .filter(t => !t.isBuiltIn && t.userId === userId)
+              .filter(t => !t.isBuiltIn)
               .map(t => t.id)
           : entityIds;
 
         for (const id of ids) {
           const template = await globalRepos.roleplayTemplates.findById(id);
-          if (template && !template.isBuiltIn && template.userId === userId) {
+          if (template && !template.isBuiltIn) {
             entities.push({ id: template.id, name: template.name });
           }
         }
@@ -186,7 +186,7 @@ export async function previewExport(
 
       case 'connection-profiles': {
         const allProfiles = options.scope === 'all'
-          ? await repos.connections.findByUserId(userId)
+          ? await repos.connections.findAll()
           : [];
         const ids = options.scope === 'all'
           ? allProfiles.map(p => p.id)
@@ -203,7 +203,7 @@ export async function previewExport(
 
       case 'image-profiles': {
         const allProfiles = options.scope === 'all'
-          ? await repos.imageProfiles.findByUserId(userId)
+          ? await repos.imageProfiles.findAll()
           : [];
         const ids = options.scope === 'all'
           ? allProfiles.map(p => p.id)
@@ -220,7 +220,7 @@ export async function previewExport(
 
       case 'embedding-profiles': {
         const allProfiles = options.scope === 'all'
-          ? await repos.embeddingProfiles.findByUserId(userId)
+          ? await repos.embeddingProfiles.findAll()
           : [];
         const ids = options.scope === 'all'
           ? allProfiles.map(p => p.id)
@@ -237,7 +237,7 @@ export async function previewExport(
 
       case 'tags': {
         const allTags = options.scope === 'all'
-          ? await repos.tags.findByUserId(userId)
+          ? await repos.tags.findAll()
           : [];
         const ids = options.scope === 'all'
           ? allTags.map(t => t.id)
@@ -305,7 +305,7 @@ export async function previewExport(
 
       case 'files': {
         const allFiles = options.scope === 'all'
-          ? (await repos.files.findByUserId(userId)).filter((f) => !isFileExcludedFromExport(f))
+          ? (await repos.files.findAll()).filter((f) => !isFileExcludedFromExport(f))
           : [];
         const ids = options.scope === 'all'
           ? allFiles.map(f => f.id)
@@ -327,13 +327,13 @@ export async function previewExport(
           : [];
         const ids = options.scope === 'all'
           ? allTemplates
-              .filter(t => !t.isBuiltIn && t.userId === userId)
+              .filter(t => !t.isBuiltIn)
               .map(t => t.id)
           : entityIds;
 
         for (const id of ids) {
           const template = await globalReposPT.promptTemplates.findById(id);
-          if (template && !template.isBuiltIn && template.userId === userId) {
+          if (template && !template.isBuiltIn) {
             entities.push({ id: template.id, name: template.name });
           }
         }
@@ -354,7 +354,7 @@ export async function previewExport(
 
       case 'plugin-configs': {
         const globalReposPC = getRepositories();
-        const configs = await globalReposPC.pluginConfigs.findByUserId(userId);
+        const configs = await globalReposPC.pluginConfigs.findAll();
         const wanted = options.scope === 'all' ? null : new Set(entityIds);
         for (const config of configs) {
           if (wanted && !wanted.has(config.id)) continue;

@@ -406,7 +406,7 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
   let toolConfigs = new Map<string, Record<string, unknown>>()
   try {
     const repos = getRepositories()
-    const userPluginConfigs = await repos.pluginConfigs.findByUserId(userId)
+    const userPluginConfigs = await repos.pluginConfigs.findAll()
     for (const config of userPluginConfigs) {
       // Extract tool name from plugin name (e.g., 'qtap-plugin-curl' -> 'curl')
       const toolName = config.pluginName.replace(/^qtap-plugin-/, '')

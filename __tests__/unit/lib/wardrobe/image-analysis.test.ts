@@ -72,8 +72,8 @@ const PROFILE = {
 const repos = {
   connections: {
     findById: jest.fn(async (): Promise<unknown> => null),
-    findByUserId: jest.fn(async () => [PROFILE]),
-    findApiKeyByIdAndUserId: jest.fn(async () => ({ key_value: 'sk-test' })),
+    findAll: jest.fn(async () => [PROFILE]),
+    findApiKeyById: jest.fn(async () => ({ key_value: 'sk-test' })),
   },
 }
 jest.mocked(getRepositories).mockReturnValue(repos as never)
@@ -244,12 +244,12 @@ describe('wardrobe image analysis — a profile chosen in the dialog', () => {
     jest.clearAllMocks()
     jest.mocked(getInstanceSettings).mockResolvedValue(defaultInstanceSettings())
     repos.connections.findById.mockResolvedValue(null)
-    repos.connections.findByUserId.mockResolvedValue([PROFILE, SECOND])
+    repos.connections.findAll.mockResolvedValue([PROFILE, SECOND])
     mockSendMessage.mockResolvedValue({ content: JSON.stringify({ items: [] }) })
   })
 
   afterAll(() => {
-    repos.connections.findByUserId.mockResolvedValue([PROFILE])
+    repos.connections.findAll.mockResolvedValue([PROFILE])
   })
 
   it('reads the photograph with the chosen profile, not the auto-pick', async () => {

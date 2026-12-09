@@ -64,7 +64,7 @@ beforeEach(() => {
   jest.mocked(getRepositories).mockReturnValue({
     connections: {
       findAll: jest.fn().mockResolvedValue([{ id: 'p1', provider: 'OPENROUTER', apiKeyId: 'key-1', baseUrl: null }]),
-      findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'sk-or-key' }),
+      findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'sk-or-key' }),
     },
   } as never)
   originalFetch = global.fetch

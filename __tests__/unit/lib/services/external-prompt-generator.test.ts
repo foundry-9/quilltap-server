@@ -67,7 +67,7 @@ function makeRepos(overrides: Record<string, any> = {}): RepositoryContainer {
         baseUrl: null,
         apiKeyId: 'key-1',
       }),
-      findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({
+      findApiKeyById: jest.fn().mockResolvedValue({
         id: 'key-1',
         key_value: 'sk-test-key',
       }),
@@ -246,7 +246,7 @@ describe('generateExternalPrompt', () => {
           baseUrl: null,
           apiKeyId: 'key-missing',
         }),
-        findApiKeyByIdAndUserId: jest.fn().mockResolvedValue(null),
+        findApiKeyById: jest.fn().mockResolvedValue(null),
       },
     });
     const request = makeRequest();
@@ -404,7 +404,7 @@ describe('generateExternalPrompt', () => {
           baseUrl: 'https://custom.api.example.com',
           apiKeyId: 'key-1',
         }),
-        findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({
+        findApiKeyById: jest.fn().mockResolvedValue({
           id: 'key-1',
           key_value: 'sk-test-key',
         }),

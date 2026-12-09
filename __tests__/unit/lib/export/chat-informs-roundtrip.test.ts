@@ -127,7 +127,7 @@ describe('NDJSON export — chat_inform records', () => {
 
   function primeRepos(informs: unknown[]) {
     const chat = {
-      ...createMockChat({ id: chatId, title: 'The Stopped Clock', userId: testUserId }),
+      ...createMockChat({ id: chatId, title: 'The Stopped Clock' }),
       participants: [],
       tags: [],
     };

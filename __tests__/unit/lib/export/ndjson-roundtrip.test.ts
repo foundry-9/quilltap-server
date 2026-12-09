@@ -102,7 +102,7 @@ describe('NDJSON export → import round-trip', () => {
 
   it('preserves conversation annotations and chat documents through the live path', async () => {
     const chat = {
-      ...createMockChat({ id: chatId, title: 'Round Trip', userId: testUserId }),
+      ...createMockChat({ id: chatId, title: 'Round Trip' }),
       participants: [],
       tags: [],
     };
@@ -497,7 +497,6 @@ describe('NDJSON export → import round-trip — new export types', () => {
 
     const file = {
       id: 'file-1',
-      userId: testUserId,
       sha256: 'c'.repeat(64),
       originalFilename: 'plate.png',
       mimeType: 'image/png',
@@ -521,7 +520,7 @@ describe('NDJSON export → import round-trip — new export types', () => {
       plainRepositoryMocks(
         {
       folders: {
-        findByUserId: jest.fn(async () => [
+        findAll: jest.fn(async () => [
           { id: 'folder-1', path: '/plates/', name: 'plates', parentFolderId: null, projectId: null },
         ]),
       },
@@ -574,7 +573,6 @@ describe('NDJSON export → import round-trip — new export types', () => {
   it('round-trips prompt templates, excluding built-ins', async () => {
     const mine = {
       id: 'pt-1',
-      userId: testUserId,
       name: 'The Interrogative',
       isBuiltIn: false,
       createdAt: new Date().toISOString(),
@@ -645,7 +643,7 @@ describe('NDJSON export → import round-trip — new export types', () => {
     };
 
     (getRepositories as jest.Mock).mockReturnValue({
-      pluginConfigs: { findByUserId: jest.fn(async () => [config]) },
+      pluginConfigs: { findAll: jest.fn(async () => [config]) },
     });
     (getPlugin as jest.Mock).mockReturnValue({
       manifest: {
@@ -697,7 +695,7 @@ describe('NDJSON export → import round-trip — new export types', () => {
     };
 
     (getRepositories as jest.Mock).mockReturnValue({
-      pluginConfigs: { findByUserId: jest.fn(async () => [config]) },
+      pluginConfigs: { findAll: jest.fn(async () => [config]) },
     });
     (getPlugin as jest.Mock).mockReturnValue({
       manifest: {
@@ -732,7 +730,7 @@ describe('NDJSON export → import round-trip — new export types', () => {
     };
 
     (getRepositories as jest.Mock).mockReturnValue({
-      pluginConfigs: { findByUserId: jest.fn(async () => [config]) },
+      pluginConfigs: { findAll: jest.fn(async () => [config]) },
     });
     // Plugin not installed here — we cannot tell which keys are sensitive.
     (getPlugin as jest.Mock).mockReturnValue(null);

@@ -154,7 +154,7 @@ beforeEach(() => {
       }),
     },
     connections: {
-      findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'sk-test' }),
+      findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'sk-test' }),
     },
     folders: {
       findByPath: jest.fn().mockResolvedValue(null),

@@ -18,6 +18,7 @@ import type { PromptTemplate, ProviderModel } from '@/lib/schemas/types';
 import type { ExportedPluginConfig, ExportedInstanceSetting } from '@/lib/export/types';
 import type { ImportOptions, ImportCounts } from './types';
 import { planInstanceSettingImport } from './instance-setting-plan';
+import { withoutLegacyOwner } from '@/lib/database/legacy-owner-columns';
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
 
@@ -44,7 +45,7 @@ export async function importPromptTemplates(
 
   for (const template of templates) {
     try {
-      const existing = await globalRepos.promptTemplates.findByName(userId, template.name);
+      const existing = await globalRepos.promptTemplates.findUserCreatedByName(template.name);
 
       if (existing) {
         if (options.conflictStrategy === 'skip') {
@@ -58,15 +59,13 @@ export async function importPromptTemplates(
 
       const {
         id: _id,
-        userId: _userId,
         createdAt: _createdAt,
         updatedAt: _updatedAt,
         ...templateData
-      } = template;
+      } = withoutLegacyOwner(template);
 
       await globalRepos.promptTemplates.create({
         ...templateData,
-        userId,
         ...(existing && options.conflictStrategy === 'duplicate' && {
           name: `${template.name} (imported)`,
         }),
@@ -134,7 +133,7 @@ export async function importProviderModels(
 /**
  * Plugin configuration.
  *
- * `upsertForUserPlugin` **merges** into any existing config, which is exactly
+ * `upsertForPlugin` **merges** into any existing config, which is exactly
  * what we want: the exporter redacts password-typed keys, so a redacted key
  * simply doesn't overwrite whatever secret this instance already holds.
  *
@@ -154,12 +153,7 @@ export async function importPluginConfigs(
 
   for (const config of configs) {
     try {
-      await globalRepos.pluginConfigs.upsertForUserPlugin(
-        userId,
-        config.pluginName,
-        config.config as Record<string, unknown>,
-        config.enabled
-      );
+      await globalRepos.pluginConfigs.upsertForPlugin(config.pluginName, config.config as Record<string, unknown>, config.enabled);
       imported++;
 
       const redacted = config._redactedKeys ?? [];

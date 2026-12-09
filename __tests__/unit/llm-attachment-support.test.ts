@@ -242,7 +242,6 @@ describe('Connection Profile Utilities', () => {
     overrides: Partial<ConnectionProfile> = {}
   ): ConnectionProfile => ({
     id: `profile-${provider}`,
-    userId: 'user-123',
     name: `${provider} Profile`,
     provider: provider as any,
     apiKeyId: 'key-123',

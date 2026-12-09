@@ -71,7 +71,7 @@ export async function reconcileFilesystem(): Promise<void> {
     filesOnDisk = filesOnlyScanned.length;
 
     // Step 2: Load all file DB records
-    const allDbFiles = await repos.files.findByUserId(userId);
+    const allDbFiles = await repos.files.findAll();
 
     // Build lookup maps
     const dbByStorageKey = new Map<string, any>();
@@ -211,7 +211,6 @@ export async function reconcileFilesystem(): Promise<void> {
 
         // No match — create orphaned record
         await repos.files.create({
-          userId,
           sha256,
           originalFilename: scannedFile.name,
           mimeType,

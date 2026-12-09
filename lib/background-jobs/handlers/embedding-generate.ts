@@ -17,6 +17,7 @@ import { logger } from '@/lib/logger';
 import { memoryIndex, embeddingTextFor, lexicalEmbeddingTextFor } from '@/lib/memory/index-store';
 import { refreshMemoryTimeZone } from '@/lib/memory/time/calendar-refresh';
 import type { EmbeddingGeneratePayload } from '../queue-service';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 type EmbeddingEntityType = 'MEMORY' | 'CONVERSATION_CHUNK' | 'HELP_DOC' | 'MOUNT_CHUNK';
 
@@ -69,13 +70,7 @@ async function skipIfOversize(
       entityId: payload.entityId,
       ...extraLog,
     });
-    await repos.embeddingStatus.markAsFailed(
-      entityType,
-      payload.entityId,
-      payload.profileId,
-      reason,
-      job.userId
-    );
+    await repos.embeddingStatus.markAsFailed(entityType, payload.entityId, payload.profileId, reason);
     return true;
   }
 
@@ -91,13 +86,7 @@ async function skipIfOversize(
     maxChars: EMBEDDING_MAX_CHARS,
     ...extraLog,
   });
-  await repos.embeddingStatus.markAsFailed(
-    entityType,
-    payload.entityId,
-    payload.profileId,
-    reason,
-    job.userId
-  );
+  await repos.embeddingStatus.markAsFailed(entityType, payload.entityId, payload.profileId, reason);
   return true;
 }
 
@@ -149,13 +138,7 @@ export async function handleEmbeddingGenerate(job: BackgroundJob): Promise<void>
       memoryId: payload.entityId,
     });
     // Mark status as failed
-    await repos.embeddingStatus.markAsFailed(
-      'MEMORY',
-      payload.entityId,
-      payload.profileId,
-      'Memory not found',
-      job.userId
-    );
+    await repos.embeddingStatus.markAsFailed('MEMORY', payload.entityId, payload.profileId, 'Memory not found');
     return;
   }
 
@@ -181,7 +164,7 @@ export async function handleEmbeddingGenerate(job: BackgroundJob): Promise<void>
     }
     const embeddingResult = await generateEmbeddingForUser(
       textToEmbed,
-      job.userId,
+      SINGLE_USER_ID,
       payload.profileId,
       { priority: 'background', lexicalText: lexicalEmbeddingTextFor(memory) }
     );
@@ -194,12 +177,7 @@ export async function handleEmbeddingGenerate(job: BackgroundJob): Promise<void>
     ]);
 
     // Mark status as embedded
-    await repos.embeddingStatus.markAsEmbedded(
-      'MEMORY',
-      payload.entityId,
-      payload.profileId,
-      job.userId
-    );
+    await repos.embeddingStatus.markAsEmbedded('MEMORY', payload.entityId, payload.profileId);
 
     logger.info('[EmbeddingGenerate] Embedding generated successfully', {
       context: 'handleEmbeddingGenerate',
@@ -212,13 +190,7 @@ export async function handleEmbeddingGenerate(job: BackgroundJob): Promise<void>
     const errorMessage = error instanceof Error ? error.message : String(error);
 
     // Mark status as failed
-    await repos.embeddingStatus.markAsFailed(
-      'MEMORY',
-      payload.entityId,
-      payload.profileId,
-      errorMessage,
-      job.userId
-    );
+    await repos.embeddingStatus.markAsFailed('MEMORY', payload.entityId, payload.profileId, errorMessage);
 
     if (isPermanentEmbeddingError(errorMessage)) {
       logger.warn('[EmbeddingGenerate] Permanent embedding error — marked failed, skipping retry', {
@@ -271,7 +243,7 @@ async function handleConversationChunkEmbedding(
     }
     const embeddingResult = await generateEmbeddingForUser(
       chunk.content,
-      job.userId,
+      SINGLE_USER_ID,
       payload.profileId,
       { priority: 'background' }
     );
@@ -283,12 +255,7 @@ async function handleConversationChunkEmbedding(
       expectedTextHash: embeddedTextHash(chunk.content),
     });
 
-    await repos.embeddingStatus.markAsEmbedded(
-      'CONVERSATION_CHUNK',
-      payload.entityId,
-      payload.profileId,
-      job.userId
-    );
+    await repos.embeddingStatus.markAsEmbedded('CONVERSATION_CHUNK', payload.entityId, payload.profileId);
 
     logger.info('[EmbeddingGenerate] Conversation chunk embedding generated', {
       context: 'handleEmbeddingGenerate',
@@ -301,13 +268,7 @@ async function handleConversationChunkEmbedding(
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
 
-    await repos.embeddingStatus.markAsFailed(
-      'CONVERSATION_CHUNK',
-      payload.entityId,
-      payload.profileId,
-      errorMessage,
-      job.userId
-    );
+    await repos.embeddingStatus.markAsFailed('CONVERSATION_CHUNK', payload.entityId, payload.profileId, errorMessage);
 
     if (isPermanentEmbeddingError(errorMessage)) {
       logger.warn('[EmbeddingGenerate] Permanent embedding error — marked failed, skipping retry', {
@@ -411,7 +372,7 @@ async function embedHelpDocSections(
     try {
       const result = await generateEmbeddingForUser(
         text,
-        job.userId,
+        SINGLE_USER_ID,
         payload.profileId,
         { priority: 'background' }
       );
@@ -503,13 +464,7 @@ async function handleHelpDocEmbedding(
       jobId: job.id,
       docId: payload.entityId,
     });
-    await repos.embeddingStatus.markAsFailed(
-      'HELP_DOC',
-      payload.entityId,
-      payload.profileId,
-      'Help doc not found',
-      job.userId
-    );
+    await repos.embeddingStatus.markAsFailed('HELP_DOC', payload.entityId, payload.profileId, 'Help doc not found');
     return;
   }
 
@@ -549,24 +504,13 @@ async function handleHelpDocEmbedding(
         entityId: doc.id,
         title: doc.title,
       });
-      await repos.embeddingStatus.markAsFailed(
-        'HELP_DOC',
-        payload.entityId,
-        payload.profileId,
-        'Empty input — nothing to embed',
-        job.userId
-      );
+      await repos.embeddingStatus.markAsFailed('HELP_DOC', payload.entityId, payload.profileId, 'Empty input — nothing to embed');
       return;
     }
 
     await repos.helpDocs.updateEmbedding(doc.id, docEmbedding);
 
-    await repos.embeddingStatus.markAsEmbedded(
-      'HELP_DOC',
-      payload.entityId,
-      payload.profileId,
-      job.userId
-    );
+    await repos.embeddingStatus.markAsEmbedded('HELP_DOC', payload.entityId, payload.profileId);
 
     logger.info('[EmbeddingGenerate] Help doc embedding generated', {
       context: 'handleEmbeddingGenerate',
@@ -582,13 +526,7 @@ async function handleHelpDocEmbedding(
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
 
-    await repos.embeddingStatus.markAsFailed(
-      'HELP_DOC',
-      payload.entityId,
-      payload.profileId,
-      errorMessage,
-      job.userId
-    );
+    await repos.embeddingStatus.markAsFailed('HELP_DOC', payload.entityId, payload.profileId, errorMessage);
 
     if (isPermanentEmbeddingError(errorMessage)) {
       logger.warn('[EmbeddingGenerate] Permanent embedding error — marked failed, skipping retry', {
@@ -632,13 +570,7 @@ async function handleMountChunkEmbedding(
       jobId: job.id,
       chunkId: payload.entityId,
     });
-    await repos.embeddingStatus.markAsFailed(
-      'MOUNT_CHUNK',
-      payload.entityId,
-      payload.profileId,
-      'Mount chunk not found',
-      job.userId
-    );
+    await repos.embeddingStatus.markAsFailed('MOUNT_CHUNK', payload.entityId, payload.profileId, 'Mount chunk not found');
     return;
   }
 
@@ -651,7 +583,7 @@ async function handleMountChunkEmbedding(
     }
     const embeddingResult = await generateEmbeddingForUser(
       chunk.content,
-      job.userId,
+      SINGLE_USER_ID,
       payload.profileId,
       { priority: 'background' }
     );
@@ -665,12 +597,7 @@ async function handleMountChunkEmbedding(
     // document search reloads fresh chunks.
     invalidateMountPoint(chunk.mountPointId);
 
-    await repos.embeddingStatus.markAsEmbedded(
-      'MOUNT_CHUNK',
-      payload.entityId,
-      payload.profileId,
-      job.userId
-    );
+    await repos.embeddingStatus.markAsEmbedded('MOUNT_CHUNK', payload.entityId, payload.profileId);
 
     logger.info('[EmbeddingGenerate] Mount chunk embedding generated', {
       context: 'handleEmbeddingGenerate',
@@ -682,13 +609,7 @@ async function handleMountChunkEmbedding(
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
 
-    await repos.embeddingStatus.markAsFailed(
-      'MOUNT_CHUNK',
-      payload.entityId,
-      payload.profileId,
-      errorMessage,
-      job.userId
-    );
+    await repos.embeddingStatus.markAsFailed('MOUNT_CHUNK', payload.entityId, payload.profileId, errorMessage);
 
     if (isPermanentEmbeddingError(errorMessage)) {
       logger.warn('[EmbeddingGenerate] Permanent embedding error — marked failed, skipping retry', {

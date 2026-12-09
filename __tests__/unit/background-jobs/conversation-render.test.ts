@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals'
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 
 const mockRenderConversationMarkdown = jest.fn()
 const mockEnqueueEmbeddingGenerate = jest.fn()
@@ -40,7 +41,6 @@ const {
 describe('conversation-render handler', () => {
   const job = {
     id: 'job-1',
-    userId: 'user-1',
     priority: 300,
     payload: {
       chatId: 'chat-1',
@@ -145,7 +145,7 @@ describe('conversation-render handler', () => {
     expect(mockUpdateChat).not.toHaveBeenCalled()
     expect(mockUpsertChunk).toHaveBeenCalledTimes(2)
     expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledTimes(1)
-    expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith('user-1', {
+    expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith(SINGLE_USER_ID, {
       entityType: 'CONVERSATION_CHUNK',
       entityId: 'chunk-0',
       chatId: 'chat-1',
@@ -174,7 +174,7 @@ describe('conversation-render handler', () => {
     await handleConversationRender({ ...job, priority: 100 } as any)
 
     expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith(
-      'user-1',
+      SINGLE_USER_ID,
       expect.objectContaining({ entityType: 'CONVERSATION_CHUNK' }),
       { lane: 'backfill' },
     )
@@ -252,7 +252,7 @@ describe('conversation-render handler', () => {
 
       expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledTimes(1)
       // The existing row's id, never the child's synthetic one.
-      expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith('user-1', {
+      expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith(SINGLE_USER_ID, {
         entityType: 'CONVERSATION_CHUNK',
         entityId: 'chunk-1',
         chatId: 'chat-1',
@@ -270,7 +270,7 @@ describe('conversation-render handler', () => {
       await handleConversationRender(job as any)
 
       expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledTimes(1)
-      expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith('user-1', expect.objectContaining({
+      expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith(SINGLE_USER_ID, expect.objectContaining({
         entityId: 'new-1',
       }), { lane: 'indexing' })
     })

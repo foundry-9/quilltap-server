@@ -135,15 +135,14 @@ export interface ResolveScenarioLocationOptions {
 type CharacterRow = {
   id: string;
   name: string;
-  userId: string;
   archivedAt?: string | null;
   characterDocumentMountPointId?: string | null;
   defaultScenarioId?: string | null;
 };
 
-/** A raw character row that may carry scenarios: the caller's, live, with a vault. */
+/** A raw character row that may carry scenarios: live, with a vault. */
 function usableCharacter(character: CharacterRow | null, userId: string): (CharacterRow & { characterDocumentMountPointId: string }) | null {
-  if (!character || character.userId !== userId || character.archivedAt) return null;
+  if (!character || character.archivedAt) return null;
   if (!character.characterDocumentMountPointId) return null;
   return character as CharacterRow & { characterDocumentMountPointId: string };
 }
@@ -456,7 +455,7 @@ async function classify(
   const owner = await classifyMount(mountPointId, repos);
   if (!owner) return null;
   if (owner.character) {
-    if (owner.character.userId !== userId || owner.archived) {
+    if (owner.archived) {
       logger.debug('[ScenarioLocation] Mount belongs to an unavailable character', {
         mountPointId,
         characterId: owner.character.id,

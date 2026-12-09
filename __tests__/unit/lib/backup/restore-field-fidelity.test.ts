@@ -1057,7 +1057,7 @@ describe('restore field fidelity — 4.10 data-model additions', () => {
 
     await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
 
-    expect(tfidfCreate.mock.calls[0][0]).toMatchObject({ textShapeVersion: 2, userId: 'user-1' })
+    expect(tfidfCreate.mock.calls[0][0]).toMatchObject({ textShapeVersion: 2 })
   })
 })
 
@@ -1174,7 +1174,7 @@ describe('restore field fidelity — 4.11 data-model additions', () => {
 
     await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
 
-    expect(roleplayCreate.mock.calls[0][0]).toMatchObject({ ...unmarked, userId: 'user-1' })
+    expect(roleplayCreate.mock.calls[0][0]).toMatchObject({ ...unmarked })
     // Restored under its backup id, so chats naming it still find it (#190).
     expect(roleplayCreate.mock.calls[0][1]).toEqual({ id: 'rt-1' })
   })

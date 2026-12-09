@@ -167,7 +167,7 @@ export function createAtlasCollectionHandlers<
     const [own, reachable, people] = await Promise.all([
       location.readEntries(false),
       loadAtlasPoolForLocation(ctx.repos, location),
-      ctx.repos.characters.findByUserId(ctx.user.id),
+      ctx.repos.characters.findAll(),
     ]);
     const overlaps = computeAtlasOverlaps(own, reachable, people.map((c) => ({ name: c.name, aliases: c.aliases ?? [] })));
     logger.debug(`${logTag} Computed atlas overlaps`, {

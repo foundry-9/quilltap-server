@@ -44,7 +44,7 @@ describe('pricing from a provider model catalog', () => {
           { id: 'p0', provider: 'NANOGPT', apiKeyId: null },
           { id: 'p1', provider: 'NANOGPT', apiKeyId: 'key-1', baseUrl: null },
         ]),
-        findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'ngpt-key' }),
+        findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'ngpt-key' }),
       },
     } as never)
   })
@@ -105,7 +105,7 @@ describe('pricing from a provider model catalog', () => {
     jest.mocked(getRepositories).mockReturnValue({
       connections: {
         findAll: jest.fn().mockResolvedValue([{ id: 'p0', provider: 'NANOGPT', apiKeyId: null }]),
-        findApiKeyByIdAndUserId: jest.fn(),
+        findApiKeyById: jest.fn(),
       },
     } as never)
 
@@ -118,7 +118,7 @@ describe('pricing from a provider model catalog', () => {
     jest.mocked(getRepositories).mockReturnValue({
       connections: {
         findAll: jest.fn().mockResolvedValue([{ id: 'p0', provider: 'OLLAMA', apiKeyId: null, baseUrl: null }]),
-        findApiKeyByIdAndUserId: jest.fn(),
+        findApiKeyById: jest.fn(),
       },
     } as never)
     mockCatalog.mockResolvedValue([
@@ -145,7 +145,7 @@ describe('pricing from a provider model catalog', () => {
           { id: 'p1', provider: 'NANOGPT', apiKeyId: 'key-1', baseUrl: null },
           { id: 'p2', provider: 'OLLAMA', apiKeyId: null, baseUrl: 'http://localhost:11434' },
         ]),
-        findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'ngpt-key' }),
+        findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'ngpt-key' }),
       },
     } as never)
     const nanoCalls = () => mockCatalog.mock.calls.filter(([provider]) => provider === 'NANOGPT').length

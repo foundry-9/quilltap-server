@@ -30,7 +30,7 @@ export async function handleRegenerateTitle(
       return badRequest('Cheap LLM settings not configured');
     }
 
-    const availableProfiles = await repos.connections.findByUserId(user.id);
+    const availableProfiles = await repos.connections.findAll();
     if (availableProfiles.length === 0) {
       return badRequest('No connection profiles available');
     }

@@ -13,6 +13,7 @@ import { createLogger } from '@/lib/logging/create-logger';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { canResizeImage } from '@/lib/files/image-processing';
 import type { FileEntry } from '@/lib/schemas/file.types';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 const logger = createLogger('files:thumbnails');
 
@@ -112,7 +113,7 @@ export async function generateThumbnail(
   size: number = DEFAULT_THUMBNAIL_SIZE
 ): Promise<ThumbnailResult> {
   const clampedSize = Math.min(size, MAX_THUMBNAIL_SIZE);
-  const thumbnailKey = buildThumbnailStorageKey(fileEntry.userId, fileEntry.id, clampedSize);
+  const thumbnailKey = buildThumbnailStorageKey(SINGLE_USER_ID, fileEntry.id, clampedSize);
 
   // Build a synthetic FileEntry pointing at the thumbnail key for cache lookup
   const thumbnailFileEntry = { ...fileEntry, storageKey: thumbnailKey };
@@ -162,7 +163,7 @@ export async function generateThumbnail(
  */
 export async function cleanupThumbnails(fileEntry: FileEntry): Promise<void> {
   for (const size of COMMON_THUMBNAIL_SIZES) {
-    const key = buildThumbnailStorageKey(fileEntry.userId, fileEntry.id, size);
+    const key = buildThumbnailStorageKey(SINGLE_USER_ID, fileEntry.id, size);
     try {
       await fileStorageManager.deleteRaw(key);
     } catch (error) {

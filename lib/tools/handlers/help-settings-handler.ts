@@ -128,7 +128,7 @@ async function fetchCategorySettings(
     }
 
     case 'connections': {
-      const profiles = await repos.connections.findByUserId(userId)
+      const profiles = await repos.connections.findAll()
       return {
         count: profiles.length,
         profiles: profiles.map(p => sanitizeConnectionProfile(p as unknown as Record<string, unknown>)),
@@ -136,7 +136,7 @@ async function fetchCategorySettings(
     }
 
     case 'embeddings': {
-      const profiles = await repos.embeddingProfiles.findByUserId(userId)
+      const profiles = await repos.embeddingProfiles.findAll()
       return {
         count: profiles.length,
         profiles: profiles.map(p => sanitizeEmbeddingProfile(p as unknown as Record<string, unknown>)),
@@ -144,7 +144,7 @@ async function fetchCategorySettings(
     }
 
     case 'images': {
-      const profiles = await repos.imageProfiles.findByUserId(userId)
+      const profiles = await repos.imageProfiles.findAll()
       const settings = await getInstanceSettings()
       return {
         count: profiles.length,
@@ -166,7 +166,7 @@ async function fetchCategorySettings(
     }
 
     case 'templates': {
-      const templates = await repos.roleplayTemplates.findByUserId(userId)
+      const templates = await repos.roleplayTemplates.findUserCreated()
       const settings = await getInstanceSettings()
       return {
         count: templates.length,
@@ -190,10 +190,10 @@ async function fetchCategorySettings(
 
     case 'overview': {
       const [connections, embeddings, images, templates, settings] = await Promise.all([
-        repos.connections.findByUserId(userId),
-        repos.embeddingProfiles.findByUserId(userId),
-        repos.imageProfiles.findByUserId(userId),
-        repos.roleplayTemplates.findByUserId(userId),
+        repos.connections.findAll(),
+        repos.embeddingProfiles.findAll(),
+        repos.imageProfiles.findAll(),
+        repos.roleplayTemplates.findUserCreated(),
         getInstanceSettings(),
       ])
 

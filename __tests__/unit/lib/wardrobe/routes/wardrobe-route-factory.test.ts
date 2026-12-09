@@ -175,7 +175,6 @@ const GROUP = { id: 'group-1', name: 'The Drones Club', officialMountPointId: 'g
 const CHARACTER = {
   id: CHAR_ID,
   name: 'Vivienne',
-  userId: 'user-1',
   characterDocumentMountPointId: 'vault-1',
   archivedAt: null,
 };
@@ -375,14 +374,6 @@ describe('collection GET — listing', () => {
       mountPointId: 'vault-1',
       wardrobeItems: [{ ...wardrobeItem(), origin: CHARACTER_ORIGIN, wear: NEVER_WORN }],
     });
-  });
-
-  it("character: 404s for another user's character, without reading its vault", async () => {
-    const res = await collection('character').GET(req('https://x.test/'), ctx('user-2'), { id: CHAR_ID });
-
-    expect(res.status).toBe(404);
-    await expect(res.json()).resolves.toEqual({ error: 'Character not found' });
-    expect(mockReadItems).not.toHaveBeenCalled();
   });
 
   it('character: 404s when the character has no vault', async () => {
@@ -601,14 +592,6 @@ describe('character collection GET ?shared=true — the merged pool', () => {
     expect(mockReadItems).not.toHaveBeenCalled();
   });
 
-  it("404s for another user's character, reading no tier", async () => {
-    const res = await collection('character').GET(req('https://x.test/?shared=true'), ctx('user-2'), { id: CHAR_ID });
-
-    expect(res.status).toBe(404);
-    expect(mockLoadPool).not.toHaveBeenCalled();
-    expect(readSharedTiers).not.toHaveBeenCalled();
-  });
-
   it('is a character-tier read only: a project collection ignores ?shared', async () => {
     const res = await collection('project').GET(req('https://x.test/?shared=true'), ctx(), { id: PROJECT.id });
 
@@ -735,17 +718,6 @@ describe('collection POST — create', () => {
     );
 
     expect(res.status).toBe(409);
-    expect(mockCreate).not.toHaveBeenCalled();
-  });
-
-  it("404s a create on another user's character", async () => {
-    const res = await collection('character').POST(
-      req('https://x.test/', { title: 'Greatcoat', types: ['top'] }, 'POST'),
-      ctx('user-2'),
-      { id: CHAR_ID },
-    );
-
-    expect(res.status).toBe(404);
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
@@ -903,15 +875,6 @@ describe('item GET', () => {
 
     expect(res.status).toBe(404);
     expect(mockReadItems).not.toHaveBeenCalled();
-  });
-
-  it("404s on another user's character", async () => {
-    const res = await item('character').GET(req('https://x.test/'), ctx('user-2'), {
-      id: CHAR_ID,
-      itemId: 'item-1',
-    });
-
-    expect(res.status).toBe(404);
   });
 });
 
@@ -1100,13 +1063,6 @@ describe('item PUT', () => {
     expect(mockUpdate).not.toHaveBeenCalled();
   });
 
-  it("404s an edit on another user's character", async () => {
-    const res = await put({ title: 'Overcoat' }, 'character', 'item-1', 'user-2');
-
-    expect(res.status).toBe(404);
-    expect(mockUpdate).not.toHaveBeenCalled();
-  });
-
   it("a composite whose components change widens over the slots it claimed", async () => {
     mockReadItems.mockResolvedValue([
       wardrobeItem({ id: 'kit', types: ['top', 'bottom'], componentItemIds: ['coat'] }),
@@ -1205,13 +1161,6 @@ describe('item DELETE', () => {
     expect(removeEquippedItemFromAllChats).not.toHaveBeenCalled();
     expect(deleteByItemIds).not.toHaveBeenCalled();
     expect(mockDelete).not.toHaveBeenCalled();
-  });
-
-  it("404s on another user's character before touching any chat", async () => {
-    const res = await del('character', 'user-2');
-
-    expect(res.status).toBe(404);
-    expect(removeEquippedItemFromAllChats).not.toHaveBeenCalled();
   });
 });
 

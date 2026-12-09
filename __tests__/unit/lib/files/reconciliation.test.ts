@@ -43,7 +43,7 @@ jest.mock('@/lib/file-storage/scanner', () => ({
 // These repo mocks are set up in beforeEach and configured on the
 // getRepositories mock return value. We store references here for assertions.
 let mockFilesRepo: {
-  findByUserId: jest.Mock
+  findAll: jest.Mock
   create: jest.Mock
   update: jest.Mock
   delete: jest.Mock
@@ -96,7 +96,6 @@ function makeScannedFile(relativePath: string, size = 1024) {
 function makeDbRecord(overrides: Record<string, unknown> = {}) {
   return {
     id: 'file-' + Math.random().toString(36).substring(2, 8),
-    userId: 'user-1',
     storageKey: 'project-1/image.png',
     originalFilename: 'image.png',
     mimeType: 'image/png',
@@ -117,7 +116,7 @@ beforeEach(() => {
   jest.clearAllMocks()
 
   mockFilesRepo = {
-    findByUserId: jest.fn(),
+    findAll: jest.fn(),
     create: jest.fn(),
     update: jest.fn(),
     delete: jest.fn(),
@@ -148,7 +147,7 @@ describe('reconcileFilesystem', () => {
       })
 
       // DB has one record, disk has nothing
-      mockFilesRepo.findByUserId.mockResolvedValue([dbRecord])
+      mockFilesRepo.findAll.mockResolvedValue([dbRecord])
       mockScanDirectory.mockResolvedValue([])
 
       // Character references this file as default avatar
@@ -172,7 +171,7 @@ describe('reconcileFilesystem', () => {
         storageKey: 'project-1/override-avatar.png',
       })
 
-      mockFilesRepo.findByUserId.mockResolvedValue([dbRecord])
+      mockFilesRepo.findAll.mockResolvedValue([dbRecord])
       mockScanDirectory.mockResolvedValue([])
 
       mockCharactersRepo.findAllRaw.mockResolvedValue([
@@ -199,7 +198,7 @@ describe('reconcileFilesystem', () => {
         folderPath: '/archives',
       })
 
-      mockFilesRepo.findByUserId.mockResolvedValue([bundleRow])
+      mockFilesRepo.findAll.mockResolvedValue([bundleRow])
       mockScanDirectory.mockResolvedValue([])
 
       mockCharactersRepo.findAllRaw.mockResolvedValue([
@@ -223,7 +222,7 @@ describe('reconcileFilesystem', () => {
         storageKey: 'project-1/shared.png',
       })
 
-      mockFilesRepo.findByUserId.mockResolvedValue([sharedFile])
+      mockFilesRepo.findAll.mockResolvedValue([sharedFile])
       mockScanDirectory.mockResolvedValue([])
 
       mockCharactersRepo.findAllRaw.mockResolvedValue([
@@ -253,7 +252,7 @@ describe('reconcileFilesystem', () => {
         linkedTo: ['chat-1', 'message-5'],
       })
 
-      mockFilesRepo.findByUserId.mockResolvedValue([dbRecord])
+      mockFilesRepo.findAll.mockResolvedValue([dbRecord])
       mockScanDirectory.mockResolvedValue([])
 
       await reconcileFilesystem()
@@ -269,7 +268,7 @@ describe('reconcileFilesystem', () => {
         linkedTo: [],
       })
 
-      mockFilesRepo.findByUserId.mockResolvedValue([dbRecord])
+      mockFilesRepo.findAll.mockResolvedValue([dbRecord])
       mockScanDirectory.mockResolvedValue([])
 
       await reconcileFilesystem()
@@ -287,7 +286,7 @@ describe('reconcileFilesystem', () => {
       const scannedFile = makeScannedFile('project-1/new-image.png', 2048)
 
       mockScanDirectory.mockResolvedValue([scannedFile])
-      mockFilesRepo.findByUserId.mockResolvedValue([])
+      mockFilesRepo.findAll.mockResolvedValue([])
       mockComputeSha256.mockResolvedValue('sha256-new-image')
       mockDetectMimeType.mockReturnValue('image/png')
 
@@ -295,7 +294,6 @@ describe('reconcileFilesystem', () => {
 
       expect(mockFilesRepo.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          userId: 'user-1',
           sha256: 'sha256-new-image',
           originalFilename: 'new-image.png',
           mimeType: 'image/png',
@@ -314,7 +312,7 @@ describe('reconcileFilesystem', () => {
       ]
 
       mockScanDirectory.mockResolvedValue(files)
-      mockFilesRepo.findByUserId.mockResolvedValue([])
+      mockFilesRepo.findAll.mockResolvedValue([])
       mockComputeSha256.mockResolvedValue('sha256-generic')
       mockDetectMimeType.mockReturnValue('application/octet-stream')
 
@@ -327,7 +325,7 @@ describe('reconcileFilesystem', () => {
       const scannedFile = makeScannedFile('_general/document.txt', 500)
 
       mockScanDirectory.mockResolvedValue([scannedFile])
-      mockFilesRepo.findByUserId.mockResolvedValue([])
+      mockFilesRepo.findAll.mockResolvedValue([])
       mockComputeSha256.mockResolvedValue('sha256-general')
       mockDetectMimeType.mockReturnValue('text/plain')
 
@@ -346,7 +344,7 @@ describe('reconcileFilesystem', () => {
       const scannedFile = makeScannedFile(`${projectId}/photo.jpg`, 4000)
 
       mockScanDirectory.mockResolvedValue([scannedFile])
-      mockFilesRepo.findByUserId.mockResolvedValue([])
+      mockFilesRepo.findAll.mockResolvedValue([])
       mockComputeSha256.mockResolvedValue('sha256-project')
       mockDetectMimeType.mockReturnValue('image/jpeg')
 
@@ -366,7 +364,7 @@ describe('reconcileFilesystem', () => {
       )
 
       mockScanDirectory.mockResolvedValue([scannedFile])
-      mockFilesRepo.findByUserId.mockResolvedValue([])
+      mockFilesRepo.findAll.mockResolvedValue([])
       mockComputeSha256.mockResolvedValue('sha256-archive')
       mockDetectMimeType.mockReturnValue('image/jpeg')
 
@@ -400,7 +398,7 @@ describe('reconcileFilesystem', () => {
       })
 
       mockScanDirectory.mockResolvedValue([scannedFile])
-      mockFilesRepo.findByUserId.mockResolvedValue([dbRecord])
+      mockFilesRepo.findAll.mockResolvedValue([dbRecord])
       mockComputeSha256.mockResolvedValue(sha256)
 
       await reconcileFilesystem()
@@ -433,7 +431,7 @@ describe('reconcileFilesystem', () => {
       })
 
       mockScanDirectory.mockResolvedValue([file1, file2])
-      mockFilesRepo.findByUserId.mockResolvedValue([dbRecord])
+      mockFilesRepo.findAll.mockResolvedValue([dbRecord])
       mockComputeSha256.mockResolvedValue(sha256)
 
       await reconcileFilesystem()
@@ -452,7 +450,7 @@ describe('reconcileFilesystem', () => {
   describe('empty filesystem handling', () => {
     it('completes without errors when disk is empty and DB is empty', async () => {
       mockScanDirectory.mockResolvedValue([])
-      mockFilesRepo.findByUserId.mockResolvedValue([])
+      mockFilesRepo.findAll.mockResolvedValue([])
 
       await reconcileFilesystem()
 
@@ -469,7 +467,7 @@ describe('reconcileFilesystem', () => {
       })
 
       mockScanDirectory.mockResolvedValue([])
-      mockFilesRepo.findByUserId.mockResolvedValue([dbRecord])
+      mockFilesRepo.findAll.mockResolvedValue([dbRecord])
 
       await reconcileFilesystem()
 
@@ -481,7 +479,7 @@ describe('reconcileFilesystem', () => {
       const scannedFile = makeScannedFile('project-1/lonely.png', 512)
 
       mockScanDirectory.mockResolvedValue([scannedFile])
-      mockFilesRepo.findByUserId.mockResolvedValue([])
+      mockFilesRepo.findAll.mockResolvedValue([])
       mockComputeSha256.mockResolvedValue('sha256-lonely')
 
       await reconcileFilesystem()
@@ -501,7 +499,7 @@ describe('reconcileFilesystem', () => {
       const fileEntry = makeScannedFile('project-1/file.png', 1024)
 
       mockScanDirectory.mockResolvedValue([dirEntry, fileEntry])
-      mockFilesRepo.findByUserId.mockResolvedValue([])
+      mockFilesRepo.findAll.mockResolvedValue([])
       mockComputeSha256.mockResolvedValue('sha256-file')
 
       await reconcileFilesystem()
@@ -524,7 +522,7 @@ describe('reconcileFilesystem', () => {
       })
 
       mockScanDirectory.mockResolvedValue([])
-      mockFilesRepo.findByUserId.mockResolvedValue([staleRecord])
+      mockFilesRepo.findAll.mockResolvedValue([staleRecord])
 
       await reconcileFilesystem()
 
@@ -539,7 +537,7 @@ describe('reconcileFilesystem', () => {
       })
 
       mockScanDirectory.mockResolvedValue([])
-      mockFilesRepo.findByUserId.mockResolvedValue([staleRecord])
+      mockFilesRepo.findAll.mockResolvedValue([staleRecord])
       mockFilesRepo.delete.mockRejectedValue(new Error('DB write error'))
 
       // Should not throw
@@ -558,7 +556,7 @@ describe('reconcileFilesystem', () => {
       })
 
       mockScanDirectory.mockResolvedValue([scannedFile])
-      mockFilesRepo.findByUserId.mockResolvedValue([dbRecord])
+      mockFilesRepo.findAll.mockResolvedValue([dbRecord])
       mockDeriveFolder.mockReturnValue('/')
 
       await reconcileFilesystem()
@@ -581,7 +579,7 @@ describe('reconcileFilesystem', () => {
       })
 
       mockScanDirectory.mockResolvedValue([archiveOnDisk])
-      mockFilesRepo.findByUserId.mockResolvedValue([archiveRow])
+      mockFilesRepo.findAll.mockResolvedValue([archiveRow])
       mockDeriveFolder.mockReturnValue('/')
 
       await reconcileFilesystem()
@@ -601,7 +599,7 @@ describe('reconcileFilesystem', () => {
       })
 
       mockScanDirectory.mockResolvedValue([scannedFile])
-      mockFilesRepo.findByUserId.mockResolvedValue([dbRecord])
+      mockFilesRepo.findAll.mockResolvedValue([dbRecord])
       mockDeriveFolder.mockReturnValue('/docs/')
 
       await reconcileFilesystem()
@@ -622,7 +620,7 @@ describe('reconcileFilesystem', () => {
       })
 
       mockScanDirectory.mockResolvedValue([scannedFile])
-      mockFilesRepo.findByUserId.mockResolvedValue([dbRecord])
+      mockFilesRepo.findAll.mockResolvedValue([dbRecord])
       mockComputeSha256.mockResolvedValue('sha256-resized-new')
       mockDeriveFolder.mockReturnValue('/')
 
@@ -654,7 +652,7 @@ describe('reconcileFilesystem', () => {
       })
 
       mockScanDirectory.mockResolvedValue([scannedFile])
-      mockFilesRepo.findByUserId.mockResolvedValue([bundleRow])
+      mockFilesRepo.findAll.mockResolvedValue([bundleRow])
       mockComputeSha256.mockResolvedValue('ciphertext-digest')
 
       await reconcileFilesystem()
@@ -679,7 +677,7 @@ describe('reconcileFilesystem', () => {
       })
 
       mockScanDirectory.mockResolvedValue([])
-      mockFilesRepo.findByUserId.mockResolvedValue([staleRecord1, staleRecord2])
+      mockFilesRepo.findAll.mockResolvedValue([staleRecord1, staleRecord2])
 
       // With the characters unreadable there is no telling which records are
       // still referenced, so none is deleted on this pass.
@@ -704,7 +702,7 @@ describe('reconcileFilesystem', () => {
       })
 
       mockScanDirectory.mockResolvedValue([])
-      mockFilesRepo.findByUserId.mockResolvedValue([nullKeyRecord, normalRecord])
+      mockFilesRepo.findAll.mockResolvedValue([nullKeyRecord, normalRecord])
 
       await reconcileFilesystem()
 
@@ -728,7 +726,7 @@ describe('reconcileFilesystem', () => {
         linkedTo: [],
       })
 
-      mockFilesRepo.findByUserId.mockResolvedValue([blobRow])
+      mockFilesRepo.findAll.mockResolvedValue([blobRow])
       mockScanDirectory.mockResolvedValue([])
 
       await reconcileFilesystem()
@@ -744,7 +742,7 @@ describe('reconcileFilesystem', () => {
         sha256: 'shared-sha',
       })
 
-      mockFilesRepo.findByUserId.mockResolvedValue([blobRow])
+      mockFilesRepo.findAll.mockResolvedValue([blobRow])
       mockScanDirectory.mockResolvedValue([makeScannedFile('project-1/copy.png')])
       mockComputeSha256.mockResolvedValue('shared-sha')
 

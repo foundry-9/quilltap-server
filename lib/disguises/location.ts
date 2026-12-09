@@ -248,7 +248,7 @@ export async function lookupDisguiseRef(
   let origin: DisguiseOrigin | null = null;
   let location: DisguiseLocation | null = null;
   const owner = await classifyMount(ref.mountPointId, repos);
-  if (owner && !(owner.character && userId && owner.character.userId && owner.character.userId !== userId)) {
+  if (owner) {
     origin = owner.scope === 'general' ? GENERAL_DISGUISE_ORIGIN : { scope: owner.scope, id: owner.ownerId, name: owner.ownerName };
     location = userId ? await resolveDisguiseLocation(owner.scope, owner.ownerId, repos, userId) : null;
   }

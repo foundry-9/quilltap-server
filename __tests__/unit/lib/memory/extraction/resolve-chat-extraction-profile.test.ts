@@ -36,7 +36,7 @@ function seat(over: Record<string, unknown>) {
 
 function setup(opts: {
   cheapLLMSettings?: Record<string, unknown> | null
-  profiles?: Record<string, { userId: string }>
+  profiles?: Record<string, Record<string, never>>
 }) {
   const findByUserId = jest.mocked(getInstanceSettings)
   findByUserId.mockImplementation(async () =>
@@ -76,22 +76,22 @@ describe('resolveChatExtractionProfileId', () => {
     await expect(resolveChatExtractionProfileId(chat, 'u1')).resolves.toBe('p-user')
   })
 
-  it('with no seat profile, uses the user\'s cheap default when it is theirs', async () => {
+  it('with no seat profile, uses the user\'s cheap default when it exists', async () => {
     setup({
       cheapLLMSettings: { defaultCheapProfileId: 'cheap', strategy: 'PROVIDER_CHEAPEST' },
-      profiles: { cheap: { userId: 'u1' } },
+      profiles: { cheap: {} },
     })
     await expect(resolveChatExtractionProfileId({ participants: [seat({})] }, 'u1')).resolves.toBe('cheap')
   })
 
-  it('skips a cheap default that is missing or another user\'s, then tries USER_DEFINED', async () => {
+  it('skips a cheap default that is missing, then tries USER_DEFINED', async () => {
     setup({
       cheapLLMSettings: {
         defaultCheapProfileId: 'foreign',
         strategy: 'USER_DEFINED',
         userDefinedProfileId: 'mine',
       },
-      profiles: { foreign: { userId: 'u2' }, mine: { userId: 'u1' } },
+      profiles: { mine: {} },
     })
     await expect(resolveChatExtractionProfileId({ participants: [] }, 'u1')).resolves.toBe('mine')
   })
@@ -99,7 +99,7 @@ describe('resolveChatExtractionProfileId', () => {
   it('ignores userDefinedProfileId unless the strategy is USER_DEFINED', async () => {
     setup({
       cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST', userDefinedProfileId: 'mine' },
-      profiles: { mine: { userId: 'u1' } },
+      profiles: { mine: {} },
     })
     await expect(resolveChatExtractionProfileId({ participants: [] }, 'u1')).resolves.toBeNull()
   })

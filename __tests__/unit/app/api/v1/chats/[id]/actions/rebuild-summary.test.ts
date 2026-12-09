@@ -58,14 +58,14 @@ function makeChat(over: AnyRecord = {}) {
 
 function makeCtx(options: { profiles?: AnyRecord[] } = {}) {
   const update = jest.fn(async () => undefined);
-  const findByUserId = jest.fn(async () => options.profiles ?? [{ id: PROFILE_A }, { id: PROFILE_B }]);
+  const findAll = jest.fn(async () => options.profiles ?? [{ id: PROFILE_A }, { id: PROFILE_B }]);
 
   const ctx = {
     user: { id: 'user-1' },
-    repos: { chats: { update }, connections: { findByUserId } },
+    repos: { chats: { update }, connections: { findAll } },
   } as never;
 
-  return { ctx, update, findByUserId };
+  return { ctx, update, findAll };
 }
 
 beforeEach(() => {

@@ -105,7 +105,7 @@ describe('a character saved under a retired user id', () => {
   });
 
   it('is listed by findByUserId(SINGLE_USER_ID)', async () => {
-    const listed = await getRepositories().characters.findByUserId(SINGLE_USER_ID);
+    const listed = await getRepositories().characters.findAll();
     expect(listed.map((c) => c.id)).toContain(characterId);
   });
 
@@ -117,7 +117,7 @@ describe('a character saved under a retired user id', () => {
 
   it('is listed by the scoped findAll', async () => {
     // The retired scoped container's findAll is findByUserId(SINGLE_USER_ID) (Phase 8).
-    const listed = await getRepositories().characters.findByUserId(SINGLE_USER_ID);
+    const listed = await getRepositories().characters.findAll();
     expect(listed.map((c) => c.id)).toContain(characterId);
   });
 });

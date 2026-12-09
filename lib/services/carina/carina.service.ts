@@ -495,9 +495,9 @@ async function resolveCarinaProfile(
     const byChar = await repos.connections.findById(character.defaultConnectionProfileId);
     if (byChar) return byChar;
   }
-  const instanceDefault = await repos.connections.findDefault(userId);
+  const instanceDefault = await repos.connections.findDefault();
   if (instanceDefault) return instanceDefault;
-  const all = await repos.connections.findByUserId(userId);
+  const all = await repos.connections.findAll();
   return all.find((p) => supportsCapability(p.provider, 'webSearch')) ?? null;
 }
 

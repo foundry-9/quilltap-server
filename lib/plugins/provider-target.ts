@@ -54,7 +54,7 @@ export async function resolveProviderTarget(
 
   let apiKey = ''
   if (input.apiKeyId) {
-    const keyRow = await repos.connections.findApiKeyByIdAndUserId(input.apiKeyId, userId)
+    const keyRow = await repos.connections.findApiKeyById(input.apiKeyId)
     if (!keyRow) {
       logger.debug('[ProviderTarget] Named API key not found', { provider })
       return { ok: false, status: 404, message: 'API key not found' }

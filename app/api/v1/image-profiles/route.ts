@@ -48,7 +48,7 @@ async function handleListProfiles(req: NextRequest, { user, repos }: RequestCont
 
 
     // Get all image profiles for user
-    const profiles = await repos.imageProfiles.findByUserId(user.id);
+    const profiles = await repos.imageProfiles.findAll();
 
     // Enrich with API key info and tags
     const enrichedProfiles = await Promise.all(
@@ -460,18 +460,17 @@ async function handleCreateProfile(req: NextRequest, { user, repos }: RequestCon
     return notFound('API key');
   }
 
-  if (await repos.imageProfiles.findByName(user.id, input.name)) {
+  if (await repos.imageProfiles.findByName(input.name)) {
     return conflict('An image profile with this name already exists');
   }
 
   // If setting as default, unset other defaults
   if (input.isDefault) {
-    await repos.imageProfiles.unsetAllDefaults(user.id);
+    await repos.imageProfiles.unsetAllDefaults();
   }
 
   const profile = await repos.imageProfiles.create({
     ...input,
-    userId: user.id,
     apiKeyId: input.apiKeyId ?? null,
     baseUrl: input.baseUrl ?? null,
     tags: [],

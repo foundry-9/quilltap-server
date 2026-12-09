@@ -61,7 +61,7 @@ async function handleList(req: NextRequest, context: RequestContext) {
     const titleQuery = (searchParams.get('q') ?? '').trim().toLocaleLowerCase();
     const excludeTagIds = excludeTagIdsParam ? excludeTagIdsParam.split(',').filter(Boolean) : [];
     const limit = limitParam ? readPagination(req, { defaultLimit: 50, maxLimit: 1000 }).limit : undefined;
-    const allChatMetadata = await repos.chats.findByUserId(user.id);
+    const allChatMetadata = await repos.chats.findAll();
     // Default Salon listing: salon chats only (no help, no autonomous unless asked).
     // Autonomous rooms with per-room runVisibility = 'household' | 'open' are
     // visible regardless of the includeAutonomous flag (per-room override

@@ -878,7 +878,7 @@ export async function runCharacterOptimizer(
     onProgress({ type: 'step_start', step: 'loading' });
 
     const character = await repos.characters.findById(characterId);
-    if (!character || character.userId !== userId) {
+    if (!character) {
       throw new Error('Character not found');
     }
     // An archived character is a tombstone: the optimizer would write its
@@ -1002,14 +1002,14 @@ export async function runCharacterOptimizer(
     onProgress({ type: 'step_start', step: 'analyzing' });
 
     const profile = await repos.connections.findById(connectionProfileId);
-    if (!profile || profile.userId !== userId) {
+    if (!profile) {
       throw new Error('Connection profile not found');
     }
 
     // Get API key
     let apiKey = '';
     if (profile.apiKeyId) {
-      const keyRecord = await repos.connections.findApiKeyByIdAndUserId(profile.apiKeyId, userId);
+      const keyRecord = await repos.connections.findApiKeyById(profile.apiKeyId);
       if (keyRecord) {
         apiKey = keyRecord.key_value;
       }

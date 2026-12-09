@@ -29,6 +29,7 @@ import { createSystemEvent } from '@/lib/services/system-events.service';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import type { ChatDangerClassificationPayload } from '../queue-service';
 import { getInstanceSettings } from '@/lib/instance-settings';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 const logger = createServiceLogger('ChatDangerClassificationHandler');
 
@@ -149,7 +150,7 @@ export async function handleChatDangerClassification(job: BackgroundJob): Promis
   }
 
   // Get available profiles for cheap LLM selection
-  const availableProfiles = await repos.connections.findByUserId(job.userId);
+  const availableProfiles = await repos.connections.findAll();
 
   // Get connection profile, falling back to first available if the original was deleted
   let connectionProfile = await repos.connections.findById(payload.connectionProfileId);
@@ -190,7 +191,7 @@ export async function handleChatDangerClassification(job: BackgroundJob): Promis
   const result = await classifyContent(
     classificationInput,
     cheapLLMSelection,
-    job.userId,
+    SINGLE_USER_ID,
     conciergePolicy,
     payload.chatId
   );

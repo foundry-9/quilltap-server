@@ -102,7 +102,7 @@ export const GET = createContextHandler(async (request, { user, repos }) => {
 
     // Get all image files for this user from the repository
     const allImages = await repos.files.findByCategory('IMAGE');
-    let images = allImages.filter(img => img.userId === user.id);
+    let images = allImages;
 
     // Filter by tag if provided
     if (tagId) {
@@ -113,7 +113,7 @@ export const GET = createContextHandler(async (request, { user, repos }) => {
     images.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
     // Transform to match expected API response format
-    const allCharacters = await repos.characters.findByUserId(user.id);
+    const allCharacters = await repos.characters.findAll();
 
     // Build tag type lookup maps
     const characterIds = new Set(allCharacters.map(c => c.id));
@@ -245,7 +245,7 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
   try {
     const view = await loadImageAtlasView(repos, { projectId: chatForConcierge?.projectId ?? null, path: 'image-dialog' });
     if (view.entries.length > 0) {
-      const workspace = (await repos.characters.findByUserId(user.id)) as Character[];
+      const workspace = (await repos.characters.findAll()) as Character[];
       // With a chat, every seat's outward names are people's too.
       const roomCast = chatForConcierge
         ? await loadOutwardCast(chatForConcierge, ROOM_VIEWER, { characters: workspace, charactersOnly: true })
@@ -304,7 +304,7 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
 
       if (conciergePolicy.preScreen.enabled && conciergePolicy.preScreen.scanImagePrompts) {
         // Build cheap LLM selection for classification
-        const allProfiles = await repos.connections.findByUserId(user.id);
+        const allProfiles = await repos.connections.findAll();
         const cheapLLMConfig: CheapLLMConfig = chatSettings?.cheapLLMSettings ? {
           strategy: chatSettings.cheapLLMSettings.strategy,
           userDefinedProfileId: chatSettings.cheapLLMSettings.userDefinedProfileId ?? undefined,

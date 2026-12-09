@@ -56,11 +56,7 @@ async function handleRegenerateStatus(
   _req: NextRequest,
   { user, repos }: { user: { id: string }; repos: any },
 ) {
-  const counts = await repos.backgroundJobs.countByTypes(
-    user.id,
-    ['REGENERATE_CONVERSATION_SUMMARIES'],
-    ['PENDING', 'PROCESSING'],
-  );
+  const counts = await repos.backgroundJobs.countByTypes(['REGENERATE_CONVERSATION_SUMMARIES'], ['PENDING', 'PROCESSING']);
   const inFlight = counts.REGENERATE_CONVERSATION_SUMMARIES ?? 0;
   logger.debug('[ConversationSummaries API] Regeneration status', { userId: user.id, inFlight });
   return NextResponse.json({ success: true, inFlight });

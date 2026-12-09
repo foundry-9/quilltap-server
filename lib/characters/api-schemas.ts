@@ -28,7 +28,6 @@ import { patchSchemaOf } from '@/lib/schemas/patch-schema';
  */
 const SERVER_OWNED = {
   id: true,
-  userId: true,
   createdAt: true,
   updatedAt: true,
   archivedAt: true,

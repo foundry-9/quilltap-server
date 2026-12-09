@@ -49,10 +49,13 @@ jest.mock('@/lib/database/manager', () => {
 
 import { EmbeddingStatusRepository } from '@/lib/database/repositories/embedding-status.repository';
 import { ChatSettingsRepository } from '@/lib/database/repositories/chat-settings.repository';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
 
-const USER = '11111111-1111-4111-8111-111111111111';
+// The frozen chat_settings repository looks its row up by owner, and the insert
+// fills the legacy owner column with the single user's id (U3).
+const USER = SINGLE_USER_ID;
 const ENTITY = '22222222-2222-4222-8222-222222222222';
 const PROFILE = '33333333-3333-4333-8333-333333333333';
 
@@ -71,9 +74,9 @@ describe('embedding_status upserts (#207)', () => {
   it('interleaved marks for one entity leave one row and no error (no constraint)', async () => {
     const repo = new EmbeddingStatusRepository();
     await Promise.all([
-      repo.markAsEmbedded('MEMORY', ENTITY, PROFILE, USER),
-      repo.markAsEmbedded('MEMORY', ENTITY, PROFILE, USER),
-      repo.markAsFailed('MEMORY', ENTITY, PROFILE, 'boom', USER),
+      repo.markAsEmbedded('MEMORY', ENTITY, PROFILE),
+      repo.markAsEmbedded('MEMORY', ENTITY, PROFILE),
+      repo.markAsFailed('MEMORY', ENTITY, PROFILE, 'boom'),
     ]);
 
     expect(rowCount('embedding_status')).toBe(1);
@@ -85,14 +88,14 @@ describe('embedding_status upserts (#207)', () => {
 
   it('a lost race on the unique constraint resolves to the winning row', async () => {
     const repo = new EmbeddingStatusRepository();
-    await repo.markAsFailed('MEMORY', ENTITY, PROFILE, 'first', USER);
+    await repo.markAsFailed('MEMORY', ENTITY, PROFILE, 'first');
     mockDb.exec(
       'CREATE UNIQUE INDEX "ux_embedding_status_entity" ON "embedding_status" ("entityType", "entityId", "profileId")'
     );
     // The read misses the row another writer committed a moment ago.
     jest.spyOn(repo as any, 'findByEntityStrict').mockResolvedValueOnce(null);
 
-    const result = await repo.markAsEmbedded('MEMORY', ENTITY, PROFILE, USER);
+    const result = await repo.markAsEmbedded('MEMORY', ENTITY, PROFILE);
 
     expect(result?.status).toBe('EMBEDDED');
     expect(rowCount('embedding_status')).toBe(1);
@@ -100,10 +103,10 @@ describe('embedding_status upserts (#207)', () => {
 
   it('a failed read throws instead of inserting', async () => {
     const repo = new EmbeddingStatusRepository();
-    await repo.markAsFailed('MEMORY', ENTITY, PROFILE, 'first', USER);
+    await repo.markAsFailed('MEMORY', ENTITY, PROFILE, 'first');
     failReads = true;
 
-    await expect(repo.markAsEmbedded('MEMORY', ENTITY, PROFILE, USER)).rejects.toThrow(/database is locked/);
+    await expect(repo.markAsEmbedded('MEMORY', ENTITY, PROFILE)).rejects.toThrow(/database is locked/);
 
     failReads = false;
     expect(rowCount('embedding_status')).toBe(1);
@@ -115,10 +118,10 @@ describe('embedding_status stats', () => {
     const repo = new EmbeddingStatusRepository();
     const OTHER_PROFILE = '44444444-4444-4444-8444-444444444444';
     const entity = (n: number) => `22222222-2222-4222-8222-${String(n).padStart(12, '0')}`;
-    await repo.markAsEmbedded('MEMORY', entity(1), PROFILE, USER);
-    await repo.markAsEmbedded('MEMORY', entity(2), PROFILE, USER);
-    await repo.markAsFailed('MEMORY', entity(3), PROFILE, 'boom', USER);
-    await repo.markAsEmbedded('MEMORY', entity(4), OTHER_PROFILE, USER);
+    await repo.markAsEmbedded('MEMORY', entity(1), PROFILE);
+    await repo.markAsEmbedded('MEMORY', entity(2), PROFILE);
+    await repo.markAsFailed('MEMORY', entity(3), PROFILE, 'boom');
+    await repo.markAsEmbedded('MEMORY', entity(4), OTHER_PROFILE);
     await repo.markAllPendingByProfileId(OTHER_PROFILE);
 
     expect(await repo.getStatsByProfileId(PROFILE)).toEqual({ total: 3, pending: 0, embedded: 2, failed: 1 });

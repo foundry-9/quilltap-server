@@ -14,6 +14,7 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
 import { createIntervalScheduler } from '@/lib/background-jobs/interval-scheduler'
 import { resolveMemorySettings } from '../settings'
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 
 const log = logger.child({ module: 'memory:maintenance:scheduler' })
 
@@ -98,9 +99,9 @@ export async function runScheduledMemoryMaintenance(): Promise<{ charactersScann
     try {
       const character = await repos.characters.findByIdRaw(characterId)
       if (!character || character.archivedAt) continue
-      const list = byUser.get(character.userId) ?? []
+      const list = byUser.get(SINGLE_USER_ID) ?? []
       list.push(characterId)
-      byUser.set(character.userId, list)
+      byUser.set(SINGLE_USER_ID, list)
     } catch (error) {
       log.warn('Failed to read a character for scheduled maintenance', {
         characterId,

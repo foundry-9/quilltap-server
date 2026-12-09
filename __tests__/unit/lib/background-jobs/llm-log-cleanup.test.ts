@@ -71,7 +71,6 @@ function jobWith(payload: Record<string, unknown>): BackgroundJob {
   const now = new Date().toISOString()
   return {
     id: 'job-cleanup',
-    userId: SINGLE_USER_ID,
     type: 'LLM_LOG_CLEANUP',
     status: 'PROCESSING',
     payload,
@@ -124,7 +123,7 @@ describe('the Log keeps its own retention', () => {
     await runSweep()
 
     expect(logEntries.cleanupOldEntries).not.toHaveBeenCalled()
-    expect(llmLogs.cleanupOldLogs).toHaveBeenCalledWith(SINGLE_USER_ID, 30)
+    expect(llmLogs.cleanupOldLogs).toHaveBeenCalledWith(30)
   })
 
   it('the scheduler enqueues for Log retention alone', async () => {

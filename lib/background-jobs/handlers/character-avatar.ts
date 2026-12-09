@@ -44,6 +44,7 @@ import { deriveAvatarCacheKey, lookupCachedAvatar } from '@/lib/image-gen/avatar
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import { figureInCast, seatIdForCharacter } from '@/lib/image-gen/depicted-figure';
 import { getInstanceSettings } from '@/lib/instance-settings';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 /**
  * Point a chat (and the character's per-chat override) at an avatar image.
@@ -164,7 +165,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     return;
   }
 
-  const apiKey = await repos.connections.findApiKeyByIdAndUserId(imageProfile.apiKeyId, job.userId);
+  const apiKey = await repos.connections.findApiKeyById(imageProfile.apiKeyId);
   if (!apiKey?.key_value) {
     logger.warn('[CharacterAvatar] API key not found or invalid, skipping', {
       context: 'background-jobs.character-avatar',
@@ -306,7 +307,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
       imageProfile,
       apiKey.key_value,
       conciergePolicy,
-      job.userId
+      SINGLE_USER_ID
     );
     if (routeResult.rerouted) {
       effectiveImageProfile = routeResult.imageProfile;
@@ -321,7 +322,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
   } else if (conciergePolicy.preScreen.enabled && conciergePolicy.preScreen.scanImagePrompts) {
     let cheapLLMSelection: CheapLLMSelection | null = null;
     try {
-      const resolved = await resolveCheapLLMSelectionForUser(repos, job.userId, chatSettings);
+      const resolved = await resolveCheapLLMSelectionForUser(repos, SINGLE_USER_ID, chatSettings);
       cheapLLMSelection = resolved?.selection ?? null;
     } catch (error) {
       logger.warn('[CharacterAvatar] Failed to build cheap LLM selection for danger classification', {
@@ -336,7 +337,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
         const classification = await classifyDangerousContent(
           prompt,
           cheapLLMSelection,
-          job.userId,
+          SINGLE_USER_ID,
           conciergePolicy,
           payload.chatId
         );
@@ -355,7 +356,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
               imageProfile,
               apiKey.key_value,
               conciergePolicy,
-              job.userId
+              SINGLE_USER_ID
             );
 
             if (routeResult.rerouted) {
@@ -399,7 +400,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
   // Concierge reroute, or the post-hoc understudy) has a shape mechanism, LoRA
   // support and stored options of its own, so that case rebuilds.
   const attemptPortrait = makeLoggedImageAttempt({
-    userId: job.userId,
+    userId: SINGLE_USER_ID,
     logType: 'IMAGE_GENERATION',
     prompt,
     primaryProfileId: effectiveImageProfile.id,
@@ -419,7 +420,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
       { profile: effectiveImageProfile, apiKey: effectiveApiKey },
       attemptPortrait,
       {
-        userId: job.userId,
+        userId: SINGLE_USER_ID,
         chatId: payload.chatId,
         purpose: 'avatar',
         conciergePolicy,
@@ -508,7 +509,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     // avatar path no longer mints a folder row per image at all (cf. bug 114).
     await createGeneratedFileRow(repos, {
       id: fileId,
-      userId: job.userId,
+      userId: SINGLE_USER_ID,
       originalFilename: decoded.filename,
       stored: written,
       width: decoded.width,

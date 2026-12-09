@@ -1,4 +1,5 @@
 import { handleSceneStateTracking } from '@/lib/background-jobs/handlers/scene-state-tracking'
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 import { getRepositories } from '@/lib/repositories/factory'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { getCheapLLMProvider, resolveUncensoredCheapLLMSelection } from '@/lib/llm/cheap-llm'
@@ -98,7 +99,6 @@ const mockClassifyContent = classifyContent as jest.MockedFunction<typeof classi
 
 const buildJob = (overrides: Record<string, unknown> = {}) => ({
   id: 'job-1',
-  userId: 'user-1',
   type: 'SCENE_STATE_TRACKING' as const,
   status: 'PROCESSING' as const,
   payload: {
@@ -159,7 +159,7 @@ const createMockRepos = () => ({
       modelName: 'gpt-4o-mini',
       apiKeyId: 'key-1',
     }),
-    findByUserId: jest.fn().mockResolvedValue([
+    findAll: jest.fn().mockResolvedValue([
       { id: 'profile-1', provider: 'OPENAI', modelName: 'gpt-4o-mini' },
     ]),
   },
@@ -227,7 +227,7 @@ describe('handleSceneStateTracking', () => {
     expect(mockUpdateSceneState).toHaveBeenCalledTimes(1)
     const [sceneStateInput, selection, userId, chatId] = mockUpdateSceneState.mock.calls[0]
     expect(chatId).toBe('chat-1')
-    expect(userId).toBe('user-1')
+    expect(userId).toBe(SINGLE_USER_ID)
     expect(selection).toMatchObject({ provider: 'OPENAI', modelName: 'gpt-4o-mini' })
     expect(sceneStateInput).toMatchObject({
       characters: expect.arrayContaining([
@@ -414,7 +414,7 @@ describe('handleSceneStateTracking', () => {
 
   it('skips when connection profile not found and no available profiles', async () => {
     repos.connections.findById.mockResolvedValue(null)
-    repos.connections.findByUserId.mockResolvedValue([])
+    repos.connections.findAll.mockResolvedValue([])
     const job = buildJob()
 
     await handleSceneStateTracking(job as any)
@@ -426,7 +426,7 @@ describe('handleSceneStateTracking', () => {
 
   it('falls back to first available profile when the specified profile is not found', async () => {
     repos.connections.findById.mockResolvedValue(null)
-    repos.connections.findByUserId.mockResolvedValue([
+    repos.connections.findAll.mockResolvedValue([
       { id: 'profile-fallback', provider: 'ANTHROPIC', modelName: 'claude-3-haiku-20240307' },
     ])
     const job = buildJob()
@@ -449,7 +449,7 @@ describe('handleSceneStateTracking', () => {
     mockResolveConciergeSettings.mockReturnValue(policy({
       desk: { textProfileId: null, imageProfileId: null, visionProfileId: null, imagePromptProfileId: 'profile-uncensored' },
     }) as any)
-    repos.connections.findByUserId.mockResolvedValue([
+    repos.connections.findAll.mockResolvedValue([
       { id: 'profile-1', provider: 'OPENAI', modelName: 'gpt-4o-mini' },
       { id: 'profile-uncensored', provider: 'OLLAMA', modelName: 'llama3', baseUrl: 'http://localhost:11434' },
     ])
@@ -595,7 +595,7 @@ describe('handleSceneStateTracking', () => {
   })
 
   it('pre-classifies only when the pre-screen is on', async () => {
-    repos.connections.findByUserId.mockResolvedValue([
+    repos.connections.findAll.mockResolvedValue([
       { id: 'profile-1', provider: 'OPENAI', modelName: 'gpt-4o-mini' },
       { id: 'profile-uncensored', provider: 'OLLAMA', modelName: 'llama3' },
     ])

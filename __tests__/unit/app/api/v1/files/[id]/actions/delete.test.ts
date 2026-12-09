@@ -49,7 +49,6 @@ describe('files item delete action', () => {
         files: {
           findById: jest.fn().mockResolvedValue({
             id: 'file-1',
-            userId: 'other-user',
             mimeType: 'text/plain',
             linkedTo: [],
             storageKey: null,
@@ -64,19 +63,10 @@ describe('files item delete action', () => {
     });
   });
 
-  it('forbids deletion of files owned by another user', async () => {
-    const response = await handleDeleteFile(makeRequest(), ctx, 'file-1');
-    const body = await response.json();
-
-    expect(response.status).toBe(403);
-    expect(body.error).toBe('Forbidden');
-  });
-
   describe('held archive bundles (character-archive spec §4.2a)', () => {
     function setArchiveFile() {
       ctx.repos.files.findById.mockResolvedValue({
         id: 'file-1',
-        userId: 'user-1',
         mimeType: 'application/octet-stream',
         category: 'ARCHIVE',
         linkedTo: [],

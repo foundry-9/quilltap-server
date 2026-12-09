@@ -164,8 +164,8 @@ describe('wardrobe transfer route', () => {
     ;(randomUUID as jest.Mock).mockImplementation(() => `copy-uuid-${++uuidCounter}`)
 
     characters = {
-      'char-src': { id: 'char-src', name: 'Vivienne', userId: 'user-1', characterDocumentMountPointId: vaultOf('char-src') },
-      'char-dst': { id: 'char-dst', name: 'Bertie', userId: 'user-1', characterDocumentMountPointId: vaultOf('char-dst') },
+      'char-src': { id: 'char-src', name: 'Vivienne', characterDocumentMountPointId: vaultOf('char-src') },
+      'char-dst': { id: 'char-dst', name: 'Bertie', characterDocumentMountPointId: vaultOf('char-dst') },
     }
     projects = {}
     groups = {}
@@ -184,7 +184,7 @@ describe('wardrobe transfer route', () => {
           findByIdRaw: jest.fn(async (id: string) => groups[id] ?? null),
         },
         characters: {
-          findByUserId: jest.fn().mockResolvedValue([]),
+          findAll: jest.fn().mockResolvedValue([]),
           findByIdRaw: jest.fn(async (id: string) => characters[id] ?? null),
         },
         // The wear ledger: a transfer never writes it. A move keeps the id so
@@ -396,21 +396,6 @@ describe('wardrobe transfer route', () => {
     }))
 
     expect(res.status).toBe(400)
-    expect(createInMount).not.toHaveBeenCalled()
-  })
-
-  it('POST 404s when the source character is not the user\'s', async () => {
-    characters['char-src'].userId = 'someone-else'
-    seed(vaultOf('char-src'), [makeItem({ id: 'item-1' })])
-
-    const res = await POST(req({
-      action: 'copy',
-      itemId: 'item-1',
-      sourceCharacterId: 'char-src',
-      destination: { scope: 'general' },
-    }))
-
-    expect(res.status).toBe(404)
     expect(createInMount).not.toHaveBeenCalled()
   })
 

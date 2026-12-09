@@ -130,7 +130,7 @@ async function handleChatCount(_request: NextRequest, context: RequestContext) {
   try {
     const { user, repos } = context;
 
-    const allChats = await repos.chats.findByUserId(user.id);
+    const allChats = await repos.chats.findAll();
 
     // Filter to salon chats (exclude help chats and other types)
     const salonChats = allChats.filter(

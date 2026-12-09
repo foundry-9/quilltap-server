@@ -74,7 +74,7 @@ describe('warnIfParallelCallsOnLocal', () => {
 describe('resolveDefaultBackgroundRoute', () => {
   function stubRepos(profiles: ConnectionProfile[], cheapLLMSettings: Record<string, unknown> | null) {
     jest.mocked(getRepositories).mockReturnValue({
-      connections: { findByUserId: jest.fn(async () => profiles) },
+      connections: { findAll: jest.fn(async () => profiles) },
     } as never)
     jest.mocked(getInstanceSettings).mockResolvedValue(
       (cheapLLMSettings ? { cheapLLMSettings } : defaultInstanceSettings()) as never,
@@ -105,7 +105,7 @@ describe('resolveDefaultBackgroundRoute', () => {
     await expect(resolveDefaultBackgroundRoute('user-1')).resolves.toBeNull()
 
     jest.mocked(getRepositories).mockReturnValue({
-      connections: { findByUserId: jest.fn(async () => { throw new Error('locked') }) },
+      connections: { findAll: jest.fn(async () => { throw new Error('locked') }) },
     } as never)
     jest.mocked(getInstanceSettings).mockResolvedValue(defaultInstanceSettings())
     await expect(resolveDefaultBackgroundRoute('user-1')).resolves.toBeNull()

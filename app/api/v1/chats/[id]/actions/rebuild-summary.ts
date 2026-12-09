@@ -39,7 +39,7 @@ export async function handleRebuildSummary(
       return conflict('Pause the room before rebuilding its summary.');
     }
 
-    const availableProfiles = await repos.connections.findByUserId(user.id);
+    const availableProfiles = await repos.connections.findAll();
     if (availableProfiles.length === 0) {
       return badRequest('No connection profiles available');
     }

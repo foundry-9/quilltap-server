@@ -3,6 +3,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { generateContextSummary } from '@/lib/chat/context-summary';
 import { enqueueChatDangerClassification } from '@/lib/background-jobs/queue-service';
 import { getInstanceSettings } from '@/lib/instance-settings';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 jest.mock('@/lib/logger', () => ({
   logger: {
@@ -43,7 +44,6 @@ const mockEnqueueDangerClassification = enqueueChatDangerClassification as jest.
 
 const buildJob = (overrides: Record<string, unknown> = {}) => ({
   id: 'job-1',
-  userId: 'user-1',
   type: 'CONTEXT_SUMMARY' as const,
   status: 'PROCESSING' as const,
   payload: {
@@ -113,7 +113,7 @@ beforeEach(() => {
         provider: 'OPENAI',
         modelName: 'gpt-4o-mini',
       }),
-      findByUserId: jest.fn().mockResolvedValue([{
+      findAll: jest.fn().mockResolvedValue([{
         id: 'profile-1',
         provider: 'OPENAI',
         modelName: 'gpt-4o-mini',
@@ -141,7 +141,7 @@ describe('Context Summary → Danger Classification Chaining', () => {
     await handleContextSummary(buildJob());
 
     expect(mockEnqueueDangerClassification).toHaveBeenCalledWith(
-      'user-1',
+      SINGLE_USER_ID,
       { chatId: 'chat-1', connectionProfileId: 'profile-1' },
       { lane: 'foreground' }
     );

@@ -188,7 +188,7 @@ describe('quilltap-import-service', () => {
 
   describe('previewImport()', () => {
     it('should preview character import with conflict detection', async () => {
-      const existingChar = createMockCharacter({ userId: testUserId, name: 'Existing' });
+      const existingChar = createMockCharacter({ name: 'Existing' });
       const newChar = createMockExportedCharacter({ name: 'New Character' });
       const exportData = createMockQuilltapExport({
         characters: [
@@ -276,7 +276,7 @@ describe('quilltap-import-service', () => {
 
   describe('executeImport() - skip strategy', () => {
     it('should skip existing entities', async () => {
-      const existingChar = createMockCharacter({ userId: testUserId });
+      const existingChar = createMockCharacter();
       const exportData = createMockQuilltapExport({
         characters: [createMockExportedCharacter({ id: existingChar.id })],
       });
@@ -311,7 +311,7 @@ describe('quilltap-import-service', () => {
     });
 
     it('should handle mixed existing and new entities', async () => {
-      const existingChar = createMockCharacter({ userId: testUserId });
+      const existingChar = createMockCharacter();
       const newChar = createMockExportedCharacter();
       const exportData = createMockQuilltapExport({
         characters: [
@@ -334,7 +334,6 @@ describe('quilltap-import-service', () => {
 
     it('should preserve existing entity data', async () => {
       const existingChar = createMockCharacter({
-        userId: testUserId,
         name: 'Original Name',
         description: 'Original Description',
       });
@@ -385,7 +384,7 @@ describe('quilltap-import-service', () => {
     });
 
     it('overwrites nothing that was left unticked', async () => {
-      const existingChar = createMockCharacter({ userId: testUserId });
+      const existingChar = createMockCharacter();
       const exportData = createMockQuilltapExport({
         characters: [createMockExportedCharacter({ id: existingChar.id })],
       });
@@ -406,7 +405,7 @@ describe('quilltap-import-service', () => {
 
   describe('executeImport() - overwrite strategy', () => {
     it('should overwrite existing entities under their existing id (#188)', async () => {
-      const existingChar = createMockCharacter({ userId: testUserId, name: 'Old Name' });
+      const existingChar = createMockCharacter({ name: 'Old Name' });
       const exportData = createMockQuilltapExport({
         characters: [
           createMockExportedCharacter({ id: existingChar.id, name: 'New Name' }),
@@ -433,7 +432,7 @@ describe('quilltap-import-service', () => {
     });
 
     it('should overwrite a name-matched character under its existing id (#188)', async () => {
-      const existingChar = createMockCharacter({ userId: testUserId, name: 'Same Name' });
+      const existingChar = createMockCharacter({ name: 'Same Name' });
       const exportData = createMockQuilltapExport({
         characters: [createMockExportedCharacter({ id: 'foreign-id', name: 'Same Name' })],
       });
@@ -453,7 +452,7 @@ describe('quilltap-import-service', () => {
     });
 
     it('should delete existing before creating new', async () => {
-      const existingChar = createMockCharacter({ userId: testUserId });
+      const existingChar = createMockCharacter();
       const exportData = createMockQuilltapExport({
         characters: [createMockExportedCharacter({ id: existingChar.id })],
       });
@@ -500,7 +499,7 @@ describe('quilltap-import-service', () => {
 
   describe('executeImport() - duplicate strategy', () => {
     it('should create new entities with new IDs', async () => {
-      const existingChar = createMockCharacter({ userId: testUserId, name: 'Original' });
+      const existingChar = createMockCharacter({ name: 'Original' });
       const exportData = createMockQuilltapExport({
         characters: [
           createMockExportedCharacter({ id: existingChar.id, name: 'Original' }),
@@ -529,7 +528,7 @@ describe('quilltap-import-service', () => {
     });
 
     it('should append (imported) suffix to duplicate names', async () => {
-      const existingTag = createMockTag({ userId: testUserId, name: 'MyTag' });
+      const existingTag = createMockTag({ name: 'MyTag' });
       const exportData = createMockTagsExport({
         tags: [createMockTag({ id: existingTag.id, name: 'MyTag' })],
       });
@@ -547,7 +546,7 @@ describe('quilltap-import-service', () => {
     });
 
     it('should preserve original entity unchanged', async () => {
-      const existingChar = createMockCharacter({ userId: testUserId });
+      const existingChar = createMockCharacter();
       const exportData = createMockQuilltapExport({
         characters: [createMockExportedCharacter({ id: existingChar.id })],
       });
@@ -1009,8 +1008,8 @@ describe('quilltap-import-service', () => {
 
     it('should return accurate skipped counts', async () => {
       const existingChars = [
-        createMockCharacter({ userId: testUserId }),
-        createMockCharacter({ userId: testUserId }),
+        createMockCharacter(),
+        createMockCharacter(),
       ];
       const exportData = createMockQuilltapExport({
         characters: existingChars.map((c) =>
@@ -1086,7 +1085,7 @@ describe('quilltap-import-service', () => {
       const exportedCharacter = createMockExportedCharacter({ id: 'char-collision-1', name: 'Colliding' });
       const exportData = createMockQuilltapExport({ characters: [exportedCharacter] });
 
-      configureFindById(mockUserRepos.characters.findById, [createMockCharacter({ id: 'char-collision-1', userId: testUserId })]);
+      configureFindById(mockUserRepos.characters.findById, [createMockCharacter({ id: 'char-collision-1' })]);
 
       const result = await executeImport(testUserId, exportData as any, {
         conflictStrategy: 'skip',
@@ -1148,7 +1147,7 @@ describe('quilltap-import-service', () => {
     /** Make every id in the vault bundle collide inside vault-A. */
     function configureFullKeepSetCollision() {
       configureFindById(mockUserRepos.characters.findById, [
-        createMockCharacter({ id: 'char-A', userId: testUserId }),
+        createMockCharacter({ id: 'char-A' }),
       ]);
       configureFindById(mockUserRepos.memories.findById as any, [
         { id: 'mem-1', characterId: 'char-A' },
@@ -1613,7 +1612,6 @@ describe('quilltap-import-service', () => {
       } as ExportedCharacter;
       const template = createMockRoleplayTemplate({
         id: oldTemplateId,
-        userId: testUserId,
         isBuiltIn: false,
       });
       const exportData = {
@@ -1678,7 +1676,6 @@ describe('quilltap-import-service', () => {
       });
       const template = createMockRoleplayTemplate({
         id: oldTemplateId,
-        userId: testUserId,
         isBuiltIn: false,
         pluginName: null,
       });
@@ -1891,7 +1888,6 @@ describe('quilltap-import-service', () => {
       const newTagId = generateId();
       const tag = createMockTag({ id: oldTagId, name: 'TemplateTag' });
       const template = createMockRoleplayTemplate({
-        userId: testUserId,
         isBuiltIn: false,
         pluginName: null,
         tags: [oldTagId],
@@ -2016,7 +2012,6 @@ describe('quilltap-import-service', () => {
       const newTemplateId = generateId();
       const template = createMockRoleplayTemplate({
         id: oldTemplateId,
-        userId: testUserId,
         isBuiltIn: false,
         pluginName: null,
       });

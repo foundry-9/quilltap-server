@@ -182,7 +182,7 @@ async function handleTestKey(
     try {
 
       // Get the API key
-      const apiKey = await repos.connections.findApiKeyByIdAndUserId(id, user.id);
+      const apiKey = await repos.connections.findApiKeyById(id);
 
       if (!apiKey) {
         return notFound('API key');

@@ -27,7 +27,6 @@ describe('createGeneratedFileRow', () => {
 
     expect(create).toHaveBeenCalledWith(
       {
-        userId: 'user-1',
         sha256: SHA,
         originalFilename: 'avatar_x.webp',
         mimeType: 'image/webp',

@@ -13,7 +13,7 @@
     "TS2345": 2
   },
   "__tests__/unit/app/api/v1/characters/[id]/wardrobe/[itemId]/route.test.ts": {
-    "TS2345": 4
+    "TS2345": 3
   },
   "__tests__/unit/app/api/v1/chats/[id]/actions/participants-impersonation.test.ts": {
     "TS2322": 2,
@@ -29,7 +29,6 @@
   },
   "__tests__/unit/app/api/v1/chats/route.get.test.ts": {
     "TS2345": 1,
-    "TS2551": 2,
     "TS2554": 2
   },
   "__tests__/unit/app/api/v1/connection-profiles/input-schema.test.ts": {
@@ -54,7 +53,7 @@
     "TS2345": 1
   },
   "__tests__/unit/app/api/v1/messages/[id]/route.test.ts": {
-    "TS2345": 11,
+    "TS2345": 10,
     "TS2740": 3
   },
   "__tests__/unit/app/api/v1/models/model-management-actions.test.ts": {
@@ -712,7 +711,7 @@
   },
   "__tests__/unit/lib/tools/handlers/whisper-handler.test.ts": {
     "TS18046": 7,
-    "TS2345": 26,
+    "TS2345": 25,
     "TS2571": 1
   },
   "__tests__/unit/lib/wardrobe/apply-outfit-selections.concurrency.test.ts": {
@@ -762,7 +761,7 @@
     "TS2741": 1
   },
   "__tests__/unit/lib/wardrobe/routes/wardrobe-route-factory.test.ts": {
-    "TS2554": 70,
+    "TS2554": 66,
     "TS2769": 1
   },
   "__tests__/unit/lib/wardrobe/tool-image-generation.test.ts": {

@@ -50,7 +50,7 @@ async function handleListProfiles({ user, repos }: RequestContext): Promise<Next
   try {
 
     // Get all embedding profiles for user
-    const profiles = await repos.embeddingProfiles.findByUserId(user.id);
+    const profiles = await repos.embeddingProfiles.findAll();
 
     // Enrich with API key info, tags, vocabulary stats, and embedding stats
     const enrichedProfiles = await Promise.all(
@@ -287,18 +287,17 @@ async function handleCreateEmbeddingProfile(req: NextRequest, { user, repos }: R
     return notFound('API key');
   }
 
-  if (await repos.embeddingProfiles.findByName(user.id, input.name)) {
+  if (await repos.embeddingProfiles.findByName(input.name)) {
     return conflict('An embedding profile with this name already exists');
   }
 
   // If setting as default, unset other defaults
   if (input.isDefault) {
-    await repos.embeddingProfiles.unsetAllDefaults(user.id);
+    await repos.embeddingProfiles.unsetAllDefaults();
   }
 
   const profile = await repos.embeddingProfiles.create({
     ...input,
-    userId: user.id,
     apiKeyId: input.apiKeyId ?? null,
     baseUrl: input.baseUrl ?? null,
     dimensions: input.dimensions ?? null,

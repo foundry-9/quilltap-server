@@ -112,7 +112,7 @@ const mockRepos = {
     findById: jest.fn(),
   },
   characters: {
-    findByUserId: jest.fn(),
+    findAll: jest.fn(),
     findById: jest.fn(),
     findByIds: jest.fn(),
   },
@@ -124,7 +124,7 @@ describe('image prompt expansion utilities', () => {
     mockGetRepositories.mockReturnValue(mockRepos as any)
     mockRepos.chats.findById.mockResolvedValue(mockChat)
     // All characters including user-controlled ones (formerly personas)
-    mockRepos.characters.findByUserId.mockResolvedValue([mockCharacter, mockUserCharacter])
+    mockRepos.characters.findAll.mockResolvedValue([mockCharacter, mockUserCharacter])
     // findById returns the appropriate character based on ID
     mockRepos.characters.findById.mockImplementation((id: string) => {
       if (id === mockCharacter.id) return Promise.resolve(mockCharacter)
@@ -184,7 +184,7 @@ describe('image prompt expansion utilities', () => {
   it('resolves a {{Name}} against the room cast before the workspace', async () => {
     // A workspace namesake listed first must not take the seat's place.
     const namesake = { ...mockCharacter, id: 'char-namesake', physicalDescription: { ...mockDescription, shortPrompt: 'namesake' } }
-    mockRepos.characters.findByUserId.mockResolvedValue([namesake, mockCharacter, mockUserCharacter])
+    mockRepos.characters.findAll.mockResolvedValue([namesake, mockCharacter, mockUserCharacter])
 
     const resolved = await resolvePlaceholders(
       [{ placeholder: '{{Mirel}}', name: 'Mirel' }],
@@ -196,7 +196,7 @@ describe('image prompt expansion utilities', () => {
     expect(resolved[0].name).toBe('Mirel')
     expect(resolved[0].descriptions?.[0].shortPrompt).toBe('short desc')
     expect(resolved[0].outward?.knownCharacterId).toBe(mockCharacter.id)
-    expect(mockRepos.characters.findByUserId).not.toHaveBeenCalled()
+    expect(mockRepos.characters.findAll).not.toHaveBeenCalled()
   })
 
   it('resolves a seat by its alias, as the room knows it', async () => {
@@ -217,7 +217,7 @@ describe('image prompt expansion utilities', () => {
 
   it('falls back to the workspace for a name no seat answers to', async () => {
     const stranger = { ...mockCharacter, id: 'char-stranger', name: 'Odile' }
-    mockRepos.characters.findByUserId.mockResolvedValue([mockCharacter, mockUserCharacter, stranger])
+    mockRepos.characters.findAll.mockResolvedValue([mockCharacter, mockUserCharacter, stranger])
 
     const resolved = await resolvePlaceholders(
       [{ placeholder: '{{Odile}}', name: 'Odile' }],

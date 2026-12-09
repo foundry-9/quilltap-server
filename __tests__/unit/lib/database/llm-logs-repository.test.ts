@@ -3,9 +3,9 @@
  *
  * Tests cover:
  * - CRUD operations (create, read, update, delete)
- * - Query methods (findPage, findByMessageId, findByUserId, etc.)
- * - Cleanup methods (cleanupOldLogs, deleteByUserId)
- * - Count methods (countByUserId, countByScope)
+ * - Query methods (findPage, findByMessageId, findRecent, etc.)
+ * - Cleanup methods (cleanupOldLogs, deleteAll)
+ * - Count methods (count, countByScope)
  * - Token usage aggregation
  * - Error handling and degraded mode
  *
@@ -81,7 +81,6 @@ import type { LLMLog } from '@/lib/schemas/types';
 // Valid UUIDs for test data (required by Zod's z.uuid() validator)
 const LOG_ID_1 = '00000000-0000-4000-8000-000000000001';
 const LOG_ID_2 = '00000000-0000-4000-8000-000000000002';
-const USER_ID = '11111111-1111-4111-8111-111111111111';
 const MSG_ID = '22222222-2222-4222-8222-222222222222';
 const CHAT_ID = '33333333-3333-4333-8333-333333333333';
 const CHAR_ID = '44444444-4444-4444-8444-444444444444';
@@ -94,7 +93,6 @@ const NONEXISTENT_ID = '99999999-9999-4999-8999-999999999999';
 function createMockLog(overrides: Partial<LLMLog> = {}): LLMLog {
   return {
     id: LOG_ID_1,
-    userId: USER_ID,
     type: 'CHAT_MESSAGE',
     messageId: MSG_ID,
     chatId: CHAT_ID,
@@ -169,7 +167,6 @@ describe('LLMLogsRepository', () => {
 
       expect(result).not.toBeNull();
       expect(result?.id).toBe(LOG_ID_1);
-      expect(result?.userId).toBe(USER_ID);
     });
 
     it('returns null when log is not found', async () => {
@@ -208,17 +205,16 @@ describe('LLMLogsRepository', () => {
     });
   });
 
-  describe('findByUserId', () => {
+  describe('findRecent (the unfiltered listing)', () => {
     it('queries with correct filter and options', async () => {
       mockCollection.find.mockResolvedValue([]);
 
-      await repo.findByUserId(USER_ID);
+      await repo.findRecent(50);
 
       expect(mockCollection.find).toHaveBeenCalledWith(
-        { userId: USER_ID },
+        {},
         expect.objectContaining({
           sort: { createdAt: -1 },
-          skip: 0,
           limit: 50,
         })
       );
@@ -227,10 +223,10 @@ describe('LLMLogsRepository', () => {
     it('supports custom limit and offset', async () => {
       mockCollection.find.mockResolvedValue([]);
 
-      await repo.findByUserId(USER_ID, 10, 20);
+      await repo.findRecent(10, 20);
 
       expect(mockCollection.find).toHaveBeenCalledWith(
-        { userId: USER_ID },
+        {},
         expect.objectContaining({
           skip: 20,
           limit: 10,
@@ -241,7 +237,7 @@ describe('LLMLogsRepository', () => {
     it('returns empty array on error', async () => {
       mockCollection.find.mockRejectedValue(new Error('DB error'));
 
-      const result = await repo.findByUserId(USER_ID);
+      const result = await repo.findRecent();
 
       expect(result).toEqual([]);
     });
@@ -272,20 +268,20 @@ describe('LLMLogsRepository', () => {
     it('pages a chat\'s logs in SQL, newest first', async () => {
       mockCollection.find.mockResolvedValue([createMockLog({ chatId: CHAT_ID_2 })]);
 
-      const result = await repo.findPage(USER_ID, { kind: 'chat', chatId: CHAT_ID_2 }, 1);
+      const result = await repo.findPage({ kind: 'chat', chatId: CHAT_ID_2 }, 1);
 
       expect(result).toHaveLength(1);
       expect(mockCollection.find).toHaveBeenCalledWith(
-        { userId: USER_ID, chatId: CHAT_ID_2 },
+        { chatId: CHAT_ID_2 },
         { sort: { createdAt: -1 }, limit: 1 }
       );
     });
 
     it('pages a character\'s logs with an offset', async () => {
-      await repo.findPage(USER_ID, { kind: 'character', characterId: CHAR_ID_2 }, 25, 50);
+      await repo.findPage({ kind: 'character', characterId: CHAR_ID_2 }, 25, 50);
 
       expect(mockCollection.find).toHaveBeenCalledWith(
-        { userId: USER_ID, characterId: CHAR_ID_2 },
+        { characterId: CHAR_ID_2 },
         { sort: { createdAt: -1 }, limit: 25, skip: 50 }
       );
     });
@@ -293,16 +289,16 @@ describe('LLMLogsRepository', () => {
     it('counts the same rows it pages', async () => {
       mockCollection.countDocuments.mockResolvedValue(7);
 
-      const total = await repo.countByScope(USER_ID, { kind: 'chat', chatId: CHAT_ID_2 });
+      const total = await repo.countByScope({ kind: 'chat', chatId: CHAT_ID_2 });
 
       expect(total).toBe(7);
-      expect(mockCollection.countDocuments).toHaveBeenCalledWith({ userId: USER_ID, chatId: CHAT_ID_2 });
+      expect(mockCollection.countDocuments).toHaveBeenCalledWith({ chatId: CHAT_ID_2 });
     });
 
     it('returns empty array on error', async () => {
       mockCollection.find.mockRejectedValue(new Error('Connection lost'));
 
-      const result = await repo.findPage(USER_ID, { kind: 'chat', chatId: CHAT_ID_2 }, 1);
+      const result = await repo.findPage({ kind: 'chat', chatId: CHAT_ID_2 }, 1);
 
       expect(result).toEqual([]);
     });
@@ -312,10 +308,10 @@ describe('LLMLogsRepository', () => {
     it('queries with correct filter', async () => {
       mockCollection.find.mockResolvedValue([]);
 
-      await repo.findByType(USER_ID, 'IMAGE_PROMPT_CRAFTING');
+      await repo.findByType('IMAGE_PROMPT_CRAFTING');
 
       expect(mockCollection.find).toHaveBeenCalledWith(
-        { userId: USER_ID, type: 'IMAGE_PROMPT_CRAFTING' },
+        { type: 'IMAGE_PROMPT_CRAFTING' },
         expect.objectContaining({ sort: { createdAt: -1 }, limit: 50 })
       );
     });
@@ -323,7 +319,7 @@ describe('LLMLogsRepository', () => {
     it('supports custom limit', async () => {
       mockCollection.find.mockResolvedValue([]);
 
-      await repo.findByType(USER_ID, 'CHAT_MESSAGE', 10);
+      await repo.findByType('CHAT_MESSAGE', 10);
 
       expect(mockCollection.find).toHaveBeenCalledWith(
         expect.any(Object),
@@ -336,10 +332,10 @@ describe('LLMLogsRepository', () => {
     it('queries with default limit of 20', async () => {
       mockCollection.find.mockResolvedValue([]);
 
-      await repo.findRecent(USER_ID);
+      await repo.findRecent();
 
       expect(mockCollection.find).toHaveBeenCalledWith(
-        { userId: USER_ID },
+        {},
         expect.objectContaining({ sort: { createdAt: -1 }, limit: 20 })
       );
     });
@@ -347,10 +343,10 @@ describe('LLMLogsRepository', () => {
     it('supports custom limit', async () => {
       mockCollection.find.mockResolvedValue([]);
 
-      await repo.findRecent(USER_ID, 5);
+      await repo.findRecent(5);
 
       expect(mockCollection.find).toHaveBeenCalledWith(
-        { userId: USER_ID },
+        {},
         expect.objectContaining({ limit: 5 })
       );
     });
@@ -360,11 +356,10 @@ describe('LLMLogsRepository', () => {
     it('queries with null-matching filters for messageId, chatId, characterId', async () => {
       mockCollection.find.mockResolvedValue([]);
 
-      await repo.findStandalone(USER_ID);
+      await repo.findStandalone();
 
       expect(mockCollection.find).toHaveBeenCalledWith(
         expect.objectContaining({
-          userId: USER_ID,
           messageId: { $eq: null },
           chatId: { $eq: null },
           characterId: { $eq: null },
@@ -377,7 +372,6 @@ describe('LLMLogsRepository', () => {
   describe('create', () => {
     it('calls insertOne on the collection', async () => {
       const logData = {
-        userId: USER_ID,
         type: 'CHAT_MESSAGE' as const,
         messageId: MSG_ID,
         chatId: CHAT_ID,
@@ -460,14 +454,14 @@ describe('LLMLogsRepository', () => {
     });
   });
 
-  describe('deleteByUserId', () => {
-    it('deletes all logs for a user', async () => {
+  describe('deleteAll', () => {
+    it('deletes every log', async () => {
       mockCollection.deleteMany.mockResolvedValue({ deletedCount: 15 });
 
-      const result = await repo.deleteByUserId(USER_ID);
+      const result = await repo.deleteAll();
 
       expect(result).toBe(15);
-      expect(mockCollection.deleteMany).toHaveBeenCalledWith({ userId: USER_ID });
+      expect(mockCollection.deleteMany).toHaveBeenCalledWith({});
     });
   });
 
@@ -475,19 +469,18 @@ describe('LLMLogsRepository', () => {
     it('deletes logs older than retention period', async () => {
       mockCollection.deleteMany.mockResolvedValue({ deletedCount: 100 });
 
-      const result = await repo.cleanupOldLogs(USER_ID, 30);
+      const result = await repo.cleanupOldLogs(30);
 
       expect(result).toBe(100);
       expect(mockCollection.deleteMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          userId: USER_ID,
           createdAt: expect.objectContaining({ $lt: expect.any(String) }),
         })
       );
     });
 
     it('returns 0 for negative retention days', async () => {
-      const result = await repo.cleanupOldLogs(USER_ID, -1);
+      const result = await repo.cleanupOldLogs(-1);
 
       expect(result).toBe(0);
       expect(mockCollection.deleteMany).not.toHaveBeenCalled();
@@ -496,27 +489,27 @@ describe('LLMLogsRepository', () => {
     it('handles zero retention days (deletes everything)', async () => {
       mockCollection.deleteMany.mockResolvedValue({ deletedCount: 50 });
 
-      const result = await repo.cleanupOldLogs(USER_ID, 0);
+      const result = await repo.cleanupOldLogs(0);
 
       expect(result).toBe(50);
       expect(mockCollection.deleteMany).toHaveBeenCalled();
     });
   });
 
-  describe('countByUserId', () => {
-    it('returns count of logs for a user', async () => {
+  describe('count', () => {
+    it('returns the count of all logs', async () => {
       mockCollection.countDocuments.mockResolvedValue(25);
 
-      const result = await repo.countByUserId(USER_ID);
+      const result = await repo.count();
 
       expect(result).toBe(25);
-      expect(mockCollection.countDocuments).toHaveBeenCalledWith({ userId: USER_ID });
+      expect(mockCollection.countDocuments).toHaveBeenCalledWith(undefined);
     });
 
     it('returns 0 on error', async () => {
       mockCollection.countDocuments.mockRejectedValue(new Error('DB error'));
 
-      const result = await repo.countByUserId(USER_ID);
+      const result = await repo.count();
 
       expect(result).toBe(0);
     });
@@ -530,7 +523,7 @@ describe('LLMLogsRepository', () => {
       ];
       mockCollection.find.mockResolvedValue(logs);
 
-      const result = await repo.getTotalTokenUsage(USER_ID);
+      const result = await repo.getTotalTokenUsage();
 
       expect(result).toEqual({
         promptTokens: 300,
@@ -542,7 +535,7 @@ describe('LLMLogsRepository', () => {
     it('returns zeros when no logs with usage exist', async () => {
       mockCollection.find.mockResolvedValue([]);
 
-      const result = await repo.getTotalTokenUsage(USER_ID);
+      const result = await repo.getTotalTokenUsage();
 
       expect(result).toEqual({
         promptTokens: 0,
@@ -558,7 +551,7 @@ describe('LLMLogsRepository', () => {
       ];
       mockCollection.find.mockResolvedValue(logs);
 
-      const result = await repo.getTotalTokenUsage(USER_ID);
+      const result = await repo.getTotalTokenUsage();
 
       expect(result).toEqual({
         promptTokens: 100,
@@ -570,7 +563,7 @@ describe('LLMLogsRepository', () => {
     it('returns zeros on error', async () => {
       mockCollection.find.mockRejectedValue(new Error('DB error'));
 
-      const result = await repo.getTotalTokenUsage(USER_ID);
+      const result = await repo.getTotalTokenUsage();
 
       expect(result).toEqual({
         promptTokens: 0,
@@ -587,10 +580,10 @@ describe('LLMLogsRepository', () => {
     it('filters on $exists only, never $ne: null', async () => {
       mockCollection.find.mockResolvedValue([]);
 
-      await repo.getTotalTokenUsage(USER_ID);
+      await repo.getTotalTokenUsage();
 
       expect(mockCollection.find).toHaveBeenCalledWith(
-        { userId: USER_ID, usage: { $exists: true } },
+        { usage: { $exists: true } },
         undefined
       );
     });
@@ -602,11 +595,10 @@ describe('LLMLogsRepository', () => {
     it('counts only rows tagged with an autonomous run (issue #363), on $exists, never $ne: null', async () => {
       mockCollection.find.mockResolvedValue([]);
 
-      await repo.getAutonomousTokenUsageSince(USER_ID, SINCE);
+      await repo.getAutonomousTokenUsageSince(SINCE);
 
       expect(mockCollection.find).toHaveBeenCalledWith(
         {
-          userId: USER_ID,
           usage: { $exists: true },
           autonomousRunId: { $exists: true },
           createdAt: { $gte: SINCE },
@@ -621,7 +613,7 @@ describe('LLMLogsRepository', () => {
         createMockLog({ id: LOG_ID_2, usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 } }),
       ]);
 
-      const result = await repo.getAutonomousTokenUsageSince(USER_ID, SINCE);
+      const result = await repo.getAutonomousTokenUsageSince(SINCE);
 
       expect(result).toEqual({ promptTokens: 11, completionTokens: 6, totalTokens: 17 });
     });
@@ -722,7 +714,7 @@ describe('LLMLogsRepository', () => {
       mockIsLLMLogsDegraded.mockReturnValue(true);
       repo = new LLMLogsRepository();
 
-      const result = await repo.findByUserId(USER_ID);
+      const result = await repo.findRecent();
 
       expect(result).toEqual([]);
     });
@@ -731,7 +723,7 @@ describe('LLMLogsRepository', () => {
       mockIsLLMLogsDegraded.mockReturnValue(true);
       repo = new LLMLogsRepository();
 
-      const result = await repo.countByUserId(USER_ID);
+      const result = await repo.count();
 
       expect(result).toBe(0);
     });
@@ -740,7 +732,7 @@ describe('LLMLogsRepository', () => {
       mockIsLLMLogsDegraded.mockReturnValue(true);
       repo = new LLMLogsRepository();
 
-      const result = await repo.getTotalTokenUsage(USER_ID);
+      const result = await repo.getTotalTokenUsage();
 
       expect(result).toEqual({
         promptTokens: 0,
@@ -755,7 +747,7 @@ describe('LLMLogsRepository', () => {
       mockGetRawLLMLogsDatabase.mockReturnValue(null);
       repo = new LLMLogsRepository();
 
-      const result = await repo.findPage(USER_ID, { kind: 'chat', chatId: CHAT_ID }, 10);
+      const result = await repo.findPage({ kind: 'chat', chatId: CHAT_ID }, 10);
 
       expect(result).toEqual([]);
     });
@@ -764,7 +756,7 @@ describe('LLMLogsRepository', () => {
       mockGetRawLLMLogsDatabase.mockReturnValue(null);
       repo = new LLMLogsRepository();
 
-      const result = await repo.countByUserId(USER_ID);
+      const result = await repo.count();
 
       expect(result).toBe(0);
     });
@@ -774,7 +766,7 @@ describe('LLMLogsRepository', () => {
     it('calls exec to create table on first access', async () => {
       mockCollection.find.mockResolvedValue([]);
 
-      await repo.findByUserId(USER_ID);
+      await repo.findRecent();
 
       expect(mockDb.exec).toHaveBeenCalled();
     });
@@ -782,8 +774,8 @@ describe('LLMLogsRepository', () => {
     it('only initializes table once across multiple calls', async () => {
       mockCollection.find.mockResolvedValue([]);
 
-      await repo.findByUserId(USER_ID);
-      await repo.findByUserId(USER_ID);
+      await repo.findRecent();
+      await repo.findRecent();
 
       // exec should be called only once for DDL
       expect(mockDb.exec).toHaveBeenCalledTimes(1);
@@ -802,25 +794,25 @@ describe('LLMLogsRepository', () => {
       const { IMAGE_SPEND_LOG_TYPES } = jest.requireActual('@/lib/schemas/llm-log.types') as typeof import('@/lib/schemas/llm-log.types');
       const { prepare, all } = withPrepare();
 
-      await repo.getStatsByProfile(USER_ID, 'imageProfileId', { type: IMAGE_SPEND_LOG_TYPES });
+      await repo.getStatsByProfile('imageProfileId', { type: IMAGE_SPEND_LOG_TYPES });
 
       expect(IMAGE_SPEND_LOG_TYPES).toEqual(expect.arrayContaining(['IMAGE_GENERATION', 'WARDROBE_ITEM_IMAGE', 'INVENTORY_ITEM_IMAGE']));
       expect(prepare.mock.calls[0][0]).toContain('AND "type" IN (?, ?, ?, ?, ?)');
-      expect(all).toHaveBeenCalledWith(USER_ID, 'IMAGE_GENERATION', 'WARDROBE_ITEM_IMAGE', 'INVENTORY_ITEM_IMAGE', 'ATLAS_ENTRY_IMAGE', 'DISGUISE_IMAGE');
+      expect(all).toHaveBeenCalledWith('IMAGE_GENERATION', 'WARDROBE_ITEM_IMAGE', 'INVENTORY_ITEM_IMAGE', 'ATLAS_ENTRY_IMAGE', 'DISGUISE_IMAGE');
     });
 
     it('still takes a single type', async () => {
       const { prepare, all } = withPrepare();
-      await repo.getStatsByProfile(USER_ID, 'imageProfileId', { type: 'IMAGE_GENERATION' });
+      await repo.getStatsByProfile('imageProfileId', { type: 'IMAGE_GENERATION' });
       expect(prepare.mock.calls[0][0]).toContain('AND "type" IN (?)');
-      expect(all).toHaveBeenCalledWith(USER_ID, 'IMAGE_GENERATION');
+      expect(all).toHaveBeenCalledWith('IMAGE_GENERATION');
     });
 
     it('applies no type filter when none is given', async () => {
       const { prepare, all } = withPrepare();
-      await repo.getStatsByProfile(USER_ID, 'connectionProfileId');
+      await repo.getStatsByProfile('connectionProfileId');
       expect(prepare.mock.calls[0][0]).not.toContain('"type" IN');
-      expect(all).toHaveBeenCalledWith(USER_ID);
+      expect(all).toHaveBeenCalledWith();
     });
   });
 });

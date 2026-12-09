@@ -70,7 +70,7 @@ import type { BackgroundJob } from '@/lib/schemas/types';
 // binding by absolute path so this suite runs actual SQL.
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
 
-// Creates stamp the single user's id (refactor 4.17 data-model leftovers, Phase 8), so the suite's rows belong to that user.
+// The single user's id, for the request context the Tasks Queue handler reads.
 const USER = SINGLE_USER_ID;
 const PAST = '2026-01-01T00:00:00.000Z';
 
@@ -88,7 +88,6 @@ function newJob(repo: BackgroundJobsRepository, overrides: Partial<BackgroundJob
   const createdAt = new Date(Date.UTC(2026, 0, 1, 0, 0, seq)).toISOString();
   return repo.create(
     {
-      userId: USER,
       type: 'EMBEDDING_GENERATE',
       status: 'PENDING',
       payload: { entityType: 'MEMORY', entityId: `e${seq}`, profileId: 'p' },
@@ -134,22 +133,22 @@ describe('the capped user read and the counts that replace it', () => {
     await newJob(repo, { type: 'MEMORY_REGENERATE_CHAT', payload: { chatId: 'c2' }, status: 'COMPLETED' });
 
     expect(
-      await repo.countByTypes(USER, ['EMBEDDING_GENERATE'], ['PENDING', 'PROCESSING'], {
+      await repo.countByTypes(['EMBEDDING_GENERATE'], ['PENDING', 'PROCESSING'], {
         payloadField: 'entityType',
         payloadValue: 'MEMORY',
       }),
     ).toEqual({ EMBEDDING_GENERATE: 131 });
     expect(
-      await repo.countByTypes(USER, ['MEMORY_REGENERATE_ALL', 'MEMORY_REGENERATE_CHAT'], ['PENDING', 'PROCESSING']),
+      await repo.countByTypes(['MEMORY_REGENERATE_ALL', 'MEMORY_REGENERATE_CHAT'], ['PENDING', 'PROCESSING']),
     ).toEqual({ MEMORY_REGENERATE_ALL: 0, MEMORY_REGENERATE_CHAT: 1 });
   });
 
-  it('findByUserId takes its cap as a parameter, newest first', async () => {
+  it('findWindow takes its cap as a parameter, newest first', async () => {
     const repo = new BackgroundJobsRepository();
     const jobs = [];
     for (let i = 0; i < 5; i++) jobs.push(await newJob(repo));
 
-    expect((await repo.findByUserId(USER, 'PENDING', { limit: 2 })).map((j) => j.id)).toEqual(
+    expect((await repo.findWindow('PENDING', { limit: 2 })).map((j) => j.id)).toEqual(
       [jobs[4].id, jobs[3].id],
     );
   });

@@ -16,7 +16,7 @@ export async function handleGet(
     const filter = searchParams.get('filter');
     const category = searchParams.get('category');
 
-    const allFiles = await ctx.repos.files.findByUserId(ctx.user.id);
+    const allFiles = await ctx.repos.files.findAll();
     let files = allFiles;
 
     if (category) {

@@ -77,7 +77,7 @@ export async function resolveConsoleConnectionProfile<Plan extends ConsoleTurnPl
 ): Promise<ConnectionProfile | null> {
   if (consoleConnectionProfileId) {
     const pinned = await repos.connections.findById(consoleConnectionProfileId)
-    if (pinned && pinned.userId === userId) return pinned
+    if (pinned) return pinned
   }
   return persona.defaultConnectionProfile(repos, userId)
 }
@@ -120,7 +120,7 @@ export async function resolveConsolePinnedProfile<Plan extends ConsoleTurnPlanBa
   let profile: ConnectionProfile | null
   if (requestedProfileId || !fallback) {
     profile = requestedProfileId ? await repos.connections.findById(requestedProfileId) : null
-    if (!profile || profile.userId !== userId) {
+    if (!profile) {
       logger.debug('Console profile to pin not found for user', { persona: persona.label, requestedProfileId: requestedProfileId ?? null })
       return { ok: false, message: 'Connection profile not found' }
     }
@@ -162,7 +162,6 @@ export async function runConsoleTurn<Plan extends ConsoleTurnPlanBase>(
       try {
         const chat = await repos.chats.findById(chatId)
         if (!chat) throw new Error('Chat not found')
-        if (chat.userId !== userId) throw new Error('Unauthorized')
         if (chat.chatType !== persona.chatType) throw new Error(`Not a ${persona.label} chat`)
 
         // Save the user message

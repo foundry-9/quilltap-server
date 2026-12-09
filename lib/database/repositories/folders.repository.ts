@@ -7,16 +7,16 @@
  */
 
 import { Folder, FolderInput, FolderSchema } from '@/lib/schemas/types';
-import { UserOwnedBaseRepository } from './base.repository';
+import { AbstractBaseRepository } from './base.repository';
 import { logger } from '@/lib/logger';
 import { isUniqueConstraintError } from '../sqlite-errors';
 import { TypedQueryFilter } from '../interfaces';
 
 /**
  * Folders Repository
- * Implements CRUD operations for folders with user-scoping and hierarchy management.
+ * Implements CRUD operations for folders and hierarchy management.
  */
-export class FoldersRepository extends UserOwnedBaseRepository<Folder> {
+export class FoldersRepository extends AbstractBaseRepository<Folder> {
   constructor() {
     super('folders', FolderSchema);
   }
@@ -47,7 +47,8 @@ export class FoldersRepository extends UserOwnedBaseRepository<Folder> {
    *     connection, so a second job cannot see the first's buffered create at
    *     all. See docs/developer/BACKGROUND_JOBS_CHILD.md.
    *
-   * The `(userId, COALESCE(projectId, ''), path)` unique index closes both: the
+   * The `(userId, COALESCE(projectId, ''), path)` unique index (every new row's
+   * legacy `userId` is the single user's, filled at insert) closes both: the
    * loser of a race takes a constraint violation and resolves to the winning
    * row rather than adding to the pile.
    *
@@ -64,7 +65,7 @@ export class FoldersRepository extends UserOwnedBaseRepository<Folder> {
   ): Promise<Folder> {
     const projectId = data.projectId ?? null;
 
-    const existing = await this.findByPath(data.userId, data.path, projectId);
+    const existing = await this.findByPath(data.path, projectId);
     if (existing) {
       return existing;
     }
@@ -78,7 +79,7 @@ export class FoldersRepository extends UserOwnedBaseRepository<Folder> {
 
       // Someone committed this path between our read and our insert. The
       // winning row is committed and visible, so resolve to it.
-      const winner = await this.findByPath(data.userId, data.path, projectId);
+      const winner = await this.findByPath(data.path, projectId);
       if (!winner) {
         // Unique conflict with nothing to reconcile to — surface it rather
         // than silently returning a folder that does not exist.
@@ -86,7 +87,6 @@ export class FoldersRepository extends UserOwnedBaseRepository<Folder> {
       }
 
       logger.debug('Reconciled concurrent folder create to existing folder', {
-        userId: data.userId,
         path: data.path,
         projectId,
         folderId: winner.id,
@@ -101,21 +101,18 @@ export class FoldersRepository extends UserOwnedBaseRepository<Folder> {
   // ============================================================================
 
   /**
-   * Find a folder by its path within a user's scope
-   * @param userId The user ID
+   * Find a folder by its path
    * @param path The folder path (normalized, e.g., "/documents/reports/")
    * @param projectId The project ID (null for general files)
    * @returns Promise<Folder | null> The folder if found, null otherwise
    */
   async findByPath(
-    userId: string,
     path: string,
     projectId: string | null
   ): Promise<Folder | null> {
     return this.safeQuery(
       async () => {
         const query: TypedQueryFilter<Folder> = {
-          userId,
           path,
           ...this.createNullableFilter('projectId', projectId),
         };
@@ -129,7 +126,7 @@ export class FoldersRepository extends UserOwnedBaseRepository<Folder> {
         return result;
       },
       'Error finding folder by path',
-      { userId, path, projectId },
+      { path, projectId },
       null
     );
   }

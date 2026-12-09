@@ -343,7 +343,7 @@ async function getMemoriesByMessage(
   messageId: string
 ) {
   // Find the message across user's chats
-  const userChats = await repos.chats.findByUserId(user.id);
+  const userChats = await repos.chats.findAll();
   let foundChat: ChatMetadata | null = null;
   let foundMessage: MessageEvent | null = null;
   let allMessages: ChatEvent[] = [];
@@ -697,7 +697,7 @@ async function handleMaintain(
     );
     const targets: Array<{ id: string }> = characterId
       ? [{ id: characterId }]
-      : (await repos.characters.findByUserId(user.id)).filter((c: { archivedAt?: string | null }) => !c.archivedAt);
+      : (await repos.characters.findAll()).filter((c: { archivedAt?: string | null }) => !c.archivedAt);
     logger.debug('[Memories API] Maintenance dry run (in-process)', {
       characterId: characterId ?? 'all',
       characters: targets.length,
@@ -955,7 +955,7 @@ async function handleCharacterMemoryCounts(
   _req: NextRequest,
   { user, repos }: { user: { id: string }; repos: any }
 ) {
-  const characters = await repos.characters.findByUserId(user.id);
+  const characters = await repos.characters.findAll();
   // The housekeeping cap measures demotable rows only (hot AUTO; bug 210), so
   // the card compares `demotable` to the cap. `memoryCount` stays the total
   // across both tiers for older readers.
@@ -992,12 +992,7 @@ async function handleBackfillProgress(
 
   // Count in-flight memory EMBEDDING_GENERATE jobs for this user: a count,
   // not a read, so a batch of any size is counted whole.
-  const counts = await repos.backgroundJobs.countByTypes(
-    user.id,
-    ['EMBEDDING_GENERATE'],
-    ['PENDING', 'PROCESSING'],
-    { payloadField: 'entityType', payloadValue: 'MEMORY' },
-  );
+  const counts = await repos.backgroundJobs.countByTypes(['EMBEDDING_GENERATE'], ['PENDING', 'PROCESSING'], { payloadField: 'entityType', payloadValue: 'MEMORY' });
   const inFlight = counts.EMBEDDING_GENERATE ?? 0;
   logger.debug('[Memories API] Backfill progress', { userId: user.id, remaining, inFlight });
 
@@ -1077,7 +1072,7 @@ async function handleGenerateEmbeddings(
   }
 
   // Check embedding profile
-  const defaultProfile = await repos.embeddingProfiles.findDefault(user.id);
+  const defaultProfile = await repos.embeddingProfiles.findDefault();
   if (!defaultProfile) {
     return badRequest('No embedding profile configured. Please set up an embedding profile in settings.');
   }
@@ -1132,7 +1127,7 @@ async function handleEmbeddingStatus(
   const withoutEmbeddings = memories.filter((m: any) => !m.embedding || m.embedding.length === 0);
 
   // Check if embedding profile is configured
-  const defaultProfile = await repos.embeddingProfiles.findDefault(user.id);
+  const defaultProfile = await repos.embeddingProfiles.findDefault();
 
   return NextResponse.json({
     total: memories.length,
@@ -1230,7 +1225,7 @@ async function handleRegenerateAll(
   // lookup) but it has to happen before we enqueue, so the job's payload is
   // self-contained.
   const settings = await getInstanceSettings();
-  const profiles = await repos.connections.findByUserId(user.id);
+  const profiles = await repos.connections.findAll();
 
   const cheapDefaultId = settings?.cheapLLMSettings?.defaultCheapProfileId ?? null;
   const cheapDefault = cheapDefaultId
@@ -1295,11 +1290,7 @@ async function handleRegenerateAllStatus(
   _req: NextRequest,
   { user, repos }: { user: { id: string }; repos: any },
 ) {
-  const counts = await repos.backgroundJobs.countByTypes(
-    user.id,
-    ['MEMORY_REGENERATE_ALL', 'MEMORY_REGENERATE_CHAT', 'MEMORY_EXTRACTION'],
-    ['PENDING', 'PROCESSING'],
-  );
+  const counts = await repos.backgroundJobs.countByTypes(['MEMORY_REGENERATE_ALL', 'MEMORY_REGENERATE_CHAT', 'MEMORY_EXTRACTION'], ['PENDING', 'PROCESSING']);
   const inFlightFanOut = counts.MEMORY_REGENERATE_ALL ?? 0;
   const inFlightWipes = counts.MEMORY_REGENERATE_CHAT ?? 0;
   const inFlightExtractions = counts.MEMORY_EXTRACTION ?? 0;

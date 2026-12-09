@@ -26,7 +26,7 @@ describe('owned rows', () => {
       plainRepositoryMocks(
         {
           characters: { findAllRaw: () => rawCharacters() },
-          llmLogs: { findByUserId: (...args: unknown[]) => findLogs(...args) },
+          llmLogs: { findRecent: (...args: unknown[]) => findLogs(...args) },
         },
         { characters: { findAll: () => hydratedCharacters() } },
       ),
@@ -37,7 +37,6 @@ describe('owned rows', () => {
     rawCharacters.mockResolvedValue([
       { id: 'c-ok', userId: 'u' },
       { id: 'c-broken', userId: 'u' },
-      { id: 'c-other', userId: 'u2' },
     ])
     hydratedCharacters.mockResolvedValue([{ id: 'c-ok', userId: 'u', name: 'Whole' }])
 
@@ -59,7 +58,7 @@ describe('owned rows', () => {
     const logs = await readAllLlmLogs('u')
 
     expect(logs).toHaveLength(2345)
-    expect(findLogs).toHaveBeenNthCalledWith(3, 'u', 1000, 2000)
+    expect(findLogs).toHaveBeenNthCalledWith(3, 1000, 2000)
   })
 })
 

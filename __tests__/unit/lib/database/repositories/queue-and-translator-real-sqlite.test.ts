@@ -158,7 +158,7 @@ describe('finished jobs are reaped (#194)', () => {
     const target = await newJob(repo, { payload: { chatId: 'c1' } });
     await newJob(repo, { status: 'PROCESSING', payload: { chatId: 'c1' } });
 
-    const pending = await repo.findAbsorbers('TITLE_UPDATE', ['PENDING'], { userId: USER, payloadField: 'chatId', payloadValue: 'c1' });
+    const pending = await repo.findAbsorbers('TITLE_UPDATE', ['PENDING'], { payloadField: 'chatId', payloadValue: 'c1' });
     expect(pending.map(j => j.id)).toEqual([target.id]);
     const active = await repo.findAbsorbers('TITLE_UPDATE', ['PENDING', 'PROCESSING'], { payloadField: 'chatId', payloadValue: 'c1' });
     expect(active).toHaveLength(2);

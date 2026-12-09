@@ -109,7 +109,7 @@ async function referencedSets(
 }
 
 async function partitionStrayFiles(repos: StrayRepos, userId: string): Promise<StrayPartition> {
-  const allFiles = await repos.files.findByUserId(userId);
+  const allFiles = await repos.files.findAll();
   const loose = allFiles.filter(isLoose);
   if (loose.length === 0) return { referenced: [], duplicates: [], unique: [] };
 

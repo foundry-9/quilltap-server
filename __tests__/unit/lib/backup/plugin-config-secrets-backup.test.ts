@@ -110,7 +110,7 @@ it('removes secret plugin config keys from the backup and names them', async () 
   const globalRepos = repoStub({
     textReplacementRules: methodStub({ list: jest.fn().mockResolvedValue([]) }),
     pluginConfigs: methodStub({
-      findByUserId: jest.fn().mockResolvedValue([
+      findAll: jest.fn().mockResolvedValue([
         {
           id: 'pc-1', userId: 'u', pluginName: 'qtap-plugin-mcp', enabled: true,
           config: { servers: '[{"bearerToken":"tok-secret-123"}]', discoveryTimeout: 30 },

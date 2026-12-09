@@ -42,7 +42,7 @@ const state = processSingleton<ResolverState>('llm.cheapModelResolver', () => ({
 
 const lookups = createSingleFlight<string | null>('llm.cheapModelResolver')
 
-type ProfileForResolution = Pick<ConnectionProfile, 'provider' | 'apiKeyId' | 'baseUrl' | 'userId'>
+type ProfileForResolution = Pick<ConnectionProfile, 'provider' | 'apiKeyId' | 'baseUrl'>
 
 function cacheKey(profile: ProfileForResolution): string {
   return `${profile.provider}|${profile.apiKeyId ?? ''}|${profile.baseUrl ?? ''}`
@@ -67,7 +67,7 @@ export function refreshCheapModel(profile: ProfileForResolution): Promise<string
     try {
       let apiKey = ''
       if (profile.apiKeyId) {
-        const row = await getRepositories().connections.findApiKeyByIdAndUserId(profile.apiKeyId, profile.userId)
+        const row = await getRepositories().connections.findApiKeyById(profile.apiKeyId)
         apiKey = row?.key_value ?? ''
       }
       if (!apiKey) {

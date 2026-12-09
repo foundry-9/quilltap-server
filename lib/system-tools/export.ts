@@ -144,7 +144,7 @@ export async function handleExportEntities(req: NextRequest, context: RequestCon
         // Archived characters don't appear in the export picker: a tombstone
         // export would carry the pruned vault only, and the full bundle
         // already exists as an ARCHIVE file (spec §4.1 — "block it").
-        const characters = (await repos.characters.findByUserId(user.id)).filter((c) => !c.archivedAt);
+        const characters = (await repos.characters.findAll()).filter((c) => !c.archivedAt);
         for (const char of characters) {
           const memories = await repos.memories.findByCharacterId(char.id);
           const charMemoryCount = memories.length;
@@ -159,8 +159,8 @@ export async function handleExportEntities(req: NextRequest, context: RequestCon
       }
 
       case 'chats': {
-        const chats = await repos.chats.findByUserId(user.id);
-        const characters = await repos.characters.findByUserId(user.id);
+        const chats = await repos.chats.findAll();
+        const characters = await repos.characters.findAll();
         const allMemoriesArrays = await Promise.all(
           characters.map((char) => repos.memories.findByCharacterId(char.id))
         );
@@ -181,33 +181,31 @@ export async function handleExportEntities(req: NextRequest, context: RequestCon
 
       case 'roleplay-templates': {
         const templates = await globalRepos.roleplayTemplates.findAll();
-        const userTemplates = templates.filter(
-          (t) => !t.isBuiltIn && t.userId === user.id
-        );
+        const userTemplates = templates.filter((t) => !t.isBuiltIn);
         entities = userTemplates.map((t) => ({ id: t.id, name: t.name }));
         break;
       }
 
       case 'connection-profiles': {
-        const profiles = await repos.connections.findByUserId(user.id);
+        const profiles = await repos.connections.findAll();
         entities = profiles.map((p) => ({ id: p.id, name: p.name }));
         break;
       }
 
       case 'image-profiles': {
-        const profiles = await repos.imageProfiles.findByUserId(user.id);
+        const profiles = await repos.imageProfiles.findAll();
         entities = profiles.map((p) => ({ id: p.id, name: p.name }));
         break;
       }
 
       case 'embedding-profiles': {
-        const profiles = await repos.embeddingProfiles.findByUserId(user.id);
+        const profiles = await repos.embeddingProfiles.findAll();
         entities = profiles.map((p) => ({ id: p.id, name: p.name }));
         break;
       }
 
       case 'tags': {
-        const tags = await repos.tags.findByUserId(user.id);
+        const tags = await repos.tags.findAll();
         entities = tags.map((t) => ({ id: t.id, name: t.name }));
         break;
       }
@@ -235,16 +233,14 @@ export async function handleExportEntities(req: NextRequest, context: RequestCon
       case 'files': {
         // Backups and character-archive bundles are never offered — they are
         // `.qtap` files themselves and don't nest inside another export.
-        const files = (await repos.files.findByUserId(user.id)).filter((f) => !isFileExcludedFromExport(f));
+        const files = (await repos.files.findAll()).filter((f) => !isFileExcludedFromExport(f));
         entities = files.map((f) => ({ id: f.id, name: f.originalFilename }));
         break;
       }
 
       case 'prompt-templates': {
         const templates = await globalRepos.promptTemplates.findAll();
-        const userTemplates = templates.filter(
-          (t) => !t.isBuiltIn && t.userId === user.id
-        );
+        const userTemplates = templates.filter((t) => !t.isBuiltIn);
         entities = userTemplates.map((t) => ({ id: t.id, name: t.name }));
         break;
       }
@@ -260,7 +256,7 @@ export async function handleExportEntities(req: NextRequest, context: RequestCon
       }
 
       case 'plugin-configs': {
-        const configs = await globalRepos.pluginConfigs.findByUserId(user.id);
+        const configs = await globalRepos.pluginConfigs.findAll();
         entities = configs.map((c) => ({ id: c.id, name: c.pluginName }));
         break;
       }

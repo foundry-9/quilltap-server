@@ -61,7 +61,7 @@ export const GET = createContextParamsHandler<{ id: string }>(async (req, { user
       // image viewer is handed its link id (#260). Answer with its albums.
       const link = await repos.docMountFileLinks.findByIdWithContent(id);
       if (link && (link.originalMimeType ?? '').startsWith('image/')) {
-        const allCharacters = await repos.characters.findByUserId(user.id);
+        const allCharacters = await repos.characters.findAll();
         const characterGalleryLinks = await characterGalleryLinksFor(link.sha256, allCharacters, repos);
         logger.debug('[Images v1] Resolved an album link id', { linkId: id, albums: characterGalleryLinks.length });
         return successResponse({
@@ -84,7 +84,7 @@ export const GET = createContextParamsHandler<{ id: string }>(async (req, { user
     }
 
     // Count usages by checking related entities
-    const allCharacters = await repos.characters.findByUserId(user.id);
+    const allCharacters = await repos.characters.findAll();
 
     const charactersUsingAsDefault = allCharacters.filter(c => c.defaultImageId === id).length;
     const chatAvatarOverrides = allCharacters.reduce((count, c) => {
@@ -154,7 +154,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(async (req, { u
       // image viewer is handed its link id (#260). Answer with its albums.
       const link = await repos.docMountFileLinks.findByIdWithContent(id);
       if (link && (link.originalMimeType ?? '').startsWith('image/')) {
-        const allCharacters = await repos.characters.findByUserId(user.id);
+        const allCharacters = await repos.characters.findAll();
         const characterGalleryLinks = await characterGalleryLinksFor(link.sha256, allCharacters, repos);
         logger.debug('[Images v1] Resolved an album link id', { linkId: id, albums: characterGalleryLinks.length });
         return successResponse({
@@ -187,7 +187,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(async (req, { u
     }
 
     // Count usages by checking related entities
-    const allCharacters = await repos.characters.findByUserId(user.id);
+    const allCharacters = await repos.characters.findAll();
 
     const charactersUsingAsDefault = allCharacters.filter(c => c.defaultImageId === id);
     const chatAvatarOverrides = allCharacters.reduce((acc, c) => {

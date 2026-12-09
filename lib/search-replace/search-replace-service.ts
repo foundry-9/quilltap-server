@@ -47,10 +47,9 @@ async function getChatIdsForScope(
 
   switch (scope.type) {
     case 'chat':
-      // Verify chat belongs to user
       const chat = await repos.chats.findById(scope.chatId);
-      if (!chat || chat.userId !== userId) {
-        logger.warn('Chat not found or not owned by user', {
+      if (!chat) {
+        logger.warn('Chat not found', {
           chatId: scope.chatId,
           userId,
         });
@@ -61,10 +60,7 @@ async function getChatIdsForScope(
     case 'character':
       // Get all chats where character is a participant
       const characterChats = await repos.chats.findByCharacterId(scope.characterId);
-      // Filter to only user's chats
-      return characterChats
-        .filter((c: ChatMetadata) => c.userId === userId)
-        .map((c: ChatMetadata) => c.id);
+      return characterChats.map((c: ChatMetadata) => c.id);
 
     default:
       logger.error('Unknown scope type', { scope });

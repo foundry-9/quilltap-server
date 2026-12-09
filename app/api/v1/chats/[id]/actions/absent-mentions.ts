@@ -28,7 +28,7 @@ export async function handleGetAbsentMentions(chatId: string, { user, repos }: R
 
   const [messages, candidates, persona] = await Promise.all([
     repos.chats.getMessages(chatId),
-    repos.characters.findByUserId(user.id),
+    repos.characters.findAll(),
     resolveUserIdentity(repos, user.id, chat, chat.activeTypingParticipantId ?? null),
   ]);
 

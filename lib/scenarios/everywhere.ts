@@ -111,7 +111,7 @@ async function collectOwners(repos: RepositoryContainer, userId: string): Promis
   owners.push(
     ...characters
       // Archived characters are tombstones; a vaultless one has no shelf.
-      .filter((c) => c.userId === userId && !c.archivedAt && !!c.characterDocumentMountPointId)
+      .filter((c) => !c.archivedAt && !!c.characterDocumentMountPointId)
       .map((c) => ({
         scope: 'character' as const,
         id: c.id,

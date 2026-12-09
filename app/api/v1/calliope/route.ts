@@ -43,7 +43,6 @@ async function handleList(req: NextRequest, context: RequestContext) {
   const { draftId } = listSchema.parse({ draftId: req.nextUrl.searchParams.get('draftId') ?? '' });
 
   const chats = (await repos.chats.findCalliopeByThemeDraft(draftId))
-    .filter((c) => c.userId === user.id)
     .sort(byChatActivityDesc);
 
   const enriched = await Promise.all(
@@ -97,7 +96,6 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
   const profileId = pinned.profile.id;
 
   const chat = await repos.chats.create({
-    userId: user.id,
     participants: [],
     title: 'A Word with the Muse',
     chatType: 'calliope',

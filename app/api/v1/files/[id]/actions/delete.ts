@@ -5,7 +5,7 @@ import { logger } from '@/lib/logger';
 import { getFileAssociations } from '@/lib/files/get-file-associations';
 import { getRepositories } from '@/lib/repositories/factory';
 import { canGenerateThumbnail, cleanupThumbnails } from '@/lib/files/thumbnail-utils';
-import { badRequest, forbidden, notFound, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
 import { dissociateFileFromAll } from '../shared';
 
 export async function handleDeleteFile(
@@ -17,15 +17,6 @@ export async function handleDeleteFile(
     const fileEntry = await ctx.repos.files.findById(fileId);
     if (!fileEntry) {
       return notFound('File');
-    }
-
-    if (fileEntry.userId !== ctx.user.id) {
-      logger.warn('[Files v1] User tried to delete file they do not own', {
-        fileId,
-        userId: ctx.user.id,
-        ownerId: fileEntry.userId,
-      });
-      return forbidden();
     }
 
     const force = request.nextUrl.searchParams.get('force') === 'true';

@@ -98,7 +98,7 @@ export async function buildCheapFallbackSelections(opts: {
     return []
   }
 
-  const allProfiles = await repos.connections.findByUserId(userId)
+  const allProfiles = await repos.connections.findAll()
   const cheapProfiles = allProfiles.filter((p) => p.isCheap)
 
   if (cheapProfiles.length === 0) {

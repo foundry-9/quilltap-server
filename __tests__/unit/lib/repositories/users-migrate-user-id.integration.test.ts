@@ -68,15 +68,25 @@ const LEGACY_USER_ID = '3c4d5e6f-0000-4000-8000-0000000001e9';
 
 let instance: RealInstance;
 
+function dbFor(table: string) {
+  const db = table === 'llm_logs' ? getRawLLMLogsDatabase() : requireMainDb('users-migrate-user-id test');
+  if (!db) throw new Error('LLM logs database is not open');
+  return db;
+}
+
 /**
- * Put a row under another owner. A repository create always stamps the single
- * user's id (Phase 8), so a legacy owner's row is made the way an old
+ * Put a row under another owner. The insert fills the legacy owner column with
+ * the single user's id (U3), so a legacy owner's row is made the way an old
  * database holds one: by writing the column directly.
  */
 function setOwner(table: string, id: string, owner: string): void {
-  const db = table === 'llm_logs' ? getRawLLMLogsDatabase() : requireMainDb('users-migrate-user-id test');
-  if (!db) throw new Error('LLM logs database is not open');
-  db.prepare(`UPDATE "${table}" SET "userId" = ? WHERE "id" = ?`).run(owner, id);
+  dbFor(table).prepare(`UPDATE "${table}" SET "userId" = ? WHERE "id" = ?`).run(owner, id);
+}
+
+/** The owner column, read past every repository (no schema declares it). */
+function ownerOf(table: string, id: string): string | null | undefined {
+  const row = dbFor(table).prepare(`SELECT "userId" FROM "${table}" WHERE "id" = ?`).get(id) as { userId: string | null } | undefined;
+  return row?.userId;
 }
 
 beforeAll(async () => {
@@ -100,12 +110,19 @@ it('moves every covered owner table, settling collisions, and then the user id',
   const legacyTag = await repos.tags.create({ userId: LEGACY_USER_ID, name: 'Lamplight', nameLower: 'lamplight' } as never);
   setOwner('tags', legacyTag.id, LEGACY_USER_ID);
   await repos.tags.create({ userId: SINGLE_USER_ID, name: 'Lamplight', nameLower: 'lamplight' } as never);
-  const legacyConfig = await repos.pluginConfigs.upsertForUserPlugin(LEGACY_USER_ID, 'qtap-plugin-orrery', { old: true }, true);
+  const legacyConfig = await repos.pluginConfigs.upsertForPlugin('qtap-plugin-orrery', { old: true }, true);
   setOwner('plugin_configs', legacyConfig.id, LEGACY_USER_ID);
-  await repos.pluginConfigs.upsertForUserPlugin(SINGLE_USER_ID, 'qtap-plugin-orrery', { mine: true }, true);
+  // The single user's own config for the same plugin: a repository upsert is
+  // keyed by plugin name alone and would merge into the legacy row, so the
+  // second row is written as an old database holds it.
+  const now = new Date().toISOString();
+  dbFor('plugin_configs').prepare(
+    'INSERT INTO "plugin_configs" ("id", "userId", "pluginName", "config", "enabled", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, 1, ?, ?)',
+  ).run('0f0f0f0f-0000-4000-8000-00000000beef', SINGLE_USER_ID, 'qtap-plugin-orrery', JSON.stringify({ mine: true }), now, now);
   const template = await repos.promptTemplates.create({
     userId: LEGACY_USER_ID, name: 'Almanac Entry', content: 'Write it as an almanac entry.', isBuiltIn: false, tags: [],
   } as never);
+  setOwner('prompt_templates', template.id, LEGACY_USER_ID);
   const log = await repos.llmLogs.create({
     userId: LEGACY_USER_ID, type: 'TITLE_GENERATION', provider: 'OPENAI', modelName: 'gpt-4o-mini',
     request: { messageCount: 0, messages: [], toolCount: 0 }, response: { content: '', contentLength: 0 },
@@ -114,16 +131,18 @@ it('moves every covered owner table, settling collisions, and then the user id',
 
   await repos.users.migrateUserId(LEGACY_USER_ID, SINGLE_USER_ID);
 
-  expect((await repos.characters.findByUserId(SINGLE_USER_ID)).map((c) => c.id)).toContain(character.id);
+  expect((await repos.characters.findAll()).map((c) => c.id)).toContain(character.id);
+  expect(ownerOf('characters', character.id)).toBe(SINGLE_USER_ID);
   expect(await repos.tags.findById(legacyTag.id)).toEqual(
-    expect.objectContaining({ userId: SINGLE_USER_ID, name: 'Lamplight (2)', nameLower: 'lamplight (2)' }),
+    expect.objectContaining({ name: 'Lamplight (2)', nameLower: 'lamplight (2)' }),
   );
-  expect(await repos.pluginConfigs.findByUserAndPlugin(SINGLE_USER_ID, 'qtap-plugin-orrery')).toEqual(
+  expect(ownerOf('tags', legacyTag.id)).toBe(SINGLE_USER_ID);
+  expect(await repos.pluginConfigs.findByPlugin('qtap-plugin-orrery')).toEqual(
     expect.objectContaining({ config: { mine: true } }),
   );
-  expect(await repos.pluginConfigs.findByUserId(LEGACY_USER_ID)).toEqual([]);
-  expect((await repos.promptTemplates.findByUserId(SINGLE_USER_ID)).map((t) => t.id)).toContain(template.id);
-  expect((await repos.llmLogs.findById(log.id))?.userId).toBe(SINGLE_USER_ID);
+  expect((await repos.pluginConfigs.findAll()).filter((c) => c.pluginName === 'qtap-plugin-orrery')).toHaveLength(1);
+  expect(ownerOf('prompt_templates', template.id)).toBe(SINGLE_USER_ID);
+  expect(ownerOf('llm_logs', log.id)).toBe(SINGLE_USER_ID);
   expect(await repos.users.findById(SINGLE_USER_ID)).toEqual(expect.objectContaining({ name: 'Legacy' }));
   expect(await repos.users.findById(LEGACY_USER_ID)).toBeNull();
 });

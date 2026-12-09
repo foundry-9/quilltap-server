@@ -82,7 +82,7 @@ export async function searchConversationChunks(
   const characterChats = options.characterId
     ? await repos.chats.findByCharacterId(options.characterId)
     : options.userId
-      ? await repos.chats.findByUserId(options.userId)
+      ? await repos.chats.findAll()
       : []
   const characterChatIds = new Set(
     characterChats.map(c => c.id).filter(id => !options.chatIds || options.chatIds.has(id)),

@@ -28,6 +28,7 @@ import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
 import { remintChatMessageIds, remapImportedMessageId, type RemintedChatMessages } from './message-id-remap';
 import { importResolver } from './reconcile';
 import { remapEntity, type IdTarget } from '@/lib/backup/id-fields';
+import { withoutLegacyOwner } from '@/lib/database/legacy-owner-columns';
 
 const CHARACTER_TARGETS = { side: 'import' as const, targets: new Set<IdTarget>(['character']) };
 
@@ -43,7 +44,7 @@ export async function importTags(
 ): Promise<ImportCounts> {
   const tally = new OutcomeTally();
   for (const tag of tags) {
-    const { id: _, userId: __, createdAt, updatedAt, ...tagData } = tag;
+    const { id: _, createdAt, updatedAt, ...tagData } = withoutLegacyOwner(tag);
     noteWritten(idMaps, tally.add(await insertUnderPolicy<Tag>({
       kind: 'tag',
       label: tag.name,
@@ -117,7 +118,7 @@ export async function importRoleplayTemplates(
   const tally = new OutcomeTally();
   for (const template of templates) {
     migrateLegacyTemplateFields(template);
-    const { id: _, createdAt, updatedAt, isBuiltIn: _builtIn, ...templateData } = template;
+    const { id: _, createdAt, updatedAt, isBuiltIn: _builtIn, ...templateData } = withoutLegacyOwner(template);
     noteWritten(idMaps, tally.add(await insertUnderPolicy<RoleplayTemplate>({
       kind: 'roleplay template',
       label: template.name,
@@ -128,14 +129,13 @@ export async function importRoleplayTemplates(
       create: ({ id, duplicate }) => globalRepos.roleplayTemplates.create(
         {
           ...templateData,
-          userId,
           // A bundle never brings a built-in; those come from code.
           isBuiltIn: false,
           ...(duplicate ? { name: `${templateData.name} (imported)` } : {}),
         },
         id ? { id } : undefined
       ),
-      update: (existing) => globalRepos.roleplayTemplates.update(existing.id, { ...templateData, userId }),
+      update: (existing) => globalRepos.roleplayTemplates.update(existing.id, templateData),
       // Built-ins are read-only and come from code, never from a bundle.
       refuseOverwrite: (existing) => (existing.isBuiltIn ? 'it is a built-in template' : null),
       idMap: idMaps.roleplayTemplates,
@@ -299,7 +299,7 @@ export async function importChats(
   let messages = 0;
 
   for (const chat of chats) {
-    const { id: _, userId: __, messages: _msgs, createdAt, updatedAt, ...chatData } = chat;
+    const { id: _, messages: _msgs, createdAt, updatedAt, ...chatData } = withoutLegacyOwner(chat);
 
     const outcome = await insertUnderPolicy<ChatMetadata>({
       kind: 'chat',

@@ -9,6 +9,7 @@ import {
   handleAutonomousRoomScheduleTick,
   healWedgedRuns,
 } from '@/lib/background-jobs/handlers/autonomous-room-schedule-tick'
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 import { getRepositories } from '@/lib/repositories/factory'
 import { enqueueAutonomousRoomTurn } from '@/lib/background-jobs/queue-service'
 import { startScheduledAutonomousRun } from '@/lib/background-jobs/handlers/autonomous-run-start'
@@ -32,7 +33,7 @@ const mockStartScheduled = startScheduledAutonomousRun as jest.MockedFunction<ty
 function makeRepos(chats: Array<Record<string, unknown>>, pendingByChat: Record<string, any[]> = {}) {
   const repos = {
     chats: {
-      findByUserId: jest.fn(async () => chats),
+      findAll: jest.fn(async () => chats),
       update: jest.fn(async () => {}),
     },
     backgroundJobs: {
@@ -70,7 +71,7 @@ describe('handleAutonomousRoomScheduleTick — scheduled start delegation', () =
     expect(mockStartScheduled).toHaveBeenCalledWith(
       expect.objectContaining({
         chatId: 'chat-due',
-        userId: 'user-1',
+        userId: SINGLE_USER_ID,
         runId: expect.any(String),
         onEnqueueFailure: 'idle',
         scheduleLastRunAt: expect.any(String),

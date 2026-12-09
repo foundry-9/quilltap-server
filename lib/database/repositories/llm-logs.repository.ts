@@ -14,7 +14,6 @@
 import { logger } from '@/lib/logger';
 import { LLMLog, LLMLogSchema, LLMLogType } from '@/lib/schemas/types';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
-import { withSingleOwner, type CreateOptions } from './base.repository';
 import { TypedQueryFilter, QueryOptions } from '../interfaces';
 import { getRawLLMLogsDatabase, isLLMLogsDegraded } from '../backends/sqlite/llm-logs-client';
 import { requireLLMLogsDb } from '../backends/sqlite/llm-logs-guard';
@@ -96,47 +95,6 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
   }
 
   /**
-   * Create a log row owned by the single user (`withSingleOwner`), whatever
-   * owner the data carries: a restored log from an old backup cannot bring a
-   * retired user id back.
-   */
-  async create(
-    data: Omit<LLMLog, 'id' | 'createdAt' | 'updatedAt' | 'userId'> & { userId?: string },
-    options?: CreateOptions
-  ): Promise<LLMLog> {
-    return super.create(withSingleOwner(data, this.collectionName) as Omit<LLMLog, 'id' | 'createdAt' | 'updatedAt'>, options);
-  }
-
-  /**
-   * Find logs by user ID with pagination
-   * @param userId The user ID
-   * @param limit Maximum number of logs to return (default: 50)
-   * @param offset Number of logs to skip (default: 0)
-   * @returns Promise<LLMLog[]> Array of logs for the user
-   */
-  async findByUserId(
-    userId: string,
-    limit: number = 50,
-    offset: number = 0
-  ): Promise<LLMLog[]> {
-    return this.safeQuery(
-      async () => {
-        const options: QueryOptions = {
-          sort: { createdAt: -1 },
-          skip: offset,
-          limit,
-        };
-
-        const logs = await this.findByFilter({ userId }, options);
-        return logs;
-      },
-      'Error finding LLM logs by user ID',
-      { userId, limit, offset },
-      []
-    );
-  }
-
-  /**
    * Find logs by message ID (for viewing logs per chat message)
    * @param messageId The message ID
    * @returns Promise<LLMLog[]> Array of logs associated with the message
@@ -194,29 +152,27 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
    * The filter behind each paged listing. One builder, so a page and its
    * total can never disagree about which rows they count (#167).
    */
-  private scopeFilter(userId: string, scope: LLMLogListScope): TypedQueryFilter<LLMLog> {
+  private scopeFilter(scope: LLMLogListScope): TypedQueryFilter<LLMLog> {
     switch (scope.kind) {
       case 'standalone':
         return {
-          userId,
           messageId: { $eq: null },
           chatId: { $eq: null },
           characterId: { $eq: null },
         };
       case 'type':
-        return { userId, type: scope.type };
+        return { type: scope.type };
       case 'chat':
-        return { userId, chatId: scope.chatId };
+        return { chatId: scope.chatId };
       case 'character':
-        return { userId, characterId: scope.characterId };
+        return { characterId: scope.characterId };
       case 'recent':
-        return { userId };
+        return {};
     }
   }
 
   /** One page of a listing, newest first, paged in SQL. */
   async findPage(
-    userId: string,
     scope: LLMLogListScope,
     limit: number,
     offset: number = 0,
@@ -229,75 +185,71 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
           limit,
           ...(offset > 0 ? { skip: offset } : {}),
         };
-        const logs = await this.findByFilter(this.scopeFilter(userId, scope), options);
+        const logs = await this.findByFilter(this.scopeFilter(scope), options);
         logger.debug('LLM log page read', { scope: scope.kind, limit, offset, rows: logs.length });
         return logs;
       },
       errorMessage,
-      { userId, scope: scope.kind, limit, offset },
+      { scope: scope.kind, limit, offset },
       []
     );
   }
 
   /**
    * Find standalone logs (no messageId, chatId, or characterId - for standalone image gen)
-   * @param userId The user ID
    * @param limit Maximum number of logs to return (default: 50)
    * @param offset Rows to skip, newest first (default: 0)
    */
-  async findStandalone(userId: string, limit: number = 50, offset: number = 0): Promise<LLMLog[]> {
-    return this.findPage(userId, { kind: 'standalone' }, limit, offset, 'Error finding standalone LLM logs');
+  async findStandalone(limit: number = 50, offset: number = 0): Promise<LLMLog[]> {
+    return this.findPage({ kind: 'standalone' }, limit, offset, 'Error finding standalone LLM logs');
   }
 
   /**
-   * Find logs by type with user filter
-   * @param userId The user ID
+   * Find logs by type
    * @param type The log type
    * @param limit Maximum number of logs to return (default: 50)
    * @param offset Rows to skip, newest first (default: 0)
    */
-  async findByType(userId: string, type: LLMLogType, limit: number = 50, offset: number = 0): Promise<LLMLog[]> {
-    return this.findPage(userId, { kind: 'type', type }, limit, offset, 'Error finding LLM logs by type');
+  async findByType(type: LLMLogType, limit: number = 50, offset: number = 0): Promise<LLMLog[]> {
+    return this.findPage({ kind: 'type', type }, limit, offset, 'Error finding LLM logs by type');
   }
 
   /**
-   * Find recent logs for a user, newest first
-   * @param userId The user ID
+   * Find recent logs, newest first
    * @param limit Maximum number of logs to return (default: 20)
    * @param offset Rows to skip, newest first (default: 0)
    */
-  async findRecent(userId: string, limit: number = 20, offset: number = 0): Promise<LLMLog[]> {
-    return this.findPage(userId, { kind: 'recent' }, limit, offset, 'Error finding recent LLM logs');
+  async findRecent(limit: number = 20, offset: number = 0): Promise<LLMLog[]> {
+    return this.findPage({ kind: 'recent' }, limit, offset, 'Error finding recent LLM logs');
   }
 
   /** How many rows the matching paged listing holds in all. */
-  async countByScope(userId: string, scope: LLMLogListScope): Promise<number> {
-    return this.count(this.scopeFilter(userId, scope));
+  async countByScope(scope: LLMLogListScope): Promise<number> {
+    return this.count(this.scopeFilter(scope));
   }
 
   /**
-   * Delete logs by user ID (for account cleanup)
-   * @param userId The user ID
+   * Delete every log (Delete All, a replace-mode restore's delete pass)
    * @returns Promise<number> Number of logs deleted
    */
-  async deleteByUserId(userId: string): Promise<number> {
+  async deleteAll(): Promise<number> {
     return this.safeQuery(
       async () => {
-        const count = await this.deleteMany({ userId });
+        const count = await this.deleteMany({});
+        logger.debug('Deleted every LLM log', { count });
         return count;
       },
-      'Error deleting LLM logs by user ID',
-      { userId }
+      'Error deleting all LLM logs',
+      {}
     );
   }
 
   /**
    * Cleanup old logs based on retention days
-   * @param userId The user ID
    * @param retentionDays Number of days to retain logs (delete older than this)
    * @returns Promise<number> Number of logs deleted
    */
-  async cleanupOldLogs(userId: string, retentionDays: number): Promise<number> {
+  async cleanupOldLogs(retentionDays: number): Promise<number> {
     return this.safeQuery(
       async () => {
         if (retentionDays < 0) {
@@ -309,14 +261,12 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
         cutoffDate.setDate(cutoffDate.getDate() - retentionDays);
 
         const filter: TypedQueryFilter<LLMLog> = {
-          userId,
           createdAt: { $lt: cutoffDate.toISOString() },
         };
 
         const count = await this.deleteMany(filter);
 
         logger.info('Cleaned up old LLM logs', {
-          userId,
           retentionDays,
           deletedCount: count,
           cutoffDate: cutoffDate.toISOString(),
@@ -324,41 +274,20 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
         return count;
       },
       'Error cleaning up old LLM logs',
-      { userId, retentionDays }
+      { retentionDays }
     );
   }
 
   /**
-   * Count logs for a user
-   * @param userId The user ID
-   * @returns Promise<number> Number of logs for the user
-   */
-  async countByUserId(userId: string): Promise<number> {
-    return this.safeQuery(
-      async () => {
-        const count = await this.count({ userId });
-        return count;
-      },
-      'Error counting LLM logs for user',
-      { userId },
-      0
-    );
-  }
-
-  /**
-   * Get total token usage for a user
-   * Aggregates usage data across all logs for a user.
-   * @param userId The user ID
+   * Get total token usage
+   * Aggregates usage data across all logs.
    * @returns Promise<{ promptTokens: number; completionTokens: number; totalTokens: number }> Total token usage
    */
-  async getTotalTokenUsage(
-    userId: string
-  ): Promise<{ promptTokens: number; completionTokens: number; totalTokens: number }> {
+  async getTotalTokenUsage(): Promise<{ promptTokens: number; completionTokens: number; totalTokens: number }> {
     return this.safeQuery(
       async () => {
         // Rows with usage recorded (`usage IS NOT NULL`).
         const filter: TypedQueryFilter<LLMLog> = {
-          userId,
           usage: { $exists: true },
         };
 
@@ -378,7 +307,7 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
         return { promptTokens: totalPromptTokens, completionTokens: totalCompletionTokens, totalTokens };
       },
       'Error getting total token usage',
-      { userId },
+      {},
       { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
     );
   }
@@ -394,14 +323,12 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
    * here. Returns zeroed totals when no logs match.
    */
   async getAutonomousTokenUsageSince(
-    userId: string,
     sinceTimestamp: string,
   ): Promise<{ promptTokens: number; completionTokens: number; totalTokens: number }> {
     return this.safeQuery(
       async () => {
         // Rows with usage recorded (`usage IS NOT NULL`).
         const filter: TypedQueryFilter<LLMLog> = {
-          userId,
           usage: { $exists: true },
           autonomousRunId: { $exists: true },
           createdAt: { $gte: sinceTimestamp },
@@ -423,7 +350,7 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
         return { promptTokens: totalPromptTokens, completionTokens: totalCompletionTokens, totalTokens };
       },
       'Error getting autonomous-room token usage since timestamp',
-      { userId, sinceTimestamp },
+      { sinceTimestamp },
       { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
     );
   }
@@ -711,17 +638,16 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
   }
 
   /** Per-`type` request counts, token totals and measured-latency averages. */
-  async getStatsByType(userId: string): Promise<LLMLogTypeStatsRow[]> {
+  async getStatsByType(): Promise<LLMLogTypeStatsRow[]> {
     return this.aggregate<LLMLogTypeStatsRow>(
       `SELECT
          "type"                                                        AS type,
          COUNT(*)                                                      AS requests,
          ${USAGE_AGGREGATE_COLUMNS}
        FROM "llm_logs"
-       WHERE "userId" = ?
        GROUP BY "type"
        ORDER BY requests DESC`,
-      [userId],
+      [],
       'llm-logs.getStatsByType',
       [],
     );
@@ -736,7 +662,6 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
    * profiles sharing a provider/model pair.
    */
   async getStatsByProfile(
-    userId: string,
     groupBy: ProfileGroupBy,
     options: { type?: LLMLogType | readonly LLMLogType[] } = {},
   ): Promise<LLMLogProfileStatsRow[]> {
@@ -747,7 +672,7 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
       : typeof options.type === 'string' ? [options.type] : options.type;
     const typeList = types.length > 0 ? sqlInList(types) : null;
     const typeClause = typeList ? `AND "type" IN ${typeList.sql}` : '';
-    const params: unknown[] = [userId, ...(typeList?.params ?? [])];
+    const params: unknown[] = [...(typeList?.params ?? [])];
 
     return this.aggregate<LLMLogProfileStatsRow>(
       `SELECT
@@ -757,7 +682,7 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
          COUNT(*)                                                      AS requests,
          ${USAGE_AGGREGATE_COLUMNS}
        FROM "llm_logs"
-       WHERE "userId" = ? ${typeClause}
+       WHERE 1 = 1 ${typeClause}
          ${notNullClause}
        GROUP BY key, "provider", "modelName"
        ORDER BY requests DESC`,
@@ -775,7 +700,6 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
    * {@link getStatsByProfile} because the window pass is the expensive half.
    */
   async getMedianDurationByProfile(
-    userId: string,
     groupBy: ProfileGroupBy,
   ): Promise<Array<{ key: string; medianDurationMs: number }>> {
     const { keyExpr, notNullClause } = profileKey(groupBy);
@@ -785,15 +709,14 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
                 ROW_NUMBER() OVER (PARTITION BY ${keyExpr} ORDER BY "durationMs") AS rn,
                 COUNT(*)    OVER (PARTITION BY ${keyExpr})                        AS n
          FROM "llm_logs"
-         WHERE "userId" = ?
-           AND "durationMs" IS NOT NULL AND "durationMs" > 0
+         WHERE "durationMs" IS NOT NULL AND "durationMs" > 0
            ${notNullClause}
        )
        SELECT key, AVG(d) AS medianDurationMs
        FROM measured
        WHERE rn IN ((n + 1) / 2, (n + 2) / 2)
        GROUP BY key`,
-      [userId],
+      [],
       `llm-logs.getMedianDurationByProfile:${groupBy}`,
       [],
     );
@@ -808,7 +731,6 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
    * "rows carrying any cacheUsage at all".
    */
   async getCacheStats(
-    userId: string,
     groupBy: 'provider' | 'connectionProfileId',
   ): Promise<LLMLogCacheStatsRow[]> {
     return this.aggregate<LLMLogCacheStatsRow>(
@@ -820,12 +742,11 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
          COALESCE(SUM(json_extract("cacheUsage", '$.cacheCreationInputTokens')), 0) AS cacheCreationTokens,
          COALESCE(SUM(json_extract("usage", '$.promptTokens')), 0)                  AS promptTokens
        FROM "llm_logs"
-       WHERE "userId" = ?
-         AND "cacheUsage" IS NOT NULL
+       WHERE "cacheUsage" IS NOT NULL
          AND "${groupBy}" IS NOT NULL
        GROUP BY key
        ORDER BY rowsWithCacheUsage DESC`,
-      [userId],
+      [],
       `llm-logs.getCacheStats:${groupBy}`,
       [],
     );

@@ -46,7 +46,7 @@ const logger = createServiceLogger('FallbackEngine')
 export interface FallbackRepos {
   connections: {
     findById(id: string): Promise<ConnectionProfile | null>
-    findByUserId(userId: string): Promise<ConnectionProfile[]>
+    findAll(): Promise<ConnectionProfile[]>
   }
 }
 
@@ -287,7 +287,7 @@ export async function buildFallbackChain(
 
   // 3. One auto-picked tier replacement — the last resort, and opt-in.
   if (primary.allowTierFallback) {
-    const allProfiles = await repos.connections.findByUserId(context.userId)
+    const allProfiles = await repos.connections.findAll()
     const pick = pickTierCandidate(primary, allProfiles, {
       ...context,
       alreadyTried: Array.from(claimed),

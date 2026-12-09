@@ -73,7 +73,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(async (req, { user
 
   // If name is being changed, ensure it doesn't conflict
   if (validatedData.name && validatedData.name !== existingTag.name) {
-    const existingByName = await repos.tags.findByName(user.id, validatedData.name);
+    const existingByName = await repos.tags.findByName(validatedData.name);
     if (existingByName && existingByName.id !== id) {
       return badRequest('A tag with this name already exists');
     }

@@ -85,7 +85,7 @@ export async function selectTurnCheapLLM(params: {
 }): Promise<{ cheapLLMSelection: CheapLLMSelection | null; allProfiles: ConnectionProfile[] }> {
   let allProfiles: ConnectionProfile[] = []
   try {
-    allProfiles = await params.repos.connections.findByUserId(params.userId)
+    allProfiles = await params.repos.connections.findAll()
     const config = params.chatSettings?.cheapLLMSettings || DEFAULT_CHEAP_LLM_CONFIG
     const cheapLLMSelection = getCheapLLMProvider(
       params.connectionProfile,

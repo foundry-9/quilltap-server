@@ -22,7 +22,7 @@ import { compareTitles } from '@/lib/utils/title-sort';
  */
 export const GET = createContextHandler(async (req, { user, repos }) => {
   try {// Get all templates available to user (built-in + user's own)
-    const templates = await repos.roleplayTemplates.findAllForUser(user.id);// Sort: built-in first, then by name
+    const templates = await repos.roleplayTemplates.findAll();// Sort: built-in first, then by name
     templates.sort((a, b) => {
       // Built-in templates first
       if (a.isBuiltIn !== b.isBuiltIn) {
@@ -63,7 +63,7 @@ async function handleCreateRoleplayTemplate(req: NextRequest, { user, repos }: R
     const { name, narrationDelimiters } = input;
 
     // Check for duplicate name among user's own templates
-    const existingTemplate = await repos.roleplayTemplates.findByName(user.id, name);
+    const existingTemplate = await repos.roleplayTemplates.findUserCreatedByName(name);
     if (existingTemplate) {
       return errorResponse('A roleplay template with this name already exists', 409);
     }
@@ -91,7 +91,6 @@ async function handleCreateRoleplayTemplate(req: NextRequest, { user, repos }: R
 
     // Create template
     const template = await repos.roleplayTemplates.create({
-      userId: user.id,
       name,
       description: input.description ?? null,
       systemPrompt: input.systemPrompt,

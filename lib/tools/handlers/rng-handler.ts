@@ -49,7 +49,7 @@ async function getChatParticipants(chatId: string, userId: string): Promise<stri
   const repos = getRepositories();
   const chat = await repos.chats.findById(chatId);
 
-  if (!chat || chat.userId !== userId) {
+  if (!chat) {
     return [];
   }
 

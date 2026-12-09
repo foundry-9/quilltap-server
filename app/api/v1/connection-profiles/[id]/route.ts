@@ -133,7 +133,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
       // that collides with a *different* profile before the DB's unique index
       // would. Renaming a profile to its own name is fine.
       const normalizedName = normalizeProfileName(patch.name);
-      const userProfiles = await repos.connections.findByUserId(user.id);
+      const userProfiles = await repos.connections.findAll();
       if (userProfiles.some((p) => p.id !== id && normalizeProfileName(p.name) === normalizedName)) {
         logger.debug('Rejected duplicate connection-profile name on update', {
           userId: user.id,
@@ -146,7 +146,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
 
     // If setting as default, unset other defaults
     if (patch.isDefault) {
-      const allProfiles = await repos.connections.findByUserId(user.id);
+      const allProfiles = await repos.connections.findAll();
       for (const profile of allProfiles) {
         if (profile.isDefault && profile.id !== id) {
           await repos.connections.update(profile.id, { isDefault: false });

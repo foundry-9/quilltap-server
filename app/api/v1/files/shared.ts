@@ -12,7 +12,6 @@ import type { FileCategory } from '@/lib/schemas/file.types';
 export function serializeFileEntry(file: any) {
   return {
     id: file.id,
-    userId: file.userId,
     originalFilename: file.originalFilename,
     filename: file.originalFilename,
     filepath: getFilePath(file),
@@ -158,7 +157,6 @@ export async function saveFileEntry(options: SaveFileEntryOptions): Promise<{
   }
 
   const fileEntry = await options.ctx.repos.files.create({
-    userId: options.ctx.user.id,
     originalFilename: sanitizedFilename,
     mimeType: storedMimeType,
     size: storedSize,

@@ -552,7 +552,6 @@ export async function enqueueDeduped<P extends object>(
       const statuses: BackgroundJobStatus[] = rule.absorbs === 'active' ? ['PENDING', 'PROCESSING'] : ['PENDING'];
       const scopeValue = rule.scope ? (payload as Record<string, unknown>)[rule.scope] : undefined;
       const candidates = await getRepositories().backgroundJobs.findAbsorbers(type, statuses, {
-        userId,
         ...(rule.scope && typeof scopeValue === 'string' ? { payloadField: rule.scope, payloadValue: scopeValue } : {}),
       });
       const wanted = rule.key(payload);
@@ -605,7 +604,6 @@ export function newJobRow(
     });
   }
   return {
-    userId,
     type,
     status: 'PENDING',
     payload,
@@ -799,7 +797,7 @@ async function enqueueMaintenanceAgainst(
 async function findPendingMaintenance(userId: string, characterId?: string): Promise<BackgroundJob[] | null> {
   try {
     // PENDING only: a running maintenance job has already read the corpus.
-    return await getRepositories().backgroundJobs.findAbsorbers('MEMORY_MAINTENANCE', ['PENDING'], { userId });
+    return await getRepositories().backgroundJobs.findAbsorbers('MEMORY_MAINTENANCE', ['PENDING']);
   } catch (error) {
     logger.warn('[Maintenance] Failed to check for pending jobs during enqueue', {
       characterId,
@@ -867,7 +865,7 @@ export async function enqueueMemoryMaintenanceForUser(
   payload: Omit<MemoryMaintenancePayload, 'characterId'>,
   options?: EnqueueJobOptions
 ): Promise<string[]> {
-  const characters = await getRepositories().characters.findByUserId(userId);
+  const characters = await getRepositories().characters.findAll();
   const live = characters.filter(c => !c.archivedAt).map(c => c.id);
   const ids = await enqueueMemoryMaintenanceMany(userId, live, payload, options);
   logger.debug('[Maintenance] User-wide run fanned out per character', {
@@ -1335,7 +1333,7 @@ export async function getJobStatus(jobId: string) {
  */
 export async function getQueueStats(userId?: string): Promise<QueueStats> {
   const repos = getRepositories();
-  return repos.backgroundJobs.getStats(userId);
+  return repos.backgroundJobs.getStats();
 }
 
 /**
@@ -1343,7 +1341,7 @@ export async function getQueueStats(userId?: string): Promise<QueueStats> {
  */
 export async function getActiveCountsByType(userId?: string): Promise<Record<string, number>> {
   const repos = getRepositories();
-  return repos.backgroundJobs.getActiveCountsByType(userId);
+  return repos.backgroundJobs.getActiveCountsByType();
 }
 
 /**
@@ -1359,7 +1357,7 @@ export async function getActivitySnapshot(userId?: string): Promise<{
   started: Record<ActivityKind, number>;
 }> {
   const repos = getRepositories();
-  const jobCounts = await repos.backgroundJobs.getActiveCountsByKind(userId);
+  const jobCounts = await repos.backgroundJobs.getActiveCountsByKind();
   const inline = getActivityCounts();
 
   const active = emptyActivityCounts();

@@ -33,7 +33,6 @@ describe('LLM Log Cleanup Job Handler', () => {
   describe('handleLLMLogCleanup', () => {
     it('should skip cleanup if retention is 0 (keep forever)', async () => {
       mockGetInstanceSettings.mockResolvedValue({
-          userId: 'user-123',
           llmLoggingSettings: {
             enabled: true,
             retentionDays: 0,
@@ -51,11 +50,9 @@ describe('LLM Log Cleanup Job Handler', () => {
 
       const job: BackgroundJob = {
         id: 'job-123',
-        userId: 'user-123',
         type: 'LLM_LOG_CLEANUP',
         status: 'PROCESSING',
         payload: {
-          userId: 'user-123',
         },
         priority: 0,
         attempts: 0,
@@ -76,7 +73,6 @@ describe('LLM Log Cleanup Job Handler', () => {
 
     it('should skip LLM log cleanup if logging is disabled, and keep Log lines by default', async () => {
       mockGetInstanceSettings.mockResolvedValue({
-          userId: 'user-123',
           llmLoggingSettings: {
             enabled: false,
             retentionDays: 30,
@@ -94,11 +90,9 @@ describe('LLM Log Cleanup Job Handler', () => {
 
       const job: BackgroundJob = {
         id: 'job-123',
-        userId: 'user-123',
         type: 'LLM_LOG_CLEANUP',
         status: 'PROCESSING',
         payload: {
-          userId: 'user-123',
         },
         priority: 0,
         attempts: 0,
@@ -120,7 +114,6 @@ describe('LLM Log Cleanup Job Handler', () => {
 
     it('should cleanup old logs with specified retention days', async () => {
       mockGetInstanceSettings.mockResolvedValue({
-          userId: 'user-123',
           llmLoggingSettings: {
             enabled: true,
             retentionDays: 30,
@@ -138,11 +131,9 @@ describe('LLM Log Cleanup Job Handler', () => {
 
       const job: BackgroundJob = {
         id: 'job-123',
-        userId: 'user-123',
         type: 'LLM_LOG_CLEANUP',
         status: 'PROCESSING',
         payload: {
-          userId: 'user-123',
         },
         priority: 0,
         attempts: 0,
@@ -157,13 +148,12 @@ describe('LLM Log Cleanup Job Handler', () => {
 
       await handleLLMLogCleanup(job);
 
-      expect(mockLLMLogsRepo.cleanupOldLogs).toHaveBeenCalledWith('user-123', 30);
+      expect(mockLLMLogsRepo.cleanupOldLogs).toHaveBeenCalledWith(30);
       expect(mockLogEntriesRepo.cleanupOldEntries).not.toHaveBeenCalled();
     });
 
     it('reads a pre-4.17 payload retentionDays as the LLM logs\' retention only', async () => {
       mockGetInstanceSettings.mockResolvedValue({
-          userId: 'user-123',
           llmLoggingSettings: {
             enabled: true,
             retentionDays: 30,
@@ -181,11 +171,9 @@ describe('LLM Log Cleanup Job Handler', () => {
 
       const job: BackgroundJob = {
         id: 'job-123',
-        userId: 'user-123',
         type: 'LLM_LOG_CLEANUP',
         status: 'PROCESSING',
         payload: {
-          userId: 'user-123',
           retentionDays: 7, // Override to 7 days
         },
         priority: 0,
@@ -201,7 +189,7 @@ describe('LLM Log Cleanup Job Handler', () => {
 
       await handleLLMLogCleanup(job);
 
-      expect(mockLLMLogsRepo.cleanupOldLogs).toHaveBeenCalledWith('user-123', 7);
+      expect(mockLLMLogsRepo.cleanupOldLogs).toHaveBeenCalledWith(7);
       expect(mockLogEntriesRepo.cleanupOldEntries).not.toHaveBeenCalled();
     });
 
@@ -219,11 +207,9 @@ describe('LLM Log Cleanup Job Handler', () => {
 
       const job: BackgroundJob = {
         id: 'job-123',
-        userId: 'user-123',
         type: 'LLM_LOG_CLEANUP',
         status: 'PROCESSING',
         payload: {
-          userId: 'user-123',
         },
         priority: 0,
         attempts: 0,
@@ -240,7 +226,7 @@ describe('LLM Log Cleanup Job Handler', () => {
       // logging on with 30 days, and the Log kept whole.
       await handleLLMLogCleanup(job);
       expect(mockGetInstanceSettings).toHaveBeenCalled();
-      expect(mockLLMLogsRepo.cleanupOldLogs).toHaveBeenCalledWith('user-123', 30);
+      expect(mockLLMLogsRepo.cleanupOldLogs).toHaveBeenCalledWith(30);
       expect(mockLogEntriesRepo.cleanupOldEntries).not.toHaveBeenCalled();
     });
   });

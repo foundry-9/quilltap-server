@@ -72,7 +72,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
     const patch = ImageProfileUpdateSchema.parse(await req.json());
 
     if (patch.name !== undefined) {
-      const duplicateProfile = await repos.imageProfiles.findByName(user.id, patch.name);
+      const duplicateProfile = await repos.imageProfiles.findByName(patch.name);
       if (duplicateProfile && duplicateProfile.id !== id) {
         return conflict('An image profile with this name already exists');
       }
@@ -92,7 +92,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
 
     // If setting as default, unset other defaults
     if (patch.isDefault) {
-      await repos.imageProfiles.unsetAllDefaults(user.id);
+      await repos.imageProfiles.unsetAllDefaults();
     }
 
     const updatedProfile = await repos.imageProfiles.update(id, patch);

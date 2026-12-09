@@ -111,7 +111,7 @@ export async function triggerContextSummaryCheck(
       return
     }
 
-    const availableProfiles = await repos.connections.findByUserId(options.userId)
+    const availableProfiles = await repos.connections.findAll()
 
     checkAndGenerateSummaryIfNeeded(
       options.chatId,

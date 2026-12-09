@@ -92,7 +92,7 @@ import { loadOutwardCast } from '@/lib/characters/outward'
 
 const USER = 'user-1'
 const HOUSE = {
-  id: '11111111-1111-4111-8111-111111111111', userId: USER, name: 'House Painter',
+  id: '11111111-1111-4111-8111-111111111111', name: 'House Painter',
   provider: 'GOOGLE', modelName: 'gemini-2.5-flash-image', apiKeyId: 'key-house',
   isDangerousCompatible: false, parameters: {},
 }
@@ -108,12 +108,12 @@ function wire() {
   ;(getRepositories as jest.Mock).mockReturnValue({
     imageProfiles: { findById: jest.fn(async () => HOUSE), findAll: jest.fn(async () => [HOUSE]) },
     connections: {
-      findApiKeyByIdAndUserId: jest.fn(async (id: string) => ({ id, key_value: `sk-${id}` })),
-      findByUserId: jest.fn(async () => [{ id: 'cheap-1', provider: 'OPENAI', modelName: 'cheap' }]),
+      findApiKeyById: jest.fn(async (id: string) => ({ id, key_value: `sk-${id}` })),
+      findAll: jest.fn(async () => [{ id: 'cheap-1', provider: 'OPENAI', modelName: 'cheap' }]),
     },
-    chatSettings: { findByUserId: jest.fn(async () => null) },
+    chatSettings: { findAll: jest.fn(async () => null) },
     chats: { findById: jest.fn(async () => null), getMessages: jest.fn(async () => []) },
-    characters: { findById: jest.fn(async () => null), findByUserId: jest.fn(async () => [{ id: 'c', name: 'Agatha', aliases: [] }]) },
+    characters: { findById: jest.fn(async () => null), findAll: jest.fn(async () => [{ id: 'c', name: 'Agatha', aliases: [] }]) },
     files: { create: jest.fn(async (e: Record<string, unknown>, opts: { id: string }) => ({ ...e, id: opts.id })) },
   })
   const painter = {

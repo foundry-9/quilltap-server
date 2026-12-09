@@ -23,11 +23,12 @@ import {
   computeConversationStats,
 } from '@/lib/file-storage/conversation-summary-vault-bridge';
 import { logger } from '@/lib/logger';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 export async function handleRegenerateConversationSummaries(job: BackgroundJob): Promise<void> {
   const repos = getRepositories();
 
-  const userChats = await repos.chats.findByUserId(job.userId);
+  const userChats = await repos.chats.findAll();
   const summarized = userChats.filter(
     (c) => typeof c.contextSummary === 'string' && c.contextSummary.trim().length > 0,
   );
@@ -69,7 +70,7 @@ export async function handleRegenerateConversationSummaries(job: BackgroundJob):
 
   logger.info('[RegenerateConversationSummaries] Backfill complete', {
     jobId: job.id,
-    userId: job.userId,
+    userId: SINGLE_USER_ID,
     summarizedChats: summarized.length,
     mirrored,
     failed,

@@ -41,7 +41,7 @@ async function chatsWithCatchupInFlight(pass: FoldCursorPass, userIds: Iterable<
   for (const userId of userIds) {
     // Every queued or running extraction, uncapped: a newest-first window
     // would hide the oldest chains behind a backlog. A failed read throws.
-    const active = await repos.backgroundJobs.findAbsorbers('MEMORY_EXTRACTION', ['PENDING', 'PROCESSING'], { userId });
+    const active = await repos.backgroundJobs.findAbsorbers('MEMORY_EXTRACTION', ['PENDING', 'PROCESSING']);
     for (const job of active) {
       const payload = job.payload as unknown as MemoryExtractionPayload;
       if (memoryExtractionPassOf(payload) === pass) chatIds.add(payload.chatId);

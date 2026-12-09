@@ -50,7 +50,7 @@ async function handleBuild(req: NextRequest, context: RequestContext): Promise<N
 
   // Profile: must be the user's, and must allow tools — the builder is a tool loop.
   const connectionProfile = await repos.connections.findById(body.connectionProfileId)
-  if (!connectionProfile || connectionProfile.userId !== user.id) {
+  if (!connectionProfile) {
     logger.debug('Scenario Builder profile not found for user', { profileId: body.connectionProfileId })
     return notFound('Connection profile')
   }
@@ -104,7 +104,7 @@ async function handleBuild(req: NextRequest, context: RequestContext): Promise<N
   let chat: { id: string; scenarioText?: string | null; contextSummary?: string | null } | null = null
   if (body.chatId) {
     const found = await repos.chats.findById(body.chatId)
-    if (!found || found.userId !== user.id) {
+    if (!found) {
       return notFound('Chat')
     }
     if (found.chatType !== 'salon' && found.chatType !== 'autonomous') {

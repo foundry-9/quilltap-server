@@ -261,7 +261,6 @@ async function handleFileAdd(filesDir: string, relativePath: string): Promise<vo
 
     // Create new record as orphaned
     await repos.files.create({
-      userId,
       sha256,
       originalFilename: name,
       mimeType,
@@ -416,7 +415,6 @@ async function handleDirAdd(relativePath: string): Promise<void> {
     // the same directory arrive more than once, and a job may be creating
     // the very same folder row concurrently (bug 114).
     await repos.folders.ensureByPath({
-      userId,
       path: folderPath,
       name: folderName,
       parentFolderId: null,
@@ -445,7 +443,7 @@ async function handleDirUnlink(relativePath: string): Promise<void> {
     const repos = await getRepos();
     const userId = await getSingleUserId();
     const prefix = relativePath + '/';
-    const doomed = (await repos.files.findByUserId(userId))
+    const doomed = (await repos.files.findAll())
       .map((f) => f.storageKey)
       .filter((key): key is string => typeof key === 'string' && key.startsWith(prefix));
     if (doomed.length === 0) return;

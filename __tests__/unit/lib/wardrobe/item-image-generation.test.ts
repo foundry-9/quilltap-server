@@ -148,7 +148,7 @@ let repos: any
 beforeEach(() => {
   jest.clearAllMocks()
   repos = {
-    connections: { findApiKeyByIdAndUserId: jest.fn(async () => ({ key_value: 'sk-test' })) },
+    connections: { findApiKeyById: jest.fn(async () => ({ key_value: 'sk-test' })) },
     characters: {
       findById: jest.fn(async () => ({
         id: 'char-1',
@@ -320,7 +320,7 @@ describe('generateWardrobeItemImage', () => {
   })
 
   it('throws NoWardrobeImageProfileError when the profile\'s key cannot be read', async () => {
-    repos.connections.findApiKeyByIdAndUserId.mockResolvedValue(null)
+    repos.connections.findApiKeyById.mockResolvedValue(null)
     await expect(
       generateWardrobeItemImage(repos, { userId: 'user-1', home: makeHome() as any, containerId: 'char-1' }),
     ).rejects.toBeInstanceOf(NoWardrobeImageProfileError)

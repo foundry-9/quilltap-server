@@ -294,7 +294,7 @@ describe('ndjson-writer', () => {
     });
 
     it('populates the footer counts with the emitted record counts', async () => {
-      const character = createMockCharacter({ userId: testUserId });
+      const character = createMockCharacter();
       userRepos.characters.findById.mockImplementation(async (id: string) =>
         id === character.id ? character : null
       );
@@ -336,7 +336,7 @@ describe('ndjson-writer', () => {
 
   describe('streamExportRecords() - characters with memories', () => {
     it('emits the character record before its memory records', async () => {
-      const character = createMockCharacter({ userId: testUserId });
+      const character = createMockCharacter();
       const mem1 = createMockMemory({ characterId: character.id });
       const mem2 = createMockMemory({ characterId: character.id });
 
@@ -373,7 +373,7 @@ describe('ndjson-writer', () => {
 
   describe('streamExportRecords() - wardrobe items', () => {
     it('never carries the read-time origin annotation into a wardrobe_item record', async () => {
-      const character = createMockCharacter({ userId: testUserId });
+      const character = createMockCharacter();
       userRepos.characters.findById.mockImplementation(async (id: string) =>
         id === character.id ? character : null
       );
@@ -404,7 +404,7 @@ describe('ndjson-writer', () => {
     });
 
     it("carries a character-owned item's imageFileId and its pictures' file metadata", async () => {
-      const character = createMockCharacter({ userId: testUserId });
+      const character = createMockCharacter();
       userRepos.characters.findById.mockImplementation(async (id: string) =>
         id === character.id ? character : null
       );
@@ -513,7 +513,7 @@ describe('ndjson-writer', () => {
     it("emits a character's ledger rows — owned items and vault items — after every other record", async () => {
       const vaultId = generateId();
       const character = {
-        ...createMockCharacter({ userId: testUserId }),
+        ...createMockCharacter(),
         characterDocumentMountPointId: vaultId,
       };
       userRepos.characters.findById.mockImplementation(async (id: string) =>
@@ -671,7 +671,7 @@ describe('ndjson-writer', () => {
 
   describe('createNdjsonStream()', () => {
     it('returns bytes that round-trip line-by-line back to the generator output', async () => {
-      const character = createMockCharacter({ userId: testUserId });
+      const character = createMockCharacter();
       userRepos.characters.findById.mockImplementation(async (id: string) =>
         id === character.id ? character : null
       );

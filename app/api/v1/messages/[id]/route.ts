@@ -57,9 +57,7 @@ async function findMessageInUserChats(
   }
 
   const chat = await repos.chats.findById(chatId);
-  // Enforce the same per-user ownership the previous account-wide scan gave us:
-  // a message is only reachable through chats the requesting user owns.
-  if (!chat || chat.userId !== userId) {
+  if (!chat) {
     return null;
   }
 

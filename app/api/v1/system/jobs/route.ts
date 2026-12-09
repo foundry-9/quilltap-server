@@ -59,7 +59,7 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
     // Optionally include recent jobs
     if (includeJobs) {
       // The 50 most recent.
-      response.jobs = await repos.backgroundJobs.findByUserId(user.id, undefined, { limit: 50 });
+      response.jobs = await repos.backgroundJobs.findWindow(undefined, { limit: 50 });
     }
 
     // If chatId specified, get pending jobs for that chat

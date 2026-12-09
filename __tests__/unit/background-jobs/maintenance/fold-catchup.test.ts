@@ -108,7 +108,7 @@ describe('enqueueFoldCatchups — one chain per chat and pass (bug 232)', () => 
     find.mockResolvedValue({ candidates: [cand(1, 'u1')], deferred: 0 })
     const findAbsorbers = jobsInFlight([])
     await enqueueFoldCatchups('episode-fold')
-    expect(findAbsorbers).toHaveBeenCalledWith('MEMORY_EXTRACTION', ['PENDING', 'PROCESSING'], { userId: 'u1' })
+    expect(findAbsorbers).toHaveBeenCalledWith('MEMORY_EXTRACTION', ['PENDING', 'PROCESSING'])
   })
 
   it('skips a chat whose chain of the same pass is still queued or running', async () => {

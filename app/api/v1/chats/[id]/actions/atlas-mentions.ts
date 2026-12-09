@@ -29,7 +29,7 @@ export async function handleGetAtlasMentions(chatId: string, { user, repos }: Re
   }
   const [messages, people] = await Promise.all([
     repos.chats.getMessages(chatId),
-    repos.characters.findByUserId(user.id),
+    repos.characters.findAll(),
   ]);
   // The chips are the room's: every seat's outward names are people's.
   const roomCast = await loadOutwardCast(chat, ROOM_VIEWER, { characters: people, charactersOnly: true });

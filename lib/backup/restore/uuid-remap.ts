@@ -435,7 +435,6 @@ export function remapBackupData(
   /** For collections restored by index beside their bytes: never drops a row. */
   const remapRowsInPlace = <T extends { id: string }>(entity: IdEntity, rows: readonly T[] | undefined): T[] =>
     (rows ?? []).map((row) => remapRow(entity, row) ?? { ...row, id: remapper.remap(row.id) });
-  const owned = <T>(rows: T[]): T[] => rows.map((row) => ({ ...row, userId: targetUserId }));
 
   // Wardrobe item ids are not remapper keys (see buildWardrobeItemIdRemap).
   // Built up front: a wardrobe picture's `files` row names its item in
@@ -447,7 +446,7 @@ export function remapBackupData(
   const remapLinkId = (id: string): string =>
     verbatimIds.has(id) ? id : wardrobeItemIdRemap.get(id) ?? remapper.lookup(id) ?? id;
 
-  const remappedFiles = owned(remapRowsInPlace('file', data.files)).map((file) => ({
+  const remappedFiles = remapRowsInPlace('file', data.files).map((file) => ({
     ...file,
     ...(Array.isArray(file.linkedTo) ? { linkedTo: file.linkedTo.map(remapLinkId) } : {}),
     ...(Array.isArray(file.tags) ? { tags: file.tags.map(remapLinkId) } : {}),
@@ -480,20 +479,19 @@ export function remapBackupData(
     // The vault pointer follows its store like any reference (bug 185): the
     // store's row is restored under the id issued for it, and the restore
     // binds the character to that vault rather than minting one.
-    return { ...(remapRow('character', legacy as unknown as Character) as Character), userId: targetUserId };
+    return remapRow('character', legacy as unknown as Character) as Character;
   });
 
   // `fallbackProfileId` names another row in the same table and resolves
   // whatever order the profiles come in, since every id is issued up front.
-  const remappedConnectionProfiles = owned(remapRows('connectionProfile', data.connectionProfiles));
-  const remappedImageProfiles = owned(remapRows('imageProfile', data.imageProfiles));
-  const remappedEmbeddingProfiles = owned(remapRows('embeddingProfile', data.embeddingProfiles));
+  const remappedConnectionProfiles = remapRows('connectionProfile', data.connectionProfiles);
+  const remappedImageProfiles = remapRows('imageProfile', data.imageProfiles);
+  const remappedEmbeddingProfiles = remapRows('embeddingProfile', data.embeddingProfiles);
 
   const backupCharacterIds = new Set(data.characters.map((character) => character.id));
   const remappedChats = data.chats.map((chat) => {
     const remappedChat = {
       ...(remapRow('chat', chat as unknown as ChatWithMessages) as ChatWithMessages),
-      userId: targetUserId,
     };
 
     // The scenario source names a mount; a source whose store the backup does
@@ -540,22 +538,22 @@ export function remapBackupData(
   });
 
   const remappedMemories = remapRows('memory', data.memories as Array<SerializedMemory & { id: string }>) as SerializedMemory[];
-  const remappedPromptTemplates = owned(remapRows('promptTemplate', data.promptTemplates));
-  const remappedRoleplayTemplates = owned(remapRows('roleplayTemplate', data.roleplayTemplates));
+  const remappedPromptTemplates = remapRows('promptTemplate', data.promptTemplates);
+  const remappedRoleplayTemplates = remapRows('roleplayTemplate', data.roleplayTemplates);
 
   // Provider models are global and don't need remapping, just copy them
   const remappedProviderModels = data.providerModels;
 
   // officialMountPointId follows the store's own row, so the restore can bind
   // the project or group to its archived store (bug 185).
-  const remappedProjects = owned(remapRows('project', data.projects));
+  const remappedProjects = remapRows('project', data.projects);
   const remappedGroups = remapRows('group', data.groups);
 
   // LLM logs are history: a target that is gone is still history (keep).
-  const remappedLLMLogs = owned(remapRows('llmLog', data.llmLogs));
-  const remappedPluginConfigs = owned(remapRows('pluginConfig', data.pluginConfigs as Array<PluginConfig & { id: string }>));
+  const remappedLLMLogs = remapRows('llmLog', data.llmLogs);
+  const remappedPluginConfigs = remapRows('pluginConfig', data.pluginConfigs as Array<PluginConfig & { id: string }>);
 
-  const remappedFolders = owned(remapRows('folder', data.folders));
+  const remappedFolders = remapRows('folder', data.folders);
 
   // Legacy (pre-cutover) wardrobe rows are rows: remapped by id like any
   // other, with `componentItemIds` following through the same item remap.
@@ -577,8 +575,8 @@ export function remapBackupData(
 
   // Embedding status — `entityId` is polymorphic (memory / file / help doc /
   // chunk); every row id was issued up front, so the table resolves it.
-  const remappedTfidfVocabularies = owned(remapRows('tfidfVocabulary', data.tfidfVocabularies));
-  const remappedEmbeddingStatus = owned(remapRows('embeddingStatus', data.embeddingStatus));
+  const remappedTfidfVocabularies = remapRows('tfidfVocabulary', data.tfidfVocabularies);
+  const remappedEmbeddingStatus = remapRows('embeddingStatus', data.embeddingStatus);
 
   // Legacy vector entries (pre-Phase-B archives) — id is the memory id, so the
   // restore can still match each to its memory.
@@ -642,7 +640,7 @@ export function remapBackupData(
     manifest: data.manifest,
     characters: remappedCharacters,
     chats: remappedChats,
-    tags: owned(remapRows('tag', data.tags)) as Tag[],
+    tags: remapRows('tag', data.tags) as Tag[],
     connectionProfiles: remappedConnectionProfiles as ConnectionProfile[],
     imageProfiles: remappedImageProfiles as ImageProfile[],
     embeddingProfiles: remappedEmbeddingProfiles as EmbeddingProfile[],

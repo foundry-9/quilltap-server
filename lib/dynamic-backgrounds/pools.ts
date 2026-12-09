@@ -106,7 +106,7 @@ async function loadProjectCandidates(projectId: string, userId: string, repos: R
   const chatIds = (await repos.chats.findByProjectId(projectId)).map((c) => c.id);
   const [linked, filed] = await Promise.all([
     repos.files.findByLinkedToAny(chatIds),
-    repos.files.findByProjectId(userId, projectId),
+    repos.files.findByProjectId(projectId),
   ]);
   const byId = new Map<string, FileEntry>();
   for (const f of [...filed, ...linked]) byId.set(f.id, f);

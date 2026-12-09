@@ -37,6 +37,7 @@ import { createKeyedLock } from '@/lib/utils/keyed-lock'
 import { isLexicalEmbeddingProvider } from './cosine-scale'
 // Direct module, not the index-store barrel (it imports the embedding service).
 import { LEXICAL_TEXT_SHAPE_VERSION } from '@/lib/memory/index-store/embedding-text'
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 
 export { LEXICAL_TEXT_SHAPE_VERSION }
 
@@ -137,7 +138,7 @@ const REFIT_KEY = 'refit'
  * read the grown corpus when it runs; a running one may have read it already.
  */
 export async function enqueueRefitIfDue(
-  profile: Pick<EmbeddingProfile, 'id' | 'userId'>,
+  profile: Pick<EmbeddingProfile, 'id'>,
   opts: { force?: boolean; source: string },
 ): Promise<RefitDecision> {
   const run = async (): Promise<RefitDecision> => {
@@ -163,7 +164,7 @@ export async function enqueueRefitIfDue(
       return { reason, enqueued: false, heldBy: inHand }
     }
     const { enqueueEmbeddingRefit } = await import('@/lib/background-jobs/queue-service')
-    await enqueueEmbeddingRefit(profile.userId, { profileId: profile.id, triggerReindex: true })
+    await enqueueEmbeddingRefit(SINGLE_USER_ID, { profileId: profile.id, triggerReindex: true })
     log.info('TF-IDF vocabulary refit enqueued', { profileId: profile.id, reason, source: opts.source })
     return { reason, enqueued: true }
   }

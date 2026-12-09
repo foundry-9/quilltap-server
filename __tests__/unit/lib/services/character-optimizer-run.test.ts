@@ -44,7 +44,7 @@ const ANALYSIS_JSON = JSON.stringify({
 });
 
 function makeRepos(memories = [] as ReturnType<typeof createMockMemory>[]) {
-  const character = createMockCharacter({ id: CHARACTER_ID, userId: USER_ID, scenarios: [], systemPrompts: [] });
+  const character = createMockCharacter({ id: CHARACTER_ID, scenarios: [], systemPrompts: [] });
   return {
     characters: { findById: jest.fn().mockResolvedValue(character) },
     memories: {

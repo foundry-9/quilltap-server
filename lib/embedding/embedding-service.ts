@@ -110,7 +110,7 @@ async function waitForInteractiveQuiet(): Promise<void> {
  */
 export async function getDefaultEmbeddingProfile(userId: string): Promise<EmbeddingProfile | null> {
   const repos = getRepositories()
-  return repos.embeddingProfiles.findDefault(userId)
+  return repos.embeddingProfiles.findDefault()
 }
 
 /**
@@ -131,7 +131,7 @@ async function getApiKeyForProfile(
   if (!profile.apiKeyId) return null
 
   const repos = getRepositories()
-  const apiKey = await repos.connections.findApiKeyByIdAndUserId(profile.apiKeyId, userId)
+  const apiKey = await repos.connections.findApiKeyById(profile.apiKeyId)
 
   if (!apiKey) return null
 

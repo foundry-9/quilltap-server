@@ -51,10 +51,9 @@ function overlay<T extends { id: string }>(raw: T[], hydrated: T[], kind: string
 export async function readOwnedCharacters(userId: string): Promise<OwnedRows<Character>> {
   const [raw, hydrated] = await Promise.all([
     getRepositories().characters.findAllRaw(),
-    getRepositories().characters.findByUserId(userId),
+    getRepositories().characters.findAll(),
   ]);
-  const owned = (raw as unknown as Character[]).filter((row) => row.userId === userId);
-  return overlay(owned, hydrated, 'character');
+  return overlay(raw as unknown as Character[], hydrated, 'character');
 }
 
 export interface OwnedRowsOptions {
@@ -91,7 +90,7 @@ export async function readAllLlmLogs(userId: string): Promise<LLMLog[]> {
   const repo = getRepositories().llmLogs;
   const logs: LLMLog[] = [];
   for (let offset = 0; ; offset += LLM_LOG_PAGE) {
-    const page = await repo.findByUserId(userId, LLM_LOG_PAGE, offset);
+    const page = await repo.findRecent(LLM_LOG_PAGE, offset);
     logs.push(...page);
     if (page.length < LLM_LOG_PAGE) break;
   }

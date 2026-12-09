@@ -89,7 +89,7 @@ export async function executeWhisperTool(
 
     // Load chat and participants
     const chat = await repos.chats.findById(context.chatId);
-    if (!chat || chat.userId !== context.userId) {
+    if (!chat) {
       return { success: false, error: 'Chat not found' };
     }
 

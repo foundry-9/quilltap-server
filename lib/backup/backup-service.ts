@@ -159,15 +159,15 @@ async function collectUserData(userId: string): Promise<{ data: Omit<BackupData,
     // whose store cannot be read is still backed up, as its bare row, with
     // its memories (#202).
     readOwnedCharacters(userId),
-    repos.chats.findByUserId(userId),
-    repos.tags.findByUserId(userId),
-    repos.connections.findByUserId(userId),
-    repos.imageProfiles.findByUserId(userId),
-    repos.embeddingProfiles.findByUserId(userId),
-    repos.files.findByUserId(userId),
+    repos.chats.findAll(),
+    repos.tags.findAll(),
+    repos.connections.findAll(),
+    repos.imageProfiles.findAll(),
+    repos.embeddingProfiles.findAll(),
+    repos.files.findAll(),
     // Get user-created templates (excludes built-in templates)
-    globalRepos.promptTemplates.findByUserId(userId),
-    globalRepos.roleplayTemplates.findByUserId(userId),
+    globalRepos.promptTemplates.findUserCreated(),
+    globalRepos.roleplayTemplates.findUserCreated(),
     // Get provider models
     globalRepos.providerModels.findAll(),
     // Get projects
@@ -177,9 +177,9 @@ async function collectUserData(userId: string): Promise<{ data: Omit<BackupData,
     // Every LLM log, a page at a time — not the newest 10,000 (#202)
     readAllLlmLogs(userId),
     // Get plugin configurations
-    globalRepos.pluginConfigs.findByUserId(userId),
+    globalRepos.pluginConfigs.findAll(),
     // Get folders
-    globalRepos.folders.findByUserId(userId),
+    globalRepos.folders.findAll(),
   ]);
   const characters = ownedCharacters.rows;
   const projects = ownedProjects.rows;

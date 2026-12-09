@@ -33,7 +33,7 @@ type Repos = RepositoryContainer;
 async function handleList(_req: NextRequest, context: RequestContext) {
   const { user, repos } = context;
 
-  const allChats = await repos.chats.findByUserId(user.id);
+  const allChats = await repos.chats.findAll();
   const helpChats = allChats
     .filter((c: any) => c.chatType === 'help')
     .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
@@ -68,11 +68,11 @@ async function handleList(_req: NextRequest, context: RequestContext) {
 async function handleEligibility(_req: NextRequest, context: RequestContext) {
   const { user, repos } = context;
 
-  const characters = await repos.characters.findByUserId(user.id);
+  const characters = await repos.characters.findAll();
   const helpCharacters = characters.filter((c: any) => c.defaultHelpToolsEnabled === true);
 
   // Get all connection profiles for tool-use check
-  const profiles = await repos.connections.findByUserId(user.id);
+  const profiles = await repos.connections.findAll();
   const toolCapableProfiles = profiles.filter(profileAllowsTools);
 
   const eligibleCharacters = [];
@@ -159,7 +159,6 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
   // Create the chat
   const firstChar = characters[0] as any;
   const chat = await repos.chats.create({
-    userId: user.id,
     participants,
     title: `Help: ${firstChar.name}`,
     chatType: 'help',

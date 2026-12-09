@@ -260,7 +260,7 @@ export async function executeSearchScriptoriumTool(
         // Verify character exists and belongs to user
         const character = await repos.characters.findById(characterId)
 
-        if (character && character.userId === context.userId) {
+        if (character) {
           // Census: every memory dated in the window, whatever the query or
           // aboutCharacter matched (all tiers — the tool sees the archive).
           if (timeWindow) {

@@ -20,6 +20,7 @@ import { laneOfJob } from '../job-lanes';
 import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
 import type { ContextSummaryPayload } from '../queue-service';
 import { getInstanceSettings } from '@/lib/instance-settings';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 /**
  * Handle a context summary update job
@@ -40,10 +41,10 @@ export async function handleContextSummary(job: BackgroundJob): Promise<void> {
 
   const chatSettings = await getInstanceSettings();
 
-  const availableProfiles = await repos.connections.findByUserId(job.userId);
+  const availableProfiles = await repos.connections.findAll();
 
   const result = await generateContextSummary({
-    userId: job.userId,
+    userId: SINGLE_USER_ID,
     chatId: payload.chatId,
     connectionProfile,
     cheapLLMSettings: chatSettings.cheapLLMSettings,
@@ -83,7 +84,7 @@ export async function handleContextSummary(job: BackgroundJob): Promise<void> {
       });
     } else {
       await enqueueChatDangerClassification(
-        job.userId,
+        SINGLE_USER_ID,
         {
           chatId: payload.chatId,
           connectionProfileId: payload.connectionProfileId,

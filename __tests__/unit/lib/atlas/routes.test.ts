@@ -55,7 +55,7 @@ const general = createAtlasCollectionHandlers<Record<string, never>>({ contract:
 const people: Array<{ id: string; name: string; aliases: string[] }> = []
 const ctx = () => {
   const repos = getFakeRepos() as unknown as Record<string, Record<string, unknown>>
-  repos.characters.findByUserId = jest.fn(async () => people)
+  repos.characters.findAll = jest.fn(async () => people)
   return { user: { id: 'user-1', name: 'Op' }, repos }
 }
 const req = (url: string, method = 'GET', body?: unknown) =>

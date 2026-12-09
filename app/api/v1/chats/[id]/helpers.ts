@@ -358,9 +358,9 @@ function sameIdSet(a: readonly string[], b: readonly string[]): boolean {
  * the user has. Returns null if the user has no profiles at all.
  */
 async function resolveFallbackConnectionProfile(userId: string, repos: Repos) {
-  const userDefault = await repos.connections.findDefault(userId);
+  const userDefault = await repos.connections.findDefault();
   if (userDefault) return userDefault;
-  const all = await repos.connections.findByUserId(userId);
+  const all = await repos.connections.findAll();
   return all[0] ?? null;
 }
 

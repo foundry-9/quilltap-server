@@ -222,7 +222,7 @@ export async function generateWardrobeItemImage(
   const profile = (await resolveWardrobeImageProfile(userId, repos, args.imageProfileId)) as ImageProfile | null;
   if (!profile || !profile.apiKeyId) throw new NoWardrobeImageProfileError();
 
-  const apiKey = await repos.connections.findApiKeyByIdAndUserId(profile.apiKeyId, userId);
+  const apiKey = await repos.connections.findApiKeyById(profile.apiKeyId);
   if (!apiKey?.key_value) throw new NoWardrobeImageProfileError();
 
   const [owner, components, projectOfficialMountPointId] = await Promise.all([

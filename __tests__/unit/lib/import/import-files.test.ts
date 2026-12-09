@@ -294,7 +294,7 @@ describe('importFiles', () => {
   })
 
   it('creates folders parents-first and reuses one that already exists', async () => {
-    foldersFindByPath.mockImplementation(async (_u: string, path: string) =>
+    foldersFindByPath.mockImplementation(async (path: string) =>
       path === '/plates/' ? { id: 'folder-existing' } : null
     )
 

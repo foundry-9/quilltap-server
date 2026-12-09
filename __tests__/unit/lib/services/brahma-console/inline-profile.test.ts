@@ -17,13 +17,13 @@ const USER = 'user-1'
 const CHAT = 'chat-1'
 const PROJECT = 'project-1'
 
-const profile = (id: string, userId = USER, allowToolUse?: boolean) => ({ id, userId, name: id, allowToolUse })
+const profile = (id: string, allowToolUse?: boolean) => ({ id, name: id, allowToolUse })
 
 function makeRepos(opts: {
   chat?: { projectId?: string | null } | null
   project?: { brahmaConnectionProfileId?: string | null } | null
-  profiles?: Array<{ id: string; userId: string; name: string; allowToolUse?: boolean }>
-  defaultProfile?: { id: string; userId: string; name: string; allowToolUse?: boolean } | null
+  profiles?: Array<{ id: string; name: string; allowToolUse?: boolean }>
+  defaultProfile?: { id: string; name: string; allowToolUse?: boolean } | null
 }) {
   const profiles = opts.profiles ?? []
   return {
@@ -32,7 +32,7 @@ function makeRepos(opts: {
     connections: {
       findById: jest.fn(async (id: string) => profiles.find((p) => p.id === id) ?? null),
       findDefault: jest.fn().mockResolvedValue(opts.defaultProfile ?? null),
-      findByUserId: jest.fn(async (userId: string) => profiles.filter((p) => p.userId === userId)),
+      findAll: jest.fn(async () => profiles),
     },
   } as any
 }
@@ -110,18 +110,7 @@ describe('resolveInlineBrahmaConnectionProfile', () => {
     const result = await resolveInlineBrahmaConnectionProfile(repos, USER, CHAT)
 
     expect(result?.id).toBe('default-p')
-    expect(repos.connections.findDefault).toHaveBeenCalledWith(USER)
-  })
-
-  it('ignores a configured profile owned by another user', async () => {
-    getSettings.mockResolvedValue({ maxAgentTurns: 50, inlineConnectionProfileId: 'foreign-p' })
-    const repos = makeRepos({
-      chat: { projectId: null },
-      profiles: [profile('foreign-p', 'someone-else')],
-      defaultProfile: profile('default-p'),
-    })
-
-    await expect(resolveInlineBrahmaConnectionProfile(repos, USER, CHAT)).resolves.toMatchObject({ id: 'default-p' })
+    expect(repos.connections.findDefault).toHaveBeenCalledWith()
   })
 
   it('uses the default profile when nothing is configured', async () => {
@@ -154,7 +143,7 @@ describe('resolveInlineBrahmaConnectionProfile', () => {
     const repos = makeRepos({
       chat: { projectId: PROJECT },
       project: { brahmaConnectionProfileId: 'project-p' },
-      profiles: [profile('project-p', USER, false), profile('global-p')],
+      profiles: [profile('project-p', false), profile('global-p')],
       defaultProfile: profile('default-p'),
     })
 
@@ -165,7 +154,7 @@ describe('resolveInlineBrahmaConnectionProfile', () => {
     getSettings.mockResolvedValue({ maxAgentTurns: 50, inlineConnectionProfileId: 'global-p' })
     const repos = makeRepos({
       chat: { projectId: null },
-      profiles: [profile('global-p', USER, false)],
+      profiles: [profile('global-p', false)],
       defaultProfile: profile('default-p'),
     })
 
@@ -175,8 +164,8 @@ describe('resolveInlineBrahmaConnectionProfile', () => {
   it('passes over a no-tools default for the first profile that allows tools', async () => {
     const repos = makeRepos({
       chat: { projectId: null },
-      profiles: [profile('plain-p', USER, false), profile('tools-p', USER, true)],
-      defaultProfile: profile('plain-p', USER, false),
+      profiles: [profile('plain-p', false), profile('tools-p', true)],
+      defaultProfile: profile('plain-p', false),
     })
 
     expect((await resolveInlineBrahmaConnectionProfile(repos, USER, CHAT))?.id).toBe('tools-p')
@@ -185,8 +174,8 @@ describe('resolveInlineBrahmaConnectionProfile', () => {
   it('returns null when no profile allows tools', async () => {
     const repos = makeRepos({
       chat: { projectId: null },
-      profiles: [profile('plain-p', USER, false)],
-      defaultProfile: profile('plain-p', USER, false),
+      profiles: [profile('plain-p', false)],
+      defaultProfile: profile('plain-p', false),
     })
 
     await expect(resolveInlineBrahmaConnectionProfile(repos, USER, CHAT)).resolves.toBeNull()

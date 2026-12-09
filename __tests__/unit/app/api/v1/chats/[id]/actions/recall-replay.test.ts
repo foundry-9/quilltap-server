@@ -61,7 +61,7 @@ function makeCtx(options: {
   } = options;
 
   const repos = {
-    connections: { findByUserId: jest.fn(async () => profiles) },
+    connections: { findAll: jest.fn(async () => profiles) },
   };
   jest.mocked(getInstanceSettings).mockResolvedValue((chatSettings ?? defaultInstanceSettings()) as never);
   return {

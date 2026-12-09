@@ -21,7 +21,7 @@ const HANDLER = 'api.v1.system.autonomous-rooms';
 export const GET = createContextHandler(
   async (_req: NextRequest, ctx: RequestContext) => {
     try {
-      const userChats = await ctx.repos.chats.findByUserId(ctx.user.id);
+      const userChats = await ctx.repos.chats.findAll();
       const autonomousChats = userChats.filter((c) => c.chatType === 'autonomous');
 
       const projectIds = Array.from(

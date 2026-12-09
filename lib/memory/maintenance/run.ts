@@ -49,6 +49,7 @@ import {
   type PhaseOutcome,
   type PhaseSkipReason,
 } from './types'
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 
 const log = logger.child({ module: 'memory:maintenance' })
 
@@ -235,7 +236,7 @@ export async function runMaintenance(
   } catch {
     holder = contentless
   }
-  const userId = ctx.userId ?? holderRaw.userId
+  const userId = ctx.userId ?? SINGLE_USER_ID
 
   const settings = await resolveMemorySettings(userId)
   if (request.settings?.consolidation) {
@@ -271,7 +272,7 @@ export async function runMaintenance(
     // The vectors are the default profile's; fold on its scale (TF-IDF cosines run lower).
     let provider: string | null = null
     try {
-      provider = (await repos.embeddingProfiles.findDefault(userId))?.provider ?? null
+      provider = (await repos.embeddingProfiles.findDefault())?.provider ?? null
     } catch (error) {
       log.debug('Could not read the default embedding profile; folding on the neural scale', {
         characterId,

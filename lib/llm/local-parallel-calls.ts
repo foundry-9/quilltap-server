@@ -71,7 +71,7 @@ export async function resolveDefaultBackgroundRoute(userId: string): Promise<Def
   try {
     const repos = getRepositories()
     const [profiles, chatSettings] = await Promise.all([
-      repos.connections.findByUserId(userId),
+      repos.connections.findAll(),
       getInstanceSettings(),
     ])
     const current = profiles.find(p => p.isDefault) ?? profiles[0]

@@ -179,7 +179,7 @@ function prime(rows: ChatDisguiseTimelineRow[]) {
     chats: { findById: jest.fn(async () => CHAT), getMessages: jest.fn(async () => []) },
     connections: {
       findById: jest.fn(async () => PROFILE),
-      findByUserId: jest.fn(async () => [PROFILE]),
+      findAll: jest.fn(async () => [PROFILE]),
     },
     characters: {
       findById: jest.fn(async (id: string) => CHARACTERS[id] ?? null),

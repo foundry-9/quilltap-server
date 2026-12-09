@@ -20,6 +20,7 @@ import type { DisguiseLedger } from './ledger'
 import { lookupDisguiseRef } from './location'
 import { loadDisguisePool, type DisguisePool } from './pool'
 import { snapshotDisguise } from './snapshot'
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 
 const CONTEXT = 'disguises'
 
@@ -116,7 +117,7 @@ export async function snapshotFromRef(
 ): Promise<DisguiseSnapshot> {
   const resolved = await resolveDisguiseInReach({
     repos: room.repos,
-    userId: room.chat.userId,
+    userId: SINGLE_USER_ID,
     wearer: room.wearer,
     projectId: room.chat.projectId ?? null,
     ref,
@@ -132,7 +133,7 @@ export async function snapshotFromRef(
  * the rows it has recorded so far, in memory). A {@link WearRoom} is one.
  */
 export type RoomCheck = Pick<WearRoom, 'repos' | 'seat' | 'ledger'> & {
-  chat: Pick<ChatMetadataBase, 'id' | 'participants' | 'userId'>
+  chat: Pick<ChatMetadataBase, 'id' | 'participants'>
 }
 
 /**
@@ -167,7 +168,7 @@ export async function checkRoomFor(room: RoomCheck, snapshot: DisguiseSnapshot):
   const impostorOf: string[] = []
   try {
     const seatedIds = new Set(chat.participants.filter(p => p.status !== 'removed').map(p => p.characterId))
-    for (const c of await repos.characters.findByUserId(chat.userId)) {
+    for (const c of await repos.characters.findAll()) {
       if (seatedIds.has(c.id)) continue
       if ([c.name, ...(c.aliases ?? [])].some(t => terms.has(foldItemName(t)))) impostorOf.push(c.name)
     }

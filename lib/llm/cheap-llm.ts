@@ -196,7 +196,7 @@ export const DEFAULT_CHEAP_LLM_CONFIG: CheapLLMConfig = {
  */
 export function getCheapestModel(
   provider: Provider,
-  profile?: Pick<ConnectionProfile, 'provider' | 'apiKeyId' | 'baseUrl' | 'userId'>,
+  profile?: Pick<ConnectionProfile, 'provider' | 'apiKeyId' | 'baseUrl'>,
 ): string | null {
   if (profile) {
     const resolved = getResolvedCheapModel(profile)

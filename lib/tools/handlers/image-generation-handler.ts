@@ -283,7 +283,7 @@ async function loadAndValidateProfile(
     const repos = getRepositories();
     const imageProfile = await repos.imageProfiles.findById(profileId);
 
-    if (!imageProfile || imageProfile.userId !== userId) {
+    if (!imageProfile) {
       return {
         success: false,
         output: {
@@ -297,7 +297,7 @@ async function loadAndValidateProfile(
     // Get the API key if profile has one (verify ownership)
     let apiKey = null;
     if (imageProfile.apiKeyId) {
-      apiKey = await repos.connections.findApiKeyByIdAndUserId(imageProfile.apiKeyId, userId);
+      apiKey = await repos.connections.findApiKeyById(imageProfile.apiKeyId);
     }
 
     if (!apiKey?.key_value) {
@@ -473,7 +473,7 @@ async function resolvePromptAtlas(
     const chat = chatId ? await repos.chats.findById(chatId) : null;
     const view = await loadImageAtlasView(repos, { chat, projectId: chat?.projectId ?? null, path: 'generate-image' });
     if (view.entries.length === 0) return { prompt, knownThings: [] };
-    const workspace = await repos.characters.findByUserId(userId);
+    const workspace = await repos.characters.findAll();
     const people = workspace.map(c => ({ name: c.name, aliases: c.aliases ?? [] }));
     // A picture is the room's: every seat's outward names are people's too.
     const roomCast = chat ? await loadOutwardCast(chat, ROOM_VIEWER, { characters: workspace, charactersOnly: true }) : null;
@@ -565,7 +565,7 @@ async function expandPromptWithDescriptions(
 
     // Get cheap LLM selection
     const repos = getRepositories();
-    const allProfiles = await repos.connections.findByUserId(userId);
+    const allProfiles = await repos.connections.findAll();
 
     // Use the Concierge desk's image prompt crafter only when the prompt was
     // flagged as dangerous (or the chat routes direct)
@@ -965,7 +965,7 @@ async function resolveAppearances(
 
       // For dangerous chats, use uncensored provider for appearance resolution
       if (isDangerousChat && appearanceLLMSelection) {
-        const profilesForUncensored = await repos.connections.findByUserId(context.userId);
+        const profilesForUncensored = await repos.connections.findAll();
         appearanceLLMSelection = resolveUncensoredCheapLLMSelection(
           appearanceLLMSelection,
           true,
@@ -1375,7 +1375,7 @@ export async function validateImageProfile(
     const repos = getRepositories();
     const profile = await repos.imageProfiles.findById(profileId);
 
-    if (!profile || profile.userId !== userId) {
+    if (!profile) {
       return {
         valid: false,
         error: 'Profile not found or not authorized',
@@ -1385,7 +1385,7 @@ export async function validateImageProfile(
     // Get the API key if profile has one (verify ownership)
     let apiKey = null;
     if (profile.apiKeyId) {
-      apiKey = await repos.connections.findApiKeyByIdAndUserId(profile.apiKeyId, userId);
+      apiKey = await repos.connections.findApiKeyById(profile.apiKeyId);
     }
 
     if (!apiKey?.key_value) {
@@ -1420,7 +1420,7 @@ export async function validateImageProfile(
 export async function getDefaultImageProfile(userId: string) {
   try {
     const repos = getRepositories();
-    const profile = await repos.imageProfiles.findDefault(userId);
+    const profile = await repos.imageProfiles.findDefault();
 
     if (!profile) {
       return null;
@@ -1429,7 +1429,7 @@ export async function getDefaultImageProfile(userId: string) {
     // Enrich with API key info (verify ownership)
     let apiKey = null;
     if (profile.apiKeyId) {
-      const key = await repos.connections.findApiKeyByIdAndUserId(profile.apiKeyId, userId);
+      const key = await repos.connections.findApiKeyById(profile.apiKeyId);
       if (key) {
         apiKey = {
           id: key.id,

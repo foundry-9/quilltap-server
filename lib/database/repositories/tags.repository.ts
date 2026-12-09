@@ -7,13 +7,14 @@
 
 import { logger } from '@/lib/logger';
 import { Tag, TagSchema } from '@/lib/schemas/types';
-import { UserOwnedBaseRepository, CreateOptions, type OwnedCreateInput } from './base.repository';
+import { AbstractBaseRepository, CreateOptions } from './base.repository';
+import type { TypedQueryFilter } from '../interfaces';
 
 /**
  * Tags Repository
- * Implements CRUD operations for tags with user-scoping and case-insensitive search.
+ * Implements CRUD operations for tags with case-insensitive search.
  */
-export class TagsRepository extends UserOwnedBaseRepository<Tag> {
+export class TagsRepository extends AbstractBaseRepository<Tag> {
   constructor() {
     super('tags', TagSchema);
   }
@@ -21,17 +22,27 @@ export class TagsRepository extends UserOwnedBaseRepository<Tag> {
   /**
    * Find tag by name (case-insensitive)
    */
-  async findByName(userId: string, name: string): Promise<Tag | null> {
+  async findByName(name: string): Promise<Tag | null> {
     const nameLower = name.toLowerCase();
 
     return this.safeQuery(
       () => this.findOneByFilter({
-        userId,
         nameLower,
       }),
       'Error finding tag by name',
-      { userId, name }
+      { name }
     );
+  }
+
+  /**
+   * Find tags by multiple IDs
+   */
+  async findByIds(ids: string[]): Promise<Tag[]> {
+    if (ids.length === 0) {
+      return [];
+    }
+
+    return this.findByFilter({ id: { $in: ids } } as TypedQueryFilter<Tag>);
   }
 
   /**
@@ -40,7 +51,7 @@ export class TagsRepository extends UserOwnedBaseRepository<Tag> {
    * @param options Optional CreateOptions to specify ID and createdAt (for sync)
    */
   async create(
-    data: OwnedCreateInput<Tag>,
+    data: Omit<Tag, 'id' | 'createdAt' | 'updatedAt'>,
     options?: CreateOptions
   ): Promise<Tag> {
     return this.safeQuery(
@@ -59,14 +70,13 @@ export class TagsRepository extends UserOwnedBaseRepository<Tag> {
 
         logger.info('Tag created successfully', {
           tagId: tag.id,
-          userId: data.userId,
           name: data.name,
         });
 
         return tag;
       },
       'Error creating tag',
-      { userId: data.userId, name: data.name }
+      { name: data.name }
     );
   }
 

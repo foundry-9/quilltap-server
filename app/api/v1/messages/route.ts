@@ -41,7 +41,7 @@ async function handleListMessages(req: NextRequest, { user, repos }: RequestCont
 
   try {// Verify chat ownership
     const chat = await repos.chats.findById(chatId);
-    if (!chat || chat.userId !== user.id) {
+    if (!chat) {
       // `notFound` rather than `forbidden`, matching the per-message endpoints:
       // a chat this account does not own should not be distinguishable from one
       // that does not exist.
@@ -92,7 +92,7 @@ async function handleTranscript(req: NextRequest, { user, repos }: RequestContex
 
   try {
     const chat = await repos.chats.findById(chatId);
-    if (!chat || chat.userId !== user.id) {
+    if (!chat) {
       return notFound('Chat');
     }
 

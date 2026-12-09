@@ -263,7 +263,7 @@ async function characterChoices(
   const all = await ctx.once('characters', () => ctx.repos.characters.findAllRaw());
   const cast = new Set((ctx.chat.participants ?? []).filter((p) => p.status !== 'removed').map((p) => p.characterId));
   const rows = all
-    .filter((c) => c.userId === ctx.userId && !c.archivedAt)
+    .filter((c) => !c.archivedAt)
     .filter((c) => source.includeSelf || c.id !== ctx.characterId)
     .map((c) => ({ id: c.id, name: c.name }))
     .sort((a, b) => Number(cast.has(b.id)) - Number(cast.has(a.id)) || compareTitles(a.name, b.name));

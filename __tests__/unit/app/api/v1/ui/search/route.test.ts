@@ -58,13 +58,13 @@ function documentMatch(overrides: Record<string, unknown> = {}) {
 
 function makeCtx(overrides: Record<string, unknown> = {}) {
   const repos = {
-    characters: { findByUserId: jest.fn(async () => [] as unknown[]) },
+    characters: { findAll: jest.fn(async () => [] as unknown[]) },
     chats: {
-      findByUserId: jest.fn(async () => [] as unknown[]),
+      findAll: jest.fn(async () => [] as unknown[]),
       searchMessagesGlobal: jest.fn(async () => [] as unknown[]),
     },
     memories: { searchByContent: jest.fn(async () => [] as unknown[]) },
-    tags: { findByUserId: jest.fn(async () => [] as unknown[]) },
+    tags: { findAll: jest.fn(async () => [] as unknown[]) },
     ...overrides,
   };
   return { ctx: { user: { id: 'user-1' }, repos }, repos };
@@ -240,9 +240,9 @@ describe('groups', () => {
   it('shows the chat whose title matches even when memories outnumber it', async () => {
     const memories = Array.from({ length: 56 }, (_, i) => memory(i));
     const { ctx } = makeCtx({
-      characters: { findByUserId: jest.fn(async () => [{ id: 'char-1', name: 'Ada' }]) },
+      characters: { findAll: jest.fn(async () => [{ id: 'char-1', name: 'Ada' }]) },
       chats: {
-        findByUserId: jest.fn(async () => [
+        findAll: jest.fn(async () => [
           { id: 'chat-1', title: 'Lighthouse', chatType: 'salon', participants: [], updatedAt: OLD },
         ]),
         searchMessagesGlobal: jest.fn(async () => [] as unknown[]),
@@ -266,9 +266,9 @@ describe('groups', () => {
   it('lists groups in the fixed order: chats, characters, documents, tags, messages, memories', async () => {
     documentSearch.mockResolvedValue({ results: [documentMatch({ fileName: 'lighthouse.md' })], totalCount: 1 });
     const { ctx } = makeCtx({
-      characters: { findByUserId: jest.fn(async () => [{ id: 'char-1', name: 'Lighthouse Keeper', updatedAt: OLD }]) },
+      characters: { findAll: jest.fn(async () => [{ id: 'char-1', name: 'Lighthouse Keeper', updatedAt: OLD }]) },
       chats: {
-        findByUserId: jest.fn(async () => [
+        findAll: jest.fn(async () => [
           { id: 'chat-1', title: 'The lighthouse', chatType: 'salon', participants: [], updatedAt: OLD },
         ]),
         searchMessagesGlobal: jest.fn(async () => [
@@ -276,7 +276,7 @@ describe('groups', () => {
         ]),
       },
       memories: { searchByContent: jest.fn(async () => [memory(1)]) },
-      tags: { findByUserId: jest.fn(async () => [{ id: 'tag-1', name: 'lighthouse', updatedAt: RECENT }]) },
+      tags: { findAll: jest.fn(async () => [{ id: 'tag-1', name: 'lighthouse', updatedAt: RECENT }]) },
     });
 
     const data = await body(await GET(req({ q: 'lighthouse' }), ctx));
@@ -290,7 +290,7 @@ describe('groups', () => {
     const memories = Array.from({ length: 60 }, (_, i) => memory(i));
     const ctxFor = () =>
       makeCtx({
-        characters: { findByUserId: jest.fn(async () => [{ id: 'char-1', name: 'Ada' }]) },
+        characters: { findAll: jest.fn(async () => [{ id: 'char-1', name: 'Ada' }]) },
         memories: { searchByContent: jest.fn(async () => memories) },
       }).ctx;
 
@@ -339,7 +339,7 @@ describe('ranking within a type', () => {
   it('puts a name hit above a newer description hit', async () => {
     const { ctx } = makeCtx({
       characters: {
-        findByUserId: jest.fn(async () => [
+        findAll: jest.fn(async () => [
           { id: 'desc', name: 'Bea', description: 'keeps the lighthouse', updatedAt: RECENT },
           { id: 'name', name: 'Lighthouse Annie', updatedAt: OLD },
         ]),
@@ -356,7 +356,7 @@ describe('ranking within a type', () => {
   it('puts an exact title above a newer title containing the phrase', async () => {
     const { ctx } = makeCtx({
       chats: {
-        findByUserId: jest.fn(async () => [
+        findAll: jest.fn(async () => [
           { id: 'contains', title: 'Back to the lighthouse', chatType: 'salon', participants: [], updatedAt: RECENT },
           { id: 'exact', title: 'Lighthouse', chatType: 'salon', participants: [], updatedAt: OLD },
         ]),
@@ -376,7 +376,7 @@ describe('ranking within a type', () => {
     // FTS folds the accent, so `café` is a hit without the literal phrase.
     const { ctx } = makeCtx({
       chats: {
-        findByUserId: jest.fn(async () => [
+        findAll: jest.fn(async () => [
           { id: 'chat-1', title: 'A Chat', chatType: 'salon', participants: [] },
         ]),
         searchMessagesGlobal: jest.fn(async () => [
@@ -403,7 +403,7 @@ describe('message snippets', () => {
   function messageCtx(content: string) {
     return makeCtx({
       chats: {
-        findByUserId: jest.fn(async () => [
+        findAll: jest.fn(async () => [
           { id: 'chat-1', title: 'A Chat', participants: [], createdAt: '2026-01-01T00:00:00.000Z' },
         ]),
         searchMessagesGlobal: jest.fn(async () => [
@@ -457,7 +457,7 @@ describe("Calliope's conversations", () => {
     const searchMessagesGlobal = jest.fn(async () => [] as unknown[]);
     const { ctx } = makeCtx({
       chats: {
-        findByUserId: jest.fn(async () => [
+        findAll: jest.fn(async () => [
           { id: 'salon-1', title: 'Lighthouse talk', chatType: 'salon', participants: [], createdAt: '2026-01-01T00:00:00.000Z' },
           { id: 'muse-1', title: 'Lighthouse palette', chatType: 'calliope', themeDraftId: 'rains', participants: [], createdAt: '2026-01-01T00:00:00.000Z' },
         ]),
@@ -482,20 +482,20 @@ describe('tag results', () => {
   it('links to the tags settings card and counts the characters and chats carrying the tag', async () => {
     const { ctx } = makeCtx({
       characters: {
-        findByUserId: jest.fn(async () => [
+        findAll: jest.fn(async () => [
           { id: 'c1', name: 'Ada', tags: ['tag-1'] },
           { id: 'c2', name: 'Bea', tags: ['tag-2'] },
           { id: 'c3', name: 'Cy', tags: ['tag-1', 'tag-1'] },
         ]),
       },
       chats: {
-        findByUserId: jest.fn(async () => [
+        findAll: jest.fn(async () => [
           { id: 'chat-1', title: 'A', chatType: 'salon', participants: [], tags: ['tag-1'] },
           { id: 'chat-2', title: 'B', chatType: 'salon', participants: [], tags: [] },
         ]),
         searchMessagesGlobal: jest.fn(async () => [] as unknown[]),
       },
-      tags: { findByUserId: jest.fn(async () => [TAG]) },
+      tags: { findAll: jest.fn(async () => [TAG]) },
     });
 
     const data = await body(await GET(req({ q: 'lighthouse', types: 'tags' }), ctx));
@@ -511,7 +511,7 @@ describe('tag results', () => {
   });
 
   it('reports zero for a tag nothing carries', async () => {
-    const { ctx } = makeCtx({ tags: { findByUserId: jest.fn(async () => [TAG]) } });
+    const { ctx } = makeCtx({ tags: { findAll: jest.fn(async () => [TAG]) } });
 
     const data = await body(await GET(req({ q: 'lighthouse', types: 'tags' }), ctx));
 

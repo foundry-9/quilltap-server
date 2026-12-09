@@ -47,31 +47,31 @@ describe('DefaultableProfileRepository', () => {
     ['image profile', () => new ImageProfilesRepository(), 'findOneByFilterOrThrow'],
     ['embedding profile', () => new EmbeddingProfilesRepository(), 'findOneByFilter'],
   ] as const)('%s binding', (noun, make, finder) => {
-    it('finds by name and by default with the user in the filter', async () => {
+    it('finds by name and by default', async () => {
       const repo = make()
       const db = stub(repo, PRIMITIVES)
       db[finder].mockResolvedValue({ id: 'p1' })
 
-      expect(await repo.findByName('u1', 'Mine')).toEqual({ id: 'p1' })
-      expect(db[finder]).toHaveBeenLastCalledWith({ userId: 'u1', name: 'Mine' })
+      expect(await repo.findByName('Mine')).toEqual({ id: 'p1' })
+      expect(db[finder]).toHaveBeenLastCalledWith({ name: 'Mine' })
 
-      expect(await repo.findDefault('u1')).toEqual({ id: 'p1' })
-      expect(db[finder]).toHaveBeenLastCalledWith({ userId: 'u1', isDefault: true })
+      expect(await repo.findDefault()).toEqual({ id: 'p1' })
+      expect(db[finder]).toHaveBeenLastCalledWith({ isDefault: true })
     })
 
     it('answers null when nothing matches', async () => {
       const repo = make()
       stub(repo, PRIMITIVES)[finder].mockResolvedValue(undefined)
-      expect(await repo.findByName('u1', 'Nobody')).toBeNull()
-      expect(await repo.findDefault('u1')).toBeNull()
+      expect(await repo.findByName('Nobody')).toBeNull()
+      expect(await repo.findDefault()).toBeNull()
     })
 
-    it('clears every default a user has', async () => {
+    it('clears every default', async () => {
       const repo = make()
       const db = stub(repo, PRIMITIVES)
       db.updateMany.mockResolvedValue(2)
-      expect(await repo.unsetAllDefaults('u1')).toBe(2)
-      expect(db.updateMany).toHaveBeenCalledWith({ userId: 'u1', isDefault: true }, { isDefault: false })
+      expect(await repo.unsetAllDefaults()).toBe(2)
+      expect(db.updateMany).toHaveBeenCalledWith({ isDefault: true }, { isDefault: false })
     })
 
     it('passes a patch to _update whole, through the base update', async () => {
@@ -91,7 +91,7 @@ describe('DefaultableProfileRepository', () => {
       const repo = make()
       const db = stub(repo, PRIMITIVES)
       db._create.mockResolvedValue({ id: 'p2' })
-      const data = { userId: 'u1', name: 'New', provider: 'OPENAI', isDefault: false, tags: [] }
+      const data = { name: 'New', provider: 'OPENAI', isDefault: false, tags: [] }
       expect(await repo.create(data as never, { id: 'p2' })).toEqual({ id: 'p2' })
       expect(db._create).toHaveBeenCalledWith(data, { id: 'p2' })
     })
@@ -107,15 +107,15 @@ describe('DefaultableProfileRepository', () => {
   it('image profile finders rethrow a failed read', async () => {
     const repo = new ImageProfilesRepository()
     stub(repo, PRIMITIVES).findOneByFilterOrThrow.mockRejectedValue(new Error('disk'))
-    await expect(repo.findByName('u1', 'Mine')).rejects.toThrow()
-    await expect(repo.findDefault('u1')).rejects.toThrow()
+    await expect(repo.findByName('Mine')).rejects.toThrow()
+    await expect(repo.findDefault()).rejects.toThrow()
   })
 
   it('embedding profile finders answer null on a failed read', async () => {
     const repo = new EmbeddingProfilesRepository()
     stub(repo, PRIMITIVES).findOneByFilter.mockRejectedValue(new Error('disk'))
-    expect(await repo.findByName('u1', 'Mine')).toBeNull()
-    expect(await repo.findDefault('u1')).toBeNull()
+    expect(await repo.findByName('Mine')).toBeNull()
+    expect(await repo.findDefault()).toBeNull()
     expect(await repo.findInstanceDefault()).toBeNull()
   })
 })

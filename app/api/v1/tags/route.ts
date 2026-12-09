@@ -87,7 +87,7 @@ export const POST = createContextHandler(async (req: NextRequest, { user, repos 
   const nameLower = validatedData.name.toLowerCase();
 
   // Check if tag already exists (case-insensitive)
-  const existingTag = await repos.tags.findByName(user.id, validatedData.name);
+  const existingTag = await repos.tags.findByName(validatedData.name);
 
   if (existingTag) {// Return existing tag instead of creating duplicate
     return successResponse({ tag: existingTag });
@@ -95,7 +95,6 @@ export const POST = createContextHandler(async (req: NextRequest, { user, repos 
 
   // Create tag
   const tag = await repos.tags.create({
-    userId: user.id,
     name: validatedData.name,
     nameLower,
     quickHide: false,

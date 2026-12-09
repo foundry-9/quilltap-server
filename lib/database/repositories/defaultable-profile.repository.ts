@@ -2,7 +2,7 @@
  * Defaultable Profile Repository
  *
  * The shared body of the image-profile and embedding-profile repositories:
- * named, user-owned, taggable profiles of which one per user is the default.
+ * named, taggable profiles of which one is the default.
  * A subclass supplies its collection, schema and the noun its log lines and
  * error messages use.
  */
@@ -62,29 +62,29 @@ export abstract class DefaultableProfileRepository<
     );
   }
 
-  /** Find a user's profile by name. */
-  async findByName(userId: string, name: string): Promise<T | null> {
-    return this.findOneProfile({ userId, name });
+  /** Find a profile by name. */
+  async findByName(name: string): Promise<T | null> {
+    return this.findOneProfile({ name });
   }
 
-  /** Find a user's default profile. */
-  async findDefault(userId: string): Promise<T | null> {
-    return this.findOneProfile({ userId, isDefault: true });
+  /** Find the default profile. */
+  async findDefault(): Promise<T | null> {
+    return this.findOneProfile({ isDefault: true });
   }
 
-  /** Clear `isDefault` on every profile a user has, so a new default stands alone. */
-  async unsetAllDefaults(userId: string): Promise<number> {
+  /** Clear `isDefault` on every profile, so a new default stands alone. */
+  async unsetAllDefaults(): Promise<number> {
     return this.safeQuery(
       async () => {
         const count = await this.updateMany(
-          { userId, isDefault: true } as TypedQueryFilter<T>,
+          { isDefault: true } as TypedQueryFilter<T>,
           { isDefault: false } as Partial<T>
         );
-        logger.info(`All default ${this.noun}s unset for user`, { userId, modifiedCount: count });
+        logger.info(`All default ${this.noun}s unset`, { modifiedCount: count });
         return count;
       },
       `Error unsetting all default ${this.noun}s`,
-      { userId }
+      {}
     );
   }
 }

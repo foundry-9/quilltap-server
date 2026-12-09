@@ -4056,16 +4056,6 @@ exports[`single-user equivalence every userId read and scoped read answers as re
   },
   "llmLogs.getStatsByType": [
     {
-      "avgDurationMs": 300,
-      "completionTokens": 8,
-      "failures": 0,
-      "measuredRequests": 1,
-      "promptTokens": 40,
-      "requests": 1,
-      "totalTokens": 48,
-      "type": "TITLE_GENERATION",
-    },
-    {
       "avgDurationMs": 900,
       "completionTokens": 30,
       "failures": 0,
@@ -4074,6 +4064,16 @@ exports[`single-user equivalence every userId read and scoped read answers as re
       "requests": 1,
       "totalTokens": 150,
       "type": "CHAT_MESSAGE",
+    },
+    {
+      "avgDurationMs": 300,
+      "completionTokens": 8,
+      "failures": 0,
+      "measuredRequests": 1,
+      "promptTokens": 40,
+      "requests": 1,
+      "totalTokens": 48,
+      "type": "TITLE_GENERATION",
     },
   ],
   "llmLogs.getTotalTokenUsage": {
@@ -5771,16 +5771,6 @@ exports[`single-user equivalence every userId read and scoped read answers as re
   ],
   "scoped.llmLogs.getStatsByType": [
     {
-      "avgDurationMs": 300,
-      "completionTokens": 8,
-      "failures": 0,
-      "measuredRequests": 1,
-      "promptTokens": 40,
-      "requests": 1,
-      "totalTokens": 48,
-      "type": "TITLE_GENERATION",
-    },
-    {
       "avgDurationMs": 900,
       "completionTokens": 30,
       "failures": 0,
@@ -5789,6 +5779,16 @@ exports[`single-user equivalence every userId read and scoped read answers as re
       "requests": 1,
       "totalTokens": 150,
       "type": "CHAT_MESSAGE",
+    },
+    {
+      "avgDurationMs": 300,
+      "completionTokens": 8,
+      "failures": 0,
+      "measuredRequests": 1,
+      "promptTokens": 40,
+      "requests": 1,
+      "totalTokens": 48,
+      "type": "TITLE_GENERATION",
     },
   ],
   "scoped.llmLogs.getTotalTokenUsage": {

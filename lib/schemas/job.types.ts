@@ -61,7 +61,6 @@ export type BackgroundJobStatus = z.infer<typeof BackgroundJobStatusEnum>;
 
 export const BackgroundJobSchema = z.object({
   id: UUIDSchema,
-  userId: UUIDSchema,
   type: BackgroundJobTypeEnum,
   status: BackgroundJobStatusEnum.default('PENDING'),
   payload: z.record(z.string(), z.unknown()),               // Type-specific payload

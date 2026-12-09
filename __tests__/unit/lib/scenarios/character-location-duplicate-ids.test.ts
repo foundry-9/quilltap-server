@@ -40,7 +40,7 @@ function scenarioFile(title: string, body: string): string {
 beforeEach(() => {
   stores = makeScenarioStores({
     characters: [
-      { id: 'char-1', name: 'Ada', userId: USER, characterDocumentMountPointId: VAULT, defaultScenarioId: null },
+      { id: 'char-1', name: 'Ada', characterDocumentMountPointId: VAULT, defaultScenarioId: null },
     ],
   })
   stores.put(VAULT, 'Scenarios/Tavern.md', scenarioFile('Tavern', 'A tavern at dusk.'))

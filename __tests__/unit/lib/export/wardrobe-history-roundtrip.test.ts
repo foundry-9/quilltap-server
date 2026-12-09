@@ -106,7 +106,7 @@ const HISTORY = [0, 1, 2, 3, 4].map((entryIndex) => {
 describe('NDJSON export — wardrobe_history records', () => {
   function primeRepos(history: unknown[]) {
     const chat = {
-      ...createMockChat({ id: CHAT_ID, title: 'The Green Dress', userId: 'user-1' }),
+      ...createMockChat({ id: CHAT_ID, title: 'The Green Dress' }),
       participants: [],
       tags: [],
     };

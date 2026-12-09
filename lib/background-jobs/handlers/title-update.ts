@@ -31,6 +31,7 @@ import type { TitleUpdatePayload } from '../queue-service';
 import { applyAutoTitle } from '@/lib/chat/auto-title';
 import { loadSpeakerNames } from '@/lib/chat/speaker-names';
 import { getInstanceSettings } from '@/lib/instance-settings';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 /**
  * Handle a title update job
@@ -68,7 +69,7 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
   const chatSettings = await getInstanceSettings();
 
   // Get available profiles for cheap LLM selection
-  const availableProfiles = await repos.connections.findByUserId(job.userId);
+  const availableProfiles = await repos.connections.findAll();
 
   // Convert settings to config (handle null -> undefined conversion)
   const cheapLLMConfig: CheapLLMConfig = {
@@ -144,7 +145,7 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
         recentMessages,
         existingContext,
         cheapLLMSelection,
-        job.userId,
+        SINGLE_USER_ID,
         payload.chatId,
         speakerNames,
       )
@@ -153,7 +154,7 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
         recentMessages,
         existingContext,
         cheapLLMSelection,
-        job.userId,
+        SINGLE_USER_ID,
         payload.chatId,
         speakerNames,
       );
@@ -186,7 +187,7 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
         cheapLLMSelection.modelName,
         result.usage.promptTokens,
         result.usage.completionTokens,
-        job.userId,
+        SINGLE_USER_ID,
       );
       await createTitleGenerationEvent(
         payload.chatId,
@@ -231,7 +232,7 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
   // The chokepoint re-reads the chat (a hand rename during the LLM call
   // still wins) and queues the story background when the title changed.
   await applyAutoTitle({
-    userId: job.userId,
+    userId: SINGLE_USER_ID,
     chatId: payload.chatId,
     title: result.result.suggestedTitle,
     chatSettings,

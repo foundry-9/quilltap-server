@@ -20,6 +20,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { getCharacterLogSettings, getInstanceSettings } from '@/lib/instance-settings';
 import { logger } from '@/lib/logger';
 import type { LLMLogCleanupPayload } from '../queue-service';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 export type { LLMLogCleanupPayload };
 
@@ -79,7 +80,7 @@ export async function handleLLMLogCleanup(job: BackgroundJob): Promise<void> {
 
     logger.debug('[LLMLogCleanup] Cleanup planned', {
       jobId: job.id,
-      userId: job.userId,
+      userId: SINGLE_USER_ID,
       source: plan.source,
       llmRetentionDays: plan.llmRetentionDays,
       logRetentionDays: plan.logRetentionDays,
@@ -97,10 +98,10 @@ export async function handleLLMLogCleanup(job: BackgroundJob): Promise<void> {
     }
 
     if (plan.llmRetentionDays > 0 && loggingEnabled) {
-      await repos.llmLogs.cleanupOldLogs(job.userId, plan.llmRetentionDays);
+      await repos.llmLogs.cleanupOldLogs(plan.llmRetentionDays);
       logger.debug('[LLMLogCleanup] LLM logs pruned', {
         jobId: job.id,
-        userId: job.userId,
+        userId: SINGLE_USER_ID,
         llmRetentionDays: plan.llmRetentionDays,
       });
     } else {
@@ -112,14 +113,14 @@ export async function handleLLMLogCleanup(job: BackgroundJob): Promise<void> {
 
     logger.info('[LLMLogCleanup] Cleanup completed', {
       jobId: job.id,
-      userId: job.userId,
+      userId: SINGLE_USER_ID,
       llmRetentionDays: plan.llmRetentionDays,
       logRetentionDays: plan.logRetentionDays,
     });
   } catch (error) {
     logger.error('[LLMLogCleanup] Cleanup failed', {
       jobId: job.id,
-      userId: job.userId,
+      userId: SINGLE_USER_ID,
       error: error instanceof Error ? error.message : String(error),
     });
     throw error;

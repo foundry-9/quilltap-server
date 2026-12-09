@@ -119,8 +119,8 @@ const summaryClassifierOn = {
   },
 };
 
-let chats: { findByUserId: jest.Mock };
-let connections: { findByUserId: jest.Mock };
+let chats: { findAll: jest.Mock };
+let connections: { findAll: jest.Mock };
 
 /**
  * Fold these rows into preference keys as the migration does, and answer the
@@ -144,8 +144,8 @@ const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 beforeEach(() => {
   jest.clearAllMocks();
-  chats = { findByUserId: jest.fn().mockResolvedValue([]) };
-  connections = { findByUserId: jest.fn().mockResolvedValue([{ id: 'profile-1' }]) };
+  chats = { findAll: jest.fn().mockResolvedValue([]) };
+  connections = { findAll: jest.fn().mockResolvedValue([{ id: 'profile-1' }]) };
   jest.mocked(enqueueLLMLogCleanup).mockResolvedValue('job-cleanup');
   jest.mocked(enqueueAutonomousRoomScheduleTick).mockResolvedValue('job-tick' as never);
   jest.mocked(enqueueChatDangerClassification).mockResolvedValue({ jobId: 'job-danger', isNew: true } as never);
@@ -270,23 +270,23 @@ describe('danger scan scheduler', () => {
     await scheduleDangerScan(60 * 60 * 1000);
     await flush();
     expect(isDangerScanSchedulerRunning()).toBe(true);
-    expect(chats.findByUserId).not.toHaveBeenCalled();
+    expect(chats.findAll).not.toHaveBeenCalled();
 
     const result = await runScheduledDangerScan();
-    expect(chats.findByUserId).not.toHaveBeenCalled();
+    expect(chats.findAll).not.toHaveBeenCalled();
     expect(result).toEqual({ usersProcessed: 0, chatsEnqueued: 0 });
   });
 
   it("sweeps the instance user's chats when the live row opted in", async () => {
     useRows([legacyRow(), liveRow(summaryClassifierOn)]);
-    chats.findByUserId.mockResolvedValue([
+    chats.findAll.mockResolvedValue([
       { id: 'chat-1', chatType: 'salon', participants: [], messageCount: 3, isDangerousChat: null, contextSummary: 'So far' },
     ]);
 
     const result = await runScheduledDangerScan();
 
-    expect(chats.findByUserId).toHaveBeenCalledTimes(1);
-    expect(chats.findByUserId).toHaveBeenCalledWith(SINGLE_USER_ID);
+    expect(chats.findAll).toHaveBeenCalledTimes(1);
+    expect(chats.findAll).toHaveBeenCalledWith();
     expect(enqueueChatDangerClassification).toHaveBeenCalledWith(
       SINGLE_USER_ID,
       { chatId: 'chat-1', connectionProfileId: 'profile-1' },

@@ -2,10 +2,12 @@
  * Re-homing owner rows: moving rows saved under one `userId` to another.
  *
  * Quilltap has one user per instance, but seventeen tables still carry a
- * `userId` owner column, and lists, exports and backups are built with
- * `findByUserId(SINGLE_USER_ID)`. A row whose owner is any other id — left by
- * a pre-2.8 account, a fold that missed a table, or a restore that kept a
- * stale id — is reachable by id and missing from every list. This module is
+ * `userId` owner column, and until 4.17 lists, exports and backups were built
+ * by filtering on the single user's id. A row whose owner was any other id —
+ * left by a pre-2.8 account, a fold that missed a table, or a restore that
+ * kept a stale id — was reachable by id and missing from every list. Since
+ * 4.17 (U3) nothing reads the column (`lib/database/legacy-owner-columns.ts`
+ * fills it at insert); the re-home keeps it uniform. This module is
  * the one place that moves such rows, used by the start-up migration
  * `rehome-retired-user-rows-v1` (every owner that is not the single user's)
  * and by `UsersRepository.migrateUserId` (one legacy id folded into the single
@@ -14,7 +16,7 @@
  * Covered: every owner table except `chat_settings` (frozen; dropped in 4.18),
  * `folders` (read by nothing; the file-identity spec retires it) and `users`.
  * The template tables move only user-made rows (`isBuiltIn = 0`), including
- * one whose owner is NULL, which `findAllForUser` could not see; a built-in
+ * one whose owner is NULL, which the owner-filtered template list could not see; a built-in
  * keeps its NULL owner.
  *
  * Where a unique key, or the one-default rule, would refuse the move:
@@ -24,8 +26,8 @@
  *    `add-connection-profile-unique-name-index-v1` did.
  *  - `tags` (`(userId, nameLower)`): the same, writing `name` and `nameLower`.
  *  - `plugin_configs` (`(userId, pluginName)`): when the new owner already has
- *    a config for that plugin, the moved row is deleted. Every reader looks a
- *    config up as `findByUserAndPlugin(SINGLE_USER_ID, name)`, so the deleted
+ *    a config for that plugin, the moved row is deleted. Every reader looked a
+ *    config up by the single user's id and the plugin's name, so the deleted
  *    row was never read.
  *  - The three profile tables keep at most one `isDefault` per owner (no index
  *    holds it; see DDL.md). A moved default is cleared when the new owner

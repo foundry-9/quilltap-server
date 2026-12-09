@@ -103,7 +103,6 @@ describe('importWardrobeItemImages', () => {
     )
     expect(repos.files.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        userId: 'user-1',
         sha256: 'sha-1',
         size: 999,
         originalFilename: LEAF,

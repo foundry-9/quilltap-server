@@ -5,9 +5,9 @@
  * §5.7 U2, Phase 8). Quilltap has one user, and Phase 7 moved every row saved
  * under another owner id to that user, so the scoped container that filtered
  * reads by owner and stamped writes with one was a second door beside
- * `getRepositories()`. Its guarantees live in the repositories now: a create
- * stamps the single user's id and an update never changes the owner
- * (`withSingleOwner` / `withoutOwner`, `lib/database/repositories/base.repository.ts`).
+ * `getRepositories()`. Its guarantees live below the repositories now: no
+ * schema declares `userId`, and the insert builders fill the legacy column
+ * with the single user's id (`lib/database/legacy-owner-columns.ts`, Phase 9).
  *
  * Nothing anywhere in the repository (production code, tests, scripts, the
  * CLI) may name the scoped factory or its container type, or import or mock a

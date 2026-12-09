@@ -89,7 +89,6 @@ export function useParticipants({
       if (p.type === 'CHARACTER' && p.character) {
         map.set(p.character.id, {
           id: p.character.id,
-          userId: '',
           name: p.character.name,
           talkativeness: p.character.talkativeness ?? 0.5,
           isFavorite: false,

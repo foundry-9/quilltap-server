@@ -227,9 +227,9 @@ async function loadLocalIds(repos: RepositoryContainer, userId: string): Promise
     }
   };
   const entries = await Promise.all([
-    load('connectionProfile', () => repos.connections.findByUserId(userId)),
-    load('imageProfile', () => repos.imageProfiles.findByUserId(userId)),
-    load('embeddingProfile', () => repos.embeddingProfiles.findByUserId(userId)),
+    load('connectionProfile', () => repos.connections.findAll()),
+    load('imageProfile', () => repos.imageProfiles.findAll()),
+    load('embeddingProfile', () => repos.embeddingProfiles.findAll()),
     load('roleplayTemplate', () => globalRepos.roleplayTemplates.findAll()),
   ]);
   // Terminal sessions never travel: an imported pointer to one always clears.

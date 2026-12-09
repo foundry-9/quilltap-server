@@ -84,7 +84,7 @@ export async function deleteHeldMailForDisguises(disguiseIds: readonly string[])
 }
 
 /** The wearer fields a release needs; all of it crosses the host-RPC wire. */
-export type HeldMailWearer = Pick<CharacterRow, 'id' | 'name' | 'userId' | 'characterDocumentMountPointId'> &
+export type HeldMailWearer = Pick<CharacterRow, 'id' | 'name' | 'characterDocumentMountPointId'> &
   Partial<CharacterRow>;
 
 /**
@@ -102,7 +102,6 @@ export async function releaseHeldMail(disguiseId: string, wearer: HeldMailWearer
       const slim = {
         id: wearer.id,
         name: wearer.name,
-        userId: wearer.userId,
         characterDocumentMountPointId: wearer.characterDocumentMountPointId ?? null,
       };
       return await callHost<number>('releaseHeldMail', { disguiseId, wearer: slim });

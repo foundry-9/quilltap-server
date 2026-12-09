@@ -28,7 +28,7 @@ import { dispatchHostRpc } from '@/lib/background-jobs/host/host-rpc-dispatcher'
 import type { HeldMailRow } from '@/lib/schemas/held-mail.types';
 
 const DISGUISE = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
-const wearer = { id: 'char-w', name: 'Wendell', userId: 'u1', characterDocumentMountPointId: 'vault-1' };
+const wearer = { id: 'char-w', name: 'Wendell', characterDocumentMountPointId: 'vault-1' };
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 

@@ -93,6 +93,7 @@ import {
   renderSelfCanonBlock,
 } from './cheap-llm-tasks/canon'
 import type { UncensoredFallbackOptions } from './cheap-llm-tasks/types'
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 
 const log = logger.child({ module: 'memory:consolidation' })
 
@@ -311,7 +312,7 @@ async function resolveModelRoute(
 ): Promise<ModelRoute | null> {
   const repos = getRepositories()
   const chatSettings = await getInstanceSettings()
-  const availableProfiles = await repos.connections.findByUserId(userId)
+  const availableProfiles = await repos.connections.findAll()
 
   if (settings.connectionProfileId) {
     const profile = availableProfiles.find((p) => p.id === settings.connectionProfileId)
@@ -551,7 +552,7 @@ export async function consolidate(
   const { holder, rowIndex, buckets, stats } = input
   const characterId = holder.id
   const clusterReports: ConsolidationClusterReport[] = []
-  const userId = opts.userId ?? holder.userId
+  const userId = opts.userId ?? SINGLE_USER_ID
 
   const finish = (extra: Partial<ConsolidationReport> = {}): ConsolidationReport => {
     stats.durationMs = Date.now() - startedMs
@@ -572,7 +573,7 @@ export async function consolidate(
   // The clustered vectors are the default profile's; cluster on its scale.
   let embeddingProvider: string | null = null
   try {
-    embeddingProvider = (await getRepositories().embeddingProfiles.findDefault(userId))?.provider ?? null
+    embeddingProvider = (await getRepositories().embeddingProfiles.findDefault())?.provider ?? null
   } catch (error) {
     log.debug('Could not read the default embedding profile; clustering on the neural scale', {
       characterId,

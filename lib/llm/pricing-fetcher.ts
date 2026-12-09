@@ -321,7 +321,7 @@ async function getApiKeyForProvider(
   if (!profile.apiKeyId) return { apiKey: '', baseUrl: profile.baseUrl || undefined }
 
   const repos = getRepositories()
-  const apiKeyRecord = await repos.connections.findApiKeyByIdAndUserId(profile.apiKeyId, userId)
+  const apiKeyRecord = await repos.connections.findApiKeyById(profile.apiKeyId)
   if (!apiKeyRecord) return null
 
   return { apiKey: apiKeyRecord.key_value, baseUrl: profile.baseUrl || undefined }

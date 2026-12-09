@@ -145,9 +145,9 @@ export const GET = createContextHandler(async (req, context) => {
     const lowerQuery = query.toLowerCase();
 
     // Search characters (if requested)
-    let characters: Awaited<ReturnType<typeof repos.characters.findByUserId>> = [];
+    let characters: Awaited<ReturnType<typeof repos.characters.findAll>> = [];
     if (requestedTypes.includes('characters')) {
-      characters = await repos.characters.findByUserId(user.id);
+      characters = await repos.characters.findAll();
       const matchingCharacters = characters.filter(
         (c) =>
           c.name.toLowerCase().includes(lowerQuery) ||
@@ -176,7 +176,7 @@ export const GET = createContextHandler(async (req, context) => {
       }
     } else {
       // Still need characters for chat lookups
-      characters = await repos.characters.findByUserId(user.id);
+      characters = await repos.characters.findAll();
     }
 
     // Load chats if needed for chat title search or message content search
@@ -184,7 +184,7 @@ export const GET = createContextHandler(async (req, context) => {
     // Calliope's conversations belong to their theme draft, not to the list
     // of chats: neither their titles nor their messages are search results.
     const chats = needChats
-      ? (await repos.chats.findByUserId(user.id)).filter(c => isListedInGlobalSearch(c.chatType))
+      ? (await repos.chats.findAll()).filter(c => isListedInGlobalSearch(c.chatType))
       : [];
 
     // Build a chat lookup map for enriching message results
@@ -317,7 +317,7 @@ export const GET = createContextHandler(async (req, context) => {
 
     // Search tags (if requested)
     if (requestedTypes.includes('tags')) {
-      const tags = await repos.tags.findByUserId(user.id);
+      const tags = await repos.tags.findAll();
       const matchingTags = tags.filter((t) =>
         t.name.toLowerCase().includes(lowerQuery)
       );
@@ -329,7 +329,7 @@ export const GET = createContextHandler(async (req, context) => {
       if (matchingTags.length > 0) {
         const taggedChats = needChats
           ? chats
-          : (await repos.chats.findByUserId(user.id)).filter(c => isListedInGlobalSearch(c.chatType));
+          : (await repos.chats.findAll()).filter(c => isListedInGlobalSearch(c.chatType));
         for (const tagged of [...characters, ...taggedChats]) {
           for (const tagId of new Set(tagged.tags ?? [])) {
             usageByTag.set(tagId, (usageByTag.get(tagId) ?? 0) + 1);

@@ -269,7 +269,7 @@ describe('restore binds entities to their archived stores (bug 185)', () => {
     expect(mocks.groupCreate).not.toHaveBeenCalled()
 
     expect(mocks.characterCreateBound).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Friday', userId: 'user-1' }),
+      expect.objectContaining({ name: 'Friday' }),
       VAULT,
       { id: CHAR_A, ...CHARACTER_ARCHIVED_AT }
     )
@@ -307,7 +307,7 @@ describe('restore binds entities to their archived stores (bug 185)', () => {
     expect(mocks.characterCreateBound.mock.calls[0][1]).toBe(newVault)
     expect(mocks.projectCreateBound.mock.calls[0][1]).toBe(newProjectStore)
     expect(mocks.groupCreateBound.mock.calls[0][1]).toBe(newGroupStore)
-    expect(mocks.characterCreateBound.mock.calls[0][0]).toMatchObject({ characterDocumentMountPointId: newVault, userId: 'user-2' })
+    expect(mocks.characterCreateBound.mock.calls[0][0]).toMatchObject({ characterDocumentMountPointId: newVault })
   })
 
   it('new-account mode: a store whose name the instance already uses arrives under a free name (bug 186)', async () => {

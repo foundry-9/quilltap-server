@@ -58,6 +58,7 @@ import { runMaintenance } from '@/lib/memory/maintenance/run'
 import { setJobResult } from '@/lib/background-jobs/child/child-repositories-proxy'
 import { handleMemoryMaintenance, MAINTENANCE_FAIL_AFTER_PLAN_ENV } from '@/lib/background-jobs/handlers/memory-maintenance'
 import type { MaintenanceSummary } from '@/lib/memory/maintenance/types'
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 
 const T0 = Date.parse('2026-10-13T12:00:00.000Z')
 
@@ -104,7 +105,7 @@ beforeEach(() => {
   repos = {
     backgroundJobs: {
       findRecentByType: jest.fn(async () => recentJobs),
-      findByUserId: jest.fn(async () => processingJobs),
+      findWindow: jest.fn(async () => processingJobs),
     },
     memories: {
       countCapBreakdown: jest.fn(async () => ({ hotTotal: 1900, demotable: 1900, protected: 0, cold: 0 })),
@@ -113,7 +114,7 @@ beforeEach(() => {
     },
     characters: {
       findByIdRaw: jest.fn(async (id: string) =>
-        id === 'char-gone' ? { id, userId: 'user-1', archivedAt: '2026-01-01' } : { id, userId: 'user-1', archivedAt: null },
+        id === 'char-gone' ? { id, archivedAt: '2026-01-01' } : { id, archivedAt: null },
       ),
     },
   }
@@ -202,7 +203,7 @@ describe('maybeEnqueueMaintenance', () => {
   it('measures, enqueues the due phases, and holds the debounce', async () => {
     const enqueued = await maybeEnqueueMaintenance(['char-a'], T0)
     expect(enqueued).toEqual(['char-a'])
-    expect(mockEnqueue).toHaveBeenCalledWith('user-1', {
+    expect(mockEnqueue).toHaveBeenCalledWith(SINGLE_USER_ID, {
       characterId: 'char-a',
       reason: 'watermark',
       phases: ['fold-near-duplicates', 'demote', 'retire'],
@@ -237,7 +238,7 @@ describe('scheduler', () => {
     const result = await runScheduledMemoryMaintenance()
     expect(result).toEqual({ charactersScanned: 3, jobsEnqueued: 2 })
     expect(mockEnqueueMany).toHaveBeenCalledTimes(1)
-    expect(mockEnqueueMany).toHaveBeenCalledWith('user-1', ['char-a', 'char-b'], { reason: 'scheduled' })
+    expect(mockEnqueueMany).toHaveBeenCalledWith(SINGLE_USER_ID, ['char-a', 'char-b'], { reason: 'scheduled' })
   })
 
   it('skips the startup tick when a scheduled run completed within 20 hours', async () => {
@@ -268,7 +269,6 @@ describe('scheduler lifecycle', () => {
 describe('MEMORY_MAINTENANCE handler', () => {
   const job = {
     id: 'job-1',
-    userId: 'user-1',
     createdAt: '2026-10-13T12:00:00.000Z',
     payload: { characterId: 'char-a', reason: 'watermark', phases: ['demote'] },
   } as never
@@ -282,7 +282,7 @@ describe('MEMORY_MAINTENANCE handler', () => {
     await handleMemoryMaintenance(job)
     expect(runMaintenance).toHaveBeenCalledWith(
       { characterId: 'char-a', reason: 'watermark', phases: ['demote'] },
-      { userId: 'user-1', timeBudgetMs: 7 * 60 * 1000 },
+      { userId: SINGLE_USER_ID, timeBudgetMs: 7 * 60 * 1000 },
     )
     expect(setJobResult).toHaveBeenCalledWith({ summarized: { characterId: 'char-a' }, phases: [] })
   })
@@ -291,7 +291,6 @@ describe('MEMORY_MAINTENANCE handler', () => {
     jest.mocked(runMaintenance).mockResolvedValue({ characterId: 'char-a' } as never)
     await handleMemoryMaintenance({
       id: 'job-2',
-      userId: 'user-1',
       payload: { characterId: 'char-a', reason: 'manual', exemptPhases: ['consolidate'] },
     } as never)
     expect(jest.mocked(runMaintenance).mock.calls[0][0]).toEqual({
@@ -310,7 +309,7 @@ describe('MEMORY_MAINTENANCE handler', () => {
     expect(runMaintenance).not.toHaveBeenCalled()
     expect(setJobResult).not.toHaveBeenCalled()
     const [userId, payload, options] = mockEnqueue.mock.calls[0] as unknown as [string, unknown, { scheduledAt: Date }]
-    expect(userId).toBe('user-1')
+    expect(userId).toBe(SINGLE_USER_ID)
     expect(payload).toEqual({ characterId: 'char-a', reason: 'watermark', phases: ['demote'] })
     expect(options.scheduledAt.getTime()).toBeGreaterThan(Date.now())
   })

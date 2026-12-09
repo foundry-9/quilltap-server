@@ -161,17 +161,17 @@ export async function deleteUserData(
   const [characters, chats, tags, files, connectionProfiles, imageProfiles, embeddingProfiles, promptTemplates, roleplayTemplates, projects, groups, folders] =
     await Promise.all([
       readOwnedCharacters(userId).then((owned) => owned.rows),
-      repos.chats.findByUserId(userId),
-      repos.tags.findByUserId(userId),
-      repos.files.findByUserId(userId),
-      repos.connections.findByUserId(userId),
-      repos.imageProfiles.findByUserId(userId),
-      repos.embeddingProfiles.findByUserId(userId),
-      globalRepos.promptTemplates.findByUserId(userId),
-      globalRepos.roleplayTemplates.findByUserId(userId),
+      repos.chats.findAll(),
+      repos.tags.findAll(),
+      repos.files.findAll(),
+      repos.connections.findAll(),
+      repos.imageProfiles.findAll(),
+      repos.embeddingProfiles.findAll(),
+      globalRepos.promptTemplates.findUserCreated(),
+      globalRepos.roleplayTemplates.findUserCreated(),
       readOwnedProjects(userId).then((owned) => owned.rows),
       readOwnedGroups(userId).then((owned) => owned.rows),
-      globalRepos.folders.findByUserId(userId),
+      globalRepos.folders.findAll(),
     ]);
 
   // Delete memories for each character first, through the deletion chokepoint.
@@ -188,7 +188,7 @@ export async function deleteUserData(
   await retireMemories(memoryIds, { reason: 'restore-replace' });
 
   // Every LLM log of the user in one statement (#202).
-  const llmLogsDeleted = await globalRepos.llmLogs.deleteByUserId(userId);
+  const llmLogsDeleted = await globalRepos.llmLogs.deleteAll();
 
   // Delete all entities (including user-created templates, projects, and LLM
   // logs), and the instance-wide preferences, which a replace restore writes
@@ -317,15 +317,15 @@ export async function deleteAllUserData(
   const [characters, chats, tags, files, connectionProfiles, imageProfiles, embeddingProfiles, apiKeys, promptTemplates, roleplayTemplates, projects] =
     await Promise.all([
       readOwnedCharacters(userId).then((owned) => owned.rows),
-      repos.chats.findByUserId(userId),
-      repos.tags.findByUserId(userId),
-      repos.files.findByUserId(userId),
-      repos.connections.findByUserId(userId),
-      repos.imageProfiles.findByUserId(userId),
-      repos.embeddingProfiles.findByUserId(userId),
-      repos.connections.getApiKeysByUserId(userId),
-      globalRepos.promptTemplates.findByUserId(userId),
-      globalRepos.roleplayTemplates.findByUserId(userId),
+      repos.chats.findAll(),
+      repos.tags.findAll(),
+      repos.files.findAll(),
+      repos.connections.findAll(),
+      repos.imageProfiles.findAll(),
+      repos.embeddingProfiles.findAll(),
+      repos.connections.getApiKeys(),
+      globalRepos.promptTemplates.findUserCreated(),
+      globalRepos.roleplayTemplates.findUserCreated(),
       readOwnedProjects(userId).then((owned) => owned.rows),
     ]);
 
@@ -404,15 +404,15 @@ export async function previewDeleteAllUserData(userId: string): Promise<DeleteSu
   const [characters, chats, tags, files, connectionProfiles, imageProfiles, embeddingProfiles, apiKeys, promptTemplates, roleplayTemplates, projects] =
     await Promise.all([
       readOwnedCharacters(userId).then((owned) => owned.rows),
-      repos.chats.findByUserId(userId),
-      repos.tags.findByUserId(userId),
-      repos.files.findByUserId(userId),
-      repos.connections.findByUserId(userId),
-      repos.imageProfiles.findByUserId(userId),
-      repos.embeddingProfiles.findByUserId(userId),
-      repos.connections.getApiKeysByUserId(userId),
-      globalRepos.promptTemplates.findByUserId(userId),
-      globalRepos.roleplayTemplates.findByUserId(userId),
+      repos.chats.findAll(),
+      repos.tags.findAll(),
+      repos.files.findAll(),
+      repos.connections.findAll(),
+      repos.imageProfiles.findAll(),
+      repos.embeddingProfiles.findAll(),
+      repos.connections.getApiKeys(),
+      globalRepos.promptTemplates.findUserCreated(),
+      globalRepos.roleplayTemplates.findUserCreated(),
       readOwnedProjects(userId).then((owned) => owned.rows),
     ]);
 

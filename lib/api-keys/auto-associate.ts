@@ -106,7 +106,7 @@ export async function autoAssociateAllKeys(
     const repos = getRepositories();
 
     // Get all API keys for the user
-    const allApiKeys = await repos.connections.getApiKeysByUserId(userId);
+    const allApiKeys = await repos.connections.getApiKeys();
 
     if (!allApiKeys.length) {
       return result;
@@ -114,9 +114,9 @@ export async function autoAssociateAllKeys(
 
     // Get all profiles
     const [connectionProfiles, imageProfiles, embeddingProfiles] = await Promise.all([
-      repos.connections.findByUserId(userId),
-      repos.imageProfiles.findByUserId(userId),
-      repos.embeddingProfiles.findByUserId(userId),
+      repos.connections.findAll(),
+      repos.imageProfiles.findAll(),
+      repos.embeddingProfiles.findAll(),
     ]);
     // Process connection profiles
     for (const profile of connectionProfiles) {
@@ -276,13 +276,13 @@ export async function autoAssociateApiKeys(
     const repos = getRepositories();
 
     // Get all API keys for the user (to check for valid references)
-    const allApiKeys = await repos.connections.getApiKeysByUserId(userId);
+    const allApiKeys = await repos.connections.getApiKeys();
 
     // Get all profiles
     const [connectionProfiles, imageProfiles, embeddingProfiles] = await Promise.all([
-      repos.connections.findByUserId(userId),
-      repos.imageProfiles.findByUserId(userId),
-      repos.embeddingProfiles.findByUserId(userId),
+      repos.connections.findAll(),
+      repos.imageProfiles.findAll(),
+      repos.embeddingProfiles.findAll(),
     ]);
     // Process connection profiles
     for (const profile of connectionProfiles) {

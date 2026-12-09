@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * verifyCalliopeChat: the one ownership / type gate for Calliope routes.
+ * verifyCalliopeChat: the one type gate for Calliope routes.
  */
 
 import { NextResponse } from 'next/server';
@@ -12,17 +12,16 @@ function ctx(chat: unknown) {
 }
 
 describe('verifyCalliopeChat', () => {
-  it('returns the chat for the owner of a Calliope conversation about a draft', async () => {
-    const chat = { id: 'c1', userId: 'u1', chatType: 'calliope', themeDraftId: 'd1' };
+  it('returns the chat for a Calliope conversation about a draft', async () => {
+    const chat = { id: 'c1', chatType: 'calliope', themeDraftId: 'd1' };
     const result = await verifyCalliopeChat('c1', ctx(chat));
     expect(result).toEqual({ chat });
   });
 
   it.each([
     ['missing chat', null],
-    ['another user', { id: 'c1', userId: 'u2', chatType: 'calliope', themeDraftId: 'd1' }],
-    ['another chat type', { id: 'c1', userId: 'u1', chatType: 'brahma', themeDraftId: 'd1' }],
-    ['no theme draft', { id: 'c1', userId: 'u1', chatType: 'calliope', themeDraftId: null }],
+    ['another chat type', { id: 'c1', chatType: 'brahma', themeDraftId: 'd1' }],
+    ['no theme draft', { id: 'c1', chatType: 'calliope', themeDraftId: null }],
   ])('404s for %s', async (_name, chat) => {
     const result = await verifyCalliopeChat('c1', ctx(chat));
     expect(result).toBeInstanceOf(NextResponse);

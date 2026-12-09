@@ -46,7 +46,7 @@ export const GET = createContextHandler(async (req, { user, repos }) => {
   try {
     const { searchParams } = req.nextUrl;
     const imageCapable = searchParams.get('imageCapable') === 'true';// Get all connection profiles for user
-    let profiles = await repos.connections.findByUserId(user.id);
+    let profiles = await repos.connections.findAll();
 
     // Enrich with API key info and tags
     let enrichedProfiles = await Promise.all(
@@ -118,7 +118,7 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
   // trimmed) — the name is the load-bearing identifier in the participant
   // picker. The DB also enforces this via a unique index; this check yields
   // a friendly 409 before we hit the constraint.
-  const existingProfiles = await repos.connections.findByUserId(user.id);
+  const existingProfiles = await repos.connections.findAll();
   const normalizedName = normalizeProfileName(input.name);
   if (existingProfiles.some((p) => normalizeProfileName(p.name) === normalizedName)) {
     logger.debug('Rejected duplicate connection-profile name on create', { userId: user.id, name: input.name });
@@ -177,7 +177,6 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
       },
       isCourier
     ),
-    userId: user.id,
     tags: [],
     sortIndex: maxSortIndex + 1,
     ...zeroProfileUsageCounters(),
@@ -382,7 +381,7 @@ async function handleReorder(req: NextRequest, context: RequestContext) {
     }
 
     // Verify all profiles belong to user
-    const userProfiles = await repos.connections.findByUserId(user.id);
+    const userProfiles = await repos.connections.findAll();
     const userProfileIds = new Set(userProfiles.map((p) => p.id));
 
     for (const entry of order) {
@@ -414,7 +413,7 @@ async function handleResetSort(req: NextRequest, context: RequestContext) {
   const { user, repos } = context;
 
   try {
-    const profiles = await repos.connections.findByUserId(user.id);
+    const profiles = await repos.connections.findAll();
 
     // Sort into default order
     let sortIndex = 0;

@@ -42,6 +42,7 @@ import {
   type ExtractionContext,
 } from '@/lib/memory/extraction';
 import type { BackgroundJob, MessageEvent } from '@/lib/schemas/types';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -61,7 +62,6 @@ const MOCK_CARINA_MESSAGE = {
 
 const JOB = {
   id: 'job-1',
-  userId: 'user-1',
   type: 'CARINA_MEMORY_EXTRACTION',
   payload: {
     chatId: 'chat-1',
@@ -128,7 +128,7 @@ describe('handleCarinaMemoryExtraction', () => {
     await handleCarinaMemoryExtraction(JOB);
 
     expect(buildExtractionContext).toHaveBeenCalledTimes(1);
-    expect(buildExtractionContext).toHaveBeenCalledWith('chat-1', 'user-1', {
+    expect(buildExtractionContext).toHaveBeenCalledWith('chat-1', SINGLE_USER_ID, {
       connectionProfile: MOCK_PROFILE,
       extraCharacterIds: ['char-1'],
     });

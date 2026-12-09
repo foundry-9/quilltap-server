@@ -50,7 +50,7 @@ export async function importConnectionProfiles(
   // Connection-profile names are unique per user (enforced by a DB index), so
   // an insert must never reuse a name already present. Seed the taken-name set
   // from existing profiles and add each freshly-inserted name as we go.
-  const existingProfiles = await repos.connections.findByUserId(userId);
+  const existingProfiles = await repos.connections.findAll();
   const takenNames = new Set(existingProfiles.map((p) => normalizeProfileName(p.name)));
   const claimName = (wanted: string): string => {
     const unique = makeUniqueProfileName(wanted, takenNames);

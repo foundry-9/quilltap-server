@@ -123,7 +123,7 @@ async function sweepUnclassifiedChats(userId: string): Promise<{ totalChats: num
   const repos = getRepositories();
 
   // Get all chats for this user
-  const chats = await repos.chats.findByUserId(userId);
+  const chats = await repos.chats.findAll();
   const totalChats = chats.length;
   let chatsEnqueued = 0;
 
@@ -152,7 +152,7 @@ async function sweepUnclassifiedChats(userId: string): Promise<{ totalChats: num
   }
 
   // Get available connection profiles for this user
-  const availableProfiles = await repos.connections.findByUserId(userId);
+  const availableProfiles = await repos.connections.findAll();
 
   // Build a set of valid profile IDs for quick lookup
   const validProfileIds = new Set(availableProfiles.map((p) => p.id));

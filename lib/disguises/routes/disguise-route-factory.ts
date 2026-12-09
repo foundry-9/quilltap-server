@@ -125,7 +125,7 @@ export function createDisguiseCollectionHandlers<
     const characterId = config.paramsToId(params);
     if (!characterId) return notFound(labels.owner);
     const character = await ctx.repos.characters.findByIdRaw(characterId);
-    if (!character || (character.userId && character.userId !== ctx.user.id)) return notFound(labels.owner);
+    if (!character) return notFound(labels.owner);
 
     let projectId = parsed.data.projectId ?? null;
     if (!projectId && parsed.data.chatId) {
@@ -182,7 +182,7 @@ export function createDisguiseCollectionHandlers<
   async function handleCopyFromCharacter(req: NextRequest, ctx: RequestContext, params: P) {
     const body = copyDisguiseFromCharacterSchema.parse(await req.json());
     const source = await ctx.repos.characters.findByIdRaw(body.characterId);
-    if (!source || (source.userId && source.userId !== ctx.user.id)) return notFound('Character');
+    if (!source) return notFound('Character');
     const resolved = await resolveLocation(ctx, params, true);
     if (!resolved.ok) return resolved.response;
     const { location } = resolved;

@@ -25,7 +25,7 @@ export async function findCharactersByName(userId: string, name: string): Promis
   const wanted = name.trim().toLowerCase();
   if (!wanted) return [];
   const repos = getRepositories();
-  const candidates = await repos.characters.findByUserId(userId);
+  const candidates = await repos.characters.findAll();
   return candidates
     .filter((c) => !c.archivedAt && c.name.trim().toLowerCase() === wanted)
     .sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''));
@@ -48,7 +48,7 @@ export async function resolveCharacterByNameOrId(
   const trimmed = token.trim();
   if (!trimmed) return null;
   const repos = getRepositories();
-  const candidates = await repos.characters.findByUserId(userId);
+  const candidates = await repos.characters.findAll();
 
   const byId = candidates.find((c) => c.id === trimmed);
   if (byId) return byId;

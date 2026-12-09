@@ -25,9 +25,9 @@ export { profileAllowsTools }
  * does. Null when no profile allows tools.
  */
 export async function findToolEnabledProfile(repos: ConsoleRepos, userId: string): Promise<ConnectionProfile | null> {
-  const defaultProfile = await repos.connections.findDefault(userId)
+  const defaultProfile = await repos.connections.findDefault()
   if (defaultProfile && profileAllowsTools(defaultProfile)) return defaultProfile
-  const profiles = await repos.connections.findByUserId(userId)
+  const profiles = await repos.connections.findAll()
   const toolEnabled = profiles.find(profileAllowsTools) ?? null
   logger.debug('Default profile allows no tools (or is absent); looked for one that does', {
     defaultProfileId: defaultProfile?.id ?? null,
@@ -48,5 +48,5 @@ export async function findToolEnabledProfileOrDefault(
   const toolEnabled = await findToolEnabledProfile(repos, userId)
   if (toolEnabled) return toolEnabled
   logger.debug('No profile allows tools; falling back to the plain default', { userId })
-  return repos.connections.findDefault(userId)
+  return repos.connections.findDefault()
 }

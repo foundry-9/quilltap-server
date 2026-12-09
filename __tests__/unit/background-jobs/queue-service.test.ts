@@ -97,7 +97,6 @@ describe('enqueueJob', () => {
     expect(id).toBe('job-123');
     expect(backgroundJobs.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        userId: 'user-1',
         type: 'MEMORY_EXTRACTION',
         payload,
         priority: 200,
@@ -163,7 +162,6 @@ describe('enqueueMemoryExtractionBatch', () => {
     const createdJobs = backgroundJobs.createBatch.mock.calls[0][0];
     expect(createdJobs).toHaveLength(2);
     expect(createdJobs[0]).toMatchObject({
-      userId: basePayload.userId,
       type: 'MEMORY_EXTRACTION',
       payload: {
         chatId: basePayload.chatId,
@@ -198,7 +196,7 @@ describe('enqueueMemoryExtractionBatch', () => {
 describe('queue lookups and maintenance', () => {
   it('proxies to the repository for queue stats and job lookups', async () => {
     const stats = await getQueueStats('user-9');
-    expect(backgroundJobs.getStats).toHaveBeenCalledWith('user-9');
+    expect(backgroundJobs.getStats).toHaveBeenCalledWith();
     expect(stats).toEqual({ pending: 1, processing: 0, completed: 0, failed: 0, dead: 0, paused: 0 });
 
     await getJobStatus('job-10');
@@ -348,7 +346,7 @@ describe('enqueueDeduped (refactor 4.13 §5.3)', () => {
     const fresh = await enqueueDeduped('u', 'TITLE_UPDATE', { chatId: 'c1' }, rule('pending'));
     expect(fresh).toEqual({ jobId: 'job-123', isNew: true });
     expect(backgroundJobs.findAbsorbers).toHaveBeenCalledWith('TITLE_UPDATE', ['PENDING'], {
-      userId: 'u', payloadField: 'chatId', payloadValue: 'c1',
+      payloadField: 'chatId', payloadValue: 'c1',
     });
 
     queued.push({ id: 'waiting', type: 'TITLE_UPDATE', status: 'PENDING', payload: { chatId: 'c1' } });
@@ -403,7 +401,7 @@ describe('enqueueDeduped (refactor 4.13 §5.3)', () => {
     expect(result).toEqual({ jobId: 'embed-running', isNew: false });
     expect(backgroundJobs.create).not.toHaveBeenCalled();
     expect(backgroundJobs.findAbsorbers).toHaveBeenCalledWith('EMBEDDING_GENERATE', ['PENDING', 'PROCESSING'], {
-      userId: 'u', payloadField: 'entityId', payloadValue: 'chunk-1',
+      payloadField: 'entityId', payloadValue: 'chunk-1',
     });
 
     // Another chunk's running job stands for nothing but its own chunk.
@@ -494,7 +492,6 @@ describe('lanes: every enqueue stamps the priority job-lanes.ts gives it', () =>
   it('newJobRow owns the whole row shape', () => {
     const scheduledAt = new Date('2026-01-01T00:00:00.000Z');
     expect(newJobRow('u', 'TITLE_UPDATE', { chatId: 'c' }, { maxAttempts: 2, scheduledAt })).toEqual({
-      userId: 'u',
       type: 'TITLE_UPDATE',
       status: 'PENDING',
       payload: { chatId: 'c' },

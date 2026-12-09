@@ -196,7 +196,7 @@ function remapContext(over: Partial<Parameters<typeof remapDisguiseTimelineRows>
 describe('NDJSON export — disguise_timeline records', () => {
   function primeRepos(ledger: unknown[]) {
     const chat = {
-      ...createMockChat({ id: CHAT_ID, title: 'The Masked Ball', userId: 'user-1' }),
+      ...createMockChat({ id: CHAT_ID, title: 'The Masked Ball' }),
       participants: [],
       tags: [],
     };

@@ -50,7 +50,7 @@ export async function seedInitialData(): Promise<void> {
     // startup (not gated by the first-startup check below) so changes to the
     // BUILT_IN_TEMPLATES table in roleplay-templates.repository.ts propagate
     // into the database. Must run on the parent — the read-path lazy-seed
-    // that used to live in findById/findAll/findBuiltIn/findAllForUser was
+    // that used to live in findById/findAll/findBuiltIn and the per-user list was
     // removed because it tried to write through a readonly DB connection
     // when those reads happened inside a forked job-runner child.
     try {
@@ -82,7 +82,7 @@ export async function seedInitialData(): Promise<void> {
     // closed — an unanswerable question is not a yes.
     let existingCharacterCount: number;
     try {
-      existingCharacterCount = await repos.characters.countOrThrow({ userId: SINGLE_USER_ID });
+      existingCharacterCount = await repos.characters.countOrThrow();
     } catch (probeError) {
       logger.error('Skipping initial-data seeding — could not determine whether the database is empty', {
         context,
@@ -313,7 +313,7 @@ async function seedAvatars(
     });
 
     // Get all characters for the default user to match by name
-    const allCharacters = await repos.characters.findByUserId(SINGLE_USER_ID);
+    const allCharacters = await repos.characters.findAll();
 
     for (const avatar of seedAvatarData) {
       try {

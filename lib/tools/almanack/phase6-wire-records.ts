@@ -113,19 +113,19 @@ export async function collectWireRecords(userId: string): Promise<WireRecordsInf
     profileNames,
     imageProfileNames,
   ] = await Promise.all([
-    repos.countByUserId(userId),
+    repos.count(),
     globalRepos.logEntries.countEntries(),
-    repos.getTotalTokenUsage(userId),
-    repos.getStatsByType(userId),
+    repos.getTotalTokenUsage(),
+    repos.getStatsByType(),
     collectProfileLifetime(userId),
-    repos.getStatsByProfile(userId, connectionGroupBy, {}),
-    repos.getMedianDurationByProfile(userId, connectionGroupBy),
+    repos.getStatsByProfile(connectionGroupBy, {}),
+    repos.getMedianDurationByProfile(connectionGroupBy),
     // Every image-provider call counts, wardrobe pictures included (bug 196).
-    repos.getStatsByProfile(userId, imageGroupBy, { type: IMAGE_SPEND_LOG_TYPES }),
-    repos.getMedianDurationByProfile(userId, imageGroupBy),
-    repos.getCacheStats(userId, 'provider'),
+    repos.getStatsByProfile(imageGroupBy, { type: IMAGE_SPEND_LOG_TYPES }),
+    repos.getMedianDurationByProfile(imageGroupBy),
+    repos.getCacheStats('provider'),
     exactAttribution
-      ? repos.getCacheStats(userId, 'connectionProfileId')
+      ? repos.getCacheStats('connectionProfileId')
       : Promise.resolve([]),
     mainRows<{ id: string; name: string }>(
       `SELECT "id", "name" FROM "connection_profiles" WHERE "userId" = ?`,

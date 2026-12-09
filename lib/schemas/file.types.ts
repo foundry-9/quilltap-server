@@ -66,7 +66,6 @@ export type FileStatus = z.infer<typeof FileStatusEnum>;
 export const FileEntrySchema = z.object({
   // Identity & Storage
   id: UUIDSchema,                          // File UUID (also the base filename in storage)
-  userId: UUIDSchema,                      // Owner of the file
   sha256: z.string().length(64),           // Content hash for deduplication
   originalFilename: z.string(),            // Original filename from upload/generation
   mimeType: z.string(),                    // Specific MIME type

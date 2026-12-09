@@ -785,7 +785,6 @@ describe('Context Manager', () => {
 
     const characterA: Character = {
       id: 'char-a',
-      userId: 'user',
       name: 'Lyra',
       title: null,
       description: null,
@@ -817,7 +816,6 @@ describe('Context Manager', () => {
     const characterB: Character = { ...characterA, id: 'char-b', name: 'Iris', talkativeness: 0.4 }
     const characterUser: Character = {
       id: 'char-user',
-      userId: 'user',
       name: 'Alex',
       title: null,
       description: 'Curious',
@@ -894,7 +892,6 @@ describe('Context Manager', () => {
         userCharacter: { name: 'Alex', description: 'Curious' },
         chat: {
           id: 'chat-1',
-          userId: 'user',
           participants: allParticipants,
           title: 'Test Chat',
           contextSummary: null,
@@ -953,7 +950,7 @@ describe('Context Manager', () => {
         characters: {
           findByIdRaw: jest.fn(async (id: string) => (id === 'char-a' ? characterA : null)),
           findByIds: jest.fn(async () => [characterA]),
-          findByUserId: jest.fn(async () => [characterA]),
+          findAll: jest.fn(async () => [characterA]),
         },
         chats: { getMessages: jest.fn().mockResolvedValue([]) },
         chatInforms: {
@@ -978,7 +975,6 @@ describe('Context Manager', () => {
         character: characterA,
         chat: {
           id: 'chat-solo',
-          userId: 'user',
           participants: [soloSeat],
           title: 'Test Chat',
           contextSummary: null,
@@ -1045,7 +1041,6 @@ describe('Context Manager', () => {
           userCharacter: { name: 'Alex', description: 'Curious' },
           chat: {
             id: 'chat-facts',
-            userId: 'user',
             participants: allParticipants,
             title: 'Test Chat',
             contextSummary: null,
@@ -1134,7 +1129,6 @@ describe('Context Manager', () => {
         userCharacter: { name: 'Alex', description: 'Curious' },
         chat: {
           id: 'chat-224',
-          userId: 'user',
           participants: allParticipants,
           title: 'Test Chat',
           contextSummary: null,
@@ -1271,7 +1265,7 @@ describe('Context Manager', () => {
           findConsumedByMessages: jest.fn().mockResolvedValue([]),
         },
         characters: {
-          findByUserId: jest.fn().mockResolvedValue([characterA, characterB, characterUser, offSceneCharacter]),
+          findAll: jest.fn().mockResolvedValue([characterA, characterB, characterUser, offSceneCharacter]),
         },
         chats: {
           getMessages: jest.fn().mockResolvedValue([
@@ -1307,7 +1301,6 @@ describe('Context Manager', () => {
         userCharacter: { name: 'Alex', description: 'Curious' },
         chat: {
           id: 'chat-1',
-          userId: 'user',
           participants: allParticipants,
           title: 'Test Chat',
           contextSummary: 'Morgan was discussed in summary text only.',
@@ -1357,7 +1350,7 @@ describe('Context Manager', () => {
           findConsumedByMessages: jest.fn().mockResolvedValue([]),
         },
         characters: {
-          findByUserId: jest.fn().mockResolvedValue([characterA, characterB, persona]),
+          findAll: jest.fn().mockResolvedValue([characterA, characterB, persona]),
           findById: jest.fn().mockResolvedValue(null),
         },
         chats: {

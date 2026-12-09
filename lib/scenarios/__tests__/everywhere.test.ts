@@ -44,10 +44,10 @@ beforeEach(() => {
 function seeded() {
   const stores = makeScenarioStores({
     characters: [
-      { id: 'c-zed', name: 'Zed', userId: USER, characterDocumentMountPointId: 'vault-zed' },
-      { id: 'c-ada', name: 'Ada', userId: USER, characterDocumentMountPointId: 'vault-ada' },
-      { id: 'c-old', name: 'Old', userId: USER, characterDocumentMountPointId: 'vault-old', archivedAt: '2026-01-01T00:00:00.000Z' },
-      { id: 'c-none', name: 'Vaultless', userId: USER, characterDocumentMountPointId: null },
+      { id: 'c-zed', name: 'Zed', characterDocumentMountPointId: 'vault-zed' },
+      { id: 'c-ada', name: 'Ada', characterDocumentMountPointId: 'vault-ada' },
+      { id: 'c-old', name: 'Old', characterDocumentMountPointId: 'vault-old', archivedAt: '2026-01-01T00:00:00.000Z' },
+      { id: 'c-none', name: 'Vaultless', characterDocumentMountPointId: null },
     ],
     projects: [
       { id: 'p-w', name: 'Wren', officialMountPointId: 'proj-wren' },

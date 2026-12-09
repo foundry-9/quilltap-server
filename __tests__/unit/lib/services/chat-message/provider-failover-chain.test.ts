@@ -57,7 +57,7 @@ import type { StreamingState } from '@/lib/services/chat-message/types'
 
 function makeProfile(overrides: Partial<ConnectionProfile> = {}): ConnectionProfile {
   return {
-    id: 'p-primary', userId: 'u1', name: 'Primary', provider: 'ANTHROPIC',
+    id: 'p-primary', name: 'Primary', provider: 'ANTHROPIC',
     transport: 'api', courierDeltaMode: true, apiKeyId: 'k1', baseUrl: null,
     modelName: 'claude-sonnet', parameters: {}, isDefault: false, isCheap: false,
     allowWebSearch: false, useNativeWebSearch: false, allowToolUse: true,
@@ -85,7 +85,7 @@ function makeRepos(profiles: ConnectionProfile[]) {
   return {
     connections: {
       findById: async (id: string) => profiles.find((p) => p.id === id) ?? null,
-      findByUserId: async (userId: string) => profiles.filter((p) => p.userId === userId),
+      findAll: async () => profiles,
       findApiKeyById: async (id: string) => ({ key_value: `key-for-${id}` }),
     },
   }

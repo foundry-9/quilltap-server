@@ -20,17 +20,16 @@ describe('files collection GET handler', () => {
       user: { id: 'user-1' },
       repos: {
         files: {
-          findByUserId: jest.fn(),
+          findAll: jest.fn(),
         },
       },
     };
   });
 
   it('filters general files and sorts by createdAt descending', async () => {
-    ctx.repos.files.findByUserId.mockResolvedValue([
+    ctx.repos.files.findAll.mockResolvedValue([
       {
         id: 'file-1',
-        userId: 'user-1',
         originalFilename: 'older.txt',
         mimeType: 'text/plain',
         size: 10,
@@ -47,7 +46,6 @@ describe('files collection GET handler', () => {
       },
       {
         id: 'file-2',
-        userId: 'user-1',
         originalFilename: 'project.txt',
         mimeType: 'text/plain',
         size: 20,
@@ -64,7 +62,6 @@ describe('files collection GET handler', () => {
       },
       {
         id: 'file-3',
-        userId: 'user-1',
         originalFilename: 'newer.txt',
         mimeType: 'text/plain',
         size: 30,
@@ -94,10 +91,9 @@ describe('files collection GET handler', () => {
   });
 
   it('filters files by normalized folder path', async () => {
-    ctx.repos.files.findByUserId.mockResolvedValue([
+    ctx.repos.files.findAll.mockResolvedValue([
       {
         id: 'file-a',
-        userId: 'user-1',
         originalFilename: 'draft.md',
         mimeType: 'text/markdown',
         size: 10,
@@ -114,7 +110,6 @@ describe('files collection GET handler', () => {
       },
       {
         id: 'file-b',
-        userId: 'user-1',
         originalFilename: 'image.png',
         mimeType: 'image/png',
         size: 10,

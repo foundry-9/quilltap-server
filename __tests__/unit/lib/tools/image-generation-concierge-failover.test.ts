@@ -112,8 +112,8 @@ function wire(
       findAll: jest.fn(async () => [HOUSE, KESTREL]),
     },
     connections: {
-      findApiKeyByIdAndUserId: jest.fn(async (id: string) => ({ id, key_value: `sk-${id}` })),
-      findByUserId: jest.fn(async () => []),
+      findApiKeyById: jest.fn(async (id: string) => ({ id, key_value: `sk-${id}` })),
+      findAll: jest.fn(async () => []),
     },
     chats: {
       // Moderated unless told otherwise, not flagged.

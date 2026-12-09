@@ -50,7 +50,7 @@ beforeEach(() => {
   nextId = 1;
   repos = {
     characters: {
-      findByUserId: jest.fn(async () => [{ id: 'char-a' }, { id: 'char-b' }, { id: 'char-gone', archivedAt: '2026-01-01' }]),
+      findAll: jest.fn(async () => [{ id: 'char-a' }, { id: 'char-b' }, { id: 'char-gone', archivedAt: '2026-01-01' }]),
     },
     backgroundJobs: {
       findAbsorbers: jest.fn(async (type: string, statuses: string[]) =>
@@ -81,7 +81,7 @@ describe('one maintenance job per character (bug 221)', () => {
       ['MEMORY_MAINTENANCE', { reason: 'scheduled', characterId: 'char-b', exemptPhases: [] }],
     ]);
     expect(repos.backgroundJobs.findAbsorbers).toHaveBeenCalledTimes(1);
-    expect(repos.backgroundJobs.findAbsorbers).toHaveBeenCalledWith('MEMORY_MAINTENANCE', ['PENDING'], { userId: 'user-1' });
+    expect(repos.backgroundJobs.findAbsorbers).toHaveBeenCalledWith('MEMORY_MAINTENANCE', ['PENDING']);
   });
 
   it('a watermark run collides with the scheduled run for the same character', async () => {

@@ -28,6 +28,8 @@ This file has two parts. The [endpoint reference](#endpoint-reference) at the en
 
 The bundled web app and CLI ship with the server and are the clients the API is built for. Shapes may change between releases; every change a client could notice gets a line in `docs/CHANGELOG.md`. There is no `/api/v2` and no plan for one. `GET /api/v1/system/api-schema` serves the current shape with a `hash`, so a client can tell when it changed.
 
+Since 4.17 no response carries a `userId` on a stored row: characters, chats, files (including the project files list and the file serializer), tags, the three profile kinds, API keys, plugin configs, background jobs, LLM logs, prompt and roleplay templates, and the SillyTavern import result's chat and tags. Quilltap has one user per instance and the field said nothing. A built-in template is told from a user's by `isBuiltIn`.
+
 ## Errors and status codes
 
 Most errors are a single key: `error` holds the sentence a person reads (`lib/api/responses.ts`, `errorResponse`).

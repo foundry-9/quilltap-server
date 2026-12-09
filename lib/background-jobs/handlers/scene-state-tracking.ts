@@ -25,6 +25,7 @@ import type { EquippedSlots } from '@/lib/schemas/wardrobe.types';
 import { isHumanoid, pickPhysicalDescription } from '@/lib/characters/physical-description';
 import { loadOutwardCast, ROOM_VIEWER, type OutwardCharacter } from '@/lib/characters/outward';
 import { getInstanceSettings } from '@/lib/instance-settings';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 const logger = createServiceLogger('SceneStateTrackingHandler');
 
@@ -47,7 +48,7 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
 
   // 3. Get chat settings for cheap LLM
   const chatSettings = await getInstanceSettings();
-  const availableProfiles = await repos.connections.findByUserId(job.userId);
+  const availableProfiles = await repos.connections.findAll();
 
   // 4. Get connection profile (with fallback)
   let connectionProfile = await repos.connections.findById(payload.connectionProfileId);
@@ -140,7 +141,7 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
         const classification = await classifyContent(
           sampleText,
           cheapLLMSelection,
-          job.userId,
+          SINGLE_USER_ID,
           conciergePolicy,
           payload.chatId
         );
@@ -277,7 +278,7 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
   let result = await updateSceneState(
     sceneStateInput,
     cheapLLMSelection,
-    job.userId,
+    SINGLE_USER_ID,
     payload.chatId,
     uncensoredFallback
   );
@@ -299,7 +300,7 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
     const retryResult = await updateSceneState(
       sceneStateInput,
       uncensoredLLMSelection,
-      job.userId,
+      SINGLE_USER_ID,
       payload.chatId
     );
 

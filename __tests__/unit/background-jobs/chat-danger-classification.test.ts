@@ -5,6 +5,7 @@ import { getCheapLLMProvider } from '@/lib/llm/cheap-llm';
 import { createSystemEvent } from '@/lib/services/system-events.service';
 import { maybeSwitchAfterClassification } from '@/lib/services/dangerous-content/classifier-switch';
 import { getInstanceSettings } from '@/lib/instance-settings';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: () => ({
@@ -55,7 +56,7 @@ type MockRepositories = {
   };
   connections: {
     findById: jest.Mock;
-    findByUserId: jest.Mock;
+    findAll: jest.Mock;
   };
 };
 
@@ -63,7 +64,6 @@ let repositories: MockRepositories;
 
 const buildJob = (overrides: Record<string, unknown> = {}) => ({
   id: 'job-1',
-  userId: 'user-1',
   type: 'CHAT_DANGER_CLASSIFICATION' as const,
   status: 'PROCESSING' as const,
   payload: {
@@ -84,7 +84,6 @@ const buildJob = (overrides: Record<string, unknown> = {}) => ({
 
 const baseChatMetadata = {
   id: 'chat-1',
-  userId: 'user-1',
   participants: [{ id: 'p1', type: 'CHARACTER', characterId: 'char-1', controlledBy: 'llm', connectionProfileId: 'profile-1' }],
   title: 'Test Chat',
   contextSummary: 'A conversation about cats and dogs.',
@@ -137,7 +136,7 @@ beforeEach(() => {
         provider: 'OPENAI',
         modelName: 'gpt-4o-mini',
       }),
-      findByUserId: jest.fn().mockResolvedValue([{
+      findAll: jest.fn().mockResolvedValue([{
         id: 'profile-1',
         provider: 'OPENAI',
         modelName: 'gpt-4o-mini',
@@ -451,7 +450,7 @@ describe('handleChatDangerClassification', () => {
     expect(mockClassifyContent).toHaveBeenCalledWith(
       'A summary',
       expect.anything(),
-      'user-1',
+      SINGLE_USER_ID,
       expect.objectContaining({ summaryClassification: true, state: 'moderated' }),
       'chat-1',
     );
@@ -469,14 +468,14 @@ describe('handleChatDangerClassification', () => {
 
     await handleChatDangerClassification(buildJob());
 
-    // Should still classify using the fallback profile from findByUserId
+    // Should still classify using the fallback profile from findAll
     expect(mockClassifyContent).toHaveBeenCalled();
     expect(repositories.chats.setDangerClassification).toHaveBeenCalled();
   });
 
   it('skips if connection profile not found and no available profiles', async () => {
     repositories.connections.findById.mockResolvedValue(null);
-    repositories.connections.findByUserId.mockResolvedValue([]);
+    repositories.connections.findAll.mockResolvedValue([]);
 
     await handleChatDangerClassification(buildJob());
 

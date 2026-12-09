@@ -106,7 +106,6 @@ import { getInstanceSettings } from '@/lib/instance-settings'
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 const MOCK_PROFILE = {
   id: 'conn-1',
-  userId: 'user-1',
   provider: 'openai',
   modelName: 'gpt-4o',
   allowWebSearch: false,
@@ -117,7 +116,6 @@ function makeMockRepos(overrides: Record<string, unknown> = {}) {
     chats: {
       findById: jest.fn().mockResolvedValue({
         id: 'chat-1',
-        userId: 'user-1',
         chatType: 'brahma',
         consoleConnectionProfileId: 'conn-1',
         participants: [],
@@ -211,7 +209,7 @@ describe('handleBrahmaConsoleMessage — memory omission', () => {
   it('rejects a non-brahma chat', async () => {
     const repos = makeMockRepos({
       chats: {
-        findById: jest.fn().mockResolvedValue({ id: 'chat-1', userId: 'user-1', chatType: 'salon', participants: [] }),
+        findById: jest.fn().mockResolvedValue({ id: 'chat-1', chatType: 'salon', participants: [] }),
         addMessage: jest.fn(),
         getMessages: jest.fn().mockResolvedValue([]),
       },
@@ -341,7 +339,7 @@ describe('handleBrahmaConsoleMessage — tool-call threading', () => {
 
     const repos = makeMockRepos({
       chats: {
-        findById: jest.fn().mockResolvedValue({ id: 'chat-1', userId: 'user-1', chatType: 'brahma', consoleConnectionProfileId: 'conn-1', participants: [] }),
+        findById: jest.fn().mockResolvedValue({ id: 'chat-1', chatType: 'brahma', consoleConnectionProfileId: 'conn-1', participants: [] }),
         addMessage: jest.fn().mockResolvedValue(undefined),
         getMessages: jest.fn().mockResolvedValue([
           { type: 'message', role: 'USER', content: 'earlier question', id: 'm1' },
@@ -491,24 +489,11 @@ describe('resolveBrahmaConnectionProfile', () => {
     expect(repos.connections.findDefault).not.toHaveBeenCalled()
   })
 
-  it('falls back to the default profile when the pinned one belongs to another user', async () => {
-    const repos = makeMockRepos({
-      connections: {
-        findById: jest.fn().mockResolvedValue({ ...MOCK_PROFILE, userId: 'someone-else' }),
-        findDefault: jest.fn().mockResolvedValue(MOCK_PROFILE),
-        findApiKeyById: jest.fn(),
-      },
-    })
-    const profile = await resolveBrahmaConnectionProfile(repos as never, 'user-1', 'conn-1')
-    expect(repos.connections.findDefault).toHaveBeenCalledWith('user-1')
-    expect(profile?.id).toBe('conn-1')
-  })
-
   it('falls back to the default profile when none is pinned', async () => {
     const repos = makeMockRepos()
     const profile = await resolveBrahmaConnectionProfile(repos as never, 'user-1', null)
     expect(repos.connections.findById).not.toHaveBeenCalled()
-    expect(repos.connections.findDefault).toHaveBeenCalledWith('user-1')
+    expect(repos.connections.findDefault).toHaveBeenCalled()
     expect(profile?.id).toBe('conn-1')
   })
 })
@@ -538,17 +523,17 @@ describe('the Console runs only on tool-enabled profiles', () => {
   })
 
   it('opens on the default profile when it allows tools', async () => {
-    const findByUserId = jest.fn()
-    const repos = { connections: { findDefault: jest.fn().mockResolvedValue(WITH_TOOLS), findByUserId } }
+    const findAll = jest.fn()
+    const repos = { connections: { findDefault: jest.fn().mockResolvedValue(WITH_TOOLS), findAll } }
     expect((await BRAHMA_CONSOLE_PERSONA.defaultConnectionProfile(repos as never, 'user-1'))?.id).toBe('conn-tools')
-    expect(findByUserId).not.toHaveBeenCalled()
+    expect(findAll).not.toHaveBeenCalled()
   })
 
   it('passes over a no-tools default for the first profile that allows tools', async () => {
     const repos = {
       connections: {
         findDefault: jest.fn().mockResolvedValue(NO_TOOLS),
-        findByUserId: jest.fn().mockResolvedValue([NO_TOOLS, WITH_TOOLS]),
+        findAll: jest.fn().mockResolvedValue([NO_TOOLS, WITH_TOOLS]),
       },
     }
     expect((await BRAHMA_CONSOLE_PERSONA.defaultConnectionProfile(repos as never, 'user-1'))?.id).toBe('conn-tools')
@@ -558,7 +543,7 @@ describe('the Console runs only on tool-enabled profiles', () => {
     const repos = {
       connections: {
         findDefault: jest.fn().mockResolvedValue(NO_TOOLS),
-        findByUserId: jest.fn().mockResolvedValue([NO_TOOLS]),
+        findAll: jest.fn().mockResolvedValue([NO_TOOLS]),
       },
     }
     expect((await BRAHMA_CONSOLE_PERSONA.defaultConnectionProfile(repos as never, 'user-1'))?.id).toBe('conn-plain')

@@ -96,7 +96,6 @@ He turned the envelope over in his hands, and she saw that the seal was already 
 
 /** The Novel template as seeded (built-in, read-only). */
 export const NOVEL_TEMPLATE: Omit<RoleplayTemplate, 'id' | 'createdAt' | 'updatedAt'> = {
-  userId: null,
   name: 'Novel',
   description:
     'Prose as a novel prints it: plain narration, "dialogue" in quotes, *emphasis* in single asterisks, and ((out of character)) in double parentheses.',

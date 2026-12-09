@@ -60,7 +60,7 @@ export async function scheduleRefit(
   if (profileId) {
     profile = await repos.embeddingProfiles.findById(profileId);
   } else {
-    profile = await repos.embeddingProfiles.findDefault(userId);
+    profile = await repos.embeddingProfiles.findDefault();
   }
 
   if (!profile) {

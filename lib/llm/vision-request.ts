@@ -161,8 +161,8 @@ export function verifyImageReachedModel(
 export interface VisionRepos {
   connections: {
     findById(id: string): Promise<ConnectionProfile | null>
-    findByUserId(userId: string): Promise<ConnectionProfile[]>
-    findApiKeyByIdAndUserId(id: string, userId: string): Promise<{ key_value: string } | null>
+    findAll(): Promise<ConnectionProfile[]>
+    findApiKeyById(id: string): Promise<{ key_value: string } | null>
   }
 }
 
@@ -192,7 +192,7 @@ export async function listVisionProfiles(
   repos: Pick<VisionRepos, 'connections'>,
   userId: string
 ): Promise<ConnectionProfile[]> {
-  return (await repos.connections.findByUserId(userId)).filter(p =>
+  return (await repos.connections.findAll()).filter(p =>
     profileCanReceiveAttachment(p, 'image/jpeg')
   )
 }
@@ -329,7 +329,7 @@ export async function sendVisionRequest(input: VisionRequestInput): Promise<Visi
 
   let apiKeyValue = ''
   if (profile.apiKeyId) {
-    const apiKey = await input.repos.connections.findApiKeyByIdAndUserId(profile.apiKeyId, userId)
+    const apiKey = await input.repos.connections.findApiKeyById(profile.apiKeyId)
     if (apiKey) apiKeyValue = apiKey.key_value
   }
   if (input.requireApiKey && !apiKeyValue && requiresApiKey(profile.provider)) {

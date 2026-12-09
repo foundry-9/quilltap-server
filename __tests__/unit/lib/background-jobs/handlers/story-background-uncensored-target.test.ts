@@ -24,6 +24,7 @@
  * bare jest.mock() factories, behaviour wired in beforeEach.
  */
 
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 import { handleStoryBackgroundGeneration } from '@/lib/background-jobs/handlers/story-background'
 import { getRepositories } from '@/lib/repositories/factory'
 import { getInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings'
@@ -119,7 +120,6 @@ jest.mock('@/lib/services/lantern-notifications/writer', () => ({
   postLanternRefusalNotification: jest.fn().mockResolvedValue(null),
 }))
 
-const USER = 'user-1'
 const CHAT_ID = 'chat-1'
 const WEBP_BYTES = Buffer.from('converted webp bytes')
 
@@ -167,7 +167,6 @@ const SELECTION = {
 function makeJob(characterIds: string[] = [], extra: Record<string, unknown> = {}) {
   return {
     id: 'job-1',
-    userId: USER,
     payload: {
       chatId: CHAT_ID,
       characterIds,
@@ -249,7 +248,7 @@ beforeEach(() => {
     },
     characters: {
       findById: jest.fn().mockResolvedValue(null),
-      findByUserId: jest.fn().mockResolvedValue([]),
+      findAll: jest.fn().mockResolvedValue([]),
     },
     imageProfiles: {
       findById: jest.fn().mockResolvedValue({
@@ -258,8 +257,8 @@ beforeEach(() => {
       }),
     },
     connections: {
-      findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'sk-test' }),
-      findByUserId: jest.fn().mockResolvedValue([
+      findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'sk-test' }),
+      findAll: jest.fn().mockResolvedValue([
         { id: 'p1', isDefault: true, provider: 'openai', modelName: 'm' },
       ]),
     },
@@ -427,7 +426,7 @@ describe('story-background handler — appearance sanitization gate', () => {
       ...repos,
       characters: {
         findById: jest.fn().mockResolvedValue(CHARACTER),
-        findByUserId: jest.fn().mockResolvedValue([CHARACTER]),
+        findAll: jest.fn().mockResolvedValue([CHARACTER]),
       },
     } as never)
   }
@@ -544,7 +543,7 @@ describe('story-background handler — moderation reroute', () => {
     await handleStoryBackgroundGeneration(makeJob())
 
     expect(mockResolveReroute).toHaveBeenCalledWith(
-      expect.objectContaining({ userId: USER, exclude: ['profile-1'] }),
+      expect.objectContaining({ userId: SINGLE_USER_ID, exclude: ['profile-1'] }),
     )
     // The ordinary painter was offered the concealed prompt...
     expect(craftTargetFlag(0)).toBe(false)
@@ -588,7 +587,7 @@ describe('story-background handler — moderation reroute', () => {
       ...repos,
       characters: {
         findById: jest.fn().mockResolvedValue(CHARACTER),
-        findByUserId: jest.fn().mockResolvedValue([CHARACTER]),
+        findAll: jest.fn().mockResolvedValue([CHARACTER]),
       },
     } as never)
     mockSanitizeAppearances.mockImplementation(async (a: never) =>
@@ -629,7 +628,7 @@ describe('story-background handler — moderation reroute', () => {
     // Concealed, candid on the cheap LLM (empty), candid on the understudy.
     expect(mockCraftPrompt).toHaveBeenCalledTimes(3)
     expect(mockResolveTextUnderstudy).toHaveBeenCalledWith(
-      expect.objectContaining({ userId: USER, exclude: ['p1'] }),
+      expect.objectContaining({ userId: SINGLE_USER_ID, exclude: ['p1'] }),
     )
     expect(craftTargetFlag(2)).toBe(true)
     const second = imageProviderMock().generateImage.mock.calls[0][0] as { prompt: string }
@@ -817,7 +816,7 @@ describe('story-background handler — Atlas things (atlas spec §5.8)', () => {
     jest.mocked(loadImageAtlasView).mockResolvedValueOnce({ entries: [convertible], shadowedCount: 0 } as never)
     const repos = mockGetRepositories() as never as {
       chats: { findById: jest.Mock }
-      characters: { findByUserId: jest.Mock }
+      characters: { findAll: jest.Mock }
       disguiseTimeline?: { findByChatId: jest.Mock }
     }
     repos.chats.findById.mockResolvedValue({
@@ -825,7 +824,7 @@ describe('story-background handler — Atlas things (atlas spec §5.8)', () => {
       scenarioText: 'They arrive in the convertible.',
       participants: [{ id: 'seat-o', type: 'CHARACTER', characterId: 'char-o', status: 'active', displayOrder: 0 }],
     })
-    repos.characters.findByUserId.mockResolvedValue([{ id: 'char-o', name: 'Olga', aliases: [] }])
+    repos.characters.findAll.mockResolvedValue([{ id: 'char-o', name: 'Olga', aliases: [] }])
     repos.disguiseTimeline = {
       findByChatId: jest.fn().mockResolvedValue([{
         id: '33333333-3333-4333-8333-333333333333', chatId: CHAT_ID, participantId: 'seat-o', characterId: 'char-o',

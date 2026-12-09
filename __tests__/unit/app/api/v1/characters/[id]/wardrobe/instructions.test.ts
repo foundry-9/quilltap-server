@@ -109,7 +109,6 @@ beforeEach(() => {
         findByIdRaw: jest.fn().mockResolvedValue({
           id: CHAR_ID,
           name: 'Bertie',
-          userId: 'user-1',
           characterDocumentMountPointId: MOUNT_ID,
         }),
       },
@@ -161,7 +160,7 @@ it('POST 409s for an archived character (tombstone respected)', async () => {
 })
 
 it('GET and POST 404 for a character with no vault, without reading or writing', async () => {
-  mockCtx.repos.characters.findByIdRaw.mockResolvedValue({ id: CHAR_ID, name: 'Bertie', userId: 'user-1' })
+  mockCtx.repos.characters.findByIdRaw.mockResolvedValue({ id: CHAR_ID, name: 'Bertie' })
   const getRes: any = await GET(actionReq(), routeCtx({ id: CHAR_ID }))
   const cleared: any = await POST(actionReq({ instructions: null }), routeCtx({ id: CHAR_ID }))
   const write: any = await POST(actionReq({ instructions: 'x' }), routeCtx({ id: CHAR_ID }))
@@ -178,14 +177,4 @@ it('GET and POST 404 for an unknown character', async () => {
   const postRes: any = await POST(actionReq({ instructions: 'x' }), routeCtx({ id: 'nope' }))
   expect(getRes.status).toBe(404)
   expect(postRes.status).toBe(404)
-})
-
-it("GET and POST 404 for another user's character", async () => {
-  mockCtx.user = { id: 'someone-else' }
-  const getRes: any = await GET(actionReq(), routeCtx({ id: CHAR_ID }))
-  const postRes: any = await POST(actionReq({ instructions: 'x' }), routeCtx({ id: CHAR_ID }))
-  expect(getRes.status).toBe(404)
-  expect(postRes.status).toBe(404)
-  expect(readWardrobeInstructionsFile).not.toHaveBeenCalled()
-  expect(writeWardrobeInstructionsFile).not.toHaveBeenCalled()
 })

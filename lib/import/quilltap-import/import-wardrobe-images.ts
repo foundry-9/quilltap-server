@@ -75,7 +75,6 @@ export async function importWardrobeItemImages(
           const fileId = (await repos.files.findById(image.id)) ? randomUUID() : image.id;
           await repos.files.create(
             {
-              userId,
               sha256: link.sha256,
               originalFilename: image.originalFilename,
               mimeType: blob.storedMimeType,

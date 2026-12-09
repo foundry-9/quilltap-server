@@ -61,7 +61,7 @@ async function importFolders(
         ? idMaps.projects.get(folder.projectId) ?? folder.projectId
         : null;
 
-      const existing = await globalRepos.folders.findByPath(userId, folder.path, projectId);
+      const existing = await globalRepos.folders.findByPath(folder.path, projectId);
       if (existing) {
         idByOldId.set(folder.id, existing.id);
         moduleLogger.debug('Reusing existing folder for import', {
@@ -79,7 +79,6 @@ async function importFolders(
       // reuse-reporting branch, not the uniqueness guarantee — that lives in
       // `ensureByPath` and the unique index behind it (bug 114).
       const created = await globalRepos.folders.ensureByPath({
-        userId,
         path: folder.path,
         name: folder.name,
         parentFolderId,

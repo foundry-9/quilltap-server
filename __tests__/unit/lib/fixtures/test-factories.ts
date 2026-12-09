@@ -73,7 +73,6 @@ export function createMockCharacter(overrides: Partial<Character> = {}): Charact
 
   return {
     id,
-    userId: generateId(),
     name: 'Test Character',
     title: null,
     identity: null,
@@ -171,7 +170,6 @@ export function createMockChat(overrides: Partial<ChatMetadata> = {}): ChatMetad
 
   return {
     id: generateId(),
-    userId: generateId(),
     participants: [defaultParticipant],
     title: 'Test Chat',
     contextSummary: null,
@@ -200,7 +198,6 @@ export function createMockTag(overrides: Partial<Tag> = {}): Tag {
 
   return {
     id: generateId(),
-    userId: generateId(),
     name,
     nameLower: name.toLowerCase(),
     quickHide: false,
@@ -248,7 +245,6 @@ export function createMockConnectionProfile(
 
   return {
     id: generateId(),
-    userId: generateId(),
     name: 'Test Connection Profile',
     provider: 'openai',
     apiKeyId: generateId(),
@@ -273,7 +269,6 @@ export function createMockImageProfile(overrides: Partial<ImageProfile> = {}): I
 
   return {
     id: generateId(),
-    userId: generateId(),
     name: 'Test Image Profile',
     provider: 'openai',
     apiKeyId: generateId(),
@@ -298,7 +293,6 @@ export function createMockEmbeddingProfile(
 
   return {
     id: generateId(),
-    userId: generateId(),
     name: 'Test Embedding Profile',
     provider: 'OPENAI',
     apiKeyId: generateId(),
@@ -323,7 +317,6 @@ export function createMockRoleplayTemplate(
 
   return {
     id: generateId(),
-    userId: generateId(),
     name: 'Test Roleplay Template',
     description: 'A test roleplay template',
     systemPrompt: 'You are a helpful assistant in a roleplay scenario.',
@@ -347,7 +340,6 @@ export function createMockPromptTemplate(overrides: Partial<PromptTemplate> = {}
 
   return {
     id: generateId(),
-    userId: generateId(),
     name: 'Test Prompt Template',
     content: 'This is a test prompt template content.',
     description: 'A test prompt template',
@@ -389,12 +381,11 @@ export function createMockMessage(overrides: Partial<MessageEvent> = {}): Messag
 export function createMockFileEntry(overrides: Partial<FileEntry> = {}): FileEntry {
   const now = generateTimestamp();
   const id = overrides.id || generateId();
-  const userId = overrides.userId || generateId();
+  const userId = generateId();
   const storageKey = `users/${userId}/files/${id}.png`;
 
   return {
     id,
-    userId,
     sha256: 'a'.repeat(64),
     originalFilename: 'test-image.png',
     mimeType: 'image/png',
@@ -802,10 +793,9 @@ export function createMockCharacterWithRelations(): {
   tags: Tag[];
 } {
   const userId = generateId();
-  const tag = createMockTag({ userId, name: 'Related Tag' });
+  const tag = createMockTag({ name: 'Related Tag' });
   const persona = createMockPersona({ userId, tags: [tag.id] });
   const character = createMockCharacter({
-    userId,
     partnerLinks: [{ partnerId: persona.id, isDefault: true }],
     tags: [tag.id],
   });
@@ -816,7 +806,6 @@ export function createMockCharacterWithRelations(): {
   });
 
   const chat = createMockChat({
-    userId,
     participants: [participant],
     tags: [tag.id],
   });

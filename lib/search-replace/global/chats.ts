@@ -15,7 +15,7 @@ import type { ChatMetadata } from '@/lib/schemas/types';
  * rewritten) rather than reading as "no chats", which would report 0 changed.
  */
 export async function listReplaceableChats(userId: string): Promise<ChatMetadata[]> {
-  const chats = await getRepositories().chats.findByUserIdOrThrow(userId);
+  const chats = await getRepositories().chats.findAllOrThrow();
   return chats.filter((chat) => isListedInGlobalSearch(chat.chatType));
 }
 

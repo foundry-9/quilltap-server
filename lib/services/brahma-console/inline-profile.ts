@@ -45,7 +45,7 @@ async function findConfiguredProfile(
   context: Record<string, unknown>,
 ): Promise<ConnectionProfile | null> {
   const profile = await repos.connections.findById(profileId)
-  if (profile && profile.userId === userId) {
+  if (profile) {
     if (profileAllowsTools(profile)) return profile
     logger.warn('Inline Brahma connection profile has tool use switched off; falling through', {
       source,

@@ -35,6 +35,7 @@ import {
 import type { CharacterHeadShouldersBackfillPayload } from '../queue-service';
 import { isHumanoid, pickPhysicalDescription } from '@/lib/characters/physical-description';
 import { getInstanceSettings } from '@/lib/instance-settings';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 const CONTEXT = 'background-jobs.headshoulders-backfill';
 
@@ -84,7 +85,7 @@ export async function handleCharacterHeadShouldersBackfill(job: BackgroundJob): 
   // Resolve a cheap-LLM provider — mirrors the character-avatar handler's
   // danger-classification selection.
   const chatSettings = await getInstanceSettings();
-  const allProfiles = await repos.connections.findByUserId(job.userId);
+  const allProfiles = await repos.connections.findAll();
 
   // The profile read stays outside the guard on purpose: a failing read is the
   // job's failure to report, only a failing selection is worth skipping over.
@@ -110,7 +111,7 @@ export async function handleCharacterHeadShouldersBackfill(job: BackgroundJob): 
   }
   const { selection } = resolved;
 
-  const apiKey = await getApiKeyForCheapLLMSelection(selection, job.userId);
+  const apiKey = await getApiKeyForCheapLLMSelection(selection, SINGLE_USER_ID);
   if (apiKey === null) {
     logger.warn('[HeadShouldersBackfill] No API key for cheap LLM selection, skipping', {
       context: CONTEXT,
@@ -132,7 +133,7 @@ export async function handleCharacterHeadShouldersBackfill(job: BackgroundJob): 
     contextPrompt,
     HEAD_AND_SHOULDERS_PHYSICAL_PROMPT,
     350,
-    job.userId,
+    SINGLE_USER_ID,
     payload.characterId,
     selection.provider,
     undefined,

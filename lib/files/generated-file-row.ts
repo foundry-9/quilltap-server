@@ -108,7 +108,6 @@ export async function createGeneratedFileRow(
 
   const file = await repos.files.create(
     {
-      userId: input.userId,
       sha256: input.stored.sha256,
       originalFilename: input.originalFilename,
       mimeType: input.stored.storedMimeType,

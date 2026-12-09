@@ -233,7 +233,7 @@ async function getApiKey(profile: ConnectionProfile, userId: string): Promise<st
     throw new Error(`Profile "${profile.name}" has no API key configured`)
   }
   const repos = getRepositories()
-  const apiKey = await repos.connections.findApiKeyByIdAndUserId(profile.apiKeyId, userId)
+  const apiKey = await repos.connections.findApiKeyById(profile.apiKeyId)
   if (!apiKey) {
     throw new Error(`Could not retrieve API key for profile "${profile.name}"`)
   }
@@ -299,7 +299,7 @@ async function cleanupWithCheapLLM(
     const repos = getRepositories()
     const cheapProfile = await repos.connections.findById(cheapSelection.connectionProfileId)
     if (cheapProfile?.apiKeyId) {
-      const key = await repos.connections.findApiKeyByIdAndUserId(cheapProfile.apiKeyId, userId)
+      const key = await repos.connections.findApiKeyById(cheapProfile.apiKeyId)
       if (key) cheapApiKey = key.key_value
     }
   }
@@ -415,7 +415,7 @@ async function analyzeWithProfile(
 async function resolveTargetApiKey(target: AutoConfigureTarget, userId: string): Promise<string> {
   if (!target.apiKeyId) return ''
   try {
-    const key = await getRepositories().connections.findApiKeyByIdAndUserId(target.apiKeyId, userId)
+    const key = await getRepositories().connections.findApiKeyById(target.apiKeyId)
     return key?.key_value ?? ''
   } catch (error) {
     logger.warn('[Auto-Configure] Could not read the target profile\'s API key; skipping its live catalog', {
@@ -433,7 +433,7 @@ async function resolveTargetApiKey(target: AutoConfigureTarget, userId: string):
  */
 async function resolveRouteProfileIds(target: AutoConfigureTarget, userId: string): Promise<string[]> {
   try {
-    const profiles = await getRepositories().connections.findByUserId(userId)
+    const profiles = await getRepositories().connections.findAll()
     const ids = sameRouteProfileIds(profiles, target)
     logger.debug('[Auto-Configure] Route profiles for observed tool reliability', {
       provider: target.provider,
@@ -460,12 +460,12 @@ async function estimateWithLLM(
   userId: string
 ): Promise<{ estimate: EstimatedSettings | null; failures: string[] }> {
   const repos = getRepositories()
-  const defaultProfile = await repos.connections.findDefault(userId)
+  const defaultProfile = await repos.connections.findDefault()
   if (!defaultProfile) {
     return { estimate: null, failures: ['No default connection profile configured.'] }
   }
 
-  const allProfiles = await repos.connections.findByUserId(userId)
+  const allProfiles = await repos.connections.findAll()
   const candidates = pickAutoConfigureCandidates(allProfiles, defaultProfile)
   const failures: string[] = []
 

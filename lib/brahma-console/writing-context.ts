@@ -126,7 +126,7 @@ export async function resolveConsoleContext(
     if (ref.kind !== 'chat') continue
     try {
       const chat = await repos.chats.findById(ref.id)
-      if (!chat || chat.userId !== userId) { markMissing(ref, 'not found'); continue }
+      if (!chat) { markMissing(ref, 'not found'); continue }
       if (!(CONTEXT_CHAT_TYPES as readonly string[]).includes(chat.chatType ?? 'salon')) {
         markMissing(ref, `chat type ${chat.chatType} is not a conversation`)
         continue

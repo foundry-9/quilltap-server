@@ -70,7 +70,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   mockGetGeneralMountPointId.mockResolvedValue(GENERAL_MOUNT)
   stores = makeScenarioStores({
-    characters: [{ id: 'char-1', name: 'Ada', userId: USER, characterDocumentMountPointId: VAULT }],
+    characters: [{ id: 'char-1', name: 'Ada', characterDocumentMountPointId: VAULT }],
     projects: [
       { id: 'proj-1', name: 'Blackwood', officialMountPointId: PROJECT_MOUNT },
       { id: 'proj-2', name: 'Elsewhere', officialMountPointId: ELSEWHERE_PROJECT_MOUNT },

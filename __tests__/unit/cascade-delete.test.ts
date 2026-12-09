@@ -113,7 +113,6 @@ describe('Cascade Delete Utilities', () => {
   ): FileEntry {
     return {
       id,
-      userId: 'user-1',
       sha256: 'abc123def456' + id.slice(-4).padStart(4, '0'),
       originalFilename: `file-${id}.jpg`,
       mimeType: 'image/jpeg',

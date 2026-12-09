@@ -124,7 +124,6 @@ export function prepareSeedCharacter(
   const now = getCurrentTimestamp();
 
   return {
-    userId,
     name: seedData.name,
     title: seedData.title ?? null,
     description: seedData.description ?? null,
@@ -324,7 +323,6 @@ export function prepareSeedEmbeddingProfile(
   userId: string
 ): Omit<EmbeddingProfile, 'id' | 'createdAt' | 'updatedAt'> {
   return {
-    userId,
     name: seedData.name,
     provider: seedData.provider,
     apiKeyId: null,

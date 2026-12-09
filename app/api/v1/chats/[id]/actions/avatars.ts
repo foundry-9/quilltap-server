@@ -29,7 +29,7 @@ export async function handleGetAvatars(
     }
 
     // Get all characters that have avatar overrides for this chat
-    const allCharacters = await repos.characters.findByUserId(user.id);
+    const allCharacters = await repos.characters.findAll();
 
     // Collect avatar overrides from all characters for this chat
     const enrichedOverrides = await Promise.all(

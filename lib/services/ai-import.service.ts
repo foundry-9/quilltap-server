@@ -412,7 +412,7 @@ async function buildSourceContext(
   // Extract content from uploaded files
   for (const fileId of sourceFileIds) {
     const file = await repos.files.findById(fileId);
-    if (!file || file.userId !== userId) {
+    if (!file) {
       logger.warn('[AIImport] Source file not found or unauthorized', { fileId, userId });
       continue;
     }
@@ -912,14 +912,14 @@ export async function runAIImportStreaming(
   try {
     // Get connection profile
     const profile = await repos.connections.findById(request.profileId);
-    if (!profile || profile.userId !== userId) {
+    if (!profile) {
       throw new Error('Connection profile not found');
     }
 
     // Get API key
     let apiKey = '';
     if (profile.apiKeyId) {
-      const keyRecord = await repos.connections.findApiKeyByIdAndUserId(profile.apiKeyId, userId);
+      const keyRecord = await repos.connections.findApiKeyById(profile.apiKeyId);
       if (keyRecord) {
         apiKey = keyRecord.key_value;
       }

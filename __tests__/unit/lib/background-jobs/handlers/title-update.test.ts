@@ -57,7 +57,6 @@ const mockExtractRoomConversation = extractRoomConversation as jest.MockedFuncti
 
 const baseChat = (overrides: Record<string, unknown> = {}) => ({
   id: 'chat-1',
-  userId: 'user-1',
   chatType: 'salon',
   title: 'Chat with Alice',
   isManuallyRenamed: false,
@@ -77,13 +76,12 @@ const createMockRepos = (chatOverrides: Record<string, unknown> = {}) => ({
     findById: jest.fn(async () => ({
       id: 'profile-1', provider: 'OPENAI', modelName: 'gpt-4o-mini',
     })),
-    findByUserId: jest.fn(async () => []),
+    findAll: jest.fn(async () => []),
   },
 })
 
 const baseJob = (payloadOverrides: Record<string, unknown> = {}) => ({
   id: 'job-1',
-  userId: 'user-1',
   type: 'TITLE_UPDATE' as const,
   status: 'PROCESSING' as const,
   payload: {

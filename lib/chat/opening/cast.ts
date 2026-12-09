@@ -211,7 +211,6 @@ export async function castChat(
   for (const s of built) for (const tag of s.character.tags ?? []) tags.add(tag)
 
   const chat = await repos.chats.create({
-    userId,
     participants,
     title: defaults.title,
     // A scenario is a stage direction; `contextSummary` is the record of a

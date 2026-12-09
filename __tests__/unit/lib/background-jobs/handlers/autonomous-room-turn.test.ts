@@ -18,6 +18,7 @@ import { enqueueAutonomousRoomTurn } from '@/lib/background-jobs/queue-service'
 import { checkAndGenerateSummaryIfNeeded } from '@/lib/chat/context-summary'
 import { estimateRunSpendUSD } from '@/lib/services/cost-estimation.service'
 import { getInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings'
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 
 jest.mock('@/lib/logger', () => ({
   logger: {
@@ -115,7 +116,6 @@ const createBufferedRepos = (initial: {
 
 const baseJob = (overrides: Record<string, unknown> = {}) => ({
   id: 'job-1',
-  userId: 'user-1',
   type: 'AUTONOMOUS_ROOM_TURN' as const,
   status: 'PROCESSING' as const,
   payload: { chatId: 'chat-1', runId: 'run-A' },
@@ -133,7 +133,6 @@ const baseJob = (overrides: Record<string, unknown> = {}) => ({
 
 const baseChat = (overrides: Record<string, unknown> = {}) => ({
   id: 'chat-1',
-  userId: 'user-1',
   chatType: 'autonomous',
   currentRunId: 'run-A',
   runState: 'running',
@@ -622,7 +621,7 @@ describe('handleAutonomousRoomTurn — context-summary fold', () => {
     mockGetInstanceSettings.mockResolvedValue({ cheapLLMSettings: { provider: 'anthropic' } } as never)
     // The responding participant (p1) has no profile of its own → falls back to the default.
     ;(repos as Record<string, unknown>).connections = {
-      findByUserId: jest.fn(async () => ([
+      findAll: jest.fn(async () => ([
         { id: 'cp-default', provider: 'anthropic', modelName: 'claude', isDefault: true },
       ])),
     }
@@ -851,7 +850,7 @@ describe('handleAutonomousRoomTurn — autonomous context cap wiring', () => {
     expect(mockHandleSendMessage).toHaveBeenCalledWith(
       expect.anything(),
       'chat-1',
-      'user-1',
+      SINGLE_USER_ID,
       expect.objectContaining({
         autonomousContextCap: Math.floor(240_000 / DEFAULT_AUTONOMOUS_TARGET_TURNS),
       }),

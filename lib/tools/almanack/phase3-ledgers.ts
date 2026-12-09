@@ -358,7 +358,7 @@ export async function collectDatabaseStats(userId: string): Promise<EnhancedData
   // rather than being rows, so a COUNT(*) would undercount them.
   let promptTemplates = { total: 0, builtIn: 0, custom: 0 };
   try {
-    const prompts = await globalRepos.promptTemplates.findAllForUser(userId);
+    const prompts = await globalRepos.promptTemplates.findAll();
     const builtIn = prompts.filter(p => p.isBuiltIn).length;
     promptTemplates = { total: prompts.length, builtIn, custom: prompts.length - builtIn };
   } catch (error) {
@@ -367,7 +367,7 @@ export async function collectDatabaseStats(userId: string): Promise<EnhancedData
 
   let roleplayTemplates = { total: 0, builtIn: 0, custom: 0 };
   try {
-    const rts = await globalRepos.roleplayTemplates.findAllForUser(userId);
+    const rts = await globalRepos.roleplayTemplates.findAll();
     const builtIn = rts.filter(r => r.isBuiltIn).length;
     roleplayTemplates = { total: rts.length, builtIn, custom: rts.length - builtIn };
   } catch (error) {
@@ -1294,7 +1294,7 @@ export async function collectEmbeddingPipeline(userId: string): Promise<Embeddin
     ),
     embeddingWidths('memories'),
     embeddingWidths('conversation_chunks'),
-    getRepositories().embeddingProfiles.findDefault(userId),
+    getRepositories().embeddingProfiles.findDefault(),
     mainRow<{ total: number; unembedded: number }>(
       `SELECT COUNT(*) AS total, SUM(CASE WHEN "embedding" IS NULL THEN 1 ELSE 0 END) AS unembedded
        FROM "help_doc_chunks"`,

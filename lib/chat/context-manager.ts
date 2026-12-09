@@ -652,7 +652,7 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
   // and both must agree on the window (and on which terms are people's).
   const recentLines = recentSpokenLines({ transcript, newUserMessage })
   // An async thunk, so even a synchronous throw reaches the readers as a rejection they fail soft on.
-  const workspaceCharacters = (async () => getRepositories().characters.findByUserId(userId))()
+  const workspaceCharacters = (async () => getRepositories().characters.findAll())()
   // Each reader awaits these inside its own try and fails soft; mark them
   // handled so a rejection that lands before a reader awaits is not reported.
   recentLines.catch(() => {})

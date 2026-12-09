@@ -46,15 +46,15 @@ const emptyUserRepos = {
   memories: { findByCharacterId: jest.fn().mockResolvedValue([]), delete: jest.fn() },
 };
 const globalRepos = {
-  promptTemplates: { findByUserId: jest.fn().mockResolvedValue([]), delete: jest.fn() },
-  roleplayTemplates: { findByUserId: jest.fn().mockResolvedValue([]), delete: jest.fn() },
-  folders: { findByUserId: jest.fn().mockResolvedValue([]), delete: jest.fn() },
+  promptTemplates: { findUserCreated: jest.fn().mockResolvedValue([]), delete: jest.fn() },
+  roleplayTemplates: { findUserCreated: jest.fn().mockResolvedValue([]), delete: jest.fn() },
+  folders: { findAll: jest.fn().mockResolvedValue([]), delete: jest.fn() },
   wardrobe: { findAll: jest.fn().mockResolvedValue([]), delete: jest.fn() },
   logEntries: { deleteAll: jest.fn().mockResolvedValue(0) },
   characters: { findAllRaw: jest.fn().mockResolvedValue([]) },
   projects: { findAllRaw: jest.fn().mockResolvedValue([]) },
   groups: { findAllRaw: jest.fn().mockResolvedValue([]) },
-  llmLogs: { deleteByUserId: jest.fn().mockResolvedValue(0) },
+  llmLogs: { deleteAll: jest.fn().mockResolvedValue(0) },
 };
 
 jest.mock('@/lib/repositories/factory', () => ({

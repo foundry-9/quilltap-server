@@ -57,10 +57,8 @@ function makeRepos() {
     characters: {
       findByIdRaw: jest.fn(async (id: string) =>
         id === 'char-1'
-          ? { id, userId: USER, name: 'Ada', characterDocumentMountPointId: 'vault-1' }
-          : id === 'char-other'
-            ? { id, userId: 'someone-else', name: 'Bo', characterDocumentMountPointId: 'vault-2' }
-            : null,
+          ? { id, name: 'Ada', characterDocumentMountPointId: 'vault-1' }
+          : null,
       ),
     },
     projects: {
@@ -88,10 +86,6 @@ describe('resolveWardrobeLocation', () => {
       mountPointId: 'vault-1',
       origin: { scope: 'character', id: 'char-1', name: 'Ada' },
     });
-  });
-
-  it("refuses another user's character", async () => {
-    expect(await resolveWardrobeLocation('character', 'char-other', makeRepos() as never, USER)).toBeNull();
   });
 
   it('refuses a non-General scope without an id', async () => {

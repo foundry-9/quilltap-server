@@ -49,7 +49,7 @@ const state = processSingleton<ReachabilityState>('llm.localReachability', () =>
 
 const lookups = createSingleFlight<boolean>('llm.localReachability')
 
-type ProfileForProbe = Pick<ConnectionProfile, 'provider' | 'apiKeyId' | 'baseUrl' | 'userId'>
+type ProfileForProbe = Pick<ConnectionProfile, 'provider' | 'apiKeyId' | 'baseUrl'>
 
 function cacheKey(profile: ProfileForProbe): string {
   return `${profile.provider}|${profile.apiKeyId ?? ''}|${profile.baseUrl ?? ''}`
@@ -75,7 +75,7 @@ export function refreshLocalReachability(profile: ProfileForProbe): Promise<bool
       // the key lookup.
       let apiKey = ''
       if (profile.apiKeyId) {
-        const row = await getRepositories().connections.findApiKeyByIdAndUserId(profile.apiKeyId, profile.userId)
+        const row = await getRepositories().connections.findApiKeyById(profile.apiKeyId)
         apiKey = row?.key_value ?? ''
       }
       const baseUrl = profile.baseUrl || getDefaultBaseUrl(profile.provider)

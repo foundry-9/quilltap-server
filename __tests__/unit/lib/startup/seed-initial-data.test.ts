@@ -2,7 +2,7 @@
  * Regression tests for the first-startup seeding gate.
  *
  * Bug 46: `seedInitialData` decided "this is a first startup" from
- * `characters.findByUserId(...).length === 0`. Every `find*` in the repository
+ * `characters.findAll().length === 0`. Every `find*` in the repository
  * layer collapses an error into `[]`, so when another instance held the
  * database lock the probe returned empty and a fully-populated instance was
  * sent down the seeding path. The probe now uses `countOrThrow` and fails
@@ -77,7 +77,7 @@ function buildRepos({ characterCount = 0, profileCount = 0 }: RepoStubOptions = 
       countOrThrow: jest.fn(() => resolve(characterCount)),
       // Present so a regression back to the find-based probe is still callable
       // — and therefore detectable by the assertions below.
-      findByUserId: jest.fn(async () => []),
+      findAll: jest.fn(async () => []),
       create: jest.fn(),
       findById: jest.fn(),
     },
@@ -145,10 +145,8 @@ describe('seedInitialData — first-startup probe', () => {
 
     await runSeed();
 
-    expect(repos.characters.countOrThrow).toHaveBeenCalledWith({
-      userId: 'ffffffff-ffff-ffff-ffff-ffffffffffff',
-    });
-    expect(repos.characters.findByUserId).not.toHaveBeenCalled();
+    expect(repos.characters.countOrThrow).toHaveBeenCalledWith();
+    expect(repos.characters.findAll).not.toHaveBeenCalled();
     expect(repos.embeddingProfiles.findAll).not.toHaveBeenCalled();
   });
 

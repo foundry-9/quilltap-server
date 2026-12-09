@@ -967,7 +967,6 @@ export type ConsoleMode = z.infer<typeof ConsoleModeEnum>;
  */
 export const ChatMetadataBaseSchema = z.object({
   id: UUIDSchema,
-  userId: UUIDSchema,
 
   // Participants array (replaces characterId, personaId, connectionProfileId, imageProfileId)
   participants: z.array(ChatParticipantBaseSchema).default([]),

@@ -127,7 +127,7 @@ export async function resolvePlaceholders(
   };
 
   // The workspace, read once and only if a placeholder needs it.
-  let workspace: Awaited<ReturnType<typeof repos.characters.findByUserId>> | null = null;
+  let workspace: Awaited<ReturnType<typeof repos.characters.findAll>> | null = null;
 
   for (const { placeholder, name } of placeholders) {
     const lowerName = name.toLowerCase();
@@ -212,7 +212,7 @@ export async function resolvePlaceholders(
     }
 
     // Then the workspace: a character by name or alias (includes former personas which are now characters with controlledBy: 'user')
-    workspace ??= await repos.characters.findByUserId(userId);
+    workspace ??= await repos.characters.findAll();
     const character = workspace.find(c =>
       c.name.toLowerCase() === lowerName ||
       (c.aliases && c.aliases.some(alias => alias.toLowerCase() === lowerName))

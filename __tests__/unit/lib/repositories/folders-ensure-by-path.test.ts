@@ -6,7 +6,7 @@
  * not atomic, so two concurrent background-job image generations into the same
  * project both read "absent" and both inserted, and the legacy `folders` table
  * grew a row per generated image. `ensureByPath` plus the
- * (userId, COALESCE(projectId, ''), path) unique index makes the loser of that
+ * (COALESCE(projectId, ''), path) unique index makes the loser of that
  * race resolve to the winning row instead of adding to the pile.
  *
  * Verified without a real database by spying on `findByPath` and `create` on a
@@ -43,13 +43,11 @@ jest.mock('@/lib/database/manager', () => ({
 import { FoldersRepository } from '@/lib/database/repositories/folders.repository';
 import type { Folder } from '@/lib/schemas/types';
 
-const USER_ID = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
 const PROJECT_ID = 'f29e2112-e609-48c1-977c-8843c0f1be0f';
 
 function makeFolder(id: string, overrides: Partial<Folder> = {}): Folder {
   return {
     id,
-    userId: USER_ID,
     path: '/story-backgrounds/',
     name: 'story-backgrounds',
     parentFolderId: null,
@@ -61,7 +59,6 @@ function makeFolder(id: string, overrides: Partial<Folder> = {}): Folder {
 }
 
 const INPUT = {
-  userId: USER_ID,
   path: '/story-backgrounds/',
   name: 'story-backgrounds',
   parentFolderId: null,
@@ -92,7 +89,7 @@ describe('FoldersRepository.ensureByPath', () => {
 
     expect(result).toBe(existing);
     expect(create).not.toHaveBeenCalled();
-    expect(findByPath).toHaveBeenCalledWith(USER_ID, '/story-backgrounds/', PROJECT_ID);
+    expect(findByPath).toHaveBeenCalledWith('/story-backgrounds/', PROJECT_ID);
   });
 
   it('creates the folder when the path is genuinely absent', async () => {
@@ -111,9 +108,9 @@ describe('FoldersRepository.ensureByPath', () => {
     const findByPath = jest.spyOn(repo, 'findByPath').mockResolvedValue(null);
     const create = jest.spyOn(repo, 'create').mockResolvedValue(created);
 
-    await repo.ensureByPath({ userId: USER_ID, path: '/reports/', name: 'reports' });
+    await repo.ensureByPath({ path: '/reports/', name: 'reports' });
 
-    expect(findByPath).toHaveBeenCalledWith(USER_ID, '/reports/', null);
+    expect(findByPath).toHaveBeenCalledWith('/reports/', null);
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ projectId: null }));
   });
 

@@ -1,14 +1,14 @@
 /**
  * @jest-environment node
  *
- * The owner is not the caller's to choose (refactor-4-17-data-model-leftovers
- * Phase 8). Every create of a row with an owner column stamps the single
- * user's id over whatever the data carries, and every update drops `userId`
- * from its patch: the user-owned base (`_create` / `_update`, so a
- * repository whose own `create` calls them is covered), characters, LLM logs
- * and API keys. This is what the retired per-user scoped container did for
- * its callers; a row from an old backup or bundle cannot bring a retired id
- * back. Read back with raw SQL, past every repository.
+ * The legacy owner column is filled at insert (refactor-4-17-data-model-leftovers
+ * §5.7, U3; the Phase 9 raw-SQL test of §7). No schema declares `userId`, so
+ * every table in `LEGACY_OWNER_COLUMN_TABLES` gets the single user's id from
+ * the insert builder (`SQLiteCollection.insertOne` / `insertMany`), whatever
+ * the data carries: one row per table, written through its repository on a
+ * real instance, read back with raw SQL. The template tables are not
+ * registered and keep a NULL owner. An update never moves a row: the patch is
+ * validated through the schema, which no longer has the field.
  */
 
 // --- Mocks (hoisted). The block a real-instance suite copies; see
@@ -57,8 +57,10 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { requireMainDb } from '@/lib/database/repositories/main-db';
 import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-client';
+import { LEGACY_OWNER_COLUMN_TABLES } from '@/lib/database/legacy-owner-columns';
+import { newJobRow } from '@/lib/background-jobs/queue-service';
 
-/** An owner id from before the single-user fold. */
+/** An owner id from before the single-user fold, carried by an old backup or bundle. */
 const RETIRED_USER_ID = '2e3f4a5b-0000-4000-8000-00000000c0de';
 
 let instance: RealInstance;
@@ -71,77 +73,135 @@ afterAll(async () => {
   await instance?.stop();
 });
 
-function ownerOf(table: string, id: string): string | undefined {
+function dbFor(table: string) {
   const db = table === 'llm_logs' ? getRawLLMLogsDatabase() : requireMainDb('owner-stamp test');
   if (!db) throw new Error('database not open');
-  const row = db.prepare(`SELECT "userId" FROM "${table}" WHERE "id" = ?`).get(id) as { userId: string } | undefined;
+  return db;
+}
+
+function hasOwnerColumn(table: string): boolean {
+  const columns = dbFor(table).prepare('SELECT name FROM pragma_table_info(?)').all(table) as Array<{ name: string }>;
+  return columns.some((c) => c.name === 'userId');
+}
+
+function ownerOf(table: string, id: string): string | null | undefined {
+  const row = dbFor(table).prepare(`SELECT "userId" FROM "${table}" WHERE "id" = ?`).get(id) as { userId: string | null } | undefined;
   return row?.userId;
 }
 
-describe('create stamps the single user; update keeps the owner', () => {
-  it('a tag (the user-owned base, through TagsRepository.create)', async () => {
+/** One row written through each owner table's repository; returns its id. */
+const WRITERS: Record<string, () => Promise<string>> = {
+  api_keys: async () => (await getRepositories().connections.createApiKey({
+    userId: RETIRED_USER_ID, label: 'Pneumatic key', provider: 'OPENAI',
+    key_value: 'sk-test-owner-stamp-not-a-real-key', isActive: true,
+  } as never)).id,
+  background_jobs: async () => (await getRepositories().backgroundJobs.create(
+    newJobRow(SINGLE_USER_ID, 'MEMORY_MAINTENANCE' as never, { characterId: 'c0ffee00-0000-4000-8000-000000000001' }),
+  )).id,
+  characters: async () => (await getRepositories().characters.create({ userId: RETIRED_USER_ID, name: 'Percival Odell' } as never)).id,
+  chat_settings: async () => {
+    // One row per owner (UNIQUE "userId"); the frozen repository's only create path.
+    dbFor('chat_settings').prepare('DELETE FROM "chat_settings"').run();
+    const row = await getRepositories().chatSettings.updateForUser(SINGLE_USER_ID, {});
+    if (!row) throw new Error('chat settings row not written');
+    return row.id;
+  },
+  chats: async () => (await getRepositories().chats.create({ userId: RETIRED_USER_ID, title: 'The Gaslit Parlour', participants: [] } as never)).id,
+  connection_profiles: async () => (await getRepositories().connections.create({
+    userId: RETIRED_USER_ID, name: 'Speaking Tube', provider: 'OPENAI', apiKeyId: null, baseUrl: null,
+    modelName: 'gpt-4o-mini', parameters: {}, isDefault: false, isCheap: false, allowWebSearch: false, tags: [],
+  } as never)).id,
+  embedding_profiles: async () => (await getRepositories().embeddingProfiles.create({
+    userId: RETIRED_USER_ID, name: `Card Index ${Math.random().toString(36).slice(2, 8)}`, provider: 'OPENAI', apiKeyId: null, baseUrl: null,
+    modelName: 'text-embedding-3-small', dimensions: 1536, isDefault: false, tags: [],
+  } as never)).id,
+  embedding_status: async () => {
+    const row = await getRepositories().embeddingStatus.markAsEmbedded(
+      'MEMORY', 'c0ffee00-0000-4000-8000-000000000002', 'c0ffee00-0000-4000-8000-000000000003',
+    );
+    if (!row) throw new Error('embedding status row not written');
+    return row.id;
+  },
+  files: async () => (await getRepositories().files.create({
+    userId: RETIRED_USER_ID, sha256: 'c'.repeat(64), originalFilename: 'calling-card.png', mimeType: 'image/png',
+    size: 512, width: 8, height: 8, linkedTo: [], source: 'UPLOADED', category: 'IMAGE', tags: [],
+    projectId: null, folderPath: '/', storageKey: 'files/calling-card.png',
+  } as never)).id,
+  folders: async () => (await getRepositories().folders.ensureByPath({
+    userId: RETIRED_USER_ID, path: '/cards/', name: 'cards', parentFolderId: null, projectId: null,
+  } as never)).id,
+  image_profiles: async () => (await getRepositories().imageProfiles.create({
+    userId: RETIRED_USER_ID, name: 'Magic Lantern', provider: 'OPENAI', apiKeyId: null, baseUrl: null,
+    modelName: 'gpt-image-1', parameters: {}, isDefault: false, tags: [],
+  } as never)).id,
+  llm_logs: async () => (await getRepositories().llmLogs.create({
+    userId: RETIRED_USER_ID, type: 'TITLE_GENERATION', provider: 'OPENAI', modelName: 'gpt-4o-mini',
+    request: { messageCount: 0, messages: [], toolCount: 0 }, response: { content: '', contentLength: 0 },
+  } as never)).id,
+  plugin_configs: async () => (await getRepositories().pluginConfigs.upsertForPlugin('qtap-plugin-owner-stamp', { units: 'fathoms' })).id,
+  tags: async () => (await getRepositories().tags.create({ userId: RETIRED_USER_ID, name: 'Velvet Rope', nameLower: 'velvet rope' } as never)).id,
+  tfidf_vocabularies: async () => (await getRepositories().tfidfVocabularies.create({
+    profileId: await WRITERS.embedding_profiles(), userId: RETIRED_USER_ID,
+    vocabulary: '[]', idf: '[]', avgDocLength: 1, vocabularySize: 1, includeBigrams: true, fittedAt: new Date().toISOString(),
+  } as never)).id,
+};
+
+describe('the insert fills the legacy owner column (U3)', () => {
+  it('has a writer for every registered table', () => {
+    expect(Object.keys(WRITERS).sort()).toEqual([...LEGACY_OWNER_COLUMN_TABLES].sort());
+  });
+
+  it.each([...LEGACY_OWNER_COLUMN_TABLES].sort())('%s: a row written through its repository carries the single user', async (table) => {
+    expect(hasOwnerColumn(table)).toBe(true);
+    const id = await WRITERS[table]();
+    expect(ownerOf(table, id)).toBe(SINGLE_USER_ID);
+  });
+
+  it('createBatch (insertMany) fills it on every job row', async () => {
+    const ids = await getRepositories().backgroundJobs.createBatch([
+      newJobRow(SINGLE_USER_ID, 'MEMORY_MAINTENANCE' as never, { characterId: 'c0ffee00-0000-4000-8000-000000000005' }),
+      newJobRow(SINGLE_USER_ID, 'MEMORY_MAINTENANCE' as never, { characterId: 'c0ffee00-0000-4000-8000-000000000006' }),
+    ]);
+    expect(ids).toHaveLength(2);
+    for (const id of ids) expect(ownerOf('background_jobs', id)).toBe(SINGLE_USER_ID);
+  });
+
+  it('an update carrying an owner leaves the column as it was', async () => {
     const repos = getRepositories();
-    const tag = await repos.tags.create({ userId: RETIRED_USER_ID, name: 'Velvet Rope', nameLower: 'velvet rope' } as never);
-    expect(tag.userId).toBe(SINGLE_USER_ID);
+    const tag = await repos.tags.create({ name: 'Gaslight', nameLower: 'gaslight' } as never);
+    const updated = await repos.tags.update(tag.id, { userId: RETIRED_USER_ID, name: 'Gaslamp' } as never);
+    expect(updated?.name).toBe('Gaslamp');
     expect(ownerOf('tags', tag.id)).toBe(SINGLE_USER_ID);
 
-    const updated = await repos.tags.update(tag.id, { userId: RETIRED_USER_ID, name: 'Velvet Cord' } as never);
-    expect(updated?.name).toBe('Velvet Cord');
-    expect(ownerOf('tags', tag.id)).toBe(SINGLE_USER_ID);
-  });
-
-  it('a tag created without an owner', async () => {
-    const tag = await getRepositories().tags.create({ name: 'Gaslight', nameLower: 'gaslight' } as never);
-    expect(ownerOf('tags', tag.id)).toBe(SINGLE_USER_ID);
-  });
-
-  it('an image profile (the user-owned base create)', async () => {
-    const repos = getRepositories();
-    const profile = await repos.imageProfiles.create({
-      userId: RETIRED_USER_ID, name: 'Magic Lantern', provider: 'OPENAI', apiKeyId: null, baseUrl: null,
-      modelName: 'gpt-image-1', parameters: {}, isDefault: false, tags: [],
-    } as never);
-    expect(ownerOf('image_profiles', profile.id)).toBe(SINGLE_USER_ID);
-    const updated = await repos.imageProfiles.update(profile.id, { userId: RETIRED_USER_ID, name: 'Magic Lantern II' } as never);
-    expect(updated?.name).toBe('Magic Lantern II');
-    expect(ownerOf('image_profiles', profile.id)).toBe(SINGLE_USER_ID);
-  });
-
-  it('a connection profile (its own create, through _create)', async () => {
-    const profile = await getRepositories().connections.create({
-      userId: RETIRED_USER_ID, name: 'Speaking Tube', provider: 'OPENAI', apiKeyId: null, baseUrl: null,
-      modelName: 'gpt-4o-mini', parameters: {}, isDefault: false, isCheap: false, allowWebSearch: false, tags: [],
-    } as never);
-    expect(ownerOf('connection_profiles', profile.id)).toBe(SINGLE_USER_ID);
-  });
-
-  it('a character', async () => {
-    const repos = getRepositories();
-    const character = await repos.characters.create({ userId: RETIRED_USER_ID, name: 'Percival Odell' } as never);
-    expect(ownerOf('characters', character.id)).toBe(SINGLE_USER_ID);
-    const updated = await repos.characters.update(character.id, { userId: RETIRED_USER_ID, isFavorite: true } as never);
-    expect(updated?.isFavorite).toBe(true);
-    expect(ownerOf('characters', character.id)).toBe(SINGLE_USER_ID);
-  });
-
-  it('an LLM log', async () => {
-    const log = await getRepositories().llmLogs.create({
-      userId: RETIRED_USER_ID, type: 'TITLE_GENERATION', provider: 'OPENAI', modelName: 'gpt-4o-mini',
-      request: { messageCount: 0, messages: [], toolCount: 0 }, response: { content: '', contentLength: 0 },
-    } as never);
-    expect(log.userId).toBe(SINGLE_USER_ID);
-    expect(ownerOf('llm_logs', log.id)).toBe(SINGLE_USER_ID);
-  });
-
-  it('an API key', async () => {
-    const repos = getRepositories();
     const key = await repos.connections.createApiKey({
-      userId: RETIRED_USER_ID, label: 'Pneumatic key', provider: 'OPENAI',
-      key_value: 'sk-test-owner-stamp-not-a-real-key', isActive: true,
+      label: 'Brass key', provider: 'OPENAI', key_value: 'sk-test-owner-stamp-brass', isActive: true,
     } as never);
+    await repos.connections.updateApiKey(key.id, { userId: RETIRED_USER_ID, label: 'Brass key II' } as never);
     expect(ownerOf('api_keys', key.id)).toBe(SINGLE_USER_ID);
-    const updated = await repos.connections.updateApiKey(key.id, { userId: RETIRED_USER_ID, label: 'Pneumatic key II' } as never);
-    expect(updated?.label).toBe('Pneumatic key II');
-    expect(ownerOf('api_keys', key.id)).toBe(SINGLE_USER_ID);
+  });
+
+  it('a read never carries the column', async () => {
+    const tag = await getRepositories().tags.create({ name: 'Cigarette Case', nameLower: 'cigarette case' } as never);
+    const read = await getRepositories().tags.findById(tag.id);
+    expect(read).not.toBeNull();
+    expect(read).not.toHaveProperty('userId');
+  });
+});
+
+describe('templates are not registered: a user template keeps a NULL owner', () => {
+  it('a new roleplay template and prompt template are written with no owner', async () => {
+    const repos = getRepositories();
+    const roleplay = await repos.roleplayTemplates.create({
+      userId: RETIRED_USER_ID, name: 'Speakeasy Patter', description: null, systemPrompt: 'Talk fast.',
+      isBuiltIn: false, tags: [], delimiters: [], renderingPatterns: [], dialogueDetection: null, narrationDelimiters: '*',
+    } as never);
+    const prompt = await repos.promptTemplates.create({
+      userId: RETIRED_USER_ID, name: 'Ticker Tape', content: 'Write in headlines.', description: null,
+      isBuiltIn: false, category: null, modelHint: null, tags: [],
+    } as never);
+    expect(ownerOf('roleplay_templates', roleplay.id)).toBeNull();
+    expect(ownerOf('prompt_templates', prompt.id)).toBeNull();
+    expect((await repos.roleplayTemplates.findUserCreated()).map((t) => t.id)).toContain(roleplay.id);
+    expect((await repos.promptTemplates.findUserCreated()).map((t) => t.id)).toContain(prompt.id);
   });
 });

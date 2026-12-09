@@ -73,7 +73,7 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
   const { characterId, equippedSlots, imageProfileId } = parsed;
 
   const character = await repos.characters.findById(characterId);
-  if (!character || character.userId !== user.id) {
+  if (!character) {
     return badRequest('Character not found');
   }
 
@@ -85,7 +85,7 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
     return badRequest('No image profile is configured. Set one in Settings → Images before generating avatars.');
   }
 
-  const apiKey = await repos.connections.findApiKeyByIdAndUserId(imageProfile.apiKeyId, user.id);
+  const apiKey = await repos.connections.findApiKeyById(imageProfile.apiKeyId);
   if (!apiKey?.key_value) {
     return badRequest('API key for image profile is missing or invalid');
   }

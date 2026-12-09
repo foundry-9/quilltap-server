@@ -19,7 +19,7 @@ export async function handleGet(
   const { user, repos } = ctx;
 
   try {
-    let characters = await repos.characters.findByUserId(user.id);
+    let characters = await repos.characters.findAll();
 
     const { searchParams } = req.nextUrl;
 

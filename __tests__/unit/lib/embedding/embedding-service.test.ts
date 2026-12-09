@@ -49,18 +49,16 @@ const mockRepos = {
   embeddingProfiles: {
     findDefault: jest.fn(),
     findById: jest.fn(),
-    findByUserId: jest.fn(),
+    findAll: jest.fn(),
   },
   connections: {
     findApiKeyById: jest.fn(),
-    findApiKeyByIdAndUserId: jest.fn(),
   },
 }
 
 function makeProfile(overrides: Partial<EmbeddingProfile> = {}): EmbeddingProfile {
   return {
     id: 'profile-1',
-    userId,
     name: 'Default Embedding',
     provider: 'OPENAI',
     apiKeyId: 'key-1',
@@ -91,15 +89,15 @@ describe('embedding service', () => {
     mockGetRepositories.mockReturnValue(mockRepos as any)
     mockRepos.embeddingProfiles.findDefault.mockResolvedValue(null)
     mockRepos.embeddingProfiles.findById.mockResolvedValue(null)
-    mockRepos.embeddingProfiles.findByUserId.mockResolvedValue([])
+    mockRepos.embeddingProfiles.findAll.mockResolvedValue([])
     mockRepos.connections.findApiKeyById.mockResolvedValue(null)
-    mockRepos.connections.findApiKeyByIdAndUserId.mockResolvedValue(null)
+    mockRepos.connections.findApiKeyById.mockResolvedValue(null)
     mockIsLocalEmbeddingProvider.mockReturnValue(false)
   })
 
   it('calls OpenAI embeddings API when provider is OPENAI', async () => {
     const profile = makeProfile()
-    mockRepos.connections.findApiKeyByIdAndUserId.mockResolvedValue({
+    mockRepos.connections.findApiKeyById.mockResolvedValue({
       key_value: 'sk-test',
     })
 
@@ -169,7 +167,7 @@ describe('embedding service', () => {
     const profile = makeProfile()
     mockRepos.embeddingProfiles.findDefault.mockResolvedValue(profile)
 
-    mockRepos.connections.findApiKeyByIdAndUserId.mockResolvedValue({
+    mockRepos.connections.findApiKeyById.mockResolvedValue({
       key_value: 'sk-test',
     })
 

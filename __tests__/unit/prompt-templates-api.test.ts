@@ -22,7 +22,7 @@ const mockGetRepositories = jest.mocked(getRepositories)
 const mockGetRepositoriesSafe = jest.mocked(getRepositoriesSafe)
 
 type PromptTemplateRepo = {
-  findAllForUser: jest.Mock
+  findAll: jest.Mock
   create: jest.Mock
   findById: jest.Mock
   update: jest.Mock
@@ -55,12 +55,9 @@ let templateCounter = 0
 function buildTemplate(overrides: Partial<PromptTemplate> = {}): PromptTemplate {
   templateCounter += 1
   const timestamp = overrides.createdAt ?? '2024-01-01T00:00:00.000Z'
-  const hasUserId = Object.prototype.hasOwnProperty.call(overrides, 'userId')
-  const userId = hasUserId ? overrides.userId ?? null : defaultSession.user.id
 
   return {
     id: overrides.id ?? `template-${templateCounter}`,
-    userId,
     name: overrides.name ?? `Template ${templateCounter}`,
     content: overrides.content ?? 'Template content',
     description: overrides.description ?? 'Template description',
@@ -78,7 +75,7 @@ let mockPromptRepo: PromptTemplateRepo
 beforeEach(() => {
   templateCounter = 0
   mockPromptRepo = {
-    findAllForUser: jest.fn(),
+    findAll: jest.fn(),
     create: jest.fn(),
     findById: jest.fn(),
     update: jest.fn(),
@@ -108,20 +105,20 @@ describe('Prompt Template Routes', () => {
 
       expect(res.status).toBe(500)
       expect(data).toEqual({ error: 'Internal server error' })
-      expect(mockPromptRepo.findAllForUser).not.toHaveBeenCalled()
+      expect(mockPromptRepo.findAll).not.toHaveBeenCalled()
     })
 
     it('returns all templates available to user', async () => {
-      const builtIn = buildTemplate({ id: 'built-in-1', name: 'Standard', isBuiltIn: true, userId: null })
+      const builtIn = buildTemplate({ id: 'built-in-1', name: 'Standard', isBuiltIn: true })
       const userTemplate = buildTemplate({ id: 'user-1', name: 'My Template', isBuiltIn: false })
 
-      mockPromptRepo.findAllForUser.mockResolvedValue([builtIn, userTemplate])
+      mockPromptRepo.findAll.mockResolvedValue([builtIn, userTemplate])
 
       const res = await listPromptTemplates(createMockRequest('http://localhost/api/v1/prompt-templates'))
       const data = await res.json()
 
       expect(res.status).toBe(200)
-      expect(mockPromptRepo.findAllForUser).toHaveBeenCalledWith('user-123')
+      expect(mockPromptRepo.findAll).toHaveBeenCalledWith()
       expect(data.templates).toHaveLength(2)
       expect(data.count).toBe(2)
     })
@@ -172,7 +169,6 @@ describe('Prompt Template Routes', () => {
 
       expect(res.status).toBe(201)
       expect(mockPromptRepo.create).toHaveBeenCalledWith({
-        userId: 'user-123',
         name: 'Lore Helper',
         content: 'Explain the lore of {{char}} for {{user}}.',
         description: 'Great for immersive chats',
@@ -212,7 +208,7 @@ describe('Prompt Template Routes', () => {
     })
 
     it('returns template when accessible', async () => {
-      const template = buildTemplate({ id: 'template-1', isBuiltIn: true, userId: null })
+      const template = buildTemplate({ id: 'template-1', isBuiltIn: true })
       mockPromptRepo.findById.mockResolvedValue(template)
 
       const res = await getPromptTemplate(
@@ -229,7 +225,7 @@ describe('Prompt Template Routes', () => {
   describe('PUT /api/v1/prompt-templates/[id]', () => {
     it('prevents built-in templates from being edited', async () => {
       mockPromptRepo.findById.mockResolvedValue(
-        buildTemplate({ id: 'template-1', userId: 'user-123', isBuiltIn: true }),
+        buildTemplate({ id: 'template-1', isBuiltIn: true }),
       )
 
       const res = await updatePromptTemplate(
@@ -244,7 +240,7 @@ describe('Prompt Template Routes', () => {
     })
 
     it('updates template with valid values', async () => {
-      const existing = buildTemplate({ id: 'template-1', name: 'Old Name', userId: 'user-123' })
+      const existing = buildTemplate({ id: 'template-1', name: 'Old Name' })
       const updated = { ...existing, name: 'New Name', content: 'New content' }
       mockPromptRepo.findById.mockResolvedValue(existing)
       mockPromptRepo.update.mockResolvedValue(updated)
@@ -271,7 +267,7 @@ describe('Prompt Template Routes', () => {
   describe('DELETE /api/v1/prompt-templates/[id]', () => {
     it('prevents deleting built-in templates', async () => {
       mockPromptRepo.findById.mockResolvedValue(
-        buildTemplate({ id: 'template-1', userId: 'user-123', isBuiltIn: true }),
+        buildTemplate({ id: 'template-1', isBuiltIn: true }),
       )
 
       const res = await deletePromptTemplate(
@@ -286,7 +282,7 @@ describe('Prompt Template Routes', () => {
     })
 
     it('deletes template successfully', async () => {
-      mockPromptRepo.findById.mockResolvedValue(buildTemplate({ id: 'template-1', userId: 'user-123' }))
+      mockPromptRepo.findById.mockResolvedValue(buildTemplate({ id: 'template-1' }))
       mockPromptRepo.delete.mockResolvedValue(true)
 
       const res = await deletePromptTemplate(

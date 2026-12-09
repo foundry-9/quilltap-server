@@ -22,6 +22,7 @@ import { CheapLLMTaskLostError } from '@/lib/memory/cheap-llm-tasks';
 import { createMemoryExtractionEvent } from '@/lib/services/system-events.service';
 import { estimateMessageCost } from '@/lib/services/cost-estimation.service';
 import { enqueueMemoryExtraction } from '@/lib/background-jobs/queue-service';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 jest.mock('@/lib/logger', () => {
   const childLogger = {
@@ -132,7 +133,6 @@ beforeEach(() => {
 describe('handleMemoryExtraction (per-turn)', () => {
   const buildJob = (overrides: Record<string, unknown> = {}) => ({
     id: 'job-1',
-    userId: 'user-7',
     payload: {
       chatId: 'chat-1',
       turnOpenerMessageId: 'user-msg-1',
@@ -146,7 +146,7 @@ describe('handleMemoryExtraction (per-turn)', () => {
 
     expect(repositories.connections.findById).toHaveBeenCalledWith('profile-1');
     expect(mockBuildContext).toHaveBeenCalledTimes(1);
-    expect(mockBuildContext).toHaveBeenCalledWith('chat-1', 'user-7', { connectionProfile: PROFILE, backfill: false });
+    expect(mockBuildContext).toHaveBeenCalledWith('chat-1', SINGLE_USER_ID, { connectionProfile: PROFILE, backfill: false });
     expect(mockRunTurn).toHaveBeenCalledTimes(1);
     expect(mockRunTurn).toHaveBeenCalledWith(ctx, {
       turnOpenerMessageId: 'user-msg-1',
@@ -185,7 +185,7 @@ describe('handleMemoryExtraction (per-turn)', () => {
 
     await handleMemoryExtraction(buildJob() as any);
 
-    expect(estimateMessageCost).toHaveBeenCalledWith('OPENAI', 'gpt-test', 100, 50, 'user-7');
+    expect(estimateMessageCost).toHaveBeenCalledWith('OPENAI', 'gpt-test', 100, 50, SINGLE_USER_ID);
     expect(createMemoryExtractionEvent).toHaveBeenCalledWith(
       'chat-1',
       { promptTokens: 100, completionTokens: 50, totalTokens: 150 },
@@ -240,7 +240,6 @@ describe('handleMemoryExtraction (per-turn)', () => {
 describe('handleMemoryExtraction (fold catch-up)', () => {
   const foldJob = (overrides: Record<string, unknown> = {}) => ({
     id: 'job-2',
-    userId: 'user-7',
     payload: {
       chatId: 'chat-1',
       turnOpenerMessageId: null,
@@ -281,7 +280,7 @@ describe('handleMemoryExtraction (fold catch-up)', () => {
 
     await handleMemoryExtraction(foldJob({ ignoreIdle: true }) as any);
 
-    expect(enqueueMemoryExtraction).toHaveBeenCalledWith('user-7', {
+    expect(enqueueMemoryExtraction).toHaveBeenCalledWith(SINGLE_USER_ID, {
       chatId: 'chat-1',
       turnOpenerMessageId: null,
       extractionAnchorMessageId: null,
@@ -303,8 +302,8 @@ describe('handleMemoryExtraction (fold catch-up)', () => {
   it('carries backfill onto the follow-up job', async () => {
     mockRunFoldCatchup.mockResolvedValue(foldResult({ slicesDeferred: 3, cursorAdvancedTo: 'msg-240' }));
     await handleMemoryExtraction(foldJob({ backfill: true }) as any);
-    expect(mockBuildContext).toHaveBeenCalledWith('chat-1', 'user-7', expect.objectContaining({ backfill: true }));
-    expect(enqueueMemoryExtraction).toHaveBeenCalledWith('user-7', expect.objectContaining({ backfill: true, cursor: 'msg-240' }));
+    expect(mockBuildContext).toHaveBeenCalledWith('chat-1', SINGLE_USER_ID, expect.objectContaining({ backfill: true }));
+    expect(enqueueMemoryExtraction).toHaveBeenCalledWith(SINGLE_USER_ID, expect.objectContaining({ backfill: true, cursor: 'msg-240' }));
   });
 
   it('fails for a retry, without a follow-up, when a slice was lost to a timeout', async () => {

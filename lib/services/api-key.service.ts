@@ -27,7 +27,7 @@ export async function getApiKeyForConnectionProfile(
   const repos = getRepositories()
   const profile = await repos.connections.findById(profileId)
   if (!profile?.apiKeyId) return null
-  const apiKey = await repos.connections.findApiKeyByIdAndUserId(profile.apiKeyId, userId)
+  const apiKey = await repos.connections.findApiKeyById(profile.apiKeyId)
   return apiKey?.key_value ?? null
 }
 

@@ -9,7 +9,7 @@
 import { logger } from '@/lib/logger';
 
 // Export base repository and types
-export { AbstractBaseRepository, UserOwnedBaseRepository, TaggableBaseRepository } from './base.repository';
+export { AbstractBaseRepository, TaggableBaseRepository } from './base.repository';
 export type { CreateOptions, ValidationResult } from './base.repository';
 
 // Export all repository classes

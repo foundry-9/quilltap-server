@@ -15,14 +15,14 @@ import {
 } from '../tool-profile'
 import { resolveConsolePinnedProfile } from '../engine'
 
-const NO_TOOLS = { id: 'plain', userId: 'user-1', allowToolUse: false }
-const WITH_TOOLS = { id: 'tools', userId: 'user-1', allowToolUse: true }
+const NO_TOOLS = { id: 'plain', allowToolUse: false }
+const WITH_TOOLS = { id: 'tools', allowToolUse: true }
 
 function makeRepos(defaultProfile: unknown, all: unknown[]) {
   return {
     connections: {
       findDefault: jest.fn().mockResolvedValue(defaultProfile),
-      findByUserId: jest.fn().mockResolvedValue(all),
+      findAll: jest.fn().mockResolvedValue(all),
     },
   }
 }
@@ -31,11 +31,11 @@ describe('findToolEnabledProfile', () => {
   it('returns the default profile when it allows tools, without listing the rest', async () => {
     const repos = makeRepos(WITH_TOOLS, [])
     expect((await findToolEnabledProfile(repos as never, 'user-1'))?.id).toBe('tools')
-    expect(repos.connections.findByUserId).not.toHaveBeenCalled()
+    expect(repos.connections.findAll).not.toHaveBeenCalled()
   })
 
   it('treats a profile that does not say as tool-enabled', async () => {
-    const repos = makeRepos({ id: 'legacy', userId: 'user-1' }, [])
+    const repos = makeRepos({ id: 'legacy' }, [])
     expect((await findToolEnabledProfile(repos as never, 'user-1'))?.id).toBe('legacy')
   })
 
@@ -100,10 +100,9 @@ describe('resolveConsolePinnedProfile', () => {
     expect(persona.defaultConnectionProfile).not.toHaveBeenCalled()
   })
 
-  it('refuses a profile that is missing or another user\'s', async () => {
-    const theirs = { ...WITH_TOOLS, userId: 'someone-else' }
-    for (const id of ['gone', 'theirs']) {
-      const result = await resolveConsolePinnedProfile(persona, reposWith({ theirs }) as never, 'user-1', id, { noProfileMessage: 'none' })
+  it('refuses a profile that is missing', async () => {
+    for (const id of ['gone']) {
+      const result = await resolveConsolePinnedProfile(persona, reposWith({}) as never, 'user-1', id, { noProfileMessage: 'none' })
       expect(result).toEqual({ ok: false, message: 'Connection profile not found' })
     }
   })

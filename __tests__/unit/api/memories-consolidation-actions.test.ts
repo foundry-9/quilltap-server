@@ -254,7 +254,7 @@ describe('GET list: tier and source filters', () => {
 describe('GET ?action=character-memory-counts (bug 210)', () => {
   it('reports hotTotal / demotable / protected / cold and sorts by the demotable count', async () => {
     mockAction = 'character-memory-counts'
-    mockCtx.repos.characters.findByUserId = jest.fn(async () => [
+    mockCtx.repos.characters.findAll = jest.fn(async () => [
       { id: 'a', name: 'Ariadne' },
       { id: 'b', name: 'Bertram' },
     ])
@@ -285,7 +285,7 @@ describe('POST ?action=maintain', () => {
 
   it('a user-wide dry run is allowed for LLM-free phases and refused when it would consolidate', async () => {
     mockAction = 'maintain'
-    mockCtx.repos.characters.findByUserId = jest.fn(async () => [{ id: 'a' }, { id: 'b', archivedAt: '2026-01-01' }, { id: 'c' }])
+    mockCtx.repos.characters.findAll = jest.fn(async () => [{ id: 'a' }, { id: 'b', archivedAt: '2026-01-01' }, { id: 'c' }])
     mockRunMaintenance.mockImplementation(async (r: { characterId: string }) => ({ characterId: r.characterId }))
     const ok: any = await POST(req({ dryRun: true, phases: ['fold-near-duplicates'] }))
     const body = ok.body ?? (await ok.json())

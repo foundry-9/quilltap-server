@@ -196,7 +196,7 @@ export async function resolveChatExtractionProfileId(
   ]) {
     if (!id) continue
     const profile = await repos.connections.findById(id)
-    if (profile && profile.userId === userId) return id
+    if (profile) return id
   }
   return null
 }
@@ -262,7 +262,7 @@ export async function buildExtractionContext(
 
   const [chatSettings, availableProfiles, settings, timeZone, parallelCalls] = await Promise.all([
     getInstanceSettings(),
-    repos.connections.findByUserId(userId),
+    repos.connections.findAll(),
     resolveMemorySettings(userId),
     refreshMemoryTimeZone(),
     opts.modelCalls ? null : getChatParallelCallsSettings(),

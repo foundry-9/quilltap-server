@@ -44,7 +44,6 @@ const {
 function makeProfile(overrides: Partial<ConnectionProfile> = {}): ConnectionProfile {
   return {
     id: 'p-primary',
-    userId: 'u1',
     name: 'Primary',
     provider: 'ANTHROPIC',
     transport: 'api',
@@ -101,7 +100,7 @@ function makeRepos(profiles: ConnectionProfile[]) {
   return {
     connections: {
       findById: async (id: string) => profiles.find((p) => p.id === id) ?? null,
-      findByUserId: async (userId: string) => profiles.filter((p) => p.userId === userId),
+      findAll: async () => profiles,
     },
   }
 }

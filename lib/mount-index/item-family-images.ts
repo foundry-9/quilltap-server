@@ -275,7 +275,7 @@ export function createItemImages<
 
     const profile = (await resolveWardrobeImageProfile(userId, repos, args.imageProfileId)) as ImageProfile | null;
     if (!profile || !profile.apiKeyId) throw new NoProfileError();
-    const apiKey = await repos.connections.findApiKeyByIdAndUserId(profile.apiKeyId, userId);
+    const apiKey = await repos.connections.findApiKeyById(profile.apiKeyId);
     if (!apiKey?.key_value) throw new NoProfileError();
 
     const projectMount = home.location.scope === 'project' ? await getProjectOfficialMountPointId(home.location.id) : null;

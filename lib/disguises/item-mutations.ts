@@ -353,7 +353,7 @@ export async function copyDisguiseFromCharacter(
   params: { characterId: string; userId: string; name?: string; folder?: string },
 ): Promise<DisguiseRecord | null> {
   const character = await repos.characters.findById(params.characterId);
-  if (!character || (character.userId && character.userId !== params.userId)) {
+  if (!character) {
     logOp('Copy from character: no such character', location, { characterId: params.characterId });
     return null;
   }

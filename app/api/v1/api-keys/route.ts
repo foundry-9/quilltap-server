@@ -78,7 +78,7 @@ export const GET = createContextHandler(async (req, { user }) => {
   try {
 
     const repos = getRepositories();
-    const apiKeys = await repos.connections.getApiKeysByUserId(user.id);
+    const apiKeys = await repos.connections.getApiKeys();
 
     // Sort by creation date (newest first)
     const sortedKeys = apiKeys.sort(
@@ -187,7 +187,7 @@ async function handleExport(req: NextRequest, user: { id: string }) {
   try {
 
     const repos = getRepositories();
-    const apiKeys = await repos.connections.getApiKeysByUserId(user.id);
+    const apiKeys = await repos.connections.getApiKeys();
 
     if (apiKeys.length === 0) {
       return badRequest('No API keys to export');
@@ -258,7 +258,7 @@ async function handleImport(req: NextRequest, user: { id: string }) {
     }
 
     const repos = getRepositories();
-    const existingKeys = await repos.connections.getApiKeysByUserId(user.id);
+    const existingKeys = await repos.connections.getApiKeys();
 
     const result = {
       imported: 0,
@@ -396,7 +396,7 @@ async function handleImportPreview(req: NextRequest, user: { id: string }) {
 
     // Get existing keys to check for duplicates
     const repos = getRepositories();
-    const existingKeys = await repos.connections.getApiKeysByUserId(user.id);
+    const existingKeys = await repos.connections.getApiKeys();
 
     // Build preview response
     const previewKeys: Array<{

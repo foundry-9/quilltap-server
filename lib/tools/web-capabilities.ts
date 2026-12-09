@@ -41,7 +41,7 @@ export async function resolveWebCapabilities(
   let curlConfigured = false
   try {
     if (toolRegistry.hasPlugin('curl')) {
-      const config = await repos.pluginConfigs.findByUserAndPlugin(userId, CURL_PLUGIN_NAME)
+      const config = await repos.pluginConfigs.findByPlugin(CURL_PLUGIN_NAME)
       const patterns = (config?.config as { allowedUrlPatterns?: unknown } | undefined)?.allowedUrlPatterns
       curlConfigured = Array.isArray(patterns) && patterns.length > 0
     }

@@ -353,7 +353,7 @@ export async function resolveTieredMountPool(
     if (ctx.characterId) {
       try {
         const character = await repos.characters.findByIdRaw(ctx.characterId);
-        if (character && character.userId === ctx.userId) {
+        if (character) {
           characterMountPointId = character.characterDocumentMountPointId ?? null;
         }
       } catch (error) {

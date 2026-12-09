@@ -164,7 +164,6 @@ async function createFile(params: CreateFileParams): Promise<FileEntry> {
   // reject "media_type X but bytes are Y" mismatches.
   // IMPORTANT: Pass the fileId to ensure metadata matches storage path
   const fileEntry = await repos.files.create({
-    userId,
     sha256,
     originalFilename,
     mimeType: written.storedMimeType,

@@ -59,8 +59,8 @@ describe('quilltap-export-service', () => {
   describe('previewExport()', () => {
     it('should preview character export with names and IDs', async () => {
       const characters = [
-        createMockCharacter({ userId: testUserId, name: 'Alice' }),
-        createMockCharacter({ userId: testUserId, name: 'Bob' }),
+        createMockCharacter({ name: 'Alice' }),
+        createMockCharacter({ name: 'Bob' }),
       ];
       configureFindAll(mockUserRepos.characters.findAll, characters);
       configureFindById(mockUserRepos.characters.findById, characters);
@@ -79,7 +79,7 @@ describe('quilltap-export-service', () => {
     });
 
     it('should include memory count in preview when includeMemories is true', async () => {
-      const character = createMockCharacter({ userId: testUserId });
+      const character = createMockCharacter();
       const memories = [
         createMockMemory({ characterId: character.id }),
         createMockMemory({ characterId: character.id }),
@@ -100,7 +100,7 @@ describe('quilltap-export-service', () => {
     });
 
     it('should not include memory count when includeMemories is false', async () => {
-      const character = createMockCharacter({ userId: testUserId });
+      const character = createMockCharacter();
       configureFindById(mockUserRepos.characters.findById, [character]);
 
       const preview = await previewExport(testUserId, {
@@ -115,8 +115,8 @@ describe('quilltap-export-service', () => {
 
     it('should preview chat export with titles', async () => {
       const chats = [
-        createMockChat({ userId: testUserId, title: 'Adventure Chat' }),
-        createMockChat({ userId: testUserId, title: 'Romance Chat' }),
+        createMockChat({ title: 'Adventure Chat' }),
+        createMockChat({ title: 'Romance Chat' }),
       ];
       configureFindAll(mockUserRepos.chats.findAll, chats);
       configureFindById(mockUserRepos.chats.findById, chats);
@@ -144,8 +144,8 @@ describe('quilltap-export-service', () => {
 
     it('should only include selected entities', async () => {
       const characters = [
-        createMockCharacter({ userId: testUserId, name: 'Selected' }),
-        createMockCharacter({ userId: testUserId, name: 'Not Selected' }),
+        createMockCharacter({ name: 'Selected' }),
+        createMockCharacter({ name: 'Not Selected' }),
       ];
       configureFindById(mockUserRepos.characters.findById, characters);
 

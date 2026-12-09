@@ -102,7 +102,6 @@ export async function handleCapabilitiesReportGenerate(req: NextRequest, context
       // the Download link on a freshly generated report 404'd.
       persist: async ({ filename, storageKey, mountLinkId, size, content }) => {
         const fileEntry = await repos.files.create({
-          userId: user.id,
           originalFilename: filename,
           mimeType: 'text/markdown',
           size,

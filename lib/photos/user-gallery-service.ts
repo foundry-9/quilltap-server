@@ -328,9 +328,6 @@ async function resolveGallerySource(input: SaveToUserGalleryInput): Promise<Gall
   if (fileEntry.category !== 'IMAGE' && !fileEntry.mimeType.startsWith('image/')) {
     throw new Error(`File ${fileId} is not an image (category=${fileEntry.category})`);
   }
-  if (fileEntry.userId !== userId) {
-    throw new Error(`File ${fileId} is not owned by the calling user`);
-  }
 
   // Read the bytes via the file storage manager (handles mount-blob / disk /
   // legacy storage all the same). Done lazy-import to keep sharp/webp out of

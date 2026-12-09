@@ -287,8 +287,8 @@ describe('classifyContent', () => {
       const mockRepos = {
         connections: {
           findById: jest.fn().mockResolvedValue({ id: 'profile-1', apiKeyId: 'key-1' }),
-          findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
-          findByUserId: jest.fn().mockResolvedValue([]),
+          findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
+          findAll: jest.fn().mockResolvedValue([]),
         },
       }
 
@@ -333,8 +333,8 @@ describe('classifyContent', () => {
       const mockRepos = {
         connections: {
           findById: jest.fn().mockResolvedValue({ id: 'profile-1', apiKeyId: 'key-1' }),
-          findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
-          findByUserId: jest.fn().mockResolvedValue([]),
+          findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
+          findAll: jest.fn().mockResolvedValue([]),
         },
       }
 
@@ -364,10 +364,10 @@ describe('classifyContent', () => {
 
       const mockRepos = {
         connections: {
-          findByUserId: jest.fn().mockResolvedValue([
+          findAll: jest.fn().mockResolvedValue([
             { id: 'c1', provider: 'OPENAI', apiKeyId: 'key-1' },
           ]),
-          findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'sk-test-key' }),
+          findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'sk-test-key' }),
         },
       }
 
@@ -404,9 +404,9 @@ describe('classifyContent', () => {
 
       const mockRepos = {
         connections: {
-          findByUserId: jest.fn().mockResolvedValue([]), // No OPENAI profile
+          findAll: jest.fn().mockResolvedValue([]), // No OPENAI profile
           findById: jest.fn().mockResolvedValue({ id: 'profile-1', apiKeyId: 'key-1' }),
-          findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
+          findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
         },
       }
 
@@ -441,11 +441,11 @@ describe('classifyContent', () => {
       }
       const mockRepos = {
         connections: {
-          findByUserId: jest.fn().mockResolvedValue([
+          findAll: jest.fn().mockResolvedValue([
             { id: 'c1', provider: 'NANOGPT', apiKeyId: 'key-n' },
             { id: 'c2', provider: 'OPENAI', apiKeyId: 'key-o' },
           ]),
-          findApiKeyByIdAndUserId: jest.fn().mockImplementation(async (id: string) => ({ key_value: `value-${id}` })),
+          findApiKeyById: jest.fn().mockImplementation(async (id: string) => ({ key_value: `value-${id}` })),
         },
       }
 
@@ -471,11 +471,11 @@ describe('classifyContent', () => {
       const openai = { metadata: { providerName: 'OPENAI' }, config: { requiresApiKey: true, requiresBaseUrl: false, isFree: true }, moderate: jest.fn() }
       const mockRepos = {
         connections: {
-          findByUserId: jest.fn().mockResolvedValue([
+          findAll: jest.fn().mockResolvedValue([
             { id: 'c0', provider: 'NANOGPT', apiKeyId: null },
             { id: 'c1', provider: 'NANOGPT', apiKeyId: 'key-n' },
           ]),
-          findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'ngpt-key' }),
+          findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'ngpt-key' }),
         },
       }
 
@@ -502,7 +502,7 @@ describe('classifyContent', () => {
       const mockRepos = {
         connections: {
           findById: jest.fn().mockResolvedValue({ id: 'profile-1', apiKeyId: 'key-1' }),
-          findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
+          findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
         },
       }
 
@@ -541,7 +541,7 @@ describe('classifyContent', () => {
       const mockRepos = {
         connections: {
           findById: jest.fn().mockResolvedValue({ id: 'profile-1', apiKeyId: 'key-1' }),
-          findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
+          findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
         },
       }
 
@@ -626,7 +626,7 @@ describe('classifyContent', () => {
       const mockRepos = {
         connections: {
           findById: jest.fn().mockResolvedValue({ id: 'profile-1', apiKeyId: 'key-1' }),
-          findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
+          findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
         },
       }
 
@@ -658,7 +658,7 @@ describe('classifyContent', () => {
       const mockRepos = {
         connections: {
           findById: jest.fn().mockResolvedValue({ id: 'profile-1', apiKeyId: 'key-1' }),
-          findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
+          findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
         },
       }
 
@@ -687,10 +687,10 @@ describe('classifyContent', () => {
 
       const mockRepos = {
         connections: {
-          findByUserId: jest.fn().mockResolvedValue([
+          findAll: jest.fn().mockResolvedValue([
             { id: 'c1', provider: 'OPENAI', apiKeyId: 'key-1' },
           ]),
-          findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'sk-test-key' }),
+          findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'sk-test-key' }),
         },
       }
 
@@ -721,7 +721,7 @@ describe('classifyContent', () => {
       const mockRepos = {
         connections: {
           findById: jest.fn().mockResolvedValue({ id: 'profile-1', apiKeyId: 'key-1' }),
-          findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
+          findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
         },
       }
 
@@ -758,10 +758,10 @@ describe('classifyContent', () => {
 
       const mockRepos = {
         connections: {
-          findByUserId: jest.fn().mockResolvedValue([
+          findAll: jest.fn().mockResolvedValue([
             { id: 'c1', provider: 'OPENAI', apiKeyId: 'key-1' },
           ]),
-          findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'sk-test-key' }),
+          findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'sk-test-key' }),
         },
       }
 
@@ -789,7 +789,7 @@ describe('classifyContent', () => {
       const mockRepos = {
         connections: {
           findById: jest.fn().mockResolvedValue({ id: 'profile-1', apiKeyId: 'key-1' }),
-          findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
+          findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'test-key' }),
         },
       }
 

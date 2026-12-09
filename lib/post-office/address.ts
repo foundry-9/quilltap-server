@@ -195,7 +195,7 @@ export async function resolveMailRecipient(
 export async function releaseHeldMailForSeat(
   chatId: string,
   participantId: string,
-  character: Pick<CharacterRow, 'id' | 'name' | 'userId' | 'characterDocumentMountPointId'> & Partial<CharacterRow>,
+  character: Pick<CharacterRow, 'id' | 'name' | 'characterDocumentMountPointId'> & Partial<CharacterRow>,
 ): Promise<number> {
   try {
     const wearing = (await loadDisguiseLedger(chatId)).currentWearing(participantId);

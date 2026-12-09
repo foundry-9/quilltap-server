@@ -18,7 +18,6 @@ import { UUIDSchema, TimestampSchema } from './common.types';
 export const FolderSchema = z.object({
   // Identity
   id: UUIDSchema,
-  userId: UUIDSchema,
 
   // Path and name
   // path: Full normalized path like "/documents/reports/" (always starts and ends with /)

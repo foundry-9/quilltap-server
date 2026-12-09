@@ -48,7 +48,7 @@ const logger = createServiceLogger('BrahmaConsoleRoute');
 async function handleList(_req: NextRequest, context: RequestContext) {
   const { user, repos } = context;
 
-  const allChats = await repos.chats.findByUserId(user.id);
+  const allChats = await repos.chats.findAll();
   const brahmaChats = allChats
     .filter((c) => c.chatType === 'brahma')
     .sort(byChatActivityDesc);
@@ -107,7 +107,6 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
 
   const writing = validatedData.mode === 'writing';
   const chat = await repos.chats.create({
-    userId: user.id,
     participants: [],
     title: writing ? 'A Fresh Sheet at the Writing Desk' : 'A Fresh Audience at the Console',
     chatType: 'brahma',

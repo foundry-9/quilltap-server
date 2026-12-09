@@ -14,6 +14,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { enqueueEmbeddingGenerate } from '../queue-service';
 import { laneOfJob } from '../job-lanes';
 import type { ConversationRenderPayload } from '../queue-service';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 const logger = createServiceLogger('ConversationRenderHandler');
 
@@ -97,7 +98,7 @@ export async function handleConversationRender(job: BackgroundJob): Promise<void
 
       if (defaultProfile) {
         for (const chunkId of toEmbed) {
-          await enqueueEmbeddingGenerate(job.userId, {
+          await enqueueEmbeddingGenerate(SINGLE_USER_ID, {
             entityType: 'CONVERSATION_CHUNK',
             entityId: chunkId,
             chatId: payload.chatId,

@@ -128,16 +128,16 @@ export async function handleTasksQueue(_req: NextRequest, context: RequestContex
     logger.debug('[System Tools v1] Fetching tasks queue status', { userId: user.id });
 
     const repo = repos.backgroundJobs;
-    const stats = await repo.getStats(user.id);
+    const stats = await repo.getStats();
 
     // Each status is read in claim order, so the window holds the jobs that
     // run next rather than the newest; the totals come from counts below.
     const window = { limit: TASKS_QUEUE_STATUS_WINDOW, order: 'claim' } as const;
-    const pendingJobs = await repo.findByUserId(user.id, 'PENDING', window);
-    const processingJobs = await repo.findByUserId(user.id, 'PROCESSING', window);
-    const failedJobs = await repo.findByUserId(user.id, 'FAILED', window);
-    const pausedJobs = await repo.findByUserId(user.id, 'PAUSED', window);
-    const retryableFailed = await repo.countRetryableFailed(user.id);
+    const pendingJobs = await repo.findWindow('PENDING', window);
+    const processingJobs = await repo.findWindow('PROCESSING', window);
+    const failedJobs = await repo.findWindow('FAILED', window);
+    const pausedJobs = await repo.findWindow('PAUSED', window);
+    const retryableFailed = await repo.countRetryableFailed();
 
     const jobMap = new Map<string, BackgroundJob>();
     for (const job of [

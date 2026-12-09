@@ -321,7 +321,6 @@ export type UnmarkedStyle = z.infer<typeof UnmarkedStyleSchema>;
 
 export const RoleplayTemplateSchema = z.object({
   id: UUIDSchema,
-  userId: UUIDSchema.nullable().optional(),  // null for built-in templates
   name: z.string().min(1).max(100),
   description: z.string().max(500).nullable().optional(),
   systemPrompt: z.string().min(1),           // The template content
@@ -359,7 +358,6 @@ export type RoleplayTemplate = z.infer<typeof RoleplayTemplateSchema>;
 // User-created prompt templates (stored in database) for reusable system prompts
 export const PromptTemplateSchema = z.object({
   id: UUIDSchema,
-  userId: UUIDSchema.nullable().optional(),   // null for built-in sample prompts
   name: z.string().min(1).max(100),
   content: z.string().min(1),                 // The prompt content (markdown)
   description: z.string().max(500).nullable().optional(),

@@ -20,11 +20,9 @@ jest.mock('@/lib/instance-settings', () => ({
 }))
 
 const USER = 'user-1'
-const OTHER_USER = 'user-2'
 
 interface CharacterRow {
   id: string
-  userId?: string | null
   archivedAt?: string | null
   characterDocumentMountPointId?: string | null
 }
@@ -82,8 +80,8 @@ describe('resolveScenarioBuilderMountPool', () => {
   it('unions both groups stores for a cast of two characters in different groups', async () => {
     mockWorld({
       characters: {
-        'char-a': { id: 'char-a', userId: USER, characterDocumentMountPointId: 'vault-a' },
-        'char-b': { id: 'char-b', userId: USER, characterDocumentMountPointId: 'vault-b' },
+        'char-a': { id: 'char-a', characterDocumentMountPointId: 'vault-a' },
+        'char-b': { id: 'char-b', characterDocumentMountPointId: 'vault-b' },
       },
       memberships: {
         'char-a': [{ groupId: 'grp-1' }],
@@ -127,7 +125,7 @@ describe('resolveScenarioBuilderMountPool', () => {
   it('a named group the cast also belongs to is not counted twice', async () => {
     mockWorld({
       characters: {
-        'char-a': { id: 'char-a', userId: USER, characterDocumentMountPointId: 'vault-a' },
+        'char-a': { id: 'char-a', characterDocumentMountPointId: 'vault-a' },
       },
       memberships: { 'char-a': [{ groupId: 'grp-1' }] },
       groups: { 'grp-1': { id: 'grp-1', officialMountPointId: 'mp-group-1' } },
@@ -159,7 +157,6 @@ describe('resolveScenarioBuilderMountPool', () => {
       characters: {
         'char-archived': {
           id: 'char-archived',
-          userId: USER,
           archivedAt: '2026-01-01T00:00:00.000Z',
           characterDocumentMountPointId: 'vault-archived',
         },
@@ -216,36 +213,10 @@ describe('resolveScenarioBuilderMountPool', () => {
     expect(pool.globalMountPointId).toBeNull()
   })
 
-  it('excludes a character owned by another user: no vault, no groups', async () => {
-    mockWorld({
-      characters: {
-        'char-foreign': {
-          id: 'char-foreign',
-          userId: OTHER_USER,
-          characterDocumentMountPointId: 'vault-foreign',
-        },
-      },
-      memberships: {
-        'char-foreign': [{ groupId: 'grp-foreign' }],
-      },
-      groups: {
-        'grp-foreign': { id: 'grp-foreign', officialMountPointId: 'mp-group-foreign' },
-      },
-    })
-
-    const pool = await resolveScenarioBuilderMountPool({
-      userId: USER,
-      characterIds: ['char-foreign'],
-    })
-
-    expect(pool.participantMountPointIds).toEqual([])
-    expect(pool.groupMountPointIds).toEqual([])
-  })
-
   it('places cast vaults in participantMountPointIds; characterMountPointId is always null', async () => {
     mockWorld({
       characters: {
-        'char-a': { id: 'char-a', userId: USER, characterDocumentMountPointId: 'vault-a' },
+        'char-a': { id: 'char-a', characterDocumentMountPointId: 'vault-a' },
       },
     })
 
@@ -267,8 +238,8 @@ describe('resolveScenarioBuilderMountPool', () => {
     const SHARED_ID = 'mp-shared'
     mockWorld({
       characters: {
-        'char-a': { id: 'char-a', userId: USER, characterDocumentMountPointId: SHARED_ID },
-        'char-b': { id: 'char-b', userId: USER, characterDocumentMountPointId: 'vault-b' },
+        'char-a': { id: 'char-a', characterDocumentMountPointId: SHARED_ID },
+        'char-b': { id: 'char-b', characterDocumentMountPointId: 'vault-b' },
       },
       memberships: {
         'char-b': [{ groupId: 'grp-b' }],

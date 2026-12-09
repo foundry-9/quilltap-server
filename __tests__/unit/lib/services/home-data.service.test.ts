@@ -82,9 +82,9 @@ function makeRepos(data: {
 }) {
   return {
     users: { findById: jest.fn(async () => data.user ?? null) },
-    chats: { findByUserId: jest.fn(async () => data.chats ?? []) },
+    chats: { findAll: jest.fn(async () => data.chats ?? []) },
     projects: { findAll: jest.fn(async () => data.projects ?? []) },
-    characters: { findByUserId: jest.fn(async () => data.characters ?? []) },
+    characters: { findAll: jest.fn(async () => data.characters ?? []) },
     files: { findAll: jest.fn(async () => data.files ?? []) },
   } as never
 }
@@ -133,9 +133,9 @@ describe('getHomeData — greeting', () => {
     expect(data).not.toHaveProperty('lastChatId')
     const spies = repos as never as Record<string, Record<string, jest.Mock>>
     expect(spies.users.findById).not.toHaveBeenCalled()
-    expect(spies.chats.findByUserId).not.toHaveBeenCalled()
+    expect(spies.chats.findAll).not.toHaveBeenCalled()
     expect(spies.projects.findAll).not.toHaveBeenCalled()
-    expect(spies.characters.findByUserId).not.toHaveBeenCalled()
+    expect(spies.characters.findAll).not.toHaveBeenCalled()
     expect(spies.files.findAll).not.toHaveBeenCalled()
   })
 })

@@ -4,8 +4,8 @@
  * The one place a picture's image profile is chosen: story backgrounds
  * (`resolveImageProfileForChat`), wardrobe item pictures
  * (`resolveWardrobeImageProfile`) and character avatars
- * (`resolveAvatarImageProfile`). Each checks a candidate exists, belongs to the
- * user and carries an API key before taking it.
+ * (`resolveAvatarImageProfile`). Each checks a candidate exists and carries an API
+ * key before taking it.
  */
 
 import { logger } from '@/lib/logger';
@@ -18,7 +18,6 @@ const LOG_CONTEXT = 'image-gen.profile-resolution';
 /** Minimal profile shape returned by findById/findDefault */
 interface ProfileResult {
   id: string;
-  userId: string;
   apiKeyId?: string | null;
 }
 
@@ -30,7 +29,7 @@ interface ProjectResult {
 /** Minimal repository interface for image profile resolution */
 interface ImageProfileRepo {
   findById(id: string): Promise<ProfileResult | null>;
-  findDefault(userId: string): Promise<ProfileResult | null>;
+  findDefault(): Promise<ProfileResult | null>;
 }
 
 /** Minimal repository interface for project lookup */
@@ -48,7 +47,7 @@ interface ProjectRepo {
  * 3. Story backgrounds default image profile (the Story Backgrounds card)
  * 4. User's default image profile
  *
- * Each candidate is verified to exist, belong to the user, and have an API
+ * Each candidate is verified to exist and have an API
  * key; the user's default only to have an API key. The project and the
  * default are read only when the walk reaches them.
  *
@@ -74,7 +73,7 @@ export async function resolveImageProfileForChat(
       if (source === 'default') return candidateId ?? undefined;
       if (!candidateId) return undefined;
       const profile = await repos.imageProfiles.findById(candidateId);
-      if (profile && profile.userId === userId && profile.apiKeyId) return profile.id;
+      if (profile && profile.apiKeyId) return profile.id;
       logger.debug('[ProfileResolution] Story background candidate unusable; trying the next', {
         context: LOG_CONTEXT,
         source,
@@ -87,7 +86,7 @@ export async function resolveImageProfileForChat(
       // Read only if the walk reaches the project, as before.
       project: projectId && projectRepo ? () => projectRepo.findById(projectId) : undefined,
       instanceDefaultImageProfileId: async () => {
-        const defaultProfile = await repos.imageProfiles.findDefault(userId);
+        const defaultProfile = await repos.imageProfiles.findDefault();
         return defaultProfile && defaultProfile.apiKeyId ? defaultProfile.id : null;
       },
     },
@@ -106,7 +105,7 @@ export async function resolveImageProfileForChat(
 interface WardrobeProfileRepos<P extends ProfileResult> {
   imageProfiles: {
     findById(id: string): Promise<P | null>;
-    findDefault(userId: string): Promise<P | null>;
+    findDefault(): Promise<P | null>;
   };
 }
 
@@ -118,7 +117,7 @@ interface WardrobeProfileRepos<P extends ProfileResult> {
  * 2. `chatSettings.wardrobeImageSettings.imageProfileId` (Settings → Images)
  * 3. The user's default image profile
  *
- * Each candidate must exist, belong to the user, and carry an API key — the
+ * Each candidate must exist and carry an API key — the
  * same three checks `resolveImageProfileForChat` makes. The Lantern's
  * `storyBackgroundsSettings.defaultImageProfileId` is deliberately NOT
  * consulted: the backdrop desk is chosen for landscapes, not for a garment a
@@ -130,7 +129,7 @@ export async function resolveWardrobeImageProfile<P extends ProfileResult>(
   override?: string | null,
 ): Promise<P | null> {
   const usable = (profile: P | null): profile is P =>
-    !!profile && profile.userId === userId && !!profile.apiKeyId;
+    !!profile && !!profile.apiKeyId;
 
   if (override) {
     const profile = await repos.imageProfiles.findById(override);
@@ -144,7 +143,7 @@ export async function resolveWardrobeImageProfile<P extends ProfileResult>(
     if (usable(profile)) return profile;
   }
 
-  const fallback = await repos.imageProfiles.findDefault(userId);
+  const fallback = await repos.imageProfiles.findDefault();
   if (fallback && fallback.apiKeyId) return fallback;
 
   return null;
@@ -154,7 +153,7 @@ export async function resolveWardrobeImageProfile<P extends ProfileResult>(
 interface AvatarProfileRepos<P extends ProfileResult> {
   imageProfiles: {
     findById(id: string): Promise<P | null>;
-    findDefault(userId: string): Promise<P | null>;
+    findDefault(): Promise<P | null>;
   };
 }
 
@@ -168,7 +167,7 @@ interface AvatarProfileRepos<P extends ProfileResult> {
  * 2. The chat's own image profile, when there is a chat
  * 3. The user's default image profile
  *
- * Each candidate must exist, belong to the user, and carry an API key — the
+ * Each candidate must exist and carry an API key — the
  * checks `resolveImageProfileForChat` and `resolveWardrobeImageProfile` make.
  * A candidate that fails them is passed over for the next rather than handed
  * to a job that would only skip for want of a key.
@@ -182,7 +181,7 @@ export async function resolveAvatarImageProfile<P extends ProfileResult>(
   } = {},
 ): Promise<P | null> {
   const usable = (profile: P | null): profile is P =>
-    !!profile && profile.userId === userId && !!profile.apiKeyId;
+    !!profile && !!profile.apiKeyId;
 
   if (options.override) {
     const profile = await repos.imageProfiles.findById(options.override);
@@ -205,7 +204,7 @@ export async function resolveAvatarImageProfile<P extends ProfileResult>(
     });
   }
 
-  const fallback = await repos.imageProfiles.findDefault(userId);
+  const fallback = await repos.imageProfiles.findDefault();
   if (fallback && fallback.apiKeyId) return fallback;
 
   logger.debug('[ProfileResolution] No usable avatar image profile', { context: LOG_CONTEXT, userId });

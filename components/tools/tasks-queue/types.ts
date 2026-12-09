@@ -46,7 +46,6 @@ export interface FullJobDetail extends JobDetail {
   payload: Record<string, unknown>
   createdAt: string
   updatedAt: string
-  userId: string
 }
 
 export interface QueueData {

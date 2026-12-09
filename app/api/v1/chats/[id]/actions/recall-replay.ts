@@ -79,7 +79,7 @@ export async function handleRecallReplay(
   });
 
   const chatSettings = await getInstanceSettings();
-  const availableProfiles = await repos.connections.findByUserId(user.id);
+  const availableProfiles = await repos.connections.findAll();
   // Anchor on the first participant's profile when set, else any profile —
   // the cheap-LLM resolver only needs a fallback anchor.
   const participantProfileId = chat.participants.find(p => p.connectionProfileId)?.connectionProfileId;

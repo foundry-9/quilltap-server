@@ -47,14 +47,10 @@ export async function getFileAssociations(
   const baseRepos = getRepositories();
 
   // Query characters using this file as default image
-  const allDefaultImageCharacters = await baseRepos.characters.findByDefaultImageId(fileId);
-  // Filter to user's characters only
-  const defaultImageCharacters = allDefaultImageCharacters.filter(char => char.userId === userId);
+  const defaultImageCharacters = await baseRepos.characters.findByDefaultImageId(fileId);
   const defaultCharacterCount = defaultImageCharacters.length;
   // Query characters using this file in avatar overrides
-  const allOverrideImageCharacters = await baseRepos.characters.findByAvatarOverrideImageId(fileId);
-  // Filter to user's characters only
-  const overrideImageCharacters = allOverrideImageCharacters.filter(char => char.userId === userId);
+  const overrideImageCharacters = await baseRepos.characters.findByAvatarOverrideImageId(fileId);
   const overrideCharacterCount = overrideImageCharacters.length;
   // Build a map to deduplicate characters by ID
   const characterMap = new Map<string, { id: string; name: string; usage: 'default' | 'override' }>();
@@ -90,7 +86,7 @@ export async function getFileAssociations(
   result.characters = Array.from(characterMap.values());
   // For each ID in linkedTo, check if it's a message in any chat
   // Get all user's chats
-  const chats = await repos.chats.findByUserId(userId);
+  const chats = await repos.chats.findAll();
   // For each chat, get messages and check for matching attachments
   // linkedTo can contain either chatId or messageId, so we check both:
   // 1. If chatId is in linkedTo, check all messages in that chat for this file

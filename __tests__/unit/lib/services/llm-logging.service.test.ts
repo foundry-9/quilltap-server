@@ -44,10 +44,10 @@ function createMockRepos() {
   return {
     llmLogs: {
       create: jest.fn(),
-      findByUserId: jest.fn(),
+      findRecent: jest.fn(),
       getTotalTokenUsage: jest.fn(),
       cleanupOldLogs: jest.fn(),
-      deleteByUserId: jest.fn(),
+      deleteAll: jest.fn(),
     },
   } as any
 }
@@ -179,7 +179,6 @@ describe('llm-logging.service', () => {
       expect(result).toEqual({ id: 'log-1' })
       expect(mockRepos.llmLogs.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          userId: 'user-1',
           type: 'chat',
           messageId: 'msg-1',
           chatId: 'chat-1',

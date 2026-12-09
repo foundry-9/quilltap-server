@@ -139,7 +139,6 @@ export type ControlledBy = z.infer<typeof ControlledByEnum>;
  */
 export const CharacterRowSchema = z.object({
   id: UUIDSchema,
-  userId: UUIDSchema,
   name: z.string(),
   defaultImageId: UUIDSchema.nullable().optional(),
   defaultConnectionProfileId: UUIDSchema.nullable().optional(),

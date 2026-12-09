@@ -218,7 +218,7 @@ describe('repository method classification guard', () => {
     // A walk that silently found nothing would pass every check below.
     expect(publicMethods.length).toBeGreaterThan(400);
     expect(byFqn.has('chats.findById')).toBe(true);
-    expect(byFqn.get('tags.findByUserId')?.declaredIn).toBe('UserOwnedBaseRepository');
+    expect(byFqn.get('chats.findByIds')?.declaredIn).toBe('TaggableBaseRepository');
     expect(byFqn.has('chats.safeQuery')).toBe(false);
   });
 

@@ -34,7 +34,7 @@ export interface UserCheapLLMSelection {
 
 /** The read surface `resolveCheapLLMSelectionForUser` needs. */
 export interface CheapLLMSelectionRepos {
-  connections: { findByUserId(userId: string): Promise<ConnectionProfile[]> }
+  connections: { findAll(): Promise<ConnectionProfile[]> }
 }
 
 /**
@@ -74,6 +74,6 @@ export async function resolveCheapLLMSelectionForUser(
   userId: string,
   chatSettings: { cheapLLMSettings?: CheapLLMSettings | null } | null | undefined,
 ): Promise<UserCheapLLMSelection | null> {
-  const allProfiles = await repos.connections.findByUserId(userId)
+  const allProfiles = await repos.connections.findAll()
   return selectCheapLLMFromProfiles(allProfiles, buildCheapLLMConfig(chatSettings))
 }

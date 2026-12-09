@@ -136,7 +136,7 @@ async function autoDetectModerationApiKey(
 ): Promise<string | null> {
   try {
     const repos = getRepositories()
-    const profiles = await repos.connections.findByUserId(userId)
+    const profiles = await repos.connections.findAll()
 
     // Find first profile for the moderation provider that carries a key
     const matchingProfile = profiles.find(p => p.provider === providerName && p.apiKeyId)
@@ -144,7 +144,7 @@ async function autoDetectModerationApiKey(
       return null
     }
 
-    const apiKey = await repos.connections.findApiKeyByIdAndUserId(matchingProfile.apiKeyId, userId)
+    const apiKey = await repos.connections.findApiKeyById(matchingProfile.apiKeyId)
     if (!apiKey) {
       return null
     }

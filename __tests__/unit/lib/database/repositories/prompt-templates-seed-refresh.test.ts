@@ -78,7 +78,6 @@ function makeCollection(rows: PromptTemplate[]) {
 function builtInRow(content: string): PromptTemplate {
   return {
     id: ROW_ID,
-    userId: null,
     name: 'MODERN_GENERAL',
     content,
     description: 'GENERAL prompt optimized for MODERN models',
@@ -107,7 +106,7 @@ describe('PromptTemplatesRepository built-in seeding', () => {
 
     expect(collection.insertOne).toHaveBeenCalledTimes(1);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ name: 'MODERN_GENERAL', content: 'new text', isBuiltIn: true, userId: null });
+    expect(rows[0]).toMatchObject({ name: 'MODERN_GENERAL', content: 'new text', isBuiltIn: true });
   });
 
   it('refreshes an existing built-in row whose shipped text changed', async () => {
@@ -157,7 +156,7 @@ describe('PromptTemplatesRepository built-in seeding', () => {
     });
 
     it('keeps a user copy that shares the retired name', async () => {
-      const copy: PromptTemplate = { ...retiredRow(), id: COPY_ID, isBuiltIn: false, userId: 'user-1' };
+      const copy: PromptTemplate = { ...retiredRow(), id: COPY_ID, isBuiltIn: false };
       const rows = [builtInRow('same text'), retiredRow(), copy];
       makeCollection(rows);
       shipped('same text');
@@ -181,7 +180,7 @@ describe('PromptTemplatesRepository built-in seeding', () => {
 });
 
 describe('reads do not seed (#415)', () => {
-  it('findAll, findAllForUser and findById run the built-in reconcile zero times', async () => {
+  it('findAll and findById run the built-in reconcile zero times', async () => {
     const rows = [builtInRow('old text')];
     makeCollection(rows);
     shipped('revised text');
@@ -191,7 +190,6 @@ describe('reads do not seed (#415)', () => {
     await repo.findAll();
     await repo.findAll();
     await repo.findAll();
-    await repo.findAllForUser('user-1');
     await repo.findById(ROW_ID);
 
     expect(seed).not.toHaveBeenCalled();

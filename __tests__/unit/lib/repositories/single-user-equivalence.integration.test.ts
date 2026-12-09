@@ -295,12 +295,12 @@ async function seed(): Promise<void> {
   } as never, opts(81));
 
   // A plugin config, a queued job, an embedding status row and a TF-IDF vocabulary.
-  await repos.pluginConfigs.upsertForUserPlugin(U, 'qtap-plugin-tide-tables', { units: 'fathoms' }, true);
+  await repos.pluginConfigs.upsertForPlugin('qtap-plugin-tide-tables', { units: 'fathoms' }, true);
   await repos.backgroundJobs.create(
     newJobRow(U, 'MEMORY_MAINTENANCE' as never, { characterId: seeded.characters[0] }, { scheduledAt: new Date(at(90)) }),
     opts(90),
   );
-  await repos.embeddingStatus.markAsEmbedded('MEMORY' as never, seeded.memories[0], seeded.embeddingProfile, U);
+  await repos.embeddingStatus.markAsEmbedded('MEMORY' as never, seeded.memories[0], seeded.embeddingProfile);
   await repos.tfidfVocabularies.create({
     profileId: seeded.embeddingProfile, userId: U, vocabulary: '[["lamp",0],["harbour",1]]', idf: '[1.2,0.8]',
     avgDocLength: 5, vocabularySize: 2, includeBigrams: true, fittedAt: at(91),
@@ -345,92 +345,92 @@ async function readEverything(): Promise<Record<string, unknown>> {
   };
 
   // --- The scoped layer.
-  await record('scoped.characters.findAll', () => scoped.characters.findByUserId(U));
+  await record('scoped.characters.findAll', () => scoped.characters.findAll());
   for (const [i, id] of seeded.characters.entries()) await record(`scoped.characters.findById[${i}]`, () => scoped.characters.findById(id));
-  await record('scoped.chats.findAll', () => scoped.chats.findByUserId(U));
+  await record('scoped.chats.findAll', () => scoped.chats.findAll());
   await record('scoped.chats.findById', () => scoped.chats.findById(seeded.chat));
   await record('scoped.chats.findByCharacterId', () => scoped.chats.findByCharacterId(seeded.characters[0]));
   await record('scoped.chats.getMessages', () => scoped.chats.getMessages(seeded.chat));
-  await record('scoped.tags.findAll', () => scoped.tags.findByUserId(U));
+  await record('scoped.tags.findAll', () => scoped.tags.findAll());
   for (const [i, id] of seeded.tags.entries()) await record(`scoped.tags.findById[${i}]`, () => scoped.tags.findById(id));
-  await record('scoped.connections.findAll', () => scoped.connections.findByUserId(U));
-  await record('scoped.connections.findDefault', () => scoped.connections.findDefault(U));
-  await record('scoped.connections.getAllApiKeys', () => scoped.connections.getApiKeysByUserId(U));
-  await record('scoped.connections.findApiKeyById', () => scoped.connections.findApiKeyByIdAndUserId(seeded.apiKey, U));
-  await record('scoped.imageProfiles.findAll', () => scoped.imageProfiles.findByUserId(U));
+  await record('scoped.connections.findAll', () => scoped.connections.findAll());
+  await record('scoped.connections.findDefault', () => scoped.connections.findDefault());
+  await record('scoped.connections.getAllApiKeys', () => scoped.connections.getApiKeys());
+  await record('scoped.connections.findApiKeyById', () => scoped.connections.findApiKeyById(seeded.apiKey));
+  await record('scoped.imageProfiles.findAll', () => scoped.imageProfiles.findAll());
   await record('scoped.imageProfiles.findById', () => scoped.imageProfiles.findById(seeded.imageProfile));
-  await record('scoped.embeddingProfiles.findAll', () => scoped.embeddingProfiles.findByUserId(U));
+  await record('scoped.embeddingProfiles.findAll', () => scoped.embeddingProfiles.findAll());
   await record('scoped.embeddingProfiles.findById', () => scoped.embeddingProfiles.findById(seeded.embeddingProfile));
   await record('scoped.memories.findByCharacterId', () => scoped.memories.findByCharacterId(seeded.characters[0]));
   for (const [i, id] of seeded.memories.entries()) await record(`scoped.memories.findById[${i}]`, () => scoped.memories.findById(id));
-  await record('scoped.files.findAll', () => scoped.files.findByUserId(U));
+  await record('scoped.files.findAll', () => scoped.files.findAll());
   await record('scoped.files.findById', () => scoped.files.findById(seeded.file));
   await record('scoped.projects.findAll', () => scoped.projects.findAll());
   await record('scoped.groups.findAll', () => scoped.groups.findAll());
-  await record('scoped.llmLogs.findAll', () => scoped.llmLogs.findByUserId(U));
+  await record('scoped.llmLogs.findAll', () => scoped.llmLogs.findRecent(50));
   for (const [i, id] of seeded.llmLogs.entries()) await record(`scoped.llmLogs.findById[${i}]`, () => scoped.llmLogs.findById(id));
-  await record('scoped.llmLogs.countByUserId', () => scoped.llmLogs.countByUserId(U));
-  await record('scoped.llmLogs.getTotalTokenUsage', () => scoped.llmLogs.getTotalTokenUsage(U));
+  await record('scoped.llmLogs.countByUserId', () => scoped.llmLogs.count());
+  await record('scoped.llmLogs.getTotalTokenUsage', () => scoped.llmLogs.getTotalTokenUsage());
   await record('scoped.llmLogs.hasProfileAttributionColumns', () => scoped.llmLogs.hasProfileAttributionColumns());
-  await record('scoped.llmLogs.getStatsByType', () => scoped.llmLogs.getStatsByType(U));
+  await record('scoped.llmLogs.getStatsByType', () => scoped.llmLogs.getStatsByType());
   for (const groupBy of ['connectionProfileId', 'imageProfileId', 'providerModel'] as const) {
-    await record(`scoped.llmLogs.getStatsByProfile(${groupBy})`, () => scoped.llmLogs.getStatsByProfile(U, groupBy, {}));
-    await record(`scoped.llmLogs.getMedianDurationByProfile(${groupBy})`, () => scoped.llmLogs.getMedianDurationByProfile(U, groupBy));
+    await record(`scoped.llmLogs.getStatsByProfile(${groupBy})`, () => scoped.llmLogs.getStatsByProfile(groupBy, {}));
+    await record(`scoped.llmLogs.getMedianDurationByProfile(${groupBy})`, () => scoped.llmLogs.getMedianDurationByProfile(groupBy));
   }
   await record('scoped.llmLogs.getStatsByProfile(connectionProfileId, CHAT_MESSAGE)', () =>
-    scoped.llmLogs.getStatsByProfile(U, 'connectionProfileId', { type: 'CHAT_MESSAGE' }));
+    scoped.llmLogs.getStatsByProfile('connectionProfileId', { type: 'CHAT_MESSAGE' }));
   for (const groupBy of ['provider', 'connectionProfileId'] as const) {
-    await record(`scoped.llmLogs.getCacheStats(${groupBy})`, () => scoped.llmLogs.getCacheStats(U, groupBy));
+    await record(`scoped.llmLogs.getCacheStats(${groupBy})`, () => scoped.llmLogs.getCacheStats(groupBy));
   }
 
   // --- The `userId` methods on the repositories.
-  await record('characters.findByUserId', () => repos.characters.findByUserId(U));
-  await record('characters.findUserControlled', () => repos.characters.findUserControlled(U));
-  await record('chats.findByUserId', () => repos.chats.findByUserId(U));
-  await record('chats.findByUserIdOrThrow', () => repos.chats.findByUserIdOrThrow(U));
-  await record('tags.findByUserId', () => repos.tags.findByUserId(U));
-  await record('tags.findByName', () => repos.tags.findByName(U, 'night ferry'));
-  await record('connections.findByUserId', () => repos.connections.findByUserId(U));
-  await record('connections.findDefault', () => repos.connections.findDefault(U));
-  await record('connections.getApiKeysByUserId', () => repos.connections.getApiKeysByUserId(U));
-  await record('connections.findApiKeyByIdAndUserId', () => repos.connections.findApiKeyByIdAndUserId(seeded.apiKey, U));
-  await record('imageProfiles.findByUserId', () => repos.imageProfiles.findByUserId(U));
-  await record('imageProfiles.findDefault', () => repos.imageProfiles.findDefault(U));
-  await record('imageProfiles.findByName', () => repos.imageProfiles.findByName(U, 'Lantern Slides'));
-  await record('embeddingProfiles.findByUserId', () => repos.embeddingProfiles.findByUserId(U));
-  await record('embeddingProfiles.findDefault', () => repos.embeddingProfiles.findDefault(U));
-  await record('embeddingProfiles.findByName', () => repos.embeddingProfiles.findByName(U, 'Card Catalogue'));
-  await record('files.findByUserId', () => repos.files.findByUserId(U));
-  await record('files.findByProjectId', () => repos.files.findByProjectId(U, seeded.project));
+  await record('characters.findByUserId', () => repos.characters.findAll());
+  await record('characters.findUserControlled', () => repos.characters.findUserControlled());
+  await record('chats.findByUserId', () => repos.chats.findAll());
+  await record('chats.findByUserIdOrThrow', () => repos.chats.findAllOrThrow());
+  await record('tags.findByUserId', () => repos.tags.findAll());
+  await record('tags.findByName', () => repos.tags.findByName('night ferry'));
+  await record('connections.findByUserId', () => repos.connections.findAll());
+  await record('connections.findDefault', () => repos.connections.findDefault());
+  await record('connections.getApiKeysByUserId', () => repos.connections.getApiKeys());
+  await record('connections.findApiKeyByIdAndUserId', () => repos.connections.findApiKeyById(seeded.apiKey));
+  await record('imageProfiles.findByUserId', () => repos.imageProfiles.findAll());
+  await record('imageProfiles.findDefault', () => repos.imageProfiles.findDefault());
+  await record('imageProfiles.findByName', () => repos.imageProfiles.findByName('Lantern Slides'));
+  await record('embeddingProfiles.findByUserId', () => repos.embeddingProfiles.findAll());
+  await record('embeddingProfiles.findDefault', () => repos.embeddingProfiles.findDefault());
+  await record('embeddingProfiles.findByName', () => repos.embeddingProfiles.findByName('Card Catalogue'));
+  await record('files.findByUserId', () => repos.files.findAll());
+  await record('files.findByProjectId', () => repos.files.findByProjectId(seeded.project));
   await record('files.findByFilenameInProject', () =>
-    repos.files.findByFilenameInProject(U, seeded.project, 'chart-of-the-point.png'));
+    repos.files.findByFilenameInProject(seeded.project, 'chart-of-the-point.png'));
   await record('files.findByFilenameInScope', () =>
-    repos.files.findByFilenameInScope(U, seeded.project, '/charts/', 'chart-of-the-point.png'));
-  await record('folders.findByUserId', () => repos.folders.findByUserId(U));
-  await record('folders.findByPath', () => repos.folders.findByPath(U, '/charts/', seeded.project));
-  await record('roleplayTemplates.findByUserId', () => repos.roleplayTemplates.findByUserId(U));
-  await record('roleplayTemplates.findAllForUser', () => repos.roleplayTemplates.findAllForUser(U));
-  await record('roleplayTemplates.findByName', () => repos.roleplayTemplates.findByName(U, 'Harbour Ballad'));
-  await record('promptTemplates.findByUserId', () => repos.promptTemplates.findByUserId(U));
-  await record('promptTemplates.findAllForUser', () => repos.promptTemplates.findAllForUser(U));
-  await record('promptTemplates.findByName', () => repos.promptTemplates.findByName(U, 'Logbook Voice'));
-  await record('pluginConfigs.findByUserId', () => repos.pluginConfigs.findByUserId(U));
-  await record('pluginConfigs.findByUserAndPlugin', () => repos.pluginConfigs.findByUserAndPlugin(U, 'qtap-plugin-tide-tables'));
-  await record('backgroundJobs.findByUserId', () => repos.backgroundJobs.findByUserId(U));
-  await record('backgroundJobs.countRetryableFailed', () => repos.backgroundJobs.countRetryableFailed(U));
+    repos.files.findByFilenameInScope(seeded.project, '/charts/', 'chart-of-the-point.png'));
+  await record('folders.findByUserId', () => repos.folders.findAll());
+  await record('folders.findByPath', () => repos.folders.findByPath('/charts/', seeded.project));
+  await record('roleplayTemplates.findByUserId', () => repos.roleplayTemplates.findUserCreated());
+  await record('roleplayTemplates.findAllForUser', () => repos.roleplayTemplates.findAll());
+  await record('roleplayTemplates.findByName', () => repos.roleplayTemplates.findUserCreatedByName('Harbour Ballad'));
+  await record('promptTemplates.findByUserId', () => repos.promptTemplates.findUserCreated());
+  await record('promptTemplates.findAllForUser', () => repos.promptTemplates.findAll());
+  await record('promptTemplates.findByName', () => repos.promptTemplates.findUserCreatedByName('Logbook Voice'));
+  await record('pluginConfigs.findByUserId', () => repos.pluginConfigs.findAll());
+  await record('pluginConfigs.findByUserAndPlugin', () => repos.pluginConfigs.findByPlugin('qtap-plugin-tide-tables'));
+  await record('backgroundJobs.findByUserId', () => repos.backgroundJobs.findWindow());
+  await record('backgroundJobs.countRetryableFailed', () => repos.backgroundJobs.countRetryableFailed());
   await record('backgroundJobs.countByTypes', () =>
-    repos.backgroundJobs.countByTypes(U, ['MEMORY_MAINTENANCE' as never], ['PENDING']));
+    repos.backgroundJobs.countByTypes(['MEMORY_MAINTENANCE' as never], ['PENDING']));
   await record('backgroundJobs.findAbsorbers', () =>
-    repos.backgroundJobs.findAbsorbers('MEMORY_MAINTENANCE' as never, ['PENDING'], { userId: U }));
-  await record('backgroundJobs.getStats', () => repos.backgroundJobs.getStats(U));
-  await record('backgroundJobs.getActiveCountsByKind', () => repos.backgroundJobs.getActiveCountsByKind(U));
-  await record('backgroundJobs.getActiveCountsByType', () => repos.backgroundJobs.getActiveCountsByType(U));
+    repos.backgroundJobs.findAbsorbers('MEMORY_MAINTENANCE' as never, ['PENDING']));
+  await record('backgroundJobs.getStats', () => repos.backgroundJobs.getStats());
+  await record('backgroundJobs.getActiveCountsByKind', () => repos.backgroundJobs.getActiveCountsByKind());
+  await record('backgroundJobs.getActiveCountsByType', () => repos.backgroundJobs.getActiveCountsByType());
   await record('embeddingStatus.findAll', () => repos.embeddingStatus.findAll());
   await record('tfidfVocabularies.findAll', () => repos.tfidfVocabularies.findAll());
-  await record('llmLogs.findByUserId', () => repos.llmLogs.findByUserId(U));
-  await record('llmLogs.findStandalone', () => repos.llmLogs.findStandalone(U));
-  await record('llmLogs.findByType', () => repos.llmLogs.findByType(U, 'CHAT_MESSAGE'));
-  await record('llmLogs.findRecent', () => repos.llmLogs.findRecent(U));
+  await record('llmLogs.findByUserId', () => repos.llmLogs.findRecent(50));
+  await record('llmLogs.findStandalone', () => repos.llmLogs.findStandalone());
+  await record('llmLogs.findByType', () => repos.llmLogs.findByType('CHAT_MESSAGE'));
+  await record('llmLogs.findRecent', () => repos.llmLogs.findRecent());
   for (const scope of [
     { kind: 'recent' },
     { kind: 'standalone' },
@@ -438,13 +438,13 @@ async function readEverything(): Promise<Record<string, unknown>> {
     { kind: 'chat', chatId: seeded.chat },
     { kind: 'character', characterId: seeded.characters[0] },
   ] as const) {
-    await record(`llmLogs.findPage(${scope.kind})`, () => repos.llmLogs.findPage(U, scope, 10));
-    await record(`llmLogs.countByScope(${scope.kind})`, () => repos.llmLogs.countByScope(U, scope));
+    await record(`llmLogs.findPage(${scope.kind})`, () => repos.llmLogs.findPage(scope, 10));
+    await record(`llmLogs.countByScope(${scope.kind})`, () => repos.llmLogs.countByScope(scope));
   }
-  await record('llmLogs.countByUserId', () => repos.llmLogs.countByUserId(U));
-  await record('llmLogs.getTotalTokenUsage', () => repos.llmLogs.getTotalTokenUsage(U));
-  await record('llmLogs.getAutonomousTokenUsageSince', () => repos.llmLogs.getAutonomousTokenUsageSince(U, at(0)));
-  await record('llmLogs.getStatsByType', () => repos.llmLogs.getStatsByType(U));
+  await record('llmLogs.countByUserId', () => repos.llmLogs.count());
+  await record('llmLogs.getTotalTokenUsage', () => repos.llmLogs.getTotalTokenUsage());
+  await record('llmLogs.getAutonomousTokenUsageSince', () => repos.llmLogs.getAutonomousTokenUsageSince(at(0)));
+  await record('llmLogs.getStatsByType', () => repos.llmLogs.getStatsByType());
 
   // --- The backup's enumerators.
   await record('owned-rows.readOwnedCharacters', () => readOwnedCharacters(U));

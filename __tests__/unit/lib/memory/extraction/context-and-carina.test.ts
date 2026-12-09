@@ -89,7 +89,7 @@ import {
 import type { MemoryCandidate } from '@/lib/memory/candidate'
 import type { MessageEvent } from '@/lib/schemas/types'
 
-const PROFILE = { id: 'prof-1', userId: 'u1', provider: 'OPENAI', modelName: 'gpt-test', maxTokens: 8000 }
+const PROFILE = { id: 'prof-1', provider: 'OPENAI', modelName: 'gpt-test', maxTokens: 8000 }
 
 const CHARACTERS: Record<string, Record<string, unknown>> = {
   'char-amy': { id: 'char-amy', name: 'Amy', pronouns: null },
@@ -141,7 +141,7 @@ function makeRepos(chat: Record<string, unknown>, messages: unknown[], project: 
     },
     connections: {
       findById: jest.fn(async () => PROFILE),
-      findByUserId: jest.fn(async () => [PROFILE]),
+      findAll: jest.fn(async () => [PROFILE]),
     },
     characters: { findById: jest.fn(async (id: string) => CHARACTERS[id] ?? null) },
     projects: { findById: jest.fn(async () => project) },

@@ -173,7 +173,7 @@ function hydratedGetHandlers(
         const { limit, offset } = readPagination(req, { defaultLimit: 10, maxLimit: 200 });
 
         const allChats = await repos.chats.findByCharacterId(id);
-        const userChats = allChats.filter((chat) => chat.userId === user.id);
+        const userChats = allChats;
 
         // Activity is the stored `lastMessageAt` — when a character last posted
         // — not "the newest row of any kind". See `lib/chat/chat-activity.ts`.

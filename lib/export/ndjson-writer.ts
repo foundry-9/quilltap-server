@@ -109,7 +109,7 @@ async function resolveApiKeyLabel(
 ): Promise<string | undefined> {
   if (!apiKeyId) return undefined;
   try {
-    const apiKey = await repos.connections.findApiKeyByIdAndUserId(apiKeyId, userId);
+    const apiKey = await repos.connections.findApiKeyById(apiKeyId);
     return apiKey?.label;
   } catch {
     return undefined;
@@ -346,7 +346,7 @@ async function* streamChats(
 
   // For chat-memory collection we filter all characters' memories by chatId.
   // Load the character list once up front so we're not doing it per chat.
-  const allCharacters = includeMemories ? await repos.characters.findByUserId(userId) : [];
+  const allCharacters = includeMemories ? await repos.characters.findAll() : [];
 
   // The fold passes' cursors for every exported chat, in one read.
   const bundleCursors = ids.length > 1 ? await loadBundleCursors() : null;
@@ -527,7 +527,7 @@ async function* streamRoleplayTemplates(
 
   for (const id of ids) {
     const template = await globalRepos.roleplayTemplates.findById(id);
-    if (!template || template.isBuiltIn || template.userId !== userId) continue;
+    if (!template || template.isBuiltIn) continue;
     const tagNames = await resolveTagNames(repos, template.tags);
     const data: ExportedRoleplayTemplate = {
       ...template,
@@ -622,10 +622,10 @@ async function* streamProjects(
       if (character) characterRosterNames.push(character.name);
     }
 
-    const chatCount = await getRepositories().chats.count({ projectId: id, userId });
+    const chatCount = await getRepositories().chats.count({ projectId: id });
     logger.debug('Counted project chats for export', { projectId: id, chatCount });
 
-    const allFiles = await repos.files.findByUserId(userId);
+    const allFiles = await repos.files.findAll();
     const fileCount = allFiles.filter((f) => f.linkedTo?.includes(id)).length;
 
     const data: ExportedProject = {
@@ -971,7 +971,7 @@ async function* streamFiles(
   // which files were selected: a file whose folder is missing would import
   // into a flat root, and re-creating the tree later is not possible.
   try {
-    const folders = await globalRepos.folders.findByUserId(userId);
+    const folders = await globalRepos.folders.findAll();
     // Parents before children — the importer resolves parentFolderId by path.
     const sorted = [...folders].sort((a, b) => a.path.length - b.path.length);
     for (const folder of sorted) {
@@ -995,7 +995,7 @@ async function* streamFiles(
   }
 
   const idSet = new Set(ids);
-  const allFiles = await repos.files.findByUserId(userId);
+  const allFiles = await repos.files.findAll();
 
   for (const file of allFiles) {
     if (!idSet.has(file.id)) continue;
@@ -1025,7 +1025,7 @@ async function* streamFiles(
     // provenance only and the importer discards it. mountLinkId names a link
     // in this instance's store and does not travel at all: the importer's
     // own write makes the row's link.
-    const { userId: _ownerId, storageKey, mountLinkId: _mountLinkId, ...fileRest } = file;
+    const { storageKey, mountLinkId: _mountLinkId, ...fileRest } = file;
     yield {
       kind: 'file',
       data: {
@@ -1061,7 +1061,7 @@ async function* streamPromptTemplates(
     const template = await globalRepos.promptTemplates.findById(id);
     // Built-ins are seeded from `prompts/` on every instance — they never
     // travel, exactly as with roleplay templates.
-    if (!template || template.isBuiltIn || template.userId !== userId) continue;
+    if (!template || template.isBuiltIn) continue;
     yield { kind: 'prompt_template', data: template };
     bump(counts, 'promptTemplates');
   }
@@ -1090,7 +1090,7 @@ async function* streamPluginConfigs(
 ): AsyncGenerator<QtapRecord> {
   const globalRepos = getRepositories();
   const idSet = new Set(ids);
-  const configs = await globalRepos.pluginConfigs.findByUserId(userId);
+  const configs = await globalRepos.pluginConfigs.findAll();
 
   for (const config of configs) {
     if (!idSet.has(config.id)) continue;
@@ -1102,7 +1102,7 @@ async function* streamPluginConfigs(
       config.config
     );
 
-    const { userId: _ownerId, ...rest } = config;
+    const rest = config;
     yield {
       kind: 'plugin_config',
       data: {
@@ -1154,21 +1154,21 @@ async function resolveExportIds(
 
   switch (options.type) {
     case 'characters':
-      return (await repos.characters.findByUserId(userId)).map((c) => c.id);
+      return (await repos.characters.findAll()).map((c) => c.id);
     case 'chats':
-      return (await repos.chats.findByUserId(userId)).map((c) => c.id);
+      return (await repos.chats.findAll()).map((c) => c.id);
     case 'roleplay-templates':
       return (await globalRepos.roleplayTemplates.findAll())
-        .filter((t) => !t.isBuiltIn && t.userId === userId)
+        .filter((t) => !t.isBuiltIn)
         .map((t) => t.id);
     case 'connection-profiles':
-      return (await repos.connections.findByUserId(userId)).map((p) => p.id);
+      return (await repos.connections.findAll()).map((p) => p.id);
     case 'image-profiles':
-      return (await repos.imageProfiles.findByUserId(userId)).map((p) => p.id);
+      return (await repos.imageProfiles.findAll()).map((p) => p.id);
     case 'embedding-profiles':
-      return (await repos.embeddingProfiles.findByUserId(userId)).map((p) => p.id);
+      return (await repos.embeddingProfiles.findAll()).map((p) => p.id);
     case 'tags':
-      return (await repos.tags.findByUserId(userId)).map((t) => t.id);
+      return (await repos.tags.findAll()).map((t) => t.id);
     case 'projects':
       return (await repos.projects.findAll()).map((p) => p.id);
     case 'groups':
@@ -1176,17 +1176,17 @@ async function resolveExportIds(
     case 'document-stores':
       return (await globalRepos.docMountPoints.findAll()).map((s) => s.id);
     case 'files':
-      return (await repos.files.findByUserId(userId))
+      return (await repos.files.findAll())
         .filter((f) => !isFileExcludedFromExport(f))
         .map((f) => f.id);
     case 'prompt-templates':
       return (await globalRepos.promptTemplates.findAll())
-        .filter((t) => !t.isBuiltIn && t.userId === userId)
+        .filter((t) => !t.isBuiltIn)
         .map((t) => t.id);
     case 'provider-models':
       return (await globalRepos.providerModels.findAll()).map((m) => m.id);
     case 'plugin-configs':
-      return (await globalRepos.pluginConfigs.findByUserId(userId)).map((c) => c.id);
+      return (await globalRepos.pluginConfigs.findAll()).map((c) => c.id);
     case 'instance-settings':
       // Keyed by setting key rather than a UUID — the table has no id column.
       return (await listPortableInstanceSettings()).map((s) => s.key);

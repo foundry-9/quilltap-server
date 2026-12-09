@@ -38,9 +38,10 @@ import { getInstanceSettings, defaultInstanceSettings } from '@/lib/instance-set
 const mockProfileSupportsMimeType = profileSupportsMimeType as jest.MockedFunction<typeof profileSupportsMimeType>
 const mockCreateLLMProvider = createLLMProvider as jest.MockedFunction<typeof createLLMProvider>
 
+const TEST_USER_ID = '11111111-1111-1111-1111-111111111111'
+
 const baseProfile: ConnectionProfile = {
   id: '44444444-4444-4444-4444-444444444444',
-  userId: '11111111-1111-1111-1111-111111111111',
   name: 'Vision Helper',
   provider: 'OPENAI',
   apiKeyId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
@@ -73,9 +74,8 @@ const baseProfile: ConnectionProfile = {
 const mockRepos = {
   connections: {
     findById: jest.fn(),
-    findByUserId: jest.fn(),
+    findAll: jest.fn(),
     findApiKeyById: jest.fn(),
-    findApiKeyByIdAndUserId: jest.fn(),
   },
   files: {
     findById: jest.fn(),
@@ -113,9 +113,9 @@ describe('lib/chat/file-attachment-fallback', () => {
     jest.mocked(getInstanceSettings).mockReset()
     jest.mocked(getInstanceSettings).mockResolvedValue(defaultInstanceSettings())
     mockRepos.connections.findById.mockReset()
-    mockRepos.connections.findByUserId.mockReset()
+    mockRepos.connections.findAll.mockReset()
     mockRepos.connections.findApiKeyById.mockReset()
-    mockRepos.connections.findApiKeyByIdAndUserId.mockReset()
+    mockRepos.connections.findApiKeyById.mockReset()
     mockRepos.files.findById.mockReset()
     // Default: no persisted description, so tests exercise the vision path
     // unless they opt into the reuse behaviour explicitly.
@@ -166,7 +166,7 @@ describe('lib/chat/file-attachment-fallback', () => {
     const sendMessage = jest.fn()
     mockCreateLLMProvider.mockReturnValue({ sendMessage } as any)
 
-    const result = await generateImageDescription(mockFileAttachment, mockRepos, baseProfile.userId)
+    const result = await generateImageDescription(mockFileAttachment, mockRepos, TEST_USER_ID)
 
     // No call is made at all — describing from a prompt the model can't see
     // would produce a confident fabrication.
@@ -217,9 +217,9 @@ describe('lib/chat/file-attachment-fallback', () => {
 
   it('returns unsupported when no image description profile is available', async () => {
     jest.mocked(getInstanceSettings).mockResolvedValue(defaultInstanceSettings())
-    mockRepos.connections.findByUserId.mockResolvedValue([])
+    mockRepos.connections.findAll.mockResolvedValue([])
 
-    const result = await generateImageDescription(mockFileAttachment, mockRepos, baseProfile.userId)
+    const result = await generateImageDescription(mockFileAttachment, mockRepos, TEST_USER_ID)
 
     expect(result.type).toBe('unsupported')
     expect(result.error).toContain('No image description profile')
@@ -230,7 +230,7 @@ describe('lib/chat/file-attachment-fallback', () => {
     mockRepos.connections.findById.mockResolvedValue(baseProfile)
     mockProfileSupportsMimeType.mockImplementation((_profile, mimeType) => mimeType === 'image/jpeg')
 
-    const result = await generateImageDescription(mockFileAttachment, mockRepos, baseProfile.userId)
+    const result = await generateImageDescription(mockFileAttachment, mockRepos, TEST_USER_ID)
 
     expect(result.type).toBe('unsupported')
     expect(result.error).toContain('does not support image files')
@@ -239,7 +239,7 @@ describe('lib/chat/file-attachment-fallback', () => {
   it('requests an image description via the cheap LLM pipeline', async () => {
     jest.mocked(getInstanceSettings).mockResolvedValue({ imageDescriptionProfileId: baseProfile.id } as never)
     mockRepos.connections.findById.mockResolvedValue(baseProfile)
-    mockRepos.connections.findApiKeyByIdAndUserId.mockResolvedValue({
+    mockRepos.connections.findApiKeyById.mockResolvedValue({
       key_value: 'sk-test',
     })
     mockProfileSupportsMimeType.mockReturnValue(true)
@@ -251,7 +251,7 @@ describe('lib/chat/file-attachment-fallback', () => {
     })
     mockCreateLLMProvider.mockReturnValue({ sendMessage } as any)
 
-    const result = await generateImageDescription(mockFileAttachment, mockRepos, baseProfile.userId)
+    const result = await generateImageDescription(mockFileAttachment, mockRepos, TEST_USER_ID)
 
     expect(sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -276,7 +276,7 @@ describe('lib/chat/file-attachment-fallback', () => {
     }
     jest.mocked(getInstanceSettings).mockResolvedValue({ imageDescriptionProfileId: reasoningProfile.id } as never)
     mockRepos.connections.findById.mockResolvedValue(reasoningProfile)
-    mockRepos.connections.findApiKeyByIdAndUserId.mockResolvedValue({ key_value: 'sk-test' })
+    mockRepos.connections.findApiKeyById.mockResolvedValue({ key_value: 'sk-test' })
     mockProfileSupportsMimeType.mockReturnValue(true)
 
     const sendMessage = jest.fn().mockResolvedValue({
@@ -286,7 +286,7 @@ describe('lib/chat/file-attachment-fallback', () => {
     })
     mockCreateLLMProvider.mockReturnValue({ sendMessage } as any)
 
-    await generateImageDescription(mockFileAttachment, mockRepos, reasoningProfile.userId)
+    await generateImageDescription(mockFileAttachment, mockRepos, TEST_USER_ID)
 
     expect(sendMessage).toHaveBeenCalledTimes(1)
     const [params] = sendMessage.mock.calls[0]
@@ -304,7 +304,7 @@ describe('lib/chat/file-attachment-fallback', () => {
     const sendMessage = jest.fn()
     mockCreateLLMProvider.mockReturnValue({ sendMessage } as any)
 
-    const result = await generateImageDescription(mockFileAttachment, mockRepos, baseProfile.userId)
+    const result = await generateImageDescription(mockFileAttachment, mockRepos, TEST_USER_ID)
 
     // No profile lookup, no vision call — the persisted prompt is authoritative.
     expect(sendMessage).not.toHaveBeenCalled()
@@ -324,7 +324,7 @@ describe('lib/chat/file-attachment-fallback', () => {
     const sendMessage = jest.fn()
     mockCreateLLMProvider.mockReturnValue({ sendMessage } as any)
 
-    const result = await generateImageDescription(mockFileAttachment, mockRepos, baseProfile.userId)
+    const result = await generateImageDescription(mockFileAttachment, mockRepos, TEST_USER_ID)
 
     expect(sendMessage).not.toHaveBeenCalled()
     expect(result.type).toBe('image_description')
@@ -336,7 +336,7 @@ describe('lib/chat/file-attachment-fallback', () => {
     mockRepos.files.findById.mockRejectedValue(new Error('db unavailable'))
     jest.mocked(getInstanceSettings).mockResolvedValue({ imageDescriptionProfileId: baseProfile.id } as never)
     mockRepos.connections.findById.mockResolvedValue(baseProfile)
-    mockRepos.connections.findApiKeyByIdAndUserId.mockResolvedValue({ key_value: 'sk-test' })
+    mockRepos.connections.findApiKeyById.mockResolvedValue({ key_value: 'sk-test' })
     mockProfileSupportsMimeType.mockReturnValue(true)
 
     const sendMessage = jest.fn().mockResolvedValue({
@@ -346,7 +346,7 @@ describe('lib/chat/file-attachment-fallback', () => {
     })
     mockCreateLLMProvider.mockReturnValue({ sendMessage } as any)
 
-    const result = await generateImageDescription(mockFileAttachment, mockRepos, baseProfile.userId)
+    const result = await generateImageDescription(mockFileAttachment, mockRepos, TEST_USER_ID)
 
     expect(sendMessage).toHaveBeenCalledTimes(1)
     expect(result.type).toBe('image_description')
@@ -356,7 +356,7 @@ describe('lib/chat/file-attachment-fallback', () => {
   it('flags suspicious LLM responses so the UI can warn the user', async () => {
     jest.mocked(getInstanceSettings).mockResolvedValue({ imageDescriptionProfileId: baseProfile.id } as never)
     mockRepos.connections.findById.mockResolvedValue(baseProfile)
-    mockRepos.connections.findApiKeyByIdAndUserId.mockResolvedValue(null)
+    mockRepos.connections.findApiKeyById.mockResolvedValue(null)
     mockProfileSupportsMimeType.mockReturnValue(true)
 
     const sendMessage = jest.fn().mockResolvedValue({
@@ -366,7 +366,7 @@ describe('lib/chat/file-attachment-fallback', () => {
     })
     mockCreateLLMProvider.mockReturnValue({ sendMessage } as any)
 
-    const result = await generateImageDescription(mockFileAttachment, mockRepos, baseProfile.userId)
+    const result = await generateImageDescription(mockFileAttachment, mockRepos, TEST_USER_ID)
 
     expect(result.type).toBe('unsupported')
     expect(result.error).toContain('appears to be an error')
@@ -494,7 +494,7 @@ describe('lib/chat/file-attachment-fallback', () => {
       conciergeSettings: { enabled: true, uncensoredVisionProfileId: null },
     } as never)
     mockRepos.connections.findById.mockResolvedValue(baseProfile)
-    mockRepos.connections.findApiKeyByIdAndUserId.mockResolvedValue({ key_value: 'sk-test' })
+    mockRepos.connections.findApiKeyById.mockResolvedValue({ key_value: 'sk-test' })
     mockProfileSupportsMimeType.mockReturnValue(true)
 
     // The live response's shape: a long, well-formed, section-headed
@@ -510,7 +510,7 @@ describe('lib/chat/file-attachment-fallback', () => {
     })
     mockCreateLLMProvider.mockReturnValue({ sendMessage } as any)
 
-    const result = await generateImageDescription(mockFileAttachment, mockRepos, baseProfile.userId)
+    const result = await generateImageDescription(mockFileAttachment, mockRepos, TEST_USER_ID)
 
     // Pre-fix this returned the description, and the caller persisted it.
     expect(result.type).toBe('unsupported')
@@ -533,7 +533,7 @@ describe('lib/chat/file-attachment-fallback', () => {
     mockRepos.connections.findById.mockImplementation(async (id: string) =>
       id === baseProfile.id ? baseProfile : fallbackProfile
     )
-    mockRepos.connections.findApiKeyByIdAndUserId.mockResolvedValue({ key_value: 'sk-test' })
+    mockRepos.connections.findApiKeyById.mockResolvedValue({ key_value: 'sk-test' })
     mockProfileSupportsMimeType.mockReturnValue(true)
 
     const sendMessage = jest
@@ -550,7 +550,7 @@ describe('lib/chat/file-attachment-fallback', () => {
       })
     mockCreateLLMProvider.mockReturnValue({ sendMessage } as any)
 
-    const result = await generateImageDescription(mockFileAttachment, mockRepos, baseProfile.userId)
+    const result = await generateImageDescription(mockFileAttachment, mockRepos, TEST_USER_ID)
 
     expect(sendMessage).toHaveBeenCalledTimes(2)
     expect(result.type).toBe('image_description')
@@ -576,7 +576,7 @@ describe('lib/chat/file-attachment-fallback', () => {
     mockRepos.connections.findById.mockImplementation(async (id: string) =>
       id === baseProfile.id ? baseProfile : fallbackProfile
     )
-    mockRepos.connections.findApiKeyByIdAndUserId.mockResolvedValue({ key_value: 'sk-test' })
+    mockRepos.connections.findApiKeyById.mockResolvedValue({ key_value: 'sk-test' })
     mockProfileSupportsMimeType.mockReturnValue(true)
 
     const sendMessage = jest.fn().mockResolvedValue({
@@ -586,7 +586,7 @@ describe('lib/chat/file-attachment-fallback', () => {
     })
     mockCreateLLMProvider.mockReturnValue({ sendMessage } as any)
 
-    const result = await generateImageDescription(mockFileAttachment, mockRepos, baseProfile.userId, { chatId: 'chat-1' })
+    const result = await generateImageDescription(mockFileAttachment, mockRepos, TEST_USER_ID, { chatId: 'chat-1' })
 
     expect(mockRepos.chats.findById).toHaveBeenCalledWith('chat-1')
     expect(sendMessage).toHaveBeenCalledTimes(1)
@@ -599,7 +599,7 @@ describe('lib/chat/file-attachment-fallback', () => {
       conciergeSettings: { enabled: true, uncensoredVisionProfileId: null },
     } as never)
     mockRepos.connections.findById.mockResolvedValue(baseProfile)
-    mockRepos.connections.findApiKeyByIdAndUserId.mockResolvedValue({ key_value: 'sk-test' })
+    mockRepos.connections.findApiKeyById.mockResolvedValue({ key_value: 'sk-test' })
     mockProfileSupportsMimeType.mockReturnValue(true)
 
     const sendMessage = jest.fn().mockResolvedValue({
@@ -613,7 +613,7 @@ describe('lib/chat/file-attachment-fallback', () => {
     })
     mockCreateLLMProvider.mockReturnValue({ sendMessage } as any)
 
-    const result = await generateImageDescription(mockFileAttachment, mockRepos, baseProfile.userId)
+    const result = await generateImageDescription(mockFileAttachment, mockRepos, TEST_USER_ID)
 
     expect(result.type).toBe('unsupported')
     expect(result.error).toContain('did not process the image')
@@ -640,7 +640,7 @@ describe('lib/chat/file-attachment-fallback', () => {
       },
       baseProfile,
       mockRepos,
-      baseProfile.userId
+      TEST_USER_ID
     )
 
     expect(result.type).toBe('text')
@@ -662,7 +662,7 @@ describe('lib/chat/file-attachment-fallback', () => {
       mockFileAttachment,
       baseProfile,
       mockRepos,
-      baseProfile.userId
+      TEST_USER_ID
     )
 
     expect(result.type).toBe('unsupported')
@@ -689,7 +689,7 @@ describe('lib/chat/file-attachment-fallback', () => {
     mockRepos.connections.findById.mockImplementation(async (id: string) =>
       id === baseProfile.id ? baseProfile : uncensoredProfile
     )
-    mockRepos.connections.findApiKeyByIdAndUserId.mockResolvedValue({ key_value: 'sk-test' })
+    mockRepos.connections.findApiKeyById.mockResolvedValue({ key_value: 'sk-test' })
     mockProfileSupportsMimeType.mockReturnValue(true)
 
     const sendMessage = jest
@@ -706,7 +706,7 @@ describe('lib/chat/file-attachment-fallback', () => {
       })
     mockCreateLLMProvider.mockReturnValue({ sendMessage } as any)
 
-    const result = await generateImageDescription(mockFileAttachment, mockRepos, baseProfile.userId)
+    const result = await generateImageDescription(mockFileAttachment, mockRepos, TEST_USER_ID)
 
     expect(sendMessage).toHaveBeenCalledTimes(2)
     expect(result.type).toBe('image_description')
@@ -730,7 +730,7 @@ describe('lib/chat/file-attachment-fallback', () => {
     mockRepos.connections.findById.mockImplementation(async (id: string) =>
       id === baseProfile.id ? baseProfile : uncensoredProfile
     )
-    mockRepos.connections.findApiKeyByIdAndUserId.mockResolvedValue({ key_value: 'sk-test' })
+    mockRepos.connections.findApiKeyById.mockResolvedValue({ key_value: 'sk-test' })
     mockProfileSupportsMimeType.mockReturnValue(true)
 
     const sendMessage = jest.fn().mockResolvedValue({
@@ -740,7 +740,7 @@ describe('lib/chat/file-attachment-fallback', () => {
     })
     mockCreateLLMProvider.mockReturnValue({ sendMessage } as any)
 
-    const result = await generateImageDescription(mockFileAttachment, mockRepos, baseProfile.userId)
+    const result = await generateImageDescription(mockFileAttachment, mockRepos, TEST_USER_ID)
 
     expect(sendMessage).toHaveBeenCalledTimes(1)
     expect(result.processingMetadata?.usedUncensoredFallback).not.toBe(true)
@@ -752,7 +752,7 @@ describe('lib/chat/file-attachment-fallback', () => {
       conciergeSettings: { enabled: true, uncensoredVisionProfileId: null },
     } as never)
     mockRepos.connections.findById.mockResolvedValue(baseProfile)
-    mockRepos.connections.findApiKeyByIdAndUserId.mockResolvedValue({ key_value: 'sk-test' })
+    mockRepos.connections.findApiKeyById.mockResolvedValue({ key_value: 'sk-test' })
     mockProfileSupportsMimeType.mockReturnValue(true)
 
     const sendMessage = jest.fn().mockResolvedValue({
@@ -762,7 +762,7 @@ describe('lib/chat/file-attachment-fallback', () => {
     })
     mockCreateLLMProvider.mockReturnValue({ sendMessage } as any)
 
-    const result = await generateImageDescription(mockFileAttachment, mockRepos, baseProfile.userId)
+    const result = await generateImageDescription(mockFileAttachment, mockRepos, TEST_USER_ID)
 
     expect(sendMessage).toHaveBeenCalledTimes(1)
     expect(result.type).toBe('unsupported')
@@ -775,7 +775,7 @@ describe('lib/chat/file-attachment-fallback', () => {
       conciergeSettings: { enabled: true, uncensoredVisionProfileId: baseProfile.id },
     } as never)
     mockRepos.connections.findById.mockResolvedValue(baseProfile)
-    mockRepos.connections.findApiKeyByIdAndUserId.mockResolvedValue({ key_value: 'sk-test' })
+    mockRepos.connections.findApiKeyById.mockResolvedValue({ key_value: 'sk-test' })
     mockProfileSupportsMimeType.mockReturnValue(true)
 
     const sendMessage = jest.fn().mockResolvedValue({
@@ -785,7 +785,7 @@ describe('lib/chat/file-attachment-fallback', () => {
     })
     mockCreateLLMProvider.mockReturnValue({ sendMessage } as any)
 
-    const result = await generateImageDescription(mockFileAttachment, mockRepos, baseProfile.userId)
+    const result = await generateImageDescription(mockFileAttachment, mockRepos, TEST_USER_ID)
     expect(sendMessage).toHaveBeenCalledTimes(1)
     expect(result.type).toBe('unsupported')
   })
@@ -803,7 +803,7 @@ describe('lib/chat/file-attachment-fallback', () => {
     mockRepos.connections.findById.mockImplementation(async (id: string) =>
       id === baseProfile.id ? baseProfile : uncensoredProfile
     )
-    mockRepos.connections.findApiKeyByIdAndUserId.mockResolvedValue({ key_value: 'sk-test' })
+    mockRepos.connections.findApiKeyById.mockResolvedValue({ key_value: 'sk-test' })
     mockProfileSupportsMimeType.mockReturnValue(true)
 
     const sendMessage = jest
@@ -820,7 +820,7 @@ describe('lib/chat/file-attachment-fallback', () => {
       })
     mockCreateLLMProvider.mockReturnValue({ sendMessage } as any)
 
-    const result = await generateImageDescription(mockFileAttachment, mockRepos, baseProfile.userId)
+    const result = await generateImageDescription(mockFileAttachment, mockRepos, TEST_USER_ID)
 
     expect(sendMessage).toHaveBeenCalledTimes(2)
     expect(result.type).toBe('unsupported')

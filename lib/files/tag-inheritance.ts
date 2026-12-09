@@ -37,7 +37,7 @@ export async function getInheritedTags(
     try {
       // Try character
       const character = await repos.characters.findById(entityId);
-      if (character && character.userId === userId) {
+      if (character) {
         character.tags?.forEach(tag => allTags.add(tag));
         checkedEntities.push(`character:${entityId}`);
         continue;
@@ -45,7 +45,7 @@ export async function getInheritedTags(
 
       // Try chat
       const chat = await repos.chats.findById(entityId);
-      if (chat && chat.userId === userId) {
+      if (chat) {
         chat.tags?.forEach(tag => allTags.add(tag));
         checkedEntities.push(`chat:${entityId}`);
         continue;
@@ -53,7 +53,7 @@ export async function getInheritedTags(
 
       // Try connection profile
       const connectionProfile = await repos.connections.findById(entityId);
-      if (connectionProfile && connectionProfile.userId === userId) {
+      if (connectionProfile) {
         connectionProfile.tags?.forEach((tag: string) => allTags.add(tag));
         checkedEntities.push(`connectionProfile:${entityId}`);
         continue;
@@ -61,7 +61,7 @@ export async function getInheritedTags(
 
       // Try image profile
       const imageProfile = await repos.imageProfiles.findById(entityId);
-      if (imageProfile && imageProfile.userId === userId) {
+      if (imageProfile) {
         imageProfile.tags?.forEach(tag => allTags.add(tag));
         checkedEntities.push(`imageProfile:${entityId}`);
         continue;
@@ -69,7 +69,7 @@ export async function getInheritedTags(
 
       // Try embedding profile
       const embeddingProfile = await repos.embeddingProfiles.findById(entityId);
-      if (embeddingProfile && embeddingProfile.userId === userId) {
+      if (embeddingProfile) {
         embeddingProfile.tags?.forEach(tag => allTags.add(tag));
         checkedEntities.push(`embeddingProfile:${entityId}`);
         continue;

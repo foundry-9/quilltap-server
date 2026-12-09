@@ -158,16 +158,14 @@ export class EmbeddingStatusRepository extends AbstractBaseRepository<EmbeddingS
    * enqueue-time upsert paths were removed (see scheduleEmbedding's removal in
    * lib/embedding/embedding-job-scheduler.ts and the reindex batch-insert
    * refactor), was *every* newly-minted entity — so EMBEDDED/FAILED outcomes
-   * were lost without an error. `userId` is required for row creation; the
-   * embedding-generate handler passes `job.userId`.
+   * were lost without an error.
    */
   async markAsEmbedded(
     entityType: EmbeddableEntityType,
     entityId: string,
-    profileId: string,
-    userId: string
+    profileId: string
   ): Promise<EmbeddingStatus | null> {
-    return this.upsertStatus('markAsEmbedded', entityType, entityId, profileId, userId, {
+    return this.upsertStatus('markAsEmbedded', entityType, entityId, profileId, {
       status: 'EMBEDDED',
       embeddedAt: this.getCurrentTimestamp(),
       error: null,
@@ -186,10 +184,9 @@ export class EmbeddingStatusRepository extends AbstractBaseRepository<EmbeddingS
     entityType: EmbeddableEntityType,
     entityId: string,
     profileId: string,
-    error: string,
-    userId: string
+    error: string
   ): Promise<EmbeddingStatus | null> {
-    return this.upsertStatus('markAsFailed', entityType, entityId, profileId, userId, {
+    return this.upsertStatus('markAsFailed', entityType, entityId, profileId, {
       status: 'FAILED',
       error,
     });
@@ -207,7 +204,6 @@ export class EmbeddingStatusRepository extends AbstractBaseRepository<EmbeddingS
     entityType: EmbeddableEntityType,
     entityId: string,
     profileId: string,
-    userId: string,
     fields: { status: EmbeddingStatus['status']; error: string | null; embeddedAt?: string | null }
   ): Promise<EmbeddingStatus | null> {
     // One upsert per (entityType, entityId, profileId) at a time, a strict
@@ -227,7 +223,6 @@ export class EmbeddingStatusRepository extends AbstractBaseRepository<EmbeddingS
       });
       try {
         return await this.create({
-          userId,
           entityType,
           entityId,
           profileId,

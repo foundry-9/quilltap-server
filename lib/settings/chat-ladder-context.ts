@@ -48,7 +48,7 @@ export async function loadInstanceDefaultImageProfileId(
   userId: string,
 ): Promise<string | null> {
   try {
-    const profile = await repos.imageProfiles.findDefault(userId)
+    const profile = await repos.imageProfiles.findDefault()
     return profile?.apiKeyId ? profile.id : null
   } catch (error) {
     logger.warn('[ChatLadder] Could not read the default image profile', {

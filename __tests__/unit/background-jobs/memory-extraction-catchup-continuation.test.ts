@@ -9,6 +9,8 @@
  * a retry instead.
  */
 
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
+
 jest.mock('@/lib/logger', () => {
   const l = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
   return { logger: { ...l, child: jest.fn(() => l) } }
@@ -40,7 +42,6 @@ const ctx = { chat: { id: 'chat-1' }, route: { connectionProfile: { provider: 'O
 
 const job = (over: Record<string, unknown> = {}) => ({
   id: 'job-1',
-  userId: 'u1',
   type: 'MEMORY_EXTRACTION',
   payload: {
     chatId: 'chat-1',
@@ -79,7 +80,7 @@ describe.each(['other-fold', 'episode-fold'] as const)('%s catch-up job', pass =
     mockCatchup.mockResolvedValue(result({ pass, slicesDeferred: 6 }))
     await handleMemoryExtraction(job({ pass, ignoreIdle: true }))
     expect(mockCatchup).toHaveBeenCalledWith(ctx, pass, { ignoreIdle: true })
-    expect(mockEnqueue).toHaveBeenCalledWith('u1', {
+    expect(mockEnqueue).toHaveBeenCalledWith(SINGLE_USER_ID, {
       chatId: 'chat-1',
       turnOpenerMessageId: null,
       extractionAnchorMessageId: null,

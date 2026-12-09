@@ -54,9 +54,9 @@ export async function getHomeData(
 
   // Fetch data in parallel for the homepage sections
   const [allChatsRaw, allProjects, allCharacters, allFiles] = await Promise.all([
-    userId ? repos.chats.findByUserId(userId) : [],
+    userId ? repos.chats.findAll() : [],
     userId ? repos.projects.findAll() : [],
-    userId ? repos.characters.findByUserId(userId) : [],
+    userId ? repos.characters.findAll() : [],
     userId ? repos.files.findAll() : [],
   ])
 

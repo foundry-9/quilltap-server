@@ -49,7 +49,6 @@ const LOCATION = { scope: 'character', mountPointId: 'mount-1', origin: { scope:
 
 const profile = (over: Record<string, unknown> = {}) => ({
   id: PROFILE_ID,
-  userId: USER_ID,
   provider: 'anthropic',
   modelName: 'claude',
   allowToolUse: true,
@@ -63,7 +62,7 @@ function makeRepos(over: Record<string, unknown> = {}) {
       findById: jest.fn(async () => profile()),
       findDefault: jest.fn(async () => profile()),
     },
-    characters: { findByIdRaw: jest.fn(async () => ({ id: CHAR_ID, userId: USER_ID, archivedAt: null })) },
+    characters: { findByIdRaw: jest.fn(async () => ({ id: CHAR_ID, archivedAt: null })) },
     ...over,
   }
 }
@@ -124,15 +123,11 @@ describe('POST design-from-instructions — refusals', () => {
     expect(runWardrobeInstructionDesign).not.toHaveBeenCalled()
   })
 
-  it('refuses an archived character, and one that belongs to someone else', async () => {
+  it('refuses an archived character', async () => {
     const archived = makeRepos({
-      characters: { findByIdRaw: jest.fn(async () => ({ id: CHAR_ID, userId: USER_ID, archivedAt: '2026-01-01T00:00:00.000Z' })) },
+      characters: { findByIdRaw: jest.fn(async () => ({ id: CHAR_ID, archivedAt: '2026-01-01T00:00:00.000Z' })) },
     })
     expect((await handleWardrobeDesign(req(body()), ctx(archived))).status).toBe(404)
-    const foreign = makeRepos({
-      characters: { findByIdRaw: jest.fn(async () => ({ id: CHAR_ID, userId: 'someone-else', archivedAt: null })) },
-    })
-    expect((await handleWardrobeDesign(req(body()), ctx(foreign))).status).toBe(404)
     expect(resolveWardrobeLocation).not.toHaveBeenCalled()
   })
 
@@ -142,11 +137,6 @@ describe('POST design-from-instructions — refusals', () => {
     expect(res.status).toBe(404)
     // A read probe: no `ensure` option is passed.
     expect(jest.mocked(resolveWardrobeLocation).mock.calls[0]).toHaveLength(4)
-  })
-
-  it("refuses a profile that is not the user's", async () => {
-    const repos = makeRepos({ connections: { findById: jest.fn(async () => profile({ userId: 'someone-else' })), findDefault: jest.fn() } })
-    expect((await handleWardrobeDesign(req(body()), ctx(repos))).status).toBe(404)
   })
 
   it('refuses a no-tools profile only when the run would build a tool', async () => {

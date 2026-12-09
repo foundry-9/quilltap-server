@@ -107,7 +107,7 @@ async function previewImportStrict(
     let conflicts = 0;
 
     // Pre-fetch all existing characters for name matching
-    const existingCharacters = await repos.characters.findByUserId(userId);
+    const existingCharacters = await repos.characters.findAll();
     const existingByName = new Map<string, Character>();
     for (const char of existingCharacters) {
       existingByName.set(char.name.toLowerCase(), char);
@@ -237,7 +237,7 @@ async function previewImportStrict(
 
   const promptTemplates: ImportPreviewEntity[] = [];
   for (const template of data.promptTemplates ?? []) {
-    const existing = await globalRepos.promptTemplates.findByName(userId, template.name);
+    const existing = await globalRepos.promptTemplates.findUserCreatedByName(template.name);
     if (existing) conflictCounts.promptTemplates = (conflictCounts.promptTemplates ?? 0) + 1;
     promptTemplates.push({
       id: template.id,
@@ -256,10 +256,7 @@ async function previewImportStrict(
 
   const pluginConfigs: ImportPreviewEntity[] = [];
   for (const config of data.pluginConfigs ?? []) {
-    const existing = await globalRepos.pluginConfigs.findByUserAndPlugin(
-      userId,
-      config.pluginName
-    );
+    const existing = await globalRepos.pluginConfigs.findByPlugin(config.pluginName);
     if (existing) conflictCounts.pluginConfigs = (conflictCounts.pluginConfigs ?? 0) + 1;
     // Secrets are stripped at export time; tell the user exactly what they
     // will have to type back in rather than letting them discover it later.

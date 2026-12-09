@@ -231,7 +231,6 @@ async function writeLogRow(params: LogLLMCallParams): Promise<LLMLog | null> {
     // Create the log entry
     const repos = getRepositories();
     const logEntry = await repos.llmLogs.create({
-      userId: params.userId,
       type: params.type,
       messageId: params.messageId ?? null,
       chatId: params.chatId ?? null,
@@ -276,7 +275,7 @@ export async function getTotalTokenUsage(
 ): Promise<{ promptTokens: number; completionTokens: number; totalTokens: number }> {
   try {
     const repos = getRepositories();
-    const usage = await repos.llmLogs.getTotalTokenUsage(userId);
+    const usage = await repos.llmLogs.getTotalTokenUsage();
     return usage;
   } catch (error) {
     logger.error('Failed to get total token usage for user', {
@@ -293,7 +292,7 @@ export async function getTotalTokenUsage(
 export async function cleanupOldLogs(userId: string, retentionDays: number): Promise<number> {
   try {
     const repos = getRepositories();
-    const deletedCount = await repos.llmLogs.cleanupOldLogs(userId, retentionDays);
+    const deletedCount = await repos.llmLogs.cleanupOldLogs(retentionDays);
 
     logger.info('Cleaned up old logs for user', { userId, retentionDays, deletedCount });
     return deletedCount;

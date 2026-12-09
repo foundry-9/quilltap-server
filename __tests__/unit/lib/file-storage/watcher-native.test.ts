@@ -85,7 +85,7 @@ beforeEach(() => {
   filesRepo = {
     findByStorageKey: jest.fn().mockResolvedValue(null),
     findBySha256: jest.fn().mockResolvedValue([]),
-    findByUserId: jest.fn().mockResolvedValue([]),
+    findAll: jest.fn().mockResolvedValue([]),
     create: jest.fn().mockResolvedValue(undefined),
     update: jest.fn().mockResolvedValue(undefined),
     delete: jest.fn().mockResolvedValue(undefined),
@@ -145,7 +145,7 @@ describe('files watcher domain', () => {
     // A folder has no file record of its own; what lies beneath it does.
     filesRepo.findByStorageKey.mockImplementation(async (key: string) =>
       key === 'proj/Lore' ? null : { id: key, storageKey: key })
-    filesRepo.findByUserId.mockResolvedValue([
+    filesRepo.findAll.mockResolvedValue([
       { id: 'proj/Lore/a.png', storageKey: 'proj/Lore/a.png' },
       { id: 'proj/Lore/deep/b.png', storageKey: 'proj/Lore/deep/b.png' },
       { id: 'proj/Lore2/c.png', storageKey: 'proj/Lore2/c.png' },
@@ -303,7 +303,7 @@ describe('what the files watcher gained from the shared core', () => {
 
     await fire('rename', 'proj/a.png')
 
-    expect(filesRepo.findByUserId).not.toHaveBeenCalled()
+    expect(filesRepo.findAll).not.toHaveBeenCalled()
   })
 
   it('falls back to polling when recursive watch is unavailable', async () => {

@@ -101,11 +101,11 @@ describe('cheap-LLM selection on llama.cpp', () => {
 
 describe('getApiKeyForCheapLLMSelection', () => {
   const findById = jest.fn()
-  const findApiKeyByIdAndUserId = jest.fn()
+  const findApiKeyById = jest.fn()
 
   beforeEach(() => {
     jest.clearAllMocks()
-    ;(getRepositories as jest.Mock).mockReturnValue({ connections: { findById, findApiKeyByIdAndUserId } })
+    ;(getRepositories as jest.Mock).mockReturnValue({ connections: { findById, findApiKeyById } })
   })
 
   const local = { provider: 'LLAMA_CPP', modelName: 'm', isLocal: true, connectionProfileId: 'lc' }
@@ -113,7 +113,7 @@ describe('getApiKeyForCheapLLMSelection', () => {
 
   it('sends the key a local profile holds — local is not keyless', async () => {
     findById.mockResolvedValue({ id: 'lc', apiKeyId: 'k9' })
-    findApiKeyByIdAndUserId.mockResolvedValue({ key_value: 'sekrit' })
+    findApiKeyById.mockResolvedValue({ key_value: 'sekrit' })
     await expect(getApiKeyForCheapLLMSelection(local as never, 'u')).resolves.toBe('sekrit')
   })
 

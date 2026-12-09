@@ -32,6 +32,7 @@ import { newJobRow, type EmbeddingReindexAllPayload } from '../queue-service';
 import { ensureProcessorRunning } from '../processor';
 import { syncHelpDocs } from '@/lib/help/help-doc-sync';
 import { memoryIndex } from '@/lib/memory/index-store';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 /** Max jobs per batch insert (SQLite variable limit is 999; stay well under). */
 const BATCH_SIZE = 200;
@@ -170,7 +171,7 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
         failedSkipped++;
         continue;
       }
-      jobRecords.push(buildJobRecord(job.userId, {
+      jobRecords.push(buildJobRecord(SINGLE_USER_ID, {
         entityType,
         entityId: row.id,
         ...extra(row),
@@ -227,7 +228,7 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
   // Phase 2: Character memories
   // ============================================================================
   // Enumerate character ids from the memories table itself, NOT the characters
-  // repository: `characters.findByUserId` silently drops characters whose
+  // repository: `characters.findAll` silently drops characters whose
   // vault is unavailable, and a dropped character's memories would then be
   // left permanently un-re-embedded. Memories are the ground truth here.
   const memoryCharacterIds = await repos.memories.findDistinctCharacterIds();
@@ -251,7 +252,7 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
   // Phase 3: Conversation chunks (Scriptorium)
   // ============================================================================
   try {
-    const chats = await repos.chats.findByUserId(job.userId);
+    const chats = await repos.chats.findAll();
     const failedChunkIds = await failedIdsFor('CONVERSATION_CHUNK');
 
     for (const chat of chats) {

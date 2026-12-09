@@ -129,7 +129,7 @@ beforeEach(() => {
     },
     characters: {
       findById: jest.fn().mockResolvedValue(null),
-      findByUserId: jest.fn().mockResolvedValue([]),
+      findAll: jest.fn().mockResolvedValue([]),
     },
     imageProfiles: {
       findById: jest.fn().mockResolvedValue({
@@ -142,8 +142,8 @@ beforeEach(() => {
       }),
     },
     connections: {
-      findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'sk-test' }),
-      findByUserId: jest.fn().mockResolvedValue([
+      findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'sk-test' }),
+      findAll: jest.fn().mockResolvedValue([
         { id: 'p1', isDefault: true, provider: 'openai', modelName: 'm' },
       ]),
     },

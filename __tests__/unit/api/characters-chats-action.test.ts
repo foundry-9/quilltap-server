@@ -38,7 +38,6 @@ const CHAT_COUNT = 50
 
 interface FixtureChat {
   id: string
-  userId: string
   title: string
   createdAt: string
   updatedAt: string
@@ -62,7 +61,7 @@ function iso(day: number, hour = 0): string {
 /**
  * Fifty chats in an order unrelated to their activity, with ties (several share
  * a `lastMessageAt`), a few with no `lastMessageAt` (dated by `createdAt`), and
- * two that belong to another user id.
+ * no owner field (the rows are all the single user's).
  */
 function buildChats(): FixtureChat[] {
   const chats: FixtureChat[] = []
@@ -70,7 +69,6 @@ function buildChats(): FixtureChat[] {
     const n = (i * 17) % CHAT_COUNT
     chats.push({
       id: `chat-${String(i).padStart(2, '0')}`,
-      userId: i === 7 || i === 31 ? 'user-other' : 'user-1',
       title: i % 9 === 0 ? `The Lantern affair ${i}` : `Tea at the club ${i}`,
       createdAt: iso(n),
       updatedAt: iso(n, 5),
@@ -105,7 +103,7 @@ function buildMessages(chatId: string, index: number): FixtureMessage[] {
  */
 function oldPage(chats: FixtureChat[], messagesOf: Map<string, FixtureMessage[]>, offset: number, limit: number) {
   const time = (c: FixtureChat) => new Date(c.lastMessageAt ?? c.createdAt).getTime()
-  const rows = chats.filter((c) => c.userId === 'user-1').sort((a, b) => time(b) - time(a))
+  const rows = chats.sort((a, b) => time(b) - time(a))
   return {
     total: rows.length,
     page: rows.slice(offset, offset + limit).map((chat) => {
@@ -190,7 +188,7 @@ describe('GET /api/v1/characters/[id]?action=chats (#523)', () => {
   })
 
   it('a search matches titles from the rows and message text through the scoped query, reading no transcript to search', async () => {
-    const userChatIds = chats.filter((c) => c.userId === 'user-1').map((c) => c.id)
+    const userChatIds = chats.map((c) => c.id)
     // Two chats hold the term in a message; one of them also matches by title.
     ctx.repos.chats.findChatIdsWithMessageText.mockResolvedValue(['chat-03', 'chat-18'])
 
@@ -202,7 +200,7 @@ describe('GET /api/v1/characters/[id]?action=chats (#523)', () => {
     expect(term).toBe('LANTERN')
     expect([...scope.chatIds].sort()).toEqual([...userChatIds].sort())
 
-    const titleMatches = chats.filter((c) => c.userId === 'user-1' && c.title.toLowerCase().includes('lantern'))
+    const titleMatches = chats.filter((c) => c.title.toLowerCase().includes('lantern'))
     const expectedIds = new Set([...titleMatches.map((c) => c.id), 'chat-03', 'chat-18'])
     const time = (c: FixtureChat) => new Date(c.lastMessageAt ?? c.createdAt).getTime()
     const expectedOrder = chats

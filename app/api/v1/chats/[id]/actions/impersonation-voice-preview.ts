@@ -81,7 +81,7 @@ export async function handleImpersonationVoicePreview(
     if (profile) profileSource = 'character-default';
   }
   if (!profile) {
-    profile = await repos.connections.findDefault(user.id);
+    profile = await repos.connections.findDefault();
     if (profile) profileSource = 'instance-default';
   }
   if (!profile) {

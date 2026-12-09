@@ -22,7 +22,6 @@
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { SINGLE_USER_ID } from '@/lib/auth/single-user';
 import { startupState } from '@/lib/startup/startup-state';
 import { processSingleton } from '@/lib/utils/process-singleton';
 import type { LoadedPlugin } from './manifest-loader';
@@ -34,7 +33,7 @@ const deferred = processSingleton('plugins.enablement.deferred', () => ({ owed: 
 
 /** Read the saved choices: plugin name → enabled. Throws when the read fails. */
 async function readStoredChoices(): Promise<Map<string, boolean>> {
-  const configs = await getRepositories().pluginConfigs.findByUserId(SINGLE_USER_ID);
+  const configs = await getRepositories().pluginConfigs.findAll();
   return new Map(
     configs
       .filter((c): c is typeof c & { enabled: boolean } => typeof c.enabled === 'boolean')
@@ -133,6 +132,6 @@ export async function persistPluginEnablement(
   pluginName: string,
   enabled: boolean,
 ): Promise<void> {
-  await getRepositories().pluginConfigs.upsertForUserPlugin(userId, pluginName, {}, enabled);
+  await getRepositories().pluginConfigs.upsertForPlugin(pluginName, {}, enabled);
   logger.debug('Saved plugin on/off choice', { pluginName, enabled });
 }

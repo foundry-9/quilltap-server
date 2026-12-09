@@ -85,7 +85,7 @@ const MESSAGES = [
 ];
 
 function profile(id: string) {
-  return { id, userId: 'u1', provider: 'OPENAI', modelName: 'm' };
+  return { id, provider: 'OPENAI', modelName: 'm' };
 }
 
 function buildCtx(project: Record<string, unknown> | null) {
@@ -94,7 +94,7 @@ function buildCtx(project: Record<string, unknown> | null) {
   const repos = {
     connections: {
       findById: jest.fn(async (id: string) => profile(id)),
-      findByUserId: jest.fn(async () => []),
+      findAll: jest.fn(async () => []),
     },
     chats: {
       findById: jest.fn(),

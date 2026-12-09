@@ -54,6 +54,7 @@ import { parseJsonOr } from '@/lib/utils/safe-json';
 import { blobToText } from '@/lib/database/text-compression';
 import { parseLegacyEmbeddingText } from '@/lib/embedding/float32-conversion';
 import { logger } from '@/lib/logger';
+import { needsLegacyOwner, withLegacyOwner } from '@/lib/database/legacy-owner-columns';
 
 // ============================================================================
 // SQLite Collection Implementation
@@ -166,7 +167,9 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
   async insertOne(document: T): Promise<InsertResult> {
     try {
       const doc = document as Record<string, unknown>;
-      const row = documentToRow(doc, Array.from(this.jsonColumns), this.blobColumns, this.compressedColumns);
+      // A legacy owner column no schema declares is filled here (lib/database/legacy-owner-columns.ts).
+      const owned = withLegacyOwner(doc, this.name, needsLegacyOwner(this.db, this.name));
+      const row = documentToRow(owned, Array.from(this.jsonColumns), this.blobColumns, this.compressedColumns);
 
       const columns = Object.keys(row);
       const placeholders = columns.map(() => '?').join(', ');
@@ -198,7 +201,9 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
 
     try {
       const insertedIds: string[] = [];
-      const firstDoc = documents[0] as Record<string, unknown>;
+      // A legacy owner column no schema declares is filled here (lib/database/legacy-owner-columns.ts).
+      const stampOwner = needsLegacyOwner(this.db, this.name);
+      const firstDoc = withLegacyOwner(documents[0] as Record<string, unknown>, this.name, stampOwner);
       const columns = Object.keys(documentToRow(firstDoc, Array.from(this.jsonColumns), this.blobColumns, this.compressedColumns));
       const placeholders = columns.map(() => '?').join(', ');
 
@@ -207,7 +212,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
 
       const insertAll = this.db.transaction((docs: T[]) => {
         for (const document of docs) {
-          const doc = document as Record<string, unknown>;
+          const doc = withLegacyOwner(document as Record<string, unknown>, this.name, stampOwner);
           const row = documentToRow(doc, Array.from(this.jsonColumns), this.blobColumns, this.compressedColumns);
           stmt.run(...Object.values(row));
           insertedIds.push(doc.id as string);

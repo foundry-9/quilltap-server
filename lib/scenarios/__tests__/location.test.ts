@@ -75,9 +75,8 @@ beforeEach(() => {
   })
   stores = makeScenarioStores({
     characters: [
-      { id: 'char-1', name: 'Ada', userId: USER, characterDocumentMountPointId: VAULT },
-      { id: 'char-old', name: 'Retired', userId: USER, characterDocumentMountPointId: ARCHIVED_VAULT, archivedAt: '2026-01-01T00:00:00.000Z' },
-      { id: 'char-theirs', name: 'Stranger', userId: 'someone-else', characterDocumentMountPointId: 'their-vault' },
+      { id: 'char-1', name: 'Ada', characterDocumentMountPointId: VAULT },
+      { id: 'char-old', name: 'Retired', characterDocumentMountPointId: ARCHIVED_VAULT, archivedAt: '2026-01-01T00:00:00.000Z' },
     ],
     projects: [
       { id: 'proj-1', name: 'Blackwood', officialMountPointId: PROJECT_MOUNT },
@@ -119,10 +118,6 @@ describe('resolveScenarioLocation', () => {
 
   it('treats an archived character as a tombstone', async () => {
     await expect(resolveScenarioLocation('character', 'char-old', stores.repos, USER)).resolves.toBeNull()
-  })
-
-  it("refuses another user's character", async () => {
-    await expect(resolveScenarioLocation('character', 'char-theirs', stores.repos, USER)).resolves.toBeNull()
   })
 })
 

@@ -46,7 +46,7 @@ beforeEach(() => {
   ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
   ;(getRepositoriesSafe as jest.Mock).mockResolvedValue(mockRepos)
   setupAuthMocks(getServerSession as jest.Mock, mockRepos)
-  mockRepos.connections.findApiKeyByIdAndUserId = jest.fn(async (id: string) =>
+  mockRepos.connections.findApiKeyById = jest.fn(async (id: string) =>
     id === KEY_ID ? { id, provider: 'LLAMA_CPP', key_value: 'sekrit' } : null
   )
   mockManages.mockImplementation((provider: string) => provider === 'LLAMA_CPP')
@@ -138,7 +138,7 @@ describe('POST /api/v1/models (list a provider\'s models)', () => {
   })
 
   it('lists with the stored key the request names, the provider upper-cased', async () => {
-    mockRepos.connections.findApiKeyByIdAndUserId = jest.fn(async (id: string) =>
+    mockRepos.connections.findApiKeyById = jest.fn(async (id: string) =>
       id === KEY_ID ? { id, provider: 'OPENAI', key_value: 'sekrit' } : null
     )
     const res = await POST(req(null, { provider: 'openai', apiKeyId: KEY_ID }))

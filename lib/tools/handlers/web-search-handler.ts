@@ -348,7 +348,7 @@ function createKeyLookup(userId: string): (providerName: string) => Promise<stri
   let keysPromise: Promise<Array<{ provider: string; isActive: boolean; key_value: string }> | null> | null = null
   const load = async () => {
     try {
-      return await getRepositories().connections.getApiKeysByUserId(userId)
+      return await getRepositories().connections.getApiKeys()
     } catch (error) {
       logger.error('Failed to retrieve API keys for search providers', {
         userId,

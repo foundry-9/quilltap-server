@@ -148,7 +148,7 @@ export async function executeStateTool(
 
     // Fetch chat
     const chat = await repos.chats.findById(context.chatId);
-    if (!chat || chat.userId !== context.userId) {
+    if (!chat) {
       logger.warn('State tool: chat not found or permission denied', {
         context: 'state-handler',
         chatId: context.chatId,

@@ -73,7 +73,7 @@ async function decryptKey(
 ): Promise<string | null> {
   try {
     if (!profile.apiKeyId) return null
-    const apiKey = await getRepositories().connections.findApiKeyByIdAndUserId(profile.apiKeyId, userId)
+    const apiKey = await getRepositories().connections.findApiKeyById(profile.apiKeyId)
     return apiKey?.key_value ? apiKey.key_value : null
   } catch (error) {
     logger.warn('Could not decrypt an understudy candidate\'s API key', {
@@ -120,7 +120,6 @@ export async function resolveUncensoredTextUnderstudy(
   const repos = getRepositories()
 
   const eligible = (p: ConnectionProfile): boolean =>
-    p.userId === userId &&
     !excluded.has(p.id) &&
     p.transport !== 'courier' &&
     (filter ? filter(p) : true)
@@ -207,7 +206,7 @@ export async function resolveUncensoredImageUnderstudy(
     const explicitId = conciergePolicy.desk.imageProfileId
     if (explicitId && !excluded.has(explicitId)) {
       const explicit = await repos.imageProfiles.findById(explicitId)
-      if (explicit && explicit.userId === userId) {
+      if (explicit) {
         const apiKey = await decryptKey(explicit, userId)
         if (apiKey !== null) {
           logger.debug('Image understudy: the configured uncensored profile', {
@@ -233,7 +232,7 @@ export async function resolveUncensoredImageUnderstudy(
 
     const all = await repos.imageProfiles.findAll()
     const compatible = all.filter(
-      (p) => p.userId === userId && p.isDangerousCompatible === true && !excluded.has(p.id),
+      (p) => p.isDangerousCompatible === true && !excluded.has(p.id),
     )
 
     for (const profile of compatible) {

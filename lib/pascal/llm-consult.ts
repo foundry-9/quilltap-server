@@ -91,7 +91,7 @@ async function consult(
 
   const [chatSettings, profiles] = await Promise.all([
     getInstanceSettings(),
-    repos.connections.findByUserId(userId),
+    repos.connections.findAll(),
   ]);
 
   if (profiles.length === 0) {

@@ -86,7 +86,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
 
     // If name is being updated, check for duplicates
     if (validatedData.name && validatedData.name !== existingTemplate.name) {
-      const existingByName = await repos.roleplayTemplates.findByName(user.id, validatedData.name);
+      const existingByName = await repos.roleplayTemplates.findUserCreatedByName(validatedData.name);
       if (existingByName) {
         logger.warn('Duplicate roleplay template name', {
           templateId: id,

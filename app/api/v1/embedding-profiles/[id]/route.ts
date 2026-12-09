@@ -79,7 +79,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
       }
 
       if (patch.name !== undefined) {
-        const duplicateProfile = await repos.embeddingProfiles.findByName(user.id, patch.name);
+        const duplicateProfile = await repos.embeddingProfiles.findByName(patch.name);
         if (duplicateProfile && duplicateProfile.id !== id) {
           return conflict('An embedding profile with this name already exists');
         }
@@ -91,7 +91,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
 
       // If setting as default, unset other defaults
       if (isDefault) {
-        await repos.embeddingProfiles.unsetAllDefaults(user.id);
+        await repos.embeddingProfiles.unsetAllDefaults();
       }
 
       // Update the profile

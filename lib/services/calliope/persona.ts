@@ -54,7 +54,7 @@ async function settingProfile(repos: ConsoleRepos, userId: string): Promise<Conn
     const { connectionProfileId } = await getCalliopeSettings()
     if (!connectionProfileId) return null
     const profile = await repos.connections.findById(connectionProfileId)
-    if (profile && profile.userId === userId) {
+    if (profile) {
       if (profileAllowsTools(profile)) return profile
       logger.warn('Calliope\'s configured profile has tool use switched off; falling back to the default', { connectionProfileId })
       return null

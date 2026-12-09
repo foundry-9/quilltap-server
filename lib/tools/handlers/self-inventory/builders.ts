@@ -677,11 +677,7 @@ export async function buildLastTurnSection(
 ): Promise<SelfInventoryLastTurnSection> {
   const repos = getRepositories();
   // The newest log row for this chat is the last turn; ask for that row only.
-  const [lastLog] = await repos.llmLogs.findPage(
-    context.userId,
-    { kind: 'chat', chatId: context.chatId },
-    1,
-  );
+  const [lastLog] = await repos.llmLogs.findPage({ kind: 'chat', chatId: context.chatId }, 1);
   logger.debug('Self-inventory last turn read', { chatId: context.chatId, found: !!lastLog });
 
   if (lastLog) {

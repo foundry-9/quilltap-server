@@ -15,6 +15,7 @@ import { notifyWardrobeChanged } from '@/lib/wardrobe/outfit-change-effects'
 import { rollbackWardrobe } from '@/lib/wardrobe/history/rollback'
 import { operatorWardrobeProvenance } from '@/lib/wardrobe/history/operator-provenance'
 import type { WearRoom } from './wear-room'
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 
 const CONTEXT = 'disguises'
 
@@ -49,7 +50,7 @@ export async function dressThePart(
     await notifyWardrobeChanged(
       room.repos,
       {
-        userId: room.chat.userId,
+        userId: SINGLE_USER_ID,
         chatId: room.chat.id,
         characterId: room.wearer.id,
         provenance: operatorWardrobeProvenance(room.chat),
@@ -73,7 +74,7 @@ export async function changeBack(room: WearRoom, entryIndex: number, announce: '
       pool,
       index: entryIndex,
       context: {
-        userId: room.chat.userId,
+        userId: SINGLE_USER_ID,
         chatId: room.chat.id,
         characterId: room.wearer.id,
         provenance: operatorWardrobeProvenance(room.chat),

@@ -53,7 +53,7 @@ function file(id: string, over: Record<string, unknown> = {}): Row {
 function makeRepos(files: Row[], characters: Array<Record<string, unknown>> = []) {
   return {
     files: {
-      findByUserId: jest.fn(async () => files),
+      findAll: jest.fn(async () => files),
       update: jest.fn(async (id: string, data: Record<string, unknown>) => ({ id, ...data })),
       delete: jest.fn(async () => true),
     },

@@ -79,7 +79,6 @@ export interface ImportResult {
  */
 interface ChatMetadataWithMessages {
   id: string
-  userId: string
   title: string
   participants: EnrichedParticipant[]
   tags: TagData[]
@@ -107,7 +106,6 @@ interface TagData {
     id: string
     name: string
     nameLower: string
-    userId: string
     createdAt: string
     updatedAt: string
   }
@@ -214,7 +212,7 @@ export async function importMultiCharacterChat(
 
     if (mapping.mappingType === 'existing_character') {
       const character = await repos.characters.findById(mapping.entityId!)
-      if (!character || character.userId !== userId) {
+      if (!character) {
         throw new Error(`Character not found: ${mapping.entityName}`)
       }
       entityId = character.id
@@ -231,7 +229,6 @@ export async function importMultiCharacterChat(
 
     } else if (mapping.mappingType === 'create_character') {
       const character = await repos.characters.create({
-        userId,
         name: mapping.entityName || mapping.speakerName,
         title: null,
         description: 'Character created during chat import',
@@ -261,7 +258,7 @@ export async function importMultiCharacterChat(
     } else if (mapping.mappingType === 'existing_persona') {
       // Legacy: persona mappings should be treated as user-controlled characters
       const character = await repos.characters.findById(mapping.entityId!)
-      if (!character || character.userId !== userId) {
+      if (!character) {
         throw new Error(`Character (from persona import) not found: ${mapping.entityName}`)
       }
       entityId = character.id
@@ -276,7 +273,6 @@ export async function importMultiCharacterChat(
     } else if (mapping.mappingType === 'create_persona') {
       // Legacy: create a user-controlled character instead of persona
       const character = await repos.characters.create({
-        userId,
         name: mapping.entityName || mapping.speakerName,
         title: null,
         description: 'User character created during chat import',
@@ -333,7 +329,7 @@ export async function importMultiCharacterChat(
 
   // Verify default connection profile
   const defaultProfile = await repos.connections.findById(defaultConnectionProfileId)
-  if (!defaultProfile || defaultProfile.userId !== userId) {
+  if (!defaultProfile) {
     throw new Error('Default connection profile not found')
   }
 
@@ -352,7 +348,6 @@ export async function importMultiCharacterChat(
 
   // Create chat
   const chat = await repos.chats.create({
-    userId,
     participants,
     title: chatTitle,
     roleplayTemplateId: await importedChatRoleplayTemplateId(repos, userId),
@@ -491,13 +486,13 @@ export async function importLegacyChat(
 
   // Verify character belongs to user
   const character = await repos.characters.findById(characterId)
-  if (!character || character.userId !== userId) {
+  if (!character) {
     throw new Error('Character not found')
   }
 
   // Verify connection profile belongs to user
   const profile = await repos.connections.findById(connectionProfileId)
-  if (!profile || profile.userId !== userId) {
+  if (!profile) {
     throw new Error('Connection profile not found')
   }
 
@@ -539,7 +534,6 @@ export async function importLegacyChat(
 
   // Create chat
   const chat = await repos.chats.create({
-    userId,
     participants,
     title: title || `Chat with ${character.name}`,
     roleplayTemplateId: await importedChatRoleplayTemplateId(repos, userId),
@@ -615,7 +609,7 @@ async function triggerTitleGenerationAsync(
     allowCheapFallback: false,
   }
 
-  const allProfiles = await repos.connections.findByUserId(userId)
+  const allProfiles = await repos.connections.findAll()
 
   importLogger.info('Triggering title generation', { chatId })
   generateContextSummaryAsync({
@@ -666,7 +660,7 @@ async function queueMemoryExtractionJobs(
 }
 
 async function buildImportResponse(
-  chat: { id: string; userId: string; title: string; tags: string[]; sillyTavernMetadata?: Record<string, unknown> | null; createdAt: string; updatedAt: string },
+  chat: { id: string; title: string; tags: string[]; sillyTavernMetadata?: Record<string, unknown> | null; createdAt: string; updatedAt: string },
   participants: ChatParticipantBase[],
   repos: RepositoryContainer,
   createdEntities: { characters: Character[] },
@@ -686,7 +680,6 @@ async function buildImportResponse(
         id: tag.id,
         name: tag.name,
         nameLower: tag.nameLower,
-        userId: tag.userId,
         createdAt: tag.createdAt,
         updatedAt: tag.updatedAt,
       },
@@ -708,7 +701,6 @@ async function buildImportResponse(
 
   const completeChat: ChatMetadataWithMessages = {
     id: chat.id,
-    userId: chat.userId,
     title: chat.title,
     participants: enrichedParticipants,
     tags: chatTagsData,
@@ -738,7 +730,7 @@ async function buildImportResponse(
 }
 
 async function buildLegacyImportResponse(
-  chat: { id: string; userId: string; title: string; tags: string[]; sillyTavernMetadata?: Record<string, unknown> | null; createdAt: string; updatedAt: string; participants: ChatParticipantBase[] },
+  chat: { id: string; title: string; tags: string[]; sillyTavernMetadata?: Record<string, unknown> | null; createdAt: string; updatedAt: string; participants: ChatParticipantBase[] },
   character: Character,
   profile: { id: string; name: string; provider: string; modelName: string },
   repos: RepositoryContainer
@@ -758,7 +750,6 @@ async function buildLegacyImportResponse(
         id: tag.id,
         name: tag.name,
         nameLower: tag.nameLower,
-        userId: tag.userId,
         createdAt: tag.createdAt,
         updatedAt: tag.updatedAt,
       },
@@ -771,7 +762,6 @@ async function buildLegacyImportResponse(
 
   const completeChat: ChatMetadataWithMessages = {
     id: chat.id,
-    userId: chat.userId,
     title: chat.title,
     participants: enrichedParticipants,
     tags: chatTagsData,

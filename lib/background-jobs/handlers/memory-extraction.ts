@@ -36,6 +36,7 @@ import {
   memoryExtractionPassOf,
   type MemoryExtractionPayload,
 } from '../queue-service';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 /**
  * What every extraction job does after its passes: fail for a retry when a
@@ -83,7 +84,7 @@ export async function finishExtractionJob(
         profile.modelName,
         result.usage.promptTokens,
         result.usage.completionTokens,
-        job.userId,
+        SINGLE_USER_ID,
       );
       await createMemoryExtractionEvent(chatId, result.usage, profile.provider, profile.modelName, costResult.cost);
     } catch (e) {
@@ -108,7 +109,7 @@ export async function extractionContextForJob(
   const connectionProfile = await getRepositories().connections.findById(connectionProfileId);
   if (!connectionProfile) throw new Error(`Connection profile not found: ${connectionProfileId}`);
   try {
-    return await buildExtractionContext(chatId, job.userId, { connectionProfile, ...extra });
+    return await buildExtractionContext(chatId, SINGLE_USER_ID, { connectionProfile, ...extra });
   } catch (error) {
     if (error instanceof ExtractionContextError && error.reason === 'no-chat') {
       logger.warn('[MemoryExtraction] Chat not found at job execution; skipping', { jobId: job.id, chatId });
@@ -146,7 +147,7 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
     // A slice deferred by the rate limit waits for the next fold or sweep, not
     // a successor that would meet the same cap at once.
     if (result.slicesDeferred > 0 && result.cursorAdvancedTo && result.skippedReason !== 'rate-limited') {
-      await enqueueMemoryExtraction(job.userId, {
+      await enqueueMemoryExtraction(SINGLE_USER_ID, {
         chatId: payload.chatId,
         turnOpenerMessageId: null,
         extractionAnchorMessageId: null,

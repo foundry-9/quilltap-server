@@ -38,7 +38,6 @@ describe('resolveImageProfileForChat', () => {
   it('prefers a valid chat-level image profile', async () => {
     repos.imageProfiles.findById.mockResolvedValue({
       id: 'profile-chat',
-      userId: 'user-1',
       apiKeyId: 'api-key-1',
     })
 
@@ -54,40 +53,10 @@ describe('resolveImageProfileForChat', () => {
     expect(repos.imageProfiles.findDefault).not.toHaveBeenCalled()
   })
 
-  it('falls back to story background settings when the chat-level profile is unusable', async () => {
-    repos.imageProfiles.findById
-      .mockResolvedValueOnce({
-        id: 'profile-chat',
-        userId: 'someone-else',
-        apiKeyId: 'wrong-user-key',
-      })
-      .mockResolvedValueOnce({
-        id: 'profile-settings',
-        userId: 'user-1',
-        apiKeyId: 'api-key-2',
-      })
-
-    const result = await resolveImageProfileForChat(
-      'user-1',
-      { id: 'chat-1', imageProfileId: 'profile-chat' } as any,
-      {
-        storyBackgroundsSettings: {
-          enabled: true,
-          defaultImageProfileId: 'profile-settings',
-        },
-      } as any,
-      repos as any,
-    )
-
-    expect(result).toBe('profile-settings')
-    expect(repos.projects.findById).not.toHaveBeenCalled()
-  })
-
   it('uses the project default image profile before the global default', async () => {
     repos.projects.findById.mockResolvedValue({ defaultImageProfileId: 'profile-project' })
     repos.imageProfiles.findById.mockResolvedValue({
       id: 'profile-project',
-      userId: 'user-1',
       apiKeyId: 'api-key-3',
     })
 
@@ -107,7 +76,6 @@ describe('resolveImageProfileForChat', () => {
     repos.projects.findById.mockResolvedValue({ defaultImageProfileId: 'profile-project' })
     repos.imageProfiles.findById.mockImplementation(async (id: unknown) => ({
       id,
-      userId: 'user-1',
       apiKeyId: `key-for-${id}`,
     }))
 
@@ -127,7 +95,6 @@ describe('resolveImageProfileForChat', () => {
     repos.projects.findById.mockResolvedValue({ defaultImageProfileId: 'profile-project' })
     repos.imageProfiles.findById.mockImplementation(async (id: unknown) => ({
       id,
-      userId: 'user-1',
       apiKeyId: id === 'profile-project' ? null : 'api-key-5',
     }))
 
@@ -146,12 +113,10 @@ describe('resolveImageProfileForChat', () => {
     repos.projects.findById.mockResolvedValue({ defaultImageProfileId: 'profile-project' })
     repos.imageProfiles.findById.mockResolvedValue({
       id: 'profile-project',
-      userId: 'user-1',
       apiKeyId: null,
     })
     repos.imageProfiles.findDefault.mockResolvedValue({
       id: 'profile-default',
-      userId: 'user-1',
       apiKeyId: 'api-key-4',
     })
 
@@ -163,13 +128,12 @@ describe('resolveImageProfileForChat', () => {
     )
 
     expect(result).toBe('profile-default')
-    expect(repos.imageProfiles.findDefault).toHaveBeenCalledWith('user-1')
+    expect(repos.imageProfiles.findDefault).toHaveBeenCalledWith()
   })
 
   it('returns null when no usable profile exists anywhere in the chain', async () => {
     repos.imageProfiles.findDefault.mockResolvedValue({
       id: 'profile-default',
-      userId: 'user-1',
       apiKeyId: null,
     })
 
@@ -185,13 +149,13 @@ describe('resolveImageProfileForChat', () => {
 })
 
 describe('resolveWardrobeImageProfile', () => {
-  type Profile = { id: string; userId: string; apiKeyId: string | null }
+  type Profile = { id: string; apiKeyId: string | null }
   let profiles: Record<string, Profile>
   let repos: {
     imageProfiles: { findById: jest.Mock; findDefault: jest.Mock }
   }
 
-  const good = (id: string): Profile => ({ id, userId: 'user-1', apiKeyId: `key-${id}` })
+  const good = (id: string): Profile => ({ id, apiKeyId: `key-${id}` })
 
   beforeEach(() => {
     profiles = {
@@ -236,17 +200,8 @@ describe('resolveWardrobeImageProfile', () => {
     expect(result?.id).toBe('designated')
   })
 
-  it('rejects an override that belongs to another user', async () => {
-    profiles.override = { ...good('override'), userId: 'user-2' }
-    const result = await resolveWardrobeImageProfile('user-1', repos as any, 'override')
-    expect(result?.id).toBe('designated')
-  })
-
-  it('rejects a designated profile without an API key, or of another user', async () => {
+  it('rejects a designated profile without an API key', async () => {
     profiles.designated = { ...good('designated'), apiKeyId: null }
-    expect((await resolveWardrobeImageProfile('user-1', repos as any))?.id).toBe('default')
-
-    profiles.designated = { ...good('designated'), userId: 'user-2' }
     expect((await resolveWardrobeImageProfile('user-1', repos as any))?.id).toBe('default')
   })
 
@@ -269,7 +224,7 @@ describe('resolveWardrobeImageProfile', () => {
 })
 
 describe('resolveAvatarImageProfile', () => {
-  const profile = (id: string, extra: Record<string, unknown> = {}) => ({ id, userId: 'user-1', apiKeyId: `key-${id}`, ...extra })
+  const profile = (id: string, extra: Record<string, unknown> = {}) => ({ id, apiKeyId: `key-${id}`, ...extra })
   let repos: { imageProfiles: { findById: jest.Mock; findDefault: jest.Mock } }
 
   beforeEach(() => {
@@ -277,7 +232,6 @@ describe('resolveAvatarImageProfile', () => {
       override: profile('override'),
       chat: profile('chat'),
       keyless: profile('keyless', { apiKeyId: null }),
-      foreign: profile('foreign', { userId: 'user-2' }),
     }
     repos = {
       imageProfiles: {
@@ -293,8 +247,8 @@ describe('resolveAvatarImageProfile', () => {
     expect((await resolveAvatarImageProfile('user-1', repos as never))?.id).toBe('default')
   })
 
-  it('passes over a keyless, foreign or missing candidate', async () => {
-    expect((await resolveAvatarImageProfile('user-1', repos as never, { override: 'keyless', chat: { imageProfileId: 'foreign' } }))?.id).toBe('default')
+  it('passes over a keyless or missing candidate', async () => {
+    expect((await resolveAvatarImageProfile('user-1', repos as never, { override: 'keyless', chat: { imageProfileId: 'gone' } }))?.id).toBe('default')
     expect((await resolveAvatarImageProfile('user-1', repos as never, { override: 'gone', chat: { imageProfileId: 'chat' } }))?.id).toBe('chat')
   })
 

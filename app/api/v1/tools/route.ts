@@ -77,7 +77,7 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
     if (chatId) {
       try {
         const chat = await repos.chats.findById(chatId);
-        if (chat && chat.userId === user.id) {
+        if (chat) {
           // Check for image profile on character participant
           const characterParticipant = chat.participants.find(
             p => p.type === 'CHARACTER' && p.isActive
@@ -161,7 +161,7 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
 
     // Load user's plugin configurations to get properly configured tools
     try {
-      const userPluginConfigs = await repos.pluginConfigs.findByUserId(user.id);
+      const userPluginConfigs = await repos.pluginConfigs.findAll();
       for (const config of userPluginConfigs) {
         const toolName = config.pluginName.replace(/^qtap-plugin-/, '');
         pluginToolConfigs.set(toolName, config.config);
