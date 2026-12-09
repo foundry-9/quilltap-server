@@ -50,7 +50,7 @@ The build's import guard allows, from a plugin's own source:
 - relative imports that stay inside the plugin's directory;
 - a third-party package listed for that plugin in `VENDOR_PACKAGES` in `scripts/lib/plugin-build.ts` (today `@anthropic-ai/sdk` for Anthropic, `@modelcontextprotocol/sdk` for MCP, `html-to-text` for curl). Such a package must be a root `devDependencies` entry, and esbuild inlines it into that plugin's bundle.
 
-Anything else fails the build, and `@quilltap/plugin-types` and `@quilltap/plugin-utils` are refused by name as retired. No plugin lists `openai`: a plugin that talks to an OpenAI-style API imports `openai` for types only and makes its client with `openAIClient` (or extends `OpenAICompatibleProvider`) from the lent `/openai-compatible`, so the host's one copy of the OpenAI SDK is used.
+Anything else fails the build. No plugin lists `openai`: a plugin that talks to an OpenAI-style API imports `openai` for types only and makes its client with `openAIClient` (or extends `OpenAICompatibleProvider`) from the lent `/openai-compatible`, so the host's one copy of the OpenAI SDK is used.
 
 `qtap-plugin-builtin-embeddings` is also imported by the host directly (the embedding refit job), without the lending resolver, so it may import only types from the SDK; the build fails if its bundle requires the SDK at run time (`HOST_IMPORTED_PLUGINS`).
 

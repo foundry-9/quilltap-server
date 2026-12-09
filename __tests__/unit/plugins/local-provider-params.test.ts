@@ -23,8 +23,8 @@ import { DeepSeekProvider } from '@/plugins/dist/qtap-plugin-deepseek/provider'
 import { OllamaProvider } from '@/plugins/dist/qtap-plugin-ollama/provider'
 import { OpenAICompatibleEndpointProvider } from '@/plugins/dist/qtap-plugin-openai-compatible/provider'
 // The base class is the canonical implementation and lives in packages/, so it
-// is exercised at its source rather than through the published copy.
-import { OpenAICompatibleProvider } from '@/packages/plugin-utils/src/openai-compatible'
+// is exercised at its source (Jest maps the SDK's entries to it).
+import { OpenAICompatibleProvider } from '@quilltap/plugin-sdk/openai-compatible'
 import type { LLMParams } from '@quilltap/plugin-sdk'
 
 jest.mock('openai', () => {

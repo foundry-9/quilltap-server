@@ -16,21 +16,6 @@
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals'
 
-// The subject imports @quilltap/plugin-utils. Mock it here so the logger is
-// inert and the timeout/abort helpers are deterministic.
-jest.mock('@quilltap/plugin-utils', () => ({
-  __esModule: true,
-  createPluginLogger: () => ({
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-  }),
-  getQuilltapUserAgent: () => 'Quilltap/Test',
-  resolveRequestTimeoutMs: () => 30_000,
-  buildRequestAbortSignal: () => new AbortController().signal,
-}))
-
 import { OpenRouterProvider, isAnthropicRoutedModel } from '@/plugins/dist/qtap-plugin-openrouter/provider'
 import type { LLMParams } from '@quilltap/plugin-sdk'
 

@@ -53,7 +53,7 @@ Things to know:
 
 - **No per-plugin version.** A bundled plugin has no `package.json`. The build stamps each manifest's `version` with the host's version (without a prerelease suffix) and writes `contract` and `sdkVersion` with the SDK's `stampManifest`. Do not bump versions by hand.
 - **The SDK is lent, not bundled.** The contract's `HOST_PROVIDED_MODULES` (the three SDK entries and `zod`) stay external, and the host supplies its copy from `plugins/dist/_sdk/` when it loads the plugin. During development the SDK type-checks against `packages/plugin-sdk/src` through the `paths` in `plugins/tsconfig.json`. Refresh `_sdk/` after changing the SDK with `npm run build:plugin-sdk-host-copy`.
-- **Dependencies** a bundled plugin imports are root `devDependencies`, listed for the plugin in `VENDOR_PACKAGES` in `scripts/lib/plugin-build.ts`. The build refuses any other bare import except Node built-ins and the lent modules, names `@quilltap/plugin-types` and `@quilltap/plugin-utils` as retired, and refuses a relative import that leaves the plugin's own folder. Plugins reach `openai` through the SDK's `openAIClient`, not by importing it.
+- **Dependencies** a bundled plugin imports are root `devDependencies`, listed for the plugin in `VENDOR_PACKAGES` in `scripts/lib/plugin-build.ts`. The build refuses any other bare import except Node built-ins and the lent modules, and refuses a relative import that leaves the plugin's own folder. Plugins reach `openai` through the SDK's `openAIClient`, not by importing it.
 - **`node_modules` inside a plugin folder is refused.** The build stops if any `plugins/dist/*/node_modules` exists, because esbuild would resolve from it first. Remove it with `rm -rf plugins/dist/*/node_modules`.
 - **Providers are built with `defineProvider`** from the SDK's `/runtime` entry, which derives `validateApiKey`, `text.createProvider`, `text.getAvailableModels` and the tool hooks. A guard test fails when a provider writes those by hand without a listed reason.
 - **Every plugin takes non-chat call budgets** from the SDK's table (`callSignal`, `sdkCallOptions`, `callBudgetMs`, or `openAIClient`'s call kind).
@@ -80,10 +80,10 @@ The guides:
 | [SEARCH_PLUGIN_DEVELOPMENT.md](../docs/developer/SEARCH_PLUGIN_DEVELOPMENT.md) | Search backends |
 | [SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md](../docs/developer/SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md) | System prompt collections |
 | [PLUGIN_MANIFEST.md](../docs/developer/PLUGIN_MANIFEST.md) | Every manifest field |
-| [PLUGIN_INITIALIZATION.md](../docs/developer/PLUGIN_INITIALIZATION.md) | How plugins load, what is lent, and the move from `@quilltap/plugin-types` / `plugin-utils` to contract 1 |
+| [PLUGIN_INITIALIZATION.md](../docs/developer/PLUGIN_INITIALIZATION.md) | How plugins load, what is lent, and the move from the earlier contract to contract 1 |
 | [packages/quilltap/README.md](../packages/quilltap/README.md) | The `quilltap` CLI, including `plugins create`, `validate`, `link`, `unlink` |
 
-Plugins built for the earlier contract (`@quilltap/plugin-types` and `@quilltap/plugin-utils`) do not load from npm or a development folder; they show "Not loaded" in Settings > Plugins until rebuilt. The migration table in PLUGIN_INITIALIZATION.md lists the changes.
+Plugins built for the earlier contract (against the packages the SDK replaced) do not load; they show "Not loaded" in Settings > Plugins until rebuilt. The migration table in PLUGIN_INITIALIZATION.md lists the changes.
 
 ## Support
 

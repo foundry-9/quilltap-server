@@ -36,8 +36,7 @@ const entryImports = (entry) => (isLooseFile(entry) ? [`@/lib/${stripScriptExt(e
 
 // ── The plugin SDK door ────────────────────────────────────────────────────
 // The host imports the plugin contract, `@quilltap/plugin-sdk`, and no other
-// entry of it (`/runtime`, `/openai-compatible` and `/testing` are plugin-side),
-// and never the two packages it replaces
+// entry of it (`/runtime`, `/openai-compatible` and `/testing` are plugin-side)
 // (refactor-4-17-plugin-contract.md §5.1). Because one file gets one
 // `no-restricted-imports` setting, these patterns ride along in every block
 // below that sets the rule, and a base block sets them for files no other
@@ -46,10 +45,6 @@ const SDK_DOOR_PATTERNS = [
   {
     group: ['@quilltap/plugin-sdk/*'],
     message: 'The host imports only the plugin contract, `@quilltap/plugin-sdk` (refactor-4-17-plugin-contract.md §5.1).',
-  },
-  {
-    group: ['@quilltap/plugin-types', '@quilltap/plugin-types/*', '@quilltap/plugin-utils', '@quilltap/plugin-utils/*'],
-    message: 'Import the plugin contract from `@quilltap/plugin-sdk`; the old packages are for contract-0 plugins only.',
   },
 ]
 const SDK_DOOR_FILES = [
@@ -249,10 +244,6 @@ const eslintConfig = defineConfig([
             '@/hooks/*',
             '@/lib/*',
             '@quilltap/plugin-sdk/*',
-            '@quilltap/plugin-types',
-            '@quilltap/plugin-types/*',
-            '@quilltap/plugin-utils',
-            '@quilltap/plugin-utils/*',
           ],
         },
       ],
@@ -286,10 +277,6 @@ const eslintConfig = defineConfig([
             '@/hooks/*',
             '@/lib/*',
             '@quilltap/plugin-sdk/*',
-            '@quilltap/plugin-types',
-            '@quilltap/plugin-types/*',
-            '@quilltap/plugin-utils',
-            '@quilltap/plugin-utils/*',
           ],
         },
       ],

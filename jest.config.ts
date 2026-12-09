@@ -64,15 +64,6 @@ const config: Config = {
     '^@quilltap/plugin-sdk/runtime$': '<rootDir>/packages/plugin-sdk/src/runtime/index.ts',
     '^@quilltap/plugin-sdk/openai-compatible$': '<rootDir>/packages/plugin-sdk/src/openai-compatible.ts',
     '^@quilltap/plugin-sdk/testing$': '<rootDir>/packages/plugin-sdk/src/testing/index.ts',
-    '^@quilltap/plugin-utils$': '<rootDir>/packages/plugin-utils/src/index.ts',
-    '^@quilltap/plugin-utils/(.*)$': '<rootDir>/packages/plugin-utils/src/$1',
-    // plugin-types too, and for a second reason: the host, plugin-utils and the
-    // plugins must all see the *same* copy. Left to node resolution, each
-    // importer finds whichever published copy sits nearest it, so the host
-    // contract in `common/host-services.ts` would be tested against three
-    // different releases at once.
-    '^@quilltap/plugin-types$': '<rootDir>/packages/plugin-types/src/index.ts',
-    '^@quilltap/plugin-types/(.*)$': '<rootDir>/packages/plugin-types/src/$1',
     '^openid-client$': '<rootDir>/__mocks__/openid-client.ts',
     '^better-sqlite3$': '<rootDir>/__mocks__/better-sqlite3.ts',
     '^better-sqlite3-multiple-ciphers$': '<rootDir>/__mocks__/better-sqlite3.ts',

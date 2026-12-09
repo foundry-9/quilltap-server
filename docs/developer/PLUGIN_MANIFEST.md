@@ -10,7 +10,7 @@ Related guides: [PROVIDER_PLUGIN_DEVELOPMENT.md](PROVIDER_PLUGIN_DEVELOPMENT.md)
 
 - The top level is **strict**: a key the schema does not name is an error, and the plugin does not load. Objects inside it (`providerConfig`, `permissions`, and so on) drop unknown keys silently.
 - A manifest that carries `contract` is judged by this schema and then by `assessContract` (see [The contract stamp](#the-contract-stamp)). A failure is the plugin's load error, shown on its "Not loaded" card in Settings > Plugins.
-- A manifest without `contract` was built for the retired contract 0. Quilltap loads such a manifest only for the plugins bundled with the app; one installed from npm or linked from a development folder is refused with `CONTRACT_MISSING`. See [From contract 0](#from-contract-0).
+- A manifest without `contract` was built for the retired contract 0 and is refused with `CONTRACT_MISSING`, wherever it was found. See [From contract 0](#from-contract-0).
 - Capabilities are not decoration: each one is checked against the plugin module's exports at load. See [Capabilities](#capabilities).
 
 ## Top-level fields

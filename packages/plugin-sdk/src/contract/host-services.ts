@@ -4,18 +4,18 @@
  * This module is the one definition of that contract — the shape of each
  * service, the name it travels under, and the two functions that write and
  * read it. The host calls {@link provideHostServices}; plugin code (through
- * `@quilltap/plugin-utils`) calls {@link readHostServices}. Nothing else
- * should touch the names below.
+ * the SDK's runtime) calls {@link readHostServices}. Nothing else should touch
+ * the names below.
  *
- * **Why globals.** A plugin is bundled with its own copy of this package and
- * of `@quilltap/plugin-utils`, so the host and a plugin never share a module
- * instance: a value the host stores in a module variable is invisible to the
- * plugin's copy of that module. `globalThis` is the only object both sides
- * have in common, so that is where the services are handed over.
+ * **Why globals.** A plugin may be bundled with its own copy of this package,
+ * so the host and a plugin need not share a module instance: a value the host
+ * stores in a module variable is invisible to the plugin's copy of that
+ * module. `globalThis` is the only object both sides have in common, so that
+ * is where the services are handed over.
  *
  * **The names are a wire format.** Every plugin already built reads these
- * exact keys through the copy of plugin-utils it was bundled with, and an
- * older host writes them. Renaming one, or folding them into a single object,
+ * exact keys through the copy of the runtime it was bundled with or lent, and
+ * an older host writes them. Renaming one, or folding them into a single object,
  * would silently cut those plugins off from the host's log and version. Add a
  * service by adding a field and a key; never change an existing one.
  *

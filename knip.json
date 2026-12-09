@@ -26,7 +26,6 @@
     "esbuild",
     "better-sqlite3-multiple-ciphers",
     "@anthropic-ai/sdk",
-    "@quilltap/plugin-utils",
     "playwright-core"
   ],
   "ignoreBinaries": [

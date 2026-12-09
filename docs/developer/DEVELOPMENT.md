@@ -129,8 +129,7 @@ quilltap/
 ├── plugins/                  # Plugin source code
 │   └── dist/                 # Each plugin: its source, manifest and built index.js (loaded at runtime)
 ├── packages/                 # Published npm packages (plugin development, the CLI)
-│   ├── plugin-types/         # TypeScript types (@quilltap/plugin-types)
-│   ├── plugin-utils/         # Plugin utilities (@quilltap/plugin-utils)
+│   ├── plugin-sdk/           # The plugin SDK (@quilltap/plugin-sdk)
 │   └── quilltap/             # The quilltap CLI (npx quilltap)
 ├── themes/                   # Bundled and built themes
 │   └── bundled/              # 6 .qtap-theme bundles (art-deco, earl-grey, great-estate, madmans-box, old-school, rains)
@@ -432,7 +431,7 @@ Walk this before every release. In Claude Code, `/release-checklist` walks it: a
 5. **dead-code** — Run a test for dead code and remove it, and find stubs and `TODO` code left behind. Use `npx knip` if it's helpful. We have a [dead code report](DEAD_CODE_REPORT.md) (in the same directory) and that should be updated.
 6. **debug-logging** — Ensure that the debug logging we always create for new work has been removed unless we still need it.
 7. **qt-classes** — Verify that new UI components that were created adhere to the standard of using `qt-*` theme utility classes
-8. **plugins** — As much as possible, plugins should be self-contained or use `plugin-types` and `plugin-utils` to access Quilltap internals; even distributed plugins in `plugins/dist/` should use these, since these plugins are models to independent plugin developers
+8. **plugins** — As much as possible, plugins should be self-contained or use `@quilltap/plugin-sdk` to access Quilltap internals; even distributed plugins in `plugins/dist/` should use these, since these plugins are models to independent plugin developers
 9. **backup-restore** — Verify that the backup/restore system includes everything that can be backed up (usually everything but things that are so secret they need to be encrypted, like API keys)
 10. **cli** — Verify that documentation, completions, and tooling for the [Quilltap CLI](../../packages/quilltap/) are up-to-date
 11. **tests** — Create unit tests to expand coverage for any new functionality, and test specifically for the bugs that were fixed when we apply bugfixes (to ensure there are no regression issues going forward). This comes after the steps above so that it covers what they changed.

@@ -14,14 +14,13 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getEnabledPluginsByCapability } from '@/lib/plugins';
 import type { ThemePreviewImage } from './types';
 import { getErrorMessage } from '@/lib/error-utils';
 import { loadInstalledBundles, loadBundledThemesFromDir } from './bundle-loader';
 import type { LoadedBundleTheme, LoadedBundleSet } from './bundle-loader';
 import { compiledThemeCss, defaultThemePreview, type CompiledTheme, type ThemePreview } from './engine/compile';
 import { THEME_REGISTRY_VIEW } from './theme-bundle';
-import { earlierThemeMessage, type RefusedTheme } from './refused';
+import type { RefusedTheme } from './refused';
 import { getBundledThemesDir } from '@/lib/paths';
 import { AbstractMapRegistry } from '@/lib/plugins/abstract-map-registry';
 import { resolveInsideSync, PathOutsideBaseError } from '@/lib/paths/resolve-inside';
@@ -176,17 +175,11 @@ export interface ThemeLoadError {
 /**
  * Theme registry state
  */
-/** The refused map's key: a plugin's refusal and a bundle's never collide. */
-function refusalKey(source: RefusedTheme['source'], id: string): string {
-  return `${source}:${id}`;
-}
-
 export interface ThemeRegistryState {
   initialized: boolean;
   themes: Map<string, LoadedTheme>;
   errors: Map<string, ThemeLoadError>;
-  /** Themes found but not registered: made for an earlier Quilltap. */
-  /** Keyed by `refusalKey(source, id)`: a plugin and a bundle may share an id. */
+  /** Themes found but not registered: made for an earlier Quilltap, keyed by id. */
   refused: Map<string, RefusedTheme>;
   lastInitTime: Date | null;
 }
@@ -300,8 +293,8 @@ class ThemeRegistry extends AbstractMapRegistry<
   }
 
   /**
-   * Load the default theme and every bundle; record plugin themes and
-   * earlier bundles as refused.
+   * Load the default theme and every bundle; record earlier bundles as
+   * refused.
    */
   async initialize(): Promise<void> {
     this.state.errors.clear();
@@ -312,7 +305,6 @@ class ThemeRegistry extends AbstractMapRegistry<
       this.registerDefaultTheme();
     }
 
-    this.recordRefusedPluginThemes();
     await this.loadThemeBundles();
 
     this.state.initialized = true;
@@ -338,39 +330,6 @@ class ThemeRegistry extends AbstractMapRegistry<
       isDefault: true,
       source: 'default',
     });
-  }
-
-  /**
-   * Theme id a plugin name stands for: qtap-plugin-theme-great-estate →
-   * great-estate.
-   */
-  private extractThemeId(pluginName: string): string {
-    const prefix = 'qtap-plugin-theme-';
-    if (pluginName.startsWith(prefix)) return pluginName.slice(prefix.length);
-    return pluginName.replace('qtap-plugin-', '');
-  }
-
-  /**
-   * A plugin that declares the THEME capability still loads for whatever else
-   * it provides, but its theme is a format this Quilltap no longer reads: it
-   * is listed as refused, never registered.
-   */
-  private recordRefusedPluginThemes(): void {
-    for (const plugin of getEnabledPluginsByCapability('THEME')) {
-      const pluginName = plugin.manifest.name;
-      const id = this.extractThemeId(pluginName);
-      const name = plugin.manifest.title || pluginName;
-      this.state.refused.set(refusalKey('plugin', id), {
-        id,
-        name,
-        version: plugin.manifest.version,
-        reason: 'plugin-theme',
-        source: 'plugin',
-        pluginName,
-        message: earlierThemeMessage(name),
-      });
-      logger.warn('Theme plugin refused: plugin themes are made for an earlier Quilltap', { plugin: pluginName, themeId: id });
-    }
   }
 
   private recordRefusals(set: LoadedBundleSet): void {
@@ -448,9 +407,8 @@ class ThemeRegistry extends AbstractMapRegistry<
     }
     const icons: LoadedThemeIcon[] = Object.entries(manifest.icons ?? {}).map(([name, src]) => ({ name, pluginName, src }));
 
-    // A later bundle under this id replaces an earlier refused one; a
-    // plugin's refusal stands, since the plugin is still installed.
-    this.state.refused.delete(refusalKey('bundle', themeId));
+    // A later bundle under this id replaces an earlier refused one.
+    this.state.refused.delete(themeId);
     this.state.themes.set(themeId, {
       id: themeId,
       name: manifest.name,
@@ -490,12 +448,12 @@ class ThemeRegistry extends AbstractMapRegistry<
    * made for an earlier Quilltap).
    */
   recordRefused(refusal: RefusedTheme): void {
-    this.state.refused.set(refusalKey(refusal.source, refusal.id), refusal);
+    this.state.refused.set(refusal.id, refusal);
   }
 
   /** Forget a refused bundle (after it is uninstalled). */
   forgetRefused(themeId: string): boolean {
-    return this.state.refused.delete(refusalKey('bundle', themeId));
+    return this.state.refused.delete(themeId);
   }
 
   /**
@@ -550,9 +508,9 @@ class ThemeRegistry extends AbstractMapRegistry<
     return Array.from(this.state.refused.values()).sort((a, b) => compareTitles(a.name, b.name));
   }
 
-  /** A refused theme, by id: an installed bundle before a plugin's. */
+  /** A refused theme, by id. */
   getRefusedTheme(themeId: string): RefusedTheme | null {
-    return this.state.refused.get(refusalKey('bundle', themeId)) ?? this.state.refused.get(refusalKey('plugin', themeId)) ?? null;
+    return this.state.refused.get(themeId) ?? null;
   }
 
   /**

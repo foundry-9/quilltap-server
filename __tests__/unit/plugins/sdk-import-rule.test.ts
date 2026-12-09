@@ -7,9 +7,8 @@
  * (refactor-4-17-plugin-contract.md §5.1, §7 Phase 5).
  *
  * ESLint's `no-restricted-imports` forbids `@quilltap/plugin-sdk/*` (any
- * subpath) and the two packages the SDK replaces in `lib/`, `app/`,
- * `components/`, `proxy.ts` and `instrumentation.ts`, and lets the contract
- * itself through. One file gets one setting for the rule, so the patterns
+ * subpath) in `lib/`, `app/`, `components/`, `proxy.ts` and
+ * `instrumentation.ts`, and lets the contract itself through. One file gets one setting for the rule, so the patterns
  * ride in every block of `eslint.config.mjs` that sets it; this lints the
  * same snippet as a file in each kind of place.
  *
@@ -25,9 +24,8 @@ const SNIPPET = [
   "import { a } from '@quilltap/plugin-sdk'",
   "import { b } from '@quilltap/plugin-sdk/runtime'",
   "import { c } from '@quilltap/plugin-sdk/testing'",
-  "import { d } from '@quilltap/plugin-types'",
-  "import { e } from '@quilltap/plugin-utils/openai-compatible'",
-  'export const all = [a, b, c, d, e]',
+  "import { d } from '@quilltap/plugin-sdk/openai-compatible'",
+  'export const all = [a, b, c, d]',
   '',
 ].join('\n')
 
@@ -69,10 +67,10 @@ process.stdout.write(JSON.stringify(out));
 }
 
 describe('the plugin SDK import rule', () => {
-  it('allows the contract and forbids every other SDK entry and both old packages, in every host place', () => {
+  it('allows the contract and forbids every other SDK entry, in every host place', () => {
     const lines = restrictedLines()
     for (const file of FILES) {
-      expect({ file, lines: lines[file] }).toEqual({ file, lines: [2, 3, 4, 5] })
+      expect({ file, lines: lines[file] }).toEqual({ file, lines: [2, 3, 4] })
     }
   }, 120_000)
 })

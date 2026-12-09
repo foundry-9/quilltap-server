@@ -6,6 +6,16 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### The old plugin packages and the contract-0 path removed (S1.P9)
+
+- Removed: `packages/plugin-types` and `packages/plugin-utils`, the root dependency on `@quilltap/plugin-types`, and their Jest, `tsconfig.tests.json`, ESLint and knip entries. Nothing in the host or the bundled plugins used them at run time.
+- Removed: `lib/plugins/legacy-contract.ts` and the contract-0 branches in the scan, the loader and the installer. An unstamped manifest is now refused with the `CONTRACT_MISSING` message from every source, bundled plugins included (all 17 are stamped). The installed-plugin listing shows any unstamped plugin by name with that message.
+- Removed: the theme registry's refusal of plugins that declare `THEME`. Contract 1 has no `THEME` capability, so such a manifest already fails validation; the "Garments Left at the Door" list now holds only version 1 theme bundles.
+- Removed: the plugin build's special message for imports of the two old package names; they are refused like any other unlisted import.
+- New: CI's Lint job runs `quilltap plugins validate` on every bundled plugin.
+- New: a grep-test (`legacy-packages-removed.test.ts`) fails if either old package name appears outside `docs/`, the SDK README and the release ledgers.
+- Changed: `/npm-update-deps` and the release checklist's dependency and package steps no longer describe hand-published packages; the plugin SDK has no install of its own and publishes at release.
+
 #### The plugin contract's clean break (S1.P8, part B)
 
 - Breaking: an npm-installed or linked (`plugins/dev`) plugin without a contract stamp is refused with "<name> was built for an older Quilltap plugin contract. Rebuild it against @quilltap/plugin-sdk (contract 1)." Only bundled plugins may still load through the legacy contract until it is removed.

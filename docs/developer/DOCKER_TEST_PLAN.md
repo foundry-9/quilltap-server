@@ -240,7 +240,7 @@ plan: build the image from the tree under test with that exact command.
    `json-file` driver also has no `max-size`, so the start script should pass
    `--log-opt max-size=…` (or set `LOG_OUTPUT=file`).
 8. **`isDockerEnvironment()` treats any host with an `/app` directory as Docker**
-   (`lib/paths.ts:90-93`, mirrored in `packages/plugin-utils`). On such a host it
+   (`lib/paths.ts:90-93`, mirrored in `packages/plugin-sdk/src/runtime/host-rewrite.ts`). On such a host it
    would force `/app/quilltap` and rewrite localhost URLs.
 9. **Smaller notes:**
    - The iCloud prefetch is skipped in the container (11.1).

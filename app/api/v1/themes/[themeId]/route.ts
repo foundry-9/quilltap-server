@@ -200,11 +200,6 @@ async function handleUninstall(themeId: string): Promise<Response> {
   }
   const name = theme?.name ?? refused!.name;
 
-  if (refused && refused.source !== 'bundle') {
-    return badRequest(
-      `“${name}” arrives with a plugin; it departs when the plugin is removed from the Plugins card.`
-    );
-  }
   if (theme && theme.source !== 'bundle') {
     return badRequest(
       `Cannot uninstall ${theme.source} theme "${theme.name}". Only bundle themes can be uninstalled.`

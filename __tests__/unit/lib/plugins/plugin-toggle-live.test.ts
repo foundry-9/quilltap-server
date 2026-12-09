@@ -37,7 +37,6 @@ jest.mock('@/lib/api/middleware', () => ({
 
 jest.mock('@/lib/plugins/manifest-loader', () => ({
   scanPlugins: jest.fn(),
-  isPluginCompatible: jest.fn(() => true),
   validatePluginSecurity: jest.fn(() => []),
 }));
 
@@ -105,7 +104,13 @@ function providerModule(providerName: string): string {
   return `module.exports = { plugin: {
     metadata: { providerName: '${providerName}', displayName: '${providerName}', description: 'fixture provider' },
     config: { requiresApiKey: false, requiresBaseUrl: false },
-    capabilities: { chat: true, imageGeneration: false, embeddings: false, webSearch: false },
+    validateApiKey: async () => true,
+    text: {
+      createProvider: () => ({}),
+      getAvailableModels: async () => [],
+      capabilities: { webSearch: false },
+      attachmentSupport: { supportsAttachments: false, supportedMimeTypes: [], description: 'none' },
+    },
   } };\n`;
 }
 
@@ -132,7 +137,8 @@ function scanResult(): { plugins: LoadedPlugin[]; errors: [] } {
           author: 'Test',
           license: 'MIT',
           main: 'index.js',
-          compatibility: { quilltapVersion: '>=1.0.0' },
+          contract: 1,
+          sdkVersion: '1.0.0',
           capabilities: f.capabilities,
           enabledByDefault: f.enabledByDefault,
         },

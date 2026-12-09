@@ -20,7 +20,7 @@ import type {
   ImageGenerationModelInfo,
   ImageOrientationSupport,
   ImageProviderConstraints,
-} from '@quilltap/plugin-types'
+} from '@quilltap/plugin-sdk'
 
 jest.mock('@/lib/plugins/provider-registry', () => ({
   getImageGenerationModels: jest.fn(),

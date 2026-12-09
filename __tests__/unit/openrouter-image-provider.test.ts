@@ -1,19 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals'
 
-jest.mock('@quilltap/plugin-utils', () => ({
-  __esModule: true,
-  createPluginLogger: () => ({
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-  }),
-  getQuilltapUserAgent: () => 'Quilltap/Test',
-  // Every OpenRouter request is bounded (#484); a signal that never fires
-  // keeps the tests off the clock.
-  buildRequestAbortSignal: () => new AbortController().signal,
-}))
-
 import { OpenRouterImageProvider } from '@/plugins/dist/qtap-plugin-openrouter/image-provider'
 
 const FALLBACK_IMAGE_MODELS = [

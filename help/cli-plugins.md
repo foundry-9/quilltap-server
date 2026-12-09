@@ -104,7 +104,7 @@ Every `plugins` command takes `--json` (see [Using the Command Line in Scripts](
 
 **validate says the main file does not exist.** Run `npm run build` first.
 
-**validate says the plugin was built for an older Quilltap plugin contract.** The plugin was built against the old `@quilltap/plugin-types` and `@quilltap/plugin-utils` packages. Rebuild it against `@quilltap/plugin-sdk`.
+**validate says the plugin was built for an older Quilltap plugin contract.** The plugin was built against the older plugin packages that came before `@quilltap/plugin-sdk`. Rebuild it against `@quilltap/plugin-sdk`.
 
 **validate says package.json and manifest.json disagree about the stamp.** One of the two files was edited or copied after the build. Run `npm run build` again.
 

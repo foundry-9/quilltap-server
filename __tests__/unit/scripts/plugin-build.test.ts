@@ -66,12 +66,6 @@ describe('the import guard', () => {
     expect(checkPluginImport('qtap-plugin-anthropic', '@anthropic-ai/sdk', pluginPath, pluginPath)).toBeNull()
   })
 
-  it('refuses the retired legacy packages, naming the SDK', () => {
-    for (const specifier of ['@quilltap/plugin-utils', '@quilltap/plugin-utils/tools', '@quilltap/plugin-types']) {
-      expect(checkPluginImport('qtap-plugin-openai', specifier, pluginPath, pluginPath)).toMatch(/retired legacy package.*@quilltap\/plugin-sdk/)
-    }
-  })
-
   it('refuses a value import of openai from every plugin (types only, since Phase 10)', () => {
     for (const dir of ['qtap-plugin-openai', 'qtap-plugin-grok', 'qtap-plugin-deepseek']) {
       expect(checkPluginImport(dir, 'openai', pluginPath, pluginPath)).toMatch(/VENDOR_PACKAGES/)
@@ -261,18 +255,6 @@ describe('the tree', () => {
 describe('contract-1 mode (spec 2 Phase 6; the only mode since Phase 10)', () => {
   const pluginPath = path.join(REPO_ROOT, 'plugins/dist/qtap-plugin-search-brave')
 
-  it('refuses a plugin that imports a legacy package', async () => {
-    const root = tree('1.0.0', {
-      'qtap-plugin-old': {
-        'manifest.json': manifest('qtap-plugin-old'),
-        'index.ts': "import { createConsoleLogger } from '@quilltap/plugin-utils'\nexport const l = createConsoleLogger\n",
-      },
-    })
-    await expect(buildBundledPlugins({ root, skipTypecheck: true, check: true, log: silent })).rejects.toThrow(
-      /qtap-plugin-old imports "@quilltap\/plugin-utils", a retired legacy package/,
-    )
-  })
-
   it('leaves the host-provided modules external and stamps the contract', async () => {
     const root = tree('3.4.5-dev.1', {
       'qtap-plugin-lent': {
@@ -307,7 +289,7 @@ describe('contract-1 mode (spec 2 Phase 6; the only mode since Phase 10)', () =>
     for (const specifier of ['node:fs', '@quilltap/plugin-sdk', '@quilltap/plugin-sdk/runtime', '@quilltap/plugin-sdk/openai-compatible', 'zod', 'zod/v4']) {
       expect(allowed(specifier)).toBeNull()
     }
-    for (const specifier of ['@quilltap/plugin-sdk/testing', '@quilltap/plugin-utils', '@quilltap/plugin-types', 'react', 'openai']) {
+    for (const specifier of ['@quilltap/plugin-sdk/testing', 'react', 'openai']) {
       expect(allowed(specifier)).toMatch(/HOST_PROVIDED_MODULES/)
     }
     expect(checkPluginImport('qtap-plugin-curl', 'html-to-text', pluginPath, pluginPath)).toBeNull()

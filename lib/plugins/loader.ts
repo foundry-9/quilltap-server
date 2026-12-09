@@ -26,7 +26,7 @@
  * @module plugins/loader
  */
 
-import { checkExportShape, CONTRACT_VERSION, type ProviderPlugin } from '@quilltap/plugin-sdk';
+import { checkExportShape, type ProviderPlugin } from '@quilltap/plugin-sdk';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { withTimeout } from '@/lib/promise-timeout';
@@ -41,7 +41,6 @@ import {
 } from '@/lib/cli-core/plugins/load-module';
 import type { PluginCapability } from '@/lib/schemas/plugin-manifest';
 import { scanPlugins, validatePluginSecurity, type LoadedPlugin, type PluginLoadError } from './manifest-loader';
-import { adaptFlatProviderPlugin } from './legacy-contract';
 import { pluginRegistry } from './registry';
 import { applyStoredPluginEnablement, settleDeferredPluginEnablement } from './enablement';
 import { registerPluginRoutes, getPluginRouteRegistry, pluginRouteRegistry } from './route-loader';
@@ -248,17 +247,8 @@ function enabledPluginsFor(capabilities: readonly PluginCapability[]): LoadedPlu
 }
 
 // ============================================================================
-// THE CONTRACT A PLUGIN WAS BUILT FOR
+// WHAT EACH ROW TAKES FROM A MODULE
 // ============================================================================
-
-/**
- * Whether a plugin was built for contract 0 (its manifest has no `contract`).
- * Such a plugin loads through `legacy-contract.ts`: its exports are taken as
- * they were before contract 1, and a flat provider is adapted.
- */
-function isContractZero(plugin: LoadedPlugin): boolean {
-  return plugin.manifest.contract !== CONTRACT_VERSION;
-}
 
 /** The provider parts and the capability each needs. */
 const PROVIDER_PARTS = [
@@ -299,29 +289,14 @@ function providerView(plugin: LoadedPlugin, exported: ProviderPlugin): ProviderP
  * The export one registry row takes from a plugin's module, in the form the
  * registry holds, or an error.
  *
- * A contract-1 plugin's module must have the shape every capability it
- * declares in this row needs (`checkExportShape`); a module that does not is
- * a load error. A contract-0 plugin's missing export is only a warning, as it
- * always was, and its flat provider is adapted.
+ * The module must have the shape every capability the plugin declares in this
+ * row needs (`checkExportShape`); a module that does not is a load error.
  */
 function exportForRow(
   row: CapabilityRow,
   plugin: LoadedPlugin,
   pluginModule: unknown,
-): { exported: unknown } | { skip: true } | { error: string } {
-  if (isContractZero(plugin)) {
-    const exported = readPluginExport(pluginModule, row.exportName);
-    if (!exported) {
-      logger.warn(`Plugin module does not export a ${row.exportName} object for the ${row.registry} registry`, {
-        context: CONTEXT,
-        plugin: plugin.manifest.name,
-        exports: Object.keys(pluginModule as object),
-      });
-      return { skip: true };
-    }
-    return { exported: row.registry === 'provider' ? adaptFlatProviderPlugin(exported) : exported };
-  }
-
+): { exported: unknown } | { error: string } {
   for (const capability of row.capabilities) {
     if (!plugin.capabilities.includes(capability)) continue;
     const check = checkExportShape(capability, pluginModule);
@@ -382,7 +357,6 @@ export async function syncRegistries(): Promise<PluginLoadFailure[]> {
       const pluginModule = moduleOf(plugin);
       if (pluginModule === null) continue;
       const taken = exportForRow(row, plugin, pluginModule);
-      if ('skip' in taken) continue;
       if ('error' in taken) {
         logger.error('Plugin module does not have the shape its capabilities need', {
           context: CONTEXT,
@@ -521,8 +495,7 @@ async function performLoad(): Promise<PluginInitializationResult> {
 
     result.errors.push(...(await syncRegistries()));
 
-    // The theme registry: the default theme and every .qtap-theme bundle. A
-    // plugin's THEME capability is recorded as refused there.
+    // The theme registry: the default theme and every .qtap-theme bundle.
     await initializeThemeRegistry();
 
     try {

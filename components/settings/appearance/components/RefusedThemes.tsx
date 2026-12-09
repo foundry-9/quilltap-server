@@ -4,9 +4,9 @@
  * Refused themes
  *
  * Lists the themes Quilltap found but would not wear: version 1 bundles among
- * the installed themes, and themes a plugin declared. Each shows the refusal's
- * own explanation and a way to the Themes help page; an installed bundle can
- * be uninstalled from here. Nothing is removed unless the operator asks.
+ * the installed themes. Each shows the refusal's own explanation, a way to the
+ * Themes help page and an Uninstall button. Nothing is removed unless the
+ * operator asks.
  *
  * @module components/settings/appearance/components/RefusedThemes
  */
@@ -38,11 +38,7 @@ export function RefusedThemes({ refused, onUninstall, disabled = false }: Refuse
               <div className="flex-1 min-w-0">
                 <p className="font-medium">
                   {theme.name}
-                  <span className="ml-2 qt-text-small opacity-80">
-                    {theme.source === 'plugin' && theme.pluginName
-                      ? `from the plugin ${theme.pluginName}`
-                      : `version ${theme.version}`}
-                  </span>
+                  <span className="ml-2 qt-text-small opacity-80">version {theme.version}</span>
                 </p>
                 <p className="mt-1">{theme.message}</p>
                 <div className="mt-2 flex flex-wrap gap-2">
@@ -55,16 +51,14 @@ export function RefusedThemes({ refused, onUninstall, disabled = false }: Refuse
                       Read the Themes help page
                     </button>
                   )}
-                  {theme.source === 'bundle' && (
-                    <button
-                      type="button"
-                      onClick={() => onUninstall(theme.id)}
-                      disabled={disabled}
-                      className="qt-button-destructive qt-button-sm"
-                    >
-                      Uninstall
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => onUninstall(theme.id)}
+                    disabled={disabled}
+                    className="qt-button-destructive qt-button-sm"
+                  >
+                    Uninstall
+                  </button>
                 </div>
               </div>
             </div>

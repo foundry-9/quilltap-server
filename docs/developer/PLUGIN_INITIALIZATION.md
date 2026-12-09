@@ -28,7 +28,7 @@ There is no `plugins/installed/`, no `plugins/site/`, no scan of the checkout's 
 `readManifestData(data, source)` decides what a manifest is:
 
 1. **A manifest with a `contract` field** (a stamped manifest) is validated by the contract's schema (`PluginManifestSchema` from `@quilltap/plugin-sdk`) and then by `assessContract`. A failure is the plugin's load error: `CONTRACT_MISMATCH` (another contract number) or `SDK_TOO_NEW` (built against a newer SDK than the one Quilltap lends). The messages are in [PLUGIN_MANIFEST.md](PLUGIN_MANIFEST.md#the-contract-stamp).
-2. **A manifest without one** is a contract-0 manifest. If the plugin is bundled (`included`), it loads through `lib/plugins/legacy-contract.ts`: the frozen contract-0 schema, the old `compatibility` range check, and an adapter that gives the host the contract-1 form. That file is transitional and is deleted once nothing needs it; no bundled plugin goes through it today, because all seventeen are stamped. If the plugin came from npm or is linked, it is refused with `CONTRACT_MISSING`: "built for an older Quilltap plugin contract. Rebuild it against @quilltap/plugin-sdk (contract 1)."
+2. **A manifest without one** was built for the retired contract 0. From any source, bundled included, it is refused with `CONTRACT_MISSING`: "built for an older Quilltap plugin contract. Rebuild it against @quilltap/plugin-sdk (contract 1)."
 
 A refused plugin is recorded as a scan error with its folder name, source and package name; it is not registered and its module is never required.
 
@@ -58,7 +58,7 @@ One load (`performLoad`) runs these steps:
 6. **Apply the saved on/off choices** (`lib/plugins/enablement.ts`). A manifest's `enabledByDefault` is only the default; the switch in Settings > Plugins overrides it and is stored in `plugin_configs.enabled`.
 7. **Fill the plugin registry** (`pluginRegistry.initialize`), including the scan errors.
 8. **Fill the capability registries** (`syncRegistries`).
-9. **The theme registry** (`initializeThemeRegistry`). A plugin that declares a `THEME` capability is recorded there as refused; the host reads themes only from `.qtap-theme` bundles. (Contract 1's schema has no `THEME` capability, so this only concerns a contract-0 manifest.)
+9. **The theme registry** (`initializeThemeRegistry`). The host reads themes only from `.qtap-theme` bundles; the contract has no `THEME` capability, so a manifest that declares one fails the schema.
 10. **File storage** is initialized, and the load is marked done.
 
 ### The capability table
@@ -143,7 +143,7 @@ Errors are also logged under the contexts `plugin-loader`, `PluginInstaller...` 
 
 ## Testing
 
-- Unit tests are under `__tests__/unit/lib/plugins/` and `__tests__/unit/plugins/` (for example `lent-modules.test.ts`, `installer-staged.test.ts`, `legacy-contract.test.ts`, `manifest-loader-dev-folder.test.ts`, `version-checker.test.ts`).
+- Unit tests are under `__tests__/unit/lib/plugins/` and `__tests__/unit/plugins/` (for example `lent-modules.test.ts`, `installer-staged.test.ts`, `loader-contract.test.ts`, `manifest-loader-dev-folder.test.ts`, `version-checker.test.ts`).
 - A plugin author tests with `node --test` against the built bundle using `@quilltap/plugin-sdk/testing` (`createTestHost`, `checkExportShape`, `loadManifest`), then runs `quilltap plugins validate`.
 
 ## Moving a plugin from @quilltap/plugin-types / plugin-utils to contract 1

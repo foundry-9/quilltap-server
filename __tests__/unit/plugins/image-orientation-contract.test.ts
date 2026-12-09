@@ -17,7 +17,7 @@ import path from 'node:path'
 import type {
   ImageOrientationSupport,
   OrientationStrategy,
-} from '@quilltap/plugin-types'
+} from '@quilltap/plugin-sdk'
 
 type AnyPlugin = {
   getImageGenerationModels?: () => Array<{ id: string; orientationSupport?: ImageOrientationSupport }>

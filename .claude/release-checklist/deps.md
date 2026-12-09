@@ -6,7 +6,7 @@ A step brief for [/release-checklist](../commands/release-checklist.md). The coo
 
 ## Steps
 
-1. Follow [/npm-update-deps](../commands/npm-update-deps.md) from its first step to its last, exactly as written. Its rules on what is and is not bumped are the ones that apply — above all, the hand-published packages (`packages/plugin-types`, `packages/plugin-utils`) are **not** bumped for a dependency update.
+1. Follow [/npm-update-deps](../commands/npm-update-deps.md) from its first step to its last, exactly as written. Its rules on what is and is not bumped are the ones that apply — above all, no package is bumped for a dependency update, and nothing is ever installed inside `packages/plugin-sdk`.
 2. Prove the update broke nothing. This step is one of the few that runs the full suites, because a failure found later could not be traced back to the update:
    ```bash
    npx tsc

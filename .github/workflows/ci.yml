@@ -51,6 +51,16 @@ jobs:
       - name: Type-check tests and scripts against the baseline
         run: npm run typecheck:tests
 
+      # Every bundled plugin through the kit's own check, as a third-party
+      # plugin is checked: inside the checkout it lends the SDK from
+      # plugins/dist/_sdk/ and the rest from the root node_modules installed
+      # above.
+      - name: Validate every bundled plugin with the kit
+        run: |
+          for dir in plugins/dist/qtap-plugin-*/; do
+            node packages/quilltap/bin/quilltap.js plugins validate "$dir"
+          done
+
   build:
     name: Build
     runs-on: ubuntu-latest

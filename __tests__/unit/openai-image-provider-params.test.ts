@@ -9,7 +9,7 @@
  */
 
 import { OpenAIImageProvider } from '@/plugins/dist/qtap-plugin-openai/image-provider';
-import type { ImageGenParams } from '@quilltap/plugin-types';
+import type { ImageGenParams } from '@quilltap/plugin-sdk';
 
 jest.mock('openai', () => ({
   __esModule: true,

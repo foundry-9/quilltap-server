@@ -31,7 +31,7 @@ import {
   CONTEXT_MARGIN_MIN_TOKENS,
   MIN_OUTPUT_ROOM_TOKENS,
 } from '@/lib/llm/output-ceiling';
-import type { LLMParams, TextProvider } from '@quilltap/plugin-types';
+import type { LLMParams, TextProvider } from '@quilltap/plugin-sdk';
 
 function params(maxTokens?: number): LLMParams {
   return { messages: [{ role: 'user', content: 'hi' }], model: 'glm-5.3-flash', maxTokens } as LLMParams;

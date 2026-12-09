@@ -23,7 +23,7 @@ import {
   getSearchProviderRegistryErrors,
   isSearchProviderRegistryInitialized,
 } from '@/lib/plugins/search-provider-registry';
-import type { SearchProviderPlugin, SearchResult } from '@quilltap/plugin-types';
+import type { SearchProviderPlugin, SearchResult } from '@quilltap/plugin-sdk';
 
 // ============================================================================
 // MOCK DATA
@@ -44,7 +44,6 @@ function createMockSearchProvider(overrides: Partial<{
       displayName: overrides.displayName ?? 'Test Search Provider',
       description: overrides.description ?? 'A test search provider',
       abbreviation: overrides.abbreviation ?? 'TST',
-      colors: { bg: 'bg-blue-100', text: 'text-blue-800', icon: 'text-blue-600' },
     },
     config: {
       requiresApiKey: overrides.requiresApiKey ?? true,

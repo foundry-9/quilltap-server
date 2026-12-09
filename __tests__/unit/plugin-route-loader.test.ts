@@ -92,7 +92,7 @@ describe('Plugin Route Loader', () => {
     pluginPath: '/test/plugin3',
     manifestPath: '/test/plugin3/manifest.json',
     enabled: true,
-    capabilities: ['UI_COMPONENTS'],
+    capabilities: ['TOOL_PROVIDER'],
     source: 'linked',
   };
 

@@ -11,8 +11,7 @@
  * the TypeScript parser. Since spec Phase 10 no file but the door constructs
  * a client, and every `openai` import in a plugin source is type-only
  * (`import type`, or every named binding marked `type`), so no plugin bundles
- * the package. The frozen `packages/plugin-utils` is not read: it is deleted
- * with the legacy packages (spec 1 Phase 9).
+ * the package.
  */
 
 import ts from 'typescript'

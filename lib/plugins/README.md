@@ -17,8 +17,7 @@ Two rules are enforced by tests (`__tests__/unit/lib/plugins/plugin-loader-choke
 
 | File | What it does |
 |---|---|
-| `manifest-loader.ts` | Scans the three plugin folders (`plugins/dist/` bundled, `<data>/plugins/npm/`, `<data>/plugins/dev/`, where only symlinks to directories are followed). `readManifestData(data, source)` judges a manifest: a stamped one by the contract's schema and `assessContract`; an unstamped one through `legacy-contract.ts` only when bundled, and `CONTRACT_MISSING` when it came from npm or a development folder. Also `loadPlugin`, `loadPluginManifest(Safe)` and `validatePluginSecurity` (permission declarations become warnings). |
-| `legacy-contract.ts` | Contract 0, frozen and transitional: the old manifest schema, the `compatibility` range check, and adapters to the contract-1 form. Only the scan, the loader, the installer and the update check may import it (a test holds that). Deleted when nothing needs it. |
+| `manifest-loader.ts` | Scans the three plugin folders (`plugins/dist/` bundled, `<data>/plugins/npm/`, `<data>/plugins/dev/`, where only symlinks to directories are followed). `readManifestData(data, source)` judges a manifest: a stamped one by the contract's schema and `assessContract`; an unstamped one, from any folder, is refused with `CONTRACT_MISSING`. Also `loadPlugin`, `loadPluginManifest(Safe)` and `validatePluginSecurity` (permission declarations become warnings). |
 | `site-plugins.ts` | The `SITE_PLUGINS_ENABLED` / `SITE_PLUGINS_DISABLED` environment filter the scan applies by plugin name. |
 
 ### Loading
@@ -65,7 +64,7 @@ Two rules are enforced by tests (`__tests__/unit/lib/plugins/plugin-loader-choke
 
 ### Tests
 
-`__tests__/unit/lib/plugins/` and `__tests__/unit/plugins/` hold the tests for this folder (loader, chokepoint, lent modules, installer, update check, legacy contract, registries). `lib/plugins/__tests__/` holds `model-matchers.test.ts`.
+`__tests__/unit/lib/plugins/` and `__tests__/unit/plugins/` hold the tests for this folder (loader, chokepoint, lent modules, installer, update check, registries). `lib/plugins/__tests__/` holds `model-matchers.test.ts`.
 
 ## Using the registries
 

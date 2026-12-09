@@ -14,17 +14,9 @@ import {
   type PluginCapability,
 } from '@/lib/schemas/plugin-manifest';
 import { isSitePluginEnabled } from './site-plugins';
-import {
-  adaptLegacyManifest,
-  isLegacyManifestData,
-  isPluginCompatible,
-  safeValidatePluginManifest as safeValidateLegacyManifest,
-  type PluginCapability as LegacyPluginCapability,
-} from './legacy-contract';
 import { getNpmPluginsDir, getDevPluginsDir } from '@/lib/paths';
 import { getErrorMessage } from '@/lib/error-utils';
 import { bundledPluginsDir } from '@/lib/cli-core/plugins/load-module';
-import packageJson from '@/package.json';
 
 // ============================================================================
 // TYPES
@@ -38,24 +30,15 @@ import packageJson from '@/package.json';
  */
 export type PluginSource = 'included' | 'npm' | 'linked';
 
-/**
- * A capability a plugin declared. A contract-1 plugin can declare only the
- * contract's capabilities; a contract-0 one keeps whatever its manifest
- * listed, so the theme registry can still refuse a contract-0 `THEME` plugin.
- */
-export type LoadedPluginCapability = PluginCapability | LegacyPluginCapability;
 
 export interface LoadedPlugin {
-  /**
-   * The manifest, as contract 1 has it. A contract-0 manifest is held in its
-   * contract-1 form (`adaptLegacyManifest`) and has no `contract` field.
-   */
+  /** The manifest, as the contract has it. */
   manifest: PluginManifest;
   pluginPath: string;
   manifestPath: string;
   enabled: boolean;
-  /** What the manifest declared (see {@link LoadedPluginCapability}). */
-  capabilities: LoadedPluginCapability[];
+  /** What the manifest declared. */
+  capabilities: PluginCapability[];
   source: PluginSource;
   /** Version from package.json (preferred for display) */
   packageVersion?: string;
@@ -179,7 +162,7 @@ async function readPackageJson(pluginPath: string): Promise<PackageJsonShape | n
 
 /** A manifest read and judged: the form the host holds, and what it declared. */
 export type ManifestReadResult =
-  | { success: true; manifest: PluginManifest; capabilities: LoadedPluginCapability[] }
+  | { success: true; manifest: PluginManifest; capabilities: PluginCapability[] }
   | { success: false; error: string; details?: unknown };
 
 /** The name and stamp fields of raw manifest data, for `assessContract`. */
@@ -190,50 +173,22 @@ function contractStampOf(data: unknown): ContractStampSource {
 }
 
 /**
- * Judge parsed manifest data under the contract it was built for.
+ * Judge parsed manifest data against the plugin contract.
  *
- * A manifest with a `contract` field is contract 1: it must pass the
- * contract's schema and `assessContract`, whose message is the plugin's load
- * error. One without is contract 0. A bundled plugin (`'included'`) still
- * loads through `lib/plugins/legacy-contract.ts` (the frozen schema and its
- * `compatibility` range; the host holds its contract-1 form) until that file
- * goes (refactor-4-17-plugin-contract.md §5.7). An npm or linked plugin
- * without a stamp is refused with `assessContract`'s `CONTRACT_MISSING`
- * message, which tells its author to rebuild it against the plugin SDK.
+ * A manifest must carry the contract stamp and pass the contract's schema and
+ * `assessContract`, whose message is the plugin's load error. One without a
+ * `contract` field, from any folder, is refused with `assessContract`'s
+ * `CONTRACT_MISSING` message, which tells its author to rebuild it against the
+ * plugin SDK.
  *
  * @param data - Parsed `manifest.json`
  * @param source - The folder the plugin was found in
  */
 export function readManifestData(data: unknown, source: PluginSource): ManifestReadResult {
-  if (isLegacyManifestData(data)) {
-    if (source !== 'included') {
-      const assessment = assessContract(contractStampOf(data));
-      const message = assessment.ok ? 'Plugin has no contract stamp' : assessment.message;
-      logger.warn('Plugin refused: built for an older plugin contract', { source, plugin: contractStampOf(data).name });
-      return { success: false, error: message, details: { code: assessment.ok ? undefined : assessment.code } };
-    }
-    const legacy = safeValidateLegacyManifest(data);
-    if (!legacy.success) {
-      return { success: false, error: 'Manifest validation failed', details: legacy.errors.issues };
-    }
-    const quilltapVersion = packageJson.version;
-    if (!isPluginCompatible(legacy.data, quilltapVersion)) {
-      logger.warn('Plugin incompatible with current version', {
-        plugin: legacy.data.name,
-        required: legacy.data.compatibility.quilltapVersion,
-        current: quilltapVersion,
-      });
-      return {
-        success: false,
-        error: `Incompatible with Quilltap ${quilltapVersion}. Requires: ${legacy.data.compatibility.quilltapVersion}`,
-      };
-    }
-    logger.debug('Read a bundled contract-0 manifest through the legacy contract', { plugin: legacy.data.name });
-    return {
-      success: true,
-      manifest: adaptLegacyManifest(legacy.data),
-      capabilities: [...legacy.data.capabilities],
-    };
+  const stamp = assessContract(contractStampOf(data));
+  if (!stamp.ok && stamp.code === 'CONTRACT_MISSING') {
+    logger.warn('Plugin refused: built for an older plugin contract', { source, plugin: contractStampOf(data).name });
+    return { success: false, error: stamp.message, details: { code: stamp.code } };
   }
 
   const result = safeValidateManifest(data);

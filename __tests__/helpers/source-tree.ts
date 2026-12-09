@@ -18,7 +18,7 @@ import path from 'node:path'
 export const REPO_ROOT: string = path.resolve(__dirname, '..', '..')
 
 export interface SourceQuery {
-  /** Repo-relative directories or files: `['lib', 'app', 'server.ts']`. */
+  /** Repo-relative directories or files: `['lib', 'app', 'server.ts']`; `'.'` is the whole repository. */
   roots: readonly string[]
   /** File extensions to keep, with the dot. Default `['.ts', '.tsx']`. */
   extensions?: readonly string[]
@@ -60,6 +60,7 @@ function isTestPath(rel: string): boolean {
 
 function underRoot(rel: string, root: string): boolean {
   const clean = root.replace(/\/+$/, '')
+  if (clean === '.') return true
   return rel === clean || rel.startsWith(clean + '/')
 }
 

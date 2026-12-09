@@ -10,8 +10,7 @@
  * over the fixed cases in `__tests__/helpers/tool-hook-cases.ts` before the
  * hooks were deleted, and the outputs recorded in
  * `__tests__/fixtures/plugins/tool-hooks/<plugin>.json`. The plugin the host
- * loads today must give the same outputs (a contract-0 plugin is read through
- * the host's legacy adapter, as the loader reads it), and so must the hooks
+ * loads today must give the same outputs, and so must the hooks
  * `defineProvider` derives from the provider's tool format and text markers
  * alone.
  */
@@ -20,7 +19,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { ProviderPlugin } from '@quilltap/plugin-sdk'
 import { defineProvider, type ProviderToolsSpec } from '@quilltap/plugin-sdk/runtime'
-import { adaptFlatProviderPlugin } from '@/lib/plugins/legacy-contract'
 import { REPO_ROOT } from '../../helpers/source-tree'
 import { runToolHooks, type ToolHookOutputs } from '../../helpers/tool-hook-cases'
 
@@ -50,13 +48,10 @@ function recorded(dir: string): ToolHookOutputs {
   return JSON.parse(fs.readFileSync(file, 'utf-8')) as ToolHookOutputs
 }
 
-/** The provider as the host holds it: a stamped plugin as it is, an unstamped one adapted. */
+/** The provider as the host holds it. */
 function hostView(dir: string): ProviderPlugin {
-  const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'plugins/dist', dir, 'manifest.json'), 'utf-8')) as {
-    contract?: number
-  }
   const { plugin } = require(path.join(REPO_ROOT, 'plugins/dist', dir, 'index.js')) as { plugin: unknown }
-  return manifest.contract !== undefined ? (plugin as ProviderPlugin) : adaptFlatProviderPlugin(plugin)
+  return plugin as ProviderPlugin
 }
 
 /** The hooks `defineProvider` derives for a tool format and text markup, and nothing else. */

@@ -38,7 +38,6 @@ jest.mock('@/lib/cli-core/plugins/load-module', () => {
 
 jest.mock('@/lib/plugins/manifest-loader', () => ({
   scanPlugins: jest.fn(),
-  isPluginCompatible: jest.fn(() => true),
   validatePluginSecurity: jest.fn(() => []),
 }));
 
@@ -144,7 +143,8 @@ function scanResult(): { plugins: LoadedPlugin[]; errors: [] } {
           author: 'Test',
           license: 'MIT',
           main: 'index.js',
-          compatibility: { quilltapVersion: '>=1.0.0' },
+          contract: 1,
+          sdkVersion: '1.0.0',
           capabilities: f.capabilities,
           enabledByDefault: true,
         },
@@ -202,7 +202,7 @@ describe('the plugin loader (§5.5)', () => {
       capabilities: ['LLM_PROVIDER', 'MODERATION_PROVIDER'],
       version: '1.0.0',
       body: `module.exports = {
-  plugin: { ${providerFields('FIXTURE_LLM')} capabilities: { chat: true, imageGeneration: false, embeddings: false, webSearch: false } },
+  plugin: { ${providerFields('FIXTURE_LLM')} validateApiKey: async () => true, text: { createProvider: () => ({}), getAvailableModels: async () => [], capabilities: { webSearch: false }, attachmentSupport: { supportsAttachments: false, supportedMimeTypes: [], description: 'none' } } },
   moderationPlugin: { ${providerFields('FIXTURE_MOD')} moderate: async () => ({ flagged: false, categories: [] }) },
 };`,
     });
@@ -211,7 +211,7 @@ describe('the plugin loader (§5.5)', () => {
       source: 'included',
       capabilities: ['EMBEDDING_PROVIDER'],
       version: '1.0.0',
-      body: `module.exports = { plugin: { ${providerFields('FIXTURE_EMBED')} capabilities: { chat: false, imageGeneration: false, embeddings: true, webSearch: false } } };`,
+      body: `module.exports = { plugin: { ${providerFields('FIXTURE_EMBED')} validateApiKey: async () => true, embedding: { createProvider: () => ({}) } } };`,
     });
     install(tool('qtap-plugin-tool', 'included', 'fixture_tool'));
     install({

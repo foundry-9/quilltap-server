@@ -17,7 +17,7 @@ A step brief for [/release-checklist](../commands/release-checklist.md). The coo
    git diff --name-only "${LAST_TAG}"..HEAD -- 'plugins/**' | sort -u
    ```
    A guard refusal names the plugin and the import. A new entry in `VENDOR_PACKAGES` (`scripts/lib/plugin-build.ts`) since the last release is a finding to review: the package must be a root dependency and belong in that plugin.
-3. Confirm each plugin imports Quilltap surfaces via `@quilltap/plugin-sdk` names only (or is fully self-contained); the build refuses `@quilltap/plugin-types` and `@quilltap/plugin-utils`.
+3. Confirm each plugin imports Quilltap surfaces via `@quilltap/plugin-sdk` names only (or is fully self-contained); the build refuses any other import it has not listed.
 4. Check the known pitfalls:
    - Provider plugins must **normalize usage to exclude prompt-cache hits** (see the cache-excluded-tokens convention).
    - New-generation Anthropic model params branch by model-ID prefix — don't regress that.

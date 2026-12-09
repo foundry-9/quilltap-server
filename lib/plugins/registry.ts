@@ -11,7 +11,7 @@ import { logger } from '@/lib/logger';
 import { AbstractRegistry } from './base-registry';
 import type { BaseRegistryState } from './base-registry';
 import type { LoadedPlugin, PluginScanResult, PluginSource } from './manifest-loader';
-import type { LoadedPluginCapability as PluginCapability } from './manifest-loader';
+import type { PluginCapability } from '@/lib/schemas/plugin-manifest';
 
 // ============================================================================
 // TYPES

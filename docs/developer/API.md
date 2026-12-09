@@ -1350,10 +1350,7 @@ Deleting a draft removes only its folder; a theme installed from it stays instal
 
 #### Refused themes
 
-`GET /api/v1/themes` answers `{ themes, refused, stats }`. `themes` includes the default theme. A refused theme was made for an earlier Quilltap and is never registered or applied:
-
-- a version 1 bundle among the installed themes: `reason: "earlier-format"`, `source: "bundle"`; `DELETE /api/v1/themes/[themeId]` uninstalls it;
-- a theme declared by a plugin: `reason: "plugin-theme"`, `source: "plugin"`, `pluginName` set. The plugin still loads. `DELETE` refuses it with `400`; disable or remove the plugin instead.
+`GET /api/v1/themes` answers `{ themes, refused, stats }`. `themes` includes the default theme. A refused theme was made for an earlier Quilltap and is never registered or applied: a version 1 bundle among the installed themes, `reason: "earlier-format"`, `source: "bundle"`. `DELETE /api/v1/themes/[themeId]` uninstalls it.
 
 #### Install
 

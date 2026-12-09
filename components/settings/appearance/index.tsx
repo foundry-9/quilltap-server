@@ -8,7 +8,7 @@
  *
  * Features:
  * - Color mode selection (light/dark/system)
- * - Theme selection from available plugin themes
+ * - Theme selection from the installed themes
  * - Live preview of theme changes
  * - Quick theme access toggle
  *

@@ -7,8 +7,8 @@
  * A moved plugin compiles against `@quilltap/plugin-sdk` and takes the SDK and
  * `zod` from the host at load, so:
  *
- * - its sources import no legacy name (`@quilltap/plugin-types`,
- *   `@quilltap/plugin-utils`);
+ * - its sources import no legacy name (the retired `plugin-types` and
+ *   `plugin-utils` packages);
  * - its bundle requires no legacy name and inlines nothing the host lends (no
  *   SDK source, no `zod`, no copy of the runtime);
  * - its manifest carries the contract stamp of the SDK in the tree;

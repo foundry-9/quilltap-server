@@ -5,8 +5,8 @@
  * itself is defined once, in `@quilltap/plugin-sdk` (contract 1): the host
  * validates with it, `scripts/generate-plugin-manifest-schema.ts` publishes
  * it as `public/schemas/plugin-manifest.schema.json`, and plugin authors type
- * their manifests with it. A manifest without a `contract` field (contract 0)
- * is read by `lib/plugins/legacy-contract.ts` instead, during the transition.
+ * their manifests with it. A manifest without a `contract` field is refused
+ * (`assessContract`'s `CONTRACT_MISSING`).
  */
 
 export {

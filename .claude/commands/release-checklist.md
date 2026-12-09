@@ -33,7 +33,7 @@ Walking the checklist does not release anything. [/tag-for-release](tag-for-rele
 | 9 | `backup-restore` | [backup-restore.md](../release-checklist/backup-restore.md) | subagent | Audit in parallel, fix in series. |
 | 10 | `cli` | [cli.md](../release-checklist/cli.md) | subagent | Audit in parallel, fix in series. |
 | 11 | `tests` | [tests.md](../release-checklist/tests.md) | subagent | Coverage and regression tests; first full run of the unit and integration suites. |
-| 12 | `packages` | [packages.md](../release-checklist/packages.md) | coordinator | May **stop for the human** to `npm publish`. |
+| 12 | `packages` | [packages.md](../release-checklist/packages.md) | coordinator | Checks version bumps; both packages publish at release. |
 | 13 | `ui` | [ui.md](../release-checklist/ui.md) | coordinator | Live browser pass; the static contrast table may go to a subagent. |
 | 14 | `verify` | [verify.md](../release-checklist/verify.md) | subagent | The verification gate: lint, type-check, full suite, GitHub Actions. |
 | 15 | `startup` | [startup.md](../release-checklist/startup.md) | coordinator | Fresh-instance startup test; **the human enters the keys**. |
@@ -82,7 +82,7 @@ Run `bug-hunt` if it was asked for, exactly as its brief says, and carry its lis
 
 ### Dependencies (step 2)
 
-`deps`, in a subagent, in `whole` mode, alone — nothing else writes while it runs. It follows [/npm-update-deps](npm-update-deps.md) and then runs `npx tsc`, the full unit suite and the integration suites, so a break is pinned on the update and not found ten steps later. Commit it on its own (rebuilt `plugins/dist/` bundles included). If it reports a hand-published package waiting on `npm publish`, tell the human now and carry on with the audits; the `packages` step finishes it. Pass the majors it left behind to the human in the final report.
+`deps`, in a subagent, in `whole` mode, alone — nothing else writes while it runs. It follows [/npm-update-deps](npm-update-deps.md) and then runs `npx tsc`, the full unit suite and the integration suites, so a break is pinned on the update and not found ten steps later. Commit it on its own (rebuilt `plugins/dist/` bundles included). If it reports a source fix to the plugin SDK, the `packages` step checks its bump. Pass the majors it left behind to the human in the final report.
 
 ### Audits (steps 3–10)
 
@@ -96,7 +96,7 @@ The order matters in one place: `dead-code` deletes files, so a later fix step i
 
 In series. `tests` is told what the bug fixes and audit fixes changed, so it writes regression tests for them; its full-suite run is the proof that nothing broke, the dead-code removal above all. If it fails, find which step's change did it before going on.
 
-`packages` and `ui` run in your own session. `packages` stops for the human if anything needs `npm publish`; while you wait, nothing that depends on the published version may proceed, but `ui` can. For `ui`, a subagent may build the static contrast table (step 1 of its brief) while you set up the browser.
+`packages` and `ui` run in your own session. For `ui`, a subagent may build the static contrast table (step 1 of its brief) while you set up the browser.
 
 ### The gate (step 14)
 
@@ -132,7 +132,6 @@ Never push a protected branch, never tag, never start `/tag-for-release`.
 These are the only places the walk waits. Everywhere else, carry on.
 
 - `bugs`: what to do with each open bug.
-- `deps` and `packages`: an `npm publish`, if a hand-published package's source had to change.
 - `startup`: API keys, a passphrase, choices that are theirs; and any `sudo`.
 - `release-notes`: review of the notes.
 - Anywhere: a finding that is large, design-heavy or changes behavior users rely on; an outward-facing action (filing, closing or commenting on an issue, pushing); a security finding (which goes to `.claude/plans/`, never to a tracked file).

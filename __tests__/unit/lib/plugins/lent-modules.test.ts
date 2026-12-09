@@ -104,7 +104,6 @@ describe('the lent modules (#482)', () => {
     expect(isHostLentModule('zod')).toBe(true);
     expect(isHostLentModule('zod/v4')).toBe(true);
     expect(isHostLentModule('zodiac')).toBe(false);
-    expect(isHostLentModule('@quilltap/plugin-utils')).toBe(false);
   });
 
   it('a plugin at an npm-installed path resolves zod and zod/v4', () => {

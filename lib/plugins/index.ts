@@ -25,7 +25,6 @@ export {
 // Export manifest loader utilities
 export type {
   LoadedPlugin,
-  LoadedPluginCapability,
   ManifestReadResult,
   PluginLoadError,
   PluginScanResult,

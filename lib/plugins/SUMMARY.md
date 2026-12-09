@@ -9,13 +9,13 @@ The host side of Quilltap's plugin system, in brief. The module map is in [READM
 - **One loader.** `loader.ts` scans, applies saved on/off choices, requires each plugin module once, and fills every capability registry through one table. Install, upgrade, uninstall, the switch and `quilltap plugins link` all call `reloadPlugins()`: no restart.
 - **Eight capabilities.** `LLM_PROVIDER`, `EMBEDDING_PROVIDER`, `IMAGE_PROVIDER`, `TOOL_PROVIDER`, `SEARCH_PROVIDER`, `MODERATION_PROVIDER`, `SYSTEM_PROMPT`, `API_ROUTES`. A declared capability whose export is missing is a load error.
 - **Lent modules.** The SDK's three entries and `zod` always resolve to Quilltap's copy (`lib/cli-core/plugins/load-module.ts`). React is not lent.
-- **Refusals are visible.** A plugin built for an older contract (no stamp), for another contract, or for a newer SDK is not loaded, and Settings > Plugins shows a "Not loaded" card with the reason. Only bundled plugins may still load unstamped, through the transitional `legacy-contract.ts`; none does today.
+- **Refusals are visible.** A plugin built for an older contract (no stamp), for another contract, or for a newer SDK is not loaded, and Settings > Plugins shows a "Not loaded" card with the reason.
 - **Safe installs.** The installer stages a download beside the working copy, swaps it in by rename, reloads, and puts the old copy back if the new one fails to load. `published-versions.ts` picks the newest published version whose `package.json` stamp passes, from the npm packument, before anything is downloaded; the update check uses the same rule.
 - **Cleanup.** An export that leaves a registry (switched off, uninstalled, replaced) has its optional `dispose()` called.
 
 ## Files
 
-`loader.ts`, `manifest-loader.ts`, `registry.ts`, `enablement.ts`, `route-loader.ts`, `host-services.ts`, `plugin-logger-bridge.ts`, the registries (`provider-`, `tool-`, `search-provider-`, `moderation-provider-`, `system-prompt-registry.ts` and three base classes), `provider-validation.ts`, `provider-target.ts`, `model-matchers.ts`, `config-secrets.ts`, `installer.ts`, `registry-client.ts`, `published-versions.ts`, `version-checker.ts`, `upgrader.ts`, `legacy-contract.ts`, `site-plugins.ts`, `index.ts`. See [README.md](README.md) for what each does.
+`loader.ts`, `manifest-loader.ts`, `registry.ts`, `enablement.ts`, `route-loader.ts`, `host-services.ts`, `plugin-logger-bridge.ts`, the registries (`provider-`, `tool-`, `search-provider-`, `moderation-provider-`, `system-prompt-registry.ts` and three base classes), `provider-validation.ts`, `provider-target.ts`, `model-matchers.ts`, `config-secrets.ts`, `installer.ts`, `registry-client.ts`, `published-versions.ts`, `version-checker.ts`, `upgrader.ts`, `site-plugins.ts`, `index.ts`. See [README.md](README.md) for what each does.
 
 ## Where to look next
 

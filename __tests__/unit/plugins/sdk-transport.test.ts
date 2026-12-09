@@ -1,16 +1,16 @@
 /**
  * @jest-environment node
  *
- * plugin-utils' fetch transport helpers, shared by the llama.cpp, Ollama and
- * OpenRouter plugins.
+ * The SDK runtime's fetch transport helpers, shared by the llama.cpp, Ollama
+ * and OpenRouter plugins.
  */
 
 import {
   assertFiniteEmbedding,
+  DEFAULT_REQUEST_TIMEOUT_MS,
   openWithFirstByteTimeout,
   resolveProfileTimeoutMs,
-} from '@/packages/plugin-utils/src/providers/transport'
-import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/packages/plugin-utils/src/providers/request-budget'
+} from '@quilltap/plugin-sdk/runtime'
 
 describe('openWithFirstByteTimeout', () => {
   it('aborts a request that does not start answering in time', async () => {

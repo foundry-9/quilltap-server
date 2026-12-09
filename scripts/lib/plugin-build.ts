@@ -21,10 +21,7 @@
  * Every bundled plugin is built for contract 1 (refactor-4-17-first-party-plugins.md
  * §5.1): it imports `@quilltap/plugin-sdk` names, and the contract's
  * `HOST_PROVIDED_MODULES` are external, so nothing of the SDK is bundled: the
- * host lends its copy at load. The legacy SDK mode, which bundled
- * `@quilltap/plugin-types` and `@quilltap/plugin-utils` from their frozen
- * sources, went with the last plugin to move (spec Phase 10); a plugin that
- * imports either name now fails the build.
+ * host lends its copy at load.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -47,9 +44,6 @@ export const PLUGIN_TSCONFIG = 'plugins/tsconfig.json';
 
 /** A bundled plugin's directory name starts with this. */
 const PLUGIN_DIR_PREFIX = 'qtap-plugin-';
-
-/** The retired legacy SDK packages, refused by the import guard with a pointer to the SDK. */
-export const LEGACY_SDK_PACKAGES: readonly string[] = ['@quilltap/plugin-types', '@quilltap/plugin-utils'];
 
 /** The plugin SDK's package name. */
 export const SDK_PACKAGE = '@quilltap/plugin-sdk';
@@ -248,9 +242,6 @@ export function checkPluginImport(
   const name = packageNameOf(specifier);
   if ((VENDOR_PACKAGES[pluginDir] ?? []).includes(name)) return null;
   if (isHostProvidedModule(specifier)) return null;
-  if (LEGACY_SDK_PACKAGES.includes(name)) {
-    return `${pluginDir} imports "${specifier}", a retired legacy package. Import @quilltap/plugin-sdk names instead (HOST_PROVIDED_MODULES).`;
-  }
   return `${pluginDir} imports "${specifier}", which is not a module the host provides (HOST_PROVIDED_MODULES) or a package listed for it in VENDOR_PACKAGES (scripts/lib/plugin-build.ts).`;
 }
 

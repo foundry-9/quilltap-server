@@ -8,8 +8,8 @@
  * host-services-contract.test.ts, for `@quilltap/plugin-sdk`).
  *
  * - **The wire format.** The SDK's contract travels under the same two
- *   `globalThis` keys as contract 0's plugin-types, pinned here as literals:
- *   the host writes them once and plugins of both contracts read them. A
+ *   `globalThis` keys as the retired contract-0 packages', pinned here as
+ *   literals: the host writes them once and every built plugin reads them. A
  *   third key, the reserved tool-name check (Phase 6, §5.8), is the SDK's
  *   alone.
  * - **The round trip.** What the host provides (`lib/plugins/host-services.ts`)

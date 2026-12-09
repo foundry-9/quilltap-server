@@ -42,7 +42,7 @@ import {
   getAttachmentSupport,
   isProviderRegistryInitialized,
 } from '@/lib/plugins/provider-registry'
-import type { AttachmentSupport } from '@quilltap/plugin-types'
+import type { AttachmentSupport } from '@quilltap/plugin-sdk'
 
 jest.mock('@/lib/plugins/provider-registry', () => ({
   getAttachmentSupport: jest.fn(),

@@ -125,6 +125,5 @@ describe('the modules the host lends', () => {
       expect({ request, lent: isHostLentModule(request) }).toEqual({ request, lent: false })
     }
     expect(isHostLentModule('@quilltap/plugin-sdk/testing')).toBe(false)
-    expect(isHostLentModule('@quilltap/plugin-types')).toBe(false)
   })
 })

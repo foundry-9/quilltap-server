@@ -50,7 +50,7 @@ A bundled plugin's version badge shows the Quilltap version it shipped with, wit
 
 ### Plugins built for older versions of Quilltap
 
-Plugins are built against a toolkit that Quilltap publishes for plugin authors. Starting with Quilltap 4.17, Quilltap loads only plugins built with the current toolkit, `@quilltap/plugin-sdk`. A plugin built with the older toolkit (the packages `@quilltap/plugin-types` and `@quilltap/plugin-utils`) no longer loads, whether you installed it from npm or put it in `plugins/dev`. Its card says **Not loaded** and shows a message like this:
+Plugins are built against a toolkit that Quilltap publishes for plugin authors. Starting with Quilltap 4.17, Quilltap loads only plugins built with the current toolkit, `@quilltap/plugin-sdk`. A plugin built with the older toolkit (the two packages that came before it) no longer loads, whether you installed it from npm or put it in `plugins/dev`. Its card says **Not loaded** and shows a message like this:
 
 > qtap-plugin-example was built for an older Quilltap plugin contract. Rebuild it against @quilltap/plugin-sdk (contract 1).
 

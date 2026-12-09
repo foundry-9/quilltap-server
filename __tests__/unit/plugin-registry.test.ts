@@ -22,7 +22,7 @@ describe('Plugin Registry', () => {
     pluginPath: '/test/plugin1',
     manifestPath: '/test/plugin1/manifest.json',
     enabled: true,
-    capabilities: ['LLM_PROVIDER', 'UI_COMPONENTS'],
+    capabilities: ['LLM_PROVIDER', 'TOOL_PROVIDER'],
     source: 'linked',
   };
 
@@ -40,7 +40,7 @@ describe('Plugin Registry', () => {
     pluginPath: '/test/plugin2',
     manifestPath: '/test/plugin2/manifest.json',
     enabled: false,
-    capabilities: ['THEME'],
+    capabilities: ['SEARCH_PROVIDER'],
     source: 'npm',
   };
 
@@ -70,9 +70,9 @@ describe('Plugin Registry', () => {
       expect(llmProviders).toHaveLength(1);
       expect(llmProviders[0].manifest.name).toBe('qtap-plugin-test-1');
 
-      const themes = pluginRegistry.getByCapability('THEME');
-      expect(themes).toHaveLength(1);
-      expect(themes[0].manifest.name).toBe('qtap-plugin-test-2');
+      const searchProviders = pluginRegistry.getByCapability('SEARCH_PROVIDER');
+      expect(searchProviders).toHaveLength(1);
+      expect(searchProviders[0].manifest.name).toBe('qtap-plugin-test-2');
     });
 
     it('should handle errors', async () => {
@@ -202,16 +202,16 @@ describe('Plugin Registry', () => {
       const llmProviders = pluginRegistry.getByCapability('LLM_PROVIDER');
       expect(llmProviders).toHaveLength(1);
 
-      const uiComponents = pluginRegistry.getByCapability('UI_COMPONENTS');
-      expect(uiComponents).toHaveLength(1);
+      const toolProviders = pluginRegistry.getByCapability('TOOL_PROVIDER');
+      expect(toolProviders).toHaveLength(1);
 
-      const themes = pluginRegistry.getByCapability('THEME');
-      expect(themes).toHaveLength(1);
+      const searchProviders = pluginRegistry.getByCapability('SEARCH_PROVIDER');
+      expect(searchProviders).toHaveLength(1);
     });
 
     it('should return empty array for capability with no plugins', () => {
-      const webhooks = pluginRegistry.getByCapability('WEBHOOKS');
-      expect(webhooks).toHaveLength(0);
+      const moderationProviders = pluginRegistry.getByCapability('MODERATION_PROVIDER');
+      expect(moderationProviders).toHaveLength(0);
     });
   });
 
@@ -228,8 +228,8 @@ describe('Plugin Registry', () => {
       const llmProviders = pluginRegistry.getEnabledByCapability('LLM_PROVIDER');
       expect(llmProviders).toHaveLength(1);
 
-      const themes = pluginRegistry.getEnabledByCapability('THEME');
-      expect(themes).toHaveLength(0); // plugin2 is disabled
+      const searchProviders = pluginRegistry.getEnabledByCapability('SEARCH_PROVIDER');
+      expect(searchProviders).toHaveLength(0); // plugin2 is disabled
     });
   });
 
@@ -264,8 +264,8 @@ describe('Plugin Registry', () => {
       const capabilities = pluginRegistry.getCapabilities();
 
       expect(capabilities).toContain('LLM_PROVIDER');
-      expect(capabilities).toContain('UI_COMPONENTS');
-      expect(capabilities).toContain('THEME');
+      expect(capabilities).toContain('TOOL_PROVIDER');
+      expect(capabilities).toContain('SEARCH_PROVIDER');
       expect(capabilities.length).toBe(3);
     });
   });

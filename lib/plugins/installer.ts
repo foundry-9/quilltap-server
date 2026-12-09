@@ -14,11 +14,6 @@ import { logger } from '@/lib/logger';
 import { writeFileAtomic } from '@/lib/files/atomic-write';
 import { assessContract } from '@quilltap/plugin-sdk';
 import { safeValidateManifest, type PluginManifest } from '@/lib/schemas/plugin-manifest';
-import {
-  adaptLegacyManifest,
-  isLegacyManifestData,
-  safeValidatePluginManifest as safeValidateLegacyManifest,
-} from './legacy-contract';
 import { getNpmPluginsDir } from '@/lib/paths';
 import { getPublishedVersions, installPackageFromRegistry } from './registry-client';
 import { chooseInstallableVersion } from './published-versions';
@@ -313,14 +308,12 @@ async function checkStagedPackage(
     return { error: 'Invalid JSON in manifest.json' };
   }
 
-  // An npm plugin must carry the contract stamp: a contract-0 one (no
-  // `contract`) is refused with assessContract's CONTRACT_MISSING message.
-  // Only bundled plugins still load through the legacy contract.
-  if (isLegacyManifestData(manifestData)) {
-    const assessment = assessContract(rawStamp(manifestData, packageName));
-    const error = assessment.ok ? `${packageName} has no plugin contract stamp` : assessment.message;
+  // A plugin must carry the contract stamp: one without `contract` is refused
+  // with assessContract's CONTRACT_MISSING message.
+  const stamp = assessContract(rawStamp(manifestData, packageName));
+  if (!stamp.ok && stamp.code === 'CONTRACT_MISSING') {
     logger.warn('Staged package built for an older plugin contract', { context, packageName });
-    return { error };
+    return { error: stamp.message };
   }
 
   const validation = safeValidateManifest(manifestData);
@@ -740,28 +733,21 @@ type ListedManifest =
 
 /**
  * Read a manifest for the installed-plugin listing. A stamped manifest must
- * pass the contract's schema. An unstamped bundled one goes through the legacy
- * contract (bundled plugins only, until it goes). An unstamped npm one is
- * listed by its name and links, with the CONTRACT_MISSING message as its load
- * error, so the update check can still offer a rebuilt version.
+ * pass the contract's schema. An unstamped one is listed by its name and
+ * links, with the CONTRACT_MISSING message as its load error, so the update
+ * check can still offer a rebuilt version.
  */
-function readListedManifest(data: unknown, source: 'bundled' | 'site', packageName: string): ListedManifest {
-  if (!isLegacyManifestData(data)) {
+function readListedManifest(data: unknown, packageName: string): ListedManifest {
+  const assessment = assessContract(rawStamp(data, packageName));
+  if (assessment.ok || assessment.code !== 'CONTRACT_MISSING') {
     const validation = safeValidateManifest(data);
     return validation.success
       ? { success: true, manifest: validation.data, version: validation.data.version }
       : { success: false, issues: validation.errors.issues };
   }
-  if (source === 'bundled') {
-    const legacy = safeValidateLegacyManifest(data);
-    if (!legacy.success) return { success: false, issues: legacy.errors.issues };
-    const manifest = adaptLegacyManifest(legacy.data);
-    return { success: true, manifest, version: manifest.version };
-  }
   const fields = data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
   const text = (key: string): string | undefined => (typeof fields[key] === 'string' ? (fields[key] as string) : undefined);
   const name = text('name') ?? packageName;
-  const assessment = assessContract(rawStamp(data, packageName));
   return {
     success: true,
     manifest: {
@@ -772,7 +758,7 @@ function readListedManifest(data: unknown, source: 'bundled' | 'site', packageNa
       repository: fields.repository as InstalledPluginManifest['repository'],
     },
     version: text('version') ?? '0.0.0',
-    loadError: assessment.ok ? undefined : assessment.message,
+    loadError: assessment.message,
   };
 }
 
@@ -833,7 +819,7 @@ async function scanPluginDirectory(
       try {
         const manifestContent = await fs.readFile(manifestPath, 'utf-8');
         const manifestData = JSON.parse(manifestContent);
-        const listed = readListedManifest(manifestData, source, packageName);
+        const listed = readListedManifest(manifestData, packageName);
 
         if (!listed.success) {
           logger.warn('Invalid plugin manifest during scan', {

@@ -10,8 +10,8 @@
  * SDK — is defined once, in the plugin contract (`@quilltap/plugin-sdk`:
  * `QuilltapHostServices`, `provideHostServices`). This module is the host's
  * implementation of it, and the only host code that may call those functions.
- * The keys are a wire format: a contract-0 plugin's bundled copy of
- * `@quilltap/plugin-utils` reads the same keys.
+ * The keys are a wire format: a plugin's own bundled copy of the SDK's
+ * runtime reads them, so a key never changes once published.
  *
  * Adding a service: add it to `QuilltapHostServices` in the SDK's contract,
  * provide it here, and read it in the SDK's runtime. Never write a host global
