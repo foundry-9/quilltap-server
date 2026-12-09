@@ -98,7 +98,7 @@ function wire(
       findByUserId: jest.fn(async () => []),
     },
     chatSettings: {
-      findByUserId: jest.fn(async () => ({
+      findForInstance: jest.fn(async () => ({
         conciergeSettings: {
           enabled: duty === 'on-duty',
           uncensoredImageProfileId: null, // "Auto-detect": no explicit pick

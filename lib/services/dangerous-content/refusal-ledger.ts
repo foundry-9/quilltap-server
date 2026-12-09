@@ -36,6 +36,7 @@ import { getConciergeState, isClassifierOnDuty } from './chat-override'
 import { applyConciergeFlip } from './manual-flip'
 import type { RefusalEvidence } from './refusal'
 import { resolveConciergeSettings } from './resolver.service'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 const logger = createServiceLogger('ConciergeRefusalLedger')
 
@@ -183,7 +184,7 @@ async function runAutoSwitchCheck(
       return { switched: false }
     }
 
-    const chatSettings = await repos.chatSettings.findByUserId(chat.userId)
+    const chatSettings = await getInstanceSettings()
     const conciergePolicy = resolveConciergeSettings(chatSettings, chat)
     // 0 when the auto-switch is off, the Concierge is off duty, or the chat
     // is not Moderated — the policy folds all three into the one number.

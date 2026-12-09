@@ -32,7 +32,8 @@ import { makeCarriedStoreRowsResolver } from './carried-store-rows';
 import { parseMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
 import { getThemesDir } from '@/lib/paths';
 import { isLLMLogsDegraded } from '@/lib/database/backends/sqlite/llm-logs-client';
-import { rawQuery } from '@/lib/database/manager';
+import { writeInstanceSetting } from '@/lib/instance-settings';
+import { createSettingsRowFromBackup } from '@/lib/instance-settings/row-store';
 import {
   getRawMountIndexDatabase,
   isMountIndexDegraded,
@@ -590,7 +591,7 @@ export async function restore(
         });
       }
       const { id, createdAt, updatedAt, ...settingsData } = settings;
-      await restoreRow(chatSettingsTally, 'chat settings', settings.id, settings.id, () => globalRepos.chatSettings.create(settingsData, { id, ...archivedTimestamps(settings) }));
+      await restoreRow(chatSettingsTally, 'chat settings', settings.id, settings.id, () => createSettingsRowFromBackup(settingsData, { id, ...archivedTimestamps(settings) }));
     }
 
     // 17. Folders
@@ -1305,11 +1306,7 @@ export async function restore(
     const instanceSettingRows = withMemoryMaintenanceFromLegacy(data.instanceSettings || [], data.chatSettings || []);
     for (const row of instanceSettingRows) {
       try {
-        await rawQuery(
-          'INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?) ' +
-            'ON CONFLICT("key") DO UPDATE SET "value" = excluded."value"',
-          [row.key, row.value]
-        );
+        await writeInstanceSetting(row.key, row.value);
         instanceSettingsRestored++;
       } catch (error) {
         warnings.push(`Failed to restore instance setting "${row.key}": ${error instanceof Error ? error.message : String(error)}`);

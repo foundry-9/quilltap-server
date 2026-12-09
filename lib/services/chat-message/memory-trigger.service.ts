@@ -27,6 +27,7 @@ import {
 import { findAutonomousTurnAnchorMessageId, findTurnOpenerMessageId } from './turn-transcript'
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { ConnectionProfile, MessageEvent, CheapLLMSettings } from '@/lib/schemas/types'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 const logger = createServiceLogger('MemoryTriggerService')
 
@@ -165,7 +166,7 @@ export async function triggerChatDangerClassification(
     // on duty for this chat (Concierge enabled, chat Moderated, operator opted
     // in). Passing `chat` rules out a moderation-exempt chat type (Help Chat,
     // Brahma Console), so those surfaces are never enqueued either.
-    const chatSettings = await repos.chatSettings.findByUserId(options.userId)
+    const chatSettings = await getInstanceSettings()
     const conciergePolicy = resolveConciergeSettings(chatSettings, chat)
     if (!conciergePolicy.summaryClassification) {
       logger.debug('[DangerClassification] Summary classifier not on duty; skipping enqueue', {

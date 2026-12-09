@@ -11,6 +11,7 @@ import { handleRegenerateBackground } from '@/app/api/v1/chats/[id]/actions/stor
 import { enqueueStoryBackgroundGeneration } from '@/lib/background-jobs/queue-service'
 import type { ChatMetadata, ChatSettings } from '@/lib/schemas/types'
 import type { RequestContext } from '@/lib/api/middleware'
+import { getRepositories } from '@/lib/repositories/factory'
 
 jest.mock('@/lib/logger', () => ({
   logger: {
@@ -76,13 +77,16 @@ const chatSettings = {
 
 const ctx = {
   user: { id: 'user-1' },
-  repos: { chatSettings: { findByUserId: jest.fn(async () => chatSettings) } },
+  repos: { chatSettings: { findForInstance: jest.fn(async () => chatSettings) } },
 } as unknown as RequestContext
 
 describe('story-background enqueue participant filtering', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockEnqueue.mockResolvedValue({ jobId: 'job-1', isNew: true })
+    // The route reads the settings through getInstanceSettings(), which
+    // reaches the row through getRepositories().
+    jest.mocked(getRepositories).mockReturnValue(ctx.repos as never)
   })
 
   it('auto-trigger enqueues only present (active/silent) characters', async () => {

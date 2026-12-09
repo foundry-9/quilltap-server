@@ -57,7 +57,7 @@ const mockRepos = {
     findByProjectId: jest.fn(),
   },
   chatSettings: {
-    findByUserId: jest.fn(),
+    findForInstance: jest.fn(),
   },
 }
 
@@ -578,7 +578,7 @@ describe('self-inventory holdings section', () => {
       metadata: { rank: 'captain' },
     })
     mockRepos.chats.findById.mockResolvedValue({ id: 'chat-1', projectId: 'proj-1', participants: [] })
-    mockRepos.chatSettings.findByUserId.mockResolvedValue({ customTools: true })
+    mockRepos.chatSettings.findForInstance.mockResolvedValue({ customTools: true })
     mockLoadWearablePool.mockResolvedValue({
       wearable: () => [
         { id: 'w1', origin: { scope: 'character' } },
@@ -661,7 +661,7 @@ describe('self-inventory holdings section', () => {
   })
 
   it('custom tools switched off reports unavailable without resolving a roster', async () => {
-    mockRepos.chatSettings.findByUserId.mockResolvedValue({ customTools: false })
+    mockRepos.chatSettings.findForInstance.mockResolvedValue({ customTools: false })
     const output = await executeSelfInventoryTool({ sections: ['holdings.customTools'] }, baseContext)
     expect(output.holdings?.customTools).toEqual(expect.objectContaining({ available: false }))
     expect(mockResolveRoster).not.toHaveBeenCalled()

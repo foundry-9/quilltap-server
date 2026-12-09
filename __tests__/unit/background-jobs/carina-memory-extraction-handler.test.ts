@@ -76,7 +76,7 @@ function primeRepos(chat: Record<string, unknown>, project: Record<string, unkno
       findById: jest.fn(async () => ({ id: 'prof-1', provider: 'OPENAI', modelName: 'm' })),
       findByUserId: jest.fn(async () => []),
     },
-    chatSettings: { findByUserId: jest.fn(async () => ({ cheapLLMSettings: {} })) },
+    chatSettings: { findForInstance: jest.fn(async () => ({ cheapLLMSettings: {} })) },
     chats: {
       findById: jest.fn(async () => chat),
       getMessages: jest.fn(async () => [carinaMessage]),

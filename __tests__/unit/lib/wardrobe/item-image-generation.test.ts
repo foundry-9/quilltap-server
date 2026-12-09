@@ -9,6 +9,7 @@
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals'
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types'
+import { getRepositories } from '@/lib/repositories/factory'
 
 jest.mock('@/lib/logger', () => {
   const base: Record<string, unknown> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
@@ -151,9 +152,12 @@ beforeEach(() => {
         archivedAt: null,
       })),
     },
-    chatSettings: { findByUserId: jest.fn(async () => ({})) },
+    chatSettings: { findForInstance: jest.fn(async () => ({})) },
     chats: { findById: jest.fn(async () => null) },
   }
+  // The settings are read through getInstanceSettings(), which reaches the
+  // row through getRepositories().
+  jest.mocked(getRepositories).mockReturnValue(repos as never)
   mockResolveConcierge.mockReturnValue({ state: 'moderated', routeDirect: false })
   mockResolveProfile.mockResolvedValue(primary)
   mockGetProjectOfficialMountPointId.mockResolvedValue(null)

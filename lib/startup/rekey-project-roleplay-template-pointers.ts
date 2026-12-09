@@ -16,7 +16,7 @@
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
+import { deleteInstanceSettingSync, readInstanceSettingTextSync } from '@/lib/instance-settings/raw-sync';
 
 const logger = createServiceLogger('Startup:RekeyProjectRoleplayTemplates');
 
@@ -30,14 +30,10 @@ export interface ProjectTemplateRekeyResult {
 }
 
 function readRekeys(): Record<string, string> | null {
-  const db = getRawDatabase();
-  if (!db) return null;
   try {
-    const row = db
-      .prepare(`SELECT "value" FROM "instance_settings" WHERE "key" = ?`)
-      .get(REKEYS_SETTING_KEY) as { value: string } | undefined;
-    if (!row) return null;
-    const parsed: unknown = JSON.parse(row.value);
+    const value = readInstanceSettingTextSync(REKEYS_SETTING_KEY);
+    if (value === null) return null;
+    const parsed: unknown = JSON.parse(value);
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, string>) : null;
   } catch (err) {
     logger.warn('Failed to read the built-in template re-key map; leaving it for the next boot', {
@@ -48,9 +44,7 @@ function readRekeys(): Record<string, string> | null {
 }
 
 function clearRekeys(): void {
-  const db = getRawDatabase();
-  if (!db) return;
-  db.prepare(`DELETE FROM "instance_settings" WHERE "key" = ?`).run(REKEYS_SETTING_KEY);
+  deleteInstanceSettingSync(REKEYS_SETTING_KEY);
 }
 
 export async function rekeyProjectRoleplayTemplatePointers(): Promise<ProjectTemplateRekeyResult> {

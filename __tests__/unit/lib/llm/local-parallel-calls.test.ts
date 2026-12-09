@@ -70,7 +70,7 @@ describe('resolveDefaultBackgroundRoute', () => {
   function stubRepos(profiles: ConnectionProfile[], cheapLLMSettings: Record<string, unknown> | null) {
     jest.mocked(getRepositories).mockReturnValue({
       connections: { findByUserId: jest.fn(async () => profiles) },
-      chatSettings: { findByUserId: jest.fn(async () => (cheapLLMSettings ? { cheapLLMSettings } : null)) },
+      chatSettings: { findForInstance: jest.fn(async () => (cheapLLMSettings ? { cheapLLMSettings } : null)) },
     } as never)
   }
 
@@ -99,7 +99,7 @@ describe('resolveDefaultBackgroundRoute', () => {
 
     jest.mocked(getRepositories).mockReturnValue({
       connections: { findByUserId: jest.fn(async () => { throw new Error('locked') }) },
-      chatSettings: { findByUserId: jest.fn(async () => null) },
+      chatSettings: { findForInstance: jest.fn(async () => null) },
     } as never)
     await expect(resolveDefaultBackgroundRoute('user-1')).resolves.toBeNull()
     expect(warn).toHaveBeenCalledWith('[Parallel Calls] Could not resolve the default background route', { error: 'locked' })

@@ -70,6 +70,7 @@ import {
   type RunPresentation,
   type RunSnapshot,
 } from '@/lib/pascal/intervention/recompute';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 const CONTEXT = 'pascal.run-service';
 
@@ -338,7 +339,7 @@ async function mayHoldRun(params: RunCustomToolParams, chat: ChatMetadata | null
   if (chat?.chatType === 'autonomous') return skip('an autonomous room');
 
   try {
-    const settings = await getRepositories().chatSettings.findByUserId(params.userId);
+    const settings = await getInstanceSettings();
     if (settings?.customTools === false) return skip('custom tools are off');
     if (settings?.customToolIntervention === false) return skip('the operator switched intervention off');
   } catch (error) {

@@ -6,7 +6,6 @@
  * the synchronous resolvers then read the cached value.
  */
 
-import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
 import {
   getMemoryTimeZone,
@@ -14,6 +13,7 @@ import {
   isValidTimeZone,
   setCachedInstanceTimeZone,
 } from './calendar'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 /**
  * Re-read the instance timezone (`ChatSettings.timezone`) when the cached copy
@@ -26,7 +26,7 @@ export async function refreshMemoryTimeZone(nowMs: number = Date.now()): Promise
   try {
     // The instance's own row, never the first row in the table that happens to
     // carry a zone: a stale row for a retired user id must not set the calendar.
-    const settings = await getRepositories().chatSettings.findForInstance()
+    const settings = await getInstanceSettings()
     const zone = settings?.timezone
     const configured = isValidTimeZone(zone) ? zone : null
     setCachedInstanceTimeZone(configured, nowMs)

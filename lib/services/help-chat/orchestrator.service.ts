@@ -58,6 +58,7 @@ import {
 import { buildHelpChatSystemPrompt } from '@/lib/help-chat/system-prompt-builder'
 import { resolveAllHelpContentForUrl } from '@/lib/help-chat/context-resolver'
 import { profileParams } from '@/lib/llm/cheap-llm'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 const logger = createServiceLogger('HelpChatOrchestrator')
 
@@ -602,7 +603,7 @@ async function triggerAsyncTasks(
   firstParticipant: ChatMetadataBase['participants'][number]
 ): Promise<void> {
   try {
-    const chatSettings = await repos.chatSettings.findByUserId(userId)
+    const chatSettings = await getInstanceSettings()
     if (!chatSettings?.cheapLLMSettings) {
       return
     }

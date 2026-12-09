@@ -24,6 +24,7 @@ import { resolveProjectMountPointIds } from '@/lib/mount-index/tiered-mount-pool
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types';
 import { isHumanoid, pickPhysicalDescription } from '@/lib/characters/physical-description';
 import { loadOutwardCast, ROOM_VIEWER, type OutwardCharacter } from '@/lib/characters/outward';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 const logger = createServiceLogger('SceneStateTrackingHandler');
 
@@ -45,7 +46,7 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
   const validCharacters = characters.filter(c => c !== null);
 
   // 3. Get chat settings for cheap LLM
-  const chatSettings = await repos.chatSettings.findByUserId(job.userId);
+  const chatSettings = await getInstanceSettings();
   const availableProfiles = await repos.connections.findByUserId(job.userId);
 
   // 4. Get connection profile (with fallback)

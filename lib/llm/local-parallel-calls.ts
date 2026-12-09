@@ -16,6 +16,7 @@ import { logger } from '@/lib/logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import { processSingleton } from '@/lib/utils/process-singleton'
 import { buildCheapLLMConfig, getCheapLLMProvider, type CheapLLMSelection } from './cheap-llm'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 /** Routes already warned about, keyed `profile:limit`, so a chat does not repeat it every turn. */
 const warned = processSingleton('llm.localParallelCallsWarned', () => new Set<string>())
@@ -71,7 +72,7 @@ export async function resolveDefaultBackgroundRoute(userId: string): Promise<Def
     const repos = getRepositories()
     const [profiles, chatSettings] = await Promise.all([
       repos.connections.findByUserId(userId),
-      repos.chatSettings.findByUserId(userId),
+      getInstanceSettings(),
     ])
     const current = profiles.find(p => p.isDefault) ?? profiles[0]
     if (!current) return null

@@ -43,6 +43,7 @@ import { postLanternImageNotification } from '@/lib/services/lantern-notificatio
 import { deriveAvatarCacheKey, lookupCachedAvatar } from '@/lib/image-gen/avatar-cache';
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import { figureInCast, seatIdForCharacter } from '@/lib/image-gen/depicted-figure';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 /**
  * Point a chat (and the character's per-chat override) at an avatar image.
@@ -237,8 +238,8 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
   // The chat's Concierge policy, resolved before the cache: the key is the
   // prompt alone, so a portrait the uncensored desk drew for one chat would
   // otherwise turn up in a chat that may not use the desk.
-  const chatSettings = await repos.chatSettings.findByUserId(job.userId) ?? undefined;
-  const conciergePolicy = resolveConciergeSettings(chatSettings ?? null, chat);
+  const chatSettings = await getInstanceSettings();
+  const conciergePolicy = resolveConciergeSettings(chatSettings, chat);
   // A chat may show an uncensored portrait when the Concierge may send its
   // calls to the desk (Unmoderated, or a Moderated chat with failover), or
   // when its own profile is itself uncensored.

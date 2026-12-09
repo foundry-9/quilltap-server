@@ -723,6 +723,42 @@ export const ConciergeSettingsSchema = z.object({
 
 export type ConciergeSettings = z.infer<typeof ConciergeSettingsSchema>;
 
+/**
+ * Stated moderation refusals on a Moderated chat before the Concierge switches
+ * it to Unmoderated, when the setting is absent. Mirrors the schema default.
+ * Re-exported by the Concierge resolver (`lib/services/dangerous-content/resolver.service.ts`).
+ */
+export const DEFAULT_AUTO_SWITCH_AFTER_REFUSALS = 2;
+
+/**
+ * Global Concierge settings when none are stored. Mirrors the schema defaults.
+ * Kept here, beside the schema, so the instance-settings key registry
+ * (`lib/instance-settings/keys.ts`) can take it as the key's default; the
+ * Concierge resolver re-exports it.
+ */
+export const DEFAULT_CONCIERGE_SETTINGS: ConciergeSettings = {
+  enabled: true,
+  uncensoredTextProfileId: null,
+  uncensoredImageProfileId: null,
+  uncensoredVisionProfileId: null,
+  imagePromptProfileId: null,
+  autoSwitchAfterRefusals: DEFAULT_AUTO_SWITCH_AFTER_REFUSALS,
+  newChatsStartAs: 'moderated',
+  display: {
+    mode: 'SHOW',
+    showWarningBadges: true,
+  },
+  preScreen: {
+    enabled: false,
+    threshold: 0.7,
+    scanTextChat: true,
+    scanImagePrompts: true,
+    scanImageGeneration: false,
+    customClassificationPrompt: null,
+    summaryClassification: false,
+  },
+};
+
 // ============================================================================
 // AUTO-LOCK SETTINGS
 // ============================================================================
@@ -1080,6 +1116,48 @@ export const ChatSettingsSchema = z.object({
 });
 
 export type ChatSettings = z.infer<typeof ChatSettingsSchema>;
+
+// ============================================================================
+// INSTANCE-SETTING GROUP KEYS
+// ============================================================================
+//
+// Three switch families of the `chat_settings` row become one instance-setting
+// key each (`display`, `composer`, `pascal`; refactor 4.17 spec 6 §5.1). Each
+// field keeps its column name, its schema and its default, taken from
+// `ChatSettingsSchema` so there is one copy of each.
+
+/** Key `display`: how avatars are drawn and whether the Salon follows a finished reply. */
+export const DisplaySettingsSchema = ChatSettingsSchema.pick({
+  avatarDisplayMode: true,
+  avatarDisplayStyle: true,
+  autoScrollOnResponseComplete: true,
+});
+
+export type DisplaySettings = z.infer<typeof DisplaySettingsSchema>;
+
+/** Key `composer`: the Salon composer's and Document Mode editor's switches. */
+export const ComposerSettingsSchema = ChatSettingsSchema.pick({
+  compositionModeDefault: true,
+  composerSpellcheck: true,
+  composerEmoji: true,
+  composerUnicode: true,
+  composerSlashCommands: true,
+  composerDocReferences: true,
+  textReplacementsEnabled: true,
+  impersonationVoiceMode: true,
+});
+
+export type ComposerSettings = z.infer<typeof ComposerSettingsSchema>;
+
+/** Key `pascal`: Pascal the Croupier's dice detection and custom tools. */
+export const PascalSettingsSchema = ChatSettingsSchema.pick({
+  autoDetectRng: true,
+  customTools: true,
+  customToolTriggers: true,
+  customToolIntervention: true,
+});
+
+export type PascalSettings = z.infer<typeof PascalSettingsSchema>;
 
 // ============================================================================
 // GENERAL SETTINGS (COMPOUND)

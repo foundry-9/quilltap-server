@@ -41,6 +41,7 @@ import { buildOutfitSummary, type OutfitSummary } from '@/lib/wardrobe/outfit-su
 import { requestedConciergeStateAtCreation } from './concierge'
 import { chatHasOutfitFor, defaultDisguiseMode, defaultOutfitMode } from './arrival'
 import { SCENARIO_KEYS, type CreateChatInput } from './schema'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 /** A prospective seat, as the defaults need to see it. */
 export interface CastingSeat {
@@ -120,7 +121,7 @@ export async function resolveCastingDefaults(input: ResolveCastingDefaultsInput)
 
   const project = projectId ? await repos.projects.findById(projectId) : null
   if (projectId && !project) throw new CastingProjectNotFoundError(projectId)
-  const chatSettings = await repos.chatSettings.findByUserId(userId)
+  const chatSettings = await getInstanceSettings()
 
   const llmSeats = seats.filter((s) => s.controlledBy !== 'user')
   // The primary character: the first LLM seat, as listed.

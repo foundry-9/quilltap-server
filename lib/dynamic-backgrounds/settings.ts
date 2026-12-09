@@ -1,10 +1,9 @@
 /**
  * The one server-side reader of the dynamic-backgrounds settings.
  *
- * The row is the user's chat settings (single-user instance, read by the
- * request's user id — never "the first row"). A missing or malformed field
- * reads as the schema defaults, so a stale row can never switch the feature
- * on or let uncensored pictures in.
+ * Read from the instance settings (`getInstanceSettings`). A missing or
+ * malformed field reads as the schema defaults, so a stale value can never
+ * switch the feature on or let uncensored pictures in.
  *
  * @module dynamic-backgrounds/settings
  */
@@ -15,21 +14,13 @@ import {
   DynamicBackgroundsSettingsSchema,
   type DynamicBackgroundsSettings,
 } from '@/lib/schemas/settings.types';
-import type { ChatSettings } from '@/lib/schemas/types';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 const log = logger.child({ module: 'dynamic-backgrounds.settings' });
 
-/** The slice of the repositories this needs. */
-export interface DynamicBackgroundSettingsRepos {
-  chatSettings: { findByUserId(userId: string): Promise<ChatSettings | null> };
-}
-
-export async function resolveDynamicBackgroundSettings(
-  repos: DynamicBackgroundSettingsRepos,
-  userId: string,
-): Promise<DynamicBackgroundsSettings> {
-  const row = await repos.chatSettings.findByUserId(userId);
-  const parsed = DynamicBackgroundsSettingsSchema.safeParse(row?.dynamicBackgrounds ?? {});
+export async function resolveDynamicBackgroundSettings(): Promise<DynamicBackgroundsSettings> {
+  const settings = await getInstanceSettings();
+  const parsed = DynamicBackgroundsSettingsSchema.safeParse(settings.dynamicBackgrounds ?? {});
   if (!parsed.success) {
     log.warn('Stored dynamic-backgrounds settings did not parse; using the defaults', {
       issues: parsed.error.issues.length,

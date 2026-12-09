@@ -14,6 +14,7 @@ import {
 } from '@/lib/schemas/settings.types'
 import { resolveDynamicBackgroundSettings } from '@/lib/dynamic-backgrounds/settings'
 import { defaultChatSettings } from '@/lib/database/repositories/chat-settings.repository'
+import { getRepositories } from '@/lib/repositories/factory'
 
 describe('DynamicBackgroundsSettingsSchema', () => {
   it('defaults to off, uncensored kept out, three minutes', () => {
@@ -43,18 +44,24 @@ describe('DynamicBackgroundsSettingsSchema', () => {
 })
 
 describe('resolveDynamicBackgroundSettings', () => {
-  const repos = (row: unknown) => ({ chatSettings: { findByUserId: jest.fn(async () => row) } }) as never
+  // The settings are read through getInstanceSettings(), which reaches the
+  // row through getRepositories().
+  const repos = (row: unknown) => {
+    const r = { chatSettings: { findForInstance: jest.fn(async () => row) } }
+    jest.mocked(getRepositories).mockReturnValue(r as never)
+    return r
+  }
 
-  it('reads the row by user id', async () => {
+  it('reads the instance settings', async () => {
     const r = repos({ dynamicBackgrounds: { enabled: true, allowUncensored: true, refreshMinutes: 7 } })
-    await expect(resolveDynamicBackgroundSettings(r, 'user-9')).resolves.toEqual({ enabled: true, allowUncensored: true, refreshMinutes: 7 })
-    expect((r as { chatSettings: { findByUserId: jest.Mock } }).chatSettings.findByUserId).toHaveBeenCalledWith('user-9')
+    await expect(resolveDynamicBackgroundSettings()).resolves.toEqual({ enabled: true, allowUncensored: true, refreshMinutes: 7 })
+    expect(r.chatSettings.findForInstance).toHaveBeenCalled()
   })
 
   it('falls back to the defaults for no row or a malformed field', async () => {
-    await expect(resolveDynamicBackgroundSettings(repos(null), 'u')).resolves.toEqual({ enabled: false, allowUncensored: false, refreshMinutes: 3 })
-    await expect(
-      resolveDynamicBackgroundSettings(repos({ dynamicBackgrounds: { enabled: true, refreshMinutes: 0 } }), 'u'),
-    ).resolves.toEqual({ enabled: false, allowUncensored: false, refreshMinutes: 3 })
+    repos(null)
+    await expect(resolveDynamicBackgroundSettings()).resolves.toEqual({ enabled: false, allowUncensored: false, refreshMinutes: 3 })
+    repos({ dynamicBackgrounds: { enabled: true, refreshMinutes: 0 } })
+    await expect(resolveDynamicBackgroundSettings()).resolves.toEqual({ enabled: false, allowUncensored: false, refreshMinutes: 3 })
   })
 })

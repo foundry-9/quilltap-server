@@ -13,6 +13,7 @@ import type { RequestContext } from '@/lib/api/middleware';
 import { isHelpLikeChatType, type ChatMetadata } from '@/lib/schemas/types';
 import { applyAutoTitle } from '@/lib/chat/auto-title';
 import { loadSpeakerNames } from '@/lib/chat/speaker-names';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 /**
  * Regenerate a chat's title using LLM
@@ -24,7 +25,7 @@ export async function handleRegenerateTitle(
 ): Promise<NextResponse> {
   try {
 
-    const chatSettings = await repos.chatSettings.findByUserId(user.id);
+    const chatSettings = await getInstanceSettings();
     if (!chatSettings?.cheapLLMSettings) {
       return badRequest('Cheap LLM settings not configured');
     }

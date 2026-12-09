@@ -23,6 +23,7 @@ import type {
 import type { LLMLoggingSettings } from '@/lib/schemas/settings.types';
 
 import { accountLLMCall } from './usage-accounting.service';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 const logger = createServiceLogger('llm-logging');
 
@@ -85,8 +86,7 @@ export interface LogLLMCallParams {
  */
 export async function isLoggingEnabled(userId: string): Promise<LLMLoggingSettings | null> {
   try {
-    const repos = getRepositories();
-    const settings = await repos.chatSettings.findByUserId(userId);
+    const settings = await getInstanceSettings();
 
     // Return the settings if logging is enabled, null otherwise
     if (settings?.llmLoggingSettings?.enabled) {

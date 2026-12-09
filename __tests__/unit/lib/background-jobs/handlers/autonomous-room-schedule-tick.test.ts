@@ -31,7 +31,7 @@ const mockStartScheduled = startScheduledAutonomousRun as jest.MockedFunction<ty
 
 function makeRepos(chats: Array<Record<string, unknown>>, pendingByChat: Record<string, any[]> = {}) {
   const repos = {
-    chatSettings: { findByUserId: jest.fn(async () => undefined) },
+    chatSettings: { findForInstance: jest.fn(async () => undefined) },
     chats: {
       findByUserId: jest.fn(async () => chats),
       update: jest.fn(async () => {}),

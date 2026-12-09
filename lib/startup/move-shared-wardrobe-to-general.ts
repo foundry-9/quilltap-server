@@ -25,6 +25,7 @@
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
+import { readInstanceSettingTextSync, writeInstanceSettingTextSync } from '@/lib/instance-settings/raw-sync';
 import { ensureGeneralWardrobeFolder } from '@/lib/mount-index/general-wardrobe';
 import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
 import {
@@ -219,26 +220,16 @@ export async function moveSharedWardrobeToGeneral(): Promise<MoveSharedWardrobeR
 }
 
 function hasRun(): boolean {
-  const db = getRawDatabase();
-  if (!db) return false;
   try {
-    const row = db
-      .prepare(`SELECT "value" FROM "instance_settings" WHERE "key" = ?`)
-      .get(FLAG_KEY) as { value: string } | undefined;
-    return row?.value === 'true';
+    return readInstanceSettingTextSync(FLAG_KEY) === 'true';
   } catch {
     return false;
   }
 }
 
 function markRun(): void {
-  const db = getRawDatabase();
-  if (!db) return;
   try {
-    db.prepare(
-      `INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?)
-       ON CONFLICT("key") DO UPDATE SET "value" = excluded."value"`,
-    ).run(FLAG_KEY, 'true');
+    writeInstanceSettingTextSync(FLAG_KEY, 'true');
   } catch (err) {
     logger.warn('Failed to record shared-wardrobe move flag', {
       error: err instanceof Error ? err.message : String(err),

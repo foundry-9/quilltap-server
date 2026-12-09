@@ -66,7 +66,7 @@ export function collageImageUrl(req: Omit<CollageRequest, 'userId'>, seed: strin
  * seed on every call — that is what makes each refresh a new collage).
  */
 export async function describeCollage(req: CollageRequest, repos: Repos = getRepositories()): Promise<CollageStatus> {
-  const settings = await resolveDynamicBackgroundSettings(repos, req.userId);
+  const settings = await resolveDynamicBackgroundSettings();
   if (!settings.enabled) {
     log.debug('Dynamic backgrounds are off', { scope: req.scope });
     return { enabled: false, available: false, count: 0, refreshMinutes: settings.refreshMinutes, url: null };
@@ -97,7 +97,7 @@ export async function drawCollage(
   repos: Repos = getRepositories(),
   options: ComposeOptions = {},
 ): Promise<Buffer | null> {
-  const settings = await resolveDynamicBackgroundSettings(repos, req.userId);
+  const settings = await resolveDynamicBackgroundSettings();
   if (!settings.enabled) return null;
   const pool = await loadCollagePool({ scope: req.scope, id: req.id, userId: req.userId }, settings, repos);
   if (pool.length < MIN_COLLAGE_POOL) {

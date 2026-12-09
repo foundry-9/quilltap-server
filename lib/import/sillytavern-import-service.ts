@@ -14,6 +14,7 @@ import { listExtractionTurns, loadChatMessageEvents } from '@/lib/services/chat-
 import type { SpeakerMapping } from '@/lib/sillytavern/multi-char-parser'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 import { enrichWithDefaultImage } from '@/lib/api/middleware/enrichment'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 const importLogger = logger.child({ module: 'sillytavern-import' })
 
@@ -26,7 +27,7 @@ async function importedChatRoleplayTemplateId(
   repos: RepositoryContainer,
   userId: string,
 ): Promise<string | null> {
-  const defaultId = (await repos.chatSettings.findByUserId(userId))?.defaultRoleplayTemplateId
+  const defaultId = (await getInstanceSettings()).defaultRoleplayTemplateId
   if (!defaultId) return null
   const template = await repos.roleplayTemplates.findById(defaultId)
   importLogger.debug('Resolved the default roleplay template for an imported chat', {
@@ -605,7 +606,7 @@ async function triggerTitleGenerationAsync(
   )
   if (!connectionProfile) return
 
-  const chatSettings = await repos.chatSettings.findByUserId(userId)
+  const chatSettings = await getInstanceSettings()
   const cheapLLMSettings = chatSettings?.cheapLLMSettings || {
     strategy: 'PROVIDER_CHEAPEST' as const,
     userDefinedProfileId: null,

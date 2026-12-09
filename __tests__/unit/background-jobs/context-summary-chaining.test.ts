@@ -93,7 +93,7 @@ beforeEach(() => {
       update: jest.fn().mockResolvedValue(undefined),
     },
     chatSettings: {
-      findByUserId: jest.fn().mockResolvedValue({
+      findForInstance: jest.fn().mockResolvedValue({
         cheapLLMSettings: {
           strategy: 'PROVIDER_CHEAPEST',
           fallbackToLocal: true,
@@ -142,7 +142,7 @@ describe('Context Summary → Danger Classification Chaining', () => {
   });
 
   it('does not chain if summary classification is off', async () => {
-    repositories.chatSettings.findByUserId.mockResolvedValue({
+    repositories.chatSettings.findForInstance.mockResolvedValue({
       conciergeSettings: conciergeSettings({ summaryClassification: false }),
     });
 
@@ -152,7 +152,7 @@ describe('Context Summary → Danger Classification Chaining', () => {
   });
 
   it('does not chain if the Concierge is off duty', async () => {
-    repositories.chatSettings.findByUserId.mockResolvedValue({
+    repositories.chatSettings.findForInstance.mockResolvedValue({
       conciergeSettings: conciergeSettings({ enabled: false }),
     });
 

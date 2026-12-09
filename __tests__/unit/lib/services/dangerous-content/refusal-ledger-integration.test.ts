@@ -74,7 +74,7 @@ beforeEach(() => {
       resetModerationRefusalLedger: jest.fn(),
     },
     chatSettings: {
-      findByUserId: jest.fn(async () => ({
+      findForInstance: jest.fn(async () => ({
         conciergeSettings: { enabled: true, autoSwitchAfterRefusals: 2 },
       })),
     },

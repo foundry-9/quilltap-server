@@ -87,7 +87,7 @@ function buildCtx(project: Record<string, unknown> | null) {
   const projectsFindById = jest.fn(async () => project);
   const repos = {
     chatSettings: {
-      findByUserId: jest.fn(async () => ({ cheapLLMSettings: { defaultCheapProfileId: 'prof-cheap' } })),
+      findForInstance: jest.fn(async () => ({ cheapLLMSettings: { defaultCheapProfileId: 'prof-cheap' } })),
     },
     connections: {
       findById: jest.fn(async (id: string) => profile(id)),
@@ -215,7 +215,7 @@ describe('handleExtractMemoriesDryRun — profile and stream', () => {
 
   it('refuses when neither a seat nor the cheap settings name a profile', async () => {
     const { ctx, repos } = buildCtx(null);
-    repos.chatSettings.findByUserId.mockResolvedValue({ cheapLLMSettings: {} } as never);
+    repos.chatSettings.findForInstance.mockResolvedValue({ cheapLLMSettings: {} } as never);
     const chat = { id: 'chat-1', participants: [SEAT] };
 
     const response = await handleExtractMemoriesDryRun(req, 'chat-1', chat as never, ctx);

@@ -10,6 +10,7 @@
 import { logger } from '@/lib/logger';
 import { User, AvatarDisplayMode } from '@/lib/schemas/types';
 import { getRepositoriesSafe } from '@/lib/repositories/factory';
+import { updateInstanceSettings } from '@/lib/instance-settings';
 
 // The fixed id of the single user lives in its own pure module, so the CLI's
 // core bundle can carry it; it is re-exported here for every server caller.
@@ -119,7 +120,7 @@ export async function getOrCreateSingleUser(): Promise<User> {
     }
 
     // Create default chat settings
-    await repos.chatSettings.updateForUser(SINGLE_USER_ID, {
+    await updateInstanceSettings({
       avatarDisplayMode: 'ALWAYS' as AvatarDisplayMode,
       avatarDisplayStyle: 'CIRCULAR',
       tagStyles: {},

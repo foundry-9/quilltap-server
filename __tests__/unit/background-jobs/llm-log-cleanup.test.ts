@@ -27,7 +27,7 @@ describe('LLM Log Cleanup Job Handler', () => {
   describe('handleLLMLogCleanup', () => {
     it('should skip cleanup if retention is 0 (keep forever)', async () => {
       const mockChatSettingsRepo = {
-        findByUserId: jest.fn().mockResolvedValue({
+        findForInstance: jest.fn().mockResolvedValue({
           userId: 'user-123',
           llmLoggingSettings: {
             enabled: true,
@@ -73,7 +73,7 @@ describe('LLM Log Cleanup Job Handler', () => {
 
     it('should skip LLM log cleanup if logging is disabled, and keep Log lines by default', async () => {
       const mockChatSettingsRepo = {
-        findByUserId: jest.fn().mockResolvedValue({
+        findForInstance: jest.fn().mockResolvedValue({
           userId: 'user-123',
           llmLoggingSettings: {
             enabled: false,
@@ -120,7 +120,7 @@ describe('LLM Log Cleanup Job Handler', () => {
 
     it('should cleanup old logs with specified retention days', async () => {
       const mockChatSettingsRepo = {
-        findByUserId: jest.fn().mockResolvedValue({
+        findForInstance: jest.fn().mockResolvedValue({
           userId: 'user-123',
           llmLoggingSettings: {
             enabled: true,
@@ -166,7 +166,7 @@ describe('LLM Log Cleanup Job Handler', () => {
 
     it('reads a pre-4.17 payload retentionDays as the LLM logs\' retention only', async () => {
       const mockChatSettingsRepo = {
-        findByUserId: jest.fn().mockResolvedValue({
+        findForInstance: jest.fn().mockResolvedValue({
           userId: 'user-123',
           llmLoggingSettings: {
             enabled: true,
@@ -211,13 +211,19 @@ describe('LLM Log Cleanup Job Handler', () => {
       expect(mockLogEntriesRepo.cleanupOldEntries).not.toHaveBeenCalled();
     });
 
-    it('should skip cleanup gracefully if chat settings not found', async () => {
+    it('uses the default retentions when no settings have been saved', async () => {
       const mockChatSettingsRepo = {
-        findByUserId: jest.fn().mockResolvedValue(null),
+        findForInstance: jest.fn().mockResolvedValue(null),
+      };
+
+      const mockLLMLogsRepo = {
+        cleanupOldLogs: jest.fn().mockResolvedValue(0),
       };
 
       mockGetRepositories.mockReturnValue({
         chatSettings: mockChatSettingsRepo as any,
+        llmLogs: mockLLMLogsRepo as any,
+        logEntries: mockLogEntriesRepo as any,
       } as any);
 
       const job: BackgroundJob = {
@@ -239,9 +245,12 @@ describe('LLM Log Cleanup Job Handler', () => {
         updatedAt: new Date().toISOString(),
       };
 
-      // Should not throw, just return gracefully
+      // No row reads as the defaults, as a freshly created row does: LLM
+      // logging on with 30 days, and the Log kept whole.
       await handleLLMLogCleanup(job);
-      expect(mockChatSettingsRepo.findByUserId).toHaveBeenCalledWith('user-123');
+      expect(mockChatSettingsRepo.findForInstance).toHaveBeenCalled();
+      expect(mockLLMLogsRepo.cleanupOldLogs).toHaveBeenCalledWith('user-123', 30);
+      expect(mockLogEntriesRepo.cleanupOldEntries).not.toHaveBeenCalled();
     });
   });
 });

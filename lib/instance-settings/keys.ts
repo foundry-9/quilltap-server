@@ -1,0 +1,380 @@
+/**
+ * The instance-settings key registry.
+ *
+ * Every key of `instance_settings` is declared here, once, with its schema,
+ * its default and its class (refactor 4.17 spec 6, §5.1). The record is total
+ * over {@link InstanceSettingKey}: a key missing here is a type error.
+ *
+ *  - `preference`: the 25 keys the `chat_settings` row folds into. Each is a
+ *    column of the row under the same name, or (`display`, `composer`,
+ *    `pascal`) a group of columns whose fields keep their column names.
+ *  - `setting`: the instance settings that already live in keys and travel in
+ *    an Instance Settings export.
+ *  - `state`: this instance's own bookkeeping (store pointers, timing, the
+ *    version tripwire, one-shot upgrade markers). Never exported. A key that
+ *    is not in the registry is treated as `state`.
+ *
+ * `InstanceSettingsSchema` — the flat object `getInstanceSettings()` returns —
+ * is composed from the preference keys, and has exactly the fields and
+ * defaults of `ChatSettingsSchema` without its four identity fields
+ * (`id`, `userId`, `createdAt`, `updatedAt`).
+ *
+ * Pure: schemas only, no database, no logger.
+ *
+ * @module instance-settings/keys
+ */
+
+import { z } from 'zod';
+import {
+  BrahmaConsoleSettingsSchema,
+  CalliopeSettingsSchema,
+  CharacterGenerationSettingsSchema,
+  CharacterLogSettingsSchema,
+  ChatParallelCallsSettingsSchema,
+  ChatSettingsSchema,
+  ComposerSettingsSchema,
+  DEFAULT_BRAHMA_MAX_AGENT_TURNS,
+  DEFAULT_CALLIOPE_MAX_AGENT_TURNS,
+  DEFAULT_CONCIERGE_SETTINGS,
+  DataRetentionSettingsSchema,
+  DisplaySettingsSchema,
+  MemoryConsolidationSettingsSchema,
+  MemoryExtractionLimitsSchema,
+  MemoryExtractionModeSettingsSchema,
+  MemoryMaintenanceSettingsSchema,
+  MemoryRecallSettingsSchema,
+  PascalSettingsSchema,
+  TabooSettingsSchema,
+  WebSearchSettingsSchema,
+} from '@/lib/schemas/settings.types';
+
+// ============================================================================
+// Key names
+// ============================================================================
+
+/** Preference keys that hold one row column each, under the column's name. */
+export const PREFERENCE_VALUE_KEYS = [
+  'tagStyles',
+  'cheapLLMSettings',
+  'themePreference',
+  'dynamicBackgrounds',
+  'defaultTimestampConfig',
+  'memoryCascadePreferences',
+  'autonomousRoomSettings',
+  'tokenDisplaySettings',
+  'contextCompressionSettings',
+  'llmLoggingSettings',
+  'agentModeSettings',
+  'coreWhisper',
+  'thinkingDisplay',
+  'answerConfirmationSettings',
+  'smartTypographySettings',
+  'storyBackgroundsSettings',
+  'wardrobeImageSettings',
+  'conciergeSettings',
+  'autoLockSettings',
+  'timezone',
+  'defaultRoleplayTemplateId',
+  'imageDescriptionProfileId',
+] as const;
+
+/** Preference keys that each hold a family of row columns. */
+export const PREFERENCE_GROUP_KEYS = ['display', 'composer', 'pascal'] as const;
+
+export const PREFERENCE_KEYS = [...PREFERENCE_VALUE_KEYS, ...PREFERENCE_GROUP_KEYS] as const;
+
+export const SETTING_KEYS = [
+  'memoryExtractionLimits',
+  'memoryRecall',
+  'memoryConsolidation',
+  'memoryExtractionMode',
+  'memoryMaintenance',
+  'dataRetention',
+  'brahmaConsole',
+  'calliope',
+  'taboo',
+  'characterGeneration',
+  'chatParallelCalls',
+  'webSearch',
+  'maxConcurrentJobs',
+  'characterLog',
+] as const;
+
+export const STATE_KEYS = [
+  'lanternBackgroundsMountPointId',
+  'userUploadsMountPointId',
+  'generalMountPointId',
+  'lastMaintenanceSweepAt',
+  'highest_app_version',
+  'builtInRoleplayTemplateRekeys',
+  'headshoulders_backfill_enqueued_v1',
+  'shared_wardrobe_moved_to_general_v1',
+  'wardrobe_folder_migrated_v1',
+] as const;
+
+export type PreferenceValueKey = (typeof PREFERENCE_VALUE_KEYS)[number];
+export type PreferenceGroupKey = (typeof PREFERENCE_GROUP_KEYS)[number];
+export type PreferenceKey = (typeof PREFERENCE_KEYS)[number];
+export type SettingKey = (typeof SETTING_KEYS)[number];
+export type StateKey = (typeof STATE_KEYS)[number];
+export type InstanceSettingKey = PreferenceKey | SettingKey | StateKey;
+
+// ============================================================================
+// The flat settings object
+// ============================================================================
+
+const ROW = ChatSettingsSchema.shape;
+
+/** The value schema of each one-column preference key: the row column's own schema. */
+export const PREFERENCE_VALUE_SCHEMAS = {
+  tagStyles: ROW.tagStyles,
+  cheapLLMSettings: ROW.cheapLLMSettings,
+  themePreference: ROW.themePreference,
+  dynamicBackgrounds: ROW.dynamicBackgrounds,
+  defaultTimestampConfig: ROW.defaultTimestampConfig,
+  memoryCascadePreferences: ROW.memoryCascadePreferences,
+  autonomousRoomSettings: ROW.autonomousRoomSettings,
+  tokenDisplaySettings: ROW.tokenDisplaySettings,
+  contextCompressionSettings: ROW.contextCompressionSettings,
+  llmLoggingSettings: ROW.llmLoggingSettings,
+  agentModeSettings: ROW.agentModeSettings,
+  coreWhisper: ROW.coreWhisper,
+  thinkingDisplay: ROW.thinkingDisplay,
+  answerConfirmationSettings: ROW.answerConfirmationSettings,
+  smartTypographySettings: ROW.smartTypographySettings,
+  storyBackgroundsSettings: ROW.storyBackgroundsSettings,
+  wardrobeImageSettings: ROW.wardrobeImageSettings,
+  conciergeSettings: ROW.conciergeSettings,
+  autoLockSettings: ROW.autoLockSettings,
+  timezone: ROW.timezone,
+  defaultRoleplayTemplateId: ROW.defaultRoleplayTemplateId,
+  imageDescriptionProfileId: ROW.imageDescriptionProfileId,
+} satisfies Record<PreferenceValueKey, z.ZodType>;
+
+/** The value schema of each group preference key. */
+export const PREFERENCE_GROUP_SCHEMAS = {
+  display: DisplaySettingsSchema,
+  composer: ComposerSettingsSchema,
+  pascal: PascalSettingsSchema,
+} satisfies Record<PreferenceGroupKey, z.ZodObject>;
+
+/**
+ * Every instance-wide preference as one flat object: what `getInstanceSettings()`
+ * returns and `updateInstanceSettings()` patches. Composed from the preference
+ * keys: a one-column key is one field, a group key spreads its fields.
+ */
+export const InstanceSettingsSchema = z.object({
+  ...PREFERENCE_VALUE_SCHEMAS,
+  ...DisplaySettingsSchema.shape,
+  ...ComposerSettingsSchema.shape,
+  ...PascalSettingsSchema.shape,
+});
+
+export type InstanceSettings = z.infer<typeof InstanceSettingsSchema>;
+export type InstanceSettingsField = keyof InstanceSettings;
+
+/** A write to the instance settings: any subset of the flat fields. */
+export type InstanceSettingsPatch = Partial<InstanceSettings>;
+
+// ============================================================================
+// The registry
+// ============================================================================
+
+export type InstanceSettingClass = 'preference' | 'setting' | 'state';
+
+/** What kind of row an id inside a setting names. */
+export type InstanceSettingIdKind =
+  | 'connectionProfile'
+  | 'imageProfile'
+  | 'roleplayTemplate'
+  | 'tag'
+  | 'character';
+
+/** One field of a key's value that names another row. */
+export interface InstanceSettingIdField {
+  /** Dotted path inside the key's value; `''` is the value itself. */
+  readonly path: string;
+  readonly kind: InstanceSettingIdKind;
+  /** The ids are the keys of the object at `path`, not its values. */
+  readonly mapKeys?: true;
+}
+
+export interface InstanceSettingKeyEntry {
+  readonly class: InstanceSettingClass;
+  /**
+   * How the value is stored: `json` (a JSON document, the norm) or `text`
+   * (the raw string, for the store pointers, timestamps, version and flags
+   * written that way before the registry existed).
+   */
+  readonly encoding: 'json' | 'text';
+  readonly schema: z.ZodType;
+  /** The value a key reads as before anything is stored. Never mutate: clone. */
+  readonly default: unknown;
+  readonly idFields?: readonly InstanceSettingIdField[];
+}
+
+/** The default a schema gives an absent value (its `.default()`, else undefined). */
+function schemaDefault(schema: z.ZodType): unknown {
+  return schema.parse(undefined);
+}
+
+function preference(
+  schema: z.ZodType,
+  options: { default?: unknown; idFields?: readonly InstanceSettingIdField[] } = {},
+): InstanceSettingKeyEntry {
+  return {
+    class: 'preference',
+    encoding: 'json',
+    schema,
+    default: 'default' in options ? options.default : schemaDefault(schema),
+    ...(options.idFields ? { idFields: options.idFields } : {}),
+  };
+}
+
+function setting(
+  schema: z.ZodType,
+  defaultValue: unknown,
+  idFields?: readonly InstanceSettingIdField[],
+): InstanceSettingKeyEntry {
+  return { class: 'setting', encoding: 'json', schema, default: defaultValue, ...(idFields ? { idFields } : {}) };
+}
+
+function state(encoding: 'json' | 'text', schema: z.ZodType): InstanceSettingKeyEntry {
+  return { class: 'state', encoding, schema, default: null };
+}
+
+const P = PREFERENCE_VALUE_SCHEMAS;
+
+export const INSTANCE_SETTING_KEYS: Readonly<Record<InstanceSettingKey, InstanceSettingKeyEntry>> = {
+  // --- preference: one column each ---
+  tagStyles: preference(P.tagStyles, { idFields: [{ path: '', kind: 'tag', mapKeys: true }] }),
+  cheapLLMSettings: preference(P.cheapLLMSettings, {
+    idFields: [
+      { path: 'userDefinedProfileId', kind: 'connectionProfile' },
+      { path: 'defaultCheapProfileId', kind: 'connectionProfile' },
+      { path: 'outfitSelectionProfileId', kind: 'connectionProfile' },
+    ],
+  }),
+  themePreference: preference(P.themePreference),
+  dynamicBackgrounds: preference(P.dynamicBackgrounds),
+  defaultTimestampConfig: preference(P.defaultTimestampConfig),
+  memoryCascadePreferences: preference(P.memoryCascadePreferences),
+  autonomousRoomSettings: preference(P.autonomousRoomSettings),
+  tokenDisplaySettings: preference(P.tokenDisplaySettings),
+  contextCompressionSettings: preference(P.contextCompressionSettings),
+  llmLoggingSettings: preference(P.llmLoggingSettings),
+  agentModeSettings: preference(P.agentModeSettings),
+  coreWhisper: preference(P.coreWhisper),
+  thinkingDisplay: preference(P.thinkingDisplay),
+  answerConfirmationSettings: preference(P.answerConfirmationSettings),
+  smartTypographySettings: preference(P.smartTypographySettings),
+  storyBackgroundsSettings: preference(P.storyBackgroundsSettings, {
+    idFields: [{ path: 'defaultImageProfileId', kind: 'imageProfile' }],
+  }),
+  // The column is optional in the row schema; a fresh instance's value is this.
+  wardrobeImageSettings: preference(P.wardrobeImageSettings, {
+    default: { imageProfileId: null, generateFromTools: false },
+    idFields: [{ path: 'imageProfileId', kind: 'imageProfile' }],
+  }),
+  conciergeSettings: preference(P.conciergeSettings, {
+    default: DEFAULT_CONCIERGE_SETTINGS,
+    idFields: [
+      { path: 'uncensoredTextProfileId', kind: 'connectionProfile' },
+      { path: 'uncensoredVisionProfileId', kind: 'connectionProfile' },
+      { path: 'imagePromptProfileId', kind: 'connectionProfile' },
+      { path: 'uncensoredImageProfileId', kind: 'imageProfile' },
+    ],
+  }),
+  autoLockSettings: preference(P.autoLockSettings),
+  timezone: preference(P.timezone, { default: null }),
+  defaultRoleplayTemplateId: preference(P.defaultRoleplayTemplateId, {
+    default: null,
+    idFields: [{ path: '', kind: 'roleplayTemplate' }],
+  }),
+  imageDescriptionProfileId: preference(P.imageDescriptionProfileId, {
+    default: null,
+    idFields: [{ path: '', kind: 'connectionProfile' }],
+  }),
+
+  // --- preference: groups of columns ---
+  display: preference(DisplaySettingsSchema, { default: DisplaySettingsSchema.parse({}) }),
+  composer: preference(ComposerSettingsSchema, { default: ComposerSettingsSchema.parse({}) }),
+  pascal: preference(PascalSettingsSchema, { default: PascalSettingsSchema.parse({}) }),
+
+  // --- setting ---
+  memoryExtractionLimits: setting(MemoryExtractionLimitsSchema, MemoryExtractionLimitsSchema.parse({})),
+  memoryRecall: setting(MemoryRecallSettingsSchema, MemoryRecallSettingsSchema.parse({})),
+  memoryConsolidation: setting(MemoryConsolidationSettingsSchema, MemoryConsolidationSettingsSchema.parse({})),
+  memoryExtractionMode: setting(MemoryExtractionModeSettingsSchema, MemoryExtractionModeSettingsSchema.parse({})),
+  memoryMaintenance: setting(MemoryMaintenanceSettingsSchema, MemoryMaintenanceSettingsSchema.parse({}), [
+    { path: 'perCharacterCapOverrides', kind: 'character', mapKeys: true },
+  ]),
+  dataRetention: setting(DataRetentionSettingsSchema, { staleChatDays: 30 }),
+  brahmaConsole: setting(BrahmaConsoleSettingsSchema, { maxAgentTurns: DEFAULT_BRAHMA_MAX_AGENT_TURNS }, [
+    { path: 'inlineConnectionProfileId', kind: 'connectionProfile' },
+  ]),
+  calliope: setting(CalliopeSettingsSchema, { maxAgentTurns: DEFAULT_CALLIOPE_MAX_AGENT_TURNS }, [
+    { path: 'connectionProfileId', kind: 'connectionProfile' },
+  ]),
+  taboo: setting(TabooSettingsSchema, { phrases: [] }),
+  characterGeneration: setting(CharacterGenerationSettingsSchema, CharacterGenerationSettingsSchema.parse({})),
+  chatParallelCalls: setting(ChatParallelCallsSettingsSchema, ChatParallelCallsSettingsSchema.parse({})),
+  webSearch: setting(WebSearchSettingsSchema, { providerName: null }),
+  maxConcurrentJobs: setting(z.number().int().min(1).max(32), 4),
+  characterLog: setting(CharacterLogSettingsSchema, CharacterLogSettingsSchema.parse({})),
+
+  // --- state ---
+  lanternBackgroundsMountPointId: state('text', z.string()),
+  userUploadsMountPointId: state('text', z.string()),
+  generalMountPointId: state('text', z.string()),
+  lastMaintenanceSweepAt: state('text', z.string()),
+  highest_app_version: state('text', z.string()),
+  builtInRoleplayTemplateRekeys: state('json', z.record(z.string(), z.string())),
+  headshoulders_backfill_enqueued_v1: state('text', z.string()),
+  shared_wardrobe_moved_to_general_v1: state('text', z.string()),
+  wardrobe_folder_migrated_v1: state('text', z.string()),
+};
+
+/** The class of any stored key; one the registry does not name is `state`. */
+export function classOfInstanceSettingKey(key: string): InstanceSettingClass {
+  return Object.prototype.hasOwnProperty.call(INSTANCE_SETTING_KEYS, key)
+    ? INSTANCE_SETTING_KEYS[key as InstanceSettingKey].class
+    : 'state';
+}
+
+/** The fields of each group key, in schema order. */
+export const PREFERENCE_GROUP_FIELDS: Readonly<Record<PreferenceGroupKey, readonly InstanceSettingsField[]>> = {
+  display: Object.keys(DisplaySettingsSchema.shape) as InstanceSettingsField[],
+  composer: Object.keys(ComposerSettingsSchema.shape) as InstanceSettingsField[],
+  pascal: Object.keys(PascalSettingsSchema.shape) as InstanceSettingsField[],
+};
+
+/** Which preference key holds each flat field. */
+export const PREFERENCE_KEY_OF_FIELD: Readonly<Record<InstanceSettingsField, PreferenceKey>> = (() => {
+  const map: Partial<Record<InstanceSettingsField, PreferenceKey>> = {};
+  for (const key of PREFERENCE_VALUE_KEYS) map[key] = key;
+  for (const group of PREFERENCE_GROUP_KEYS) {
+    for (const field of PREFERENCE_GROUP_FIELDS[group]) map[field] = group;
+  }
+  return map as Record<InstanceSettingsField, PreferenceKey>;
+})();
+
+/** A deep copy of a JSON-shaped default, so no caller can change the registry's. */
+function cloneDefault<T>(value: T): T {
+  return value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T);
+}
+
+/**
+ * A fresh instance's settings: every preference key's default, flattened.
+ * A new copy on every call, so a caller may change it.
+ */
+export function defaultInstanceSettings(): InstanceSettings {
+  const flat: Record<string, unknown> = {};
+  for (const key of PREFERENCE_VALUE_KEYS) {
+    flat[key] = cloneDefault(INSTANCE_SETTING_KEYS[key].default);
+  }
+  for (const group of PREFERENCE_GROUP_KEYS) {
+    Object.assign(flat, cloneDefault(INSTANCE_SETTING_KEYS[group].default));
+  }
+  return flat as InstanceSettings;
+}

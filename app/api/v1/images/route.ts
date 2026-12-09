@@ -39,6 +39,7 @@ import { appendKnownThings, loadImageAtlasView, resolveAtlasImageReferences } fr
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import type { Character } from '@/lib/schemas/character.types';
 import { API } from '@/lib/api/contract';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 const importFromUrlSchema = z.object({
   url: z.url(),
@@ -225,7 +226,7 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
   let chatSettings = null;
   let chatForConcierge = null;
   try {
-    chatSettings = await repos.chatSettings.findByUserId(user.id);
+    chatSettings = await getInstanceSettings();
     if (chatId) {
       chatForConcierge = await repos.chats.findById(chatId);
     }
@@ -235,7 +236,7 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
       error: getErrorMessage(error),
     });
   }
-  const conciergePolicy = resolveConciergeSettings(chatSettings ?? null, chatForConcierge);
+  const conciergePolicy = resolveConciergeSettings(chatSettings, chatForConcierge);
 
   // The Atlas: the operator typed this prompt and no crafter runs, so a thing
   // it names is in the picture by their own word — its look is appended.

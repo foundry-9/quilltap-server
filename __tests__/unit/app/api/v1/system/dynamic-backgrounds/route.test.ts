@@ -36,6 +36,7 @@ import { GET } from '@/app/api/v1/system/dynamic-backgrounds/route'
 import { CollageScopeNotFoundError, loadCollagePool } from '@/lib/dynamic-backgrounds/pools'
 import { composeCollage } from '@/lib/dynamic-backgrounds/compose'
 import { clearCollageCache } from '@/lib/dynamic-backgrounds'
+import { getRepositories } from '@/lib/repositories/factory'
 
 const loadPool = loadCollagePool as jest.MockedFunction<typeof loadCollagePool>
 const compose = composeCollage as jest.MockedFunction<typeof composeCollage>
@@ -53,9 +54,13 @@ function pool(count: number) {
 }
 
 function ctx(dynamicBackgrounds: Record<string, unknown> | undefined) {
+  const repos = { chatSettings: { findForInstance: jest.fn(async () => ({ dynamicBackgrounds })) } }
+  // The setting is read through getInstanceSettings(), which reaches the row
+  // through getRepositories().
+  jest.mocked(getRepositories).mockReturnValue(repos as never)
   return {
     user: { id: 'user-1' },
-    repos: { chatSettings: { findByUserId: jest.fn(async () => ({ dynamicBackgrounds })) } },
+    repos,
   } as never
 }
 

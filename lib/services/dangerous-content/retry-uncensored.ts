@@ -33,7 +33,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger'
 import { resolveConnectionProfile } from '@/lib/chat/connection-resolver'
 import { getRepositories } from '@/lib/repositories/factory'
 import type { RouteAttempt } from '@/lib/schemas/chat.types'
-import type { ChatMetadataBase, ChatSettings, MessageEvent } from '@/lib/schemas/types'
+import type { ChatMetadataBase, MessageEvent } from '@/lib/schemas/types'
 import { conciergeStateMayFailOver, getConciergeState } from './chat-override'
 import {
   resolveConciergeSettings,
@@ -46,6 +46,7 @@ import {
   type ImageUnderstudy,
   type TextUnderstudy,
 } from './understudy'
+import type { InstanceSettings } from '@/lib/instance-settings'
 
 const logger = createServiceLogger('ConciergeRetryUncensored')
 
@@ -74,7 +75,7 @@ export interface AnsweredBy {
  * but with the desk as configured. Off duty the policy's desk is empty, and an
  * operator who named an uncensored profile must not be told there is none.
  */
-function retryPolicy(chatSettings: ChatSettings | null, chat: ChatMetadataBase): ResolvedConciergePolicy {
+function retryPolicy(chatSettings: InstanceSettings | null, chat: ChatMetadataBase): ResolvedConciergePolicy {
   return {
     ...resolveConciergeSettings(chatSettings, chat),
     desk: resolveConfiguredConciergeDesk(chatSettings),
@@ -122,7 +123,7 @@ export async function resolveTextRetryUnderstudy(opts: {
   repos: Repos
   userId: string
   chat: ChatMetadataBase
-  chatSettings: ChatSettings | null
+  chatSettings: InstanceSettings | null
   targetMessage: MessageEvent
 }): Promise<RetryUnderstudyResult<TextUnderstudy>> {
   const { repos, userId, chat, chatSettings, targetMessage } = opts
@@ -187,7 +188,7 @@ export async function resolveTextRetryUnderstudy(opts: {
 export async function resolveImageRetryUnderstudy(opts: {
   userId: string
   chat: ChatMetadataBase
-  chatSettings: ChatSettings | null
+  chatSettings: InstanceSettings | null
   excludeProfileIds: Array<string | null | undefined>
   trail?: RouteAttempt[] | null
   answeredBy?: AnsweredBy

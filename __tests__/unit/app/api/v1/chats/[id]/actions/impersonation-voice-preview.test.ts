@@ -42,6 +42,7 @@ import { handleImpersonationVoicePreview } from '@/app/api/v1/chats/[id]/actions
 import { generateInSceneVoicedLine } from '@/lib/services/announcer/in-scene-voiced'
 import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override'
 import { resolveProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service'
+import { getRepositories } from '@/lib/repositories/factory'
 
 const mockGenerate = generateInSceneVoicedLine as jest.Mock
 const mockShouldUseUncensoredRoute = shouldUseUncensoredRoute as jest.Mock
@@ -93,11 +94,11 @@ function makeCtx(over: { character?: AnyRecord | null; instanceDefault?: AnyReco
     over.character === undefined
       ? { id: CHAR_ID, name: 'Evangeline', systemPrompts: [], defaultConnectionProfileId: P_CHARDEFAULT }
       : over.character
-  return {
+  const ctx = {
     user: { id: 'user-1' },
     repos: {
       characters: { findById: jest.fn(async () => character) },
-      chatSettings: { findByUserId: jest.fn(async () => ({})) },
+      chatSettings: { findForInstance: jest.fn(async () => ({})) },
       connections: {
         findById: jest.fn(async (id: string) => PROFILES[id] ?? null),
         findDefault: jest.fn(async () =>
@@ -106,6 +107,10 @@ function makeCtx(over: { character?: AnyRecord | null; instanceDefault?: AnyReco
       },
     },
   } as never
+  // The settings are read through getInstanceSettings(), which reaches the
+  // row through getRepositories().
+  jest.mocked(getRepositories).mockReturnValue((ctx as { repos: never }).repos)
+  return ctx
 }
 
 function makeReq(body: AnyRecord) {

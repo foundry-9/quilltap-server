@@ -88,7 +88,7 @@ function makeRepos(opts: {
         opts.defaultImageProfile === undefined ? { id: 'inst-img', apiKeyId: 'key-1' } : opts.defaultImageProfile),
     },
     chatSettings: {
-      findByUserId: jest.fn(async () => ({
+      findForInstance: jest.fn(async () => ({
         userId: USER,
         defaultRoleplayTemplateId: USER_TEMPLATE,
         conciergeSettings: opts.concierge ?? { enabled: true },
@@ -108,6 +108,9 @@ function makeRepos(opts: {
       getEquippedOutfit: jest.fn(async () => ({})),
     },
   }
+  // The settings are read through getInstanceSettings(), which reaches the
+  // row through getRepositories().
+  jest.mocked(getRepositories).mockReturnValue(repos as never)
   return repos
 }
 
@@ -309,6 +312,7 @@ describe('a continuation whose seat carries its disguise over', () => {
           { id: BOB, name: 'Bob', aliases: [], pronouns: null, physicalDescription: null },
         ]),
       },
+      chatSettings: repos.chatSettings,
     } as never)
     return { repos, update }
   }

@@ -45,6 +45,7 @@ import type {
   ThemeReportInfo,
   WebSearchInfo,
 } from './types';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 const moduleLogger = logger.child({ module: 'almanack:machinery' });
 
@@ -388,7 +389,7 @@ function designated(
  */
 export async function collectCheapLLMInfo(userId: string): Promise<DesignatedProfileInfo> {
   const repos = getRepositories();
-  const chatSettings = await repos.chatSettings.findByUserId(userId);
+  const chatSettings = await getInstanceSettings();
   const resolved = await resolveCheapLLMSelectionForUser(repos, userId, chatSettings);
   if (!resolved) return {};
   const { selection, allProfiles } = resolved;
@@ -402,9 +403,8 @@ export async function collectCheapLLMInfo(userId: string): Promise<DesignatedPro
 
 /** The Concierge desk's image prompt crafter, if configured. */
 export async function collectImagePromptLLMInfo(userId: string): Promise<DesignatedProfileInfo> {
-  const globalRepos = getRepositories();
   const repos = getUserRepositories(userId);
-  const chatSettings = await globalRepos.chatSettings.findByUserId(userId);
+  const chatSettings = await getInstanceSettings();
 
   const profileId = readConciergeSettings(chatSettings).imagePromptProfileId;
   if (!profileId) return {};
@@ -564,7 +564,7 @@ export function emptyThemeInfo(): ThemeReportInfo {
  * nothing — it is a typo the theme author cannot see, so the report counts it.
  */
 export async function collectThemeInfo(userId: string): Promise<ThemeReportInfo> {
-  const chatSettings = await getRepositories().chatSettings.findByUserId(userId);
+  const chatSettings = await getInstanceSettings();
 
   const activeThemeId = chatSettings?.themePreference?.activeThemeId ?? null;
   const colorMode = chatSettings?.themePreference?.colorMode ?? 'system';

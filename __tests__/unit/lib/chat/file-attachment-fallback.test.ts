@@ -29,6 +29,7 @@ import {
 import { textOnlyTokenCeiling, verifyImageReachedModel } from '@/lib/llm/vision-request'
 import { profileSupportsMimeType } from '@/lib/llm/connection-profile-utils'
 import { createLLMProvider } from '@/lib/llm'
+import { getRepositories } from '@/lib/repositories/factory'
 
 const mockProfileSupportsMimeType = profileSupportsMimeType as jest.MockedFunction<typeof profileSupportsMimeType>
 const mockCreateLLMProvider = createLLMProvider as jest.MockedFunction<typeof createLLMProvider>
@@ -67,7 +68,7 @@ const baseProfile: ConnectionProfile = {
 
 const mockRepos = {
   chatSettings: {
-    findByUserId: jest.fn(),
+    findForInstance: jest.fn(),
   },
   connections: {
     findById: jest.fn(),
@@ -108,7 +109,7 @@ const mockFileAttachment: FileAttachment = {
 describe('lib/chat/file-attachment-fallback', () => {
   beforeEach(() => {
     jest.clearAllMocks()
-    mockRepos.chatSettings.findByUserId.mockReset()
+    mockRepos.chatSettings.findForInstance.mockReset()
     mockRepos.connections.findById.mockReset()
     mockRepos.connections.findByUserId.mockReset()
     mockRepos.connections.findApiKeyById.mockReset()
@@ -119,6 +120,9 @@ describe('lib/chat/file-attachment-fallback', () => {
     mockRepos.files.findById.mockResolvedValue(null)
     mockProfileSupportsMimeType.mockReset()
     mockCreateLLMProvider.mockReset()
+    // The settings are read through getInstanceSettings(), which reaches the
+    // row through getRepositories().
+    jest.mocked(getRepositories).mockReturnValue(mockRepos as never)
   })
 
   it('detects when fallback is required based on MIME support', () => {
@@ -155,7 +159,7 @@ describe('lib/chat/file-attachment-fallback', () => {
       provider: 'OLLAMA',
       modelName: 'llava',
     }
-    mockRepos.chatSettings.findByUserId.mockResolvedValue({
+    mockRepos.chatSettings.findForInstance.mockResolvedValue({
       imageDescriptionProfileId: ollamaDescriber.id,
     })
     mockRepos.connections.findById.mockResolvedValue(ollamaDescriber)
@@ -213,7 +217,7 @@ describe('lib/chat/file-attachment-fallback', () => {
   })
 
   it('returns unsupported when no image description profile is available', async () => {
-    mockRepos.chatSettings.findByUserId.mockResolvedValue(null)
+    mockRepos.chatSettings.findForInstance.mockResolvedValue(null)
     mockRepos.connections.findByUserId.mockResolvedValue([])
 
     const result = await generateImageDescription(mockFileAttachment, mockRepos, baseProfile.userId)
@@ -223,7 +227,7 @@ describe('lib/chat/file-attachment-fallback', () => {
   })
 
   it('rejects when the selected profile does not support the attachment MIME type', async () => {
-    mockRepos.chatSettings.findByUserId.mockResolvedValue({ imageDescriptionProfileId: baseProfile.id })
+    mockRepos.chatSettings.findForInstance.mockResolvedValue({ imageDescriptionProfileId: baseProfile.id })
     mockRepos.connections.findById.mockResolvedValue(baseProfile)
     mockProfileSupportsMimeType.mockImplementation((_profile, mimeType) => mimeType === 'image/jpeg')
 
@@ -234,7 +238,7 @@ describe('lib/chat/file-attachment-fallback', () => {
   })
 
   it('requests an image description via the cheap LLM pipeline', async () => {
-    mockRepos.chatSettings.findByUserId.mockResolvedValue({ imageDescriptionProfileId: baseProfile.id })
+    mockRepos.chatSettings.findForInstance.mockResolvedValue({ imageDescriptionProfileId: baseProfile.id })
     mockRepos.connections.findById.mockResolvedValue(baseProfile)
     mockRepos.connections.findApiKeyByIdAndUserId.mockResolvedValue({
       key_value: 'sk-test',
@@ -271,7 +275,7 @@ describe('lib/chat/file-attachment-fallback', () => {
       ...baseProfile,
       parameters: { temperature: 0.3, thinking: 'disabled', reasoning_effort: 'high' },
     }
-    mockRepos.chatSettings.findByUserId.mockResolvedValue({ imageDescriptionProfileId: reasoningProfile.id })
+    mockRepos.chatSettings.findForInstance.mockResolvedValue({ imageDescriptionProfileId: reasoningProfile.id })
     mockRepos.connections.findById.mockResolvedValue(reasoningProfile)
     mockRepos.connections.findApiKeyByIdAndUserId.mockResolvedValue({ key_value: 'sk-test' })
     mockProfileSupportsMimeType.mockReturnValue(true)
@@ -305,7 +309,7 @@ describe('lib/chat/file-attachment-fallback', () => {
 
     // No profile lookup, no vision call — the persisted prompt is authoritative.
     expect(sendMessage).not.toHaveBeenCalled()
-    expect(mockRepos.chatSettings.findByUserId).not.toHaveBeenCalled()
+    expect(mockRepos.chatSettings.findForInstance).not.toHaveBeenCalled()
     expect(result.type).toBe('image_description')
     expect(result.imageDescription).toContain('pale gold quill')
     expect(result.processingMetadata?.reusedPersistedDescription).toBe(true)
@@ -331,7 +335,7 @@ describe('lib/chat/file-attachment-fallback', () => {
 
   it('falls through to the vision call when persisted-description lookup throws', async () => {
     mockRepos.files.findById.mockRejectedValue(new Error('db unavailable'))
-    mockRepos.chatSettings.findByUserId.mockResolvedValue({ imageDescriptionProfileId: baseProfile.id })
+    mockRepos.chatSettings.findForInstance.mockResolvedValue({ imageDescriptionProfileId: baseProfile.id })
     mockRepos.connections.findById.mockResolvedValue(baseProfile)
     mockRepos.connections.findApiKeyByIdAndUserId.mockResolvedValue({ key_value: 'sk-test' })
     mockProfileSupportsMimeType.mockReturnValue(true)
@@ -351,7 +355,7 @@ describe('lib/chat/file-attachment-fallback', () => {
   })
 
   it('flags suspicious LLM responses so the UI can warn the user', async () => {
-    mockRepos.chatSettings.findByUserId.mockResolvedValue({ imageDescriptionProfileId: baseProfile.id })
+    mockRepos.chatSettings.findForInstance.mockResolvedValue({ imageDescriptionProfileId: baseProfile.id })
     mockRepos.connections.findById.mockResolvedValue(baseProfile)
     mockRepos.connections.findApiKeyByIdAndUserId.mockResolvedValue(null)
     mockProfileSupportsMimeType.mockReturnValue(true)
@@ -486,7 +490,7 @@ describe('lib/chat/file-attachment-fallback', () => {
   })
 
   it('discards a confident description the model was never shown (bug 116)', async () => {
-    mockRepos.chatSettings.findByUserId.mockResolvedValue({
+    mockRepos.chatSettings.findForInstance.mockResolvedValue({
       imageDescriptionProfileId: baseProfile.id,
       conciergeSettings: { enabled: true, uncensoredVisionProfileId: null },
     })
@@ -523,7 +527,7 @@ describe('lib/chat/file-attachment-fallback', () => {
       name: 'Honest describer',
       provider: 'OPENROUTER',
     }
-    mockRepos.chatSettings.findByUserId.mockResolvedValue({
+    mockRepos.chatSettings.findForInstance.mockResolvedValue({
       imageDescriptionProfileId: baseProfile.id,
       conciergeSettings: { enabled: true, uncensoredVisionProfileId: fallbackProfile.id },
     })
@@ -565,7 +569,7 @@ describe('lib/chat/file-attachment-fallback', () => {
       name: 'Honest describer',
       provider: 'OPENROUTER',
     }
-    mockRepos.chatSettings.findByUserId.mockResolvedValue({
+    mockRepos.chatSettings.findForInstance.mockResolvedValue({
       imageDescriptionProfileId: baseProfile.id,
       conciergeSettings: { enabled: true, uncensoredVisionProfileId: fallbackProfile.id },
     })
@@ -591,7 +595,7 @@ describe('lib/chat/file-attachment-fallback', () => {
   })
 
   it('rejects a description when the plugin reported the attachment as dropped', async () => {
-    mockRepos.chatSettings.findByUserId.mockResolvedValue({
+    mockRepos.chatSettings.findForInstance.mockResolvedValue({
       imageDescriptionProfileId: baseProfile.id,
       conciergeSettings: { enabled: true, uncensoredVisionProfileId: null },
     })
@@ -679,7 +683,7 @@ describe('lib/chat/file-attachment-fallback', () => {
       provider: 'OPENROUTER',
       modelName: 'uncensored-vision-model',
     }
-    mockRepos.chatSettings.findByUserId.mockResolvedValue({
+    mockRepos.chatSettings.findForInstance.mockResolvedValue({
       imageDescriptionProfileId: baseProfile.id,
       conciergeSettings: { enabled: true, uncensoredVisionProfileId: uncensoredProfile.id },
     })
@@ -720,7 +724,7 @@ describe('lib/chat/file-attachment-fallback', () => {
       provider: 'OPENROUTER',
       modelName: 'uncensored-vision-model',
     }
-    mockRepos.chatSettings.findByUserId.mockResolvedValue({
+    mockRepos.chatSettings.findForInstance.mockResolvedValue({
       imageDescriptionProfileId: baseProfile.id,
       conciergeSettings: { enabled: false, uncensoredVisionProfileId: uncensoredProfile.id },
     })
@@ -744,7 +748,7 @@ describe('lib/chat/file-attachment-fallback', () => {
   })
 
   it('does not retry when no uncensored fallback is configured', async () => {
-    mockRepos.chatSettings.findByUserId.mockResolvedValue({
+    mockRepos.chatSettings.findForInstance.mockResolvedValue({
       imageDescriptionProfileId: baseProfile.id,
       conciergeSettings: { enabled: true, uncensoredVisionProfileId: null },
     })
@@ -767,7 +771,7 @@ describe('lib/chat/file-attachment-fallback', () => {
   })
 
   it('does not retry when the uncensored fallback is the same profile as the primary', async () => {
-    mockRepos.chatSettings.findByUserId.mockResolvedValue({
+    mockRepos.chatSettings.findForInstance.mockResolvedValue({
       imageDescriptionProfileId: baseProfile.id,
       conciergeSettings: { enabled: true, uncensoredVisionProfileId: baseProfile.id },
     })
@@ -793,7 +797,7 @@ describe('lib/chat/file-attachment-fallback', () => {
       id: '66666666-6666-6666-6666-666666666666',
       name: 'Backup',
     }
-    mockRepos.chatSettings.findByUserId.mockResolvedValue({
+    mockRepos.chatSettings.findForInstance.mockResolvedValue({
       imageDescriptionProfileId: baseProfile.id,
       conciergeSettings: { enabled: true, uncensoredVisionProfileId: uncensoredProfile.id },
     })

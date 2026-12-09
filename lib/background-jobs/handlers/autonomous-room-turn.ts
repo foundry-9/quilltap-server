@@ -46,6 +46,7 @@ import {
   postRunStartAnnouncement,
   type AutonomousRoomKind,
 } from './autonomous-room-announce';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 const HANDLER = 'background-jobs.autonomous-room-turn';
 
@@ -542,7 +543,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   }
 
   // 4. Pre-turn budget check
-  const chatSettings = await repos.chatSettings.findByUserId(userId);
+  const chatSettings = await getInstanceSettings();
   const dailyTokenBudget = chatSettings?.autonomousRoomSettings?.dailyTokenBudget ?? null;
   let dailyTokensSpent = 0;
   if (dailyTokenBudget != null) {

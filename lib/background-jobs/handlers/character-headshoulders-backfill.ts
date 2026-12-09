@@ -34,6 +34,7 @@ import {
 } from '@/lib/services/character-wizard.service';
 import type { CharacterHeadShouldersBackfillPayload } from '../queue-service';
 import { isHumanoid, pickPhysicalDescription } from '@/lib/characters/physical-description';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 const CONTEXT = 'background-jobs.headshoulders-backfill';
 
@@ -82,7 +83,7 @@ export async function handleCharacterHeadShouldersBackfill(job: BackgroundJob): 
 
   // Resolve a cheap-LLM provider — mirrors the character-avatar handler's
   // danger-classification selection.
-  const chatSettings = await repos.chatSettings.findByUserId(job.userId) ?? undefined;
+  const chatSettings = await getInstanceSettings();
   const allProfiles = await repos.connections.findByUserId(job.userId);
 
   // The profile read stays outside the guard on purpose: a failing read is the

@@ -30,6 +30,7 @@ import { estimateMessageCost } from '@/lib/services/cost-estimation.service';
 import type { TitleUpdatePayload } from '../queue-service';
 import { applyAutoTitle } from '@/lib/chat/auto-title';
 import { loadSpeakerNames } from '@/lib/chat/speaker-names';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 /**
  * Handle a title update job
@@ -64,10 +65,7 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
   }
 
   // Get user's chat settings for cheap LLM config
-  const chatSettings = await repos.chatSettings.findByUserId(job.userId);
-  if (!chatSettings) {
-    throw new Error(`Chat settings not found for user: ${job.userId}`);
-  }
+  const chatSettings = await getInstanceSettings();
 
   // Get available profiles for cheap LLM selection
   const availableProfiles = await repos.connections.findByUserId(job.userId);

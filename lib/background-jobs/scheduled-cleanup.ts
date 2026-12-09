@@ -7,8 +7,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getRepositories } from '@/lib/repositories/factory';
-import { getCharacterLogSettings } from '@/lib/instance-settings';
+import { getCharacterLogSettings, getInstanceSettings } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user';
 import { enqueueLLMLogCleanup, type LLMLogCleanupPayload } from './queue-service';
 import { createIntervalScheduler } from './interval-scheduler';
@@ -59,36 +58,35 @@ export function isCleanupSchedulerRunning(): boolean {
  *    whether or not LLM logging is on.
  * One job is enqueued when either is set.
  *
- * Reads the instance's settings through the one door
- * (`chatSettings.findForInstance`), never the whole table: the cleanup job
- * deletes by age with no user filter, so a stale row for a retired user id
- * would otherwise shorten the retention the operator chose.
+ * Reads the instance's settings through the one reader
+ * (`getInstanceSettings`), never the whole table: the cleanup job deletes by
+ * age with no user filter, so a stale row for a retired user id would
+ * otherwise shorten the retention the operator chose. The job is enqueued for
+ * the single user.
  */
 export async function runScheduledCleanup(): Promise<{ usersProcessed: number; jobsEnqueued: number }> {
   moduleLogger.info('Starting scheduled LLM log cleanup');
 
   try {
-    const repos = getRepositories();
-    const settings = await repos.chatSettings.findForInstance();
+    const settings = await getInstanceSettings();
     const characterLog = await getCharacterLogSettings();
 
     let usersProcessed = 0;
     let jobsEnqueued = 0;
 
-    const logging = settings?.llmLoggingSettings;
+    const logging = settings.llmLoggingSettings;
     const llmRetentionDays =
       logging?.enabled && logging.retentionDays > 0 ? logging.retentionDays : undefined;
     const logRetentionDays = characterLog.retentionDays > 0 ? characterLog.retentionDays : undefined;
 
     moduleLogger.debug('Cleanup retentions read', {
-      hasSettings: settings !== null,
       loggingEnabled: logging?.enabled ?? null,
       llmLoggingRetentionDays: logging?.retentionDays ?? null,
       characterLogRetentionDays: characterLog.retentionDays,
     });
 
     if (llmRetentionDays !== undefined || logRetentionDays !== undefined) {
-      const userId = settings?.userId ?? SINGLE_USER_ID;
+      const userId = SINGLE_USER_ID;
       const payload: LLMLogCleanupPayload = { userId };
       if (llmRetentionDays !== undefined) payload.llmRetentionDays = llmRetentionDays;
       if (logRetentionDays !== undefined) payload.logRetentionDays = logRetentionDays;
@@ -109,7 +107,7 @@ export async function runScheduledCleanup(): Promise<{ usersProcessed: number; j
     moduleLogger.info('Scheduled cleanup completed', {
       usersProcessed,
       jobsEnqueued,
-      totalUsers: settings ? 1 : 0,
+      totalUsers: 1,
     });
 
     return { usersProcessed, jobsEnqueued };

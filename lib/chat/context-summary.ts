@@ -27,7 +27,7 @@ import { loadSpeakerNames, speakerLabel, type SpeakerNames } from '@/lib/chat/sp
 import { applyAutoTitle } from '@/lib/chat/auto-title'
 import { createSingleFlight } from '@/lib/utils/single-flight'
 import { isScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary'
-import { getChatParallelCallsSettings } from '@/lib/instance-settings'
+import { getChatParallelCallsSettings, getInstanceSettings } from '@/lib/instance-settings'
 import { createCallGate, type CallGate } from '@/lib/utils/call-gate'
 
 /**
@@ -399,7 +399,7 @@ async function runContextSummaryFold(
     }
 
     if (shouldUseUncensoredRoute(chat)) {
-      const chatSettingsForConcierge = await repos.chatSettings.findByUserId(userId)
+      const chatSettingsForConcierge = await getInstanceSettings()
       const conciergePolicy = resolveConciergeSettings(chatSettingsForConcierge, chat)
       logger.debug('[Context Summary] Unmoderated chat; resolving uncensored cheap LLM', {
         chatId,
@@ -727,13 +727,12 @@ async function generateFoldTitle(input: {
   modelCalls: CallGate
 }): Promise<void> {
   const { chatId, userId, newSummary, cheapLLM } = input
-  const repos = getRepositories()
   try {
     const titleResult = await input.modelCalls.run(() => input.helpLike
       ? generateHelpChatTitleFromSummary(newSummary, cheapLLM, userId, chatId)
       : generateTitleFromSummary(newSummary, cheapLLM, userId, chatId))
     if (titleResult.success && titleResult.result) {
-      const chatSettings = await repos.chatSettings.findByUserId(userId)
+      const chatSettings = await getInstanceSettings()
       const outcome = await applyAutoTitle({
         userId,
         chatId,

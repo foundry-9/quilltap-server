@@ -20,6 +20,7 @@ import { isTruncatedFinishReason } from '@/lib/llm/extract-finish-reason'
 import { resolveSamplingParams } from '@/lib/llm/sampling-params'
 import type { FileAttachment } from '@/lib/llm/base'
 import { logger } from '@/lib/logger'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 /**
  * Hard ceiling on a single vision-description call. Uncensored describers can
@@ -59,7 +60,7 @@ async function getUncensoredImageDescriptionProfile(
   userId: string,
   chatId?: string | null
 ): Promise<ConnectionProfile | null> {
-  const chatSettings = await repos.chatSettings.findByUserId(userId)
+  const chatSettings = await getInstanceSettings()
   // With a chat in hand its state decides (Locked and exempt chats have an
   // empty desk); without one — a file described outside any chat — only the
   // global on-duty switch does.

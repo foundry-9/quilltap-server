@@ -38,7 +38,7 @@ import { createRateLimiter, type RateLimiter } from './rate-limit'
 import type { DryRunBook } from '../admission/dry-run-book'
 import { liveCursorStore, memoryCursorStore, type CursorStore } from './cursors'
 import { STATED_PARTICULARS_KEYWORD } from './parse'
-import { getChatParallelCallsSettings } from '@/lib/instance-settings'
+import { getChatParallelCallsSettings, getInstanceSettings } from '@/lib/instance-settings'
 import { createCallGate, type CallGate } from '@/lib/utils/call-gate'
 import { warnIfParallelCallsOnLocal } from '@/lib/llm/local-parallel-calls'
 
@@ -189,7 +189,7 @@ export async function resolveChatExtractionProfileId(
   if (seatProfileId) return seatProfileId
 
   const repos = getRepositories()
-  const cheapLLMSettings = (await repos.chatSettings.findByUserId(userId))?.cheapLLMSettings
+  const cheapLLMSettings = (await getInstanceSettings()).cheapLLMSettings
   for (const id of [
     cheapLLMSettings?.defaultCheapProfileId,
     cheapLLMSettings?.strategy === 'USER_DEFINED' ? cheapLLMSettings.userDefinedProfileId : null,
@@ -261,7 +261,7 @@ export async function buildExtractionContext(
   }
 
   const [chatSettings, availableProfiles, settings, timeZone, parallelCalls] = await Promise.all([
-    repos.chatSettings.findByUserId(userId),
+    getInstanceSettings(),
     repos.connections.findByUserId(userId),
     resolveMemorySettings(userId),
     refreshMemoryTimeZone(),

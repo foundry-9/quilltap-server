@@ -17,6 +17,7 @@ import { getErrorMessage } from '@/lib/error-utils'
 import { getRepositories } from '@/lib/repositories/factory'
 import { getConciergeState, type ConciergeState } from './chat-override'
 import { readConciergeSettings } from './resolver.service'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 const logger = createServiceLogger('ConciergeCurrentState')
 
@@ -65,7 +66,7 @@ export async function readCurrentConciergeOnDuty(
 ): Promise<boolean> {
   if (!userId) return snapshot
   try {
-    const settings = await getRepositories().chatSettings.findByUserId(userId)
+    const settings = await getInstanceSettings()
     const onDuty = readConciergeSettings(settings).enabled
     if (onDuty !== snapshot) {
       logger.info('Concierge on-duty switch changed since the request began', { userId, snapshot, current: onDuty })

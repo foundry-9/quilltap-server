@@ -1,4 +1,5 @@
 import { describe, expect, it, jest, beforeEach } from '@jest/globals'
+import { getRepositories } from '@/lib/repositories/factory'
 
 jest.mock('@/lib/logger', () => ({
   logger: {
@@ -138,10 +139,13 @@ describe('chats [id] GET handler', () => {
           }),
         },
         chatSettings: {
-          findByUserId: jest.fn().mockResolvedValue({}),
+          findForInstance: jest.fn().mockResolvedValue({}),
         },
       },
     }
+    // The settings are read through getInstanceSettings(), which reaches the
+    // row through getRepositories().
+    jest.mocked(getRepositories).mockReturnValue(ctx.repos)
   })
 
   it('pre-renders assistant markdown with emphasis classes in renderedHtml', async () => {

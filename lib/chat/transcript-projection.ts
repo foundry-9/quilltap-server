@@ -35,6 +35,7 @@ import {
 import type { RenderingPattern, DialogueDetection } from '@/lib/schemas/template.types';
 import type { ChatEvent, ChatMetadata } from '@/lib/schemas/types';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 /** An off-scene character referenced by a bubble whose author is not a participant. */
 export interface OffSceneCharacter {
@@ -85,7 +86,7 @@ export async function projectChatTranscript(
   // text, which is what goes to the model, the embeddings and every export.
   // The client renderer (MessageContent) reads the same setting for messages
   // it renders itself, so streaming and settled output agree.
-  const preRenderSettings = await repos.chatSettings.findByUserId(userId);
+  const preRenderSettings = await getInstanceSettings();
   const displayQuotes = preRenderSettings?.smartTypographySettings?.displayQuotes ?? false;
 
   const chatEvents: ChatEvent[] = await repos.chats.getMessages(chatId);

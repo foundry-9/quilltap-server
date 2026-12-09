@@ -177,7 +177,7 @@ beforeEach(() => {
         { id: 'p1', isDefault: true, provider: 'openai', modelName: 'm' },
       ]),
     },
-    chatSettings: { findByUserId: jest.fn().mockResolvedValue(null) },
+    chatSettings: { findForInstance: jest.fn().mockResolvedValue(null) },
     files: { create: jest.fn().mockResolvedValue({ id: 'file-1' }) },
   } as never)
 

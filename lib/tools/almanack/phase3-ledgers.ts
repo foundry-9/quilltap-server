@@ -27,6 +27,7 @@ import {
   getCalliopeSettings,
   getTabooSettings,
   getLastMaintenanceSweepAt,
+  getInstanceSettings,
 } from '@/lib/instance-settings';
 import {
   AutonomousRoomSettingsSchema,
@@ -955,7 +956,7 @@ function conciergeFeatureConfig(
 
 /** Every feature dial on `chat_settings`, with its effective value. */
 export async function collectFeatureConfig(userId: string): Promise<FeatureConfigInfo> {
-  const chatSettings = await getRepositories().chatSettings.findByUserId(userId);
+  const chatSettings = await getInstanceSettings();
 
   const cc = chatSettings?.contextCompressionSettings;
   const am = chatSettings?.agentModeSettings;

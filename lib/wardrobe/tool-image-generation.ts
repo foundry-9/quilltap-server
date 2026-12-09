@@ -21,6 +21,7 @@ import { enqueueWardrobeItemImageGeneration } from '@/lib/background-jobs/queue-
 import { resolveWardrobeImageProfile } from '@/lib/image-gen/profile-resolution';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { ChatSettings } from '@/lib/schemas/settings.types';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 const LOG_CONTEXT = 'wardrobe.tool-image-generation';
 
@@ -58,13 +59,13 @@ export interface QueueWardrobeToolImageArgs {
  * never throws — a picture is never worth failing the garment over.
  */
 export async function maybeQueueWardrobeToolImage(
-  repos: Pick<RepositoryContainer, 'chatSettings' | 'imageProfiles'>,
+  repos: Pick<RepositoryContainer, 'imageProfiles'>,
   args: QueueWardrobeToolImageArgs,
 ): Promise<WardrobeToolImageResult | undefined> {
   const { userId, chatId, characterId, itemId, requested, defaultWhenEnabled, callerContext } = args;
 
   try {
-    const settings = await repos.chatSettings.findByUserId(userId);
+    const settings = await getInstanceSettings();
     const enabled = wardrobeToolImagesEnabled(settings);
     const wanted = requested ?? (enabled && defaultWhenEnabled);
 

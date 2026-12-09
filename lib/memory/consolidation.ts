@@ -51,8 +51,8 @@
 import crypto from 'crypto'
 import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
-import { getMemoryConsolidationSettings, type MemoryConsolidationSettings } from '@/lib/instance-settings'
-import type { Character, ChatMetadata, ChatSettings, ConnectionProfile, Memory } from '@/lib/schemas/types'
+import { getMemoryConsolidationSettings, type MemoryConsolidationSettings, getInstanceSettings, type InstanceSettings } from '@/lib/instance-settings'
+import type { Character, ChatMetadata, ConnectionProfile, Memory } from '@/lib/schemas/types'
 import {
   buildCheapLLMConfig,
   resolveUncensoredCheapLLMSelection,
@@ -301,7 +301,7 @@ function toClusterItem(memory: Memory & { embedding: Float32Array }): ClusterIte
 interface ModelRoute {
   base: CheapLLMSelection
   availableProfiles: ConnectionProfile[]
-  chatSettings: ChatSettings | null
+  chatSettings: InstanceSettings | null
 }
 
 /** The configured consolidation profile, else the user's cheap LLM. */
@@ -310,7 +310,7 @@ async function resolveModelRoute(
   userId: string,
 ): Promise<ModelRoute | null> {
   const repos = getRepositories()
-  const chatSettings = await repos.chatSettings.findByUserId(userId)
+  const chatSettings = await getInstanceSettings()
   const availableProfiles = await repos.connections.findByUserId(userId)
 
   if (settings.connectionProfileId) {

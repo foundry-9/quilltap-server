@@ -1128,8 +1128,8 @@ Scenarios are Markdown files with frontmatter (`name`, `description`, `isDefault
 
 #### Chat settings
 
-- `GET /api/v1/settings/chat` with nothing saved returns the defaults (`defaultChatSettings`, no `id` or timestamps) and writes nothing; the first `PUT` creates the row.
-- The `PUT` body is `ChatSettingsPutSchema` (`patchSchemaOf(ChatSettingsSchema)`, strict): every key optional, none defaulted. An unknown top-level key or malformed value is a `400` with the Zod issues. `id`, `userId`, the timestamps and `defaultTimestampConfig` are not writable.
+- `GET /api/v1/settings/chat` returns the instance settings from `getInstanceSettings()`: every setting, with the defaults when nothing is saved, and never the row's `id`, `userId` or timestamps. A read writes nothing; the first `PUT` creates the row.
+- The `PUT` body is `ChatSettingsPutSchema` (`patchSchemaOf(InstanceSettingsSchema)`, strict): every key optional, none defaulted. An unknown top-level key or malformed value is a `400` with the Zod issues. `id`, `userId`, the timestamps and `defaultTimestampConfig` are not writable. The write goes through `updateInstanceSettings`, and the response is the new settings, without the row's `id`, `userId` or timestamps.
 - Each nested object is replaced whole and validated against its full sub-schema: its own defaults fill omitted fields, unknown nested keys are dropped, and `null` for a nested object is refused.
 - `timezone` takes an IANA name the runtime accepts, or `null` to clear; an unknown zone is a `400`. A `defaultRoleplayTemplateId` that names no template is a `400`.
 - The retired Concierge keys (`dangerousContentSettings`, top-level `uncensoredImageDescriptionProfileId`, `cheapLLMSettings.imagePromptProfileId`) are rejected with `400` so a stale client fails loudly.
@@ -1400,7 +1400,7 @@ Type notes:
 
 #### Theme preference
 
-`PUT /api/v1/user/profile?action=theme-preference` merges the sent fields over the stored ones. A `colorMode` outside `light` / `dark` / `system`, or an `activeThemeId` the theme registry does not know (`null` means the default theme), is a `400`. `GET` with this action creates default chat settings when none exist.
+`PUT /api/v1/user/profile?action=theme-preference` merges the sent fields over the stored ones. A `colorMode` outside `light` / `dark` / `system`, or an `activeThemeId` the theme registry does not know (`null` means the default theme), is a `400`. `GET` with this action returns the default preference when none is saved, and writes nothing.
 
 ### Notes: wardrobe
 
@@ -1468,7 +1468,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `f381f54c72abc37daefb95ac2c38bbb78db53077dad95755cb44261105de22a5`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `e808403cdbde7ba4335c357a5a712aa2a43f15d543eeb37cd63e8de8c3c8aa00`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -3859,7 +3859,7 @@ The instance's single user: profile, avatar and theme preference.
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | Get the user profile |  | json |
-| GET | `theme-preference` | write | Get the theme preference; creates default chat settings when none exist |  | json |
+| GET | `theme-preference` | read | Get the theme preference, or the default when none is saved |  | json |
 | PUT | — | write | Update the user's name, email or image; null clears name and email |  | json |
 | PUT | `theme-preference` | write | Update the active theme, colour mode or custom overrides |  | json |
 | PATCH | `set-avatar` | write | Set the profile avatar to an image or avatar file, or clear it |  | json |

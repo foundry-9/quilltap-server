@@ -80,6 +80,7 @@ import type { LlmInvokeOptions, LlmInvokeResult } from './custom-tools';
 import type { CustomToolConsultContext } from './llm-consult';
 import { buildCustomToolResearchSystemPrompt, buildCustomToolResearchUserMessage } from './research-prompt';
 import { buildResearchTranscript } from './research-transcript';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 const CONTEXT = 'pascal.llm-research';
 
@@ -222,7 +223,7 @@ async function resolveResearchModel(
   // The same reroute a chat turn takes in an Unmoderated chat. A plain consult
   // already reroutes there; a researched one must not be the exception.
   if (chat && shouldUseUncensoredRoute(chat) && !profile.isDangerousCompatible) {
-    const chatSettings = await repos.chatSettings.findByUserId(userId);
+    const chatSettings = await getInstanceSettings();
     const conciergePolicy = resolveConciergeSettings(chatSettings, chat);
     if (conciergePolicy.routeDirect) {
       const route = await resolveProviderForDangerousContent(profile, key.apiKey, conciergePolicy, userId);

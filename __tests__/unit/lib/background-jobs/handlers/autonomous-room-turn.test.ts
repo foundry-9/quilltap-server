@@ -93,7 +93,7 @@ const createBufferedRepos = (initial: {
         }),
       },
       chatSettings: {
-        findByUserId: jest.fn(async () => null),
+        findForInstance: jest.fn(async () => null),
       },
       llmLogs: {
         getTotalTokenUsageForRun: jest.fn(async () => ({ totalTokens: 0 })),
@@ -558,7 +558,7 @@ describe('handleAutonomousRoomTurn — pacing milestones', () => {
       jobId: 'job-1',
       chatId: 'chat-1',
     })
-    repos.chatSettings.findByUserId = jest.fn(async () => ({ autonomousRoomSettings: { dailyTokenBudget: 10_000 } })) as never
+    repos.chatSettings.findForInstance = jest.fn(async () => ({ autonomousRoomSettings: { dailyTokenBudget: 10_000 } })) as never
     repos.llmLogs.getAutonomousTokenUsageSince = jest.fn(async () => ({ totalTokens: 9_500 })) as never
     mockGetRepositories.mockReturnValue(repos as never)
 
@@ -615,7 +615,7 @@ describe('handleAutonomousRoomTurn — context-summary fold', () => {
   it('runs the fold awaited+untagged from the handler when a cheap-LLM is configured', async () => {
     const { repos } = createBufferedRepos({ chat: baseChat(), jobId: 'job-1', chatId: 'chat-1' })
     // A cheap-LLM is configured → the fold should run.
-    repos.chatSettings.findByUserId = jest.fn(async () => ({ cheapLLMSettings: { provider: 'anthropic' } })) as never
+    repos.chatSettings.findForInstance = jest.fn(async () => ({ cheapLLMSettings: { provider: 'anthropic' } })) as never
     // The responding participant (p1) has no profile of its own → falls back to the default.
     ;(repos as Record<string, unknown>).connections = {
       findByUserId: jest.fn(async () => ([
@@ -637,7 +637,7 @@ describe('handleAutonomousRoomTurn — context-summary fold', () => {
 
   it('skips the fold when no cheap-LLM is configured', async () => {
     const { repos } = createBufferedRepos({ chat: baseChat(), jobId: 'job-1', chatId: 'chat-1' })
-    // Default chatSettings.findByUserId returns null → no cheapLLMSettings → no fold.
+    // Default chatSettings.findForInstance returns null → no cheapLLMSettings → no fold.
     mockGetRepositories.mockReturnValue(repos as never)
 
     await handleAutonomousRoomTurn(baseJob() as never)

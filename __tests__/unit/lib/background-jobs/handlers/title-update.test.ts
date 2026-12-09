@@ -75,7 +75,7 @@ const createMockRepos = (chatOverrides: Record<string, unknown> = {}) => ({
     findByUserId: jest.fn(async () => []),
   },
   chatSettings: {
-    findByUserId: jest.fn(async () => ({
+    findForInstance: jest.fn(async () => ({
       cheapLLMSettings: {
         strategy: 'PROVIDER_CHEAPEST',
         userDefinedProfileId: null,

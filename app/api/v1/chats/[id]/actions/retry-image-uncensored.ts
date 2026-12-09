@@ -35,6 +35,7 @@ import type { RouteAttempt } from '@/lib/schemas/chat.types';
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types';
 import type { RequestContext } from '@/lib/api/middleware';
 import { handleRegenerateBackground } from './story-background';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 interface StoredToolContent {
   toolName?: string;
@@ -69,7 +70,7 @@ export async function handleRetryImageUncensored(
   if (!parsed.success) {
     return badRequest('Expected { toolMessageId } or { kind: "background" }');
   }
-  const chatSettings = await repos.chatSettings.findByUserId(user.id);
+  const chatSettings = await getInstanceSettings();
 
   // --- The Lantern's backdrop -------------------------------------------------
   if ('kind' in parsed.data) {

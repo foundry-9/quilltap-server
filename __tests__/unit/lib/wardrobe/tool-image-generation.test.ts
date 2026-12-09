@@ -29,9 +29,13 @@ import {
   maybeQueueWardrobeToolImage,
   wardrobeToolImagesEnabled,
 } from '@/lib/wardrobe/tool-image-generation'
+import { getRepositories } from '@/lib/repositories/factory'
 
 const findByUserId = jest.fn<(...args: unknown[]) => Promise<unknown>>()
-const repos = { chatSettings: { findByUserId }, imageProfiles: {} } as never
+const repos = { chatSettings: { findForInstance: findByUserId }, imageProfiles: {} } as never
+// The settings are read through getInstanceSettings(), which reaches the row
+// through getRepositories().
+jest.mocked(getRepositories).mockReturnValue(repos)
 
 const ARGS = {
   userId: 'user-1',

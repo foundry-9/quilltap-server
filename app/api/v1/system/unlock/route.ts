@@ -25,6 +25,7 @@ import {
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { API } from '@/lib/api/contract';
 import { createContextFreeHandler } from '@/lib/api/middleware';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,12 +51,8 @@ export const GET = createContextFreeHandler(async () => {
     let autoLockMinutes: number | null = null;
     if (state === 'resolved') {
       try {
-        const { getRepositories } = await import('@/lib/database/repositories');
-        const repos = getRepositories();
-        // Get chat settings for the default user
-        const { SINGLE_USER_ID } = await import('@/lib/auth/single-user');
-        const userId = SINGLE_USER_ID;
-        const chatSettings = await repos.chatSettings.findByUserId(userId);
+        // The instance's settings (the defaults before anything is saved)
+        const chatSettings = await getInstanceSettings();
         if (chatSettings?.autoLockSettings?.enabled) {
           autoLockMinutes = chatSettings.autoLockSettings.idleMinutes;
         }

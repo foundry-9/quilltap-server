@@ -157,7 +157,7 @@ beforeEach(() => {
       findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'sk-test' }),
     },
     chatSettings: {
-      findByUserId: jest.fn().mockResolvedValue(null),
+      findForInstance: jest.fn().mockResolvedValue(null),
     },
     folders: {
       findByPath: jest.fn().mockResolvedValue(null),

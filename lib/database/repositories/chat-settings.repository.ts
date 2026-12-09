@@ -3,12 +3,18 @@
  *
  * Backend-agnostic repository for ChatSettings entities.
  * Works with SQLite through the database abstraction layer.
+ *
+ * Only `lib/instance-settings/` calls it: the instance-wide preferences are
+ * read with `getInstanceSettings()` and written with
+ * `updateInstanceSettings()`, which this row backs until the fold
+ * (`settings-store-chokepoint.test.ts`).
  */
 
 import { logger } from '@/lib/logger';
-import { SINGLE_USER_ID } from '@/lib/auth/single-user';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { ChatSettings, ChatSettingsSchema } from '@/lib/schemas/types';
-import { DEFAULT_CONCIERGE_SETTINGS } from '@/lib/services/dangerous-content/resolver.service';
+import { defaultInstanceSettings } from '@/lib/instance-settings/keys';
+import { pickInstanceRow, repairLegacyRow } from '@/lib/instance-settings/legacy-row';
 import { AbstractBaseRepository } from './base.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { isUniqueConstraintError } from '../sqlite-errors';
@@ -17,126 +23,13 @@ import { createKeyedLock } from '@/lib/utils/keyed-lock';
 const settingsChain = createKeyedLock('chat-settings.updateForUser');
 
 /**
- * A fresh user's chat settings. Also the value a refused stored field is
- * repaired to (see `ChatSettingsRepository.hydrateTolerantly`).
- */
-/**
  * The settings a user has before they have saved any: what `updateForUser`
- * writes on first save, and what `GET /api/v1/settings/chat` answers without
- * writing.
+ * writes on first save. The values are the instance-settings registry's
+ * defaults (`lib/instance-settings/keys.ts`).
  */
 export function defaultChatSettings(userId: string): Omit<ChatSettings, 'id' | 'createdAt' | 'updatedAt'> {
-  return {
-    userId,
-    avatarDisplayMode: 'ALWAYS',
-    avatarDisplayStyle: 'CIRCULAR',
-    tagStyles: {},
-    cheapLLMSettings: {
-      strategy: 'PROVIDER_CHEAPEST',
-      fallbackToLocal: true,
-      allowCheapFallback: false,
-    },
-    themePreference: {
-      activeThemeId: null,
-      colorMode: 'system',
-    },
-    dynamicBackgrounds: {
-      enabled: false,
-      allowUncensored: false,
-      refreshMinutes: 3,
-    },
-    defaultTimestampConfig: {
-      mode: 'NONE',
-      format: 'FRIENDLY',
-      useFictionalTime: false,
-      autoPrepend: true,
-      intervalMinutes: 15,
-    },
-    memoryCascadePreferences: {
-      onMessageDelete: 'ASK_EVERY_TIME',
-      onSwipeRegenerate: 'DELETE_MEMORIES',
-    },
-    autonomousRoomSettings: {
-      dailyTokenBudget: null,
-      defaultFreshnessWindowMs: 12 * 60 * 60 * 1000,
-      visibilityDefault: 'owner_only',
-      destructiveToolPolicy: 'opt_in_per_room',
-    },
-    tokenDisplaySettings: {
-      showPerMessageTokens: false,
-      showPerMessageCost: false,
-      showChatTotals: false,
-      showSystemEvents: false,
-    },
-    contextCompressionSettings: {
-      enabled: true,
-      windowSize: 5,
-      compressionTargetTokens: 800,
-      systemPromptTargetTokens: 1500,
-      projectContextReinjectInterval: 5,
-    },
-    llmLoggingSettings: {
-      enabled: true,
-      retentionDays: 30,
-    },
-    autoDetectRng: true,
-    customTools: true,
-    customToolTriggers: false,
-    customToolIntervention: true,
-    compositionModeDefault: false,
-    composerSpellcheck: true,
-    composerEmoji: true,
-    composerUnicode: true,
-    composerSlashCommands: true,
-    composerDocReferences: true,
-    impersonationVoiceMode: 'off',
-    textReplacementsEnabled: true,
-    autoScrollOnResponseComplete: false,
-    agentModeSettings: {
-      maxTurns: 10,
-      defaultEnabled: false,
-    },
-    storyBackgroundsSettings: {
-      enabled: false,
-      defaultImageProfileId: null,
-    },
-    wardrobeImageSettings: {
-      imageProfileId: null,
-      generateFromTools: false,
-    },
-    conciergeSettings: DEFAULT_CONCIERGE_SETTINGS,
-    autoLockSettings: {
-      enabled: false,
-      idleMinutes: 15,
-    },
-    coreWhisper: {
-      enabled: true,
-      interval: 12,
-      silenceThreshold: 3,
-      packetTokenBudget: 4096,
-      fireOnContextTransition: true,
-    },
-    thinkingDisplay: {
-      defaultVisible: true,
-      defaultCollapsed: true,
-    },
-    answerConfirmationSettings: {
-      enabled: false,
-    },
-    smartTypographySettings: {
-      displayQuotes: false,
-      dashes: true,
-      ellipsis: true,
-      punctuationWarnings: true,
-    },
-    // Default roleplay template will be set by the user or by the first access flow.
-    // We don't query for templates here to avoid circular dependencies.
-    defaultRoleplayTemplateId: null,
-  };
+  return { userId, ...defaultInstanceSettings() };
 }
-
-/** Fields a stored row cannot be repaired without; a refusal here drops the row. */
-const IDENTITY_FIELDS = new Set(['id', 'userId', 'createdAt', 'updatedAt']);
 
 /**
  * Chat Settings Repository
@@ -156,7 +49,7 @@ export class ChatSettingsRepository extends AbstractBaseRepository<ChatSettings>
       async () => {
         const collection = await this.getCollection();
         const row = await collection.findOne({ id } as TypedQueryFilter<ChatSettings>);
-        return row ? this.hydrateTolerantly(row) : null;
+        return row ? repairLegacyRow(row) : null;
       },
       'Error finding chat settings by ID',
       { chatSettingsId: id },
@@ -170,7 +63,7 @@ export class ChatSettingsRepository extends AbstractBaseRepository<ChatSettings>
    * Newest row first: an instance can hold more than one row for a user
    * (#120 minted one per load), and an un-ordered `LIMIT 1` kept answering
    * the oldest. The first row that validates wins; if none does, the newest
-   * is repaired in memory rather than dropped, so callers (and
+   * is repaired in memory rather than dropped (`pickInstanceRow`), so callers (and
    * `updateForUser`, which then writes the repair back) never mistake a
    * refused row for "no settings".
    */
@@ -188,9 +81,8 @@ export class ChatSettingsRepository extends AbstractBaseRepository<ChatSettings>
    * lenient read as {@link findByUserId} (newest valid row, a refused field
    * repaired in memory). Null when no settings have been saved yet.
    *
-   * The one door for code that acts for the instance rather than for a
-   * request's user: the schedulers and the memory calendar. Never enumerate
-   * the table for that. `UNIQUE(userId)` lets it keep rows for retired user
+   * What `getInstanceSettings()` reads (through `lib/instance-settings/row-store.ts`).
+   * Never enumerate the table for the instance. `UNIQUE(userId)` lets it keep rows for retired user
    * ids, and a row there is not a user; a stale one once decided how long the
    * instance kept its LLM logs.
    */
@@ -224,67 +116,9 @@ export class ChatSettingsRepository extends AbstractBaseRepository<ChatSettings>
         rowCount: rows.length,
       });
     }
-    for (const row of rows) {
-      const parsed = this.schema.safeParse(row);
-      if (parsed.success) return parsed.data as ChatSettings;
-    }
-    for (const row of rows) {
-      const repaired = this.hydrateTolerantly(row);
-      if (repaired) return repaired;
-    }
-    return null;
-  }
-
-  /**
-   * Validate a stored row, repairing any top-level field the schema refuses
-   * (a legacy or imported value — the write paths all validate) to its
-   * default instead of discarding the whole row. Returns null only when an
-   * identity field is refused. The repair is in memory; the next `update`
-   * of the row writes it back.
-   */
-  private hydrateTolerantly(row: unknown): ChatSettings | null {
-    const first = this.schema.safeParse(row);
-    if (first.success) return first.data as ChatSettings;
-
-    const record = { ...(row as Record<string, unknown>) };
-    const refused = [...new Set(first.error.issues.map((issue) => String(issue.path[0] ?? '')))];
-    if (refused.some((field) => field === '' || IDENTITY_FIELDS.has(field))) {
-      logger.error('Chat settings row refused on an identity field; cannot repair', {
-        chatSettingsId: record.id,
-        refusedFields: refused,
-      });
-      return null;
-    }
-
-    const defaults = defaultChatSettings(String(record.userId)) as Record<string, unknown>;
-    const shape = ChatSettingsSchema.shape as Record<string, { safeParse(value: unknown): { success: boolean } }>;
-    for (const field of refused) {
-      if (field in defaults) {
-        record[field] = defaults[field];
-      } else if (shape[field]?.safeParse(null).success) {
-        // Null clears a nullable field on write-back; an undefined would
-        // leave the refused value in its column.
-        record[field] = null;
-      } else {
-        delete record[field];
-      }
-    }
-
-    const second = this.schema.safeParse(record);
-    if (!second.success) {
-      logger.error('Chat settings row could not be repaired', {
-        chatSettingsId: record.id,
-        refusedFields: refused,
-        error: second.error.message,
-      });
-      return null;
-    }
-    logger.warn('Chat settings row held refused values; read them as defaults', {
-      chatSettingsId: record.id,
-      userId: record.userId,
-      refusedFields: refused,
-    });
-    return second.data as ChatSettings;
+    // Which row wins, and how a refused field is repaired, is decided in one
+    // place: `lib/instance-settings/legacy-row.ts`.
+    return pickInstanceRow(rows);
   }
 
   /**

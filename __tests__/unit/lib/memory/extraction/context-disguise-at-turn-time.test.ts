@@ -175,7 +175,7 @@ function prime(rows: ChatDisguiseTimelineRow[]) {
       findById: jest.fn(async () => PROFILE),
       findByUserId: jest.fn(async () => [PROFILE]),
     },
-    chatSettings: { findByUserId: jest.fn(async () => ({ cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST' } })) },
+    chatSettings: { findForInstance: jest.fn(async () => ({ cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST' } })) },
     characters: {
       findById: jest.fn(async (id: string) => CHARACTERS[id] ?? null),
       findByIdRaw: jest.fn(async (id: string) => CHARACTERS[id] ?? null),

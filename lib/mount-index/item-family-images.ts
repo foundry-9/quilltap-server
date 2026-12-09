@@ -54,6 +54,7 @@ import {
   type WardrobeItemImageSummary,
 } from '@/lib/wardrobe/item-images';
 import type { ItemImagesScope } from '@/lib/mount-index/item-images-route';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 export { ForeignWardrobeImageError as ForeignItemImageError };
 
@@ -289,7 +290,7 @@ export function createItemImages<
       profileId: profile.id,
     });
 
-    const conciergePolicy = resolveConciergeSettings((await repos.chatSettings.findByUserId(userId)) ?? null, null);
+    const conciergePolicy = resolveConciergeSettings(await getInstanceSettings(), null);
     const attempt = makeLoggedImageAttempt({
       userId,
       logType: config.logType,

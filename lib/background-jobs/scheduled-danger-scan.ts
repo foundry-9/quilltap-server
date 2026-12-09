@@ -21,10 +21,11 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { isModerationExemptChatType } from '@/lib/schemas/chat.types';
 import { readConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
-import type { ChatSettings } from '@/lib/schemas/types';
 import { isClassifierOnDuty } from '@/lib/services/dangerous-content/chat-override';
 import { enqueueChatDangerClassification, enqueueContextSummary } from './queue-service';
 import { createIntervalScheduler } from './interval-scheduler';
+import { getInstanceSettings, type InstanceSettings } from '@/lib/instance-settings';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 const logger = createServiceLogger('ScheduledDangerScan');
 
@@ -36,7 +37,7 @@ const DEFAULT_SCAN_INTERVAL_MS = 10 * 60 * 1000;
  * the Concierge on duty, and the summary classifier opted in. Per-chat state
  * (Moderated only) is checked chat by chat below.
  */
-function wantsSummaryClassification(settings: Pick<ChatSettings, 'conciergeSettings'>): boolean {
+function wantsSummaryClassification(settings: Pick<InstanceSettings, 'conciergeSettings'>): boolean {
   const concierge = readConciergeSettings(settings);
   return concierge.enabled && concierge.preScreen.summaryClassification;
 }
@@ -80,24 +81,20 @@ export async function runScheduledDangerScan(): Promise<{ usersProcessed: number
   logger.info('Starting scheduled danger classification scan');
 
   try {
-    const repos = getRepositories();
-
-    // The instance's settings, read through the one door
-    // (`chatSettings.findForInstance`): one row, or none before the first save.
-    // The table can also hold stale rows for retired user ids; none of those is
+    // The instance's settings, read through the one reader
+    // (`getInstanceSettings`), with the defaults before the first save. The
+    // sweep is for the single user: a stale row for a retired user id is not
     // a user to sweep.
-    const settings = await repos.chatSettings.findForInstance();
+    const settings = await getInstanceSettings();
 
     let usersProcessed = 0;
     let chatsEnqueued = 0;
     let totalChats = 0;
 
-    if (!settings) {
-      logger.debug('No chat settings saved yet; nothing to sweep');
-    } else if (!wantsSummaryClassification(settings)) {
-      logger.debug('Skipping user without summary classification', { userId: settings.userId });
+    if (!wantsSummaryClassification(settings)) {
+      logger.debug('Skipping user without summary classification', { userId: SINGLE_USER_ID });
     } else {
-      const swept = await sweepUnclassifiedChats(settings.userId);
+      const swept = await sweepUnclassifiedChats(SINGLE_USER_ID);
       totalChats = swept.totalChats;
       chatsEnqueued = swept.chatsEnqueued;
       usersProcessed = 1;

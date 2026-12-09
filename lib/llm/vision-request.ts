@@ -36,6 +36,7 @@ import { logger } from '@/lib/logger'
 import type { FileAttachment, LLMResponse } from '@/lib/llm/base'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import type { LLMLogType } from '@/lib/schemas/llm-log.types'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 const moduleLogger = logger.child({ module: 'vision-request' })
 
@@ -158,7 +159,6 @@ export function verifyImageReachedModel(
 
 /** The slice of the repositories the vision path reads. */
 export interface VisionRepos {
-  chatSettings: { findByUserId(userId: string): Promise<{ imageDescriptionProfileId?: string | null } | null> }
   connections: {
     findById(id: string): Promise<ConnectionProfile | null>
     findByUserId(userId: string): Promise<ConnectionProfile[]>
@@ -227,8 +227,8 @@ export async function resolveVisionProfile(
   userId: string,
   options: ResolveVisionProfileOptions
 ): Promise<ConnectionProfile | null> {
-  const chatSettings = await repos.chatSettings.findByUserId(userId)
-  const configuredId = chatSettings?.imageDescriptionProfileId
+  const chatSettings = await getInstanceSettings()
+  const configuredId = chatSettings.imageDescriptionProfileId
   if (configuredId) {
     const configured = await repos.connections.findById(configuredId)
     if (configured) {

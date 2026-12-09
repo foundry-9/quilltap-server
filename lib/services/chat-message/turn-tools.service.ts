@@ -44,6 +44,7 @@ import { getProvider } from '@/lib/plugins/provider-registry'
 import { hasTextBlockMarkers } from '@/lib/tools'
 import { characterKindPolicy } from '@/lib/characters/kind'
 import type { FormatToolsFor, ProfileToolFormat } from './types'
+import type { InstanceSettings } from '@/lib/instance-settings'
 
 const logger = createServiceLogger('TurnTools')
 
@@ -80,7 +81,7 @@ export interface TurnToolSlateParams {
   repos: ReturnType<typeof getRepositories>
   chat: ChatMetadataBase
   userId: string
-  chatSettings: ChatSettings | null
+  chatSettings: InstanceSettings | null
   character: Character
   /** The profile the turn will actually be sent on (after any Concierge reroute). */
   profile: ConnectionProfile

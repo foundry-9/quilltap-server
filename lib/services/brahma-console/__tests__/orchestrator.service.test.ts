@@ -96,6 +96,7 @@ import {
 } from '@/lib/services/chat-message/memory-trigger.service'
 import { estimateMessageCost } from '@/lib/services/cost-estimation.service'
 import { resolveBrahmaMaxAgentTurns } from '../turn-budget'
+import { getRepositories } from '@/lib/repositories/factory'
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 const MOCK_PROFILE = {
@@ -107,7 +108,7 @@ const MOCK_PROFILE = {
 }
 
 function makeMockRepos(overrides: Record<string, unknown> = {}) {
-  return {
+  const repos = {
     chats: {
       findById: jest.fn().mockResolvedValue({
         id: 'chat-1',
@@ -125,10 +126,14 @@ function makeMockRepos(overrides: Record<string, unknown> = {}) {
       findApiKeyById: jest.fn().mockResolvedValue({ id: 'key-1', key_value: 'sk-test' }),
     },
     chatSettings: {
-      findByUserId: jest.fn().mockResolvedValue({ cheapLLMSettings: { enabled: true } }),
+      findForInstance: jest.fn().mockResolvedValue({ cheapLLMSettings: { enabled: true } }),
     },
     ...overrides,
   }
+  // The settings are read through getInstanceSettings(), which reaches the
+  // row through getRepositories().
+  jest.mocked(getRepositories).mockReturnValue(repos as never)
+  return repos
 }
 
 async function drain(stream: ReadableStream<Uint8Array>): Promise<void> {
@@ -159,6 +164,8 @@ describe('handleBrahmaConsoleMessage — memory omission', () => {
     const repos = makeMockRepos()
     const stream = await handleBrahmaConsoleMessage(repos as never, 'chat-1', 'user-1', { content: 'hi there' })
     await drain(stream)
+    // The after-turn tasks are fire-and-forget: let them settle before looking.
+    await new Promise<void>((resolve) => setImmediate(resolve))
 
     expect(triggerContextSummaryCheck).toHaveBeenCalledTimes(1)
     expect(triggerTurnMemoryExtraction).not.toHaveBeenCalled()

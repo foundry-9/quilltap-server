@@ -79,6 +79,8 @@ jest.mock('@/lib/chat/auto-title', () => ({
 }))
 
 jest.mock('@/lib/instance-settings', () => ({
+  // The real reader, over this file's repository mock.
+  getInstanceSettings: (...args: never[]) => jest.requireActual('@/lib/instance-settings').getInstanceSettings(...args),
   getChatParallelCallsSettings: jest.fn(),
 }))
 
@@ -137,7 +139,7 @@ function primeRepos(chatOver: Record<string, unknown> = {}) {
       deleteMessagesByIds: jest.fn(async () => 0),
     },
     characters: { findByIdRaw: jest.fn(async () => ({ id: 'char-amy', name: 'Amy' })) },
-    chatSettings: { findByUserId: jest.fn(async () => ({})) },
+    chatSettings: { findForInstance: jest.fn(async () => ({})) },
   })
 }
 

@@ -15,9 +15,10 @@
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger'
-import type { ChatMetadata, Character, Project, ChatSettings } from '@/lib/schemas/types'
+import type { ChatMetadata, Character, Project } from '@/lib/schemas/types'
 import type { AgentModeSettings } from '@/lib/schemas/settings.types'
 import { characterKindPolicy, type AgentModeFlavor } from '@/lib/characters/kind'
+import type { InstanceSettings } from '@/lib/instance-settings'
 
 const logger = createServiceLogger('AgentModeResolverService')
 
@@ -91,7 +92,7 @@ export function resolveAgentModeSetting(
   chat: ChatMetadata | null,
   project: Project | null,
   character: Character | null,
-  globalSettings: ChatSettings | null
+  globalSettings: InstanceSettings | null
 ): ResolvedAgentMode {
   // Start with global settings
   const agentModeSettings = globalSettings?.agentModeSettings ?? DEFAULT_AGENT_MODE_SETTINGS

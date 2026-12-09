@@ -28,7 +28,7 @@ import { craftImagePrompt, extractRoomConversation, type ChatMessage } from '@/l
 import { buildCheapLLMConfig, resolveUncensoredCheapLLMSelection, type CheapLLMSelection, selectionFromProfile } from '@/lib/llm/cheap-llm';
 import { resolveCheapLLMSelectionForUser, selectCheapLLMFromProfiles } from '@/lib/llm/cheap-llm-user-selection';
 import type { CheapLLMSettings } from '@/lib/schemas/settings.types';
-import type { ChatSettings, ImageProfile } from '@/lib/schemas/types';
+import type { ImageProfile } from '@/lib/schemas/types';
 import {
   equippedWardrobeItemsForAppearance,
   resolveCharacterAppearances,
@@ -64,6 +64,7 @@ import {
   getProjectOfficialMountPointId,
 } from '@/lib/image-gen/aesthetic';
 import { appendKnownThings, loadImageAtlasView, personTerms, resolveAtlasImageReferences, resolveAtlasPlaceholders, type KnownThing } from '@/lib/atlas/image-reference';
+import { getInstanceSettings, type InstanceSettings } from '@/lib/instance-settings';
 
 /** The part of a chat the Concierge reads: its state. */
 type ConciergeChat = { conciergeMode?: ConciergeState | null; chatType?: string | null };
@@ -751,7 +752,7 @@ async function validateAndLoadProfile(
 async function classifyAndRouteForDangerousContent(
   toolInput: ImageGenerationToolInput,
   imageProfile: any,
-  chatSettings: ChatSettings | undefined,
+  chatSettings: InstanceSettings | undefined,
   conciergePolicy: ResolvedConciergePolicy,
   cheapLLMSelection: CheapLLMSelection | null,
   context: ImageToolExecutionContext
@@ -911,7 +912,7 @@ async function classifyAndRouteForDangerousContent(
  */
 async function resolveAppearances(
   toolInput: ImageGenerationToolInput,
-  chatSettings: ChatSettings | undefined,
+  chatSettings: InstanceSettings | undefined,
   conciergePolicy: ResolvedConciergePolicy,
   cheapLLMSelection: CheapLLMSelection | null,
   effectiveImageProfile: ImageProfile,
@@ -1064,7 +1065,7 @@ async function expandPromptWithContext(
   toolInput: ImageGenerationToolInput,
   imageProfile: any,
   effectiveImageProfile: any,
-  chatSettings: ChatSettings | undefined,
+  chatSettings: InstanceSettings | undefined,
   conciergePolicy: ResolvedConciergePolicy,
   cheapLLMSelection: CheapLLMSelection | null,
   imagePromptDangerous: boolean,
@@ -1155,7 +1156,7 @@ async function expandPromptWithContext(
  */
 async function loadSettingsAndBuildCheapLLM(
   userId: string,
-  chatSettings: ChatSettings | undefined,
+  chatSettings: InstanceSettings | undefined,
   chat?: ConciergeChat | null
 ): Promise<{
   conciergePolicy: ResolvedConciergePolicy;
@@ -1222,9 +1223,9 @@ async function runImageGenerationTool(
 
     // 4. Fetch user's chat settings for cheap LLM configuration
     const repos = getRepositories();
-    let chatSettings: ChatSettings | undefined;
+    let chatSettings: InstanceSettings | undefined;
     try {
-      chatSettings = await repos.chatSettings.findByUserId(context.userId) ?? undefined;
+      chatSettings = await getInstanceSettings();
     } catch (error) {
       logger.warn('[Image Generation] Failed to load chat settings, using defaults', {
         errorMessage: getErrorMessage(error),

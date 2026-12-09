@@ -107,6 +107,7 @@ import { openBeforeSend } from './open-before-send'
 import { finalizeScriptedOpener } from './message-finalizer.service'
 import { processCharacterTemplates } from '@/lib/templates/processor'
 import { DOC_REFERENCE_READ_TOOL } from '@/lib/chat/context/doc-references-section'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 const logger = createServiceLogger('ChatMessageOrchestrator')
 
@@ -607,7 +608,7 @@ async function processMessage(
   const resolvedIdentity = await resolveUserIdentity(repos, userId, chat, speakingAsParticipantId)
   const userCharacter = { name: resolvedIdentity.name, description: resolvedIdentity.description }
 
-  const chatSettings = await repos.chatSettings.findByUserId(userId)
+  const chatSettings = await getInstanceSettings()
   const project = chat.projectId ? await repos.projects.findById(chat.projectId) : null
 
   // The opener with a scripted first message says it, templated, instead of

@@ -11,9 +11,8 @@ import { createContextHandler, type RequestContext } from '@/lib/api/middleware'
 import { z } from 'zod'
 import { successResponse, serverError, badRequest } from '@/lib/api/responses'
 import { logger } from '@/lib/logger'
-import { ChatSettingsSchema } from '@/lib/schemas/settings.types'
 import { patchSchemaOf } from '@/lib/schemas/patch-schema'
-import { defaultChatSettings } from '@/lib/database/repositories/chat-settings.repository'
+import { InstanceSettingsSchema, getInstanceSettings, updateInstanceSettings } from '@/lib/instance-settings'
 
 /**
  * The keys a PUT may no longer carry: `dangerousContentSettings`,
@@ -34,27 +33,22 @@ function findRetiredConciergeKeys(body: unknown): string[] {
 }
 
 /**
- * The write-side shape of a PUT: every operator-settable key of
- * `ChatSettingsSchema`, each optional and none defaulted (`patchSchemaOf`, bug
+ * The write-side shape of a PUT: every operator-settable field of
+ * `InstanceSettingsSchema`, each optional and none defaulted (`patchSchemaOf`, bug
  * 244), and **strict** — an unknown key is a 400 rather than silently dropped:
  * a field the client thinks it saved but the route never wrote (Core whisper's
  * toggles, for one) reads back unchanged and looks like a UI that won't take
  * the click.
  *
- * The repository replaces each top-level key wholesale and the clients send
+ * The writer replaces each top-level key wholesale and the clients send
  * whole nested objects, so a nested object validates against its full
  * sub-schema (its own field defaults fill what a client left out — the same
- * values a read would have filled in). Server-owned and non-operator columns
- * (`id`, `userId`, timestamps, `defaultTimestampConfig`) are not writable
- * here. `timezone` is the instance default time zone: an IANA name this
+ * values a read would have filled in). `defaultTimestampConfig` is not
+ * writable here. `timezone` is the instance default time zone: an IANA name this
  * runtime accepts, or `null` to clear it.
  */
 export const ChatSettingsPutSchema = patchSchemaOf(
-  ChatSettingsSchema.omit({
-    id: true,
-    userId: true,
-    createdAt: true,
-    updatedAt: true,
+  InstanceSettingsSchema.omit({
     defaultTimestampConfig: true,
   }).extend({
     timezone: z
@@ -95,24 +89,20 @@ async function updateChatSettings(userId: string, repos: RequestContext['repos']
     })
   }
 
-  return successResponse(await repos.chatSettings.updateForUser(userId, patch))
+  return successResponse(await updateInstanceSettings(patch))
 }
 
 /**
  * GET /api/v1/settings/chat
- * Get chat settings for the authenticated user. A user who has never saved
- * any gets the defaults — answered, not written: the row is created by the
- * first PUT (`updateForUser`), so a read never writes.
+ * The instance's chat settings: every field, with the defaults where nothing
+ * has been saved yet (answered, not written; a read never writes). The row's
+ * identity fields (`id`, `userId`, timestamps) are not part of the answer.
  */
-export const GET = createContextHandler(async (req: NextRequest, { user, repos }: RequestContext) => {
+export const GET = createContextHandler(async (req: NextRequest, { user }: RequestContext) => {
   try {
-    const chatSettings = await repos.chatSettings.findByUserId(user.id)
-    if (chatSettings) {
-      return successResponse(chatSettings)
-    }
-
-    logger.debug('[Settings v1] No chat settings saved yet; answering defaults', { userId: user.id })
-    return successResponse(defaultChatSettings(user.id))
+    const chatSettings = await getInstanceSettings()
+    logger.debug('[Settings v1] Answering chat settings', { userId: user.id })
+    return successResponse(chatSettings)
   } catch (error) {
     logger.error('[Settings v1] Error fetching chat settings', { userId: user.id }, error instanceof Error ? error : undefined)
     return serverError('Failed to fetch chat settings')

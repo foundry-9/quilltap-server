@@ -20,7 +20,7 @@
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
+import { readInstanceSettingTextSync, writeInstanceSettingTextSync } from '@/lib/instance-settings/raw-sync';
 import { projectVaultWardrobe } from '@/lib/wardrobe/vault-sync';
 import { hasAnyLegacyWardrobeRows, readLegacyWardrobeRows } from '@/migrations/lib/legacy-wardrobe-rows';
 
@@ -107,13 +107,8 @@ export async function refreshVaultWardrobe(): Promise<VaultWardrobeRefreshResult
 }
 
 function hasRefreshRun(): boolean {
-  const db = getRawDatabase();
-  if (!db) return false;
   try {
-    const row = db
-      .prepare(`SELECT "value" FROM "instance_settings" WHERE "key" = ?`)
-      .get(REFRESH_FLAG_KEY) as { value: string } | undefined;
-    return row?.value === 'true';
+    return readInstanceSettingTextSync(REFRESH_FLAG_KEY) === 'true';
   } catch (err) {
     logger.warn('Failed to read wardrobe refresh flag; treating as not-yet-run', {
       error: err instanceof Error ? err.message : String(err),
@@ -123,13 +118,8 @@ function hasRefreshRun(): boolean {
 }
 
 function markRefreshRun(): void {
-  const db = getRawDatabase();
-  if (!db) return;
   try {
-    db.prepare(
-      `INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?)
-       ON CONFLICT("key") DO UPDATE SET "value" = excluded."value"`,
-    ).run(REFRESH_FLAG_KEY, 'true');
+    writeInstanceSettingTextSync(REFRESH_FLAG_KEY, 'true');
   } catch (err) {
     logger.warn('Failed to record wardrobe refresh flag', {
       error: err instanceof Error ? err.message : String(err),

@@ -22,9 +22,10 @@ import { buildCheapLLMConfig, getCheapLLMProvider, resolveUncensoredCheapLLMSele
 import { resolveMaxTokens } from '@/lib/llm/model-context-data'
 import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override'
 import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
-import type { ChatMetadata, ChatSettings, ConnectionProfile } from '@/lib/schemas/types'
+import type { ChatMetadata, ConnectionProfile } from '@/lib/schemas/types'
 import type { UncensoredFallbackOptions } from '../cheap-llm-tasks/types'
 import { logger } from '@/lib/logger'
+import type { InstanceSettings } from '@/lib/instance-settings'
 
 export interface ExtractionRoute {
   cheapLLM: CheapLLMSelection
@@ -39,7 +40,7 @@ export interface ExtractionRoute {
 export interface ResolveExtractionRouteInput {
   chat: ChatMetadata
   connectionProfile: ConnectionProfile
-  chatSettings: ChatSettings | null
+  chatSettings: InstanceSettings | null
   availableProfiles: ConnectionProfile[]
 }
 

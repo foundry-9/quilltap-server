@@ -22,6 +22,7 @@ import { logger } from '@/lib/logger';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { computeNextRunFromCron } from './autonomous-room-cron';
 import type { ChatMetadataBase } from '@/lib/schemas/types';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 const HANDLER = 'autonomous-room.service';
 const DEFAULT_FRESHNESS_WINDOW_MS = 12 * 60 * 60 * 1000;
@@ -61,7 +62,7 @@ export async function startAutonomousRoomManually(
   const nowIso = new Date(now).toISOString();
   const runId = randomUUID();
 
-  const chatSettings = await repos.chatSettings.findByUserId(userId);
+  const chatSettings = await getInstanceSettings();
   const defaultFreshnessMs = chatSettings?.autonomousRoomSettings?.defaultFreshnessWindowMs ?? DEFAULT_FRESHNESS_WINDOW_MS;
   const freshnessWindowMs = chat.scheduleFreshnessWindowMs ?? defaultFreshnessMs;
 
@@ -400,7 +401,7 @@ export async function updateAutonomousRoomSettings(
   // --- Destructive-tool authorization, clamped by the user-level ceiling ---
   let clampedDestructive = false;
   if (patch.runDestructiveToolsAllowed !== undefined) {
-    const chatSettings = await repos.chatSettings.findByUserId(userId);
+    const chatSettings = await getInstanceSettings();
     const policyRefuse =
       chatSettings?.autonomousRoomSettings?.destructiveToolPolicy === 'always_refuse';
     const allowed = policyRefuse ? false : patch.runDestructiveToolsAllowed;

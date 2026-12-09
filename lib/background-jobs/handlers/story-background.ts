@@ -62,6 +62,7 @@ import { loadOutwardCast, outwardOf, ROOM_VIEWER, type OutwardCharacter } from '
 import { figureInCast, type DepictedFigure } from '@/lib/image-gen/depicted-figure';
 import { isHumanoid, pickPhysicalDescription } from '@/lib/characters/physical-description';
 import { loadImageAtlasView, resolveAtlasImageReferences, type KnownThing } from '@/lib/atlas/image-reference';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -215,7 +216,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   }
 
   // 5. Get user's chat settings for cheap LLM configuration
-  const chatSettings = await repos.chatSettings.findByUserId(job.userId);
+  const chatSettings = await getInstanceSettings();
 
   // 6. Get cheap LLM selection for prompt crafting. The standard cheap LLM
   // makes the initial attempt at story backgrounds (the Concierge desk's
@@ -234,7 +235,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   let cheapLLMSelection: CheapLLMSelection | null = resolvedCheapLLM.selection;
 
   // Resolve the Concierge policy early (needed for uncensored routing and appearance sanitization)
-  const conciergePolicy = resolveConciergeSettings(chatSettings ?? null, chat);
+  const conciergePolicy = resolveConciergeSettings(chatSettings, chat);
   const isDangerousChat = shouldUseUncensoredRoute(chat);
   const hasUncensoredImageProvider = Boolean(conciergePolicy.desk.imageProfileId);
   // The scene is cleaned — concealment in the crafter, sanitization of the
@@ -261,7 +262,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
     const gate = await resolveImageRetryUnderstudy({
       userId: job.userId,
       chat,
-      chatSettings: chatSettings ?? null,
+      chatSettings,
       // The chat's own painter, and every painter the refused backdrop's
       // trail names — in an Unmoderated chat that is the desk the scene went
       // straight to, which must not be handed it again.

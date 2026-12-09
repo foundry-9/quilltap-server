@@ -25,6 +25,7 @@ import type { MemorySearchExtraction } from '@/lib/memory/cheap-llm-tasks';
 import { getCheapLLMProvider } from '@/lib/llm/cheap-llm';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 export async function handleRecallReplay(
   req: NextRequest,
@@ -77,10 +78,7 @@ export async function handleRecallReplay(
     asOf,
   });
 
-  const chatSettings = await repos.chatSettings.findByUserId(user.id);
-  if (!chatSettings) {
-    return badRequest('Chat settings not found.');
-  }
+  const chatSettings = await getInstanceSettings();
   const availableProfiles = await repos.connections.findByUserId(user.id);
   // Anchor on the first participant's profile when set, else any profile —
   // the cheap-LLM resolver only needs a fallback anchor.

@@ -12,7 +12,7 @@ export const user = defineResource({
     '/api/v1/user/profile': {
       GET: {
         default: read('Get the user profile'),
-        actions: { 'theme-preference': write('Get the theme preference; creates default chat settings when none exist') },
+        actions: { 'theme-preference': read('Get the theme preference, or the default when none is saved') },
       },
       PUT: {
         default: write('Update the user\'s name, email or image; null clears name and email', { input: updateProfileSchema }),

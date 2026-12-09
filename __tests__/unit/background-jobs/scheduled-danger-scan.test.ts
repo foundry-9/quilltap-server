@@ -6,6 +6,7 @@ import {
 } from '@/lib/background-jobs/scheduled-danger-scan';
 import { getRepositories } from '@/lib/repositories/factory';
 import { enqueueChatDangerClassification, enqueueContextSummary } from '@/lib/background-jobs/queue-service';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: () => ({
@@ -50,7 +51,7 @@ const settingsRow = (userId: string, opts: { enabled?: boolean; summaryClassific
 
 const buildChat = (overrides: Record<string, unknown> = {}) => ({
   id: 'chat-1',
-  userId: 'user-1',
+  userId: SINGLE_USER_ID,
   participants: [
     {
       id: 'p1',
@@ -79,7 +80,7 @@ beforeEach(() => {
   repositories = {
     // The scan reads the instance's one settings row (never the whole table).
     chatSettings: {
-      findForInstance: jest.fn().mockResolvedValue(settingsRow('user-1')),
+      findForInstance: jest.fn().mockResolvedValue(settingsRow(SINGLE_USER_ID)),
     },
     chats: {
       findByUserId: jest.fn().mockResolvedValue([]),
@@ -103,7 +104,7 @@ beforeEach(() => {
 describe('runScheduledDangerScan', () => {
   it('skips users without summary classification', async () => {
     repositories.chatSettings.findForInstance.mockResolvedValue(
-      settingsRow('user-1', { summaryClassification: false }),
+      settingsRow(SINGLE_USER_ID, { summaryClassification: false }),
     );
 
     const result = await runScheduledDangerScan();
@@ -115,7 +116,7 @@ describe('runScheduledDangerScan', () => {
 
   it('skips users whose Concierge is off duty, even with summary classification ticked', async () => {
     repositories.chatSettings.findForInstance.mockResolvedValue(
-      settingsRow('user-1', { enabled: false, summaryClassification: true }),
+      settingsRow(SINGLE_USER_ID, { enabled: false, summaryClassification: true }),
     );
 
     const result = await runScheduledDangerScan();
@@ -125,7 +126,7 @@ describe('runScheduledDangerScan', () => {
   });
 
   it('skips users with no conciergeSettings (summary classification defaults off)', async () => {
-    repositories.chatSettings.findForInstance.mockResolvedValue({ userId: 'user-1' });
+    repositories.chatSettings.findForInstance.mockResolvedValue({ userId: SINGLE_USER_ID });
 
     const result = await runScheduledDangerScan();
 
@@ -146,7 +147,7 @@ describe('runScheduledDangerScan', () => {
     await runScheduledDangerScan();
 
     expect(repositories.chats.findByUserId).toHaveBeenCalledTimes(1);
-    expect(repositories.chats.findByUserId).toHaveBeenCalledWith('user-1');
+    expect(repositories.chats.findByUserId).toHaveBeenCalledWith(SINGLE_USER_ID);
   });
 
   it('skips Unmoderated and Locked chats', async () => {
@@ -169,7 +170,7 @@ describe('runScheduledDangerScan', () => {
     await runScheduledDangerScan();
 
     expect(mockEnqueueDangerClassification).toHaveBeenCalledWith(
-      'user-1',
+      SINGLE_USER_ID,
       { chatId: 'chat-with-summary', connectionProfileId: 'profile-1' },
       { lane: 'backfill' }
     );
@@ -183,7 +184,7 @@ describe('runScheduledDangerScan', () => {
     await runScheduledDangerScan();
 
     expect(mockEnqueueContextSummary).toHaveBeenCalledWith(
-      'user-1',
+      SINGLE_USER_ID,
       { chatId: 'chat-long', connectionProfileId: 'profile-1', forceRegenerate: false },
       { lane: 'backfill' }
     );
@@ -198,7 +199,7 @@ describe('runScheduledDangerScan', () => {
     await runScheduledDangerScan();
 
     expect(mockEnqueueDangerClassification).toHaveBeenCalledWith(
-      'user-1',
+      SINGLE_USER_ID,
       { chatId: 'chat-short', connectionProfileId: 'profile-1' },
       { lane: 'backfill' }
     );
@@ -306,9 +307,9 @@ describe('scheduleDangerScan', () => {
   });
 
   it.each([
-    ['summary classification is off', settingsRow('user-1', { summaryClassification: false })],
-    ['the Concierge is off duty', settingsRow('user-1', { enabled: false, summaryClassification: true })],
-    ['the row has no Concierge settings', { userId: 'user-1' }],
+    ['summary classification is off', settingsRow(SINGLE_USER_ID, { summaryClassification: false })],
+    ['the Concierge is off duty', settingsRow(SINGLE_USER_ID, { enabled: false, summaryClassification: true })],
+    ['the row has no Concierge settings', { userId: SINGLE_USER_ID }],
     ['no settings have been saved', null],
   ])('starts even when %s, and its runs sweep nothing', async (_case, settings) => {
     repositories.chatSettings.findForInstance.mockResolvedValue(settings);
@@ -326,21 +327,21 @@ describe('scheduleDangerScan', () => {
     await flush();
 
     expect(isDangerScanSchedulerRunning()).toBe(true);
-    expect(repositories.chats.findByUserId).toHaveBeenCalledWith('user-1');
+    expect(repositories.chats.findByUserId).toHaveBeenCalledWith(SINGLE_USER_ID);
   });
 
   it('picks up the classifier switched on after start-up, at the next run', async () => {
     repositories.chatSettings.findForInstance.mockResolvedValue(
-      settingsRow('user-1', { summaryClassification: false }),
+      settingsRow(SINGLE_USER_ID, { summaryClassification: false }),
     );
     await scheduleDangerScan(20);
     await flush();
     expect(repositories.chats.findByUserId).not.toHaveBeenCalled();
 
-    repositories.chatSettings.findForInstance.mockResolvedValue(settingsRow('user-1'));
+    repositories.chatSettings.findForInstance.mockResolvedValue(settingsRow(SINGLE_USER_ID));
     await new Promise<void>((resolve) => setTimeout(resolve, 60));
 
-    expect(repositories.chats.findByUserId).toHaveBeenCalledWith('user-1');
+    expect(repositories.chats.findByUserId).toHaveBeenCalledWith(SINGLE_USER_ID);
   });
 
   it('still starts when the settings cannot be read', async () => {

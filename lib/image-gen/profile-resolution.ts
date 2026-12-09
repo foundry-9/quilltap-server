@@ -9,7 +9,8 @@
  */
 
 import { logger } from '@/lib/logger';
-import type { ChatMetadata, ChatSettings } from '@/lib/schemas/types';
+import type { ChatMetadata } from '@/lib/schemas/types';
+import { getInstanceSettings, type InstanceSettings } from '@/lib/instance-settings';
 
 const LOG_CONTEXT = 'image-gen.profile-resolution';
 
@@ -56,7 +57,7 @@ interface ProjectRepo {
 export async function resolveImageProfileForChat(
   userId: string,
   chat: ChatMetadata,
-  chatSettings: ChatSettings | null,
+  chatSettings: InstanceSettings | null,
   repos: { imageProfiles: ImageProfileRepo; projects?: ProjectRepo }
 ): Promise<string | null> {
   // First, check the chat's image profile (most specific, chat-level)
@@ -102,9 +103,6 @@ interface WardrobeProfileRepos<P extends ProfileResult> {
     findById(id: string): Promise<P | null>;
     findDefault(userId: string): Promise<P | null>;
   };
-  chatSettings: {
-    findByUserId(userId: string): Promise<Pick<ChatSettings, 'wardrobeImageSettings'> | null>;
-  };
 }
 
 /**
@@ -134,8 +132,8 @@ export async function resolveWardrobeImageProfile<P extends ProfileResult>(
     if (usable(profile)) return profile;
   }
 
-  const settings = await repos.chatSettings.findByUserId(userId);
-  const designatedId = settings?.wardrobeImageSettings?.imageProfileId;
+  const settings = await getInstanceSettings();
+  const designatedId = settings.wardrobeImageSettings?.imageProfileId;
   if (designatedId) {
     const profile = await repos.imageProfiles.findById(designatedId);
     if (usable(profile)) return profile;

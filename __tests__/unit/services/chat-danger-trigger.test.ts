@@ -1,5 +1,6 @@
 import { triggerChatDangerClassification } from '@/lib/services/chat-message/memory-trigger.service';
 import { enqueueChatDangerClassification } from '@/lib/background-jobs/queue-service';
+import { getRepositories } from '@/lib/repositories/factory';
 
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: () => ({
@@ -44,9 +45,9 @@ const summaryClassifierOn = {
   },
 };
 
-const buildRepos = (chatOverrides: Record<string, unknown> = {}, chatSettings: unknown = summaryClassifierOn) => ({
+const buildRepos = (chatOverrides: Record<string, unknown> = {}, chatSettings: unknown = summaryClassifierOn) => wireInstanceSettings({
   chatSettings: {
-    findByUserId: jest.fn().mockResolvedValue(chatSettings),
+    findForInstance: jest.fn().mockResolvedValue(chatSettings),
   },
   chats: {
     findById: jest.fn().mockResolvedValue({
@@ -63,6 +64,12 @@ const buildRepos = (chatOverrides: Record<string, unknown> = {}, chatSettings: u
     findByUserId: jest.fn().mockResolvedValue([]),
   },
 });
+
+/** The settings are read through getInstanceSettings(), which reaches the row through getRepositories(). */
+function wireInstanceSettings<R>(repos: R): R {
+  jest.mocked(getRepositories).mockReturnValue(repos as never);
+  return repos;
+}
 
 const baseOptions = {
   chatId: 'chat-1',
@@ -141,7 +148,7 @@ describe('triggerChatDangerClassification', () => {
 
     expect(mockEnqueue).not.toHaveBeenCalled();
     // Bails before any setting lookup at all.
-    expect(repos.chatSettings.findByUserId).not.toHaveBeenCalled();
+    expect(repos.chatSettings.findForInstance).not.toHaveBeenCalled();
   });
 
   it('skips when already classified at current message count', async () => {
@@ -175,7 +182,7 @@ describe('triggerChatDangerClassification', () => {
 
   it('handles errors gracefully', async () => {
     const repos = buildRepos();
-    repos.chatSettings.findByUserId.mockRejectedValue(new Error('DB error'));
+    repos.chatSettings.findForInstance.mockRejectedValue(new Error('DB error'));
 
     // Should not throw
     await triggerChatDangerClassification(repos as any, baseOptions);

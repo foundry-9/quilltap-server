@@ -36,6 +36,7 @@ jest.mock('@/app/api/v1/chats/[id]/actions/story-background', () => ({
 }))
 
 import { handleRetryImageUncensored } from '@/app/api/v1/chats/[id]/actions/retry-image-uncensored'
+import { getRepositories } from '@/lib/repositories/factory'
 import { executeImageGenerationTool } from '@/lib/tools/handlers/image-generation-handler'
 import { saveToolMessages } from '@/lib/services/chat-message/tool-execution.service'
 import { resolveImageRetryUnderstudy } from '@/lib/services/dangerous-content/retry-uncensored'
@@ -81,16 +82,20 @@ function request(body: unknown): NextRequest {
 }
 
 function ctx(messages: unknown[] = [REFUSED_TOOL]) {
+  const repos = {
+    chats: {
+      getMessages: jest.fn().mockResolvedValue(messages),
+      update: jest.fn(),
+      setConciergeMode: jest.fn(),
+    },
+    chatSettings: { findForInstance: jest.fn().mockResolvedValue(null) },
+  }
+  // The instance settings are read through getInstanceSettings(), which
+  // reaches the row through getRepositories().
+  jest.mocked(getRepositories).mockReturnValue(repos as never)
   return {
     user: { id: 'user-1' },
-    repos: {
-      chats: {
-        getMessages: jest.fn().mockResolvedValue(messages),
-        update: jest.fn(),
-        setConciergeMode: jest.fn(),
-      },
-      chatSettings: { findByUserId: jest.fn().mockResolvedValue(null) },
-    },
+    repos,
   } as never
 }
 

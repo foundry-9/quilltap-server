@@ -22,35 +22,14 @@ import type {
 import { isModerationExemptChatType } from '@/lib/schemas/chat.types'
 import { getConciergeState, type ConciergeState } from './chat-override'
 
-/**
- * Stated moderation refusals on a Moderated chat before the Concierge switches
- * it to Unmoderated, when the setting is absent. Mirrors the schema default.
- */
-export const DEFAULT_AUTO_SWITCH_AFTER_REFUSALS = 2
+import {
+  DEFAULT_AUTO_SWITCH_AFTER_REFUSALS,
+  DEFAULT_CONCIERGE_SETTINGS,
+} from '@/lib/schemas/settings.types'
 
-/** Global Concierge settings when none are stored. Mirrors the schema defaults. */
-export const DEFAULT_CONCIERGE_SETTINGS: ConciergeSettings = {
-  enabled: true,
-  uncensoredTextProfileId: null,
-  uncensoredImageProfileId: null,
-  uncensoredVisionProfileId: null,
-  imagePromptProfileId: null,
-  autoSwitchAfterRefusals: DEFAULT_AUTO_SWITCH_AFTER_REFUSALS,
-  newChatsStartAs: 'moderated',
-  display: {
-    mode: 'SHOW',
-    showWarningBadges: true,
-  },
-  preScreen: {
-    enabled: false,
-    threshold: 0.7,
-    scanTextChat: true,
-    scanImagePrompts: true,
-    scanImageGeneration: false,
-    customClassificationPrompt: null,
-    summaryClassification: false,
-  },
-}
+// The defaults live beside the schema (the instance-settings key registry
+// takes them as the key's default); re-exported here for every caller.
+export { DEFAULT_AUTO_SWITCH_AFTER_REFUSALS, DEFAULT_CONCIERGE_SETTINGS }
 
 /** The effective pre-screen for one chat. Every flag is off unless the classifier may run. */
 export interface ResolvedPreScreen {

@@ -19,10 +19,10 @@
 
 import { getRepositories } from '@/lib/repositories/factory'
 import { isHelpLikeChatType, isParticipantPresent, type ChatMetadata } from '@/lib/schemas/chat.types'
-import type { ChatSettings } from '@/lib/schemas/types'
 import { resolveImageProfileForChat } from '@/lib/image-gen/profile-resolution'
 import { enqueueStoryBackgroundGeneration } from '@/lib/background-jobs/queue-service'
 import { logger } from '@/lib/logger'
+import type { InstanceSettings } from '@/lib/instance-settings'
 
 export type AutoTitleSource = 'title-check' | 'summary-fold' | 'regenerate'
 
@@ -33,7 +33,7 @@ export interface ApplyAutoTitleOptions {
   chatId: string
   title: string
   /** Settings for the story-background gate; null skips the background. */
-  chatSettings: ChatSettings | null
+  chatSettings: InstanceSettings | null
   /** Written alongside the title (or alone, when the title is refused). */
   extraPatch?: Partial<ChatMetadata>
   /**
@@ -102,7 +102,7 @@ export async function applyAutoTitle(opts: ApplyAutoTitleOptions): Promise<AutoT
 export async function queueStoryBackgroundIfEnabled(
   userId: string,
   chat: ChatMetadata,
-  chatSettings: ChatSettings,
+  chatSettings: InstanceSettings,
   newTitle: string
 ): Promise<void> {
 

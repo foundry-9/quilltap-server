@@ -42,6 +42,7 @@ import { resolveSaveAttribution } from '@/lib/photos/save-attribution';
 import { savedImageResponse, saveImageErrorResponse } from '@/lib/photos/save-image-response';
 import { API } from '@/lib/api/contract';
 import { resolveExternalTurnSchema } from '@/lib/api/contract/schemas/chats';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 /**
  * Handle overriding danger flags on a message
@@ -183,7 +184,7 @@ async function handleResolveExternalTurn(
       }
     }
 
-    const chatSettings = await repos.chatSettings.findByUserId(user.id);
+    const chatSettings = await getInstanceSettings();
     const memoryChatSettings: MemoryChatSettings = {
       cheapLLMSettings: chatSettings?.cheapLLMSettings,
     };
@@ -393,7 +394,7 @@ async function handleRetryUncensored(
     return badRequest('Staff and system messages cannot be regenerated');
   }
 
-  const chatSettings = await repos.chatSettings.findByUserId(user.id);
+  const chatSettings = await getInstanceSettings();
   const gate = await resolveTextRetryUnderstudy({
     repos,
     userId: user.id,

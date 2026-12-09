@@ -40,6 +40,7 @@ import type { ChatMetadataBase, ConnectionProfile, MessageEvent } from '@/lib/sc
 import type { RouteAttempt } from '@/lib/schemas/chat.types'
 import type { MemoryCascadeAction } from '@/lib/schemas/settings.types'
 import { releaseHeldAvatarRefreshes } from '@/lib/background-jobs/queue-service'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 const logger = createServiceLogger('RegenerateSwipeService')
 
@@ -145,7 +146,7 @@ export async function regenerateMessageAsSwipe({
   const resolvedIdentity = await resolveUserIdentity(repos, userId, chat, speakingAsId)
   const userCharacter = { name: resolvedIdentity.name, description: resolvedIdentity.description }
   const { participantCharacters } = await loadAllParticipantData(repos, chat, character)
-  const chatSettings = await repos.chatSettings.findByUserId(userId)
+  const chatSettings = await getInstanceSettings()
   const roleplayTemplate = await getRoleplayTemplate(repos, chat)
 
   // Context = everything strictly before the message being regenerated. Sibling

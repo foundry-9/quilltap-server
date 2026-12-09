@@ -16,6 +16,8 @@ jest.mock('@/lib/logger', () => {
 })
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
 jest.mock('@/lib/instance-settings', () => ({
+  // The real reader, over this file's repository mock.
+  getInstanceSettings: (...args: never[]) => jest.requireActual('@/lib/instance-settings').getInstanceSettings(...args),
   getMemoryConsolidationSettings: jest.fn(),
   getMemoryMaintenanceSettings: jest.fn(async () => ({
     enabled: false,
@@ -178,7 +180,7 @@ beforeEach(() => {
       ),
       findById: jest.fn(async (id: string) => (id === HOLDER ? { id: HOLDER, name: 'Friday', characterDocumentMountPointId: 'mp-1' } : { id: LAURA, name: 'Laura', identity: 'A cartographer.' })),
     },
-    chatSettings: { findByUserId: jest.fn(async () => null) },
+    chatSettings: { findForInstance: jest.fn(async () => null) },
     connections: { findByUserId: jest.fn(async () => []) },
     chats: { findById: jest.fn(async () => null) },
   }

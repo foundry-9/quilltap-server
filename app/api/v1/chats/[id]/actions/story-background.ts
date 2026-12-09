@@ -15,6 +15,7 @@ import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
 import { isParticipantPresent } from '@/lib/schemas/chat.types';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 /**
  * Handle get-background action
@@ -91,7 +92,7 @@ export async function handleRegenerateBackground(
 
   try {
     // Get chat settings to check if story backgrounds are enabled
-    const chatSettings = await repos.chatSettings.findByUserId(user.id);
+    const chatSettings = await getInstanceSettings();
 
     // Check if story backgrounds are enabled
     if (!chatSettings?.storyBackgroundsSettings?.enabled) {

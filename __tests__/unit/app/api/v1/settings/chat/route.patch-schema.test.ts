@@ -34,6 +34,13 @@ jest.mock('@/lib/api/middleware', () => ({
 }))
 
 import { PUT } from '@/app/api/v1/settings/chat/route'
+import { getRepositories } from '@/lib/repositories/factory'
+
+// The route writes through updateInstanceSettings(), which reaches the row
+// through getRepositories().
+beforeEach(() => {
+  jest.mocked(getRepositories).mockReturnValue({ chatSettings: { updateForUser: mockUpdateForUser } } as never)
+})
 
 function req(body: unknown) {
   return { json: async () => body } as never

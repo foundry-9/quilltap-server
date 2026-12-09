@@ -64,11 +64,18 @@ jest.mock('@/lib/memory/retire', () => ({
 import { regenerateMessageAsSwipe } from '@/lib/services/chat-message/regenerate-swipe.service'
 import { resolveRespondingParticipant } from '@/lib/services/chat-message/participant-resolver.service'
 import type { MessageEvent, ChatMetadataBase } from '@/lib/schemas/types'
+import { getRepositories } from '@/lib/repositories/factory'
 
 const now = Date.now()
 const iso = (ms: number) => new Date(ms).toISOString()
 
-const buildRepos = (overrides: Record<string, unknown> = {}) => ({
+/** The settings are read through getInstanceSettings(), which reaches the row through getRepositories(). */
+const wireInstanceSettings = (repos: object): never => {
+  jest.mocked(getRepositories).mockReturnValue(repos as never)
+  return repos as never
+}
+
+const buildRepos = (overrides: Record<string, unknown> = {}) => wireInstanceSettings({
   chats: {
     addMessage: jest.fn(async () => {}),
     updateMessage: jest.fn(async () => {}),
@@ -76,7 +83,7 @@ const buildRepos = (overrides: Record<string, unknown> = {}) => ({
     getMessages: jest.fn(async () => []),
   },
   chatSettings: {
-    findByUserId: jest.fn(async () => ({ memoryCascadePreferences: { onSwipeRegenerate: 'DELETE_MEMORIES' } })),
+    findForInstance: jest.fn(async () => ({ memoryCascadePreferences: { onSwipeRegenerate: 'DELETE_MEMORIES' } })),
   },
   memories: {
   },
@@ -284,7 +291,7 @@ describe('regenerateMessageAsSwipe', () => {
     const opener = makeMessage('msg-user', 'USER', now, 'p-revenant')
     const target = makeMessage('msg-abigail', 'ASSISTANT', now + 100, 'p-abigail')
     const cascade = (onSwipeRegenerate: string) => ({
-      chatSettings: { findByUserId: jest.fn(async () => ({ memoryCascadePreferences: { onSwipeRegenerate } })) },
+      chatSettings: { findForInstance: jest.fn(async () => ({ memoryCascadePreferences: { onSwipeRegenerate } })) },
     })
 
     it('retires the replaced line\'s memories and enqueues extraction over the stored transcript', async () => {

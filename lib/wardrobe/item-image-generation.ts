@@ -52,6 +52,7 @@ import type { Character } from '@/lib/schemas/character.types';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import type { ImageProfile } from '@/lib/schemas/types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 const LOG_CONTEXT = 'wardrobe.item-image-generation';
 
@@ -251,8 +252,8 @@ export async function generateWardrobeItemImage(
 
   const chatId = args.chatId ?? null;
   const chat = chatId ? await loadChat(repos, chatId) : null;
-  const chatSettings = await repos.chatSettings.findByUserId(userId);
-  const conciergePolicy = resolveConciergeSettings(chatSettings ?? null, chat);
+  const chatSettings = await getInstanceSettings();
+  const conciergePolicy = resolveConciergeSettings(chatSettings, chat);
   logger.debug('[WardrobeItemImage] Concierge policy resolved', {
     context: LOG_CONTEXT,
     itemId: home.item.id,

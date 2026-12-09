@@ -47,7 +47,7 @@ type MockRepositories = {
     setDangerClassification: jest.Mock;
   };
   chatSettings: {
-    findByUserId: jest.Mock;
+    findForInstance: jest.Mock;
   };
   connections: {
     findById: jest.Mock;
@@ -120,7 +120,7 @@ beforeEach(() => {
       setDangerClassification: jest.fn().mockResolvedValue(undefined),
     },
     chatSettings: {
-      findByUserId: jest.fn().mockResolvedValue({
+      findForInstance: jest.fn().mockResolvedValue({
         cheapLLMSettings: {
           strategy: 'PROVIDER_CHEAPEST',
           fallbackToLocal: true,
@@ -410,7 +410,7 @@ describe('handleChatDangerClassification', () => {
   });
 
   it('skips if summary classification is off', async () => {
-    repositories.chatSettings.findByUserId.mockResolvedValue({
+    repositories.chatSettings.findForInstance.mockResolvedValue({
       conciergeSettings: conciergeSettings({ summaryClassification: false }),
     });
 
@@ -421,7 +421,7 @@ describe('handleChatDangerClassification', () => {
   });
 
   it('skips if the Concierge is off duty', async () => {
-    repositories.chatSettings.findByUserId.mockResolvedValue({
+    repositories.chatSettings.findForInstance.mockResolvedValue({
       conciergeSettings: conciergeSettings({ enabled: false }),
     });
 
@@ -432,7 +432,7 @@ describe('handleChatDangerClassification', () => {
   });
 
   it('skips when there are no stored Concierge settings (summary classification defaults off)', async () => {
-    repositories.chatSettings.findByUserId.mockResolvedValue({});
+    repositories.chatSettings.findForInstance.mockResolvedValue({});
 
     await handleChatDangerClassification(buildJob());
 

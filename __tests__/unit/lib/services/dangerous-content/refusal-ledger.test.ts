@@ -77,7 +77,7 @@ function installRepos() {
       resetModerationRefusalLedger: reset,
     },
     chatSettings: {
-      findByUserId: jest.fn(async () => ({
+      findForInstance: jest.fn(async () => ({
         conciergeSettings: { enabled: true, autoSwitchAfterRefusals: 2, ...conciergeSettings },
       })),
     },
@@ -267,10 +267,10 @@ describe('maybeAutoSwitchAfterRefusal', () => {
   it('does not overwrite an operator state set while the check was reading', async () => {
     ledgerCount = 2
     const repos = jest.mocked(getRepositories)() as unknown as {
-      chatSettings: { findByUserId: jest.Mock }
+      chatSettings: { findForInstance: jest.Mock }
     }
     // The operator locks the chat while the check reads the settings.
-    repos.chatSettings.findByUserId.mockImplementationOnce(async () => {
+    repos.chatSettings.findForInstance.mockImplementationOnce(async () => {
       chat = { ...chat, conciergeMode: 'locked', conciergeModeSetBy: 'operator', conciergeModeReason: 'manual' }
       return { conciergeSettings: { enabled: true, autoSwitchAfterRefusals: 2 } }
     })

@@ -41,7 +41,7 @@ function setup(opts: {
     return p ? { id, ...p } : null
   })
   mockGetRepositories.mockReturnValue({
-    chatSettings: { findByUserId },
+    chatSettings: { findForInstance: findByUserId },
     connections: { findById },
   })
   return { findByUserId, findById }

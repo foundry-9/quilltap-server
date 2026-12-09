@@ -26,6 +26,8 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { getNpmPluginsDir, getThemesDir } from '@/lib/paths';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
+import { dumpInstanceSettingRowsSync } from '@/lib/instance-settings/raw-sync';
+import { readSettingsRowForBackup } from '@/lib/instance-settings/row-store';
 import { runBackupCheckpoint } from '@/lib/database/backends/sqlite/protection';
 import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-client';
 import { runLLMLogsBackupCheckpoint } from '@/lib/database/backends/sqlite/llm-logs-protection';
@@ -94,11 +96,8 @@ function dumpMountIndexTable<T = Record<string, unknown>>(table: string): T[] {
  * instance_settings provisioning migration).
  */
 function dumpInstanceSettings(): InstanceSettingRow[] {
-  const db = getRawDatabase();
-  if (!db) return [];
   try {
-    const rows = db.prepare('SELECT "key", "value" FROM "instance_settings"').all() as InstanceSettingRow[];
-    return rows;
+    return dumpInstanceSettingRowsSync() ?? [];
   } catch (error) {
     moduleLogger.debug('instance_settings table missing or unreadable; skipping', {
       error: error instanceof Error ? error.message : String(error),
@@ -183,7 +182,7 @@ async function collectUserData(userId: string): Promise<{ data: Omit<BackupData,
     // Get plugin configurations
     globalRepos.pluginConfigs.findByUserId(userId),
     // Get chat settings (returns single object or null)
-    globalRepos.chatSettings.findByUserId(userId),
+    readSettingsRowForBackup(userId),
     // Get folders
     globalRepos.folders.findByUserId(userId),
   ]);

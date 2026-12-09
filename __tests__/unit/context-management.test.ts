@@ -1707,7 +1707,7 @@ describe('Context Manager', () => {
             }] : []),
             findConsumedByMessages: jest.fn().mockResolvedValue([]),
           },
-          chatSettings: { findByUserId: jest.fn().mockResolvedValue(null) },
+          chatSettings: { findForInstance: jest.fn().mockResolvedValue(null) },
           chats: { getMessages: jest.fn().mockResolvedValue([]) },
         } as any)
 

@@ -10,6 +10,7 @@ import { logger } from '@/lib/logger';
 import { notFound, serverError, successResponse } from '@/lib/api/responses';
 import { resolveAgentModeSetting } from '@/lib/services/chat-message/agent-mode-resolver.service';
 import type { RequestContext } from '@/lib/api/middleware';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 /**
  * Toggle agent mode for a chat
@@ -21,7 +22,7 @@ import type { RequestContext } from '@/lib/api/middleware';
 export async function handleToggleAgentMode(
   req: NextRequest,
   chatId: string,
-  { user, repos }: RequestContext
+  { repos }: RequestContext
 ): Promise<NextResponse> {
   const body = await req.json();
   const validatedData = toggleAgentModeSchema.parse(body);
@@ -64,7 +65,7 @@ export async function handleToggleAgentMode(
     }
   }
 
-  const chatSettings = await repos.chatSettings.findByUserId(user.id);
+  const chatSettings = await getInstanceSettings();
   const resolved = resolveAgentModeSetting(updatedChat, project, primaryCharacter, chatSettings);
 
   logger.info('[Chats v1] Agent mode toggled', {

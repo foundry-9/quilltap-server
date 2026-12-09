@@ -190,13 +190,18 @@ describe('LLM log cleanup scheduler', () => {
     expect(enqueueLLMLogCleanup).not.toHaveBeenCalled();
   });
 
-  it('enqueues nothing when only a legacy row exists', async () => {
-    useRows([legacyRow({ llmLoggingSettings: { enabled: true, retentionDays: 30 } })]);
+  it("ignores a legacy row's retention: with no instance row the defaults apply", async () => {
+    useRows([legacyRow({ llmLoggingSettings: { enabled: true, retentionDays: 5 } })]);
 
     const result = await runScheduledCleanup();
 
-    expect(enqueueLLMLogCleanup).not.toHaveBeenCalled();
-    expect(result).toEqual({ usersProcessed: 0, jobsEnqueued: 0 });
+    // The default retention (30 days), not the legacy row's 5, for the instance user.
+    expect(enqueueLLMLogCleanup).toHaveBeenCalledTimes(1);
+    expect(enqueueLLMLogCleanup).toHaveBeenCalledWith(SINGLE_USER_ID, {
+      userId: SINGLE_USER_ID,
+      llmRetentionDays: 30,
+    });
+    expect(result).toEqual({ usersProcessed: 1, jobsEnqueued: 1 });
   });
 });
 
@@ -225,13 +230,14 @@ describe('autonomous-room scheduler', () => {
     expect(enqueueAutonomousRoomScheduleTick).toHaveBeenCalledWith(SINGLE_USER_ID);
   });
 
-  it('does not tick for a legacy row alone', async () => {
+  it('ticks for the instance user, never a legacy row\'s user, when only a legacy row exists', async () => {
     useRows([legacyRow()]);
 
     scheduleAutonomousRooms(60 * 60 * 1000);
     await flush();
 
-    expect(enqueueAutonomousRoomScheduleTick).not.toHaveBeenCalled();
+    expect(enqueueAutonomousRoomScheduleTick).toHaveBeenCalledTimes(1);
+    expect(enqueueAutonomousRoomScheduleTick).toHaveBeenCalledWith(SINGLE_USER_ID);
   });
 });
 

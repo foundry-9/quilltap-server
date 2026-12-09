@@ -202,7 +202,7 @@ Small deletions first, then the fold of `chat_settings` into instance settings, 
 | S8.P4 | No `context-summary` rows | | n M | | 2026-12-09 |
 | S8.P5 | Dead fields and columns dropped | | B M | | 2026-12-09 |
 | S8.P6 | A subprompt keeps its identity through a rename | | B | | 2026-12-09 |
-| S6.P2 | The settings registry, one reader and one writer, still backed by the row | S6.P1 | n | | |
+| S6.P2 | The settings registry, one reader and one writer, still backed by the row | S6.P1 | n | | 2026-12-09 |
 | S6.P3 | The fold: the `chat_settings` row becomes `instance_settings` keys | S6.P2 | n M R | | |
 | S6.P4 | The complete Instance Settings export | S6.P3 | B | #514 | |
 | S6.P5 | The inheritance ladder, in today's orders | S6.P3 | n | | |
@@ -424,6 +424,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-09 — S6.P2 landed: `getInstanceSettings()` and `updateInstanceSettings(patch)` over the key registry, still stored in the `chat_settings` row; 88 call sites moved; `settings-store-chokepoint.test.ts` holds the door. Neutral except in the no-row state, which start-up never leaves: 18 existing assertions changed (5 that expected null or a skip with no row now expect defaults, 6 that used the row's user id now use `SINGLE_USER_ID`, 7 that named the old repository call), as §5.2 and §8 item 3 settle. The `data-and-jobs.md` rule landed here, not in Phase 3. A lazy synchronous `require` of the row store passed both suites and failed in the bundled server (found on V4test's live pass); it is a dynamic import now, and V4test read, wrote and restored a setting through the new door.
 - 2026-12-09 — S8.P6 landed: a subprompt's id is its frontmatter `id` when valid, else its file name; create and update stamp it, duplicates are separated on every listing, and every lookup goes through the listing. T-c reproduced first. On V4test a subprompt created, then renamed through the files route, kept its id for list, read and delete; the Salon picker and the turn's LLM log were not checked by hand (the unit tests cover the resolve). Departure: the path fallback counts only when the file there resolves to the id asked for.
 - 2026-12-09 — S8.P5 landed: `characters.defaultRoleplayTemplateId`, `chats.showSystemEventsOverride` and the six `users` authentication columns are dropped by three migrations, `projects.storyBackgroundsEnabled` leaves the properties schema, and the character API answers 400 for the dropped key. Departure: the chat `PUT`'s `chat` object is not strict and never named `showSystemEventsOverride`, so that key is still stripped rather than refused.
 - 2026-12-09 — S8.P4 landed: the fold no longer writes a `context-summary` row, `delete-context-summary-rows-v1` deletes the stored ones, and import and restore skip them through `isRetiredChatEventType`. V4test: 1 such row before, 0 after; `message` (2,867) and `system` (738) rows and the FTS map (1,092) unchanged; backup taken first.

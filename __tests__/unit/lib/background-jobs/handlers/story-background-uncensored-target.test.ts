@@ -257,7 +257,7 @@ beforeEach(() => {
         { id: 'p1', isDefault: true, provider: 'openai', modelName: 'm' },
       ]),
     },
-    chatSettings: { findByUserId: jest.fn().mockResolvedValue(null) },
+    chatSettings: { findForInstance: jest.fn().mockResolvedValue(null) },
     files: { create: jest.fn().mockResolvedValue({ id: 'file-1' }) },
   } as never)
 
@@ -359,14 +359,14 @@ describe('story-background handler — uncensoredImageTarget', () => {
 
     const repos = mockGetRepositories() as never as {
       chats: { findById: jest.Mock }
-      chatSettings: { findByUserId: jest.Mock }
+      chatSettings: { findForInstance: jest.Mock }
     }
     repos.chats.findById.mockResolvedValue({
       id: CHAT_ID, projectId: null, title: 'The Morning After',
       sceneState: null, messageCount: 0, contextSummary: null,
       conciergeMode: 'unmoderated', conciergeModeSetBy: 'operator', isDangerousChat: false,
     })
-    repos.chatSettings.findByUserId.mockResolvedValue({
+    repos.chatSettings.findForInstance.mockResolvedValue({
       conciergeSettings: {
         ...actualResolver.DEFAULT_CONCIERGE_SETTINGS,
         uncensoredImageProfileId: 'uncensored-image-profile',
@@ -391,14 +391,14 @@ describe('story-background handler — uncensoredImageTarget', () => {
 
     const repos = mockGetRepositories() as never as {
       chats: { findById: jest.Mock }
-      chatSettings: { findByUserId: jest.Mock }
+      chatSettings: { findForInstance: jest.Mock }
     }
     repos.chats.findById.mockResolvedValue({
       id: CHAT_ID, projectId: null, title: 'The Morning After',
       sceneState: null, messageCount: 0, contextSummary: null,
       conciergeMode: 'unmoderated', conciergeModeSetBy: 'operator', isDangerousChat: false,
     })
-    repos.chatSettings.findByUserId.mockResolvedValue({
+    repos.chatSettings.findForInstance.mockResolvedValue({
       conciergeSettings: {
         ...actualResolver.DEFAULT_CONCIERGE_SETTINGS,
         enabled: false,

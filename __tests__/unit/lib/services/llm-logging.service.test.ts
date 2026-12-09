@@ -36,7 +36,7 @@ const mockGetRepositories = jest.mocked(getRepositories)
 function createMockRepos() {
   return {
     chatSettings: {
-      findByUserId: jest.fn(),
+      findForInstance: jest.fn(),
     },
     llmLogs: {
       create: jest.fn(),
@@ -59,7 +59,7 @@ describe('llm-logging.service', () => {
 
   describe('isLoggingEnabled', () => {
     it('returns settings when logging is enabled', async () => {
-      mockRepos.chatSettings.findByUserId.mockResolvedValue({
+      mockRepos.chatSettings.findForInstance.mockResolvedValue({
         llmLoggingSettings: {
           enabled: true,
           retentionDays: 14,
@@ -75,7 +75,7 @@ describe('llm-logging.service', () => {
     })
 
     it('returns null when logging is disabled', async () => {
-      mockRepos.chatSettings.findByUserId.mockResolvedValue({
+      mockRepos.chatSettings.findForInstance.mockResolvedValue({
         llmLoggingSettings: {
           enabled: false,
           retentionDays: 7,
@@ -88,7 +88,7 @@ describe('llm-logging.service', () => {
     })
 
     it('defaults to enabled when settings missing', async () => {
-      mockRepos.chatSettings.findByUserId.mockResolvedValue(null)
+      mockRepos.chatSettings.findForInstance.mockResolvedValue(null)
 
       const result = await isLoggingEnabled('user-1')
 
@@ -113,7 +113,7 @@ describe('llm-logging.service', () => {
     }
 
     it('accounts the call even when logging is off', async () => {
-      mockRepos.chatSettings.findByUserId.mockResolvedValue({
+      mockRepos.chatSettings.findForInstance.mockResolvedValue({
         llmLoggingSettings: { enabled: false, retentionDays: 30 },
       })
       const result = await logLLMCall(call)
@@ -123,7 +123,7 @@ describe('llm-logging.service', () => {
     })
 
     it('accounts the call once when logging is on', async () => {
-      mockRepos.chatSettings.findByUserId.mockResolvedValue(null)
+      mockRepos.chatSettings.findForInstance.mockResolvedValue(null)
       mockRepos.llmLogs.create.mockResolvedValue({ id: 'log-1' })
       await logLLMCall(call)
       expect(mockRepos.llmLogs.create).toHaveBeenCalledTimes(1)
@@ -131,7 +131,7 @@ describe('llm-logging.service', () => {
     })
 
     it('creates log entry when logging enabled', async () => {
-      mockRepos.chatSettings.findByUserId.mockResolvedValue({
+      mockRepos.chatSettings.findForInstance.mockResolvedValue({
         llmLoggingSettings: {
           enabled: true,
           retentionDays: 30,
@@ -212,7 +212,7 @@ describe('llm-logging.service', () => {
     })
 
     it('returns null when logging disabled', async () => {
-      mockRepos.chatSettings.findByUserId.mockResolvedValue({
+      mockRepos.chatSettings.findForInstance.mockResolvedValue({
         llmLoggingSettings: {
           enabled: false,
           retentionDays: 30,

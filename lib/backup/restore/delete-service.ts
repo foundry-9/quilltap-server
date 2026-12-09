@@ -17,6 +17,7 @@ import { rawQuery } from '@/lib/database/manager';
 import { getRawMountIndexDatabase, isMountIndexDegraded } from '@/lib/database/backends/sqlite/mount-index-client';
 import type { FileEntry } from '@/lib/schemas/types';
 import { readOwnedCharacters, readOwnedProjects, readOwnedGroups } from '../owned-rows';
+import { deleteSettingsRow, readSettingsRowForBackup } from '@/lib/instance-settings/row-store';
 
 const moduleLogger = logger.child({ module: 'backup:restore-service' });
 
@@ -171,7 +172,7 @@ export async function deleteUserData(
       globalRepos.roleplayTemplates.findByUserId(userId),
       readOwnedProjects(userId).then((owned) => owned.rows),
       readOwnedGroups(userId).then((owned) => owned.rows),
-      globalRepos.chatSettings.findByUserId(userId),
+      readSettingsRowForBackup(userId),
       globalRepos.folders.findByUserId(userId),
     ]);
 
@@ -206,7 +207,7 @@ export async function deleteUserData(
     // by clearFormat3Entities (group_character_members / group_doc_mount_links);
     // the official store mount points go with doc_mount_points there too.
     ...groups.map((g) => repos.groups.delete(g.id)),
-    ...(chatSettings ? [globalRepos.chatSettings.delete(chatSettings.id)] : []),
+    ...(chatSettings ? [deleteSettingsRow(chatSettings.id)] : []),
     ...folders.map((f) => globalRepos.folders.delete(f.id)),
   ]);
 

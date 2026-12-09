@@ -16,6 +16,12 @@ jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
 }))
 
+// The settings are read through getInstanceSettings(); it answers what the
+// settings row answered here before.
+jest.mock('@/lib/instance-settings', () => ({
+  getInstanceSettings: jest.fn(async () => ({ id: 'cs-1' })),
+}))
+
 jest.mock('@/lib/llm/cheap-llm', () => ({
   getCheapLLMProvider: jest.fn(),
   resolveUncensoredCheapLLMSelection: jest.fn(),

@@ -101,7 +101,7 @@ beforeEach(() => {
   resetInterventionRegistryForTests()
   settings = { customTools: true, customToolIntervention: true }
   getRepositoriesMock.mockReturnValue({
-    chatSettings: { findByUserId: jest.fn(async () => settings) },
+    chatSettings: { findForInstance: jest.fn(async () => settings) },
     chats: { findById: jest.fn(async () => ({ id: CHAT_ID, chatType: 'salon' })) },
   })
   ;(resolveStateCascade as jest.Mock).mockResolvedValue({ merged: {}, chatState: {}, projectState: {}, groupState: {}, generalState: {} })

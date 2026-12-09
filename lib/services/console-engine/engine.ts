@@ -52,6 +52,7 @@ import { loadConsoleTurnAttachments, composeAttachmentContent } from './turn-att
 import { researchGuardFor } from './loop-guard'
 import type { ConsolePersona, ConsoleRepos, ConsoleTurnPlanBase } from './persona'
 import { profileAllowsTools } from './tool-profile'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 const logger = createServiceLogger('ConsoleEngine')
 
@@ -571,7 +572,7 @@ async function triggerAsyncTasks(
   connectionProfile: ConnectionProfile
 ): Promise<void> {
   try {
-    const chatSettings = await repos.chatSettings.findByUserId(userId)
+    const chatSettings = await getInstanceSettings()
     if (!chatSettings?.cheapLLMSettings) return
 
     triggerContextSummaryCheck(repos, {

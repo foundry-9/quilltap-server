@@ -157,6 +157,7 @@
     {"from": "lib/background-jobs/host/job-dispatcher.ts", "to": "lib/mount-index/embedding-scheduler.ts", "reason": "Load-on-demand switch: the job dispatcher loads each handler's module only when that message arrives."},
     {"from": "lib/background-jobs/host/job-dispatcher.ts", "to": "lib/services/chat-message/autonomous-room.service.ts", "reason": "Load-on-demand switch: the job dispatcher loads each handler's module only when that message arrives."},
     {"from": "lib/database/backends/sqlite/client.ts", "to": "lib/database/backends/sqlite/child-client.ts", "reason": "Only the job child loads its read-only client; the parent's start-up graph never does."},
+    {"from": "lib/instance-settings/index.ts", "to": "lib/instance-settings/row-store.ts", "reason": "Until the settings fold (refactor 4.17 spec 6, Phase 3) the reader and writer stand on the chat_settings row, reached through the repository factory, whose stores reach back into this module. A dynamic import, loaded once; a synchronous require returned no exports under the Next bundler. Phase 3 reads instance_settings keys directly and drops the import."},
     {"from": "lib/repositories/factory.ts", "to": "lib/background-jobs/child/child-repositories-proxy.ts", "reason": "Only the job child loads the repositories proxy; the parent's module graph never does. Becomes the locator's edge in Phase 12."}
   ]
 }

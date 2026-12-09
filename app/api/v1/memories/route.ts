@@ -64,6 +64,7 @@ import {
   setMemoryConsolidationSettings,
   getMemoryExtractionModeSettings,
   setMemoryExtractionModeSettings,
+  getInstanceSettings,
 } from '@/lib/instance-settings';
 import { patchSchemaOf } from '@/lib/schemas/patch-schema';
 import { KEYSTONES_PER_SUBJECT_MAX, MemoryKindEnum } from '@/lib/schemas/memory.types';
@@ -1228,7 +1229,7 @@ async function handleRegenerateAll(
   // hand them to the fan-out job. Resolution is cheap (a single connection
   // lookup) but it has to happen before we enqueue, so the job's payload is
   // self-contained.
-  const settings = await repos.chatSettings.findByUserId(user.id);
+  const settings = await getInstanceSettings();
   const profiles = await repos.connections.findByUserId(user.id);
 
   const cheapDefaultId = settings?.cheapLLMSettings?.defaultCheapProfileId ?? null;

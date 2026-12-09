@@ -16,6 +16,7 @@ import { themeRegistry } from '@/lib/themes/theme-registry';
 import { ThemePreferenceSchema, type ThemePreference } from '@/lib/themes/types';
 import { avatarSchema, themePreferenceUpdateSchema, updateProfileSchema } from '@/lib/api/contract/schemas/user';
 import { logger } from '@/lib/logger';
+import { getInstanceSettings, updateInstanceSettings } from '@/lib/instance-settings';
 import {
   badRequest,
   notFound,
@@ -37,25 +38,13 @@ export const GET = createContextHandler(async (req, context) =>
   )
 );
 
-async function handleGetThemePreference({ user, repos }: RequestContext): Promise<NextResponse> {
-  // Get user's chat settings
-  let chatSettings = await repos.chatSettings.findByUserId(user.id);
-
-  // If no settings exist, create with defaults
-  if (!chatSettings) {
-    chatSettings = await repos.chatSettings.updateForUser(user.id, {
-      avatarDisplayMode: 'ALWAYS',
-      avatarDisplayStyle: 'CIRCULAR',
-      tagStyles: {},
-      themePreference: {
-        activeThemeId: null,
-        colorMode: 'system',
-      },
-    });
-  }
+async function handleGetThemePreference({ user }: RequestContext): Promise<NextResponse> {
+  // The instance's settings, with the defaults before anything is saved.
+  const chatSettings = await getInstanceSettings();
+  logger.debug('[User Profile v1] Read theme preference', { userId: user.id });
 
   // Extract theme preference (with fallback to defaults)
-  const themePreference: ThemePreference = chatSettings?.themePreference ?? {
+  const themePreference: ThemePreference = chatSettings.themePreference ?? {
     activeThemeId: null,
     colorMode: 'system',
   };
@@ -99,7 +88,7 @@ export const PUT = createContextHandler(async (req, context) =>
 
 async function handleUpdateThemePreference(
   req: NextRequest,
-  { user, repos }: RequestContext
+  { user }: RequestContext
 ): Promise<NextResponse> {
   const body = await req.json();
 
@@ -122,8 +111,8 @@ async function handleUpdateThemePreference(
   }
 
   // Get current settings to merge with
-  let chatSettings = await repos.chatSettings.findByUserId(user.id);
-  const currentPreference = chatSettings?.themePreference ?? {
+  const chatSettings = await getInstanceSettings();
+  const currentPreference = chatSettings.themePreference ?? {
     activeThemeId: null,
     colorMode: 'system',
   };
@@ -146,14 +135,11 @@ async function handleUpdateThemePreference(
     return badRequest('Invalid theme preference data');
   }
 
-  // Update chat settings with new theme preference
-  chatSettings = await repos.chatSettings.updateForUser(user.id, {
+  // Update chat settings with new theme preference (the writer throws if
+  // the write fails, which the middleware answers with a 500)
+  await updateInstanceSettings({
     themePreference: validationResult.data,
   });
-
-  if (!chatSettings) {
-    return serverError('Failed to update theme preference');
-  }
 
   logger.info('[User Profile v1] Theme preference updated', {
     userId: user.id,

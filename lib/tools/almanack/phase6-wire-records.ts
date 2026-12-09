@@ -25,6 +25,7 @@ import { IMAGE_SPEND_LOG_TYPES } from '@/lib/schemas/llm-log.types';
 import { mainRows, num } from './db';
 import { PROFILE_USAGE_COUNTER_FIELD_NAMES, readProfileUsage, tallyTokens, type ProfileUsageCounters } from '@/lib/llm/profile-usage';
 import type { CacheRow, ProfileLifetimeRow, ProfileWindowRow, WireRecordsInfo } from './types';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 const moduleLogger = logger.child({ module: 'almanack:wire-records' });
 
@@ -87,7 +88,7 @@ export async function collectWireRecords(userId: string): Promise<WireRecordsInf
   let loggingEnabled = true;
   let retentionDays = 30;
   try {
-    const chatSettings = await globalRepos.chatSettings.findByUserId(userId);
+    const chatSettings = await getInstanceSettings();
     loggingEnabled = chatSettings?.llmLoggingSettings?.enabled ?? true;
     retentionDays = chatSettings?.llmLoggingSettings?.retentionDays ?? 30;
   } catch (error) {

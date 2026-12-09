@@ -17,7 +17,7 @@
 import { BackgroundJob } from '@/lib/schemas/types';
 import { LLMLoggingSettingsSchema } from '@/lib/schemas/settings.types';
 import { getRepositories } from '@/lib/repositories/factory';
-import { getCharacterLogSettings } from '@/lib/instance-settings';
+import { getCharacterLogSettings, getInstanceSettings } from '@/lib/instance-settings';
 import { logger } from '@/lib/logger';
 import type { LLMLogCleanupPayload } from '../queue-service';
 
@@ -71,12 +71,10 @@ export async function handleLLMLogCleanup(job: BackgroundJob): Promise<void> {
   const repos = getRepositories();
 
   try {
-    const chatSettings = await repos.chatSettings.findByUserId(job.userId);
-    const loggingEnabled = chatSettings?.llmLoggingSettings?.enabled ?? LLM_LOGGING_DEFAULTS.enabled;
-    // With no settings row at all there is nothing to read the LLM logs' days from.
-    const settingsLlmRetentionDays = chatSettings
-      ? chatSettings.llmLoggingSettings?.retentionDays ?? LLM_LOGGING_DEFAULTS.retentionDays
-      : 0;
+    const chatSettings = await getInstanceSettings();
+    const loggingEnabled = chatSettings.llmLoggingSettings?.enabled ?? LLM_LOGGING_DEFAULTS.enabled;
+    const settingsLlmRetentionDays =
+      chatSettings.llmLoggingSettings?.retentionDays ?? LLM_LOGGING_DEFAULTS.retentionDays;
     const plan = await planCleanup(payload, settingsLlmRetentionDays);
 
     logger.debug('[LLMLogCleanup] Cleanup planned', {
@@ -86,7 +84,6 @@ export async function handleLLMLogCleanup(job: BackgroundJob): Promise<void> {
       llmRetentionDays: plan.llmRetentionDays,
       logRetentionDays: plan.logRetentionDays,
       loggingEnabled,
-      hasChatSettings: chatSettings !== null,
     });
 
     if (plan.logRetentionDays > 0) {

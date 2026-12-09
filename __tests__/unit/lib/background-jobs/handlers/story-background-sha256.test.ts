@@ -148,7 +148,7 @@ beforeEach(() => {
       ]),
     },
     chatSettings: {
-      findByUserId: jest.fn().mockResolvedValue(null),
+      findForInstance: jest.fn().mockResolvedValue(null),
     },
     files: {
       create: filesCreate,

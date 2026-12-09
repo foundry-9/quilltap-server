@@ -148,7 +148,7 @@ const createMockRepos = () => ({
     }),
   },
   chatSettings: {
-    findByUserId: jest.fn().mockResolvedValue({
+    findForInstance: jest.fn().mockResolvedValue({
       cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: true },
     }),
   },
@@ -487,7 +487,7 @@ describe('handleSceneStateTracking', () => {
 
   it('does not retry when no uncensored provider is available', async () => {
     // No desk imagePromptProfileId → uncensoredLLMSelection stays null
-    repos.chatSettings.findByUserId.mockResolvedValue({
+    repos.chatSettings.findForInstance.mockResolvedValue({
       cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: true },
     })
 

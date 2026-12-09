@@ -49,6 +49,7 @@ import {
 } from '@/lib/services/dangerous-content/image-failover';
 import type { ImageProfile } from '@/lib/schemas/types';
 import { EquippedSlotsSchema } from '@/lib/schemas/wardrobe.types';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 const LOG_CONTEXT = 'api.v1.wardrobe.preview-avatar';
 
@@ -115,8 +116,8 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
 
   // No chat: the global Concierge policy decides whether a refusal may fail
   // over; there is no Locked state to honour and nothing to announce.
-  const chatSettings = await repos.chatSettings.findByUserId(user.id);
-  const conciergePolicy = resolveConciergeSettings(chatSettings ?? null, null);
+  const chatSettings = await getInstanceSettings();
+  const conciergePolicy = resolveConciergeSettings(chatSettings, null);
 
   // Portrait through the shared builder, so the preview shows what the profile
   // actually produces — LoRAs, residual options and all — mapped onto the

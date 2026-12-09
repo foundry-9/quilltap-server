@@ -63,6 +63,7 @@ import { getChatGallery } from '@/lib/photos/chat-gallery';
 import type { RequestContext } from '@/lib/api/middleware';
 import { getConciergeProvenance, getConciergeReason, getConciergeState } from '@/lib/services/dangerous-content/chat-override';
 import { API } from '@/lib/api/contract';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 /**
  * GET handler for individual chat
@@ -330,7 +331,7 @@ async function handleGetChat(
       }
     }
 
-    const chatSettings = await repos.chatSettings.findByUserId(user.id);
+    const chatSettings = await getInstanceSettings();
     // The Concierge's tally, for the helper text of a chat he moved after
     // refusals ("after N refusals"). Emptied when the chat returns to Moderated.
     const conciergeLedger = await repos.chats.getModerationRefusalLedger(chatId);

@@ -18,6 +18,7 @@ import { logger } from '@/lib/logger';
 import { enqueueAutonomousRoomTurn } from '../queue-service';
 import { startScheduledAutonomousRun } from './autonomous-run-start';
 import { computeNextRunFromCron } from '@/lib/services/chat-message/autonomous-room-cron';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 const HANDLER = 'background-jobs.autonomous-room-schedule-tick';
 const DEFAULT_FRESHNESS_WINDOW_MS = 12 * 60 * 60 * 1000; // 12h
@@ -55,7 +56,7 @@ function nextCronFireFrom(cronExpr: string, anchor: Date): string | null {
 export async function handleAutonomousRoomScheduleTick(job: BackgroundJob): Promise<void> {
   const repos = getRepositories();
   const userId = job.userId;
-  const chatSettings = await repos.chatSettings.findByUserId(userId);
+  const chatSettings = await getInstanceSettings();
   const defaultFreshnessMs = chatSettings?.autonomousRoomSettings?.defaultFreshnessWindowMs ?? DEFAULT_FRESHNESS_WINDOW_MS;
 
   // Enumerate user-owned autonomous chats with a cron and a non-terminal

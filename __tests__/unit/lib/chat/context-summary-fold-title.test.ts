@@ -121,7 +121,7 @@ function primeRepos(chatOver: Record<string, unknown> = {}) {
       deleteMessagesByIds: jest.fn(async () => 0),
     },
     characters: { findByIdRaw: jest.fn(async () => ({ id: 'char-amy', name: 'Amy' })) },
-    chatSettings: { findByUserId: jest.fn(async () => chatSettings) },
+    chatSettings: { findForInstance: jest.fn(async () => chatSettings) },
   })
 }
 

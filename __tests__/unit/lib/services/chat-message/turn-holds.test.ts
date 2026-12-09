@@ -36,6 +36,7 @@ import {
 import { recordOperatorPost } from '@/lib/services/chat-message/operator-post.service'
 import { selectNextSpeakerAfterUserMessage } from '@/lib/chat/turn-manager'
 import { newSubmissionLedger } from '@/lib/services/chat-message/turn-stream'
+import { getRepositories } from '@/lib/repositories/factory'
 
 const seat = (id: string, controlledBy: 'user' | 'llm') => ({
   id,
@@ -119,11 +120,16 @@ describe('maybePauseForUserSeatTurn', () => {
 
   const repos = {
     chats: { update: jest.fn() },
-    chatSettings: { findByUserId: jest.fn(async () => ({ autoDetectRng: true })) },
+    chatSettings: { findForInstance: jest.fn(async () => ({ autoDetectRng: true })) },
   }
   const controller = { enqueue: jest.fn(), close: jest.fn() } as never
 
-  beforeEach(() => jest.clearAllMocks())
+  beforeEach(() => {
+    jest.clearAllMocks()
+    // The settings are read through getInstanceSettings(), which reaches the
+    // row through getRepositories().
+    jest.mocked(getRepositories).mockReturnValue(repos as never)
+  })
 
   it('records the whole post — staged tool results included — and hands the floor to the other seat', async () => {
     jest.mocked(selectNextSpeakerAfterUserMessage).mockReturnValue({ nextSpeakerId: 'c', reason: 'rotation' } as never)

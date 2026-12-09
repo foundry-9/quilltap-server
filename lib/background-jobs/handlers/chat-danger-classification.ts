@@ -28,6 +28,7 @@ import { maybeSwitchAfterClassification } from '@/lib/services/dangerous-content
 import { createSystemEvent } from '@/lib/services/system-events.service';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import type { ChatDangerClassificationPayload } from '../queue-service';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 const logger = createServiceLogger('ChatDangerClassificationHandler');
 
@@ -132,7 +133,7 @@ export async function handleChatDangerClassification(job: BackgroundJob): Promis
   }
 
   // Get user's chat settings for the Concierge policy
-  const chatSettings = await repos.chatSettings.findByUserId(job.userId);
+  const chatSettings = await getInstanceSettings();
 
   // Resolve the Concierge policy for this chat — the summary classifier runs
   // only when he is on duty, the chat is Moderated, and the user opted in.

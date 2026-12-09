@@ -113,7 +113,7 @@ function wire(conciergeMode: 'moderated' | 'unmoderated' | 'locked' = 'moderated
       findByUserId: jest.fn(async () => []),
     },
     chatSettings: {
-      findByUserId: jest.fn(async () => ({
+      findForInstance: jest.fn(async () => ({
         conciergeSettings: {
           enabled: true,
           uncensoredImageProfileId: MERLIN.id,

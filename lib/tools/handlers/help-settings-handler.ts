@@ -17,6 +17,7 @@ import {
   validateHelpSettingsInput,
 } from '../help-settings-tool'
 import { readConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 const logger_ = logger.child({ module: 'help-settings-handler' })
 
@@ -99,8 +100,7 @@ async function fetchCategorySettings(
 
   switch (category) {
     case 'chat': {
-      const settings = await repos.chatSettings.findByUserId(userId)
-      if (!settings) return { message: 'No chat settings configured yet' }
+      const settings = await getInstanceSettings()
 
       return {
         tokenDisplaySettings: settings.tokenDisplaySettings,
@@ -120,8 +120,7 @@ async function fetchCategorySettings(
     }
 
     case 'concierge': {
-      const settings = await repos.chatSettings.findByUserId(userId)
-      if (!settings) return { message: 'No chat settings configured yet' }
+      const settings = await getInstanceSettings()
 
       return {
         conciergeSettings: readConciergeSettings(settings),
@@ -146,7 +145,7 @@ async function fetchCategorySettings(
 
     case 'images': {
       const profiles = await repos.imageProfiles.findByUserId(userId)
-      const settings = await repos.chatSettings.findByUserId(userId)
+      const settings = await getInstanceSettings()
       return {
         count: profiles.length,
         profiles: profiles.map(p => sanitizeImageProfile(p as unknown as Record<string, unknown>)),
@@ -156,7 +155,7 @@ async function fetchCategorySettings(
     }
 
     case 'appearance': {
-      const settings = await repos.chatSettings.findByUserId(userId)
+      const settings = await getInstanceSettings()
       return {
         themePreference: settings?.themePreference || null,
         avatarDisplayMode: settings?.avatarDisplayMode || null,
@@ -168,7 +167,7 @@ async function fetchCategorySettings(
 
     case 'templates': {
       const templates = await repos.roleplayTemplates.findByUserId(userId)
-      const settings = await repos.chatSettings.findByUserId(userId)
+      const settings = await getInstanceSettings()
       return {
         count: templates.length,
         templates: templates.map(t => ({
@@ -182,7 +181,7 @@ async function fetchCategorySettings(
     }
 
     case 'system': {
-      const settings = await repos.chatSettings.findByUserId(userId)
+      const settings = await getInstanceSettings()
       return {
         llmLoggingSettings: settings?.llmLoggingSettings || null,
         timezone: settings?.timezone || null,
@@ -195,7 +194,7 @@ async function fetchCategorySettings(
         repos.embeddingProfiles.findByUserId(userId),
         repos.imageProfiles.findByUserId(userId),
         repos.roleplayTemplates.findByUserId(userId),
-        repos.chatSettings.findByUserId(userId),
+        getInstanceSettings(),
       ])
 
       return {

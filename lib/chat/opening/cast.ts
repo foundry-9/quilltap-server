@@ -47,6 +47,7 @@ import {
 } from './concierge'
 import type { CreateChatInput, CreateParticipantInput } from './schema'
 import type { OpeningPlan } from './run'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 /** Why casting refused, as the route maps it. */
 export type CastingRefusal = { status: 400 | 404; message: string }
@@ -259,7 +260,7 @@ export async function castChat(
 
   // The Concierge's state lands before anything is said in the chat, so the
   // greeting is composed under it.
-  const chatSettings = await repos.chatSettings.findByUserId(userId)
+  const chatSettings = await getInstanceSettings()
   const conciergeColumns = await applyRequestedConciergeState(
     chat,
     requestedConciergeStateAtCreation(input.conciergeState, chatSettings, chat),

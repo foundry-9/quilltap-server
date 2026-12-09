@@ -19,6 +19,7 @@ import { enqueueChatDangerClassification } from '../queue-service';
 import { laneOfJob } from '../job-lanes';
 import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
 import type { ContextSummaryPayload } from '../queue-service';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 /**
  * Handle a context summary update job
@@ -37,10 +38,7 @@ export async function handleContextSummary(job: BackgroundJob): Promise<void> {
     throw new Error(`Connection profile not found: ${payload.connectionProfileId}`);
   }
 
-  const chatSettings = await repos.chatSettings.findByUserId(job.userId);
-  if (!chatSettings) {
-    throw new Error(`Chat settings not found for user: ${job.userId}`);
-  }
+  const chatSettings = await getInstanceSettings();
 
   const availableProfiles = await repos.connections.findByUserId(job.userId);
 

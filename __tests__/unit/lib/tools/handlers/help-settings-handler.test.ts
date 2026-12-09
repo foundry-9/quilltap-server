@@ -134,7 +134,7 @@ describe('executeHelpSettingsTool', () => {
       embeddingProfiles: { findByUserId: jest.fn().mockResolvedValue([]) },
       imageProfiles: { findByUserId: jest.fn().mockResolvedValue([]) },
       roleplayTemplates: { findByUserId: jest.fn().mockResolvedValue([]) },
-      chatSettings: { findByUserId: jest.fn().mockResolvedValue(null) },
+      chatSettings: { findForInstance: jest.fn().mockResolvedValue(null) },
     }
     mockGetRepositories.mockReturnValue(mockRepos as any)
 
@@ -185,7 +185,7 @@ describe('executeHelpSettingsTool', () => {
     }
 
     const mockRepos = {
-      chatSettings: { findByUserId: jest.fn().mockResolvedValue(chatSettings) },
+      chatSettings: { findForInstance: jest.fn().mockResolvedValue(chatSettings) },
     }
     mockGetRepositories.mockReturnValue(mockRepos as any)
 
@@ -196,13 +196,13 @@ describe('executeHelpSettingsTool', () => {
     expect(result.data?.tokenDisplaySettings).toBeDefined()
     expect(result.data).not.toHaveProperty('conciergeSettings')
     expect(result.data).not.toHaveProperty('dangerousContentSettings')
-    expect(mockRepos.chatSettings.findByUserId).toHaveBeenCalledWith('user-123')
+    expect(mockRepos.chatSettings.findForInstance).toHaveBeenCalled()
   })
 
   it('returns the Concierge settings, defaults filled, for the "concierge" category', async () => {
     const mockRepos = {
       chatSettings: {
-        findByUserId: jest.fn().mockResolvedValue({
+        findForInstance: jest.fn().mockResolvedValue({
           userId: 'user-123',
           conciergeSettings: { enabled: false, preScreen: { enabled: true } },
         }),
@@ -311,7 +311,7 @@ describe('executeHelpSettingsTool', () => {
 
     const mockRepos = {
       imageProfiles: { findByUserId: jest.fn().mockResolvedValue(mockImages) },
-      chatSettings: { findByUserId: jest.fn().mockResolvedValue({ storyBackgroundsSettings: { enabled: true } }) },
+      chatSettings: { findForInstance: jest.fn().mockResolvedValue({ storyBackgroundsSettings: { enabled: true } }) },
     }
     mockGetRepositories.mockReturnValue(mockRepos as any)
 
@@ -330,7 +330,7 @@ describe('executeHelpSettingsTool', () => {
     }
 
     const mockRepos = {
-      chatSettings: { findByUserId: jest.fn().mockResolvedValue(chatSettings) },
+      chatSettings: { findForInstance: jest.fn().mockResolvedValue(chatSettings) },
     }
     mockGetRepositories.mockReturnValue(mockRepos as any)
 
@@ -352,7 +352,7 @@ describe('executeHelpSettingsTool', () => {
 
     const mockRepos = {
       roleplayTemplates: { findByUserId: jest.fn().mockResolvedValue(mockTemplates) },
-      chatSettings: { findByUserId: jest.fn().mockResolvedValue({ defaultRoleplayTemplateId: 'tpl-1' }) },
+      chatSettings: { findForInstance: jest.fn().mockResolvedValue({ defaultRoleplayTemplateId: 'tpl-1' }) },
     }
     mockGetRepositories.mockReturnValue(mockRepos as any)
 
@@ -369,7 +369,7 @@ describe('executeHelpSettingsTool', () => {
     }
 
     const mockRepos = {
-      chatSettings: { findByUserId: jest.fn().mockResolvedValue(chatSettings) },
+      chatSettings: { findForInstance: jest.fn().mockResolvedValue(chatSettings) },
     }
     mockGetRepositories.mockReturnValue(mockRepos as any)
 
@@ -381,7 +381,7 @@ describe('executeHelpSettingsTool', () => {
 
   it('handles missing chat settings gracefully', async () => {
     const mockRepos = {
-      chatSettings: { findByUserId: jest.fn().mockResolvedValue(null) },
+      chatSettings: { findForInstance: jest.fn().mockResolvedValue(null) },
     }
     mockGetRepositories.mockReturnValue(mockRepos as any)
 
@@ -399,7 +399,7 @@ describe('executeHelpSettingsTool', () => {
       embeddingProfiles: { findByUserId: jest.fn().mockResolvedValue([]) },
       imageProfiles: { findByUserId: jest.fn().mockResolvedValue([]) },
       roleplayTemplates: { findByUserId: jest.fn().mockResolvedValue([]) },
-      chatSettings: { findByUserId: jest.fn().mockResolvedValue(null) },
+      chatSettings: { findForInstance: jest.fn().mockResolvedValue(null) },
     }
     mockGetRepositories.mockReturnValue(mockRepos as any)
 
