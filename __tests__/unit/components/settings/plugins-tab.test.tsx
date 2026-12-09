@@ -45,7 +45,7 @@ const UPGRADE = {
   npmUrl: 'https://www.npmjs.com/package/qtap-plugin-demo',
 }
 
-function stubPluginRoutes(upgrades: unknown[] = []) {
+function stubPluginRoutes(upgrades: unknown[] = [], loadErrors: unknown[] = []) {
   let enabled = true
   return jest
     .spyOn(global as unknown as { fetch: typeof fetch }, 'fetch')
@@ -55,7 +55,11 @@ function stubPluginRoutes(upgrades: unknown[] = []) {
       if (url === '/api/v1/plugins?action=check-upgrades') return json({ upgrades, lastChecked: '2026-11-27T00:00:00Z' })
       if (url === '/api/v1/plugins?action=install' && init?.method === 'POST') return json({ message: 'Plugin installed successfully' })
       if (url === '/api/v1/plugins') {
-        return json({ plugins: [{ ...PLUGIN, enabled }], stats: { total: 1, enabled: enabled ? 1 : 0, disabled: enabled ? 0 : 1, errors: 0, initialized: true } })
+        return json({
+          plugins: [{ ...PLUGIN, enabled }],
+          stats: { total: 1, enabled: enabled ? 1 : 0, disabled: enabled ? 0 : 1, errors: loadErrors.length, initialized: true },
+          errors: loadErrors,
+        })
       }
       if (url.startsWith('/api/v1/plugins/') && init?.method === 'PUT') {
         enabled = JSON.parse(String(init.body)).enabled
@@ -112,5 +116,38 @@ describe('PluginsTab', () => {
 
     expect(await screen.findByText(/Needs a newer Quilltap \(>=99\.0\.0\)/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Upgrade' })).toBeDisabled()
+  })
+
+  it('shows a version built for an older plugin contract without offering it', async () => {
+    const message = 'qtap-plugin-demo was built for an older Quilltap plugin contract. Rebuild it against @quilltap/plugin-sdk (contract 1).'
+    stubPluginRoutes([{ ...UPGRADE, builtForOlderContract: message }])
+    renderWithQuery(<PluginsTab />)
+
+    fireEvent.click(await screen.findByRole('button', { name: /Upgrades \(1\)/ }))
+
+    expect(await screen.findByText(/was built for an older Quilltap plugin contract/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Upgrade' })).toBeDisabled()
+  })
+
+  it('notes a newer version that needs a newer Quilltap beside the one it offers', async () => {
+    stubPluginRoutes([{ ...UPGRADE, newerNeedsQuilltap: { version: '1.2.0', needsQuilltapVersion: 'plugin contract 2' } }])
+    renderWithQuery(<PluginsTab />)
+
+    fireEvent.click(await screen.findByRole('button', { name: /Upgrades \(1\)/ }))
+
+    expect(await screen.findByText(/Version 1\.2\.0 needs a newer Quilltap \(plugin contract 2\)/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Upgrade' })).toBeEnabled()
+  })
+
+  it('gives a plugin refused at load its own card with the reason and an Uninstall button', async () => {
+    const message = '@acme/qtap-plugin-old was built for an older Quilltap plugin contract. Rebuild it against @quilltap/plugin-sdk (contract 1).'
+    stubPluginRoutes([], [{ name: '@acme--qtap-plugin-old', error: message, source: 'npm', packageName: '@acme/qtap-plugin-old' }])
+    renderWithQuery(<PluginsTab />)
+
+    expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(screen.getByText('@acme/qtap-plugin-old')).toBeInTheDocument()
+    expect(screen.getByText('Not loaded')).toBeInTheDocument()
+    // One for the loaded npm plugin, one for the refused one.
+    expect(screen.getAllByRole('button', { name: 'Uninstall' })).toHaveLength(2)
   })
 })

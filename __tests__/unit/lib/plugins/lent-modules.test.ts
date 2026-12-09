@@ -60,9 +60,13 @@ afterAll(() => {
 });
 
 /** Lay out a plugin folder and load it through `loadPluginModuleFile` in a plain Node child. */
-function loadInChild(pluginPath: string, toolName: string): { ok: boolean; toolName?: string; valid?: boolean; invalid?: boolean; error?: string } {
+function loadInChild(
+  pluginPath: string,
+  toolName: string,
+  source: string = zodToolModule(toolName),
+): { ok: boolean; toolName?: string; valid?: boolean; invalid?: boolean; error?: string } {
   fs.mkdirSync(pluginPath, { recursive: true });
-  fs.writeFileSync(path.join(pluginPath, 'index.js'), zodToolModule(toolName));
+  fs.writeFileSync(path.join(pluginPath, 'index.js'), source);
 
   const runner = path.join(root, `run-${toolName}.ts`);
   fs.writeFileSync(runner, `
@@ -99,8 +103,6 @@ describe('the lent modules (#482)', () => {
   it('names zod and its subpaths, and not an arbitrary package', () => {
     expect(isHostLentModule('zod')).toBe(true);
     expect(isHostLentModule('zod/v4')).toBe(true);
-    expect(isHostLentModule('react')).toBe(true);
-    expect(isHostLentModule('react/jsx-runtime')).toBe(true);
     expect(isHostLentModule('zodiac')).toBe(false);
     expect(isHostLentModule('@quilltap/plugin-utils')).toBe(false);
   });
@@ -110,6 +112,24 @@ describe('the lent modules (#482)', () => {
     const result = loadInChild(pluginPath, 'lent_npm');
 
     expect(result).toEqual({ ok: true, toolName: 'lent_npm', valid: true, invalid: false });
+  });
+
+  it('lends no React: contract 1 has no React surface (S1.P8)', () => {
+    for (const request of ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom']) {
+      expect({ request, lent: isHostLentModule(request) }).toEqual({ request, lent: false });
+    }
+  });
+
+  it('a plugin outside the app that requires React fails to load', () => {
+    const pluginPath = path.join(root, 'plugins', 'npm', 'qtap-plugin-react', 'node_modules', 'qtap-plugin-react');
+    const result = loadInChild(
+      pluginPath,
+      'needs_react',
+      "const React = require('react');\nmodule.exports = { plugin: { metadata: { toolName: 'needs_react' }, validateInput: () => !!React } };\n",
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/Cannot find module 'react'/);
   });
 
   it('a plugin in the dev folder resolves zod', () => {

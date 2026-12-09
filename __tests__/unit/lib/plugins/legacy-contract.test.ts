@@ -12,11 +12,13 @@
  *   `defaultBaseUrl` dropped, methods still called on the plugin, and the same
  *   view for the same plugin. Every bundled provider derives the capabilities
  *   it declared.
- * - A manifest with a `contract` stamp bypasses the legacy path; one without
- *   goes through the frozen schema and its `compatibility` range, and the host
- *   holds its contract-1 form.
- * - Only the plugin scan, the loader, the installer and the update check
- *   import `legacy-contract.ts`.
+ * - A manifest with a `contract` stamp bypasses the legacy path. One without,
+ *   from a bundled plugin (`'included'`), goes through the frozen schema and
+ *   its `compatibility` range, and the host holds its contract-1 form; from an
+ *   npm or linked plugin it is refused with `assessContract`'s
+ *   `CONTRACT_MISSING` message (S1.P8).
+ * - Only the plugin scan, the loader and the installer import
+ *   `legacy-contract.ts`.
  */
 
 import path from 'node:path'
@@ -190,9 +192,9 @@ describe('which contract a manifest is read under', () => {
     },
   }
 
-  it('an unstamped manifest goes through the frozen schema and is held in its contract-1 form', () => {
+  it('an unstamped bundled manifest goes through the frozen schema and is held in its contract-1 form', () => {
     expect(isLegacyManifestData(legacy)).toBe(true)
-    const read = readManifestData(legacy)
+    const read = readManifestData(legacy, 'included')
 
     expect(read.success).toBe(true)
     if (!read.success) return
@@ -205,8 +207,17 @@ describe('which contract a manifest is read under', () => {
     expect(read.manifest.providerConfig?.providerName).toBe('OLD')
   })
 
-  it('an unstamped manifest outside its compatibility range is refused', () => {
-    const read = readManifestData({ ...legacy, compatibility: { quilltapVersion: '>=999.0.0' } })
+  it.each(['npm', 'linked'] as const)('an unstamped manifest from a %s plugin is refused with the rebuild message', (source) => {
+    const read = readManifestData(legacy, source)
+    expect(read).toEqual({
+      success: false,
+      error: 'qtap-plugin-old was built for an older Quilltap plugin contract. Rebuild it against @quilltap/plugin-sdk (contract 1).',
+      details: { code: 'CONTRACT_MISSING' },
+    })
+  })
+
+  it('an unstamped bundled manifest outside its compatibility range is refused', () => {
+    const read = readManifestData({ ...legacy, compatibility: { quilltapVersion: '>=999.0.0' } }, 'included')
     expect(read).toMatchObject({ success: false })
     expect(!read.success && read.error).toMatch(/^Incompatible with Quilltap .+\. Requires: >=999\.0\.0$/)
   })
@@ -220,16 +231,16 @@ describe('which contract a manifest is read under', () => {
     })
     expect(isLegacyManifestData(stamped)).toBe(false)
 
-    const read = readManifestData(stamped)
+    const read = readManifestData(stamped, 'npm')
     expect(read).toMatchObject({ success: true, capabilities: ['LLM_PROVIDER'] })
     if (read.success) expect(read.manifest.contract).toBe(1)
 
     // The contract schema, not the frozen one, judges it: a contract-0 field is refused.
-    expect(readManifestData({ ...stamped, compatibility: { quilltapVersion: '>=1.0.0' } }).success).toBe(false)
+    expect(readManifestData({ ...stamped, compatibility: { quilltapVersion: '>=1.0.0' } }, 'npm').success).toBe(false)
   })
 
   it('a manifest built for another contract is refused with its message', () => {
-    const read = readManifestData({ ...stampManifest({ name: 'qtap-plugin-next', title: 'N', description: 'n', version: '1.0.0', author: 'A' }), contract: 2 })
+    const read = readManifestData({ ...stampManifest({ name: 'qtap-plugin-next', title: 'N', description: 'n', version: '1.0.0', author: 'A' }), contract: 2 }, 'npm')
     expect(read).toMatchObject({ success: false })
     expect(!read.success && read.error).toMatch(/built for plugin contract 2; this Quilltap loads contract 1/)
   })
@@ -251,10 +262,9 @@ describe('the legacy contract chokepoint', () => {
     'lib/plugins/installer.ts',
     'lib/plugins/loader.ts',
     'lib/plugins/manifest-loader.ts',
-    'lib/plugins/version-checker.ts',
   ]
 
-  it('only the scan, the loader, the installer and the update check import it', () => {
+  it('only the scan, the loader and the installer import it', () => {
     const importers = readSourceFiles({
       roots: ['lib', 'app', 'components', 'hooks', 'instrumentation.ts', 'server.ts', 'proxy.ts', 'packages', 'plugins'],
     })

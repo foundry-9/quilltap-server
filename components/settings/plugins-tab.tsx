@@ -34,6 +34,14 @@ interface Plugin {
   registryErrors?: string[]
 }
 
+/** A plugin found on disk that did not load: the scan refused it (an unstamped or incompatible build). */
+interface PluginLoadFailure {
+  name: string
+  error: string
+  source?: PluginSource
+  packageName?: string
+}
+
 interface NpmPlugin {
   name: string
   version: string
@@ -149,6 +157,7 @@ function KeywordBadges({ keywords }: { keywords?: string[] }) {
 }
 
 const EMPTY_PLUGINS: Plugin[] = []
+const EMPTY_FAILURES: PluginLoadFailure[] = []
 const EMPTY_UPGRADES: PluginUpgrade[] = []
 
 export default function PluginsTab() {
@@ -161,6 +170,8 @@ export default function PluginsTab() {
   // re-reads only the registry (`queryKeys.plugins.list()`).
   const pluginsQuery = usePluginsQuery<Plugin>()
   const plugins = pluginsQuery.data?.plugins ?? EMPTY_PLUGINS
+  // Plugins that were found but refused at load (each gets a card with its reason).
+  const loadFailures = (pluginsQuery.data?.errors as PluginLoadFailure[] | undefined) ?? EMPTY_FAILURES
   const stats = pluginsQuery.data?.stats ?? null
   useEffect(() => {
     if (pluginsQuery.error) showErrorToast(apiErrorMessage(pluginsQuery.error, 'Failed to load plugins'))
@@ -479,7 +490,7 @@ export default function PluginsTab() {
             </p>
           </div>
 
-          {plugins.length === 0 ? (
+          {plugins.length === 0 && loadFailures.length === 0 ? (
             <div className="qt-card p-8 text-center">
               <Icon name="files" className="mx-auto h-12 w-12 qt-text-secondary/50" />
               <h3 className="mt-4 text-lg qt-text-brand">
@@ -552,6 +563,37 @@ export default function PluginsTab() {
                         {message}
                       </p>
                     ))}
+                  </SettingsCard>
+                )
+              })}
+              {loadFailures.map((failure) => {
+                const packageName = failure.packageName || failure.name
+                const isUninstalling = actionInProgress === packageName
+                const badges: SettingsCardBadge[] = [
+                  ...(failure.source ? [getSourceBadge(failure.source)] : []),
+                  { text: 'Not loaded', variant: 'destructive' },
+                ]
+
+                return (
+                  <SettingsCard
+                    key={`failed:${failure.name}`}
+                    title={packageName}
+                    subtitle={failure.name === packageName ? undefined : failure.name}
+                    badges={badges}
+                  >
+                    {/* Why the plugin was refused at load */}
+                    <p className="qt-text-small qt-text-destructive mt-2">{failure.error}</p>
+                    {failure.source && canUninstall(failure.source) && (
+                      <div className="flex items-center gap-2 mt-2">
+                        <button
+                          onClick={() => uninstallPlugin(packageName, failure.source as string)}
+                          disabled={isUninstalling}
+                          className="qt-button-destructive qt-button-sm"
+                        >
+                          {isUninstalling ? 'Removing...' : 'Uninstall'}
+                        </button>
+                      </div>
+                    )}
                   </SettingsCard>
                 )
               })}
@@ -638,6 +680,7 @@ export default function PluginsTab() {
                 const isUpgrading = upgradeInProgress === upgrade.packageName
                 // A version this Quilltap cannot run is shown, not offered.
                 const needsNewerQuilltap = !!upgrade.needsQuilltapVersion
+                const cannotInstall = needsNewerQuilltap || !!upgrade.builtForOlderContract
 
                 // Build badges array
                 const badges: SettingsCardBadge[] = [
@@ -655,7 +698,7 @@ export default function PluginsTab() {
                     headerExtra={
                       <button
                         onClick={() => handleUpgradeClick(upgrade)}
-                        disabled={needsNewerQuilltap || isUpgrading || upgradeInProgress !== null}
+                        disabled={cannotInstall || isUpgrading || upgradeInProgress !== null}
                         className={`qt-button-sm ${upgrade.isNonBreaking ? 'qt-button-primary' : 'qt-button-warning'}`}
                       >
                         {isUpgrading ? 'Upgrading...' : 'Upgrade'}
@@ -674,6 +717,18 @@ export default function PluginsTab() {
                     {needsNewerQuilltap && (
                       <p className="qt-text-small qt-text-warning mt-2">
                         Needs a newer Quilltap ({upgrade.needsQuilltapVersion}); it waits in the vestibule until then.
+                      </p>
+                    )}
+
+                    {upgrade.builtForOlderContract && (
+                      <p className="qt-text-small qt-text-warning mt-2">
+                        {upgrade.builtForOlderContract} Until its author does, it cannot be installed.
+                      </p>
+                    )}
+
+                    {upgrade.newerNeedsQuilltap && (
+                      <p className="qt-text-small qt-text-secondary mt-2">
+                        Version {upgrade.newerNeedsQuilltap.version} needs a newer Quilltap ({upgrade.newerNeedsQuilltap.needsQuilltapVersion}).
                       </p>
                     )}
 

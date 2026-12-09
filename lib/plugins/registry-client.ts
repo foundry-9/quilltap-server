@@ -15,6 +15,7 @@ import fs from 'fs/promises';
 import * as tar from 'tar';
 import { logger } from '@/lib/logger';
 import { safeFetch } from '@/lib/net/safe-fetch';
+import type { PublishedVersion } from './published-versions';
 
 const log = logger.child({ module: 'RegistryClient' });
 
@@ -55,6 +56,8 @@ interface NpmVersionDist {
 interface NpmVersionInfo {
   version: string;
   dist: NpmVersionDist;
+  /** The plugin's contract stamp, as its `package.json` was published (`stampPackageJson`). */
+  quilltap?: unknown;
 }
 
 interface NpmPackageMetadata {
@@ -219,56 +222,46 @@ function resolveVersion(
 }
 
 export interface RegistryInstallOptions {
-  /** The version to install; the `latest` dist-tag when omitted. */
+  /** The version to install; the `latest` dist-tag when omitted (the installer always names one). */
   version?: string;
   /** Base registry URL (defaults to https://registry.npmjs.org) */
   registryUrl?: string;
 }
 
+/** Every published version of a package with its contract stamp, and its `latest` dist-tag. */
+export interface PublishedVersions {
+  latest?: string;
+  versions: PublishedVersion[];
+}
+
 /**
- * Read a published version's `manifest.json` straight from its tarball,
- * without extracting anything to disk. The update check uses it to judge
- * compatibility before anything is installed.
+ * Read every published version of a package and the `quilltap` contract
+ * stamp of each from the full packument, which carries each version's
+ * `package.json` fields (custom ones included). Nothing is downloaded beyond
+ * the packument.
  *
- * @returns The parsed manifest, or null when it cannot be read
+ * @returns The versions and the `latest` tag, or null when the packument cannot be read
  */
-export async function readPublishedManifest(
+export async function getPublishedVersions(
   packageName: string,
-  version: string,
   registryUrl: string = DEFAULT_REGISTRY_URL,
-): Promise<unknown> {
+): Promise<PublishedVersions | null> {
   try {
     const metadata = await fetchPackument(packageName, registryUrl);
-    const resolved = resolveVersion(metadata, packageName, version);
-    if ('error' in resolved) {
-      log.warn('Cannot read published manifest', { packageName, version, error: resolved.error });
-      return null;
-    }
-
-    const tarballBuffer = await downloadBuffer(resolved.tarballUrl, DOWNLOAD_TIMEOUT, isCustomRegistry(registryUrl));
-
-    // npm tarballs hold one top-level folder (normally `package/`).
-    let manifestText: string | null = null;
-    await tar.list({
-      input: tarballBuffer,
-      onEntry: async (entry) => {
-        if (manifestText === null && entry.path.split('/').slice(1).join('/') === 'manifest.json') {
-          manifestText = await entry.text();
-        }
-      },
-    });
-
-    if (manifestText === null) {
-      log.debug('Published package has no manifest.json', { packageName, version });
-      return null;
-    }
-
-    log.debug('Read published manifest', { packageName, version });
-    return JSON.parse(manifestText);
-  } catch (error) {
-    log.warn('Error reading published manifest', {
+    const versions = Object.values(metadata.versions ?? {})
+      .filter((info): info is NpmVersionInfo => !!info && typeof info.version === 'string')
+      .map((info) => ({ version: info.version, quilltap: info.quilltap }));
+    const latest = metadata['dist-tags']?.latest;
+    log.debug('Read published versions', {
       packageName,
-      version,
+      latest: latest ?? null,
+      versions: versions.length,
+      stamped: versions.filter((v) => v.quilltap !== undefined).length,
+    });
+    return { latest, versions };
+  } catch (error) {
+    log.warn('Error reading published versions', {
+      packageName,
       error: error instanceof Error ? error.message : String(error),
     });
     return null;

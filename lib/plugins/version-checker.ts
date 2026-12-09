@@ -3,25 +3,19 @@
  *
  * Checks npm registry for available updates to installed plugins.
  * Uses semver to determine if updates are breaking (major) or non-breaking (minor/patch),
- * and reads each offered version's manifest to tell whether this Quilltap can
- * run it. The check only reads: it never installs anything. Startup runs it
- * once to say that updates exist; the user installs from Settings > Plugins.
+ * and judges each published version by the contract stamp its `package.json`
+ * carries in the registry's packument (`assessContract`), so only a version
+ * this Quilltap can run is offered. The check only reads: it never installs
+ * anything. Startup runs it once to say that updates exist; the user installs
+ * from Settings > Plugins.
  */
 
 import { logger } from '@/lib/logger';
 import { parseVersion, compareVersions } from '@/lib/utils/semver';
-import { assessContract, CONTRACT_VERSION, safeValidateManifest, SDK_VERSION } from '@quilltap/plugin-sdk';
+import { CONTRACT_VERSION, SDK_VERSION } from '@quilltap/plugin-sdk';
 import { getInstalledPlugins } from './installer';
-import {
-  isLegacyManifestData,
-  isPluginCompatible,
-  safeValidatePluginManifest as safeValidateLegacyManifest,
-} from './legacy-contract';
-import {
-  getLatestVersion as getLatestVersionFromRegistry,
-  readPublishedManifest,
-} from './registry-client';
-import packageJson from '@/package.json';
+import { getPublishedVersions } from './registry-client';
+import { chooseInstallableVersion, type PublishedVersion, type RefusedVersion } from './published-versions';
 
 // ============================================================================
 // TYPES
@@ -32,16 +26,30 @@ export interface PluginUpdateInfo {
   packageName: string;
   /** Currently installed version */
   currentVersion: string;
-  /** Latest version available on npm */
+  /**
+   * The version offered: the newest this Quilltap can run, or, when none
+   * newer than the installed one can run, the newest published (shown, not
+   * offered).
+   */
   latestVersion: string;
   /** True if update is minor/patch (non-breaking per semver) */
   isNonBreaking: boolean;
   /**
-   * Set when the offered version fails this Quilltap's compatibility check:
-   * the Quilltap version range its manifest asks for. Such a version is shown,
-   * not installed.
+   * Set when `latestVersion` was built for a newer plugin contract or SDK than
+   * this Quilltap provides: what it needs. Such a version is shown, not
+   * installed.
    */
   needsQuilltapVersion?: string;
+  /**
+   * Set when `latestVersion` was built for an older plugin contract (no stamp,
+   * or a lower contract): the refusal message. Shown, not installed.
+   */
+  builtForOlderContract?: string;
+  /**
+   * A version newer than `latestVersion` that needs a newer Quilltap, when
+   * `latestVersion` itself can be installed.
+   */
+  newerNeedsQuilltap?: { version: string; needsQuilltapVersion: string };
 }
 
 /**
@@ -120,72 +128,70 @@ export { getLatestVersion } from './registry-client';
 // ============================================================================
 
 /**
- * Read an offered version's manifest and say which Quilltap it needs, when
- * this one cannot run it: a contract-0 manifest's `compatibility` range, or a
- * contract-1 stamp for a newer contract or SDK. Undefined when it can, or when
- * the manifest cannot be read (the install's own checks will judge it then).
+ * What a refused version needs, when it needs a newer Quilltap: built for a
+ * newer plugin contract, or against a newer SDK than this Quilltap lends.
+ * Undefined when the refusal is an older contract instead.
  */
-async function findQuilltapRequirement(packageName: string, version: string): Promise<string | undefined> {
-  const raw = await readPublishedManifest(packageName, version);
-  if (raw === null) {
-    logger.debug('Could not read the offered manifest; leaving compatibility to the install', {
-      context: 'VersionChecker.findQuilltapRequirement',
+function newerQuilltapRequirement(refused: RefusedVersion, published: PublishedVersion[]): string | undefined {
+  const { code } = refused.assessment;
+  const stamp = published.find((v) => v.version === refused.version)?.quilltap as
+    | { contract?: unknown; sdkVersion?: unknown }
+    | undefined;
+  if (code === 'SDK_TOO_NEW') {
+    return `@quilltap/plugin-sdk ${String(stamp?.sdkVersion)}; this one provides ${SDK_VERSION}`;
+  }
+  if (code === 'CONTRACT_MISMATCH' && typeof stamp?.contract === 'number' && stamp.contract > CONTRACT_VERSION) {
+    return `plugin contract ${stamp.contract}`;
+  }
+  return undefined;
+}
+
+/**
+ * The update for one installed plugin, judged from the packument's stamps:
+ * the newest newer version this Quilltap can run, with a note of any newer
+ * one that needs a newer Quilltap; or, when none can run, the newest newer
+ * version with why it is not offered. Undefined when nothing is newer.
+ */
+export function judgeUpdate(
+  packageName: string,
+  currentVersion: string,
+  published: PublishedVersion[],
+  latest: string | undefined,
+): PluginUpdateInfo | undefined {
+  const choice = chooseInstallableVersion(packageName, published, latest, currentVersion);
+
+  if (choice.version) {
+    const update: PluginUpdateInfo = {
       packageName,
-      version,
-    });
-    return undefined;
+      currentVersion,
+      latestVersion: choice.version,
+      isNonBreaking: isNonBreakingUpdate(currentVersion, choice.version),
+    };
+    for (const refused of choice.refused) {
+      const needs = newerQuilltapRequirement(refused, published);
+      if (needs) {
+        update.newerNeedsQuilltap = { version: refused.version, needsQuilltapVersion: needs };
+        break;
+      }
+    }
+    return update;
   }
 
-  if (!isLegacyManifestData(raw)) {
-    // Contract 1: the stamp decides. A version built for a newer contract or
-    // SDK than this Quilltap lends needs a newer Quilltap; any other refusal
-    // is left to the install, which reports it.
-    const stamped = safeValidateManifest(raw);
-    if (!stamped.success) return undefined;
-    const assessment = assessContract(stamped.data);
-    const needsNewer =
-      !assessment.ok &&
-      (assessment.code === 'SDK_TOO_NEW' ||
-        (assessment.code === 'CONTRACT_MISMATCH' && typeof stamped.data.contract === 'number' && stamped.data.contract > CONTRACT_VERSION));
-    if (!needsNewer) return undefined;
-    const requirement =
-      assessment.code === 'SDK_TOO_NEW'
-        ? `@quilltap/plugin-sdk ${String(stamped.data.sdkVersion)}; this one provides ${SDK_VERSION}`
-        : `plugin contract ${String(stamped.data.contract)}`;
-    logger.debug('Offered version needs a newer plugin contract', {
-      context: 'VersionChecker.findQuilltapRequirement',
-      packageName,
-      version,
-      requirement,
-    });
-    return requirement;
-  }
-
-  const validation = safeValidateLegacyManifest(raw);
-  if (!validation.success) {
-    logger.debug('Offered manifest does not validate; leaving it to the install', {
-      context: 'VersionChecker.findQuilltapRequirement',
-      packageName,
-      version,
-    });
-    return undefined;
-  }
-
-  const manifest = validation.data;
-  if (isPluginCompatible(manifest, packageJson.version)) {
-    return undefined;
-  }
-
-  const { quilltapVersion, quilltapMaxVersion } = manifest.compatibility;
-  const requirement = quilltapMaxVersion ? `${quilltapVersion}, ${quilltapMaxVersion}` : quilltapVersion;
-  logger.debug('Offered version needs a different Quilltap', {
-    context: 'VersionChecker.findQuilltapRequirement',
+  const newest = choice.refused[0];
+  if (!newest) return undefined;
+  const update: PluginUpdateInfo = {
     packageName,
-    version,
-    requirement,
-    current: packageJson.version,
-  });
-  return requirement;
+    currentVersion,
+    latestVersion: newest.version,
+    isNonBreaking: isNonBreakingUpdate(currentVersion, newest.version),
+  };
+  const needs = newerQuilltapRequirement(newest, published);
+  if (needs) {
+    update.needsQuilltapVersion = needs;
+  } else {
+    update.builtForOlderContract = newest.assessment.message;
+  }
+  return update;
 }
 
 /**
@@ -212,38 +218,27 @@ export async function checkForUpdates(): Promise<PluginUpdateInfo[]> {
     for (const plugin of sitePlugins) {
       try {
         const packageName = plugin.manifest.name;
-        const currentVersion = plugin.version;
-        const latestVersion = await getLatestVersionFromRegistry(packageName);
-
-        if (!latestVersion) {
+        const published = await getPublishedVersions(packageName);
+        if (!published) {
           continue;
         }
 
-        // Check if an update is available
-        if (compareVersions(latestVersion, currentVersion) > 0) {
-          const updateInfo: PluginUpdateInfo = {
-            packageName,
-            currentVersion,
-            latestVersion,
-            isNonBreaking: isNonBreakingUpdate(currentVersion, latestVersion),
-          };
-
-          const requirement = await findQuilltapRequirement(packageName, latestVersion);
-          if (requirement) {
-            updateInfo.needsQuilltapVersion = requirement;
-          }
-
-          updates.push(updateInfo);
-
-          logger.info('Update available for plugin', {
-            context: 'VersionChecker.checkForUpdates',
-            packageName,
-            currentVersion,
-            latestVersion,
-            isNonBreaking: updateInfo.isNonBreaking,
-            needsQuilltapVersion: updateInfo.needsQuilltapVersion ?? null,
-          });
+        const updateInfo = judgeUpdate(packageName, plugin.version, published.versions, published.latest);
+        if (!updateInfo) {
+          continue;
         }
+        updates.push(updateInfo);
+
+        logger.info('Update available for plugin', {
+          context: 'VersionChecker.checkForUpdates',
+          packageName,
+          currentVersion: updateInfo.currentVersion,
+          latestVersion: updateInfo.latestVersion,
+          isNonBreaking: updateInfo.isNonBreaking,
+          needsQuilltapVersion: updateInfo.needsQuilltapVersion ?? null,
+          builtForOlderContract: updateInfo.builtForOlderContract ?? null,
+          newerNeedsQuilltap: updateInfo.newerNeedsQuilltap ?? null,
+        });
       } catch (error) {
         // Log but continue checking other plugins
         logger.warn('Error checking update for plugin', {
@@ -265,14 +260,21 @@ export async function checkForUpdates(): Promise<PluginUpdateInfo[]> {
   }
 }
 
+/** Whether an update can be installed by this Quilltap. */
+export function isInstallableUpdate(update: PluginUpdateInfo): boolean {
+  return !update.needsQuilltapVersion && !update.builtForOlderContract;
+}
+
 /**
  * Sort a check's updates into the ones this Quilltap can install and the
- * ones that need a newer Quilltap, stamped with the time of the check.
+ * ones that need a newer Quilltap, stamped with the time of the check. A
+ * version built for an older plugin contract is in neither: nothing will run
+ * it, and the Upgrades view says so.
  */
 export function summarizeUpdateCheck(updates: PluginUpdateInfo[], checkedAt: Date = new Date()): PluginUpdateCheck {
   return {
     checkedAt: checkedAt.toISOString(),
-    available: updates.filter(u => !u.needsQuilltapVersion),
+    available: updates.filter(isInstallableUpdate),
     needsNewerQuilltap: updates.filter(u => !!u.needsQuilltapVersion),
   };
 }

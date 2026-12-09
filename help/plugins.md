@@ -26,7 +26,9 @@ A plugin lists what it provides as capability badges on its card. The common one
 - **SEARCH_PROVIDER**: a web search backend for the search tool. Serper (Google results) and Brave Search are bundled. Each needs its own API key, and you only need one of them. If more than one has a key, choose which one web search uses in **Settings**, under **Games & Tools**, on the **Web Search Provider** card. A project or a chat can choose its own. See [Web Search Provider](web-search-provider.md).
 - **MODERATION_PROVIDER**: content screening, used by the Concierge's pre-screening.
 - **SYSTEM_PROMPT**: ready-made system prompts for characters. The Default System Prompts plugin is bundled.
-- **THEME**: an older way of supplying a look for Quilltap. Themes are now normally installed as theme bundles on the Appearance page. See [Themes](themes.md).
+- **API_ROUTES**: extra pages of the Quilltap API that the plugin answers itself.
+
+Themes are not plugins. They are installed as theme bundles on the Appearance page. See [Themes](themes.md).
 
 ## The Installed view
 
@@ -40,9 +42,23 @@ This view lists every plugin Quilltap found, sorted by name, ignoring capitals a
 - An **Uninstall** button, if the plugin can be removed.
 - A message in red, if Quilltap refused part of the plugin (see below).
 
+A plugin that Quilltap found but could not load gets a card of its own, with a red **Not loaded** badge, its source badge and the reason in red. A plugin installed from npm also has an **Uninstall** button there. The most common reason is that the plugin was built for an older version of Quilltap (see the next section).
+
 The source badge tells you where the plugin came from: **Bundled** (shipped with Quilltap), **Installed** or **NPM** (installed from npm), or **Development** (placed by hand in the `plugins/dev` folder described below).
 
 A bundled plugin's version badge shows the Quilltap version it shipped with, without any `-dev` suffix (for example **4.17.0**). Bundled plugins are built and released together with Quilltap, so they do not have version numbers of their own.
+
+### Plugins built for older versions of Quilltap
+
+Plugins are built against a toolkit that Quilltap publishes for plugin authors. Starting with Quilltap 4.17, Quilltap loads only plugins built with the current toolkit, `@quilltap/plugin-sdk`. A plugin built with the older toolkit (the packages `@quilltap/plugin-types` and `@quilltap/plugin-utils`) no longer loads, whether you installed it from npm or put it in `plugins/dev`. Its card says **Not loaded** and shows a message like this:
+
+> qtap-plugin-example was built for an older Quilltap plugin contract. Rebuild it against @quilltap/plugin-sdk (contract 1).
+
+Nothing is wrong with your data. The plugin's author needs to rebuild it and publish a new version. When they do, the new version appears in the **Upgrades** view and you can install it there. Until then, you can leave the plugin installed (it does nothing) or uninstall it.
+
+The plugins that ship with Quilltap are already built with the current toolkit.
+
+A plugin can also be refused because it was built for a *newer* Quilltap than yours. Its message ends with "Update Quilltap." Update Quilltap to use it.
 
 ### Turn a plugin on or off
 
@@ -81,7 +97,11 @@ Quilltap checks npm for newer versions of the plugins you installed from npm, wh
 3. A badge says **Update** for a routine upgrade, or **Breaking** for a new major version that may change how the plugin behaves.
 4. Click **Upgrade**. A routine upgrade starts immediately. A breaking upgrade first shows a warning window with a link to the changelog, and you click **Upgrade Anyway** to continue.
 
-Quilltap installs the exact version the list showed you. If a newer version needs a newer Quilltap than the one you are running, its card says "Needs a newer Quilltap" with the version it asks for, and its **Upgrade** button is greyed out. Update Quilltap first, then upgrade the plugin.
+Quilltap offers only versions it can run, and installs the exact version the list showed you. Each published version of a plugin records which toolkit it was built with, and Quilltap reads that before it downloads anything:
+
+- If the newest version needs a newer Quilltap than the one you are running, and no other newer version will run, the card says "Needs a newer Quilltap" with what it asks for, and its **Upgrade** button is greyed out. Update Quilltap first, then upgrade the plugin.
+- If a newer version will run but an even newer one needs a newer Quilltap, the card offers the one that runs and adds a line such as "Version 2.1.0 needs a newer Quilltap".
+- If the newest version was built for an older version of Quilltap, the card shows the rebuild message instead, and its **Upgrade** button is greyed out. Only the plugin's author can fix that.
 
 An empty list reads "All Plugins Up to Date". Bundled plugins are upgraded together with Quilltap itself, so they do not appear here. Read the changelog before a breaking upgrade, and take a backup first if the plugin matters to you. See [Backup & Restore](system-backup-restore.md).
 
@@ -97,14 +117,14 @@ An install or upgrade never removes the version that was working. Quilltap downl
 
 When Quilltap starts, and you have plugins installed from npm, it checks npm for newer versions after the plugins have loaded. The check runs in the background, so it does not slow down startup, and it installs nothing.
 
-If updates are available, a short notice appears once in the corner of the screen, saying how many there are and pointing to **Settings**, **Plugins**, **Upgrades**. Open the **Upgrades** view on the **Plugins** card to see them and upgrade the ones you want. The notice does not appear again until Quilltap restarts. Versions that need a newer Quilltap do not trigger the notice.
+If updates are available, a short notice appears once in the corner of the screen, saying how many there are and pointing to **Settings**, **Plugins**, **Upgrades**. Open the **Upgrades** view on the **Plugins** card to see them and upgrade the ones you want. The notice does not appear again until Quilltap restarts. Versions that need a newer Quilltap, or that were built for an older one, do not trigger the notice.
 
 ## The Browse npm view
 
 1. Open **Browse npm**.
 2. Type a word such as `theme` or `openai` and click **Search**. Leaving the box empty and clicking **Search** lists the Quilltap plugins on npm.
 3. Each result shows its name, description, version, author, update date and keywords.
-4. Click **Install**. The plugin downloads and installs, and Quilltap switches to the **Installed** view.
+4. Click **Install**. Quilltap installs the newest version of the plugin that this Quilltap can run, and switches to the **Installed** view. If no version can run, you see why (for example, the plugin was built for an older version of Quilltap) and nothing is installed.
 
 All Quilltap plugins have names that start with `qtap-plugin-`. Results already installed show **Installed** instead of the button.
 
@@ -140,13 +160,13 @@ To write your own plugin, start with `quilltap plugins create`, which writes a w
 
 **A provider I expect is missing from the Providers card or the key form.** Its plugin may be off or missing. Open the **Installed** view and check that the provider's plugin is on. If a plugin was turned off earlier, the choice is saved and stays in force after a restart.
 
-**Settings shows "N plugins need attention", or the Errors count is above 0.** A plugin failed to load, usually because of a bad file, a missing dependency or an incompatible Quilltap version. Try upgrading it, or uninstall it and reinstall. Check the Quilltap logs for the error.
+**Settings shows "N plugins need attention", or the Errors count is above 0.** A plugin failed to load. Its **Not loaded** card in the **Installed** view says why. Most often it was built for an older version of Quilltap (see [Plugins built for older versions of Quilltap](#plugins-built-for-older-versions-of-quilltap)): check the **Upgrades** view for a rebuilt version, or uninstall it. Otherwise it may be a bad file or a missing dependency; try upgrading it, or uninstall it and reinstall, and check the Quilltap logs for the error.
 
 **A plugin I put in `plugins/dev` does not appear.** Check that its folder or link name starts with `qtap-plugin-`, that the folder holds a `manifest.json`, and that a link points to a folder that still exists. Then restart Quilltap. `quilltap plugins validate` on the plugin's folder reports most of the reasons a plugin fails to load. If the plugin is listed but shows an error, the Quilltap logs say why it failed to load.
 
 **I installed a plugin but nothing changed.** Restart Quilltap. Then check that the plugin is on and that you finished its setup, such as adding a key or opening its **Settings**.
 
-**Install fails.** Check your internet connection and that the name starts with `qtap-plugin-`. The error message says what went wrong. Try again, or restart and retry. A failed install or upgrade leaves the version you had installed and in use.
+**Install fails.** Check your internet connection and that the name starts with `qtap-plugin-`. The error message says what went wrong. If it says the plugin was built for an older Quilltap plugin contract, no published version works with this Quilltap yet; ask the plugin's author for a rebuilt version. Try again, or restart and retry. A failed install or upgrade leaves the version you had installed and in use.
 
 **An upgrade says "Kept version" and an error.** The new version was downloaded but failed to load, so Quilltap put the previous version back. The plugin keeps working as before. Check the plugin's changelog or repository for a fix, or try again after a later release.
 

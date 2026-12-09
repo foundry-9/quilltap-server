@@ -8,7 +8,7 @@ No subscriptions. No data harvested. No forgetting between sessions. No landlord
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Latest Stable](https://img.shields.io/github/v/release/foundry-9/quilltap-server?logo=github&label=stable&sort=semver&filter=!*dev*)](https://github.com/foundry-9/quilltap-server/releases/latest)
-[![This Version](https://img.shields.io/badge/version-4.17.0--dev.74-yellow.svg?logo=github)](package.json)
+[![This Version](https://img.shields.io/badge/version-4.17.0--dev.75-yellow.svg?logo=github)](package.json)
 [![Docker Hub](https://img.shields.io/docker/v/foundry9/quilltap?logo=docker&label=docker&sort=semver)](https://hub.docker.com/r/foundry9/quilltap)
 [![npm](https://img.shields.io/npm/v/quilltap?logo=npm)](https://www.npmjs.com/package/quilltap)
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/fnTPEZDE4)
@@ -237,14 +237,14 @@ Themes are `.qtap-theme` bundles — JSON design tokens, CSS, fonts, and images;
 
 ## For Developers
 
-Quilltap was built to be extended. The plugin system supports eight extension points, all delivered as npm packages: **LLM providers**, **image providers**, **embedding providers**, **themes** (legacy format; new themes are bundles), **roleplay templates**, **tools** the AI can use mid-conversation, **search providers**, and **system prompt templates**.
+Quilltap was built to be extended. Plugins are npm packages built against [`@quilltap/plugin-sdk`](packages/plugin-sdk/README.md) (plugin contract 1), and they can provide **LLM providers**, **image providers**, **embedding providers**, **moderation providers**, **tools** the AI can use mid-conversation, **search providers**, **system prompt templates** and **API routes**. The `quilltap plugins create`, `validate` and `link` commands scaffold, check and load one while you work on it. (Themes are bundles, not plugins.)
 
 Quilltap is a single Next.js 16 application (App Router) serving both the UI and the API: React 19, TypeScript, Tailwind CSS 4 with a semantic `qt-*` class system for full theme overrideability, TanStack Query, Lexical, and the SVAR file manager on the front; Next.js API routes, encrypted SQLite (`better-sqlite3-multiple-ciphers`), and Zod on the back; GitHub Actions building multi-arch Docker images and the npm package from a single tag push.
 
 - [Development Guide](docs/developer/DEVELOPMENT.md) — local setup, testing, building
 - [API Reference](docs/developer/API.md)
 - Theme guide: [THEME_DEVELOPMENT.md](docs/developer/THEME_DEVELOPMENT.md) (tokens: [THEME_TOKENS.md](docs/developer/THEME_TOKENS.md), hooks: [THEME_HOOKS.md](docs/developer/THEME_HOOKS.md))
-- Plugin guides: [Providers](docs/developer/PROVIDER_PLUGIN_DEVELOPMENT.md) · [Templates](docs/developer/TEMPLATE_PLUGIN_DEVELOPMENT.md) · [Tools](docs/developer/TOOL_PLUGIN_DEVELOPMENT.md) · [Search](docs/developer/SEARCH_PLUGIN_DEVELOPMENT.md)
+- Plugin guides ([`@quilltap/plugin-sdk`](packages/plugin-sdk/README.md), contract 1): [Providers](docs/developer/PROVIDER_PLUGIN_DEVELOPMENT.md) · [Tools](docs/developer/TOOL_PLUGIN_DEVELOPMENT.md) · [Search](docs/developer/SEARCH_PLUGIN_DEVELOPMENT.md) · [System prompts](docs/developer/SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md) · [Manifest](docs/developer/PLUGIN_MANIFEST.md)
 - [Prompt Architecture](docs/developer/PROMPT_ARCHITECTURE.md) · [Database Architecture](docs/developer/DATABASE_ABSTRACTION.md) · [Image Generation](docs/developer/IMAGE_GENERATION.md)
 - [Deployment Guide](docs/DEPLOYMENT.md) — production setup with SSL and reverse proxies
 - [Changelog](docs/CHANGELOG.md) · [Roadmap](docs/developer/features/ROADMAP.md)

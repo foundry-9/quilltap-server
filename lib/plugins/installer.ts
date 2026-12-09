@@ -17,14 +17,13 @@ import { safeValidateManifest, type PluginManifest } from '@/lib/schemas/plugin-
 import {
   adaptLegacyManifest,
   isLegacyManifestData,
-  isPluginCompatible,
   safeValidatePluginManifest as safeValidateLegacyManifest,
 } from './legacy-contract';
 import { getNpmPluginsDir } from '@/lib/paths';
-import { installPackageFromRegistry } from './registry-client';
+import { getPublishedVersions, installPackageFromRegistry } from './registry-client';
+import { chooseInstallableVersion } from './published-versions';
 import { processSingleton } from '@/lib/utils/process-singleton';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
-import packageJson from '@/package.json';
 
 // ============================================================================
 // TYPES
@@ -53,12 +52,22 @@ export interface PluginRegistry {
   plugins: PluginRegistryEntry[];
 }
 
+/**
+ * What the installed-plugin listing knows of a plugin's manifest: enough to
+ * name it and link to it. An npm plugin built for an older plugin contract is
+ * still listed (so the update check can offer a rebuilt version), from these
+ * fields of its raw manifest; it does not load.
+ */
+export type InstalledPluginManifest = Pick<PluginManifest, 'name' | 'title' | 'description' | 'homepage' | 'repository'>;
+
 export interface InstalledPluginInfo {
   name: string;
   version: string;
   source: 'bundled' | 'site';
-  manifest: PluginManifest;
+  manifest: InstalledPluginManifest;
   installedAt?: string;
+  /** Why this plugin does not load (an npm plugin with no contract stamp). */
+  loadError?: string;
 }
 
 // ============================================================================
@@ -221,6 +230,49 @@ async function readPackageVersion(installedPath: string, fallback: string): Prom
   }
 }
 
+/** The name and stamp fields of raw manifest data, for `assessContract`. */
+function rawStamp(data: unknown, fallbackName: string): { name: string; contract?: unknown; sdkVersion?: unknown } {
+  const fields = data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
+  return {
+    name: typeof fields.name === 'string' ? fields.name : fallbackName,
+    contract: fields.contract,
+    sdkVersion: fields.sdkVersion,
+  };
+}
+
+/**
+ * Step 1 when no version was asked for: the newest published version whose
+ * `package.json` stamp passes `assessContract`, judged from the packument.
+ * Newer versions that fail are logged; when none passes, the newest refusal
+ * is the error, so the user reads why (an older contract, or a newer Quilltap
+ * needed) before anything is downloaded.
+ */
+async function chooseVersionToInstall(packageName: string): Promise<{ version: string } | { error: string }> {
+  const context = 'PluginInstaller.chooseVersionToInstall';
+  const published = await getPublishedVersions(packageName);
+  if (!published) {
+    return { error: `Could not read ${packageName} from the npm registry` };
+  }
+  const choice = chooseInstallableVersion(packageName, published.versions, published.latest);
+  if (choice.refused.length > 0) {
+    logger.info('Published versions this Quilltap cannot run were passed over', {
+      context,
+      packageName,
+      refused: choice.refused.map((r) => `${r.version} (${r.assessment.code})`),
+    });
+  }
+  if (!choice.version) {
+    const newest = choice.refused[0];
+    return {
+      error: newest
+        ? `Version ${newest.version}: ${newest.assessment.message}`
+        : `No published version of ${packageName} to install`,
+    };
+  }
+  logger.debug('Chose the version to install', { context, packageName, version: choice.version, latest: published.latest ?? null });
+  return { version: choice.version };
+}
+
 /**
  * Check an extracted package in staging: the package name matches, the
  * manifest parses and validates, this Quilltap can run it, and the main file
@@ -261,38 +313,27 @@ async function checkStagedPackage(
     return { error: 'Invalid JSON in manifest.json' };
   }
 
-  let manifest: PluginManifest;
+  // An npm plugin must carry the contract stamp: a contract-0 one (no
+  // `contract`) is refused with assessContract's CONTRACT_MISSING message.
+  // Only bundled plugins still load through the legacy contract.
   if (isLegacyManifestData(manifestData)) {
-    // Contract 0 (no `contract` stamp): the frozen schema and its
-    // `compatibility` range, until the clean break (legacy-contract.ts).
-    const validation = safeValidateLegacyManifest(manifestData);
-    if (!validation.success) {
-      logger.error('Manifest validation failed', { context, errors: validation.errors.issues });
-      return { error: `Invalid manifest: ${validation.errors.issues.map(i => i.message).join(', ')}` };
-    }
-    const quilltapVersion = packageJson.version;
-    if (!isPluginCompatible(validation.data, quilltapVersion)) {
-      logger.warn('Plugin version incompatible', {
-        context,
-        required: validation.data.compatibility.quilltapVersion,
-        current: quilltapVersion,
-      });
-      return { error: `Plugin requires Quilltap ${validation.data.compatibility.quilltapVersion}, but you have ${quilltapVersion}` };
-    }
-    manifest = adaptLegacyManifest(validation.data);
-  } else {
-    const validation = safeValidateManifest(manifestData);
-    if (!validation.success) {
-      logger.error('Manifest validation failed', { context, errors: validation.errors.issues });
-      return { error: `Invalid manifest: ${validation.errors.issues.map(i => i.message).join(', ')}` };
-    }
-    const assessment = assessContract(validation.data);
-    if (!assessment.ok) {
-      logger.warn('Plugin refused by its contract stamp', { context, code: assessment.code });
-      return { error: assessment.message };
-    }
-    manifest = validation.data;
+    const assessment = assessContract(rawStamp(manifestData, packageName));
+    const error = assessment.ok ? `${packageName} has no plugin contract stamp` : assessment.message;
+    logger.warn('Staged package built for an older plugin contract', { context, packageName });
+    return { error };
   }
+
+  const validation = safeValidateManifest(manifestData);
+  if (!validation.success) {
+    logger.error('Manifest validation failed', { context, errors: validation.errors.issues });
+    return { error: `Invalid manifest: ${validation.errors.issues.map(i => i.message).join(', ')}` };
+  }
+  const assessment = assessContract(validation.data);
+  if (!assessment.ok) {
+    logger.warn('Plugin refused by its contract stamp', { context, code: assessment.code });
+    return { error: assessment.message };
+  }
+  const manifest: PluginManifest = validation.data;
 
   const mainFile = manifest.main || 'index.js';
   if (!(await pathExists(path.join(stagedPackagePath, mainFile)))) {
@@ -342,7 +383,10 @@ export interface InstallOptions {
  * Installs or upgrades a plugin from the npm registry, never removing a
  * working copy until its replacement has loaded:
  *
- * 1. Pick `version`, else `latest`.
+ * 1. Pick `version`, else the newest published version whose `package.json`
+ *    contract stamp passes `assessContract` (read from the packument). Newer
+ *    versions that fail are logged, not offered; when none passes, the
+ *    newest one's refusal is the error.
  * 2. Download and extract into `<npm>/.staging/<dir>-<random>/`.
  * 3. Check the staged package; any failure deletes staging and returns.
  * 4. Swap: `<dir>` → `.previous/<dir>`, staging → `<dir>`.
@@ -412,10 +456,16 @@ async function runInstall(packageName: string, options: InstallOptions): Promise
       });
     }
 
-    // Steps 1–2: download into staging
+    // Step 1: the version asked for, else the newest whose stamp passes
+    const chosen = options.version ? { version: options.version } : await chooseVersionToInstall(packageName);
+    if ('error' in chosen) {
+      return { success: false, error: chosen.error };
+    }
+
+    // Step 2: download into staging
     await fs.mkdir(stagingDir, { recursive: true });
-    logger.debug('Downloading into staging', { context, packageName, stagingDir });
-    const download = await installPackageFromRegistry(packageName, stagingDir, { version: options.version });
+    logger.debug('Downloading into staging', { context, packageName, version: chosen.version, stagingDir });
+    const download = await installPackageFromRegistry(packageName, stagingDir, { version: chosen.version });
     if (!download.success) {
       logger.error('Registry install failed', { context, packageName, error: download.error });
       await fs.rm(stagingDir, { recursive: true, force: true });
@@ -684,6 +734,48 @@ export async function isPluginInstalled(
 // HELPERS
 // ============================================================================
 
+type ListedManifest =
+  | { success: true; manifest: InstalledPluginManifest; version: string; loadError?: string }
+  | { success: false; issues: unknown };
+
+/**
+ * Read a manifest for the installed-plugin listing. A stamped manifest must
+ * pass the contract's schema. An unstamped bundled one goes through the legacy
+ * contract (bundled plugins only, until it goes). An unstamped npm one is
+ * listed by its name and links, with the CONTRACT_MISSING message as its load
+ * error, so the update check can still offer a rebuilt version.
+ */
+function readListedManifest(data: unknown, source: 'bundled' | 'site', packageName: string): ListedManifest {
+  if (!isLegacyManifestData(data)) {
+    const validation = safeValidateManifest(data);
+    return validation.success
+      ? { success: true, manifest: validation.data, version: validation.data.version }
+      : { success: false, issues: validation.errors.issues };
+  }
+  if (source === 'bundled') {
+    const legacy = safeValidateLegacyManifest(data);
+    if (!legacy.success) return { success: false, issues: legacy.errors.issues };
+    const manifest = adaptLegacyManifest(legacy.data);
+    return { success: true, manifest, version: manifest.version };
+  }
+  const fields = data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
+  const text = (key: string): string | undefined => (typeof fields[key] === 'string' ? (fields[key] as string) : undefined);
+  const name = text('name') ?? packageName;
+  const assessment = assessContract(rawStamp(data, packageName));
+  return {
+    success: true,
+    manifest: {
+      name,
+      title: text('title') ?? name,
+      description: text('description') ?? '',
+      homepage: text('homepage'),
+      repository: fields.repository as InstalledPluginManifest['repository'],
+    },
+    version: text('version') ?? '0.0.0',
+    loadError: assessment.ok ? undefined : assessment.message,
+  };
+}
+
 /**
  * Scans a plugin directory for installed plugins
  */
@@ -741,26 +833,19 @@ async function scanPluginDirectory(
       try {
         const manifestContent = await fs.readFile(manifestPath, 'utf-8');
         const manifestData = JSON.parse(manifestContent);
-        const validation = isLegacyManifestData(manifestData)
-          ? (() => {
-              const legacy = safeValidateLegacyManifest(manifestData);
-              return legacy.success
-                ? { success: true as const, data: adaptLegacyManifest(legacy.data) }
-                : { success: false as const, errors: legacy.errors };
-            })()
-          : safeValidateManifest(manifestData);
+        const listed = readListedManifest(manifestData, source, packageName);
 
-        if (!validation.success) {
+        if (!listed.success) {
           logger.warn('Invalid plugin manifest during scan', {
             context: 'PluginInstaller.scanPluginDirectory',
             plugin: entry.name,
-            errors: validation.errors.issues,
+            errors: listed.issues,
           });
           continue;
         }
 
         // Get version from package.json if available
-        let version = validation.data.version;
+        let version = listed.version;
         try {
           const pkgJson = await fs.readFile(path.join(pluginPath, 'package.json'), 'utf-8');
           version = JSON.parse(pkgJson).version || version;
@@ -772,11 +857,12 @@ async function scanPluginDirectory(
         const registryEntry = registry.plugins.find(p => p.name === packageName);
 
         plugins.push({
-          name: validation.data.name,
+          name: listed.manifest.name,
           version,
           source,
-          manifest: validation.data,
+          manifest: listed.manifest,
           installedAt: registryEntry?.installedAt,
+          ...(listed.loadError ? { loadError: listed.loadError } : {}),
         });
 
       } catch (error) {

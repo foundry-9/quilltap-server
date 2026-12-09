@@ -15,8 +15,8 @@
  * - **One door for a third-party SDK.** Only `src/openai-compatible.ts`
  *   imports a third-party package (`openai`), and nothing in the package
  *   imports that file.
- * - **One lent list.** The modules the host's lending resolver answers first
- *   are the contract's `HOST_PROVIDED_MODULES`, plus contract 0's React.
+ * - **One lent list.** The modules the host's lending resolver answers are
+ *   exactly the contract's `HOST_PROVIDED_MODULES`; React is not lent (S1.P8).
  */
 
 import path from 'node:path'
@@ -116,11 +116,13 @@ describe('the modules the host lends', () => {
     expect(isHostProvidedModule('@quilltap/plugin-sdk/testing')).toBe(false)
   })
 
-  it("the host's lending resolver lends exactly those, plus contract 0's React", () => {
-    const react = ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom']
-    expect([...HOST_LENT_MODULES].sort()).toEqual([...HOST_PROVIDED_MODULES, ...react].sort())
-    for (const request of [...HOST_PROVIDED_MODULES, 'zod/v4', ...react]) {
+  it("the host's lending resolver lends exactly those, and no React", () => {
+    expect([...HOST_LENT_MODULES].sort()).toEqual([...HOST_PROVIDED_MODULES].sort())
+    for (const request of [...HOST_PROVIDED_MODULES, 'zod/v4']) {
       expect({ request, lent: isHostLentModule(request) }).toEqual({ request, lent: true })
+    }
+    for (const request of ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom']) {
+      expect({ request, lent: isHostLentModule(request) }).toEqual({ request, lent: false })
     }
     expect(isHostLentModule('@quilltap/plugin-sdk/testing')).toBe(false)
     expect(isHostLentModule('@quilltap/plugin-types')).toBe(false)

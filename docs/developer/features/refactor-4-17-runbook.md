@@ -182,7 +182,7 @@ These change things outside the repository: every `--json` shape and exit code o
 | S4.P3 | The output envelope and the exit codes | S4.P2 | B R ! | | 2026-12-08 |
 | S4.P4 | The command tree and the write guards | S4.P3, S3.P7 | B R | | 2026-12-08 |
 | S1.P7 | The plugin kit: `plugins create`, `validate`, `link` | S1.P6, S3.P4, S4.P4 | | | 2026-12-08 |
-| S1.P8 | `@quilltap/plugin-sdk` published; the clean break | S1.P7 | B H R | #479, #480 | |
+| S1.P8 | `@quilltap/plugin-sdk` published; the clean break | S1.P7 | B H R | #479, #480 | A 2026-12-08, B 2026-12-08 |
 | S1.P9 | The transition removed: the two old packages and the legacy path | S1.P8, S2.P10 | n | | |
 | S4.P5 | The server client, `status` and `doctor` | S4.P4, S9.P4 | B | #490 | |
 | S4.P6 | Read verbs: `chats`, `characters`, `settings get`, `jobs`, `profiles ls`, `logs` | S4.P4, S3.P4 | | | |
@@ -418,8 +418,11 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 - **Release rule 6 (S14.P2).** After the first release cut from here, check that `git show <tag>:packages/quilltap/package.json` carries the release version.
 - **No release until the refactor has landed, ideally** (owner, 2026-12-08; at the least not before S1.P8, release rule 2). Three rows need an earlier release to be out first, by design (release rules 3 and 4): S6.P7 (needs S6.P3 shipped), S7.P7 (needs S7.P5 shipped) and S7.P11 (needs S7.P8 and S7.P10 shipped). Owner, 2026-12-08: hold those three until after the release; every other row lands first.
 
+- **S1.P8: `npm deprecate`** of `@quilltap/plugin-types` and `@quilltap/plugin-utils`, with a message naming `@quilltap/plugin-sdk`. Also: the owner's npm plugin `@quilltap/qtap-plugin-wavespeed` (source outside this repository) is contract 0, so 4.17 refuses it until it is rebuilt against the SDK and republished.
+
 ## 10. Log
 
+- 2026-12-08 — S1.P8 part B committed (the clean break). The owner published `@quilltap/plugin-sdk` 1.0.0 (`latest`, 27 files, `zod` required peer, `openai` optional). Unstamped npm and linked plugins are refused with `CONTRACT_MISSING` and get a Not loaded card; React is no longer lent; install and the update check read each version's `quilltap` stamp from the full packument (confirmed against the registry: it carries custom fields); a stable release publishes the SDK when its version is new (dev releases never do: the coordinator narrowed the subagent's dev-tag publish after the second review, since a dev build would take a stable number for good); CI's Sample plugin job builds a scaffold against the published SDK. Filed: #576–#582. Waiting on the owner: `npm deprecate` of the two old packages; WaveSpeed needs a contract-1 rebuild.
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
 - 2026-12-08 — S1.P8 part A committed (the row stays open): `@quilltap/plugin-sdk` 1.0.0 is ready for the owner's first `npm publish`. It builds with the root's tools (`tsup` a root devDependency) and has no `node_modules` of its own — a local install gave the in-tree SDK source a second `openai`/`zod` and broke the plugin type-check — guarded by `scripts/check-no-local-deps.mjs` in its `prebuild` and in `npm run lint`; `prepack` builds and runs `check-package.mjs`. The packed tarball (27 files) passed a scaffolded plugin's build, tests, typecheck and `plugins validate` for all five kinds. Filed: #575 (the README names CLI commands that ship with 4.17). Next: the owner publishes; then part B.

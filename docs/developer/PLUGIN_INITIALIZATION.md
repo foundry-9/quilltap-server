@@ -1,529 +1,172 @@
-# Plugin Initialization System
-
-This document describes how Quilltap's plugin system initializes on application startup.
-
-## Overview
-
-The plugin initialization system automatically scans, validates, transpiles, and loads plugins when the application starts. It follows a clean client-server architecture with proper error handling and idempotency.
-
-## Architecture
-
-```text
-┌─────────────────────────────────────────────────────────────┐
-│                     Application Startup                      │
-└─────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────────┐
-│              instrumentation.ts (Startup)                    │
-│  - Runs migrations (MUST complete before requests)          │
-│  - Initializes plugins                                       │
-│  - Initializes file storage                                  │
-└─────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────────┐
-│              app/layout.tsx (Root Layout)                    │
-│  ┌──────────────────────────────────────────────────────┐  │
-│  │ <Providers>                                           │  │
-│  │   <PluginInitializer />  ◄── Client Component        │  │
-│  │   ...                                                 │  │
-│  │ </Providers>                                          │  │
-│  └──────────────────────────────────────────────────────┘  │
-└─────────────────────────────────────────────────────────────┘
-                              │
-                              ▼ (useEffect on mount)
-┌─────────────────────────────────────────────────────────────┐
-│     POST /api/v1/system/plugins/initialize                   │
-│     (API Route Handler)                                      │
-└─────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────────┐
-│     lib/plugins/loader.ts                                    │
-│     initializePlugins() / reloadPlugins()                    │
-│  ┌──────────────────────────────────────────────────────┐  │
-│  │ 1. scanPlugins()          ◄── Three plugin folders   │  │
-│  │ 2. Validate compatibility ◄── Check versions         │  │
-│  │ 3. Security validation    ◄── Check permissions      │  │
-│  │ 4. Saved on/off choices   ◄── enablement.ts          │  │
-│  │ 5. pluginRegistry.initialize()                       │  │
-│  │ 6. syncRegistries()       ◄── Capability table       │  │
-│  └──────────────────────────────────────────────────────┘  │
-└─────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────────┐
-│     lib/plugins/provider-registry.ts (Provider Registry)    │
-│  ┌──────────────────────────────────────────────────────┐  │
-│  │ - Store provider plugins                              │  │
-│  │ - Create LLM providers on demand                      │  │
-│  │ - Create image providers on demand                    │  │
-│  │ - Provide metadata for UI                             │  │
-│  │ - Track initialization stats                          │  │
-│  └──────────────────────────────────────────────────────┘  │
-└─────────────────────────────────────────────────────────────┘
-```
-
-## Components
-
-### 1. Instrumentation: Startup Sequence
-
-**File:** `instrumentation.ts`
-
-Next.js instrumentation hook that runs before the application accepts requests.
-
-**Features:**
-
-- Runs all data migrations (MUST complete before requests)
-- Initializes plugin system
-- Initializes file storage
-- Logs startup information and diagnostics
-
-**Note:** Migrations are handled by the `MigrationRunner` class in `migrations/` and run BEFORE plugins are initialized. This ensures data compatibility before any requests are served. If migrations fail, the process exits with code 1.
-
-### 2. Client Component: `PluginInitializer`
-
-**File:** `components/startup/plugin-initializer.tsx`
-
-Client-side React component that triggers initialization when mounted.
-
-**Features:**
-
-- Runs once on app startup
-- Idempotent (safe to call multiple times)
-- Logs results to console
-- Doesn't render anything
-
-**Usage:**
-
-```tsx
-import { PluginInitializer } from '@/components/startup';
+# How Plugins Load (contract 1)
 
-// In root layout
-<PluginInitializer />
-```
+This document describes how Quilltap finds, checks, loads and unloads plugins. It follows the code in `lib/plugins/`, `lib/cli-core/plugins/` and `lib/startup/`. For the manifest itself see [PLUGIN_MANIFEST.md](PLUGIN_MANIFEST.md); for the design and the decisions behind it, [refactor-4-17-plugin-contract.md](features/refactor-4-17-plugin-contract.md).
 
-### 3. API Endpoint
+## The short version
 
-**File:** `app/api/v1/system/plugins/initialize/route.ts`
+- A plugin is a folder with a `manifest.json` and a built JavaScript main file. Quilltap does not compile anything.
+- Plugins come from three folders: bundled with the app, installed from npm, or linked for development.
+- One module, `lib/plugins/loader.ts`, loads them all, and it is the only place a plugin module is required. Start-up, install, upgrade, uninstall, the on/off switch and `quilltap plugins link` all end in the same load. **No restart is ever needed.**
+- The only plugins Quilltap loads from outside the app are the ones built against plugin contract 1 (`@quilltap/plugin-sdk`). A plugin without the contract stamp is refused, and its card in Settings > Plugins says why.
 
-HTTP endpoint that triggers server-side initialization.
+## The three sources
 
-**Endpoints:**
+`scanPlugins()` in `lib/plugins/manifest-loader.ts` reads exactly three folders, in this order. A plugin found in a later folder replaces one of the same name found earlier.
 
-#### POST `/api/v1/system/plugins/initialize`
+| Source (`PluginSource`) | Folder | What it is |
+|---|---|---|
+| `included` | `<app>/plugins/dist/` | The plugins bundled with Quilltap. Read-only; they ship with every release. |
+| `npm` | `<data>/plugins/npm/` | Plugins installed from npm (Settings > Plugins > Browse, or the API). The installer owns this folder. |
+| `linked` | `<data>/plugins/dev/` | Development plugins, placed by `quilltap plugins link`. The only folder where a symbolic link to a directory is followed. Shown with a "Development" badge. |
 
-Initializes the plugin system.
+A folder is a plugin when its name starts with `qtap-plugin-` (or is a scoped name written `@scope--qtap-plugin-...`) and it holds a `manifest.json`. An npm install keeps the package at `<npm>/<dir>/node_modules/<package name>/`; the scan finds it there. The folders `.staging` and `.previous` inside the npm folder belong to the installer, and the scan ignores them.
 
-**Response:**
+There is no `plugins/installed/`, no `plugins/site/`, no scan of the checkout's top-level `plugins/` folder, and no `git` or `manual` source. The environment variables `SITE_PLUGINS_ENABLED` and `SITE_PLUGINS_DISABLED` (`lib/plugins/site-plugins.ts`) still filter the scan by plugin name: a plugin the filter excludes is skipped before it is registered.
 
-```json
-{
-  "success": true,
-  "result": {
-    "success": true,
-    "stats": {
-      "total": 9,
-      "enabled": 9,
-      "disabled": 0,
-      "errors": 0
-    },
-    "warnings": [],
-    "errors": []
-  }
-}
-```
+## Reading and judging a manifest
 
-#### GET `/api/v1/system/plugins/initialize`
+`readManifestData(data, source)` decides what a manifest is:
 
-Returns current plugin system state without triggering initialization.
+1. **A manifest with a `contract` field** (a stamped manifest) is validated by the contract's schema (`PluginManifestSchema` from `@quilltap/plugin-sdk`) and then by `assessContract`. A failure is the plugin's load error: `CONTRACT_MISMATCH` (another contract number) or `SDK_TOO_NEW` (built against a newer SDK than the one Quilltap lends). The messages are in [PLUGIN_MANIFEST.md](PLUGIN_MANIFEST.md#the-contract-stamp).
+2. **A manifest without one** is a contract-0 manifest. If the plugin is bundled (`included`), it loads through `lib/plugins/legacy-contract.ts`: the frozen contract-0 schema, the old `compatibility` range check, and an adapter that gives the host the contract-1 form. That file is transitional and is deleted once nothing needs it; no bundled plugin goes through it today, because all seventeen are stamped. If the plugin came from npm or is linked, it is refused with `CONTRACT_MISSING`: "built for an older Quilltap plugin contract. Rebuild it against @quilltap/plugin-sdk (contract 1)."
 
-**Response:**
+A refused plugin is recorded as a scan error with its folder name, source and package name; it is not registered and its module is never required.
 
-```json
-{
-  "success": true,
-  "state": {
-    "initialized": true,
-    "inProgress": false,
-    "registry": { /* full registry state */ }
-  }
-}
-```
+After the manifest is read, `validatePluginSecurity` turns a non-empty `permissions` declaration into warnings (logged and returned in the load result). Permissions are a declaration, not a sandbox.
 
-### 4. Server-Side Initialization
+## The load
 
-**File:** `lib/plugins/loader.ts` (the start-up phases and routes reach it through `lib/startup/plugin-initialization.ts`, which also tells the job child after every reload)
+`lib/plugins/loader.ts` exposes the entry points. The loader's state lives in a `processSingleton`, so every bundle copy of the module shares one load.
 
-The one plugin loader. Every plugin module is required here, through `loadPluginModuleFile` in `lib/cli-core/plugins/load-module.ts` (the lending resolver), and every capability registry is filled here.
+| Function | What it does |
+|---|---|
+| `initializePlugins(forceRescan?)` | Idempotent start-up entry. The first call loads; a call during a load joins it; a later call returns the current state (after applying any saved on/off choices a load made while the instance was locked could not read). `forceRescan` is the same as `reloadPlugins`. |
+| `reloadPlugins()` | Loads again after plugins or their switches changed: rescan, re-read the saved choices, refill every capability registry, dispose what left. It queues behind any load in progress. Outside the job child it then re-seeds the built-in prompt templates (a system prompt plugin changes the shipped set) and calls every reload listener. |
+| `syncRegistries()` | Fills the capability registries from the enabled plugins through the capability table, and returns the plugins whose module failed to load. |
+| `loadPluginModule(plugin)` | The one `require` of a plugin's main file. |
+| `setPluginReloadListener(key, fn)` | Be told after every reload. One listener per key. |
+| `getPluginCapabilityErrors()` | Errors a registry recorded against a loaded plugin (a tool whose name is reserved for a built-in), by plugin name, for the plugin's card. |
+| `isPluginSystemInitialized()`, `getPluginSystemState()`, `resetPluginSystem()` | State access; the reset is for tests. |
 
-**Main functions:** `initializePlugins()` (idempotent: the first call loads, later calls join or return that load) and `reloadPlugins()` (after a plugin is switched, installed, upgraded or removed: loads again, re-seeds the built-in prompt templates, tells the job child).
+One load (`performLoad`) runs these steps:
 
-**Process:**
+1. **Host services.** `provideHostServicesToPlugins()` (`lib/plugins/host-services.ts`) hands plugins the logger that writes into Quilltap's log, the app version, the reserved-tool-name check, and the guarded fetch. It runs first because a plugin creates its logger when its module loads.
+2. **Recover interrupted installs** (`recoverInterruptedPluginInstalls`, below).
+3. **Scan** the three folders. Scan errors become load errors.
+4. **Security warnings** from each manifest's `permissions`.
+5. **Prune the module cache** of plugins that are gone.
+6. **Apply the saved on/off choices** (`lib/plugins/enablement.ts`). A manifest's `enabledByDefault` is only the default; the switch in Settings > Plugins overrides it and is stored in `plugin_configs.enabled`.
+7. **Fill the plugin registry** (`pluginRegistry.initialize`), including the scan errors.
+8. **Fill the capability registries** (`syncRegistries`).
+9. **The theme registry** (`initializeThemeRegistry`). A plugin that declares a `THEME` capability is recorded there as refused; the host reads themes only from `.qtap-theme` bundles. (Contract 1's schema has no `THEME` capability, so this only concerns a contract-0 manifest.)
+10. **File storage** is initialized, and the load is marked done.
 
-1. **Scan** - Find plugin folders in `plugins/dist/`, `<data>/plugins/npm/` and `<data>/plugins/dev/`, and read each `manifest.json`
-2. **Validate** - Check:
-   - Manifest schema validity
-   - Version compatibility
-   - Security permissions
-3. **Apply choices** - The saved on/off choices override each manifest's default
-4. **Register** - `syncRegistries()` fills every registry from the capability table, an empty list included:
-   - `API_ROUTES` → Plugin Route Registry (from the manifest)
-   - `LLM_PROVIDER` / `EMBEDDING_PROVIDER` → Provider Registry (export `plugin`)
-   - `TOOL_PROVIDER` → Tool Registry (export `plugin`)
-   - `SEARCH_PROVIDER` → Search Provider Registry (export `plugin`)
-   - `MODERATION_PROVIDER` → Moderation Provider Registry (export `moderationPlugin`)
-   - `SYSTEM_PROMPT` → System Prompt Registry (export `plugin`)
-   - `THEME` → recorded as refused by the Theme Registry
-5. **Dispose** - A capability export that left every registry (switched off, uninstalled, replaced by an upgrade) has its optional `dispose()` called
+### The capability table
 
-Each enabled plugin's module is required once per load, however many registries it feeds, and a module that fails to load is reported without stopping the others. Modules are kept by plugin path and version, so a reload after a switch re-uses them and an upgrade loads the new one; a development plugin is read afresh at every reload.
+`CAPABILITY_ROWS` in `loader.ts` is the one table of registries, in load order. `API_ROUTES` has no module export: `registerPluginRoutes()` registers each enabled plugin's `apiRoutes` before the rows run.
 
-**Note:** Data migrations run BEFORE this function is called, in `instrumentation.ts`. By the time plugin initialization runs, all data is guaranteed to be in the correct format.
+| Registry | Capabilities | Module export |
+|---|---|---|
+| Provider registry (`provider-registry.ts`) | `LLM_PROVIDER`, `EMBEDDING_PROVIDER`, `IMAGE_PROVIDER` | `plugin` |
+| Tool registry (`tool-registry.ts`) | `TOOL_PROVIDER` | `plugin` |
+| Search provider registry (`search-provider-registry.ts`) | `SEARCH_PROVIDER` | `plugin` |
+| Moderation provider registry (`moderation-provider-registry.ts`) | `MODERATION_PROVIDER` | `moderationPlugin` |
+| System prompt registry (`system-prompt-registry.ts`) | `SYSTEM_PROMPT` | `plugin` |
 
-**Features:**
+For each row, the loader collects the enabled plugins that declare any of the row's capabilities, requires each module once, and checks the export with `checkExportShape` for every capability the plugin declares in that row. A module that fails its shape check becomes a load error for that plugin and is left out of every registry. For the provider row, `providerView` strips a part (`text`, `image`, `embedding`) whose capability the manifest does not declare, with a warning. **Every registry is initialized on every load, an empty list included**, so a plugin that was switched off or removed leaves its registry.
 
-- Idempotent (safe to call multiple times)
-- Returns detailed results
-- Handles errors gracefully
-- Logs all operations
+### Modules, the cache and `dispose`
 
-### 5. Provider Registry
+- Modules are cached by plugin path and version (`moduleCacheKey`). A reload after an on/off switch reuses the loaded module; an upgrade, which changes the version, loads the new one. A `linked` plugin is never cached, because its author rebuilds it under the same version. An `npm` or `linked` module is read afresh from disk; a bundled one goes through Node's own cache.
+- `loader.ts` keeps the set of capability exports each registry now holds. After a load, every export that was held before and is not held now (switched off, uninstalled, or replaced by an upgrade) has its optional `dispose()` called, with a five-second limit. A failure or a timeout is logged and does not hold the load.
 
-**File:** `lib/plugins/provider-registry.ts`
+### Listeners and the background-job child
 
-Singleton registry for managing LLM provider plugins.
+Background jobs run in a forked child process with its own copy of the registries. After every `reloadPlugins()` in the Next.js process, the listener registered by `lib/startup/plugin-initialization.ts` sends `{ type: 'plugins-changed' }` to the child (`sendToChild`), and the child (`lib/background-jobs/child/child-entry.ts`) calls `reloadPlugins()` itself, behind a readiness gate so jobs wait for it. The child never runs install recovery; the parent owns the plugin folders. A child forked later loads the current plugins at its start.
 
-**API:**
+## Lending modules to a plugin
 
-```typescript
-import { providerRegistry } from '@/lib/plugins/provider-registry';
+A plugin is its own bundle. Quilltap lends it four things, and always its own copy, resolved before the plugin's own `node_modules`: `@quilltap/plugin-sdk`, `@quilltap/plugin-sdk/runtime`, `@quilltap/plugin-sdk/openai-compatible`, and `zod` (with every `zod/...` subpath). The list is `HOST_LENT_MODULES` in `lib/cli-core/plugins/load-module.ts`, and a test holds it equal to the contract's `HOST_PROVIDED_MODULES`.
 
-// Get all registered providers
-const all = providerRegistry.getAllProviders();
+`loadPluginModuleFile(modulePath, { fresh })` is the one place that patches Node's `Module._resolveFilename`. While the plugin's main file and everything it requires load:
 
-// Get specific provider
-const openai = providerRegistry.getProvider('OPENAI');
+- a request for one of the three SDK entries resolves to the host's copy of the SDK, `plugins/dist/_sdk/{index,runtime,openai-compatible}.js` (built by `scripts/build-plugin-sdk-host-copy.mjs`);
+- a request for `zod` or `zod/...` resolves to the app's own `zod`;
+- every other request resolves as Node would resolve it for the plugin, so whatever the plugin bundled or ships in its own `node_modules` is used;
+- when the plugin's `main` names `index.js` and a sibling `index.ts` exists (bundled plugins keep their sources beside the bundle), the named JavaScript file is what runs, even under `tsx` in development.
 
-// Create LLM provider instance
-const provider = providerRegistry.createLLMProvider('ANTHROPIC');
+The original resolver is restored when the require returns or throws. **React is not lent**: contract 1 has no React surface. `openai` is not lent either; `@quilltap/plugin-sdk/openai-compatible` resolves it from the app, and a plugin that imports it directly must bundle it. The module lives under `lib/cli-core/` because the CLI's plugin kit bundles the same code, so `quilltap plugins validate` loads a plugin exactly as the host does.
 
-// Create image provider instance
-const imageProvider = providerRegistry.createImageProvider('OPENAI');
+## Installing, upgrading, removing
 
-// Get providers by capability
-const imageProviders = providerRegistry.getProvidersByCapability('imageGeneration');
+`installPlugin(packageName, { version? })` in `lib/plugins/installer.ts` is a staged install; the upgrader is the same call with an explicit version. A working copy is never removed until its replacement has loaded.
 
-// Get provider metadata for UI
-const metadata = providerRegistry.getAllProviderMetadata();
+1. **Choose a version.** Without a requested version, `chooseInstallableVersion` (`lib/plugins/published-versions.ts`) picks the newest published version whose `package.json` `quilltap` stamp passes `assessContract`. The stamps are read from the registry's packument (`getPublishedVersions` in `lib/plugins/registry-client.ts`); nothing is downloaded yet. Versions newer than the `latest` tag are skipped, and so are prereleases unless the prerelease is `latest` itself. If no version passes, the newest refusal is the error ("Rebuild it..." or "Update Quilltap.").
+2. **Download** the tarball into `<npm>/.staging/<dir>-<random>/`.
+3. **Check the staged package.** The package name matches, `manifest.json` parses, an unstamped manifest is refused with `CONTRACT_MISSING`, a stamped one must pass the schema and `assessContract`, and the main file exists. Any failure deletes staging and leaves the installed copy alone.
+4. **Swap.** The working copy moves to `<npm>/.previous/<dir>/` and the staged one is renamed into place.
+5. **Reload** (`reloadPlugins()`, which also tells the job child). If the reload reports a load error for this plugin, the previous copy is put back, the plugins reload again, and the error is "Kept version X: ...".
+6. **Clean up** `.previous`, record the install in `registry.json`.
 
-// Check if provider exists
-const exists = providerRegistry.hasProvider('GOOGLE');
+Installs run one at a time. `recoverInterruptedPluginInstalls()` runs at the start of every load: a leftover `.previous/<dir>` is the copy that was working before an interrupted swap, so it is restored over whatever is at `<dir>`, and leftover staging folders are deleted. An install currently between its swap and its cleanup is exempt (its own reload runs while `.previous` still exists, and that copy is its rollback).
 
-// Get attachment support info
-const attachments = providerRegistry.getAttachmentSupport('ANTHROPIC');
+Startup checks for newer versions and notifies, and never installs by itself. `lib/plugins/version-checker.ts` judges each published version by its stamp: Settings > Plugins > Upgrades offers a version only when its stamp passes, shows newer versions that need a newer Quilltap as "Needs a newer Quilltap", and shows versions built for an older contract without offering them.
 
-// Get statistics
-const stats = providerRegistry.getStats();
-// {
-//   total: 8,
-//   errors: 0,
-//   initialized: true,
-//   lastInitTime: "2025-12-02T10:30:00.000Z",
-//   providers: ['OPENAI', 'ANTHROPIC', ...]
-// }
-```
+## The plugin registry and what Settings shows
 
-### 6. Plugin Registry
+`pluginRegistry` (`lib/plugins/registry.ts`) holds the scanned plugins, the scan errors, and an index by capability. `exportState()` is what `GET /api/v1/plugins` and the system endpoint return, including `errors`: one entry per refused plugin with its name, source, package name and message. Settings > Plugins (`components/settings/plugins-tab.tsx`) draws a card for each loaded plugin and, for each entry in `errors`, a separate "Not loaded" card showing the reason and, for an npm or linked plugin, an Uninstall button. A registry's refusal of a loaded plugin (a tool named like a built-in) appears on that plugin's own card through `getPluginCapabilityErrors()`.
 
-**File:** `lib/plugins/registry.ts`
+## Startup order
 
-Singleton registry for managing all loaded plugins (not just providers).
+1. `instrumentation.ts` runs migrations first. In Phase 1.5 it starts the background update check for npm-installed plugins (it waits for the plugin load and does not hold startup). Phase 2 calls `initializePlugins()` from `lib/startup/plugin-initialization.ts`, a thin door onto `loader.ts` that also registers the job-child listener. Phase 3 starts file storage and the rest.
+2. The root layout mounts `PluginInitializer` (`components/startup/plugin-initializer.tsx`), which calls `POST /api/v1/system/plugins?action=initialize` once per session. It is idempotent and exists so the first page load never races an unfinished start-up (the unlock page's own theme requests can also start the plugin system early on a passphrase-protected instance; the choices are then settled after unlock).
+3. `GET /api/v1/system/plugins?action=state` reports the state without triggering a load. `POST /api/v1/plugins?action=reload` rescans and reloads everything; `quilltap plugins link` calls it.
+4. `lib/llm/plugin-factory.ts` and a few services call `initializePlugins()` lazily before using a provider.
+5. The background-job child calls `initializePlugins()` at its start and `reloadPlugins()` on `plugins-changed`.
 
-**API:**
+## Using the registries
 
-```typescript
-import { pluginRegistry } from '@/lib/plugins';
+Callers go through the registries, never a plugin module: `createLLMProvider`, `createImageProvider`, `getProviderMetadata`, `getConfigRequirements`, `getProvidersByCapability` and the rest from `lib/plugins/provider-registry.ts` (re-exported by `lib/plugins/index.ts`); `toolRegistry`, `searchProviderRegistry`, `moderationProviderRegistry` and `systemPromptRegistry` for the others. A provider with `requiresApiKey: false` is called with `''` as its key.
 
-// Get all plugins
-const all = pluginRegistry.getAll();
+## Errors, in the order a plugin meets them
 
-// Get enabled plugins only
-const enabled = pluginRegistry.getEnabled();
+| Where | Failure | What the user sees |
+|---|---|---|
+| Scan | Invalid JSON, a failed schema check, an unknown top-level key | "Not loaded" card with the reason |
+| Scan | `CONTRACT_MISSING`, `CONTRACT_MISMATCH`, `SDK_TOO_NEW` | "Not loaded" card with the `assessContract` message |
+| Module load | The require throws | The plugin's load error |
+| Capability check | A declared capability's export or part is missing | The plugin's load error (`checkExportShape` message) |
+| Registry | A tool named like a built-in tool | An error on the plugin's card |
+| Install | Any of the above for the staged copy | The install fails and the installed copy is kept |
 
-// Get plugins by capability
-const llmProviders = pluginRegistry.getByCapability('LLM_PROVIDER');
-
-// Get enabled plugins by capability
-const enabledProviders = pluginRegistry.getEnabledByCapability('LLM_PROVIDER');
-
-// Enable/disable plugins
-pluginRegistry.enable('qtap-plugin-example');
-pluginRegistry.disable('qtap-plugin-example');
-
-// Get statistics
-const stats = pluginRegistry.getStats();
-```
-
-## Initialization Flow
-
-### Step 1: Application Starts
-
-When the Next.js application starts, the root layout renders:
-
-**File:** `app/layout.tsx`
-
-```tsx
-<Providers>
-  <PluginInitializer />  {/* Plugin initialization trigger */}
-  ...
-</Providers>
-```
-
-### Step 2: Client Trigger
-
-The `PluginInitializer` component mounts and calls the API:
-
-```typescript
-useEffect(() => {
-  fetch('/api/v1/system/plugins/initialize', { method: 'POST' })
-    .then(res => res.json())
-    .then(result => {
-      console.log('Plugins initialized:', result)
-    })
-}, [])
-```
-
-### Step 3: TypeScript Transpilation
-
-Plugins written in TypeScript are transpiled to JavaScript:
-
-```typescript
-await transpileAllPlugins();
-// Converts index.ts → index.js for each plugin
-```
-
-### Step 4: Plugin Scanning
-
-The system scans three folders: the app's `plugins/dist/` (bundled, source `included`) and the data directory's `plugins/npm/` (npm installs, source `npm`) and `plugins/dev/` (local development plugins, source `linked`). `plugins/dev/` is the only one where symlinks are followed. Every plugin is loaded with the modules the host lends (`HOST_LENT_MODULES` in `lib/cli-core/plugins/load-module.ts`: React and `zod`):
-
-```typescript
-const scanResult = await scanPlugins();
-// Finds all directories with manifest.json
-```
-
-### Step 5: Validation
-
-Each plugin is validated:
-
-```typescript
-// Schema validation
-const manifest = validatePluginManifest(data);
-
-// Version compatibility
-if (!isPluginCompatible(plugin.manifest, quilltapVersion)) {
-  // Skip plugin
-}
-
-// Security warnings
-const warnings = validatePluginSecurity(plugin.manifest);
-```
-
-### Step 6: Provider Registration
-
-Provider plugins are dynamically loaded and registered:
-
-```typescript
-// Dynamic import of plugin module
-const module = await import(pluginPath);
-
-// Register with provider registry
-providerRegistry.registerProvider(module.plugin);
-```
-
-### Step 7: Completion
-
-Results are logged and returned to the client.
-
-## Using Providers After Initialization
-
-Once initialized, you can use providers anywhere in your application:
-
-### Create an LLM Provider
-
-```typescript
-import { createLLMProvider } from '@/lib/llm/plugin-factory';
-
-const provider = createLLMProvider('ANTHROPIC');
-const response = await provider.sendMessage(params, apiKey);
-```
-
-### Create an Image Provider
-
-```typescript
-import { createImageProvider } from '@/lib/llm/plugin-factory';
-
-const imageProvider = createImageProvider('OPENAI');
-const result = await imageProvider.generateImage(params, apiKey);
-```
-
-### Get Provider Metadata for UI
-
-```typescript
-import { getAllProviderMetadata } from '@/lib/plugins/provider-registry';
-
-const providers = getAllProviderMetadata();
-// Returns array of { providerName, displayName, colors, ... }
-```
-
-### Check Provider Capabilities
-
-```typescript
-import { supportsCapability } from '@/lib/plugins/provider-registry';
-
-if (supportsCapability('OPENAI', 'imageGeneration')) {
-  // Show image generation options
-}
-```
-
-## Error Handling
-
-The initialization system handles errors gracefully at multiple levels:
-
-### 1. Manifest Parsing Errors
-
-```typescript
-{
-  plugin: "qtap-plugin-broken",
-  error: "Invalid JSON in manifest file"
-}
-```
-
-### 2. Schema Validation Errors
-
-```typescript
-{
-  plugin: "qtap-plugin-invalid",
-  error: "Manifest validation failed"
-}
-```
-
-### 3. Version Incompatibility
-
-```typescript
-{
-  plugin: "qtap-plugin-old",
-  error: "Incompatible with Quilltap 1.7.5. Requires: >=2.0.0"
-}
-```
-
-### 4. Security Warnings
-
-```typescript
-{
-  plugin: "qtap-plugin-unsafe",
-  warnings: [
-    "Plugin runs without sandboxing - security risk",
-    "Plugin requests access to user data"
-  ]
-}
-```
-
-### 5. Provider Registration Errors
-
-```typescript
-{
-  plugin: "qtap-plugin-bad-provider",
-  error: "Provider does not implement required interface"
-}
-```
+Errors are also logged under the contexts `plugin-loader`, `PluginInstaller...` and `PluginEnablement`. Logs are in the instance's `logs/combined.log`.
 
 ## Testing
 
-### Unit Tests
+- Unit tests are under `__tests__/unit/lib/plugins/` and `__tests__/unit/plugins/` (for example `lent-modules.test.ts`, `installer-staged.test.ts`, `legacy-contract.test.ts`, `manifest-loader-dev-folder.test.ts`, `version-checker.test.ts`).
+- A plugin author tests with `node --test` against the built bundle using `@quilltap/plugin-sdk/testing` (`createTestHost`, `checkExportShape`, `loadManifest`), then runs `quilltap plugins validate`.
 
-Run plugin initialization tests:
+## Moving a plugin from @quilltap/plugin-types / plugin-utils to contract 1
 
-```bash
-npm test -- plugin-initialization.test.ts
-npm test -- plugin-registry.test.ts
-npm test -- provider-registry.test.ts
-```
+| Was | Now |
+|---|---|
+| `@quilltap/plugin-types` (types) and `@quilltap/plugin-utils` (helpers) | `@quilltap/plugin-sdk` as a devDependency; import from `@quilltap/plugin-sdk` and `@quilltap/plugin-sdk/runtime` |
+| Bundle your own copy, or mark the packages external and hope | Mark `HOST_PROVIDED_MODULES` (and Node built-ins) external; Quilltap lends them. `zod` is lent, so input validation can use it |
+| React lent by the host | Not lent. Contract 1 has no React surface; bundle anything else you import |
+| `compatibility.quilltapVersion` | Delete it; the build stamps `contract` and `sdkVersion` (`stampManifest`, `stampPackageJson`) |
+| A tool's `validateInput(input)` | `validateInput(input, toolName)` |
+| `renderIcon`, `colors` | `icon` (`PluginIconData`) |
+| Legacy tool methods (`getToolDefinition`, `execute`, `getMultipleToolDefinitions`) | `getToolDefinitions` + `executeByName` |
+| Undeclared tool effects | `getToolEffects` for every tool |
+| A flat `TextProviderPlugin` (`createProvider`, `createImageProvider`, `createEmbeddingProvider`, `toolFormat`, ...) | `ProviderPlugin` with `text`, `image` and `embedding` parts (`defineProvider` builds one) |
+| `PluginError`, `ApiKeyError`, `RateLimitError`, ... | `pluginError(code, message)` with `PLUGIN_ERROR_CODES` |
+| Copying into `plugins/installed` or `plugins/site` | `quilltap plugins link <dir>` |
+| Hand-rolled tests | `node --test` with `@quilltap/plugin-sdk/testing`, then `quilltap plugins validate` |
 
-### Manual Testing
+## See also
 
-1. Start the application:
-
-   ```bash
-   npm run dev
-   ```
-
-2. Check browser console for initialization logs:
-
-   ```text
-   ✓ Plugin system initialized: 9 enabled, 0 disabled, 0 errors
-   ```
-
-3. Check the API endpoint:
-
-   ```bash
-   curl http://localhost:3000/api/v1/system/plugins/initialize
-   ```
-
-## Performance Considerations
-
-- **Idempotent:** Multiple calls return cached results
-- **Lazy Loading:** Plugin code is loaded only during initialization
-- **Async:** Initialization doesn't block the UI
-- **Efficient:** File system scanning is done once on startup
-- **Transpilation Cached:** TypeScript only recompiled when source changes
-
-## Security
-
-The initialization system enforces security through:
-
-1. **Schema Validation:** All manifests must pass strict validation
-2. **Permission Checks:** Plugins must declare required permissions
-3. **Version Checking:** Incompatible plugins are rejected
-4. **Sandboxing:** Plugins can be sandboxed by default
-5. **Warning System:** Security concerns are logged
-
-## Troubleshooting
-
-### Plugin Not Loading
-
-1. Check console for errors
-2. Verify manifest.json is valid JSON
-3. Ensure manifest passes schema validation
-4. Check version compatibility
-5. Review security warnings
-
-### Provider Not Available
-
-1. Verify plugin has `LLM_PROVIDER` capability
-2. Check that plugin exports `plugin` object
-3. Ensure `createProvider` method exists
-4. Review provider registry stats
-
-### Initialization Failed
-
-1. Check API endpoint response
-2. Review server logs
-3. Verify plugins directory exists
-4. Check file permissions
-5. Look for transpilation errors
-
-### Plugin Not Appearing
-
-1. Ensure plugin directory name starts with `qtap-plugin-`
-2. Verify manifest.json exists
-3. Check if plugin is disabled
-4. Review initialization errors
-
-## See Also
-
-- [Plugin Manifest Schema](./PLUGIN_MANIFEST.md)
-- [Plugin Developer Guide](../plugins/README.md)
-- [LLM Provider Guide](../plugins/LLM-PROVIDER-GUIDE.md)
-- [Plugin Manifest Schema](../public/schemas/plugin-manifest.schema.json)
+- [PLUGIN_MANIFEST.md](PLUGIN_MANIFEST.md): the manifest reference
+- [PROVIDER_PLUGIN_DEVELOPMENT.md](PROVIDER_PLUGIN_DEVELOPMENT.md), [TOOL_PLUGIN_DEVELOPMENT.md](TOOL_PLUGIN_DEVELOPMENT.md), [SEARCH_PLUGIN_DEVELOPMENT.md](SEARCH_PLUGIN_DEVELOPMENT.md), [SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md](SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md)
+- [packages/plugin-sdk/README.md](../../packages/plugin-sdk/README.md)
+- [lib/plugins/README.md](../../lib/plugins/README.md): the module map
+- [features/refactor-4-17-plugin-contract.md](features/refactor-4-17-plugin-contract.md)

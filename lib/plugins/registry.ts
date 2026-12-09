@@ -10,16 +10,23 @@
 import { logger } from '@/lib/logger';
 import { AbstractRegistry } from './base-registry';
 import type { BaseRegistryState } from './base-registry';
-import type { LoadedPlugin, PluginScanResult } from './manifest-loader';
+import type { LoadedPlugin, PluginScanResult, PluginSource } from './manifest-loader';
 import type { LoadedPluginCapability as PluginCapability } from './manifest-loader';
 
 // ============================================================================
 // TYPES
 // ============================================================================
 
+/** A plugin the scan refused: why, and where it was found. */
+export interface PluginRegistryError {
+  error: string;
+  source?: PluginSource;
+  packageName?: string;
+}
+
 export interface PluginRegistryState extends BaseRegistryState {
   plugins: Map<string, LoadedPlugin>;
-  errors: Map<string, string>;
+  errors: Map<string, PluginRegistryError>;
   capabilities: Map<PluginCapability, string[]>;
   lastScanTime: Date | null;
 }
@@ -69,7 +76,11 @@ class PluginRegistry extends AbstractRegistry<PluginRegistryState> {
 
     // Store errors
     for (const error of scanResult.errors) {
-      this.state.errors.set(error.pluginName, error.error);
+      this.state.errors.set(error.pluginName, {
+        error: error.error,
+        source: error.source,
+        packageName: error.packageName,
+      });
     }
 
     this.state.initialized = true;
@@ -199,9 +210,9 @@ class PluginRegistry extends AbstractRegistry<PluginRegistryState> {
    * Get all errors
    */
   getErrors(): Array<{ plugin: string; error: string }> {
-    return Array.from(this.state.errors.entries()).map(([plugin, error]) => ({
+    return Array.from(this.state.errors.entries()).map(([plugin, entry]) => ({
       plugin,
-      error,
+      error: entry.error,
     }));
   }
 
@@ -225,9 +236,13 @@ class PluginRegistry extends AbstractRegistry<PluginRegistryState> {
           hasConfigSchema: Array.isArray(plugin.manifest.configSchema) && plugin.manifest.configSchema.length > 0,
         };
       }),
-      errors: Array.from(this.state.errors.entries()).map(([name, error]) => ({
+      // A plugin the scan refused has no card of its own; the Plugins tab
+      // draws one from this entry (its name, where it was found, the reason).
+      errors: Array.from(this.state.errors.entries()).map(([name, entry]) => ({
         name,
-        error,
+        error: entry.error,
+        source: entry.source,
+        packageName: entry.packageName,
       })),
       capabilities: Array.from(this.state.capabilities.entries()).map(([cap, plugins]) => ({
         capability: cap,

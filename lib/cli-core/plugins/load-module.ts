@@ -76,30 +76,22 @@ const HOST_SDK_FILES: Readonly<Record<string, string>> = {
 };
 
 /**
- * Modules the host lends to plugins. The plugin SDK's three run-time entries
- * and `zod` (with every `zod/…` subpath) are the contract's
- * `HOST_PROVIDED_MODULES`: they always resolve to the host's copy, before the
- * plugin's own resolution. React's entries are lent to contract-0 plugins
- * only as a fallback, when the plugin cannot resolve them itself; they leave
- * the list when contract 0 does (refactor-4-17-plugin-contract.md §5.2).
- * Anything else a plugin must bundle.
+ * Modules the host lends to plugins: the contract's `HOST_PROVIDED_MODULES`,
+ * the plugin SDK's three run-time entries and `zod` (with every `zod/…`
+ * subpath). They always resolve to the host's copy, before the plugin's own
+ * resolution (a test holds this list equal to the contract's). React is not
+ * lent: contract 1 has no React surface (refactor-4-17-plugin-contract.md
+ * §5.2). Anything else a plugin must bundle.
  */
 export const HOST_LENT_MODULES = [
   '@quilltap/plugin-sdk',
   '@quilltap/plugin-sdk/runtime',
   '@quilltap/plugin-sdk/openai-compatible',
   'zod',
-  'react',
-  'react/jsx-runtime',
-  'react/jsx-dev-runtime',
-  'react-dom',
 ] as const;
 
 /** Packages lent together with every subpath (`zod/v4`, `zod/mini`, …). */
 const LENT_WITH_SUBPATHS: readonly string[] = ['zod'];
-
-/** Lent only when the plugin cannot resolve them itself (contract 0's React). */
-const LENT_AS_FALLBACK = new Set<string>(['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom']);
 
 const LENT_EXACT = new Set<string>(HOST_LENT_MODULES);
 
@@ -107,11 +99,6 @@ const LENT_EXACT = new Set<string>(HOST_LENT_MODULES);
 export function isHostLentModule(request: string): boolean {
   if (LENT_EXACT.has(request)) return true;
   return LENT_WITH_SUBPATHS.some((name) => request.startsWith(`${name}/`));
-}
-
-/** Whether a lent request resolves to the host's copy before the plugin's own resolution. */
-function isLentFirst(request: string): boolean {
-  return isHostLentModule(request) && !LENT_AS_FALLBACK.has(request);
 }
 
 // ============================================================================
@@ -184,9 +171,8 @@ const TYPESCRIPT_SOURCE = /\.[cm]?tsx?$/;
  * While the file and what it requires load, `Module._resolveFilename` is
  * patched. A request for the plugin SDK or `zod` resolves to the host's copy
  * first, whatever the plugin ships: the SDK to `plugins/dist/_sdk/`, `zod` to
- * the app's own. A request for React that the plugin cannot resolve itself
- * resolves to the app's copy instead of failing with MODULE_NOT_FOUND. The
- * resolver is restored when the require returns or throws.
+ * the app's own. Every other request resolves as Node would resolve it for
+ * the plugin. The resolver is restored when the require returns or throws.
  *
  * @param modulePath - Absolute path to the plugin's main file
  * @returns The module's exports
@@ -215,7 +201,7 @@ export function loadPluginModuleFile(modulePath: string, options: LoadModuleOpti
     return originalResolveFilename.call(
       self,
       request,
-      { filename: join(appNodeModules, 'react', 'index.js'), paths: appModulePaths },
+      { filename: join(appNodeModules, 'index.js'), paths: appModulePaths },
       isMain,
       resolveOptions,
     );
@@ -228,7 +214,7 @@ export function loadPluginModuleFile(modulePath: string, options: LoadModuleOpti
     isMain: boolean,
     resolveOptions?: object,
   ) {
-    if (isLentFirst(request)) {
+    if (isHostLentModule(request)) {
       try {
         const lent = resolveLent(this, request, isMain, resolveOptions);
         options.log?.('Lent host module to plugin', { request, parent: parent?.filename, resolved: lent });
@@ -237,30 +223,17 @@ export function loadPluginModuleFile(modulePath: string, options: LoadModuleOpti
         // The app has no copy (a stripped install): the plugin's own resolution decides.
       }
     }
-    try {
-      const resolved = originalResolveFilename.call(this, request, parent, isMain, resolveOptions);
-      // The main file is the one the manifest names, exactly. Under tsx (the
-      // dev server and its job child) the resolver answers a `.js` request
-      // with a sibling `.ts`, and a bundled plugin keeps its sources beside
-      // its bundle: without this the host would run `index.ts`, whose SDK
-      // imports are not installed anywhere, instead of the built `index.js`.
-      if (request === modulePath && resolved !== modulePath && TYPESCRIPT_SOURCE.test(resolved)) {
-        options.log?.('Loading the named main file, not its TypeScript sibling', { modulePath, offered: resolved });
-        return modulePath;
-      }
-      return resolved;
-    } catch (error) {
-      if (isHostLentModule(request)) {
-        try {
-          const lent = resolveLent(this, request, isMain, resolveOptions);
-          options.log?.('Lent host module to plugin', { request, parent: parent?.filename });
-          return lent;
-        } catch {
-          // Not in the app either: report the plugin's own failure.
-        }
-      }
-      throw error;
+    const resolved = originalResolveFilename.call(this, request, parent, isMain, resolveOptions);
+    // The main file is the one the manifest names, exactly. Under tsx (the
+    // dev server and its job child) the resolver answers a `.js` request
+    // with a sibling `.ts`, and a bundled plugin keeps its sources beside
+    // its bundle: without this the host would run `index.ts`, whose SDK
+    // imports are not installed anywhere, instead of the built `index.js`.
+    if (request === modulePath && resolved !== modulePath && TYPESCRIPT_SOURCE.test(resolved)) {
+      options.log?.('Loading the named main file, not its TypeScript sibling', { modulePath, offered: resolved });
+      return modulePath;
     }
+    return resolved;
   };
 
   if (options.fresh) clearRequireCache(modulePath);

@@ -7,7 +7,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { logger } from '@/lib/logger';
-import { assessContract } from '@quilltap/plugin-sdk';
+import { assessContract, type ContractStampSource } from '@quilltap/plugin-sdk';
 import {
   safeValidateManifest,
   type PluginManifest,
@@ -68,6 +68,10 @@ export interface PluginLoadError {
   pluginPath: string;
   error: string;
   details?: unknown;
+  /** The folder the plugin was found in, when a scan refused it. */
+  source?: PluginSource;
+  /** Its package name (`@scope/name` for a scoped npm plugin), when a scan refused it. */
+  packageName?: string;
 }
 
 export interface PluginScanResult {
@@ -178,19 +182,36 @@ export type ManifestReadResult =
   | { success: true; manifest: PluginManifest; capabilities: LoadedPluginCapability[] }
   | { success: false; error: string; details?: unknown };
 
+/** The name and stamp fields of raw manifest data, for `assessContract`. */
+function contractStampOf(data: unknown): ContractStampSource {
+  if (!data || typeof data !== 'object') return {};
+  const { name, contract, sdkVersion } = data as Record<string, unknown>;
+  return { name: typeof name === 'string' ? name : undefined, contract, sdkVersion };
+}
+
 /**
  * Judge parsed manifest data under the contract it was built for.
  *
  * A manifest with a `contract` field is contract 1: it must pass the
  * contract's schema and `assessContract`, whose message is the plugin's load
- * error. One without is contract 0 (`lib/plugins/legacy-contract.ts`): the
- * frozen schema and its `compatibility` range, and the host holds its
- * contract-1 form.
+ * error. One without is contract 0. A bundled plugin (`'included'`) still
+ * loads through `lib/plugins/legacy-contract.ts` (the frozen schema and its
+ * `compatibility` range; the host holds its contract-1 form) until that file
+ * goes (refactor-4-17-plugin-contract.md §5.7). An npm or linked plugin
+ * without a stamp is refused with `assessContract`'s `CONTRACT_MISSING`
+ * message, which tells its author to rebuild it against the plugin SDK.
  *
  * @param data - Parsed `manifest.json`
+ * @param source - The folder the plugin was found in
  */
-export function readManifestData(data: unknown): ManifestReadResult {
+export function readManifestData(data: unknown, source: PluginSource): ManifestReadResult {
   if (isLegacyManifestData(data)) {
+    if (source !== 'included') {
+      const assessment = assessContract(contractStampOf(data));
+      const message = assessment.ok ? 'Plugin has no contract stamp' : assessment.message;
+      logger.warn('Plugin refused: built for an older plugin contract', { source, plugin: contractStampOf(data).name });
+      return { success: false, error: message, details: { code: assessment.ok ? undefined : assessment.code } };
+    }
     const legacy = safeValidateLegacyManifest(data);
     if (!legacy.success) {
       return { success: false, error: 'Manifest validation failed', details: legacy.errors.issues };
@@ -207,7 +228,7 @@ export function readManifestData(data: unknown): ManifestReadResult {
         error: `Incompatible with Quilltap ${quilltapVersion}. Requires: ${legacy.data.compatibility.quilltapVersion}`,
       };
     }
-    logger.debug('Read a contract-0 manifest through the legacy contract', { plugin: legacy.data.name });
+    logger.debug('Read a bundled contract-0 manifest through the legacy contract', { plugin: legacy.data.name });
     return {
       success: true,
       manifest: adaptLegacyManifest(legacy.data),
@@ -235,10 +256,14 @@ export function readManifestData(data: unknown): ManifestReadResult {
 /**
  * Loads and validates a plugin manifest from a file
  * @param manifestPath - Path to the manifest.json file
+ * @param source - The folder it was found in (see {@link readManifestData})
  * @returns Validated manifest or null if invalid
  */
-export async function loadPluginManifest(manifestPath: string): Promise<PluginManifest | null> {
-  const result = await loadPluginManifestSafe(manifestPath);
+export async function loadPluginManifest(
+  manifestPath: string,
+  source: PluginSource,
+): Promise<PluginManifest | null> {
+  const result = await loadPluginManifestSafe(manifestPath, source);
   if (result.success) return result.manifest;
   logger.error('Failed to load plugin manifest:', { manifestPath, error: result.error, details: result.details });
   return null;
@@ -247,13 +272,17 @@ export async function loadPluginManifest(manifestPath: string): Promise<PluginMa
 /**
  * Loads a plugin manifest with detailed error information
  * @param manifestPath - Path to the manifest.json file
+ * @param source - The folder it was found in (see {@link readManifestData})
  * @returns Success or error result
  */
-export async function loadPluginManifestSafe(manifestPath: string): Promise<ManifestReadResult> {
+export async function loadPluginManifestSafe(
+  manifestPath: string,
+  source: PluginSource,
+): Promise<ManifestReadResult> {
   try {
     const content = await fs.readFile(manifestPath, 'utf-8');
     const data = JSON.parse(content);
-    return readManifestData(data);
+    return readManifestData(data, source);
   } catch (error) {
     if (error instanceof SyntaxError) {
       return {
@@ -394,7 +423,7 @@ export async function scanPlugins(): Promise<PluginScanResult> {
           continue;
         }
 
-        const loadResult = await loadPluginManifestSafe(manifestPath);
+        const loadResult = await loadPluginManifestSafe(manifestPath, source);
 
         if (!loadResult.success) {
           result.errors.push({
@@ -402,6 +431,8 @@ export async function scanPlugins(): Promise<PluginScanResult> {
             pluginPath,
             error: loadResult.error,
             details: loadResult.details,
+            source,
+            packageName: dirToPackageName(entry.name),
           });
           continue;
         }
@@ -486,7 +517,7 @@ export async function loadPlugin(pluginName: string): Promise<LoadedPlugin | nul
 
   const { pluginPath, manifestPath, source } = found;
 
-  const loadResult = await loadPluginManifestSafe(manifestPath);
+  const loadResult = await loadPluginManifestSafe(manifestPath, source);
   if (!loadResult.success) {
     logger.error('Failed to load plugin:', {
       pluginName,

@@ -1,234 +1,93 @@
-# Quilltap Plugin System
+# lib/plugins: the plugin system
 
-This directory contains the core plugin system infrastructure for Quilltap.
+This folder is the host side of Quilltap's plugin system: it finds plugins, checks them against the plugin contract, loads them, and holds what they provide in registries the rest of the app reads. The contract itself (the interfaces, the manifest schema, the stamp) is defined once in `@quilltap/plugin-sdk` (`packages/plugin-sdk/`); this folder only implements the host's half of it.
 
-## Overview
+For the walk-through of a load, read [docs/developer/PLUGIN_INITIALIZATION.md](../../docs/developer/PLUGIN_INITIALIZATION.md). For the manifest, [docs/developer/PLUGIN_MANIFEST.md](../../docs/developer/PLUGIN_MANIFEST.md). [SUMMARY.md](SUMMARY.md) is the one-page overview. This file is the module map.
 
-The Quilltap plugin system allows developers to extend Quilltap's functionality through a modular, sandboxed plugin architecture. Plugins can provide:
+## The one door
 
-- LLM providers
-- Image generation providers
-- UI themes
-- Custom components
-- API endpoints
-- Database models
-- And more...
+Two rules are enforced by tests (`__tests__/unit/lib/plugins/plugin-loader-chokepoint.test.ts`, `lent-modules.test.ts`):
 
-## Components
+- **`loader.ts` is the only place a capability registry is filled and a plugin module is required.** Start-up, install, upgrade, uninstall, the on/off switch and `quilltap plugins link` all end in `reloadPlugins()`.
+- **`lib/cli-core/plugins/load-module.ts` is the only place that patches Node's module resolution** to lend `@quilltap/plugin-sdk` (its three entries) and `zod` to a plugin.
 
-### Plugin Manifest Schema
+## Module map
 
-**Location:** `lib/schemas/plugin-manifest.ts`
+### Finding and judging plugins
 
-The manifest schema defines the structure of `manifest.json` files that all plugins must provide. It uses [Zod](https://zod.dev/) for runtime validation and TypeScript type generation.
+| File | What it does |
+|---|---|
+| `manifest-loader.ts` | Scans the three plugin folders (`plugins/dist/` bundled, `<data>/plugins/npm/`, `<data>/plugins/dev/`, where only symlinks to directories are followed). `readManifestData(data, source)` judges a manifest: a stamped one by the contract's schema and `assessContract`; an unstamped one through `legacy-contract.ts` only when bundled, and `CONTRACT_MISSING` when it came from npm or a development folder. Also `loadPlugin`, `loadPluginManifest(Safe)` and `validatePluginSecurity` (permission declarations become warnings). |
+| `legacy-contract.ts` | Contract 0, frozen and transitional: the old manifest schema, the `compatibility` range check, and adapters to the contract-1 form. Only the scan, the loader, the installer and the update check may import it (a test holds that). Deleted when nothing needs it. |
+| `site-plugins.ts` | The `SITE_PLUGINS_ENABLED` / `SITE_PLUGINS_DISABLED` environment filter the scan applies by plugin name. |
 
-#### Key Features:
-- Strict validation of plugin metadata
-- Version compatibility checking
-- Capability declaration
-- Permission requirements
-- Configuration schema definition
-- Security sandboxing options
+### Loading
 
-### Manifest Loader
+| File | What it does |
+|---|---|
+| `loader.ts` | `initializePlugins`, `reloadPlugins`, `syncRegistries`, `loadPluginModule`, the capability table (`CAPABILITY_ROWS`), the module cache (by path and version), `dispose()` of exports that left a registry, and reload listeners (the background-job child is told through one). |
+| `registry.ts` | `pluginRegistry`: the scanned plugins, the scan errors (`exportState().errors`, which Settings > Plugins draws as "Not loaded" cards) and an index by capability. |
+| `enablement.ts` | The saved on/off choice per plugin (`plugin_configs.enabled`): applied at load, settled after a locked instance unlocks, persisted by the toggle route. |
+| `host-services.ts` | The host's implementation of the services the contract defines (logger, app version, reserved tool names, guarded fetch), provided to plugins before any module loads. |
+| `plugin-logger-bridge.ts` | The logger a plugin writes through, tagged with the plugin's name. |
+| `route-loader.ts` | Registers each enabled plugin's `apiRoutes` (the `API_ROUTES` capability) and matches requests to them (served at `/api/plugin-routes/...`). |
+| `index.ts` | The folder's public exports. |
 
-**Location:** `lib/plugins/manifest-loader.ts`
+### Registries (what the rest of the app reads)
 
-Utilities for loading, validating, and scanning plugins from the filesystem.
+| File | Holds |
+|---|---|
+| `base-registry.ts`, `abstract-map-registry.ts`, `abstract-provider-registry.ts` | The shared bases: HMR-safe global state, item and error maps, registration, lookup, stats. |
+| `provider-registry.ts` | Providers (`ProviderPlugin`: `text`, `image`, `embedding` parts), with factories (`createLLMProvider`, `createImageProvider`), metadata and capability queries. |
+| `tool-registry.ts` | Tool plugins. Refuses a tool whose name is reserved for a built-in; the error appears on the plugin's card. |
+| `search-provider-registry.ts` | Backends for the `search_web` tool. |
+| `moderation-provider-registry.ts` | Moderation backends for the Concierge. |
+| `system-prompt-registry.ts` | System prompt collections, identified as `pluginShortName/promptName`. |
 
-#### Key Functions:
+### Provider helpers
 
-- `scanPlugins()` - Scans the three plugin folders (`plugins/dist/`, `<data>/plugins/npm/`, `<data>/plugins/dev/`) and reads every valid manifest
-- `loadPlugin(name)` - Loads a specific plugin by name
-- `isPluginCompatible(manifest, version)` - Checks version compatibility
-- `validatePluginSecurity(manifest)` - Validates security permissions
+| File | What it does |
+|---|---|
+| `provider-validation.ts` | Questions about provider configuration answered from the registry (does it need a key or a base URL, test a connection, list embedding models). |
+| `provider-target.ts` | Checks a request's provider, stored key and base URL before the host asks a provider anything. |
+| `model-matchers.ts` | `appliesToModels` matching (exact id, `*` glob, family prefix); pure so it runs in the browser. |
+| `config-secrets.ts` | Which keys of a plugin's stored config are secrets (`type: 'password'` or `secret: true`), and the one redactor used by exports and backups. |
 
-### Loader
+### Installing and updating
 
-**Location:** `lib/plugins/loader.ts`
+| File | What it does |
+|---|---|
+| `installer.ts` | The staged install: stage beside the working copy, check, swap by rename, reload, roll back on a load error. `recoverInterruptedPluginInstalls()` restores an interrupted swap at the start of every load. Also uninstall and the installed-plugin listing. |
+| `registry-client.ts` | A small npm registry client: `getPublishedVersions` (every version with the contract stamp from its `package.json`, read from the packument), `getLatestVersion`, and tarball download and extraction. |
+| `published-versions.ts` | New in 4.17. Pure functions that judge each published version by its `package.json` `quilltap` stamp (`assessContract`) and pick the newest installable one (`chooseInstallableVersion`). Used by the installer's first step and by the update check. |
+| `version-checker.ts` | The update check: offers only a version whose stamp passes, flags ones that need a newer Quilltap, and never installs by itself. |
+| `upgrader.ts` | An upgrade is the installer with an explicit version. Nothing waits for a restart. |
 
-The one plugin loader: `initializePlugins()` (idempotent start-up), `reloadPlugins()` (after any change to the plugins or their switches), `syncRegistries()` (fills every capability registry from its table, disposes what left) and `loadPluginModule(plugin)` (the one require, through `lib/cli-core/plugins/load-module.ts`, which lends the host's modules).
+### Tests
 
-## Usage
+`__tests__/unit/lib/plugins/` and `__tests__/unit/plugins/` hold the tests for this folder (loader, chokepoint, lent modules, installer, update check, legacy contract, registries). `lib/plugins/__tests__/` holds `model-matchers.test.ts`.
 
-### Backend: Loading Plugins
+## Using the registries
 
 ```typescript
-import { scanPlugins, loadPlugin } from '@/lib/plugins';
+import { initializePlugins } from '@/lib/startup/plugin-initialization'
+import { createLLMProvider, getProviderMetadata } from '@/lib/plugins/provider-registry'
 
-// Scan all plugins
-const { plugins, errors } = await scanPlugins();
+await initializePlugins() // idempotent
 
-// Load specific plugin
-const plugin = await loadPlugin('qtap-plugin-example');
-if (plugin) {
-  console.log('Loaded:', plugin.manifest.title);
-  console.log('Capabilities:', plugin.capabilities);
-}
+const provider = createLLMProvider('OPENAI')
+const metadata = getProviderMetadata('OPENAI')
 ```
 
-### Creating a Plugin
-
-1. Create a directory under `plugins/` with the format `qtap-plugin-{name}`
-2. Create a `manifest.json` file following the schema
-3. Implement your plugin functionality
-
-Example minimal manifest:
-
-```json
-{
-  "name": "qtap-plugin-example",
-  "title": "Example Plugin",
-  "description": "An example plugin",
-  "version": "1.0.0",
-  "author": "Your Name",
-  "license": "MIT",
-  "main": "index.js",
-  "compatibility": {
-    "quilltapVersion": ">=1.7.0"
-  },
-  "capabilities": ["UI_COMPONENTS"],
-  "sandboxed": true
-}
-```
-
-### Manifest Validation
-
-The schema automatically validates:
-
-- **Name format**: Must start with `qtap-plugin-`
-- **Version format**: Must follow semantic versioning (semver)
-- **Compatibility**: Version ranges for Quilltap and Node.js
-- **Capabilities**: Valid capability declarations
-- **Security**: Proper permission declarations
-
-### Capabilities
-
-Plugins declare their capabilities using the `capabilities` array. Available capabilities:
-
-- `CHAT_COMMANDS` - Provides custom chat commands
-- `MESSAGE_PROCESSORS` - Processes/transforms messages
-- `UI_COMPONENTS` - Provides React components
-- `DATA_STORAGE` - Adds database tables/storage
-- `API_ROUTES` - Adds new API endpoints
-- `AUTH_METHODS` - ~~Authentication methods~~ (deprecated, single-user mode only)
-- `WEBHOOKS` - Handles webhooks
-- `BACKGROUND_TASKS` - Runs background jobs
-- `CUSTOM_MODELS` - Adds new data models
-- `FILE_HANDLERS` - Handles file operations
-- `NOTIFICATIONS` - Provides notification system
-- `BACKEND_INTEGRATIONS` - Integrates with external services
-- `LLM_PROVIDER` - Provides LLM integration
-- `IMAGE_PROVIDER` - Provides image generation
-- `EMBEDDING_PROVIDER` - Provides embedding generation
-- `THEME` - Provides UI theme
-- `DATABASE_BACKEND` - Replaces/augments database
-- `FILE_BACKEND` - Replaces/augments file storage
-
-### Permissions
-
-Plugins must declare required permissions:
-
-```json
-{
-  "permissions": {
-    "fileSystem": ["user-data/plugins"],
-    "network": ["api.example.com"],
-    "environment": ["API_KEY"],
-    "database": true,
-    "userData": true
-  }
-}
-```
-
-### Configuration Schema
-
-Plugins can define configuration options that will be exposed in the UI:
-
-```json
-{
-  "configSchema": [
-    {
-      "key": "apiKey",
-      "label": "API Key",
-      "type": "password",
-      "required": true,
-      "description": "Your API key for the service"
-    },
-    {
-      "key": "maxRequests",
-      "label": "Max Requests",
-      "type": "number",
-      "default": 100,
-      "min": 1,
-      "max": 1000
-    }
-  ]
-}
-```
-
-### Hooks
-
-Plugins can register hooks to extend Quilltap's behavior:
-
-```json
-{
-  "hooks": [
-    {
-      "name": "chat.beforeSend",
-      "handler": "./hooks/before-send.js",
-      "priority": 50,
-      "enabled": true
-    }
-  ]
-}
-```
-
-### API Routes
-
-Plugins can add new API endpoints:
-
-```json
-{
-  "apiRoutes": [
-    {
-      "path": "/api/plugin/my-endpoint",
-      "methods": ["GET", "POST"],
-      "handler": "./routes/my-endpoint.js",
-      "requiresAuth": true,
-      "description": "Custom endpoint for plugin functionality"
-    }
-  ]
-}
-```
+Never import a plugin module directly. A plugin's capability export reaches the app only through its registry.
 
 ## Security
 
-The plugin system implements several security measures:
+A manifest's `permissions` is a declaration, not a sandbox: a plugin is code running in Quilltap's process. What the host does enforce is narrower: the manifest must pass the contract's schema, the contract stamp must pass `assessContract`, a tool may not take a built-in tool's name, and secrets in a plugin's stored config are removed from exports and backups. Install plugins you trust.
 
-1. **Sandboxing**: Plugins run in a sandboxed environment by default
-2. **Permission System**: Explicit permission declarations required
-3. **Validation**: Strict schema validation prevents malformed plugins
-4. **Version Compatibility**: Ensures plugins only run on compatible versions
+## Conventions for code here
 
-## Development Guidelines
-
-When developing plugins:
-
-1. Always use TypeScript for type safety
-2. Follow the naming convention: `qtap-plugin-{name}`
-3. Declare all capabilities and permissions explicitly
-4. Provide comprehensive configuration schema
-5. Document your plugin thoroughly
-6. Test against the manifest schema before publishing
-
-## Example Plugin
-
-See `plugins/dist/qtap-plugin-ollama/` and `plugins/dist/qtap-plugin-openrouter/` for examples of properly structured LLM provider plugins.
-
-## API Documentation
-
-For detailed API documentation, see the inline TypeScript documentation in:
-- `lib/schemas/plugin-manifest.ts`
-- `lib/plugins/manifest-loader.ts`
-- `lib/plugins/loader.ts`
+- Every new or touched path logs at debug level with a `context`.
+- State that must survive HMR or be shared across bundle copies lives in a `processSingleton` or a registry base class, not a module variable.
+- A job-child process never writes to the plugin folders; the parent owns them.
+- Add a capability to the capability table in `loader.ts` and to the SDK's `CAPABILITY_EXPORTS` together.

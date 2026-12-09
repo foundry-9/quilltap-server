@@ -2,7 +2,9 @@
  * The staged plugin install (#477): a failed or refused install or upgrade
  * never removes the working copy, a load failure after the swap rolls back,
  * an interrupted swap is restored at the next (re)load, and an explicit
- * version is the one installed.
+ * version is the one installed. Without one, the newest published version
+ * whose `package.json` contract stamp passes is chosen from the packument
+ * (S1.P8), and an unstamped (contract-0) package is refused.
  *
  * @jest-environment node
  */
@@ -10,7 +12,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { installPlugin, recoverInterruptedPluginInstalls } from '@/lib/plugins/installer';
+import { getInstalledPlugins, installPlugin, recoverInterruptedPluginInstalls } from '@/lib/plugins/installer';
 
 jest.mock('@/lib/logger', () => {
   const makeLogger = (): Record<string, unknown> => ({
@@ -30,6 +32,7 @@ jest.mock('@/lib/paths', () => ({
 
 jest.mock('@/lib/plugins/registry-client', () => ({
   installPackageFromRegistry: jest.fn(),
+  getPublishedVersions: jest.fn(),
   getLatestVersion: jest.fn(),
 }));
 
@@ -37,26 +40,40 @@ jest.mock('@/lib/plugins/loader', () => ({
   reloadPlugins: jest.fn(),
 }));
 
+import { stampManifest, stampPackageJson, SDK_VERSION } from '@quilltap/plugin-sdk';
 import { getNpmPluginsDir } from '@/lib/paths';
-import { installPackageFromRegistry } from '@/lib/plugins/registry-client';
+import { getPublishedVersions, installPackageFromRegistry } from '@/lib/plugins/registry-client';
 import { reloadPlugins } from '@/lib/plugins/loader';
 
 const PKG = 'qtap-plugin-staged-fixture';
 
+/** A contract-1 manifest, stamped as a plugin's build stamps it. */
 function manifestFor(version: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    name: PKG,
-    title: 'Staged Fixture',
-    description: 'A fixture plugin for the staged installer tests',
-    version,
-    author: { name: 'Test Author' },
-    license: 'MIT',
-    compatibility: { quilltapVersion: '>=1.0.0' },
-    capabilities: ['TOOL_PROVIDER'],
-    category: 'TOOLS',
-    main: 'index.js',
+    ...stampManifest({
+      name: PKG,
+      title: 'Staged Fixture',
+      description: 'A fixture plugin for the staged installer tests',
+      version,
+      author: { name: 'Test Author' },
+      license: 'MIT',
+      capabilities: ['TOOL_PROVIDER'],
+      category: 'TOOLS',
+      main: 'index.js',
+    }),
     ...overrides,
   };
+}
+
+/** The `package.json` stamp a contract-1 build publishes. */
+const GOOD_STAMP = stampPackageJson({}).quilltap;
+
+/** Make the mocked packument list these versions (stamp per version) under a `latest` tag. */
+function packumentLists(latest: string, versions: Record<string, unknown>): void {
+  jest.mocked(getPublishedVersions).mockResolvedValue({
+    latest,
+    versions: Object.entries(versions).map(([version, quilltap]) => ({ version, quilltap })),
+  });
 }
 
 /** Write a plugin package as the registry client would extract it. */
@@ -67,7 +84,7 @@ function writePackage(
 ): void {
   const dir = path.join(root, 'node_modules', PKG);
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: PKG, version, main: 'index.js' }));
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(stampPackageJson({ name: PKG, version, main: 'index.js' })));
   if (opts.manifest !== null) {
     const manifest = opts.manifest ?? manifestFor(version);
     fs.writeFileSync(
@@ -88,6 +105,7 @@ function installedVersion(npmDir: string): string | null {
 
 /** Make the mocked registry extract `version` with these options into the target folder. */
 function registryServes(version: string, opts: Parameters<typeof writePackage>[2] = {}): void {
+  packumentLists(version, { [version]: GOOD_STAMP });
   jest.mocked(installPackageFromRegistry).mockImplementation(async (_name: string, targetDir: string) => {
     // The installer must hand the registry a staging folder, never the working install.
     expect(targetDir).toContain(`${path.sep}.staging${path.sep}`);
@@ -108,6 +126,8 @@ describe('staged plugin install (#477)', () => {
     npmDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-staged-install-'));
     jest.mocked(getNpmPluginsDir).mockReturnValue(npmDir);
     jest.mocked(reloadPlugins).mockResolvedValue(okReload());
+    // The registry lists a stamped 1.1.0 unless a test says otherwise.
+    packumentLists('1.1.0', { '1.1.0': GOOD_STAMP });
     // A working 1.0.0 install is already in place.
     writePackage(path.join(npmDir, PKG), '1.0.0');
   });
@@ -162,13 +182,26 @@ describe('staged plugin install (#477)', () => {
       expect(installedVersion(npmDir)).toBe('1.0.0');
     });
 
-    it('a version that needs a newer Quilltap', async () => {
-      registryServes('2.0.0', { manifest: manifestFor('2.0.0', { compatibility: { quilltapVersion: '>=999.0.0' } }) });
+    it('a version built against a newer SDK than this Quilltap lends', async () => {
+      registryServes('2.0.0', { manifest: manifestFor('2.0.0', { sdkVersion: '1.999.0' }) });
 
-      const result = await installPlugin(PKG);
+      const result = await installPlugin(PKG, { version: '2.0.0' });
 
       expect(result.success).toBe(false);
-      expect(result.error).toMatch(/999\.0\.0/);
+      expect(result.error).toBe(`${PKG} needs @quilltap/plugin-sdk 1.999.0; this Quilltap provides ${SDK_VERSION}. Update Quilltap.`);
+      expect(installedVersion(npmDir)).toBe('1.0.0');
+    });
+
+    it('an unstamped (contract-0) package, asked for by version', async () => {
+      const { contract: _c, sdkVersion: _s, ...unstamped } = manifestFor('1.1.0');
+      registryServes('1.1.0', { manifest: { ...unstamped, compatibility: { quilltapVersion: '>=1.0.0' } } });
+
+      const result = await installPlugin(PKG, { version: '1.1.0' });
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe(
+        `${PKG} was built for an older Quilltap plugin contract. Rebuild it against @quilltap/plugin-sdk (contract 1).`,
+      );
       expect(installedVersion(npmDir)).toBe('1.0.0');
     });
 
@@ -308,5 +341,94 @@ describe('staged plugin install (#477)', () => {
     expect(fs.existsSync(path.join(npmDir, '.previous', PKG))).toBe(false);
     const registry = JSON.parse(fs.readFileSync(path.join(npmDir, 'registry.json'), 'utf-8'));
     expect(registry.plugins).toEqual([expect.objectContaining({ name: PKG, version: '1.1.0', source: 'npm' })]);
+  });
+
+  describe('step 1: the version chosen from the packument stamps', () => {
+    it('installs the newest version whose stamp passes, passing over a newer one that needs a newer Quilltap', async () => {
+      registryServes('1.1.0');
+      packumentLists('1.2.0', {
+        '1.0.0': GOOD_STAMP,
+        '1.1.0': GOOD_STAMP,
+        '1.2.0': { contract: 1, sdkVersion: '1.999.0' },
+      });
+
+      const result = await installPlugin(PKG);
+
+      expect(result).toMatchObject({ success: true, version: '1.1.0' });
+      expect(installPackageFromRegistry).toHaveBeenCalledWith(PKG, expect.any(String), { version: '1.1.0' });
+      expect(installedVersion(npmDir)).toBe('1.1.0');
+    });
+
+    it('ignores versions above the latest tag and prereleases', async () => {
+      registryServes('1.1.0');
+      packumentLists('1.1.0', {
+        '1.1.0': GOOD_STAMP,
+        '1.2.0-beta.1': GOOD_STAMP,
+        '1.3.0': GOOD_STAMP,
+      });
+
+      await installPlugin(PKG);
+
+      expect(installPackageFromRegistry).toHaveBeenCalledWith(PKG, expect.any(String), { version: '1.1.0' });
+    });
+
+    it('downloads nothing when no version passes, and says why for the newest', async () => {
+      packumentLists('1.1.0', { '1.0.0': undefined, '1.1.0': undefined });
+
+      const result = await installPlugin(PKG);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe(
+        `Version 1.1.0: ${PKG} was built for an older Quilltap plugin contract. Rebuild it against @quilltap/plugin-sdk (contract 1).`,
+      );
+      expect(installPackageFromRegistry).not.toHaveBeenCalled();
+      expect(installedVersion(npmDir)).toBe('1.0.0');
+    });
+
+    it('a newer plugin contract is refused as needing a newer Quilltap', async () => {
+      packumentLists('2.0.0', { '2.0.0': { contract: 2, sdkVersion: '2.0.0' } });
+
+      const result = await installPlugin(PKG);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/built for plugin contract 2; this Quilltap loads contract 1\. Update Quilltap\./);
+      expect(installPackageFromRegistry).not.toHaveBeenCalled();
+    });
+
+    it('an unreadable packument is an error, and nothing is downloaded', async () => {
+      jest.mocked(getPublishedVersions).mockResolvedValue(null);
+
+      const result = await installPlugin(PKG);
+
+      expect(result).toEqual({ success: false, error: `Could not read ${PKG} from the npm registry` });
+      expect(installPackageFromRegistry).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the installed listing', () => {
+    it('lists a stamped npm plugin', async () => {
+      const listed = await getInstalledPlugins('site');
+
+      expect(listed).toEqual([expect.objectContaining({ name: PKG, version: '1.0.0', source: 'site' })]);
+      expect(listed[0].loadError).toBeUndefined();
+    });
+
+    it('still lists an unstamped npm plugin, with the rebuild message, so a rebuilt version can be offered', async () => {
+      fs.rmSync(path.join(npmDir, PKG), { recursive: true, force: true });
+      const { contract: _c, sdkVersion: _s, ...unstamped } = manifestFor('1.0.0');
+      writePackage(path.join(npmDir, PKG), '1.0.0', { manifest: { ...unstamped, compatibility: { quilltapVersion: '>=1.0.0' } } });
+
+      const listed = await getInstalledPlugins('site');
+
+      expect(listed).toEqual([
+        expect.objectContaining({
+          name: PKG,
+          version: '1.0.0',
+          source: 'site',
+          manifest: expect.objectContaining({ name: PKG, title: 'Staged Fixture' }),
+          loadError: `${PKG} was built for an older Quilltap plugin contract. Rebuild it against @quilltap/plugin-sdk (contract 1).`,
+        }),
+      ]);
+    });
   });
 });

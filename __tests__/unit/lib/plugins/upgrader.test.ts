@@ -30,37 +30,39 @@ jest.mock('@/lib/paths', () => ({
 jest.mock('@/lib/plugins/registry-client', () => ({
   installPackageFromRegistry: jest.fn(),
   getLatestVersion: jest.fn(),
-  readPublishedManifest: jest.fn(),
+  getPublishedVersions: jest.fn(),
 }));
 
 jest.mock('@/lib/plugins/loader', () => ({
   reloadPlugins: jest.fn(),
 }));
 
+import { stampManifest, stampPackageJson } from '@quilltap/plugin-sdk';
 import { getNpmPluginsDir } from '@/lib/paths';
 import { installPackageFromRegistry } from '@/lib/plugins/registry-client';
 import { reloadPlugins } from '@/lib/plugins/loader';
 
-function manifestFor(name: string, version: string, quilltapVersion = '>=1.0.0'): Record<string, unknown> {
-  return {
+/** A contract-1 manifest, stamped; `sdkVersion` overrides the SDK it claims to be built against. */
+function manifestFor(name: string, version: string, sdkVersion?: string): Record<string, unknown> {
+  const manifest: Record<string, unknown> = { ...stampManifest({
     name,
     title: name,
     description: 'A fixture plugin for the upgrader tests',
     version,
     author: { name: 'Test Author' },
     license: 'MIT',
-    compatibility: { quilltapVersion },
     capabilities: ['TOOL_PROVIDER'],
     category: 'TOOLS',
     main: 'index.js',
-  };
+  }) };
+  return sdkVersion ? { ...manifest, sdkVersion } : manifest;
 }
 
-function writePackage(root: string, name: string, version: string, quilltapVersion?: string): void {
+function writePackage(root: string, name: string, version: string, sdkVersion?: string): void {
   const dir = path.join(root, 'node_modules', name);
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name, version, main: 'index.js' }));
-  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifestFor(name, version, quilltapVersion)));
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(stampPackageJson({ name, version, main: 'index.js' })));
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifestFor(name, version, sdkVersion)));
   fs.writeFileSync(path.join(dir, 'index.js'), 'module.exports = {};\n');
 }
 
@@ -76,8 +78,8 @@ function update(packageName: string, latestVersion = '1.1.0'): PluginUpdateInfo 
 
 describe('Plugin Upgrader', () => {
   let npmDir: string;
-  /** Per package: the Quilltap range the registry's copy asks for, or an error to fail the download with. */
-  let registry: Record<string, { quilltapVersion?: string; error?: string; throws?: string }>;
+  /** Per package: the SDK version the registry's copy was built against, or an error to fail the download with. */
+  let registry: Record<string, { sdkVersion?: string; error?: string; throws?: string }>;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -95,7 +97,7 @@ describe('Plugin Upgrader', () => {
       if (entry.throws) throw new Error(entry.throws);
       if (entry.error) return { success: false, error: entry.error };
       const version = options?.version ?? '9.9.9';
-      writePackage(targetDir, name, version, entry.quilltapVersion);
+      writePackage(targetDir, name, version, entry.sdkVersion);
       return { success: true, version };
     });
   });
@@ -123,12 +125,12 @@ describe('Plugin Upgrader', () => {
 
     it('keeps the working copy when the new version needs a newer Quilltap', async () => {
       writePackage(path.join(npmDir, 'qtap-plugin-test'), 'qtap-plugin-test', '1.0.0');
-      registry['qtap-plugin-test'] = { quilltapVersion: '>=999.0.0' };
+      registry['qtap-plugin-test'] = { sdkVersion: '1.999.0' };
 
       const result = await upgradePlugin(update('qtap-plugin-test'));
 
       expect(result.success).toBe(false);
-      expect(result.error).toMatch(/requires Quilltap >=999\.0\.0/);
+      expect(result.error).toMatch(/needs @quilltap\/plugin-sdk 1\.999\.0; this Quilltap provides .+\. Update Quilltap\./);
       expect(installedVersion(npmDir, 'qtap-plugin-test')).toBe('1.0.0');
     });
 
@@ -174,7 +176,7 @@ describe('Plugin Upgrader', () => {
       for (const name of ['qtap-plugin-one', 'qtap-plugin-two', 'qtap-plugin-three']) {
         writePackage(path.join(npmDir, name), name, '1.0.0');
       }
-      registry['qtap-plugin-two'] = { quilltapVersion: '>=999.0.0' };
+      registry['qtap-plugin-two'] = { sdkVersion: '1.999.0' };
 
       const results = await upgradePlugins([
         update('qtap-plugin-one'),

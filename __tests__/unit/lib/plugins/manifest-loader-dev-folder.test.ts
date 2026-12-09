@@ -28,28 +28,35 @@ jest.mock('@/lib/paths', () => ({
   getDevPluginsDir: jest.fn(),
 }));
 
+import { stampManifest } from '@quilltap/plugin-sdk';
 import * as paths from '@/lib/paths';
 import { scanPlugins, loadPlugin } from '@/lib/plugins/manifest-loader';
 
+/** A contract-1 manifest, stamped as a plugin's build stamps it. */
 function manifestFor(name: string): Record<string, unknown> {
-  return {
+  return { ...stampManifest({
     name,
     title: 'Dev Link Fixture',
     description: 'A fixture plugin linked into the dev folder',
     version: '0.1.0',
     author: { name: 'Test Author' },
     license: 'MIT',
-    compatibility: { quilltapVersion: '>=1.0.0' },
     capabilities: ['TOOL_PROVIDER'],
     category: 'TOOLS',
     main: 'index.js',
-  };
+  }) };
+}
+
+/** A contract-0 manifest: no stamp, a `compatibility` range. */
+function unstampedManifestFor(name: string): Record<string, unknown> {
+  const { contract: _contract, sdkVersion: _sdkVersion, ...rest } = manifestFor(name);
+  return { ...rest, compatibility: { quilltapVersion: '>=1.0.0' } };
 }
 
 /** Write a built plugin folder (manifest, package.json, main file). */
-function writeBuild(dir: string, name: string): void {
+function writeBuild(dir: string, name: string, manifest: Record<string, unknown> = manifestFor(name)): void {
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifestFor(name)));
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest));
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name, version: '0.1.0', main: 'index.js' }));
   fs.writeFileSync(path.join(dir, 'index.js'), 'module.exports = {};\n');
 }
@@ -125,5 +132,40 @@ describe('the dev plugin folder (#478)', () => {
     const result = await scanPlugins();
 
     expect(result.plugins.map((p) => p.manifest.name)).not.toContain('qtap-plugin-npmlink');
+  });
+
+  it('refuses an unstamped (contract-0) plugin in the dev folder with the rebuild message', async () => {
+    const build = path.join(root, 'src', 'qtap-plugin-oldbuild');
+    writeBuild(build, 'qtap-plugin-oldbuild', unstampedManifestFor('qtap-plugin-oldbuild'));
+    fs.symlinkSync(build, path.join(devDir, 'qtap-plugin-oldbuild'), 'dir');
+
+    const result = await scanPlugins();
+
+    expect(result.plugins.map((p) => p.manifest.name)).not.toContain('qtap-plugin-oldbuild');
+    const refused = result.errors.find((e) => e.pluginName === 'qtap-plugin-oldbuild');
+    expect(refused?.source).toBe('linked');
+    expect(refused?.error).toBe(
+      'qtap-plugin-oldbuild was built for an older Quilltap plugin contract. Rebuild it against @quilltap/plugin-sdk (contract 1).',
+    );
+    expect(refused?.details).toEqual({ code: 'CONTRACT_MISSING' });
+  });
+
+  it('refuses an unstamped npm plugin, naming its package', async () => {
+    writeBuild(
+      path.join(npmDir, '@acme--qtap-plugin-old', 'node_modules', '@acme', 'qtap-plugin-old'),
+      '@acme/qtap-plugin-old',
+      unstampedManifestFor('@acme/qtap-plugin-old'),
+    );
+
+    const result = await scanPlugins();
+
+    expect(result.plugins.map((p) => p.manifest.name)).not.toContain('@acme/qtap-plugin-old');
+    const refused = result.errors.find((e) => e.pluginName === '@acme--qtap-plugin-old');
+    expect(refused).toEqual(expect.objectContaining({
+      source: 'npm',
+      packageName: '@acme/qtap-plugin-old',
+      details: { code: 'CONTRACT_MISSING' },
+    }));
+    expect(refused?.error).toContain('Rebuild it against @quilltap/plugin-sdk (contract 1)');
   });
 });

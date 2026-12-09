@@ -33,7 +33,7 @@ A plugin's build stamps its `manifest.json` with `"contract"` and `"sdkVersion"`
 
 ## What Quilltap lends at load
 
-Quilltap provides `HOST_PROVIDED_MODULES` to every plugin it loads: `@quilltap/plugin-sdk`, `@quilltap/plugin-sdk/runtime`, `@quilltap/plugin-sdk/openai-compatible` and `zod` (with its subpaths). A request for one of them resolves to Quilltap's own copy before normal module resolution, so the runtime a plugin calls is always the host's. Mark them external when you bundle, and do not ship your own copy. `@quilltap/plugin-sdk/testing` is never lent: it is for tests only.
+Quilltap provides `HOST_PROVIDED_MODULES` to every plugin it loads: `@quilltap/plugin-sdk`, `@quilltap/plugin-sdk/runtime`, `@quilltap/plugin-sdk/openai-compatible` and `zod` (with its subpaths). A request for one of them resolves to Quilltap's own copy before normal module resolution, so the runtime a plugin calls is always the host's. Mark them external when you bundle, and do not ship your own copy. `@quilltap/plugin-sdk/testing` is never lent: it is for tests only. React is not lent (Quilltap before 4.17 lent it to plugins); a plugin bundles everything else it imports.
 
 ## A minimal tool plugin
 
@@ -117,6 +117,27 @@ npx quilltap plugins link . --instance <name>    # loads it from this folder in 
 `create` writes a contract-1 plugin of that kind: a `build.mjs` like the one above, and a `test/plugin.test.mjs` that runs under `node --test` against the built bundle with `createTestHost` and `checkExportShape` from `/testing`.
 
 `validate` loads the plugin with this package lent from the plugin's own `node_modules`, so it checks the plugin against the SDK it was built with. It reports the manifest against `PluginManifestSchema`, `assessContract`, a `package.json` stamp that differs from the manifest's, `checkExportShape` for each declared capability, provider parts against their capabilities, one family per plugin, and a tool plugin's tool names and effects. `link` validates, then links the folder into the instance's `plugins/dev/` folder and reloads a running server's plugins. Both run the plugin's code, so run them only on a folder you trust.
+
+## Moving from @quilltap/plugin-types and @quilltap/plugin-utils
+
+Quilltap 4.17 loads only contract-1 plugins: one built on the two old packages is refused with a message asking for a rebuild. To move one:
+
+| Was | Now |
+|---|---|
+| `@quilltap/plugin-types` (types) and `@quilltap/plugin-utils` (helpers) | `@quilltap/plugin-sdk` as a devDependency; import from `@quilltap/plugin-sdk` and `@quilltap/plugin-sdk/runtime` |
+| Bundle your own copy, or mark the packages external and hope | Mark `HOST_PROVIDED_MODULES` (and Node built-ins) external; Quilltap lends them. `zod` is lent, so input validation can use it |
+| React lent by the host | Not lent. Contract 1 has no React surface; bundle anything else you import |
+| `compatibility.quilltapVersion` | Delete it; the build stamps `contract` and `sdkVersion` (`stampManifest`, `stampPackageJson`) |
+| A tool's `validateInput(input)` | `validateInput(input, toolName)` |
+| `renderIcon`, `colors` | `icon` (`PluginIconData`) |
+| Legacy tool methods (`getToolDefinition`, `execute`, `getMultipleToolDefinitions`) | `getToolDefinitions` + `executeByName` |
+| Undeclared tool effects | `getToolEffects` for every tool |
+| A flat `TextProviderPlugin` (`createProvider`, `createImageProvider`, `createEmbeddingProvider`, `toolFormat`, …) | `ProviderPlugin` with `text`, `image` and `embedding` parts (`defineProvider` builds one) |
+| `PluginError`, `ApiKeyError`, `RateLimitError`, … | `pluginError(code, message)` with `PLUGIN_ERROR_CODES` |
+| Copying into `plugins/installed` or `plugins/site` | `quilltap plugins link <dir>` |
+| Hand-rolled tests | `node --test` with `@quilltap/plugin-sdk/testing`, then `quilltap plugins validate` |
+
+Publish only a built package: Quilltap's installer reads the `quilltap` stamp in each published version's `package.json` and offers only the versions it can run.
 
 ## License
 

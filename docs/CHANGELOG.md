@@ -4,6 +4,19 @@
 
 ### 4.17-dev
 
+> **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
+
+#### The plugin contract's clean break (S1.P8, part B)
+
+- Breaking: an npm-installed or linked (`plugins/dev`) plugin without a contract stamp is refused with "<name> was built for an older Quilltap plugin contract. Rebuild it against @quilltap/plugin-sdk (contract 1)." Only bundled plugins may still load through the legacy contract until it is removed.
+- Breaking: React is no longer lent to plugins. The host lends only the SDK's three run-time entries and `zod`.
+- Changed: a plugin that is found but refused at load gets its own "Not loaded" card in Settings > Plugins with the reason, and an Uninstall button when it came from npm. `GET /api/v1/plugins` load errors carry `source` and `packageName`.
+- Changed: install without a version picks the newest published version whose `package.json` `quilltap` stamp passes `assessContract`, read from the npm packument before anything is downloaded; when none passes, the newest one's refusal is the error. The update check judges versions the same way and no longer downloads tarballs: it offers the newest version that runs, notes a newer one that needs a newer Quilltap, and shows (does not offer) a version built for an older contract. An installed unstamped npm plugin is still checked, so a rebuilt version is offered.
+- Removed: `readPublishedManifest` from `lib/plugins/registry-client.ts` (replaced by `getPublishedVersions`), and `isPluginCompatible` from the installer and update check.
+- New: a stable release (`release.yml`) publishes `@quilltap/plugin-sdk` when its version is not yet on npm, under `latest` when it is ahead of npm's `latest` and `maintenance` otherwise. Dev releases never publish the SDK; they still publish the `quilltap` CLI under `dev`.
+- New: CI's "Sample plugin" job scaffolds a tool plugin with `quilltap plugins create`, installs the published SDK, builds, runs its tests and type-check, and runs `plugins validate`. The CI Summary requires it.
+- Docs: the provider, tool, search and system-prompt guides, `PLUGIN_MANIFEST.md`, `PLUGIN_INITIALIZATION.md`, `plugins/README.md`, `plugins/LLM-PROVIDER-GUIDE.md` and `lib/plugins/README.md`/`SUMMARY.md` are rewritten for contract 1 and the kit, with the migration table; `TEMPLATE_PLUGIN_DEVELOPMENT.md` is deleted. `CLAUDE.md` and `workflow.md`: the SDK is bumped by semver and published at release, never by hand. `help/plugins.md` covers refused plugins and compatible-only updates.
+
 #### `@quilltap/plugin-sdk` ready to publish (S1.P8, part A)
 
 - `@quilltap/plugin-sdk` 1.0.0 is ready to publish: `npm pack` in `packages/plugin-sdk/` builds CommonJS and ESM with type declarations for all four entries (`.`, `/runtime`, `/openai-compatible`, `/testing`), checks the result (`scripts/check-package.mjs`, run from `prepack`), and packs `dist/`, the README and the MIT `LICENSE`. The exports map gives each entry its own `import` and `require` types. The README is rewritten for npm.

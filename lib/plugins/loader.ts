@@ -40,7 +40,7 @@ import {
   resolvePluginMain,
 } from '@/lib/cli-core/plugins/load-module';
 import type { PluginCapability } from '@/lib/schemas/plugin-manifest';
-import { scanPlugins, validatePluginSecurity, type LoadedPlugin } from './manifest-loader';
+import { scanPlugins, validatePluginSecurity, type LoadedPlugin, type PluginLoadError } from './manifest-loader';
 import { adaptFlatProviderPlugin } from './legacy-contract';
 import { pluginRegistry } from './registry';
 import { applyStoredPluginEnablement, settleDeferredPluginEnablement } from './enablement';
@@ -76,6 +76,10 @@ export interface PluginInitializationResult {
   errors: Array<{
     plugin: string;
     error: string;
+    /** Where a plugin the scan refused was found. */
+    source?: PluginLoadError['source'];
+    /** A refused plugin's package name. */
+    packageName?: string;
   }>;
 }
 
@@ -467,7 +471,12 @@ async function performLoad(): Promise<PluginInitializationResult> {
     }
 
     const scanResult = await scanPlugins();
-    result.errors = scanResult.errors.map((err) => ({ plugin: err.pluginName, error: err.error }));
+    result.errors = scanResult.errors.map((err) => ({
+      plugin: err.pluginName,
+      error: err.error,
+      source: err.source,
+      packageName: err.packageName,
+    }));
 
     const validatedPlugins: LoadedPlugin[] = [];
     for (const plugin of scanResult.plugins) {
@@ -486,7 +495,13 @@ async function performLoad(): Promise<PluginInitializationResult> {
 
     await pluginRegistry.initialize({
       plugins: validatedPlugins,
-      errors: result.errors.map((e) => ({ pluginName: e.plugin, pluginPath: '', error: e.error })),
+      errors: result.errors.map((e) => ({
+        pluginName: e.plugin,
+        pluginPath: '',
+        error: e.error,
+        source: e.source,
+        packageName: e.packageName,
+      })),
     });
 
     const stats = pluginRegistry.getStats();
