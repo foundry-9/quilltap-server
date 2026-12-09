@@ -62,9 +62,13 @@ const ENTRIES = [
   ...require('./tools'),
   ...require('./db'),
   ...require('./lock'),
+  ...require('./chats'),
   ...require('./characters'),
   ...require('./stores'),
   ...require('./memories'),
+  ...require('./settings'),
+  ...require('./jobs'),
+  ...require('./profiles'),
   ...require('./themes'),
   ...require('./plugins'),
 ];

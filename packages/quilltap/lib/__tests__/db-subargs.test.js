@@ -93,8 +93,9 @@ describe('a boolean flag does not take the next word', () => {
 
   it('a value flag still takes its value, in either spelling', async () => {
     const ctx = ctxWith((sql) => (/count\(\*\)/.test(sql) ? [{ n: 0 }] : []));
-    await runVerb(['chats', '--limit', '3'], ctx);
-    await runVerb(['chats', '--limit=4'], ctx);
+    // (`db chats` is a hidden alias of `chats ls` since Phase 6; `db find chat` reads with --limit too.)
+    await runVerb(['find', 'chat', '--limit', '3'], ctx);
+    await runVerb(['find', 'chat', '--limit=4'], ctx);
     // The row query's parameters end with LIMIT, OFFSET.
     const rowQueries = queries.filter((q) => /LIMIT \? OFFSET \?/.test(q.sql));
     expect(rowQueries.map((q) => q.params.slice(-2))).toEqual([[3, 0], [4, 0]]);

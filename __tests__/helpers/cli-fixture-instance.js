@@ -41,7 +41,10 @@ function ddlFor(table) {
   return lines.slice(start, end + 1).join('\n');
 }
 
-const MAIN_TABLES = ['characters', 'files', 'terminal_sessions', 'chats', 'chat_messages', 'memories', 'projects', 'background_jobs', 'instance_settings'];
+const MAIN_TABLES = [
+  'characters', 'files', 'terminal_sessions', 'chats', 'chat_messages', 'memories', 'projects', 'background_jobs',
+  'instance_settings', 'chat_settings', 'connection_profiles', 'image_profiles', 'embedding_profiles',
+];
 const LOG_TABLES = ['llm_logs'];
 const MOUNT_TABLES = [
   'doc_mount_points', 'doc_mount_folders', 'doc_mount_files', 'doc_mount_file_links',
@@ -133,4 +136,6 @@ function buildFixtureInstance() {
   return { root, ids: IDS, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
 
-module.exports = { buildFixtureInstance, ddlFor, loadDriver, BIN, QUILLTAP_PKG, REPO, IDS };
+module.exports = {
+  buildFixtureInstance, ddlFor, loadDriver, insert, BIN, QUILLTAP_PKG, REPO, IDS, MAIN_TABLES, LOG_TABLES, MOUNT_TABLES,
+};

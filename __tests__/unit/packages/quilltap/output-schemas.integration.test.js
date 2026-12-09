@@ -62,6 +62,18 @@ const READ_LINES = [
   ['memories', 'status'],
   ['memories', 'status', '--character', 'Lorian'],
   ['memories', 'validate'],
+  ['chats', 'ls'],
+  ['chats', 'show', 'Sunday'],
+  ['chats', 'grep', 'brass'],
+  ['chats', 'grep', 'brass', '--by-chat'],
+  ['chats', 'export', 'Sunday'],
+  ['characters', 'ls'],
+  ['characters', 'show', 'Lorian'],
+  ['settings', 'get'],
+  ['jobs', 'ls', '--status', 'all'],
+  ['jobs', 'show', 'job-1'],
+  ['profiles', 'ls'],
+  ['logs', '--level', 'info'],
   ['migrations', 'status'],
   ['migrations', 'pending'],
   ['maintenance', 'status'],
@@ -101,7 +113,7 @@ describe('each read command\'s data matches its schema', () => {
     expect(env.command).toBe(entry.name);
     expect(validate(schema, env.data)).toEqual([]);
     if (entry.list) {
-      expect(env.page).toEqual(expect.objectContaining({ limit: 50, offset: 0 }));
+      expect(env.page).toEqual(expect.objectContaining({ limit: entry.defaultLimit || 50, offset: 0 }));
     } else {
       expect(env.page).toBeUndefined();
     }

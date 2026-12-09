@@ -76,7 +76,7 @@ Every command ends with one of these exit statuses. In a shell script, read it f
 |---|---|---|
 | 0 | The command succeeded. | |
 | 1 | Something failed unexpectedly: a database or server error. | `ERROR`, `SQL_ERROR`, `DB_OPEN_FAILED`, `SERVER_ERROR` |
-| 2 | Nothing was changed, because the command line has a mistake (an unknown command or flag, a missing or bad value), an answer was needed and no question could be asked (`INPUT_REQUIRED`), a command that removes or overwrites data was run without `--write` (`WRITE_REQUIRED`), the run is read-only (`READ_ONLY`), or the server refused the request as invalid. | `UNKNOWN_COMMAND`, `UNKNOWN_FLAG`, `BAD_VALUE`, `MISSING_ARGUMENT`, `MISSING_VALUE`, `UNEXPECTED_ARGUMENT`, `FLAG_POSITION`, `FLAG_CONFLICT`, `INPUT_REQUIRED`, `WRITE_REQUIRED`, `READ_ONLY`, `BAD_REQUEST` |
+| 2 | Nothing was changed, because the command line has a mistake (an unknown command or flag, a missing or bad value), an answer was needed and no question could be asked (`INPUT_REQUIRED`), a command that removes or overwrites data was run without `--write` (`WRITE_REQUIRED`), the run is read-only (`READ_ONLY`), the command is listed but not available yet (`NOT_AVAILABLE`), or the server refused the request as invalid. | `UNKNOWN_COMMAND`, `UNKNOWN_FLAG`, `BAD_VALUE`, `MISSING_ARGUMENT`, `MISSING_VALUE`, `UNEXPECTED_ARGUMENT`, `FLAG_POSITION`, `FLAG_CONFLICT`, `INPUT_REQUIRED`, `WRITE_REQUIRED`, `READ_ONLY`, `BAD_REQUEST`, `NOT_AVAILABLE` |
 | 3 | What you named was not found. | `NOT_FOUND` |
 | 4 | A name matched more than one thing. The matches are listed. | `AMBIGUOUS` |
 | 5 | The instance is in use: a running server holds its lock. | `LOCKED` |
@@ -179,3 +179,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Memories from the Command Line](cli-memories.md) — read and check memories
 - [Document Stores from the Command Line](cli-docs.md) — read and change document stores
 - [Reading Logs from the Command Line](cli-logs.md) — print or follow the log files
+- [Reading Chats, Characters and Settings from the Command Line](cli-reading-data.md) — chats, characters, settings, jobs and profiles

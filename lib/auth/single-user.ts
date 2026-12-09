@@ -11,11 +11,10 @@ import { logger } from '@/lib/logger';
 import { User, AvatarDisplayMode } from '@/lib/schemas/types';
 import { getRepositoriesSafe } from '@/lib/repositories/factory';
 
-/**
- * Fixed UUID for the single user
- * This UUID is reserved for the single-user mode
- */
-export const SINGLE_USER_ID = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
+// The fixed id of the single user lives in its own pure module, so the CLI's
+// core bundle can carry it; it is re-exported here for every server caller.
+import { SINGLE_USER_ID } from './single-user-id';
+export { SINGLE_USER_ID };
 
 /**
  * Default single user name

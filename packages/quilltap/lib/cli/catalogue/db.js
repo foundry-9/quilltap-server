@@ -148,22 +148,6 @@ module.exports = [
     handler: ['db-commands', 'find'],
   },
   {
-    name: 'db chats',
-    summary: 'List chats, newest first',
-    grammar: '[--character <name|id> | --project <name|id>]',
-    details: 'All chats, the chats a character takes part in, or the chats in a project.',
-    flags: [
-      { name: 'character', type: 'string', value: 'name|id', summary: 'Chats this character takes part in' },
-      { name: 'project', type: 'string', value: 'name|id', summary: 'Chats in this project' },
-    ],
-    effect: 'read',
-    needsServer: 'never',
-    list: true,
-    output: 'DbChatRows',
-    examples: ['quilltap db chats --character Lorian --instance Sandbox'],
-    handler: ['db-commands', 'chats'],
-  },
-  {
     name: 'db messages',
     summary: 'The most recent messages of a chat, oldest first',
     grammar: '--chat <id|title> [--last N] [--from <participantId>] [--type <type>]',
@@ -230,7 +214,9 @@ module.exports = [
     name: 'db memories',
     summary: 'Memories held by a character, newest first',
     grammar: '--character <name|id> [--about <name|id>] [--source AUTO|MANUAL|CONSOLIDATED] [--tier hot|cold]',
-    details: 'A memory with no tier counts as hot. "quilltap memories" has fuller tools.',
+    details:
+      'A memory with no tier counts as hot. It prints a one-line pointer to "quilltap memories ls", which lists ' +
+      'memories with more filters and sorts.',
     flags: [
       { name: 'character', type: 'string', value: 'name|id', summary: 'The holder' },
       { name: 'about', type: 'string', value: 'name|id', summary: 'Only memories about this character' },

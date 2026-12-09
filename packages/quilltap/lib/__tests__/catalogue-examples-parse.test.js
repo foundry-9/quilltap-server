@@ -52,6 +52,8 @@ function oldPath(parsed, argv) {
     return ['db', 'characters', ...(rest[0] === 'status' && sub !== 'status' ? [] : rest)];
   }
   if (ns === 'lock' || (ns === 'db' && ['sql', 'tables', 'count', 'repl'].includes(rest[0]))) return ['db'];
+  // Phase 6 (S4.P6): `db chats` is the hidden old spelling of `chats ls`.
+  if (ns === 'chats' && rest[0] === 'ls' && argv.includes('db')) return ['db', 'chats'];
   return [ns, ...rest];
 }
 
@@ -275,6 +277,7 @@ const RENAMED = {
   'db characters archive': 'characters archive',
   'db characters rehydrate': 'characters rehydrate',
   'db characters export': 'characters export',
+  'db chats': 'chats ls',
 };
 for (const record of FIXTURE.examples) {
   if (record.command.startsWith('docs')) RENAMED[record.command] = record.command.replace(/^docs/, 'stores');

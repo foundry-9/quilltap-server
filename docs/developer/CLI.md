@@ -328,6 +328,58 @@ stand-in databases and `contextFor(argv)` as `cli`). The `characters` verbs (cat
 `charactersRehydrate` and `charactersExport`. `db-verb-help.test.js` runs `--help` for every `db`
 entry. `db sql`, `db tables`, `db count` and `db repl` are `lib/db-raw.js`.
 
+## Read verbs: `chats`, `characters ls|show`, `settings`, `jobs`, `profiles`
+
+Phase 6 of the 4.17 CLI surface spec. Each namespace is a catalogue file (`catalogue/chats.js`,
+`characters.js`, `settings.js`, `jobs.js`, `profiles.js`) and a handler module
+(`chats-commands.js`, `characters-commands.js`, `settings-commands.js`, `jobs-commands.js`,
+`profiles-commands.js`); the output schemas are `schemas/chats.js`, `schemas/characters.js` and
+`schemas/instance-data.js`. Every one is `read`, `needsServer: 'never'`, and opens its databases
+read-only through `openReadContext(cli)` (`db-helpers.js`: resolve the instance, the
+default-instance hint, the key, an opener per database), closing them with `closeQuietly`.
+`chats export --out` is raised to `write` (`raises: { out: 'write' }`).
+
+- **Which messages count** is the server's `chatMessageVisibilitySql(alias, level)`
+  (`lib/database/backends/sqlite/chat-message-visibility.ts`, pure, in the core bundle). Its
+  `'conversation'` level is the search index's eligibility: `chatMessageFtsEligibilitySql` in
+  `chat-message-fts.ts` returns it, so the index triggers, the server's search and the CLI read the
+  same text. `'staff'` adds rows with a `systemSender` or `customAnnouncer`; `'all'` is every row.
+  The flags are `--staff` and `--all-rows` (`--all` is the list flag that lifts the limit).
+  `chats-commands.js` turns a row into `{ id, createdAt, speaker, role, kind, content }`
+  (`speakerOf`: the announcer, the Staff member through the server's `staffDisplayName`, the seat's
+  character, `user`; `kindOf`: `event`, `staff`, `tool`, `message`).
+- **`chats grep`** at the default level probes `chat_messages_fts` with the server's
+  `buildFtsMatchExpression` plan, joins back through `chat_messages_fts_map` and re-applies the rule,
+  as `chats-search.ops.ts` does; a fallback plan, `--staff` or `--all-rows` (or an instance with no
+  index, `NO_INDEX`) scans `qt_text(content) LIKE ? ESCAPE '\'` and adds a `SCAN` warning with the
+  number of rows read. A scan's page has `total: null` and finds `more` by fetching one row past the
+  limit. Text is decoded only for the rows kept (`qt_text` after `ORDER BY … LIMIT`). Snippets are
+  the server's `createSnippet` (`lib/database/repositories/fts-snippet.ts`, moved out of the global
+  search route so both use it).
+- **Names** (characters, chats, projects) match with the server's `foldName`
+  (`lib/utils/fold-name.ts`, through the core): `resolveCharacter` (exact fold, then contains, then
+  vault aliases), `resolveChat` and `resolveProject` (contains) load the candidates and compare in
+  JavaScript, since SQLite's `LOWER()` folds ASCII only (#561; `db find`'s own `LIKE` searches still
+  use `LOWER`).
+- **`settings get`** reads `instance_settings` and the instance's `chat_settings` row, which is the
+  single user's (`SINGLE_USER_ID`, `lib/auth/single-user-id.ts` through the core), newest by
+  `updatedAt`, as `chatSettings.findForInstance()` reads it; rows left by retired user ids are never
+  read. The second source is one function, `chatSettingsEntries`, so retiring it is one deletion.
+- **The follow-ups** `settings set`, `jobs retry` and `profiles test` are hidden entries whose
+  handler is `notAvailable(command, hint)` (`settings-commands.js`): a `NOT_AVAILABLE` usage error
+  (exit 2) that changes nothing, until the server route or probe each needs exists.
+- **`db chats`** is a hidden old spelling of `chats ls` (an `aliases` entry on `chats ls`), and
+  `db memories` prints a one-line note pointing at `memories ls`.
+- **`logs --level/--since/--until`** (`logs-commands.js` `linePredicate`, `streamFiles`) read a
+  rolled stream's `<stem>.N.log` files oldest first by modification time, skipping one last written
+  before `--since`; a line that is not a JSON log object never passes them.
+
+Tests: `chats-commands.integration.test.js` and `acceptance-walkthroughs.integration.test.js` in
+`__tests__/unit/packages/quilltap/` spawn the binary against `__tests__/helpers/cli-chats-fixture.js`,
+whose index comes from the server's `ensureChatMessageFtsSchema` with the server's `qt_text`
+registered; `__tests__/unit/lib/database/repositories/fts-query-cli-parity.test.ts` holds the core
+bundle's `chatMessageVisibilitySql`, query plan and snippet to the server's.
+
 ## Themes: the app's engine, bundled
 
 `quilltap themes` works without a server, so it cannot call the app — instead it carries the app's

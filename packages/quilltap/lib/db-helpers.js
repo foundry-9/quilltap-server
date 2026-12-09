@@ -296,6 +296,42 @@ function openMountIndexDb(dataDir, pepper, opts = {}) {
   return openEncryptedDb(path.join(dataDir, 'quilltap-mount-index.db'), pepper, { ...opts, friendlyName: 'mount index database', connection: 'mount-index' });
 }
 
+/**
+ * The read-only connections a read command needs, for the dispatcher's
+ * context `cli`: the instance resolved (with the default-instance hint), the
+ * key loaded, and an opener per database, each read-only (they work beside a
+ * running server). The caller closes what it opens.
+ */
+async function openReadContext(cli) {
+  const resolved = cli.instance();
+  printDefaultInstanceHint(resolved);
+  const pepper = await loadDbKey(resolved.dataDir, resolved.passphrase);
+  const { dataDir } = resolved;
+  return {
+    resolved,
+    dataDir,
+    pepper,
+    openMain: () => openMainDb(dataDir, pepper, { readonly: true }),
+    openLogs: () => openLlmLogsDb(dataDir, pepper, { readonly: true }),
+    openMounts: () => openMountIndexDb(dataDir, pepper, { readonly: true }),
+  };
+}
+
+/** The connection `open` gives, or null when that database cannot be opened (an instance without it). */
+function tryOpen(open) {
+  try {
+    return open();
+  } catch {
+    return null;
+  }
+}
+
+/** Close a connection, ignoring a failure (it may already be closed). */
+function closeQuietly(db) {
+  if (!db) return;
+  try { db.close(); } catch { /* already closed */ }
+}
+
 // ---------- compressed text ----------
 
 /**
@@ -347,15 +383,14 @@ function ambiguous(kind, rows) {
   });
 }
 
-// Read the `aliases` array out of a character vault's `properties.json`.
-// The 4.6 vault cutover dropped the `aliases` (and `pronouns`) columns from
-// the `characters` table — they now live only in the per-character vault — so
-// any alias lookup has to go through the mount-index DB. `mounts` is that
-// handle; `mountPointId` is `characters.characterDocumentMountPointId`.
-// Returns [] for a missing/empty/unparseable vault so callers can treat the
-// absence of aliases as "no match" rather than an error.
-function readVaultAliases(mounts, mountPointId) {
-  if (!mounts || !mountPointId) return [];
+// A character vault's `properties.json`, parsed, or null for a missing, empty
+// or unparseable file. The 4.6 vault cutover dropped the `aliases` and
+// `pronouns` columns from the `characters` table — they live only in the
+// per-character vault — so reading them goes through the mount-index DB.
+// `mounts` is that handle; `mountPointId` is
+// `characters.characterDocumentMountPointId`.
+function readVaultProperties(mounts, mountPointId) {
+  if (!mounts || !mountPointId) return null;
   const rec = mounts.prepare(
     `SELECT d.content AS content
        FROM doc_mount_file_links l
@@ -363,15 +398,23 @@ function readVaultAliases(mounts, mountPointId) {
       WHERE l.mountPointId = ? AND LOWER(l.relativePath) = 'properties.json'
       LIMIT 1`
   ).get(mountPointId);
-  if (!rec || !rec.content) return [];
+  if (!rec || !rec.content) return null;
   try {
     const props = JSON.parse(rec.content);
-    return Array.isArray(props.aliases)
-      ? props.aliases.filter((a) => typeof a === 'string')
-      : [];
+    return props && typeof props === 'object' && !Array.isArray(props) ? props : null;
   } catch {
-    return [];
+    return null;
   }
+}
+
+// The `aliases` array of a character vault's `properties.json` (through
+// readVaultProperties). Returns [] for a missing/empty/unparseable vault so
+// callers can treat the absence of aliases as "no match" rather than an error.
+function readVaultAliases(mounts, mountPointId) {
+  const props = readVaultProperties(mounts, mountPointId);
+  return props && Array.isArray(props.aliases)
+    ? props.aliases.filter((a) => typeof a === 'string')
+    : [];
 }
 
 // Find characters whose vault aliases contain `query` (case-insensitive
@@ -380,21 +423,44 @@ function readVaultAliases(mounts, mountPointId) {
 // reached on the fuzzy-resolution fallback (a clean name match returns first).
 function resolveCharactersByAlias(db, mounts, query) {
   if (!mounts) return [];
-  const needle = query.toLowerCase();
+  const needle = foldName(query);
   const chars = db.prepare(
     'SELECT id, name, characterDocumentMountPointId AS mp FROM characters WHERE characterDocumentMountPointId IS NOT NULL'
   ).all();
   const matches = [];
   for (const c of chars) {
     const aliases = readVaultAliases(mounts, c.mp);
-    if (aliases.some((a) => a.toLowerCase().includes(needle))) {
+    if (aliases.some((a) => foldName(a).includes(needle))) {
       matches.push({ id: c.id, name: c.name });
     }
   }
   return matches;
 }
 
-// Resolve a UUID / name / alias to a single { id, name } row.
+// The server's fold for comparing names (`foldName`, lib/utils/fold-name.ts,
+// through the core bundle): NFC, trimmed, lower-cased without a locale, so a
+// name outside ASCII matches in any case (#561). SQLite's LOWER() folds ASCII
+// only.
+function foldName(name) {
+  return cliCore().foldName(String(name == null ? '' : name));
+}
+
+// `rows` whose `field` folds to `query`'s fold (exact), and those whose fold
+// contains it (partial), in the order given.
+function matchByName(rows, field, query) {
+  const needle = foldName(query);
+  const exact = [];
+  const partial = [];
+  for (const row of rows) {
+    const folded = foldName(row[field] || '');
+    if (folded === needle) exact.push(row);
+    if (needle && folded.includes(needle)) partial.push(row);
+  }
+  return { exact, partial };
+}
+
+// Resolve a UUID / name / alias to a single { id, name } row: the id, then a
+// name equal under the fold, then a name or a vault alias that contains it.
 //
 // `openMounts` (optional) is a zero-arg function that returns a mount-index DB
 // handle (e.g. `ctx.openMounts`). When supplied, the fuzzy fallback also
@@ -406,17 +472,13 @@ function resolveCharacter(db, query, openMounts = null) {
     if (!row) throw new CliError('NOT_FOUND', `No character with id ${query}`);
     return row;
   }
-  const exact = db.prepare(
-    'SELECT id, name FROM characters WHERE LOWER(name) = LOWER(?)'
-  ).all(query);
+  const { exact, partial } = matchByName(db.prepare('SELECT id, name FROM characters ORDER BY name').all(), 'name', query);
   if (exact.length === 1) return exact[0];
   if (exact.length > 1) {
     throw ambiguous('character', exact);
   }
 
-  const candidates = db.prepare(
-    'SELECT id, name FROM characters WHERE LOWER(name) LIKE LOWER(?) ORDER BY name'
-  ).all(`%${query}%`);
+  const candidates = partial;
 
   // Fold in alias matches from the vault when the caller gave us a way to
   // reach the mount-index DB. Aliases moved into properties.json in 4.6.
@@ -447,29 +509,32 @@ function resolveCharacter(db, query, openMounts = null) {
   return candidates[0];
 }
 
+// A chat by id, or by a title that contains `query` under the fold (newest
+// first); more than one is ambiguous.
 function resolveChat(db, query) {
   if (UUID_RE.test(query)) {
     const row = db.prepare('SELECT id, title, chatType, projectId FROM chats WHERE id = ?').get(query);
     if (!row) throw new CliError('NOT_FOUND', `No chat with id ${query}`);
     return row;
   }
-  const fuzzy = db.prepare(
-    "SELECT id, title, chatType, projectId, lastMessageAt FROM chats WHERE LOWER(title) LIKE LOWER(?) ORDER BY lastMessageAt DESC"
-  ).all(`%${query}%`);
+  const rows = db.prepare(
+    'SELECT id, title, chatType, projectId, lastMessageAt FROM chats ORDER BY lastMessageAt DESC'
+  ).all();
+  const fuzzy = matchByName(rows, 'title', query).partial;
   if (fuzzy.length === 0) throw new CliError('NOT_FOUND', `No chat matching '${query}'`);
   if (fuzzy.length > 1) throw ambiguous('chat', fuzzy);
   return fuzzy[0];
 }
 
+// A project by id, or by a name that contains `query` under the fold; more
+// than one is ambiguous.
 function resolveProject(db, query) {
   if (UUID_RE.test(query)) {
     const row = db.prepare('SELECT id, name FROM projects WHERE id = ?').get(query);
     if (!row) throw new CliError('NOT_FOUND', `No project with id ${query}`);
     return row;
   }
-  const fuzzy = db.prepare(
-    'SELECT id, name FROM projects WHERE LOWER(name) LIKE LOWER(?) ORDER BY name'
-  ).all(`%${query}%`);
+  const fuzzy = matchByName(db.prepare('SELECT id, name FROM projects ORDER BY name').all(), 'name', query).partial;
   if (fuzzy.length === 0) throw new CliError('NOT_FOUND', `No project matching '${query}'`);
   if (fuzzy.length > 1) throw ambiguous('project', fuzzy);
   return fuzzy[0];
@@ -531,6 +596,9 @@ module.exports = {
   openMainDb,
   openLlmLogsDb,
   openMountIndexDb,
+  openReadContext,
+  tryOpen,
+  closeQuietly,
   decodeText,
   decodeCompressedTextInRows,
   UUID_RE,
@@ -538,6 +606,9 @@ module.exports = {
   resolveCharacter,
   resolveCharactersByAlias,
   readVaultAliases,
+  readVaultProperties,
+  foldName,
+  matchByName,
   resolveChat,
   resolveProject,
 };

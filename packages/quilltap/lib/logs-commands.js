@@ -5,6 +5,7 @@ const fs = require('fs');
 const { printDefaultInstanceHint } = require('./db-helpers');
 const { out } = require('./cli/output');
 const { CliUsageError } = require('./cli/errors');
+const { parseTimeArg } = require('./cli/time');
 
 const { palette, colourEnabled } = require('./cli/colour');
 
@@ -86,12 +87,89 @@ function parseTail(value) {
  */
 function options(input) {
   const f = input.flags;
-  return {
+  const opts = {
     stream: f.stream !== undefined ? f.stream : 'combined',
     tail: f.tail !== undefined ? parseTail(f.tail) : DEFAULT_TAIL,
     follow: Boolean(f.follow),
     grep: f.grep !== undefined ? f.grep : '',
   };
+  // The entry filters, only when given (their times as ISO strings).
+  if (f.level !== undefined) opts.level = String(f.level);
+  if (f.since !== undefined) opts.since = parseTimeArg(String(f.since), { flag: '--since' });
+  if (f.until !== undefined) opts.until = parseTimeArg(String(f.until), { flag: '--until' });
+  return opts;
+}
+
+/** The logger's levels, most severe first (LogLevel, lib/logger.ts). */
+const LEVELS = ['error', 'warn', 'info', 'debug', 'trace'];
+
+/**
+ * The --level/--since/--until test for one line, or null when none was
+ * given. A line passes when it is a JSON log object whose `level` is the one
+ * asked for or more severe, and whose `timestamp` falls in the window. A line
+ * that is not such an object cannot be placed, so it does not pass.
+ */
+function linePredicate({ level, since, until }) {
+  if (!level && !since && !until) return null;
+  const rank = level ? LEVELS.indexOf(level) : null;
+  const from = since ? Date.parse(since) : null;
+  const to = until ? Date.parse(until) : null;
+  return (line) => {
+    let obj;
+    try {
+      obj = JSON.parse(line);
+    } catch {
+      return false;
+    }
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
+    if (rank !== null) {
+      const r = LEVELS.indexOf(String(obj.level || '').toLowerCase());
+      if (r === -1 || r > rank) return false;
+    }
+    if (from !== null || to !== null) {
+      const at = Date.parse(obj.timestamp);
+      if (Number.isNaN(at)) return false;
+      if (from !== null && at < from) return false;
+      if (to !== null && at > to) return false;
+    }
+    return true;
+  };
+}
+
+/** The stems the logger rolls (`<stem>.log` → `<stem>.0.log` … `<stem>.9.log`). */
+const ROLLED_STEMS = new Set(['combined', 'error']);
+
+/**
+ * The files of one stream, oldest first: the rolled `<stem>.N.log` files by
+ * modification time, then the active file. Only the rolled streams have more
+ * than one; a file whose last write is before `since` holds nothing newer and
+ * is skipped.
+ */
+function streamFiles(logsDir, stream, since) {
+  const active = path.join(logsDir, streamToFilename(stream));
+  if (!ROLLED_STEMS.has(stream)) return [active];
+  const rolled = new RegExp(`^${stream}\\.\\d+\\.log$`);
+  let names = [];
+  try {
+    names = fs.readdirSync(logsDir).filter((n) => rolled.test(n));
+  } catch {
+    names = [];
+  }
+  const from = since ? Date.parse(since) : null;
+  const files = [];
+  for (const name of names) {
+    const file = path.join(logsDir, name);
+    let mtime;
+    try {
+      mtime = fs.statSync(file).mtimeMs;
+    } catch {
+      continue;
+    }
+    if (from !== null && mtime < from) continue;
+    files.push({ file, mtime });
+  }
+  files.sort((a, b) => a.mtime - b.mtime);
+  return [...files.map((f) => f.file), active];
 }
 
 /**
@@ -159,9 +237,10 @@ function compilePattern(pattern) {
 /**
  * Filter lines by a grep pattern (a RegExp from compilePattern, or null).
  */
-function filterLines(lines, re) {
-  if (!re) return lines;
-  return lines.filter(line => re.test(line));
+function filterLines(lines, re, keep = null) {
+  let kept = re ? lines.filter(line => re.test(line)) : lines;
+  if (keep) kept = kept.filter(keep);
+  return kept;
 }
 
 /**
@@ -212,7 +291,7 @@ function emitFollowLines(lines, prefix = null) {
  * Follow a log file (or multiple files) as new lines arrive.
  * Handles file rotation: re-opens on inode change or size reduction.
  */
-async function followLogs(logsDir, streams, grepRe) {
+async function followLogs(logsDir, streams, grepRe, keep = null) {
   const filePaths = {};
   const fileState = {};
   let lastOutputTime = Date.now();
@@ -278,7 +357,7 @@ async function followLogs(logsDir, streams, grepRe) {
               const newContent = buffer.toString('utf-8');
               const newLines = newContent.split('\n').filter(line => line.length > 0);
 
-              let linesToPrint = filterLines(newLines, grepRe);
+              let linesToPrint = filterLines(newLines, grepRe, keep);
               const streamPrefix = streams.length > 1 ? stream : null;
 
               emitFollowLines(linesToPrint, streamPrefix);
@@ -340,10 +419,11 @@ async function logs(input, ctx) {
   }
 
   const grepRe = compilePattern(flags.grep);
+  const keep = linePredicate(flags);
 
   // Follow mode
   if (flags.follow) {
-    await followLogs(logsDir, streamList, grepRe);
+    await followLogs(logsDir, streamList, grepRe, keep);
     return null;
   }
 
@@ -351,12 +431,17 @@ async function logs(input, ctx) {
   const items = [];
 
   for (const stream of streamList) {
-    const filename = streamToFilename(stream);
-    const filePath = path.join(logsDir, filename);
+    // With --level, --since or --until, the rolled files are read too
+    // (oldest first, so the tail is the newest); otherwise the active file.
+    const files = keep ? streamFiles(logsDir, stream, flags.since) : [path.join(logsDir, streamToFilename(stream))];
+    const lines = [];
+    for (const file of files) {
+      for (const line of readLines(file)) lines.push(line);
+    }
 
     // Filter first, then tail: --grep searches the whole file, and --tail
     // keeps the last N matches (#496).
-    const filtered = takeTail(filterLines(readLines(filePath), grepRe), flags.tail);
+    const filtered = takeTail(filterLines(lines, grepRe, keep), flags.tail);
 
     const streamPrefix = streamList.length > 1 ? stream : null;
     for (const item of printLines(filtered, streamPrefix)) items.push(item);
@@ -371,4 +456,7 @@ async function logs(input, ctx) {
 module.exports = {
   handlers: { logs },
   options,
+  linePredicate,
+  streamFiles,
+  LEVELS,
 };

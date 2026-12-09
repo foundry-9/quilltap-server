@@ -44,9 +44,13 @@ Everyday:
   logs           Print or follow an instance's log files
 
 Your data:
-  characters     Character vaults and the archive shelf
+  chats          List, read, search and export chats
+  characters     Characters, their vaults and the archive shelf
   stores         Inspect, read, change, sync and export document stores (also: docs)
   memories       Search, browse and check memories
+  settings       The instance's settings
+  jobs           The background job queue
+  profiles       Connection, image and embedding profiles
 
 Maintenance:
   migrations     Which migrations have run and which are pending
@@ -149,7 +153,7 @@ A failure:
 |---|---|---|
 | 0 | ok | |
 | 1 | unexpected error, database or server failure | `ERROR`, `SQL_ERROR`, `DB_OPEN_FAILED`, `SERVER_ERROR` |
-| 2 | usage: the command line is wrong | `UNKNOWN_COMMAND`, `UNKNOWN_FLAG`, `BAD_VALUE`, `MISSING_ARGUMENT`, `MISSING_VALUE`, `UNEXPECTED_ARGUMENT`, `FLAG_POSITION`, `FLAG_CONFLICT`, `INPUT_REQUIRED`, `WRITE_REQUIRED`, `READ_ONLY`, `BAD_REQUEST` (server 400) |
+| 2 | usage: the command line is wrong | `UNKNOWN_COMMAND`, `UNKNOWN_FLAG`, `BAD_VALUE`, `MISSING_ARGUMENT`, `MISSING_VALUE`, `UNEXPECTED_ARGUMENT`, `FLAG_POSITION`, `FLAG_CONFLICT`, `INPUT_REQUIRED`, `WRITE_REQUIRED`, `READ_ONLY`, `BAD_REQUEST`, `NOT_AVAILABLE` (server 400) |
 | 3 | not found | `NOT_FOUND` (also a server 404) |
 | 4 | ambiguous; the candidates are in the error | `AMBIGUOUS` |
 | 5 | the instance lock is held | `LOCKED` (also a server 423) |
@@ -214,6 +218,7 @@ The previews: `db sql` runs the statement inside a transaction, reports `changes
 | `db --lock-clean` | `lock clean` |
 | `db --lock-override` | `lock override --write` |
 | `db characters [status]`, `db characters archives\|archive\|rehydrate\|export` | `characters status`, `characters archives\|archive\|rehydrate\|export` |
+| `db chats [--character <name>] [--project <name>]` | `chats ls [--character <name>] [--project <name>]` |
 | `sync <store> <dir>` | `stores sync <store> <dir>` |
 | `memory-diff`, `recall-replay`, `anchor-probe` | `dev memory-diff`, `dev recall-replay`, `dev anchor-probe` |
 | `migrations run --dry-run` | `migrations pending` |
@@ -321,8 +326,6 @@ quilltap db find character Lorian           # Resolve a name to a UUID (fuzzy)
 quilltap db find chat "Sunday Coffee"
 quilltap db find project "Lighthouse"
 
-quilltap db chats --character Lorian        # All chats containing a character
-quilltap db chats --project "Lighthouse"    # All chats in a project
 quilltap db messages --chat <id|title> --last 50 --full
 quilltap db logs --chat <id|title>          # LLM logs for a chat
 quilltap db logs --message <id>             # LLM logs for a single message
@@ -334,6 +337,8 @@ quilltap db log <id> [--field request|response|both]
 quilltap db memories --character Lorian [--about Riya] [--source AUTO] [--tier hot|cold]
 quilltap characters status               # Per-character vault readiness (--id, --diverged, --blocked)
 ```
+
+For chats, characters, settings, jobs and profiles, the [read verbs](#chats-characters-settings-jobs-and-profiles) are easier: `db chats` is now `chats ls` (the old spelling runs it after a notice), and `db memories` prints a one-line pointer to `quilltap memories ls`, which has more filters.
 
 SQLite columns are **camelCase**, mirroring the Zod/TypeScript types — `createdAt`, `updatedAt`, `chatType`, `messageCount`, `projectId`, *not* `created_at`. When in doubt, run `quilltap db schema <table>`.
 
@@ -693,6 +698,32 @@ quilltap doctor --json --instance Novel
 
 Any `fail` exits 8 (`PROBLEMS_FOUND`) with the report (`{ checks, summary }`) as `error.details`; otherwise the report is `data`.
 
+## Chats, characters, settings, jobs and profiles
+
+Read verbs for what an instance holds. Each reads the databases on read-only connections, so it works with the server running or stopped, and changes nothing (`chats export --out` writes the file you name, so `--read-only` refuses it). Names match with the server's fold, so case does not matter outside ASCII either (`émile` finds Émile). Lists take `--limit`, `--offset` and `--all`; the default is 50 (`chats show`: 20).
+
+```bash
+quilltap chats ls [query] [--character <name>] [--project <name>] [--type salon|help|autonomous|brahma|calliope] [--since <time>]
+quilltap chats show <chat> [--staff | --all-rows]          # 20 newest, printed oldest first; --limit 0: the card alone
+quilltap chats grep <phrase> [--chat <chat>] [--character <name>] [--project <name>] [--since <time>] [--until <time>] [--staff | --all-rows] [--by-chat]
+quilltap chats export <chat> [--format md|txt|json] [--out <file>] [--staff | --all-rows]
+
+quilltap characters ls [query] [--archived]
+quilltap characters show <name|id> [--vault]               # --vault: only the vault store's name, for "stores"
+quilltap settings get [key]
+quilltap jobs ls [--status S[,S]|all] [--type <type>] [--since <time>]   # default: everything but COMPLETED
+quilltap jobs show <id|prefix>
+quilltap profiles ls [--kind chat|image|embedding]
+```
+
+**Which messages count.** `chats show`, `grep` and `export` read what the characters and the user said by default: the rows the message search index holds (`type = 'message'`, role USER or ASSISTANT, no Staff sender, no announcer). `--staff` adds the Staff's lines and announcements; `--all-rows` adds every row (tool results, SYSTEM lines, the `type = 'system'` bookkeeping events). The rule is the server's `chatMessageVisibilitySql`, from the CLI's core bundle. Each message is `{ id, createdAt, speaker, role, kind, content }`: `speaker` is the character's name, the Staff member's or announcer's display name, or `user` for a USER row with no seat; `kind` is `message`, `staff`, `tool` or `event`.
+
+**`chats grep`.** At the default level it asks the full-text index with the server's own query plan (`buildFtsMatchExpression`) and re-applies the visibility rule to the joined row, as the Salon's search does: whole words and word prefixes, accents and case folded, several words as one phrase. A phrase with no token of two or more characters, and `--staff` / `--all-rows` (which reach rows the index does not hold), scan the decoded text with `LIKE` instead: substring matching, slower, with a `SCAN` warning that gives the row count and `page.total` null. Each hit is `{ chat: { id, title }, message: { id, createdAt, speaker, role, kind }, snippet }`; with `--by-chat`, `{ chat, hits, lastHitAt }`. Snippets come from the server's `createSnippet`.
+
+**Data shapes.** `chats ls`: `{ id, title, chatType, messageCount, lastMessageAt, project, participants: [{ name, controlledBy }] }` (removed seats left out). `chats show`: `{ chat: { id, title, chatType, participants: [{ name, controlledBy, connectionProfile }] }, messages }`. `chats export --json`: the same object with every message; with `--out`, `{ out, format, bytes, messages }`. `characters ls`: `{ id, name, aliases, controlledBy, archived }` (archived characters only with `--archived`). `characters show`: `{ id, name, aliases, pronouns, controlledBy, archived, defaultConnectionProfile, vault: { storeId, storeName }, chats: { count, lastAt }, memories: { count } }`; aliases and pronouns come from the vault's `properties.json`. `settings get`: `{ key, value, source }` rows from `instance_settings` and the instance's `chat_settings` row (the single user's, newest, as the server's `findForInstance()` reads it; `id`, `userId`, `createdAt`, `updatedAt` skipped; JSON parsed; `instance_settings` wins a shared key with a `SETTING_SHADOWED` warning); with a key, that one row, and its value alone in text mode. `jobs ls`: `{ id, type, status, attempts, maxAttempts, lastError, createdAt, completedAt }`; `jobs show`: the row with `payload` parsed. `profiles ls`: `{ id, kind, name, provider, modelName, isDefault, hasKey }` (`hasKey` is `apiKeyId IS NOT NULL`; no key is read).
+
+**Not available yet.** `settings set`, `jobs retry` and `profiles test` are in the catalogue but hidden: each needs a server route or probe that does not exist yet, and each exits 2 with `NOT_AVAILABLE`, changing nothing.
+
 ## Maintenance & Cleanup
 
 `quilltap maintenance` is the manual trigger for the retention sweeps that otherwise run on the server's daily maintenance tick. It reaps data with no bearing on characters, stories, or memories.
@@ -715,9 +746,10 @@ quilltap logs                                 # Last 100 lines of combined.log
 quilltap logs --tail 0 --stream error         # Whole error log
 quilltap logs -f --grep "MEMORY_EXTRACTION"   # Follow, filtered by regex
 quilltap logs --stream combined,error         # Merge streams with [stream] prefixes
+quilltap logs --level error --since today --json --instance Sandbox   # Today's errors, rolled files included
 ```
 
-Flags: `--stream combined|error|stdout|stderr|startup` (comma-separated for multiple), `--tail N` (default 100; `0` = full file), `--follow` / `-f`, `--grep <pattern>` (JS regex; the whole file is searched, then `--tail` keeps the last N matches). An unknown flag, an unknown stream or a bad `--grep` pattern exits 2. With `--json`, `data` is the printed lines, each the parsed log object (or `{ raw }` for a line that is not JSON, with a `stream` field when several streams are read); `-f --json` writes one such object per line (NDJSON) instead of an envelope. Resolves the logs directory via the same `--instance` / `--data-dir` plumbing as the rest of the CLI.
+Flags: `--stream combined|error|stdout|stderr|startup` (comma-separated for multiple), `--tail N` (default 100; `0` = full file), `--follow` / `-f`, `--grep <pattern>` (JS regex; the whole file is searched, then `--tail` keeps the last N matches), `--level error|warn|info|debug|trace` (that level and more severe), `--since <time>`, `--until <time>` (each entry's `timestamp`). With any of the last three, the rolled `<stream>.N.log` files of `combined` and `error` are read too, oldest first by modification time (one last written before `--since` is skipped), and a line that is not a JSON log entry is left out; `--tail` then keeps the newest matches. An unknown flag, an unknown stream or a bad `--grep` pattern exits 2. With `--json`, `data` is the printed lines, each the parsed log object (or `{ raw }` for a line that is not JSON, with a `stream` field when several streams are read); `-f --json` writes one such object per line (NDJSON) instead of an envelope. Resolves the logs directory via the same `--instance` / `--data-dir` plumbing as the rest of the CLI.
 
 ## Migrations
 

@@ -48,12 +48,16 @@ _quilltap() {
     'commands:List every command'
     'db:Query encrypted databases'
     'lock:Show or clear an instance lock'
-    'characters:Character vaults and the archive shelf'
+    'chats:List, read, search and export chats'
+    'characters:Characters, their vaults and the archive shelf'
     'stores:Inspect, read, change, sync and export document stores'
     'themes:Manage theme bundles'
     'plugins:Write, check and try out a plugin'
     'instances:Register or inspect named Quilltap instances'
     'memories:Search, browse, and graph memories'
+    'settings:The instance settings'
+    'jobs:The background job queue'
+    'profiles:Connection, image and embedding profiles'
     'dev:Developer diagnostics for memory extraction and recall'
     'logs:Tail or print an instance log file'
     'migrations:Inspect migration status'
@@ -99,8 +103,20 @@ _quilltap_subcommand() {
     lock)
       _quilltap_lock
       ;;
+    chats)
+      _quilltap_chats
+      ;;
     characters)
       _quilltap_characters
+      ;;
+    settings)
+      _quilltap_settings
+      ;;
+    jobs)
+      _quilltap_jobs
+      ;;
+    profiles)
+      _quilltap_profiles
       ;;
     dev)
       _quilltap_dev
@@ -170,7 +186,6 @@ _quilltap_db() {
   subverbs=(
     'schema:Show database schema'
     'find:Find entities by name'
-    'chats:Find chats'
     'messages:Find messages in a chat'
     'logs:Get LLM request logs'
     'message:Get a single message'
@@ -299,6 +314,8 @@ _quilltap_characters() {
   local -a char_verbs char_opts
 
   char_verbs=(
+    'ls:List characters by name'
+    'show:One character, its vault, chats and memories'
     'status:Per-character vault status report'
     'archives:List archived characters and ARCHIVE bundles'
     'archive:Archive a character (runs through the server)'
@@ -316,6 +333,8 @@ _quilltap_characters() {
     '--diverged[Only characters whose DB and vault differ]'
     '--blocked[Only characters with vault issues]'
     '--id[Single character by name or id]:character:'
+    '--archived[Include archived characters]'
+    '--vault[Print only the vault store name]'
     '(-y --yes --write)'{-y,--yes,--write}'[Apply the change]'
     '--dry-run[Preview; change nothing]'
     '(-p --port)'{-p,--port}'[Server port]:port:'
@@ -332,6 +351,95 @@ _quilltap_characters() {
       _describe -t commands 'characters subcommand' char_verbs
       ;;
   esac
+}
+
+_quilltap_chats() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+  local -a chats_verbs chats_opts
+
+  chats_verbs=(
+    'ls:List chats, most recent first'
+    'show:A chat and its latest messages'
+    'grep:Find the messages that contain a phrase'
+    'export:A whole chat as Markdown, text or JSON'
+  )
+
+  chats_opts=(
+    '(-i --instance)'{-i,--instance}'[Registered instance name]:instance:_quilltap_instance_names'
+    '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories'
+    '--passphrase[Database passphrase]:passphrase:'
+    '--json[JSON output]'
+    '--limit[Result limit]:limit:'
+    '--offset[Skip rows first]:offset:'
+    '--all[No limit]'
+    '--character[Only chats with this character]:character:'
+    '--project[Only chats in this project]:project:'
+    '--type[Only chats of this type]:type:(salon help autonomous brahma calliope)'
+    '--since[At or after this time]:time:'
+    '--until[At or before this time]:time:'
+    '--chat[Only this chat]:chat:'
+    '--staff[Also the Staff messages]'
+    '--all-rows[Every row, bookkeeping included]'
+    '--by-chat[One row per chat]'
+    '--format[Transcript form]:format:(md txt json)'
+    '--out[Write the transcript here]:file:_files'
+    '(-y --yes --write)'{-y,--yes,--write}'[Accepted for scripts]'
+    '(-h --help)'{-h,--help}'[Show help]'
+  )
+
+  _arguments -C $chats_opts \
+    '1: :->cverb' \
+    '*: :'
+
+  case "$state" in
+    cverb)
+      _describe -t commands 'chats subcommand' chats_verbs
+      ;;
+  esac
+}
+
+_quilltap_settings() {
+  _arguments \
+    '(-i --instance)'{-i,--instance}'[Registered instance name]:instance:_quilltap_instance_names' \
+    '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories' \
+    '--passphrase[Database passphrase]:passphrase:' \
+    '--json[JSON output]' \
+    '(-h --help)'{-h,--help}'[Show help]' \
+    '1: :(get)' \
+    '*: :'
+}
+
+_quilltap_jobs() {
+  _arguments \
+    '(-i --instance)'{-i,--instance}'[Registered instance name]:instance:_quilltap_instance_names' \
+    '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories' \
+    '--passphrase[Database passphrase]:passphrase:' \
+    '--json[JSON output]' \
+    '--limit[Result limit]:limit:' \
+    '--offset[Skip rows first]:offset:' \
+    '--all[No limit]' \
+    '--status[Job states, comma-separated, or all]:status:(all PENDING PROCESSING COMPLETED FAILED DEAD PAUSED)' \
+    '--type[Job type]:type:' \
+    '--since[Created at or after this time]:time:' \
+    '(-h --help)'{-h,--help}'[Show help]' \
+    '1: :(ls show)' \
+    '*: :'
+}
+
+_quilltap_profiles() {
+  _arguments \
+    '(-i --instance)'{-i,--instance}'[Registered instance name]:instance:_quilltap_instance_names' \
+    '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories' \
+    '--passphrase[Database passphrase]:passphrase:' \
+    '--json[JSON output]' \
+    '--limit[Result limit]:limit:' \
+    '--offset[Skip rows first]:offset:' \
+    '--all[No limit]' \
+    '--kind[Profile kind]:kind:(chat image embedding)' \
+    '(-h --help)'{-h,--help}'[Show help]' \
+    '1: :(ls)' \
+    '*: :'
 }
 
 _quilltap_docs() {
@@ -805,6 +913,10 @@ _quilltap_logs() {
     '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories' \
     '--passphrase[Database passphrase]:passphrase:' \
     '--stream[Which log stream]:stream:(combined error stdout stderr startup)' \
+    '--level[This level or more severe]:level:(error warn info debug trace)' \
+    '--since[Entries at or after this time]:time:' \
+    '--until[Entries at or before this time]:time:' \
+    '--json[JSON output]' \
     '--tail[Last N lines (0=full)]:n:' \
     '(-f --follow)'{-f,--follow}'[Stream new lines]' \
     '--grep[Regex filter]:pattern:' \
@@ -929,7 +1041,7 @@ _quilltap_doctor() {
 
 _quilltap_help() {
   _arguments \
-    '1: :(start status doctor help commands db lock characters stores themes plugins instances memories dev logs migrations maintenance file-verify completion)' \
+    '1: :(start status doctor help commands db lock chats characters stores themes plugins instances memories settings jobs profiles dev logs migrations maintenance file-verify completion)' \
     '*: :'
 }
 

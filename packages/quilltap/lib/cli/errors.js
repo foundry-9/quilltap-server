@@ -29,7 +29,7 @@ const EXIT_TABLE = Object.freeze([
     codes: [
       'UNKNOWN_COMMAND', 'UNKNOWN_FLAG', 'BAD_VALUE', 'MISSING_ARGUMENT', 'MISSING_VALUE',
       'UNEXPECTED_ARGUMENT', 'FLAG_POSITION', 'FLAG_CONFLICT', 'READ_ONLY', 'WRITE_REQUIRED',
-      'INPUT_REQUIRED', 'BAD_REQUEST',
+      'INPUT_REQUIRED', 'BAD_REQUEST', 'NOT_AVAILABLE',
     ],
   },
   { exit: 3, meaning: 'not found', codes: ['NOT_FOUND'] },

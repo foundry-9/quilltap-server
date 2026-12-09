@@ -70,7 +70,6 @@ const INVENTORY = {
   'db repl': ['read', { write: 'destructive' }, false],
   'db schema': ['read', {}, false],
   'db find': ['read', {}, false],
-  'db chats': ['read', {}, false],
   'db messages': ['read', {}, false],
   'db logs': ['read', {}, false],
   'db message': ['read', {}, false],
@@ -82,6 +81,12 @@ const INVENTORY = {
   'lock status': ['read', {}, false],
   'lock clean': ['write', {}, false],
   'lock override': ['destructive', {}, true],
+  'chats ls': ['read', {}, false],
+  'chats show': ['read', {}, false],
+  'chats grep': ['read', {}, false],
+  'chats export': ['read', { out: 'write' }, false],
+  'characters ls': ['read', {}, false],
+  'characters show': ['read', {}, false],
   'characters status': ['read', {}, false],
   'characters archives': ['read', {}, false],
   'characters archive': ['write', {}, true],
@@ -119,6 +124,13 @@ const INVENTORY = {
   'memories validate': ['read', { repair: 'write' }, 'repair'],
   'memories keystone': ['write', {}, true],
   'memories maintain': ['write', {}, false],
+  'settings get': ['read', {}, false],
+  'settings set': ['write', {}, false],
+  'jobs ls': ['read', {}, false],
+  'jobs show': ['read', {}, false],
+  'jobs retry': ['write', {}, false],
+  'profiles ls': ['read', {}, false],
+  'profiles test': ['read', {}, false],
   'themes list': ['read', {}, false],
   'themes install': ['write', {}, false],
   'themes uninstall': ['write', {}, false],
@@ -224,6 +236,9 @@ function raisedLine(entry, cls) {
       args[i] = 'x';
     } else {
       extra.push(`--${key}`);
+      // A flag that takes a value (`chats export --out <file>`) gets one.
+      const flag = (entry.flags || []).find((f) => f.name === key);
+      if (flag && flag.type !== 'boolean') extra.push('x');
     }
     break;
   }

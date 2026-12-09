@@ -39,8 +39,9 @@ describe('the verb finder skips --count\'s value', () => {
   });
 
   it('the global --json before a verb no longer swallows it', () => {
+    // `db chats` is the hidden old spelling of `chats ls` since Phase 6.
     const parsed = parse(['db', '--json', 'chats']);
-    expect(parsed.entry.name).toBe('db chats');
+    expect(parsed.entry.name).toBe('chats ls');
     expect(parsed.globals.json).toBe(true);
   });
 

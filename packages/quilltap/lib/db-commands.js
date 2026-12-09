@@ -13,7 +13,6 @@ const {
   resolveCharactersByAlias,
   readVaultAliases,
   resolveChat,
-  resolveProject,
   decodeText,
   cliCore,
   printDefaultInstanceHint,
@@ -391,45 +390,6 @@ function findProjects(query, { json, bounds, ctx }) {
   }
 }
 
-// ---------- verb: chats ----------
-
-function cmdChats(input, ctx) {
-  const { flags } = input;
-  const json = out().json;
-  const { limit, offset } = listBounds(flags);
-
-  const db = ctx.openMain();
-  try {
-    let where = '';
-    let param = [];
-    let cols = 'id, title, chatType, messageCount, lastMessageAt, projectId';
-    let heading = null;
-    if (flags.character) {
-      const c = resolveCharacter(db, String(flags.character), ctx.openMounts);
-      where = 'WHERE participants LIKE ?';
-      param = [`%${c.id}%`];
-      heading = `Chats for character: ${c.name} (${c.id})`;
-    } else if (flags.project) {
-      const p = resolveProject(db, String(flags.project));
-      where = 'WHERE projectId = ?';
-      param = [p.id];
-      cols = 'id, title, chatType, messageCount, lastMessageAt';
-      heading = `Chats for project: ${p.name} (${p.id})`;
-    }
-    const rows = db.prepare(
-      `SELECT ${cols} FROM chats ${where} ORDER BY lastMessageAt DESC LIMIT ? OFFSET ?`
-    ).all(...param, sqlLimit(limit), offset);
-    const total = db.prepare(`SELECT count(*) AS n FROM chats ${where}`).get(...param).n;
-    if (!json) {
-      if (heading) say(heading);
-      printTable(rows);
-    }
-    return listResult(rows, rows, { limit, offset, total });
-  } finally {
-    db.close();
-  }
-}
-
 // ---------- verb: messages ----------
 
 function cmdMessages(input, ctx) {
@@ -661,6 +621,9 @@ function cmdMemories(input, ctx) {
     throw new CliUsageError('BAD_VALUE', `--tier must be hot or cold (got '${flags.tier === true ? '' : flags.tier}')`);
   }
   const { limit, offset } = listBounds(flags);
+  // The fuller tool for the same rows (spec 4.17 CLI surface, §5.7): one line
+  // on stderr, nothing under --quiet.
+  out().note(`Hint: "quilltap memories ls --character ${flags.character}" lists memories with more filters and sorts.`);
 
   const db = ctx.openMain();
   try {
@@ -1785,7 +1748,6 @@ function integrityOneDb(key, dbPath, ctx, json = false) {
 const VERBS = {
   schema: cmdSchema,
   find: cmdFind,
-  chats: cmdChats,
   messages: cmdMessages,
   logs: cmdLogs,
   message: cmdMessage,

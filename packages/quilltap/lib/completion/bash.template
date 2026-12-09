@@ -65,7 +65,7 @@ _quilltap_complete() {
   local global_opts="-d --data-dir -i --instance -p --port --server-url -v --version -h --help --passphrase --no-color --json -q --quiet --full --blobs --read-only --no-input"
 
   # Top-level subcommands
-  local top_cmds="start status doctor help commands db lock characters stores docs themes plugins instances memories dev logs migrations maintenance file-verify completion"
+  local top_cmds="start status doctor help commands db lock chats characters stores docs themes plugins instances memories settings jobs profiles dev logs migrations maintenance file-verify completion"
 
   # Flags that swallow the word after them. A flat list will not do: -o is the
   # valueless global --open but themes' valued --output. Counting those wrong
@@ -78,12 +78,15 @@ _quilltap_complete() {
   local vf_themes=" -o --output -k --key -n --name "
   local vf_plugins=" --name "
   local vf_memories=" -d --data-dir -i --instance --passphrase -p --port --phases --cap --character --about --source --tier --chat --project --since --until --min-importance --min-reinforced --sort --limit --offset --in --max --context --depth --max-nodes --top --threshold "
-  local vf_logs=" --stream --tail --grep "
+  local vf_logs=" --stream --tail --grep --level --since --until "
   local vf_memory_diff=" --concurrency --out "
   local vf_recall_replay=" --turn --char --limit --memory-budget --tuning --tuning-file --signals-from --port "
   local vf_anchor_probe=" --limit --port "
   local vf_file_verify=" --stall-ms "
   local vf_characters=" --limit --offset --id --out "
+  local vf_chats=" --limit --offset --character --project --type --since --until --chat --format --out --last "
+  local vf_jobs=" --limit --offset --status --type --since "
+  local vf_profiles=" --limit --offset --kind "
   local vf_dev="$vf_memory_diff$vf_recall_replay$vf_anchor_probe"
 
   # Get the subcommand (first non-option word after quilltap)
@@ -101,7 +104,10 @@ _quilltap_complete() {
     case "$subcommand" in
       db)            valued="$vf_global$vf_db" ;;
       stores)        valued="$vf_global$vf_docs" ;;
+      chats)         valued="$vf_global$vf_chats" ;;
       characters)    valued="$vf_global$vf_characters" ;;
+      jobs)          valued="$vf_global$vf_jobs" ;;
+      profiles)      valued="$vf_global$vf_profiles" ;;
       dev)           valued="$vf_global$vf_dev" ;;
       sync)          valued="$vf_global$vf_sync" ;;
       themes)        valued="$vf_global$vf_themes" ;;
@@ -233,7 +239,7 @@ _quilltap_complete() {
   # Subcommand-specific completion
   case "$subcommand" in
     db)
-      local db_verbs="sql tables count repl schema find chats messages logs message log memories optimize backup integrity"
+      local db_verbs="sql tables count repl schema find messages logs message log memories optimize backup integrity"
       local db_flags="--instance --data-dir --passphrase --json --limit --offset --all --grep \
         --character --project --about --source --tier --chat --message --rendered --field \
         --tail --last --full --from --type --out --help \
@@ -259,10 +265,51 @@ _quilltap_complete() {
         COMPREPLY=($(compgen -W "$lock_flags" -- "$cur"))
       fi
       ;;
+    chats)
+      local chats_verbs="ls show grep export"
+      local chats_flags="--instance --data-dir --passphrase --json --limit --offset --all --character --project --type \
+        --since --until --chat --staff --all-rows --by-chat --format --out --write --yes -y --help"
+      if [[ -z "$subverb" ]] && [[ "$cur" != -* ]]; then
+        COMPREPLY=($(compgen -W "$chats_verbs" -- "$cur"))
+      elif [[ "$prev" == "--type" ]]; then
+        COMPREPLY=($(compgen -W "salon help autonomous brahma calliope" -- "$cur"))
+      elif [[ "$prev" == "--format" ]]; then
+        COMPREPLY=($(compgen -W "md txt json" -- "$cur"))
+      else
+        COMPREPLY=($(compgen -W "$chats_flags" -- "$cur"))
+      fi
+      ;;
+    settings)
+      if [[ -z "$subverb" ]] && [[ "$cur" != -* ]]; then
+        COMPREPLY=($(compgen -W "get" -- "$cur"))
+      else
+        COMPREPLY=($(compgen -W "--instance --data-dir --passphrase --json --help" -- "$cur"))
+      fi
+      ;;
+    jobs)
+      local jobs_flags="--instance --data-dir --passphrase --json --limit --offset --all --status --type --since --help"
+      if [[ -z "$subverb" ]] && [[ "$cur" != -* ]]; then
+        COMPREPLY=($(compgen -W "ls show" -- "$cur"))
+      elif [[ "$prev" == "--status" ]]; then
+        COMPREPLY=($(compgen -W "all PENDING PROCESSING COMPLETED FAILED DEAD PAUSED" -- "$cur"))
+      else
+        COMPREPLY=($(compgen -W "$jobs_flags" -- "$cur"))
+      fi
+      ;;
+    profiles)
+      local profiles_flags="--instance --data-dir --passphrase --json --limit --offset --all --kind --help"
+      if [[ -z "$subverb" ]] && [[ "$cur" != -* ]]; then
+        COMPREPLY=($(compgen -W "ls" -- "$cur"))
+      elif [[ "$prev" == "--kind" ]]; then
+        COMPREPLY=($(compgen -W "chat image embedding" -- "$cur"))
+      else
+        COMPREPLY=($(compgen -W "$profiles_flags" -- "$cur"))
+      fi
+      ;;
     characters)
-      local char_verbs="status archives archive rehydrate export"
+      local char_verbs="ls show status archives archive rehydrate export"
       local char_flags="--instance --data-dir --passphrase --json --limit --offset --all --diverged --blocked --id \
-        --write --yes -y --dry-run -p --port --out --help"
+        --archived --vault --write --yes -y --dry-run -p --port --out --help"
       if [[ -z "$subverb" ]] && [[ "$cur" != -* ]]; then
         COMPREPLY=($(compgen -W "$char_verbs" -- "$cur"))
       else
@@ -404,9 +451,13 @@ _quilltap_complete() {
       COMPREPLY=($(compgen -W "$ap_flags" -- "$cur"))
       ;;
     logs)
-      local logs_flags="--stream --tail -f --follow --grep \
-        --instance --data-dir --passphrase --help"
-      COMPREPLY=($(compgen -W "$logs_flags" -- "$cur"))
+      local logs_flags="--stream --level --since --until --tail -f --follow --grep \
+        --json --instance --data-dir --passphrase --help"
+      if [[ "$prev" == "--level" ]]; then
+        COMPREPLY=($(compgen -W "error warn info debug trace" -- "$cur"))
+      else
+        COMPREPLY=($(compgen -W "$logs_flags" -- "$cur"))
+      fi
       ;;
     migrations)
       local mig_verbs="status pending"

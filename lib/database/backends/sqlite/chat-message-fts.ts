@@ -64,6 +64,7 @@
 
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
+import { chatMessageVisibilitySql } from './chat-message-visibility';
 
 /** The contentless FTS5 index. */
 export const CHAT_MESSAGE_FTS_TABLE = 'chat_messages_fts';
@@ -93,17 +94,16 @@ const REBUILD_BATCH_SIZE = 500;
  * unsearchable. Staff rows carry role `ASSISTANT`, so a role test alone let
  * them in (#121).
  *
- * Lives here so the triggers, the counts and the rebuild cannot drift apart.
+ * It is the `'conversation'` level of `chatMessageVisibilitySql`
+ * (`./chat-message-visibility`), the one rule for which rows a reader sees, so
+ * the triggers, the counts, the rebuild, the server's search and the CLI's
+ * `chats show` / `chats grep` cannot drift apart.
  *
  * @param alias table alias to qualify the columns with (`'m'` → `m."type"`),
  *   or `''` for an unqualified reference.
  */
 export function chatMessageFtsEligibilitySql(alias = ''): string {
-  const p = alias ? `${alias}.` : '';
-  return (
-    `${p}"type" = 'message' AND ${p}"role" IN ('USER','ASSISTANT') AND ${p}"content" IS NOT NULL` +
-    ` AND ${p}"systemSender" IS NULL AND ${p}"customAnnouncer" IS NULL`
-  );
+  return chatMessageVisibilitySql(alias, 'conversation');
 }
 
 /**

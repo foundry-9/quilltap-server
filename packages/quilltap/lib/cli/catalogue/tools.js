@@ -10,15 +10,21 @@ module.exports = [
     name: 'logs',
     group: 'everyday',
     summary: "Print or follow an instance's log files",
-    grammar: '[--stream <names>] [--tail N] [--grep <pattern>] [-f]',
+    grammar: '[--stream <names>] [--level <level>] [--since <time>] [--until <time>] [--tail N] [--grep <pattern>] [-f]',
     details:
       'Streams: combined (default), error, stdout, stderr, startup, or several separated by commas. --grep keeps the ' +
       'lines that match a JavaScript regular expression, searching the whole file; --tail then keeps the last N of them (default 100, ' +
-      '0 for all). With --json, data is the lines, each the parsed log object (or { raw } for a line that is not ' +
+      '0 for all). --level keeps the entries of that level and more severe (error, warn, info, debug, trace); ' +
+      '--since and --until keep the entries whose timestamp falls in that window. With any of those three, the ' +
+      'rolled files of combined and error (combined.0.log … combined.9.log) are read too, and a line that is not a ' +
+      'log entry is left out. With --json, data is the lines, each the parsed log object (or { raw } for a line that is not ' +
       'JSON, and a stream field when several streams are read); with -f and --json, one such object per line as ' +
       'NDJSON, without the envelope.',
     flags: [
       { name: 'stream', type: 'string', value: 'names', summary: 'Which log files, comma-separated (default combined)' },
+      { name: 'level', type: 'enum', values: ['error', 'warn', 'info', 'debug', 'trace'], value: 'level', summary: 'Only entries of this level or more severe' },
+      { name: 'since', type: 'time', value: 'time', summary: 'Only entries at or after this time' },
+      { name: 'until', type: 'time', value: 'time', summary: 'Only entries at or before this time' },
       { name: 'tail', type: 'string', value: 'n', summary: 'How many lines (default 100; 0 for all)' },
       { name: 'grep', type: 'string', value: 'pattern', summary: 'Only lines matching this JavaScript regular expression (case-sensitive)' },
       { name: 'follow', short: 'f', type: 'boolean', summary: 'Keep printing new lines until Ctrl+C' },
@@ -30,6 +36,7 @@ module.exports = [
     examples: [
       'quilltap logs --instance Sandbox',
       'quilltap logs --stream error --tail 50 --instance Sandbox',
+      'quilltap logs --level error --since today --json --instance Sandbox',
       'quilltap logs --grep "memory" --instance Sandbox',
       'quilltap logs -f --instance Sandbox',
     ],

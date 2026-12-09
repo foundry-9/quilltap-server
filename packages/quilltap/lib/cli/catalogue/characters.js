@@ -15,12 +15,48 @@ module.exports = [
   {
     name: 'characters',
     group: 'data',
-    summary: 'Character vaults and the archive shelf',
+    summary: 'Characters, their vaults and the archive shelf',
     details:
-      'status and archives read the database and work with the server down. archive and rehydrate run inside the ' +
+      'ls, show, status and archives read the database and work with the server down. archive and rehydrate run inside the ' +
       'running server (it holds the export pipeline and the passphrase) and need --write; without it they say what ' +
       'would happen and change nothing. export writes a .qtap file.',
-    examples: ['quilltap characters status --instance Sandbox', 'quilltap characters archives --instance Sandbox'],
+    examples: ['quilltap characters ls --instance Sandbox', 'quilltap characters show Lorian --instance Sandbox'],
+  },
+  {
+    name: 'characters ls',
+    summary: 'List characters by name',
+    grammar: '[query] [--archived]',
+    details:
+      'query matches part of a name or of an alias, in any case. Archived characters are left out unless --archived. ' +
+      'With --json, each character is { id, name, aliases, controlledBy, archived }.',
+    args: [{ name: 'query', summary: 'Part of a name or alias' }],
+    flags: [{ name: 'archived', type: 'boolean', summary: 'Include archived characters' }],
+    effect: 'read',
+    needsServer: 'never',
+    list: true,
+    output: 'CharacterList',
+    examples: ['quilltap characters ls --instance Sandbox', 'quilltap characters ls lor --json --instance Sandbox'],
+    handler: ['characters-commands', 'ls'],
+  },
+  {
+    name: 'characters show',
+    summary: 'One character: aliases, pronouns, profile, vault, chats and memories',
+    grammar: '<name|id> [--vault]',
+    details:
+      'The name matches as "characters ls" does; more than one match exits 4 with the candidates. With --json, data ' +
+      'is { id, name, aliases, pronouns, controlledBy, archived, defaultConnectionProfile, vault: { storeId, ' +
+      'storeName }, chats: { count, lastAt }, memories: { count } }. --vault prints only the vault\'s store name, ' +
+      'for "quilltap stores" (data { storeId, storeName }); a character with no vault exits 3.',
+    args: [{ name: 'character', required: true, summary: 'A name, alias or id' }],
+    flags: [{ name: 'vault', type: 'boolean', summary: "Print only the name of the character's vault store" }],
+    effect: 'read',
+    needsServer: 'never',
+    output: 'CharacterShow',
+    examples: [
+      'quilltap characters show Lorian --instance Sandbox',
+      'quilltap characters show Lorian --vault --instance Sandbox',
+    ],
+    handler: ['characters-commands', 'show'],
   },
   {
     name: 'characters status',

@@ -63,7 +63,7 @@ describe('§5.2: flags whose meaning or position changes', () => {
     [['db', 'chats', '--limt', '3']],
     [['db', 'optimize', '--wirte']],
     [['logs', '--grpe', 'x']],
-    [['logs', '--since', 'today']],
+    [['logs', '--after', 'today']], // (--since is a logs flag since Phase 6)
     [['maintenance', 'status', '--jsno']],
   ])('an unknown flag is a usage error (#491, #496): %j', (argv) => {
     expect(() => parse(argv)).toThrow(usage('UNKNOWN_FLAG'));
@@ -170,7 +170,8 @@ describe('the rules', () => {
   });
 
   it('a bare word that is no command at the top level is a usage error; it does not start the server', () => {
-    expect(() => parse(['chats'])).toThrow(usage('UNKNOWN_COMMAND'));
+    // (`chats` is a namespace since Phase 6; `chat` is still no command.)
+    expect(() => parse(['chat'])).toThrow(usage('UNKNOWN_COMMAND'));
     expect(() => parse(['Sandbox'])).toThrow(usage('UNKNOWN_COMMAND'));
   });
 

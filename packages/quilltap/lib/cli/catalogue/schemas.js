@@ -21,6 +21,9 @@ const PARTS = [
   require('./schemas/db'),
   require('./schemas/docs'),
   require('./schemas/memories'),
+  require('./schemas/chats'),
+  require('./schemas/characters'),
+  require('./schemas/instance-data'),
   require('./schemas/themes'),
   require('./schemas/plugins'),
 ];

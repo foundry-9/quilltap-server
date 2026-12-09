@@ -19,7 +19,7 @@ function __quilltap_no_subcommand
   end
   for i in (seq 2 (count $cmd))
     switch $cmd[$i]
-      case start status doctor help commands db lock characters stores docs sync themes plugins instances memories dev memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion
+      case start status doctor help commands db lock chats characters stores docs sync themes plugins instances memories settings jobs profiles dev memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion
         return 1
     end
   end
@@ -31,7 +31,7 @@ function __quilltap_using_subcommand
   set -l cmd (commandline -opc)
   for i in (seq 2 (count $cmd))
     switch $cmd[$i]
-      case start status doctor help commands db lock characters stores docs sync themes plugins instances memories dev memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion
+      case start status doctor help commands db lock chats characters stores docs sync themes plugins instances memories settings jobs profiles dev memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion
         # `docs` is another name for `stores`.
         set -l word $cmd[$i]
         test "$word" = docs; and set word stores
@@ -63,7 +63,11 @@ complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'help' -d 'Help for a c
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'commands' -d 'List every command'
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'db' -d 'Query encrypted databases'
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'lock' -d 'Show or clear an instance lock'
-complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'characters' -d 'Character vaults and the archive shelf'
+complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'chats' -d 'List, read, search and export chats'
+complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'characters' -d 'Characters, their vaults and the archive shelf'
+complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'settings' -d 'The instance settings'
+complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'jobs' -d 'The background job queue'
+complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'profiles' -d 'Connection, image and embedding profiles'
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'stores' -d 'Inspect, change, sync and export document stores'
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'themes' -d 'Manage theme bundles'
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'plugins' -d 'Write, check and try out a plugin'
@@ -102,7 +106,6 @@ complete -c quilltap -n 'not __quilltap_no_subcommand' -l 'json' -d 'JSON output
 # ---------- db verbs ----------
 complete -c quilltap -n '__quilltap_using_subcommand db' -f -a 'schema' -d 'Show database schema'
 complete -c quilltap -n '__quilltap_using_subcommand db' -f -a 'find' -d 'Find entities by name'
-complete -c quilltap -n '__quilltap_using_subcommand db' -f -a 'chats' -d 'Find chats'
 complete -c quilltap -n '__quilltap_using_subcommand db' -f -a 'messages' -d 'Find messages'
 complete -c quilltap -n '__quilltap_using_subcommand db' -f -a 'logs' -d 'Get LLM logs'
 complete -c quilltap -n '__quilltap_using_subcommand db' -f -a 'message' -d 'Get single message'
@@ -148,7 +151,49 @@ complete -c quilltap -n '__quilltap_using_subcommand lock' -l 'write' -s 'y' -d 
 complete -c quilltap -n '__quilltap_using_subcommand lock' -l 'yes' -d 'Apply the change'
 complete -c quilltap -n '__quilltap_using_subcommand lock' -l 'dry-run' -d 'Preview; change nothing'
 
+# ---------- chats verbs ----------
+complete -c quilltap -n '__quilltap_using_subcommand chats' -f -a 'ls' -d 'List chats, most recent first'
+complete -c quilltap -n '__quilltap_using_subcommand chats' -f -a 'show' -d 'A chat and its latest messages'
+complete -c quilltap -n '__quilltap_using_subcommand chats' -f -a 'grep' -d 'Find the messages that contain a phrase'
+complete -c quilltap -n '__quilltap_using_subcommand chats' -f -a 'export' -d 'A whole chat as Markdown, text or JSON'
+complete -c quilltap -n '__quilltap_using_subcommand chats' -l 'limit' -d 'Result limit' -x
+complete -c quilltap -n '__quilltap_using_subcommand chats' -l 'offset' -d 'Skip rows first (see page.next)' -x
+complete -c quilltap -n '__quilltap_using_subcommand chats' -l 'all' -d 'No limit'
+complete -c quilltap -n '__quilltap_using_subcommand chats' -l 'character' -d 'Only chats with this character' -x
+complete -c quilltap -n '__quilltap_using_subcommand chats' -l 'project' -d 'Only chats in this project' -x
+complete -c quilltap -n '__quilltap_using_subcommand chats' -l 'type' -d 'Only chats of this type' -x -a 'salon help autonomous brahma calliope'
+complete -c quilltap -n '__quilltap_using_subcommand chats' -l 'since' -d 'At or after this time' -x
+complete -c quilltap -n '__quilltap_using_subcommand chats' -l 'until' -d 'At or before this time' -x
+complete -c quilltap -n '__quilltap_using_subcommand chats' -l 'chat' -d 'Only this chat' -x
+complete -c quilltap -n '__quilltap_using_subcommand chats' -l 'staff' -d 'Also the Staff messages'
+complete -c quilltap -n '__quilltap_using_subcommand chats' -l 'all-rows' -d 'Every row, bookkeeping included'
+complete -c quilltap -n '__quilltap_using_subcommand chats' -l 'by-chat' -d 'One row per chat'
+complete -c quilltap -n '__quilltap_using_subcommand chats' -l 'format' -d 'Transcript form' -x -a 'md txt json'
+complete -c quilltap -n '__quilltap_using_subcommand chats' -l 'out' -d 'Write the transcript here' -r -F
+complete -c quilltap -n '__quilltap_using_subcommand chats' -l 'write' -s 'y' -d 'Accepted for scripts (also --yes)'
+complete -c quilltap -n '__quilltap_using_subcommand chats' -l 'yes' -d 'Accepted for scripts'
+
+# ---------- settings, jobs and profiles ----------
+complete -c quilltap -n '__quilltap_using_subcommand settings' -f -a 'get' -d 'Every setting, or one by key'
+complete -c quilltap -n '__quilltap_using_subcommand jobs' -f -a 'ls' -d 'Background jobs, newest first'
+complete -c quilltap -n '__quilltap_using_subcommand jobs' -f -a 'show' -d 'One job in full'
+complete -c quilltap -n '__quilltap_using_subcommand jobs' -l 'limit' -d 'Result limit' -x
+complete -c quilltap -n '__quilltap_using_subcommand jobs' -l 'offset' -d 'Skip rows first (see page.next)' -x
+complete -c quilltap -n '__quilltap_using_subcommand jobs' -l 'all' -d 'No limit'
+complete -c quilltap -n '__quilltap_using_subcommand jobs' -l 'status' -d 'Job states, comma-separated, or all' -x -a 'all PENDING PROCESSING COMPLETED FAILED DEAD PAUSED'
+complete -c quilltap -n '__quilltap_using_subcommand jobs' -l 'type' -d 'Job type' -x
+complete -c quilltap -n '__quilltap_using_subcommand jobs' -l 'since' -d 'Created at or after this time' -x
+complete -c quilltap -n '__quilltap_using_subcommand profiles' -f -a 'ls' -d 'Every profile, by kind and name'
+complete -c quilltap -n '__quilltap_using_subcommand profiles' -l 'limit' -d 'Result limit' -x
+complete -c quilltap -n '__quilltap_using_subcommand profiles' -l 'offset' -d 'Skip rows first (see page.next)' -x
+complete -c quilltap -n '__quilltap_using_subcommand profiles' -l 'all' -d 'No limit'
+complete -c quilltap -n '__quilltap_using_subcommand profiles' -l 'kind' -d 'Profile kind' -x -a 'chat image embedding'
+
 # ---------- characters verbs ----------
+complete -c quilltap -n '__quilltap_using_subcommand characters' -f -a 'ls' -d 'List characters by name'
+complete -c quilltap -n '__quilltap_using_subcommand characters' -f -a 'show' -d 'One character, its vault, chats and memories'
+complete -c quilltap -n '__quilltap_using_subcommand characters' -l 'archived' -d 'Include archived characters'
+complete -c quilltap -n '__quilltap_using_subcommand characters' -l 'vault' -d 'Print only the vault store name'
 complete -c quilltap -n '__quilltap_using_subcommand characters' -f -a 'status' -d 'Per-character vault status report'
 complete -c quilltap -n '__quilltap_using_subcommand characters' -f -a 'archives' -d 'List archived characters and bundles'
 complete -c quilltap -n '__quilltap_using_subcommand characters' -f -a 'archive' -d 'Archive a character (server required)'
@@ -414,6 +459,9 @@ complete -c quilltap -n '__quilltap_using_subcommand file-verify' -l 'stall-ms' 
 
 # ---------- logs flags ----------
 complete -c quilltap -n '__quilltap_using_subcommand logs' -l 'stream' -d 'Log stream' -x -a 'combined error stdout stderr startup'
+complete -c quilltap -n '__quilltap_using_subcommand logs' -l 'level' -d 'This level or more severe' -x -a 'error warn info debug trace'
+complete -c quilltap -n '__quilltap_using_subcommand logs' -l 'since' -d 'Entries at or after this time' -x
+complete -c quilltap -n '__quilltap_using_subcommand logs' -l 'until' -d 'Entries at or before this time' -x
 complete -c quilltap -n '__quilltap_using_subcommand logs' -l 'tail' -d 'Last N lines (0=full)' -x
 complete -c quilltap -n '__quilltap_using_subcommand logs' -l 'follow' -s 'f' -d 'Stream new lines'
 complete -c quilltap -n '__quilltap_using_subcommand logs' -l 'grep' -d 'Regex filter' -x
@@ -442,7 +490,7 @@ complete -c quilltap -n '__quilltap_using_subcommand status' -l 'port' -s 'p' -d
 complete -c quilltap -n '__quilltap_using_subcommand doctor' -l 'port' -s 'p' -d 'Port of the running server' -x
 
 # ---------- help sub-args ----------
-complete -c quilltap -n '__quilltap_using_subcommand help' -f -a 'start status doctor help commands db lock characters stores themes plugins instances memories dev logs migrations maintenance file-verify completion'
+complete -c quilltap -n '__quilltap_using_subcommand help' -f -a 'start status doctor help commands db lock chats characters stores themes plugins instances memories settings jobs profiles dev logs migrations maintenance file-verify completion'
 
 # ---------- commands flags ----------
 complete -c quilltap -n '__quilltap_using_subcommand commands' -l 'json' -d 'Print the catalogue as JSON'

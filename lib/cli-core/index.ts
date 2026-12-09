@@ -106,3 +106,18 @@ export {
 // Version order (major.minor.patch; a pre-release tag is not compared), for
 // `quilltap doctor`'s CLI-against-instance check.
 export { compareVersions } from '@/lib/utils/semver';
+
+// Chats: which message rows a reader sees (the search index's rule and its
+// wider levels), the index's query plan, the snippet around a hit, the
+// Staff's display names, the one name fold, and the single user's id (the
+// `chat_settings` row the server reads for the instance).
+export {
+  CHAT_MESSAGE_VISIBILITY_LEVELS,
+  chatMessageVisibilitySql,
+} from '@/lib/database/backends/sqlite/chat-message-visibility';
+export { buildFtsMatchExpression, tokenizeLikeUnicode61 } from '@/lib/database/repositories/fts-query';
+export { escapeLikeLiteral } from '@/lib/database/repositories/like-escape';
+export { createSnippet } from '@/lib/database/repositories/fts-snippet';
+export { staffDisplayName } from '@/lib/chat/staff-display-names';
+export { foldName } from '@/lib/utils/fold-name';
+export { SINGLE_USER_ID } from '@/lib/auth/single-user-id';

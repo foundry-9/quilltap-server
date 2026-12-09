@@ -140,15 +140,6 @@ module.exports = {
   /** `db find`: characters (with their vault aliases), chats or projects. */
   DbFindRows: { type: 'array', items: { ...idRow, properties: { id: str, aliases: strings } } },
 
-  DbChatRows: {
-    type: 'array',
-    items: {
-      type: 'object',
-      required: ['id', 'title', 'chatType', 'messageCount', 'lastMessageAt'],
-      properties: { id: str, title: strOrNull, chatType: strOrNull, messageCount: intOrNull, lastMessageAt: strOrNull, projectId: strOrNull },
-    },
-  },
-
   DbMessages: {
     type: 'object',
     required: ['chat', 'total', 'returned', 'messages'],
