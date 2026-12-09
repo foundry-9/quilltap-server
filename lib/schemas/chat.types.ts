@@ -834,7 +834,8 @@ export function migrateIsActiveToStatus(isActive: boolean, removedAt?: string | 
   return 'absent';
 }
 
-export const ChatParticipantSchema = z.object({
+/** One seat in a chat: every participant field, declared once. */
+export const ChatParticipantBaseSchema = z.object({
   id: UUIDSchema,
 
   // Participant type and identity
@@ -881,44 +882,14 @@ export const ChatParticipantSchema = z.object({
 
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
-}).refine(
-  (data) => data.characterId != null,
-  {
-      error: 'Participants must have characterId'
-}
-);
-
-export type ChatParticipant = z.infer<typeof ChatParticipantSchema>;
-
-// Schema without refinements for internal use (e.g., parsing before validation)
-export const ChatParticipantBaseSchema = z.object({
-  id: UUIDSchema,
-  type: ParticipantTypeEnum,
-  characterId: UUIDSchema,
-  controlledBy: ControlledByEnum.optional().default('llm'),  // Who controls: 'llm' or 'user'
-  connectionProfileId: UUIDSchema.nullable().optional(),
-  imageProfileId: UUIDSchema.nullable().optional(),
-  roleplayTemplateId: z.string().nullable().optional(),  // Roleplay template override
-  selectedSystemPromptId: UUIDSchema.nullable().optional(),  // Selected system prompt from character's prompts array
-  // Ids (vault file names sans `.md`) of the character's `Subprompts/*.md`
-  // in play for this chat. Absent/empty → none. See lib/subprompts.
-  selectedSubpromptIds: z.array(z.string().min(1).max(120)).optional(),
-  displayOrder: z.number().default(0),
-  /** @deprecated Use `status` field instead. Kept as computed compat field (true when status is active or silent). */
-  isActive: z.boolean().default(true),
-  /** Participation status: active, silent, absent, or removed */
-  status: ParticipantStatusEnum.default('active'),
-  removedAt: TimestampSchema.nullable().optional(),  // Soft-delete timestamp
-  archivedFromStatus: ParticipantStatusEnum.nullable().optional(),  // Pre-archive status; see ChatParticipantSchema
-  hasHistoryAccess: z.boolean().default(false),
-  joinScenario: z.string().nullable().optional(),
-  // Per-chat talkativeness override. Null/undefined → inherit from character.
-  talkativeness: z.number().min(0.1).max(1.0).nullable().optional(),
-  createdAt: TimestampSchema,
-  updatedAt: TimestampSchema,
 });
 
 export type ChatParticipantBase = z.infer<typeof ChatParticipantBaseSchema>;
+
+/** The same schema as `ChatParticipantBaseSchema`; both names are imported widely. */
+export const ChatParticipantSchema = ChatParticipantBaseSchema;
+
+export type ChatParticipant = z.infer<typeof ChatParticipantSchema>;
 
 // Input type for creating chat participants - makes fields with defaults optional
 export type ChatParticipantBaseInput = z.input<typeof ChatParticipantBaseSchema>;
@@ -975,7 +946,12 @@ export const ConsoleModeEnum = z.enum(['writing']);
 
 export type ConsoleMode = z.infer<typeof ConsoleModeEnum>;
 
-export const ChatMetadataSchema = z.object({
+/**
+ * Every field of a chat row, declared once. `ChatMetadataSchema` (below) is
+ * this object refined to require a participant. `ChatsRepository` validates
+ * rows with the base.
+ */
+export const ChatMetadataBaseSchema = z.object({
   id: UUIDSchema,
   userId: UUIDSchema,
 
@@ -1446,365 +1422,24 @@ export const ChatMetadataSchema = z.object({
 
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
-}).refine(
-  (data) => data.participants.length > 0,
-  {
-      error: 'Chat must have at least one participant'
-}
-);
-
-export type ChatMetadata = z.infer<typeof ChatMetadataSchema>;
-
-// Schema without participant validation for migration/backwards compatibility
-export const ChatMetadataBaseSchema = z.object({
-  id: UUIDSchema,
-  userId: UUIDSchema,
-  participants: z.array(ChatParticipantBaseSchema).default([]),
-  title: z.string(),
-  contextSummary: z.string().nullable().optional(),
-  sillyTavernMetadata: JsonSchema.nullable().optional(),
-  tags: z.array(UUIDSchema).default([]),
-  /** Roleplay template for this chat - can be UUID or 'plugin:*' format */
-  roleplayTemplateId: z.string().nullable().optional(),
-  /** Timestamp configuration for this chat (overrides user default) */
-  timestampConfig: TimestampConfigSchema.nullable().optional(),
-  /** Last participant whose turn it was (null = user's turn). Used to restore turn state when returning to chat. */
-  lastTurnParticipantId: UUIDSchema.nullable().optional(),
-  messageCount: z.number().default(0),
-  // NOTE: the `chats` table also carries a `transcriptVersion` column, and it is
-  // deliberately NOT declared here. Every repository update rewrites the whole
-  // validated row from a snapshot it read moments earlier, so a counter inside
-  // this schema could be rewound by any concurrent chat-row write — which is
-  // precisely the "answered unchanged while a message is missing" failure the
-  // counter exists to prevent. Keeping it out of the schema means Zod strips it
-  // from every write, so the column is touched only by the atomic `$inc` in
-  // `ChatMessagesOps.announceTranscriptChange`. Read it with
-  // `ChatsRepository.getTranscriptVersion`. See DDL.md and
-  // docs/developer/features/complete/salon-realtime-transcript.md.
-  lastMessageAt: TimestampSchema.nullable().optional(),
-  lastRenameCheckInterchange: z.number().default(0),
-  /** Triple-gate summarization tracking. See ChatMetadataSchema for details. */
-  compactionGeneration: z.number().default(0),
-  lastSummaryTurn: z.number().default(0),
-  lastSummaryTokens: z.number().default(0),
-  lastFullRebuildTurn: z.number().default(0),
-  /** Phase 4: message IDs covered by the current summary. See ChatMetadataSchema. */
-  summaryAnchorMessageIds: z.array(UUIDSchema).default([]),
-  /** Whether auto-responses are paused in multi-character chats */
-  isPaused: z.boolean().default(false),
-  /** Turn mode ('rotation' | 'turns' | 'storyteller'). See ChatMetadataSchema. */
-  turnMode: ChatTurnModeSchema.nullable().optional(),
-  /** Storyteller invite filter. See ChatMetadataSchema. */
-  storytellerInviteFilter: z.boolean().default(false),
-  /** Whether the user has manually renamed this chat (disables auto-renaming) */
-  isManuallyRenamed: z.boolean().default(false),
-  // Impersonation state
-  impersonatingParticipantIds: z.array(UUIDSchema).default([]),
-  activeTypingParticipantId: UUIDSchema.nullable().optional(),
-  allLLMPauseTurnCount: z.number().default(0),
-  /** Server-side turn queue for chained responses (JSON array of participant IDs) */
-  turnQueue: z.string().default('[]'),
-  /**
-   * Participants (LLM + user) who have spoken in the current rotation cycle.
-   * Stored as a JSON array of participant IDs. The turn manager refuses to
-   * pick anyone in this list again until the cycle wraps (i.e. everyone has
-   * spoken at least once). Cleared automatically when the cycle completes.
-   */
-  spokenThisCycleParticipantIds: z.string().default('[]'),
-  /**
-   * The rotation drawn for the current cycle: participants who have yet to
-   * speak, in the order they will, as a JSON array of participant IDs. Drawn
-   * once per cycle by `resolveCycleOrder` (weighted by talkativeness, sampled
-   * without replacement) and struck from as each seat takes its turn; an empty
-   * list means the cycle is spent and the next selection draws a fresh one.
-   */
-  cycleOrderParticipantIds: z.string().default('[]'),
-  /** Whether composition mode is enabled (Enter = newline, Ctrl/Cmd+Enter = submit) */
-  documentEditingMode: z.boolean().default(false),
-
-  /** Document Mode layout state: normal (chat only), split (chat + document), focus (document only) */
-  documentMode: z.enum(['normal', 'split', 'focus']).default('normal'),
-
-  /** Divider position for split mode as percentage of main area width (20-80) */
-  dividerPosition: z.number().min(20).max(80).default(45),
-
-  /** Terminal Mode layout state: normal (chat only), split (chat + terminal), focus (terminal only) */
-  terminalMode: z.enum(['normal', 'split', 'focus']).default('normal'),
-
-  /** Active terminal session shown in Terminal Mode pane (null = no session bound) */
-  activeTerminalSessionId: UUIDSchema.nullable().optional(),
-
-  /** Vertical divider position (%) for the right-pane split when both Document and Terminal Modes are active (20-80) */
-  rightPaneVerticalSplit: z.number().min(20).max(80).default(50),
-
-  /** Project this chat belongs to (optional) */
-  projectId: UUIDSchema.nullable().optional(),
-
-  /** Resolved scenario text selected at chat creation (preset or custom) */
-  scenarioText: z.string().nullable().optional(),
-
-  /**
-   * Where the preset under `scenarioText` came from — the recipe, not the
-   * text. Written only beside `scenarioText` by `resolveScenarioSelection`'s
-   * two callers. Null for a custom scene and for chats from before it existed.
-   */
-  scenarioSource: ScenarioSourceSchema.nullable().optional(),
-
-  /** The free-text notes layered beneath the preset in `scenarioText`. */
-  scenarioNotes: z.string().nullable().optional(),
-
-  // Token usage tracking (aggregate totals for this chat)
-  /** Total prompt/input tokens used in this chat */
-  totalPromptTokens: z.number().default(0),
-  /** Total completion/output tokens used in this chat */
-  totalCompletionTokens: z.number().default(0),
-  /** Total input tokens served from a provider's prompt cache in this chat */
-  totalCacheReadTokens: z.number().default(0),
-  /** Total input tokens written into a provider's prompt cache in this chat */
-  totalCacheWriteTokens: z.number().default(0),
-  /**
-   * Estimated total cost in USD for this chat: every call made for it (turns,
-   * tool round-trips, memory, titles, summaries, the classifier…), cache reads
-   * and writes priced at their own rates. The token totals and this figure are
-   * written only by `accountLLMCall` (lib/services/usage-accounting.service.ts)
-   * and are patch-only on the chats table.
-   */
-  estimatedCostUSD: z.number().nullable().optional(),
-  /** Source of pricing data for cost estimate */
-  priceSource: z.enum(['openrouter', 'registry', 'fallback', 'openrouter-estimate', 'unavailable']).nullable().optional(),
-  /** Per-chat override for showing system events (null = use global setting) */
-  showSystemEventsOverride: z.boolean().nullable().optional(),
-
-  /** Flag set when AI calls request_full_context tool - bypasses compression on next message */
-  requestFullContextOnNextMessage: z.boolean().default(false),
-
-  /** List of tool IDs that are disabled for this chat (empty = all enabled) */
-  disabledTools: z.array(z.string()).default([]),
-
-  /** Groups of tools that are disabled (e.g., "plugin:mcp", "plugin:mcp:subgroup:filesystem") */
-  disabledToolGroups: z.array(z.string()).default([]),
-
-  /** Flag to trigger tool change notification on next message (set when tool settings change) */
-  forceToolsOnNextMessage: z.boolean().default(false),
-
-  /** When true, characters may read (read-only) the vaults of other present participants via doc_* tools */
-  allowCrossCharacterVaultReads: z.boolean().default(false),
-
-  /** Pending outfit change notifications keyed by characterId, cleared after delivery */
-  pendingOutfitNotifications: JsonSchema.nullable().optional(),
-
-  /** Persistent JSON state for games, inventory, session data, etc. */
-  state: JsonSchema.default({}),
-
-  /** Cached compression result for context compression (persisted across restarts) */
-  compressionCache: JsonSchema.nullable().optional(),
-
-  /** Whether agent mode is enabled for this chat (null = inherit from project/character/global) */
-  agentModeEnabled: z.boolean().nullable().optional(),
-
-  /** Current agent turn count within the current message processing (resets on new user message) */
-  agentTurnCount: z.number().default(0),
-
-  /** Story background image file ID (from file system) */
-  storyBackgroundImageId: UUIDSchema.nullable().optional(),
-  /** When the story background was last generated */
-  lastBackgroundGeneratedAt: TimestampSchema.nullable().optional(),
-
-  /** Image generation profile for this chat (shared by all participants) */
-  imageProfileId: UUIDSchema.nullable().optional(),
-
-  /** When an image is generated in this chat, inject an assistant message announcing it (null = inherit from project/global) */
-  alertCharactersOfLanternImages: z.boolean().nullable().optional(),
-
-  /** Whether this chat has been classified as dangerous (null = not yet classified) */
-  isDangerousChat: z.boolean().nullable().optional(),
-  /** Overall danger score for this chat (0-1), null = not yet classified */
-  dangerScore: z.number().min(0).max(1).nullable().optional(),
-  /** Categories of dangerous content detected at chat level (JSON array of strings) */
-  dangerCategories: z.array(z.string()).default([]),
-  /** When the chat danger classification last ran */
-  dangerClassifiedAt: TimestampSchema.nullable().optional(),
-  /** Message count at which danger was last classified (to detect changes for re-check) */
-  dangerClassifiedAtMessageCount: z.number().nullable().optional(),
-  /**
-   * The chat's Concierge posture (Concierge overhaul phase 3), and the only
-   * stored field any routing or display decision reads. NULL reads as
-   * `'moderated'`. Read it through `getConciergeState`
-   * (`lib/services/dangerous-content/chat-override.ts`), write it only through
-   * `applyConciergeFlip` (`manual-flip.ts`). The legacy `conciergeOverride`
-   * column was dropped in 4.10 (`drop-chat-concierge-override-v1`); old
-   * bundles and backups that still carry it are derived through
-   * `withConciergeModeFromLegacy` before the row reaches this schema.
-   */
-  conciergeMode: ConciergeModeSchema.nullable().optional(),
-  /** Who put the chat in its current `conciergeMode`; NULL when Moderated by default. */
-  conciergeModeSetBy: ConciergeModeSetBySchema.nullable().optional(),
-  /** Why the chat is in its current `conciergeMode`; NULL when Moderated by default. */
-  conciergeModeReason: ConciergeModeReasonSchema.nullable().optional(),
-
-  /**
-   * Per-chat answer-confirmation override. NULL means inherit (from the chat's
-   * project override, then the global setting). 'ON' forces the consistency
-   * check on for this chat; 'OFF' forces it off. See
-   * `isAnswerConfirmationActive`.
-   */
-  answerConfirmationOverride: z.enum(['ON', 'OFF']).nullable().optional(),
-
-  /**
-   * Search provider (`metadata.providerName`, e.g. `SERPER`) the `search_web`
-   * tool runs on in this chat. NULL = inherit the project's choice, then the
-   * global one, then automatic. A provider that cannot run, or whose search
-   * fails, falls through. Resolved only by `resolveSearchProvider`.
-   */
-  webSearchProviderName: z.string().trim().min(1).max(100).nullable().optional(),
-
-  /** Scene state tracker: structured summary of current scene (location, character actions, appearance, clothing) */
-  sceneState: JsonSchema.nullable().optional(),
-
-  /** Equipped outfit state per character: { [characterId]: { top, bottom, footwear, accessories, hair } } */
-  equippedOutfit: JsonSchema.nullable().optional(),
-
-  /**
-   * Inventory objects carried per character in this chat: `{ [characterId]: string[] }`
-   * of object ids (`EquippedInventorySchema`). Patch-only — written solely by
-   * `ChatsRepository.setEquippedInventory`.
-   */
-  equippedInventory: JsonSchema.nullable().optional(),
-
-  /** Per-character generated avatars reflecting current outfit: { [characterId]: { imageId, generatedAt, afterMessageCount } } */
-  characterAvatars: JsonSchema.nullable().optional(),
-
-  /** Whether to auto-generate character avatars when outfits change (null = disabled) */
-  avatarGenerationEnabled: z.boolean().nullable().optional(),
-
-  /** Chat type discriminator: 'salon' for regular chats, 'help' for help assistant chats, 'autonomous' for character-to-character private rooms, 'brahma' for Brahma Console (character-less generic-LLM) chats, 'calliope' for Calliope's theme-editor conversations (one draft each) */
-  chatType: ChatTypeEnum.default('salon'),
-  /** For help chats: the current page URL being viewed (for context resolution) */
-  helpPageUrl: z.string().nullable().optional(),
-  /**
-   * For Brahma Console chats (`chatType === 'brahma'`): the connection profile
-   * (model) the console is currently talking to. A Brahma chat has exactly one
-   * model at a time; switching the model PATCHes this column and the same chat
-   * continues with the new engine from that point forward. Seeded from the
-   * user's default connection profile at creation. NULL on every other chat
-   * type.
-   */
-  consoleConnectionProfileId: UUIDSchema.nullable().optional(),
-  /**
-   * For Brahma Console chats: `'writing'` for a Writing Assistant
-   * conversation, NULL for the ordinary Console. Written only at creation.
-   */
-  consoleMode: ConsoleModeEnum.nullable().optional(),
-  /**
-   * For Writing Assistant conversations: the sources the operator has named
-   * (`ConsoleContextRef[]`, ordered). Replaced whole by `?action=set-context`.
-   * NULL or empty means none.
-   */
-  consoleContext: z.array(ConsoleContextRefSchema).nullable().optional(),
-  /**
-   * For Calliope's conversations (`chatType === 'calliope'`): the theme draft
-   * the conversation belongs to (a draft id, the folder name under `Themes/`
-   * in Quilltap General — not a UUID). Set at creation and never changed; the
-   * conversation is deleted with the draft (`deleteDraft`). NULL on every
-   * other chat type.
-   */
-  themeDraftId: z.string().regex(/^[a-z][a-z0-9-]*$/).max(64).nullable().optional(),
-
-  /**
-   * Phase H: precompiled per-participant identity stack — the character-static
-   * portion of the system prompt (identity preamble, base prompt, manifesto,
-   * personality, aliases, pronouns, physical descriptions, example dialogues), with
-   * templates ({{user}}, {{scenario}}, {{persona}}) resolved at compile time.
-   * Keyed by participantId. Recompiled at chat creation, on participant add,
-   * on selectedSystemPromptId change, and on chat.scenarioText change. Edits
-   * to the underlying character record do NOT auto-invalidate this field —
-   * users will need to manually rehydrate (or restart the chat) to pick them
-   * up. When missing for a participant, context-manager builds the stack
-   * fresh and uses it without persisting (read-through fallback).
-   */
-  compiledIdentityStacks: JsonSchema.nullable().optional(),
-
-  /** The Courier — per-character delta-mode checkpoints. See ChatMetadataSchema for the contract. */
-  courierCheckpoints: JsonSchema.nullable().optional(),
-
-  /** The Commonplace Book — per-target scene-state emission cache. See ChatMetadataSchema for the contract. */
-  commonplaceSceneCache: JsonSchema.nullable().optional(),
-
-  /** The Commonplace Book — recall anti-repetition ring buffer (string[][]). See ChatMetadataSchema for the contract. */
-  commonplaceRecallHistory: JsonSchema.nullable().optional(),
-
-  /** Timeline clock ('realtime' | 'narrative'; NULL = realtime). See ChatMetadataSchema for the contract. */
-  timelineMode: z.enum(['realtime', 'narrative']).nullable().optional(),
-
-  // ==========================================================================
-  // 4.6 Private Character Rooms — autonomous-room runtime + scheduling.
-  // See ChatMetadataSchema for the per-field contract.
-  // ==========================================================================
-  budgetMaxTurns: z.number().int().positive().nullable().optional(),
-  budgetMaxTokens: z.number().int().positive().nullable().optional(),
-  budgetMaxWallClockMs: z.number().int().positive().nullable().optional(),
-  budgetEstimatedSpendCapUSD: z.number().positive().nullable().optional(),
-  scheduleCron: z.string().nullable().optional(),
-  scheduleFreshnessWindowMs: z.number().int().positive().nullable().optional(),
-  scheduleNextRunAt: TimestampSchema.nullable().optional(),
-  scheduleLastRunAt: TimestampSchema.nullable().optional(),
-  runState: AutonomousRunStateEnum.nullable().optional(),
-  currentRunId: UUIDSchema.nullable().optional(),
-  runStateMessage: z.string().nullable().optional(),
-  runStartedAt: TimestampSchema.nullable().optional(),
-  runEndedAt: TimestampSchema.nullable().optional(),
-  runPausedAt: TimestampSchema.nullable().optional(),
-  runPausedAccumMs: z.number().int().nonnegative().nullable().optional(),
-  runTurnsConsumed: z.number().int().nonnegative().nullable().optional(),
-  runTokensConsumed: z.number().int().nonnegative().nullable().optional(),
-  runSpendUSD: z.number().nonnegative().nullable().optional(),
-  /** Per-run pacing-milestone bitmask (bit 0 = halfway, bit 1 = near-end). Reset to 0 at run start. See ChatMetadataSchema. */
-  runMilestonesAnnounced: z.number().int().nonnegative().default(0),
-  runDestructiveToolsAllowed: z.number().int().min(0).max(1).default(0),
-  budgetExcludeCacheHits: z.number().int().min(0).max(1).default(1),
-  runVisibility: AutonomousRunVisibilityEnum.nullable().optional(),
-
-  /** Aurora Core whisper — per-chat override of the global `coreWhisper.enabled` setting. NULL = inherit. */
-  coreWhisperEnabled: z.boolean().nullable().optional(),
-  /** Aurora Core whisper — per-chat override of the global `coreWhisper.interval` setting (assistant turns between periodic whispers). NULL = inherit. */
-  coreWhisperInterval: z.number().int().min(1).nullable().optional(),
-
-  /** "Nothing to add" turn-skipping — per-chat toggle. NULL = enabled (default); false = disabled. */
-  turnSkippingEnabled: z.boolean().nullable().optional(),
-
-  /** Per-chat override for showing reasoning models' thinking. NULL = inherit global `chat.thinkingDisplay.defaultVisible`; true = show; false = hide. DISPLAY ONLY. */
-  showThinking: z.boolean().nullable().optional(),
-
-  createdAt: TimestampSchema,
-  updatedAt: TimestampSchema,
 });
 
 export type ChatMetadataBase = z.infer<typeof ChatMetadataBaseSchema>;
 
+/**
+ * A chat as stored: `ChatMetadataBaseSchema` with at least one participant.
+ * The refined object keeps `.shape`, the same object as the base's, so there
+ * is one declaration of every field
+ * (`__tests__/unit/lib/schemas/chat-metadata-single-shape.test.ts`).
+ */
+export const ChatMetadataSchema = ChatMetadataBaseSchema.refine(
+  (data) => data.participants.length > 0,
+  {
+    error: 'Chat must have at least one participant',
+  },
+);
+
+export type ChatMetadata = z.infer<typeof ChatMetadataSchema>;
+
 // Input type for creating chats - makes fields with defaults optional
 export type ChatMetadataInput = z.input<typeof ChatMetadataBaseSchema>;
-
-// ============================================================================
-// LEGACY CHAT METADATA (for migration)
-// ============================================================================
-
-// Legacy schema for migration (matches old format)
-export const ChatMetadataLegacySchema = z.object({
-  id: UUIDSchema,
-  userId: UUIDSchema,
-  characterId: UUIDSchema,
-  personaId: UUIDSchema.nullable().optional(),
-  connectionProfileId: UUIDSchema,
-  imageProfileId: UUIDSchema.nullable().optional(),
-  title: z.string(),
-  contextSummary: z.string().nullable().optional(),
-  sillyTavernMetadata: JsonSchema.nullable().optional(),
-  tags: z.array(UUIDSchema).default([]),
-  messageCount: z.number().default(0),
-  lastMessageAt: TimestampSchema.nullable().optional(),
-  lastRenameCheckInterchange: z.number().default(0),
-  createdAt: TimestampSchema,
-  updatedAt: TimestampSchema,
-});
-
-export type ChatMetadataLegacy = z.infer<typeof ChatMetadataLegacySchema>;

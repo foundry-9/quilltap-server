@@ -172,7 +172,6 @@ export {
   ChatParticipantBaseSchema,
   ChatMetadataSchema,
   ChatMetadataBaseSchema,
-  ChatMetadataLegacySchema,
   ChatTypeEnum,
   isHelpLikeChatType,
   AutonomousRunStateEnum,
@@ -196,7 +195,6 @@ export type {
   ChatMetadata,
   ChatMetadataBase,
   ChatMetadataInput,
-  ChatMetadataLegacy,
   ChatType,
   AutonomousRunState,
   AutonomousRunVisibility,
@@ -209,14 +207,12 @@ export {
   FileSourceEnum,
   FileCategoryEnum,
   FileEntrySchema,
-  BinaryIndexEntrySchema,
 } from './file.types';
 
 export type {
   FileSource,
   FileCategory,
   FileEntry,
-  BinaryIndexEntry,
 } from './file.types';
 
 // ============================================================================

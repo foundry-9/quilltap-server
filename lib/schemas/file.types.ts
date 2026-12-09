@@ -133,32 +133,3 @@ export const FileEntrySchema = z.object({
 });
 
 export type FileEntry = z.infer<typeof FileEntrySchema>;
-
-// ============================================================================
-// LEGACY BINARY INDEX ENTRY (for migration)
-// ============================================================================
-
-// Legacy BinaryIndexEntry schema (for migration)
-export const BinaryIndexEntrySchema = z.object({
-  id: UUIDSchema,
-  sha256: z.string().length(64),
-  type: z.enum(['image', 'chat_file', 'avatar']),
-  userId: UUIDSchema,
-  filename: z.string(),
-  relativePath: z.string(),
-  mimeType: z.string(),
-  size: z.number(),
-  width: z.number().nullable().optional(),
-  height: z.number().nullable().optional(),
-  source: z.enum(['upload', 'import', 'generated']).default('upload'),
-  generationPrompt: z.string().nullable().optional(),
-  generationModel: z.string().nullable().optional(),
-  chatId: UUIDSchema.nullable().optional(),
-  characterId: UUIDSchema.nullable().optional(),  // For avatar overrides
-  messageId: UUIDSchema.nullable().optional(),
-  tags: z.array(UUIDSchema).default([]),
-  createdAt: TimestampSchema,
-  updatedAt: TimestampSchema,
-});
-
-export type BinaryIndexEntry = z.infer<typeof BinaryIndexEntrySchema>;

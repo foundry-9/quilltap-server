@@ -1,6 +1,6 @@
 # Refactor 4.17: the runbook
 
-**Status:** In progress (stage 7). Written 2026-12-07 against `HEAD` = db061c67a (4.17.0-dev.0).
+**Status:** In progress (stage 8). Written 2026-12-07 against `HEAD` = db061c67a (4.17.0-dev.0).
 
 This is the order in which the [4.17 refactor set](refactor-4-17.md) is carried out. The fourteen specs hold 134 phases; here they are one queue, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, when it stops and asks) is in the [`/refactor-4-17`](../../../.claude/commands/refactor-4-17.md) command.
 
@@ -196,7 +196,7 @@ Small deletions first, then the fold of `chat_settings` into instance settings, 
 
 | Row | Phase | Needs | Flags | Closes | Done |
 |---|---|---|---|---|---|
-| S8.P1 | One chat schema | | n | | |
+| S8.P1 | One chat schema | | n | | 2026-12-09 |
 | S8.P2 | The sample-prompts loader goes; `DDL.md` caught up | | n | | |
 | S8.P3 | The roster default | | B | | |
 | S8.P4 | No `context-summary` rows | | n M | | |
@@ -424,6 +424,8 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-09 — S8.P1 landed: the chat and participant schemas are declared once. Departure: Zod 4's `.refine` gives the refined schema its own `.shape` record, so the guard test compares field schemas one by one instead of the two `.shape` objects.
+- 2026-12-09 — Stage 8 checkpoint answered: as written. All six §5 questions take the spec's choice (S8.P3 open roster, S8.P5 physical drops and a 400, S6.P3 backup format 5, S6.P5 the three copied fields stay copied, S6.P6 project over the Story Backgrounds card with existing chats following, S8.P7 re-home). The four migrations (S8.P4, S8.P5, S6.P3, S8.P7) are approved by name. Standing instruction for stage 8: commit each row on `main` when its checks pass, push, watch CI.
 - 2026-12-09 — S1.P10 landed; spec 1 (the plugin contract) and stage 7 complete. `quilltap plugins ls` (what the server has loaded, with state, contract and any known update), `plugins check` (asks npm again; a read) and `plugins upgrade [name] [--to <version>]` (the Upgrades button's own install call, one plugin at a time, so a failed upgrade keeps the installed version) run over the existing routes through the server client; no route action was added. Settled during the run (spec §9): the flag is `--to`, since `--version` is the global `-v`; `upgrade` needs `--write` and has a dry run (a fifth guarded write: it installs third-party code); the plugin list gains `loadErrors`, `contract` and `sdkVersion` so a plugin that is on but failed to load can be told from one that loaded. Live on V4test: the three verbs answered, a bundled plugin was refused with exit 7, `--read-only` refused the upgrade, and an upgrade to a contract-0 version failed with exit 1 and left the installed version loaded. Found, not fixed: Settings > Plugins shows a plugin that failed to load as on with no error; a failed update check reads as "up to date"; `lib/plugins/upgrader.ts` still has no production caller.
 - 2026-12-09 — S4.P8 landed; spec 4 (the CLI surface) complete. `quilltap mcp --instance <name> [--allow-writes]` serves the catalogue over stdio as hand-written JSON-RPC (no runtime dependency; the SDK was already a root devDependency and drives the conformance test): 48 read tools, 60 with `--allow-writes`. Tool arguments go through the CLI's own parser and guards, the instance and its key are pinned at start, and a guarded write needs `write: true`. Settled during the run, narrower than §5.9's "every write-class command" and for the owner to widen if wanted (spec §9): over MCP a write changes the pinned instance's own data, through its stores, memories and characters, and nothing else; no tool takes a host file or folder path, changes the instance registry, themes or plugins, or fetches from the internet; `instances`, `plugins`, `memories maintain`, `db backup`, `stores sync` and `stores export` are not served. `stores write` gains `--content <text>`, and a `qtap://` address is accepted only in a store's place. A protocol line is capped at 8 MiB and 64 calls may wait. A second review by a fresh reviewer ran before landing and its findings were fixed. Private findings: see .claude/plans/. Not done: registering the server in a local MCP client (§7's hand check), left to the owner.
 - 2026-12-09 — CI: the S4.P7 commit failed the coverage run on Linux (`E2BIG`: the new completion test passed 150 KB of bash as one argument). Fixed in the next commit (the checks run from a file).

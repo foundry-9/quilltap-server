@@ -6,6 +6,12 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### One chat schema (S8.P1)
+
+- Internal: `lib/schemas/chat.types.ts` declares each chat field once. `ChatMetadataBaseSchema` holds the fields (with the doc comments of the old long copy) and `ChatMetadataSchema` is that schema with the at-least-one-participant refine. `ChatParticipantSchema` is now the same schema as `ChatParticipantBaseSchema`; the refine requiring `characterId` is gone (a required UUID could never fail it). Before the change, both pairs were compared field by field with `z.toJSONSchema`, input and output side (113/113 and 19/19 keys, no difference). No behavior change.
+- Removed: `ChatMetadataLegacySchema`, `BinaryIndexEntrySchema` and their types and re-exports. Nothing imported them.
+- Tests: `__tests__/unit/lib/schemas/chat-metadata-single-shape.test.ts`. Zod 4's `.refine` gives the refined schema its own copy of the `.shape` record, so the test checks that every field schema in `ChatMetadataSchema.shape` is the base schema's own instance, instead of comparing the `.shape` objects.
+
 #### `quilltap plugins ls`, `check` and `upgrade` (S1.P10)
 
 - New: `quilltap plugins ls` lists an instance's plugins as its running server has them: version, source (`bundled`, `npm`, `linked`), state (`loaded`, `off`, `failed` with the reason, `refused` for a plugin the scan would not register, with the reason), contract, capabilities, registry errors, and the update the start-up check found for an npm plugin. A read; needs the server (exit 6 without one).
