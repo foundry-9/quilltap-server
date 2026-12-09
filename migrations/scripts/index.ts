@@ -431,6 +431,8 @@ import { dropChatShowSystemEventsOverrideMigration } from './drop-chat-show-syst
 import { dropUsersAuthColumnsMigration } from './drop-users-auth-columns-v1';
 // Instance settings: fold the chat_settings row into instance_settings keys (4.17 settings spec, Phase 3)
 import { foldChatSettingsIntoInstanceSettingsMigration } from './fold-chat-settings-into-instance-settings-v1';
+// Owner rows: give rows saved under a retired user id to the single user (4.17 data-model leftovers, Phase 7)
+import { rehomeRetiredUserRowsMigration } from './rehome-retired-user-rows-v1';
 // Message route trail: routeTrail column on chat_messages (every model tried, in order)
 import { addRouteTrailMessageColumnMigration } from './add-route-trail-message-column-v1';
 // Fixed rotation: cycleOrderParticipantIds column on chats (the cycle's drawn speaking order)
@@ -1083,6 +1085,8 @@ export const migrations: Migration[] = [
   dropUsersAuthColumnsMigration,
   // Instance settings: the chat_settings row becomes instance_settings keys
   foldChatSettingsIntoInstanceSettingsMigration,
+  // Owner rows: rows saved under a retired user id go to the single user
+  rehomeRetiredUserRowsMigration,
 ];
 
 export {
@@ -1584,5 +1588,6 @@ export {
   dropChatShowSystemEventsOverrideMigration,
   dropUsersAuthColumnsMigration,
   foldChatSettingsIntoInstanceSettingsMigration,
+  rehomeRetiredUserRowsMigration,
 };
 

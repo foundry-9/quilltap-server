@@ -4,6 +4,7 @@
   "pathRules": [
     { "glob": "lib/api/contract/**", "layer": "data" },
     { "glob": "lib/cli-core/index.ts", "layer": "orchestration" },
+    { "glob": "lib/llm/connection-profile-names.ts", "layer": "core" },
     { "glob": "lib/**/routes/**", "layer": "api" },
     { "glob": "lib/**/*-route.ts", "layer": "api" },
     { "glob": "lib/**/*-routes.ts", "layer": "api" },

@@ -7,6 +7,10 @@
  * unique" rule, shared by the API validators, the importer, the de-dup
  * migration, and the client-side auto-name helper.
  *
+ * Pure, with no imports, so `architecture/layers.json` places this file in the
+ * core layer: the data layer's owner re-home (`lib/database/rehome-owner-rows.ts`)
+ * uses the same rule.
+ *
  * The matching DB guarantee is the expression unique index
  * `(userId, lower(trim(name)))` created by
  * `migrations/scripts/add-connection-profile-unique-name-index.ts`.

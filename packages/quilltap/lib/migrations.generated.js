@@ -1099,5 +1099,9 @@ module.exports = [
   {
     "id": "fold-chat-settings-into-instance-settings-v1",
     "description": "Instance settings: fold the chat_settings row into instance_settings keys (4.17 settings spec, Phase 3)"
+  },
+  {
+    "id": "rehome-retired-user-rows-v1",
+    "description": "Owner rows: give rows saved under a retired user id to the single user (4.17 data-model leftovers, Phase 7)"
   }
 ];

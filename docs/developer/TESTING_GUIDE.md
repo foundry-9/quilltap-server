@@ -28,6 +28,7 @@ Quilltap uses Jest for unit testing with the following goals:
 
 - **Unit tests** (`__tests__/unit/`) - Test individual functions, classes, and modules in isolation
 - **Integration tests** (`__tests__/integration/` and any `*.integration.test.*`) - Test API routes, migrations and multi-module interactions against real SQLite, under `jest.integration.config.ts`
+  - A suite that needs the whole data layer (every migration, all three databases, `getRepositories()`) starts a throwaway instance with `startRealInstance` (`__tests__/helpers/real-instance.ts`) and copies the mock block from `__tests__/unit/lib/repositories/single-user-equivalence.integration.test.ts` (the real `better-sqlite3` by absolute path, the manager and repository factory unmocked, the checkpoint timers and instance lock stubbed). That suite's snapshot is the proof that the `userId` refactor phases change nothing a user sees.
 
 This guide focuses on **unit tests**.
 
