@@ -203,7 +203,7 @@ module.exports = [
     summary: "One LLM log's request and response in full",
     grammar: '<id> [--field request|response|both]',
     args: [{ name: 'id', required: true, summary: 'The log id' }],
-    flags: [{ name: 'field', type: 'string', value: 'request|response|both', summary: 'Which part to print (default both)' }],
+    flags: [{ name: 'field', type: 'string', value: 'request|response|both', complete: ['request', 'response', 'both'], summary: 'Which part to print (default both)' }],
     effect: 'read',
     needsServer: 'never',
     output: 'DbLog',
@@ -220,8 +220,8 @@ module.exports = [
     flags: [
       { name: 'character', type: 'string', value: 'name|id', summary: 'The holder' },
       { name: 'about', type: 'string', value: 'name|id', summary: 'Only memories about this character' },
-      { name: 'source', type: 'string', value: 'AUTO|MANUAL|CONSOLIDATED', summary: 'Only this source' },
-      { name: 'tier', type: 'string', value: 'hot|cold', summary: 'Only this recall tier' },
+      { name: 'source', type: 'string', value: 'AUTO|MANUAL|CONSOLIDATED', complete: ['AUTO', 'MANUAL', 'CONSOLIDATED'], summary: 'Only this source' },
+      { name: 'tier', type: 'string', value: 'hot|cold', complete: ['hot', 'cold'], summary: 'Only this recall tier' },
     ],
     effect: 'read',
     needsServer: 'never',
@@ -256,7 +256,7 @@ module.exports = [
       'the same key and checked with PRAGMA quick_check. Exit status 1 if any snapshot failed or was skipped, the ' +
       'report then in error.details under --json.',
     args: [TARGETS],
-    flags: [{ name: 'out', type: 'string', value: 'dir', summary: 'Where to write the snapshot' }],
+    flags: [{ name: 'out', type: 'string', value: 'dir', complete: 'dir', summary: 'Where to write the snapshot' }],
     effect: 'write',
     needsServer: 'never',
     output: 'DbBackup',

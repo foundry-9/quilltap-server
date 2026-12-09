@@ -134,7 +134,7 @@ module.exports = [
       'is the only way to reach its packed-away mail, photos and summaries without rehydrating it. A live character ' +
       "is exported by the running server's export pipeline. It writes a file, so --read-only refuses it.",
     args: [{ name: 'character', required: true, summary: 'A name or id' }],
-    flags: [{ name: 'out', type: 'string', value: 'path', summary: 'Where to write (default <name>.qtap)' }],
+    flags: [{ name: 'out', type: 'string', value: 'path', complete: 'file', summary: 'Where to write (default <name>.qtap)' }],
     effect: 'write',
     needsServer: 'optional',
     output: 'DbCharacterExport',

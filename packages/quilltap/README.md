@@ -893,14 +893,14 @@ Fish picks new completion files up automatically — no shell restart needed.
 ### What gets completed
 
 - **Subcommands**: `quilltap d<TAB>` → `db dev docs` (and `start`, `help`, `commands`, `lock`, `characters`, `stores`)
-- **Sub-verbs per namespace**: `quilltap db s<TAB>` → `schema show`
+- **Sub-verbs per namespace**: `quilltap db s<TAB>` → `sql schema`
 - **Flags per verb**: `quilltap stores docker-mounts --<TAB>` → the flags that verb accepts
 - **Instance names**: `quilltap --instance <TAB>` → registered instances
 - **Mount names**: both `--mount` and the positional a verb takes — `quilltap stores ls Qu<TAB>`, and either end of `stores move`/`copy`/`link`
 
-Completions **parse the line rather than counting words**, so a global flag typed anywhere does not derail them: `quilltap stores --instance Sandbox <TAB>` still offers the `stores` verbs. bash and zsh also reuse the `-i` / `-d` / `--passphrase` already on the line when looking store names up, so the names offered come from the instance you are addressing rather than the default one. fish completes `--mount` but not the positionals, and always reads the default instance.
+Completions **parse the line rather than counting words**, so a global flag typed anywhere does not derail them: `quilltap stores --instance Sandbox <TAB>` still offers the `stores` verbs. bash and zsh also reuse the `-i` / `-d` / `--passphrase` already on the line when looking store names up, so the names offered come from the instance you are addressing rather than the default one. fish completes store names in both places too, but always reads the default instance.
 
-Dynamic completions shell out to `quilltap`'s own subcommands — `quilltap instances list --names-only` and `quilltap docs list --names-only` (`docs` being the permanent second name of `stores`, so an older CLI answers too), which print one name per line and are handy in scripts too. If the active instance is encrypted and no passphrase is reachable, the completion silently returns nothing rather than prompting in the middle of a tab.
+The commands, flags and value lists in the scripts are generated from the CLI's command catalogue when `quilltap completion <shell>` runs, so a script printed by one version matches that version's commands. Dynamic completions shell out to `quilltap`'s own subcommands — `quilltap instances list --names-only` and `quilltap docs list --names-only` (`docs` being the permanent second name of `stores`, so an older CLI answers too), which print one name per line and are handy in scripts too. If the active instance is encrypted and no passphrase is reachable, the completion silently returns nothing rather than prompting in the middle of a tab.
 
 ## Requirements
 

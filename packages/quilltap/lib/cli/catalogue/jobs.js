@@ -18,7 +18,7 @@ module.exports = [
       'PAUSED; several separated by commas, or all. With --json, each job is { id, type, status, attempts, ' +
       'maxAttempts, lastError, createdAt, completedAt }.',
     flags: [
-      { name: 'status', type: 'string', value: 'S[,S]|all', summary: 'Only jobs in these states (default: all but COMPLETED)' },
+      { name: 'status', type: 'string', value: 'S[,S]|all', complete: { values: ['all', 'PENDING', 'PROCESSING', 'COMPLETED', 'FAILED', 'DEAD', 'PAUSED'], comma: true }, summary: 'Only jobs in these states (default: all but COMPLETED)' },
       { name: 'type', type: 'string', value: 'type', summary: 'Only jobs of this type (MEMORY_EXTRACTION, …)' },
       { name: 'since', type: 'time', value: 'time', summary: 'Only jobs created at or after this time' },
     ],

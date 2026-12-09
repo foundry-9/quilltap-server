@@ -226,9 +226,12 @@ function renderHelp(words) {
  */
 function describeCatalogue() {
   const { entries } = loadCatalogue();
+  // `key` is the parser's; `complete` (what a value completes to) is the
+  // completion scripts' (lib/cli/completion.js). Neither is part of the list.
   const strip = (f) => {
-    const { key, ...rest } = f;
+    const { key, complete, ...rest } = f;
     void key;
+    void complete;
     return rest;
   };
   return {
@@ -239,7 +242,12 @@ function describeCatalogue() {
       .filter((e) => !e.hidden)
       .map((e) => {
         const { handler, ...rest } = e;
-        return { ...rest, runnable: Boolean(handler), flags: (e.flags || []).filter((f) => !f.hidden) };
+        return {
+          ...rest,
+          runnable: Boolean(handler),
+          args: (e.args || []).map(strip),
+          flags: (e.flags || []).filter((f) => !f.hidden).map(strip),
+        };
       }),
     schemas: require('./catalogue/schemas').loadSchemas(),
   };

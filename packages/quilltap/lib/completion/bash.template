@@ -2,6 +2,11 @@
 
 # Bash completion for quilltap
 # Source this file or place it in /etc/bash_completion.d/ or ~/.bash_completion.d/
+#
+# Written by `quilltap completion bash`. This template is the plumbing: the
+# commands, flags and value lists are generated from the CLI's command
+# catalogue into the marker line below (lib/cli/completion.js). Works with
+# bash 3.2 (macOS) and later: no associative arrays.
 
 # Fill COMPREPLY from newline-separated candidates on stdin. Store and
 # instance names routinely contain spaces ("Project Files: The Estate"), which
@@ -18,500 +23,130 @@ _quilltap_lines_compreply() {
   IFS="$oldifs"
 }
 
-# Which docs positionals name a document store, and which name a local path.
-# move/copy/link take <srcMount> <srcPath> <dstMount> <dstPath>, so a store is
-# wanted at both 2 and 4; every other store-taking verb takes it first.
-_quilltap_docs_positional() {
-  local verb="$1" argpos="$2" cur="$3"
-  local store_verbs=" show files ls dir tree read export scan reindex embed write delete mkdir rmdir mvdir move copy link sync "
-
-  if [[ "$argpos" == "2" ]] && [[ "$store_verbs" == *" $verb "* ]]; then
-    _quilltap_lines_compreply "$cur" \
-      <<< "$(command quilltap docs list --names-only "${ctx_flags[@]}" 2>/dev/null)"
-    return
-  fi
-
-  case "$verb" in
-    move|copy|link)
-      if [[ "$argpos" == "4" ]]; then
-        _quilltap_lines_compreply "$cur" \
-          <<< "$(command quilltap docs list --names-only "${ctx_flags[@]}" 2>/dev/null)"
+# Complete the word under the cursor as a value of the given kind (see
+# _quilltap_flag and _quilltap_arg): '-' free text, a lookup, a path, or a
+# word list ('=a b' one word, ',a b' a comma-separated list). Reads ctx_flags
+# and args from _quilltap_complete.
+_quilltap_fill() {
+  local kind="$1" cur="$2"
+  case "$kind" in
+    instance)
+      _quilltap_lines_compreply "$cur" \
+        <<< "$(command quilltap instances list --names-only 2>/dev/null)"
+      ;;
+    store)
+      # The store names of the instance the line addresses (-i/-d/--passphrase).
+      _quilltap_lines_compreply "$cur" \
+        <<< "$(command quilltap docs list --names-only "${ctx_flags[@]}" 2>/dev/null)"
+      ;;
+    dir)
+      COMPREPLY=($(compgen -d -- "$cur"))
+      ;;
+    file)
+      COMPREPLY=($(compgen -f -- "$cur"))
+      ;;
+    command)
+      # `help <words>`: the commands below the ones already named.
+      local node="" a
+      for a in "${args[@]}"; do
+        _quilltap_child "$node" "$a" || { COMPREPLY=(); return; }
+        node="$_qt_r"
+      done
+      _quilltap_children "$node"
+      COMPREPLY=($(compgen -W "$_qt_r" -- "$cur"))
+      ;;
+    =*)
+      COMPREPLY=($(compgen -W "${kind#=}" -- "$cur"))
+      ;;
+    ,*)
+      local pre="" part="$cur"
+      if [[ "$cur" == *,* ]]; then
+        pre="${cur%,*},"
+        part="${cur##*,}"
       fi
+      COMPREPLY=($(compgen -P "$pre" -W "${kind#,}" -- "$part"))
       ;;
-    export)
-      # `docs export <mount> <outputDir>` — the second one is a local directory.
-      [[ "$argpos" == "3" ]] && COMPREPLY=($(compgen -d -- "$cur"))
-      ;;
-    write)
-      # `stores write <mount> <path> [file]` — the optional source is local.
-      [[ "$argpos" == "4" ]] && COMPREPLY=($(compgen -f -- "$cur"))
-      ;;
-    sync)
-      # `stores sync <store> <dir>` — the second one is a local directory.
-      [[ "$argpos" == "3" ]] && COMPREPLY=($(compgen -d -- "$cur"))
+    *)
+      COMPREPLY=()
       ;;
   esac
 }
 
+#@QUILLTAP:data@
+
+# Completions parse the line; they never count words. A global flag may sit
+# anywhere, and which flags swallow the next word depends on the command named
+# so far (-o is start's valueless --open but themes export's valued --output),
+# so the scanner asks _quilltap_flag at every flag.
 _quilltap_complete() {
-  local cur prev words cword
+  local cur="${COMP_WORDS[COMP_CWORD]}" cword=$COMP_CWORD
+  local node="" word pending="" kind="" _qt_r=""
+  local -a ctx_flags=() args=()
+  local done=0 ended=0 i=1
   COMPREPLY=()
-  cur="${COMP_WORDS[COMP_CWORD]}"
-  prev="${COMP_WORDS[COMP_CWORD-1]}"
-  words=("${COMP_WORDS[@]}")
-  cword=$COMP_CWORD
 
-  # Global options that can appear before subcommands
-  local global_opts="-d --data-dir -i --instance -p --port --server-url -v --version -h --help --passphrase --no-color --json -q --quiet --full --blobs --read-only --no-input"
-
-  # Top-level subcommands
-  local top_cmds="start status doctor help commands db lock chats characters stores docs themes plugins instances memories settings jobs profiles dev logs migrations maintenance file-verify completion"
-
-  # Flags that swallow the word after them. A flat list will not do: -o is the
-  # valueless global --open but themes' valued --output. Counting those wrong
-  # makes a flag's value look like the subcommand's verb, which is how
-  # `quilltap docs --limit 5 <TAB>` used to lose the verb list.
-  local vf_global=" -d --data-dir -i --instance -p --port --server-url --host --passphrase "
-  local vf_db=" --limit --offset --grep --character --project --about --source --tier --chat --message --field --tail --last --from --type --out --id --count --database "
-  local vf_docs=" --mount --folder --type --ext --limit --offset --max --context --top --threshold --sort --depth --max-nodes --format --direction --prefer "
-  local vf_sync=" --direction --prefer "
-  local vf_themes=" -o --output -k --key -n --name "
-  local vf_plugins=" --name "
-  local vf_memories=" -d --data-dir -i --instance --passphrase -p --port --phases --cap --character --about --source --tier --chat --project --since --until --min-importance --min-reinforced --sort --limit --offset --in --max --context --depth --max-nodes --top --threshold "
-  local vf_logs=" --stream --tail --grep --level --since --until "
-  local vf_memory_diff=" --concurrency --out "
-  local vf_recall_replay=" --turn --char --limit --memory-budget --tuning --tuning-file --signals-from --port "
-  local vf_anchor_probe=" --limit --port "
-  local vf_file_verify=" --stall-ms "
-  local vf_characters=" --limit --offset --id --out "
-  local vf_chats=" --limit --offset --character --project --type --since --until --chat --format --out --last "
-  local vf_jobs=" --limit --offset --status --type --since "
-  local vf_profiles=" --limit --offset --kind "
-  local vf_dev="$vf_memory_diff$vf_recall_replay$vf_anchor_probe"
-
-  # Get the subcommand (first non-option word after quilltap)
-  local subcommand=""
-  local subverb=""
-  local -a ctx_flags=()
-  local positional_count=0
-  local i=1
   while [[ $i -lt $cword ]]; do
-    local word="${words[$i]}"
-
-    # Which flags take a value depends on the subcommand seen so far; before
-    # one is seen, only the global flags are in play.
-    local valued="$vf_global"
-    case "$subcommand" in
-      db)            valued="$vf_global$vf_db" ;;
-      stores)        valued="$vf_global$vf_docs" ;;
-      chats)         valued="$vf_global$vf_chats" ;;
-      characters)    valued="$vf_global$vf_characters" ;;
-      jobs)          valued="$vf_global$vf_jobs" ;;
-      profiles)      valued="$vf_global$vf_profiles" ;;
-      dev)           valued="$vf_global$vf_dev" ;;
-      sync)          valued="$vf_global$vf_sync" ;;
-      themes)        valued="$vf_global$vf_themes" ;;
-      plugins)       valued="$vf_global$vf_plugins" ;;
-      memories)      valued="$vf_memories" ;;
-      logs)          valued="$vf_global$vf_logs" ;;
-      memory-diff)   valued="$vf_global$vf_memory_diff" ;;
-      recall-replay) valued="$vf_global$vf_recall_replay" ;;
-      anchor-probe)  valued="$vf_global$vf_anchor_probe" ;;
-      file-verify)   valued="$vf_global$vf_file_verify" ;;
-    esac
-
-    if [[ "$valued" == *" $word "* ]]; then
-      # Remember how the user is addressing an instance so the live lookups
-      # below query that database rather than the default one.
-      case "$word" in
-        -d|--data-dir|-i|--instance|--passphrase)
-          if (( i + 1 < cword )); then
-            ctx_flags+=("$word" "${words[$((i + 1))]}")
-          fi
-          ;;
-      esac
-      # Takes a value, skip the next word
-      ((i += 2))
+    word="${COMP_WORDS[i]}"
+    if [[ $ended == 0 && "$word" == "--" ]]; then
+      ended=1
+      done=1
+      ((i += 1))
       continue
     fi
-
-    case "$word" in
-      -*)
-        # Valueless (or unknown) flag
-        ((i += 1))
-        ;;
-      *)
-        if [[ -z "$subcommand" ]]; then
-          subcommand="$word"
-          # `docs` is another name for `stores`.
-          [[ "$subcommand" == "docs" ]] && subcommand="stores"
-        elif [[ -z "$subverb" ]]; then
-          subverb="$word"
-        fi
-        # Counts the subcommand itself, so the word under the cursor sits at
-        # positional_count within the subcommand: 1 is its verb, 2 the verb's
-        # first argument, and so on.
-        ((positional_count += 1))
-        ((i += 1))
-        ;;
-    esac
-  done
-
-  # If we're completing a global flag value
-  if [[ "$prev" == "-d" ]] || [[ "$prev" == "--data-dir" ]]; then
-    # Complete with directories
-    COMPREPLY=($(compgen -d -- "$cur"))
-    return
-  fi
-  if [[ "$prev" == "-p" ]] || [[ "$prev" == "--port" ]] || [[ "$prev" == "--host" ]] || [[ "$prev" == "--passphrase" ]]; then
-    return
-  fi
-  if [[ "$prev" == "--instance" ]] || [[ "$prev" == "-i" ]]; then
-    _quilltap_lines_compreply "$cur" \
-      <<< "$(command quilltap instances list --names-only 2>/dev/null)"
-    return
-  fi
-
-  # If no subcommand yet, complete with subcommands and global options
-  if [[ -z "$subcommand" ]]; then
-    if [[ "$cur" == -* ]]; then
-      COMPREPLY=($(compgen -W "$global_opts" -- "$cur"))
-    else
-      COMPREPLY=($(compgen -W "$top_cmds" -- "$cur"))
-    fi
-    return
-  fi
-
-  # Shared flag-value completions for any subcommand
-  case "$prev" in
-    --mount)
-      _quilltap_lines_compreply "$cur" \
-        <<< "$(command quilltap docs list --names-only "${ctx_flags[@]}" 2>/dev/null)"
-      return
-      ;;
-    --character|--about)
-      # No live source; suggest common literals
-      COMPREPLY=($(compgen -W "all self none" -- "$cur"))
-      return
-      ;;
-    --source)
-      COMPREPLY=($(compgen -W "AUTO MANUAL CONSOLIDATED" -- "$cur"))
-      return
-      ;;
-    --tier)
-      COMPREPLY=($(compgen -W "hot cold" -- "$cur"))
-      return
-      ;;
-    --phases)
-      COMPREPLY=($(compgen -W "fold-near-duplicates consolidate demote retire mirror" -- "$cur"))
-      return
-      ;;
-    --sort)
-      COMPREPLY=($(compgen -W "name time size links reinforced importance created accessed reinforcement-count" -- "$cur"))
-      return
-      ;;
-    --field)
-      COMPREPLY=($(compgen -W "request response both" -- "$cur"))
-      return
-      ;;
-    --type)
-      COMPREPLY=($(compgen -W "file folder" -- "$cur"))
-      return
-      ;;
-    --stream)
-      COMPREPLY=($(compgen -W "combined error stdout stderr startup" -- "$cur"))
-      return
-      ;;
-    --format)
-      COMPREPLY=($(compgen -W "args json" -- "$cur"))
-      return
-      ;;
-    --direction)
-      COMPREPLY=($(compgen -W "both to-disk to-store" -- "$cur"))
-      return
-      ;;
-    --prefer)
-      COMPREPLY=($(compgen -W "newer store disk" -- "$cur"))
-      return
-      ;;
-  esac
-
-  # Subcommand-specific completion
-  case "$subcommand" in
-    db)
-      local db_verbs="sql tables count repl schema find messages logs message log memories optimize backup integrity"
-      local db_flags="--instance --data-dir --passphrase --json --limit --offset --all --grep \
-        --character --project --about --source --tier --chat --message --rendered --field \
-        --tail --last --full --from --type --out --help \
-        --database --write --yes -y --dry-run"
-      if [[ -z "$subverb" ]]; then
-        if [[ "$cur" == -* ]]; then
-          COMPREPLY=($(compgen -W "$db_flags" -- "$cur"))
-        else
-          COMPREPLY=($(compgen -W "$db_verbs" -- "$cur"))
-        fi
-      elif [[ "$prev" == "--database" ]]; then
-        COMPREPLY=($(compgen -W "main logs mounts" -- "$cur"))
-      else
-        COMPREPLY=($(compgen -W "$db_flags" -- "$cur"))
-      fi
-      ;;
-    lock)
-      local lock_verbs="status clean override"
-      local lock_flags="--instance --data-dir --json --write --yes -y --dry-run --help"
-      if [[ -z "$subverb" ]] && [[ "$cur" != -* ]]; then
-        COMPREPLY=($(compgen -W "$lock_verbs" -- "$cur"))
-      else
-        COMPREPLY=($(compgen -W "$lock_flags" -- "$cur"))
-      fi
-      ;;
-    chats)
-      local chats_verbs="ls show grep export"
-      local chats_flags="--instance --data-dir --passphrase --json --limit --offset --all --character --project --type \
-        --since --until --chat --staff --all-rows --by-chat --format --out --write --yes -y --help"
-      if [[ -z "$subverb" ]] && [[ "$cur" != -* ]]; then
-        COMPREPLY=($(compgen -W "$chats_verbs" -- "$cur"))
-      elif [[ "$prev" == "--type" ]]; then
-        COMPREPLY=($(compgen -W "salon help autonomous brahma calliope" -- "$cur"))
-      elif [[ "$prev" == "--format" ]]; then
-        COMPREPLY=($(compgen -W "md txt json" -- "$cur"))
-      else
-        COMPREPLY=($(compgen -W "$chats_flags" -- "$cur"))
-      fi
-      ;;
-    settings)
-      if [[ -z "$subverb" ]] && [[ "$cur" != -* ]]; then
-        COMPREPLY=($(compgen -W "get" -- "$cur"))
-      else
-        COMPREPLY=($(compgen -W "--instance --data-dir --passphrase --json --help" -- "$cur"))
-      fi
-      ;;
-    jobs)
-      local jobs_flags="--instance --data-dir --passphrase --json --limit --offset --all --status --type --since --help"
-      if [[ -z "$subverb" ]] && [[ "$cur" != -* ]]; then
-        COMPREPLY=($(compgen -W "ls show" -- "$cur"))
-      elif [[ "$prev" == "--status" ]]; then
-        COMPREPLY=($(compgen -W "all PENDING PROCESSING COMPLETED FAILED DEAD PAUSED" -- "$cur"))
-      else
-        COMPREPLY=($(compgen -W "$jobs_flags" -- "$cur"))
-      fi
-      ;;
-    profiles)
-      local profiles_flags="--instance --data-dir --passphrase --json --limit --offset --all --kind --help"
-      if [[ -z "$subverb" ]] && [[ "$cur" != -* ]]; then
-        COMPREPLY=($(compgen -W "ls" -- "$cur"))
-      elif [[ "$prev" == "--kind" ]]; then
-        COMPREPLY=($(compgen -W "chat image embedding" -- "$cur"))
-      else
-        COMPREPLY=($(compgen -W "$profiles_flags" -- "$cur"))
-      fi
-      ;;
-    characters)
-      local char_verbs="ls show status archives archive rehydrate export"
-      local char_flags="--instance --data-dir --passphrase --json --limit --offset --all --diverged --blocked --id \
-        --archived --vault --write --yes -y --dry-run -p --port --out --help"
-      if [[ -z "$subverb" ]] && [[ "$cur" != -* ]]; then
-        COMPREPLY=($(compgen -W "$char_verbs" -- "$cur"))
-      else
-        COMPREPLY=($(compgen -W "$char_flags" -- "$cur"))
-      fi
-      ;;
-    dev)
-      local dev_verbs="memory-diff recall-replay anchor-probe"
-      local dev_flags="--instance --data-dir --passphrase --port --json --help \
-        --concurrency --out --write --yes -y \
-        --turn --char --limit --memory-budget --tuning --tuning-file --signals-from --as-of"
-      if [[ -z "$subverb" ]] && [[ "$cur" != -* ]]; then
-        COMPREPLY=($(compgen -W "$dev_verbs" -- "$cur"))
-      else
-        COMPREPLY=($(compgen -W "$dev_flags" -- "$cur"))
-      fi
-      ;;
-    stores)
-      local docs_verbs="list show files ls dir tree read export scan write delete mkdir move copy link rmdir mvdir sync status docker-mounts find grep reindex embed"
-      local docs_flags="--mount --instance --data-dir --passphrase -p --port --json --help \
-        --uri --base64 --force --rendered --links --folder --type --ext --limit --offset --all --max --context --top --threshold \
-        --ignore-case -l --wait -R --recursive --sort -r --reverse --depth --max-nodes --long --semantic \
-        --format --write --yes -y --dry-run --direction --prefer --no-delete --no-manifest"
-      if [[ "$cur" == -* ]]; then
-        COMPREPLY=($(compgen -W "$docs_flags" -- "$cur"))
-      elif [[ -z "$subverb" ]]; then
-        COMPREPLY=($(compgen -W "$docs_verbs" -- "$cur"))
-      else
-        _quilltap_docs_positional "$subverb" "$positional_count" "$cur"
-      fi
-      ;;
-    sync)
-      local sync_flags="--dry-run --direction --prefer --no-delete --no-manifest \
-        --json --instance --data-dir --passphrase --port --help"
-      if [[ "$cur" == -* ]]; then
-        COMPREPLY=($(compgen -W "$sync_flags" -- "$cur"))
-      elif [[ "$positional_count" == "1" ]]; then
-        _quilltap_lines_compreply "$cur" \
-          <<< "$(command quilltap docs list --names-only "${ctx_flags[@]}" 2>/dev/null)"
-      else
-        COMPREPLY=($(compgen -d -- "$cur"))
-      fi
-      ;;
-    themes)
-      local themes_verbs="list install uninstall validate export create search update registry"
-      local themes_flags="--instance --data-dir --output -o --write --yes -y --help"
-      if [[ -z "$subverb" ]]; then
-        if [[ "$cur" == -* ]]; then
-          COMPREPLY=($(compgen -W "$themes_flags" -- "$cur"))
-        else
-          COMPREPLY=($(compgen -W "$themes_verbs" -- "$cur"))
-        fi
-      elif [[ "$subverb" == "registry" ]]; then
-        local registry_verbs="list add remove refresh keygen sign"
-        local registry_flags="--key -k --name -n --output -o --help"
-        if [[ "$cur" == -* ]]; then
-          COMPREPLY=($(compgen -W "$registry_flags" -- "$cur"))
-        else
-          COMPREPLY=($(compgen -W "$registry_verbs" -- "$cur"))
-        fi
-      elif [[ "$cur" != -* ]] && [[ "$subverb" == "install" || "$subverb" == "validate" ]]; then
-        # A .qtap-theme file, or (validate) a bundle directory.
-        COMPREPLY=($(compgen -f -- "$cur"))
-      else
-        COMPREPLY=($(compgen -W "$themes_flags" -- "$cur"))
-      fi
-      ;;
-    plugins)
-      local plugins_verbs="create validate link unlink"
-      local plugins_flags="--name --force --instance --data-dir --write --yes -y --dry-run --help"
-      if [[ -z "$subverb" ]]; then
-        if [[ "$cur" == -* ]]; then
-          COMPREPLY=($(compgen -W "$plugins_flags" -- "$cur"))
-        else
-          COMPREPLY=($(compgen -W "$plugins_verbs" -- "$cur"))
-        fi
-      elif [[ "$cur" == -* ]]; then
-        COMPREPLY=($(compgen -W "$plugins_flags" -- "$cur"))
-      elif [[ "$subverb" == "create" && "$positional_count" == "2" ]]; then
-        COMPREPLY=($(compgen -W "tool provider search moderation system-prompt" -- "$cur"))
-      elif [[ "$subverb" == "create" || "$subverb" == "validate" || "$subverb" == "link" ]]; then
-        COMPREPLY=($(compgen -d -- "$cur"))
-      fi
-      ;;
-    instances)
-      local inst_verbs="list ls show path where add create remove rm delete set-passphrase passphrase default rename restore-key rebuild-key"
-      local inst_flags="--names-only --json --clear --passphrase --no-passphrase --data-dir --write --yes -y --dry-run --help"
-      if [[ -z "$subverb" ]]; then
-        if [[ "$cur" == -* ]]; then
-          COMPREPLY=($(compgen -W "$inst_flags" -- "$cur"))
-        else
-          COMPREPLY=($(compgen -W "$inst_verbs" -- "$cur"))
-        fi
-      else
-        # Most instances verbs take a name as positional; offer registered names
-        case "$subverb" in
-          show|remove|rm|delete|set-passphrase|passphrase|default|rename|restore-key|rebuild-key)
-            local instances=$(command quilltap instances list --names-only 2>/dev/null)
-            if [[ "$cur" == -* ]]; then
-              COMPREPLY=($(compgen -W "$inst_flags" -- "$cur"))
-            else
-              COMPREPLY=($(compgen -W "$instances" -- "$cur"))
+    if [[ $ended == 0 && "$word" == -?* ]]; then
+      if [[ "$word" != *=* ]] && _quilltap_flag "$node" "$word"; then
+        # Remember how the line addresses an instance, so the store lookup
+        # reads that one rather than the default.
+        case "$word" in
+          -d|--data-dir|-i|--instance|--passphrase)
+            if (( i + 1 < cword )); then
+              ctx_flags+=("$word" "${COMP_WORDS[i+1]}")
             fi
             ;;
-          *)
-            COMPREPLY=($(compgen -W "$inst_flags" -- "$cur"))
-            ;;
         esac
-      fi
-      ;;
-    memories)
-      local mem_verbs="ls find grep show tree status validate keystone maintain"
-      local mem_flags="--character --about --source --tier --chat --project --since --until \
-        --min-importance --min-reinforced --has-embedding --no-embedding \
-        --sort -r --reverse --limit --offset --all --full-titles --in --no-related --list \
-        --ignore-case -I --paths-only -l --max --context --depth --max-nodes \
-        --semantic --top --threshold --dry-run --phases --cap --repair --write --yes -y --keystone --off \
-        -i --instance --data-dir --passphrase -p --port --json --help"
-      if [[ -z "$subverb" ]]; then
-        if [[ "$cur" == -* ]]; then
-          COMPREPLY=($(compgen -W "$mem_flags" -- "$cur"))
-        else
-          COMPREPLY=($(compgen -W "$mem_verbs" -- "$cur"))
+        if (( i + 1 == cword )); then
+          pending="$word"
+          kind="$_qt_r"
         fi
-      else
-        COMPREPLY=($(compgen -W "$mem_flags" -- "$cur"))
+        ((i += 2))
+        continue
       fi
-      ;;
-    memory-diff)
-      local md_flags="--instance --data-dir --passphrase --port --concurrency --out --write --yes -y --help"
-      COMPREPLY=($(compgen -W "$md_flags" -- "$cur"))
-      ;;
-    recall-replay)
-      local rr_flags="--instance --data-dir --passphrase --turn --char --limit --memory-budget --tuning --tuning-file --signals-from --as-of --port --json --help"
-      COMPREPLY=($(compgen -W "$rr_flags" -- "$cur"))
-      ;;
-    anchor-probe)
-      local ap_flags="--instance --data-dir --passphrase --limit --port --json --help"
-      COMPREPLY=($(compgen -W "$ap_flags" -- "$cur"))
-      ;;
-    logs)
-      local logs_flags="--stream --level --since --until --tail -f --follow --grep \
-        --json --instance --data-dir --passphrase --help"
-      if [[ "$prev" == "--level" ]]; then
-        COMPREPLY=($(compgen -W "error warn info debug trace" -- "$cur"))
-      else
-        COMPREPLY=($(compgen -W "$logs_flags" -- "$cur"))
-      fi
-      ;;
-    migrations)
-      local mig_verbs="status pending"
-      local mig_flags="--dry-run --json --instance --data-dir --passphrase --help"
-      if [[ -z "$subverb" ]]; then
-        if [[ "$cur" == -* ]]; then
-          COMPREPLY=($(compgen -W "$mig_flags" -- "$cur"))
-        else
-          COMPREPLY=($(compgen -W "$mig_verbs" -- "$cur"))
-        fi
-      else
-        COMPREPLY=($(compgen -W "$mig_flags" -- "$cur"))
-      fi
-      ;;
-    maintenance)
-      local maint_verbs="status run"
-      local maint_flags="--instance --data-dir --passphrase --json --write --yes -y --dry-run --help"
-      if [[ -z "$subverb" ]]; then
-        if [[ "$cur" == -* ]]; then
-          COMPREPLY=($(compgen -W "$maint_flags" -- "$cur"))
-        else
-          COMPREPLY=($(compgen -W "$maint_verbs" -- "$cur"))
-        fi
-      else
-        COMPREPLY=($(compgen -W "$maint_flags" -- "$cur"))
-      fi
-      ;;
-    file-verify)
-      local fv_flags="--all --stall-ms --json --instance --data-dir --help"
-      COMPREPLY=($(compgen -W "$fv_flags" -- "$cur"))
-      ;;
-    completion)
-      if [[ "$cur" == -* ]]; then
-        COMPREPLY=($(compgen -W "--help" -- "$cur"))
-      else
-        COMPREPLY=($(compgen -W "bash zsh fish" -- "$cur"))
-      fi
-      ;;
-    start)
-      COMPREPLY=($(compgen -W "--port -p --host --open -o --update --instance -i --data-dir -d --write --yes -y --help" -- "$cur"))
-      ;;
-    status)
-      COMPREPLY=($(compgen -W "--json --instance -i --data-dir -d --port -p --server-url --help" -- "$cur"))
-      ;;
-    doctor)
-      COMPREPLY=($(compgen -W "--json --instance -i --data-dir -d --port -p --server-url --passphrase --no-input --help" -- "$cur"))
-      ;;
-    help)
-      COMPREPLY=($(compgen -W "$top_cmds" -- "$cur"))
-      ;;
-    commands)
-      COMPREPLY=($(compgen -W "--json --help" -- "$cur"))
-      ;;
-  esac
+      ((i += 1))
+      continue
+    fi
+    if [[ $done == 0 ]] && _quilltap_child "$node" "$word"; then
+      node="$_qt_r"
+      ((i += 1))
+      continue
+    fi
+    done=1
+    args+=("$word")
+    ((i += 1))
+  done
+
+  # The value of the flag before the cursor.
+  if [[ -n "$pending" ]]; then
+    _quilltap_fill "$kind" "$cur"
+    return
+  fi
+
+  if [[ $ended == 0 && "$cur" == -* ]]; then
+    _quilltap_opts "$node"
+    COMPREPLY=($(compgen -W "$_qt_r $_quilltap_global_opts" -- "$cur"))
+    return
+  fi
+
+  # The next command word, while there is one to name.
+  if [[ $done == 0 ]]; then
+    _quilltap_children "$node"
+    if [[ -n "$_qt_r" ]]; then
+      COMPREPLY=($(compgen -W "$_qt_r" -- "$cur"))
+      return
+    fi
+  fi
+
+  _quilltap_arg "$node" $(( ${#args[@]} + 1 )) || return
+  _quilltap_fill "$_qt_r" "$cur"
 }
 
 complete -F _quilltap_complete quilltap

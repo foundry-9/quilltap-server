@@ -42,7 +42,7 @@ module.exports = [
     name: 'instances show',
     summary: 'One instance (whether a passphrase is stored, not the passphrase)',
     grammar: '<name>',
-    args: [{ name: 'name', required: true, summary: 'A registered name' }],
+    args: [{ name: 'name', required: true, complete: 'instance', summary: 'A registered name' }],
     flags: [],
     effect: 'read',
     needsServer: 'never',
@@ -69,7 +69,7 @@ module.exports = [
     summary: 'Register an instance (asks for what is missing)',
     grammar: '[name] [path] [--passphrase <pass> | --no-passphrase]',
     details: 'Asks for a missing name or path, whether to save a path that does not exist, and whether to record a passphrase. The global --passphrase records that passphrase and --no-passphrase records none, without asking; a run that asks no questions (--no-input, or stdin not a terminal) needs one of the two.',
-    args: [{ name: 'name', summary: 'A name for it' }, { name: 'path', summary: 'The instance folder (holding data/, files/, logs/)' }],
+    args: [{ name: 'name', summary: 'A name for it' }, { name: 'path', complete: 'dir', summary: 'The instance folder (holding data/, files/, logs/)' }],
     flags: [{ name: 'no-passphrase', type: 'boolean', summary: 'Record no passphrase; do not ask' }],
     effect: 'write',
     needsServer: 'never',
@@ -84,7 +84,7 @@ module.exports = [
     aliases: ['rm', 'delete'],
     summary: 'Forget an instance (its files are left alone)',
     grammar: '<name>',
-    args: [{ name: 'name', required: true, summary: 'A registered name' }],
+    args: [{ name: 'name', required: true, complete: 'instance', summary: 'A registered name' }],
     flags: [],
     effect: 'write',
     needsServer: 'never',
@@ -98,7 +98,7 @@ module.exports = [
     aliases: ['passphrase'],
     summary: 'Change or clear the stored passphrase',
     grammar: '<name>',
-    args: [{ name: 'name', required: true, summary: 'A registered name' }],
+    args: [{ name: 'name', required: true, complete: 'instance', summary: 'A registered name' }],
     flags: [],
     effect: 'write',
     needsServer: 'never',
@@ -112,7 +112,7 @@ module.exports = [
     name: 'instances default',
     summary: 'Show, set or clear the default instance',
     grammar: '[name] [--clear]',
-    args: [{ name: 'name', summary: 'A registered name' }],
+    args: [{ name: 'name', complete: 'instance', summary: 'A registered name' }],
     flags: [
       { name: 'clear', type: 'boolean', summary: 'Clear the default' },
     ],
@@ -128,7 +128,7 @@ module.exports = [
     name: 'instances rename',
     summary: 'Rename an instance (keeps its passphrase)',
     grammar: '<old> <new>',
-    args: [{ name: 'old', required: true, summary: 'The current name' }, { name: 'new', required: true, summary: 'The new name' }],
+    args: [{ name: 'old', required: true, complete: 'instance', summary: 'The current name' }, { name: 'new', required: true, summary: 'The new name' }],
     flags: [],
     effect: 'write',
     needsServer: 'never',
@@ -152,7 +152,7 @@ module.exports = [
       'passphrase); elsewhere it exits 2 (WRITE_REQUIRED), or 0 with --dry-run. With --write the file is written ' +
       'without a question: with --passphrase (global) as its passphrase, or none. Only an instance named on the ' +
       'line is used: never QUILLTAP_DATA_DIR or the default.',
-    args: [{ name: 'name', summary: 'A registered name' }],
+    args: [{ name: 'name', complete: 'instance', summary: 'A registered name' }],
     flags: [
       { name: 'no-passphrase', type: 'boolean', summary: 'Write the file with no passphrase; do not ask' },
       // 4.16's "write even with nothing to prove the pepper against"; the

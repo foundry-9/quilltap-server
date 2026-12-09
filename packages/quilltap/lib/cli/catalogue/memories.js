@@ -4,10 +4,10 @@
 
 /** The filters every listing verb (ls, find, grep) takes. */
 const FILTERS = [
-  { name: 'character', type: 'string', value: 'name|id|all', summary: 'Holder (default all)' },
-  { name: 'about', type: 'string', value: 'name|id|self|none', summary: 'Subject of the memory' },
-  { name: 'source', type: 'string', value: 'AUTO|MANUAL|CONSOLIDATED', summary: 'Only this source' },
-  { name: 'tier', type: 'string', value: 'hot|cold', summary: 'Only this recall tier (default both)' },
+  { name: 'character', type: 'string', value: 'name|id|all', complete: ['all'], summary: 'Holder (default all)' },
+  { name: 'about', type: 'string', value: 'name|id|self|none', complete: ['self', 'none'], summary: 'Subject of the memory' },
+  { name: 'source', type: 'string', value: 'AUTO|MANUAL|CONSOLIDATED', complete: ['AUTO', 'MANUAL', 'CONSOLIDATED'], summary: 'Only this source' },
+  { name: 'tier', type: 'string', value: 'hot|cold', complete: ['hot', 'cold'], summary: 'Only this recall tier (default both)' },
   { name: 'keystone', type: 'boolean', summary: 'Only keystones (marked ◆ in tables)' },
   { name: 'chat', type: 'string', value: 'id|title|none', summary: "Source chat ('none' for manual memories)" },
   { name: 'project', type: 'string', value: 'id|name', summary: 'Project context' },
@@ -20,7 +20,7 @@ const FILTERS = [
 ];
 
 const SORT = [
-  { name: 'sort', type: 'string', value: 'field', summary: 'reinforced (default), importance, created, accessed, reinforcement-count or links' },
+  { name: 'sort', type: 'string', value: 'field', complete: ['reinforced', 'importance', 'created', 'accessed', 'reinforcement-count', 'links'], summary: 'reinforced (default), importance, created, accessed, reinforcement-count or links' },
   { name: 'reverse', short: 'r', type: 'boolean', summary: 'Reverse the sort' },
   { name: 'full-titles', type: 'boolean', summary: 'Do not cut chat titles to 32 characters' },
 ];
@@ -63,7 +63,7 @@ module.exports = [
     summary: 'Find memories whose summary or content contains a pattern',
     grammar: '<pattern> [filters] [--in summary|content|both] [--sort <field>] [-r] [--limit N] [--offset N] [--all]',
     args: [{ name: 'pattern', required: true, summary: 'Text to find; quote several words' }],
-    flags: [...FILTERS, { name: 'in', type: 'string', value: 'summary|content|both', summary: 'Where to look (default both)' }, ...SORT],
+    flags: [...FILTERS, { name: 'in', type: 'string', value: 'summary|content|both', complete: ['summary', 'content', 'both'], summary: 'Where to look (default both)' }, ...SORT],
     list: true,
     effect: 'read',
     needsServer: 'never',
@@ -142,7 +142,7 @@ module.exports = [
       'Without --character (or with all) it prints one summary row per holder; --character prints that holder in ' +
       'full: counts, tiers, embeddings, the graph, the top memories and recent maintenance. --json carries the same: ' +
       'the summary rows, or the one holder in full. The maintenance ledger comes from the running server when it answers.',
-    flags: [{ name: 'character', type: 'string', value: 'name|id|all', summary: 'Only this holder, in full' }],
+    flags: [{ name: 'character', type: 'string', value: 'name|id|all', complete: ['all'], summary: 'Only this holder, in full' }],
     effect: 'read',
     needsServer: 'optional',
     output: 'MemoryStatus',
@@ -162,7 +162,7 @@ module.exports = [
       'links and queues embedding jobs for memories without one. When the rehearsal finds nothing to repair, ' +
       'nothing is asked.',
     flags: [
-      { name: 'character', type: 'string', value: 'name|id|all', summary: 'Only this holder' },
+      { name: 'character', type: 'string', value: 'name|id|all', complete: ['all'], summary: 'Only this holder' },
       { name: 'list', type: 'boolean', summary: 'List each problem' },
       { name: 'repair', type: 'boolean', summary: 'Ask the running server to repair the graph (needs --write)' },
     ],
@@ -209,8 +209,8 @@ module.exports = [
       'consolidate). --max caps the clusters consolidated, --threshold sets the cluster cosine, --cap the hot-row cap ' +
       "for demotion (100-100000). With --json, data is the server's answer as it came.",
     flags: [
-      { name: 'character', type: 'string', value: 'name|id|all', summary: 'Whose memories' },
-      { name: 'phases', type: 'string', value: 'a,b,…', summary: 'Which phases (default all)' },
+      { name: 'character', type: 'string', value: 'name|id|all', complete: ['all'], summary: 'Whose memories' },
+      { name: 'phases', type: 'string', value: 'a,b,…', complete: { values: ['fold-near-duplicates', 'consolidate', 'demote', 'retire', 'mirror'], comma: true }, summary: 'Which phases (default all)' },
       { name: 'dry-run', type: 'boolean', summary: 'Say what each phase would do; change nothing' },
       { name: 'max', type: 'string', value: 'n', summary: 'Most clusters to consolidate' },
       { name: 'threshold', type: 'number', min: 0, max: 1, value: '0..1', summary: 'Cluster cosine' },

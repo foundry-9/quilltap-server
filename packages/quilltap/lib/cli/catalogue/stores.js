@@ -6,7 +6,7 @@
  */
 
 const uri = { name: 'uri', type: 'boolean', summary: 'Show each row\'s qtap:// URI instead of the store and path columns' };
-const MOUNT = { name: 'store', required: true, summary: 'A store name or id, or a qtap:// URI for <store> <path>' };
+const MOUNT = { name: 'store', required: true, complete: 'store', summary: 'A store name or id, or a qtap:// URI for <store> <path>' };
 const PATH = { name: 'path', summary: 'A path inside the store' };
 
 function serverVerb(name, summary, grammar, args, extraFlags, examples, output, extra = {}) {
@@ -102,7 +102,7 @@ module.exports = [
     args: [MOUNT, PATH],
     flags: [
       { name: 'recursive', short: 'R', type: 'boolean', summary: 'List every file below, grouped by folder' },
-      { name: 'sort', type: 'string', value: 'name|time|size|links', summary: 'Sort by name (default), time, size or hard-link count' },
+      { name: 'sort', type: 'string', value: 'name|time|size|links', complete: ['name', 'time', 'size', 'links'], summary: 'Sort by name (default), time, size or hard-link count' },
       { name: 'reverse', short: 'r', type: 'boolean', summary: 'Reverse the sort' },
       { name: 'links', type: 'boolean', summary: 'Under each file with more than one hard link, list its other paths' },
     ],
@@ -152,7 +152,7 @@ module.exports = [
     name: 'stores export',
     summary: 'Export a whole store to a directory',
     grammar: '<store> <outputDir>',
-    args: [{ name: 'store', required: true, summary: 'A store name or id' }, { name: 'outputDir', required: true, summary: 'A directory on disk' }],
+    args: [{ name: 'store', required: true, complete: 'store', summary: 'A store name or id' }, { name: 'outputDir', required: true, complete: 'dir', summary: 'A directory on disk' }],
     flags: [],
     details: 'Writes files on disk, so --read-only refuses it.',
     effect: 'write',
@@ -167,8 +167,8 @@ module.exports = [
     grammar: '<pattern> [--mount <name|id|all>] [--type file|folder] [--ext <ext>] [--limit N] [--offset N] [--all] [--uri]',
     args: [{ name: 'pattern', required: true, summary: 'Text to find in names' }],
     flags: [
-      { name: 'mount', type: 'string', value: 'name|id|all', summary: 'Search one store (a qtap://store/ URI works too)' },
-      { name: 'type', type: 'string', value: 'file|folder', summary: 'Find files (default) or folders' },
+      { name: 'mount', type: 'string', value: 'name|id|all', complete: 'store', summary: 'Search one store (a qtap://store/ URI works too)' },
+      { name: 'type', type: 'string', value: 'file|folder', complete: ['file', 'folder'], summary: 'Find files (default) or folders' },
       { name: 'ext', type: 'string', value: 'ext', summary: 'Only files with this extension' },
       uri,
     ],
@@ -188,7 +188,7 @@ module.exports = [
       'its --json data is the server\'s answer, { results, count, query, embeddingModel, embeddingDimensions }.',
     args: [{ name: 'pattern', required: true, summary: 'Text to find' }],
     flags: [
-      { name: 'mount', type: 'string', value: 'name|id|all', summary: 'Search one store (a qtap://store/ URI works too)' },
+      { name: 'mount', type: 'string', value: 'name|id|all', complete: 'store', summary: 'Search one store (a qtap://store/ URI works too)' },
       { name: 'ignore-case', short: 'I', type: 'boolean', summary: 'Match regardless of case' },
       { name: 'paths-only', short: 'l', type: 'boolean', summary: 'Print only the matching files' },
       { name: 'max', type: 'string', value: 'n', summary: 'Most matches per file' },
@@ -216,7 +216,7 @@ module.exports = [
       'oldest-pending and oldest-failed lists are then empty. --mount <store> or --top N adds the per-store ' +
       'detail: the N (default 5) oldest pending and failed extractions.',
     flags: [
-      { name: 'mount', type: 'string', value: 'name|id', summary: 'Only this store, with its detail' },
+      { name: 'mount', type: 'string', value: 'name|id', complete: 'store', summary: 'Only this store, with its detail' },
       { name: 'top', type: 'string', value: 'n', summary: 'How many files to list per problem (default 5; asks for the detail)' },
     ],
     effect: 'read',
@@ -250,7 +250,7 @@ module.exports = [
     ],
     ['quilltap stores embed Notes --wait --instance Sandbox'], 'StoreEmbed'),
   serverVerb('write', 'Write a file from a local file or stdin', '<store> <path> [file] [--force [--write]] [--base64]',
-    [MOUNT, PATH, { name: 'file', summary: 'A local file (default: stdin)' }],
+    [MOUNT, PATH, { name: 'file', complete: 'file', summary: 'A local file (default: stdin)' }],
     [
       { name: 'force', type: 'boolean', summary: 'Overwrite an existing file (destructive: needs --write)' },
       { name: 'base64', type: 'boolean', summary: 'Send the bytes as base64 JSON (the file browser\'s route)' },
@@ -263,15 +263,15 @@ module.exports = [
   serverVerb('mkdir', 'Create a folder (an existing one is not an error)', '<store> <path>', [MOUNT, PATH], [],
     ['quilltap stores mkdir Notes 2026/may --instance Sandbox'], 'StoreMkdir'),
   serverVerb('move', 'Move a file (the link moves; no bytes are copied)', '<srcStore> <srcPath> <dstStore> <dstPath>',
-    [MOUNT, PATH, { name: 'dstStore', summary: 'Destination store' }, { name: 'dstPath', summary: 'Destination path' }], [],
+    [MOUNT, PATH, { name: 'dstStore', complete: 'store', summary: 'Destination store' }, { name: 'dstPath', summary: 'Destination path' }], [],
     ['quilltap stores move Drafts foo.md Notes 2026/foo.md --instance Sandbox'], 'StoreFileOp'),
   serverVerb('copy', 'Copy a file; the copy is independent', '<srcStore> <srcPath> <dstStore> <dstPath> [--force [--write]]',
-    [MOUNT, PATH, { name: 'dstStore', summary: 'Destination store' }, { name: 'dstPath', summary: 'Destination path' }],
+    [MOUNT, PATH, { name: 'dstStore', complete: 'store', summary: 'Destination store' }, { name: 'dstPath', summary: 'Destination path' }],
     [{ name: 'force', type: 'boolean', summary: 'Overwrite the destination (destructive: needs --write)' }],
     ['quilltap stores copy Notes today.md Archive 2026-05/today.md --instance Sandbox'], 'StoreFileOp',
     { raises: { force: 'destructive' }, details: `Without --force an existing destination is refused (exit 7). --force overwrites it, which is destructive. ${GUARD}` }),
   serverVerb('link', 'Hard-link a file: one file, two paths', '<srcStore> <srcPath> <dstStore> <dstPath>',
-    [MOUNT, PATH, { name: 'dstStore', summary: 'Destination store' }, { name: 'dstPath', summary: 'Destination path' }], [],
+    [MOUNT, PATH, { name: 'dstStore', complete: 'store', summary: 'Destination store' }, { name: 'dstPath', summary: 'Destination path' }], [],
     ['quilltap stores link Notes today.md Archive 2026-05/today.md --instance Sandbox'], 'StoreLink'),
   serverVerb('rmdir', 'Delete an empty folder', '<store> <path> [--write | --dry-run]', [MOUNT, PATH], [],
     ['quilltap stores rmdir Notes 2026/may --write --instance Sandbox'], 'StoreRmdir',
@@ -293,13 +293,13 @@ module.exports = [
       '(SYNC_CONFLICT); --dry-run uses the same codes. With --json, data is the server\'s report (summary, actions, ' +
       'warnings); on a failure or a conflict the report is the error\'s details.',
     args: [
-      { name: 'store', required: true, summary: 'A store name or id, or a qtap://store/ URI' },
-      { name: 'path', required: true, summary: 'A directory' },
+      { name: 'store', required: true, complete: 'store', summary: 'A store name or id, or a qtap://store/ URI' },
+      { name: 'path', required: true, complete: 'dir', summary: 'A directory' },
     ],
     flags: [
       { name: 'dry-run', type: 'boolean', summary: 'Plan and print; change nothing on either side' },
-      { name: 'direction', type: 'string', value: 'which', summary: 'both (default), to-disk or to-store' },
-      { name: 'prefer', type: 'string', value: 'which', summary: 'Resolve conflicts: newer (default), store or disk' },
+      { name: 'direction', type: 'string', value: 'which', complete: ['both', 'to-disk', 'to-store'], summary: 'both (default), to-disk or to-store' },
+      { name: 'prefer', type: 'string', value: 'which', complete: ['newer', 'store', 'disk'], summary: 'Resolve conflicts: newer (default), store or disk' },
       { name: 'no-delete', type: 'boolean', summary: 'Never carry a deletion to the other side' },
       { name: 'no-manifest', type: 'boolean', summary: 'Ignore .quilltap-sync.json (first-run rules every time)' },
     ],

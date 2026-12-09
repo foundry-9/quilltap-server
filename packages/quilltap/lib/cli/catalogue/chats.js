@@ -129,7 +129,7 @@ module.exports = [
     args: [{ name: 'chat', required: true, summary: 'A chat id or part of its title' }],
     flags: [
       { name: 'format', type: 'enum', values: ['md', 'txt', 'json'], value: 'md|txt|json', summary: 'The transcript\'s form (default md)' },
-      { name: 'out', type: 'string', value: 'file', summary: 'Write it to this file' },
+      { name: 'out', type: 'string', value: 'file', complete: 'file', summary: 'Write it to this file' },
       ...LEVEL_FLAGS,
     ],
     effect: 'read',

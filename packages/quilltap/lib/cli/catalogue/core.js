@@ -83,7 +83,7 @@ module.exports = [
     summary: 'Help for a command',
     grammar: '[command ...]',
     details: '"quilltap help db schema", "quilltap db schema --help" and "quilltap db schema -h" print the same text.',
-    args: [{ name: 'command', variadic: true, summary: 'The command words' }],
+    args: [{ name: 'command', variadic: true, complete: 'command', summary: 'The command words' }],
     flags: [],
     effect: 'read',
     needsServer: 'never',

@@ -37,8 +37,8 @@ const { resolveAliases } = require('./aliases');
 
 /** The flags every command takes, in every position. */
 const GLOBAL_FLAGS = Object.freeze([
-  { name: 'instance', short: 'i', key: 'instance', type: 'string', value: 'name', summary: 'Use a registered instance (see "quilltap instances")' },
-  { name: 'data-dir', short: 'd', key: 'dataDir', type: 'string', value: 'path', summary: 'Use the instance at this directory (exclusive with --instance)' },
+  { name: 'instance', short: 'i', key: 'instance', type: 'string', value: 'name', complete: 'instance', summary: 'Use a registered instance (see "quilltap instances")' },
+  { name: 'data-dir', short: 'd', key: 'dataDir', type: 'string', value: 'path', complete: 'dir', summary: 'Use the instance at this directory (exclusive with --instance)' },
   { name: 'passphrase', key: 'passphrase', type: 'string', value: 'pass', summary: "Passphrase for the instance's .dbkey, when it has one" },
   { name: 'port', short: 'p', key: 'port', type: 'integer', min: 1, max: 65535, value: 'n', summary: 'start: the port to listen on. Other commands: the port of the running server to call (default: the port in the instance\'s lock)' },
   { name: 'server-url', key: 'serverUrl', type: 'string', value: 'url', summary: 'The URL of the running server to call (also: QUILLTAP_URL). Wins over --port and the lock' },

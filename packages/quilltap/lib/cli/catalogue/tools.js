@@ -21,7 +21,7 @@ module.exports = [
       'JSON, and a stream field when several streams are read); with -f and --json, one such object per line as ' +
       'NDJSON, without the envelope.',
     flags: [
-      { name: 'stream', type: 'string', value: 'names', summary: 'Which log files, comma-separated (default combined)' },
+      { name: 'stream', type: 'string', value: 'names', complete: { values: ['combined', 'error', 'stdout', 'stderr', 'startup'], comma: true }, summary: 'Which log files, comma-separated (default combined)' },
       { name: 'level', type: 'enum', values: ['error', 'warn', 'info', 'debug', 'trace'], value: 'level', summary: 'Only entries of this level or more severe' },
       { name: 'since', type: 'time', value: 'time', summary: 'Only entries at or after this time' },
       { name: 'until', type: 'time', value: 'time', summary: 'Only entries at or before this time' },
@@ -141,7 +141,7 @@ module.exports = [
       'Bash: quilltap completion bash >> ~/.bashrc. Zsh: quilltap completion zsh > ~/.zsh/completions/_quilltap, ' +
       'with fpath=(~/.zsh/completions $fpath) in ~/.zshrc. Fish: quilltap completion fish > ' +
       '~/.config/fish/completions/quilltap.fish.',
-    args: [{ name: 'shell', required: true, summary: 'bash, zsh or fish' }],
+    args: [{ name: 'shell', required: true, complete: ['bash', 'zsh', 'fish'], summary: 'bash, zsh or fish' }],
     flags: [],
     effect: 'read',
     needsServer: 'never',
@@ -167,7 +167,7 @@ module.exports = [
       '--concurrency: cloud cheap-LLMs can handle 8–16; keep it low for a local Ollama to avoid saturating the model.',
     args: [{ name: 'chatId', required: true, summary: 'The chat id' }],
     flags: [
-      { name: 'out', type: 'string', value: 'dir', summary: 'Output directory (default: the current one)' },
+      { name: 'out', type: 'string', value: 'dir', complete: 'dir', summary: 'Output directory (default: the current one)' },
       { name: 'concurrency', type: 'integer', min: 1, max: 32, value: 'n', summary: 'Turns processed at once (default 4)' },
     ],
     effect: 'write',
@@ -198,8 +198,8 @@ module.exports = [
       { name: 'limit', type: 'integer', min: 1, max: 100, value: 'n', summary: 'Candidate rows per path' },
       { name: 'memory-budget', type: 'integer', min: 1, value: 'tokens', summary: 'Memory token budget' },
       { name: 'tuning', type: 'string', value: 'json', summary: 'Retuning constants for the new path only' },
-      { name: 'tuning-file', type: 'string', value: 'path', summary: 'Read --tuning from a file' },
-      { name: 'signals-from', type: 'string', value: 'path', summary: 'Reuse the signals of an earlier --json replay' },
+      { name: 'tuning-file', type: 'string', value: 'path', complete: 'file', summary: 'Read --tuning from a file' },
+      { name: 'signals-from', type: 'string', value: 'path', complete: 'file', summary: 'Reuse the signals of an earlier --json replay' },
       { name: 'as-of', type: 'boolean', summary: "Search only memories made before the turn's opening message" },
     ],
     effect: 'read',

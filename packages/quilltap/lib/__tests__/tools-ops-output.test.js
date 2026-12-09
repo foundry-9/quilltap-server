@@ -85,7 +85,8 @@ describe('completion', () => {
   it('prints the script unchanged in text mode', async () => {
     const r = await runLine(['completion', 'bash']);
     expect(r.code).toBe(0);
-    expect(r.stdout).toBe(fs.readFileSync(path.join(__dirname, '..', 'completion', 'bash.template'), 'utf-8'));
+    // The script is generated from the catalogue into the template (lib/cli/completion.js).
+    expect(r.stdout).toBe(require('../cli/completion').renderCompletion('bash'));
   });
 
   it('returns { shell, script } under --json', async () => {

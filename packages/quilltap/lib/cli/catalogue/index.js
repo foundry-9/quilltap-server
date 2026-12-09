@@ -13,11 +13,18 @@
  *   summary      one line
  *   grammar      what follows the command words, for the usage line
  *   details      a paragraph for its help (optional)
- *   args         [{ name, required, variadic, summary }]; more words than
- *                these is a usage error unless one is variadic
+ *   args         [{ name, required, variadic, complete, summary }]; more
+ *                words than these is a usage error unless one is variadic
  *   flags        [{ name, short, type, value, min, max, values, hidden,
- *                summary }]; type is boolean | string | integer | number |
- *                enum | time
+ *                complete, summary }]; type is boolean | string | integer |
+ *                number | enum | time
+ *   complete     (on an arg or a valued flag) what shell completion offers
+ *                for its value: 'file' | 'dir' | 'store' (a document store
+ *                of the addressed instance) | 'instance' (a registered name)
+ *                | 'command' (the command words, for `help`) | a list of
+ *                words | { values, comma: true } for a comma-separated list.
+ *                An enum flag offers its `values` without one. Only a hint:
+ *                the parser does not check it (lib/cli/completion.js)
  *   aliases      other words for the last word of the path ('dir' for ls),
  *                permanent and never announced; or an old spelling kept for
  *                a while, `{ spelling, inject, until }`: a hidden command at
