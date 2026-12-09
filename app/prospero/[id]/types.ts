@@ -99,7 +99,6 @@ export interface Project {
   defaultDisabledTools?: string[]
   defaultDisabledToolGroups?: string[]
   // Story backgrounds fields
-  storyBackgroundsEnabled?: boolean | null
   staticBackgroundImageId?: string | null
   storyBackgroundImageId?: string | null
   backgroundDisplayMode?: BackgroundDisplayMode

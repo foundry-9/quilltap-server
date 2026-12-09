@@ -93,7 +93,6 @@ export async function getOrCreateSingleUser(): Promise<User> {
       username: 'localUser',
       email: singleUserEmail,
       name: getSingleUserName(),
-      passwordHash: null,
       createdAt: now,
       updatedAt: now,
     };

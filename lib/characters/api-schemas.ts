@@ -67,7 +67,6 @@ export const CharacterWritableSchema = CharacterSchema.omit({ ...SERVER_OWNED, .
   physicalDescription: PhysicalDescriptionWriteSchema.nullable().optional(),
   defaultConnectionProfileId: emptyAsNull(UUIDSchema.nullable().optional()),
   defaultImageProfileId: emptyAsNull(UUIDSchema.nullable().optional()),
-  defaultRoleplayTemplateId: emptyAsNull(UUIDSchema.nullable().optional()),
   defaultPartnerId: emptyAsNull(UUIDSchema.nullable().optional()),
 });
 

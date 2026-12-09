@@ -127,8 +127,6 @@ export const ProjectPropertiesSchema = z.object({
   webSearchProviderName: z.string().trim().min(1).max(100).nullable().optional(),
 
   // Story backgrounds
-  /** Whether story backgrounds are enabled for this project (null = inherit from global, true/false = override) */
-  storyBackgroundsEnabled: z.boolean().nullable().optional(),
   /** Static background image file ID (user-selected, not AI-generated) */
   staticBackgroundImageId: UUIDSchema.nullable().optional(),
   /** AI-generated story background image file ID for the project */
@@ -222,7 +220,6 @@ export const PROJECT_STORE_MANAGED_FIELDS: ReadonlySet<keyof Project> = new Set<
   'answerConfirmationOverride',
   'brahmaConnectionProfileId',
   'webSearchProviderName',
-  'storyBackgroundsEnabled',
   'staticBackgroundImageId',
   'storyBackgroundImageId',
   'backgroundDisplayMode',

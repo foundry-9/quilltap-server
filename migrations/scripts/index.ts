@@ -425,6 +425,10 @@ import { resetDefaultMultiCharacterPrefillMigration } from './reset-default-mult
 import { repairDuplicateDefaultProfilesMigration } from './repair-duplicate-default-profiles-v1';
 // Chat messages: delete the unread context-summary rows (4.17 data-model leftovers, Phase 4)
 import { deleteContextSummaryRowsMigration } from './delete-context-summary-rows-v1';
+// Characters, chats, users: drop the dead columns (4.17 data-model leftovers, Phase 5)
+import { dropCharacterDefaultRoleplayTemplateMigration } from './drop-character-default-roleplay-template-v1';
+import { dropChatShowSystemEventsOverrideMigration } from './drop-chat-show-system-events-override-v1';
+import { dropUsersAuthColumnsMigration } from './drop-users-auth-columns-v1';
 // Message route trail: routeTrail column on chat_messages (every model tried, in order)
 import { addRouteTrailMessageColumnMigration } from './add-route-trail-message-column-v1';
 // Fixed rotation: cycleOrderParticipantIds column on chats (the cycle's drawn speaking order)
@@ -1071,6 +1075,10 @@ export const migrations: Migration[] = [
   repairDuplicateDefaultProfilesMigration,
   // Chat messages: delete the unread context-summary rows
   deleteContextSummaryRowsMigration,
+  // Characters, chats, users: drop the dead columns
+  dropCharacterDefaultRoleplayTemplateMigration,
+  dropChatShowSystemEventsOverrideMigration,
+  dropUsersAuthColumnsMigration,
 ];
 
 export {
@@ -1568,5 +1576,8 @@ export {
   resetDefaultMultiCharacterPrefillMigration,
   repairDuplicateDefaultProfilesMigration,
   deleteContextSummaryRowsMigration,
+  dropCharacterDefaultRoleplayTemplateMigration,
+  dropChatShowSystemEventsOverrideMigration,
+  dropUsersAuthColumnsMigration,
 };
 

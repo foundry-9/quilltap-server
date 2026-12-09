@@ -6,6 +6,15 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### Dead fields and columns dropped (S8.P5)
+
+- Removed: four fields that were stored and never read. `characters.defaultRoleplayTemplateId` and `chats.showSystemEventsOverride` leave the schemas and their columns are dropped. `projects.storyBackgroundsEnabled` leaves `ProjectPropertiesSchema`; a `properties.json` that still has the key parses without it, and the key goes at the file's next write. The six `users` authentication columns (`emailVerified`, `passwordHash`, `totp`, `backupCodes`, `totpAttempts`, `trustedDevices`) are dropped; the single-user service no longer writes `passwordHash`.
+- API: `PUT /api/v1/characters/[id]` and `POST /api/v1/characters` now answer 400 for a body that sends `defaultRoleplayTemplateId` (the schemas are strict). The chat `PUT` never accepted `showSystemEventsOverride`, so nothing changes there.
+- Migrations run at the next start: `drop-character-default-roleplay-template-v1`, `drop-chat-show-system-events-override-v1` and `drop-users-auth-columns-v1`. Each drops only a column that is present.
+- Import and restore accept older bundles and backups that carry these fields and ignore them; exports no longer carry them. The character import no longer remaps `defaultRoleplayTemplateId` (its `ID_FIELDS` entry is gone). `qtap-export.schema.json` drops `storyBackgroundsEnabled` from the project definition (extra keys are still allowed, so older bundles validate).
+- Docs: `docs/developer/DDL.md` loses the columns and gains a history note on `users`, `characters`, `chats` and the project `properties.json` table.
+- Tests: one migration test per migration, an import test for an old character carrying `defaultRoleplayTemplateId`, and `__tests__/unit/app/api/v1/characters/[id]/dropped-fields.route.test.ts` for the 400.
+
 #### No `context-summary` rows (S8.P4)
 
 - Removed: the context-summary fold no longer writes a `type: 'context-summary'` row to `chat_messages` beside `chats.contextSummary`. Nothing read those rows, and backups and `.qtap` exports already left them out. The migration `delete-context-summary-rows-v1` deletes the stored ones at the next start (one `DELETE`; the search index is unaffected because it never held them). No behavior change.

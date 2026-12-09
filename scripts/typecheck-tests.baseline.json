@@ -464,7 +464,7 @@
   },
   "__tests__/unit/lib/import/quilltap-import-service.test.ts": {
     "TS2345": 1,
-    "TS2353": 4,
+    "TS2353": 3,
     "TS2532": 1,
     "TS2554": 6,
     "TS7006": 2

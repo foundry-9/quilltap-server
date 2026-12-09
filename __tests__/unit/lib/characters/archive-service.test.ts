@@ -547,8 +547,9 @@ describe('archiveCharacter — the commit', () => {
       defaultPartnerId: null,
       defaultConnectionProfileId: null,
       defaultImageProfileId: null,
-      defaultRoleplayTemplateId: null,
     });
+    // The character's template preference is no longer a column (4.17).
+    expect(commit).not.toHaveProperty('defaultRoleplayTemplateId');
     // The vault survives archiving (§4.2a); nulling the pointer is what used
     // to strand it. And the avatar ids point at blobs the prune keeps —
     // nulling them is what took the face off old messages.

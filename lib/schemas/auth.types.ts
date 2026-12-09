@@ -24,10 +24,9 @@ export const UserSchema = z.object({
   name: z.string().nullable().optional(),
   image: z.string().nullable().optional(),
 
-  // Legacy fields - kept for backwards compatibility with existing data
-  // but no longer used in single-user mode
-  emailVerified: TimestampSchema.nullable().optional(),
-  passwordHash: z.string().nullable().optional(),
+  // The authentication columns (emailVerified, passwordHash, totp,
+  // backupCodes, totpAttempts, trustedDevices) were dropped in 4.17 by
+  // drop-users-auth-columns-v1: there is no login.
 
   // Timestamps
   createdAt: TimestampSchema,

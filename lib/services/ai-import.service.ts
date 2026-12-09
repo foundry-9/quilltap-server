@@ -606,7 +606,6 @@ export function assembleQtapExport(
     defaultImageId: null,
     defaultConnectionProfileId: null,
     defaultPartnerId: null,
-    defaultRoleplayTemplateId: null,
     defaultImageProfileId: null,
     sillyTavernData: null,
     isFavorite: false,

@@ -144,7 +144,6 @@ export const ID_FIELDS: readonly IdField[] = [
   { entity: 'character', path: 'partnerLinks[].partnerId', target: 'character', onMissing: 'keep' },
   { entity: 'character', path: 'defaultConnectionProfileId', target: 'connectionProfile', onMissing: 'null' },
   { entity: 'character', path: 'defaultImageProfileId', target: 'imageProfile', onMissing: 'null' },
-  { entity: 'character', path: 'defaultRoleplayTemplateId', target: 'roleplayTemplate', onMissing: 'null' },
   { entity: 'character', path: 'defaultImageId', target: 'any', onMissing: 'keep', bespoke: { import: IMPORT_AVATAR } },
   { entity: 'character', path: 'avatarOverrides[].chatId', target: 'chat', onMissing: 'keep' },
   { entity: 'character', path: 'avatarOverrides[].imageId', target: 'any', onMissing: 'keep', bespoke: { import: IMPORT_AVATAR } },

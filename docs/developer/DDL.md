@@ -225,6 +225,11 @@ migrated column.
 
 ### users
 
+The six authentication columns that `remove-auth-tables-v1` (2.8.0) left in
+place (`emailVerified`, `passwordHash`, `totp`, `backupCodes`, `totpAttempts`,
+`trustedDevices`) were dropped in 4.17.0 by `drop-users-auth-columns-v1`;
+there is no login. `users` is in neither exports nor backups.
+
 ```sql
 CREATE TABLE "users" (
   "id" TEXT PRIMARY KEY,
@@ -232,12 +237,6 @@ CREATE TABLE "users" (
   "email" TEXT UNIQUE,
   "name" TEXT,
   "image" TEXT,
-  "emailVerified" TEXT,
-  "passwordHash" TEXT,
-  "totp" TEXT,
-  "backupCodes" TEXT,
-  "totpAttempts" TEXT,
-  "trustedDevices" TEXT DEFAULT '[]',
   "createdAt" TEXT NOT NULL,
   "updatedAt" TEXT NOT NULL
 );
@@ -281,6 +280,9 @@ migration dropped those columns, along with the now-defunct `avatarUrl`,
 `readPropertiesFromDocumentStore` opt-in flag (vault-sourcing is now
 unconditional). The singular legacy `scenario` column, which the cutover left
 in place, was dropped in 4.6.0 by `drop-character-scenario-column-v1`.
+`defaultRoleplayTemplateId`, a per-character template preference nothing read,
+was dropped in 4.17.0 by `drop-character-default-roleplay-template-v1`; the API
+refuses it with a 400, and import and restore ignore it in older files.
 
 `systemTransparency` is **intentionally still a DB column** — it is
 access-control application state, not character content, and is therefore
@@ -323,7 +325,6 @@ CREATE TABLE "characters" (
   "defaultImageId" TEXT,                  -- Vault link id (doc_mount_file_links.id) of the character's portrait.
   "defaultConnectionProfileId" TEXT,
   "defaultPartnerId" TEXT,
-  "defaultRoleplayTemplateId" TEXT,
   "sillyTavernData" TEXT,
   "isFavorite" INTEGER DEFAULT 0,
   "npc" INTEGER DEFAULT 0,
@@ -777,6 +778,10 @@ CREATE INDEX "idx_cpd_plugin" ON "character_plugin_data"("pluginName");
 
 ### chats
 
+`showSystemEventsOverride`, a per-chat override nothing read or wrote, was
+dropped in 4.17.0 by `drop-chat-show-system-events-override-v1`; import and
+restore ignore it in older files.
+
 ```sql
 CREATE TABLE "chats" (
   "id" TEXT PRIMARY KEY,
@@ -811,7 +816,6 @@ CREATE TABLE "chats" (
   "totalCompletionTokens" INTEGER DEFAULT 0,
   "estimatedCostUSD" REAL,
   "priceSource" TEXT,
-  "showSystemEventsOverride" INTEGER,
   "requestFullContextOnNextMessage" INTEGER DEFAULT 0,
   "createdAt" TEXT NOT NULL,
   "updatedAt" TEXT NOT NULL,                  -- "Anything about this row changed" — a background image landing, a summary folded, a cost tally. Deliberately NOT what the reader is shown; use `lastMessageAt` for that.
@@ -1499,12 +1503,15 @@ columns. Everything else lives in the project's **official document store**
 | `description` | `description.md` | Markdown body |
 | `instructions` | `instructions.md` | Markdown body |
 | `state` | `state.json` | the JSON object |
-| `allowAnyCharacter`, `characterRoster`, `color`, `icon`, `defaultDisabledTools`, `defaultDisabledToolGroups`, `defaultAgentModeEnabled`, `defaultAvatarGenerationEnabled`, `defaultImageProfileId`, `defaultRoleplayTemplateId`, `defaultAlertCharactersOfLanternImages`, `answerConfirmationOverride`, `brahmaConnectionProfileId` (4.12, inline `@Brahma` profile override), `webSearchProviderName` (4.16, the `search_web` provider for the project's chats), `storyBackgroundsEnabled`, `staticBackgroundImageId`, `storyBackgroundImageId`, `backgroundDisplayMode` | `properties.json` | one flat JSON object |
+| `allowAnyCharacter`, `characterRoster`, `color`, `icon`, `defaultDisabledTools`, `defaultDisabledToolGroups`, `defaultAgentModeEnabled`, `defaultAvatarGenerationEnabled`, `defaultImageProfileId`, `defaultRoleplayTemplateId`, `defaultAlertCharactersOfLanternImages`, `answerConfirmationOverride`, `brahmaConnectionProfileId` (4.12, inline `@Brahma` profile override), `webSearchProviderName` (4.16, the `search_web` provider for the project's chats), `staticBackgroundImageId`, `storyBackgroundImageId`, `backgroundDisplayMode` | `properties.json` | one flat JSON object |
 
 The repository (`projects.repository.ts`) overlays these files on read
 (`applyProjectStoreOverlay`) and routes them back to the store on write, so the
 hydrated `Project` object is unchanged for callers. `userId` was dropped
 entirely — projects are global to the instance (single-user-per-instance).
+`storyBackgroundsEnabled`, which nothing read, left `properties.json` in 4.17:
+a file that still has the key parses without it, and the key goes at the
+file's next write. No migration.
 
 ```sql
 CREATE TABLE "projects" (

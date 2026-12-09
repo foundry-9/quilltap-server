@@ -173,7 +173,6 @@ export async function archiveCharacter(
       defaultPartnerId: null,
       defaultConnectionProfileId: null,
       defaultImageProfileId: null,
-      defaultRoleplayTemplateId: null,
     } as never);
 
     // Seats are parked only once the tombstone is committed, so a failed

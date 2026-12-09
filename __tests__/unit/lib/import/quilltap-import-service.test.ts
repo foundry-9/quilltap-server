@@ -42,6 +42,8 @@ import {
   configureFindAll,
   configureCreate,
 } from '../fixtures/mock-repositories';
+import type { ExportedCharacter } from '@/lib/export/types';
+import { CharacterRowSchema } from '@/lib/schemas/character.types';
 
 // Mock the repository factory
 jest.mock('@/lib/repositories/factory', () => ({
@@ -1602,17 +1604,18 @@ describe('quilltap-import-service', () => {
       );
     });
 
-    it('should remap defaultRoleplayTemplateId for characters', async () => {
+    it('imports an old character carrying defaultRoleplayTemplateId without the field (dropped in 4.17)', async () => {
       const oldTemplateId = generateId();
       const newTemplateId = generateId();
-      const character = createMockExportedCharacter({
+      // A pre-4.17 bundle: the character still names a default template.
+      const character = {
+        ...createMockExportedCharacter(),
         defaultRoleplayTemplateId: oldTemplateId,
-      });
+      } as ExportedCharacter;
       const template = createMockRoleplayTemplate({
         id: oldTemplateId,
         userId: testUserId,
         isBuiltIn: false,
-        pluginName: null,
       });
       const exportData = {
         manifest: createMockExportManifest({ exportType: 'characters' }),
@@ -1626,55 +1629,35 @@ describe('quilltap-import-service', () => {
         ...data,
         id: newTemplateId,
       }) as any);
-      mockUserRepos.characters.create.mockImplementation(async (data) => ({
-        ...data,
-        id: character.id,
-      }) as any);
-      mockUserRepos.characters.findById.mockResolvedValueOnce(null).mockResolvedValue({
-        ...character,
-        defaultRoleplayTemplateId: oldTemplateId,
-      } as any);
-
-      await executeImport(testUserId, exportData as any, {
-        conflictStrategy: 'skip',
-        includeMemories: false,
-        includeRelatedEntities: false,
+      // The repository validates a new row with the row schema, as create() does.
+      const stored: Record<string, unknown>[] = [];
+      mockUserRepos.characters.create.mockImplementation(async (data) => {
+        const row = CharacterRowSchema.parse({
+          ...(data as Record<string, unknown>),
+          id: character.id,
+          userId: testUserId,
+          createdAt: character.createdAt,
+          updatedAt: character.updatedAt,
+        });
+        stored.push(row);
+        return { ...(data as Record<string, unknown>), ...row } as any;
       });
-
-      expect(mockUserRepos.characters.update).toHaveBeenCalledWith(
-        character.id,
-        expect.objectContaining({
-          defaultRoleplayTemplateId: newTemplateId,
-        })
+      mockUserRepos.characters.findById.mockResolvedValueOnce(null).mockImplementation(
+        async () => (stored[0] ?? null) as any,
       );
-    });
 
-    it('should not remap plugin template IDs for characters', async () => {
-      const pluginTemplateId = 'plugin:my-plugin:template-name';
-      const character = createMockExportedCharacter({
-        defaultRoleplayTemplateId: pluginTemplateId,
-      });
-      const exportData = createMockQuilltapExport({ characters: [character] });
-
-      mockUserRepos.characters.create.mockImplementation(async (data) => ({
-        ...data,
-        id: character.id,
-      }) as any);
-      mockUserRepos.characters.findById.mockResolvedValueOnce(null).mockResolvedValue({
-        ...character,
-        defaultRoleplayTemplateId: pluginTemplateId,
-      } as any);
-
-      await executeImport(testUserId, exportData, {
+      const result = await executeImport(testUserId, exportData as any, {
         conflictStrategy: 'skip',
         includeMemories: false,
         includeRelatedEntities: false,
       });
 
-      // Should NOT try to update the plugin template reference
-      const updateCalls = mockUserRepos.characters.update.mock.calls;
-      if (updateCalls.length > 0) {
-        expect(updateCalls[0][1]).not.toHaveProperty('defaultRoleplayTemplateId');
+      expect(result.imported.characters).toBe(1);
+      expect(stored).toHaveLength(1);
+      expect(stored[0]).not.toHaveProperty('defaultRoleplayTemplateId');
+      // No reconcile pass remaps (or writes) the dropped field.
+      for (const [, patch] of mockUserRepos.characters.update.mock.calls) {
+        expect(patch).not.toHaveProperty('defaultRoleplayTemplateId');
       }
     });
   });

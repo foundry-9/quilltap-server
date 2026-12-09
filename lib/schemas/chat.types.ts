@@ -1110,8 +1110,6 @@ export const ChatMetadataBaseSchema = z.object({
   estimatedCostUSD: z.number().nullable().optional(),
   /** Source of pricing data for cost estimate */
   priceSource: z.enum(['openrouter', 'registry', 'fallback', 'openrouter-estimate', 'unavailable']).nullable().optional(),
-  /** Per-chat override for showing system events (null = use global setting) */
-  showSystemEventsOverride: z.boolean().nullable().optional(),
 
   /** Flag set when AI calls request_full_context tool - bypasses compression on next message */
   requestFullContextOnNextMessage: z.boolean().default(false),

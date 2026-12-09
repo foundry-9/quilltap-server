@@ -85,7 +85,6 @@ export function createMockCharacter(overrides: Partial<Character> = {}): Charact
     systemPrompts: [],
     defaultImageId: null,
     defaultConnectionProfileId: null,
-    defaultRoleplayTemplateId: null,
     sillyTavernData: null,
     isFavorite: false,
     npc: false,

@@ -1083,5 +1083,17 @@ module.exports = [
   {
     "id": "delete-context-summary-rows-v1",
     "description": "Chat messages: delete the unread context-summary rows (4.17 data-model leftovers, Phase 4)"
+  },
+  {
+    "id": "drop-character-default-roleplay-template-v1",
+    "description": "Characters, chats, users: drop the dead columns (4.17 data-model leftovers, Phase 5)"
+  },
+  {
+    "id": "drop-chat-show-system-events-override-v1",
+    "description": "drop-chat-show-system-events-override-v1"
+  },
+  {
+    "id": "drop-users-auth-columns-v1",
+    "description": "drop-users-auth-columns-v1"
   }
 ];

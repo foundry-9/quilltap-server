@@ -1824,7 +1824,6 @@
         "webSearchProviderName": { "type": ["string", "null"], "description": "Search provider (its providerName, e.g. SERPER or BRAVE) the search_web tool runs on in this project's chats. NULL = inherit the instance-wide choice, then automatic. A chat's own choice wins over this; a provider that cannot run falls through." },
         "defaultAlertCharactersOfLanternImages": { "type": ["boolean", "null"] },
         "state": { "type": "object" },
-        "storyBackgroundsEnabled": { "type": ["boolean", "null"] },
         "staticBackgroundImageId": { "type": ["string", "null"] },
         "storyBackgroundImageId": { "type": ["string", "null"] },
         "backgroundDisplayMode": { "enum": ["latest_chat", "project", "static", "theme"], "description": "How the project displays a background. 'project' and 'static' were retired in 4.9 (neither ever produced an image) and remain valid here only so pre-4.9 exports still validate; importers normalize both to 'theme'." },

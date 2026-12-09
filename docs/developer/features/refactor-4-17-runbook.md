@@ -200,7 +200,7 @@ Small deletions first, then the fold of `chat_settings` into instance settings, 
 | S8.P2 | The sample-prompts loader goes; `DDL.md` caught up | | n | | 2026-12-09 |
 | S8.P3 | The roster default | | B | | 2026-12-09 |
 | S8.P4 | No `context-summary` rows | | n M | | 2026-12-09 |
-| S8.P5 | Dead fields and columns dropped | | B M | | |
+| S8.P5 | Dead fields and columns dropped | | B M | | 2026-12-09 |
 | S8.P6 | A subprompt keeps its identity through a rename | | B | | |
 | S6.P2 | The settings registry, one reader and one writer, still backed by the row | S6.P1 | n | | |
 | S6.P3 | The fold: the `chat_settings` row becomes `instance_settings` keys | S6.P2 | n M R | | |
@@ -424,6 +424,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-09 — S8.P5 landed: `characters.defaultRoleplayTemplateId`, `chats.showSystemEventsOverride` and the six `users` authentication columns are dropped by three migrations, `projects.storyBackgroundsEnabled` leaves the properties schema, and the character API answers 400 for the dropped key. Departure: the chat `PUT`'s `chat` object is not strict and never named `showSystemEventsOverride`, so that key is still stripped rather than refused.
 - 2026-12-09 — S8.P4 landed: the fold no longer writes a `context-summary` row, `delete-context-summary-rows-v1` deletes the stored ones, and import and restore skip them through `isRetiredChatEventType`. V4test: 1 such row before, 0 after; `message` (2,867) and `system` (738) rows and the FTS map (1,092) unchanged; backup taken first.
 - 2026-12-09 — S8.P3 landed: `DEFAULT_ALLOW_ANY_CHARACTER` (`true`) is the one roster default; T-b reproduced, and on the old code the next property write did save the `false` into the file.
 - 2026-12-09 — S8.P2 landed: the sample-prompts loader is deleted and `DDL.md` corrected. The `log_entries` move had already been made by S3.P7; the layer map, its baseline and the `error-message` ratchet each lose the loader's line.

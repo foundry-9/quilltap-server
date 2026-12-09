@@ -69,7 +69,7 @@ describe('mapLegacyProjectRow', () => {
     expect(mapLegacyProjectRow({ id: 'a', name: 'A', defaultAgentModeEnabled: 1 }).defaultAgentModeEnabled).toBe(true);
     expect(mapLegacyProjectRow({ id: 'b', name: 'B', defaultAgentModeEnabled: 0 }).defaultAgentModeEnabled).toBe(false);
     expect(mapLegacyProjectRow({ id: 'c', name: 'C', defaultAgentModeEnabled: null }).defaultAgentModeEnabled).toBeNull();
-    expect(mapLegacyProjectRow({ id: 'd', name: 'D' }).storyBackgroundsEnabled).toBeNull();
+    expect(mapLegacyProjectRow({ id: 'd', name: 'D' }).defaultAvatarGenerationEnabled).toBeNull();
   });
 
   it('parses the legacy JSON columns the store writer reads', () => {
