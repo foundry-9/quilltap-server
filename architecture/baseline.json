@@ -76,7 +76,6 @@
     {"from":"lib/database/repositories/projects.repository.ts","to":"lib/projects/project-store/read-overlay.ts","fromLayer":"data","toLayer":"domain"},
     {"from":"lib/database/repositories/projects.repository.ts","to":"lib/projects/project-store/write-overlay.ts","fromLayer":"data","toLayer":"domain"},
     {"from":"lib/database/repositories/prompt-templates.repository.ts","to":"lib/plugins/system-prompt-registry.ts","fromLayer":"data","toLayer":"domain"},
-    {"from":"lib/database/repositories/prompt-templates.repository.ts","to":"lib/prompts/sample-prompts-loader.ts","fromLayer":"data","toLayer":"domain"},
     {"from":"lib/database/repositories/roleplay-templates.repository.ts","to":"lib/chat/annotations.ts","fromLayer":"data","toLayer":"orchestration"},
     {"from":"lib/database/repositories/roleplay-templates.repository.ts","to":"lib/chat/novel-template.ts","fromLayer":"data","toLayer":"orchestration"},
     {"from":"lib/database/repositories/roleplay-templates.repository.ts","to":"lib/chat/roleplay-rendering.ts","fromLayer":"data","toLayer":"orchestration"},

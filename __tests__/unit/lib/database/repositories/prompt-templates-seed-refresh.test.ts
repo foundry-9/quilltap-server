@@ -30,10 +30,6 @@ jest.mock('@/lib/plugins/system-prompt-registry', () => ({
   },
 }));
 
-jest.mock('@/lib/prompts/sample-prompts-loader', () => ({
-  loadSamplePrompts: jest.fn(async () => []),
-}));
-
 import { PromptTemplatesRepository } from '@/lib/database/repositories/prompt-templates.repository';
 import type { PromptTemplate } from '@/lib/schemas/types';
 

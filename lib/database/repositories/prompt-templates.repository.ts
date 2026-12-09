@@ -11,7 +11,6 @@ import { PromptTemplate, PromptTemplateSchema } from '@/lib/schemas/types';
 import { AbstractBaseRepository } from './base.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { systemPromptRegistry } from '@/lib/plugins/system-prompt-registry';
-import { loadSamplePrompts } from '@/lib/prompts/sample-prompts-loader';
 
 /**
  * Prompt Templates Repository
@@ -55,24 +54,25 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
   private async _doSeedSamplePrompts(): Promise<void> {
     return this.safeQuery(
       async () => {
-        // Primary source: system prompt plugin registry
+        // The only source: the system-prompt plugin registry
         const registryPrompts = systemPromptRegistry.isInitialized()
           ? systemPromptRegistry.getAll()
           : [];
 
-        if (registryPrompts.length > 0) {
-          for (const prompt of registryPrompts) {
-            await this.upsertBuiltInPrompt(prompt, 'plugin');
-          }
-          await this.pruneRetiredBuiltIns(new Set(registryPrompts.map((p) => p.name)));
+        if (registryPrompts.length === 0) {
+          logger.warn('No system-prompt plugin is registered; built-in prompt templates not seeded', {
+            registryInitialized: systemPromptRegistry.isInitialized(),
+          });
           return;
         }
 
-        // Fallback: load from filesystem (legacy prompts/ directory)
-        const samplePrompts = await loadSamplePrompts();
-        for (const sample of samplePrompts) {
-          await this.upsertBuiltInPrompt(sample, 'filesystem');
+        logger.debug('Seeding built-in prompt templates from the system-prompt registry', {
+          count: registryPrompts.length,
+        });
+        for (const prompt of registryPrompts) {
+          await this.upsertBuiltInPrompt(prompt);
         }
+        await this.pruneRetiredBuiltIns(new Set(registryPrompts.map((p) => p.name)));
       },
       'Error seeding sample prompts',
       {},
@@ -119,8 +119,7 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
    * that imported a template hold their own copy and are never touched here.
    */
   private async upsertBuiltInPrompt(
-    prompt: { name: string; content: string; category: string; modelHint: string },
-    source: 'plugin' | 'filesystem'
+    prompt: { name: string; content: string; category: string; modelHint: string }
   ): Promise<void> {
     const collection = await this.getCollection();
     const description = `${prompt.category} prompt optimized for ${prompt.modelHint} models`;
@@ -153,7 +152,7 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
       logger.info('Sample prompt template seeded', {
         templateId: id,
         name: prompt.name,
-        source,
+        source: 'plugin',
         modelHint: prompt.modelHint,
         category: prompt.category,
       });
@@ -185,7 +184,7 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
     logger.info('Built-in prompt template refreshed from shipped text', {
       templateId: existing.id,
       name: prompt.name,
-      source,
+      source: 'plugin',
     });
   }
 

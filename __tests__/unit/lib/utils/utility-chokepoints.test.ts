@@ -984,7 +984,6 @@ const ERROR_MESSAGE: Block = {
     'lib/post-office/mailbox.ts': 1,
     'lib/process-lifecycle.ts': 2,
     'lib/progressions/prompt-section.ts': 1,
-    'lib/prompts/sample-prompts-loader.ts': 2,
     'lib/realtime/bus.ts': 1,
     'lib/realtime/upgrade-auth.ts': 1,
     'lib/realtime/ws.ts': 1,

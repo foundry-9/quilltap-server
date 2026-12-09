@@ -197,7 +197,7 @@ Small deletions first, then the fold of `chat_settings` into instance settings, 
 | Row | Phase | Needs | Flags | Closes | Done |
 |---|---|---|---|---|---|
 | S8.P1 | One chat schema | | n | | 2026-12-09 |
-| S8.P2 | The sample-prompts loader goes; `DDL.md` caught up | | n | | |
+| S8.P2 | The sample-prompts loader goes; `DDL.md` caught up | | n | | 2026-12-09 |
 | S8.P3 | The roster default | | B | | |
 | S8.P4 | No `context-summary` rows | | n M | | |
 | S8.P5 | Dead fields and columns dropped | | B M | | |
@@ -424,6 +424,7 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
+- 2026-12-09 — S8.P2 landed: the sample-prompts loader is deleted and `DDL.md` corrected. The `log_entries` move had already been made by S3.P7; the layer map, its baseline and the `error-message` ratchet each lose the loader's line.
 - 2026-12-09 — S8.P1 landed: the chat and participant schemas are declared once. Departure: Zod 4's `.refine` gives the refined schema its own `.shape` record, so the guard test compares field schemas one by one instead of the two `.shape` objects.
 - 2026-12-09 — Stage 8 checkpoint answered: as written. All six §5 questions take the spec's choice (S8.P3 open roster, S8.P5 physical drops and a 400, S6.P3 backup format 5, S6.P5 the three copied fields stay copied, S6.P6 project over the Story Backgrounds card with existing chats following, S8.P7 re-home). The four migrations (S8.P4, S8.P5, S6.P3, S8.P7) are approved by name. Standing instruction for stage 8: commit each row on `main` when its checks pass, push, watch CI.
 - 2026-12-09 — S1.P10 landed; spec 1 (the plugin contract) and stage 7 complete. `quilltap plugins ls` (what the server has loaded, with state, contract and any known update), `plugins check` (asks npm again; a read) and `plugins upgrade [name] [--to <version>]` (the Upgrades button's own install call, one plugin at a time, so a failed upgrade keeps the installed version) run over the existing routes through the server client; no route action was added. Settled during the run (spec §9): the flag is `--to`, since `--version` is the global `-v`; `upgrade` needs `--write` and has a dry run (a fifth guarded write: it installs third-party code); the plugin list gains `loadErrors`, `contract` and `sdkVersion` so a plugin that is on but failed to load can be told from one that loaded. Live on V4test: the three verbs answered, a bundled plugin was refused with exit 7, `--read-only` refused the upgrade, and an upgrade to a contract-0 version failed with exit 1 and left the installed version loaded. Found, not fixed: Settings > Plugins shows a plugin that failed to load as on with no error; a failed update check reads as "up to date"; `lib/plugins/upgrader.ts` still has no production caller.

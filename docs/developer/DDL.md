@@ -279,7 +279,8 @@ lives only in the per-character document vault (linked via
 migration dropped those columns, along with the now-defunct `avatarUrl`,
 `clothingRecords` (folded into wardrobe_items in 4.5), and
 `readPropertiesFromDocumentStore` opt-in flag (vault-sourcing is now
-unconditional).
+unconditional). The singular legacy `scenario` column, which the cutover left
+in place, was dropped in 4.6.0 by `drop-character-scenario-column-v1`.
 
 `systemTransparency` is **intentionally still a DB column** — it is
 access-control application state, not character content, and is therefore
@@ -319,7 +320,6 @@ CREATE TABLE "characters" (
   "id" TEXT PRIMARY KEY,
   "userId" TEXT NOT NULL,
   "name" TEXT NOT NULL,
-  "scenario" TEXT,                        -- DEPRECATED legacy column (pre-scenarios-array, also pre-cutover); see convert-scenario-to-scenarios-v1
   "defaultImageId" TEXT,                  -- Vault link id (doc_mount_file_links.id) of the character's portrait.
   "defaultConnectionProfileId" TEXT,
   "defaultPartnerId" TEXT,
@@ -1104,6 +1104,8 @@ CREATE INDEX "idx_terminal_sessions_startedAt" ON "terminal_sessions" ("startedA
 | updatedAt | TEXT (ISO 8601) | Last update timestamp |
 | cols | INTEGER (nullable) | Terminal width at spawn, updated to its final value on exit; `terminal_read` replays an exited session's transcript at this size. `null` for sessions before 4.11 (read back at 80) |
 | rows | INTEGER (nullable) | Terminal height, as `cols` (`null` reads back at 24) |
+
+Not in logical backups or `.qtap` exports, by design: a session is a live shell. A physical backup of the main database contains the rows. The transcripts under `logs/terminals/` are in neither. `chats.activeTerminalSessionId` is listed in `ID_FIELDS` with `onMissing: 'null'`, so import and a new-account restore clear it. A replace-mode restore keeps the id; when it names a session that is missing or no longer live, `useTerminalMode` (`app/salon/[id]/hooks/useTerminalMode.ts`) puts a chat that was in terminal mode back in normal mode and clears the id the first time the Salon opens it.
 
 ### conversation_annotations
 

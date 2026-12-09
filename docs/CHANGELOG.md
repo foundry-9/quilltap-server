@@ -6,6 +6,12 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### The sample-prompts loader goes; DDL.md caught up (S8.P2)
+
+- Removed: `lib/prompts/sample-prompts-loader.ts`, the deprecated fallback that read a `prompts/` directory deleted when the system-prompt plugin capability landed. It could only find nothing. Built-in prompt templates come from the system-prompt plugin registry alone; when no system-prompt plugin is registered, seeding logs a warning and stops. `upsertBuiltInPrompt` no longer takes a source argument. No behavior change.
+- Internal: the `lib/prompts` entry leaves `architecture/layers.json`, and the repository's import of the loader leaves `architecture/baseline.json`. The loader's line leaves the `error-message` baseline in `utility-chokepoints.test.ts`.
+- Docs: `docs/developer/DDL.md`: `terminal_sessions` states that it is not in logical backups or `.qtap` exports, that its transcripts in `logs/terminals/` are in no backup, and what happens to a chat's `activeTerminalSessionId` after import or restore; the `characters` block no longer lists the `scenario` column, dropped in 4.6.0. `log_entries` was already under the LLM-logs database.
+
 #### One chat schema (S8.P1)
 
 - Internal: `lib/schemas/chat.types.ts` declares each chat field once. `ChatMetadataBaseSchema` holds the fields (with the doc comments of the old long copy) and `ChatMetadataSchema` is that schema with the at-least-one-participant refine. `ChatParticipantSchema` is now the same schema as `ChatParticipantBaseSchema`; the refine requiring `characterId` is gone (a required UUID could never fail it). Before the change, both pairs were compared field by field with `z.toJSONSchema`, input and output side (113/113 and 19/19 keys, no difference). No behavior change.
