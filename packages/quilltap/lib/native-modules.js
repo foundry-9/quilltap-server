@@ -117,6 +117,22 @@ function rebuildModules(moduleNames) {
 // Prints nothing when healthy, never rebuilds, never throws. Returns true when
 // the binding loads, false otherwise.
 function ensureDatabaseNativeModule() {
+  const check = checkDatabaseNativeModule();
+  if (check.ok) return true;
+  const { message, hint } = check;
+  out().warn('NATIVE_DRIVER', `${message.charAt(0).toUpperCase()}${message.slice(1)} ${hint}`, {
+    text: `\n  Warning: ${message}\n  Try: ${hint}\n`,
+  });
+  return false;
+}
+
+/**
+ * Whether the SQLite driver's prebuilt binary loads here, without saying
+ * anything: `{ ok: true, path }`, or `{ ok: false, message, hint }` in
+ * classifyDriverLoadFailure's words. ensureDatabaseNativeModule warns from
+ * it; `quilltap doctor` reports it as a check.
+ */
+function checkDatabaseNativeModule() {
   let prebuildPath = null;
   let error = null;
   try {
@@ -125,18 +141,14 @@ function ensureDatabaseNativeModule() {
   } catch (err) {
     error = err;
   }
-  if (prebuildPath && !error) return true;
-
+  if (prebuildPath && !error) return { ok: true, path: prebuildPath };
   const { message, hint } = classifyDriverLoadFailure({
     platform: process.platform,
     arch: process.arch,
     prebuildPath,
     error,
   });
-  out().warn('NATIVE_DRIVER', `${message.charAt(0).toUpperCase()}${message.slice(1)} ${hint}`, {
-    text: `\n  Warning: ${message}\n  Try: ${hint}\n`,
-  });
-  return false;
+  return { ok: false, message, hint };
 }
 
 // node-pty needs a `spawn-helper` executable beside the pty.node it loads, or
@@ -229,6 +241,7 @@ module.exports = {
   betterSqlite3BindingPath,
   classifyDriverLoadFailure,
   ensureDatabaseNativeModule,
+  checkDatabaseNativeModule,
   ensureNativeModules,
   reconcileNodePtySpawnHelper,
   PACKAGE_DIR,

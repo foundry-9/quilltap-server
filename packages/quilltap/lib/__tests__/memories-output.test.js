@@ -73,6 +73,7 @@ jest.mock('../db-helpers', () => ({
 }));
 
 const { runLine } = require('./helpers/invoke');
+const { fetchWithStatus, jsonResponse } = require('./helpers/server-stub');
 const { validate } = require('./helpers/schema-validate');
 const { loadSchemas } = require('../cli/catalogue/schemas');
 const { loadCatalogue } = require('../cli/catalogue');
@@ -216,7 +217,8 @@ describe('memories keystone', () => {
   it('with --write and no server is exit 6', async () => {
     const r = await runLine(['memories', 'keystone', MEMORY, '--write', ...D]);
     expect(r.code).toBe(6);
-    expect(r.stderr).toContain('Error: Could not reach the Quilltap server');
+    // No lock names a server for the instance, and no port was given.
+    expect(r.stderr).toContain('Error: No Quilltap server is running for instance');
   });
 });
 
@@ -236,8 +238,10 @@ describe('memories grep --semantic', () => {
     [{ error: 'Embedding dimension mismatch: query 768, stored 1536' }],
     [{ error: 'No embedding provider is configured', code: 'EMBEDDING_FAILED' }],
   ])('an embedding failure (a server 400) is exit 1, as docs has it: %j', async (body) => {
-    global.fetch = jest.fn(async () => ({ ok: false, status: 400, text: async () => JSON.stringify(body) }));
-    const r = await runLine(['memories', 'grep', 'key', '--semantic', '--character', HOLDER, '--json', ...D]);
+    // The server at --port reports no lock (the stand-in instance has none to
+    // compare), so the identity is unchecked, and the search gets the 400.
+    global.fetch = fetchWithStatus(null, async () => jsonResponse(400, body));
+    const r = await runLine(['memories', 'grep', 'key', '--semantic', '--character', HOLDER, '--json', '--port', '3999', ...D]);
     expect(r.code).toBe(1);
     expect(r.json.error.code).toBe('ERROR');
   });

@@ -17,7 +17,7 @@ const {
   memoryColumns,
 } = require('./graph-integrity');
 const { cmdMaintain } = require('./memories-maintain-command');
-const { postMemoriesAction, putMemory, resolveMemoriesServerPort, unreachableError } = require('./memories-server');
+const { LONG_TIMEOUT_MS } = require('./cli/server-client');
 const { palette, colourEnabled } = require('./cli/colour');
 const { parseTimeArg } = require('./cli/time');
 const { out, result, makePage, listBounds } = require('./cli/output');
@@ -609,34 +609,18 @@ async function cmdSemanticGrep(flags, query) {
 
   const top = flags.top > 0 ? flags.top : 20;
   const threshold = flags.threshold >= 0 ? flags.threshold : 0.5;
-  const { port } = resolveMemoriesServerPort(flags);
-  const url = `http://localhost:${port}/api/v1/memories?action=search`;
+  const client = await flags.ctx.server({ need: 'always' });
 
   const body = { characterId, query, limit: top, minScore: threshold };
   if (flags.source) body.source = flags.source;
   if (flags.minImportance != null) body.minImportance = flags.minImportance;
 
-  let res;
-  try {
-    res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-  } catch (err) {
-    throw unreachableError(
-      err,
-      `Could not reach Quilltap server at http://localhost:${port}: ${err.message}`,
-      'Semantic search requires the running server (the embedding provider lives there).\n' +
-      'Start Quilltap (`quilltap`, or the desktop app) and run the command again.',
-    );
-  }
-
-  let payload = null;
-  try {
-    const text = await res.text();
-    payload = text ? JSON.parse(text) : null;
-  } catch { /* leave payload null */ }
+  const res = await client.send('POST', '/api/v1/memories?action=search', {
+    body,
+    why: 'Semantic search needs the running server (the embedding provider lives there).',
+    timeoutMs: 2 * 60 * 1000,
+  });
+  const payload = res.body;
 
   if (!res.ok) {
     const details = { status: res.status, response: payload };
@@ -1114,11 +1098,10 @@ async function cmdStatus(flags) {
     // newest job only, so it asks no server and reads no top memories.
     let ledger = null;
     if (oneHolder) {
-      let ledgerPort = 3000;
-      try {
-        ledgerPort = resolveMemoriesServerPort(flags, { quiet: true }).port;
-      } catch { /* openDb already validated the instance; fall back to the default */ }
-      ledger = await fetchMaintenanceLedger(ledgerPort);
+      // `memories status` uses the server only if one runs (needsServer
+      // 'optional'): without one the client warns, and the report goes on.
+      const client = await flags.ctx.server();
+      if (client) ledger = await fetchMaintenanceLedger(client);
     }
 
     const report = [];
@@ -1166,15 +1149,12 @@ async function cmdStatus(flags) {
   }
 }
 
-/** The server's maintenance ledger, or null when the server cannot be reached. */
-async function fetchMaintenanceLedger(port) {
+/** The server's maintenance ledger, or null when the server does not give it. */
+async function fetchMaintenanceLedger(client) {
   try {
-    const res = await fetch(`http://localhost:${port}/api/v1/memories?action=maintenance-status`, {
-      signal: AbortSignal.timeout(1500),
-    });
+    const res = await client.send('GET', '/api/v1/memories?action=maintenance-status', { timeoutMs: 5000 });
     if (!res.ok) return null;
-    const payload = await res.json();
-    return Array.isArray(payload && payload.ledger) ? payload.ledger : null;
+    return Array.isArray(res.body && res.body.ledger) ? res.body.ledger : null;
   } catch {
     return null;
   }
@@ -1432,11 +1412,15 @@ async function cmdValidate(flags) {
     const ask = async (dryRun) => {
       const body = { dryRun };
       if (characterId) body.characterId = characterId;
-      const payload = await postMemoriesAction(flags, 'repair', body, {
+      // --repair needs the server even though `validate` alone does not.
+      const client = await flags.ctx.server({ need: 'always' });
+      const route = '/api/v1/memories?action=repair';
+      if (!o.json) o.note(`${body.dryRun ? 'Rehearsing' : 'Running'} graph repair via ${client.url(route)}`);
+      const payload = await client.request('POST', route, {
+        body,
         why: 'The repair runs inside the server (it is the only database writer, and it queues the embedding jobs).',
-        announce: o.json ? undefined : (url) => o.note(
-          `${body.dryRun ? 'Rehearsing' : 'Running'} graph repair via ${url}`
-        ),
+        action: 'repair',
+        timeoutMs: LONG_TIMEOUT_MS,
       });
       return (payload && payload.report) || null;
     };
@@ -1638,7 +1622,9 @@ async function cmdKeystone(flags, positional) {
   const preview = { id: row.id, keystone: is, wouldBe: want, changed: false };
   if (!flags.write && !o.json) o.line(`Would ${want ? 'mark' : 'unmark'} ${label} as a keystone.`);
   if (!(await guard.confirmWrite(preview))) return guard.dryRun(preview);
-  const payload = await putMemory(flags, row.id, { keystone: want }, {
+  const client = await flags.ctx.server();
+  const payload = await client.request('PUT', `/api/v1/memories/${encodeURIComponent(row.id)}`, {
+    body: { keystone: want },
     why: 'Changing a keystone needs the running server (the only database writer).',
   });
   const now = Boolean(payload && payload.memory && payload.memory.keystone);
@@ -1662,7 +1648,7 @@ async function resolveCharacterIdForServer(flags) {
 
 /** Run one memories verb, as the dispatcher calls it. */
 async function runVerb(verb, input, ctx) {
-  const flags = { ...options(input), port: ctx.globals.port, ctx };
+  const flags = { ...options(input), ctx };
   const positional = input.args;
   if ((flags.write || flags.dryRun) && verb === 'validate' && !flags.repair) {
     throw new CliUsageError('FLAG_CONFLICT', '--write and --dry-run apply to memories validate only with --repair.');

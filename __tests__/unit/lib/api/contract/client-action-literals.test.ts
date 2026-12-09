@@ -69,12 +69,11 @@ const TEMPLATE_SITES: Record<string, Array<{ route: ApiPath; actions: string[] }
     { route: '/api/v1/disguises/[disguiseId]', actions: ['held-mail', 'discard-held-mail'] },
     { route: '/api/v1/characters/[id]/disguises/[disguiseId]', actions: ['held-mail', 'discard-held-mail'] },
   ],
-  'packages/quilltap/lib/memories-server.js': [{ route: '/api/v1/memories', actions: ['maintain', 'repair'] }],
   'packages/quilltap/lib/db-commands.js': [{ route: '/api/v1/characters/[id]', actions: ['archive', 'rehydrate'] }],
   'packages/quilltap/lib/docs-commands.js': [
     {
       route: '/api/v1/mount-points/[id]',
-      actions: ['write-file', 'delete-file', 'delete-folder', 'move-folder', 'move-file', 'copy-file', 'link-file', 'reindex', 'embed'],
+      actions: ['write-file', 'delete-file', 'delete-folder', 'move-folder', 'move-file', 'copy-file', 'link-file', 'reindex', 'embed', 'scan'],
     },
   ],
 }

@@ -25,12 +25,16 @@ const {
 const { serverStartTarget } = require('./db-helpers');
 const { resolveModuleDir, ensureNativeModules } = require('./native-modules');
 const { out } = require('./cli/output');
+const { localBaseUrl, waitForServer } = require('./cli/server-client');
 const { CliError, CliUsageError } = require('./cli/errors');
 
 const PACKAGE_DIR = path.resolve(__dirname, '..');
 
 // The port the server listens on when -p/--port is not given.
 const DEFAULT_PORT = 3000;
+
+// How long -o waits for the server to answer before giving up on the browser.
+const OPEN_WAIT_MS = 120000;
 
 function getVersion() {
   const pkg = JSON.parse(fs.readFileSync(path.join(PACKAGE_DIR, 'package.json'), 'utf-8'));
@@ -311,7 +315,7 @@ async function start(input, ctx) {
     .filter(Boolean)
     .join(path.delimiter);
 
-  const url = `http://localhost:${opts.port}`;
+  const url = localBaseUrl(opts.port);
 
   out().line('');
   out().line(`  Quilltap v${version}`);
@@ -349,8 +353,17 @@ async function start(input, ctx) {
     }
   }
 
-  // Open browser once server is listening
-  const openTimer = opts.open ? setTimeout(() => openBrowser(url), 2000) : null;
+  // -o: open the browser once the server answers its status endpoint (up to
+  // two minutes; a first start runs its migrations first), not after a fixed
+  // wait. The wait ends early if the server exits.
+  const openWait = opts.open ? new AbortController() : null;
+  if (openWait) {
+    waitForServer(url, { timeoutMs: OPEN_WAIT_MS, signal: openWait.signal }).then((answered) => {
+      if (openWait.signal.aborted) return;
+      if (answered) openBrowser(url);
+      else out().line(`  The server did not answer within ${OPEN_WAIT_MS / 1000} seconds; open ${url} when it is ready.`);
+    });
+  }
 
   // Forward stop signals for a graceful shutdown. A terminal's Ctrl-C has
   // already reached the server (it shares our process group), so SIGINT is
@@ -359,14 +372,14 @@ async function start(input, ctx) {
   const forwarders = installSignalForwarding(child);
 
   // Wait for the server to end. Then nothing of the launcher's may hold the
-  // process open: the browser timer is cleared and the forwarders removed, so
+  // process open: the browser's wait is cancelled and the forwarders removed, so
   // the launcher ends once the dispatcher has set its status.
   await new Promise((resolve, reject) => {
     let settled = false;
     const finish = (err) => {
       if (settled) return;
       settled = true;
-      if (openTimer) clearTimeout(openTimer);
+      if (openWait) openWait.abort();
       for (const [signal, handler] of Object.entries(forwarders)) process.removeListener(signal, handler);
       if (err) reject(err);
       else resolve();

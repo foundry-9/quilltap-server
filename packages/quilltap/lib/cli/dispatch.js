@@ -14,7 +14,7 @@
  * A handler is `(input, ctx)`: `input` is `{ args, flags, globals }` as the
  * parser read them (flags keyed by their long name; values as typed, booleans
  * true), `ctx` is `{ command, globals, flags, out, instance(),
- * namedInstance(), confirmWrite(), dryRun(), refuseIfReadOnly() }`.
+ * namedInstance(), server(), confirmWrite(), dryRun(), refuseIfReadOnly() }`.
  * It returns its data (or `result(data, { page })` from lib/cli/output.js) and
  * throws a CliError to fail; under --json the dispatcher prints the envelope,
  * in text mode the handler has printed its text through `ctx.out`.
@@ -76,11 +76,29 @@ function makeContext(entry, globals, out = output.out(), input = { args: [], fla
     lastResolved = r;
     return r;
   };
+  let serverClient = null;
   const ctx = {
     command: entry.name,
     globals,
     flags,
     out,
+    /**
+     * The running server's client (lib/cli/server-client.js): found from
+     * --server-url, QUILLTAP_URL, --port or the instance's lock, and checked
+     * against the instance's lock once per run. Asked where the command
+     * first needs the server, so a preview that needs none runs without it.
+     * `need` is the entry's `needsServer` unless the call says otherwise: with
+     * 'always' no usable server is exit 6; with 'optional' it is a NO_SERVER
+     * warning and null, and the command carries on. `why` (one line on why
+     * the command needs the server) leads the hint when there is none.
+     */
+    async server({ need = null, why = null } = {}) {
+      if (serverClient) return serverClient;
+      const { connect } = require('./server-client');
+      const n = need || (entry.needsServer === 'optional' ? 'optional' : 'always');
+      serverClient = await connect(globals, ctx.instance(), { need: n, out, why });
+      return serverClient;
+    },
     /** Whether a guarded command's handler asked confirmWrite (the dispatcher checks). */
     guardConsulted: false,
     instance(overrides) {

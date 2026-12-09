@@ -19,7 +19,7 @@ Before version 4.17 the command was `quilltap sync`. That spelling still works u
 
 ## Before you start
 
-- **The Quilltap server must be running.** The store's files are written through the server, so that they are re-indexed and made searchable. If it is not running, the tool says it cannot sync without the server. When you name the instance with `--instance` or `--data-dir`, the tool uses the port that instance's server recorded when it started; otherwise it uses port 3000. Pass `--port` to choose the port yourself.
+- **The Quilltap server must be running.** The store's files are written through the server, so that they are re-indexed and made searchable. If it is not running, the tool says so, changes nothing and exits with status 6. It finds the server through the port the instance's server recorded in its lock when it started, unless you pass `--port` or `--server-url`, and it checks that the server is the one holding the instance. It never guesses a port.
 - **The store must be database-backed.** Stores that live in Quilltap's own database work. A store that already points at a folder on disk (a filesystem or Obsidian store) is refused, because it already is a folder. Use `quilltap stores list` to see each store's type, and see the Document Stores page for the store types.
 - **The store must exist.** The tool never creates a store. If the name is wrong it prints "No document store found". The folder, on the other hand, is created for you if it is missing, except in a dry run.
 - **The folder is found by the server, not by your terminal.** In the usual setup both are the same computer and you will not notice. If you run Quilltap in Docker, the folder must be inside a path that is shared into the container. `quilltap stores docker-mounts` lists the shares your stores need. A folder outside a shared path is refused, even in a dry run, because files written there would disappear when the container is recreated.
@@ -55,7 +55,7 @@ quilltap stores sync <store|qtap://store/> <path> [options]
 | `--no-delete` | Never carry a deletion to the other side. |
 | `--no-manifest` | Ignore the record of the last run and treat this as a first run. |
 | `--json` | Print the plan and results as JSON (in `data`, or in `error.details` when the run failed or left a conflict). |
-| `-p, --port <n>` | Server port. The default is the port recorded by the named instance's server, or 3000. A value that is not a port number (1 to 65535) stops the command with exit status 2. |
+| `-p, --port <n>` | Server port. The default is the port recorded in the instance's lock by its running server. A value that is not a port number (1 to 65535) stops the command with exit status 2. |
 | `-i, --instance <name>`, `-d, --data-dir <path>`, `--passphrase <pass>` | Choose the instance. These are used only to find the store by name. |
 
 `-p`, `-i`, `-d` and `--passphrase` can go anywhere on the line. The other options go after `stores sync`. An option it does not take, or a third word after the store and the folder, stops the command with exit status 2 before anything is copied. `quilltap help stores sync` (or `quilltap stores sync --help`) prints the options. With `--read-only` (or the `QUILLTAP_READONLY` environment variable) the command is refused, even with `--dry-run`, because it is a command that writes.

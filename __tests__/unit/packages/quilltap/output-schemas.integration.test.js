@@ -20,6 +20,8 @@ const { validate } = require(path.join(QUILLTAP_PKG, 'lib', '__tests__', 'helper
 
 /** The read commands, each with arguments the fixture can answer. */
 const READ_LINES = [
+  ['status'],
+  ['doctor'],
   ['commands'],
   ['help', 'db'],
   ['instances', 'list'],

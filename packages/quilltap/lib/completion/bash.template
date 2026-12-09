@@ -62,16 +62,16 @@ _quilltap_complete() {
   cword=$COMP_CWORD
 
   # Global options that can appear before subcommands
-  local global_opts="-d --data-dir -i --instance -p --port -v --version -h --help --passphrase --no-color --json -q --quiet --full --blobs --read-only --no-input"
+  local global_opts="-d --data-dir -i --instance -p --port --server-url -v --version -h --help --passphrase --no-color --json -q --quiet --full --blobs --read-only --no-input"
 
   # Top-level subcommands
-  local top_cmds="start help commands db lock characters stores docs themes plugins instances memories dev logs migrations maintenance file-verify completion"
+  local top_cmds="start status doctor help commands db lock characters stores docs themes plugins instances memories dev logs migrations maintenance file-verify completion"
 
   # Flags that swallow the word after them. A flat list will not do: -o is the
   # valueless global --open but themes' valued --output. Counting those wrong
   # makes a flag's value look like the subcommand's verb, which is how
   # `quilltap docs --limit 5 <TAB>` used to lose the verb list.
-  local vf_global=" -d --data-dir -i --instance -p --port --host --passphrase "
+  local vf_global=" -d --data-dir -i --instance -p --port --server-url --host --passphrase "
   local vf_db=" --limit --offset --grep --character --project --about --source --tier --chat --message --field --tail --last --from --type --out --id --count --database "
   local vf_docs=" --mount --folder --type --ext --limit --offset --max --context --top --threshold --sort --depth --max-nodes --format --direction --prefer "
   local vf_sync=" --direction --prefer "
@@ -447,6 +447,12 @@ _quilltap_complete() {
       ;;
     start)
       COMPREPLY=($(compgen -W "--port -p --host --open -o --update --instance -i --data-dir -d --write --yes -y --help" -- "$cur"))
+      ;;
+    status)
+      COMPREPLY=($(compgen -W "--json --instance -i --data-dir -d --port -p --server-url --help" -- "$cur"))
+      ;;
+    doctor)
+      COMPREPLY=($(compgen -W "--json --instance -i --data-dir -d --port -p --server-url --passphrase --no-input --help" -- "$cur"))
       ;;
     help)
       COMPREPLY=($(compgen -W "$top_cmds" -- "$cur"))

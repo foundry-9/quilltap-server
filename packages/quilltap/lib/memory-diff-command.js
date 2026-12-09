@@ -1,6 +1,5 @@
 'use strict';
 
-const { resolveServerPort } = require('./lock-helpers');
 const { palette } = require('./cli/colour');
 const { out } = require('./cli/output');
 const { CliError, CliUsageError, codeForHttpStatus } = require('./cli/errors');
@@ -138,9 +137,6 @@ async function memoryDiff(input, ctx) {
     throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap dev memory-diff <chatId> [--out <dir>] [--concurrency N]');
   }
 
-  const target = resolveServerPort({ port: ctx.globals.port, resolved: ctx.namedInstance() });
-  const port = target.port;
-  if (target.note) out().note(`${E.dim}${target.note}${E.reset}`);
 
   if (!fs.existsSync(flags.out)) {
     try {
@@ -160,21 +156,17 @@ async function memoryDiff(input, ctx) {
   out().note(`  wrote ${E.green}${existing.length}${E.reset} memories to ${existingPath}`);
 
   // -------- 2. Stream dry-run re-extraction from the server ----------------
-  const url =
-    `http://localhost:${port}/api/v1/chats/${encodeURIComponent(chatId)}` +
+  const client = await ctx.server();
+  const route =
+    `/api/v1/chats/${encodeURIComponent(chatId)}` +
     `?action=extract-memories-dry-run&concurrency=${flags.concurrency}`;
   out().note(
-    `${C.bold}Streaming re-extraction${C.reset} (concurrency ${C.cyan}${flags.concurrency}${C.reset}) from ${C.dim}${url}${C.reset}`
+    `${C.bold}Streaming re-extraction${C.reset} (concurrency ${C.cyan}${flags.concurrency}${C.reset}) from ${C.dim}${client.url(route)}${C.reset}`
   );
 
-  let res;
-  try {
-    res = await fetch(url, { method: 'POST' });
-  } catch (err) {
-    throw new CliError('SERVER_UNREACHABLE', `Could not reach Quilltap server at http://localhost:${port}: ${err.message}`, {
-      hint: target.hint,
-    });
-  }
+  // The answer streams for as long as the re-extraction runs: the time limit
+  // covers the wait for its headers, not the stream.
+  const res = await client.request('POST', route, { as: 'response', stream: true });
 
   if (!res.ok) {
     let body;

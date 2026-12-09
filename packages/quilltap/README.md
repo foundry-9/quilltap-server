@@ -38,6 +38,8 @@ quilltap                      start the server (the same as "quilltap start")
 
 Everyday:
   start          Start the Quilltap server
+  status         Which instance, its lock, and whether its server is running
+  doctor         Check the CLI, the instance and its server
   instances      Register and inspect named instances
   logs           Print or follow an instance's log files
 
@@ -67,6 +69,9 @@ Global options (anywhere on the line, under every command):
       --passphrase <pass>  Passphrase for the instance's .dbkey, when it has one
   -p, --port <n>           start: the port to listen on (default 3000).
                            Other commands: the port of the running server
+                           (default: the port in the instance's lock)
+      --server-url <url>   The running server to call (also: QUILLTAP_URL);
+                           wins over --port and the lock
       --json               Print one JSON envelope on stdout (see below)
   -q, --quiet              No notes or progress on stderr
       --full               Cut no text (lists cut strings at 2,000 characters,
@@ -148,9 +153,9 @@ A failure:
 | 3 | not found | `NOT_FOUND` (also a server 404) |
 | 4 | ambiguous; the candidates are in the error | `AMBIGUOUS` |
 | 5 | the instance lock is held | `LOCKED` (also a server 423) |
-| 6 | the server is needed and unavailable | `SERVER_NOT_RUNNING`, `SERVER_UNREACHABLE`, `WRONG_INSTANCE` |
+| 6 | the server is needed and unavailable, or the wrong one answered | `SERVER_NOT_RUNNING`, `SERVER_UNREACHABLE`, `WRONG_INSTANCE`, `SERVER_LOCKED` (see [Finding the server](#finding-the-server)) |
 | 7 | conflict | `DEST_EXISTS`, `SYNC_CONFLICT`, `CONFLICT` (server 409) |
-| 8 | problems found | `PROBLEMS_FOUND`: `db integrity`, `memories validate`, `themes validate`/`install`/`export`; the report is `error.details` |
+| 8 | problems found | `PROBLEMS_FOUND`: `db integrity`, `memories validate`, `themes validate`/`install`/`export`, a failed `doctor` check; the report is `error.details` |
 
 A server 5xx is `SERVER_ERROR` (1). One exception: `quilltap start` exits with the server's own status when the server process exits with one.
 
@@ -236,7 +241,7 @@ quilltap --data-dir /mnt/data/quilltap
 # reach it by IP address, or list host names in QUILLTAP_ALLOWED_HOSTS)
 quilltap --host 0.0.0.0
 
-# Start and open browser automatically
+# Start and open the browser once the server answers (up to 2 minutes)
 quilltap --open
 
 # Force re-download after a manual update
@@ -346,7 +351,7 @@ quilltap characters export Lorian --out /tmp     # Plaintext .qtap, archived or 
 
 `archives` is read-only, and flags **loose** bundles — survivors of a "keep archived bundles" wipe, which are importable but not rehydratable.
 
-`archive` and `rehydrate` run **through the running server's API** (`-p`/`--port`, else the port in the instance's lock, else 3000; see [Finding the server](#finding-the-server)), because the export pipeline and the unlocked passphrase live only in the server process; the server, not the CLI, holds the instance lock for the duration. Both need `--write`: without it the command finds the character offline, says what would happen and changes nothing (exit 2 off a terminal, `Apply?` on one, 0 with `--dry-run`). A rehydrate restores the pruned material at its original ids (skip-if-present), clears the tombstone, and queues re-embedding; the bundle stays in the file library afterwards as a spare copy. On failure — wrong-era passphrase, missing bundle, import refusal — the character stays archived and re-running is safe.
+`archive` and `rehydrate` run **through the running server's API** (found and checked as in [Finding the server](#finding-the-server)), because the export pipeline and the unlocked passphrase live only in the server process; the server, not the CLI, holds the instance lock for the duration. Both need `--write`: without it the command finds the character offline, says what would happen and changes nothing (exit 2 off a terminal, `Apply?` on one, 0 with `--dry-run`). A rehydrate restores the pruned material at its original ids (skip-if-present), clears the tombstone, and queues re-embedding; the bundle stays in the file library afterwards as a spare copy. On failure — wrong-era passphrase, missing bundle, import refusal — the character stays archived and re-running is safe.
 
 `export` writes a **plaintext** `.qtap` and needs no `--write` (it is a `write`: `--read-only` refuses it). For an **archived** character it decrypts the bundle straight off the disk, offline (it tries the internal no-passphrase key, then `QUILLTAP_DB_PASSPHRASE`, then prompts) — the only way to reach packed-away mail, photographs, and summaries without rehydrating. For a **live** character it runs the server's export pipeline, so the server must be up (found as for `archive`).
 
@@ -475,7 +480,7 @@ quilltap stores mvdir <mount> <fromPath> <toPath>               # Rename/move a 
 
 `ls` flags: `--recursive` / `-R` lists every file below the path, grouped by folder; `--sort name|time|size|links` (default `name`) with `--reverse` / `-r` to flip it; `--links` lists the other mount/path entries under each file that has more than one hard link. `tree` takes `--depth N` (default 20), `--max-nodes N` (default 1000) and `--long`, which is accepted but reserved — it does not yet add columns.
 
-Mount arguments accept the mount name or a UUID. Names match as they do in the app: case-insensitive for every letter, accented ones included, with surrounding spaces ignored. Ambiguous names (two stores whose names match that way) print candidates and exit 4; an unknown store exits 3. A renamed store still answers to a name it used to carry (the `formerNames` column), with a note on stderr saying which store was found, until another store takes that name; the UUID is the reference that never changes; `scan` takes a name too. `--json` gives the envelope from every verb. For `read`, `data` is `{ store, path, fileType, source, rendered, encoding, content }` (a binary file's `content` is a BLOB, so add `--blobs base64` for its bytes); for `export`, a summary of the files written and skipped. `find` is a list (`--limit`, default 50, was 100; `--offset`, `--all`). `reindex`, `embed`, `link`, `rmdir`, and `mvdir` refuse to run without a reachable server. `delete` and `rmdir` are destructive, and so are `write` and `copy` with `--force` (they replace a file): each needs `--write`, and without it says what it would remove or replace and changes nothing (exit 2 off a terminal, `Apply?` on one, 0 with `--dry-run`). A `write` or `copy` without `--force` never replaces anything and needs no `--write`. `docs` is a permanent second name for `stores`. The server verbs find the server with `-p`/`--port`, else the port in the lock of the instance named by `--instance`/`--data-dir`, else 3000 (see [Finding the server](#finding-the-server)). `grep --semantic` goes through `POST /api/v1/mount-points?action=semantic-search`, because the embedding provider lives in the server; it defaults to `--top 20`, `--threshold 0.5`.
+Mount arguments accept the mount name or a UUID. Names match as they do in the app: case-insensitive for every letter, accented ones included, with surrounding spaces ignored. Ambiguous names (two stores whose names match that way) print candidates and exit 4; an unknown store exits 3. A renamed store still answers to a name it used to carry (the `formerNames` column), with a note on stderr saying which store was found, until another store takes that name; the UUID is the reference that never changes; `scan` takes a name too. `--json` gives the envelope from every verb. For `read`, `data` is `{ store, path, fileType, source, rendered, encoding, content }` (a binary file's `content` is a BLOB, so add `--blobs base64` for its bytes); for `export`, a summary of the files written and skipped. `find` is a list (`--limit`, default 50, was 100; `--offset`, `--all`). `reindex`, `embed`, `link`, `rmdir`, and `mvdir` refuse to run without a reachable server. `delete` and `rmdir` are destructive, and so are `write` and `copy` with `--force` (they replace a file): each needs `--write`, and without it says what it would remove or replace and changes nothing (exit 2 off a terminal, `Apply?` on one, 0 with `--dry-run`). A `write` or `copy` without `--force` never replaces anything and needs no `--write`. `docs` is a permanent second name for `stores`. The server verbs find the server as in [Finding the server](#finding-the-server): `--server-url`/`QUILLTAP_URL`, `-p`/`--port`, else the port in the instance's lock; no port is guessed. `grep --semantic` goes through `POST /api/v1/mount-points?action=semantic-search`, because the embedding provider lives in the server; it defaults to `--top 20`, `--threshold 0.5`.
 
 ### Addressing documents with `qtap://` URIs
 
@@ -531,7 +536,8 @@ quilltap stores sync Lore ~/Documents/lore --prefer disk
 --no-delete           Never propagate a deletion
 --no-manifest         Ignore .quilltap-sync.json (first-run rules every time)
 --json                The plan and results as the envelope's data
--p, --port <n>        Server port (global; default: the instance lock's, else 3000)
+-p, --port <n>        Server port (global; default: the instance lock's; never guessed)
+--server-url <url>    The server's address (global; also QUILLTAP_URL)
 -i, -d, --passphrase  The global instance flags (they resolve <store>, and find
                       the server's port in the instance's lock)
 ```
@@ -570,7 +576,7 @@ quilltap memories maintain --character all [--phases demote,retire]    # Queue m
 
 Shared filter flags apply to `ls`, `find` and `grep` (`status` and `validate` take `--character` only): `--character`, `--about` (with `self` / `none` shortcuts), `--source` (AUTO / MANUAL / CONSOLIDATED), `--tier` (hot / cold; both by default, cold rows are starred in the `src` column), `--keystone` (keystones only; a keystone's summary is prefixed `◆` in tables, and `show` prints a `Keystone:` line), `--chat` (with `none` for manual entries), `--project`, `--since` / `--until` (an ISO date or date-time, `now`, `today`, `yesterday`, or a span back from now such as `30m`, `12h`, `7d`, `2w`; anything else exits 2 with a message), `--min-importance`, `--min-reinforced`, `--has-embedding` / `--no-embedding`. Sort flags (`--sort reinforced|importance|created|accessed|reinforcement-count|links`, plus `-r` / `--reverse` to flip it, `--limit N` (default 50) and `--full-titles` to stop chat titles being truncated to 32 characters) apply to `ls`, `find`, and `grep`. `grep -I` / `--ignore-case` matches case-insensitively; `-i` is `--instance` here as everywhere. `grep -l` / `--paths-only` prints only the IDs of matching memories, one per line. A word a verb does not take (`memories ls extra`), or a flag it does not take, exits 2. Names accept fuzzy substrings; an unknown name exits 3 and an ambiguous one prints candidates and exits 4. `--json` is supported by every verb; `ls`, `find` and `grep` are lists (`--offset`, `--all`, and `page` in the envelope). Without `--character`, `status` prints one summary row per holder, in text and in `--json` alike (`{ holder, total, auto, manual, hot, cold, digests, missingEmbeddings, danglingEdges, lastJob }`); name a character for the full report. `validate` is `status`'s terse twin — read-only; it counts dangling `relatedMemoryIds` edges, dangling `consolidatedFrom` members (digests naming notes that are gone), dangling `supersededById` pointers, and rows with no embedding. It exits 8 if any dangling link remains (a missing embedding only warns; under `--json` the report is then `error.details`), and `--list` prints the offending IDs. `grep --semantic` defaults to `--top 20`, `--threshold 0.5`, and scopes to **one holder at a time**: `--character all` is rejected. The legacy `quilltap db memories --character <name>` verb remains, now with `--tier hot|cold` (rows with no tier count as hot).
 
-Verbs that call the server (`grep --semantic`, `status`'s ledger, `maintain`, `validate --repair`, `keystone --write`) use the global `--port`; without it they use the port recorded in the `--instance` / `--data-dir` instance's lock, else 3000.
+Verbs that call the server (`grep --semantic`, `status`'s ledger, `maintain`, `validate --repair`, `keystone --write`) find it as in [Finding the server](#finding-the-server): `--server-url`, `--port`, else the port in the instance's lock; no port is guessed. `status --character` without a server warns (`NO_SERVER`) and reports the rest.
 
 `maintain` runs the memory maintenance job by hand: `fold-near-duplicates`, `consolidate`, `demote`, `retire`, `mirror`, always in that order. `--character <name|id|all>` is required (`all` is every character you own); `--phases a,b,…` picks a subset (checked by the server, which answers an unknown name with a 400; naming `consolidate` brings `mirror` along, since the Commonplace mirror follows consolidation). The CLI resolves the character locally and asks the running server — the model, the embeddings and the only database writer live there. With `--dry-run` the server rehearses the run and writes nothing: the CLI prints each phase's status (ran / skipped, and why), then the fold groups, the consolidation clusters (member notes, proposed digests, standalones, contradictions, run stats), the demotion arithmetic (cap, hot total, demotable, protected, excess, demoted), the retire count and the mirror subjects. A dry run over `all` gives one table row per character and may not include `consolidate` (each would call the model). Without `--dry-run` the server queues one `MEMORY_MAINTENANCE` job per character and the CLI prints the job ids; manual runs ignore the master `enabled` switches. `--max N` caps clusters consolidated (`maxClustersPerRun`, 1–1000; a dry run defaults to 10, at most 40), `--threshold 0..1` overrides the cluster similarity (neural embedding profiles), `--cap N` overrides the hot-row cap for demotion (100–100000). `--json` puts the API payload in `data`. There is no `consolidate` verb any more: use `maintain --phases consolidate`.
 
@@ -585,7 +591,7 @@ quilltap dev memory-diff <chatId> --instance Sandbox         # Report to the cur
 quilltap dev memory-diff <chatId> --out /tmp/diff --concurrency 8
 ```
 
-Needs a running server to reach the extraction pipeline: pass `--port`, or name the server's instance with `--instance`/`--data-dir` and the port is read from its lock file (see [Finding the server](#finding-the-server)); otherwise 3000. `--out <dir>` sets the report destination (default: cwd); `--concurrency N` bounds parallel turns (default 4, max 32).
+Needs a running server to reach the extraction pipeline, found as in [Finding the server](#finding-the-server): name its instance with `--instance`/`--data-dir` and the port is read from its lock, or pass `--port`/`--server-url`. The answer streams; only the wait for it to start has a time limit. `--out <dir>` sets the report destination (default: cwd); `--concurrency N` bounds parallel turns (default 4, max 32).
 
 The dry run is the live pipeline with nothing written: every turn, then both fold passes (`other-fold`, `episode-fold`) over the history a regenerate would rebuild, autonomous rooms included. Each re-extracted candidate records `extractionPass` and `decision` — what admission would do with it (`insert`, `reinforce`, `absorb`, …). Admission embeds each candidate to decide, so a dry run makes embedding calls.
 
@@ -603,7 +609,7 @@ quilltap dev recall-replay <chatId> --turn 42 --signals-from t42.json --as-of \
   --tuning '{"boostGateAbs":0.45,"boostGateMargin":0.15,"boostGateRamp":0.1}'
 ```
 
-Flags: `--turn <n>` (default: last), `--char <characterId>` (default: first LLM-controlled participant), `--limit <n>` (default: the larger of 25 and the new path's head size + 10), `--memory-budget <tokens>` (positive integer; the new path's selected rows then follow the budget-sized dynamic head, which scales with the model's memory budget, while the old path keeps the historical fixed 5-entry head; each path header prints its head size), `--instance <name>` / `--data-dir <path>` (find the server's port, see [Finding the server](#finding-the-server)), `--port <n>` (default: from the instance lock, else 3000), `--json`.
+Flags: `--turn <n>` (default: last), `--char <characterId>` (default: first LLM-controlled participant), `--limit <n>` (default: the larger of 25 and the new path's head size + 10), `--memory-budget <tokens>` (positive integer; the new path's selected rows then follow the budget-sized dynamic head, which scales with the model's memory budget, while the old path keeps the historical fixed 5-entry head; each path header prints its head size), `--instance <name>` / `--data-dir <path>` (find the server's port, see [Finding the server](#finding-the-server)), `--port <n>` (default: from the instance lock), `--json`.
 
 Tuning and comparable runs:
 
@@ -631,11 +637,61 @@ quilltap dev anchor-probe <characterId> --limit 20  # Smaller, cheaper sample
 quilltap dev anchor-probe <characterId> --json      # Raw JSON for scripting
 ```
 
-Flags: `--limit <n>` (1–200, default 50), `--instance <name>` / `--data-dir <path>` (find the server's port, see [Finding the server](#finding-the-server)), `--port <n>` (default: from the instance lock, else 3000), `--json`.
+Flags: `--limit <n>` (1–200, default 50), `--instance <name>` / `--data-dir <path>` (find the server's port, see [Finding the server](#finding-the-server)), `--port <n>` (default: from the instance lock), `--json`.
 
 ### Finding the server
 
-`dev memory-diff`, `dev recall-replay`, `dev anchor-probe`, the `memories` verbs that call the server, the `stores` verbs that need it, `stores sync`, and `characters archive` / `rehydrate` / `export` call a running server over HTTP. The server records the port it listens on in its instance lock (`<instance>/data/quilltap.lock`, field `port`; shown by `quilltap lock status`). Resolution order: an explicit `--port` or `-p` (a global flag) wins; otherwise, if `--instance` or `--data-dir` is given and that lock is live and records a port, that port is used (a dim note says so); otherwise 3000. Giving both `--instance` and `--data-dir` is an error. `--passphrase` is a global flag, so every command takes it; `dev recall-replay` and `dev anchor-probe` ignore it. Locks written before this field existed carry no port, so restart the server once to record it.
+`dev memory-diff`, `dev recall-replay`, `dev anchor-probe`, the `memories` verbs that call the server, the `stores` verbs that need it, `stores sync`, `characters archive` / `rehydrate` / `export` (a live character), `plugins link` / `unlink` (the reload), `status` and `doctor` call a running server over HTTP, all through one client (`lib/cli/server-client.js`). It looks in this order:
+
+1. `--server-url <url>` (a global flag), else the `QUILLTAP_URL` environment variable.
+2. `--port <n>` / `-p` (global): `http://localhost:<n>`.
+3. The resolved instance's lock (`<instance>/data/quilltap.lock`, field `port`; shown by `quilltap lock status`), when a live server holds it and it records a port.
+
+Otherwise there is no server, and **no port is guessed**, even when no instance was named: 3000 is only `quilltap start`'s default listen port. A command that needs the server exits 6 (`SERVER_NOT_RUNNING`), naming the instance, why its lock names no server, and the command that starts it. A command for which the server is optional (`memories status`, the plugin reload) carries on with a `NO_SERVER` warning.
+
+Before its first request in a run the client asks `GET /api/v1/system/status` (five seconds) and compares the `pid` and `startedAt` it reports with the instance's lock record:
+
+| Outcome | Result |
+|---|---|
+| they match | identity `confirmed` |
+| they differ, or a named instance has no lock | exit 6, `WRONG_INSTANCE` |
+| 404 (a server older than the endpoint) | identity `unsupported`, an `IDENTITY_UNCHECKED` warning, the call proceeds |
+| the server reports no lock while unlocked (still starting, or a development server after a hot reload) | identity `unchecked`, an `IDENTITY_UNCHECKED` warning, the call proceeds |
+| no lock can be read here and no instance was named (a remote `--server-url`) | identity `unchecked`, a warning, the call proceeds |
+| `locked: true` with no lock (waiting for its passphrase) | exit 6, `SERVER_LOCKED`: unlock it first |
+| something that is not Quilltap answers | exit 6, `WRONG_INSTANCE` |
+| nothing answers | exit 6, `SERVER_UNREACHABLE` (for a lock-found server: "held by a running server … but nothing answered") |
+
+Each request has a time limit (30 seconds by default; longer for work that takes minutes, such as `stores sync`, `reindex`, `embed`, `scan`, an archive or an export, and `memories maintain`; `dev memory-diff`'s stream is limited only until it starts). A request that gets no answer in time exits 6. HTTP failures map as the [exit-code table](#output-and-exit-codes) says. Giving both `--instance` and `--data-dir` is an error. `--passphrase` is a global flag, so every command takes it; `dev recall-replay` and `dev anchor-probe` ignore it. Locks written before the `port` field existed carry no port, so restart the server once to record it.
+
+### Status and doctor
+
+```bash
+quilltap status --instance Sandbox                 # instance, lock, server, CLI version
+quilltap status --json --instance Novel
+quilltap doctor --instance Sandbox                 # every check, ok / warn / FAIL / skip
+quilltap doctor --json --instance Novel
+```
+
+`status` reports the instance (`name`, `dataDir`, how it was chosen), its lock (`state`, `pid`, `port`, `startedAt`, `heartbeatAgeSeconds`, `environment`), the server the lookup above finds (`url`, `source`, `reachable`, `identity`: `confirmed` / `unsupported` / `unchecked` / `wrong-instance` / `locked`, `version`, `uptimeSeconds`, `ready`, `locked`, and `problem`, the error a server command would have stopped with), or `server: null`, and the CLI's version. It exits 0 whatever it finds.
+
+`doctor` runs these checks, each `{ id, status: ok|warn|fail|skip, message, hint }`, and changes nothing (databases are opened read-only; nothing is prompted for under `--no-input`):
+
+| Check | ok / warn / fail |
+|---|---|
+| `node` | fail below `engines` (Node 24) |
+| `instance` | fail when it does not resolve or its data directory is missing |
+| `native-driver` | fail when the SQLite driver does not load |
+| `key` | fail when `.dbkey` does not open; skip when it needs a passphrase none gave; warn when there is none beside existing databases |
+| `databases` | each of the three opens read-only and answers `SELECT count(*) FROM sqlite_master`; fail otherwise (the hint names `db integrity`); warn when there are none yet |
+| `lock` | `stale` and `suspect` warn (hint `lock clean`), an unreadable lock fails |
+| `server` | when a server is found: fail unless it answers and is confirmed; warn when its identity cannot be checked; skip with none |
+| `versions` | warn when `instance_settings.highest_app_version` is newer than the CLI, or the running server's version differs |
+| `migrations` | warn when this CLI's migration list has any not recorded as applied |
+| `cloud-files` | macOS: fail when a database file is evicted (hint `file-verify`) |
+| `disk` | warn below 1 GiB free on the instance's disk |
+
+Any `fail` exits 8 (`PROBLEMS_FOUND`) with the report (`{ checks, summary }`) as `error.details`; otherwise the report is `data`.
 
 ## Maintenance & Cleanup
 

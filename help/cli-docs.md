@@ -15,7 +15,7 @@ The command is `quilltap stores <verb>`. `quilltap docs` is another name for the
 The verbs work in one of two ways.
 
 - **Directly on the database.** Listing, showing, reading, searching, exporting and checking status open the instance's mount index database themselves. They work whether or not the Quilltap server is running.
-- **Through the running server.** Anything that changes a store or uses the search index (`write`, `delete`, `mkdir`, `move`, `copy`, `link`, `rmdir`, `mvdir`, `sync`, `scan`, `reindex`, `embed`, semantic search and `read --base64`) sends a request to the server on `localhost`. If you name the instance with `--instance` or `--data-dir`, the tool uses the port that instance's server recorded when it started. Otherwise the port is 3000. Use `--port <number>` (or `-p`) to choose the port yourself. This holds for every kind of store, including stores that are folders on your disk. If the server cannot be reached, these verbs change nothing, print a message asking you to start Quilltap, and exit with status 6.
+- **Through the running server.** Anything that changes a store or uses the search index (`write`, `delete`, `mkdir`, `move`, `copy`, `link`, `rmdir`, `mvdir`, `sync`, `scan`, `reindex`, `embed`, semantic search and `read --base64`) sends a request to the running server. The tool finds the server through the port the instance's server recorded in its lock when it started, unless you pass `--port <number>` (or `-p`) or `--server-url <url>`. It never guesses a port, and it checks that the server that answers is the one holding this instance. This holds for every kind of store, including stores that are folders on your disk. If no server is found, it cannot be reached, or another instance's server answers, these verbs change nothing, print a message saying why, and exit with status 6. [Checking an Instance from the Command Line](cli-status.md) explains how the server is found.
 
 ## Naming a store and a file
 
@@ -201,14 +201,15 @@ These can go anywhere on the line, before or after the verb:
 | `-i, --instance <name>` | Use an instance from your registry. |
 | `-d, --data-dir <path>` | Use a specific instance folder. |
 | `--passphrase <pass>` | The instance passphrase, if it has one. |
-| `-p, --port <number>` | Server port for verbs that need the server. The default is the port recorded by the named instance's server, or 3000. |
+| `-p, --port <number>` | Server port for verbs that need the server. The default is the port recorded in the instance's lock by its running server. |
+| `--server-url <url>` | The server's full address, for a server on another computer or behind a proxy. The `QUILLTAP_URL` environment variable does the same. |
 | `-h, --help` | Show the help text. |
 
 A verb's own options, such as `--json`, `--mount`, `--force` or `--ignore-case`, go after the verb: `quilltap stores find Manifesto --mount notes`, not `quilltap stores --mount notes find Manifesto`. Each verb takes only the options its help lists. An option it does not take, an option placed before the verb, or a word too many stops the command with exit status 2 and an error that says what went wrong, before anything is read or changed.
 
 ## If something goes wrong
 
-**"Cannot reach the Quilltap server" and exit status 6.** The verb needs the running server and nothing answered on the port. Nothing was changed. Start Quilltap (`quilltap`, or `quilltap --instance <name>`) and run the command again, or use `--port` if the server listens on a different port.
+**"No Quilltap server is running", "nothing answered" or "not the one holding instance", and exit status 6.** The verb needs the running server, and none was found for the instance, it did not answer, or the server that answered belongs to another instance. Nothing was changed. Start Quilltap (`quilltap start --instance <name>`, or the desktop app) and run the command again. Run `quilltap status --instance <name>` to see what the tool finds.
 
 **"... belongs to "quilltap stores find"; put it after the command".** A verb's option was typed before the verb. Move it after the verb. The command did nothing.
 
@@ -237,6 +238,7 @@ Characters with help tools enabled can navigate directly to this page:
 ## Related Pages
 
 - [Using the Command Line in Scripts](cli-scripting.md) — JSON output, exit statuses and long lists
+- [Checking an Instance from the Command Line](cli-status.md) — whether a server runs for an instance, and how the tool finds it
 - [Syncing a Document Store with a Folder](cli-sync.md) — keep a store and a folder matching in both directions
 - [The Scriptorium: Document Stores](mount-points.md) — the same stores in the app
 - [Memories from the Command Line](cli-memories.md) — the same kind of tool for character memories

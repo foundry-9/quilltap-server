@@ -10,7 +10,7 @@ const {
   findStore,
   cliCore,
 } = require('./db-helpers');
-const { resolveServerPort } = require('./lock-helpers');
+const { httpError, LONG_TIMEOUT_MS } = require('./cli/server-client');
 const { palette } = require('./cli/colour');
 const { out, result, listBounds, pageOf, widest } = require('./cli/output');
 const { CliError, CliUsageError, codeForHttpStatus } = require('./cli/errors');
@@ -1158,18 +1158,11 @@ async function handleRead(flags, id, relativePath) {
     } finally {
       db.close();
     }
-    const url = fileItemUrl(flags.port, mount.id, relativePath) + '?encoding=base64';
-    const attempt = await tryFetch(url);
-    if (!attempt.ok) throw serverUnreachable('read --base64', flags.port);
-    const res = attempt.res;
-    if (!res.ok) {
-      let body = null;
-      try { body = await res.json(); } catch { /* ignore */ }
-      const msg = body && body.error ? body.error : `HTTP ${res.status}`;
-      throw httpFailure(`Read failed: ${msg}`, { status: res.status, code: body && body.code ? body.code : null });
-    }
-    let body = null;
-    try { body = await res.json(); } catch { /* ignore */ }
+    const client = await flags.server('always');
+    const body = await client.request('GET', fileItemPath(mount.id, relativePath) + '?encoding=base64', {
+      why: whyServer('read --base64'),
+      prefix: 'Read failed',
+    });
     // A zero-byte file legitimately returns content: "" (falsy), so check the
     // type, not truthiness — otherwise empty files fail to round-trip.
     if (!body || typeof body.content !== 'string') {
@@ -1431,19 +1424,15 @@ async function handleScan(flags, mountSpec) {
   } finally {
     db.close();
   }
-  const url = `http://localhost:${flags.port}/api/v1/mount-points/${encodeURIComponent(mount.id)}?action=scan`;
-  const attempt = await tryFetch(url, { method: 'POST' });
-  if (!attempt.ok) throw serverUnreachable('scan', flags.port);
-  const res = attempt.res;
-  let body;
-  try {
-    body = await res.json();
-  } catch {
-    throw new CliError(res.ok ? 'SERVER_ERROR' : codeForHttpStatus(res.status), `Server returned status ${res.status} with no JSON body`);
-  }
-  if (!res.ok) {
-    throw httpFailure(`Scan failed (${res.status}): ${body && body.error ? body.error : JSON.stringify(body)}`,
-      { status: res.status, code: body && body.code ? body.code : null });
+  const client = await flags.server();
+  const body = await client.request('POST', mountActionPath(mount.id, 'scan'), {
+    why: whyServer('scan'),
+    action: 'scan',
+    prefix: 'Scan failed',
+    timeoutMs: LONG_TIMEOUT_MS,
+  });
+  if (body === null) {
+    throw new CliError('SERVER_ERROR', 'Scan failed: the server answered with no JSON body');
   }
 
   // The server's answer as it came (`{ data: { scanResult, … } }`).
@@ -1470,38 +1459,9 @@ function sha256OfBuffer(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
-function isConnectionRefused(err) {
-  if (!err) return false;
-  const code = err.cause && err.cause.code ? err.cause.code : err.code;
-  return (
-    code === 'ECONNREFUSED' ||
-    code === 'ENOTFOUND' ||
-    code === 'EHOSTUNREACH' ||
-    code === 'ECONNRESET'
-  );
-}
-
-async function tryFetch(url, init) {
-  try {
-    return { ok: true, res: await fetch(url, init) };
-  } catch (err) {
-    if (isConnectionRefused(err)) {
-      return { ok: false, err };
-    }
-    throw err;
-  }
-}
-
-async function readBodyJson(res) {
-  try {
-    return await res.json();
-  } catch {
-    return null;
-  }
-}
-
-function actionUrl(port, mountId, action) {
-  return `http://localhost:${port}/api/v1/mount-points/${encodeURIComponent(mountId)}?action=${action}`;
+/** The path of a mount point's `?action=` route. */
+function mountActionPath(mountId, action) {
+  return `/api/v1/mount-points/${encodeURIComponent(mountId)}?action=${action}`;
 }
 
 function unwrap(body) {
@@ -1510,7 +1470,9 @@ function unwrap(body) {
 }
 
 // ----------------------------------------------------------------------------
-// Server unreachable — one answer for every docs path that needs the server
+// The server — every docs path that needs it goes through the CLI's server
+// client (lib/cli/server-client.js), which finds it, checks it holds this
+// instance, and words a missing or unreachable server (exit 6)
 // ----------------------------------------------------------------------------
 
 // The verbs that change a store. Only the running server writes to stores: it
@@ -1519,29 +1481,25 @@ const STORE_CHANGING_VERBS = new Set([
   'write', 'delete', 'mkdir', 'move', 'copy', 'link', 'rmdir', 'mvdir',
 ]);
 
-/**
- * The error for "the server is needed and nothing answers on `port`"
- * (SERVER_UNREACHABLE, exit 6). Every `docs` path that needs the running
- * server and finds none throws it, so nothing is changed on disk.
- */
-function serverUnreachable(verb, port) {
-  const why = STORE_CHANGING_VERBS.has(verb)
-    ? 'changes a document store, and only the running server writes to stores'
-    : 'needs the running server';
-  return new CliError('SERVER_UNREACHABLE', `Cannot reach the Quilltap server at localhost:${port}. 'stores ${verb}' ${why}.`, {
-    hint: 'Start Quilltap first (quilltap, or quilltap --instance <name>), then run the command again. Pass --port if it runs on another port.',
-  });
+/** Why `stores <verb>` needs the server, for the hint when it does not answer. */
+function whyServer(verb) {
+  return STORE_CHANGING_VERBS.has(verb)
+    ? `"stores ${verb}" changes a document store, and only the running server writes to stores; nothing was changed.`
+    : `"stores ${verb}" needs the running server.`;
 }
 
 /**
- * The error for a server's refusal: DEST_EXISTS (exit 7) when the server says
- * the destination exists, otherwise the code for its HTTP status (400 → 2,
- * 404 → 3, 409 → 7, 423 → 5, 5xx → 1). `details` carries the status and the
- * server's own code.
+ * A server's refusal of a store change, from `client.send`'s answer: the
+ * server's DEST_EXISTS is a conflict (exit 7); otherwise the code for the
+ * HTTP status (400 → 2, 404 → 3, 409 → 7, 423 → 5, 5xx → 1).
  */
-function httpFailure(message, { status, code = null }) {
-  const cliCode = code === 'DEST_EXISTS' ? 'DEST_EXISTS' : codeForHttpStatus(status);
-  return new CliError(cliCode, message, { details: { status, code: code || null } });
+function refusal(prefix, r) {
+  return httpError(r.status, r.body, { prefix });
+}
+
+/** The server's own code in a refusal (`DEST_EXISTS`, `NOT_EMPTY`, …), or null. */
+function serverCode(r) {
+  return r.body && typeof r.body.code === 'string' ? r.body.code : null;
 }
 
 // ----------------------------------------------------------------------------
@@ -1584,53 +1542,42 @@ function judgeStoredWrite(requestedPath, storedPath, storedSha, sourceSha) {
   return { storedPath: stored, transcoded, mismatch: storedSha !== sourceSha && !transcoded };
 }
 
-async function writeViaHttp(port, mountId, relativePath, data, force) {
+/** A write's time limit: a large file takes a while to send and to hash. */
+const WRITE_TIMEOUT_MS = 5 * 60 * 1000;
+/** A semantic search embeds the query through the provider first. */
+const SEARCH_TIMEOUT_MS = 2 * 60 * 1000;
+
+async function writeViaHttp(client, mountId, relativePath, data, force) {
   const form = new FormData();
   const blob = new Blob([data]);
   form.append('file', blob, path.posix.basename(relativePath));
   form.append('path', relativePath);
   form.append('force', force ? 'true' : 'false');
-  const attempt = await tryFetch(actionUrl(port, mountId, 'write-file'), {
-    method: 'POST',
+  return client.send('POST', mountActionPath(mountId, 'write-file'), {
     body: form,
+    why: whyServer('write'),
+    timeoutMs: WRITE_TIMEOUT_MS,
   });
-  if (!attempt.ok) return { reachable: false };
-  const body = await readBodyJson(attempt.res);
-  if (!attempt.res.ok) {
-    const msg = body && body.error ? body.error : `HTTP ${attempt.res.status}`;
-    const code = body && body.code ? body.code : null;
-    return { reachable: true, ok: false, status: attempt.res.status, error: msg, code };
-  }
-  return { reachable: true, ok: true, result: unwrap(body) };
 }
 
-// fileItemUrl — builds the item-route URL for the new PUT/GET .../files/{path}
-// Each path segment is independently URL-encoded to preserve the slash
-// structure of the route.
-function fileItemUrl(port, mountId, relativePath) {
+// fileItemPath — the item route for PUT/GET .../files/{path}. Each path
+// segment is independently URL-encoded to preserve the slash structure of the
+// route.
+function fileItemPath(mountId, relativePath) {
   const encodedSegments = relativePath
     .split('/')
     .map(seg => encodeURIComponent(seg))
     .join('/');
-  return `http://localhost:${port}/api/v1/mount-points/${encodeURIComponent(mountId)}/files/${encodedSegments}`;
+  return `/api/v1/mount-points/${encodeURIComponent(mountId)}/files/${encodedSegments}`;
 }
 
-async function writeViaHttpBase64(port, mountId, relativePath, data, force) {
+async function writeViaHttpBase64(client, mountId, relativePath, data, force) {
   const content = data.toString('base64');
-  const url = fileItemUrl(port, mountId, relativePath);
-  const attempt = await tryFetch(url, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content, encoding: 'base64', force: !!force }),
+  return client.send('PUT', fileItemPath(mountId, relativePath), {
+    body: { content, encoding: 'base64', force: !!force },
+    why: whyServer('write'),
+    timeoutMs: WRITE_TIMEOUT_MS,
   });
-  if (!attempt.ok) return { reachable: false };
-  const body = await readBodyJson(attempt.res);
-  if (!attempt.res.ok) {
-    const msg = body && body.error ? body.error : `HTTP ${attempt.res.status}`;
-    const code = body && body.code ? body.code : null;
-    return { reachable: true, ok: false, status: attempt.res.status, error: msg, code };
-  }
-  return { reachable: true, ok: true, result: unwrap(body) };
 }
 
 async function handleWrite(flags, positional) {
@@ -1665,14 +1612,12 @@ async function handleWrite(flags, positional) {
 
   // --base64 uses the item-route PUT, which reports the stored path as
   // `relativePath`; the multipart route reports it as `destPath`.
+  const client = await flags.server();
   const http = flags.base64
-    ? await writeViaHttpBase64(flags.port, mount.id, relativePath, data, force)
-    : await writeViaHttp(flags.port, mount.id, relativePath, data, force);
-  if (!http.reachable) throw serverUnreachable('write', flags.port);
-  if (!http.ok) {
-    throw httpFailure(`Write failed: ${http.error}`, http);
-  }
-  const r = http.result;
+    ? await writeViaHttpBase64(client, mount.id, relativePath, data, force)
+    : await writeViaHttp(client, mount.id, relativePath, data, force);
+  if (!http.ok) throw refusal('Write failed', http);
+  const r = unwrap(http.body);
   // Same judgement for both routes.
   const { storedPath, transcoded, mismatch } = judgeStoredWrite(
     relativePath, flags.base64 ? r.relativePath : r.destPath, r.sha256, sourceSha
@@ -1749,22 +1694,6 @@ function wantsGuard(flags) {
 // delete
 // ----------------------------------------------------------------------------
 
-async function deleteViaHttp(port, mountId, relativePath) {
-  const attempt = await tryFetch(actionUrl(port, mountId, 'delete-file'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path: relativePath }),
-  });
-  if (!attempt.ok) return { reachable: false };
-  const body = await readBodyJson(attempt.res);
-  if (!attempt.res.ok) {
-    const msg = body && body.error ? body.error : `HTTP ${attempt.res.status}`;
-    const code = body && body.code ? body.code : null;
-    return { reachable: true, ok: false, status: attempt.res.status, error: msg, code };
-  }
-  return { reachable: true, ok: true, result: unwrap(body) };
-}
-
 async function handleDelete(flags, positional) {
   const [mountSpec, relativePath] = positional;
   if (!mountSpec || !relativePath) {
@@ -1790,8 +1719,11 @@ async function handleDelete(flags, positional) {
       : `No file at ${target.store}:${target.path} in the store's index; the delete would do nothing unless the server finds one.`;
   if (!(await confirmPreview(flags, preview, [line]))) return flags.ctx.dryRun(preview);
 
-  const http = await deleteViaHttp(flags.port, mount.id, relativePath);
-  if (!http.reachable) throw serverUnreachable('delete', flags.port);
+  const client = await flags.server();
+  const http = await client.send('POST', mountActionPath(mount.id, 'delete-file'), {
+    body: { path: relativePath },
+    why: whyServer('delete'),
+  });
   if (!http.ok && http.status === 404) {
     // The server answers 404 for a path that holds nothing; for the CLI that
     // is still the no-op it has always been.
@@ -1800,10 +1732,8 @@ async function handleDelete(flags, positional) {
     out().line(`${C.dim}No-op${C.reset} ${mount.name}:${relativePath} (did not exist)`);
     return r;
   }
-  if (!http.ok) {
-    throw httpFailure(`Delete failed: ${http.error}`, http);
-  }
-  const r = http.result;
+  if (!http.ok) throw refusal('Delete failed', http);
+  const r = unwrap(http.body);
   if (out().json) return r;
   if (r.deleted) {
     out().line(`${C.green}Deleted${C.reset} ${mount.name}:${r.path}`);
@@ -1816,23 +1746,6 @@ async function handleDelete(flags, positional) {
 // ----------------------------------------------------------------------------
 // mkdir
 // ----------------------------------------------------------------------------
-
-async function mkdirViaHttp(port, mountId, relativePath) {
-  const url = `http://localhost:${port}/api/v1/mount-points/${encodeURIComponent(mountId)}/folders`;
-  const attempt = await tryFetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path: relativePath }),
-  });
-  if (!attempt.ok) return { reachable: false };
-  const body = await readBodyJson(attempt.res);
-  if (!attempt.res.ok) {
-    const msg = body && body.error ? body.error : `HTTP ${attempt.res.status}`;
-    const code = body && body.code ? body.code : null;
-    return { reachable: true, ok: false, status: attempt.res.status, error: msg, code };
-  }
-  return { reachable: true, ok: true, result: unwrap(body) };
-}
 
 async function handleMkdir(flags, positional) {
   const [mountSpec, relativePath] = positional;
@@ -1848,34 +1761,29 @@ async function handleMkdir(flags, positional) {
     db.close();
   }
 
-  const http = await mkdirViaHttp(flags.port, mount.id, relativePath);
-  if (!http.reachable) throw serverUnreachable('mkdir', flags.port);
-  if (!http.ok) {
-    throw httpFailure(`mkdir failed: ${http.error}`, http);
-  }
-  if (out().json) return http.result;
-  out().line(`${C.green}Folder ready${C.reset} ${mount.name}:${http.result.path ?? relativePath}`);
-  return http.result;
+  const client = await flags.server();
+  const made = unwrap(await client.request('POST', `/api/v1/mount-points/${encodeURIComponent(mount.id)}/folders`, {
+    body: { path: relativePath },
+    why: whyServer('mkdir'),
+    prefix: 'mkdir failed',
+  }));
+  if (out().json) return made;
+  out().line(`${C.green}Folder ready${C.reset} ${mount.name}:${(made && made.path) ?? relativePath}`);
+  return made;
 }
 
 // ----------------------------------------------------------------------------
 // move / copy
 // ----------------------------------------------------------------------------
 
-async function fileOpViaHttp(port, action, sourceMountId, body) {
-  const attempt = await tryFetch(actionUrl(port, sourceMountId, action), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+/** A file operation (`move-file`, `copy-file`, `link-file`) through the server. */
+async function fileOpViaHttp(flags, verb, sourceMountId, body) {
+  const client = await flags.server();
+  return client.send('POST', mountActionPath(sourceMountId, `${verb}-file`), {
+    body,
+    why: whyServer(verb),
+    timeoutMs: WRITE_TIMEOUT_MS,
   });
-  if (!attempt.ok) return { reachable: false };
-  const resBody = await readBodyJson(attempt.res);
-  if (!attempt.res.ok) {
-    const msg = resBody && resBody.error ? resBody.error : `HTTP ${attempt.res.status}`;
-    const code = resBody && resBody.code ? resBody.code : null;
-    return { reachable: true, ok: false, status: attempt.res.status, error: msg, code };
-  }
-  return { reachable: true, ok: true, result: unwrap(resBody) };
 }
 
 async function handleFileOp(flags, positional, action) {
@@ -1911,17 +1819,14 @@ async function handleFileOp(flags, positional, action) {
     if (!(await confirmPreview(flags, preview, [line]))) return flags.ctx.dryRun(preview);
   }
 
-  const http = await fileOpViaHttp(flags.port, `${action}-file`, sourceMount.id, {
+  const http = await fileOpViaHttp(flags, action, sourceMount.id, {
     sourcePath: srcPath,
     destMountPointId: destMount.id,
     destPath: dstPath,
     ...(action === 'copy' ? { force: !!flags.force } : {}),
   });
-  if (!http.reachable) throw serverUnreachable(action, flags.port);
-  if (!http.ok) {
-    throw httpFailure(`${action} failed: ${http.error}`, http);
-  }
-  const r = http.result;
+  if (!http.ok) throw refusal(`${action} failed`, http);
+  const r = unwrap(http.body);
   if (r.sourceSha256 !== r.destSha256) {
     throw new CliError('ERROR', `Checksum mismatch: source ${r.sourceSha256} != dest ${r.destSha256}`, {
       details: { sourceSha256: r.sourceSha256, destSha256: r.destSha256 },
@@ -1952,28 +1857,26 @@ async function handleLink(flags, positional) {
     db.close();
   }
 
-  const http = await fileOpViaHttp(flags.port, 'link-file', sourceMount.id, {
+  const http = await fileOpViaHttp(flags, 'link', sourceMount.id, {
     sourcePath: srcPath,
     destMountPointId: destMount.id,
     destPath: dstPath,
   });
-  if (!http.reachable) throw serverUnreachable('link', flags.port);
   if (!http.ok) {
-    const r = http;
-    if (r.code === 'DEST_EXISTS') {
-      throw httpFailure(`Link failed: destination already exists at ${dstPath}`, r);
+    const code = serverCode(http);
+    const details = { status: http.status, code, response: http.body };
+    if (code === 'DEST_EXISTS') {
+      throw new CliError('DEST_EXISTS', `Link failed: destination already exists at ${dstPath}`, { details });
     }
-    if (r.code === 'UNSUPPORTED') {
-      throw httpFailure('Link failed: hard links are not supported across storage types or devices for this mount pair', r);
+    if (code === 'UNSUPPORTED') {
+      throw new CliError(codeForHttpStatus(http.status), 'Link failed: hard links are not supported across storage types or devices for this mount pair', { details });
     }
-    if (r.code === 'SOURCE_NOT_FOUND') {
-      throw new CliError('NOT_FOUND', `Link failed: source not found at ${srcPath} in mount ${sourceMount.name}`, {
-        details: { status: r.status, code: r.code },
-      });
+    if (code === 'SOURCE_NOT_FOUND') {
+      throw new CliError('NOT_FOUND', `Link failed: source not found at ${srcPath} in mount ${sourceMount.name}`, { details });
     }
-    throw httpFailure(`Link failed: ${r.error}`, r);
+    throw refusal('Link failed', http);
   }
-  const r = http.result;
+  const r = unwrap(http.body);
   if (out().json) return r;
   const strategy = r.strategy ? ` (${r.strategy})` : '';
   const size = r.sizeBytes != null ? `, ${formatBytes(r.sizeBytes)}` : '';
@@ -2013,17 +1916,15 @@ async function handleRmdir(flags, positional) {
       : `No folder at ${target.store}:${target.path} in the store's index.`;
   if (!(await confirmPreview(flags, preview, [line]))) return flags.ctx.dryRun(preview);
 
-  const attempt = await tryFetch(actionUrl(flags.port, mount.id, 'delete-folder'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path: folderPath }),
+  const client = await flags.server();
+  const http = await client.send('POST', mountActionPath(mount.id, 'delete-folder'), {
+    body: { path: folderPath },
+    why: whyServer('rmdir'),
   });
-  if (!attempt.ok) throw serverUnreachable('rmdir', flags.port);
-  const body = await readBodyJson(attempt.res);
-  if (!attempt.res.ok) {
-    const status = attempt.res.status;
-    const code = body && body.code ? body.code : null;
-    const msg = body && body.error ? body.error : `HTTP ${status}`;
+  const body = http.body;
+  if (!http.ok) {
+    const status = http.status;
+    const code = serverCode(http);
     if (code === 'NOT_EMPTY' || code === 'CONFLICT') {
       throw new CliError('CONFLICT', `rmdir failed: folder is not empty — ${folderPath}`, {
         hint: 'Remove all files inside it first, or use delete to remove individual files.',
@@ -2033,7 +1934,7 @@ async function handleRmdir(flags, positional) {
     if (code === 'NOT_FOUND' || status === 404) {
       throw new CliError('NOT_FOUND', `rmdir failed: folder not found — ${folderPath}`, { details: { status, code } });
     }
-    throw httpFailure(`rmdir failed: ${msg}`, { status, code });
+    throw refusal('rmdir failed', http);
   }
   const r = unwrap(body);
   if (out().json) return r;
@@ -2059,24 +1960,23 @@ async function handleMvdir(flags, positional) {
     db.close();
   }
 
-  const attempt = await tryFetch(actionUrl(flags.port, mount.id, 'move-folder'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ fromPath, toPath }),
+  const client = await flags.server();
+  const http = await client.send('POST', mountActionPath(mount.id, 'move-folder'), {
+    body: { fromPath, toPath },
+    why: whyServer('mvdir'),
+    timeoutMs: WRITE_TIMEOUT_MS,
   });
-  if (!attempt.ok) throw serverUnreachable('mvdir', flags.port);
-  const body = await readBodyJson(attempt.res);
-  if (!attempt.res.ok) {
-    const status = attempt.res.status;
-    const code = body && body.code ? body.code : null;
-    const msg = body && body.error ? body.error : `HTTP ${status}`;
+  const body = http.body;
+  if (!http.ok) {
+    const status = http.status;
+    const code = serverCode(http);
     if (code === 'DEST_EXISTS') {
-      throw httpFailure(`mvdir failed: destination already exists — ${toPath}`, { status, code });
+      throw new CliError('DEST_EXISTS', `mvdir failed: destination already exists — ${toPath}`, { details: { status, code } });
     }
     if (code === 'SOURCE_NOT_FOUND' || status === 404) {
       throw new CliError('NOT_FOUND', `mvdir failed: source folder not found — ${fromPath}`, { details: { status, code } });
     }
-    throw httpFailure(`mvdir failed: ${msg}`, { status, code });
+    throw refusal('mvdir failed', http);
   }
   const r = unwrap(body);
   if (out().json) return r;
@@ -2248,22 +2148,13 @@ async function handleSemanticGrep(flags, query) {
 
   const top = flags.top > 0 ? flags.top : 20;
   const threshold = flags.threshold >= 0 ? flags.threshold : 0.5;
-  const port = flags.port;
-  const url = `http://localhost:${port}/api/v1/mount-points?action=semantic-search`;
-
-  const attempt = await tryFetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query, mountPointIds, top, threshold }),
+  const client = await flags.server('always');
+  const res = await client.send('POST', '/api/v1/mount-points?action=semantic-search', {
+    body: { query, mountPointIds, top, threshold },
+    why: whyServer('grep --semantic'),
+    timeoutMs: SEARCH_TIMEOUT_MS,
   });
-  if (!attempt.ok) throw serverUnreachable('grep --semantic', port);
-  const res = attempt.res;
-
-  let payload = null;
-  try {
-    const text = await res.text();
-    payload = text ? JSON.parse(text) : null;
-  } catch { /* leave payload null */ }
+  const payload = res.body;
 
   if (!res.ok) {
     // The server answers both embedding failures with 400, but neither is a
@@ -2282,8 +2173,7 @@ async function handleSemanticGrep(flags, query) {
         details: payload,
       });
     }
-    const msg = (payload && payload.error) || `HTTP ${res.status}`;
-    throw httpFailure(msg, { status: res.status, code: payload && payload.code ? payload.code : null });
+    throw httpError(res.status, payload, { action: 'semantic-search' });
   }
 
   // The server's answer as it came.
@@ -2427,50 +2317,39 @@ function resolveTextForLink(db, mount, link, docStmt, chunkStmt) {
 // reindex / embed — server-required, talks to /api/v1/mount-points/[id]
 // ----------------------------------------------------------------------------
 
-async function callMountAction(port, mountId, action, body) {
-  const url = `http://localhost:${port}/api/v1/mount-points/${encodeURIComponent(mountId)}?action=${action}`;
-  const attempt = await tryFetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body || {}),
+/** A mount point's `?action=` route through the server: its result (`data`), or the refusal thrown. */
+async function callMountAction(flags, mountId, action, body) {
+  const client = await flags.server();
+  const parsed = await client.request('POST', mountActionPath(mountId, action), {
+    body: body || {},
+    why: whyServer(action),
+    action,
+    prefix: `${action.charAt(0).toUpperCase()}${action.slice(1)} failed`,
+    timeoutMs: LONG_TIMEOUT_MS,
   });
-  if (!attempt.ok) return { reachable: false };
-  const res = attempt.res;
-  let text = '';
-  let parsed = null;
-  try {
-    text = await res.text();
-    parsed = text ? JSON.parse(text) : null;
-  } catch { /* leave parsed null */ }
-  if (!res.ok) {
-    const msg = parsed && parsed.error ? parsed.error : `HTTP ${res.status}`;
-    const code = parsed && parsed.code ? parsed.code : null;
-    return { reachable: true, ok: false, status: res.status, error: msg, code };
-  }
-  return { reachable: true, ok: true, result: parsed && parsed.data ? parsed.data : parsed };
+  return parsed && parsed.data ? parsed.data : parsed;
 }
 
-async function pollJob(port, jobId, opts = {}) {
+/**
+ * Poll one job until it ends. A failed poll is reported, not thrown: the
+ * other jobs are still waited for. No time limit of its own (each poll has
+ * the client's); `--wait` waits as long as the jobs take.
+ */
+async function pollJob(client, jobId, opts = {}) {
   const intervalMs = opts.intervalMs || 1500;
-  const timeoutMs = opts.timeoutMs || 0;
-  const start = Date.now();
   while (true) {
     let res;
     try {
-      res = await fetch(`http://localhost:${port}/api/v1/system/jobs/${encodeURIComponent(jobId)}`);
+      res = await client.send('GET', `/api/v1/system/jobs/${encodeURIComponent(jobId)}`);
     } catch (err) {
       return { ok: false, error: `Unreachable while polling: ${err.message}` };
     }
     if (!res.ok) return { ok: false, error: `HTTP ${res.status} polling job` };
-    let body;
-    try { body = await res.json(); } catch { body = null; }
+    const body = res.body;
     const job = body && (body.job || (body.data && body.data.job));
     if (!job) return { ok: false, error: 'Malformed job response' };
     if (job.status === 'COMPLETED' || job.status === 'FAILED' || job.status === 'CANCELLED') {
       return { ok: true, terminal: true, job };
-    }
-    if (timeoutMs && Date.now() - start > timeoutMs) {
-      return { ok: false, error: 'Polling timed out' };
     }
     await new Promise(r => setTimeout(r, intervalMs));
   }
@@ -2491,16 +2370,10 @@ async function handleReindex(flags, positional) {
     db.close();
   }
 
-  const http = await callMountAction(flags.port, mount.id, 'reindex', {
+  const r = await callMountAction(flags, mount.id, 'reindex', {
     path: pathArg,
     force: !!flags.force,
   });
-  if (!http.reachable) throw serverUnreachable('reindex', flags.port);
-  if (!http.ok) {
-    throw httpFailure(`Reindex failed: ${http.error}`, http);
-  }
-
-  const r = http.result;
   if (out().json) return r;
   out().line(`${C.bold}Reindex${C.reset} ${mount.name}${pathArg ? `:${pathArg}` : ''}`);
   out().line(`  processed:  ${r.processed}`);
@@ -2534,16 +2407,10 @@ async function handleEmbed(flags, positional) {
     db.close();
   }
 
-  const http = await callMountAction(flags.port, mount.id, 'embed', {
+  const r = await callMountAction(flags, mount.id, 'embed', {
     path: pathArg,
     force: !!flags.force,
   });
-  if (!http.reachable) throw serverUnreachable('embed', flags.port);
-  if (!http.ok) {
-    throw httpFailure(`Embed failed: ${http.error}`, http);
-  }
-
-  const r = http.result;
   if (!flags.wait) {
     if (out().json) return r;
     out().line(`${C.bold}Embed${C.reset} ${mount.name}${pathArg ? `:${pathArg}` : ''}`);
@@ -2568,7 +2435,7 @@ async function handleEmbed(flags, positional) {
   let done = 0;
   let failed = 0;
   for (const j of jobs) {
-    const poll = await pollJob(flags.port, j.id);
+    const poll = await pollJob(await flags.server(), j.id);
     if (!poll.ok) {
       out().errorLine(`Job ${j.id}: ${poll.error}`);
       failed++;
@@ -2744,33 +2611,19 @@ function truncateSnippet(s, n) {
   return str.slice(0, n) + '…';
 }
 
-/** Whether `verb` (with these flags) calls the running server. */
-function needsServer(verb, flags) {
-  if (STORE_CHANGING_VERBS.has(verb)) return true;
-  if (verb === 'scan' || verb === 'reindex' || verb === 'embed') return true;
-  if (verb === 'read' && flags.base64) return true;
-  if (verb === 'grep' && flags.semantic) return true;
-  return false;
-}
-
-/**
- * The server's port: the global `--port`/`-p`, else the port recorded in the
- * lock of the instance named by `--instance`/`--data-dir`, else 3000 (#490).
- * A port read from the lock is noted on stderr.
- */
-function resolveDocsServerPort(ctx) {
-  const target = resolveServerPort({ port: ctx.globals.port, resolved: ctx.namedInstance() });
-  if (target.note) out().note(`${E.dim}${target.note}${E.reset}`);
-  return target.port;
-}
-
 /**
  * Run one docs verb, as the dispatcher calls it. Returns the verb's data (or
  * a list's CommandResult); a failure is a thrown CliError, whose code sets the
  * exit status (lib/cli/errors.js).
  */
 async function runVerb(verb, input, ctx) {
-  const flags = { ...options(input), port: ctx.globals.port, ctx, input };
+  // The server, asked where a verb first needs it (lib/cli/server-client.js
+  // through the dispatcher): previews and reads never wait on it. `need`
+  // 'always' is for the forms of an optional verb that cannot run without it
+  // (read --base64, grep --semantic).
+  const opts = options(input);
+  const label = verb === 'read' && opts.base64 ? 'read --base64' : verb === 'grep' && opts.semantic ? 'grep --semantic' : verb;
+  const flags = { ...opts, ctx, input, server: (need) => ctx.server({ need: need || null, why: whyServer(label) }) };
   let positional = [...input.args];
 
   // Verbs that take positional `<mount> <relativePath>` accept a single
@@ -2785,9 +2638,6 @@ async function runVerb(verb, input, ctx) {
 
   if (QTAP_POSITIONAL_VERBS.has(verb)) {
     positional = expandQtapPositionals(positional);
-  }
-  if (needsServer(verb, flags)) {
-    flags.port = resolveDocsServerPort(ctx);
   }
   switch (verb) {
     case 'list': return handleList(flags);

@@ -419,16 +419,22 @@ describe('plugins link and unlink, into a temp instance', () => {
           plugins: [{ name: 'qtap-plugin-kit-tool', version: '1.0.0', source: 'linked', enabled: true, registryErrors: [] }],
         }));
       };
+      const now = new Date().toISOString();
       server = http.createServer((req, res) => {
         let body = '';
         req.on('data', (d) => { body += d; });
         req.on('end', () => {
+          // The CLI's identity check: this server holds the lock written below.
+          if (req.url === '/api/v1/system/status') {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ service: 'quilltap', version: '4.17.0', uptimeSeconds: 1, ready: true, locked: false, lock: { pid: process.pid, startedAt: now } }));
+            return;
+          }
           requests.push({ method: req.method, url: req.url, body });
           answer(res);
         });
       });
       await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-      const now = new Date().toISOString();
       // This process stands in for the server: a live node process.
       fs.writeFileSync(path.join(root, 'data', 'quilltap.lock'), JSON.stringify({
         pid: process.pid,

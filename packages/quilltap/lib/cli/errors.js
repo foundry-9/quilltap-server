@@ -35,7 +35,7 @@ const EXIT_TABLE = Object.freeze([
   { exit: 3, meaning: 'not found', codes: ['NOT_FOUND'] },
   { exit: 4, meaning: 'ambiguous; the candidates are in the error', codes: ['AMBIGUOUS'] },
   { exit: 5, meaning: 'the instance lock is held', codes: ['LOCKED'] },
-  { exit: 6, meaning: 'the server is needed and unavailable, or the wrong one answered', codes: ['SERVER_NOT_RUNNING', 'SERVER_UNREACHABLE', 'WRONG_INSTANCE'] },
+  { exit: 6, meaning: 'the server is needed and unavailable, or the wrong one answered', codes: ['SERVER_NOT_RUNNING', 'SERVER_UNREACHABLE', 'WRONG_INSTANCE', 'SERVER_LOCKED'] },
   { exit: 7, meaning: 'conflict', codes: ['DEST_EXISTS', 'SYNC_CONFLICT', 'CONFLICT'] },
   { exit: 8, meaning: 'problems found', codes: ['PROBLEMS_FOUND'] },
 ]);

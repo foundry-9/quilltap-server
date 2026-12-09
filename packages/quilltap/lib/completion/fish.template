@@ -19,7 +19,7 @@ function __quilltap_no_subcommand
   end
   for i in (seq 2 (count $cmd))
     switch $cmd[$i]
-      case start help commands db lock characters stores docs sync themes plugins instances memories dev memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion
+      case start status doctor help commands db lock characters stores docs sync themes plugins instances memories dev memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion
         return 1
     end
   end
@@ -31,7 +31,7 @@ function __quilltap_using_subcommand
   set -l cmd (commandline -opc)
   for i in (seq 2 (count $cmd))
     switch $cmd[$i]
-      case start help commands db lock characters stores docs sync themes plugins instances memories dev memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion
+      case start status doctor help commands db lock characters stores docs sync themes plugins instances memories dev memory-diff recall-replay anchor-probe logs migrations maintenance file-verify completion
         # `docs` is another name for `stores`.
         set -l word $cmd[$i]
         test "$word" = docs; and set word stores
@@ -57,6 +57,8 @@ end
 # ---------- top-level verbs ----------
 
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'start' -d 'Start the Quilltap server'
+complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'status' -d 'Which instance, its lock, and whether its server runs'
+complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'doctor' -d 'Check the CLI, the instance and its server'
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'help' -d 'Help for a command'
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'commands' -d 'List every command'
 complete -c quilltap -n '__quilltap_no_subcommand' -f -a 'db' -d 'Query encrypted databases'
@@ -87,6 +89,7 @@ complete -c quilltap -s 'q' -l 'quiet' -d 'No notes or progress'
 complete -c quilltap -l 'full' -d 'Cut no text'
 complete -c quilltap -l 'blobs' -d 'Print BLOB bytes' -xa 'base64 hex'
 complete -c quilltap -l 'read-only' -d 'Refuse every command that writes'
+complete -c quilltap -l 'server-url' -d 'URL of the running server to call' -x
 complete -c quilltap -l 'no-input' -d 'Never ask a question'
 
 # Shared --instance completion when any subcommand is present
@@ -434,8 +437,12 @@ complete -c quilltap -n '__quilltap_using_subcommand start' -l 'open' -s 'o' -d 
 complete -c quilltap -n '__quilltap_using_subcommand start' -l 'update' -d 'Force re-download'
 complete -c quilltap -n '__quilltap_using_subcommand start' -l 'write' -s 'y' -d 'Accepted; start needs no confirmation'
 
+# ---------- status and doctor flags ----------
+complete -c quilltap -n '__quilltap_using_subcommand status' -l 'port' -s 'p' -d 'Port of the running server' -x
+complete -c quilltap -n '__quilltap_using_subcommand doctor' -l 'port' -s 'p' -d 'Port of the running server' -x
+
 # ---------- help sub-args ----------
-complete -c quilltap -n '__quilltap_using_subcommand help' -f -a 'start help commands db lock characters stores themes plugins instances memories dev logs migrations maintenance file-verify completion'
+complete -c quilltap -n '__quilltap_using_subcommand help' -f -a 'start status doctor help commands db lock characters stores themes plugins instances memories dev logs migrations maintenance file-verify completion'
 
 # ---------- commands flags ----------
 complete -c quilltap -n '__quilltap_using_subcommand commands' -l 'json' -d 'Print the catalogue as JSON'

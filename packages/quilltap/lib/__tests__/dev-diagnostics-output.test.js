@@ -49,6 +49,7 @@ jest.mock('child_process', () => ({
 }));
 
 const { runLine } = require('./helpers/invoke');
+const { writeServerLock, fetchWithStatus, apiCalls } = require('./helpers/server-stub');
 const { validate } = require('./helpers/schema-validate');
 const SCHEMAS = require('../cli/catalogue/schemas/tools-dev');
 const { ensureStandalone } = require('../download-manager');
@@ -110,18 +111,23 @@ afterEach(() => {
   jest.clearAllMocks();
 });
 
+/** The server: holds this test's instance (its lock), and answers `handler`. */
+function serverAnswering(handler) {
+  return fetchWithStatus(writeServerLock(root), handler);
+}
+
 describe('recall-replay', () => {
   it('returns the replay as the envelope data under --json', async () => {
-    global.fetch = jest.fn(async () => jsonResponse(200, { data: REPLAY }));
-    const r = await runLine(['dev', 'recall-replay', 'chat-1', '--port', '3999', '--json']);
+    global.fetch = serverAnswering(async () => jsonResponse(200, { data: REPLAY }));
+    const r = await runLine(['dev', 'recall-replay', 'chat-1', '--port', '3999', '--data-dir', root, '--json']);
     expect(r.code).toBe(0);
     expect(r.json).toMatchObject({ ok: true, command: 'dev recall-replay', data: REPLAY });
     expect(validate(SCHEMAS.RecallReplay, r.json.data)).toEqual([]);
   });
 
   it('prints its table in text mode and exits 0', async () => {
-    global.fetch = jest.fn(async () => jsonResponse(200, { data: REPLAY }));
-    const r = await runLine(['dev', 'recall-replay', 'chat-1', '--port', '3999']);
+    global.fetch = serverAnswering(async () => jsonResponse(200, { data: REPLAY }));
+    const r = await runLine(['dev', 'recall-replay', 'chat-1', '--port', '3999', '--data-dir', root]);
     expect(r.code).toBe(0);
     expect(r.stdout).toContain('the brass chronometer');
     expect(r.stdout).toContain('STAGE TRACE');
@@ -130,7 +136,7 @@ describe('recall-replay', () => {
 
   it('exits 6 (SERVER_UNREACHABLE) when nothing answers', async () => {
     global.fetch = jest.fn(async () => { throw new Error('connect ECONNREFUSED'); });
-    const r = await runLine(['dev', 'recall-replay', 'chat-1', '--port', '3999', '--json']);
+    const r = await runLine(['dev', 'recall-replay', 'chat-1', '--port', '3999', '--data-dir', root, '--json']);
     expect(r.code).toBe(6);
     expect(r.json.error).toMatchObject({ code: 'SERVER_UNREACHABLE' });
     expect(r.json.error.message).toContain('http://localhost:3999');
@@ -139,24 +145,24 @@ describe('recall-replay', () => {
 
   it('maps a server 400 to BAD_REQUEST (2) and keeps the validation issues', async () => {
     const details = [{ path: ['tuning', 'boostCap'], message: 'Expected number' }];
-    global.fetch = jest.fn(async () => jsonResponse(400, { error: 'Validation failed', details }));
-    const r = await runLine(['dev', 'recall-replay', 'chat-1', '--port', '3999']);
+    global.fetch = serverAnswering(async () => jsonResponse(400, { error: 'Validation failed', details }));
+    const r = await runLine(['dev', 'recall-replay', 'chat-1', '--port', '3999', '--data-dir', root]);
     expect(r.code).toBe(2);
     expect(r.stderr).toContain('Error: Replay failed (status 400): Validation failed');
     expect(r.stderr).toContain('tuning.boostCap: Expected number');
   });
 
   it('maps a server 404 to NOT_FOUND (3)', async () => {
-    global.fetch = jest.fn(async () => jsonResponse(404, { error: 'Chat not found' }));
-    expect((await runLine(['dev', 'recall-replay', 'chat-1', '--port', '3999'])).code).toBe(3);
+    global.fetch = serverAnswering(async () => jsonResponse(404, { error: 'Chat not found' }));
+    expect((await runLine(['dev', 'recall-replay', 'chat-1', '--port', '3999', '--data-dir', root])).code).toBe(3);
   });
 
   it('refuses bad --tuning JSON and --tuning with --tuning-file (2), before calling the server', async () => {
     global.fetch = jest.fn();
-    const bad = await runLine(['dev', 'recall-replay', 'chat-1', '--port', '3999', '--tuning', '{nope']);
+    const bad = await runLine(['dev', 'recall-replay', 'chat-1', '--port', '3999', '--data-dir', root, '--tuning', '{nope']);
     expect(bad.code).toBe(2);
     expect(bad.stderr).toContain('Could not parse --tuning as JSON');
-    const both = await runLine(['dev', 'recall-replay', 'chat-1', '--port', '3999', '--tuning', '{}', '--tuning-file', 'x.json']);
+    const both = await runLine(['dev', 'recall-replay', 'chat-1', '--port', '3999', '--data-dir', root, '--tuning', '{}', '--tuning-file', 'x.json']);
     expect(both.code).toBe(2);
     expect(global.fetch).not.toHaveBeenCalled();
   });
@@ -164,14 +170,14 @@ describe('recall-replay', () => {
   it('takes the signals of an earlier --json envelope through --signals-from', async () => {
     const saved = path.join(root, 'replay.json');
     fs.writeFileSync(saved, JSON.stringify({ ok: true, data: { ...REPLAY, signals: { retrospective: true, entities: [] } } }));
-    global.fetch = jest.fn(async () => jsonResponse(200, { data: REPLAY }));
-    const r = await runLine(['dev', 'recall-replay', 'chat-1', '--port', '3999', '--turn', '3', '--signals-from', saved, '--json']);
+    global.fetch = serverAnswering(async () => jsonResponse(200, { data: REPLAY }));
+    const r = await runLine(['dev', 'recall-replay', 'chat-1', '--port', '3999', '--data-dir', root, '--turn', '3', '--signals-from', saved, '--json']);
     expect(r.code).toBe(0);
-    expect(JSON.parse(global.fetch.mock.calls[0][1].body).signals).toEqual({ retrospective: true, entities: [] });
+    expect(JSON.parse(apiCalls(global.fetch)[0][1].body).signals).toEqual({ retrospective: true, entities: [] });
   });
 
   it('exits 2 (MISSING_ARGUMENT) with no chat id', async () => {
-    const r = await runLine(['dev', 'recall-replay', '--port', '3999']);
+    const r = await runLine(['dev', 'recall-replay', '--port', '3999', '--data-dir', root]);
     expect(r.code).toBe(2);
     expect(r.stderr).toContain('Usage: quilltap dev recall-replay');
   });
@@ -179,17 +185,17 @@ describe('recall-replay', () => {
 
 describe('anchor-probe', () => {
   it('returns the probe as the envelope data under --json', async () => {
-    global.fetch = jest.fn(async () => jsonResponse(200, { data: PROBE }));
-    const r = await runLine(['dev', 'anchor-probe', 'char-1', '--limit', '20', '--port', '3999', '--json']);
+    global.fetch = serverAnswering(async () => jsonResponse(200, { data: PROBE }));
+    const r = await runLine(['dev', 'anchor-probe', 'char-1', '--limit', '20', '--port', '3999', '--data-dir', root, '--json']);
     expect(r.code).toBe(0);
     expect(r.json.data).toEqual(PROBE);
-    expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ characterId: 'char-1', limit: 20 });
+    expect(JSON.parse(apiCalls(global.fetch)[0][1].body)).toEqual({ characterId: 'char-1', limit: 20 });
     expect(validate(SCHEMAS.AnchorProbe, r.json.data)).toEqual([]);
   });
 
   it('maps a 5xx to SERVER_ERROR (1)', async () => {
-    global.fetch = jest.fn(async () => jsonResponse(500, { error: 'boom' }));
-    const r = await runLine(['dev', 'anchor-probe', 'char-1', '--port', '3999', '--json']);
+    global.fetch = serverAnswering(async () => jsonResponse(500, { error: 'boom' }));
+    const r = await runLine(['dev', 'anchor-probe', 'char-1', '--port', '3999', '--data-dir', root, '--json']);
     expect(r.code).toBe(1);
     expect(r.json.error).toMatchObject({ code: 'SERVER_ERROR', message: 'Probe failed (status 500): boom' });
   });
@@ -205,7 +211,7 @@ describe('memory-diff', () => {
   });
 
   it('writes both files and returns a summary of them', async () => {
-    global.fetch = jest.fn(async () => ndjson([
+    global.fetch = serverAnswering(async () => ndjson([
       { type: 'start', turnCount: 2 },
       { type: 'candidate', content: 'a' },
       { type: 'turn', index: 0, sourceMessageId: 'x', candidatesAdded: 1 },
@@ -231,14 +237,14 @@ describe('memory-diff', () => {
   });
 
   it('prints its summary line on stdout in text mode', async () => {
-    global.fetch = jest.fn(async () => ndjson([{ type: 'start', turnCount: 0 }, { type: 'done', totalCandidates: 0 }]));
+    global.fetch = serverAnswering(async () => ndjson([{ type: 'start', turnCount: 0 }, { type: 'done', totalCandidates: 0 }]));
     const r = await runLine(['dev', 'memory-diff', 'chat-1', '--out', path.join(root, 'out'), '--data-dir', root, '--port', '3999']);
     expect(r.code).toBe(0);
     expect(r.stdout).toBe('1 existing → 0 re-extracted\n');
   });
 
   it('still writes the partial files on a fatal server error, then fails with SERVER_ERROR (1)', async () => {
-    global.fetch = jest.fn(async () => ndjson([
+    global.fetch = serverAnswering(async () => ndjson([
       { type: 'start', turnCount: 1 },
       { type: 'candidate', content: 'a' },
       { type: 'fatal', error: 'no cheap LLM' },

@@ -137,7 +137,7 @@ Recall uses these tags to decide what to bring forward. If the extractor does no
 
 `quilltap memories status` without `--character` prints one row per character: the totals, the automatic and manual counts, active and archived counts, digests, memories without embeddings, broken links and the last maintenance job. Name a character (`--character <name>`) for the full report, a block with total counts, the automatic/manual split, the active/archived/digest split, how many memories are about the holder and how many about others, how many have embeddings, statistics about the links (how many memories have links, how many are isolated, the average and largest number of links), a maintenance section and the five highest-ranked memories. With `--json`, the output matches what you asked for: one summary row per character without `--character`, or the full report for the character you named.
 
-The maintenance section shows when each maintenance step last ran and whether the last demotion made a difference. The server keeps that record, so `status` asks it, and waits only briefly for an answer. It also shows the three most recent maintenance jobs from the database, whether or not the server answers. `--port <n>` says which server to ask.
+The maintenance section shows when each maintenance step last ran and whether the last demotion made a difference. The server keeps that record, so `status` asks it, and waits only briefly for an answer. It also shows the three most recent maintenance jobs from the database, whether or not the server answers. `--port <n>` says which server to ask. Without a running server, `status` prints a `NO_SERVER` warning and reports the rest.
 
 `quilltap memories validate` checks whether any memory points at another that no longer exists:
 
@@ -207,7 +207,7 @@ Three options adjust one run without changing your settings:
 
 ## Which server does it talk to?
 
-`grep --semantic`, `status`, `maintain`, `validate --repair` and `keystone --write` call the running server. The port is chosen in this order: the `--port` flag; the port recorded by the server for the instance you named with `--instance` (`-i`) or `-d`; port 3000.
+`grep --semantic`, `status`, `maintain`, `validate --repair` and `keystone --write` call the running server. The server is chosen in this order: the `--server-url` flag (or the `QUILLTAP_URL` environment variable); the `--port` flag; the port the instance's server recorded in its lock. No port is guessed, and the tool checks that the server holds the instance. See [Checking an Instance from the Command Line](cli-status.md).
 
 ## Options for every verb
 
@@ -225,7 +225,7 @@ Every verb also takes `--json` (machine-readable output), after the verb. `ls`, 
 
 ## If something goes wrong
 
-**"Could not reach the Quilltap server" from `maintain`, `keystone --write`, `validate --repair` or `grep --semantic`.** Start Quilltap. If it uses a different port, pass `--port`, or name the instance so the port can be read from its lock.
+**"No Quilltap server is running" or "nothing answered" from `maintain`, `keystone --write`, `validate --repair` or `grep --semantic`.** Start Quilltap for that instance (`quilltap start --instance <name>`, or the desktop app). Name the instance with `--instance` so the port can be read from its lock, or pass `--port`. `quilltap status --instance <name>` shows what the tool finds.
 
 **`--write and --dry-run apply to memories validate only with --repair`.** On `validate`, `--write` and `--dry-run` need `--repair`. `--repair` is accepted only by `validate`. On the verbs that only read (`ls`, `find`, `grep`, `show`, `tree`, `status`), `--write` is an unknown option.
 

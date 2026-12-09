@@ -80,9 +80,9 @@ Every command ends with one of these exit statuses. In a shell script, read it f
 | 3 | What you named was not found. | `NOT_FOUND` |
 | 4 | A name matched more than one thing. The matches are listed. | `AMBIGUOUS` |
 | 5 | The instance is in use: a running server holds its lock. | `LOCKED` |
-| 6 | The command needs the running Quilltap server and could not reach it. | `SERVER_NOT_RUNNING`, `SERVER_UNREACHABLE` |
+| 6 | The command needs the running Quilltap server and none was found, it did not answer, another instance's server answered, or the server is locked and waiting for its passphrase. | `SERVER_NOT_RUNNING`, `SERVER_UNREACHABLE`, `WRONG_INSTANCE`, `SERVER_LOCKED` |
 | 7 | A conflict: the destination already exists, or a sync left a conflict unresolved. | `DEST_EXISTS`, `SYNC_CONFLICT`, `CONFLICT` |
-| 8 | A check found problems: `db integrity`, `memories validate`, `themes validate`. The report is printed, and in JSON it is in `error.details`. | `PROBLEMS_FOUND` |
+| 8 | A check found problems: `db integrity`, `memories validate`, `themes validate`, or a failed `doctor` check. The report is printed, and in JSON it is in `error.details`. | `PROBLEMS_FOUND` |
 
 When you run `quilltap start` (or plain `quilltap`) and the server stops with an error status of its own, `quilltap` ends with the server's own status.
 
@@ -162,6 +162,8 @@ The tool uses colour only when it writes to a terminal. Output that is piped, re
 
 **`DEFAULT_INSTANCE` appears in the warnings.** You did not name an instance, so the tool used the default. Add `--instance <name>` to be sure which one it reads.
 
+**`IDENTITY_UNCHECKED` or `NO_SERVER` appears in the warnings.** `IDENTITY_UNCHECKED` means the server answered but could not say which instance it holds, so the command went ahead without that check. `NO_SERVER` means a command that can do without the server (such as `memories status`) found none and reported what it could. [Checking an Instance from the Command Line](cli-status.md) explains both.
+
 **`logs -f --json` does not print one object.** Following a log never ends, so it prints one JSON object per line instead, one for each log line.
 
 ## In-Chat Navigation
@@ -172,6 +174,7 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
+- [Checking an Instance from the Command Line](cli-status.md) — `status`, `doctor`, `lock`, and how the server is found
 - [Instance Registry](cli-instances.md) — name the instances `--instance` refers to
 - [Memories from the Command Line](cli-memories.md) — read and check memories
 - [Document Stores from the Command Line](cli-docs.md) — read and change document stores

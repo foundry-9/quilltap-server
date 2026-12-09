@@ -32,6 +32,52 @@ module.exports = [
     handler: ['start-command', 'start'],
   },
   {
+    name: 'status',
+    group: 'everyday',
+    summary: 'Which instance, its lock, and whether its server is running',
+    details:
+      'Says which instance this command line addresses and how it was chosen, what its lock records, and whether ' +
+      'a server answers for it. The server is found as every server-backed command finds it: --server-url (or ' +
+      'QUILLTAP_URL), else --port, else the port in the instance\'s lock when a live server holds it. No port is ' +
+      'guessed. A server that answers is asked its status and checked against the lock (identity: confirmed, ' +
+      'unsupported for a server too old to say, unchecked, wrong-instance, or locked while it waits for its ' +
+      'passphrase). Exits 0 whatever it finds. With --json, data is { instance, lock, server, cli }; server is null ' +
+      'when none was found.',
+    effect: 'read',
+    needsServer: 'optional',
+    nativeDriver: false,
+    output: 'InstanceStatus',
+    examples: [
+      'quilltap status --instance Sandbox',
+      'quilltap status --json --instance Novel',
+      'quilltap status --port 3005 --instance Sandbox',
+    ],
+    handler: ['status-commands', 'status'],
+  },
+  {
+    name: 'doctor',
+    group: 'everyday',
+    summary: 'Check the CLI, the instance and its server, and say what is wrong',
+    details:
+      'Runs each check and prints ok, warn, FAIL or skip with a hint: node (the Node version), instance (it ' +
+      'resolves and its data directory exists), native-driver (the SQLite driver loads), key (the .dbkey file ' +
+      'opens), databases (each of the three opens read-only and answers a query), lock (stale and suspect locks ' +
+      'warn, an unreadable one fails), server (when one runs: it answers and holds this instance), versions (the ' +
+      'CLI against the newest Quilltap that opened the instance, and against the running server), migrations ' +
+      '(any not yet applied warn), cloud-files (macOS: a database file evicted to the cloud fails) and disk (under ' +
+      '1 GiB free warns). Changes nothing. Exits 0 with warnings; any failed check exits 8 (PROBLEMS_FOUND), and ' +
+      'with --json the report is then error.details.',
+    effect: 'read',
+    needsServer: 'optional',
+    nativeDriver: false,
+    output: 'DoctorReport',
+    examples: [
+      'quilltap doctor --instance Sandbox',
+      'quilltap doctor --json --instance Novel',
+    ],
+    handler: ['status-commands', 'doctor'],
+  },
+  {
     name: 'help',
     group: 'developer',
     summary: 'Help for a command',

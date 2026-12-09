@@ -79,6 +79,15 @@ function startServer() {
       req.on('end', () => {
         let parsed = null;
         try { parsed = body ? JSON.parse(body) : null; } catch { parsed = body; }
+        // The CLI's identity check (its server client). This stub answers as a
+        // server older than the status endpoint, so the call goes on with an
+        // IDENTITY_UNCHECKED warning; the fixture instance holds no lock to
+        // compare. It is not one of the requests a guard counts.
+        if (req.url === '/api/v1/system/status') {
+          res.statusCode = 404;
+          res.end('{"error":"Not found"}');
+          return;
+        }
         requests.push({ method: req.method, url: req.url, body: parsed });
         res.setHeader('Content-Type', 'application/json');
         if (req.url.includes('action=repair')) {

@@ -207,7 +207,7 @@ function renderHelp(words) {
     out.push(columns(visible.map((f) => [flagLabel(f), f.summary])));
   }
   out.push('');
-  out.push(wrap('Global options: -i/--instance <name>, -d/--data-dir <path>, --passphrase <pass>, -p/--port <n>, --json, -q/--quiet, --full, --blobs base64|hex, --no-color, --read-only, --no-input, -h/--help (see "quilltap --help").'));
+  out.push(wrap('Global options: -i/--instance <name>, -d/--data-dir <path>, --passphrase <pass>, -p/--port <n>, --server-url <url>, --json, -q/--quiet, --full, --blobs base64|hex, --no-color, --read-only, --no-input, -h/--help (see "quilltap --help").'));
   if (e.handler) {
     out.push('');
     out.push(`Effect: ${effectLine(e)} Server: ${SERVER_WORDS[e.needsServer] || e.needsServer}.`);

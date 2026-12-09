@@ -37,7 +37,7 @@ const {
   cliCore,
 } = require('./db-helpers');
 const { formatActionLines, formatSummary, errorCodeFor } = require('./sync-report');
-const { resolveServerPort } = require('./lock-helpers');
+const { LONG_TIMEOUT_MS } = require('./cli/server-client');
 const { out } = require('./cli/output');
 const { CliError, CliUsageError, codeForHttpStatus } = require('./cli/errors');
 
@@ -115,13 +115,6 @@ function requireMount(db, spec) {
   return found.store;
 }
 
-function isConnectionRefused(err) {
-  if (!err) return false;
-  const code = err.cause && err.cause.code ? err.cause.code : err.code;
-  return code === 'ECONNREFUSED' || code === 'ENOTFOUND' ||
-         code === 'EHOSTUNREACH' || code === 'ECONNRESET';
-}
-
 /**
  * `data`: the server's sync report, `{ summary, actions, warnings, elapsedMs,
  * dryRun, … }`, as `--json` printed it. A report with failed actions is
@@ -164,11 +157,10 @@ async function sync(input, ctx) {
     );
   }
 
-  // `--port`, else the port in the named instance's lock, else 3000 (#490).
-  const target = resolveServerPort({ port: ctx.globals.port, resolved: ctx.namedInstance() });
-  if (target.note) o.note(`${E.dim}${target.note}${E.reset}`);
-  const url =
-    `http://localhost:${target.port}/api/v1/mount-points/${encodeURIComponent(mount.id)}?action=sync`;
+  // The server, found and checked by the CLI's server client (#490).
+  const client = await ctx.server({
+    why: `Syncing the database-backed store "${mount.name}" runs inside the server.`,
+  });
 
   // The route's schema is the single source of truth for these; the CLI does
   // not re-validate, so a bad --direction is refused by the server with the
@@ -182,25 +174,12 @@ async function sync(input, ctx) {
     useManifest: !flags.noManifest,
   };
 
-  let res;
-  try {
-    res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-  } catch (err) {
-    if (isConnectionRefused(err)) {
-      throw new CliError(
-        'SERVER_UNREACHABLE',
-        `Cannot sync database-backed store "${mount.name}" without the Quilltap server.`,
-        { hint: 'Start the server (`quilltap`) or pass --port to match a non-default port.' }
-      );
-    }
-    throw err;
-  }
-
-  const payload = await res.json().catch(() => null);
+  const res = await client.send('POST', `/api/v1/mount-points/${encodeURIComponent(mount.id)}?action=sync`, {
+    body,
+    why: `Syncing the database-backed store "${mount.name}" runs inside the server.`,
+    timeoutMs: LONG_TIMEOUT_MS,
+  });
+  const payload = res.body;
   if (!res.ok) {
     const message = payload && payload.error ? payload.error : `HTTP ${res.status}`;
     throw new CliError(codeForHttpStatus(res.status), message, { details: payload === null ? undefined : payload });

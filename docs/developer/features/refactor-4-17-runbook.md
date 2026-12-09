@@ -1,6 +1,6 @@
 # Refactor 4.17: the runbook
 
-**Status:** In progress (stage 3). Written 2026-12-07 against `HEAD` = db061c67a (4.17.0-dev.0).
+**Status:** In progress (stage 7). Written 2026-12-07 against `HEAD` = db061c67a (4.17.0-dev.0).
 
 This is the order in which the [4.17 refactor set](refactor-4-17.md) is carried out. The fourteen specs hold 134 phases; here they are one queue, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, when it stops and asks) is in the [`/refactor-4-17`](../../../.claude/commands/refactor-4-17.md) command.
 
@@ -184,7 +184,7 @@ These change things outside the repository: every `--json` shape and exit code o
 | S1.P7 | The plugin kit: `plugins create`, `validate`, `link` | S1.P6, S3.P4, S4.P4 | | | 2026-12-08 |
 | S1.P8 | `@quilltap/plugin-sdk` published; the clean break | S1.P7 | B H R | #479, #480 | A 2026-12-08, B 2026-12-08 |
 | S1.P9 | The transition removed: the two old packages and the legacy path | S1.P8, S2.P10 | n | | 2026-12-09 |
-| S4.P5 | The server client, `status` and `doctor` | S4.P4, S9.P4 | B | #490 | |
+| S4.P5 | The server client, `status` and `doctor` | S4.P4, S9.P4 | B | #490 | 2026-12-09 |
 | S4.P6 | Read verbs: `chats`, `characters`, `settings get`, `jobs`, `profiles ls`, `logs` | S4.P4, S3.P4 | | | |
 | S4.P7 | Generated shell completions | S4.P6 | n | | |
 | S4.P8 | `quilltap mcp` | S4.P7 | | | |
@@ -420,9 +420,11 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 ## 10. Log
 
+Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
+
+- 2026-12-09 — S4.P5 landed (#490 closed): `lib/cli/server-client.js` is the CLI's one door to a running server (`--server-url` or `QUILLTAP_URL`, then `--port`, then the lock's port; never a guess), with the identity check against the status endpoint; `quilltap status` and `quilltap doctor` are new; `start -o` waits for the server to answer. `memories-server.js`, `resolveServerPort` and every hand-built URL are gone. Settled during the run (spec §9): a server waiting for its passphrase is a new exit-6 code, `SERVER_LOCKED`; a ready server that reports no lock (#570) is `IDENTITY_UNCHECKED` and the call proceeds; a named instance with no lock whose address answers is `WRONG_INSTANCE`; `needsServer` is enforced where the server is first needed, so previews and dry runs run without one. Live on V4test, stopped and running on 3005: `status` and `doctor` in both states, a store scan through the lock's port, `WRONG_INSTANCE` shown for a temporary instance at `--port 3005`, exit 6 for a dead port. Found, not fixed: `doctor`'s `migrations` check warns about six migrations that a current server never records as applied (`migrations pending` lists the same six).
 - 2026-12-09 — S1.P9 committed: `legacy-contract.ts`, `packages/plugin-types/` and `packages/plugin-utils/` deleted, the root dependency and every Jest, tsconfig, ESLint and knip mapping gone; an unstamped manifest is refused from any folder; CI validates every bundled plugin; a grep-test keeps the old names out. The plugin THEME refusal path, reachable only through contract 0, went with it. The owner deprecated `@quilltap/plugin-types` and `@quilltap/plugin-utils` (S1.P8 closed) and published WaveSpeed 2.0.0 on contract 1, which V4test was offered and installed. Not neutral in its tests: 3 deleted, 1 moved, the contract-0 cases and fixtures removed, as the removal forces.
 - 2026-12-08 — S1.P8 part B committed (the clean break). The owner published `@quilltap/plugin-sdk` 1.0.0 (`latest`, 27 files, `zod` required peer, `openai` optional). Unstamped npm and linked plugins are refused with `CONTRACT_MISSING` and get a Not loaded card; React is no longer lent; install and the update check read each version's `quilltap` stamp from the full packument (confirmed against the registry: it carries custom fields); a stable release publishes the SDK when its version is new (dev releases never do: the coordinator narrowed the subagent's dev-tag publish after the second review, since a dev build would take a stable number for good); CI's Sample plugin job builds a scaffold against the published SDK. Filed: #576–#582. Waiting on the owner: `npm deprecate` of the two old packages; WaveSpeed needs a contract-1 rebuild.
-Decisions made or changed during the run, checkpoints answered, rows struck or added. Newest first.
 
 - 2026-12-08 — S1.P8 part A committed (the row stays open): `@quilltap/plugin-sdk` 1.0.0 is ready for the owner's first `npm publish`. It builds with the root's tools (`tsup` a root devDependency) and has no `node_modules` of its own — a local install gave the in-tree SDK source a second `openai`/`zod` and broke the plugin type-check — guarded by `scripts/check-no-local-deps.mjs` in its `prebuild` and in `npm run lint`; `prepack` builds and runs `check-package.mjs`. The packed tarball (27 files) passed a scaffolded plugin's build, tests, typecheck and `plugins validate` for all five kinds. Filed: #575 (the README names CLI commands that ship with 4.17). Next: the owner publishes; then part B.
 - 2026-12-08 — S1.P7 landed: `quilltap plugins create | validate | link | unlink` (catalogue entries with effect classes; `link --force` destructive), the kit's code in `lib/cli-core/plugins/` bundled as a second entry of the core generator (`plugin-kit.generated.js`), `validate` lending the SDK from the plugin's own `node_modules`, and the server's `reload` action. Live: a scaffold built, tested, validated, and linked into running V4test, which reloaded it. Filed: #573, #574.

@@ -19,5 +19,6 @@
   "lib/utils/cache.ts",
   "lib/utils/process-singleton.ts",
   "lib/utils/safe-json.ts",
-  "lib/utils/safe-regex.ts"
+  "lib/utils/safe-regex.ts",
+  "lib/utils/semver.ts"
 ]

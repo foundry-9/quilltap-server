@@ -31,6 +31,7 @@ jest.mock('../db-helpers', () => ({
 }));
 
 const { runLine } = require('./helpers/invoke');
+const { writeServerLock, fetchWithStatus, jsonResponse } = require('./helpers/server-stub');
 const SCHEMAS = require('../cli/catalogue/schemas/tools-ops');
 const { validate } = require('./helpers/schema-validate');
 const { loadCatalogue } = require('../cli/catalogue');
@@ -122,7 +123,8 @@ describe('file-verify --json', () => {
 describe('sync', () => {
   function serve(summary, { ok = true, status = 200 } = {}) {
     const report = { storeId: STORE_ID, storeName: 'Lore', targetPath: '/x', dryRun: false, actions: [], summary, warnings: [], elapsedMs: 1 };
-    global.fetch = jest.fn(async () => ({ ok, status, json: async () => (ok ? { data: report } : { error: 'nope' }) }));
+    // The server holds the instance (its status matches the lock written here).
+    global.fetch = fetchWithStatus(writeServerLock(root), async () => jsonResponse(status, ok ? { data: report } : { error: 'nope' }));
     return report;
   }
   const clean = { created: 0, modified: 0, deleted: 0, touched: 0, described: 0, conflicts: 0, skipped: 0, failed: 0 };

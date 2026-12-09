@@ -9,8 +9,13 @@
  *   lib/cli/output.js (so `console.log(JSON.stringify` does too).
  * - The ANSI escape `\x1b[` appears only in lib/cli/output.js and
  *   lib/cli/colour.js.
- * - The literal 3000 appears only as `start`'s default listen port, and in the
- *   client-side port fallbacks Phase 5 (the server client) removes.
+ * - The literal 3000 appears only as `start`'s default listen port: no client
+ *   command guesses a server's port (§8 item 7).
+ * - Only lib/cli/server-client.js calls `fetch(` or spells `localhost:`, so
+ *   every call to a Quilltap server is found, checked and timed by it (§5.6).
+ *   theme-commands.js fetches theme bundles from the registry, and
+ *   download-manager.js the server's files, from the internet: those are no
+ *   Quilltap server and stay outside it.
  *
  * Generated bundles (`*.generated.js`) are built from the server's own
  * modules and are not scanned. Comments are stripped first.
@@ -25,6 +30,7 @@ const { readSourceFiles, stripComments } = require('../../../../__tests__/helper
 const OUTPUT = 'packages/quilltap/lib/cli/output.js';
 const COLOUR = 'packages/quilltap/lib/cli/colour.js';
 const BIN = 'packages/quilltap/bin/quilltap.js';
+const SERVER_CLIENT = 'packages/quilltap/lib/cli/server-client.js';
 
 const files = readSourceFiles({
   roots: ['packages/quilltap/lib', 'packages/quilltap/bin'],
@@ -63,17 +69,30 @@ describe('CLI chokepoints', () => {
     expect(offenders(/\\x1b\[|\\u001b\[|\x1b\[/, [OUTPUT, COLOUR])).toEqual([]);
   });
 
-  it('the literal 3000 appears only as start\'s default and the fallbacks Phase 5 removes', () => {
+  it('the literal 3000 appears only as start\'s default listen port', () => {
     const found = offenders(/(^|[^\d.])3000(?!\d)/, []);
     expect(found.map((f) => f.replace(/:\d+:.*$/, '')).sort()).toEqual([
       // start's default listen port (code and its help text)
       'packages/quilltap/lib/cli/catalogue/core.js',
       'packages/quilltap/lib/cli/help.js',
-      // the client fallback when no instance names a port (#490; Phase 5's server client removes it)
-      'packages/quilltap/lib/lock-helpers.js',
-      // `memories status` asks the server for its ledger at the fallback port (Phase 5 likewise)
-      'packages/quilltap/lib/memories-commands.js',
       'packages/quilltap/lib/start-command.js',
     ]);
+  });
+
+  it('only lib/cli/server-client.js calls fetch( or spells localhost:', () => {
+    const outside = [SERVER_CLIENT, 'packages/quilltap/lib/download-manager.js'];
+    const fetches = offenders(/\bfetch\(/, outside);
+    // The theme registry's two downloads: bundles from the internet, not a Quilltap server.
+    expect(fetches.map((f) => f.replace(/:\d+:.*$/, ''))).toEqual([
+      'packages/quilltap/lib/theme-commands.js',
+      'packages/quilltap/lib/theme-commands.js',
+    ]);
+    expect(offenders(/localhost:/, outside)).toEqual([]);
+  });
+
+  it('the server client is scanned and is where fetch lives', () => {
+    const client = files.find((f) => f.rel === SERVER_CLIENT);
+    expect(client).toBeTruthy();
+    expect(stripComments(client.text)).toMatch(/\bfetch\(/);
   });
 });

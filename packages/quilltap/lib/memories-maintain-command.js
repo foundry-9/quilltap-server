@@ -11,7 +11,7 @@
  * as one MEMORY_MAINTENANCE background job per character.
  */
 
-const { postMemoriesAction } = require('./memories-server');
+const { LONG_TIMEOUT_MS } = require('./cli/server-client');
 const { palette } = require('./cli/colour');
 const { out, widest } = require('./cli/output');
 const { CliError, CliUsageError } = require('./cli/errors');
@@ -22,7 +22,7 @@ const C = palette(process.stdout);
 // The phase names, the cap's bounds and maxClustersPerRun's bounds are the
 // server's (lib/memory/maintenance/types.ts, lib/schemas/settings.types.ts).
 // The CLI keeps no copy of them: the request goes as typed, and the server's
-// 400 — whose message postMemoriesAction reports — says what it refused.
+// 400 — whose message the server client reports — says what it refused.
 
 
 function clip(text, n) {
@@ -203,15 +203,20 @@ async function cmdMaintain(flags, resolveCharacterId) {
   }
   const body = buildMaintainBody(characterId, flags);
 
-  const payload = await postMemoriesAction(flags, 'maintain', body, {
+  const client = await flags.ctx.server();
+  const route = '/api/v1/memories?action=maintain';
+  if (!o.json) {
+    const E = o.palette('stderr');
+    o.note(
+      `${E.bold}${body.dryRun ? 'Rehearsing' : 'Queuing'} maintenance${E.reset}` +
+      `${body.phases ? ` [${body.phases.join(',')}]` : ''} via ${E.dim}${client.url(route)}${E.reset}`
+    );
+  }
+  const payload = await client.request('POST', route, {
+    body,
     why: 'Maintenance runs inside the server (the model, the embeddings and the only database writer live there).',
-    announce: o.json ? undefined : (url) => {
-      const E = o.palette('stderr');
-      o.note(
-        `${E.bold}${body.dryRun ? 'Rehearsing' : 'Queuing'} maintenance${E.reset}` +
-        `${body.phases ? ` [${body.phases.join(',')}]` : ''} via ${E.dim}${url}${E.reset}`
-      );
-    },
+    action: 'maintain',
+    timeoutMs: LONG_TIMEOUT_MS,
   });
 
   if (o.json) return payload;

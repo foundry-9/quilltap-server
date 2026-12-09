@@ -1,6 +1,6 @@
 'use strict';
 
-const { resolveServerPort } = require('./lock-helpers');
+const { LONG_TIMEOUT_MS: DIAGNOSTIC_TIMEOUT_MS } = require('./cli/server-client');
 const { palette } = require('./cli/colour');
 const { out } = require('./cli/output');
 const { CliError, CliUsageError, codeForHttpStatus } = require('./cli/errors');
@@ -135,11 +135,7 @@ async function recallReplay(input, ctx) {
     throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap dev recall-replay <chatId> [options]');
   }
 
-  const target = resolveServerPort({ port: ctx.globals.port, resolved: ctx.namedInstance() });
-  const port = target.port;
-  if (target.note) out().note(`${E.dim}${target.note}${E.reset}`);
-
-  const url = `http://localhost:${port}/api/v1/chats/${encodeURIComponent(chatId)}?action=recall-replay`;
+  const route = `/api/v1/chats/${encodeURIComponent(chatId)}?action=recall-replay`;
   const body = {};
   if (flags.turn !== undefined) body.turnIndex = flags.turn;
   if (flags.char) body.characterId = flags.char;
@@ -150,25 +146,14 @@ async function recallReplay(input, ctx) {
   if (flags.signalsFrom !== undefined) body.signals = loadSignals(flags.signalsFrom, chatId, flags.turn);
   if (flags.asOf) body.asOf = true;
 
-  out().note(`${E.bold}Replaying recall${E.reset} for chat ${E.dim}${chatId}${E.reset} via ${E.dim}${url}${E.reset}`);
+  // The server once the request is known to be well formed.
+  const client = await ctx.server();
+  out().note(`${E.bold}Replaying recall${E.reset} for chat ${E.dim}${chatId}${E.reset} via ${E.dim}${client.url(route)}${E.reset}`);
 
-  let res;
-  try {
-    res = await fetch(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-  } catch (err) {
-    throw new CliError('SERVER_UNREACHABLE', `Could not reach Quilltap server at http://localhost:${port}: ${err.message}`, {
-      hint: target.hint,
-    });
-  }
-
-  let payload;
-  try {
-    payload = await res.json();
-  } catch {
+  // Recall replays the turn's distillation and embedding calls: minutes, not seconds.
+  const res = await client.send('POST', route, { body, timeoutMs: DIAGNOSTIC_TIMEOUT_MS });
+  const payload = res.body;
+  if (payload === null) {
     throw new CliError(res.ok ? 'SERVER_ERROR' : codeForHttpStatus(res.status), `Server returned a non-JSON response (status ${res.status})`);
   }
   if (!res.ok || payload?.success === false) {

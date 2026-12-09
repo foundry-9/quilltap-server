@@ -1,8 +1,11 @@
 /**
- * Universal-flag parsing and server-port resolution for the HTTP diagnostic
- * tools (anchor-probe, recall-replay, memory-diff), and for `docs`, `sync` and
+ * Universal-flag parsing and server lookup for the HTTP diagnostic tools
+ * (anchor-probe, recall-replay, memory-diff), and for `docs`, `sync` and
  * `db characters`, which used to call port 3000 whatever the named instance's
- * lock said (#490, the port half).
+ * lock said (#490). The lookup is the server client's `locateServer`
+ * (lib/cli/server-client.js): --port, else the port of a live lock, else no
+ * server at all; no port is guessed. server-client.test.js covers the rest of
+ * the client (the identity check, the errors, the time limits).
  *
  * @jest-environment node
  */
@@ -33,8 +36,9 @@ jest.mock('../db-helpers', () => ({
   }),
 }));
 
-const { resolveServerPort } = require('../lock-helpers');
+const { locateServer } = require('../cli/server-client');
 const { invoke, parse, contextFor } = require('./helpers/invoke');
+const { fetchWithStatus, jsonResponse, isStatusUrl } = require('./helpers/server-stub');
 const { run } = require('../cli/dispatch');
 
 describe.each(['anchor-probe', 'recall-replay', 'memory-diff'])('%s flag parsing', (name) => {
@@ -69,13 +73,13 @@ describe.each(['anchor-probe', 'recall-replay', 'memory-diff'])('%s flag parsing
   });
 });
 
-/** The port a server-backed command would call, from these global flags, through the dispatcher's context. */
-function portFor(globalFlags) {
+/** Where a server-backed command would look for its server, from these global flags, through the dispatcher's context. */
+function serverFor(globalFlags) {
   const ctx = contextFor(['docs', 'scan', 'Lore', ...globalFlags]);
-  return resolveServerPort({ port: ctx.globals.port, resolved: ctx.namedInstance() });
+  return locateServer(ctx.globals, ctx.instance(), {});
 }
 
-describe('resolveServerPort', () => {
+describe('locateServer', () => {
   let root;
   let lockPath;
   // The live server a lock names: a Node process that is not this one. A lock
@@ -110,44 +114,37 @@ describe('resolveServerPort', () => {
 
   afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-  it('defaults to 3000 with no flags at all', () => {
-    expect(portFor([])).toMatchObject({ port: 3000, source: 'default', note: null });
+  it('finds no server, and guesses no port, when no flag names one and the instance has no lock', () => {
+    expect(serverFor(['--data-dir', root])).toMatchObject({ baseUrl: null, source: null });
+    expect(serverFor(['--data-dir', root]).reason).toContain('no lock');
   });
 
   it('lets an explicit --port win over a live lock', () => {
     writeLock({ port: 3005 });
-    expect(portFor(['--port', '4000', '--data-dir', root])).toMatchObject({ port: 4000, source: 'flag' });
+    expect(serverFor(['--port', '4000', '--data-dir', root])).toMatchObject({ baseUrl: 'http://localhost:4000', source: 'port' });
   });
 
-  it('uses the port from a live lock and says so', () => {
+  it('uses the port from a live lock', () => {
     writeLock({ port: 3005 });
-    const r = portFor(['--data-dir', root]);
-    expect(r).toMatchObject({ port: 3005, source: 'lock' });
-    expect(r.note).toContain('3005');
+    expect(serverFor(['--data-dir', root])).toMatchObject({ baseUrl: 'http://localhost:3005', source: 'lock' });
   });
 
-  it('falls back to 3000 when the live lock records no port', () => {
+  it('finds no server when the live lock records no port', () => {
     writeLock();
-    const r = portFor(['--data-dir', root]);
-    expect(r).toMatchObject({ port: 3000, source: 'default', note: null });
-    expect(r.hint).toContain('records no port');
+    const r = serverFor(['--data-dir', root]);
+    expect(r.baseUrl).toBeNull();
+    expect(r.reason).toContain('records no port');
   });
 
   it('ignores the port of a stale lock', () => {
     writeLock({ pid: 2 ** 22 + 12345, port: 3005 });
-    const r = portFor(['--data-dir', root]);
-    expect(r.port).toBe(3000);
-    expect(r.hint).toContain('stale');
-  });
-
-  it('falls back to 3000 when there is no lock', () => {
-    const r = portFor(['--data-dir', root]);
-    expect(r.port).toBe(3000);
-    expect(r.hint).toContain('no instance lock');
+    const r = serverFor(['--data-dir', root]);
+    expect(r.baseUrl).toBeNull();
+    expect(r.reason).toContain('stale');
   });
 
   it('rejects --instance together with --data-dir', () => {
-    expect(() => portFor(['--instance', 'x', '--data-dir', root])).toThrow(/not both/);
+    expect(() => serverFor(['--instance', 'x', '--data-dir', root])).toThrow(/not both/);
   });
 });
 
@@ -161,8 +158,12 @@ describe('docs, sync and db characters take the port from the lock (#490)', () =
   });
   afterAll(() => server.kill());
 
+  // The lock the server holds; its status endpoint reports the same pair.
+  let held;
+
   function writeLiveLock(port) {
     const now = new Date().toISOString();
+    held = { pid: server.pid, startedAt: now };
     fs.writeFileSync(path.join(root, 'data', 'quilltap.lock'), JSON.stringify({
       pid: server.pid,
       hostname: os.hostname(),
@@ -176,23 +177,16 @@ describe('docs, sync and db characters take the port from the lock (#490)', () =
     }));
   }
 
-  function okResponse(body) {
-    return {
-      ok: true,
-      status: 200,
-      json: async () => body,
-      text: async () => JSON.stringify(body),
-      arrayBuffer: async () => new ArrayBuffer(0),
-    };
-  }
-
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'qtap-port-cmds-'));
     fs.mkdirSync(path.join(root, 'data'));
     fetchedUrls = [];
-    global.fetch = jest.fn(async (url) => {
+    held = null;
+    // The server answers its status as the holder of the lock written by the
+    // test (or, with no lock, as holding none), and every request the same.
+    global.fetch = jest.fn(async (url, init) => {
       fetchedUrls.push(String(url));
-      return okResponse({
+      return fetchWithStatus(held, async () => jsonResponse(200, {
         data: {
           scanResult: {},
           summary: { failed: 0, conflicts: 0 },
@@ -201,7 +195,7 @@ describe('docs, sync and db characters take the port from the lock (#490)', () =
           elapsedMs: 1,
           dryRun: false,
         },
-      });
+      }))(url, init);
     });
     jest.spyOn(console, 'log').mockImplementation(() => {});
     jest.spyOn(console, 'error').mockImplementation(() => {});
@@ -218,21 +212,28 @@ describe('docs, sync and db characters take the port from the lock (#490)', () =
   it('docs scan --data-dir calls the port the lock records', async () => {
     writeLiveLock(3005);
     await invoke(['docs', 'scan', STORE_ID, '--data-dir', root]);
-    expect(fetchedUrls).toHaveLength(1);
-    expect(fetchedUrls[0]).toMatch(/^http:\/\/localhost:3005\//);
+    expect(fetchedUrls.every((u) => u.startsWith('http://localhost:3005/'))).toBe(true);
+    expect(fetchedUrls.filter((u) => !isStatusUrl(u))).toHaveLength(1);
   });
 
   it('docs accepts -p for the port', async () => {
-    await invoke(['docs', 'scan', STORE_ID, '-p', '3007']);
-    expect(fetchedUrls[0]).toMatch(/^http:\/\/localhost:3007\//);
+    await invoke(['docs', 'scan', STORE_ID, '-p', '3007', '--data-dir', root]);
+    expect(fetchedUrls.every((u) => u.startsWith('http://localhost:3007/'))).toBe(true);
+    expect(fetchedUrls.filter((u) => !isStatusUrl(u))).toHaveLength(1);
+  });
+
+  it('docs with no port and no live lock calls nothing: no port is guessed (exit 6)', async () => {
+    const err = await invoke(['docs', 'scan', STORE_ID, '--data-dir', root]).then(() => null, (e) => e);
+    expect(err).toMatchObject({ code: 'SERVER_NOT_RUNNING', exitCode: 6 });
+    expect(fetchedUrls).toEqual([]);
   });
 
   it('sync --data-dir calls the port the lock records', async () => {
     writeLiveLock(3005);
     // Phase 3: sync returns its report instead of calling process.exit(0).
     await invoke(['sync', 'Lore', path.join(root, 'out'), '--data-dir', root]);
-    expect(fetchedUrls).toHaveLength(1);
-    expect(fetchedUrls[0]).toMatch(/^http:\/\/localhost:3005\//);
+    expect(fetchedUrls.every((u) => u.startsWith('http://localhost:3005/'))).toBe(true);
+    expect(fetchedUrls.filter((u) => !isStatusUrl(u))).toHaveLength(1);
   });
 
   it.each(['abc', '0', '70000'])('sync refuses --port %s (a usage error, exit 2) instead of falling back to 3000', async (bad) => {
@@ -257,8 +258,8 @@ describe('docs, sync and db characters take the port from the lock (#490)', () =
     };
     const parsed = parse(argv);
     await runVerb(parsed.entry.handler[1], parsed, ctx);
-    expect(fetchedUrls).toHaveLength(1);
-    expect(fetchedUrls[0]).toMatch(/^http:\/\/localhost:3005\//);
+    expect(fetchedUrls.every((u) => u.startsWith('http://localhost:3005/'))).toBe(true);
+    expect(fetchedUrls.filter((u) => !isStatusUrl(u))).toHaveLength(1);
   });
 
   it('db characters export of a live character calls the port the lock records', async () => {
@@ -281,7 +282,7 @@ describe('docs, sync and db characters take the port from the lock (#490)', () =
     };
     jest.spyOn(fs, 'writeFileSync').mockImplementation(() => {});
     await runVerb('charactersExport', parse(argv), ctx);
-    expect(fetchedUrls).toHaveLength(1);
-    expect(fetchedUrls[0]).toMatch(/^http:\/\/localhost:3005\//);
+    expect(fetchedUrls.every((u) => u.startsWith('http://localhost:3005/'))).toBe(true);
+    expect(fetchedUrls.filter((u) => !isStatusUrl(u))).toHaveLength(1);
   });
 });

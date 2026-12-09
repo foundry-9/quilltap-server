@@ -19,9 +19,10 @@ const {
   printDefaultInstanceHint,
   loadDbKey,
 } = require('./db-helpers');
-const { getLockStatus, acquireWriteLock, releaseWriteLock, resolveServerPort } = require('./lock-helpers');
+const { getLockStatus, acquireWriteLock, releaseWriteLock } = require('./lock-helpers');
+const { LONG_TIMEOUT_MS } = require('./cli/server-client');
 const { out, result, makePage, listBounds, pageOf } = require('./cli/output');
-const { CliError, CliUsageError, codeForHttpStatus } = require('./cli/errors');
+const { CliError, CliUsageError } = require('./cli/errors');
 
 // The schema reference, as a link that resolves outside a source checkout.
 // GitHub heading anchors: lowercase, spaces → dashes, most punctuation dropped.
@@ -32,41 +33,17 @@ function ddlAnchor(tableName) {
   return `${DDL_URL}#${tableName.toLowerCase()}`;
 }
 
-// ---------- server port ----------
+// ---------- the server ----------
 
 /**
- * The port of the running server for a verb that calls it: the global
- * `--port`, else the port in the named instance's lock, else 3000
- * (resolveServerPort). `ctx.cli` is the dispatcher's context.
+ * The running server's client for a verb that calls it (lib/cli/server-client.js
+ * through the dispatcher's `ctx.server`): found from --server-url,
+ * QUILLTAP_URL, --port or the instance's lock, and checked against that lock.
+ * `need` is 'always' for a form that cannot run without it. `ctx.cli` is the
+ * dispatcher's context.
  */
-function serverTargetFor(ctx) {
-  const cli = ctx && ctx.cli;
-  const target = resolveServerPort({
-    port: cli ? cli.globals.port : undefined,
-    resolved: cli ? cli.namedInstance() : null,
-  });
-  if (target.note) {
-    const E = out().palette('stderr');
-    out().note(`${E.dim}${target.note}${E.reset}`);
-  }
-  return target;
-}
-
-/**
- * The server could not be reached: SERVER_UNREACHABLE (exit 6), with the
- * lookup's hint (how to start it, or why no port was found).
- */
-function unreachable(port, err, why, target) {
-  return new CliError(
-    'SERVER_UNREACHABLE',
-    `Could not reach the Quilltap server at http://localhost:${port}: ${err.message}`,
-    { hint: why + (target && target.hint ? `\n${target.hint}` : '') },
-  );
-}
-
-/** A server's HTTP failure as a CliError, by status (400 → 2, 404 → 3, 409 → 7, 423 → 5, 5xx → 1). */
-function httpError(res, body, fallback) {
-  return new CliError(codeForHttpStatus(res.status), (body && body.error) || fallback, { details: body || undefined });
+function serverFor(ctx, need = null) {
+  return ctx.cli.server(need ? { need } : {});
 }
 
 /** SQL LIMIT for a list bound: -1 (no limit) under --all. */
@@ -1195,24 +1172,14 @@ async function cmdCharactersArchiveVerb(verb, query, flags, ctx) {
     : `Would rehydrate ${character.name} (${character.id}) from their archive bundle.${archivedAt ? '' : ' (They are not archived; the server decides what that does.)'}`);
   if (!(await ctx.cli.confirmWrite(preview))) return ctx.cli.dryRun(preview);
 
-  const target = serverTargetFor(ctx);
-  const { port } = target;
-  const url = `http://localhost:${port}/api/v1/characters/${encodeURIComponent(character.id)}?action=${verb}`;
-  let res;
-  try {
-    res = await fetch(url, { method: 'POST' });
-  } catch (err) {
-    throw unreachable(
-      port,
-      err,
-      `The ${verb} operation runs inside the server (it needs the export pipeline and the ` +
-        'unlocked passphrase), so start the server first.',
-    );
-  }
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw httpError(res, body, `${verb} failed with HTTP ${res.status}`);
-  }
+  const client = await serverFor(ctx);
+  const body = await client.request('POST', `/api/v1/characters/${encodeURIComponent(character.id)}?action=${verb}`, {
+    why: `The ${verb} operation runs inside the server (it needs the export pipeline and the ` +
+      'unlocked passphrase), so start the server first.',
+    action: verb,
+    prefix: `${verb} failed`,
+    timeoutMs: LONG_TIMEOUT_MS,
+  }) || {};
 
   // The server's warnings are warnings here too (stderr in text mode).
   if (verb !== 'archive') {
@@ -1327,33 +1294,22 @@ async function cmdCharactersExport(query, flags, ctx) {
     }
   } else {
     // Live character: the export pipeline lives in the server.
-    const { port } = serverTargetFor(ctx);
-    const url = `http://localhost:${port}/api/v1/system/tools?action=export`;
-    let res;
-    try {
-      res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          type: 'characters',
-          scope: 'selected',
-          selectedIds: [character.id],
-          includeMemories: true,
-        }),
-      });
-    } catch (err) {
-      throw unreachable(
-        port,
-        err,
-        'Exporting a live character runs the server\'s export pipeline, so start the server first. ' +
-          '(Archived characters export offline from their bundle.)',
-      );
-    }
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      throw httpError(res, body, `Export failed with HTTP ${res.status}`);
-    }
-    plaintext = Buffer.from(await res.arrayBuffer());
+    // Live character: the export pipeline lives in the server, which this
+    // form needs ('optional' covers the archived form, which does not).
+    const client = await serverFor(ctx, 'always');
+    plaintext = await client.request('POST', '/api/v1/system/tools?action=export', {
+      body: {
+        type: 'characters',
+        scope: 'selected',
+        selectedIds: [character.id],
+        includeMemories: true,
+      },
+      as: 'buffer',
+      why: 'Exporting a live character runs the server\'s export pipeline, so start the server first. ' +
+        '(Archived characters export offline from their bundle.)',
+      prefix: 'Export failed',
+      timeoutMs: LONG_TIMEOUT_MS,
+    });
   }
 
   fs.writeFileSync(outPath, plaintext);

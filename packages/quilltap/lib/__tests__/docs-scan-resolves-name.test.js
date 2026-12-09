@@ -13,10 +13,22 @@
 
 'use strict';
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
 const STORE_ID = '11111111-2222-3333-4444-555555555555';
 
+// The instance, a scratch folder set per test; the db-helpers mock reads it lazily.
+let instanceRoot = '/nowhere';
+
 jest.mock('../db-helpers', () => ({
-  resolveDataDirAndPassphrase: () => ({ dataDir: '/nowhere', passphrase: '' }),
+  resolveDataDirAndPassphrase: () => ({
+    root: instanceRoot,
+    dataDir: require('path').join(instanceRoot, 'data'),
+    passphrase: '',
+    source: 'data-dir-flag',
+  }),
   printDefaultInstanceHint: () => {},
   loadDbKey: async () => null,
   openMountIndexDb: () => ({
@@ -36,6 +48,7 @@ jest.mock('../db-helpers', () => ({
 }));
 
 const { invoke } = require('./helpers/invoke');
+const { writeServerLock, fetchWithStatus, jsonResponse, isStatusUrl } = require('./helpers/server-stub');
 
 let fetchedUrls;
 let stderr;
@@ -43,9 +56,12 @@ let stderr;
 beforeEach(() => {
   fetchedUrls = [];
   stderr = [];
-  global.fetch = jest.fn(async (url) => {
+  instanceRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-scan-'));
+  // The server holding the instance; every request (the identity check too) is noted.
+  const answer = fetchWithStatus(writeServerLock(instanceRoot), async () => jsonResponse(200, { data: { scanResult: { filesScanned: 1 } } }));
+  global.fetch = jest.fn(async (url, init) => {
     fetchedUrls.push(String(url));
-    return { ok: true, status: 200, json: async () => ({ data: { scanResult: { filesScanned: 1 } } }) };
+    return answer(url, init);
   });
   jest.spyOn(console, 'log').mockImplementation(() => {});
   jest.spyOn(console, 'error').mockImplementation((...a) => { stderr.push(a.join(' ')); });
@@ -53,14 +69,17 @@ beforeEach(() => {
   jest.spyOn(process, 'exit').mockImplementation((code) => { throw new Error(`exit:${code}`); });
 });
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  jest.restoreAllMocks();
+  fs.rmSync(instanceRoot, { recursive: true, force: true });
+});
 
 describe('docs scan', () => {
   it.each([['My Notes'], ['my notes'], [STORE_ID], ['qtap://My Notes/']])(
     'scan %p sends the store id',
     async (spec) => {
       await invoke(['docs', 'scan', spec, '--port', '3999']);
-      expect(fetchedUrls).toEqual([
+      expect(fetchedUrls.filter((u) => !isStatusUrl(u))).toEqual([
         `http://localhost:3999/api/v1/mount-points/${STORE_ID}?action=scan`,
       ]);
     }

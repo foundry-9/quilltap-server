@@ -30,7 +30,6 @@ const path = require('path');
 const { out } = require('./cli/output');
 const { CliError, CliUsageError } = require('./cli/errors');
 const { palette } = require('./cli/colour');
-const { getLockStatus } = require('./lock-helpers');
 
 const c = palette(process.stdout);
 
@@ -179,50 +178,47 @@ async function validatePlugin(dir) {
 
 /**
  * Ask the instance's running server to reload its plugins. The server is the
- * one `--port` names, else the one the instance's lock records as running;
- * with neither, nothing is asked and the plugin loads at the next start.
- * A failed request is a warning: the link itself is done.
+ * one --server-url, QUILLTAP_URL or --port names, else the one the instance's
+ * lock records as running, checked by the CLI's server client; with none of
+ * them, nothing is asked and the plugin loads at the next start. A server that
+ * cannot be reached or is not the instance's, and a failed request, are
+ * warnings: the link itself is done.
  *
  * @returns {{ state: 'reloaded'|'not-running'|'failed', url: string|null,
  *   plugin: object|null, errors: string[], message: string|null }}
  */
-async function reloadServer(ctx, resolved, pluginName, fetchImpl = fetch) {
+async function reloadServer(ctx, resolved, pluginName) {
   const o = out();
-  let port = ctx.globals.port;
-  if (port === undefined || port === null) {
-    const status = getLockStatus(resolved.dataDir);
-    const lockPort = status.lock && Number.isInteger(status.lock.port) ? status.lock.port : null;
-    if (status.state !== 'active' || lockPort === null) {
-      o.line('  No server is running for this instance; the plugin loads at its next start.');
-      return { state: 'not-running', url: null, plugin: null, errors: [], message: null };
-    }
-    port = lockPort;
+  const { locateServer } = require('./cli/server-client');
+  if (!locateServer(ctx.globals, resolved).baseUrl) {
+    o.line('  No server is running for this instance; the plugin loads at its next start.');
+    return { state: 'not-running', url: null, plugin: null, errors: [], message: null };
   }
 
-  const url = `http://localhost:${port}/api/v1/plugins?action=reload`;
+  const failed = (url, message) => {
+    o.warn('RELOAD_FAILED', message);
+    return { state: 'failed', url, plugin: null, errors: [], message };
+  };
+
+  const route = '/api/v1/plugins?action=reload';
+  let client;
   let res;
   try {
-    res = await fetchImpl(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: '{}',
-      signal: AbortSignal.timeout(RELOAD_TIMEOUT_MS),
-    });
+    client = await ctx.server({ need: 'always' });
+    res = await client.send('POST', route, { body: {}, timeoutMs: RELOAD_TIMEOUT_MS });
   } catch (err) {
-    const message = `Linked, but the server at http://localhost:${port} did not answer the reload (${err.message}). Restart Quilltap to load the plugin.`;
-    o.warn('RELOAD_FAILED', message);
-    return { state: 'failed', url, plugin: null, errors: [], message };
+    if (!(err instanceof CliError)) throw err;
+    return failed(client ? client.url(route) : null, `Linked, but the server did not reload it: ${err.message} Restart Quilltap to load the plugin.`);
   }
+  const url = client.url(route);
   if (!res.ok) {
-    const hint = res.status === 400 && /action/i.test(await res.text().catch(() => ''))
+    const hint = res.status === 400 && /action/i.test(res.text || '')
       ? ' (is the server older than this CLI?)'
       : '';
-    const message = `Linked, but the server refused the reload with HTTP ${res.status}${hint}. Restart Quilltap to load the plugin.`;
-    o.warn('RELOAD_FAILED', message);
-    return { state: 'failed', url, plugin: null, errors: [], message };
+    return failed(url, `Linked, but the server refused the reload with HTTP ${res.status}${hint}. Restart Quilltap to load the plugin.`);
   }
 
-  const body = await res.json().catch(() => ({}));
+  const body = res.body || {};
   const plugin = (Array.isArray(body.plugins) ? body.plugins : []).find((p) => p && p.name === pluginName) || null;
   const errors = [
     ...(Array.isArray(body.errors) ? body.errors : []).filter((e) => e && e.plugin === pluginName).map((e) => String(e.error)),
@@ -233,7 +229,7 @@ async function reloadServer(ctx, resolved, pluginName, fetchImpl = fetch) {
   } else if (errors.length) {
     o.warn('LOAD_ERRORS', `${pluginName} reloaded with errors: ${errors.join('; ')}`);
   } else {
-    o.line(`  ${c.green}Reloaded${c.reset}: the server at http://localhost:${port} loaded ${pluginName} (${plugin.source}, ${plugin.enabled ? 'on' : 'off: turn it on under Settings > Plugins'}).`);
+    o.line(`  ${c.green}Reloaded${c.reset}: the server at ${client.baseUrl} loaded ${pluginName} (${plugin.source}, ${plugin.enabled ? 'on' : 'off: turn it on under Settings > Plugins'}).`);
   }
   return { state: 'reloaded', url, plugin, errors, message: null };
 }

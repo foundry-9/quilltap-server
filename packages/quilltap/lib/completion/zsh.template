@@ -27,6 +27,7 @@ _quilltap() {
     '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories'
     '(-i --instance)'{-i,--instance}'[Use a registered instance]:instance:_quilltap_instance_names'
     '(-p --port)'{-p,--port}'[Port to listen on, or of the running server]:port:'
+    '--server-url[URL of the running server to call]:url:'
     '(-v --version)'{-v,--version}'[Show version number]'
     '(-h --help)'{-h,--help}'[Show help message]'
     '--passphrase[Database passphrase]:passphrase:'
@@ -41,6 +42,8 @@ _quilltap() {
 
   subcommands=(
     'start:Start the Quilltap server'
+    'status:Which instance, its lock, and whether its server runs'
+    'doctor:Check the CLI, the instance and its server'
     'help:Help for a command'
     'commands:List every command'
     'db:Query encrypted databases'
@@ -143,6 +146,12 @@ _quilltap_subcommand() {
       ;;
     start)
       _quilltap_start
+      ;;
+    status)
+      _quilltap_status
+      ;;
+    doctor)
+      _quilltap_doctor
       ;;
     help)
       _quilltap_help
@@ -897,9 +906,30 @@ _quilltap_start() {
     '(-h --help)'{-h,--help}'[Show help]'
 }
 
+_quilltap_status() {
+  _arguments \
+    '--json[Print one JSON envelope]' \
+    '(-i --instance)'{-i,--instance}'[Use a registered instance]:instance:_quilltap_instance_names' \
+    '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories' \
+    '(-p --port)'{-p,--port}'[Port of the running server]:port:' \
+    '--server-url[URL of the running server]:url:' \
+    '(-h --help)'{-h,--help}'[Show help]'
+}
+
+_quilltap_doctor() {
+  _arguments \
+    '--json[Print one JSON envelope]' \
+    '(-i --instance)'{-i,--instance}'[Use a registered instance]:instance:_quilltap_instance_names' \
+    '(-d --data-dir)'{-d,--data-dir}'[Data directory]:directory:_directories' \
+    '(-p --port)'{-p,--port}'[Port of the running server]:port:' \
+    '--server-url[URL of the running server]:url:' \
+    '--passphrase[Database passphrase]:passphrase:' \
+    '(-h --help)'{-h,--help}'[Show help]'
+}
+
 _quilltap_help() {
   _arguments \
-    '1: :(start help commands db lock characters stores themes plugins instances memories dev logs migrations maintenance file-verify completion)' \
+    '1: :(start status doctor help commands db lock characters stores themes plugins instances memories dev logs migrations maintenance file-verify completion)' \
     '*: :'
 }
 

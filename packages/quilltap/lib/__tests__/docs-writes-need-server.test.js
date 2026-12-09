@@ -2,7 +2,8 @@
  * Store writes need the running server (#502, #530).
  *
  * With nothing answering on `--port`, every `docs` verb that needs the server
- * stops with one error (SERVER_UNREACHABLE, exit status 6), and a folder-backed store's
+ * stops with one error (SERVER_UNREACHABLE, exit status 6) from the CLI's
+ * server client, before any request is sent, and a folder-backed store's
  * folder is left exactly as it was. Before this, `write`, `delete`, `mkdir`,
  * `move` and `copy` fell back to raw `fs` calls on the store's folder: a copy
  * was a hard link, `copy --force` onto the same file deleted it, and no
@@ -64,9 +65,6 @@ jest.mock('../db-helpers', () => ({
 }));
 
 const { invoke } = require('./helpers/invoke');
-
-const MESSAGE_LINE_2 =
-  'Start Quilltap first (quilltap, or quilltap --instance <name>), then run the command again. Pass --port if it runs on another port.';
 
 let closedPort;
 let tmpDir;
@@ -195,14 +193,15 @@ describe('with no server answering', () => {
     // and `Hint: <hint>` on stderr and exits with the code's status.
     expect(err).toMatchObject({ code: 'SERVER_UNREACHABLE', exitCode: 6 });
     expect(exitCodes).toEqual([]);
+    // The server client found nothing at --port: its identity check was the
+    // one request, and the verb's reason for needing the server leads the hint.
     const why = changesStore
-      ? 'changes a document store, and only the running server writes to stores.'
-      : 'needs the running server.';
-    expect(err.message).toBe(`Cannot reach the Quilltap server at localhost:${closedPort}. 'stores ${verb}' ${why}`);
-    expect(err.hint).toBe(MESSAGE_LINE_2);
+      ? `"stores ${verb}" changes a document store, and only the running server writes to stores; nothing was changed.`
+      : `"stores ${verb}" needs the running server.`;
+    expect(err.message).toBe(`Nothing answered at http://localhost:${closedPort} (from --port) (the connection was refused).`);
+    expect(err.hint.split('\n')[0]).toBe(why);
     expect(stdout).toEqual([]);
-    expect(fetchedUrls.length).toBe(1);
-    expect(fetchedUrls[0]).toContain(`http://localhost:${closedPort}/api/v1/`);
+    expect(fetchedUrls).toEqual([`http://localhost:${closedPort}/api/v1/system/status`]);
     expect(snapshot(storeDir)).toEqual(before);
   });
 });

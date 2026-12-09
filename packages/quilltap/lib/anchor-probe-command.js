@@ -1,6 +1,6 @@
 'use strict';
 
-const { resolveServerPort } = require('./lock-helpers');
+const { LONG_TIMEOUT_MS: DIAGNOSTIC_TIMEOUT_MS } = require('./cli/server-client');
 const { palette, stripAnsi } = require('./cli/colour');
 const { out } = require('./cli/output');
 const { CliError, CliUsageError, codeForHttpStatus } = require('./cli/errors');
@@ -66,33 +66,17 @@ async function anchorProbe(input, ctx) {
     throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap dev anchor-probe <characterId> [--limit N] [--json]');
   }
 
-  const target = resolveServerPort({ port: ctx.globals.port, resolved: ctx.namedInstance() });
-  const port = target.port;
-  if (target.note) out().note(`${E.dim}${target.note}${E.reset}`);
-
-  const url = `http://localhost:${port}/api/v1/memories?action=anchor-gate-probe`;
+  const client = await ctx.server();
+  const route = '/api/v1/memories?action=anchor-gate-probe';
   const body = { characterId };
   if (flags.limit !== undefined) body.limit = flags.limit;
 
-  out().note(`${E.bold}Probing anchor gate${E.reset} for character ${E.dim}${characterId}${E.reset} via ${E.dim}${url}${E.reset}`);
+  out().note(`${E.bold}Probing anchor gate${E.reset} for character ${E.dim}${characterId}${E.reset} via ${E.dim}${client.url(route)}${E.reset}`);
 
-  let res;
-  try {
-    res = await fetch(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-  } catch (err) {
-    throw new CliError('SERVER_UNREACHABLE', `Could not reach Quilltap server at http://localhost:${port}: ${err.message}`, {
-      hint: target.hint,
-    });
-  }
-
-  let payload;
-  try {
-    payload = await res.json();
-  } catch {
+  // The probe embeds every sampled row: minutes, not seconds.
+  const res = await client.send('POST', route, { body, timeoutMs: DIAGNOSTIC_TIMEOUT_MS });
+  const payload = res.body;
+  if (payload === null) {
     throw new CliError(res.ok ? 'SERVER_ERROR' : codeForHttpStatus(res.status), `Server returned a non-JSON response (status ${res.status})`);
   }
   if (!res.ok || payload?.success === false) {

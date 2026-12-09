@@ -77,18 +77,17 @@ reason as sync: the work runs through chokepoints that live in TypeScript (`admi
   are probed with `PRAGMA table_info` so a pre-tier instance still validates). `--repair` posts
   `?action=repair` (`lib/memory/repair.ts`) with `dryRun: true` unless `--write` is given — the
   CLI's `--write` opt-in, as for `db characters archive`, with the lock held by the server.
-- The port comes from `resolveServerPort` (`lock-helpers.js`): `--port`, else the port recorded in
-  the `--instance`/`--data-dir` lock, else 3000. `docs` (its server verbs), `sync` and `db characters
-  archive|rehydrate|export` resolve it the same way; bin hands `db` its `--port`/`--instance`/`--data-dir`
-  in `ctx.server`. `memories-server.js` is the one server helper:
-  `postMemoriesAction` (`?action=` POSTs) and `putMemory` (the item PUT, i.e. the `updateMemory`
-  chokepoint) share one request/error path.
+- The server is reached through the CLI's one server client (`ctx.server()`, below in
+  [The server client](#the-server-client-libcliserver-clientjs)): `?action=maintain` and
+  `?action=repair` POSTs and the keystone PUT (the `updateMemory` chokepoint) are
+  `client.request(…)` calls with the action named, so an unknown action gets the "is the server older
+  than this CLI?" note.
 - `keystone <id> [--off] [--write]` resolves the id locally and, with `--write`, PUTs
   `{ keystone }` to `/api/v1/memories/<id>`; without it, it prints what would change. `ls --keystone`
   filters `m.keystone = 1`; `selectBase` reads `0 AS keystone` on an instance that predates
   `add-memory-keystone-v1`.
 
-Modules: `packages/quilltap/lib/{memories-commands,memories-maintain-command,memories-server,graph-integrity}.js`.
+Modules: `packages/quilltap/lib/{memories-commands,memories-maintain-command,graph-integrity}.js`.
 Rendering, phase parsing and the body builder are unit-tested in
 `__tests__/memories-maintain-command.test.js`.
 
@@ -123,8 +122,9 @@ handler only groups others; naming it alone prints its help.
   (`lib/cli/output.js`), builds the context and calls the handler as
   `handler({ args, flags, globals }, ctx)`. `ctx.instance()` is the only way a command gets its instance: it
   hands the global flags to `resolveDataDirAndPassphrase` with the entry's `instance` fallbacks, once
-  per run; `ctx.namedInstance()` is that instance only when `-i` or `-d` named one (what
-  `resolveServerPort` takes). Under `--json` it prints the handler's result as the envelope, or the
+  per run; `ctx.namedInstance()` is that instance only when `-i` or `-d` named one. `ctx.server()`
+  is the only way a command reaches the running server (see
+  [The server client](#the-server-client-libcliserver-clientjs)). Under `--json` it prints the handler's result as the envelope, or the
   error envelope; in text mode the handler has printed its text and an error prints as `Error:` and
   `Hint:` on stderr. It returns the exit status from the error's code (`lib/cli/errors.js`);
   `bin/quilltap.js` is `run`, then `process.exitCode`, and is the only file that may say
@@ -251,8 +251,58 @@ the README's "Output and exit codes").
   `data` with the validator in `lib/__tests__/helpers/schema-validate.js`.
 - **The tests that hold the line:** `cli-chokepoints.test.js` (`process.exit` only in bin; `console.*`
   and `process.std*.write` only in `output.js`; `\x1b[` only in `output.js` and `colour.js`; the literal
-  3000 only as `start`'s default and the two client fallbacks Phase 5 removes), `envelope.test.js`,
+  3000 only as `start`'s default; `fetch(` and `localhost:` only in `server-client.js`), `envelope.test.js`,
   `exit-codes.integration.test.js` (one case per row of the table) and the schema test above.
+
+## The server client (`lib/cli/server-client.js`)
+
+Every call the CLI makes to a running Quilltap server goes through this module; `cli-chokepoints.test.js`
+holds that `fetch(` and `localhost:` appear nowhere else in `lib/` (the theme registry's two downloads
+and `download-manager.js` fetch from the internet, not from a Quilltap server, and are excepted). A
+handler asks `ctx.server({ need, why })`, which calls `connect(globals, ctx.instance(), …)` once per
+run and caches the client.
+
+- **Lookup** (`locateServer`, pure): `--server-url`, else `QUILLTAP_URL`, else `--port`
+  (`localBaseUrl(port)`, the one place the CLI spells a local URL), else the resolved instance's lock
+  when `getLockStatus` calls it `active` and it records a port. Otherwise there is no server and no
+  port is guessed: 3000 is only `start`'s default listen port (the literal-3000 chokepoint allows
+  `start-command.js`, its help text and nothing else). The lookup carries the instance's lock status
+  whatever the source, for the identity check.
+- **Identity** (`findServer`): `GET /api/v1/system/status` with a five-second limit, then
+  `judgeIdentity`: the reported `lock.pid` and `lock.startedAt` against the lock record → `confirmed`
+  or `WRONG_INSTANCE`; a 404 → `unsupported` plus an `IDENTITY_UNCHECKED` warning; `locked: true`
+  with `lock: null` → `SERVER_LOCKED` at once (a server that booted locked claims the lock only after
+  unlock, so retrying would only wait); an unlocked server reporting `lock: null` (still starting, or
+  #570 after an HMR boundary in dev) → `unchecked` plus a warning; no lock record here and no instance
+  named (a remote `--server-url`) → `unchecked` plus a warning, while a named instance with no lock is
+  `WRONG_INSTANCE`; a 200 that is not a Quilltap status body → `WRONG_INSTANCE`; another HTTP status →
+  `SERVER_ERROR`.
+- **The three exit-6 messages**: not running (`SERVER_NOT_RUNNING`: the instance, why its lock names no
+  server, and the `quilltap start …` command), running but unreachable (`SERVER_UNREACHABLE`: "held by a
+  running server (process N, port P), but nothing answered … It may still be starting."; for an address
+  from a flag, "Nothing answered at … (from --port)"), and another instance answered (`WRONG_INSTANCE`).
+  `why` (one line from the command on why it needs the server) leads the hint.
+- **`need`**: the entry's `needsServer` unless the call overrides it. `always` throws the exit-6 error;
+  `optional` turns it into a `NO_SERVER` warning and `null`, and the command carries on. A form of an
+  `optional` entry that cannot run without the server (`stores read --base64`, `grep --semantic`,
+  `memories validate --repair`, a live `characters export`) passes `need: 'always'`. The server is asked
+  where the command first needs it, so a guard's preview or a dry run that needs no server runs without
+  one.
+- **Requests**: `client.request(method, path, { body, headers, timeoutMs, stream, as, why, action,
+  prefix })` returns the parsed body (`as: 'buffer'` the bytes, `as: 'response'` the Response) and throws
+  `httpError` on a non-2xx answer (`codeForHttpStatus`, the server's own `DEST_EXISTS` → 7, the
+  older-server note on an unknown `?action=` 400); `client.send` is the same exchange returning
+  `{ status, ok, body, text, buffer }` for callers that word a refusal themselves (the `stores` verbs).
+  Each request has `AbortSignal.timeout(timeoutMs)`, 30 s by default and `LONG_TIMEOUT_MS` (10 minutes)
+  for sync, scan, reindex, embed, archive, export and the memory jobs; `stream: true` limits only the
+  wait for the headers (`dev memory-diff`'s NDJSON). No answer in time is `SERVER_UNREACHABLE`.
+- **`describeServer`** is the never-throwing form for `status` and `doctor`; **`waitForServer`** polls the
+  status endpoint for `start -o` (up to 120 s, abandoned when the server exits).
+
+Tests: `server-client.test.js` (stub HTTP servers in the test process, the client in a child process
+with Node's real `fetch`, `helpers/server-client-runner.js`), `server-port-resolution.test.js` (the
+lookup through the dispatcher's context), `status-commands.test.js`, and the `fetch` stand-ins in
+`helpers/server-stub.js`, which answer the identity check for the command tests.
 
 ## Small shared modules: `lib/cli/`
 
@@ -348,7 +398,8 @@ mutex (`replaceLockUnderClaimMutex`, `removeLockUnderClaimMutex`, `waitForClaimM
 `lock-helpers.js` keeps the CLI's lifecycle around it: `acquireWriteLock` / `releaseWriteLock`, a
 heartbeat that stops beating when the lock is lost (the server's shuts the server down instead),
 the exit handlers, `readLockRecord` and `getLockStatus` (whose `corrupt` covers both an unreadable
-file and one that is not a JSON object), and `resolveServerPort`. `assessLockRecord` is the core's
+file and one that is not a JSON object). Finding the server from the lock is the server client's
+(`lib/cli/server-client.js`). `assessLockRecord` is the core's
 `decideLockClaim` behind the CLI's `active` / `suspect` / `stale` wording, with the reason strings
 `lock status` prints; `assessLock` probes with `process.env`, as the CLI always has.
 `lock clean` and `lock override` remove a lock through the core's `removeLockUnderClaimMutex`.

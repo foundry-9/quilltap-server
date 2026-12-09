@@ -39,6 +39,8 @@ const RUNNABLE = entries.filter((e) => e.handler);
  */
 const INVENTORY = {
   start: ['write', {}, false],
+  status: ['read', {}, false],
+  doctor: ['read', {}, false],
   help: ['read', {}, false],
   commands: ['read', {}, false],
   instances: ['read', {}, false],

@@ -2,8 +2,9 @@
  * `quilltap docs write --base64` and `docs delete` against the item route
  * (#396, #397).
  *
- * The server is a stubbed `fetch`; the mount-index database is a stub that
- * knows one store. What is pinned:
+ * The server is a stubbed `fetch` that holds the test's instance (its status
+ * endpoint matches the instance's lock, helpers/server-stub.js); the
+ * mount-index database is a stub that knows one store. What is pinned:
  *   - DEST_EXISTS from the server is DEST_EXISTS, exit 7 (as the non-base64
  *     path's is);
  *   - `--force` is sent as `force: true`;
@@ -27,8 +28,16 @@ const crypto = require('crypto');
 
 const MOUNT_ID = '11111111-2222-3333-4444-555555555555';
 
+// The instance, a scratch folder set per test; the db-helpers mock reads it lazily.
+let instanceRoot = '/nowhere';
+
 jest.mock('../db-helpers', () => ({
-  resolveDataDirAndPassphrase: () => ({ dataDir: '/nowhere', passphrase: '' }),
+  resolveDataDirAndPassphrase: () => ({
+    root: instanceRoot,
+    dataDir: require('path').join(instanceRoot, 'data'),
+    passphrase: '',
+    source: 'data-dir-flag',
+  }),
   printDefaultInstanceHint: () => {},
   loadDbKey: async () => 'pepper',
   openMountIndexDb: () => ({
@@ -45,24 +54,26 @@ jest.mock('../db-helpers', () => ({
 }));
 
 const { invoke } = require('./helpers/invoke');
+const { writeServerLock, fetchWithStatus, jsonResponse } = require('./helpers/server-stub');
 
 let tmpDir;
 let stdout;
 let stderr;
 let exitCodes;
 
+/** The server answers every request with `status` and `body`; returns the requests it got. */
 function fetchStub(status, body) {
   const calls = [];
-  global.fetch = jest.fn(async (url, init) => {
+  global.fetch = fetchWithStatus(writeServerLock(instanceRoot), async (url, init) => {
     calls.push({ url, init });
-    return { ok: status >= 200 && status < 300, status, json: async () => body };
+    return jsonResponse(status, body);
   });
   return calls;
 }
 
 async function run(args) {
   try {
-    await invoke(['docs', ...args]);
+    await invoke(['docs', ...args, '--port', '3999']);
     return null;
   } catch (e) {
     return e;
@@ -71,6 +82,7 @@ async function run(args) {
 
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-write-'));
+  instanceRoot = path.join(tmpDir, 'instance');
   stdout = [];
   stderr = [];
   exitCodes = [];
@@ -130,7 +142,7 @@ describe('docs write --base64', () => {
     fs.writeFileSync(src, 'png-bytes');
     fetchStub(200, { relativePath: 'pic.webp', sha256: 'f'.repeat(64), sizeBytes: 5 });
     // --json is global: the record is the handler's data (the envelope's `data`).
-    const out = await invoke(['docs', 'write', '--base64', '--json', MOUNT_ID, 'pic.png', src]);
+    const out = await invoke(['docs', 'write', '--base64', '--json', MOUNT_ID, 'pic.png', src, '--port', '3999']);
     expect(stdout).toEqual([]);
     expect(out.transcoded).toBe(true);
     expect(out.relativePath).toBe('pic.webp');
@@ -164,7 +176,7 @@ describe('docs write (multipart)', () => {
     const src = path.join(tmpDir, 'pic.png');
     fs.writeFileSync(src, 'png-bytes');
     fetchStub(200, { destPath: 'pic.webp', sha256: 'f'.repeat(64), sizeBytes: 5 });
-    const out = await invoke(['docs', 'write', '--json', MOUNT_ID, 'pic.png', src]);
+    const out = await invoke(['docs', 'write', '--json', MOUNT_ID, 'pic.png', src, '--port', '3999']);
     expect(stdout).toEqual([]);
     expect(out.transcoded).toBe(true);
   });

@@ -25,6 +25,24 @@ function getAppliedMigrations(db) {
   }
 }
 
+/**
+ * The migrations this CLI's list holds that the instance has not recorded as
+ * applied, and the applied ones the list no longer holds. `status`, `pending`
+ * and `doctor` all count them this way.
+ */
+function migrationState(db) {
+  const applied = getAppliedMigrations(db);
+  const source = loadMigrationList();
+  const appliedIds = new Set(applied.map(m => m.id));
+  const sourceIds = new Set(source.map(m => m.id));
+  return {
+    applied,
+    source,
+    pending: source.filter(m => !appliedIds.has(m.id)),
+    retired: applied.filter(m => !sourceIds.has(m.id)),
+  };
+}
+
 // ---------- command handlers ----------
 
 /**
@@ -48,13 +66,7 @@ async function openResolvedMainDb(flags) {
 async function handleStatus(flags) {
   const db = await openResolvedMainDb(flags);
 
-  const applied = getAppliedMigrations(db);
-  const source = loadMigrationList();
-
-  const appliedIds = new Set(applied.map(m => m.id));
-  const sourceIds = new Set(source.map(m => m.id));
-  const pending = source.filter(m => !appliedIds.has(m.id));
-  const retired = applied.filter(m => !sourceIds.has(m.id));
+  const { applied, source, pending, retired } = migrationState(db);
 
   const data = {
     sourceTotal: source.length,
@@ -93,11 +105,7 @@ async function handleStatus(flags) {
 async function handlePending(flags) {
   const db = await openResolvedMainDb(flags);
 
-  const applied = getAppliedMigrations(db);
-  const source = loadMigrationList();
-
-  const appliedIds = new Set(applied.map(m => m.id));
-  const pending = source.filter(m => !appliedIds.has(m.id));
+  const { pending } = migrationState(db);
 
   const o = out();
   if (!o.json) {
@@ -141,4 +149,5 @@ const handlers = {
 module.exports = {
   handlers,
   extractMigrationId,
+  migrationState,
 };

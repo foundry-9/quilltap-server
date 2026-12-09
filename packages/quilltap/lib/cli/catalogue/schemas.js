@@ -14,6 +14,7 @@
 
 const PARTS = [
   require('./schemas/core'),
+  require('./schemas/status'),
   require('./schemas/instances'),
   require('./schemas/tools-ops'),
   require('./schemas/tools-dev'),

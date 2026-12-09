@@ -38,9 +38,13 @@ describe('#499: nothing assumes a source checkout', () => {
     expect(ddlAnchor('chat_messages')).toMatch(/^https:\/\/github\.com\/foundry-9\/quilltap-server\/.*DDL\.md#chat_messages$/);
   });
 
-  it('the server-port hint names the installed command', () => {
-    const { resolveServerPort } = require('../lock-helpers');
-    expect(resolveServerPort({ port: 4000 }).hint).not.toContain('npm');
+  it('the no-server hint names the installed command', async () => {
+    const { findServer } = require('../cli/server-client');
+    const err = await findServer({}, { dataDir: '/nonexistent/quilltap-test/data', root: '/nonexistent/quilltap-test', instanceName: 'Sandbox', source: 'instance-flag' }, { env: {} })
+      .then(() => null, (e) => e);
+    expect(err).toMatchObject({ code: 'SERVER_NOT_RUNNING' });
+    expect(`${err.message}\n${err.hint}`).not.toContain('npm');
+    expect(err.message).toContain('quilltap start --instance Sandbox');
   });
 });
 

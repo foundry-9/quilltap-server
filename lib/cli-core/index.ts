@@ -102,3 +102,7 @@ export {
   decryptArchive,
   isEncryptedArchive,
 } from '@/lib/characters/archive-format';
+
+// Version order (major.minor.patch; a pre-release tag is not compared), for
+// `quilltap doctor`'s CLI-against-instance check.
+export { compareVersions } from '@/lib/utils/semver';
