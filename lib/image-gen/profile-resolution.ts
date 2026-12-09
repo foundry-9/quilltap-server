@@ -42,10 +42,10 @@ interface ProjectRepo {
  * Resolve the image profile to use for story background generation.
  *
  * Priority order (the chat-setting ladder's `storyBackgroundImageProfile`
- * row, in today's order):
+ * row, in rule order since 4.17):
  * 1. Chat-level image profile (most specific)
- * 2. Story backgrounds default image profile from chat settings
- * 3. Project-level default image profile (if chat belongs to a project)
+ * 2. Project-level default image profile (if chat belongs to a project)
+ * 3. Story backgrounds default image profile (the Story Backgrounds card)
  * 4. User's default image profile
  *
  * Each candidate is verified to exist, belong to the user, and have an API

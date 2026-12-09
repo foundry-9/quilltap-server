@@ -31,6 +31,8 @@ import { shouldDismissSidebarOverlay } from './sidebar-overlay-dismiss'
 import { Avatar } from '@/components/ui/Avatar'
 import { CollapsibleCard } from '@/components/ui/CollapsibleCard'
 import { WebSearchProviderSelect } from '@/components/web-search/WebSearchProviderSelect'
+import { inheritOptionLabel, inheritedNote, onOffText } from './inherited-setting-label'
+import type { InheritedChatSettings } from '@/lib/settings/chat-ladder'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { triggerUrlDownload } from '@/lib/download-utils'
 import { CONCIERGE_STATES, getConciergeState, shouldShowDangerStyling, type ConciergeState } from '@/lib/services/dangerous-content/chat-override'
@@ -177,8 +179,16 @@ export interface ChatSidebarProps {
   chatId: string
 
   // --- Chat section ---
+  /** Agent mode as it stands for this chat (its own choice, else what Inherit gives). */
   agentModeEnabled?: boolean | null
+  /** The chat's own agent-mode choice; null when it inherits. */
+  agentModeChatValue?: boolean | null
   onAgentModeToggle?: () => void
+  /**
+   * What each Inherit choice gives and where it comes from — the chat GET's
+   * `inheritedSettings`. Labels the Inherit options; absent reads as plain "Inherit".
+   */
+  inheritedSettings?: InheritedChatSettings | null
   roleplayTemplateId?: string | null
   /** Fired after any chat-record field is mutated from the sidebar (typically fetchChat). */
   onChatUpdated?: () => void
@@ -556,7 +566,9 @@ export function ChatSidebar(props: ChatSidebarProps) {
           <ChatSection
             chatId={props.chatId}
             agentModeEnabled={props.agentModeEnabled}
+            agentModeChatValue={props.agentModeChatValue}
             onAgentModeToggle={props.onAgentModeToggle}
+            inheritedSettings={props.inheritedSettings}
             roleplayTemplateId={props.roleplayTemplateId}
             onChatUpdated={props.onChatUpdated}
             projectName={props.projectName}
@@ -603,6 +615,7 @@ export function ChatSidebar(props: ChatSidebarProps) {
               onSetAnswerConfirmationOverride={props.onSetAnswerConfirmationOverride}
               webSearchProviderName={props.webSearchProviderName}
               onSetWebSearchProviderName={props.onSetWebSearchProviderName}
+              inheritedSettings={props.inheritedSettings}
             />
           </CollapsibleCard>
         )}
@@ -1025,7 +1038,9 @@ function ParticipantsSection(p: ParticipantsSectionProps) {
 interface ChatSectionProps {
   chatId: string
   agentModeEnabled?: boolean | null
+  agentModeChatValue?: boolean | null
   onAgentModeToggle?: () => void
+  inheritedSettings?: InheritedChatSettings | null
   roleplayTemplateId?: string | null
   onChatUpdated?: () => void
   projectName?: string | null
@@ -1054,7 +1069,9 @@ interface ChatSectionProps {
 function ChatSection({
   chatId,
   agentModeEnabled,
+  agentModeChatValue,
   onAgentModeToggle,
+  inheritedSettings,
   roleplayTemplateId,
   onChatUpdated,
   projectName,
@@ -1198,6 +1215,14 @@ function ChatSection({
   const alertSelectValue = alertCharactersOfLanternImages === null || alertCharactersOfLanternImages === undefined
     ? 'inherit'
     : alertCharactersOfLanternImages ? 'enabled' : 'disabled'
+  const lanternInherited = inheritedSettings?.lanternImageAlerts
+  const alertInheritLabel = inheritOptionLabel(lanternInherited, onOffText(lanternInherited?.value))
+
+  const agentModeNoteId = useId()
+  const agentModeInherited = inheritedSettings?.agentMode
+  const agentModeInheritedNote = agentModeInherited && (agentModeChatValue === null || agentModeChatValue === undefined)
+    ? inheritedNote(agentModeInherited, onOffText(agentModeInherited.value))
+    : null
 
   const conciergeState = getConciergeState({ conciergeState: conciergeStateProp })
   // Three states in a flat list. Who set Unmoderated — you or the Concierge —
@@ -1237,17 +1262,24 @@ function ChatSection({
         )}
       </label>
 
-      {/* Agent Mode */}
+      {/* Agent Mode — the badge has no Inherit option; while the chat has no
+          choice of its own, a note says where the value comes from. */}
       {onAgentModeToggle && (
-        <button
-          type="button"
-          onClick={onAgentModeToggle}
-          className={`qt-tool-palette-badge ${agentModeEnabled ? 'qt-tool-palette-badge-on' : 'qt-tool-palette-badge-off'}`}
-          title={agentModeEnabled ? 'Disable agent mode' : 'Enable agent mode'}
-        >
-          <Icon name="monitor" className="w-3.5 h-3.5" />
-          <span>{agentModeEnabled ? 'Agent On' : 'Agent Off'}</span>
-        </button>
+        <div className="flex flex-col gap-1">
+          <button
+            type="button"
+            onClick={onAgentModeToggle}
+            className={`qt-tool-palette-badge ${agentModeEnabled ? 'qt-tool-palette-badge-on' : 'qt-tool-palette-badge-off'}`}
+            title={agentModeEnabled ? 'Disable agent mode' : 'Enable agent mode'}
+            aria-describedby={agentModeInheritedNote ? agentModeNoteId : undefined}
+          >
+            <Icon name="monitor" className="w-3.5 h-3.5" />
+            <span>{agentModeEnabled ? 'Agent On' : 'Agent Off'}</span>
+          </button>
+          {agentModeInheritedNote && (
+            <span id={agentModeNoteId} className="qt-text-secondary text-xs">{agentModeInheritedNote}</span>
+          )}
+        </div>
       )}
 
       {/* Roleplay Template */}
@@ -1346,7 +1378,7 @@ function ChatSection({
           disabled={alertImagesSaving}
           className="qt-select text-sm"
         >
-          <option value="inherit">Inherit from project</option>
+          <option value="inherit">{alertInheritLabel}</option>
           <option value="enabled">Announce to characters</option>
           <option value="disabled">Keep silent</option>
         </select>
@@ -1428,6 +1460,7 @@ interface VisibilitySectionProps {
   onSetAnswerConfirmationOverride?: (value: 'ON' | 'OFF' | null) => void
   webSearchProviderName?: string | null
   onSetWebSearchProviderName?: (value: string | null) => void
+  inheritedSettings?: InheritedChatSettings | null
 }
 
 /** The sidebar's on/off switch: a pill with a sliding knob. */
@@ -1469,6 +1502,7 @@ function TriStateSelect({
   onChange,
   onLabel,
   offLabel,
+  inheritLabel = 'Inherit',
   title,
 }: {
   id: string
@@ -1476,6 +1510,8 @@ function TriStateSelect({
   onChange: (value: boolean | null) => void
   onLabel: string
   offLabel: string
+  /** The Inherit option's words — what it gives and where from, when known. */
+  inheritLabel?: string
   title: string
 }) {
   return (
@@ -1489,15 +1525,15 @@ function TriStateSelect({
       className="qt-select qt-select-sm"
       title={title}
     >
-      <option value="inherit">Inherit</option>
+      <option value="inherit">{inheritLabel}</option>
       <option value="on">{onLabel}</option>
       <option value="off">{offLabel}</option>
     </select>
   )
 }
 
+/** Inherit is the empty value; its label is written from `inheritedSettings`. */
 const CORE_WHISPER_INTERVAL_OPTIONS = [
-  { value: '', label: 'Inherit' },
   { value: '3', label: '3 turns' },
   { value: '6', label: '6 turns' },
   { value: '9', label: '9 turns' },
@@ -1528,8 +1564,14 @@ function VisibilitySection({
   onSetAnswerConfirmationOverride,
   webSearchProviderName,
   onSetWebSearchProviderName,
+  inheritedSettings,
 }: VisibilitySectionProps) {
   const id = useId()
+  const whisperInherited = inheritedSettings?.coreWhisperEnabled
+  const cadenceInherited = inheritedSettings?.coreWhisperInterval
+  const thinkingInherited = inheritedSettings?.showThinking
+  const confirmationInherited = inheritedSettings?.answerConfirmation
+  const searchInherited = inheritedSettings?.webSearchProvider
   return (
     <div className="qt-chat-sidebar-section qt-chat-sidebar-section-visibility flex flex-col gap-3">
       {onToggleAllWhispers && (
@@ -1584,6 +1626,7 @@ function VisibilitySection({
                 onChange={onSetCoreWhisperEnabled}
                 onLabel="Always"
                 offLabel="Never"
+                inheritLabel={inheritOptionLabel(whisperInherited, onOffText(whisperInherited?.value, 'always', 'never'))}
                 title="When does Aurora offer this chat's characters their own Core/ packet? Inherit defers to per-character and global settings."
               />
             </div>
@@ -1601,6 +1644,9 @@ function VisibilitySection({
                 className="qt-select qt-select-sm"
                 title="Assistant turns between periodic Core whispers in this chat. Inherit defers to the global default."
               >
+                <option value="">
+                  {inheritOptionLabel(cadenceInherited, `${cadenceInherited?.value ?? ''} turns`)}
+                </option>
                 {CORE_WHISPER_INTERVAL_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
@@ -1622,6 +1668,7 @@ function VisibilitySection({
               onChange={onSetShowThinking}
               onLabel="Show"
               offLabel="Hide"
+              inheritLabel={inheritOptionLabel(thinkingInherited, onOffText(thinkingInherited?.value, 'show', 'hide'))}
               title="Show reasoning models' chain-of-thought in this chat. Inherit defers to the global default. Display-only — never sent to any model."
             />
           </div>
@@ -1642,7 +1689,9 @@ function VisibilitySection({
               className="qt-select qt-select-sm"
               title="Vet this chat's looked-up answers against what the character actually knew. Inherit defers to the project, then the global default."
             >
-              <option value="inherit">Inherit</option>
+              <option value="inherit">
+                {inheritOptionLabel(confirmationInherited, onOffText(confirmationInherited?.value))}
+              </option>
               <option value="ON">On</option>
               <option value="OFF">Off</option>
             </select>
@@ -1658,7 +1707,10 @@ function VisibilitySection({
               id={`${id}-web-search`}
               value={webSearchProviderName}
               onChange={onSetWebSearchProviderName}
-              inheritLabel="Inherit"
+              inheritLabel={(displayNameOf) => inheritOptionLabel(
+                searchInherited,
+                searchInherited?.value ? displayNameOf(searchInherited.value) : 'automatic',
+              )}
               className="qt-select qt-select-sm"
               title="The provider the search_web tool uses in this chat. Inherit defers to the project, then the global setting. If it cannot run, the next one is tried. Native web search ignores this."
             />

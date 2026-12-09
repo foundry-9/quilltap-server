@@ -33,8 +33,8 @@ You can click the thumbnail in the chat to open it full screen.
 
 There are three levels. The most specific one that has a value wins.
 
-1. **This chat.** In the chat, open the chat sidebar, open the **Chat** drawer, and use the **Announce Generated Images** list. Choices: **Inherit from project**, **Announce to characters**, **Keep silent**.
-2. **The project.** Open the project (open **Library** and choose **Projects**), open its **Image Generation** card, and use **Announce Lantern Images to Characters**. Choices: **Inherit from global**, **Announce to characters**, **Keep silent**.
+1. **This chat.** In the chat, open the chat sidebar, open the **Chat** drawer, and use the **Announce Generated Images** list. Choices: **Inherit**, **Announce to characters**, **Keep silent**. The **Inherit** choice shows what the chat would get and where it comes from: **Inherit (on, from project Harbour Lights)** when the project announces, **Inherit (off, default)** when nothing is set.
+2. **The project.** Open the project (open **Library** and choose **Projects**), open its **Image Generation** card, and use **Announce Lantern Images to Characters**. Choices: **Not set (off)**, **Announce to characters**, **Keep silent**.
 3. **Quilltap as a whole.** There is no global switch. If neither the chat nor the project says anything, the answer is silent.
 
 A chat's own choice always beats the project's. A chat with no project, set to **Inherit**, is silent.
@@ -56,7 +56,7 @@ If an image provider refuses to paint a story background, the Lantern posts a no
 ## If something goes wrong
 
 **No announcement appeared.**
-- Check the chat's **Announce Generated Images** setting. If it says **Inherit from project**, check the project's setting. If that also inherits, the answer is silent.
+- Check the chat's **Announce Generated Images** setting. If it is set to **Inherit**, the label says what it inherits. **Inherit (off, default)** means neither the chat nor its project announces; set the chat to **Announce to characters**, or set the project's option.
 - Announcements appear only after a picture is made successfully.
 - The setting affects pictures made after you change it, not earlier ones.
 

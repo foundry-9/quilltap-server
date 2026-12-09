@@ -14,6 +14,7 @@ import type { ChatParticipantBase } from '@/lib/schemas/types'
 import type { TurnState } from '@/lib/chat/turn-manager'
 import type { Chat } from '../types'
 import type { ChatTurnMode, TurnPosition } from '@/lib/schemas/storyteller.types'
+import { resolveChatSettingWithInherited } from '@/lib/settings/chat-ladder'
 
 /**
  * Persist one `{ chat: { … } }` patch through {@link patchChat}. A server
@@ -135,8 +136,11 @@ export function useChatControls({
     chatId, 'webSearchProviderName', chat?.webSearchProviderName, 'Could not update the web search provider',
   )
 
-  // Sync agentModeEnabled state when chat loads, using the resolved cascade value
-  const chatResolvedAgentModeEnabled = chat?.resolvedAgentModeEnabled
+  // Sync agentModeEnabled state when chat loads: the chat's own choice, else
+  // what Inherit gives (the GET's `inheritedSettings`).
+  const chatResolvedAgentModeEnabled = chat
+    ? resolveChatSettingWithInherited('agentMode', chat, chat.inheritedSettings?.agentMode)?.value
+    : undefined
   // Keyed on the field, not the chat object: several writers hand back a new
   // object spread from the old one, and re-seeding from that stale copy put
   // the pre-toggle value back on screen (#262).
@@ -297,7 +301,6 @@ export function useChatControls({
       setChat(prev => prev ? {
         ...prev,
         ...(data.agentModeEnabled !== undefined ? { agentModeEnabled: data.agentModeEnabled } : {}),
-        resolvedAgentModeEnabled: data.resolvedAgentModeEnabled ?? undefined,
       } : prev)
 
       const status = data.resolvedAgentModeEnabled === true

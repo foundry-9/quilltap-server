@@ -25,9 +25,14 @@
  * Pure and client-safe: no I/O, no logging. The server-side loader for a
  * chat's context is `chat-ladder-context.ts`.
  *
- * Phase 5 of refactor 4.17 spec 6 put the resolvers on this table in the
- * orders they used; row `storyBackgroundImageProfile` keeps the instance's
- * Story Backgrounds profile ahead of the project's until Phase 6.
+ * Every row reads its rungs in the rule's order (owner decision 11): chat,
+ * then project, then character, then instance, then the default, resolved at
+ * use. A row names only the rungs its setting has.
+ *
+ * `resolveInheritedChatSettings` answers what Inherit would give for every
+ * live setting (the chat rung skipped), with the rung it comes from: the chat
+ * GET returns it so the Salon sidebar can say where an inherited value comes
+ * from. `resolveChatSettingWithInherited` puts a chat's own value back on top.
  *
  * Design of record: docs/developer/features/refactor-4-17-settings-and-inheritance.md §5.7
  *
@@ -294,15 +299,15 @@ export const CHAT_SETTING_LADDER: Ladder = {
     ],
     fallback: () => DEFAULT_FRESHNESS_WINDOW_MS,
   },
-  // 10. TODAY'S ORDER (Phase 6 moves the project ahead of the instance):
-  //     chat → instance Story Backgrounds profile → project → instance default
-  //     image profile. The caller checks each candidate can draw.
+  // 10. chat → project → instance Story Backgrounds profile → instance
+  //     default image profile. The caller checks each candidate can draw.
+  //     (Before 4.17 the Story Backgrounds profile came ahead of the project's.)
   storyBackgroundImageProfile: {
     timing: 'live',
     rungs: [
       { rung: 'chat', read: (ctx) => nonEmpty(ctx.chat?.imageProfileId) },
-      { rung: 'instance', read: (ctx) => nonEmpty(ctx.instance?.storyBackgroundsSettings?.defaultImageProfileId) },
       { rung: 'project', read: (ctx) => nonEmpty(ctx.project?.defaultImageProfileId) },
+      { rung: 'instance', read: (ctx) => nonEmpty(ctx.instance?.storyBackgroundsSettings?.defaultImageProfileId) },
     ],
     fallback: (ctx) => ctx.instanceDefaultImageProfileId ?? null,
   },
@@ -429,6 +434,96 @@ export function resolveChatSetting<N extends ChatSettingName>(
   return { value: entry.fallback(ctx), source: 'default' }
 }
 
+// ---------------------------------------------------------------------------
+// What Inherit gives, and where it comes from
+// ---------------------------------------------------------------------------
+
+/** The settings resolved at use (`timing: 'live'`); a chat's Inherit choice follows them. */
+export type LiveChatSettingName =
+  | 'agentMode'
+  | 'answerConfirmation'
+  | 'coreWhisperEnabled'
+  | 'coreWhisperInterval'
+  | 'webSearchProvider'
+  | 'lanternImageAlerts'
+  | 'showThinking'
+  | 'turnSkipping'
+  | 'freshnessWindowMs'
+  | 'storyBackgroundImageProfile'
+  | 'brahmaInlineProfile'
+
+/** The live settings, in table order. `chat-ladder.test.ts` holds it to the table's timings. */
+export const LIVE_CHAT_SETTING_NAMES: ReadonlyArray<LiveChatSettingName> = [
+  'agentMode',
+  'answerConfirmation',
+  'coreWhisperEnabled',
+  'coreWhisperInterval',
+  'webSearchProvider',
+  'lanternImageAlerts',
+  'showThinking',
+  'turnSkipping',
+  'freshnessWindowMs',
+  'storyBackgroundImageProfile',
+  'brahmaInlineProfile',
+]
+
+/**
+ * What a chat's Inherit choice gives for one setting: the value, the rung it
+ * comes from, and for a project or character rung that row's name.
+ */
+export interface InheritedChatSetting<N extends ChatSettingName = ChatSettingName> {
+  value: ChatSettingValue<N>
+  source: Rung
+  sourceName?: string
+}
+
+/** What Inherit gives for every live setting. */
+export type InheritedChatSettings = { [N in LiveChatSettingName]: InheritedChatSetting<N> }
+
+/** The names of the rows on the project and character rungs, for `sourceName`. */
+export interface InheritedSourceNames {
+  project?: string | null
+  character?: string | null
+}
+
+/**
+ * What Inherit would give for every live setting: each resolved with the chat
+ * rung skipped, with its source and, for a project or character, that row's
+ * name. The first set rung wins, as `resolveChatSetting` answers; a caller that
+ * passes over unusable candidates at use (web search, the two profiles) may
+ * end up elsewhere.
+ */
+export function resolveInheritedChatSettings(
+  ctx: ChatSettingContext,
+  names: InheritedSourceNames = {},
+): InheritedChatSettings {
+  const result = {} as Record<LiveChatSettingName, InheritedChatSetting>
+  for (const name of LIVE_CHAT_SETTING_NAMES) {
+    const resolved = resolveChatSetting(name, ctx, { skip: ['chat'] })
+    const sourceName = resolved.source === 'project' || resolved.source === 'character'
+      ? names[resolved.source] ?? undefined
+      : undefined
+    result[name] = sourceName ? { ...resolved, sourceName } : { ...resolved }
+  }
+  return result as InheritedChatSettings
+}
+
+/**
+ * A live setting's value for a chat: the chat's own value when it has one
+ * (read through the chat rung's codec), else what Inherit gives. For the
+ * client, which holds the chat and the GET's `inheritedSettings` but not the
+ * project, character or instance rows.
+ */
+export function resolveChatSettingWithInherited<N extends LiveChatSettingName>(
+  name: N,
+  chat: ChatLike | null | undefined,
+  inherited: InheritedChatSetting<N> | null | undefined,
+): InheritedChatSetting<N> | null {
+  const own = chatSettingCandidates(name, { chat }).find((c) => c.source === 'chat')
+  if (own) return own
+  return inherited ?? null
+}
+
 /** Loaders for context the walk reads only when it reaches the rung that needs it. */
 export interface ChatSettingLoaders {
   project?: () => Promise<ProjectLike | null | undefined>
@@ -502,8 +597,8 @@ export const LADDER_RUNG_FIELDS: ReadonlyArray<{
   { setting: 'lanternImageAlerts', rung: 'project', path: 'defaultAlertCharactersOfLanternImages' },
   { setting: 'showThinking', rung: 'instance', path: 'thinkingDisplay.defaultVisible' },
   { setting: 'freshnessWindowMs', rung: 'instance', path: 'autonomousRoomSettings.defaultFreshnessWindowMs' },
-  { setting: 'storyBackgroundImageProfile', rung: 'instance', path: 'storyBackgroundsSettings.defaultImageProfileId' },
   { setting: 'storyBackgroundImageProfile', rung: 'project', path: 'defaultImageProfileId' },
+  { setting: 'storyBackgroundImageProfile', rung: 'instance', path: 'storyBackgroundsSettings.defaultImageProfileId' },
   { setting: 'brahmaInlineProfile', rung: 'project', path: 'brahmaConnectionProfileId' },
   { setting: 'brahmaInlineProfile', rung: 'instance', path: 'brahmaConsole.inlineConnectionProfileId' },
   { setting: 'timestampConfig', rung: 'character', path: 'defaultTimestampConfig' },

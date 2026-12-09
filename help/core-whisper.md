@@ -62,7 +62,9 @@ In a chat, open the chat sidebar and its **Visibility** drawer. Under **Aurora's
 - **Offering** with the choices **Inherit**, **Always** and **Never**.
 - **Cadence** with the choices **Inherit** and 3 to 50 turns.
 
-**Inherit** means the chat uses the character's setting or the global default. A chat's **Always** or **Never** wins over the character's setting.
+**Inherit** means the chat uses the character's setting or the global default. Each **Inherit** choice shows what it currently gives and where it comes from, for example **Inherit (never, from character Ada)**, **Inherit (always, from Settings)** or **Inherit (12 turns, from Settings)**. A chat's **Always** or **Never** wins over the character's setting.
+
+In a chat with several characters, the **Offering** label names the chat's first character. Each character is offered the whisper according to its own setting, so another character may get a different answer.
 
 ### One character
 

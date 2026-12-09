@@ -1,10 +1,11 @@
 /**
  * The chat-setting ladder, table-driven from §5.7 of the settings and
  * inheritance spec (refactor 4.17 spec 6). For each setting, each rung set
- * alone and every pair of rungs set together, the winner is the rung the
- * code used before the ladder (Phase 5: today's orders). Row 10, the story
- * background image profile, keeps the instance's Story Backgrounds profile
- * ahead of the project's until Phase 6.
+ * alone and every pair of rungs set together, the winner is the rule's:
+ * chat, then project, then character, then instance (owner decision 11).
+ * Phase 5 held each row to the order the code used before the ladder; in
+ * Phase 6 row 10, the story background image profile, moved to rule order
+ * (the project's profile now comes ahead of the Story Backgrounds card's).
  */
 
 import { describe, expect, it, jest } from '@jest/globals'
@@ -13,9 +14,12 @@ import {
   CHAT_SETTING_NAMES,
   DEFAULT_CORE_WHISPER_INTERVAL,
   DEFAULT_FRESHNESS_WINDOW_MS,
+  LIVE_CHAT_SETTING_NAMES,
   chatSettingCandidates,
   decodeOnOffOverride,
   resolveChatSetting,
+  resolveChatSettingWithInherited,
+  resolveInheritedChatSettings,
   walkChatSetting,
   type ChatSettingContext,
   type ChatSettingName,
@@ -25,7 +29,7 @@ import {
 type Setter = (ctx: ChatSettingContext, value: unknown) => void
 
 interface Row {
-  /** Today's rungs, in the order the code read them. */
+  /** The rungs, in the order they are read. */
   order: LadderRung[]
   /** How to set each rung to a value. */
   set: Partial<Record<LadderRung, Setter>>
@@ -142,15 +146,15 @@ const TABLE: Record<ChatSettingName, Row> = {
     fallback: DEFAULT_FRESHNESS_WINDOW_MS,
     timing: 'live',
   },
-  // 10 — today's order: the instance's Story Backgrounds profile before the project's
+  // 10 — rule order since Phase 6: the project's profile before the Story Backgrounds card's
   storyBackgroundImageProfile: {
-    order: ['chat', 'instance', 'project'],
+    order: ['chat', 'project', 'instance'],
     set: {
       chat: chat('imageProfileId'),
-      instance: instanceGroup('storyBackgroundsSettings', 'defaultImageProfileId'),
       project: project('defaultImageProfileId'),
+      instance: instanceGroup('storyBackgroundsSettings', 'defaultImageProfileId'),
     },
-    values: ['chat-img', 'story-bg-img', 'project-img'],
+    values: ['chat-img', 'project-img', 'story-bg-img'],
     fallback: null,
     timing: 'live',
   },
@@ -253,7 +257,7 @@ describe('CHAT_SETTING_LADDER', () => {
     expect([...CHAT_SETTING_NAMES].sort()).toEqual(Object.keys(TABLE).sort())
   })
 
-  it.each(CHAT_SETTING_NAMES)('%s has exactly today\'s rungs, in today\'s order, and its timing', (name) => {
+  it.each(CHAT_SETTING_NAMES)('%s has exactly its rungs, in rule order, and its timing', (name) => {
     const entry = CHAT_SETTING_LADDER[name]
     expect(entry.rungs.map((r) => r.rung)).toEqual(TABLE[name].order)
     expect(entry.timing).toBe(TABLE[name].timing)
@@ -269,7 +273,7 @@ describe('resolveChatSetting: each rung alone and every pair', () => {
       })
 
       for (const set of subsets(row.order)) {
-        // The earlier rung in today's order wins.
+        // The earlier rung in rule order wins.
         const winner = row.order.find((r) => set.includes(r))!
         it(`${set.join(' + ')} → ${winner}`, () => {
           const ctx: ChatSettingContext = {}
@@ -371,8 +375,8 @@ describe('chatSettingCandidates and skip', () => {
       instanceDefaultImageProfileId: 'default-img',
     })).toEqual([
       { value: 'chat-img', source: 'chat' },
-      { value: 'story-bg-img', source: 'instance' },
       { value: 'project-img', source: 'project' },
+      { value: 'story-bg-img', source: 'instance' },
     ])
   })
 
@@ -413,7 +417,7 @@ describe('walkChatSetting', () => {
         instanceDefaultImageProfileId: async () => 'default-img',
       },
     )
-    expect(seen).toEqual(['chat:chat-img', 'instance:story-bg-img', 'project:project-img', 'default:default-img'])
+    expect(seen).toEqual(['chat:chat-img', 'project:project-img', 'instance:story-bg-img', 'default:default-img'])
     expect(found).toEqual({ value: 'default-img', source: 'default' })
   })
 
@@ -421,5 +425,42 @@ describe('walkChatSetting', () => {
     expect(await walkChatSetting('brahmaInlineProfile', {}, () => undefined)).toBeNull()
     expect(await walkChatSetting('imageProfile', { request: { imageProfileId: null } }, (value) => value))
       .toEqual({ value: null, source: 'chat' })
+  })
+})
+
+describe('what Inherit gives (Phase 6)', () => {
+  it('lists every live setting, and only those', () => {
+    expect([...LIVE_CHAT_SETTING_NAMES].sort())
+      .toEqual(CHAT_SETTING_NAMES.filter((n) => CHAT_SETTING_LADDER[n].timing === 'live').sort())
+  })
+
+  it('skips the chat rung and names the project or character it comes from', () => {
+    const inherited = resolveInheritedChatSettings({
+      chat: { agentModeEnabled: false, coreWhisperEnabled: false, imageProfileId: 'chat-img' },
+      project: { defaultAgentModeEnabled: true, defaultImageProfileId: 'project-img' },
+      character: { coreWhisperEnabled: true },
+      instance: {
+        thinkingDisplay: { defaultVisible: false },
+        storyBackgroundsSettings: { defaultImageProfileId: 'story-bg-img' },
+      },
+    }, { project: 'Harbour Lights', character: 'Ada Quill' })
+
+    expect(Object.keys(inherited).sort()).toEqual([...LIVE_CHAT_SETTING_NAMES].sort())
+    expect(inherited.agentMode).toEqual({ value: true, source: 'project', sourceName: 'Harbour Lights' })
+    expect(inherited.coreWhisperEnabled).toEqual({ value: true, source: 'character', sourceName: 'Ada Quill' })
+    expect(inherited.showThinking).toEqual({ value: false, source: 'instance' })
+    expect(inherited.lanternImageAlerts).toEqual({ value: false, source: 'default' })
+    expect(inherited.storyBackgroundImageProfile)
+      .toEqual({ value: 'project-img', source: 'project', sourceName: 'Harbour Lights' })
+  })
+
+  it('puts a chat\'s own value back on top, through the chat rung\'s codec', () => {
+    const inherited = { value: true, source: 'project' as const, sourceName: 'Harbour Lights' }
+    expect(resolveChatSettingWithInherited('agentMode', { agentModeEnabled: false }, inherited))
+      .toEqual({ value: false, source: 'chat' })
+    expect(resolveChatSettingWithInherited('agentMode', { agentModeEnabled: null }, inherited)).toEqual(inherited)
+    expect(resolveChatSettingWithInherited('answerConfirmation', { answerConfirmationOverride: 'ON' }, null))
+      .toEqual({ value: true, source: 'chat' })
+    expect(resolveChatSettingWithInherited('agentMode', {}, undefined)).toBeNull()
   })
 })

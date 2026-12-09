@@ -54,6 +54,8 @@ Each of the character, project and chat levels can be "inherit," which passes th
 1. Open the chat sidebar in the Salon.
 2. In the **Chat** section, click the **Agent On** / **Agent Off** badge. It shows the current state, green when on.
 
+Until you click the badge, the chat has no setting of its own and inherits one. A note under the badge says what it inherits and from where, for example **Inherited (on, from project Harbour Lights)**, **Inherited (off, from character Ada)** or **Inherited (off, from Settings)**. **From Settings** means the global default on the **Agent Mode** card in Settings. Once you click the badge the chat keeps its own setting and the note goes away.
+
 ### For a character
 
 1. Open the character's page and go to the **Chat Defaults** section.

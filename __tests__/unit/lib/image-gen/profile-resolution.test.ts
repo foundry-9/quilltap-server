@@ -103,6 +103,45 @@ describe('resolveImageProfileForChat', () => {
     expect(repos.imageProfiles.findDefault).not.toHaveBeenCalled()
   })
 
+  it('takes the project default image profile ahead of the Story Backgrounds card (rule order, 4.17)', async () => {
+    repos.projects.findById.mockResolvedValue({ defaultImageProfileId: 'profile-project' })
+    repos.imageProfiles.findById.mockImplementation(async (id: unknown) => ({
+      id,
+      userId: 'user-1',
+      apiKeyId: `key-for-${id}`,
+    }))
+
+    const result = await resolveImageProfileForChat(
+      'user-1',
+      { id: 'chat-1', projectId: 'project-1', imageProfileId: null } as any,
+      { storyBackgroundsSettings: { enabled: true, defaultImageProfileId: 'profile-settings' } } as any,
+      repos as any,
+    )
+
+    expect(result).toBe('profile-project')
+    expect(repos.imageProfiles.findById).toHaveBeenCalledTimes(1)
+    expect(repos.imageProfiles.findById).toHaveBeenCalledWith('profile-project')
+  })
+
+  it('falls to the Story Backgrounds card when the project\'s profile cannot draw', async () => {
+    repos.projects.findById.mockResolvedValue({ defaultImageProfileId: 'profile-project' })
+    repos.imageProfiles.findById.mockImplementation(async (id: unknown) => ({
+      id,
+      userId: 'user-1',
+      apiKeyId: id === 'profile-project' ? null : 'api-key-5',
+    }))
+
+    const result = await resolveImageProfileForChat(
+      'user-1',
+      { id: 'chat-1', projectId: 'project-1' } as any,
+      { storyBackgroundsSettings: { enabled: true, defaultImageProfileId: 'profile-settings' } } as any,
+      repos as any,
+    )
+
+    expect(result).toBe('profile-settings')
+    expect(repos.imageProfiles.findDefault).not.toHaveBeenCalled()
+  })
+
   it('falls back to the user default profile when project-scoped options are unavailable', async () => {
     repos.projects.findById.mockResolvedValue({ defaultImageProfileId: 'profile-project' })
     repos.imageProfiles.findById.mockResolvedValue({

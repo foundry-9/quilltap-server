@@ -335,6 +335,63 @@ describe('chats [id] GET handler', () => {
     expect(body.chat).not.toHaveProperty('conciergeOverride')
   })
 
+  // Refactor 4.17 spec 6, Phase 6: what each Inherit choice gives, with its
+  // source, replaces resolvedAgentModeEnabled / agentModeSource.
+  it('answers inheritedSettings with the chat rung skipped and the source named', async () => {
+    ctx.repos.chats.findById.mockResolvedValueOnce({
+      ...chatMetadata,
+      projectId: 'project-1',
+      agentModeEnabled: false,
+      imageProfileId: 'chat-img',
+    })
+    ctx.repos.projects.findById.mockResolvedValue({
+      id: 'project-1',
+      name: 'Harbour Lights',
+      defaultAgentModeEnabled: true,
+      defaultImageProfileId: 'project-img',
+    })
+    ctx.repos.characters.findById.mockResolvedValue({
+      id: 'char-1',
+      name: 'Narrator',
+      aliases: [],
+      coreWhisperEnabled: false,
+    })
+    ctx.repos.imageProfiles = { findDefault: jest.fn().mockResolvedValue(null) }
+
+    const req = {
+      nextUrl: new URL(`http://localhost:3000/api/v1/chats/${chatId}`),
+    } as any
+
+    const response = await handleGet(req, ctx, chatId)
+    const body = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(body.chat.projectName).toBe('Harbour Lights')
+    expect(body.chat.agentModeEnabled).toBe(false)
+    expect(body.chat.inheritedSettings.agentMode).toEqual({ value: true, source: 'project', sourceName: 'Harbour Lights' })
+    expect(body.chat.inheritedSettings.coreWhisperEnabled).toEqual({ value: false, source: 'character', sourceName: 'Narrator' })
+    expect(body.chat.inheritedSettings.storyBackgroundImageProfile)
+      .toEqual({ value: 'project-img', source: 'project', sourceName: 'Harbour Lights' })
+    expect(body.chat.inheritedSettings.lanternImageAlerts).toEqual({ value: false, source: 'default' })
+    expect(body.chat).not.toHaveProperty('resolvedAgentModeEnabled')
+    expect(body.chat).not.toHaveProperty('agentModeSource')
+  })
+
+  it('answers a chat with no agent-mode choice of its own as null', async () => {
+    ctx.repos.chats.findById.mockResolvedValueOnce({ ...chatMetadata, agentModeEnabled: null })
+
+    const req = {
+      nextUrl: new URL(`http://localhost:3000/api/v1/chats/${chatId}`),
+    } as any
+
+    const response = await handleGet(req, ctx, chatId)
+    const body = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(body.chat.agentModeEnabled).toBeNull()
+    expect(body.chat.inheritedSettings.agentMode.source).not.toBe('chat')
+  })
+
   // #165: a hand-built `filename="…"` header with a name above U+00FF threw
   // inside NextResponse and the catch answered 500.
   it('exports a chat whose character has a non-Latin-1 name', async () => {

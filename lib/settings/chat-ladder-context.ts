@@ -4,7 +4,8 @@
  *
  * `loadChatLadderContext` reads what the ladder's rungs need for one chat: its
  * project, the character the caller names, `getInstanceSettings()`, and on
- * request the instance's default image profile. Each read that fails reads as
+ * request the instance's default image profile and the two setting keys that
+ * hold a rung (`webSearch`, `brahmaConsole`). Each read that fails reads as
  * absent, with a warning: a broken project or a deleted character never stops
  * a chat's settings from resolving. Reads only; it runs unchanged in the job
  * child, whose repositories and settings reader pass reads through.
@@ -16,11 +17,11 @@
 
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
-import { getInstanceSettings } from '@/lib/instance-settings'
+import { getBrahmaConsoleSettings, getInstanceSettings, getWebSearchSettings } from '@/lib/instance-settings'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 import type { Character, Project } from '@/lib/schemas/types'
 import type { InstanceSettings } from '@/lib/schemas/settings.types'
-import type { ChatLike, ChatSettingContext } from './chat-ladder'
+import type { ChatLike, ChatSettingContext, InstanceLike } from './chat-ladder'
 
 const LOG_CONTEXT = 'settings.chat-ladder-context'
 
@@ -37,6 +38,8 @@ export interface LoadChatLadderContextInput {
   characterId?: string | null
   /** Also read the instance's default image profile (only when it can draw). */
   instanceDefaultImageProfile?: boolean
+  /** Also read the setting keys outside `getInstanceSettings()` that hold a rung: `webSearch`, `brahmaConsole`. */
+  settingKeys?: boolean
 }
 
 /** The instance's default image profile id, when it has a key; null otherwise or on a failed read. */
@@ -61,7 +64,31 @@ export async function loadInstanceDefaultImageProfileId(
 export interface LoadedChatLadderContext extends ChatSettingContext {
   project: Project | null
   character: Character | null
-  instance: InstanceSettings
+  instance: InstanceSettings & Pick<InstanceLike, 'webSearch' | 'brahmaConsole'>
+}
+
+/** The two setting keys with a rung; a failed read is absent, with a warning. */
+async function loadRungSettingKeys(chatId: string | undefined): Promise<Pick<InstanceLike, 'webSearch' | 'brahmaConsole'>> {
+  const keys: Pick<InstanceLike, 'webSearch' | 'brahmaConsole'> = {}
+  try {
+    keys.webSearch = await getWebSearchSettings()
+  } catch (error) {
+    logger.warn('[ChatLadder] Could not read the web search setting; its rung reads as unset', {
+      context: LOG_CONTEXT,
+      chatId,
+      error: getErrorMessage(error),
+    })
+  }
+  try {
+    keys.brahmaConsole = await getBrahmaConsoleSettings()
+  } catch (error) {
+    logger.warn('[ChatLadder] Could not read the Brahma console setting; its rung reads as unset', {
+      context: LOG_CONTEXT,
+      chatId,
+      error: getErrorMessage(error),
+    })
+  }
+  return keys
 }
 
 /** Read the ladder context for one chat. Never throws for a failed read. */
@@ -96,7 +123,9 @@ export async function loadChatLadderContext(input: LoadChatLadderContextInput): 
     }
   }
 
-  const instance = await getInstanceSettings()
+  const instance = input.settingKeys
+    ? { ...(await getInstanceSettings()), ...(await loadRungSettingKeys(chat?.id)) }
+    : await getInstanceSettings()
 
   const instanceDefaultImageProfileId = input.instanceDefaultImageProfile && input.userId
     ? await loadInstanceDefaultImageProfileId(repos, input.userId)
@@ -110,6 +139,7 @@ export async function loadChatLadderContext(input: LoadChatLadderContextInput): 
     characterId: input.characterId ?? null,
     hasCharacter: !!character,
     instanceDefaultImageProfileId: instanceDefaultImageProfileId ?? null,
+    settingKeys: !!input.settingKeys,
   })
 
   return {

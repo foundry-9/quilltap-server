@@ -2,6 +2,7 @@ import type { ConciergeModeReason, RouteAttempt } from '@/lib/schemas/chat.types
 import type { ConciergeProvenance, ConciergeState } from '@/lib/services/dangerous-content/chat-override'
 import type { DiagramStyle } from '@/lib/markdown/diagrams'
 import type { ChatTurnMode } from '@/lib/schemas/storyteller.types'
+import type { InheritedChatSettings } from '@/lib/settings/chat-ladder'
 
 export interface MessageAttachment {
   id: string
@@ -295,12 +296,14 @@ export interface Chat {
   activeTerminalSessionId?: string | null
   /** Vertical divider position for the right-pane split when both Document and Terminal Modes are active (20-80) */
   rightPaneVerticalSplit?: number
-  /** Whether agent mode is enabled for this chat */
+  /** The chat's own agent-mode choice (null = inherit) */
   agentModeEnabled?: boolean | null
-  /** Resolved agent mode enabled state (from cascade: global → character → project → chat) */
-  resolvedAgentModeEnabled?: boolean
-  /** Source of the resolved agent mode setting */
-  agentModeSource?: string
+  /**
+   * What each live setting's Inherit choice gives, and where it comes from
+   * (the chat-setting ladder with the chat rung skipped). The sidebar's
+   * Inherit options read it.
+   */
+  inheritedSettings?: InheritedChatSettings
   /** Project ID this chat belongs to (if any) */
   projectId?: string | null
   /** The scene this chat runs on — `{{scenario}}` in every identity stack. */

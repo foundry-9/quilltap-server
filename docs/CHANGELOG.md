@@ -6,6 +6,14 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### One rule for inherited chat settings, and the source shown (S6.P6)
+
+- Changed: story backgrounds in a project chat with no image profile of its own use the project's default image profile before the Story Backgrounds card's. This applies to existing chats at once, with no migration: a project chat with no image profile that had been drawing with the card's profile now draws with the project's. To keep the card's profile, choose it as the chat's own Image Provider or clear the project's Default Image Profile.
+- Added: the chat sidebar's Inherit options show what they inherit and from where, for example "Inherit (on, from project Harbour Lights)", "Inherit (off, from Settings)", "Inherit (off, default)": Answer Confirmation, Core Whisper Offering and Cadence, Thinking, Web Search and Announce Generated Images. The Agent On/Off badge shows "Inherited (…)" beneath it while the chat has no choice of its own.
+- Changed: the project page's Avatar Generation and Announce Lantern Images options read "Not set (off)" instead of "Inherit from global"; no global setting exists for either.
+- API: `GET /api/v1/chats/[id]` returns `inheritedSettings` (for each live setting, `{ value, source, sourceName? }`, resolved with the chat's own value skipped) and `agentModeEnabled` as stored (null when the chat inherits). `resolvedAgentModeEnabled` and `agentModeSource` are gone from the GET; the toggle-agent-mode action still returns them.
+- Docs: help pages for story backgrounds, image profiles, project settings, agent mode, answer confirmation, Core whisper, the Lantern, web search and thinking display. Removed the story-backgrounds page's note about a card help text that no longer exists.
+
 #### One ladder for inherited chat settings (S6.P5)
 
 - Internal: every per-chat setting that inherits is a row of one table, `CHAT_SETTING_LADDER` in `lib/settings/chat-ladder.ts`, resolved by `resolveChatSetting`, `chatSettingCandidates` or `walkChatSetting` (17 rows: agent mode, answer confirmation, Core whisper on/off and cadence, web search provider, Lantern image announcements, thinking shown, turn skipping, autonomous freshness window, story background image profile, inline `@Brahma` profile, and the creation defaults for timestamp format, image profile, roleplay template, avatar generation, disabled tools and composition mode). Each row keeps the order its code used. No behaviour change.

@@ -35,7 +35,6 @@ import { enrichParticipantDetail } from '@/lib/services/chat-enrichment.service'
 import { logger } from '@/lib/logger';
 import { buildContentDisposition } from '@/lib/api/content-disposition';
 import { notFound, serverError, successResponse } from '@/lib/api/responses';
-import { resolveAgentModeSetting } from '@/lib/services/chat-message/agent-mode-resolver.service';
 import { projectChatTranscript } from '@/lib/chat/transcript-projection';
 import {
   handleGetAvatars,
@@ -63,7 +62,8 @@ import { getChatGallery } from '@/lib/photos/chat-gallery';
 import type { RequestContext } from '@/lib/api/middleware';
 import { getConciergeProvenance, getConciergeReason, getConciergeState } from '@/lib/services/dangerous-content/chat-override';
 import { API } from '@/lib/api/contract';
-import { getInstanceSettings } from '@/lib/instance-settings';
+import { loadChatLadderContext } from '@/lib/settings/chat-ladder-context';
+import { resolveInheritedChatSettings } from '@/lib/settings/chat-ladder';
 
 /**
  * GET handler for individual chat
@@ -305,39 +305,39 @@ async function handleGetChat(
       user.id,
     );
 
-    let projectName: string | null = null;
-    let project = null;
-    if (chatMetadata.projectId) {
-      try {
-        project = await repos.projects.findById(chatMetadata.projectId);
-        if (project) {
-          projectName = project.name;
-        }
-      } catch {
-        // Project might have been deleted
-      }
-    }
-
-    // Resolve agent mode through the cascade: Global → Character → Project → Chat
-    let primaryCharacter = null;
+    // What each live setting's Inherit choice gives, and where it comes from,
+    // for the sidebar's Inherit options: the chat-setting ladder with the chat
+    // rung skipped. The character rung is the first character seat, as the
+    // agent-mode toggle reads it. A project or character that cannot be read
+    // reads as absent (the loader warns).
     const characterParticipant = chatMetadata.participants.find(
       (p) => p.type === 'CHARACTER' && p.characterId
     );
-    if (characterParticipant?.characterId) {
-      try {
-        primaryCharacter = await repos.characters.findById(characterParticipant.characterId);
-      } catch {
-        // Character might have been deleted
-      }
-    }
+    const ladder = await loadChatLadderContext({
+      repos,
+      userId: user.id,
+      chat: chatMetadata,
+      characterId: characterParticipant?.characterId ?? null,
+      instanceDefaultImageProfile: true,
+      settingKeys: true,
+    });
+    const projectName = ladder.project?.name ?? null;
+    const inheritedSettings = resolveInheritedChatSettings(ladder, {
+      project: ladder.project?.name ?? null,
+      character: ladder.character?.name ?? null,
+    });
+    logger.debug('[Chats v1] Inherited chat settings resolved', {
+      chatId,
+      sources: Object.fromEntries(
+        Object.entries(inheritedSettings).map(([name, setting]) => [name, setting.source])
+      ),
+    });
 
-    const chatSettings = await getInstanceSettings();
     // The Concierge's tally, for the helper text of a chat he moved after
     // refusals ("after N refusals"). Emptied when the chat returns to Moderated.
     const conciergeLedger = await repos.chats.getModerationRefusalLedger(chatId);
     // How far the chat's opening has got; the Salon opens a chat that is not 'done'.
     const opening = await repos.chats.getOpeningState(chatId);
-    const resolvedAgentMode = resolveAgentModeSetting(chatMetadata, project, primaryCharacter, chatSettings);
 
     const chat = {
       id: chatMetadata.id,
@@ -405,9 +405,10 @@ async function handleGetChat(
       showThinking: chatMetadata.showThinking ?? null,
       answerConfirmationOverride: chatMetadata.answerConfirmationOverride ?? null,
       webSearchProviderName: chatMetadata.webSearchProviderName ?? null,
-      agentModeEnabled: chatMetadata.agentModeEnabled ?? false,
-      resolvedAgentModeEnabled: resolvedAgentMode.enabled,
-      agentModeSource: resolvedAgentMode.enabledSource,
+      // The chat's own choice (null = inherit); what Inherit gives is in
+      // `inheritedSettings.agentMode`.
+      agentModeEnabled: chatMetadata.agentModeEnabled ?? null,
+      inheritedSettings,
       avatarGenerationEnabled: chatMetadata.avatarGenerationEnabled ?? null,
       isDangerousChat: chatMetadata.isDangerousChat ?? null,
       dangerCategories: chatMetadata.dangerCategories || [],

@@ -14,7 +14,7 @@ There are three places, from widest to narrowest. The narrowest choice that is s
 
 1. **Everywhere.** Open **Settings**, choose **Games & Tools**, and open the **Web Search Provider** card. The default is **Automatic (the first one with a key)**.
 2. **A project.** On the project's page, open the **Model Behavior** card and find **Web Search Provider**. The default is **Inherit from global setting**.
-3. **A chat.** In the Salon (Quilltap's chat screen), open the right-hand sidebar, open the **Visibility** section, and find **Web Search**. The default is **Inherit**.
+3. **A chat.** In the Salon (Quilltap's chat screen), open the right-hand sidebar, open the **Visibility** section, and find **Web Search**. The default is **Inherit**. The **Inherit** choice names the provider the chat would get and where the choice comes from, for example **Inherit (Brave, from project Harbour Lights)**, **Inherit (Serper, from Settings)** or **Inherit (automatic, default)**. If that provider cannot run when a search happens, the next one is tried as usual.
 
 A choice saves as soon as you pick it. It takes effect on the next search.
 

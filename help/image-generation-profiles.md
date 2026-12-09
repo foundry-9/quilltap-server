@@ -185,7 +185,7 @@ To delete a profile, go to **By kind**, open **Image Profiles**, click **Delete*
 Tick **Set as default profile for image generation** on a profile to make it the default. The **By kind** list shows a **Default** badge on it. Quilltap uses the default in these places:
 
 - **New chats.** A new chat starts with the project's default image profile if it has one, otherwise the main character's, otherwise your default profile. A chat's own profile is what the image tool uses from then on, so a chat created with no image profile cannot make pictures until you choose one.
-- **Story backgrounds.** Quilltap picks the chat's own profile first, then the default set under **Story Backgrounds** in Settings, then the project's default image profile, and last your default profile.
+- **Story backgrounds.** Quilltap picks the chat's own profile first, then the project's default image profile, then the default set under **Story Backgrounds** in Settings, and last your default profile. This is decided each time a background is painted, so existing chats follow a change at once.
 - **Character avatars and wardrobe pictures.** These use your default profile when no more specific one is chosen. The **Wardrobe Images** card in the Images group can name a different profile for wardrobe pictures. See [Wardrobe Images](wardrobe-images.md).
 
 Characters creating pictures with the image tool in a chat use that chat's own image profile, not the default.

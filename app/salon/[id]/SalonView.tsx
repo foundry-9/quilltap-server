@@ -1942,7 +1942,9 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
           chatId={id}
           // Chat section
           agentModeEnabled={chatControls.agentModeEnabled}
+          agentModeChatValue={chat?.agentModeEnabled ?? null}
           onAgentModeToggle={chatControls.handleToggleAgentMode}
+          inheritedSettings={chat?.inheritedSettings}
           roleplayTemplateId={chat?.roleplayTemplateId}
           onChatUpdated={fetchChat}
           projectName={chat?.projectName}
