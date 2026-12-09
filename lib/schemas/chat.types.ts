@@ -700,14 +700,28 @@ export const MessageEventSchema = z.object({
 
 export type MessageEvent = z.infer<typeof MessageEventSchema>;
 
-export const ContextSummaryEventSchema = z.object({
-  type: z.literal('context-summary'),
-  id: UUIDSchema,
-  context: z.string(),
-  createdAt: TimestampSchema,
-});
+// ============================================================================
+// RETIRED EVENT TYPES
+// ============================================================================
 
-export type ContextSummaryEvent = z.infer<typeof ContextSummaryEventSchema>;
+/**
+ * `chat_messages.type` values that earlier versions wrote and nothing reads.
+ *
+ * - the context-summary row: a copy of each summary fold, written beside
+ *   `chats.contextSummary` until 4.17. `delete-context-summary-rows-v1`
+ *   removed the stored rows; a `.qtap` bundle or backup from a version that
+ *   carried them may still hold some.
+ */
+const RETIRED_CHAT_EVENT_TYPES: ReadonlySet<string> = new Set(['context-summary']);
+
+/**
+ * True for a chat event type that is no longer part of `ChatEventSchema`.
+ * Import and restore skip such rows rather than fail them. The one place the
+ * retired type names are spelled (a grep-test holds this).
+ */
+export function isRetiredChatEventType(type: unknown): boolean {
+  return typeof type === 'string' && RETIRED_CHAT_EVENT_TYPES.has(type);
+}
 
 // ============================================================================
 // SYSTEM EVENTS (Cheap LLM Operations)
@@ -753,7 +767,6 @@ export type SystemEvent = z.infer<typeof SystemEventSchema>;
 
 export const ChatEventSchema = z.union([
   MessageEventSchema,
-  ContextSummaryEventSchema,
   SystemEventSchema,
 ]);
 

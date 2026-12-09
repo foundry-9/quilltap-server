@@ -128,13 +128,16 @@ export async function initializeDatabase(): Promise<DatabaseBackend> {
         // is the one column here that is SQL-searched, and only became safe
         // to compress once `create-chat-message-fts-v1` replaced the LIKE
         // scan with an FTS5 index that tokenizes through qt_text(). Raw SQL
-        // that reads inside any of the four must wrap it in qt_text();
-        // see lib/database/backends/sqlite/chat-message-fts.ts.
+        // that reads inside any of the three must wrap it in qt_text();
+        // see lib/database/backends/sqlite/chat-message-fts.ts. The fourth
+        // column `compress-chat-message-text-v1` compressed, `context`, held
+        // only the retired `context-summary` rows, which
+        // `delete-context-summary-rows-v1` removed: it stays in the table,
+        // empty, and is neither registered nor written.
         backend.registerCompressedColumns('chat_messages', [
           'content',
           'opaqueContent',
           'description',
-          'context',
         ]);
       }
 

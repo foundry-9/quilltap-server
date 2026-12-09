@@ -518,9 +518,10 @@ function cmdMessage(input, ctx) {
     const row = db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(id);
     if (!row) throw new CliError('NOT_FOUND', `No chat_message with id ${id}`);
 
-    // The four large text columns may be brotli BLOBs (see decodeText in lib/db-helpers.js).
-    // Decode before anything prints or JSON-serializes them.
-    for (const col of ['content', 'opaqueContent', 'description', 'context']) {
+    // The three large text columns may be brotli BLOBs (see decodeText in lib/db-helpers.js).
+    // Decode before anything prints or JSON-serializes them. (`context` held
+    // only the retired context-summary rows, which 4.17 deleted.)
+    for (const col of ['content', 'opaqueContent', 'description']) {
       if (col in row) row[col] = decodeText(row[col]);
     }
 

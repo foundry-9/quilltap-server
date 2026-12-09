@@ -6,6 +6,14 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### No `context-summary` rows (S8.P4)
+
+- Removed: the context-summary fold no longer writes a `type: 'context-summary'` row to `chat_messages` beside `chats.contextSummary`. Nothing read those rows, and backups and `.qtap` exports already left them out. The migration `delete-context-summary-rows-v1` deletes the stored ones at the next start (one `DELETE`; the search index is unaffected because it never held them). No behavior change.
+- Import and restore skip a `context-summary` row found in a bundle or backup from an earlier version, with a debug log of the count and no warning. One predicate, `isRetiredChatEventType` in `lib/schemas/chat.types.ts`, decides it.
+- Internal: `ContextSummaryEventSchema` and `ContextSummaryEvent` are gone from `ChatEventSchema` and `lib/schemas/types.ts`. `ChatMessageRowSchema` drops `context`, and `chat_messages.context` is no longer registered as a compressed column. The column stays in the table, empty. The CLI's `quilltap db message` no longer decodes `context`.
+- Docs: `docs/developer/DDL.md` lists the `chat_messages.type` values, marks `context` as legacy and unused, and adds a history note; `docs/developer/rules/data-and-jobs.md` lists three compressed message columns.
+- Tests: `__tests__/unit/migrations/delete-context-summary-rows.test.ts`, `__tests__/unit/lib/import/quilltap-import/retired-chat-event-rows.test.ts`, `__tests__/unit/lib/backup/restore-retired-chat-event-rows.test.ts`, the grep-test `__tests__/unit/lib/chat/no-context-summary-rows.test.ts`, and a no-row assertion in `context-summary-fold-title.test.ts`.
+
 #### The roster default (S8.P3)
 
 - Fixed: a project whose `properties.json` lacks `allowAnyCharacter` (hand-edited in the Scriptorium, or written outside the repository) now reads as open to any character, as new projects are. Before, it read as roster-only, so characters off the roster lost the project's files, wardrobe and inventory, and the next write of any project setting saved `"allowAnyCharacter": false` into the file. A file that already says `false` is unchanged.

@@ -423,6 +423,8 @@ import { addChatWebSearchProviderMigration } from './add-chat-web-search-provide
 import { resetDefaultMultiCharacterPrefillMigration } from './reset-default-multi-character-prefill-v1';
 // Profiles: one default per kind, the one already in use (#512)
 import { repairDuplicateDefaultProfilesMigration } from './repair-duplicate-default-profiles-v1';
+// Chat messages: delete the unread context-summary rows (4.17 data-model leftovers, Phase 4)
+import { deleteContextSummaryRowsMigration } from './delete-context-summary-rows-v1';
 // Message route trail: routeTrail column on chat_messages (every model tried, in order)
 import { addRouteTrailMessageColumnMigration } from './add-route-trail-message-column-v1';
 // Fixed rotation: cycleOrderParticipantIds column on chats (the cycle's drawn speaking order)
@@ -1067,6 +1069,8 @@ export const migrations: Migration[] = [
   resetDefaultMultiCharacterPrefillMigration,
   // Profiles: one default per kind, the one already in use (#512)
   repairDuplicateDefaultProfilesMigration,
+  // Chat messages: delete the unread context-summary rows
+  deleteContextSummaryRowsMigration,
 ];
 
 export {
@@ -1563,5 +1567,6 @@ export {
   addChatWebSearchProviderMigration,
   resetDefaultMultiCharacterPrefillMigration,
   repairDuplicateDefaultProfilesMigration,
+  deleteContextSummaryRowsMigration,
 };
 

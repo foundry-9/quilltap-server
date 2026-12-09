@@ -1079,5 +1079,9 @@ module.exports = [
   {
     "id": "repair-duplicate-default-profiles-v1",
     "description": "Profiles: one default per kind, the one already in use (#512)"
+  },
+  {
+    "id": "delete-context-summary-rows-v1",
+    "description": "Chat messages: delete the unread context-summary rows (4.17 data-model leftovers, Phase 4)"
   }
 ];

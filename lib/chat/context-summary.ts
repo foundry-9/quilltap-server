@@ -513,13 +513,9 @@ async function runContextSummaryFold(
       updatedAt: new Date().toISOString(),
     })
 
-    const summaryEvent = {
-      type: 'context-summary' as const,
-      id: crypto.randomUUID(),
-      context: newSummary,
-      createdAt: new Date().toISOString(),
-    }
-    await repos.chats.addMessage(chatId, summaryEvent)
+    logger.debug('[Context Summary] Fold stored on the chat', {
+      chatId, newGeneration, lastSummaryTurn: newLastFoldedTurn, summaryLength: newSummary.length,
+    })
 
     // Sweep prior Librarian summary whispers from older generations, then
     // post the fresh one. Whispers from the new generation are left

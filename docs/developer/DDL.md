@@ -182,7 +182,7 @@ bytes. Columns currently registered:
 |---|---|---|
 | llm-logs | `llm_logs` | `request`, `response` (also JSON columns — object → JSON → brotli) |
 | main | `conversation_chunks` | `content` |
-| main | `chat_messages` | `content`, `opaqueContent`, `description`, `context` |
+| main | `chat_messages` | `content`, `opaqueContent`, `description` (`context` until 4.17; see [chat_messages](#chat_messages)) |
 
 ```
 Byte layout:
@@ -1178,7 +1178,7 @@ The chunks are the only stored form of the Scriptorium transcript: the full Mark
 CREATE TABLE "chat_messages" (
   "id" TEXT PRIMARY KEY,
   "chatId" TEXT NOT NULL,
-  "type" TEXT DEFAULT 'message',
+  "type" TEXT DEFAULT 'message',             -- 'message' (a turn, a Staff line, a tool result) or 'system' (a cheap-LLM bookkeeping event: usage bubbles). 'context-summary' was a third value until 4.17; see the note below the indexes.
   "role" TEXT,
   "content" TEXT,
   "rawResponse" TEXT,
@@ -1192,7 +1192,7 @@ CREATE TABLE "chat_messages" (
   "thoughtSignature" TEXT,
   "participantId" TEXT,
   "recoveryType" TEXT,
-  "context" TEXT,
+  "context" TEXT,                            -- Legacy, always NULL: held the text of the retired 'context-summary' rows. Stays physically; not registered as compressed, not in ChatMessageRowSchema, never written or read.
   "systemEventType" TEXT,
   "description" TEXT,
   "totalTokens" INTEGER,
@@ -1232,9 +1232,20 @@ CREATE INDEX "idx_chat_messages_createdAt" ON "chat_messages" ("createdAt" DESC)
 CREATE INDEX "idx_chat_messages_swipeGroupId" ON "chat_messages" ("swipeGroupId");
 ```
 
-`content`, `opaqueContent`, `description` and `context` are
+`content`, `opaqueContent` and `description` are
 [compressed text BLOB columns](#compressed-text-blob-format-large-text-columns).
 Raw SQL that reads inside any of them must wrap it in `qt_text()`.
+
+**History: `context-summary` rows (removed in 4.17).** Until 4.17 every
+context-summary fold also wrote a `type = 'context-summary'` row holding the
+summary text in `context` (then a registered compressed column), beside
+`chats.contextSummary`, which is the copy the chat reads. Nothing read the
+rows, and neither backups nor `.qtap` exports carried them.
+`delete-context-summary-rows-v1` (4.17.0) deleted them; the fold no longer
+writes them, and import and restore skip one found in an old file
+(`isRetiredChatEventType`, `lib/schemas/chat.types.ts`). The `context` column
+was left in place, empty, rather than rebuild the table that carries the FTS
+triggers.
 
 ### chat_messages search index (FTS5)
 

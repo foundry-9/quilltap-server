@@ -20,6 +20,7 @@ import type {
   Project,
   Group,
 } from '@/lib/schemas/types';
+import { isRetiredChatEventType } from '@/lib/schemas/types';
 import { stripScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary';
 import { withConciergeModeFromLegacy } from '@/lib/services/dangerous-content/chat-override';
 import { type ImportOptions, type IdMappingState, type ImportCounts, countsFrom, noteWritten } from './types';
@@ -239,7 +240,18 @@ async function addImportedMessages(
   // introduction, a custom announcer) follow their characters through the
   // id-field table; one the bundle did not carry keeps its id.
   const resolveCharacters = importResolver(idMaps);
-  const toInsert = (reminted ? reminted.messages : chat.messages).map(
+  // A bundle from a version that still wrote `context-summary` rows may carry
+  // them; they are skipped, not failed. `remintChatMessageIds` skips the same
+  // rows, so its messages line up index for index with `sourceMessages`.
+  const sourceMessages = chat.messages.filter((message) => !isRetiredChatEventType(message.type));
+  const retiredSkipped = chat.messages.length - sourceMessages.length;
+  if (retiredSkipped > 0) {
+    moduleLogger.debug('Skipping retired chat event rows in the bundle', {
+      sourceChatId: chat.id,
+      skipped: retiredSkipped,
+    });
+  }
+  const toInsert = (reminted ? reminted.messages : sourceMessages).map(
     (message) => remapEntity('message', message, resolveCharacters, CHARACTER_TARGETS).row as MessageEvent
   );
   const landed = reminted ? new Map<string, string>() : null;
@@ -257,7 +269,7 @@ async function addImportedMessages(
     try {
       await repos.chats.addMessage(newChatId, message);
       added++;
-      const sourceId = chat.messages[index]?.id;
+      const sourceId = sourceMessages[index]?.id;
       if (landed && sourceId && !landed.has(sourceId)) landed.set(sourceId, message.id);
     } catch (msgError) {
       warnings.push(

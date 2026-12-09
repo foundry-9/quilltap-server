@@ -70,6 +70,7 @@ import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-n
 import { reconcileStoreNames } from '@/lib/mount-index/reconcile-store-names';
 import { reconcileChatDocumentStores } from '@/lib/chat-documents/store-ref';
 import type { Character } from '@/lib/schemas/types';
+import { isRetiredChatEventType } from '@/lib/schemas/types';
 
 const moduleLogger = logger.child({ module: 'backup:restore-service' });
 
@@ -342,8 +343,17 @@ export async function restore(
         const createdChat = await repos.chats.create(withConciergeModeFromLegacy(stripScenarioSeededSummary(chatData)), { id: chat.id, ...archivedTimestamps(chat) });
         await restoreBundleCursors(createdChat.id, cursors);
 
-        // Add messages to the chat
-        for (const message of messages) {
+        // Add messages to the chat. A backup from a version that still wrote
+        // retired event rows (`context-summary`) may carry them; they are
+        // skipped, not failed.
+        const keptMessages = messages.filter((message) => !isRetiredChatEventType(message.type));
+        if (keptMessages.length < messages.length) {
+          moduleLogger.debug('Skipping retired chat event rows in the backup', {
+            chatId: chat.id,
+            skipped: messages.length - keptMessages.length,
+          });
+        }
+        for (const message of keptMessages) {
           try {
             await repos.chats.addMessage(createdChat.id, message);
             messagesRestored++;

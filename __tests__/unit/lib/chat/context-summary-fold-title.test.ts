@@ -182,6 +182,20 @@ describe('generateContextSummary — fold title', () => {
   })
 })
 
+describe('generateContextSummary — no summary row in the transcript (4.17 data-model leftovers, Phase 4)', () => {
+  it('stores the fold on the chat and adds no message row', async () => {
+    primeRepos()
+    const result = await generateContextSummary(options())
+
+    expect(result.success).toBe(true)
+    const repos = mockRepos.mock.results[0].value
+    expect(repos.chats.update).toHaveBeenCalledWith('chat-1', expect.objectContaining({
+      contextSummary: 'Active threads: bread and cheese.',
+    }))
+    expect(repos.chats.addMessage).not.toHaveBeenCalled()
+  })
+})
+
 describe('generateContextSummary — one transcript read feeds both fold passes (finding 13)', () => {
   it('hands both passes the transcript the fold already read', async () => {
     const { buildExtractionContext, runFoldPass } = jest.requireMock('@/lib/memory/extraction') as {
