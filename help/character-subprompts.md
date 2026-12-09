@@ -24,7 +24,7 @@ If a subprompt grows to several paragraphs, consider making it a system prompt o
 2. Scroll to the **Subprompts** card, below the system prompts, and click **+ Add Subprompt**. If the character has none yet, the button reads **Create First Subprompt**.
 3. Enter a **Title** (required, up to 100 characters). The title is what you see in the chat pickers. Examples: "Keep it brief", "Speak in verse", "No spoilers".
 4. Write the **Instruction** (required) in the editor.
-5. Click **Save**.
+5. Click **Create**. When you edit an existing subprompt, the button reads **Update**.
 
 Write the instruction to the character, in the second person: "You never reveal the ending," not "Ariadne never reveals the ending." Subprompts go to the character the same way the system prompt does, and nobody else reads them. Markdown works, and `{{char}}` and `{{user}}` are replaced with the character's name and the user's name, as they are everywhere else.
 
@@ -32,20 +32,36 @@ Each card on the list shows the title, the file path in the vault, and the start
 
 ## Where subprompts are stored
 
-Every subprompt is a Markdown file in a `Subprompts/` folder in the character's vault (the character's private document store in the Scriptorium). Quilltap creates the folder when you save the first subprompt. The title is in the file's frontmatter, and the instruction is the body:
+Every subprompt is a Markdown file in a `Subprompts/` folder in the character's vault (the character's private document store in the Scriptorium). Quilltap creates the folder when you save the first subprompt. The subprompt's `id` and title are in the file's frontmatter, and the instruction is the body:
 
 ```markdown
 ---
+id: be-terse
 title: Be terse
 ---
 You keep every reply under three sentences unless asked for more.
 ```
 
-The file name, without `.md`, is the subprompt's identity. Quilltap derives it from the title when you first save. Changing the title later does not rename the file, so chats that use the subprompt keep it. You can also open these files in [The Scriptorium](scriptorium.md) and edit them there, or add a new `.md` file to the folder yourself. A file with no `title` in its frontmatter shows its file name as the title.
+The `id` is how chats remember which subprompts they use. When you create a subprompt, Quilltap makes the id from the title and uses it as the file name too. Changing the title later changes neither the id nor the file name, so chats that use the subprompt keep it.
+
+You can also open these files in [The Scriptorium](scriptorium.md) and edit them there, or add a new `.md` file to the folder yourself. A file with no `title` in its frontmatter shows its file name as the title. Leave the `id` line as it is: if you change it, chats that used the subprompt lose it.
 
 The character's **Vault** card on the **Details** section counts how many subprompts the vault holds.
 
 The AI Wizard and the Character Optimizer never write or change subprompts. They are yours alone.
+
+## Renaming a subprompt file
+
+You can rename a subprompt's file in the Scriptorium, or a character can rename it with a document tool, as long as it stays directly in the `Subprompts/` folder. Chats that use the subprompt keep it, because Quilltap finds the subprompt by the `id` in its frontmatter, not by its file name.
+
+This works only for a file that has an `id` line. Quilltap writes that line when you create a subprompt and each time you update it on the character's **Prompts** section. Two kinds of file may not have one yet:
+
+- A subprompt created before Quilltap 4.17 that you have not updated since.
+- A file you added to the folder yourself.
+
+Until such a file is updated, its file name (without `.md`) is its identity, and renaming it unticks it in every chat that used it. To rename one of these safely, first open it with its pencil button on the character's **Prompts** section and click **Update** (you do not need to change anything), then rename it.
+
+If two files carry the same `id` (for example, after you copy a file in the Scriptorium), the file whose name matches the id keeps it. If neither name matches, the file that comes first in alphabetical order keeps it. The other file is treated as a separate subprompt, identified by its own file name, and gets that as its `id` the next time you update it.
 
 ## Choose subprompts for a chat
 
@@ -93,7 +109,7 @@ If no subprompts are active, nothing is added, not even the heading.
 
 **A subprompt I made by hand in the vault doesn't appear.** The file must be a `.md` file directly in the `Subprompts/` folder. Reload the character page after adding it.
 
-**A struck-through entry appears in a picker.** A chat still refers to a subprompt whose file was deleted from the vault, so the picker shows its old file name with a line through it. Quilltap skips it when building the prompt, so nothing breaks. Untick it to clear the entry.
+**A struck-through entry appears in a picker.** A chat still refers to a subprompt that Quilltap can no longer find in the vault, so the picker shows its old id with a line through it. This happens when the file was deleted, when its `id` line was changed by hand, or when a file without an `id` line was renamed (see "Renaming a subprompt file" above). Quilltap skips it when building the prompt, so nothing breaks. Untick it to clear the entry, then tick the subprompt under its current name.
 
 ## In-Chat Navigation
 

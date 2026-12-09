@@ -786,7 +786,7 @@ restore ignore it in older files.
 CREATE TABLE "chats" (
   "id" TEXT PRIMARY KEY,
   "userId" TEXT NOT NULL,
-  "participants" TEXT DEFAULT '[]',  -- JSON array of ChatParticipantBase (lib/schemas/chat.types.ts); per-seat prompt choice in selectedSystemPromptId, subprompts in play in selectedSubpromptIds (vault file names sans .md) since 4.10; archivedFromStatus (the seat's status before its character was archived, restored on rehydrate) since 4.16
+  "participants" TEXT DEFAULT '[]',  -- JSON array of ChatParticipantBase (lib/schemas/chat.types.ts); per-seat prompt choice in selectedSystemPromptId, subprompts in play in selectedSubpromptIds (each file's frontmatter id, else its file name sans .md; the frontmatter id since 4.17) since 4.10; archivedFromStatus (the seat's status before its character was archived, restored on rehydrate) since 4.16
   "title" TEXT NOT NULL,
   "contextSummary" TEXT,             -- the folded summary of what was SAID; written only by lib/chat/context-summary.ts. Not the scenario: creation seeded this with scenarioText until 4.10 (bug 158), cleared by clear-scenario-seeded-chat-summaries-v1 and stripped on import/restore
   "sillyTavernMetadata" TEXT,

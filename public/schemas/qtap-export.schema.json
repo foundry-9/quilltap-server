@@ -902,7 +902,7 @@
         "selectedSubpromptIds": {
           "type": "array",
           "items": { "type": "string", "minLength": 1, "maxLength": 120 },
-          "description": "Ids (vault file names sans .md) of the character's Subprompts/*.md in play for this seat. Omitted or empty means none."
+          "description": "Ids of the character's Subprompts/*.md in play for this seat: each file's frontmatter id, else its file name sans .md. Omitted or empty means none."
         },
         "status": {
           "enum": ["active", "silent", "absent", "removed"],

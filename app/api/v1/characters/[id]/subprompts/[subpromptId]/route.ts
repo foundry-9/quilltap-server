@@ -7,7 +7,9 @@
  * DELETE /api/v1/characters/[id]/subprompts/[subpromptId] - Delete; the id is
  *        struck from every seat that had it in play, which then recompiles
  *
- * `subpromptId` is the vault file name sans `.md`.
+ * `subpromptId` is the subprompt's id: its frontmatter `id`, else its file
+ * name sans `.md`. The file is found by that id wherever it now is in
+ * `Subprompts/` (see `lib/subprompts/subprompts.ts`).
  */
 
 import { z } from 'zod';

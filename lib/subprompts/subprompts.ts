@@ -12,8 +12,15 @@
  *
  * The folder is a lazy convention like Suparṇā's `Mail/` and Pascal's `Tools/`:
  * never scaffolded, created on the first write, and a missing folder lists as
- * empty rather than erroring. The file name (sans `.md`) is the subprompt's
- * id, so a selection survives edits to the title.
+ * empty rather than erroring.
+ *
+ * A subprompt's id is its frontmatter `id:` when that is a valid id, else its
+ * file name without `.md`. Every save writes the id it resolved, so a file
+ * renamed or copied in the Scriptorium after its first save keeps the id a
+ * chat selected it by; a file never saved by Quilltap is known by its name
+ * until it is. Two files claiming one id are separated on every listing
+ * ({@link separateSubpromptIds}), and every lookup by id goes through that
+ * listing ({@link findSubpromptInVault}), never a path built from the id.
  *
  * Everything here is a content read/write, a folder ensure, or a single-file
  * delete. Reads and writes are meant for the parent (API routes and the
@@ -51,9 +58,12 @@ export const SUBPROMPT_ID_MAX_LENGTH = 120;
 
 /** A subprompt as read from the vault. */
 export interface Subprompt {
-  /** File name without `.md` — stable across title edits. */
+  /**
+   * Frontmatter `id` when valid, else the file name without `.md` — stable
+   * across title edits, and across renames once the file has been saved.
+   */
   id: string;
-  /** Vault-relative path, `Subprompts/<id>.md`. */
+  /** The file's real vault-relative path, `Subprompts/<file name>.md`. */
   path: string;
   /** From frontmatter `title`; falls back to the id when absent. */
   title: string;
@@ -99,7 +109,11 @@ export function isValidSubpromptId(id: unknown): id is string {
   return true;
 }
 
-/** Vault-relative path for a subprompt id. */
+/**
+ * The path a new subprompt with this id is written to, and the last-resort
+ * guess for a lookup (see {@link findSubpromptInVault}). An existing file may
+ * live elsewhere: its id travels in its frontmatter.
+ */
 export function subpromptPathForId(id: string): string {
   return `${SUBPROMPTS_FOLDER}/${id}.md`;
 }
@@ -113,27 +127,99 @@ export function slugifySubpromptTitle(title: string): string {
   return slugify(title, { maxLength: 60, fallback: 'subprompt' });
 }
 
-/** Compose the on-disk content: frontmatter + a blank line + the body. */
-export function composeSubpromptContent(title: string, content: string): string {
-  return `${serializeFrontmatter({ title })}\n${content.trim()}\n`;
+/**
+ * Compose the on-disk content: frontmatter (`id` before `title`) + a blank
+ * line + the body. The YAML writer quotes an id that would read back as
+ * anything but that string (`"2024"`, `"true"`).
+ */
+export function composeSubpromptContent(id: string, title: string, content: string): string {
+  return `${serializeFrontmatter({ id, title })}\n${content.trim()}\n`;
 }
 
 /**
- * Parse a subprompt file. The title falls back to the id when the frontmatter
- * carries none, so a file dropped straight into the folder still lists.
+ * Parse a subprompt file. `fileId` is the file name without `.md`: the id
+ * when the frontmatter carries no valid `id`, and the title when it carries
+ * no `title`, so a file dropped straight into the folder still lists.
+ * `relativePath` is where the file really is (default: where a file named
+ * `fileId` would be).
  */
 export function parseSubpromptContent(
-  id: string,
+  fileId: string,
   raw: string,
   updatedAt: string,
+  relativePath: string = subpromptPathForId(fileId),
 ): Subprompt {
   const parsed = parseFrontmatter(raw);
   const data = parsed.data ?? {};
   const body = raw.slice(parsed.bodyStartOffset).replace(/^\n+/, '').trimEnd();
+  const id = isValidSubpromptId(data.id) ? data.id : fileId;
   const title = typeof data.title === 'string' && data.title.trim().length > 0
     ? data.title.trim()
-    : id;
-  return { id, path: subpromptPathForId(id), title, content: body, updatedAt };
+    : fileId;
+  return { id, path: relativePath, title, content: body, updatedAt };
+}
+
+/** The file name without `.md` — the id a file has when its frontmatter names none. */
+export function subpromptFileId(relativePath: string): string {
+  const fileName = relativePath.slice(relativePath.lastIndexOf('/') + 1);
+  return fileName.replace(/\.md$/i, '');
+}
+
+/**
+ * Two files may claim one frontmatter `id` — a copy made in the Scriptorium
+ * copies the frontmatter. The rule, applied to every listing (ids compared
+ * without regard to case): among the claimants of one id, the file whose own
+ * name is that id keeps it, otherwise the first in path order does. Every
+ * other claimant takes its file name, or — when some file already holds that
+ * — its file name with `-2`, `-3` … (the suffix rule a create uses). The next
+ * save of such a file stamps the id it was given.
+ *
+ * Mirrors `separateDuplicateItemIds` (`lib/characters/vault/parsers.ts`), kept
+ * to the subprompt's id space: a short name, not a UUID. The order of
+ * `subprompts` is kept; each one's `path` must be its real path.
+ */
+export function separateSubpromptIds(
+  subprompts: readonly Subprompt[],
+  context: { vaultId?: string } = {},
+): Subprompt[] {
+  const byPath = subprompts
+    .map((s, index) => ({ s, index }))
+    .sort((a, b) => a.s.path.localeCompare(b.s.path));
+
+  const claimants = new Map<string, Array<{ s: Subprompt; index: number }>>();
+  for (const entry of byPath) {
+    const key = entry.s.id.toLowerCase();
+    const list = claimants.get(key);
+    if (list) list.push(entry);
+    else claimants.set(key, [entry]);
+  }
+
+  const taken = new Set<string>(claimants.keys());
+  const out = subprompts.slice();
+  for (const [key, list] of claimants) {
+    if (list.length < 2) continue;
+    const keeper = list.find((e) => subpromptFileId(e.s.path).toLowerCase() === key) ?? list[0];
+    for (const entry of list) {
+      if (entry === keeper) continue;
+      const base = subpromptFileId(entry.s.path);
+      let id = base;
+      let n = 2;
+      while (taken.has(id.toLowerCase())) {
+        id = `${base}-${n}`;
+        n += 1;
+      }
+      taken.add(id.toLowerCase());
+      logger.warn('Two subprompt files claim one id; the other file takes its own name', {
+        vaultId: context.vaultId,
+        claimedId: entry.s.id,
+        keptPath: keeper.s.path,
+        relativePath: entry.s.path,
+        newId: id,
+      });
+      out[entry.index] = { ...entry.s, id };
+    }
+  }
+  return out;
 }
 
 /**
@@ -145,11 +231,6 @@ function isRootSubpromptFile(relativePath: string): boolean {
   if (!relativePath.toLowerCase().startsWith(prefix.toLowerCase())) return false;
   const rest = relativePath.slice(prefix.length);
   return !rest.includes('/') && rest.toLowerCase().endsWith('.md');
-}
-
-function idFromRelativePath(relativePath: string): string {
-  const fileName = relativePath.slice(relativePath.lastIndexOf('/') + 1);
-  return fileName.replace(/\.md$/i, '');
 }
 
 function validateTitle(title: string): string {
@@ -215,20 +296,21 @@ async function resolveVaultForWrite(characterId: string): Promise<string> {
 // ── Reads ────────────────────────────────────────────────────────────────────
 
 /**
- * List a vault's subprompts, sorted by title (then id). A missing or empty
- * folder is `[]`, never an error; a file that fails to read is skipped with a
- * warning so one bad file cannot hide the rest.
+ * List a vault's subprompts, sorted by title (then id), with duplicate ids
+ * separated ({@link separateSubpromptIds}). A missing or empty folder is
+ * `[]`, never an error; a file that fails to read is skipped with a warning
+ * so one bad file cannot hide the rest.
  */
 export async function listSubpromptsInVault(vaultId: string): Promise<Subprompt[]> {
   const entries = await listDatabaseFiles(vaultId, { folder: SUBPROMPTS_FOLDER });
   const files = entries.filter((e) => e.kind !== 'folder' && isRootSubpromptFile(e.relativePath));
 
-  const out: Subprompt[] = [];
+  const parsed: Subprompt[] = [];
   for (const entry of files) {
     try {
       const { content, mtime } = await readDatabaseDocument(vaultId, entry.relativePath);
       const updatedAt = new Date(mtime).toISOString();
-      out.push(parseSubpromptContent(idFromRelativePath(entry.relativePath), content, updatedAt));
+      parsed.push(parseSubpromptContent(subpromptFileId(entry.relativePath), content, updatedAt, entry.relativePath));
     } catch (error) {
       logger.warn('Skipping unreadable subprompt file', {
         vaultId,
@@ -238,9 +320,47 @@ export async function listSubpromptsInVault(vaultId: string): Promise<Subprompt[
     }
   }
 
+  const out = separateSubpromptIds(parsed, { vaultId });
   out.sort((a, b) => compareTitles(a.title, b.title) || a.id.localeCompare(b.id));
   logger.debug('Listed subprompts', { vaultId, count: out.length });
   return out;
+}
+
+/**
+ * Find one subprompt in a vault by id (case-insensitive) through the
+ * listing, so a renamed file is found by the id in its frontmatter. When no
+ * listed file has the id and none was listed at `Subprompts/<id>.md` (a file
+ * the listing could not read), that path is tried directly; it counts only
+ * if it resolves to the id asked for. `null` when absent.
+ */
+export async function findSubpromptInVault(vaultId: string, subpromptId: string): Promise<Subprompt | null> {
+  if (!isValidSubpromptId(subpromptId)) return null;
+  const wanted = subpromptId.toLowerCase();
+  const listed = await listSubpromptsInVault(vaultId);
+  const hit = listed.find((s) => s.id.toLowerCase() === wanted);
+  if (hit) {
+    logger.debug('Found subprompt by id', { vaultId, subpromptId, path: hit.path });
+    return hit;
+  }
+
+  const guess = subpromptPathForId(subpromptId);
+  if (listed.some((s) => s.path.toLowerCase() === guess.toLowerCase())) {
+    logger.debug('Subprompt id not found; the file of that name has another id', { vaultId, subpromptId });
+    return null;
+  }
+  try {
+    const { content, mtime } = await readDatabaseDocument(vaultId, guess);
+    const found = parseSubpromptContent(subpromptId, content, new Date(mtime).toISOString(), guess);
+    if (found.id.toLowerCase() !== wanted) return null;
+    logger.debug('Found subprompt by path fallback', { vaultId, subpromptId, path: guess });
+    return found;
+  } catch (error) {
+    if (error instanceof DatabaseStoreError && error.code === 'NOT_FOUND') {
+      logger.debug('Subprompt not found', { vaultId, subpromptId });
+      return null;
+    }
+    throw error;
+  }
 }
 
 /** List a character's subprompts. No vault → `[]`. */
@@ -261,13 +381,7 @@ export async function readCharacterSubprompt(
   if (!isValidSubpromptId(subpromptId)) return null;
   const vaultId = await resolveVaultForRead(characterId);
   if (!vaultId) return null;
-  try {
-    const { content, mtime } = await readDatabaseDocument(vaultId, subpromptPathForId(subpromptId));
-    return parseSubpromptContent(subpromptId, content, new Date(mtime).toISOString());
-  } catch (error) {
-    if (error instanceof DatabaseStoreError && error.code === 'NOT_FOUND') return null;
-    throw error;
-  }
+  return findSubpromptInVault(vaultId, subpromptId);
 }
 
 /**
@@ -306,8 +420,10 @@ export async function resolveSelectedSubprompts(
 // ── Writes ───────────────────────────────────────────────────────────────────
 
 /**
- * Create a subprompt. Ensures the `Subprompts/` folder exists first, picks a
- * collision-free id from the title, and writes the file.
+ * Create a subprompt. Ensures the `Subprompts/` folder exists first, picks an
+ * id from the title that no file holds — neither as its resolved id (a
+ * renamed file keeps its id in its frontmatter) nor as its file name (the new
+ * file's path) — and writes the file with that id in its frontmatter.
  */
 export async function createCharacterSubprompt(
   characterId: string,
@@ -322,7 +438,11 @@ export async function createCharacterSubprompt(
   // before the first listing.
   await ensureFolderPath(vaultId, SUBPROMPTS_FOLDER);
 
-  const existing = new Set((await listSubpromptsInVault(vaultId)).map((s) => s.id.toLowerCase()));
+  const existing = new Set<string>();
+  for (const s of await listSubpromptsInVault(vaultId)) {
+    existing.add(s.id.toLowerCase());
+    existing.add(subpromptFileId(s.path).toLowerCase());
+  }
   const base = slugifySubpromptTitle(title);
   let id = base;
   let n = 2;
@@ -334,13 +454,18 @@ export async function createCharacterSubprompt(
   const { mtime } = await writeDatabaseDocument(
     vaultId,
     subpromptPathForId(id),
-    composeSubpromptContent(title, content),
+    composeSubpromptContent(id, title, content),
   );
   logger.info('Created subprompt', { characterId, vaultId, subpromptId: id });
   return { id, path: subpromptPathForId(id), title, content, updatedAt: new Date(mtime).toISOString() };
 }
 
-/** Update a subprompt's title and/or content in place. The id never changes. */
+/**
+ * Update a subprompt's title and/or content in place, wherever its file now
+ * is. The id never changes, and is written into the frontmatter: the first
+ * save of a file that carried none stamps its current file name, so a later
+ * rename keeps it selected.
+ */
 export async function updateCharacterSubprompt(
   characterId: string,
   subpromptId: string,
@@ -350,30 +475,27 @@ export async function updateCharacterSubprompt(
     throw new SubpromptNotFoundError(characterId, subpromptId);
   }
   const vaultId = await resolveVaultForWrite(characterId);
-  const path = subpromptPathForId(subpromptId);
-
-  let current: Subprompt;
-  try {
-    const { content, mtime } = await readDatabaseDocument(vaultId, path);
-    current = parseSubpromptContent(subpromptId, content, new Date(mtime).toISOString());
-  } catch (error) {
-    if (error instanceof DatabaseStoreError && error.code === 'NOT_FOUND') {
-      throw new SubpromptNotFoundError(characterId, subpromptId);
-    }
-    throw error;
+  const current = await findSubpromptInVault(vaultId, subpromptId);
+  if (!current) {
+    throw new SubpromptNotFoundError(characterId, subpromptId);
   }
 
   const title = patch.title !== undefined ? validateTitle(patch.title) : current.title;
   const content = patch.content !== undefined ? validateContent(patch.content) : current.content;
 
-  const { mtime } = await writeDatabaseDocument(vaultId, path, composeSubpromptContent(title, content));
+  const { mtime } = await writeDatabaseDocument(
+    vaultId,
+    current.path,
+    composeSubpromptContent(current.id, title, content),
+  );
   logger.info('Updated subprompt', {
     characterId,
     vaultId,
-    subpromptId,
+    subpromptId: current.id,
+    path: current.path,
     changed: Object.keys(patch).filter((k) => patch[k as keyof typeof patch] !== undefined),
   });
-  return { id: subpromptId, path, title, content, updatedAt: new Date(mtime).toISOString() };
+  return { id: current.id, path: current.path, title, content, updatedAt: new Date(mtime).toISOString() };
 }
 
 /** Delete a subprompt. Returns false when there was nothing to delete. */
@@ -383,7 +505,12 @@ export async function deleteCharacterSubprompt(
 ): Promise<boolean> {
   if (!isValidSubpromptId(subpromptId)) return false;
   const vaultId = await resolveVaultForWrite(characterId);
-  const deleted = await deleteDatabaseDocument(vaultId, subpromptPathForId(subpromptId));
-  logger.info('Deleted subprompt', { characterId, vaultId, subpromptId, deleted });
+  const current = await findSubpromptInVault(vaultId, subpromptId);
+  if (!current) {
+    logger.info('Deleted subprompt', { characterId, vaultId, subpromptId, deleted: false });
+    return false;
+  }
+  const deleted = await deleteDatabaseDocument(vaultId, current.path);
+  logger.info('Deleted subprompt', { characterId, vaultId, subpromptId, path: current.path, deleted });
   return deleted;
 }

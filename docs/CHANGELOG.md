@@ -6,6 +6,16 @@
 
 > **Third-party plugins must be rebuilt.** Quilltap 4.17 loads only plugins built against `@quilltap/plugin-sdk` (plugin contract 1). Plugins built on `@quilltap/plugin-types` or `@quilltap/plugin-utils` stop loading and show a rebuild message on their card. React is no longer provided to plugins. Bundled plugins are already rebuilt. Authors: see the migration table in `packages/plugin-sdk/README.md` and the plugin guides in `docs/developer/`.
 
+#### A subprompt keeps its identity through a rename (S8.P6)
+
+- Fixed: renaming a subprompt's file in `Subprompts/` (in the Scriptorium, or by a character's `doc_move_file`) no longer unticks it in every chat that used it. A subprompt's id is now its frontmatter `id` when that is a valid id, else its file name without `.md`. Creating a subprompt writes the id it picked; updating one writes the id it resolved, so the first update stamps the file's current name, which is the id chats already hold. No backfill: a file not saved since this change, or added by hand, is still matched by its file name until it is saved.
+- Fixed: reading, updating and deleting a subprompt find its file by id through the listing instead of assuming `Subprompts/<id>.md`. `path` in the API response is the file's real path.
+- Two files claiming one id (a copy made in the Scriptorium): the file named for the id keeps it, else the first in path order; each other takes its file name, with `-2`, `-3` when that is taken, logged at `warn`. Its next update stamps the new id.
+- Creating a subprompt skips a slug that any file holds as its id or as its file name, so it never takes a renamed file's id or writes over a file.
+- Internal: `composeSubpromptContent(id, title, content)` writes `id` before `title`; new `separateSubpromptIds`, `findSubpromptInVault` and `subpromptFileId` in `lib/subprompts/subprompts.ts`. Prompt assembly, the chat pickers, the chat fan-out, import, export and backup carry the selected ids unchanged.
+- Docs: `help/character-subprompts.md` (the `id` line, a new "Renaming a subprompt file" section, and the **Create** / **Update** button labels), `docs/developer/API.md`, the `selectedSubpromptIds` notes in `DDL.md` and `qtap-export.schema.json`.
+- Tests: `__tests__/unit/lib/subprompts/subprompt-identity.test.ts`.
+
 #### Dead fields and columns dropped (S8.P5)
 
 - Removed: four fields that were stored and never read. `characters.defaultRoleplayTemplateId` and `chats.showSystemEventsOverride` leave the schemas and their columns are dropped. `projects.storyBackgroundsEnabled` leaves `ProjectPropertiesSchema`; a `properties.json` that still has the key parses without it, and the key goes at the file's next write. The six `users` authentication columns (`emailVerified`, `passwordHash`, `totp`, `backupCodes`, `totpAttempts`, `trustedDevices`) are dropped; the single-user service no longer writes `passwordHash`.
