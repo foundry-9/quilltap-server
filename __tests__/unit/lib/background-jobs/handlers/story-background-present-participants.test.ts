@@ -9,9 +9,10 @@
 import { queueStoryBackgroundIfEnabled } from '@/lib/chat/auto-title'
 import { handleRegenerateBackground } from '@/app/api/v1/chats/[id]/actions/story-background'
 import { enqueueStoryBackgroundGeneration } from '@/lib/background-jobs/queue-service'
-import type { ChatMetadata, ChatSettings } from '@/lib/schemas/types'
+import type { ChatMetadata, InstanceSettings } from '@/lib/schemas/types'
 import type { RequestContext } from '@/lib/api/middleware'
 import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 jest.mock('@/lib/logger', () => ({
   logger: {
@@ -21,6 +22,10 @@ jest.mock('@/lib/logger', () => ({
 }))
 
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn(() => ({})) }))
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 jest.mock('@/lib/memory/cheap-llm-tasks', () => ({
   considerTitleUpdate: jest.fn(),
   considerHelpChatTitleUpdate: jest.fn(),
@@ -73,19 +78,19 @@ const chat = {
 
 const chatSettings = {
   storyBackgroundsSettings: { enabled: true },
-} as unknown as ChatSettings
+} as unknown as InstanceSettings
 
 const ctx = {
   user: { id: 'user-1' },
-  repos: { chatSettings: { findForInstance: jest.fn(async () => chatSettings) } },
+  repos: {},
 } as unknown as RequestContext
 
 describe('story-background enqueue participant filtering', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockEnqueue.mockResolvedValue({ jobId: 'job-1', isNew: true })
-    // The route reads the settings through getInstanceSettings(), which
-    // reaches the row through getRepositories().
+    // The route reads the settings through getInstanceSettings().
+    jest.mocked(getInstanceSettings).mockResolvedValue(chatSettings)
     jest.mocked(getRepositories).mockReturnValue(ctx.repos as never)
   })
 

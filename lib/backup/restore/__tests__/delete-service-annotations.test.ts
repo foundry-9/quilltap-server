@@ -24,6 +24,10 @@ jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({
   isMountIndexDegraded: jest.fn(() => true),
 }));
 
+jest.mock('@/lib/instance-settings/restore-rows', () => ({
+  deleteInstancePreferences: jest.fn().mockResolvedValue(0),
+}));
+
 jest.mock('@/lib/file-storage/manager', () => ({
   fileStorageManager: { deleteFile: jest.fn() },
 }));
@@ -44,7 +48,6 @@ const emptyUserRepos = {
 const globalRepos = {
   promptTemplates: { findByUserId: jest.fn().mockResolvedValue([]), delete: jest.fn() },
   roleplayTemplates: { findByUserId: jest.fn().mockResolvedValue([]), delete: jest.fn() },
-  chatSettings: { findByUserId: jest.fn().mockResolvedValue(null), delete: jest.fn() },
   folders: { findByUserId: jest.fn().mockResolvedValue([]), delete: jest.fn() },
   wardrobe: { findAll: jest.fn().mockResolvedValue([]), delete: jest.fn() },
   logEntries: { deleteAll: jest.fn().mockResolvedValue(0) },

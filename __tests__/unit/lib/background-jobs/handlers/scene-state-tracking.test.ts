@@ -1,5 +1,6 @@
 import { handleSceneStateTracking } from '@/lib/background-jobs/handlers/scene-state-tracking'
 import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 import { getCheapLLMProvider, resolveUncensoredCheapLLMSelection } from '@/lib/llm/cheap-llm'
 import { updateSceneState, extractRoomConversation } from '@/lib/memory/cheap-llm-tasks'
 import { createSystemEvent } from '@/lib/services/system-events.service'
@@ -22,6 +23,10 @@ jest.mock('@/lib/logging/create-logger', () => ({
 }))
 
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 
 jest.mock('@/lib/llm/cheap-llm', () => ({
   getCheapLLMProvider: jest.fn(),
@@ -147,11 +152,6 @@ const createMockRepos = () => ({
       clothingRecords: [],
     }),
   },
-  chatSettings: {
-    findForInstance: jest.fn().mockResolvedValue({
-      cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: true },
-    }),
-  },
   connections: {
     findById: jest.fn().mockResolvedValue({
       id: 'profile-1',
@@ -192,6 +192,9 @@ describe('handleSceneStateTracking', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    jest.mocked(getInstanceSettings).mockResolvedValue({
+      cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: true },
+    } as never)
     repos = createMockRepos()
     mockGetRepositories.mockReturnValue(repos as any)
     mockGetCheapLLMProvider.mockReturnValue(cheapLLMSelection as any)
@@ -487,9 +490,9 @@ describe('handleSceneStateTracking', () => {
 
   it('does not retry when no uncensored provider is available', async () => {
     // No desk imagePromptProfileId → uncensoredLLMSelection stays null
-    repos.chatSettings.findForInstance.mockResolvedValue({
+    jest.mocked(getInstanceSettings).mockResolvedValue({
       cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: true },
-    })
+    } as never)
 
     mockUpdateSceneState.mockResolvedValue({
       success: true,

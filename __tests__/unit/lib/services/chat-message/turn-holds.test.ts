@@ -21,6 +21,10 @@ jest.mock('@/lib/services/chat-message/context-builder.service', () => ({
     (ids ?? []).map(id => ({ id, filename: `${id}.png`, mimeType: 'image/png' }))),
 }))
 
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 jest.mock('@/lib/chat/turn-manager', () => ({
   ...jest.requireActual('@/lib/chat/turn-manager'),
   loadRoomCharacters: jest.fn(async () => new Map()),
@@ -36,7 +40,7 @@ import {
 import { recordOperatorPost } from '@/lib/services/chat-message/operator-post.service'
 import { selectNextSpeakerAfterUserMessage } from '@/lib/chat/turn-manager'
 import { newSubmissionLedger } from '@/lib/services/chat-message/turn-stream'
-import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 const seat = (id: string, controlledBy: 'user' | 'llm') => ({
   id,
@@ -120,15 +124,13 @@ describe('maybePauseForUserSeatTurn', () => {
 
   const repos = {
     chats: { update: jest.fn() },
-    chatSettings: { findForInstance: jest.fn(async () => ({ autoDetectRng: true })) },
   }
   const controller = { enqueue: jest.fn(), close: jest.fn() } as never
 
   beforeEach(() => {
     jest.clearAllMocks()
-    // The settings are read through getInstanceSettings(), which reaches the
-    // row through getRepositories().
-    jest.mocked(getRepositories).mockReturnValue(repos as never)
+    // The settings are read through getInstanceSettings().
+    jest.mocked(getInstanceSettings).mockResolvedValue({ autoDetectRng: true } as never)
   })
 
   it('records the whole post — staged tool results included — and hands the floor to the other seat', async () => {

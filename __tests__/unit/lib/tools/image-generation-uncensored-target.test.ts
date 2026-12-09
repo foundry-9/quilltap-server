@@ -6,6 +6,10 @@
  */
 
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 jest.mock('@/lib/llm/plugin-factory', () => ({ createImageProvider: jest.fn() }))
 jest.mock('@/lib/plugins/provider-registry', () => ({ getImageProviderConstraints: jest.fn(() => null) }))
 jest.mock('@/lib/background-jobs/activity-registry', () => ({
@@ -81,6 +85,7 @@ jest.mock('@/lib/image-gen/prompt-expansion', () => {
 
 import { executeImageGenerationTool } from '@/lib/tools/handlers/image-generation-handler'
 import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 import { createImageProvider } from '@/lib/llm/plugin-factory'
 import { sanitizeAppearancesIfNeeded } from '@/lib/image-gen/appearance-resolution'
 
@@ -103,6 +108,19 @@ const MERLIN = {
 }
 
 function wire(conciergeMode: 'moderated' | 'unmoderated' | 'locked' = 'moderated') {
+  jest.mocked(getInstanceSettings).mockResolvedValue({
+    conciergeSettings: {
+      enabled: true,
+      uncensoredImageProfileId: MERLIN.id,
+      autoSwitchAfterRefusals: 2,
+      newChatsStartAs: 'moderated',
+      display: { mode: 'SHOW', showWarningBadges: true },
+      preScreen: {
+        enabled: true, threshold: 0.7, scanTextChat: true, scanImagePrompts: true,
+        scanImageGeneration: false, summaryClassification: false,
+      },
+    },
+  } as never)
   ;(getRepositories as jest.Mock).mockReturnValue({
     imageProfiles: {
       findById: jest.fn(async (id: string) => [HOUSE, KESTREL, MERLIN].find(p => p.id === id) ?? null),
@@ -111,21 +129,6 @@ function wire(conciergeMode: 'moderated' | 'unmoderated' | 'locked' = 'moderated
     connections: {
       findApiKeyByIdAndUserId: jest.fn(async (id: string) => ({ id, key_value: `sk-${id}` })),
       findByUserId: jest.fn(async () => []),
-    },
-    chatSettings: {
-      findForInstance: jest.fn(async () => ({
-        conciergeSettings: {
-          enabled: true,
-          uncensoredImageProfileId: MERLIN.id,
-          autoSwitchAfterRefusals: 2,
-          newChatsStartAs: 'moderated',
-          display: { mode: 'SHOW', showWarningBadges: true },
-          preScreen: {
-            enabled: true, threshold: 0.7, scanTextChat: true, scanImagePrompts: true,
-            scanImageGeneration: false, summaryClassification: false,
-          },
-        },
-      })),
     },
     chats: {
       findById: jest.fn(async () => ({ id: CHAT, participants: [], conciergeMode, isDangerousChat: false })),

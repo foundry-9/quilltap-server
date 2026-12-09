@@ -26,7 +26,6 @@ import type {
 } from '../types';
 import type {
   Character,
-  ChatSettings,
   Tag,
   ConnectionProfile,
   ImageProfile,
@@ -45,6 +44,7 @@ import type {
   TfidfVocabulary,
   EmbeddingStatus,
 } from '@/lib/schemas/types';
+import type { LegacyChatSettingsRow } from '@/lib/instance-settings/legacy-row';
 import type { WardrobeItem, EquippedSlots } from '@/lib/schemas/wardrobe.types';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import type { ChatInform } from '@/lib/schemas/chat-inform.types';
@@ -232,7 +232,7 @@ export async function parseBackupZip(zipPath: string): Promise<{ data: BackupDat
     // Plugin configs are optional for backwards compatibility with older backups
     const pluginConfigs = await readJsonArrayFileOptional<PluginConfig>(rootPath, 'data/plugin-configs.json', []);
     // Chat settings are optional for backwards compatibility with older backups
-    const chatSettings = await readJsonArrayFileOptional<ChatSettings>(rootPath, 'data/chat-settings.json', []);
+    const chatSettings = await readJsonArrayFileOptional<LegacyChatSettingsRow>(rootPath, 'data/chat-settings.json', []);
     // Folders are optional for backwards compatibility with older backups
     const folders = await readJsonArrayFileOptional<Folder>(rootPath, 'data/folders.json', []);
     // Wardrobe items are optional for backwards compatibility

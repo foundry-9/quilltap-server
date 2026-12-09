@@ -1315,6 +1315,8 @@ Facts that constrain anything touching this:
 
 ### chat_settings
 
+**Folded into `instance_settings` by `fold-chat-settings-into-instance-settings-v1` (4.17); frozen; dropped by `drop-chat-settings-table-v1` (4.18).** The fold copied the single user's row (newest valid, else the newest repaired field by field; rows for retired user ids are never read) into the 25 preference keys listed under `instance_settings` below, with `ON CONFLICT DO NOTHING`. Nothing reads or writes the table after the fold (`settings-store-chokepoint.test.ts`) except `users.repository.ts`'s `migrateUserId`, which still lists it until the drop. Backups stopped writing it (`backupFormat` 5); a restore of a format 1–4 archive folds its archived row into keys. The schema below is kept for the record and for reading old archives (`LegacyChatSettingsRowSchema`, `lib/instance-settings/legacy-row.ts`).
+
 ```sql
 CREATE TABLE "chat_settings" (
   "id" TEXT PRIMARY KEY,
@@ -1371,7 +1373,7 @@ Dropped in 4.10 by `move-memory-maintenance-settings-v1`: `autoHousekeepingSetti
 
 ### text_replacement_rules
 
-Global list (no `userId` — single-user model) of literal `from → to` text replacements applied on word boundaries by the Lexical `TextReplacementPlugin`. The master switch sits on `chat_settings.textReplacementsEnabled`; this table holds the rules themselves.
+Global list (no `userId` — single-user model) of literal `from → to` text replacements applied on word boundaries by the Lexical `TextReplacementPlugin`. The master switch is the `textReplacementsEnabled` field of the `composer` instance setting (the `chat_settings` column until the 4.17 fold); this table holds the rules themselves.
 
 ```sql
 CREATE TABLE "text_replacement_rules" (
@@ -2096,18 +2098,48 @@ Known keys (others may be present from migrations / startup hooks):
 - `userUploadsMountPointId` (4.4+) — UUID of the global "Quilltap Uploads" database-backed mount point in `quilltap-mount-index.db`. Read by `lib/file-storage/user-uploads-bridge.ts`; written by `provision-user-uploads-mount-v1`. Used for every project-less file write: chat attachments, paste/drag-drop images, the Files-tab uploader, capabilities-report exports, and backup-restore replay of project-less files. Replaces the legacy `<filesDir>/_general/` namespace as the catch-all destination.
 - `generalMountPointId` (4.4+) — UUID of the global "Quilltap General" database-backed mount point in `quilltap-mount-index.db`. Read by `lib/scenarios/location.ts` (General's scenario location) / `lib/mount-index/general-state.ts`, and by the doc tools' `general` scope (`lib/doc-edit/path-resolver.ts`, #402); written by `provision-general-mount-v1`. Houses the instance-wide `Scenarios/` folder offered alongside project- and character-specific scenarios in every non-help New Chat dialog (managed via `/api/v1/scenarios` and the `/scenarios` page), **and** a root **`state.json`** — the **general tier** of the four-tier state cascade (chat → project → group → general). The `state.json` document is seeded idempotently at startup by `ensureGeneralStateFile()` (instrumentation PHASE 3.4b, right after General's scenarios-folder heal, `resolveScenarioLocation('general', …, { ensure: true })`): a `{}` file is created when absent and never healed if the user has edited it (mirrors `ensureCharacterMetadataFile`). Read/written via `readGeneralState()` / `writeGeneralState()` (both `{}`-graceful and warn-on-corrupt), exposed at `GET/PUT/DELETE /api/v1/settings/general-state` and edited from Settings → Chat → General State. No migration and no `instance_settings` row of its own — the state lives as a mount document, not a column.
 
-**Portability (4.8+).** The `instance-settings` `.qtap` export type dumps this
-whole table minus `NON_PORTABLE_INSTANCE_SETTING_KEYS`
-(`lib/instance-settings/index.ts`), so **a newly added key is portable by
-default** — add it to that constant if it must not travel. Currently withheld:
-the three mount-point pointers above (instance-local UUIDs into *this*
-instance's `quilltap-mount-index.db`), `lastMaintenanceSweepAt` (local timing
-state), and `highest_app_version` (the version guard's downgrade tripwire — an
-imported value could lock a healthy instance out of its own database). Import
-upserts by key, overwriting the receiving instance's values; that is the point
-of the type. Backup/restore is separate and carries every key, remapping the
-mount-point pointers in `new-account` mode (`MOUNT_POINT_SETTING_KEYS`,
-`lib/backup/restore/uuid-remap.ts`).
+**Preference keys (4.17+).** The instance-wide preferences that were the
+`chat_settings` row, folded by `fold-chat-settings-into-instance-settings-v1`.
+Each value is JSON. A one-column key holds the column of the same name; a
+group key holds an object whose fields keep their column names (a field it
+lacks reads as its default). Read only by `getInstanceSettings()` (one `SELECT`
+over the 25 keys; a value its schema refuses reads as its default, field by
+field in a group) and written only by `updateInstanceSettings(patch)` (each
+field validated, a group merged field by field, every touched key in one
+transaction, parent process only). Schemas: `InstanceSettingsSchema` and the
+group schemas in `lib/schemas/settings.types.ts`; the registry is
+`lib/instance-settings/keys.ts`.
+
+| Key | Holds (former `chat_settings` columns) |
+|---|---|
+| `tagStyles`, `cheapLLMSettings`, `themePreference`, `dynamicBackgrounds`, `defaultTimestampConfig`, `memoryCascadePreferences`, `autonomousRoomSettings`, `tokenDisplaySettings`, `contextCompressionSettings`, `llmLoggingSettings`, `agentModeSettings`, `coreWhisper`, `thinkingDisplay`, `answerConfirmationSettings`, `smartTypographySettings`, `storyBackgroundsSettings`, `wardrobeImageSettings`, `conciergeSettings`, `autoLockSettings` | the JSON column of the same name, value unchanged |
+| `timezone` | `timezone` (IANA name or `null`) |
+| `defaultRoleplayTemplateId` | `defaultRoleplayTemplateId` (UUID or `null`) |
+| `imageDescriptionProfileId` | `imageDescriptionProfileId` (UUID or `null`) |
+| `display` | `avatarDisplayMode`, `avatarDisplayStyle`, `autoScrollOnResponseComplete` |
+| `composer` | `compositionModeDefault`, `composerSpellcheck`, `composerEmoji`, `composerUnicode`, `composerSlashCommands`, `composerDocReferences`, `textReplacementsEnabled`, `impersonationVoiceMode` |
+| `pascal` | `autoDetectRng`, `customTools`, `customToolTriggers`, `customToolIntervention` |
+
+The ids inside them (profile and template choices, `tagStyles` keyed by tag id,
+and `memoryMaintenance.perCharacterCapOverrides` keyed by character id) are
+the registry's `idFields`, listed in the id-field table as entity
+`instanceSetting` (`lib/backup/id-fields.ts`).
+
+**Classes.** Every key has a class in the registry; a key it does not name is
+`state`.
+
+| Class | Keys | Instance Settings export | Restore, replace mode | Restore, new-account mode |
+|---|---|---|---|---|
+| `preference` | the 25 keys above | not yet (4.17 Phase 4 adds them, matched by name) | cleared (`deleteInstancePreferences`), then written from the archive | written only where the key is absent |
+| `setting` | `memoryExtractionLimits`, `memoryRecall`, `memoryConsolidation`, `memoryExtractionMode`, `memoryMaintenance`, `dataRetention`, `brahmaConsole`, `calliope`, `taboo`, `characterGeneration`, `chatParallelCalls`, `webSearch`, `maxConcurrentJobs`, `characterLog` | yes | upserted | upserted |
+| `state` | the three mount-point pointers, `lastMaintenanceSweepAt`, `highest_app_version`, `builtInRoleplayTemplateRekeys`, the one-shot flags, any unregistered key | the export withholds `NON_PORTABLE_INSTANCE_SETTING_KEYS` (the pointers, `lastMaintenanceSweepAt`, `highest_app_version`); the one-shot flags still travel until 4.17 Phase 4 | upserted | upserted |
+
+Restore writes through `restoreInstanceSettingRows` (`lib/instance-settings/restore-rows.ts`); in new-account mode the
+mount-point pointers follow their stores and the `instanceSetting` id fields
+are remapped (`instanceSettingValueRemapper`, `lib/backup/restore/uuid-remap.ts`).
+Backups (format 5) dump every key, preferences included. Import of the
+`instance-settings` `.qtap` type upserts each archived key, overwriting the
+receiving instance's values.
 
 ### quilltap_meta
 

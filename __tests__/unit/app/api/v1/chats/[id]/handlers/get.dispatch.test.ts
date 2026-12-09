@@ -78,7 +78,6 @@ import { handleGet } from '@/app/api/v1/chats/[id]/handlers/get'
 import * as actions from '@/app/api/v1/chats/[id]/actions'
 import { getChatCostBreakdown } from '@/lib/services/cost-estimation.service'
 import { projectChatTranscript } from '@/lib/chat/transcript-projection'
-import { getRepositories } from '@/lib/repositories/factory'
 
 const CHAT_ID = 'chat-1'
 
@@ -128,12 +127,8 @@ function buildCtx() {
       },
       projects: { findById: jest.fn() },
       characters: { findById: jest.fn(), findByIds: jest.fn().mockResolvedValue([]) },
-      chatSettings: { findForInstance: jest.fn().mockResolvedValue({}) },
     },
   } as any
-  // The settings are read through getInstanceSettings(), which reaches the
-  // row through getRepositories().
-  jest.mocked(getRepositories).mockReturnValue((ctx as { repos: never }).repos)
   return ctx
 }
 

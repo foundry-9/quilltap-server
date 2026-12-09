@@ -8,6 +8,7 @@
 
 import { logger } from '@/lib/logger'
 import { getRepositories } from '@/lib/repositories/factory'
+import { defaultInstanceSettings, getInstanceSettings } from '@/lib/instance-settings'
 import {
   resolveDefaultBackgroundRoute,
   warnIfParallelCallsOnLocal,
@@ -16,6 +17,10 @@ import type { ConnectionProfile } from '@/lib/schemas/types'
 
 jest.mock('@/lib/logger', () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}))
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
 }))
 jest.mock('@/lib/plugins/provider-registry', () => ({
   providerRegistry: { validateApiKey: jest.fn() },
@@ -70,8 +75,10 @@ describe('resolveDefaultBackgroundRoute', () => {
   function stubRepos(profiles: ConnectionProfile[], cheapLLMSettings: Record<string, unknown> | null) {
     jest.mocked(getRepositories).mockReturnValue({
       connections: { findByUserId: jest.fn(async () => profiles) },
-      chatSettings: { findForInstance: jest.fn(async () => (cheapLLMSettings ? { cheapLLMSettings } : null)) },
     } as never)
+    jest.mocked(getInstanceSettings).mockResolvedValue(
+      (cheapLLMSettings ? { cheapLLMSettings } : defaultInstanceSettings()) as never,
+    )
   }
 
   it('reports a local background model chosen as the global cheap default', async () => {
@@ -99,8 +106,8 @@ describe('resolveDefaultBackgroundRoute', () => {
 
     jest.mocked(getRepositories).mockReturnValue({
       connections: { findByUserId: jest.fn(async () => { throw new Error('locked') }) },
-      chatSettings: { findForInstance: jest.fn(async () => null) },
     } as never)
+    jest.mocked(getInstanceSettings).mockResolvedValue(defaultInstanceSettings())
     await expect(resolveDefaultBackgroundRoute('user-1')).resolves.toBeNull()
     expect(warn).toHaveBeenCalledWith('[Parallel Calls] Could not resolve the default background route', { error: 'locked' })
   })

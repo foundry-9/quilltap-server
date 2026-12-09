@@ -193,7 +193,6 @@ describe('createBackup — chat informs', () => {
       llmLogs: methodStub({ findAll: jest.fn().mockResolvedValue([]) }),
     });
     const globalRepos = repoStub({
-      chatSettings: methodStub({ findByUserId: jest.fn().mockResolvedValue(null) }),
       chatInforms: methodStub({ findByChatId: findInformsByChatId }),
       textReplacementRules: methodStub({ list: jest.fn().mockResolvedValue([]) }),
     });

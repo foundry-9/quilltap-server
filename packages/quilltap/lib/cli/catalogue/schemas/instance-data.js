@@ -17,7 +17,7 @@ const setting = {
   required: ['key', 'value', 'source'],
   additionalProperties: false,
   // value: any JSON value, as stored.
-  properties: { key: str, source: { enum: ['instance_settings', 'chat_settings'] } },
+  properties: { key: str, source: { enum: ['instance_settings'] } },
 };
 
 const jobRow = {

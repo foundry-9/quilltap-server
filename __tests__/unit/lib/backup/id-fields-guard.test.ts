@@ -24,6 +24,17 @@ import { LogEntrySchema } from '@/lib/schemas/log-entry.types'
 import { ConversationAnnotationSchema, ConversationChunkSchema } from '@/lib/schemas/scriptorium.types'
 import { TfidfVocabularySchema, EmbeddingStatusSchema } from '@/lib/schemas/embedding-job.types'
 import { ID_FIELDS, ID_FIELD_EXEMPTIONS, type IdEntity } from '@/lib/backup/id-fields'
+import { INSTANCE_SETTING_KEYS, type InstanceSettingKey } from '@/lib/instance-settings/keys'
+
+/**
+ * An `instanceSetting` row is `{ [key]: value }`: every registered key's
+ * schema, side by side, so the walk finds `<key>.<field>`.
+ */
+const InstanceSettingRowSchema = z.object(
+  Object.fromEntries(
+    (Object.keys(INSTANCE_SETTING_KEYS) as InstanceSettingKey[]).map((key) => [key, INSTANCE_SETTING_KEYS[key].schema.optional()]),
+  ),
+)
 
 const SCHEMAS: Record<IdEntity, z.ZodType> = {
   character: S.CharacterSchema,
@@ -40,7 +51,7 @@ const SCHEMAS: Record<IdEntity, z.ZodType> = {
   memory: S.MemorySchema,
   file: S.FileEntrySchema,
   folder: S.FolderSchema,
-  chatSettings: S.ChatSettingsSchema,
+  instanceSetting: InstanceSettingRowSchema,
   llmLog: S.LLMLogSchema,
   logEntry: LogEntrySchema,
   pluginConfig: S.PluginConfigSchema,
@@ -125,6 +136,35 @@ describe('id-field table guard', () => {
     expect(new Set(keys).size).toBe(keys.length)
     const exempt = ID_FIELD_EXEMPTIONS.map((f) => `${f.entity}:${f.path}`)
     expect(exempt.filter((key) => keys.includes(key))).toEqual([])
+  })
+
+  it("lists every id field the instance-settings registry declares, the map-keyed ones as map keys", () => {
+    for (const key of Object.keys(INSTANCE_SETTING_KEYS) as InstanceSettingKey[]) {
+      for (const idField of INSTANCE_SETTING_KEYS[key].idFields ?? []) {
+        const path = idField.path ? `${key}.${idField.path}` : key
+        const entry = ID_FIELDS.find((f) => f.entity === 'instanceSetting' && f.path === path)
+        expect({ path, target: entry?.target, mapKeys: entry?.encoding === 'map-keys' })
+          .toEqual({ path, target: idField.kind, mapKeys: idField.mapKeys === true })
+      }
+    }
+    // The fields the spec names: the profile and template choices, tag styles and cap overrides.
+    expect(ID_FIELDS.filter((f) => f.entity === 'instanceSetting').map((f) => f.path).sort()).toEqual([
+      'brahmaConsole.inlineConnectionProfileId',
+      'calliope.connectionProfileId',
+      'cheapLLMSettings.defaultCheapProfileId',
+      'cheapLLMSettings.outfitSelectionProfileId',
+      'cheapLLMSettings.userDefinedProfileId',
+      'conciergeSettings.imagePromptProfileId',
+      'conciergeSettings.uncensoredImageProfileId',
+      'conciergeSettings.uncensoredTextProfileId',
+      'conciergeSettings.uncensoredVisionProfileId',
+      'defaultRoleplayTemplateId',
+      'imageDescriptionProfileId',
+      'memoryMaintenance.perCharacterCapOverrides',
+      'storyBackgroundsSettings.defaultImageProfileId',
+      'tagStyles',
+      'wardrobeImageSettings.imageProfileId',
+    ])
   })
 
   it('every exemption still names a UUID field the schema has', () => {

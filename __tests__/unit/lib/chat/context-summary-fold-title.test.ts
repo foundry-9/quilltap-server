@@ -24,6 +24,11 @@ jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
 }))
 
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
+
 jest.mock('@/lib/llm/cheap-llm', () => ({
   getCheapLLMProvider: jest.fn(() => ({ provider: 'anthropic', modelName: 'claude-haiku-4-5-20251001' })),
   resolveUncensoredCheapLLMSelection: jest.fn((s: unknown) => s),
@@ -83,6 +88,7 @@ jest.mock('@/lib/chat/auto-title', () => ({
 
 import { generateContextSummary, checkAndGenerateSummaryIfNeeded, isContextSummaryFoldInFlight } from '@/lib/chat/context-summary'
 import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 import { foldChatSummary, generateTitleFromSummary } from '@/lib/memory/cheap-llm-tasks'
 import { applyAutoTitle } from '@/lib/chat/auto-title'
 
@@ -121,8 +127,8 @@ function primeRepos(chatOver: Record<string, unknown> = {}) {
       deleteMessagesByIds: jest.fn(async () => 0),
     },
     characters: { findByIdRaw: jest.fn(async () => ({ id: 'char-amy', name: 'Amy' })) },
-    chatSettings: { findForInstance: jest.fn(async () => chatSettings) },
   })
+  jest.mocked(getInstanceSettings).mockResolvedValue(chatSettings as never)
 }
 
 function options(): never {

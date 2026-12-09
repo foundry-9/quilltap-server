@@ -13,16 +13,9 @@ import { remapScenarioSource } from '@/lib/scenarios/source-remap';
 import { remapConsoleContext } from '@/lib/brahma-console/context-remap';
 import { remapCharacterKeyedChatFields } from '@/lib/chat/character-keyed-fields';
 import { logger } from '@/lib/logger';
-import { remapEntity, type IdEntity, type IdResolver } from '../id-fields';
+import { ID_FIELDS, remapEntity, type IdEntity, type IdResolver } from '../id-fields';
 import { isBuiltInRoleplayTemplateId } from '@/lib/roleplay-templates/built-in-ids';
-import {
-  getConciergeState,
-  withConciergeModeFromLegacy,
-} from '@/lib/services/dangerous-content/chat-override';
-import {
-  withConciergeSettingsFromLegacy,
-  type SettingsWithLegacyConcierge,
-} from '@/lib/services/dangerous-content/legacy-concierge-settings';
+import type { InstanceSettingValueRemapper } from '@/lib/instance-settings/restore-rows';
 import type {
   BackupData,
   ChatWithMessages,
@@ -33,7 +26,6 @@ import type {
 } from '../types';
 import type {
   Character,
-  ChatSettings,
   Tag,
   ConnectionProfile,
   ImageProfile,
@@ -94,38 +86,48 @@ const MOUNT_POINT_SETTING_KEYS = new Set([
   'generalMountPointId',
 ]);
 
-/**
- * Instance settings that are JSON blobs naming a connection profile, and the
- * field that names it: the Brahma Console's `inlineConnectionProfileId` and
- * Calliope's `connectionProfileId`. Each is remapped like every other profile
- * reference. Unparseable values pass through.
- */
-const PROFILE_BEARING_JSON_SETTINGS: ReadonlyMap<string, string> = new Map([
-  ['brahmaConsole', 'inlineConnectionProfileId'],
-  ['calliope', 'connectionProfileId'],
-]);
+/** The instance-setting keys with an id field in the id-field table. */
+const ID_BEARING_SETTING_KEYS: ReadonlySet<string> = new Set(
+  ID_FIELDS.filter((field) => field.entity === 'instanceSetting').map((field) => field.path.split('.')[0]),
+);
 
-function remapProfileInJsonSetting(key: string, field: string, value: string, remapper: UuidRemapper): string {
-  try {
-    const parsed = JSON.parse(value) as Record<string, unknown>;
-    if (parsed && typeof parsed[field] === 'string') {
-      // A profile the backup does not carry is cleared rather than minted.
-      const remapped = remapper.lookup(parsed[field] as string) ?? null;
-      moduleLogger.debug('Remapped connection profile in JSON instance setting', {
-        key,
-        field,
-        from: parsed[field],
-        to: remapped,
-      });
-      return JSON.stringify({ ...parsed, [field]: remapped });
+/**
+ * New-account restore's remap of the ids inside `instance_settings` values,
+ * for `restoreInstanceSettingRows` (`lib/instance-settings/restore-rows.ts`).
+ * Runs after {@link remapBackupData} with the same remapper, so every row the
+ * backup carries has its new id already.
+ *
+ *  - A mount-point pointer (a raw id) follows its store, or is kept.
+ *  - A key with id fields in the id-field table (`instanceSetting`: profile
+ *    and template choices, tag styles keyed by tag, cap overrides keyed by
+ *    character) is remapped through {@link remapEntity}.
+ *  - Anything else, and a value that is not JSON, passes unchanged.
+ */
+export function instanceSettingValueRemapper(remapper: UuidRemapper): InstanceSettingValueRemapper {
+  const resolve = restoreResolver(remapper);
+  return (key, value) => {
+    if (MOUNT_POINT_SETTING_KEYS.has(key)) {
+      return value ? remapper.lookup(value) ?? value : value;
     }
-  } catch (error) {
-    moduleLogger.warn('JSON instance setting is not valid JSON; leaving it as is', {
+    if (!ID_BEARING_SETTING_KEYS.has(key)) return value;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(value);
+    } catch (error) {
+      moduleLogger.warn('Instance setting is not valid JSON; leaving it as is', {
+        key,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return value;
+    }
+    const result = remapEntity('instanceSetting', { [key]: parsed }, resolve, { side: 'restore' });
+    if (!result.row || result.changed.size === 0) return value;
+    moduleLogger.debug('Remapped the ids inside an instance setting', {
       key,
-      error: error instanceof Error ? error.message : String(error),
+      unresolved: result.unresolved.map(({ path, onMissing }) => `${path}:${onMissing}`),
     });
-  }
-  return value;
+    return JSON.stringify((result.row as Record<string, unknown>)[key]);
+  };
 }
 
 /**
@@ -369,7 +371,7 @@ function issueBackupRowIds(data: BackupData, remapper: UuidRemapper): void {
   const collections: Array<ReadonlyArray<{ id?: unknown }> | undefined> = [
     data.tags, data.files, data.characters, data.connectionProfiles, data.imageProfiles,
     data.embeddingProfiles, data.chats, data.memories, data.promptTemplates, data.roleplayTemplates,
-    data.projects, data.groups, data.llmLogs, data.pluginConfigs, data.chatSettings, data.folders,
+    data.projects, data.groups, data.llmLogs, data.pluginConfigs, data.folders,
     data.wardrobeItems, data.characterPluginData, data.conversationAnnotations, data.chatDocuments,
     data.chatInforms, data.conversationChunks, data.tfidfVocabularies, data.embeddingStatus,
     data.docMountPoints, data.docMountFolders, data.docMountFiles, data.docMountFileLinks,
@@ -553,25 +555,6 @@ export function remapBackupData(
   const remappedLLMLogs = owned(remapRows('llmLog', data.llmLogs));
   const remappedPluginConfigs = owned(remapRows('pluginConfig', data.pluginConfigs as Array<PluginConfig & { id: string }>));
 
-  // Chat settings. A backup from before 4.10 carries the retired Concierge
-  // settings (dangerousContentSettings, the top-level vision fallback, the
-  // crafter under cheapLLMSettings) and no conciergeSettings; translate them
-  // here, exactly as add-concierge-settings-v1 does, before the repository's
-  // schema strips the old keys. Then the table remaps the profile pointers.
-  const backupHasUnmoderatedChats = (data.chats || []).some(
-    (chat) => getConciergeState(withConciergeModeFromLegacy(chat as Parameters<typeof withConciergeModeFromLegacy>[0])) === 'unmoderated',
-  );
-  const remappedChatSettings = (data.chatSettings || []).map((settings) => {
-    const concierge = withConciergeSettingsFromLegacy(
-      settings as SettingsWithLegacyConcierge<ChatSettings>,
-      backupHasUnmoderatedChats,
-    ).conciergeSettings as ChatSettings['conciergeSettings'];
-    return {
-      ...(remapRow('chatSettings', { ...settings, conciergeSettings: concierge }) as ChatSettings),
-      userId: targetUserId,
-    };
-  });
-
   const remappedFolders = owned(remapRows('folder', data.folders));
 
   // Legacy (pre-cutover) wardrobe rows are rows: remapped by id like any
@@ -655,19 +638,6 @@ export function remapBackupData(
     moduleLogger.debug('Dropped disguise-ledger confidants whose seats are not in the backup', { dropped: knownToDropped });
   }
 
-  // Instance settings — only the mount-point keys carry UUIDs we need to
-  // remap. Everything else is opaque text (numbers, JSON config blobs).
-  const remappedInstanceSettings = (data.instanceSettings || []).map((row) => {
-    if (MOUNT_POINT_SETTING_KEYS.has(row.key) && row.value) {
-      return { key: row.key, value: remapper.lookup(row.value) ?? row.value };
-    }
-    const profileField = PROFILE_BEARING_JSON_SETTINGS.get(row.key);
-    if (profileField && row.value) {
-      return { key: row.key, value: remapProfileInJsonSetting(row.key, profileField, row.value, remapper) };
-    }
-    return row;
-  });
-
   return {
     manifest: data.manifest,
     characters: remappedCharacters,
@@ -685,14 +655,16 @@ export function remapBackupData(
     groups: remappedGroups as Group[],
     llmLogs: remappedLLMLogs as LLMLog[],
     pluginConfigs: remappedPluginConfigs as PluginConfig[],
-    chatSettings: remappedChatSettings,
+    // The settings row (formats 1–4) and the instance-settings dump are
+    // remapped as they are written: instanceSettingValueRemapper.
+    chatSettings: data.chatSettings,
     folders: remappedFolders as Folder[],
     wardrobeItems: remappedWardrobeItems,
     characterPluginData: remapRows('characterPluginData', data.characterPluginData) as CharacterPluginData[],
     conversationAnnotations: remapRows('conversationAnnotation', data.conversationAnnotations) as ConversationAnnotation[],
     chatDocuments: remapRows('chatDocument', data.chatDocuments) as ChatDocument[],
     chatInforms: remappedChatInforms,
-    instanceSettings: remappedInstanceSettings,
+    instanceSettings: data.instanceSettings,
     embeddingStatus: remappedEmbeddingStatus as EmbeddingStatus[],
     conversationChunks: remapRows('conversationChunk', data.conversationChunks) as SerializedConversationChunk[],
     tfidfVocabularies: remappedTfidfVocabularies as TfidfVocabulary[],

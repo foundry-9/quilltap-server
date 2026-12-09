@@ -12,6 +12,10 @@
  */
 
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 jest.mock('@/lib/llm/plugin-factory', () => ({ createImageProvider: jest.fn() }))
 jest.mock('@/lib/plugins/provider-registry', () => ({ getImageProviderConstraints: jest.fn(() => null) }))
 jest.mock('@/lib/background-jobs/activity-registry', () => ({
@@ -66,6 +70,7 @@ jest.mock('@/lib/services/concierge-notifications/writer', () => ({
 
 import { executeImageGenerationTool } from '@/lib/tools/handlers/image-generation-handler'
 import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 import { createImageProvider } from '@/lib/llm/plugin-factory'
 import { postConciergeRefusalAnnouncement } from '@/lib/services/concierge-notifications/writer'
 import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer'
@@ -88,6 +93,19 @@ function wire(
   conciergeMode: 'moderated' | 'unmoderated' | null = null,
 ) {
   const files = { create: jest.fn(async (entry: Record<string, unknown>, opts: { id: string }) => ({ ...entry, id: opts.id })) }
+  jest.mocked(getInstanceSettings).mockResolvedValue({
+    conciergeSettings: {
+      enabled: duty === 'on-duty',
+      uncensoredImageProfileId: null, // "Auto-detect": no explicit pick
+      autoSwitchAfterRefusals: 2,
+      newChatsStartAs: 'moderated',
+      display: { mode: 'SHOW', showWarningBadges: true },
+      preScreen: {
+        enabled: true, threshold: 0.7, scanTextChat: true, scanImagePrompts: true,
+        scanImageGeneration: false, summaryClassification: false,
+      },
+    },
+  } as never)
   ;(getRepositories as jest.Mock).mockReturnValue({
     imageProfiles: {
       findById: jest.fn(async (id: string) => [HOUSE, KESTREL].find(p => p.id === id) ?? null),
@@ -96,21 +114,6 @@ function wire(
     connections: {
       findApiKeyByIdAndUserId: jest.fn(async (id: string) => ({ id, key_value: `sk-${id}` })),
       findByUserId: jest.fn(async () => []),
-    },
-    chatSettings: {
-      findForInstance: jest.fn(async () => ({
-        conciergeSettings: {
-          enabled: duty === 'on-duty',
-          uncensoredImageProfileId: null, // "Auto-detect": no explicit pick
-          autoSwitchAfterRefusals: 2,
-          newChatsStartAs: 'moderated',
-          display: { mode: 'SHOW', showWarningBadges: true },
-          preScreen: {
-            enabled: true, threshold: 0.7, scanTextChat: true, scanImagePrompts: true,
-            scanImageGeneration: false, summaryClassification: false,
-          },
-        },
-      })),
     },
     chats: {
       // Moderated unless told otherwise, not flagged.

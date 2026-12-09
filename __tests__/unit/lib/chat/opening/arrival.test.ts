@@ -87,10 +87,7 @@ function makeRepos(opts: { avatarGenerationEnabled?: boolean; sourceOutfitFor?: 
       getEquippedOutfitForCharacter: jest.fn(async () => opts.equipped ?? ({ top: ['shirt-1'], bottom: [], footwear: [], accessories: [], hair: [] })),
     },
     characters: { findById: jest.fn(async (id: string) => characters[id] ?? null) },
-    chatSettings: { findForInstance: jest.fn(async () => null) },
   }
-  // The settings are read through getInstanceSettings(), which reaches the
-  // row through getRepositories().
   jest.mocked(getRepositories).mockReturnValue(repos as never)
   return repos as never
 }

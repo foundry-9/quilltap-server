@@ -11,7 +11,10 @@ jest.mock('@/lib/logger', () => {
   return { logger }
 })
 
-const mockUpdateForUser = jest.fn(async (_userId: string, data: Record<string, unknown>) => ({ userId: 'user-1', ...data }))
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  updateInstanceSettings: jest.fn(),
+}))
 
 jest.mock('@/lib/api/middleware', () => ({
   createContextHandler:
@@ -19,7 +22,7 @@ jest.mock('@/lib/api/middleware', () => ({
     async (req: any) => {
       // The real middleware answers a thrown ZodError with a 400 (#166).
       try {
-        return await handler(req, { user: { id: 'user-1' }, repos: { chatSettings: { updateForUser: mockUpdateForUser } } })
+        return await handler(req, { user: { id: 'user-1' }, repos: {} })
       } catch (error) {
         const { z } = jest.requireActual('zod')
         if (error instanceof z.ZodError) return jest.requireActual('@/lib/api/responses').validationError(error)
@@ -29,25 +32,23 @@ jest.mock('@/lib/api/middleware', () => ({
 }))
 
 import { PUT } from '@/app/api/v1/settings/chat/route'
-import { getRepositories } from '@/lib/repositories/factory'
+import { updateInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings'
 
-// The route writes through updateInstanceSettings(), which reaches the row
-// through getRepositories().
 beforeEach(() => {
-  jest.mocked(getRepositories).mockReturnValue({ chatSettings: { updateForUser: mockUpdateForUser } } as never)
+  jest.mocked(updateInstanceSettings).mockReset()
+  jest.mocked(updateInstanceSettings).mockImplementation(async (patch) => ({ ...defaultInstanceSettings(), ...patch }) as never)
 })
 
 function req(body: unknown) {
   return { json: async () => body } as never
 }
 
-beforeEach(() => mockUpdateForUser.mockClear())
 
 describe('PUT /api/v1/settings/chat — conciergeSettings', () => {
   it('round-trips a conciergeSettings object, filling defaults', async () => {
     const res = await PUT(req({ conciergeSettings: { enabled: false, display: { mode: 'BLUR' } } }))
     expect(res.status).toBe(200)
-    const written = mockUpdateForUser.mock.calls[0][1] as Record<string, any>
+    const written = jest.mocked(updateInstanceSettings).mock.calls[0][0] as Record<string, any>
     expect(written.conciergeSettings).toMatchObject({
       enabled: false,
       autoSwitchAfterRefusals: 2,
@@ -62,7 +63,7 @@ describe('PUT /api/v1/settings/chat — conciergeSettings', () => {
   it('rejects a malformed conciergeSettings with 400', async () => {
     const res = await PUT(req({ conciergeSettings: { autoSwitchAfterRefusals: 99 } }))
     expect(res.status).toBe(400)
-    expect(mockUpdateForUser).not.toHaveBeenCalled()
+    expect(updateInstanceSettings).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -74,7 +75,7 @@ describe('PUT /api/v1/settings/chat — conciergeSettings', () => {
     expect(res.status).toBe(400)
     const json = await res.json()
     expect(JSON.stringify(json)).toContain(key)
-    expect(mockUpdateForUser).not.toHaveBeenCalled()
+    expect(updateInstanceSettings).not.toHaveBeenCalled()
   })
 
   it('still accepts cheapLLMSettings without the crafter', async () => {

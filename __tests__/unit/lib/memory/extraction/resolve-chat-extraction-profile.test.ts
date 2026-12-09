@@ -19,8 +19,13 @@ jest.mock('@/lib/logger', () => {
 })
 
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 
 import { getRepositories } from '@/lib/repositories/factory'
+import { defaultInstanceSettings, getInstanceSettings } from '@/lib/instance-settings'
 import { resolveChatExtractionProfileId } from '@/lib/memory/extraction'
 
 const mockGetRepositories = getRepositories as jest.Mock
@@ -33,22 +38,25 @@ function setup(opts: {
   cheapLLMSettings?: Record<string, unknown> | null
   profiles?: Record<string, { userId: string }>
 }) {
-  const findByUserId = jest.fn(async () =>
-    opts.cheapLLMSettings === undefined ? null : { cheapLLMSettings: opts.cheapLLMSettings }
+  const findByUserId = jest.mocked(getInstanceSettings)
+  findByUserId.mockImplementation(async () =>
+    (opts.cheapLLMSettings === undefined ? defaultInstanceSettings() : { cheapLLMSettings: opts.cheapLLMSettings }) as never
   )
   const findById = jest.fn(async (id: string) => {
     const p = opts.profiles?.[id]
     return p ? { id, ...p } : null
   })
   mockGetRepositories.mockReturnValue({
-    chatSettings: { findForInstance: findByUserId },
     connections: { findById },
   })
   return { findByUserId, findById }
 }
 
 describe('resolveChatExtractionProfileId', () => {
-  beforeEach(() => mockGetRepositories.mockReset())
+  beforeEach(() => {
+    mockGetRepositories.mockReset()
+    jest.mocked(getInstanceSettings).mockReset()
+  })
 
   it('prefers an LLM-controlled seat profile and reads no settings', async () => {
     const { findByUserId } = setup({})

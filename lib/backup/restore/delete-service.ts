@@ -17,7 +17,7 @@ import { rawQuery } from '@/lib/database/manager';
 import { getRawMountIndexDatabase, isMountIndexDegraded } from '@/lib/database/backends/sqlite/mount-index-client';
 import type { FileEntry } from '@/lib/schemas/types';
 import { readOwnedCharacters, readOwnedProjects, readOwnedGroups } from '../owned-rows';
-import { deleteSettingsRow, readSettingsRowForBackup } from '@/lib/instance-settings/row-store';
+import { deleteInstancePreferences } from '@/lib/instance-settings/restore-rows';
 
 const moduleLogger = logger.child({ module: 'backup:restore-service' });
 
@@ -159,7 +159,7 @@ export async function deleteUserData(
   const globalRepos = getRepositories();
 
   // Get all entities to delete
-  const [characters, chats, tags, files, connectionProfiles, imageProfiles, embeddingProfiles, promptTemplates, roleplayTemplates, projects, groups, chatSettings, folders] =
+  const [characters, chats, tags, files, connectionProfiles, imageProfiles, embeddingProfiles, promptTemplates, roleplayTemplates, projects, groups, folders] =
     await Promise.all([
       readOwnedCharacters(userId).then((owned) => owned.rows),
       repos.chats.findAll(),
@@ -172,7 +172,6 @@ export async function deleteUserData(
       globalRepos.roleplayTemplates.findByUserId(userId),
       readOwnedProjects(userId).then((owned) => owned.rows),
       readOwnedGroups(userId).then((owned) => owned.rows),
-      readSettingsRowForBackup(userId),
       globalRepos.folders.findByUserId(userId),
     ]);
 
@@ -192,8 +191,11 @@ export async function deleteUserData(
   // Every LLM log of the user in one statement (#202).
   const llmLogsDeleted = await globalRepos.llmLogs.deleteByUserId(userId);
 
-  // Delete all entities (including user-created templates, projects, and LLM logs)
-  await Promise.all([
+  // Delete all entities (including user-created templates, projects, and LLM
+  // logs), and the instance-wide preferences, which a replace restore writes
+  // afresh from the archive (refactor 4.17 spec 6, §5.4).
+  const [preferencesDeleted] = await Promise.all([
+    deleteInstancePreferences(),
     ...characters.map((c) => repos.characters.delete(c.id)),
     ...chats.map((c) => repos.chats.delete(c.id, { syncVaults: false })),
     ...tags.map((t) => repos.tags.delete(t.id)),
@@ -207,7 +209,6 @@ export async function deleteUserData(
     // by clearFormat3Entities (group_character_members / group_doc_mount_links);
     // the official store mount points go with doc_mount_points there too.
     ...groups.map((g) => repos.groups.delete(g.id)),
-    ...(chatSettings ? [deleteSettingsRow(chatSettings.id)] : []),
     ...folders.map((f) => globalRepos.folders.delete(f.id)),
   ]);
 
@@ -261,7 +262,7 @@ export async function deleteUserData(
       projects: projects.length,
       groups: groups.length,
       llmLogs: llmLogsDeleted,
-      chatSettings: chatSettings ? 1 : 0,
+      instancePreferences: preferencesDeleted,
       folders: folders.length,
     },
   });

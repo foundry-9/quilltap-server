@@ -1095,5 +1095,9 @@ module.exports = [
   {
     "id": "drop-users-auth-columns-v1",
     "description": "drop-users-auth-columns-v1"
+  },
+  {
+    "id": "fold-chat-settings-into-instance-settings-v1",
+    "description": "Instance settings: fold the chat_settings row into instance_settings keys (4.17 settings spec, Phase 3)"
   }
 ];

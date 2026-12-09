@@ -15,6 +15,10 @@ jest.mock('@/lib/logger', () => {
 })
 
 jest.mock('@/lib/repositories/factory')
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }))
 jest.mock('@/lib/state/state-cascade', () => ({ resolveStateCascade: jest.fn() }))
 jest.mock('@/lib/pascal/side-effects', () => ({ applyCustomToolEffects: jest.fn() }))
@@ -26,6 +30,7 @@ jest.mock('@/lib/services/pascal/writer', () => ({
   postPascalResult: jest.fn(),
 }))
 
+import { getInstanceSettings } from '@/lib/instance-settings'
 import { runCustomTool, type RunCustomToolParams } from '@/lib/pascal/run-service'
 import { QtapCustomToolSchema } from '@/lib/pascal/custom-tool.types'
 import type { DiscoveredCustomTool } from '@/lib/pascal/custom-tools'
@@ -100,8 +105,8 @@ beforeEach(() => {
   jest.clearAllMocks()
   resetInterventionRegistryForTests()
   settings = { customTools: true, customToolIntervention: true }
+  jest.mocked(getInstanceSettings).mockImplementation(async () => settings as never)
   getRepositoriesMock.mockReturnValue({
-    chatSettings: { findForInstance: jest.fn(async () => settings) },
     chats: { findById: jest.fn(async () => ({ id: CHAT_ID, chatType: 'salon' })) },
   })
   ;(resolveStateCascade as jest.Mock).mockResolvedValue({ merged: {}, chatState: {}, projectState: {}, groupState: {}, generalState: {} })

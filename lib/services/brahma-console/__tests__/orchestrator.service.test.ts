@@ -25,6 +25,10 @@ import {
 import { consoleProfileRefusal } from '@/lib/services/console-engine/engine'
 
 // ── Mocks ─────────────────────────────────────────────────────────────────
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 jest.mock('@/lib/plugins/provider-validation', () => ({
   requiresApiKey: jest.fn().mockReturnValue(false),
   acceptsApiKey: jest.fn().mockReturnValue(false),
@@ -97,6 +101,7 @@ import {
 import { estimateMessageCost } from '@/lib/services/cost-estimation.service'
 import { resolveBrahmaMaxAgentTurns } from '../turn-budget'
 import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 const MOCK_PROFILE = {
@@ -125,13 +130,9 @@ function makeMockRepos(overrides: Record<string, unknown> = {}) {
       findDefault: jest.fn().mockResolvedValue(MOCK_PROFILE),
       findApiKeyById: jest.fn().mockResolvedValue({ id: 'key-1', key_value: 'sk-test' }),
     },
-    chatSettings: {
-      findForInstance: jest.fn().mockResolvedValue({ cheapLLMSettings: { enabled: true } }),
-    },
     ...overrides,
   }
-  // The settings are read through getInstanceSettings(), which reaches the
-  // row through getRepositories().
+  jest.mocked(getInstanceSettings).mockResolvedValue({ cheapLLMSettings: { enabled: true } } as never)
   jest.mocked(getRepositories).mockReturnValue(repos as never)
   return repos
 }

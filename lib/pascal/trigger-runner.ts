@@ -38,7 +38,7 @@ import { customToolEffect } from '@/lib/pascal/tool-effect';
 import { isWithinCeiling, type ToolEffect } from '@/lib/tools/effect-types';
 import { postProsperoCustomToolError } from '@/lib/services/prospero-notifications/writer';
 import type { MessageEvent } from '@/lib/schemas/chat.types';
-import type { ChatSettings } from '@/lib/schemas/settings.types';
+import type { InstanceSettings } from '@/lib/schemas/settings.types';
 
 const CONTEXT = 'pascal.trigger-runner';
 
@@ -57,7 +57,7 @@ export interface RunTriggeredCustomToolsParams {
   speaker: TriggeredSpeaker;
   projectId: string | null;
   /** The chat settings already in hand at the call site. */
-  chatSettings: Pick<ChatSettings, 'customTools' | 'customToolTriggers'> | null | undefined;
+  chatSettings: Pick<InstanceSettings, 'customTools' | 'customToolTriggers'> | null | undefined;
   /** Surface each Pascal post the instant it lands (a no-op sink in the job child). */
   onPosted?: (message: MessageEvent) => void;
   /**
@@ -70,7 +70,7 @@ export interface RunTriggeredCustomToolsParams {
 
 /** Whether a chat's settings let trigger phrases fire at all. */
 export function triggersEnabled(
-  chatSettings: Pick<ChatSettings, 'customTools' | 'customToolTriggers'> | null | undefined,
+  chatSettings: Pick<InstanceSettings, 'customTools' | 'customToolTriggers'> | null | undefined,
 ): boolean {
   return chatSettings?.customTools !== false && chatSettings?.customToolTriggers === true;
 }

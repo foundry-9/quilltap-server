@@ -449,9 +449,6 @@
   "__tests__/unit/lib/image-gen/image-attempt.test.ts": {
     "TS2339": 1
   },
-  "__tests__/unit/lib/image-gen/profile-resolution.test.ts": {
-    "TS2322": 1
-  },
   "__tests__/unit/lib/image-gen/prompt-expansion.test.ts": {
     "TS2741": 1
   },
@@ -769,7 +766,7 @@
     "TS2769": 1
   },
   "__tests__/unit/lib/wardrobe/tool-image-generation.test.ts": {
-    "TS2743": 3
+    "TS2743": 2
   },
   "__tests__/unit/lib/wardrobe/wardrobe-frontmatter-replace.test.ts": {
     "TS2322": 1

@@ -8,6 +8,10 @@ jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }),
 }))
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 jest.mock('@/lib/services/concierge-notifications/writer', () => ({
   postConciergeManualAnnouncement: jest.fn(async () => null),
   postConciergeDangerAnnouncement: jest.fn(async () => null),
@@ -20,6 +24,7 @@ jest.mock('@/lib/services/dangerous-content/manual-flip', () => {
 })
 
 import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 import { postConciergeManualAnnouncement } from '@/lib/services/concierge-notifications/writer'
 import { applyConciergeFlip } from '@/lib/services/dangerous-content/manual-flip'
 import {
@@ -76,12 +81,10 @@ function installRepos() {
       getModerationRefusalLedger: jest.fn(async () => ({ count: ledgerCount, lastAt: null })),
       resetModerationRefusalLedger: reset,
     },
-    chatSettings: {
-      findForInstance: jest.fn(async () => ({
-        conciergeSettings: { enabled: true, autoSwitchAfterRefusals: 2, ...conciergeSettings },
-      })),
-    },
   } as never)
+  jest.mocked(getInstanceSettings).mockImplementation((async () => ({
+    conciergeSettings: { enabled: true, autoSwitchAfterRefusals: 2, ...conciergeSettings },
+  })) as never)
 }
 
 const record = (overrides: Partial<RefusalRecord> = {}): RefusalRecord => ({
@@ -266,14 +269,11 @@ describe('maybeAutoSwitchAfterRefusal', () => {
 
   it('does not overwrite an operator state set while the check was reading', async () => {
     ledgerCount = 2
-    const repos = jest.mocked(getRepositories)() as unknown as {
-      chatSettings: { findForInstance: jest.Mock }
-    }
     // The operator locks the chat while the check reads the settings.
-    repos.chatSettings.findForInstance.mockImplementationOnce(async () => {
+    jest.mocked(getInstanceSettings).mockImplementationOnce((async () => {
       chat = { ...chat, conciergeMode: 'locked', conciergeModeSetBy: 'operator', conciergeModeReason: 'manual' }
       return { conciergeSettings: { enabled: true, autoSwitchAfterRefusals: 2 } }
-    })
+    }) as never)
 
     expect(await maybeAutoSwitchAfterRefusal('chat-1', { provider: 'GOOGLE' })).toEqual({ switched: false })
     expect(mockFlip).not.toHaveBeenCalled()

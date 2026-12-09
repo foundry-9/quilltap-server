@@ -9,6 +9,7 @@ const mockFindCharacterById = jest.fn()
 const mockFindProjectMountLinks = jest.fn()
 const mockGetGeneralMountPointId = jest.fn()
 const mockGetRepositories = jest.fn()
+const mockGetInstanceSettings = jest.fn()
 const mockLogger = {
   warn: jest.fn(),
   debug: jest.fn(),
@@ -37,6 +38,7 @@ jest.mock('@/lib/mount-index/document-search', () => ({
 
 jest.mock('@/lib/instance-settings', () => ({
   getGeneralMountPointId: (...args: unknown[]) => mockGetGeneralMountPointId(...args),
+  getInstanceSettings: (...args: unknown[]) => mockGetInstanceSettings(...args),
 }))
 
 jest.mock('@/lib/repositories/factory', () => ({
@@ -79,6 +81,7 @@ describe('search-scriptorium-handler', () => {
       userId: 'user-1',
     })
     mockFindProjectMountLinks.mockResolvedValue([])
+    mockGetInstanceSettings.mockResolvedValue({ timezone: 'UTC' })
     mockGetGeneralMountPointId.mockResolvedValue(null)
     mockGenerateEmbeddingForUser.mockResolvedValue({
       embedding: [0.1, 0.2, 0.3],
@@ -742,7 +745,6 @@ describe('search-scriptorium-handler — dated searches', () => {
       characters: { findById: mockFindCharacterById, findByIdRaw: mockFindCharacterById },
       projects: { canCharacterParticipate: jest.fn<() => Promise<boolean>>().mockResolvedValue(true) },
       projectDocMountLinks: { findByProjectId: mockFindProjectMountLinks },
-      chatSettings: { findForInstance: jest.fn<() => Promise<unknown>>().mockResolvedValue({ timezone: 'UTC' }) },
       memories: { findIdsInEventWindow: mockFindIdsInEventWindow },
       chats: { findByCharacterId: mockFindChatsByCharacterId, findByUserId: mockFindChatsByUserId, findById: mockFindChatById },
     })

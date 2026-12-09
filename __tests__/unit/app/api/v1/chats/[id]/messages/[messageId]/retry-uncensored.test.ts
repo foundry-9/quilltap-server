@@ -44,7 +44,6 @@ jest.mock('@/lib/services/dangerous-content/retry-uncensored', () => ({
 import { POST } from '@/app/api/v1/chats/[id]/messages/[messageId]/route'
 import { regenerateMessageAsSwipe, streamSwipeRegeneration } from '@/lib/services/chat-message'
 import { resolveTextRetryUnderstudy } from '@/lib/services/dangerous-content/retry-uncensored'
-import { getRepositories } from '@/lib/repositories/factory'
 
 const mockRegenerate = jest.mocked(regenerateMessageAsSwipe)
 const mockStream = jest.mocked(streamSwipeRegeneration)
@@ -81,11 +80,7 @@ beforeEach(() => {
       update: jest.fn(),
       setConciergeMode: jest.fn(),
     },
-    chatSettings: { findForInstance: jest.fn().mockResolvedValue(null) },
   }
-  // The settings are read through getInstanceSettings(), which reaches the
-  // row through getRepositories().
-  jest.mocked(getRepositories).mockReturnValue(mockCtx.repos as never)
 })
 
 it('409 no-understudy when there is nobody to send it to', async () => {

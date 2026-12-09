@@ -68,7 +68,7 @@ export {
   DangerousContentDisplayModeEnum,
   ImpersonationVoiceModeEnum,
   ConciergeSettingsSchema,
-  ChatSettingsSchema,
+  InstanceSettingsSchema,
   GeneralSettingsSchema,
   CoreWhisperSettingsSchema,
 } from './settings.types';
@@ -83,7 +83,7 @@ export type {
   DangerousContentDisplayMode,
   ImpersonationVoiceMode,
   ConciergeSettings,
-  ChatSettings,
+  InstanceSettings,
   GeneralSettings,
   CoreWhisperSettings,
 } from './settings.types';

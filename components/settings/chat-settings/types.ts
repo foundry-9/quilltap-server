@@ -8,7 +8,7 @@ import {
   AgentModeSettingsSchema,
   AnswerConfirmationSettingsSchema,
   AutonomousRoomSettingsSchema,
-  ChatSettingsSchema,
+  InstanceSettingsSchema,
   ContextCompressionSettingsSchema,
   CoreWhisperSettingsSchema,
   DEFAULT_DYNAMIC_BACKGROUNDS_SETTINGS as SERVER_DEFAULT_DYNAMIC_BACKGROUNDS_SETTINGS,
@@ -52,11 +52,11 @@ import type { ApiKeyRow, ImageProfileRow } from '@/lib/hooks/use-profiles'
  * never drift from what the server would store.
  */
 
-type ChatSettingsShape = typeof ChatSettingsSchema.shape
+type InstanceSettingsShape = typeof InstanceSettingsSchema.shape
 
 /** What the server stores for a top-level chat-settings key that was never set. */
-function chatSettingDefault<K extends keyof ChatSettingsShape>(key: K): z.output<ChatSettingsShape[K]> {
-  return ChatSettingsSchema.shape[key].parse(undefined) as z.output<ChatSettingsShape[K]>
+function chatSettingDefault<K extends keyof InstanceSettingsShape>(key: K): z.output<InstanceSettingsShape[K]> {
+  return InstanceSettingsSchema.shape[key].parse(undefined) as z.output<InstanceSettingsShape[K]>
 }
 
 export type { AvatarDisplayMode, ImpersonationVoiceMode }

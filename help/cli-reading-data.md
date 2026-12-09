@@ -127,7 +127,7 @@ A character with no vault stops with exit status 3. `quilltap characters status`
 quilltap settings get [key]
 ```
 
-`settings get` lists the instance's settings as a key, a value and a source. Quilltap keeps settings in two places for now: the instance settings and the chat settings. Both are listed. If both hold the same key, the instance setting is shown and a `SETTING_SHADOWED` warning names the key.
+`settings get` lists the instance's settings as a key, a value and a source. The source is always `instance_settings`. Settings you have never changed are not listed, because Quilltap uses their defaults. Some settings are grouped under one key: `display` holds the avatar and scrolling switches, `composer` holds the composer switches, and `pascal` holds the dice and custom tool switches.
 
 With a key, it prints only that setting's value, which suits scripts:
 

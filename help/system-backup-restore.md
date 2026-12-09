@@ -76,7 +76,7 @@ Archives that contain symbolic links, or an unreasonable number of entries or am
 
 ## Replace or import as new data
 
-**Replace Existing Data** deletes your current data (characters, chats, memories, files, profiles, document stores and so on, the same things Delete All Data removes) and fills Quilltap from the backup. Installed plugins and instance-wide settings are not wiped first; the backup's settings are written over them.
+**Replace Existing Data** deletes your current data (characters, chats, memories, files, profiles, document stores and so on, the same things Delete All Data removes) and fills Quilltap from the backup. Your chat and display settings (theme, time zone, the Concierge, composer and the rest) are cleared and replaced by the backup's. Installed plugins and the other instance-wide settings are not wiped first; the backup's settings are written over them.
 
 - Use it to recover from corruption or to move to a new computer.
 - It cannot be undone. You must tick **I understand this action cannot be undone** before **Start Restore** becomes available.
@@ -87,6 +87,7 @@ Archives that contain symbolic links, or an unreasonable number of entries or am
 
 - Use it to merge data from another instance, or to try a backup out safely.
 - Existing data is left untouched. Items from the backup become additional copies.
+- Your chat and display settings stay as they are. On a new installation where some of them have never been saved, those take the backup's values. A backup setting that points at a profile, template, tag or character points at that item's new copy.
 - Your default connection, image and embedding profiles stay the defaults. Profiles from the backup arrive as ordinary profiles, even if they were the defaults where the backup was made. To use one as a default, edit it in **Settings** and tick the default box (for a connection profile, **Set as default profile**).
 
 ## Archived characters and Replace mode

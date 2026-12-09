@@ -20,7 +20,7 @@ import {
   classOfInstanceSettingKey,
   defaultInstanceSettings,
 } from '@/lib/instance-settings/keys'
-import { ChatSettingsSchema } from '@/lib/schemas/settings.types'
+import { LegacyChatSettingsRowSchema } from '@/lib/instance-settings/legacy-row'
 
 /**
  * What `defaultChatSettings(userId)` in `chat-settings.repository.ts` returned
@@ -151,8 +151,8 @@ function objectShape(schema: unknown): Record<string, unknown> | null {
 }
 
 describe('InstanceSettingsSchema', () => {
-  it('has exactly the fields of ChatSettingsSchema without its identity fields', () => {
-    const rowFields = Object.keys(ChatSettingsSchema.shape).filter((field) => !IDENTITY_FIELDS.includes(field))
+  it('has exactly the fields of the retired chat_settings row without its identity fields', () => {
+    const rowFields = Object.keys(LegacyChatSettingsRowSchema.shape).filter((field) => !IDENTITY_FIELDS.includes(field))
     expect(Object.keys(InstanceSettingsSchema.shape).sort()).toEqual(rowFields.sort())
     expect(rowFields).toHaveLength(37)
   })
@@ -169,10 +169,10 @@ describe('InstanceSettingsSchema', () => {
     expect([...owners.keys()].sort()).toEqual(Object.keys(InstanceSettingsSchema.shape).sort())
   })
 
-  it('takes each field schema from the row schema, so defaults agree field by field', () => {
+  it('gives the retired row each field schema of its own, so defaults agree field by field', () => {
     for (const field of Object.keys(InstanceSettingsSchema.shape)) {
       const own = (InstanceSettingsSchema.shape as Record<string, unknown>)[field]
-      const row = (ChatSettingsSchema.shape as Record<string, unknown>)[field]
+      const row = (LegacyChatSettingsRowSchema.shape as Record<string, unknown>)[field]
       expect({ field, same: own === row }).toEqual({ field, same: true })
     }
   })

@@ -1,11 +1,16 @@
-import { beforeEach, describe, expect, it, jest } from '@jest/globals'
+import { beforeEach, describe, expect, it } from '@jest/globals'
+
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 
 import {
   resolveAvatarImageProfile,
   resolveImageProfileForChat,
   resolveWardrobeImageProfile,
 } from '@/lib/image-gen/profile-resolution'
-import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 describe('resolveImageProfileForChat', () => {
   let repos: {
@@ -145,7 +150,6 @@ describe('resolveWardrobeImageProfile', () => {
   let profiles: Record<string, Profile>
   let repos: {
     imageProfiles: { findById: jest.Mock; findDefault: jest.Mock }
-    chatSettings: { findForInstance: jest.Mock }
   }
 
   const good = (id: string): Profile => ({ id, userId: 'user-1', apiKeyId: `key-${id}` })
@@ -161,22 +165,17 @@ describe('resolveWardrobeImageProfile', () => {
         findById: jest.fn(async (id: string) => profiles[id] ?? null),
         findDefault: jest.fn().mockResolvedValue(good('default')),
       },
-      chatSettings: {
-        findForInstance: jest.fn().mockResolvedValue({
-          wardrobeImageSettings: { imageProfileId: 'designated' },
-          storyBackgroundsSettings: { enabled: true, defaultImageProfileId: 'lantern' },
-        }),
-      },
     }
-    // The settings are read through getInstanceSettings(), which reaches the
-    // row through getRepositories().
-    jest.mocked(getRepositories).mockReturnValue(repos as never)
+    jest.mocked(getInstanceSettings).mockResolvedValue({
+      wardrobeImageSettings: { imageProfileId: 'designated' },
+      storyBackgroundsSettings: { enabled: true, defaultImageProfileId: 'lantern' },
+    } as never)
   })
 
   it('prefers the per-generation override', async () => {
     const result = await resolveWardrobeImageProfile('user-1', repos as any, 'override')
     expect(result?.id).toBe('override')
-    expect(repos.chatSettings.findForInstance).not.toHaveBeenCalled()
+    expect(getInstanceSettings).not.toHaveBeenCalled()
     expect(repos.imageProfiles.findDefault).not.toHaveBeenCalled()
   })
 
@@ -187,7 +186,7 @@ describe('resolveWardrobeImageProfile', () => {
   })
 
   it('falls to the default profile when nothing is designated', async () => {
-    repos.chatSettings.findForInstance.mockResolvedValue({ wardrobeImageSettings: { imageProfileId: null } })
+    jest.mocked(getInstanceSettings).mockResolvedValue({ wardrobeImageSettings: { imageProfileId: null } } as never)
     const result = await resolveWardrobeImageProfile('user-1', repos as any)
     expect(result?.id).toBe('default')
   })
@@ -219,9 +218,9 @@ describe('resolveWardrobeImageProfile', () => {
   })
 
   it('never consults the Lantern\'s storyBackgroundsSettings profile', async () => {
-    repos.chatSettings.findForInstance.mockResolvedValue({
+    jest.mocked(getInstanceSettings).mockResolvedValue({
       storyBackgroundsSettings: { enabled: true, defaultImageProfileId: 'lantern' },
-    })
+    } as never)
     repos.imageProfiles.findDefault.mockResolvedValue(null)
 
     const result = await resolveWardrobeImageProfile('user-1', repos as any)

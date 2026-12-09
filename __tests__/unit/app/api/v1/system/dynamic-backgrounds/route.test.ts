@@ -29,14 +29,17 @@ jest.mock('@/lib/dynamic-backgrounds/pools', () => {
 })
 jest.mock('@/lib/dynamic-backgrounds/compose', () => ({ composeCollage: jest.fn() }))
 jest.mock('@/lib/file-storage/manager', () => ({ fileStorageManager: { downloadFile: jest.fn() } }))
-jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 
 import { NextRequest } from 'next/server'
 import { GET } from '@/app/api/v1/system/dynamic-backgrounds/route'
 import { CollageScopeNotFoundError, loadCollagePool } from '@/lib/dynamic-backgrounds/pools'
 import { composeCollage } from '@/lib/dynamic-backgrounds/compose'
 import { clearCollageCache } from '@/lib/dynamic-backgrounds'
-import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
 const loadPool = loadCollagePool as jest.MockedFunction<typeof loadCollagePool>
 const compose = composeCollage as jest.MockedFunction<typeof composeCollage>
@@ -54,13 +57,10 @@ function pool(count: number) {
 }
 
 function ctx(dynamicBackgrounds: Record<string, unknown> | undefined) {
-  const repos = { chatSettings: { findForInstance: jest.fn(async () => ({ dynamicBackgrounds })) } }
-  // The setting is read through getInstanceSettings(), which reaches the row
-  // through getRepositories().
-  jest.mocked(getRepositories).mockReturnValue(repos as never)
+  jest.mocked(getInstanceSettings).mockResolvedValue({ dynamicBackgrounds } as never)
   return {
     user: { id: 'user-1' },
-    repos,
+    repos: {},
   } as never
 }
 

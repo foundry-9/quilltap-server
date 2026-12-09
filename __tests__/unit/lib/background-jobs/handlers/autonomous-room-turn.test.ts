@@ -17,6 +17,7 @@ import {
 import { enqueueAutonomousRoomTurn } from '@/lib/background-jobs/queue-service'
 import { checkAndGenerateSummaryIfNeeded } from '@/lib/chat/context-summary'
 import { estimateRunSpendUSD } from '@/lib/services/cost-estimation.service'
+import { getInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings'
 
 jest.mock('@/lib/logger', () => ({
   logger: {
@@ -26,6 +27,10 @@ jest.mock('@/lib/logger', () => ({
 }))
 
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 jest.mock('@/lib/services/chat-message/orchestrator.service', () => ({
   handleSendMessage: jest.fn(),
 }))
@@ -49,6 +54,7 @@ jest.mock('@/lib/services/cost-estimation.service', () => ({
   estimateRunSpendUSD: jest.fn(),
 }))
 
+const mockGetInstanceSettings = jest.mocked(getInstanceSettings)
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>
 const mockHandleSendMessage = handleSendMessage as jest.MockedFunction<typeof handleSendMessage>
 const mockSelectNextSpeaker = selectNextSpeaker as jest.MockedFunction<typeof selectNextSpeaker>
@@ -91,9 +97,6 @@ const createBufferedRepos = (initial: {
         addMessage: jest.fn(async (_id: string, message: Record<string, unknown>) => {
           messageAdds.push(message as never)
         }),
-      },
-      chatSettings: {
-        findForInstance: jest.fn(async () => null),
       },
       llmLogs: {
         getTotalTokenUsageForRun: jest.fn(async () => ({ totalTokens: 0 })),
@@ -163,6 +166,7 @@ const drainableStream = () => ({
 
 beforeEach(() => {
   jest.clearAllMocks()
+  mockGetInstanceSettings.mockResolvedValue(defaultInstanceSettings())
   mockHandleSendMessage.mockResolvedValue(drainableStream() as never)
   // The handler only reads talkativeness / archived state out of this map; these
   // tests drive `selectNextSpeaker` directly, so an empty map is enough.
@@ -558,7 +562,7 @@ describe('handleAutonomousRoomTurn — pacing milestones', () => {
       jobId: 'job-1',
       chatId: 'chat-1',
     })
-    repos.chatSettings.findForInstance = jest.fn(async () => ({ autonomousRoomSettings: { dailyTokenBudget: 10_000 } })) as never
+    mockGetInstanceSettings.mockResolvedValue({ autonomousRoomSettings: { dailyTokenBudget: 10_000 } } as never)
     repos.llmLogs.getAutonomousTokenUsageSince = jest.fn(async () => ({ totalTokens: 9_500 })) as never
     mockGetRepositories.mockReturnValue(repos as never)
 
@@ -615,7 +619,7 @@ describe('handleAutonomousRoomTurn — context-summary fold', () => {
   it('runs the fold awaited+untagged from the handler when a cheap-LLM is configured', async () => {
     const { repos } = createBufferedRepos({ chat: baseChat(), jobId: 'job-1', chatId: 'chat-1' })
     // A cheap-LLM is configured → the fold should run.
-    repos.chatSettings.findForInstance = jest.fn(async () => ({ cheapLLMSettings: { provider: 'anthropic' } })) as never
+    mockGetInstanceSettings.mockResolvedValue({ cheapLLMSettings: { provider: 'anthropic' } } as never)
     // The responding participant (p1) has no profile of its own → falls back to the default.
     ;(repos as Record<string, unknown>).connections = {
       findByUserId: jest.fn(async () => ([
@@ -637,7 +641,7 @@ describe('handleAutonomousRoomTurn — context-summary fold', () => {
 
   it('skips the fold when no cheap-LLM is configured', async () => {
     const { repos } = createBufferedRepos({ chat: baseChat(), jobId: 'job-1', chatId: 'chat-1' })
-    // Default chatSettings.findForInstance returns null → no cheapLLMSettings → no fold.
+    // Default getInstanceSettings answers the defaults → no cheapLLMSettings → no fold.
     mockGetRepositories.mockReturnValue(repos as never)
 
     await handleAutonomousRoomTurn(baseJob() as never)

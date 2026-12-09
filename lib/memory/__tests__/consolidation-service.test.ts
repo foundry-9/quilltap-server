@@ -180,7 +180,6 @@ beforeEach(() => {
       ),
       findById: jest.fn(async (id: string) => (id === HOLDER ? { id: HOLDER, name: 'Friday', characterDocumentMountPointId: 'mp-1' } : { id: LAURA, name: 'Laura', identity: 'A cartographer.' })),
     },
-    chatSettings: { findForInstance: jest.fn(async () => null) },
     connections: { findByUserId: jest.fn(async () => []) },
     chats: { findById: jest.fn(async () => null) },
   }

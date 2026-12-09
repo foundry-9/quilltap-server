@@ -22,13 +22,18 @@ jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
 }))
 
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
+
 import { buildSelfTurnMessages } from '../prompts/self'
 import { buildOtherTurnMessages, buildOtherFoldMessages, type OtherSubjectInput } from '../prompts/other'
 import { buildEpisodeFoldMessages } from '../prompts/episode'
 import type { ExtractionClock } from '../prompts/shared'
 import { refreshMemoryTimeZone } from '@/lib/memory/time/calendar-refresh'
 import { clockAt } from '../context'
-import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 import { resetMemoryTimeZoneCacheForTests } from '@/lib/memory/time/calendar'
 import type { LLMMessage } from '@/lib/llm/base'
 import type { TurnTranscript } from '@/lib/services/chat-message/turn-transcript'
@@ -62,9 +67,7 @@ beforeEach(() => {
   resetMemoryTimeZoneCacheForTests()
   // The fallback (env) zone is UTC; the instance setting says Tokyo.
   process.env.QUILLTAP_TIMEZONE = 'UTC'
-  jest.mocked(getRepositories).mockReturnValue({
-    chatSettings: { findForInstance: jest.fn().mockResolvedValue({ timezone: 'Asia/Tokyo' }) },
-  } as never)
+  jest.mocked(getInstanceSettings).mockResolvedValue({ timezone: 'Asia/Tokyo' } as never)
 })
 
 afterAll(() => {

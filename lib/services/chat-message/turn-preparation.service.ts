@@ -20,7 +20,7 @@ import {
   postProsperoContextAnnouncement,
   postProsperoGroupContextWhisper,
 } from '@/lib/services/prospero-notifications/writer'
-import { ContextCompressionSettingsSchema, type ChatSettings, type ContextCompressionSettings } from '@/lib/schemas/settings.types'
+import { ContextCompressionSettingsSchema, type InstanceSettings, type ContextCompressionSettings } from '@/lib/schemas/settings.types'
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { Character, ChatEvent, ChatMetadataBase, ChatParticipantBase, ConnectionProfile } from '@/lib/schemas/types'
 import type { TurnSkipOffer } from './turn-outcome.service'
@@ -50,7 +50,7 @@ export function resolveTurnApiKey(
 
 /** The operator's compression settings, or the schema's defaults. */
 export function resolveContextCompressionSettings(
-  chatSettings: Pick<ChatSettings, 'contextCompressionSettings'> | null
+  chatSettings: Pick<InstanceSettings, 'contextCompressionSettings'> | null
 ): ContextCompressionSettings {
   return chatSettings?.contextCompressionSettings ?? ContextCompressionSettingsSchema.parse({})
 }
@@ -79,7 +79,7 @@ export async function spendFullContextRequest(
 export async function selectTurnCheapLLM(params: {
   repos: ReturnType<typeof getRepositories>
   userId: string
-  chatSettings: Pick<ChatSettings, 'cheapLLMSettings'> | null
+  chatSettings: Pick<InstanceSettings, 'cheapLLMSettings'> | null
   connectionProfile: ConnectionProfile
 }): Promise<{ cheapLLMSelection: CheapLLMSelection | null; allProfiles: ConnectionProfile[] }> {
   let allProfiles: ConnectionProfile[] = []

@@ -66,6 +66,19 @@ describe('listPortableInstanceSettings', () => {
     }
   })
 
+  it('withholds the preference keys folded from the chat_settings row, as before the fold', async () => {
+    // They travel once the export matches their profile choices by name
+    // (refactor 4.17 spec 6, Phase 4); until then the export is what it was.
+    ;(rawQuery as jest.Mock).mockResolvedValue([
+      { key: 'composer', value: '{"composerEmoji":false}' },
+      { key: 'conciergeSettings', value: '{"enabled":false}' },
+      { key: 'taboo', value: '{"phrases":[]}' },
+      { key: 'timezone', value: '"Asia/Tokyo"' },
+    ])
+
+    expect((await listPortableInstanceSettings()).map((s) => s.key)).toEqual(['taboo'])
+  })
+
   it('exposes the exclusion list itself, so the writer and the docs agree', () => {
     expect([...NON_PORTABLE_INSTANCE_SETTING_KEYS].sort()).toEqual([...NON_PORTABLE].sort())
   })

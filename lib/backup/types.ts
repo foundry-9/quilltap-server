@@ -6,10 +6,10 @@
  */
 
 import type { BundleCursorFields } from '@/lib/memory/extraction/cursor-bundle';
+import type { LegacyChatSettingsRow } from '@/lib/instance-settings/legacy-row';
 import type {
   Character,
   ChatMetadata,
-  ChatSettings,
   Tag,
   ConnectionProfile,
   ImageProfile,
@@ -143,6 +143,10 @@ export interface BackupManifest {
    *       vocabularies, and `mount-blobs/` for binary doc-store assets
    * - 4 = adds groups and their join tables (group_character_members,
    *       group_doc_mount_links). Older restorers simply skip the new files.
+   * - 5 = settings folded into `instance_settings`: the instance-wide
+   *       preferences are keys in `instance-settings.json`, and
+   *       `chat-settings.json` is no longer written (4.17). Restore still
+   *       reads that file from formats 1–4 and folds the row into keys.
    */
   backupFormat?: number;
 
@@ -207,7 +211,7 @@ export interface BackupManifest {
     llmLogs: number;
     /** Number of PluginConfig entities (user plugin configurations) */
     pluginConfigs?: number;
-    /** Number of ChatSettings entities (user chat/display settings) */
+    /** Rows of `chat-settings.json` (formats 1–4 only; format 5 carries the preferences in instanceSettings) */
     chatSettings?: number;
     /** Number of Folder entities (user-created file folders) */
     folders?: number;
@@ -340,8 +344,12 @@ export interface BackupData {
    */
   pluginConfigs?: Array<PluginConfig & { _redactedKeys?: string[] }>;
 
-  /** Array of ChatSettings entities (user chat/display settings) */
-  chatSettings?: ChatSettings[];
+  /**
+   * The retired `chat_settings` rows (`data/chat-settings.json`), carried by
+   * formats 1–4 only. Restore folds the instance's row into preference keys
+   * (`backup/restore/archived-settings.ts`); format 5 writes none.
+   */
+  chatSettings?: LegacyChatSettingsRow[];
 
   /** Array of Folder entities (user-created file/project folders) */
   folders?: Folder[];
@@ -589,7 +597,11 @@ export interface RestoreSummary {
   /** Number of PluginConfig entities restored */
   pluginConfigs?: number;
 
-  /** Number of ChatSettings entities restored */
+  /**
+   * Rows of `chat-settings.json` in the archive (a preview's count; a format
+   * 1–4 archive's row is restored as instance-settings keys, counted in
+   * {@link instanceSettings}).
+   */
   chatSettings?: number;
 
   /** Number of Folder entities restored */

@@ -299,19 +299,18 @@ describe('characters ls and show', () => {
 });
 
 describe('settings get', () => {
-  it('reads instance_settings and the single user\'s chat_settings row, never a retired user\'s', () => {
+  it('reads instance_settings only, never the frozen chat_settings table', () => {
     const env = json(['settings', 'get']);
     expect(env.status).toBe(0);
     const byKey = Object.fromEntries(env.data.map((e) => [e.key, e]));
     expect(byKey.dataRetention).toEqual({ key: 'dataRetention', value: { staleChatDays: 45 }, source: 'instance_settings' });
     expect(byKey.highest_app_version.value).toBe('4.17.0');
-    expect(byKey.tagStyles).toEqual({ key: 'tagStyles', value: { quest: { color: 'teal' } }, source: 'chat_settings' });
-    // The retired user's row says NEVER; the instance's row has the default.
-    expect(byKey.avatarDisplayMode.value).toBe('ALWAYS');
-    for (const skipped of ['id', 'userId', 'createdAt', 'updatedAt']) expect(byKey[skipped]).toBeUndefined();
-    // Both hold "timezone": instance_settings wins, with a warning.
     expect(byKey.timezone).toEqual({ key: 'timezone', value: 'Europe/Lisbon', source: 'instance_settings' });
-    expect(codes(env)).toEqual(['SETTING_SHADOWED']);
+    // The fixture's chat_settings rows (folded in 4.17, the table frozen) are not read.
+    expect(byKey.tagStyles).toBeUndefined();
+    expect(byKey.avatarDisplayMode).toBeUndefined();
+    expect(new Set(env.data.map((e) => e.source))).toEqual(new Set(['instance_settings']));
+    expect(codes(env)).toEqual([]);
     expect(env.data.map((e) => e.key)).toEqual([...env.data.map((e) => e.key)].sort());
   });
 
@@ -319,9 +318,11 @@ describe('settings get', () => {
     const r = run(['settings', 'get', 'dataRetention']);
     expect(JSON.parse(r.stdout)).toEqual({ staleChatDays: 45 });
     expect(r.stderr).toBe('');
-    expect(json(['settings', 'get', 'autoDetectRng']).data).toEqual({ key: 'autoDetectRng', value: 1, source: 'chat_settings' });
+    expect(json(['settings', 'get', 'timezone']).data).toEqual({ key: 'timezone', value: 'Europe/Lisbon', source: 'instance_settings' });
     const missing = json(['settings', 'get', 'nothingLikeThis']);
     expect([missing.status, missing.error.code]).toEqual([3, 'NOT_FOUND']);
+    // A chat_settings column is not a setting any more.
+    expect(json(['settings', 'get', 'autoDetectRng']).error.code).toBe('NOT_FOUND');
   });
 });
 

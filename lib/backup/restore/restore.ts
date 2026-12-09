@@ -16,24 +16,12 @@ import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import { getRepositories } from '@/lib/repositories/factory';
 import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
 import { stripScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary';
-import {
-  getConciergeState,
-  withConciergeModeFromLegacy,
-} from '@/lib/services/dangerous-content/chat-override';
-import {
-  withConciergeSettingsFromLegacy,
-  type SettingsWithLegacyConcierge,
-} from '@/lib/services/dangerous-content/legacy-concierge-settings';
-import {
-  withImpersonationVoiceModeFromLegacy,
-  type SettingsWithLegacyImpersonationVoice,
-} from '@/lib/chat/impersonation-voice-legacy';
+import { withConciergeModeFromLegacy } from '@/lib/services/dangerous-content/chat-override';
 import { makeCarriedStoreRowsResolver } from './carried-store-rows';
 import { parseMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
 import { getThemesDir } from '@/lib/paths';
 import { isLLMLogsDegraded } from '@/lib/database/backends/sqlite/llm-logs-client';
-import { writeInstanceSetting } from '@/lib/instance-settings';
-import { createSettingsRowFromBackup } from '@/lib/instance-settings/row-store';
+import { restoreInstanceSettingRows } from '@/lib/instance-settings/restore-rows';
 import {
   getRawMountIndexDatabase,
   isMountIndexDegraded,
@@ -41,7 +29,6 @@ import {
 import { TextReplacementRuleConflictError } from '@/lib/database/repositories';
 import { normalizeProfileName, makeUniqueProfileName } from '@/lib/llm/connection-profile-names';
 import { seedLegacyConnectionProfileFields } from '@/lib/llm/connection-profile-legacy-fields';
-import { withMemoryMaintenanceFromLegacy } from '@/lib/memory/settings-legacy';
 import { memoryIndex } from '@/lib/memory/index-store';
 import { reconcileEmbeddingDimensions } from '@/lib/startup/reconcile-embedding-dimensions';
 import { enqueueEmbeddingReindexAll } from '@/lib/background-jobs/queue-service';
@@ -51,7 +38,9 @@ import { UuidRemapper } from '../uuid-remapper';
 import { parseBackupZip, getFileFromExtractedBackup, cleanupDir } from './archive';
 import { readArchiveFile, listNpmPluginsInExtractedBackup } from './archive-guard';
 import { deleteUserData } from './delete-service';
+import { instanceSettingRowsOfArchive } from './archived-settings';
 import {
+  instanceSettingValueRemapper,
   planAtlasImagePointerFixes,
   planInventoryImagePointerFixes,
   planWardrobeImagePointerFixes,
@@ -145,8 +134,11 @@ export async function restore(
     let wardrobeImagePointerFixes: WardrobeImagePointerFix[] = [];
     let inventoryImagePointerFixes: ItemImagePointerFix[] = [];
     let atlasImagePointerFixes: ItemImagePointerFix[] = [];
+    // Kept for the instance settings, whose ids are remapped as they are
+    // written (22o), after every row the backup carries has its new id.
+    let remapper: UuidRemapper | null = null;
     if (mode === 'new-account') {
-      const remapper = new UuidRemapper();
+      remapper = new UuidRemapper();
       // Planned against the original data with the same remapper, so each
       // pointer resolves to the id its `files` row is about to receive.
       wardrobeImagePointerFixes = planWardrobeImagePointerFixes(data, remapper);
@@ -562,37 +554,9 @@ export async function restore(
       }
     }
 
-    // 16. Chat Settings
-    const chatSettingsTally = new OutcomeTally();
-    // A pre-4.10 backup carries the retired Concierge settings and no
-    // conciergeSettings; translate them before the schema strips the old keys.
-    const backupHasUnmoderatedChats = (data.chats || []).some(
-      (chat) => getConciergeState(withConciergeModeFromLegacy(chat as Parameters<typeof withConciergeModeFromLegacy>[0])) === 'unmoderated',
-    );
-    for (const rawSettings of data.chatSettings || []) {
-      const conciergeTranslated = withConciergeSettingsFromLegacy(
-        rawSettings as SettingsWithLegacyConcierge<typeof rawSettings>,
-        backupHasUnmoderatedChats,
-      ) as typeof rawSettings;
-      if (conciergeTranslated !== rawSettings) {
-        moduleLogger.debug('Translated pre-4.10 Concierge settings for restore', {
-          settingsId: rawSettings.id,
-          backupHasUnmoderatedChats,
-        });
-      }
-      // A 4.10-dev backup carries the retired on/off impersonationVoiceRewrite.
-      const settings = withImpersonationVoiceModeFromLegacy(
-        conciergeTranslated as SettingsWithLegacyImpersonationVoice<typeof conciergeTranslated>,
-      ) as typeof rawSettings;
-      if (settings !== conciergeTranslated) {
-        moduleLogger.debug('Translated the retired impersonated-line voice toggle for restore', {
-          settingsId: rawSettings.id,
-          impersonationVoiceMode: (settings as { impersonationVoiceMode?: string }).impersonationVoiceMode,
-        });
-      }
-      const { id, createdAt, updatedAt, ...settingsData } = settings;
-      await restoreRow(chatSettingsTally, 'chat settings', settings.id, settings.id, () => createSettingsRowFromBackup(settingsData, { id, ...archivedTimestamps(settings) }));
-    }
+    // 16. Chat settings: the preferences are instance-settings keys now,
+    // restored with the other keys at 22o (an archive of format 1–4 carries
+    // them as a row, folded into keys there).
 
     // 17. Folders
     let foldersRestored = 0;
@@ -1299,19 +1263,31 @@ export async function restore(
     });
 
     // 22o. Instance settings — applied last because the mount-point keys
-    // reference doc_mount_points that we just restored above. Upsert by key
-    // so a fresh instance's auto-provisioned defaults get overwritten by the
-    // backup's values.
+    // reference doc_mount_points that we just restored above. The archive's
+    // preferences come as keys, or from a format-1–4 archive's settings row;
+    // under the key classes, a replace restore writes them all (the delete
+    // service cleared the preferences), and a new-account restore keeps the
+    // instance's own preferences and upserts the rest.
     let instanceSettingsRestored = 0;
-    const instanceSettingRows = withMemoryMaintenanceFromLegacy(data.instanceSettings || [], data.chatSettings || []);
-    for (const row of instanceSettingRows) {
-      try {
-        await writeInstanceSetting(row.key, row.value);
-        instanceSettingsRestored++;
-      } catch (error) {
-        warnings.push(`Failed to restore instance setting "${row.key}": ${error instanceof Error ? error.message : String(error)}`);
-        moduleLogger.warn('Failed to restore instance setting', { key: row.key, error });
+    const instanceSettingRows = instanceSettingRowsOfArchive(data);
+    try {
+      const restored = await restoreInstanceSettingRows(instanceSettingRows, {
+        mode,
+        remapper: remapper ? instanceSettingValueRemapper(remapper) : undefined,
+      });
+      instanceSettingsRestored = restored.written;
+      for (const failure of restored.failed) {
+        warnings.push(`Failed to restore instance setting "${failure.key}": ${failure.error}`);
       }
+      moduleLogger.debug('Restored instance settings', {
+        rows: instanceSettingRows.length,
+        written: restored.written,
+        keptExisting: restored.kept,
+        failed: restored.failed.length,
+      });
+    } catch (error) {
+      warnings.push(`Failed to restore the instance settings: ${error instanceof Error ? error.message : String(error)}`);
+      moduleLogger.warn('Failed to restore the instance settings', { rows: instanceSettingRows.length, error });
     }
 
     // 23. NPM plugins. A restore never installs plugin code: the backup's
@@ -1487,7 +1463,6 @@ export async function restore(
       groups: groupTally.written,
       llmLogs: llmLogTally.written,
       pluginConfigs: pluginConfigsRestored,
-      chatSettings: chatSettingsTally.written,
       folders: foldersRestored,
       wardrobeItems: wardrobeItemTally.written,
       npmPlugins: 0,

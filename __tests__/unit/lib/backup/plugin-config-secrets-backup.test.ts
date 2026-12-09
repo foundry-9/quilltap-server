@@ -112,7 +112,6 @@ it('removes secret plugin config keys from the backup and names them', async () 
     llmLogs: methodStub({ findAll: jest.fn().mockResolvedValue([]) }),
   }));
   (getRepositories as jest.Mock).mockReturnValue(repoStub({
-    chatSettings: methodStub({ findByUserId: jest.fn().mockResolvedValue(null) }),
     textReplacementRules: methodStub({ list: jest.fn().mockResolvedValue([]) }),
     pluginConfigs: methodStub({
       findByUserId: jest.fn().mockResolvedValue([

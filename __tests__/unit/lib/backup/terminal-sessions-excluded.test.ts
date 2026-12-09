@@ -190,7 +190,6 @@ describe('createBackup — terminal sessions are left out', () => {
       terminalSessions: methodStub(terminalSessions),
     });
     const globalRepos = repoStub({
-      chatSettings: methodStub({ findByUserId: jest.fn().mockResolvedValue(null) }),
       textReplacementRules: methodStub({ list: jest.fn().mockResolvedValue([]) }),
       terminalSessions: methodStub(terminalSessions),
     });

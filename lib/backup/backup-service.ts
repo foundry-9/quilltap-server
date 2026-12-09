@@ -27,7 +27,6 @@ import { fileStorageManager } from '@/lib/file-storage/manager';
 import { getNpmPluginsDir, getThemesDir } from '@/lib/paths';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { dumpInstanceSettingRowsSync } from '@/lib/instance-settings/raw-sync';
-import { readSettingsRowForBackup } from '@/lib/instance-settings/row-store';
 import { runBackupCheckpoint } from '@/lib/database/backends/sqlite/protection';
 import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-client';
 import { runLLMLogsBackupCheckpoint } from '@/lib/database/backends/sqlite/llm-logs-protection';
@@ -155,7 +154,6 @@ async function collectUserData(userId: string): Promise<{ data: Omit<BackupData,
     ownedGroups,
     llmLogs,
     pluginConfigs,
-    chatSettingsResult,
     folders,
   ] = await Promise.all([
     // Raw rows laid under the hydrated ones: a character, project or group
@@ -181,8 +179,6 @@ async function collectUserData(userId: string): Promise<{ data: Omit<BackupData,
     readAllLlmLogs(userId),
     // Get plugin configurations
     globalRepos.pluginConfigs.findByUserId(userId),
-    // Get chat settings (returns single object or null)
-    readSettingsRowForBackup(userId),
     // Get folders
     globalRepos.folders.findByUserId(userId),
   ]);
@@ -380,10 +376,11 @@ async function collectUserData(userId: string): Promise<{ data: Omit<BackupData,
     docMountBlobs.push(meta);
   }
 
-  // Snapshot instance_settings so mount-point routing keys (Lantern
-  // backgrounds, Quilltap Uploads, General) survive restore. Without these
-  // the restored instance would re-provision new mount points and break
-  // every reference held by chats/projects.
+  // Snapshot instance_settings: the instance-wide preferences (folded from
+  // the chat_settings row in 4.17, so no chat-settings.json is written), the
+  // settings, and the mount-point routing keys (Lantern backgrounds, Quilltap
+  // Uploads, General) without which the restored instance would re-provision
+  // new mount points and break every reference held by chats/projects.
   const instanceSettings = dumpInstanceSettings();
 
   // Strip encrypted API key data from connection profiles for security
@@ -405,9 +402,6 @@ async function collectUserData(userId: string): Promise<{ data: Omit<BackupData,
     };
   });
 
-  // Wrap chatSettings in an array for backup (it's a single record per user)
-  const chatSettings = chatSettingsResult ? [chatSettingsResult] : [];
-
   const data = {
     characters,
     chats,
@@ -424,7 +418,6 @@ async function collectUserData(userId: string): Promise<{ data: Omit<BackupData,
     groups,
     llmLogs,
     pluginConfigs: sanitizedPluginConfigs,
-    chatSettings,
     folders,
     wardrobeItems,
     characterPluginData,
@@ -508,7 +501,7 @@ function createManifest(
 
   return {
     version: '1.0',
-    backupFormat: 4,
+    backupFormat: 5,
     createdAt: new Date().toISOString(),
     userId,
     appVersion: APP_VERSION,
@@ -531,7 +524,6 @@ function createManifest(
       groups: data.groups?.length || 0,
       llmLogs: data.llmLogs.length,
       pluginConfigs: data.pluginConfigs?.length || 0,
-      chatSettings: data.chatSettings?.length || 0,
       folders: data.folders?.length || 0,
       wardrobeItems: data.wardrobeItems?.length || 0,
       npmPlugins: countNpmPlugins(),
@@ -713,7 +705,6 @@ export async function createBackup(
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'groups.json'), data.groups || []);
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'llm-logs.json'), data.llmLogs);
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'plugin-configs.json'), data.pluginConfigs || []);
-    await writeJsonArrayFile(path.join(stagingDir, 'data', 'chat-settings.json'), data.chatSettings || []);
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'folders.json'), data.folders || []);
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'wardrobe-items.json'), data.wardrobeItems || []);
     // outfit-presets.json is no longer written; pre-rework presets are folded into composite

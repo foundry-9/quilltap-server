@@ -98,7 +98,6 @@ function makeCtx(over: { character?: AnyRecord | null; instanceDefault?: AnyReco
     user: { id: 'user-1' },
     repos: {
       characters: { findById: jest.fn(async () => character) },
-      chatSettings: { findForInstance: jest.fn(async () => ({})) },
       connections: {
         findById: jest.fn(async (id: string) => PROFILES[id] ?? null),
         findDefault: jest.fn(async () =>
@@ -107,8 +106,7 @@ function makeCtx(over: { character?: AnyRecord | null; instanceDefault?: AnyReco
       },
     },
   } as never
-  // The settings are read through getInstanceSettings(), which reaches the
-  // row through getRepositories().
+  // Code below the handler reaches the same repositories through getRepositories().
   jest.mocked(getRepositories).mockReturnValue((ctx as { repos: never }).repos)
   return ctx
 }

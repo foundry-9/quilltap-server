@@ -43,6 +43,12 @@ const mockCharactersFindAll = jest.fn();
 const mockMemoriesFindByCharacterId = jest.fn();
 const mockMemoriesDelete = jest.fn();
 
+// The instance-wide preferences are keys now; a replace clears them (refactor 4.17 spec 6, §5.4).
+const mockDeleteInstancePreferences = jest.fn().mockResolvedValue(25);
+jest.mock('@/lib/instance-settings/restore-rows', () => ({
+  deleteInstancePreferences: (...args: unknown[]) => mockDeleteInstancePreferences(...args),
+}));
+
 const mockRetireMemories = jest.fn();
 jest.mock('@/lib/memory/retire', () => ({
   retireMemories: (...args: unknown[]) => mockRetireMemories(...args),
@@ -82,7 +88,6 @@ jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: () => ({
     promptTemplates: { findByUserId: jest.fn().mockResolvedValue([]), delete: jest.fn() },
     roleplayTemplates: { findByUserId: jest.fn().mockResolvedValue([]), delete: jest.fn() },
-    chatSettings: { findByUserId: jest.fn().mockResolvedValue(null), delete: jest.fn() },
     folders: { findByUserId: jest.fn().mockResolvedValue([]), delete: jest.fn() },
     wardrobe: { findAll: jest.fn().mockResolvedValue([]), delete: jest.fn() },
     logEntries: { deleteAll: (...args: unknown[]) => mockLogEntriesDeleteAll(...args) },
@@ -165,6 +170,12 @@ describe('delete-service keepArchivedCharacterBundles', () => {
     await deleteUserData(USER);
 
     expect(mockLogEntriesDeleteAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears the instance-wide preferences, which a replace restore writes afresh', async () => {
+    await deleteUserData(USER);
+
+    expect(mockDeleteInstancePreferences).toHaveBeenCalledTimes(1);
   });
 
   it('routes memory deletion through the retireMemories chokepoint', async () => {

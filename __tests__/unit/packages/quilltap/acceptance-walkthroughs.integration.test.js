@@ -75,7 +75,7 @@ describe('acceptance walkthroughs', () => {
   it('what settings does this instance have? (1 call)', () => {
     const env = json(['settings', 'get']);
     const sources = new Set(env.data.map((e) => e.source));
-    expect(sources).toEqual(new Set(['instance_settings', 'chat_settings']));
+    expect(sources).toEqual(new Set(['instance_settings']));
     expect(env.data.find((e) => e.key === 'dataRetention').value).toEqual({ staleChatDays: 45 });
     expect(calls).toBe(1);
   });

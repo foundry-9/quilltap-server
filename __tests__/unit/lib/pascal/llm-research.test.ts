@@ -135,7 +135,6 @@ function primeRepos(over: { chat?: unknown } = {}) {
       findById: jest.fn(async () => (over.chat === undefined ? CHAT : over.chat)),
       getMessages: jest.fn(async () => messages),
     },
-    chatSettings: { findForInstance: jest.fn(async () => ({ id: 'cs-1' })) },
     characters: {
       findByIdRaw: jest.fn(async (id: string) => ({ id, name: id === 'char-riya' ? 'Riya' : 'Marcus', systemTransparency: true })),
     },

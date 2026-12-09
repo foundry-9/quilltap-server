@@ -22,6 +22,7 @@ import { enqueueLLMLogCleanup } from '@/lib/background-jobs/queue-service'
 import { getRepositories } from '@/lib/repositories/factory'
 import { rawQuery } from '@/lib/database/manager'
 import { SINGLE_USER_ID } from '@/lib/auth/single-user'
+import { getInstanceSettings } from '@/lib/instance-settings'
 import type { BackgroundJob } from '@/lib/schemas/types'
 
 jest.mock('@/lib/logger', () => ({
@@ -29,6 +30,11 @@ jest.mock('@/lib/logger', () => ({
     debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(),
     child: () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }),
   },
+}))
+
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
 }))
 
 jest.mock('@/lib/background-jobs/queue-service', () => ({
@@ -43,11 +49,8 @@ let llmLogs: { cleanupOldLogs: jest.Mock }
 
 function wireRepositories(): void {
   const row = () => ({ userId: SINGLE_USER_ID, llmLoggingSettings: { ...llmLogging } })
+  jest.mocked(getInstanceSettings).mockImplementation((async () => row()) as never)
   jest.mocked(getRepositories).mockReturnValue({
-    chatSettings: {
-      findForInstance: jest.fn(async () => row()),
-      findByUserId: jest.fn(async () => row()),
-    },
     logEntries,
     llmLogs,
   } as never)

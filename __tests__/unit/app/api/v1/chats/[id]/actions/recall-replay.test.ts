@@ -29,7 +29,12 @@ jest.mock('@/lib/llm/cheap-llm', () => ({
 import { handleRecallReplay } from '@/app/api/v1/chats/[id]/actions/recall-replay';
 import { runRecallReplay } from '@/lib/memory/recall/replay';
 import { getCheapLLMProvider } from '@/lib/llm/cheap-llm';
-import { getRepositories } from '@/lib/repositories/factory';
+import { defaultInstanceSettings, getInstanceSettings } from '@/lib/instance-settings';
+
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}));
 
 const runReplay = runRecallReplay as jest.MockedFunction<typeof runRecallReplay>;
 const resolveCheapLLM = getCheapLLMProvider as jest.MockedFunction<typeof getCheapLLMProvider>;
@@ -56,12 +61,9 @@ function makeCtx(options: {
   } = options;
 
   const repos = {
-    chatSettings: { findForInstance: jest.fn(async () => chatSettings) },
     connections: { findByUserId: jest.fn(async () => profiles) },
   };
-  // The settings are read through getInstanceSettings(), which reaches the
-  // row through getRepositories().
-  jest.mocked(getRepositories).mockReturnValue(repos as never);
+  jest.mocked(getInstanceSettings).mockResolvedValue((chatSettings ?? defaultInstanceSettings()) as never);
   return {
     user: { id: 'user-1' },
     repos,

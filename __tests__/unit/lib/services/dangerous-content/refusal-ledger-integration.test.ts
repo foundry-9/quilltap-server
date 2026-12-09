@@ -14,6 +14,10 @@ jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }),
 }))
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 jest.mock('@/lib/services/concierge-notifications/writer', () => ({
   postConciergeManualAnnouncement: jest.fn(async () => null),
   postConciergeRefusalAnnouncement: jest.fn(async () => null),
@@ -26,6 +30,7 @@ jest.mock('@/lib/services/dangerous-content/understudy', () => ({
 }))
 
 import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 import {
   postConciergeManualAnnouncement,
   postConciergeRefusalAnnouncement,
@@ -73,11 +78,9 @@ beforeEach(() => {
       getModerationRefusalLedger: jest.fn(async () => ({ count: ledger, lastAt: null })),
       resetModerationRefusalLedger: jest.fn(),
     },
-    chatSettings: {
-      findForInstance: jest.fn(async () => ({
-        conciergeSettings: { enabled: true, autoSwitchAfterRefusals: 2 },
-      })),
-    },
+  } as never)
+  jest.mocked(getInstanceSettings).mockResolvedValue({
+    conciergeSettings: { enabled: true, autoSwitchAfterRefusals: 2 },
   } as never)
   jest.mocked(resolveUncensoredImageUnderstudy).mockResolvedValue({ profile: FRANK, apiKey: 'sk-frank' } as never)
 })

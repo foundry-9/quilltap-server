@@ -7,6 +7,11 @@
  */
 
 
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
+
 jest.mock('@/lib/logger', () => {
   const base: Record<string, unknown> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
   base.child = jest.fn(() => base)
@@ -30,11 +35,10 @@ import {
   wardrobeToolImagesEnabled,
 } from '@/lib/wardrobe/tool-image-generation'
 import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 
-const findByUserId = jest.fn<(...args: unknown[]) => Promise<unknown>>()
-const repos = { chatSettings: { findForInstance: findByUserId }, imageProfiles: {} } as never
-// The settings are read through getInstanceSettings(), which reaches the row
-// through getRepositories().
+const findByUserId = jest.mocked(getInstanceSettings) as unknown as jest.Mock
+const repos = { imageProfiles: {} } as never
 jest.mocked(getRepositories).mockReturnValue(repos)
 
 const ARGS = {

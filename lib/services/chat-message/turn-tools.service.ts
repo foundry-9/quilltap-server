@@ -18,7 +18,6 @@ import type { RosterContext as CustomToolRosterContext } from '@/lib/pascal/cust
 import type { ToolExecutionContext } from '@/lib/chat/tool-executor'
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { Character, ChatMetadataBase, ChatParticipantBase, ConnectionProfile, ImageProfile, MessageEvent } from '@/lib/schemas/types'
-import type { ChatSettings } from '@/lib/schemas/settings.types'
 import type { BuiltContext } from '@/lib/chat/context-manager'
 import {
   buildNativeToolSystemInstructions,
@@ -307,7 +306,7 @@ function profileToolFormat(
  */
 export function resolveTurnEffectCeiling(
   chat: Pick<ChatMetadataBase, 'id' | 'chatType'>,
-  chatSettings: Pick<ChatSettings, 'autonomousRoomSettings'> | null,
+  chatSettings: Pick<InstanceSettings, 'autonomousRoomSettings'> | null,
   storytellerCeiling: ToolEffect | undefined
 ): ToolEffect | undefined {
   if (chat.chatType !== 'autonomous') return storytellerCeiling
@@ -381,7 +380,7 @@ function customToolRosterFor(
   chat: Pick<ChatMetadataBase, 'id' | 'projectId'>,
   userId: string,
   character: Character,
-  chatSettings: Pick<ChatSettings, 'customTools'> | null
+  chatSettings: Pick<InstanceSettings, 'customTools'> | null
 ): CustomToolRosterContext | null {
   if (chatSettings?.customTools === false) return null
   return {

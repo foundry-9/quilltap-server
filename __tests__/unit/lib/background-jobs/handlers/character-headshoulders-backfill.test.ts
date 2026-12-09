@@ -79,7 +79,6 @@ const makeRepos = (charOverrides: Record<string, unknown> = {}) => {
   })
   const repos = {
     characters: { findById, update },
-    chatSettings: { findForInstance: jest.fn().mockResolvedValue(null) },
     connections: { findByUserId: jest.fn().mockResolvedValue([{ id: 'profile-1', isDefault: true }]) },
   }
   return { repos, update, findById }

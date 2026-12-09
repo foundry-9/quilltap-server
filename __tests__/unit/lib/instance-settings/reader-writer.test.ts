@@ -3,11 +3,13 @@
  *
  * The one reader and the one writer of the instance-wide preferences
  * (`getInstanceSettings` / `updateInstanceSettings`, refactor 4.17 spec 6
- * §5.2), backed in this phase by the single user's `chat_settings` row; and
- * the row's one picking rule (`lib/instance-settings/legacy-row.ts`).
+ * §5.2), over the 25 preference keys of `instance_settings` in a real SQLite
+ * table; and the retired row's one picking rule and its fold into keys
+ * (`lib/instance-settings/legacy-row.ts`).
  */
 
-import { getRepositories } from '@/lib/repositories/factory'
+import path from 'path'
+import { rawQuery } from '@/lib/database/manager'
 import {
   InstanceSettingsWriteInChildError,
   defaultInstanceSettings,
@@ -17,6 +19,12 @@ import {
 import { legacyRowToKeys, pickInstanceRow, repairLegacyRow } from '@/lib/instance-settings/legacy-row'
 import { PREFERENCE_KEYS } from '@/lib/instance-settings/keys'
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
+
+jest.mock('@/lib/database/backends/sqlite/client', () => ({
+  getRawDatabase: jest.fn(() => (global as Record<string, unknown>).__readerWriterDb),
+}))
+
+const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'))
 
 const ROW_ID = '33333333-3333-4333-8333-333333333333'
 
@@ -31,39 +39,71 @@ function storedRow(overrides: Record<string, unknown> = {}) {
   }
 }
 
-let chatSettings: { findForInstance: jest.Mock; updateForUser: jest.Mock }
+let db: any
+
+const store = (key: string, value: unknown) =>
+  db.prepare('INSERT OR REPLACE INTO "instance_settings" ("key", "value") VALUES (?, ?)').run(key, JSON.stringify(value))
+const stored = (key: string) => {
+  const row = db.prepare('SELECT "value" FROM "instance_settings" WHERE "key" = ?').get(key)
+  return row ? JSON.parse(row.value) : undefined
+}
 
 beforeEach(() => {
   jest.clearAllMocks()
-  chatSettings = { findForInstance: jest.fn(), updateForUser: jest.fn() }
-  jest.mocked(getRepositories).mockReturnValue({ chatSettings } as never)
+  db = new Database(':memory:')
+  db.exec('CREATE TABLE "instance_settings" ("key" TEXT PRIMARY KEY, "value" TEXT NOT NULL)')
+  ;(global as Record<string, unknown>).__readerWriterDb = db
+  jest.mocked(rawQuery).mockImplementation((async (sql: string, params: unknown[] = []) => {
+    const statement = db.prepare(sql)
+    return statement.reader ? statement.all(...params) : (statement.run(...params), [])
+  }) as never)
+})
+
+afterEach(() => {
+  db.close()
 })
 
 describe('getInstanceSettings', () => {
   it('answers the defaults, never null, before anything is saved', async () => {
-    chatSettings.findForInstance.mockResolvedValue(null)
     await expect(getInstanceSettings()).resolves.toEqual(defaultInstanceSettings())
   })
 
-  it("answers the instance row's settings without its identity fields", async () => {
-    chatSettings.findForInstance.mockResolvedValue(storedRow({ timezone: 'America/Chicago' }))
+  it('answers the stored keys, groups spread into their fields, with no identity fields', async () => {
+    store('timezone', 'America/Chicago')
+    store('composer', { composerEmoji: false })
+    store('memoryRecall', { expandRelated: false })
 
     const settings = await getInstanceSettings()
 
-    expect(settings.timezone).toBe('America/Chicago')
-    for (const field of ['id', 'userId', 'createdAt', 'updatedAt']) {
+    expect(settings).toEqual({ ...defaultInstanceSettings(), timezone: 'America/Chicago', composerEmoji: false })
+    for (const field of ['id', 'userId', 'createdAt', 'updatedAt', 'composer', 'memoryRecall']) {
       expect(settings).not.toHaveProperty(field)
     }
   })
 
-  it('reads afresh on every call', async () => {
-    chatSettings.findForInstance
-      .mockResolvedValueOnce(storedRow({ timezone: 'Asia/Tokyo' }))
-      .mockResolvedValueOnce(storedRow({ timezone: 'Europe/Paris' }))
+  it('reads a stored value its schema refuses as that default, field by field in a group', async () => {
+    store('autoLockSettings', { enabled: true, idleMinutes: 0 })
+    store('pascal', { customTools: false, autoDetectRng: 'sometimes' })
+    db.prepare('INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?)').run('timezone', '{not json')
 
+    const settings = await getInstanceSettings()
+
+    expect(settings.autoLockSettings).toEqual(defaultInstanceSettings().autoLockSettings)
+    expect(settings.customTools).toBe(false)
+    expect(settings.autoDetectRng).toBe(true)
+    expect(settings.timezone).toBeNull()
+  })
+
+  it('answers the defaults when the read fails', async () => {
+    jest.mocked(rawQuery).mockRejectedValueOnce(new Error('no database'))
+    await expect(getInstanceSettings()).resolves.toEqual(defaultInstanceSettings())
+  })
+
+  it('reads afresh on every call', async () => {
+    store('timezone', 'Asia/Tokyo')
     expect((await getInstanceSettings()).timezone).toBe('Asia/Tokyo')
+    store('timezone', 'Europe/Paris')
     expect((await getInstanceSettings()).timezone).toBe('Europe/Paris')
-    expect(chatSettings.findForInstance).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -75,28 +115,30 @@ describe('updateInstanceSettings', () => {
     else process.env.QUILLTAP_JOB_CHILD = savedChildFlag
   })
 
-  it("writes the patch to the single user's row and answers the new settings", async () => {
-    chatSettings.updateForUser.mockImplementation(async (_userId: string, patch: Record<string, unknown>) => storedRow(patch))
-
+  it('writes each touched key and answers the new settings', async () => {
     const settings = await updateInstanceSettings({ timezone: 'America/Chicago', customTools: false })
 
-    expect(chatSettings.updateForUser).toHaveBeenCalledWith(SINGLE_USER_ID, { timezone: 'America/Chicago', customTools: false })
-    expect(settings.timezone).toBe('America/Chicago')
-    expect(settings.customTools).toBe(false)
-    expect(settings).not.toHaveProperty('id')
+    expect(stored('timezone')).toBe('America/Chicago')
+    expect(stored('pascal')).toEqual({ customTools: false })
+    expect(settings).toEqual({ ...defaultInstanceSettings(), timezone: 'America/Chicago', customTools: false })
+  })
+
+  it('replaces a one-column value whole and merges a group field by field', async () => {
+    store('conciergeSettings', { ...defaultInstanceSettings().conciergeSettings, enabled: false })
+    store('composer', { composerEmoji: false, composerSpellcheck: false })
+
+    await updateInstanceSettings({ composerUnicode: false, autoLockSettings: { enabled: true, idleMinutes: 30 } })
+
+    expect(stored('composer')).toEqual({ composerEmoji: false, composerSpellcheck: false, composerUnicode: false })
+    expect(stored('autoLockSettings')).toEqual({ enabled: true, idleMinutes: 30 })
+    expect(stored('conciergeSettings').enabled).toBe(false)
   })
 
   it('refuses a value its schema refuses, before writing', async () => {
     await expect(
       updateInstanceSettings({ autoLockSettings: { enabled: true, idleMinutes: 0 } }),
     ).rejects.toThrow()
-    expect(chatSettings.updateForUser).not.toHaveBeenCalled()
-  })
-
-  it('answers a fresh read when the write finds no row to update', async () => {
-    chatSettings.updateForUser.mockResolvedValue(null)
-    chatSettings.findForInstance.mockResolvedValue(storedRow({ customTools: false }))
-    await expect(updateInstanceSettings({ customTools: true })).resolves.toMatchObject({ customTools: false })
+    expect(stored('autoLockSettings')).toBeUndefined()
   })
 
   it('refuses in the job child before touching the database', async () => {
@@ -105,14 +147,21 @@ describe('updateInstanceSettings', () => {
     await expect(updateInstanceSettings({ customTools: false })).rejects.toBeInstanceOf(
       InstanceSettingsWriteInChildError,
     )
-    expect(getRepositories).not.toHaveBeenCalled()
-    expect(chatSettings.updateForUser).not.toHaveBeenCalled()
+    expect(stored('pascal')).toBeUndefined()
   })
 
   it('reads as usual in the job child', async () => {
     process.env.QUILLTAP_JOB_CHILD = '1'
-    chatSettings.findForInstance.mockResolvedValue(storedRow({ customTools: false }))
+    store('pascal', { customTools: false })
     expect((await getInstanceSettings()).customTools).toBe(false)
+  })
+
+  it('serializes concurrent writes so neither loses the other\'s group field', async () => {
+    await Promise.all([
+      updateInstanceSettings({ composerEmoji: false }),
+      updateInstanceSettings({ composerUnicode: false }),
+    ])
+    expect(stored('composer')).toEqual({ composerEmoji: false, composerUnicode: false })
   })
 })
 
@@ -154,5 +203,12 @@ describe('legacyRowToKeys', () => {
     expect(keys.display).toEqual({ avatarDisplayMode: 'ALWAYS', avatarDisplayStyle: 'CIRCULAR', autoScrollOnResponseComplete: false })
     expect(keys).not.toHaveProperty('id')
     expect(keys).not.toHaveProperty('userId')
+  })
+
+  it('answers a key the row leaves unset with its default', () => {
+    const row = pickInstanceRow([{ ...storedRow(), timezone: undefined, wardrobeImageSettings: undefined }])!
+    const keys = legacyRowToKeys(row)
+    expect(keys.timezone).toBeNull()
+    expect(keys.wardrobeImageSettings).toEqual({ imageProfileId: null, generateFromTools: false })
   })
 })

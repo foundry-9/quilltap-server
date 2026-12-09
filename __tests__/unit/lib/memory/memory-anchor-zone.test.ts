@@ -16,6 +16,10 @@ jest.mock('@/lib/logger', () => ({
   },
 }))
 
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
 }))
@@ -53,6 +57,7 @@ jest.mock('@/lib/database/manager', () => ({ rawQuery: jest.fn() }))
 import { handleEmbeddingGenerate } from '@/lib/background-jobs/handlers/embedding-generate'
 import { reembedRow } from '@/lib/memory/admission/apply'
 import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service'
 import { resetMemoryTimeZoneCacheForTests } from '@/lib/memory/time/calendar'
 import type { BackgroundJob, Memory } from '@/lib/schemas/types'
@@ -97,8 +102,8 @@ beforeEach(() => {
   resetMemoryTimeZoneCacheForTests()
   process.env.QUILLTAP_TIMEZONE = 'UTC'
   mockGenerate.mockResolvedValue({ embedding: new Float32Array([1, 0]), dimensions: 2 } as never)
+  jest.mocked(getInstanceSettings).mockResolvedValue({ timezone: 'Asia/Tokyo' } as never)
   mockGetRepositories.mockReturnValue({
-    chatSettings: { findForInstance: jest.fn().mockResolvedValue({ timezone: 'Asia/Tokyo' }) },
     memories: {
       findById: jest.fn().mockResolvedValue(tokyoMemory),
       updateForCharacter: jest.fn().mockResolvedValue(tokyoMemory),

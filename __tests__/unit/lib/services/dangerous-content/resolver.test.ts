@@ -13,7 +13,7 @@ import {
   resolveConciergeSettings,
   type ResolvedConciergePolicy,
 } from '@/lib/services/dangerous-content/resolver.service'
-import type { ChatSettings } from '@/lib/schemas/types'
+import type { InstanceSettings } from '@/lib/schemas/types'
 import type { ConciergeSettings } from '@/lib/schemas/settings.types'
 
 const TEXT_ID = '11111111-1111-4111-8111-111111111111'
@@ -45,8 +45,8 @@ function concierge(overrides: Partial<ConciergeSettings> = {}): ConciergeSetting
   }
 }
 
-function global(settings: ConciergeSettings | undefined): Pick<ChatSettings, 'conciergeSettings'> {
-  return { conciergeSettings: settings } as Pick<ChatSettings, 'conciergeSettings'>
+function global(settings: ConciergeSettings | undefined): Pick<InstanceSettings, 'conciergeSettings'> {
+  return { conciergeSettings: settings } as Pick<InstanceSettings, 'conciergeSettings'>
 }
 
 const moderated = { conciergeMode: 'moderated' as const, chatType: 'salon' }

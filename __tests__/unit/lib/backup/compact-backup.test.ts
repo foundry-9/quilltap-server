@@ -159,7 +159,6 @@ describe('createBackup — compact mode', () => {
       llmLogs: methodStub({ findAll: jest.fn().mockResolvedValue([]) }),
     });
     const globalRepos = repoStub({
-      chatSettings: methodStub({ findByUserId: jest.fn().mockResolvedValue(null) }),
       textReplacementRules: methodStub({ list: jest.fn().mockResolvedValue([]) }),
     });
 

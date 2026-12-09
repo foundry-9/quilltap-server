@@ -18,9 +18,13 @@
  * And because `findAll()` validates strictly, a live row with one field the
  * schema refuses was dropped, and the schedulers saw no user at all.
  *
- * All four now read `chatSettings.findForInstance()`: the single user's row,
- * through the lenient read. These tests run them against the real repository
- * over an in-memory table.
+ * All four then read `chatSettings.findForInstance()`: the single user's row,
+ * through the lenient read. Since the 4.17 fold they read
+ * `getInstanceSettings()`, over the keys that row folded into
+ * (`fold-chat-settings-into-instance-settings-v1`: the single user's row,
+ * newest valid, else repaired). These tests fold the rows that way and run the
+ * schedulers over the keys; the frozen repository's own read is still checked
+ * at the end.
  */
 
 import { readSourceFiles } from '../../helpers/source-tree';
@@ -42,6 +46,9 @@ import {
   defaultChatSettings,
 } from '@/lib/database/repositories/chat-settings.repository';
 import { getRepositories } from '@/lib/repositories/factory';
+import { rawQuery } from '@/lib/database/manager';
+import { legacyRowToKeys, pickInstanceRow } from '@/lib/instance-settings/legacy-row';
+import { encodePreferenceValue } from '@/lib/instance-settings/preference-rows';
 import {
   enqueueAutonomousRoomScheduleTick,
   enqueueChatDangerClassification,
@@ -115,8 +122,18 @@ const summaryClassifierOn = {
 let chats: { findByUserId: jest.Mock };
 let connections: { findByUserId: jest.Mock };
 
-/** Point `getRepositories()` at the real chat-settings repository over these rows. */
+/**
+ * Fold these rows into preference keys as the migration does, and answer the
+ * reader's statement with them; point `getRepositories()` at the frozen
+ * repository over the same rows.
+ */
 function useRows(rows: Row[]): void {
+  const picked = pickInstanceRow(rows.filter((row) => row.userId === SINGLE_USER_ID));
+  const stored = picked
+    ? Object.entries(legacyRowToKeys(picked)).map(([key, value]) => ({ key, value: encodePreferenceValue(value) }))
+    : [];
+  jest.mocked(rawQuery).mockImplementation((async (sql: string) =>
+    /"instance_settings" WHERE "key" IN/.test(sql) ? stored : []) as never);
   const repo = new ChatSettingsRepository();
   const collection = fakeCollection(rows);
   (repo as unknown as { getCollection: () => Promise<unknown> }).getCollection = async () => collection;
@@ -321,8 +338,7 @@ describe('one door for the instance settings', () => {
   it('nothing under lib/ or app/ enumerates the chat_settings table', () => {
     const files = readSourceFiles({ roots: ['lib', 'app'] });
     expect(files.length).toBeGreaterThan(500);
-    // A row is not a user. Read `chatSettings.findForInstance()` (or
-    // `findByUserId` with the request's user) instead.
+    // A row is not a user, and the table is frozen: read getInstanceSettings().
     const offending = files
       .filter(({ text }) => /chatSettings\s*\.\s*findAll\s*\(/.test(text))
       .map(({ rel }) => rel);

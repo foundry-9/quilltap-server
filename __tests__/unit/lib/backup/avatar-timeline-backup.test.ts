@@ -203,7 +203,6 @@ describe('createBackup — avatar timeline', () => {
       llmLogs: methodStub({ findAll: jest.fn().mockResolvedValue([]) }),
     });
     const globalRepos = repoStub({
-      chatSettings: methodStub({ findByUserId: jest.fn().mockResolvedValue(null) }),
       avatarTimeline: methodStub({ findAll: findAllTimeline }),
       textReplacementRules: methodStub({ list: jest.fn().mockResolvedValue([]) }),
     });

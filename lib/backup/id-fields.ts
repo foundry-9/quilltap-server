@@ -32,6 +32,7 @@
  */
 
 import { logger } from '@/lib/logger';
+import { INSTANCE_SETTING_KEYS, type InstanceSettingKey } from '@/lib/instance-settings/keys';
 
 const moduleLogger = logger.child({ module: 'backup:id-fields' });
 
@@ -51,7 +52,7 @@ export type IdEntity =
   | 'memory'
   | 'file'
   | 'folder'
-  | 'chatSettings'
+  | 'instanceSetting'
   | 'llmLog'
   | 'logEntry'
   | 'pluginConfig'
@@ -118,8 +119,10 @@ export interface IdField {
    * `swipe-prefix`: the value is `swipe-<id>` (what regenerate-swipe writes);
    * any other shape is an opaque per-chat grouping key and is kept.
    * `json-array`: the value is a JSON-encoded string array of ids.
+   * `map-keys`: the value is an object whose keys are the ids (its values
+   * are carried with them); an unresolved key under `null` drops its entry.
    */
-  encoding?: 'swipe-prefix' | 'json-array';
+  encoding?: 'swipe-prefix' | 'json-array' | 'map-keys';
   /** Sides on which a dedicated routine rewrites this field instead. */
   bespoke?: Partial<Record<IdSide, string>>;
 }
@@ -136,6 +139,33 @@ const RESTORE_TIMELINE_CHARACTER = 'uuid-remap.ts: a row for a character the bac
 const IMPORT_DISGUISE_LEDGER = 'importDisguiseTimeline: remapped at insert, verified against the seats and messages that landed';
 const DISGUISE_KNOWN_TO = 'remapDisguiseKnownTo (backup/disguise-known-to.ts): the value may be the string "everyone", kept as is; an unknown seat is dropped from the array';
 const IMPORT_HELD_MAIL = 'importHeldMail: remapped at insert through the character map';
+
+const IMPORT_INSTANCE_SETTING = 'importInstanceSettings: written as archived (refactor 4.17 spec 6 Phase 4 matches them by name)';
+
+/**
+ * The `instanceSetting` entries: every `idFields` entry of the key registry
+ * (`lib/instance-settings/keys.ts`), at `<key>.<field>` (or `<key>` for a key
+ * whose value is the id). A row of this entity is `{ [key]: parsedValue }`.
+ * A profile or template that is not in the backup is cleared, as it was on
+ * the `chat_settings` row; a tag or character key of a map is kept, as the
+ * tag and character references of other rows are.
+ */
+function instanceSettingIdFields(): IdField[] {
+  const fields: IdField[] = [];
+  for (const key of Object.keys(INSTANCE_SETTING_KEYS) as InstanceSettingKey[]) {
+    for (const idField of INSTANCE_SETTING_KEYS[key].idFields ?? []) {
+      fields.push({
+        entity: 'instanceSetting',
+        path: idField.path ? `${key}.${idField.path}` : key,
+        target: idField.kind,
+        onMissing: idField.mapKeys ? 'keep' : 'null',
+        ...(idField.mapKeys ? { encoding: 'map-keys' as const } : {}),
+        bespoke: { import: IMPORT_INSTANCE_SETTING },
+      });
+    }
+  }
+  return fields;
+}
 
 export const ID_FIELDS: readonly IdField[] = [
   // ── character ─────────────────────────────────────────────────────────
@@ -235,17 +265,9 @@ export const ID_FIELDS: readonly IdField[] = [
   { entity: 'folder', path: 'projectId', target: 'project', onMissing: 'keep' },
 
   // ── settings ──────────────────────────────────────────────────────────
-  { entity: 'chatSettings', path: 'cheapLLMSettings.userDefinedProfileId', target: 'connectionProfile', onMissing: 'null' },
-  { entity: 'chatSettings', path: 'cheapLLMSettings.defaultCheapProfileId', target: 'connectionProfile', onMissing: 'null' },
-  { entity: 'chatSettings', path: 'cheapLLMSettings.outfitSelectionProfileId', target: 'connectionProfile', onMissing: 'null' },
-  { entity: 'chatSettings', path: 'imageDescriptionProfileId', target: 'connectionProfile', onMissing: 'null' },
-  { entity: 'chatSettings', path: 'defaultRoleplayTemplateId', target: 'roleplayTemplate', onMissing: 'null' },
-  { entity: 'chatSettings', path: 'storyBackgroundsSettings.defaultImageProfileId', target: 'imageProfile', onMissing: 'null' },
-  { entity: 'chatSettings', path: 'wardrobeImageSettings.imageProfileId', target: 'imageProfile', onMissing: 'null' },
-  { entity: 'chatSettings', path: 'conciergeSettings.uncensoredTextProfileId', target: 'connectionProfile', onMissing: 'null' },
-  { entity: 'chatSettings', path: 'conciergeSettings.uncensoredImageProfileId', target: 'imageProfile', onMissing: 'null' },
-  { entity: 'chatSettings', path: 'conciergeSettings.uncensoredVisionProfileId', target: 'connectionProfile', onMissing: 'null' },
-  { entity: 'chatSettings', path: 'conciergeSettings.imagePromptProfileId', target: 'connectionProfile', onMissing: 'null' },
+  // The instance settings' id fields, `<key>.<field>`, from the key registry
+  // (below).
+  ...instanceSettingIdFields(),
 
   // ── logs (historical records: a missing target is still history) ──────
   { entity: 'llmLog', path: 'messageId', target: 'message', onMissing: 'keep' },
@@ -419,6 +441,17 @@ export function remapEntity<T extends object>(
 
   /** Rewrite the value at the end of a path (a single id or an id array). */
   const rewriteLeaf = (field: IdField, value: unknown, isArray: boolean): unknown => {
+    if (field.encoding === 'map-keys') {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+      let differs = false;
+      const out: Record<string, unknown> = {};
+      for (const [id, entry] of Object.entries(value as Record<string, unknown>)) {
+        const rewritten = rewriteId(field, id);
+        if (rewritten !== id) differs = true;
+        if (rewritten !== null) out[rewritten] = entry;
+      }
+      return differs ? out : value;
+    }
     if (field.encoding === 'json-array') {
       if (typeof value !== 'string') return value;
       try {

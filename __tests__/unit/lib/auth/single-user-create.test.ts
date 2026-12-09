@@ -16,7 +16,7 @@ jest.mock('@/lib/repositories/factory', () => ({
 }))
 
 import { getOrCreateSingleUser, SINGLE_USER_ID } from '@/lib/auth/single-user'
-import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory'
+import { getRepositoriesSafe } from '@/lib/repositories/factory'
 
 describe('getOrCreateSingleUser on a fresh instance', () => {
   it('creates the user under the fixed id, passed where create reads it', async () => {
@@ -29,12 +29,8 @@ describe('getOrCreateSingleUser on a fresh instance', () => {
         create,
         migrateUserId,
       },
-      chatSettings: { updateForUser: jest.fn().mockResolvedValue(undefined), findForInstance: jest.fn().mockResolvedValue(null) },
     }
     ;(getRepositoriesSafe as jest.Mock).mockResolvedValue(repos)
-    // The default settings are written through updateInstanceSettings(),
-    // which reaches the row through getRepositories().
-    ;(getRepositories as jest.Mock).mockReturnValue(repos)
 
     const user = await getOrCreateSingleUser()
 

@@ -7,33 +7,44 @@
  * default and its class.
  *
  * **Instance-wide preferences have one reader and one writer:**
- * {@link getInstanceSettings} and {@link updateInstanceSettings}. Until the
- * fold (refactor 4.17 spec 6, Phase 3) they are backed by the single user's
- * `chat_settings` row (`./row-store.ts`); nothing outside this module reaches
- * that row (`settings-store-chokepoint.test.ts`). The typed getters and
- * setters below serve the keys that already live in the table.
+ * {@link getInstanceSettings} and {@link updateInstanceSettings}, over the 25
+ * preference keys (`./preference-rows.ts`). They were the `chat_settings`
+ * row until `fold-chat-settings-into-instance-settings-v1` (refactor 4.17
+ * spec 6, §5.3); that table is frozen and nothing reads it
+ * (`settings-store-chokepoint.test.ts`). The typed getters and setters below
+ * serve the other keys.
  *
  * Why instance-wide rather than per-user: Quilltap is single-user per
- * instance, but the `chat_settings` table accumulates orphan rows over a
- * database's lifetime (old test users, migrated accounts, etc.). Reading
- * a "knob" from chat_settings means picking the right row out of the pile,
- * which is brittle. The processor concurrency cap and per-hour extraction
- * limits both affect the single background processor that this server
- * runs; they're a property of the instance, not of any user.
+ * instance, and a per-user row accumulated orphans over a database's lifetime
+ * (old test users, migrated accounts), so reading a knob meant picking the
+ * right row out of the pile. A key names one value for the instance.
  */
 
 import type { z } from 'zod';
 import { rawQuery } from '@/lib/database/manager';
+import { sqlInList } from '@/lib/database/backends/sqlite/in-list';
+import { getErrorMessage } from '@/lib/error-utils';
 import { logger } from '@/lib/logger';
 import { patchSchemaOf } from '@/lib/schemas/patch-schema';
-import type { ChatSettings } from '@/lib/schemas/settings.types';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import {
   INSTANCE_SETTING_KEYS,
   InstanceSettingsSchema,
+  PREFERENCE_GROUP_KEYS,
+  PREFERENCE_KEYS,
+  classOfInstanceSettingKey,
   defaultInstanceSettings,
   type InstanceSettings,
   type InstanceSettingsPatch,
+  type PreferenceGroupKey,
 } from './keys';
+import {
+  assembleInstanceSettings,
+  encodePreferenceValue,
+  preferenceValuesOfPatch,
+  readGroupFields,
+  type StoredSettingRow,
+} from './preference-rows';
 import {
   BrahmaConsoleSettingsSchema,
   type BrahmaConsoleSettings,
@@ -140,7 +151,7 @@ async function readSetting(key: string): Promise<string | null> {
   } catch (error) {
     logger.warn('[InstanceSettings] Failed to read setting', {
       key,
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return null;
   }
@@ -171,7 +182,7 @@ async function readJsonSetting<T>(
     return schema.parse(JSON.parse(raw));
   } catch (error) {
     logger.warn(`[InstanceSettings] ${key} failed to parse — using defaults`, {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return defaults;
   }
@@ -580,7 +591,11 @@ export async function getHighestAppVersion(): Promise<string | null> {
 /**
  * Every portable `instance_settings` row, in key order — the payload behind
  * the `instance-settings` export type ("move my setup"). Keys in
- * {@link NON_PORTABLE_INSTANCE_SETTING_KEYS} are withheld.
+ * {@link NON_PORTABLE_INSTANCE_SETTING_KEYS} are withheld, and so are the
+ * preference keys folded from the `chat_settings` row: the export carried
+ * none of them before the fold, and they travel only once the export matches
+ * their profile, template and tag choices by name on import (refactor 4.17
+ * spec 6, §5.5).
  *
  * Returns [] when the table is missing (very old databases predating the
  * instance_settings provisioning migration), matching `dumpInstanceSettings`
@@ -594,10 +609,12 @@ export async function listPortableInstanceSettings(): Promise<
       (await rawQuery<Array<{ key: string; value: string }>>(
         'SELECT "key", "value" FROM "instance_settings" ORDER BY "key"',
       )) ?? [];
-    return rows.filter((row) => !NON_PORTABLE_INSTANCE_SETTING_KEYS.has(row.key));
+    return rows.filter(
+      (row) => !NON_PORTABLE_INSTANCE_SETTING_KEYS.has(row.key) && classOfInstanceSettingKey(row.key) !== 'preference',
+    );
   } catch (error) {
     logger.warn('[InstanceSettings] Failed to list settings for export', {
-      error: error instanceof Error ? error.message : String(error),
+      error: getErrorMessage(error),
     });
     return [];
   }
@@ -636,46 +653,57 @@ export class InstanceSettingsWriteInChildError extends Error {
 /** The patch a write accepts: every field optional, none defaulted, each validated by its schema. */
 const InstanceSettingsPatchSchema = patchSchemaOf(InstanceSettingsSchema);
 
-/**
- * The row the preferences stand on until the fold, loaded on first use with a
- * dynamic import: the repository factory reaches back into this module
- * through the stores it builds, so a static import would close a cycle. Not a
- * synchronous `require`: under the Next bundler that returned no exports
- * (every settings read and write failed in the dev server) while Jest's
- * CommonJS transform hid it. The promise is kept, so the module loads once.
- */
-let rowStore: Promise<typeof import('./row-store')> | null = null;
-function loadRowStore(): Promise<typeof import('./row-store')> {
-  rowStore ??= import('./row-store');
-  return rowStore;
-}
+/** `IN (…)` over the preference keys: the one statement the reader runs. */
+const PREFERENCE_KEY_LIST = sqlInList(PREFERENCE_KEYS);
+const SELECT_PREFERENCES =
+  `SELECT "key", "value" FROM "instance_settings" WHERE "key" IN ${PREFERENCE_KEY_LIST.sql}`;
+const UPSERT_SETTING =
+  'INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?) ' +
+  'ON CONFLICT("key") DO UPDATE SET "value" = excluded."value"';
 
-/** The flat settings of a stored row: the row without its identity fields. */
-function instanceSettingsFromRow(row: ChatSettings): InstanceSettings {
-  const { id: _id, userId: _userId, createdAt: _createdAt, updatedAt: _updatedAt, ...settings } = row;
-  return settings;
+/** One settings write at a time for the instance. */
+const settingsWriteChain = createKeyedLock('instance-settings.update');
+
+/**
+ * The parent's main connection, for the writer's transaction, loaded on the
+ * first write. This module is imported nearly everywhere (every reader of a
+ * setting, the job child included) and only the writer needs the SQLite
+ * client, which brings the backend's whole module graph with it. A dynamic
+ * import, kept so it loads once; not a synchronous `require`, which returns
+ * no exports under the Next bundler.
+ */
+let mainDb: Promise<typeof import('@/lib/database/repositories/main-db')> | null = null;
+function loadMainDb(): Promise<typeof import('@/lib/database/repositories/main-db')> {
+  mainDb ??= import('@/lib/database/repositories/main-db');
+  return mainDb;
 }
 
 /**
  * Every instance-wide preference, with the defaults before anything has been
  * saved. Never null. Read fresh on every call, with no cache: the job child
- * reads the parent's writes through its own read-only connection.
+ * reads the parent's writes through its own read-only connection. A failed
+ * read answers the defaults, with a warning.
  */
 export async function getInstanceSettings(): Promise<InstanceSettings> {
-  const { readInstanceRow } = await loadRowStore();
-  const row = await readInstanceRow();
-  if (!row) {
-    logger.debug('[InstanceSettings] No instance settings saved yet; answering defaults');
+  let rows: StoredSettingRow[];
+  try {
+    rows = (await rawQuery<StoredSettingRow[]>(SELECT_PREFERENCES, PREFERENCE_KEY_LIST.params)) ?? [];
+  } catch (error) {
+    logger.warn('[InstanceSettings] Failed to read the instance settings; answering defaults', {
+      error: getErrorMessage(error),
+    });
     return defaultInstanceSettings();
   }
-  return instanceSettingsFromRow(row);
+  logger.debug('[InstanceSettings] Read the instance settings', { storedKeys: rows.length });
+  return assembleInstanceSettings(rows);
 }
 
 /**
  * Write a patch of instance-wide preferences and return the new settings.
  * A one-column field is replaced whole (a nested object included); the
- * fields of a group key are written one by one. Each value is validated
- * against its schema first. Writes for the instance are serialized. Parent
+ * fields of a group key are written one by one over what is stored. Each
+ * value is validated against its schema first, and every touched key is
+ * written in one transaction; writes for the instance are serialized. Parent
  * only: in the job child it throws {@link InstanceSettingsWriteInChildError}.
  */
 export async function updateInstanceSettings(patch: InstanceSettingsPatch): Promise<InstanceSettings> {
@@ -686,15 +714,31 @@ export async function updateInstanceSettings(patch: InstanceSettingsPatch): Prom
   }
   const validated = InstanceSettingsPatchSchema.parse(patch) as InstanceSettingsPatch;
   logger.debug('[InstanceSettings] Updating instance settings', { fields });
-  const { writeInstanceRow } = await loadRowStore();
-  const row = await writeInstanceRow(validated);
-  if (!row) {
-    // The row went between the write's read and its update; answer what is
-    // stored now rather than nothing.
-    logger.warn('[InstanceSettings] The settings write found no row to update; answering a fresh read', { fields });
-    return getInstanceSettings();
-  }
-  return instanceSettingsFromRow(row);
+  const { runAtomicallyOnMainDb } = await loadMainDb();
+  return settingsWriteChain('instance', async () =>
+    runAtomicallyOnMainDb('Instance settings', (db) => {
+      const select = db.prepare(SELECT_PREFERENCES);
+      const stored = new Map(
+        (select.all(...PREFERENCE_KEY_LIST.params) as StoredSettingRow[]).map((row) => [row.key, row.value]),
+      );
+      const currentGroups: Partial<Record<PreferenceGroupKey, Partial<InstanceSettings>>> = {};
+      for (const group of PREFERENCE_GROUP_KEYS) {
+        const raw = stored.get(group);
+        if (raw === undefined) continue;
+        try {
+          currentGroups[group] = readGroupFields(group, JSON.parse(raw));
+        } catch {
+          // Unreadable: the write starts the group afresh from the patch.
+          logger.warn('[InstanceSettings] A stored preference group is not valid JSON; rewriting it', { key: group });
+        }
+      }
+      const values = preferenceValuesOfPatch(validated, currentGroups);
+      const upsert = db.prepare(UPSERT_SETTING);
+      for (const [key, value] of values) upsert.run(key, encodePreferenceValue(value));
+      logger.debug('[InstanceSettings] Wrote instance settings', { keys: [...values.keys()] });
+      return assembleInstanceSettings(select.all(...PREFERENCE_KEY_LIST.params) as StoredSettingRow[]);
+    }),
+  );
 }
 
 export {

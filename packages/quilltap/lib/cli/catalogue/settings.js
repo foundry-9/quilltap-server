@@ -14,10 +14,9 @@ module.exports = [
     summary: 'Every setting, or one by key',
     grammar: '[key]',
     details:
-      'Reads the instance settings and the instance\'s chat settings, and lists them as { key, value, source }; a ' +
-      'JSON value is shown as JSON. When both hold the same key, the instance setting is shown and a ' +
-      'SETTING_SHADOWED warning says so. With a key, prints only its value (data is that one { key, value, source }); ' +
-      'an unknown key exits 3.',
+      'Reads the instance settings and lists them as { key, value, source }; a JSON value is shown as JSON. A ' +
+      'setting never saved is not listed (the server reads it as its default). With a key, prints only its value ' +
+      '(data is that one { key, value, source }); an unknown key exits 3.',
     args: [{ name: 'key', summary: 'One setting' }],
     effect: 'read',
     needsServer: 'never',

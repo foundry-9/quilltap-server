@@ -11,6 +11,10 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals'
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types'
 import { getRepositories } from '@/lib/repositories/factory'
 
+jest.mock('@/lib/instance-settings', () => ({
+  ...(jest.requireActual('@/lib/instance-settings') as object),
+  getInstanceSettings: jest.fn(),
+}))
 jest.mock('@/lib/logger', () => {
   const base: Record<string, unknown> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
   base.child = jest.fn(() => base)
@@ -92,6 +96,8 @@ const {
   WardrobeImageGenerationError,
 } = require('@/lib/wardrobe/item-image-generation') as typeof import('@/lib/wardrobe/item-image-generation')
 
+const { getInstanceSettings } = require('@/lib/instance-settings') as typeof import('@/lib/instance-settings')
+
 const NOW = '2026-01-01T00:00:00.000Z'
 
 const garment: WardrobeItem = {
@@ -152,11 +158,9 @@ beforeEach(() => {
         archivedAt: null,
       })),
     },
-    chatSettings: { findForInstance: jest.fn(async () => ({})) },
     chats: { findById: jest.fn(async () => null) },
   }
-  // The settings are read through getInstanceSettings(), which reaches the
-  // row through getRepositories().
+  jest.mocked(getInstanceSettings).mockResolvedValue({} as never)
   jest.mocked(getRepositories).mockReturnValue(repos as never)
   mockResolveConcierge.mockReturnValue({ state: 'moderated', routeDirect: false })
   mockResolveProfile.mockResolvedValue(primary)

@@ -1,20 +1,27 @@
 /**
- * Chat Settings Repository
+ * Chat Settings Repository — the frozen `chat_settings` table.
  *
- * Backend-agnostic repository for ChatSettings entities.
- * Works with SQLite through the database abstraction layer.
- *
- * Only `lib/instance-settings/` calls it: the instance-wide preferences are
- * read with `getInstanceSettings()` and written with
- * `updateInstanceSettings()`, which this row backs until the fold
- * (`settings-store-chokepoint.test.ts`).
+ * Until 4.17 the instance-wide preferences were a row of this table.
+ * `fold-chat-settings-into-instance-settings-v1` moved them into
+ * `instance_settings` keys, read with `getInstanceSettings()` and written
+ * with `updateInstanceSettings()` (`lib/instance-settings/`). The table stays
+ * one release, frozen, beside the keys for inspection; nothing calls this
+ * repository (`settings-store-chokepoint.test.ts`), and it goes with the
+ * table in `drop-chat-settings-table-v1` (4.18, refactor 4.17 spec 6 Phase 7).
  */
 
 import { logger } from '@/lib/logger';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
-import { ChatSettings, ChatSettingsSchema } from '@/lib/schemas/types';
 import { defaultInstanceSettings } from '@/lib/instance-settings/keys';
-import { pickInstanceRow, repairLegacyRow } from '@/lib/instance-settings/legacy-row';
+import {
+  LegacyChatSettingsRowSchema,
+  pickInstanceRow,
+  repairLegacyRow,
+  type LegacyChatSettingsRow,
+} from '@/lib/instance-settings/legacy-row';
+
+type ChatSettings = LegacyChatSettingsRow;
+const ChatSettingsSchema = LegacyChatSettingsRowSchema;
 import { AbstractBaseRepository } from './base.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { isUniqueConstraintError } from '../sqlite-errors';
@@ -81,8 +88,7 @@ export class ChatSettingsRepository extends AbstractBaseRepository<ChatSettings>
    * lenient read as {@link findByUserId} (newest valid row, a refused field
    * repaired in memory). Null when no settings have been saved yet.
    *
-   * What `getInstanceSettings()` reads (through `lib/instance-settings/row-store.ts`).
-   * Never enumerate the table for the instance. `UNIQUE(userId)` lets it keep rows for retired user
+   * What `getInstanceSettings()` read until the fold. Never enumerate the table for the instance. `UNIQUE(userId)` lets it keep rows for retired user
    * ids, and a row there is not a user; a stale one once decided how long the
    * instance kept its LLM logs.
    */

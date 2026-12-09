@@ -1,5 +1,6 @@
 import { handleTitleUpdate } from '@/lib/background-jobs/handlers/title-update'
 import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings } from '@/lib/instance-settings'
 import {
   considerTitleUpdate,
   considerHelpChatTitleUpdate,
@@ -17,6 +18,10 @@ jest.mock('@/lib/logger', () => ({
 }))
 
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 jest.mock('@/lib/memory/cheap-llm-tasks', () => ({
   considerTitleUpdate: jest.fn(),
   considerHelpChatTitleUpdate: jest.fn(),
@@ -74,16 +79,6 @@ const createMockRepos = (chatOverrides: Record<string, unknown> = {}) => ({
     })),
     findByUserId: jest.fn(async () => []),
   },
-  chatSettings: {
-    findForInstance: jest.fn(async () => ({
-      cheapLLMSettings: {
-        strategy: 'PROVIDER_CHEAPEST',
-        userDefinedProfileId: null,
-        defaultCheapProfileId: null,
-        fallbackToLocal: true,
-      },
-    })),
-  },
 })
 
 const baseJob = (payloadOverrides: Record<string, unknown> = {}) => ({
@@ -110,6 +105,14 @@ const baseJob = (payloadOverrides: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   jest.clearAllMocks()
+  jest.mocked(getInstanceSettings).mockResolvedValue({
+    cheapLLMSettings: {
+      strategy: 'PROVIDER_CHEAPEST',
+      userDefinedProfileId: null,
+      defaultCheapProfileId: null,
+      fallbackToLocal: true,
+    },
+  } as never)
   mockGetCheapLLMProvider.mockReturnValue({
     provider: 'OPENAI', modelName: 'gpt-4o-mini', connectionProfileId: 'profile-1', isLocal: false,
   } as never)

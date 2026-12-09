@@ -4,6 +4,7 @@ import { classifyContent } from '@/lib/services/dangerous-content/gatekeeper.ser
 import { getCheapLLMProvider } from '@/lib/llm/cheap-llm';
 import { createSystemEvent } from '@/lib/services/system-events.service';
 import { maybeSwitchAfterClassification } from '@/lib/services/dangerous-content/classifier-switch';
+import { getInstanceSettings } from '@/lib/instance-settings';
 
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: () => ({
@@ -16,6 +17,11 @@ jest.mock('@/lib/logging/create-logger', () => ({
 
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
+}));
+
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
 }));
 
 jest.mock('@/lib/services/dangerous-content/gatekeeper.service', () => ({
@@ -36,6 +42,7 @@ jest.mock('@/lib/services/dangerous-content/classifier-switch', () => ({
 }));
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>;
+const mockGetInstanceSettings = jest.mocked(getInstanceSettings);
 const mockClassifyContent = classifyContent as jest.MockedFunction<typeof classifyContent>;
 const mockGetCheapLLMProvider = getCheapLLMProvider as jest.MockedFunction<typeof getCheapLLMProvider>;
 const mockCreateSystemEvent = createSystemEvent as jest.MockedFunction<typeof createSystemEvent>;
@@ -45,9 +52,6 @@ type MockRepositories = {
     findById: jest.Mock;
     getMessages: jest.Mock;
     setDangerClassification: jest.Mock;
-  };
-  chatSettings: {
-    findForInstance: jest.Mock;
   };
   connections: {
     findById: jest.Mock;
@@ -113,20 +117,19 @@ function conciergeSettings(overrides: { enabled?: boolean; summaryClassification
 beforeEach(() => {
   jest.clearAllMocks();
 
+  mockGetInstanceSettings.mockResolvedValue({
+    cheapLLMSettings: {
+      strategy: 'PROVIDER_CHEAPEST',
+      fallbackToLocal: true,
+    },
+    conciergeSettings: conciergeSettings(),
+  } as never);
+
   repositories = {
     chats: {
       findById: jest.fn().mockResolvedValue({ ...baseChatMetadata }),
       getMessages: jest.fn().mockResolvedValue([]),
       setDangerClassification: jest.fn().mockResolvedValue(undefined),
-    },
-    chatSettings: {
-      findForInstance: jest.fn().mockResolvedValue({
-        cheapLLMSettings: {
-          strategy: 'PROVIDER_CHEAPEST',
-          fallbackToLocal: true,
-        },
-        conciergeSettings: conciergeSettings(),
-      }),
     },
     connections: {
       findById: jest.fn().mockResolvedValue({
@@ -410,9 +413,9 @@ describe('handleChatDangerClassification', () => {
   });
 
   it('skips if summary classification is off', async () => {
-    repositories.chatSettings.findForInstance.mockResolvedValue({
+    mockGetInstanceSettings.mockResolvedValue({
       conciergeSettings: conciergeSettings({ summaryClassification: false }),
-    });
+    } as never);
 
     await handleChatDangerClassification(buildJob());
 
@@ -421,9 +424,9 @@ describe('handleChatDangerClassification', () => {
   });
 
   it('skips if the Concierge is off duty', async () => {
-    repositories.chatSettings.findForInstance.mockResolvedValue({
+    mockGetInstanceSettings.mockResolvedValue({
       conciergeSettings: conciergeSettings({ enabled: false }),
-    });
+    } as never);
 
     await handleChatDangerClassification(buildJob());
 
@@ -432,7 +435,7 @@ describe('handleChatDangerClassification', () => {
   });
 
   it('skips when there are no stored Concierge settings (summary classification defaults off)', async () => {
-    repositories.chatSettings.findForInstance.mockResolvedValue({});
+    mockGetInstanceSettings.mockResolvedValue({} as never);
 
     await handleChatDangerClassification(buildJob());
 

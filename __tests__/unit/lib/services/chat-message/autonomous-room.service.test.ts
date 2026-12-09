@@ -72,9 +72,6 @@ const makeRepos = (chat: Record<string, unknown> | null) => {
     characters: {
       findById: jest.fn(async () => null),
     },
-    chatSettings: {
-      findForInstance: jest.fn(async () => null),
-    },
   }
   return { repos, updates, messages }
 }

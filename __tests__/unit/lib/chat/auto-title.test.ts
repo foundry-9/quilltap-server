@@ -20,12 +20,12 @@ jest.mock('@/lib/background-jobs/queue-service', () => ({
 import { applyAutoTitle } from '@/lib/chat/auto-title'
 import { getRepositories } from '@/lib/repositories/factory'
 import { enqueueStoryBackgroundGeneration } from '@/lib/background-jobs/queue-service'
-import type { ChatSettings } from '@/lib/schemas/types'
+import type { InstanceSettings } from '@/lib/schemas/types'
 
 const mockRepos = getRepositories as jest.Mock
 const mockEnqueue = enqueueStoryBackgroundGeneration as jest.Mock
 
-const chatSettings = { storyBackgroundsSettings: { enabled: true } } as unknown as ChatSettings
+const chatSettings = { storyBackgroundsSettings: { enabled: true } } as unknown as InstanceSettings
 
 function prime(chatOver: Record<string, unknown> = {}) {
   const chat = {

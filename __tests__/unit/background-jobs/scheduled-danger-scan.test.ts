@@ -7,6 +7,7 @@ import {
 import { getRepositories } from '@/lib/repositories/factory';
 import { enqueueChatDangerClassification, enqueueContextSummary } from '@/lib/background-jobs/queue-service';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { getInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings';
 
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: () => ({
@@ -15,6 +16,11 @@ jest.mock('@/lib/logging/create-logger', () => ({
     warn: jest.fn(),
     error: jest.fn(),
   }),
+}));
+
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
 }));
 
 jest.mock('@/lib/repositories/factory', () => ({
@@ -27,6 +33,7 @@ jest.mock('@/lib/background-jobs/queue-service', () => ({
 }));
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>;
+const mockGetInstanceSettings = jest.mocked(getInstanceSettings);
 const mockEnqueueDangerClassification = enqueueChatDangerClassification as jest.MockedFunction<typeof enqueueChatDangerClassification>;
 const mockEnqueueContextSummary = enqueueContextSummary as jest.MockedFunction<typeof enqueueContextSummary>;
 
@@ -78,10 +85,6 @@ beforeEach(() => {
   jest.clearAllMocks();
 
   repositories = {
-    // The scan reads the instance's one settings row (never the whole table).
-    chatSettings: {
-      findForInstance: jest.fn().mockResolvedValue(settingsRow(SINGLE_USER_ID)),
-    },
     chats: {
       findByUserId: jest.fn().mockResolvedValue([]),
     },
@@ -91,6 +94,9 @@ beforeEach(() => {
       ]),
     },
   };
+
+  // The scan reads the instance's settings through the one door.
+  mockGetInstanceSettings.mockResolvedValue(settingsRow(SINGLE_USER_ID) as never);
 
   mockGetRepositories.mockReturnValue(repositories);
 
@@ -103,8 +109,8 @@ beforeEach(() => {
 
 describe('runScheduledDangerScan', () => {
   it('skips users without summary classification', async () => {
-    repositories.chatSettings.findForInstance.mockResolvedValue(
-      settingsRow(SINGLE_USER_ID, { summaryClassification: false }),
+    mockGetInstanceSettings.mockResolvedValue(
+      settingsRow(SINGLE_USER_ID, { summaryClassification: false }) as never,
     );
 
     const result = await runScheduledDangerScan();
@@ -115,8 +121,8 @@ describe('runScheduledDangerScan', () => {
   });
 
   it('skips users whose Concierge is off duty, even with summary classification ticked', async () => {
-    repositories.chatSettings.findForInstance.mockResolvedValue(
-      settingsRow(SINGLE_USER_ID, { enabled: false, summaryClassification: true }),
+    mockGetInstanceSettings.mockResolvedValue(
+      settingsRow(SINGLE_USER_ID, { enabled: false, summaryClassification: true }) as never,
     );
 
     const result = await runScheduledDangerScan();
@@ -126,7 +132,7 @@ describe('runScheduledDangerScan', () => {
   });
 
   it('skips users with no conciergeSettings (summary classification defaults off)', async () => {
-    repositories.chatSettings.findForInstance.mockResolvedValue({ userId: SINGLE_USER_ID });
+    mockGetInstanceSettings.mockResolvedValue({ userId: SINGLE_USER_ID } as never);
 
     const result = await runScheduledDangerScan();
 
@@ -135,7 +141,7 @@ describe('runScheduledDangerScan', () => {
   });
 
   it('sweeps nothing when the instance has no settings row yet', async () => {
-    repositories.chatSettings.findForInstance.mockResolvedValue(null);
+    mockGetInstanceSettings.mockResolvedValue(defaultInstanceSettings());
 
     const result = await runScheduledDangerScan();
 
@@ -290,7 +296,7 @@ describe('runScheduledDangerScan', () => {
   });
 
   it('handles database errors without throwing', async () => {
-    repositories.chatSettings.findForInstance.mockRejectedValue(new Error('Database error'));
+    mockGetInstanceSettings.mockRejectedValue(new Error('Database error'));
 
     await expect(runScheduledDangerScan()).rejects.toThrow('Database error');
   });
@@ -312,13 +318,13 @@ describe('scheduleDangerScan', () => {
     ['the row has no Concierge settings', { userId: SINGLE_USER_ID }],
     ['no settings have been saved', null],
   ])('starts even when %s, and its runs sweep nothing', async (_case, settings) => {
-    repositories.chatSettings.findForInstance.mockResolvedValue(settings);
+    mockGetInstanceSettings.mockResolvedValue((settings ?? defaultInstanceSettings()) as never);
 
     await scheduleDangerScan(60_000);
     await flush();
 
     expect(isDangerScanSchedulerRunning()).toBe(true);
-    expect(repositories.chatSettings.findForInstance).toHaveBeenCalled();
+    expect(mockGetInstanceSettings).toHaveBeenCalled();
     expect(repositories.chats.findByUserId).not.toHaveBeenCalled();
   });
 
@@ -331,21 +337,21 @@ describe('scheduleDangerScan', () => {
   });
 
   it('picks up the classifier switched on after start-up, at the next run', async () => {
-    repositories.chatSettings.findForInstance.mockResolvedValue(
-      settingsRow(SINGLE_USER_ID, { summaryClassification: false }),
+    mockGetInstanceSettings.mockResolvedValue(
+      settingsRow(SINGLE_USER_ID, { summaryClassification: false }) as never,
     );
     await scheduleDangerScan(20);
     await flush();
     expect(repositories.chats.findByUserId).not.toHaveBeenCalled();
 
-    repositories.chatSettings.findForInstance.mockResolvedValue(settingsRow(SINGLE_USER_ID));
+    mockGetInstanceSettings.mockResolvedValue(settingsRow(SINGLE_USER_ID) as never);
     await new Promise<void>((resolve) => setTimeout(resolve, 60));
 
     expect(repositories.chats.findByUserId).toHaveBeenCalledWith(SINGLE_USER_ID);
   });
 
   it('still starts when the settings cannot be read', async () => {
-    repositories.chatSettings.findForInstance.mockRejectedValue(new Error('Database error'));
+    mockGetInstanceSettings.mockRejectedValue(new Error('Database error'));
 
     await scheduleDangerScan(60_000);
     await flush();

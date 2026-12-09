@@ -870,7 +870,6 @@ const ERROR_MESSAGE: Block = {
     'lib/import/quilltap-import/import-wardrobe-images.ts': 2,
     'lib/import/quilltap-import/reconcile.ts': 8,
     'lib/import/quilltap-import/validation.ts': 2,
-    'lib/instance-settings/index.ts': 3,
     'lib/inventory/apply-defaults.ts': 3,
     'lib/inventory/equip-effects.ts': 1,
     'lib/inventory/image-description.ts': 1,

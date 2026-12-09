@@ -27,7 +27,12 @@ jest.mock('@/lib/export/markdown-transcript', () => ({
 import { handleExportMarkdown } from '@/app/api/v1/chats/[id]/actions/export-markdown';
 import { buildMarkdownTranscript, transcriptFilename } from '@/lib/export/markdown-transcript';
 import { BRAHMA_CARINA_ANSWERER_ID } from '@/lib/services/carina/brahma-answerer';
-import { getRepositories } from '@/lib/repositories/factory';
+import { defaultInstanceSettings, getInstanceSettings } from '@/lib/instance-settings';
+
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}));
 
 const buildTranscript = buildMarkdownTranscript as jest.MockedFunction<typeof buildMarkdownTranscript>;
 const filename = transcriptFilename as jest.MockedFunction<typeof transcriptFilename>;
@@ -61,12 +66,9 @@ function makeCtx(options: {
     repos: {
       chats: { findById: jest.fn(async () => chat), getMessages },
       characters: { findByIds },
-      chatSettings: { findForInstance: jest.fn(async () => chatSettings) },
     },
   } as never;
-  // The settings are read through getInstanceSettings(), which reaches the
-  // row through getRepositories().
-  jest.mocked(getRepositories).mockReturnValue((ctx as { repos: never }).repos);
+  jest.mocked(getInstanceSettings).mockResolvedValue((chatSettings ?? defaultInstanceSettings()) as never);
 
   return { ctx, findByIds, getMessages };
 }

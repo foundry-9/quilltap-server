@@ -14,10 +14,11 @@
  *    version tripwire, one-shot upgrade markers). Never exported. A key that
  *    is not in the registry is treated as `state`.
  *
- * `InstanceSettingsSchema` — the flat object `getInstanceSettings()` returns —
- * is composed from the preference keys, and has exactly the fields and
- * defaults of `ChatSettingsSchema` without its four identity fields
- * (`id`, `userId`, `createdAt`, `updatedAt`).
+ * `InstanceSettingsSchema` — the flat object `getInstanceSettings()` returns,
+ * in `lib/schemas/settings.types.ts` — holds the one copy of each preference
+ * field's schema and default. A one-column key's schema is its field's; a
+ * group key's schema picks its fields. Every field belongs to exactly one key
+ * (`key-registry.test.ts`).
  *
  * Pure: schemas only, no database, no logger.
  *
@@ -31,13 +32,14 @@ import {
   CharacterGenerationSettingsSchema,
   CharacterLogSettingsSchema,
   ChatParallelCallsSettingsSchema,
-  ChatSettingsSchema,
   ComposerSettingsSchema,
   DEFAULT_BRAHMA_MAX_AGENT_TURNS,
   DEFAULT_CALLIOPE_MAX_AGENT_TURNS,
   DEFAULT_CONCIERGE_SETTINGS,
   DataRetentionSettingsSchema,
   DisplaySettingsSchema,
+  InstanceSettingsSchema,
+  type InstanceSettings,
   MemoryConsolidationSettingsSchema,
   MemoryExtractionLimitsSchema,
   MemoryExtractionModeSettingsSchema,
@@ -123,32 +125,32 @@ export type InstanceSettingKey = PreferenceKey | SettingKey | StateKey;
 // The flat settings object
 // ============================================================================
 
-const ROW = ChatSettingsSchema.shape;
+const FIELDS = InstanceSettingsSchema.shape;
 
-/** The value schema of each one-column preference key: the row column's own schema. */
+/** The value schema of each one-column preference key: its field's own schema. */
 export const PREFERENCE_VALUE_SCHEMAS = {
-  tagStyles: ROW.tagStyles,
-  cheapLLMSettings: ROW.cheapLLMSettings,
-  themePreference: ROW.themePreference,
-  dynamicBackgrounds: ROW.dynamicBackgrounds,
-  defaultTimestampConfig: ROW.defaultTimestampConfig,
-  memoryCascadePreferences: ROW.memoryCascadePreferences,
-  autonomousRoomSettings: ROW.autonomousRoomSettings,
-  tokenDisplaySettings: ROW.tokenDisplaySettings,
-  contextCompressionSettings: ROW.contextCompressionSettings,
-  llmLoggingSettings: ROW.llmLoggingSettings,
-  agentModeSettings: ROW.agentModeSettings,
-  coreWhisper: ROW.coreWhisper,
-  thinkingDisplay: ROW.thinkingDisplay,
-  answerConfirmationSettings: ROW.answerConfirmationSettings,
-  smartTypographySettings: ROW.smartTypographySettings,
-  storyBackgroundsSettings: ROW.storyBackgroundsSettings,
-  wardrobeImageSettings: ROW.wardrobeImageSettings,
-  conciergeSettings: ROW.conciergeSettings,
-  autoLockSettings: ROW.autoLockSettings,
-  timezone: ROW.timezone,
-  defaultRoleplayTemplateId: ROW.defaultRoleplayTemplateId,
-  imageDescriptionProfileId: ROW.imageDescriptionProfileId,
+  tagStyles: FIELDS.tagStyles,
+  cheapLLMSettings: FIELDS.cheapLLMSettings,
+  themePreference: FIELDS.themePreference,
+  dynamicBackgrounds: FIELDS.dynamicBackgrounds,
+  defaultTimestampConfig: FIELDS.defaultTimestampConfig,
+  memoryCascadePreferences: FIELDS.memoryCascadePreferences,
+  autonomousRoomSettings: FIELDS.autonomousRoomSettings,
+  tokenDisplaySettings: FIELDS.tokenDisplaySettings,
+  contextCompressionSettings: FIELDS.contextCompressionSettings,
+  llmLoggingSettings: FIELDS.llmLoggingSettings,
+  agentModeSettings: FIELDS.agentModeSettings,
+  coreWhisper: FIELDS.coreWhisper,
+  thinkingDisplay: FIELDS.thinkingDisplay,
+  answerConfirmationSettings: FIELDS.answerConfirmationSettings,
+  smartTypographySettings: FIELDS.smartTypographySettings,
+  storyBackgroundsSettings: FIELDS.storyBackgroundsSettings,
+  wardrobeImageSettings: FIELDS.wardrobeImageSettings,
+  conciergeSettings: FIELDS.conciergeSettings,
+  autoLockSettings: FIELDS.autoLockSettings,
+  timezone: FIELDS.timezone,
+  defaultRoleplayTemplateId: FIELDS.defaultRoleplayTemplateId,
+  imageDescriptionProfileId: FIELDS.imageDescriptionProfileId,
 } satisfies Record<PreferenceValueKey, z.ZodType>;
 
 /** The value schema of each group preference key. */
@@ -158,19 +160,8 @@ export const PREFERENCE_GROUP_SCHEMAS = {
   pascal: PascalSettingsSchema,
 } satisfies Record<PreferenceGroupKey, z.ZodObject>;
 
-/**
- * Every instance-wide preference as one flat object: what `getInstanceSettings()`
- * returns and `updateInstanceSettings()` patches. Composed from the preference
- * keys: a one-column key is one field, a group key spreads its fields.
- */
-export const InstanceSettingsSchema = z.object({
-  ...PREFERENCE_VALUE_SCHEMAS,
-  ...DisplaySettingsSchema.shape,
-  ...ComposerSettingsSchema.shape,
-  ...PascalSettingsSchema.shape,
-});
-
-export type InstanceSettings = z.infer<typeof InstanceSettingsSchema>;
+export { InstanceSettingsSchema };
+export type { InstanceSettings };
 export type InstanceSettingsField = keyof InstanceSettings;
 
 /** A write to the instance settings: any subset of the flat fields. */
@@ -271,7 +262,7 @@ export const INSTANCE_SETTING_KEYS: Readonly<Record<InstanceSettingKey, Instance
   storyBackgroundsSettings: preference(P.storyBackgroundsSettings, {
     idFields: [{ path: 'defaultImageProfileId', kind: 'imageProfile' }],
   }),
-  // The column is optional in the row schema; a fresh instance's value is this.
+  // The field is optional in its schema; a fresh instance's value is this.
   wardrobeImageSettings: preference(P.wardrobeImageSettings, {
     default: { imageProfileId: null, generateFromTools: false },
     idFields: [{ path: 'imageProfileId', kind: 'imageProfile' }],

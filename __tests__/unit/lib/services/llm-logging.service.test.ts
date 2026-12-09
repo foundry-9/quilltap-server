@@ -13,6 +13,7 @@ import {
 } from '../../../../lib/services/llm-logging.service'
 import { getRepositories } from '../../../../lib/repositories/factory'
 import { accountLLMCall } from '@/lib/services/usage-accounting.service'
+import { getInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings'
 
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: jest.fn(() => ({
@@ -27,17 +28,20 @@ jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
 }))
 
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
+
 jest.mock('@/lib/services/usage-accounting.service', () => ({
   accountLLMCall: jest.fn().mockResolvedValue(undefined),
 }))
 
 const mockGetRepositories = jest.mocked(getRepositories)
+const mockGetInstanceSettings = jest.mocked(getInstanceSettings)
 
 function createMockRepos() {
   return {
-    chatSettings: {
-      findForInstance: jest.fn(),
-    },
     llmLogs: {
       create: jest.fn(),
       findByUserId: jest.fn(),
@@ -59,12 +63,12 @@ describe('llm-logging.service', () => {
 
   describe('isLoggingEnabled', () => {
     it('returns settings when logging is enabled', async () => {
-      mockRepos.chatSettings.findForInstance.mockResolvedValue({
+      mockGetInstanceSettings.mockResolvedValue({
         llmLoggingSettings: {
           enabled: true,
           retentionDays: 14,
         },
-      })
+      } as never)
 
       const result = await isLoggingEnabled('user-1')
 
@@ -75,12 +79,12 @@ describe('llm-logging.service', () => {
     })
 
     it('returns null when logging is disabled', async () => {
-      mockRepos.chatSettings.findForInstance.mockResolvedValue({
+      mockGetInstanceSettings.mockResolvedValue({
         llmLoggingSettings: {
           enabled: false,
           retentionDays: 7,
         },
-      })
+      } as never)
 
       const result = await isLoggingEnabled('user-1')
 
@@ -88,7 +92,7 @@ describe('llm-logging.service', () => {
     })
 
     it('defaults to enabled when settings missing', async () => {
-      mockRepos.chatSettings.findForInstance.mockResolvedValue(null)
+      mockGetInstanceSettings.mockResolvedValue(defaultInstanceSettings())
 
       const result = await isLoggingEnabled('user-1')
 
@@ -113,9 +117,9 @@ describe('llm-logging.service', () => {
     }
 
     it('accounts the call even when logging is off', async () => {
-      mockRepos.chatSettings.findForInstance.mockResolvedValue({
+      mockGetInstanceSettings.mockResolvedValue({
         llmLoggingSettings: { enabled: false, retentionDays: 30 },
-      })
+      } as never)
       const result = await logLLMCall(call)
       expect(result).toBeNull()
       expect(mockRepos.llmLogs.create).not.toHaveBeenCalled()
@@ -123,7 +127,7 @@ describe('llm-logging.service', () => {
     })
 
     it('accounts the call once when logging is on', async () => {
-      mockRepos.chatSettings.findForInstance.mockResolvedValue(null)
+      mockGetInstanceSettings.mockResolvedValue(defaultInstanceSettings())
       mockRepos.llmLogs.create.mockResolvedValue({ id: 'log-1' })
       await logLLMCall(call)
       expect(mockRepos.llmLogs.create).toHaveBeenCalledTimes(1)
@@ -131,12 +135,12 @@ describe('llm-logging.service', () => {
     })
 
     it('creates log entry when logging enabled', async () => {
-      mockRepos.chatSettings.findForInstance.mockResolvedValue({
+      mockGetInstanceSettings.mockResolvedValue({
         llmLoggingSettings: {
           enabled: true,
           retentionDays: 30,
         },
-      })
+      } as never)
 
       mockRepos.llmLogs.create.mockResolvedValue({ id: 'log-1' })
 
@@ -212,12 +216,12 @@ describe('llm-logging.service', () => {
     })
 
     it('returns null when logging disabled', async () => {
-      mockRepos.chatSettings.findForInstance.mockResolvedValue({
+      mockGetInstanceSettings.mockResolvedValue({
         llmLoggingSettings: {
           enabled: false,
           retentionDays: 30,
         },
-      })
+      } as never)
 
       const result = await logLLMCall({
         userId: 'user-1',

@@ -212,7 +212,6 @@ describe('createBackup — wardrobe wear ledger', () => {
       llmLogs: methodStub({ findAll: jest.fn().mockResolvedValue([]) }),
     });
     const globalRepos = repoStub({
-      chatSettings: methodStub({ findByUserId: jest.fn().mockResolvedValue(null) }),
       wardrobeWear: methodStub({ findAll: findAllLedger }),
       wardrobeHistory: methodStub({ findAll: findAllHistory }),
       textReplacementRules: methodStub({ list: jest.fn().mockResolvedValue([]) }),

@@ -125,6 +125,7 @@ function seedMain(db) {
   insert(db, 'instance_settings', { key: 'dataRetention', value: JSON.stringify({ staleChatDays: 45 }) });
   insert(db, 'instance_settings', { key: 'highest_app_version', value: '4.17.0' });
   insert(db, 'instance_settings', { key: 'timezone', value: JSON.stringify('Europe/Lisbon') });
+  // The chat_settings table, frozen since the 4.17 fold: `settings get` never reads it.
   insert(db, 'chat_settings', {
     id: id(901), userId: SINGLE_USER_ID, timezone: 'America/Halifax', tagStyles: JSON.stringify({ quest: { color: 'teal' } }),
     autoDetectRng: 1, createdAt: T(1), updatedAt: T(2),

@@ -20,7 +20,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { enqueueWardrobeItemImageGeneration } from '@/lib/background-jobs/queue-service';
 import { resolveWardrobeImageProfile } from '@/lib/image-gen/profile-resolution';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
-import type { ChatSettings } from '@/lib/schemas/settings.types';
+import type { InstanceSettings } from '@/lib/schemas/settings.types';
 import { getInstanceSettings } from '@/lib/instance-settings';
 
 const LOG_CONTEXT = 'wardrobe.tool-image-generation';
@@ -34,7 +34,7 @@ export interface WardrobeToolImageResult {
 
 /** The operator's switch, read the one way. Absent settings read as off. */
 export function wardrobeToolImagesEnabled(
-  settings: Pick<ChatSettings, 'wardrobeImageSettings'> | null | undefined,
+  settings: Pick<InstanceSettings, 'wardrobeImageSettings'> | null | undefined,
 ): boolean {
   return settings?.wardrobeImageSettings?.generateFromTools === true;
 }

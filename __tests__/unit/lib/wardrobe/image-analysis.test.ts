@@ -6,8 +6,14 @@
  * network, no vision model.
  */
 
-import { afterAll, beforeEach, describe, expect, it, jest } from '@jest/globals'
+import { afterAll, beforeEach, describe, expect, it } from '@jest/globals'
 import { getRepositories } from '@/lib/repositories/factory'
+import { getInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings'
+
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}))
 
 jest.mock('@/lib/logger', () => {
   const makeLogger = (): any => ({
@@ -64,18 +70,14 @@ const PROFILE = {
 }
 
 const repos = {
-  chatSettings: {
-    findForInstance: jest.fn(async (): Promise<unknown> => null),
-  },
   connections: {
     findById: jest.fn(async (): Promise<unknown> => null),
     findByUserId: jest.fn(async () => [PROFILE]),
     findApiKeyByIdAndUserId: jest.fn(async () => ({ key_value: 'sk-test' })),
   },
 }
-// The settings are read through getInstanceSettings(), which reaches the row
-// through getRepositories().
 jest.mocked(getRepositories).mockReturnValue(repos as never)
+jest.mocked(getInstanceSettings).mockResolvedValue(defaultInstanceSettings())
 
 /** Run the real parser over a canned model answer. */
 async function analyze(items: unknown): Promise<{ types: string[]; title: string }[]> {
@@ -184,7 +186,7 @@ describe('wardrobe image analysis — the proposed outfit', () => {
 describe('wardrobe image analysis — the shared vision path (bug 197)', () => {
   beforeEach(() => {
     jest.clearAllMocks()
-    repos.chatSettings.findForInstance.mockResolvedValue(null)
+    jest.mocked(getInstanceSettings).mockResolvedValue(defaultInstanceSettings())
     repos.connections.findById.mockResolvedValue(null)
   })
 
@@ -222,7 +224,7 @@ describe('wardrobe image analysis — the shared vision path (bug 197)', () => {
 
   it('passes over a configured profile that cannot receive images', async () => {
     const textOnly = { ...PROFILE, id: 'p-text', provider: 'OLLAMA', modelName: 'llama3' }
-    repos.chatSettings.findForInstance.mockResolvedValue({ imageDescriptionProfileId: 'p-text' })
+    jest.mocked(getInstanceSettings).mockResolvedValue({ imageDescriptionProfileId: 'p-text' } as never)
     repos.connections.findById.mockResolvedValue(textOnly)
     mockSendMessage.mockResolvedValue({ content: JSON.stringify({ items: [] }) })
 
@@ -240,7 +242,7 @@ describe('wardrobe image analysis — a profile chosen in the dialog', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
-    repos.chatSettings.findForInstance.mockResolvedValue(null)
+    jest.mocked(getInstanceSettings).mockResolvedValue(defaultInstanceSettings())
     repos.connections.findById.mockResolvedValue(null)
     repos.connections.findByUserId.mockResolvedValue([PROFILE, SECOND])
     mockSendMessage.mockResolvedValue({ content: JSON.stringify({ items: [] }) })

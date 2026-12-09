@@ -1,6 +1,7 @@
 import { triggerChatDangerClassification } from '@/lib/services/chat-message/memory-trigger.service';
 import { enqueueChatDangerClassification } from '@/lib/background-jobs/queue-service';
 import { getRepositories } from '@/lib/repositories/factory';
+import { getInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings';
 
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: () => ({
@@ -9,6 +10,11 @@ jest.mock('@/lib/logging/create-logger', () => ({
     warn: jest.fn(),
     error: jest.fn(),
   }),
+}));
+
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
 }));
 
 jest.mock('@/lib/chat/context-summary', () => ({
@@ -45,10 +51,7 @@ const summaryClassifierOn = {
   },
 };
 
-const buildRepos = (chatOverrides: Record<string, unknown> = {}, chatSettings: unknown = summaryClassifierOn) => wireInstanceSettings({
-  chatSettings: {
-    findForInstance: jest.fn().mockResolvedValue(chatSettings),
-  },
+const buildRepos = (chatOverrides: Record<string, unknown> = {}, chatSettings: unknown = summaryClassifierOn) => wireInstanceSettings(chatSettings, {
   chats: {
     findById: jest.fn().mockResolvedValue({
       id: 'chat-1',
@@ -65,8 +68,9 @@ const buildRepos = (chatOverrides: Record<string, unknown> = {}, chatSettings: u
   },
 });
 
-/** The settings are read through getInstanceSettings(), which reaches the row through getRepositories(). */
-function wireInstanceSettings<R>(repos: R): R {
+/** The settings are read through getInstanceSettings(); the chat comes from getRepositories(). */
+function wireInstanceSettings<R>(settings: unknown, repos: R): R {
+  jest.mocked(getInstanceSettings).mockResolvedValue((settings ?? defaultInstanceSettings()) as never);
   jest.mocked(getRepositories).mockReturnValue(repos as never);
   return repos;
 }
@@ -148,7 +152,7 @@ describe('triggerChatDangerClassification', () => {
 
     expect(mockEnqueue).not.toHaveBeenCalled();
     // Bails before any setting lookup at all.
-    expect(repos.chatSettings.findForInstance).not.toHaveBeenCalled();
+    expect(getInstanceSettings).not.toHaveBeenCalled();
   });
 
   it('skips when already classified at current message count', async () => {
@@ -182,7 +186,7 @@ describe('triggerChatDangerClassification', () => {
 
   it('handles errors gracefully', async () => {
     const repos = buildRepos();
-    repos.chatSettings.findForInstance.mockRejectedValue(new Error('DB error'));
+    jest.mocked(getInstanceSettings).mockRejectedValue(new Error('DB error'));
 
     // Should not throw
     await triggerChatDangerClassification(repos as any, baseOptions);

@@ -1,7 +1,7 @@
 /**
  * Settings Type Definitions
  *
- * Contains schemas for chat settings, cheap LLM configuration,
+ * Contains schemas for the instance-wide settings, cheap LLM configuration,
  * timestamp configuration, and general settings.
  *
  * @module schemas/settings.types
@@ -948,12 +948,19 @@ export const DEFAULT_DYNAMIC_BACKGROUNDS_SETTINGS: DynamicBackgroundsSettings = 
 };
 
 // ============================================================================
-// CHAT SETTINGS
+// INSTANCE SETTINGS (the instance-wide preferences)
 // ============================================================================
 
-export const ChatSettingsSchema = z.object({
-  id: UUIDSchema,
-  userId: UUIDSchema,
+/**
+ * Every instance-wide preference as one flat object: what
+ * `getInstanceSettings()` returns and `updateInstanceSettings()` patches
+ * (`lib/instance-settings/`). Each field keeps the name and default of the
+ * `chat_settings` column it was until 4.17; the registry
+ * (`lib/instance-settings/keys.ts`) stores each one-column field under a key
+ * of its name and the three switch families under the group keys below. The
+ * one copy of each field's schema and default.
+ */
+export const InstanceSettingsSchema = z.object({
   avatarDisplayMode: AvatarDisplayModeEnum.default('ALWAYS'),
   avatarDisplayStyle: z.string().default('CIRCULAR'),
   tagStyles: TagStyleMapSchema,
@@ -1111,23 +1118,21 @@ export const ChatSettingsSchema = z.object({
   }),
   /** Default IANA timezone for timestamp formatting (e.g., "America/New_York"). Falls back to QUILLTAP_TIMEZONE env var or system default. */
   timezone: z.string().nullable().optional(),
-  createdAt: TimestampSchema,
-  updatedAt: TimestampSchema,
 });
 
-export type ChatSettings = z.infer<typeof ChatSettingsSchema>;
+export type InstanceSettings = z.infer<typeof InstanceSettingsSchema>;
 
 // ============================================================================
 // INSTANCE-SETTING GROUP KEYS
 // ============================================================================
 //
-// Three switch families of the `chat_settings` row become one instance-setting
+// Three switch families of the old `chat_settings` row are one instance-setting
 // key each (`display`, `composer`, `pascal`; refactor 4.17 spec 6 §5.1). Each
 // field keeps its column name, its schema and its default, taken from
-// `ChatSettingsSchema` so there is one copy of each.
+// `InstanceSettingsSchema` so there is one copy of each.
 
 /** Key `display`: how avatars are drawn and whether the Salon follows a finished reply. */
-export const DisplaySettingsSchema = ChatSettingsSchema.pick({
+export const DisplaySettingsSchema = InstanceSettingsSchema.pick({
   avatarDisplayMode: true,
   avatarDisplayStyle: true,
   autoScrollOnResponseComplete: true,
@@ -1136,7 +1141,7 @@ export const DisplaySettingsSchema = ChatSettingsSchema.pick({
 export type DisplaySettings = z.infer<typeof DisplaySettingsSchema>;
 
 /** Key `composer`: the Salon composer's and Document Mode editor's switches. */
-export const ComposerSettingsSchema = ChatSettingsSchema.pick({
+export const ComposerSettingsSchema = InstanceSettingsSchema.pick({
   compositionModeDefault: true,
   composerSpellcheck: true,
   composerEmoji: true,
@@ -1150,7 +1155,7 @@ export const ComposerSettingsSchema = ChatSettingsSchema.pick({
 export type ComposerSettings = z.infer<typeof ComposerSettingsSchema>;
 
 /** Key `pascal`: Pascal the Croupier's dice detection and custom tools. */
-export const PascalSettingsSchema = ChatSettingsSchema.pick({
+export const PascalSettingsSchema = InstanceSettingsSchema.pick({
   autoDetectRng: true,
   customTools: true,
   customToolTriggers: true,
@@ -1166,7 +1171,7 @@ export type PascalSettings = z.infer<typeof PascalSettingsSchema>;
 export const GeneralSettingsSchema = z.object({
   version: z.number().default(1),
   user: UserSchema,
-  chatSettings: ChatSettingsSchema,
+  chatSettings: InstanceSettingsSchema,
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
 });
