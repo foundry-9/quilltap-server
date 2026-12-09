@@ -118,6 +118,38 @@ describe('docs write --base64', () => {
     expect(JSON.parse(calls[0].init.body)).toMatchObject({ encoding: 'base64', force: true });
   });
 
+  it('--content sends the given text as the file (no file, no stdin)', async () => {
+    const sha = crypto.createHash('sha256').update('Wind the chronometer.').digest('hex');
+    const calls = fetchStub(200, { relativePath: 'todo.md', sha256: sha, sizeBytes: 21 });
+    const err = await run(['write', '--base64', '--content', 'Wind the chronometer.', MOUNT_ID, 'todo.md']);
+    expect(err).toBeNull();
+    const body = JSON.parse(calls[0].init.body);
+    expect(Buffer.from(body.content, 'base64').toString('utf8')).toBe('Wind the chronometer.');
+  });
+
+  it('a qtap:// address in the store\'s place, then a local file, still writes that file', async () => {
+    const src = path.join(tmpDir, 'draft.md');
+    fs.writeFileSync(src, 'new');
+    const sha = crypto.createHash('sha256').update('new').digest('hex');
+    const calls = fetchStub(200, { relativePath: 'today.md', sha256: sha, sizeBytes: 3 });
+    const err = await run(['write', '--base64', `qtap://${MOUNT_ID}/today.md`, src]);
+    expect(err).toBeNull();
+    const body = JSON.parse(calls[0].init.body);
+    expect(Buffer.from(body.content, 'base64').toString('utf8')).toBe('new');
+  });
+
+  it('a qtap:// address in the path\'s place is BAD_VALUE', async () => {
+    const err = await run(['write', '--content', 'x', MOUNT_ID, `qtap://${MOUNT_ID}/today.md`]);
+    expect(err).toMatchObject({ code: 'BAD_VALUE', exitCode: 2 });
+  });
+
+  it('--content and a file together is FLAG_CONFLICT', async () => {
+    const src = path.join(tmpDir, 'draft.md');
+    fs.writeFileSync(src, 'new');
+    const err = await run(['write', '--content', 'x', MOUNT_ID, 'today.md', src]);
+    expect(err).toMatchObject({ code: 'FLAG_CONFLICT', exitCode: 2 });
+  });
+
   it('sends force: false without it', async () => {
     const src = path.join(tmpDir, 'draft.md');
     fs.writeFileSync(src, 'new');

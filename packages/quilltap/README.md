@@ -66,6 +66,7 @@ Developer:
   completion     Print a shell completion script
   dev            Developer diagnostics: memory-diff, recall-replay, anchor-probe
   plugins        Write, check and try out a Quilltap plugin
+  mcp            Serve one instance's commands to an MCP client (an AI assistant) over stdio
 
 Global options (anywhere on the line, under every command):
   -i, --instance <name>    Use a registered instance (see "quilltap instances")
@@ -109,7 +110,7 @@ start options:
 
 In text mode a command prints its result on stdout and everything else (errors as `Error: …` and `Hint: …`, warnings, notes, progress) on stderr. `-q`/`--quiet` silences the notes and progress.
 
-With `--json`, which every command but `start` and `db repl` takes, stdout carries exactly one JSON document, the envelope, and nothing else, errors included:
+With `--json`, which every command but `start`, `db repl` and `mcp` takes, stdout carries exactly one JSON document, the envelope, and nothing else, errors included:
 
 ```json
 {
@@ -472,7 +473,7 @@ quilltap stores scan <mount>                                    # Trigger a resc
 quilltap stores reindex <mount> [path] [--force]                # Re-extract + re-chunk
 quilltap stores embed <mount> [path] [--force] [--wait]         # Enqueue embedding jobs
 quilltap stores grep --semantic [--top N] [--threshold 0..1] <query>  # Embedding search over indexed chunks
-quilltap stores write [--force --write] [--base64] <mount> <path> [file]  # Stdin or file → mount
+quilltap stores write [--force --write] [--base64] <mount> <path> [file | --content <text>]  # File, text or stdin → mount
 quilltap stores read [--rendered] [--base64] <mount> <path>       # File contents → stdout
 quilltap stores delete <mount> <path> --write                   # Idempotent delete (destructive)
 quilltap stores mkdir <mount> <path>                            # Idempotent folder create
@@ -823,6 +824,40 @@ quilltap plugins unlink qtap-plugin-word-count --instance Sandbox   # Remove the
 **`link [dir] [--force]`** is a write. It validates first (exit 8, nothing linked), then makes `<instance>/plugins/dev/<name>` (a scoped name becomes `@scope--name`) a link to the folder (a junction on Windows). `plugins/dev` is the only plugin folder where Quilltap follows links. A link already there to the same folder is kept; one to another folder exits 7 unless `--force`, which makes the command destructive, so it needs `--write` (and has a `--dry-run`); anything there that is not a link is never touched (exit 7). The instance folder must exist (exit 3 otherwise). Then, if the instance's server is running (its lock records the port, or `--port` names one), it asks that server to reload its plugins (`POST /api/v1/plugins?action=reload`) and reports whether the plugin loaded and is on; with no server, the plugin loads at the next start. A failed reload is a `RELOAD_FAILED` warning, not a failure: the link is made. Run `link` again after a rebuild to reload. A Docker instance cannot follow a link to a folder outside the container: bind-mount the plugin folder into the container's `/app/quilltap/plugins/dev/<name>` instead.
 
 **`unlink <name>`** is a write. It removes the link for the plugin of that name and asks a running server to reload. It removes only a link (a folder there exits 7) and exits 3 when nothing is linked under that name. The plugin's own folder is untouched.
+
+## MCP
+
+`quilltap mcp` serves one instance's commands to an MCP (Model Context Protocol) client, such as an AI assistant app, over stdio: newline-delimited JSON-RPC 2.0 on stdin and stdout, with notes on stderr. The client starts it and stops it by closing stdin.
+
+```
+quilltap mcp --instance <name> [--allow-writes]
+quilltap mcp --data-dir <path> [--allow-writes]
+```
+
+- **An explicit instance.** `--instance` or `--data-dir` is required; without one it exits 2 (`MISSING_ARGUMENT`) before serving anything. `QUILLTAP_DATA_DIR`, the registered default and the platform default are never used. The instance is resolved and its key loaded once, at start.
+- **No questions.** It never prompts. An instance whose `.dbkey` has a passphrase needs `--passphrase` or `QUILLTAP_DB_PASSPHRASE`; without it, it exits 2 (`INPUT_REQUIRED`) at start. No command it runs may read stdin, which carries the protocol.
+- **Protocol.** `initialize` (answers the client's protocol version when it is `2025-11-25`, `2025-06-18`, `2025-03-26` or `2024-11-05`, else `2025-11-25`; capabilities `{ tools: {} }`; `serverInfo { name: "quilltap", version }`), `notifications/initialized`, `ping`, `tools/list` and `tools/call`. Any other request is `-32601`, bad params `-32602`, a line that is not JSON `-32700`, a message that is not a request `-32600` (as are `tools/list` and `tools/call` before `initialize`, and batches). Notifications are never answered.
+- **Tools.** One per command that reads, named by its path with `_` for spaces and hyphens: `chats_grep`, `characters_show`, `stores_docker_mounts`. Its input schema is the command's arguments and its own flags, by name without the dashes (`phrase`, `by-chat`, `limit`, `offset`, `all`); global flags are never inputs. Its output schema is the `--json` envelope, success or failure, around the command's own output schema (the one `quilltap commands --json` lists). Annotations: `readOnlyHint` (false when an input can raise the command to a write), `destructiveHint: false`, `openWorldHint: false`. Calls run one at a time; at most 64 may wait (one more is `-32000`, server busy). A line longer than 8 MiB is answered `-32700` and dropped.
+- **Results.** `content` is one text item holding the envelope as JSON; `structuredContent` is the envelope; `isError` is `!ok`. A command that fails, or throws, is an error result, and the server keeps serving.
+- **Arguments.** A call's arguments go through the same parser and checks as a command line: an argument the tool does not take is `UNKNOWN_FLAG`, a wrong type or a value out of range `BAD_VALUE`. Positional arguments are passed after `--`, so a value that starts with a dash stays a value. The globals are fixed: the instance, `--json`, `--quiet`, `--no-input`, and `--read-only` unless `--allow-writes`; `--port`, `--server-url`, `--full` and `--blobs` given to `quilltap mcp` apply to every call. A command that needs the running server finds it, and checks its identity, on every call.
+- **What a tool may do.** Over MCP, a write changes the pinned instance's own data, through its stores, memories and characters, and nothing else. A tool never takes a host file or folder path (to read from or to write to), never changes the instance registry, themes or plugins, and never fetches from the internet. So `instances` and `plugins` are not served at all, nor `themes validate` or any theme write, `stores sync`, `stores export`, `characters export`, `db backup` or `memories maintain`; `chats export` is served without `--out` (the transcript is the result), `stores docker-mounts` without `--format`, `file-verify` without `--stall-ms`, and `stores write` without its file argument (the content comes as `content`, the `--content` flag; a `qtap://` address only in the store's place). Some tools ask the running Quilltap server to do work that may call the instance's embedding or LLM provider (semantic search, `stores embed` and `stores reindex`).
+- **`--allow-writes`** adds the `write` commands that fit that rule: `characters_archive`, `characters_rehydrate`, `stores_scan`, `stores_reindex`, `stores_embed`, `stores_write`, `stores_mkdir`, `stores_move`, `stores_copy`, `stores_link`, `stores_mvdir` and `memories_keystone`. A command that needs `--write` on the command line needs `write: true` as an input: without it the call fails with `WRITE_REQUIRED` and the preview in `error.details`, and with `dry-run: true` the preview is the result. `--allow-writes` with `--read-only` or `QUILLTAP_READONLY` exits 2.
+- **Never served**, with or without `--allow-writes`: every `destructive` command, and any input that would raise a command to `destructive` (`--force` on `stores write` and `stores copy` is not an input); `db sql` (its class depends on the statement); `logs` (it streams); `db repl`; `start`, `mcp`, `help`, `commands`, `completion`, `dev`, `lock`, `instances` and `plugins`; the commands named above; and the hidden commands not yet available. Without `--allow-writes`, an input that would raise a read to a write (`memories validate --repair`) is not offered either. An input a tool leaves out is refused if a client sends it anyway (`UNKNOWN_FLAG`), never ignored.
+
+A client configuration (the shape most MCP clients take; the server name is only a label):
+
+```json
+{
+  "mcpServers": {
+    "quilltap-sandbox": {
+      "command": "quilltap",
+      "args": ["mcp", "--instance", "Sandbox"]
+    }
+  }
+}
+```
+
+Without a global install, use `"command": "npx"` and `"args": ["-y", "quilltap", "mcp", "--instance", "Sandbox"]`. For an instance with a passphrase, add `"env": { "QUILLTAP_DB_PASSPHRASE": "<passphrase>" }`.
 
 ## Shell Completion
 

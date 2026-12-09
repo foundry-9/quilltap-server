@@ -129,7 +129,7 @@ handler only groups others; naming it alone prints its help.
   `Hint:` on stderr. It returns the exit status from the error's code (`lib/cli/errors.js`);
   `bin/quilltap.js` is `run`, then `process.exitCode`, and is the only file that may say
   `process.exit`. Before the handler it prints each alias notice (`DEPRECATED_ALIAS`) and applies the
-  guards (`checkGuards`; below); a `json: false` entry (`start`, `db repl`) then refuses `--json` with
+  guards (`checkGuards`; below); a `json: false` entry (`start`, `db repl`, `mcp`) then refuses `--json` with
   `FLAG_CONFLICT`. `--no-input` is set on the sink when given or when stdin is not a terminal.
 - **`lib/cli/help.js`** renders the top-level help, each command's help and `quilltap commands`
   from the catalogue. It loads no command module: `help-runs-nothing.test.js` replaces every one with
@@ -576,6 +576,92 @@ The shell follows the same rules in its own root:
 [standalone-cache-shell-contract.md](features/standalone-cache-shell-contract.md). Tests:
 `packages/quilltap/lib/__tests__/download-manager-cache.test.js` (the cache) and
 `download-stall.test.js` (the download itself).
+
+## `quilltap mcp` (`lib/cli/mcp-server.js`)
+
+Spec §5.9. A Model Context Protocol server on stdio for one instance, written by hand: the CLI has no
+MCP runtime dependency. `@modelcontextprotocol/sdk` is a root devDependency, used only by the
+conformance test. User-facing reference: the README's "MCP" section and `help/cli-scripting.md`.
+
+- **Start.** The `mcp` entry (`catalogue/core.js`) has `instance: 'explicit-only'`, so `ctx.instance()`
+  refuses to start without `-i`/`-d` (exit 2), and `json: false`. The handler sets `ctx.out.noInput`
+  (stdin is the protocol, so nothing may be asked even on a terminal), refuses `--allow-writes` under
+  `--read-only`/`QUILLTAP_READONLY` (`ctx.refuseIfReadOnly`), resolves the instance once, loads its key
+  once with `loadDbKey` and keeps it with `pinDbKey` (`db-helpers.js`: `loadDbKey` answers a pinned
+  data directory from memory for the rest of the process), then serves until stdin closes or a reader
+  closes stdout.
+- **stdout is the protocol's.** `output.claimForProtocol(stream, divert)` (in `lib/cli/output.js`, so
+  the one-writer chokepoint still holds) returns `send(message)`, which writes one JSON line, and
+  replaces `stream.write` meanwhile so that anything else written to stdout (a stray `console.log`, a
+  library's notice) goes to stderr; `release()` puts it back. Each call's sink is a `--json`,
+  `--quiet`, `--no-input` sink, so a handler prints nothing; the sink's `stdinReserved` makes
+  `lib/cli/input.js`'s `requireStdin` refuse (`INPUT_REQUIRED`) a command that would read its content
+  from stdin (`stores write` without a file). A command that reads stdin must ask `requireStdin` first,
+  and one that opens a local file a caller names must ask `requireHostFileAccess` (same module, same
+  sink setting) before it looks at the path.
+- **`qtap://` addresses in `stores` verbs** expand through `expandAddresses(args, ADDRESS_SHAPES[verb])`
+  (`docs-commands.js`): each address is a `<store> <path>` pair or one `qtap://` argument in the
+  store's place; a `qtap://` argument in a path's place or after the paths is `BAD_VALUE`; at most
+  `trailing` words follow the addresses (`UNEXPECTED_ARGUMENT`), and a trailing local file (`write`'s)
+  asks `requireHostFileAccess`. So no expansion yields more positionals than the verb takes.
+- **The rule.** Over MCP, a write changes the pinned instance's own data, through its stores,
+  memories and characters, and nothing else. A tool never takes a host file or folder path (to read
+  from or to write to), never changes the instance registry, themes or plugins, and never fetches from
+  the internet. The catalogue carries it: `mcp: false` on an entry keeps the entry out (`themes
+  validate` and every theme write, `stores sync`, `stores export`, `characters export`, `db backup`
+  (each run copies every database) and `memories maintain` (its phases change memories with no
+  `--write` guard)), and `mcp: false` on an argument or flag keeps that input out in every mode
+  (`chats export --out`, `stores write`'s file argument, which must be the last positional,
+  `stores docker-mounts --format`, `file-verify --stall-ms`). A new entry or input that takes a host
+  path or acts outside the pinned instance gets `mcp: false`; `mcp-server.test.js` fails on any served
+  input whose `complete` hint is `file` or `dir`, and serves a write tool only when its name is in the
+  test's hand-written list. Some tools ask the running Quilltap server to do work that may call the
+  instance's embedding or LLM provider (semantic search, `stores embed` and `stores reindex`).
+- **Which entries are tools** (`servable`): runnable, not hidden, not an alias; `read`, or `write` under
+  `--allow-writes`; never `destructive`, `stream`, `interactive`/`needsInput`, `dynamicEffect` or
+  `json: false`; not in `start`, `mcp`, `help`, `commands`, `completion`, `dev`, `lock`, `instances` or
+  `plugins`; and not marked `mcp: false`. The input schema (`toolInputs`) is the entry's visible
+  arguments and flags not marked `mcp: false`, list flags included, minus any argument or flag whose
+  `raises` class is above what is served (`--force` always, `--repair` without `--allow-writes`);
+  `--write`/`--dry-run` only when the tool can write here (a `write` entry under `--allow-writes`, or
+  one whose served inputs raise it to a write); global flags never. Property names are the flag and argument names. The `complete` hint and the
+  parser's `key` stay out. The output schema is `{ type: 'object', anyOf: [success, failure] }`
+  around the entry's `output` schema, since an error result carries the error envelope as
+  `structuredContent` and clients validate it.
+- **A call** (`runCall`) never throws. `argvFor` turns the arguments into a command line (the entry's
+  words, each flag as `--name=value` or `--name`, `--`, the positionals in order; a key the tool does
+  not take is `UNKNOWN_FLAG`, a JSON type that does not match is `BAD_VALUE`) and `parseLine` checks
+  it as it checks a typed line. The parsed globals must be empty (the line holds only the tool's own
+  keys) and are replaced by the pinned ones. The line must hold no old spelling (an alias rewrite is
+  `UNKNOWN_FLAG`), `effectOf` on it must not exceed the served class (`READ_ONLY` otherwise), and
+  every flag and positional on it must be one the listed input schema offers (`UNKNOWN_FLAG`
+  otherwise): the second lock behind `argvFor`'s key check, so an input
+  a tool leaves out is refused, never run. Then `dispatch.execute(parsed, sink, { emit, instance })` runs it as `run` would: the driver
+  check, `checkGuards`, a fresh `makeContext` (with the instance already resolved), the handler, the
+  `--write` guard, the envelope through `emit` instead of stdout. A fresh context per call means
+  `ctx.server()` finds the server and checks its identity on every call, so a server started or
+  stopped between calls is seen. A guarded write needs `write: true`; without it `confirmWrite` throws
+  `WRITE_REQUIRED` (never a prompt: the sink is `--no-input`).
+- **The protocol** (`createServer`, without streams, for tests; `serve` adds the streams): one message
+  per line; `initialize` negotiates the version from `PROTOCOL_VERSIONS`; `tools/list` returns every
+  tool in one page; `tools/call` is queued so calls run one at a time while `ping` and the rest are
+  answered at once. Requests other than `initialize` and `ping` before `initialize`, batches and
+  malformed messages are `-32600`; unknown methods `-32601`; bad params, an unknown tool or a cursor
+  `-32602`; a line that is not JSON `-32700`; notifications get no answer. `serve` reads stdin itself
+  (`readLines`), never holding more than 8 MiB (`MAX_LINE_BYTES`) of one line: a longer line is
+  answered `-32700` with a null id and dropped up to its newline. At most 64 calls (`MAX_PENDING_CALLS`)
+  wait or run; one more is `-32000` (server busy). Each call is logged as one
+  note on stderr (tool, outcome, milliseconds), silenced by `-q`.
+- **Tests.** `lib/__tests__/mcp-server.test.js` (framing through `serve`, every method and error
+  code, the tool list with and without `--allow-writes` checked by class over the whole catalogue,
+  input and output schemas, a call's result and an error result, a handler that throws, the pinned
+  globals, serial calls, arguments as untrusted input, the guard, old spellings, the line and queue
+  limits, a probe value in every positional of every served tool with the `fs` doors watched (no
+  caller-named host path is opened), `expandAddresses` over every served `stores` tool, and the binary:
+  only protocol lines
+  on stdout, the start-up refusals, a passphrase instance). `__tests__/unit/packages/quilltap/
+  mcp-conformance.integration.test.js` drives the binary with the SDK's `Client` and
+  `StdioClientTransport` on `cli-chats-fixture.js`.
 
 ## Shell-completion internals: templates are plumbing; data comes from the catalogue
 

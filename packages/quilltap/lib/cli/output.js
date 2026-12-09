@@ -237,10 +237,12 @@ function formatTable(rows, { columns = null, full = false, blobs = null } = {}) 
  * @param {boolean} [opts.full]     no truncation
  * @param {'base64'|'hex'|null} [opts.blobs]
  * @param {boolean} [opts.noInput]  never ask a question (lib/cli/input.js reads it)
+ * @param {boolean} [opts.stdinReserved]  stdin carries something else (the MCP
+ *                                  protocol): no command may read it
  * @param {NodeJS.WriteStream} [opts.stdout]
  * @param {NodeJS.WriteStream} [opts.stderr]
  */
-function createOutput({ json = false, quiet = false, full = false, blobs = null, noInput = false, stdout = null, stderr = null } = {}) {
+function createOutput({ json = false, quiet = false, full = false, blobs = null, noInput = false, stdinReserved = false, stdout = null, stderr = null } = {}) {
   const outStream = () => stdout || process.stdout;
   const errStream = () => stderr || process.stderr;
   // Text lines go through console.log / console.error unless a stream was
@@ -262,6 +264,7 @@ function createOutput({ json = false, quiet = false, full = false, blobs = null,
     full: Boolean(full),
     blobs: blobs || null,
     noInput: Boolean(noInput),
+    stdinReserved: Boolean(stdinReserved),
     warnings,
 
     line(...parts) {
@@ -517,6 +520,38 @@ function writeStreamItem(item, stream = process.stdout) {
   stream.write(JSON.stringify(prepareForJson(item).value) + '\n');
 }
 
+// ---------- the MCP protocol stream ----------
+
+/**
+ * Hand stdout to a line protocol (`quilltap mcp`, lib/cli/mcp-server.js): the
+ * returned `send(message)` writes one JSON message and a newline to `stream`,
+ * and is from then on the only thing that reaches it. Anything else written
+ * to `stream` (a stray `console.log`, a library's notice, a command's text)
+ * goes to `divert` (stderr) instead, so it can never be read as a protocol
+ * message. `release()` gives the stream back. `send` returns false, writing
+ * nothing, once a reader has closed stdout.
+ */
+function claimForProtocol(stream = process.stdout, divert = process.stderr) {
+  const own = Object.prototype.hasOwnProperty.call(stream, 'write');
+  const original = stream.write;
+  const write = original.bind(stream);
+  stream.write = (chunk, encoding, cb) => divert.write(chunk, encoding, cb);
+  let released = false;
+  return {
+    send(message) {
+      if (released || (pipeClosed && stream === process.stdout)) return false;
+      write(JSON.stringify(message) + '\n');
+      return true;
+    },
+    release() {
+      if (released) return;
+      released = true;
+      if (own) stream.write = original;
+      else delete stream.write;
+    },
+  };
+}
+
 /** An error in text mode: `Error: …` and `Hint: …` on stderr. */
 function writeErrorText(error, sink = out()) {
   sink.errorLine(`Error: ${error.message}`);
@@ -551,4 +586,5 @@ module.exports = {
   writeEnvelope,
   writeStreamItem,
   writeErrorText,
+  claimForProtocol,
 };

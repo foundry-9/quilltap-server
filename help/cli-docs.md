@@ -118,7 +118,7 @@ If you changed to an embedding model with a different size since the files were 
 ## Writing and changing files
 
 ```text
-quilltap stores write <mount> <path> [localFile] [--base64] [--force --write]
+quilltap stores write <mount> <path> [localFile | --content <text>] [--base64] [--force --write]
 quilltap stores delete <mount> <path> --write
 quilltap stores mkdir <mount> <path>
 quilltap stores move <srcMount> <srcPath> <dstMount> <dstPath>
@@ -138,7 +138,7 @@ quilltap stores mvdir <mount> <fromPath> <toPath>
 
 The preview needs no server. Add `--write` to run the command for real. The other verbs (`write` without `--force`, `mkdir`, `move`, `copy` without `--force`, `link`, `mvdir`) change nothing they cannot undo, and run without `--write`.
 
-- **write** stores a file, taking the content from `localFile` or, if you leave it out, from standard input (`cat draft.md | quilltap stores write notes today.md`). It will not overwrite an existing file unless you add `--force`; it exits with status 7 if the destination exists. With `--force` (and `--write`) the new content replaces the old file in place: the file keeps its caption and its place in search, and if the write fails (for example, the disk is full) the old file is left as it was. This holds with or without `--base64`. Use `--base64` for binary files such as images. A store kept in the database saves pictures as WebP, so `photo.png` is stored as `photo.webp`. The command prints the stored name, and the existing-file check looks at that name.
+- **write** stores a file, taking the content from `localFile`, from `--content <text>` (the text itself, for a short file), or, if you give neither, from standard input (`cat draft.md | quilltap stores write notes today.md`). Giving both `localFile` and `--content` stops with exit status 2. It will not overwrite an existing file unless you add `--force`; it exits with status 7 if the destination exists. With `--force` (and `--write`) the new content replaces the old file in place: the file keeps its caption and its place in search, and if the write fails (for example, the disk is full) the old file is left as it was. This holds with or without `--base64`. Use `--base64` for binary files such as images. A store kept in the database saves pictures as WebP, so `photo.png` is stored as `photo.webp`. The command prints the stored name, and the existing-file check looks at that name.
 - **delete** removes a file. It needs `--write`. Deleting a file that is already gone is not an error.
 - **mkdir** creates a folder. If it already exists, nothing happens.
 - **move** relocates a file. It never overwrites, and it exits with status 7 if the destination exists.

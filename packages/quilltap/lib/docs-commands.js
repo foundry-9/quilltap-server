@@ -97,6 +97,8 @@ function options(input) {
     threshold: f.threshold === undefined ? -1 : parseFloat(f.threshold),
     // base64 read/write
     base64: Boolean(f.base64),
+    // write: inline content (only when given, so other verbs' options are unchanged)
+    ...(f.content !== undefined ? { content: f.content } : {}),
     // docker-mounts output shape: table (human), args (docker run flags), json
     format: f.format !== undefined ? f.format : '',
   };
@@ -194,19 +196,67 @@ function expandQtapArg(arg) {
 }
 
 /**
- * Walk a subcommand's positional args, expanding any `qtap://…` argument into
- * the `<mount> <relativePath>` pair the existing handlers consume. A bare
- * `<mount> <path>` pair is left untouched, so both forms work. Two-target
- * commands (move/copy/link) accept two `qtap://` args (→ four positionals) or
- * the legacy four positionals.
+ * The address shape of each verb that takes `<mount> <path>` positionals:
+ * how many store addresses it takes, then what may follow them (`trailing`:
+ * how many more words; `hostFile`: whether that word names a local file).
  */
-function expandQtapPositionals(positional) {
+const ADDRESS_SHAPES = {
+  read: { addresses: 1, trailing: 0 },
+  write: { addresses: 1, trailing: 1, hostFile: true },
+  delete: { addresses: 1, trailing: 0 },
+  mkdir: { addresses: 1, trailing: 0 },
+  ls: { addresses: 1, trailing: 0 },
+  tree: { addresses: 1, trailing: 0 },
+  files: { addresses: 1, trailing: 0 },
+  rmdir: { addresses: 1, trailing: 0 },
+  show: { addresses: 1, trailing: 0 },
+  scan: { addresses: 1, trailing: 0 },
+  mvdir: { addresses: 1, trailing: 1 },
+  move: { addresses: 2, trailing: 0 },
+  copy: { addresses: 2, trailing: 0 },
+  link: { addresses: 2, trailing: 0 },
+};
+
+/**
+ * Walk a verb's positional args address by address. Each address is either a
+ * `<mount> <path>` pair or one `qtap://…` argument in the mount's place, which
+ * becomes the pair the handlers consume; a `qtap://` argument anywhere else
+ * (in a path's place, or after the addresses) is BAD_VALUE. After the
+ * addresses come at most `shape.trailing` words. So both forms work
+ * (`write qtap://Notes/a.md draft.md` and `write Notes a.md draft.md`), and
+ * move/copy/link take two addresses in either form.
+ */
+function expandAddresses(positional, shape) {
   const expanded = [];
-  for (const arg of positional) {
-    if (isQtapUri(arg)) expanded.push(...expandQtapArg(arg));
-    else expanded.push(arg);
+  let i = 0;
+  for (let a = 0; a < shape.addresses && i < positional.length; a++) {
+    if (isQtapUri(positional[i])) {
+      expanded.push(...expandQtapArg(positional[i]));
+      i += 1;
+      continue;
+    }
+    expanded.push(positional[i]);
+    i += 1;
+    if (i < positional.length) {
+      if (isQtapUri(positional[i])) {
+        throw new CliUsageError('BAD_VALUE', `A qtap:// address goes in place of the store, not after it (got ${positional[i]}).`);
+      }
+      expanded.push(positional[i]);
+      i += 1;
+    }
   }
-  return expanded;
+  const rest = positional.slice(i);
+  const stray = rest.find((arg) => isQtapUri(arg));
+  if (stray) {
+    throw new CliUsageError('BAD_VALUE', `A qtap:// address goes in place of the store, not after the path (got ${stray}).`);
+  }
+  if (rest.length > shape.trailing) {
+    throw new CliUsageError('UNEXPECTED_ARGUMENT', `Unexpected argument${rest.length - shape.trailing === 1 ? '' : 's'}: ${rest.slice(shape.trailing).join(' ')}.`);
+  }
+  if (shape.hostFile && rest.length) {
+    require('./cli/input').requireHostFileAccess('The local file to write');
+  }
+  return expanded.concat(rest);
 }
 
 /**
@@ -543,18 +593,22 @@ function formatLsDate(iso) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-// Cached per process: one PRAGMA per run, not one per prepared statement.
-let linkGroupColumnPresent = null;
+// Cached per connection: one PRAGMA per opened database, not one per prepared
+// statement, and a long-lived process (`quilltap mcp`) asks again for each
+// connection it opens.
+const linkGroupColumnByDb = new WeakMap();
 
 function hasLinkGroupColumn(db) {
-  if (linkGroupColumnPresent !== null) return linkGroupColumnPresent;
+  if (linkGroupColumnByDb.has(db)) return linkGroupColumnByDb.get(db);
+  let present;
   try {
     const cols = db.prepare(`PRAGMA table_info("doc_mount_file_links")`).all();
-    linkGroupColumnPresent = cols.some((c) => c.name === 'linkGroupId');
+    present = cols.some((c) => c.name === 'linkGroupId');
   } catch {
-    linkGroupColumnPresent = false;
+    present = false;
   }
-  return linkGroupColumnPresent;
+  if (db && typeof db === 'object') linkGroupColumnByDb.set(db, present);
+  return present;
 }
 
 // The "links" column counts deliberate hard links — members of this file's
@@ -1506,8 +1560,15 @@ function serverCode(r) {
 // write
 // ----------------------------------------------------------------------------
 
-async function readWriteSource(filename) {
+async function readWriteSource(filename, content) {
+  if (content !== undefined) {
+    if (filename) {
+      throw new CliUsageError('FLAG_CONFLICT', 'Give the content as a file or as --content, not both.');
+    }
+    return Buffer.from(content, 'utf8');
+  }
   if (filename) {
+    require('./cli/input').requireHostFileAccess('The local file to write', 'Pass the content as --content.');
     const resolved = filename.startsWith('~')
       ? path.join(require('os').homedir(), filename.slice(1))
       : path.resolve(filename);
@@ -1516,6 +1577,7 @@ async function readWriteSource(filename) {
     }
     return fs.readFileSync(resolved);
   }
+  require('./cli/input').requireStdin('The content to write', 'Name a local file to read it from (the file argument).');
   if (process.stdin.isTTY) {
     throw new CliError('INPUT_REQUIRED', 'No source file given and stdin is a TTY. Pipe content or pass a filename.');
   }
@@ -1587,7 +1649,7 @@ async function handleWrite(flags, positional) {
     throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap stores write [--force] <mount> <path> [filename]');
   }
 
-  const data = await readWriteSource(filename);
+  const data = await readWriteSource(filename, flags.content);
   const sourceSha = sha256OfBuffer(data);
 
   const { db } = await openDb(flags);
@@ -2627,17 +2689,13 @@ async function runVerb(verb, input, ctx) {
   let positional = [...input.args];
 
   // Verbs that take positional `<mount> <relativePath>` accept a single
-  // `qtap://…` URI in its place; expand it before dispatch so every handler
-  // keeps consuming the familiar mount/path positionals. (find/grep address a
-  // mount via `--mount`, handled inside those handlers; export's second
-  // positional is a local output dir, so it is excluded.)
-  const QTAP_POSITIONAL_VERBS = new Set([
-    'read', 'write', 'delete', 'mkdir', 'ls', 'tree', 'files',
-    'move', 'copy', 'link', 'rmdir', 'mvdir', 'show', 'scan',
-  ]);
-
-  if (QTAP_POSITIONAL_VERBS.has(verb)) {
-    positional = expandQtapPositionals(positional);
+  // `qtap://…` URI in the mount's place; expand it before dispatch so every
+  // handler keeps consuming the familiar mount/path positionals (see
+  // ADDRESS_SHAPES). find/grep address a mount via `--mount`, handled inside
+  // those handlers; export's second positional is a local output dir, so it
+  // is not expanded.
+  if (ADDRESS_SHAPES[verb]) {
+    positional = expandAddresses(positional, ADDRESS_SHAPES[verb]);
   }
   switch (verb) {
     case 'list': return handleList(flags);
@@ -2678,4 +2736,4 @@ const handlers = Object.fromEntries(VERB_NAMES.map((verb) => [
   (input, ctx) => runVerb(verb, input, ctx),
 ]));
 
-module.exports = { handlers, options };
+module.exports = { handlers, options, expandAddresses, ADDRESS_SHAPES };

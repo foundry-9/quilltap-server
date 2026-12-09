@@ -217,6 +217,8 @@ module.exports = [
       { name: 'cap', type: 'integer', value: 'n', summary: 'Hot-row cap for demotion' },
     ],
     effect: 'write',
+    // Not a tool of `quilltap mcp`: its phases fold, consolidate, demote and retire memories without a --write guard.
+    mcp: false,
     needsServer: 'always',
     output: 'MemoryMaintain',
     examples: [

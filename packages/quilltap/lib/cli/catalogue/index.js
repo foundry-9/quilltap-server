@@ -57,6 +57,8 @@
  *   defaultLimit the list's default --limit (50)
  *   json         false for a command with no JSON form (`start`); --json
  *                is then a usage error
+ *   mcp          false for a command `quilltap mcp` never serves, though its
+ *                class would let it (lib/cli/mcp-server.js has the rule)
  *   output       the name of its `data` schema in catalogue/schemas.js
  *   examples     command lines, with invented names only
  *   handler      [module under lib/, export name in its `handlers`]; absent

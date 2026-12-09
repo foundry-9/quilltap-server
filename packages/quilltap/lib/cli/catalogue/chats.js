@@ -129,7 +129,8 @@ module.exports = [
     args: [{ name: 'chat', required: true, summary: 'A chat id or part of its title' }],
     flags: [
       { name: 'format', type: 'enum', values: ['md', 'txt', 'json'], value: 'md|txt|json', summary: 'The transcript\'s form (default md)' },
-      { name: 'out', type: 'string', value: 'file', complete: 'file', summary: 'Write it to this file' },
+      // Not an input of `quilltap mcp`: it takes a host path.
+      { name: 'out', type: 'string', value: 'file', complete: 'file', mcp: false, summary: 'Write it to this file' },
       ...LEVEL_FLAGS,
     ],
     effect: 'read',

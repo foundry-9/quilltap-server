@@ -157,6 +157,8 @@ module.exports = [
     details: 'Writes files on disk, so --read-only refuses it.',
     effect: 'write',
     needsServer: 'never',
+    // Not a tool of `quilltap mcp`: it writes to a host folder.
+    mcp: false,
     examples: ['quilltap stores export Notes ~/notes-export --instance Sandbox'],
     output: 'StoreExport',
     handler: ['docs-commands', 'export'],
@@ -231,7 +233,8 @@ module.exports = [
     grammar: '[--format args]',
     details: '--format args prints only the docker run flags, one per line. With --json, data is { binds, skipped, ' +
       'warnings, unsupported }. (--format json is the old spelling of --json, until 4.19.0.)',
-    flags: [{ name: 'format', type: 'enum', values: ['args', 'json'], value: 'args', summary: 'args: only the docker run flags; default: a table' }],
+    // --format is a text-mode choice (its json value is an old spelling of --json): not an input of `quilltap mcp`.
+    flags: [{ name: 'format', type: 'enum', values: ['args', 'json'], value: 'args', mcp: false, summary: 'args: only the docker run flags; default: a table' }],
     effect: 'read',
     needsServer: 'never',
     examples: ['quilltap stores docker-mounts --format args --instance Sandbox'],
@@ -249,13 +252,15 @@ module.exports = [
       { name: 'wait', type: 'boolean', summary: 'Wait for the jobs to finish' },
     ],
     ['quilltap stores embed Notes --wait --instance Sandbox'], 'StoreEmbed'),
-  serverVerb('write', 'Write a file from a local file or stdin', '<store> <path> [file] [--force [--write]] [--base64]',
-    [MOUNT, PATH, { name: 'file', complete: 'file', summary: 'A local file (default: stdin)' }],
+  serverVerb('write', 'Write a file from a local file, inline text or stdin', '<store> <path> [file | --content <text>] [--force [--write]] [--base64]',
+    // `file` is not an input of `quilltap mcp` (it takes a host path); --content is.
+    [MOUNT, PATH, { name: 'file', complete: 'file', mcp: false, summary: 'A local file (default: --content, else stdin)' }],
     [
+      { name: 'content', type: 'string', value: 'text', summary: 'The file\'s content as text (UTF-8), instead of a file or stdin' },
       { name: 'force', type: 'boolean', summary: 'Overwrite an existing file (destructive: needs --write)' },
       { name: 'base64', type: 'boolean', summary: 'Send the bytes as base64 JSON (the file browser\'s route)' },
     ],
-    ['quilltap stores write Notes today.md --instance Sandbox < draft.md', 'quilltap stores write Notes today.md draft.md --force --write --instance Sandbox'], 'StoreWrite',
+    ['quilltap stores write Notes today.md --instance Sandbox < draft.md', 'quilltap stores write Notes today.md draft.md --force --write --instance Sandbox', 'quilltap stores write Notes todo.md --content "Wind the chronometer." --instance Sandbox'], 'StoreWrite',
     { raises: { force: 'destructive' }, details: `Without --force an existing file is refused (exit 7, DEST_EXISTS). --force overwrites it, which is destructive. ${GUARD}` }),
   serverVerb('delete', 'Delete a file (a missing file is not an error)', '<store> <path> [--write | --dry-run]', [MOUNT, PATH], [],
     ['quilltap stores delete Notes today.md --dry-run --instance Sandbox', 'quilltap stores delete Notes today.md --write --instance Sandbox'], 'StoreDelete',
@@ -305,6 +310,8 @@ module.exports = [
     ],
     effect: 'write',
     needsServer: 'always',
+    // Not a tool of `quilltap mcp`: it reads and writes a host folder.
+    mcp: false,
     output: 'SyncReport',
     aliases: [{ spelling: 'sync' }],
     examples: [

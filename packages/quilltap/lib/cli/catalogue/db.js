@@ -259,6 +259,8 @@ module.exports = [
     flags: [{ name: 'out', type: 'string', value: 'dir', complete: 'dir', summary: 'Where to write the snapshot' }],
     effect: 'write',
     needsServer: 'never',
+    // Not a tool of `quilltap mcp`: each run copies every database.
+    mcp: false,
     output: 'DbBackup',
     examples: ['quilltap db backup --instance Sandbox', 'quilltap db backup main --out /tmp/qtap-snap --instance Sandbox'],
     handler: ['db-commands', 'backup'],

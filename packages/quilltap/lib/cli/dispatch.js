@@ -46,15 +46,22 @@ const DEFAULT_SOURCES = new Set(['registered-default', 'platform-default']);
  * from the global flags (merged with `overrides`, for `instances
  * restore-key`, whose name is an argument); without overrides the answer is
  * kept for the rest of the run. `resolvedInstance()` is whatever was resolved
- * last, for the envelope.
+ * last, for the envelope. `instance` in the last argument is an instance the
+ * caller already resolved, answered without resolving again (the tool calls
+ * of `quilltap mcp`).
  */
-function makeContext(entry, globals, out = output.out(), input = { args: [], flags: {} }) {
+function makeContext(entry, globals, out = output.out(), input = { args: [], flags: {} }, { instance: pinned = null } = {}) {
   let resolved = null;
   let lastResolved = null;
   const flags = input.flags || {};
   const resolve = (overrides) => {
     if (entry.instance === 'none') {
       throw new Error(`"quilltap ${entry.name}" addresses no instance.`);
+    }
+    if (pinned && !overrides) {
+      // Resolved once by the caller (`quilltap mcp`, for every tool call).
+      lastResolved = pinned;
+      return pinned;
     }
     const { resolveDataDirAndPassphrase } = require('../db-helpers');
     const r = resolveDataDirAndPassphrase({
@@ -228,7 +235,7 @@ function jsonRequested(argv) {
 }
 
 /** Print a failure and return its exit status. */
-function fail(err, { out, command, ctx }) {
+function fail(err, { out, command, ctx, emit = output.writeEnvelope }) {
   const error = toCliError(err);
   if (out.streamed && out.json) {
     // A stream under --json has started its NDJSON: the error is one more line.
@@ -236,7 +243,7 @@ function fail(err, { out, command, ctx }) {
     return error.exitCode;
   }
   if (out.json) {
-    output.writeEnvelope(output.errorEnvelope({
+    emit(output.errorEnvelope({
       command,
       instance: ctx ? ctx.resolvedInstance() : null,
       error,
@@ -295,7 +302,20 @@ async function run(argv) {
     return 0;
   }
 
+  return execute(parsed, out);
+}
+
+/**
+ * Run a parsed command line (not help, not the version) with the sink `out`
+ * installed: the driver check, the guards, the context, the handler, then the
+ * envelope under --json. Returns the exit status; a failure, whatever the
+ * handler threw, is printed as `fail` prints it. `emit` writes an envelope
+ * (stdout by default; `quilltap mcp` keeps it as a tool's result), and
+ * `instance` is an instance already resolved (see makeContext).
+ */
+async function execute(parsed, out, { emit = output.writeEnvelope, instance = null } = {}) {
   const { entry } = parsed;
+  const g = parsed.globals;
   let ctx = null;
   try {
 
@@ -308,12 +328,12 @@ async function run(argv) {
     const input = { args: parsed.args, flags: parsed.flags, globals: g };
     // The guards first: a refusal says nothing ran, whatever else is wrong.
     checkGuards(entry, input, g, out);
-    if (json && entry.json === false) {
+    if (out.json && entry.json === false) {
       throw new CliUsageError('FLAG_CONFLICT', `"quilltap ${entry.name}" has no JSON output; drop --json.`);
     }
     const guarded = isGuarded(entry, input) && !parsed.flags.write;
 
-    ctx = makeContext(entry, g, out, input);
+    ctx = makeContext(entry, g, out, input, { instance });
     const handler = loadHandler(entry);
     const value = await handler(input, ctx);
     if (guarded && !ctx.guardConsulted) {
@@ -325,7 +345,7 @@ async function run(argv) {
     if (out.streamed) return 0;
     const res = output.isResult(value) ? value : output.result(value);
     if (out.json) {
-      output.writeEnvelope(output.successEnvelope({
+      emit(output.successEnvelope({
         command: entry.name,
         instance: ctx.resolvedInstance(),
         value: res,
@@ -339,8 +359,8 @@ async function run(argv) {
     }
     return 0;
   } catch (err) {
-    return fail(err, { out, command: entry.name, ctx });
+    return fail(err, { out, command: entry.name, ctx, emit });
   }
 }
 
-module.exports = { run, makeContext, loadHandler, jsonRequested, checkGuards, isReadOnly };
+module.exports = { run, execute, makeContext, loadHandler, jsonRequested, checkGuards, isReadOnly };

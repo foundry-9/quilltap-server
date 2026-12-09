@@ -6,11 +6,11 @@ url: /settings?group=data-maintenance
 
 > **[Open this page in Quilltap](/settings?group=data-maintenance)**
 
-The `quilltap` command-line tool can answer in JSON instead of text, and it ends every command with an exit status that says what happened. A script, or an AI agent working in a terminal, can use both to read Quilltap's data and to tell success from each kind of failure without reading the printed text. This page explains the JSON format, the exit statuses, the limits on long lists, how commands that change data ask for confirmation, and the read-only mode for agents.
+The `quilltap` command-line tool can answer in JSON instead of text, and it ends every command with an exit status that says what happened. A script, or an AI agent working in a terminal, can use both to read Quilltap's data and to tell success from each kind of failure without reading the printed text. This page explains the JSON format, the exit statuses, the limits on long lists, how commands that change data ask for confirmation, the read-only mode for agents, and how to let an AI assistant app use these commands directly with `quilltap mcp`.
 
 ## Asking for JSON
 
-Add `--json` anywhere on the line. Every command takes it except `quilltap start`, which runs the server, and `quilltap db repl`, which is an interactive prompt; with those two it stops with exit status 2.
+Add `--json` anywhere on the line. Every command takes it except `quilltap start`, which runs the server, `quilltap db repl`, which is an interactive prompt, and `quilltap mcp`, which speaks its own protocol (see "Connecting an AI assistant with quilltap mcp" below); with those three it stops with exit status 2.
 
 ```text
 quilltap db chats --instance Sandbox --json
@@ -165,6 +165,63 @@ The tool uses colour only when it writes to a terminal. Output that is piped, re
 **`IDENTITY_UNCHECKED` or `NO_SERVER` appears in the warnings.** `IDENTITY_UNCHECKED` means the server answered but could not say which instance it holds, so the command went ahead without that check. `NO_SERVER` means a command that can do without the server (such as `memories status`) found none and reported what it could. [Checking an Instance from the Command Line](cli-status.md) explains both.
 
 **`logs -f --json` does not print one object.** Following a log never ends, so it prints one JSON object per line instead, one for each log line.
+
+## Connecting an AI assistant with quilltap mcp
+
+`quilltap mcp` lets an AI assistant app read one Quilltap instance by itself. MCP (Model Context Protocol) is a standard way for an assistant app, such as a desktop chat app or a coding assistant, to call tools on your computer. A tool here is one `quilltap` command the assistant can run, such as searching your chats or showing a character. You do not run `quilltap mcp` in a terminal yourself: you add it to the assistant app's MCP settings, and the app starts it when it needs it and stops it when it is done.
+
+You must name the instance with `--instance <name>` or `--data-dir <path>`. Without one, `quilltap mcp` does not start (exit status 2); it never uses the default instance, so the assistant can only ever reach the instance you chose.
+
+Most assistant apps take a JSON block like this one. The name `quilltap-sandbox` is only the label the app shows:
+
+```json
+{
+  "mcpServers": {
+    "quilltap-sandbox": {
+      "command": "quilltap",
+      "args": ["mcp", "--instance", "Sandbox"]
+    }
+  }
+}
+```
+
+If `quilltap` is not installed globally, use `"command": "npx"` and `"args": ["-y", "quilltap", "mcp", "--instance", "Sandbox"]`. Check your assistant app's own documentation for where this block goes.
+
+`quilltap mcp` never asks a question. If the instance has a passphrase, add `"--passphrase", "<passphrase>"` to `args`, or set `QUILLTAP_DB_PASSPHRASE` in the block's `"env"`. Either way the passphrase is stored in the app's settings file as plain text. Without it, `quilltap mcp` stops at once with exit status 2 and the code `INPUT_REQUIRED`.
+
+## What the assistant can do over MCP
+
+By default the assistant can only read. Each read command becomes a tool named after the command, with an underscore for each space or hyphen: `quilltap chats grep` is the tool `chats_grep`, `quilltap characters show` is `characters_show`, and `quilltap stores docker-mounts` is `stores_docker_mounts`. The tool's options are the command's own arguments and options, named as on the command line without the dashes (`phrase`, `by-chat`, `limit`). The instance, `--json` and the other options that apply to every command are set by `quilltap mcp` and cannot be changed by the assistant.
+
+Every tool answers with the same JSON object that `--json` prints, described under "Asking for JSON" above, so the assistant sees `ok`, `data`, `page` and `warnings`, or `ok: false` and an `error` with its code. Lists stop at 50 rows unless the assistant passes `limit`, `offset` or `all`.
+
+The tools work only on the instance you named. A tool never takes a file or folder path on your computer (to read from or to write to), never changes the instance registry, themes or plugins, and never fetches anything from the internet. So some commands are never offered, even with `--allow-writes`:
+
+- every destructive command (`stores delete`, `stores rmdir`, `db optimize`, `maintenance run`, `lock override`, `instances restore-key`, and any `--force` that overwrites);
+- every `instances` and `plugins` command, `themes validate` and every command that changes themes, `stores sync`, `stores export`, `characters export`, `db backup` and `memories maintain`;
+- `db sql` and `db repl`, `logs` (it can follow a log forever), and `start`, `mcp`, `help`, `commands`, `completion`, and the `dev` and `lock` commands.
+
+`chats_export` is offered without `out`: the transcript comes back in the answer instead of going to a file. `status` reports the instance the assistant is working on. Some tools, such as a meaning-based search, ask the running Quilltap server to do work that may call the instance's embedding or LLM provider (semantic search, `stores embed` and `stores reindex`).
+
+A command that needs the running Quilltap server, such as a meaning-based search, finds the server each time it is called, the same way the command line does. If the server stops, those tools answer with the error code `SERVER_NOT_RUNNING` until it starts again; the tools that do not need it keep working.
+
+## Letting the assistant change data: --allow-writes
+
+Add `"--allow-writes"` to `args` to also offer the commands that change the instance's own data, through its stores, memories and characters, and nothing else. These are `characters_archive`, `characters_rehydrate`, `stores_scan`, `stores_reindex`, `stores_embed`, `stores_write`, `stores_mkdir`, `stores_move`, `stores_copy`, `stores_link`, `stores_mvdir` and `memories_keystone`. `stores_embed` and `stores_reindex` ask the running Quilltap server to create embeddings, which calls the instance's embedding provider and may cost money. `stores_write` takes the file's text as `content`, not a file on your computer. Destructive commands are still never offered, and an option that would make a command destructive, such as `force` on `stores_write`, is not offered either.
+
+Commands that need `--write` on the command line need `write: true` from the assistant. Without it the tool changes nothing and fails with `WRITE_REQUIRED`, with the preview in `error.details`; with `dry-run: true` the preview is the answer. These are `memories_keystone`, `memories_validate` with `repair`, `characters_archive` and `characters_rehydrate`.
+
+Only use `--allow-writes` with an assistant you trust to make changes. `--allow-writes` together with `--read-only` or `QUILLTAP_READONLY=1` does not start.
+
+## If the MCP connection does not work
+
+**The assistant app says the server failed to start.** Run the same command in a terminal, for example `quilltap mcp --instance Sandbox`, and read the message on standard error. The usual causes are a missing `--instance`, an instance name that is not registered (see [Instance Registry](cli-instances.md)), or a missing passphrase. Press Ctrl-D to stop it.
+
+**The app cannot find `quilltap`.** Assistant apps often start programs without your shell's `PATH`. Give the full path to `quilltap` as `"command"`, or use `npx` as shown above.
+
+**A tool answers `UNKNOWN_FLAG`.** The assistant passed an option the tool does not take. Options that name a file or folder on your computer, such as `out` on `chats_export`, are never offered, and without `--allow-writes` options that would change data, such as `repair` on `memories_validate`, are not offered either.
+
+**A tool answers `SERVER_NOT_RUNNING`.** That command needs the running Quilltap server for this instance. Start it, then ask again.
 
 ## In-Chat Navigation
 

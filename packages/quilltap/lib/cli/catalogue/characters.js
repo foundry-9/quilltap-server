@@ -137,6 +137,8 @@ module.exports = [
     flags: [{ name: 'out', type: 'string', value: 'path', complete: 'file', summary: 'Where to write (default <name>.qtap)' }],
     effect: 'write',
     needsServer: 'optional',
+    // Not a tool of `quilltap mcp`: it writes a host file (default <name>.qtap).
+    mcp: false,
     output: 'DbCharacterExport',
     examples: ['quilltap characters export Lorian --out lorian.qtap --instance Sandbox'],
     aliases: [{ spelling: 'db characters export' }],

@@ -12,6 +12,8 @@ function themeVerb(name, summary, grammar, args, flags, examples, extra = {}) {
     effect: 'write',
     needsServer: 'never',
     examples,
+    // `quilltap mcp` serves the reads only: a theme write acts outside the pinned instance's data.
+    ...(extra.effect === 'read' ? {} : { mcp: false }),
     ...extra,
   };
 }
@@ -41,6 +43,8 @@ module.exports = [
     {
       effect: 'read',
       instance: 'none',
+      // Not a tool of `quilltap mcp`: it reads a host path the caller names.
+      mcp: false,
       handler: ['theme-commands', 'validate'],
       output: 'ThemeValidation',
       details: 'Exits 8 when the bundle has problems (under --json the report is then the error\'s details), and 3 when nothing is at the path.',

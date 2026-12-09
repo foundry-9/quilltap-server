@@ -43,6 +43,7 @@ const INVENTORY = {
   doctor: ['read', {}, false],
   help: ['read', {}, false],
   commands: ['read', {}, false],
+  mcp: ['read', {}, false],
   instances: ['read', {}, false],
   'instances list': ['read', {}, false],
   'instances show': ['read', {}, false],

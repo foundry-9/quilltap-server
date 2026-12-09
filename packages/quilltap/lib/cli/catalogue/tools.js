@@ -123,7 +123,8 @@ module.exports = [
       'Exit 0 when every file was read (or none needed it), 1 when a file did not finish downloading.',
     flags: [
       { name: 'all', type: 'boolean', summary: 'Read every top-level file, not only evicted ones' },
-      { name: 'stall-ms', type: 'string', value: 'ms', summary: 'Call a download stalled after this long with no bytes (default 30000)' },
+      // Not an input of `quilltap mcp`.
+      { name: 'stall-ms', type: 'string', value: 'ms', mcp: false, summary: 'Call a download stalled after this long with no bytes (default 30000)' },
     ],
     effect: 'read',
     needsServer: 'never',

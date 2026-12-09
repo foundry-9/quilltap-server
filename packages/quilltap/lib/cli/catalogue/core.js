@@ -107,4 +107,34 @@ module.exports = [
     output: 'Catalogue',
     handler: ['cli/help', 'commands'],
   },
+  {
+    name: 'mcp',
+    group: 'developer',
+    summary: 'Serve one instance\'s commands to an MCP client (an AI assistant) over stdio',
+    grammar: '--instance <name> [--allow-writes]',
+    details:
+      'Runs a Model Context Protocol server on stdin and stdout for the instance named by --instance or --data-dir ' +
+      '(it will not start without one; the default instance is never used). Each read command becomes a tool ' +
+      '(chats_grep, characters_show, …) whose result is the --json envelope. Read-only unless --allow-writes, which ' +
+      'adds the commands that change the instance\'s own data (its stores, memories and characters). A tool never ' +
+      'takes a file or folder path, never changes the instance registry, themes or plugins, and never fetches from ' +
+      'the internet. No destructive command is served, and a write that needs --write on a command line needs ' +
+      'write: true. Some tools ask the running server to do work that may call the instance\'s embedding or LLM ' +
+      'provider (semantic search, stores embed and reindex). It never asks a ' +
+      'question: an instance with a passphrase needs --passphrase or QUILLTAP_DB_PASSPHRASE. Serves until stdin ' +
+      'closes. A client starts it; see "MCP" in the README.',
+    flags: [
+      { name: 'allow-writes', type: 'boolean', summary: 'Also serve the commands that write (never those that remove or overwrite data)' },
+    ],
+    effect: 'read',
+    needsServer: 'never',
+    instance: 'explicit-only',
+    json: false,
+    examples: [
+      'quilltap mcp --instance Sandbox',
+      'quilltap mcp --instance Novel --allow-writes',
+      'quilltap mcp --data-dir /srv/quilltap/sandbox',
+    ],
+    handler: ['cli/mcp-server', 'mcp'],
+  },
 ];

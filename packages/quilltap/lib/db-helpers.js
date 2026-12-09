@@ -210,7 +210,19 @@ function promptPassphrase(prompt) {
   });
 }
 
+// Keys loaded once and kept, by data directory: `quilltap mcp` loads its
+// instance's key when it starts (so a passphrase problem stops it there) and
+// every tool call after that is answered from here, without reading and
+// decrypting the key file again.
+const pinnedKeys = new Map();
+
+/** Keep `pepper` (null for an instance with no key file) as `dataDir`'s key for the rest of the process. */
+function pinDbKey(dataDir, pepper) {
+  pinnedKeys.set(dataDir, pepper);
+}
+
 async function loadDbKey(dataDir, passphrase) {
+  if (pinnedKeys.has(dataDir)) return pinnedKeys.get(dataDir);
   const { INTERNAL_PASSPHRASE, readDbKeyFile, decryptDbKey, tryDecryptDbKey } = require('./dbkey');
 
   const data = readDbKeyFile(dataDir);
@@ -592,6 +604,7 @@ module.exports = {
   printDefaultInstanceHint,
   promptPassphrase,
   loadDbKey,
+  pinDbKey,
   openEncryptedDb,
   openMainDb,
   openLlmLogsDb,

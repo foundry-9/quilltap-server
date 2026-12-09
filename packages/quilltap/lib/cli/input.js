@@ -9,6 +9,12 @@
  * setting (`out().noInput`, set by the dispatcher).
  *
  *   requireInput(what, hint)  throw INPUT_REQUIRED when no question may be asked
+ *   requireStdin(what, hint)  throw INPUT_REQUIRED when stdin is not the
+ *                             command's to read (`quilltap mcp`, whose stdin
+ *                             is the protocol)
+ *   requireHostFileAccess(what, hint)  throw INPUT_REQUIRED when a command
+ *                             may not open a local file the caller names
+ *                             (`quilltap mcp`)
  *   askLine(question)         one line of input ('' on end of input)
  *   askYesNo(question)        true for y/yes, false for anything else
  *
@@ -27,6 +33,35 @@ function requireInput(what, hint = null) {
     'INPUT_REQUIRED',
     `${what} needs an answer, and this run asks no questions (--no-input, or stdin is not a terminal).`,
     { hint: hint || 'Run it on a terminal, or pass on the command line what it would have asked for.' },
+  );
+}
+
+/**
+ * Throw INPUT_REQUIRED when stdin carries something other than the command's
+ * input (`out().stdinReserved`: the MCP protocol). A command that reads its
+ * content from stdin asks this first.
+ */
+function requireStdin(what, hint = null) {
+  if (!out().stdinReserved) return;
+  throw new CliError(
+    'INPUT_REQUIRED',
+    `${what} cannot come from stdin here: stdin carries the MCP protocol.`,
+    { hint: hint || 'Pass it some other way (a file argument).' },
+  );
+}
+
+/**
+ * Throw INPUT_REQUIRED when the run may not open a local file the caller
+ * named (`out().stdinReserved`: `quilltap mcp`, whose tools act only on the
+ * pinned instance). A command that reads a caller-named local file asks this
+ * first, before it looks at the path at all.
+ */
+function requireHostFileAccess(what, hint = null) {
+  if (!out().stdinReserved) return;
+  throw new CliError(
+    'INPUT_REQUIRED',
+    `${what} cannot be read here: quilltap mcp opens no local file a caller names.`,
+    { hint: hint || 'Pass the content itself.' },
   );
 }
 
@@ -58,4 +93,4 @@ async function askYesNo(question, opts) {
   return answer === 'y' || answer === 'yes';
 }
 
-module.exports = { requireInput, askLine, askYesNo };
+module.exports = { requireInput, requireStdin, requireHostFileAccess, askLine, askYesNo };
