@@ -976,7 +976,6 @@ const ERROR_MESSAGE: Block = {
     'lib/plugins/provider-registry.ts': 1,
     'lib/plugins/provider-validation.ts': 1,
     'lib/plugins/registry-client.ts': 2,
-    'lib/plugins/upgrader.ts': 1,
     'lib/plugins/version-checker.ts': 1,
     'lib/post-office/address.ts': 1,
     'lib/post-office/held-mail.ts': 3,

@@ -526,6 +526,10 @@ run), `unlink` a write (it removes only a link). `link` and `unlink` refuse an i
 does not exist and never replace or remove anything that is not a link. After either, the server
 the instance's lock records (or `--port` names) is asked `POST /api/v1/plugins?action=reload`; no
 server means a note, a failed request a `RELOAD_FAILED` warning, and the link stands either way.
+`reloadServer` takes the command's mode (#600): after `link` the plugin should be in the reloaded
+list (absent is `NOT_LOADED`, with errors `LOAD_ERRORS`); after `unlink` it should not (absent is
+success, present is `STILL_LOADED`), and the failure messages begin "Linked, but" or "Unlinked,
+but" to match.
 The reload goes through the server client, so the identity check applies (a wrong server is a `RELOAD_FAILED` warning).
 
 `plugins ls`, `check` and `upgrade` (`lib/plugin-server-commands.js`; plugin contract spec Phase 10)

@@ -194,10 +194,12 @@ For `API_ROUTES`. Each entry declares one route and its handler file.
 | `path` | string | yes | | Must start with `/api/`. |
 | `methods` | array | yes | | One or more of `GET`, `POST`, `PUT`, `PATCH`, `DELETE`. |
 | `handler` | string | yes | | A file path relative to the plugin folder, exporting a function per method. The file must exist, or the route is skipped with an error in the log. |
-| `requiresAuth` | boolean | no | `true` | |
+| `requiresAuth` | boolean | no | `true` | Quilltap has one user and no login, so nothing is refused; it decides only the `userId` the handler is passed. |
 | `description` | string | no | | |
 
 The host serves a declared path `/api/<rest>` at `/api/plugin-routes/<rest>`. Routes are registered again on every plugin reload.
+
+A handler runs only on a started, unlocked instance: until start-up finishes the request waits, while the instance is locked it is answered `423`, and while it needs first-run setup `503`, before the handler is loaded or called. The handler file is a CommonJS module (the same as the main file), required by the plugin loader on the route's first request, so it is lent the same modules as the main file: the SDK's entries and `zod` come from Quilltap, and anything else must be bundled. It is kept until the plugin's version changes (an upgrade is served the new file), or, for a plugin linked with `quilltap plugins link`, until the next reload. Each verb is an export named for it (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`) and is called as `handler(request, context)`: `request` is the Next.js request, and `context` is `{ params: { path }, plugin, apiPath, userId }`, where `path` is the request path's segments after `/api/plugin-routes/`, `plugin` the manifest name, `apiPath` the declared path, and `userId` the single user's id (an empty string when the route declares `requiresAuth: false`). It returns a `Response`. A file that fails to load, or a verb it does not export, is answered `503`; a handler that throws, `500`.
 
 ## Examples
 

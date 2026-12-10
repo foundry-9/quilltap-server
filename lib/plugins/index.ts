@@ -36,7 +36,6 @@ export {
   scanPlugins,
   loadPlugin,
   readManifestData,
-  validatePluginSecurity,
   MANIFEST_FILENAME,
 } from './manifest-loader';
 

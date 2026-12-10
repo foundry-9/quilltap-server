@@ -32,7 +32,7 @@ There is no `plugins/installed/`, no `plugins/site/`, no scan of the checkout's 
 
 A refused plugin is recorded as a scan error with its folder name, source and package name; it is not registered and its module is never required.
 
-After the manifest is read, `validatePluginSecurity` turns a non-empty `permissions` declaration into warnings (logged and returned in the load result). Permissions are a declaration, not a sandbox.
+A manifest's `permissions` are a declaration, not a sandbox: nothing enforces them, and the load neither checks nor warns about them (the start-up warnings went in S1.P14, #582). `quilltap plugins validate` prints them.
 
 ## The load
 
@@ -44,6 +44,7 @@ After the manifest is read, `validatePluginSecurity` turns a non-empty `permissi
 | `reloadPlugins()` | Loads again after plugins or their switches changed: rescan, re-read the saved choices, refill every capability registry, dispose what left. It queues behind any load in progress. Outside the job child it then re-seeds the built-in prompt templates (a system prompt plugin changes the shipped set) and calls every reload listener. |
 | `syncRegistries()` | Fills the capability registries from the enabled plugins through the capability table, and returns the plugins whose module failed to load. |
 | `loadPluginModule(plugin)` | The one `require` of a plugin's main file. |
+| `loadPluginRouteHandler(plugin, handlerPath)` | The `require` of one of a plugin's API route handler files (`apiRoutes[].handler`), for `/api/plugin-routes/[...path]`. Same lending and the same cache rules as the main file (below). |
 | `setPluginReloadListener(key, fn)` | Be told after every reload. One listener per key. |
 | `getPluginCapabilityErrors()` | Errors a registry recorded against a loaded plugin (a tool whose name is reserved for a built-in), by plugin name, for the plugin's card. |
 | `isPluginSystemInitialized()`, `getPluginSystemState()`, `resetPluginSystem()` | State access; the reset is for tests. |
@@ -53,13 +54,12 @@ One load (`performLoad`) runs these steps:
 1. **Host services.** `provideHostServicesToPlugins()` (`lib/plugins/host-services.ts`) hands plugins the logger that writes into Quilltap's log, the app version, the reserved-tool-name check, and the guarded fetch. It runs first because a plugin creates its logger when its module loads.
 2. **Recover interrupted installs** (`recoverInterruptedPluginInstalls`, below).
 3. **Scan** the three folders. Scan errors become load errors.
-4. **Security warnings** from each manifest's `permissions`.
-5. **Prune the module cache** of plugins that are gone.
-6. **Apply the saved on/off choices** (`lib/plugins/enablement.ts`). A manifest's `enabledByDefault` is only the default; the switch in Settings > Plugins overrides it and is stored in `plugin_configs.enabled`.
-7. **Fill the plugin registry** (`pluginRegistry.initialize`), including the scan errors.
-8. **Fill the capability registries** (`syncRegistries`).
-9. **The theme registry** (`initializeThemeRegistry`). The host reads themes only from `.qtap-theme` bundles; the contract has no `THEME` capability, so a manifest that declares one fails the schema.
-10. **File storage** is initialized, and the load is marked done.
+4. **Prune the module cache** of plugins that are gone, and drop every `linked` plugin's route handlers.
+5. **Apply the saved on/off choices** (`lib/plugins/enablement.ts`). A manifest's `enabledByDefault` is only the default; the switch in Settings > Plugins overrides it and is stored in `plugin_configs.enabled`.
+6. **Fill the plugin registry** (`pluginRegistry.initialize`), including the scan errors.
+7. **Fill the capability registries** (`syncRegistries`).
+8. **The theme registry** (`initializeThemeRegistry`). The host reads themes only from `.qtap-theme` bundles; the contract has no `THEME` capability, so a manifest that declares one fails the schema.
+9. **File storage** is initialized, and the load is marked done.
 
 ### The capability table
 
@@ -78,6 +78,7 @@ For each row, the loader collects the enabled plugins that declare any of the ro
 ### Modules, the cache and `dispose`
 
 - Modules are cached by plugin path and version (`moduleCacheKey`). A reload after an on/off switch reuses the loaded module; an upgrade, which changes the version, loads the new one. A `linked` plugin is never cached, because its author rebuilds it under the same version. An `npm` or `linked` module is read afresh from disk; a bundled one goes through Node's own cache.
+- API route handler files are required on a route's first request, through `loadPluginRouteHandler` and `loadPluginModuleFile` like the main file, and cached by plugin path, version and file. An upgrade is served its new handler; a load forgets the handlers of a plugin that is gone, and every `linked` plugin's, so after a rebuild and `quilltap plugins link` the next request reads the handler afresh (#581).
 - `loader.ts` keeps the set of capability exports each registry now holds. After a load, every export that was held before and is not held now (switched off, uninstalled, or replaced by an upgrade) has its optional `dispose()` called, with a five-second limit. A failure or a timeout is logged and does not hold the load.
 
 ### Listeners and the background-job child
@@ -86,7 +87,7 @@ Background jobs run in a forked child process with its own copy of the registrie
 
 ## Lending modules to a plugin
 
-A plugin is its own bundle. Quilltap lends it four things, and always its own copy, resolved before the plugin's own `node_modules`: `@quilltap/plugin-sdk`, `@quilltap/plugin-sdk/runtime`, `@quilltap/plugin-sdk/openai-compatible`, and `zod` (with every `zod/...` subpath). The list is `HOST_LENT_MODULES` in `lib/cli-core/plugins/load-module.ts`, and a test holds it equal to the contract's `HOST_PROVIDED_MODULES`.
+A plugin is its own bundle (its API route handler files included). Quilltap lends it four things, and always its own copy, resolved before the plugin's own `node_modules`: `@quilltap/plugin-sdk`, `@quilltap/plugin-sdk/runtime`, `@quilltap/plugin-sdk/openai-compatible`, and `zod` (with every `zod/...` subpath). The list is `HOST_LENT_MODULES` in `lib/cli-core/plugins/load-module.ts`, and a test holds it equal to the contract's `HOST_PROVIDED_MODULES`.
 
 `loadPluginModuleFile(modulePath, { fresh })` is the one place that patches Node's `Module._resolveFilename`. While the plugin's main file and everything it requires load:
 
@@ -99,7 +100,7 @@ The original resolver is restored when the require returns or throws. **React is
 
 ## Installing, upgrading, removing
 
-`installPlugin(packageName, { version? })` in `lib/plugins/installer.ts` is a staged install; the upgrader is the same call with an explicit version. A working copy is never removed until its replacement has loaded.
+`installPlugin(packageName, { version? })` in `lib/plugins/installer.ts` is a staged install, and an upgrade is the same call with an explicit version (the Upgrades view and `quilltap plugins upgrade` both post `?action=install` with the version; there is no separate upgrader). A working copy is never removed until its replacement has loaded.
 
 1. **Choose a version.** Without a requested version, `chooseInstallableVersion` (`lib/plugins/published-versions.ts`) picks the newest published version whose `package.json` `quilltap` stamp passes `assessContract`. The stamps are read from the registry's packument (`getPublishedVersions` in `lib/plugins/registry-client.ts`); nothing is downloaded yet. The candidates are the stable versions up to the `latest` tag, `latest` itself (even a prerelease), and the installed version; when the installed version is a prerelease, every version above it counts too, stable or prerelease. Versions are ordered by semver precedence (`compareVersions` in `lib/utils/semver.ts`: a prerelease below its release, build metadata ignored), so the packument's order never decides. If no version passes, the newest refusal is the error ("Rebuild it..." or "Update Quilltap."). The choice is then held against the installed version (`judgeAgainstInstalled`): older is refused with `code: 'WOULD_DOWNGRADE'` (the route's `409`), equal is answered `unchanged` (the route's `200`), and neither downloads anything (#576). A requested version is installed exactly, an older one included. The update check (`judgeUpdate` in `version-checker.ts`) uses the same choice with only versions above the installed one.
 2. **Download** the tarball into `<npm>/.staging/<dir>-<random>/`.

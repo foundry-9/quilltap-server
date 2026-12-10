@@ -104,11 +104,17 @@ export type ContextParamsHandler<P = Record<string, string | string[]>, T = Next
 type ContextBuildResult = { context: RequestContext } | { response: NextResponse };
 
 /**
- * Shared context-building logic: ensures server readiness, validates the
- * session, and resolves the user record. Returns either a ready context or an
- * early-exit response — callers check which they got before proceeding.
+ * The readiness gate every request that runs app or plugin code passes first:
+ * wait for start-up (`ensureServerReady`), then answer at once while the
+ * database key is not resolved — **423** `{ error: 'Locked', unlockUrl,
+ * pepperState }` while a passphrase is pending, **503** `{ error: 'Setup
+ * required', setupUrl, pepperState }` while first-run setup is needed.
+ * Returns that early response, or null when the request may go on. Any other
+ * error is thrown. `buildRequestContext` (every `/api/v1/` route with a
+ * context) and `/api/plugin-routes/[...path]` both call it; it is the one
+ * copy of the gate.
  */
-async function buildRequestContext(): Promise<ContextBuildResult> {
+export async function checkServerReadiness(): Promise<NextResponse | null> {
   try {
     await ensureServerReady();
   } catch (error) {
@@ -116,22 +122,29 @@ async function buildRequestContext(): Promise<ContextBuildResult> {
       // Locked (passphrase pending) answers 423, like /api/health; a key that
       // still needs first-run setup keeps its 503.
       if (error.pepperState === 'needs-passphrase') {
-        return {
-          response: NextResponse.json(
-            { error: 'Locked', unlockUrl: '/unlock', pepperState: error.pepperState },
-            { status: 423 }
-          ),
-        };
+        return NextResponse.json(
+          { error: 'Locked', unlockUrl: '/unlock', pepperState: error.pepperState },
+          { status: 423 }
+        );
       }
-      return {
-        response: NextResponse.json(
-          { error: 'Setup required', setupUrl: '/setup', pepperState: error.pepperState },
-          { status: 503 }
-        ),
-      };
+      return NextResponse.json(
+        { error: 'Setup required', setupUrl: '/setup', pepperState: error.pepperState },
+        { status: 503 }
+      );
     }
     throw error;
   }
+  return null;
+}
+
+/**
+ * Shared context-building logic: ensures server readiness, validates the
+ * session, and resolves the user record. Returns either a ready context or an
+ * early-exit response — callers check which they got before proceeding.
+ */
+async function buildRequestContext(): Promise<ContextBuildResult> {
+  const notReady = await checkServerReadiness();
+  if (notReady) return { response: notReady };
 
   const session = await getServerSession();
 

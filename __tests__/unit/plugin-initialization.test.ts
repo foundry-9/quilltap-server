@@ -40,7 +40,6 @@ jest.mock('@/lib/plugins/manifest-loader', () => ({
     errors: [],
   })),
   isPluginCompatible: jest.fn(() => true),
-  validatePluginSecurity: jest.fn(() => []),
 }));
 
 describe('Plugin Initialization', () => {

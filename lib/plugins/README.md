@@ -17,19 +17,19 @@ Two rules are enforced by tests (`__tests__/unit/lib/plugins/plugin-loader-choke
 
 | File | What it does |
 |---|---|
-| `manifest-loader.ts` | Scans the three plugin folders (`plugins/dist/` bundled, `<data>/plugins/npm/`, `<data>/plugins/dev/`, where only symlinks to directories are followed). `readManifestData(data, source)` judges a manifest: a stamped one by the contract's schema and `assessContract`; an unstamped one, from any folder, is refused with `CONTRACT_MISSING`. Also `loadPlugin`, `loadPluginManifest(Safe)` and `validatePluginSecurity` (permission declarations become warnings). |
+| `manifest-loader.ts` | Scans the three plugin folders (`plugins/dist/` bundled, `<data>/plugins/npm/`, `<data>/plugins/dev/`, where only symlinks to directories are followed). `readManifestData(data, source)` judges a manifest: a stamped one by the contract's schema and `assessContract`; an unstamped one, from any folder, is refused with `CONTRACT_MISSING`. Also `loadPlugin` and `loadPluginManifest(Safe)`. A manifest's `permissions` are a declaration; nothing checks or warns about them. |
 | `site-plugins.ts` | The `SITE_PLUGINS_ENABLED` / `SITE_PLUGINS_DISABLED` environment filter the scan applies by plugin name. |
 
 ### Loading
 
 | File | What it does |
 |---|---|
-| `loader.ts` | `initializePlugins`, `reloadPlugins`, `syncRegistries`, `loadPluginModule`, the capability table (`CAPABILITY_ROWS`), the module cache (by path and version), `dispose()` of exports that left a registry, and reload listeners (the background-job child is told through one). |
+| `loader.ts` | `initializePlugins`, `reloadPlugins`, `syncRegistries`, `loadPluginModule`, `loadPluginRouteHandler` (an API route's handler file, with the same lending and cache), the capability table (`CAPABILITY_ROWS`), the module cache (by path and version), `dispose()` of exports that left a registry, and reload listeners (the background-job child is told through one). |
 | `registry.ts` | `pluginRegistry`: the scanned plugins, the scan errors (`exportState().errors`, which Settings > Plugins draws as "Not loaded" cards) and an index by capability. |
 | `enablement.ts` | The saved on/off choice per plugin (`plugin_configs.enabled`): applied at load, settled after a locked instance unlocks, persisted by the toggle route. |
 | `host-services.ts` | The host's implementation of the services the contract defines (logger, app version, reserved tool names, guarded fetch), provided to plugins before any module loads. |
 | `plugin-logger-bridge.ts` | The logger a plugin writes through, tagged with the plugin's name. |
-| `route-loader.ts` | Registers each enabled plugin's `apiRoutes` (the `API_ROUTES` capability) and matches requests to them (served at `/api/plugin-routes/...`). |
+| `route-loader.ts` | Registers each enabled plugin's `apiRoutes` (the `API_ROUTES` capability) and matches requests to them (served at `/api/plugin-routes/...`, which requires the handler file through `loader.ts`). |
 | `index.ts` | The folder's public exports. |
 
 ### Registries (what the rest of the app reads)
@@ -60,8 +60,7 @@ Two rules are enforced by tests (`__tests__/unit/lib/plugins/plugin-loader-choke
 | `installer.ts` | The staged install: stage beside the working copy, check, swap by rename, reload, roll back on a load error. `recoverInterruptedPluginInstalls()` restores an interrupted swap at the start of every load. Also uninstall and the installed-plugin listing. |
 | `registry-client.ts` | A small npm registry client: `getPublishedVersions` (every version with the contract stamp from its `package.json`, read from the packument), `getLatestVersion`, and tarball download and extraction. |
 | `published-versions.ts` | New in 4.17. Pure functions that judge each published version by its `package.json` `quilltap` stamp (`assessContract`) and pick the newest installable one (`chooseInstallableVersion`). Used by the installer's first step and by the update check. |
-| `version-checker.ts` | The update check: offers only a version whose stamp passes, flags ones that need a newer Quilltap, and never installs by itself. |
-| `upgrader.ts` | An upgrade is the installer with an explicit version. Nothing waits for a restart. |
+| `version-checker.ts` | The update check: offers only a version whose stamp passes, flags ones that need a newer Quilltap, and never installs by itself. An upgrade is `installPlugin` with the version the check offered (the Upgrades view and `quilltap plugins upgrade` both post `?action=install`); nothing waits for a restart. |
 
 ### Tests
 

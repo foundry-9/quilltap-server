@@ -498,6 +498,79 @@ describe('plugins link and unlink, into a temp instance', () => {
       expect(requests.map((q) => q.url)).toEqual(['/api/v1/plugins?action=reload']);
       expect(r.json.data.reload.state).toBe('reloaded');
     });
+
+    describe('unlink reports the reload in its own words (#600)', () => {
+      /** The server's answer after an unlink: the plugin gone, another still loaded. */
+      const answerWithout = (res) => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          success: true,
+          stats: { total: 1, enabled: 1, disabled: 0, errors: 0 },
+          errors: [],
+          plugins: [{ name: 'qtap-plugin-other', version: '1.0.0', source: 'linked', enabled: true, registryErrors: [] }],
+        }));
+      };
+
+      beforeEach(async () => {
+        await cli(['plugins', 'link', fixture('good-tool'), '--data-dir', root]);
+        requests = [];
+      });
+
+      it('the plugin absent after the reload is success: no warning, and it says so', async () => {
+        answer = answerWithout;
+        const r = await cli(['plugins', 'unlink', 'qtap-plugin-kit-tool', '--data-dir', root, '--json']);
+        expect(r.code).toBe(0);
+        expect(r.json.warnings || []).toEqual([]);
+        expect(r.json.data.reload).toMatchObject({ state: 'reloaded', plugin: null, errors: [] });
+
+        answer = answerWithout;
+        await cli(['plugins', 'link', fixture('good-tool'), '--data-dir', root]);
+        answer = answerWithout;
+        const text = await cli(['plugins', 'unlink', 'qtap-plugin-kit-tool', '--data-dir', root]);
+        expect(text.code).toBe(0);
+        expect(text.stdout).toMatch(/no longer loads qtap-plugin-kit-tool/);
+        expect(`${text.stdout}${text.stderr}`).not.toMatch(/is not among them/);
+      });
+
+      it('the plugin still loaded after the reload is the warning', async () => {
+        // The default answer lists qtap-plugin-kit-tool as loaded.
+        const r = await cli(['plugins', 'unlink', 'qtap-plugin-kit-tool', '--data-dir', root, '--json']);
+        expect(r.code).toBe(0);
+        expect(codes(r.json.warnings)).toEqual(['STILL_LOADED']);
+        expect(r.json.warnings[0].message).toMatch(/still loads qtap-plugin-kit-tool/);
+      });
+
+      it('a refused reload says "Unlinked, but", not "Linked, but"', async () => {
+        answer = (res) => {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end('{"error":"nope"}');
+        };
+        const r = await cli(['plugins', 'unlink', 'qtap-plugin-kit-tool', '--data-dir', root, '--json']);
+        expect(r.code).toBe(0);
+        expect(r.json.data.reload.state).toBe('failed');
+        expect(codes(r.json.warnings)).toEqual(['RELOAD_FAILED']);
+        expect(r.json.warnings[0].message).toMatch(/^Unlinked, but the server refused the reload with HTTP 500\./);
+        expect(r.json.warnings[0].message).toMatch(/Restart Quilltap to unload the plugin\.$/);
+      });
+
+      it('a server that cannot be reached says "Unlinked, but"', async () => {
+        const r = await cli([
+          'plugins', 'unlink', 'qtap-plugin-kit-tool', '--data-dir', root, '--server-url', 'http://127.0.0.1:1', '--json',
+        ]);
+        expect(r.code).toBe(0);
+        expect(r.json.data.reload.state).toBe('failed');
+        expect(r.json.warnings[0].message).toMatch(/^Unlinked, but the server did not reload: /);
+        expect(r.json.warnings[0].message).not.toMatch(/Linked, but/);
+      });
+    });
+  });
+
+  it('unlink with no server running says the plugin is gone at the next start (#600)', async () => {
+    await cli(['plugins', 'link', fixture('good-tool'), '--data-dir', root]);
+    const r = await cli(['plugins', 'unlink', 'qtap-plugin-kit-tool', '--data-dir', root]);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toMatch(/No server is running for this instance; the plugin is not loaded at its next start\./);
+    expect(r.stdout).not.toMatch(/the plugin loads at its next start/);
   });
 
   it('unlink of a plugin that is not linked is not found (exit 3)', async () => {

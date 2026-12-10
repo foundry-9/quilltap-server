@@ -177,21 +177,36 @@ async function validatePlugin(dir) {
 // ============================================================================
 
 /**
+ * What the reload report says after each command: the verb its failures begin
+ * with, what a restart would do, and what no running server means (#600).
+ */
+const RELOAD_WORDS = {
+  link: { done: 'Linked', restart: 'Restart Quilltap to load the plugin.', nextStart: 'the plugin loads at its next start' },
+  unlink: { done: 'Unlinked', restart: 'Restart Quilltap to unload the plugin.', nextStart: 'the plugin is not loaded at its next start' },
+};
+
+/**
  * Ask the instance's running server to reload its plugins. The server is the
  * one --server-url, QUILLTAP_URL or --port names, else the one the instance's
  * lock records as running, checked by the CLI's server client; with none of
- * them, nothing is asked and the plugin loads at the next start. A server that
- * cannot be reached or is not the instance's, and a failed request, are
- * warnings: the link itself is done.
+ * them, nothing is asked and the change takes effect at the next start. A
+ * server that cannot be reached or is not the instance's, and a failed
+ * request, are warnings: the link (or unlink) itself is done.
  *
+ * `mode` says which command asked. After a link the plugin should be among
+ * the reloaded plugins (absent is the NOT_LOADED warning); after an unlink it
+ * should not (absent is success, present is the STILL_LOADED warning).
+ *
+ * @param {'link'|'unlink'} [mode='link']
  * @returns {{ state: 'reloaded'|'not-running'|'failed', url: string|null,
  *   plugin: object|null, errors: string[], message: string|null }}
  */
-async function reloadServer(ctx, resolved, pluginName) {
+async function reloadServer(ctx, resolved, pluginName, mode = 'link') {
   const o = out();
+  const words = RELOAD_WORDS[mode];
   const { locateServer } = require('./cli/server-client');
   if (!locateServer(ctx.globals, resolved).baseUrl) {
-    o.line('  No server is running for this instance; the plugin loads at its next start.');
+    o.line(`  No server is running for this instance; ${words.nextStart}.`);
     return { state: 'not-running', url: null, plugin: null, errors: [], message: null };
   }
 
@@ -208,14 +223,15 @@ async function reloadServer(ctx, resolved, pluginName) {
     res = await client.send('POST', route, { body: {}, timeoutMs: RELOAD_TIMEOUT_MS });
   } catch (err) {
     if (!(err instanceof CliError)) throw err;
-    return failed(client ? client.url(route) : null, `Linked, but the server did not reload it: ${err.message} Restart Quilltap to load the plugin.`);
+    const what = mode === 'unlink' ? 'the server did not reload' : 'the server did not reload it';
+    return failed(client ? client.url(route) : null, `${words.done}, but ${what}: ${err.message} ${words.restart}`);
   }
   const url = client.url(route);
   if (!res.ok) {
     const hint = res.status === 400 && /action/i.test(res.text || '')
       ? ' (is the server older than this CLI?)'
       : '';
-    return failed(url, `Linked, but the server refused the reload with HTTP ${res.status}${hint}. Restart Quilltap to load the plugin.`);
+    return failed(url, `${words.done}, but the server refused the reload with HTTP ${res.status}${hint}. ${words.restart}`);
   }
 
   const body = res.body || {};
@@ -224,7 +240,13 @@ async function reloadServer(ctx, resolved, pluginName) {
     ...(Array.isArray(body.errors) ? body.errors : []).filter((e) => e && e.plugin === pluginName).map((e) => String(e.error)),
     ...(plugin && Array.isArray(plugin.registryErrors) ? plugin.registryErrors.map(String) : []),
   ];
-  if (!plugin) {
+  if (mode === 'unlink') {
+    if (plugin) {
+      o.warn('STILL_LOADED', `The server reloaded its plugins, but still loads ${pluginName} (${plugin.source}); another copy of it may be installed.`);
+    } else {
+      o.line(`  ${c.green}Reloaded${c.reset}: the server at ${client.baseUrl} no longer loads ${pluginName}.`);
+    }
+  } else if (!plugin) {
     o.warn('NOT_LOADED', `The server reloaded its plugins, but ${pluginName} is not among them; see its log for why.`);
   } else if (errors.length) {
     o.warn('LOAD_ERRORS', `${pluginName} reloaded with errors: ${errors.join('; ')}`);
@@ -351,7 +373,7 @@ async function unlinkPlugin(input, ctx) {
   }
   fs.unlinkSync(linkPath);
   o.line(`\n${c.green}Unlinked${c.reset} ${name}: removed ${linkPath} (it pointed to ${existing.link})`);
-  const reload = await reloadServer(ctx, resolved, name);
+  const reload = await reloadServer(ctx, resolved, name, 'unlink');
   o.line('');
   return { name, link: linkPath, target: existing.link, instance: resolved.root, reload };
 }

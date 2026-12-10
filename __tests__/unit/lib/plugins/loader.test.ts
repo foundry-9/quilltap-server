@@ -37,8 +37,8 @@ jest.mock('@/lib/cli-core/plugins/load-module', () => {
 });
 
 jest.mock('@/lib/plugins/manifest-loader', () => ({
+  ...jest.requireActual('@/lib/plugins/manifest-loader'),
   scanPlugins: jest.fn(),
-  validatePluginSecurity: jest.fn(() => []),
 }));
 
 jest.mock('@/lib/plugins/installer', () => ({
@@ -84,6 +84,8 @@ interface Fixture {
   source: PluginSource;
   capabilities: PluginCapability[];
   version: string;
+  /** The manifest's declared permissions, if any. */
+  permissions?: Record<string, unknown>;
   /** The module body; `record(event)` appends to the plugin's event log. */
   body: string;
 }
@@ -147,6 +149,7 @@ function scanResult(): { plugins: LoadedPlugin[]; errors: [] } {
           sdkVersion: '1.0.0',
           capabilities: f.capabilities,
           enabledByDefault: true,
+          ...(f.permissions ? { permissions: f.permissions } : {}),
         },
         pluginPath,
         manifestPath: path.join(pluginPath, 'manifest.json'),
@@ -258,6 +261,21 @@ describe('the plugin loader (§5.5)', () => {
 
     expect(toolRegistry.getOwningPluginName('word_count')).toBe('qtap-plugin-word-count');
     expect(searchProviderRegistry.getOwningPluginName('TIDE_SEARCH')).toBe('qtap-plugin-tide-search');
+  });
+
+  it('a plugin that declares permissions loads with no warning: permissions are a declaration, not enforced (#582)', async () => {
+    install({
+      ...tool('qtap-plugin-curious', 'npm', 'curious'),
+      permissions: { network: ['api.example.com'], fileSystem: ['notes'], database: true, userData: true },
+    });
+
+    const result = await initializePlugins();
+
+    expect(result.success).toBe(true);
+    expect(result.warnings).toEqual([]);
+    expect(toolRegistry.getPluginNames()).toEqual(['curious']);
+    const { logger } = jest.requireMock('@/lib/logger') as { logger: { warn: jest.Mock } };
+    expect(logger.warn.mock.calls.map(([message]) => message)).not.toContain('Plugin security warnings');
   });
 
   it('a plugin whose module fails to load is reported, and the others load', async () => {

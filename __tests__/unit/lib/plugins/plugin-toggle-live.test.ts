@@ -37,7 +37,6 @@ jest.mock('@/lib/api/middleware', () => ({
 
 jest.mock('@/lib/plugins/manifest-loader', () => ({
   scanPlugins: jest.fn(),
-  validatePluginSecurity: jest.fn(() => []),
 }));
 
 jest.mock('@/lib/plugins/installer', () => ({

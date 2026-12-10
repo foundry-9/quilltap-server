@@ -38,6 +38,21 @@ describe('plugin loader chokepoint', () => {
     expect(offenders(/_resolveFilename/, [LOAD_MODULE])).toEqual([]);
   });
 
+  it('only the loader (and the CLI kit\'s check) requires a plugin file', () => {
+    // A plugin's API route handler files included (#581): the plugin-routes
+    // route asks the loader's loadPluginRouteHandler, never import().
+    expect(
+      offenders(/\bloadPluginModuleFile\s*\(/, [
+        LOAD_MODULE, // its definition
+        LOADER,
+        'lib/cli-core/plugins/check.ts', // `quilltap plugins validate`, outside any server
+      ]),
+    ).toEqual([]);
+    const [route] = readSourceFiles({ roots: ['app/api/plugin-routes/[...path]/route.ts'] });
+    expect(stripComments(route.text)).not.toMatch(/\bimport\s*\(/);
+    expect(stripComments(route.text)).toMatch(/\bloadPluginRouteHandler\s*\(/);
+  });
+
   it('only the loader calls getEnabledByCapability', () => {
     // registry.ts defines the method and its exported wrapper.
     expect(offenders(/\.getEnabledByCapability\s*\(/, [LOADER, 'lib/plugins/registry.ts'])).toEqual([]);

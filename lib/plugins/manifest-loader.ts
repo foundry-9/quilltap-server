@@ -497,37 +497,6 @@ export async function loadPlugin(pluginName: string): Promise<LoadedPlugin | nul
 }
 
 // ============================================================================
-// VALIDATION HELPERS
-// ============================================================================
-
-/**
- * Validates plugin permissions against security policy
- * @param manifest - Plugin manifest
- * @returns Array of security warnings/errors
- */
-export function validatePluginSecurity(manifest: PluginManifest): string[] {
-  const warnings: string[] = [];
-
-  if (manifest.permissions?.userData) {
-    warnings.push('Plugin requests access to user data');
-  }
-
-  if (manifest.permissions?.database) {
-    warnings.push('Plugin requests database access');
-  }
-
-  if (manifest.permissions?.network && manifest.permissions.network.length > 0) {
-    warnings.push(`Plugin requests network access to: ${manifest.permissions.network.join(', ')}`);
-  }
-
-  if (manifest.permissions?.fileSystem && manifest.permissions.fileSystem.length > 0) {
-    warnings.push(`Plugin requests file system access to: ${manifest.permissions.fileSystem.join(', ')}`);
-  }
-
-  return warnings;
-}
-
-// ============================================================================
 // EXPORTS
 // ============================================================================
 

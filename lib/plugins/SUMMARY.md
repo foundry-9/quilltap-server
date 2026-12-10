@@ -15,7 +15,7 @@ The host side of Quilltap's plugin system, in brief. The module map is in [READM
 
 ## Files
 
-`loader.ts`, `manifest-loader.ts`, `registry.ts`, `enablement.ts`, `route-loader.ts`, `host-services.ts`, `plugin-logger-bridge.ts`, the registries (`provider-`, `tool-`, `search-provider-`, `moderation-provider-`, `system-prompt-registry.ts` and three base classes), `tool-configs.ts`, `provider-validation.ts`, `provider-target.ts`, `model-matchers.ts`, `config-secrets.ts`, `installer.ts`, `registry-client.ts`, `published-versions.ts`, `version-checker.ts`, `upgrader.ts`, `site-plugins.ts`, `index.ts`. See [README.md](README.md) for what each does.
+`loader.ts`, `manifest-loader.ts`, `registry.ts`, `enablement.ts`, `route-loader.ts`, `host-services.ts`, `plugin-logger-bridge.ts`, the registries (`provider-`, `tool-`, `search-provider-`, `moderation-provider-`, `system-prompt-registry.ts` and three base classes), `tool-configs.ts`, `provider-validation.ts`, `provider-target.ts`, `model-matchers.ts`, `config-secrets.ts`, `installer.ts`, `registry-client.ts`, `published-versions.ts`, `version-checker.ts`, `site-plugins.ts`, `index.ts`. See [README.md](README.md) for what each does.
 
 ## Where to look next
 

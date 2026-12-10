@@ -149,7 +149,7 @@ If you run Quilltap in Docker, a link to a folder outside the container does not
 quilltap plugins unlink qtap-plugin-word-count --instance Sandbox
 ```
 
-`unlink` takes the plugin's name and removes its link from the instance's `plugins/dev` folder, then asks a running server to reload. Your plugin folder is not touched. It removes only a link, never a folder: if the entry is a real folder it stops with exit status 7, and if nothing is there it stops with exit status 3.
+`unlink` takes the plugin's name and removes its link from the instance's `plugins/dev` folder, then asks a running server to reload. When the reload is done, it says the server no longer loads the plugin. If the server still loads a plugin with that name (for example, another copy installed from npm), you get a `STILL_LOADED` warning. If the server could not reload, you get a `RELOAD_FAILED` warning that starts "Unlinked, but"; the link is still gone, and restarting Quilltap unloads the plugin. With no server running, the plugin is not loaded at the next start. Your plugin folder is not touched. It removes only a link, never a folder: if the entry is a real folder it stops with exit status 7, and if nothing is there it stops with exit status 3.
 
 ## Using these commands in scripts
 

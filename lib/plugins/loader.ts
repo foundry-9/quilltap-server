@@ -17,8 +17,10 @@
  *   ({@link setPluginReloadListener}; the job child, through
  *   `lib/startup/plugin-initialization.ts`, which this domain module may not
  *   import).
- * - {@link loadPluginModule} is the one require, through
- *   `lib/cli-core/plugins/load-module.ts`, which lends the host's modules.
+ * - {@link loadPluginModule} is the one require of a plugin's main file, and
+ *   {@link loadPluginRouteHandler} of its API route handler files, both
+ *   through `lib/cli-core/plugins/load-module.ts`, which lends the host's
+ *   modules.
  *
  * Its state lives in a `processSingleton`, so every bundle copy of this module
  * shares one load (refactor-4-17-plugin-contract.md §5.5).
@@ -40,7 +42,7 @@ import {
   resolvePluginMain,
 } from '@/lib/cli-core/plugins/load-module';
 import type { PluginCapability } from '@/lib/schemas/plugin-manifest';
-import { scanPlugins, validatePluginSecurity, type LoadedPlugin, type PluginLoadError } from './manifest-loader';
+import { scanPlugins, type LoadedPlugin, type PluginLoadError } from './manifest-loader';
 import { pluginRegistry } from './registry';
 import { applyStoredPluginEnablement, settleDeferredPluginEnablement } from './enablement';
 import { registerPluginRoutes, getPluginRouteRegistry, pluginRouteRegistry } from './route-loader';
@@ -161,6 +163,15 @@ const CAPABILITY_ROWS: readonly CapabilityRow[] = [
 // STATE
 // ============================================================================
 
+/** A route handler file the loader has required, and whose plugin it belongs to. */
+interface RouteHandlerEntry {
+  /** The plugin's module key (path and version). */
+  pluginKey: string;
+  /** A development plugin's: dropped at every load, since it is rebuilt under one version. */
+  linked: boolean;
+  module: unknown;
+}
+
 interface LoaderState {
   /** The last load finished and every registry is filled. */
   initialized: boolean;
@@ -168,6 +179,11 @@ interface LoaderState {
   loading: Promise<PluginInitializationResult> | null;
   /** Loaded modules by plugin path and version (development plugins are never kept). */
   modules: Map<string, unknown>;
+  /**
+   * Loaded API route handler files by plugin path, version and file. A
+   * development plugin's are kept only until the next load.
+   */
+  routeHandlers: Map<string, RouteHandlerEntry>;
   /** Each capability export now held by a registry, with its plugin's name. */
   active: Map<object, string>;
   /**
@@ -183,6 +199,7 @@ const state = processSingleton<LoaderState>('plugins.loader.state', () => ({
   initialized: false,
   loading: null,
   modules: new Map(),
+  routeHandlers: new Map(),
   active: new Map(),
   loadFailures: new Map(),
   listeners: new Map(),
@@ -232,13 +249,65 @@ export function loadPluginModule(plugin: LoadedPlugin): unknown {
   return pluginModule;
 }
 
-/** Forget kept modules whose plugin (at that version) the scan no longer found. */
+/**
+ * Require one of a plugin's API route handler files (the manifest's
+ * `apiRoutes[].handler`), through the same require as its main module
+ * (#581): the handler is lent the host's modules, a plugin outside the app
+ * is read afresh from disk, and the file is kept by plugin path, version and
+ * file, so an upgrade is served its new handler. A development plugin's
+ * handler is kept until the next load, which drops it, as a reload reads its
+ * main module afresh.
+ *
+ * @throws Whatever the require throws
+ */
+export function loadPluginRouteHandler(plugin: LoadedPlugin, handlerPath: string): unknown {
+  // `??=`: a state object made by an older copy of this module (a
+  // dev server's hot reload keeps the process singleton) has no map yet.
+  state.routeHandlers ??= new Map();
+  const pluginKey = moduleCacheKey(plugin);
+  const key = `${pluginKey}#${handlerPath}`;
+  const kept = state.routeHandlers.get(key);
+  if (kept) {
+    logger.debug('Re-using loaded plugin route handler', { context: CONTEXT, plugin: plugin.manifest.name, handlerPath });
+    return kept.module;
+  }
+
+  const fresh = plugin.source !== 'included';
+  logger.debug('Loading plugin route handler', {
+    context: CONTEXT,
+    plugin: plugin.manifest.name,
+    source: plugin.source,
+    handlerPath,
+    fresh,
+  });
+  const handlerModule = loadPluginModuleFile(handlerPath, {
+    fresh,
+    log: (message, meta) => logger.debug(message, { context: CONTEXT, plugin: plugin.manifest.name, ...meta }),
+  });
+  state.routeHandlers.set(key, { pluginKey, linked: plugin.source === 'linked', module: handlerModule });
+  return handlerModule;
+}
+
+/**
+ * Forget kept modules and route handlers whose plugin (at that version) the
+ * scan no longer found, and every development plugin's route handlers.
+ */
 function pruneModuleCache(plugins: LoadedPlugin[]): void {
   const current = new Set(plugins.map(moduleCacheKey));
   for (const key of state.modules.keys()) {
     if (current.has(key)) continue;
     state.modules.delete(key);
     logger.debug('Dropped a loaded plugin module that is no longer installed', { context: CONTEXT, key });
+  }
+  state.routeHandlers ??= new Map();
+  for (const [key, entry] of state.routeHandlers) {
+    if (current.has(entry.pluginKey) && !entry.linked) continue;
+    state.routeHandlers.delete(key);
+    logger.debug('Dropped a loaded plugin route handler', {
+      context: CONTEXT,
+      key,
+      reason: entry.linked ? 'development plugin' : 'no longer installed',
+    });
   }
 }
 
@@ -471,16 +540,10 @@ async function performLoad(): Promise<PluginInitializationResult> {
       packageName: err.packageName,
     }));
 
-    const validatedPlugins: LoadedPlugin[] = [];
-    for (const plugin of scanResult.plugins) {
-      const securityWarnings = validatePluginSecurity(plugin.manifest);
-      if (securityWarnings.length > 0) {
-        result.warnings.push({ plugin: plugin.manifest.name, warnings: securityWarnings });
-        logger.warn('Plugin security warnings', { context: CONTEXT, plugin: plugin.manifest.name, warnings: securityWarnings });
-      }
-
-      validatedPlugins.push(plugin);
-    }
+    // A manifest's declared `permissions` are a declaration, not a sandbox:
+    // nothing is enforced, so nothing is warned about at load (#582).
+    const validatedPlugins: LoadedPlugin[] = [...scanResult.plugins];
+    logger.debug('Plugins scanned', { context: CONTEXT, plugins: validatedPlugins.length, refused: result.errors.length });
     pruneModuleCache(validatedPlugins);
 
     // The operator's saved on/off choices win over each manifest's default.
@@ -712,6 +775,7 @@ export function resetPluginSystem(): void {
   state.initialized = false;
   state.loading = null;
   state.modules.clear();
+  state.routeHandlers = new Map();
   state.active.clear();
   state.loadFailures = new Map();
   pluginRegistry.reset();
