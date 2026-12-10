@@ -3,6 +3,7 @@
  *
  * GET /api/v1/plugins - List all registered plugins (each with its contract stamp, registry and load errors)
  * GET /api/v1/plugins?filter=installed - List only installed plugins
+ * GET /api/v1/plugins?action=check-upgrades - Ask npm for newer versions (`upgrades`, and `failed`: plugins it could not check)
  * POST /api/v1/plugins?action=search - Search npm registry for plugins
  * POST /api/v1/plugins?action=install - Install or upgrade a plugin (`version` optional; else latest)
  * POST /api/v1/plugins?action=uninstall - Uninstall a plugin
@@ -223,6 +224,11 @@ async function handleReload(context: RequestContext) {
 /**
  * Check for available plugin upgrades with enhanced metadata
  * GET /api/v1/plugins?action=check-upgrades
+ *
+ * `failed` lists the plugins npm could not be asked about, each with the
+ * reason, so the Upgrades view and `quilltap plugins check` never take one
+ * for a plugin with nothing newer (#587). A check that could not run at all
+ * is a 500.
  */
 async function handleCheckUpgrades(context: any) {
   try {
@@ -230,16 +236,18 @@ async function handleCheckUpgrades(context: any) {
       userId: context.user.id,
     });
 
-    const upgrades = await checkForUpdatesWithMetadata();
+    const { upgrades, failed } = await checkForUpdatesWithMetadata();
 
     logger.info('[Plugins v1] Upgrade check complete', {
       userId: context.user.id,
       upgradesAvailable: upgrades.length,
       breakingUpgrades: upgrades.filter(u => !u.isNonBreaking).length,
+      checkFailed: failed.map((f) => f.packageName),
     });
 
     return successResponse({
       upgrades,
+      failed,
       lastChecked: new Date().toISOString(),
       count: upgrades.length,
     });

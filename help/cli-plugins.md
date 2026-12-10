@@ -42,7 +42,7 @@ quilltap plugins check --instance Sandbox
 
 For each npm plugin it shows the version you have, the version it offers, and whether that is a major version (one that may change how the plugin behaves; read its changelog first). It offers the newest version that this Quilltap can run. If an even newer version exists that this Quilltap cannot run, the last column says so and why: it needs a newer Quilltap, or it was built for an older one.
 
-A plugin shows "no update found" when nothing newer was published, and also when npm could not be reached for it. Bundled plugins are not listed; they are updated together with Quilltap.
+A plugin shows "no update found" when nothing newer was published. If npm could not be asked about a plugin (for example, you are offline, or npm does not list it), the plugin shows "check failed" instead, with the reason, and the command prints a warning that names it. Nothing is known about its versions until a later check succeeds, and `upgrade` skips it with the same reason. Bundled plugins are not listed; they are updated together with Quilltap.
 
 ## Upgrade plugins with upgrade
 

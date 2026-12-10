@@ -26,7 +26,7 @@ import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useApiKeysQuery, useProvidersQuery } from '@/lib/hooks/use-profiles'
-import { usePluginsQuery } from '@/lib/hooks/use-plugins'
+import { pluginProblemCount, usePluginsQuery } from '@/lib/hooks/use-plugins'
 import { getSettingsCard, settingsCardHref, type SettingsGroupId } from '@/lib/settings/registry'
 import { useChatSettingsContext } from '@/components/settings/chat-settings/ChatSettingsProvider'
 import { mergeConciergeSettings } from '@/components/settings/concierge-settings/merge'
@@ -174,7 +174,8 @@ export function useAttentionChips(): { chips: AttentionChip[]; ready: boolean } 
       lit.push(chip('failed-task', `${plural(failed, 'background task has', 'background tasks have')} failed`, 'tasks-queue'))
     }
 
-    const pluginErrors = plugins.data?.errors?.length ?? 0
+    // Refused by the scan, or switched on and failed to load (#586).
+    const pluginErrors = pluginProblemCount(plugins.data)
     if (pluginErrors > 0) {
       lit.push(chip('plugin-error', `${plural(pluginErrors, 'plugin needs', 'plugins need')} attention`, 'plugins'))
     }

@@ -300,8 +300,6 @@ export const queryKeys = {
     unlock: ['system', 'unlock'] as const,
     /** The startup gate and loading screen's poll (`/api/v1/system/startup-status`). */
     startupStatus: ['system', 'startup-status'] as const,
-    /** Whether this install is user-managed or hosted (`/api/v1/system/deployment`). */
-    deployment: ['system', 'deployment'] as const,
   },
   tools: {
     all: ['tools'] as const,

@@ -6,6 +6,8 @@
 import {
   isNonBreakingUpdate,
   checkForUpdates,
+  runUpdateCheck,
+  checkForUpdatesWithMetadata,
   summarizeUpdateCheck,
   judgeUpdate,
   isInstallableUpdate,
@@ -32,8 +34,13 @@ const GOOD = stampPackageJson({}).quilltap;
 const SDK_NEWER = { contract: 1, sdkVersion: '1.999.0' };
 /** Built for a newer plugin contract. */
 const CONTRACT_NEWER = { contract: 2, sdkVersion: '2.0.0' };
-/** No stamp: built for contract 0. */
+/** No stamp in `package.json`: built for contract 0, or stamped only in `manifest.json`. */
 const UNSTAMPED = undefined;
+
+/** What the check says of a version whose `package.json` carries no stamp (#577). */
+const NO_PACKAGE_STAMP =
+  'qtap-plugin-x has no Quilltap contract stamp in its package.json, so this Quilltap cannot tell which plugin contract it was built for. ' +
+  'Its author must publish a build stamped by @quilltap/plugin-sdk (contract 1), which stamps package.json as well as manifest.json.';
 
 /** A packument listing these versions with their stamps, under a `latest` tag. */
 function packument(latest: string, versions: Record<string, unknown>) {
@@ -164,16 +171,21 @@ describe('Plugin Version Checker', () => {
       expect(update && isInstallableUpdate(update)).toBe(false);
     });
 
-    it('shows, not offers, a newer version built for an older contract (no stamp)', () => {
+    it('shows, not offers, a newer version whose package.json carries no stamp, saying just that (#577)', () => {
       const p = packument('1.1.0', { '1.0.0': UNSTAMPED, '1.1.0': UNSTAMPED });
       const update = judgeUpdate('qtap-plugin-x', '1.0.0', p.versions, p.latest);
-      expect(update).toMatchObject({
-        latestVersion: '1.1.0',
-        builtForOlderContract:
-          'qtap-plugin-x was built for an older Quilltap plugin contract. Rebuild it against @quilltap/plugin-sdk (contract 1).',
-      });
+      expect(update).toMatchObject({ latestVersion: '1.1.0', builtForOlderContract: NO_PACKAGE_STAMP });
+      expect(update?.builtForOlderContract).not.toMatch(/built for an older/);
       expect(update?.needsQuilltapVersion).toBeUndefined();
       expect(update && isInstallableUpdate(update)).toBe(false);
+    });
+
+    it('keeps the contract message for a package.json stamp that names an older contract', () => {
+      const p = packument('1.1.0', { '1.0.0': GOOD, '1.1.0': { contract: 0, sdkVersion: '0.9.0' } });
+      const update = judgeUpdate('qtap-plugin-x', '1.0.0', p.versions, p.latest);
+      expect(update?.builtForOlderContract).toBe(
+        'qtap-plugin-x was built for plugin contract 0; this Quilltap loads contract 1. Rebuild it against @quilltap/plugin-sdk 1.x.',
+      );
     });
 
     it('offers a rebuilt version to a plugin installed before the break', () => {
@@ -244,6 +256,71 @@ describe('Plugin Version Checker', () => {
 
       expect(await checkForUpdates()).toEqual([]);
       expect(getPublishedVersions).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('runUpdateCheck: a plugin npm could not be asked about (#587)', () => {
+    function installed(name: string, version: string) {
+      return { name, version, source: 'site' as const, manifest: { name, title: `${name} title`, description: 'A fixture plugin' } };
+    }
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      jest.mocked(getInstalledPlugins).mockResolvedValue([
+        installed('qtap-plugin-fits', '1.0.0'),
+        installed('qtap-plugin-current', '1.1.0'),
+        installed('qtap-plugin-unreachable', '2.0.0'),
+      ] as never);
+      jest.mocked(getPublishedVersions).mockImplementation(async (name: string) => {
+        if (name === 'qtap-plugin-unreachable') return null;
+        return packument('1.1.0', { '1.0.0': GOOD, '1.1.0': GOOD });
+      });
+    });
+
+    it('reports the plugin as failed, apart from the updates and from one with nothing newer', async () => {
+      const report = await runUpdateCheck();
+
+      expect(report.updates.map((u) => u.packageName)).toEqual(['qtap-plugin-fits']);
+      expect(report.failed).toEqual([
+        {
+          packageName: 'qtap-plugin-unreachable',
+          currentVersion: '2.0.0',
+          error: 'Could not read qtap-plugin-unreachable from the npm registry',
+        },
+      ]);
+    });
+
+    it('reports a plugin whose check threw as failed, with the reason', async () => {
+      jest.mocked(getPublishedVersions).mockImplementation(async (name: string) => {
+        if (name === 'qtap-plugin-unreachable') throw new Error('the telegraph line is down');
+        return packument('1.1.0', { '1.0.0': GOOD, '1.1.0': GOOD });
+      });
+
+      const report = await runUpdateCheck();
+
+      expect(report.failed).toEqual([
+        expect.objectContaining({ packageName: 'qtap-plugin-unreachable', error: 'the telegraph line is down' }),
+      ]);
+    });
+
+    it('fails as a whole, rather than finding nothing, when the installed plugins cannot be read', async () => {
+      jest.mocked(getInstalledPlugins).mockRejectedValue(new Error('the npm folder is unreadable'));
+
+      await expect(runUpdateCheck()).rejects.toThrow('the npm folder is unreadable');
+    });
+
+    it('gives the Upgrades view each failed plugin with its title', async () => {
+      const { upgrades, failed } = await checkForUpdatesWithMetadata();
+
+      expect(upgrades.map((u) => u.packageName)).toEqual(['qtap-plugin-fits']);
+      expect(failed).toEqual([
+        {
+          packageName: 'qtap-plugin-unreachable',
+          pluginTitle: 'qtap-plugin-unreachable title',
+          currentVersion: '2.0.0',
+          error: 'Could not read qtap-plugin-unreachable from the npm registry',
+        },
+      ]);
     });
   });
 });

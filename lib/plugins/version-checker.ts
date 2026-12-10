@@ -53,6 +53,26 @@ export interface PluginUpdateInfo {
 }
 
 /**
+ * A plugin the update check could not judge: npm could not be asked about it
+ * (unreachable, a 404, an unreadable answer). Not the same as "nothing newer"
+ * (#587).
+ */
+export interface PluginUpdateCheckFailure {
+  /** npm package name */
+  packageName: string;
+  /** Currently installed version */
+  currentVersion: string;
+  /** Why the check could not be made */
+  error: string;
+}
+
+/** What one run of the update check found: the updates, and the plugins it could not check. */
+export interface UpdateCheckReport {
+  updates: PluginUpdateInfo[];
+  failed: PluginUpdateCheckFailure[];
+}
+
+/**
  * What the startup update check found, kept for the startup notice.
  */
 export interface PluginUpdateCheck {
@@ -80,6 +100,12 @@ export interface EnhancedPluginUpdateInfo extends PluginUpdateInfo {
   npmUrl: string;
   /** Changelog URL derived from repository */
   changelogUrl?: string;
+}
+
+/** A failed check with the plugin's display title, for the Upgrades view. */
+export interface EnhancedPluginUpdateCheckFailure extends PluginUpdateCheckFailure {
+  /** Display title from plugin manifest */
+  pluginTitle: string;
 }
 
 /**
@@ -195,69 +221,79 @@ export function judgeUpdate(
 }
 
 /**
- * Check all npm-installed (site) plugins for available updates. Reads only;
- * installs nothing.
+ * Check every npm-installed (site) plugin for an update. Reads only; installs
+ * nothing. A plugin whose published versions could not be read is reported in
+ * `failed` with the reason, never as having nothing newer (#587). Throws when
+ * the installed plugins themselves cannot be read, so a caller never takes a
+ * check that did not run for "everything is up to date".
+ */
+export async function runUpdateCheck(): Promise<UpdateCheckReport> {
+  const context = 'VersionChecker.runUpdateCheck';
+  const updates: PluginUpdateInfo[] = [];
+  const failed: PluginUpdateCheckFailure[] = [];
+
+  // Only check site (npm-installed) plugins, not bundled ones
+  const sitePlugins = await getInstalledPlugins('site');
+
+  if (sitePlugins.length === 0) {
+    logger.debug('No npm-installed plugins to check for updates', { context });
+    return { updates, failed };
+  }
+
+  // Check each plugin sequentially to avoid overwhelming npm
+  for (const plugin of sitePlugins) {
+    const packageName = plugin.manifest.name;
+    try {
+      const published = await getPublishedVersions(packageName);
+      if (!published) {
+        // The registry client logged the cause; the reader gets the plain fact.
+        failed.push({ packageName, currentVersion: plugin.version, error: `Could not read ${packageName} from the npm registry` });
+        logger.warn('Update check could not read the plugin from npm', { context, packageName });
+        continue;
+      }
+
+      const updateInfo = judgeUpdate(packageName, plugin.version, published.versions, published.latest);
+      if (!updateInfo) {
+        logger.debug('No newer version of plugin', { context, packageName, currentVersion: plugin.version });
+        continue;
+      }
+      updates.push(updateInfo);
+
+      logger.info('Update available for plugin', {
+        context,
+        packageName,
+        currentVersion: updateInfo.currentVersion,
+        latestVersion: updateInfo.latestVersion,
+        isNonBreaking: updateInfo.isNonBreaking,
+        needsQuilltapVersion: updateInfo.needsQuilltapVersion ?? null,
+        builtForOlderContract: updateInfo.builtForOlderContract ?? null,
+        newerNeedsQuilltap: updateInfo.newerNeedsQuilltap ?? null,
+      });
+    } catch (error) {
+      // Record it and carry on with the other plugins
+      const message = error instanceof Error ? error.message : String(error);
+      failed.push({ packageName, currentVersion: plugin.version, error: message });
+      logger.warn('Error checking update for plugin', { context, plugin: packageName, error: message });
+    }
+  }
+
+  logger.debug('Update check finished', {
+    context,
+    checked: sitePlugins.length,
+    updates: updates.length,
+    failed: failed.map((f) => f.packageName),
+  });
+  return { updates, failed };
+}
+
+/**
+ * The updates of {@link runUpdateCheck}, for the startup notice, which tells
+ * only of updates (a plugin it could not check is logged there).
  *
  * @returns Array of plugins with available updates and their version info
  */
 export async function checkForUpdates(): Promise<PluginUpdateInfo[]> {
-  const updates: PluginUpdateInfo[] = [];
-
-  try {
-    // Only check site (npm-installed) plugins, not bundled ones
-    const sitePlugins = await getInstalledPlugins('site');
-
-    if (sitePlugins.length === 0) {
-      logger.debug('No npm-installed plugins to check for updates', {
-        context: 'VersionChecker.checkForUpdates',
-      });
-      return [];
-    }
-
-    // Check each plugin sequentially to avoid overwhelming npm
-    for (const plugin of sitePlugins) {
-      try {
-        const packageName = plugin.manifest.name;
-        const published = await getPublishedVersions(packageName);
-        if (!published) {
-          continue;
-        }
-
-        const updateInfo = judgeUpdate(packageName, plugin.version, published.versions, published.latest);
-        if (!updateInfo) {
-          continue;
-        }
-        updates.push(updateInfo);
-
-        logger.info('Update available for plugin', {
-          context: 'VersionChecker.checkForUpdates',
-          packageName,
-          currentVersion: updateInfo.currentVersion,
-          latestVersion: updateInfo.latestVersion,
-          isNonBreaking: updateInfo.isNonBreaking,
-          needsQuilltapVersion: updateInfo.needsQuilltapVersion ?? null,
-          builtForOlderContract: updateInfo.builtForOlderContract ?? null,
-          newerNeedsQuilltap: updateInfo.newerNeedsQuilltap ?? null,
-        });
-      } catch (error) {
-        // Log but continue checking other plugins
-        logger.warn('Error checking update for plugin', {
-          context: 'VersionChecker.checkForUpdates',
-          plugin: plugin.manifest.name,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    }
-
-    return updates;
-  } catch (error) {
-    logger.error(
-      'Failed to check for plugin updates',
-      { context: 'VersionChecker.checkForUpdates' },
-      error instanceof Error ? error : new Error(String(error))
-    );
-    return [];
-  }
+  return (await runUpdateCheck()).updates;
 }
 
 /** Whether an update can be installed by this Quilltap. */
@@ -350,61 +386,66 @@ function deriveChangelogUrl(repositoryUrl: string | undefined): string | undefin
 /**
  * Check for plugin updates with enhanced metadata for UI display
  *
- * This function extends checkForUpdates() by adding plugin title, description,
- * homepage, repository URL, npm URL, and derived changelog URL for each update.
+ * This function extends {@link runUpdateCheck} by adding plugin title, description,
+ * homepage, repository URL, npm URL, and derived changelog URL for each update,
+ * and the title of each plugin the check could not reach npm about. Throws
+ * when the check could not run at all (the route answers a 500).
  *
- * @returns Array of enhanced plugin update info with metadata
+ * @returns The enhanced updates, and the plugins whose check failed
  */
-export async function checkForUpdatesWithMetadata(): Promise<EnhancedPluginUpdateInfo[]> {
-  try {
-    // Get basic update info
-    const updates = await checkForUpdates();
+export async function checkForUpdatesWithMetadata(): Promise<{
+  upgrades: EnhancedPluginUpdateInfo[];
+  failed: EnhancedPluginUpdateCheckFailure[];
+}> {
+  const { updates, failed } = await runUpdateCheck();
 
-    if (updates.length === 0) {
-      return [];
-    }
-
-    // Get installed plugins to enrich with metadata
-    const sitePlugins = await getInstalledPlugins('site');
-    const pluginMap = new Map(sitePlugins.map(p => [p.manifest.name, p]));
-
-    // Enrich each update with metadata
-    const enhancedUpdates: EnhancedPluginUpdateInfo[] = updates.map(update => {
-      const pluginInfo = pluginMap.get(update.packageName);
-      const manifest = pluginInfo?.manifest;
-
-      // Build npm URL
-      const npmUrl = `https://www.npmjs.com/package/${encodeURIComponent(update.packageName)}`;
-
-      // Normalize repository URL
-      const repository = normalizeRepositoryUrl(manifest?.repository);
-
-      // Derive changelog URL from repository
-      const changelogUrl = deriveChangelogUrl(repository);
-
-      // Get homepage, fallback to repository if not specified
-      const homepage = manifest?.homepage || repository;
-
-      const enhanced: EnhancedPluginUpdateInfo = {
-        ...update,
-        pluginTitle: manifest?.title || update.packageName,
-        pluginDescription: manifest?.description,
-        homepage,
-        repository,
-        npmUrl,
-        changelogUrl,
-      };
-
-      return enhanced;
-    });
-
-    return enhancedUpdates;
-  } catch (error) {
-    logger.error(
-      'Failed to check for plugin updates with metadata',
-      { context: 'VersionChecker.checkForUpdatesWithMetadata' },
-      error instanceof Error ? error : new Error(String(error))
-    );
-    return [];
+  if (updates.length === 0 && failed.length === 0) {
+    return { upgrades: [], failed: [] };
   }
+
+  // Get installed plugins to enrich with metadata
+  const sitePlugins = await getInstalledPlugins('site');
+  const pluginMap = new Map(sitePlugins.map(p => [p.manifest.name, p]));
+
+  // Enrich each update with metadata
+  const upgrades: EnhancedPluginUpdateInfo[] = updates.map(update => {
+    const pluginInfo = pluginMap.get(update.packageName);
+    const manifest = pluginInfo?.manifest;
+
+    // Build npm URL
+    const npmUrl = `https://www.npmjs.com/package/${encodeURIComponent(update.packageName)}`;
+
+    // Normalize repository URL
+    const repository = normalizeRepositoryUrl(manifest?.repository);
+
+    // Derive changelog URL from repository
+    const changelogUrl = deriveChangelogUrl(repository);
+
+    // Get homepage, fallback to repository if not specified
+    const homepage = manifest?.homepage || repository;
+
+    const enhanced: EnhancedPluginUpdateInfo = {
+      ...update,
+      pluginTitle: manifest?.title || update.packageName,
+      pluginDescription: manifest?.description,
+      homepage,
+      repository,
+      npmUrl,
+      changelogUrl,
+    };
+
+    return enhanced;
+  });
+
+  const enhancedFailures: EnhancedPluginUpdateCheckFailure[] = failed.map((failure) => ({
+    ...failure,
+    pluginTitle: pluginMap.get(failure.packageName)?.manifest?.title || failure.packageName,
+  }));
+
+  logger.debug('Update check enriched for the Upgrades view', {
+    context: 'VersionChecker.checkForUpdatesWithMetadata',
+    upgrades: upgrades.length,
+    failed: enhancedFailures.length,
+  });
+  return { upgrades, failed: enhancedFailures };
 }

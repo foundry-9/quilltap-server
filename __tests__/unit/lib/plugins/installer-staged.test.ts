@@ -379,7 +379,8 @@ describe('staged plugin install (#477)', () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toBe(
-        `Version 1.1.0: ${PKG} was built for an older Quilltap plugin contract. Rebuild it against @quilltap/plugin-sdk (contract 1).`,
+        `Version 1.1.0: ${PKG} has no Quilltap contract stamp in its package.json, so this Quilltap cannot tell which plugin contract it was built for. ` +
+          'Its author must publish a build stamped by @quilltap/plugin-sdk (contract 1), which stamps package.json as well as manifest.json.',
       );
       expect(installPackageFromRegistry).not.toHaveBeenCalled();
       expect(installedVersion(npmDir)).toBe('1.0.0');

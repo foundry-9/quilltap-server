@@ -40,7 +40,7 @@ const judged = {
     current: strOrNull,
     latest: strOrNull,
     breaking: boolOrNull,
-    status: { enum: ['update', 'no-update', 'needs-newer-quilltap', 'built-for-older-contract'] },
+    status: { enum: ['update', 'no-update', 'check-failed', 'needs-newer-quilltap', 'built-for-older-contract'] },
     newest: strOrNull,
     why: strOrNull,
   },

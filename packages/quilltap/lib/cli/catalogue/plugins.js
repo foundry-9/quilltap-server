@@ -121,7 +121,7 @@ module.exports = [
   {
     name: 'plugins check',
     summary: 'Ask npm, through the server, for newer versions of the npm plugins',
-    details: 'Runs the same update check as the Upgrades view in Settings > Plugins: for each plugin installed from npm, the newest version this Quilltap can run (by the contract stamp each version carries), whether it is a new major version, and the newest version that is not offered with why (it needs a newer Quilltap, or was built for an older plugin contract). It installs nothing and records nothing. Bundled plugins are updated with Quilltap itself. A plugin npm could not be asked about is reported as "no update found".',
+    details: 'Runs the same update check as the Upgrades view in Settings > Plugins: for each plugin installed from npm, the newest version this Quilltap can run (by the contract stamp each version carries), whether it is a new major version, and the newest version that is not offered with why (it needs a newer Quilltap, or was built for an older plugin contract). It installs nothing and records nothing. Bundled plugins are updated with Quilltap itself. A plugin npm could not be asked about (the registry was unreachable, or does not list it) is reported as "check failed", with the reason and a CHECK_FAILED warning, never as "no update found".',
     effect: 'read',
     needsServer: 'always',
     nativeDriver: false,

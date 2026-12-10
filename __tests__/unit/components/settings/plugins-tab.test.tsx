@@ -45,18 +45,34 @@ const UPGRADE = {
   npmUrl: 'https://www.npmjs.com/package/qtap-plugin-demo',
 }
 
-function stubPluginRoutes(upgrades: unknown[] = [], loadErrors: unknown[] = []) {
+interface StubOptions {
+  /** Fields laid over the one registered plugin (its `loadErrors`, say). */
+  plugin?: Record<string, unknown>
+  /** Plugins the update check could not ask npm about. */
+  failed?: unknown[]
+  /** Answer the update check itself with this HTTP status and no body. */
+  checkStatus?: number
+  /** What the deployment route says (it is read only if the card still asks). */
+  isHosted?: boolean
+}
+
+function stubPluginRoutes(upgrades: unknown[] = [], loadErrors: unknown[] = [], options: StubOptions = {}) {
   let enabled = true
   return jest
     .spyOn(global as unknown as { fetch: typeof fetch }, 'fetch')
     .mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const url = urlOf(input)
-      if (url === '/api/v1/system/deployment') return json({ isHosted: false })
-      if (url === '/api/v1/plugins?action=check-upgrades') return json({ upgrades, lastChecked: '2026-11-27T00:00:00Z' })
+      if (url === '/api/v1/system/deployment') return json({ isHosted: options.isHosted ?? false })
+      if (url === '/api/v1/plugins?action=check-upgrades') {
+        if (options.checkStatus) {
+          return Promise.resolve({ ok: false, status: options.checkStatus, json: async () => ({ error: 'Failed to check for plugin upgrades' }) } as Response)
+        }
+        return json({ upgrades, failed: options.failed ?? [], lastChecked: '2026-11-27T00:00:00Z' })
+      }
       if (url === '/api/v1/plugins?action=install' && init?.method === 'POST') return json({ message: 'Plugin installed successfully' })
       if (url === '/api/v1/plugins') {
         return json({
-          plugins: [{ ...PLUGIN, enabled }],
+          plugins: [{ ...PLUGIN, enabled, ...options.plugin }],
           stats: { total: 1, enabled: enabled ? 1 : 0, disabled: enabled ? 0 : 1, errors: loadErrors.length, initialized: true },
           errors: loadErrors,
         })
@@ -112,7 +128,7 @@ describe('PluginsTab', () => {
     stubPluginRoutes([{ ...UPGRADE, needsQuilltapVersion: '>=99.0.0' }])
     renderWithQuery(<PluginsTab />)
 
-    fireEvent.click(await screen.findByRole('button', { name: /Upgrades \(1\)/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Upgrades/ }))
 
     expect(await screen.findByText(/Needs a newer Quilltap \(>=99\.0\.0\)/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Upgrade' })).toBeDisabled()
@@ -123,7 +139,7 @@ describe('PluginsTab', () => {
     stubPluginRoutes([{ ...UPGRADE, builtForOlderContract: message }])
     renderWithQuery(<PluginsTab />)
 
-    fireEvent.click(await screen.findByRole('button', { name: /Upgrades \(1\)/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Upgrades/ }))
 
     expect(await screen.findByText(/was built for an older Quilltap plugin contract/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Upgrade' })).toBeDisabled()
@@ -149,5 +165,117 @@ describe('PluginsTab', () => {
     expect(screen.getByText('Not loaded')).toBeInTheDocument()
     // One for the loaded npm plugin, one for the refused one.
     expect(screen.getAllByRole('button', { name: 'Uninstall' })).toHaveLength(2)
+  })
+
+  describe('the note about plugin changes (#573)', () => {
+    it('says a plugin loads when installed and asks for no restart', async () => {
+      stubPluginRoutes()
+      renderWithQuery(<PluginsTab />)
+
+      const note = (await screen.findByText('Note about plugin changes')).closest('div') as HTMLElement
+      expect(note).toHaveTextContent(/the moment it is installed/)
+      expect(note).toHaveTextContent(/refresh/)
+      expect(note).not.toHaveTextContent(/restart/i)
+    })
+
+    it('names no authentication or database plugins on a hosted Quilltap', async () => {
+      stubPluginRoutes([], [], { isHosted: true })
+      renderWithQuery(<PluginsTab />)
+
+      await screen.findByText('Note about plugin changes')
+      expect(screen.queryByText(/Hosted deployment/)).not.toBeInTheDocument()
+      expect(screen.queryByText(/authentication or database/)).not.toBeInTheDocument()
+    })
+  })
+
+  describe('a plugin that failed to load (#586)', () => {
+    const loadError = 'Failed to load plugin module: the cogs are jammed'
+
+    it('is shown as failed, with the reason, not as enabled', async () => {
+      stubPluginRoutes([], [], { plugin: { loadErrors: [loadError] } })
+      renderWithQuery(<PluginsTab />)
+
+      expect(await screen.findByText(loadError)).toBeInTheDocument()
+      expect(screen.getByText('Failed to load')).toBeInTheDocument()
+      expect(screen.queryByText('Enabled', { selector: '.qt-badge-success, [class*="badge"]' })).not.toBeInTheDocument()
+    })
+
+    it('counts among the errors', async () => {
+      stubPluginRoutes([], [], { plugin: { loadErrors: [loadError] } })
+      renderWithQuery(<PluginsTab />)
+
+      await screen.findByText(loadError)
+      const errors = screen.getByText('Errors').nextElementSibling as HTMLElement
+      expect(errors).toHaveTextContent('1')
+    })
+
+    it('leaves a plugin that loaded shown as enabled, counted as no error', async () => {
+      stubPluginRoutes([], [], { plugin: { loadErrors: [] } })
+      renderWithQuery(<PluginsTab />)
+
+      await screen.findByRole('switch', { name: `Enable ${PLUGIN.name}` })
+      expect(screen.queryByText('Failed to load')).not.toBeInTheDocument()
+      expect(screen.getByText('Errors').nextElementSibling).toHaveTextContent('0')
+    })
+  })
+
+  describe('an update check that could not reach npm (#587)', () => {
+    it('says which plugin could not be checked, and not that all are up to date', async () => {
+      stubPluginRoutes([], [], {
+        failed: [{ packageName: 'qtap-plugin-demo', pluginTitle: 'Demo Plugin', currentVersion: '1.0.0', error: 'Could not read qtap-plugin-demo from the npm registry' }],
+      })
+      renderWithQuery(<PluginsTab />)
+
+      fireEvent.click(await screen.findByRole('button', { name: /^Upgrades/ }))
+
+      expect(await screen.findByText(/Could not read qtap-plugin-demo from the npm registry/)).toBeInTheDocument()
+      expect(screen.queryByText('All Plugins Up to Date')).not.toBeInTheDocument()
+    })
+
+    it('says the check failed when the check itself fails, not that all are up to date', async () => {
+      stubPluginRoutes([], [], { checkStatus: 500 })
+      renderWithQuery(<PluginsTab />)
+
+      fireEvent.click(await screen.findByRole('button', { name: /^Upgrades/ }))
+
+      expect(await screen.findByText('The Update Check Went Astray')).toBeInTheDocument()
+      expect(screen.queryByText('All Plugins Up to Date')).not.toBeInTheDocument()
+    })
+
+    it('still says all are up to date when every plugin was checked and none is newer', async () => {
+      stubPluginRoutes()
+      renderWithQuery(<PluginsTab />)
+
+      fireEvent.click(await screen.findByRole('button', { name: /^Upgrades/ }))
+
+      expect(await screen.findByText('All Plugins Up to Date')).toBeInTheDocument()
+    })
+  })
+
+  describe('the Upgrades count (#577)', () => {
+    const older = 'qtap-plugin-old has no Quilltap contract stamp in its package.json.'
+
+    it('counts only the versions that can be installed', async () => {
+      stubPluginRoutes([
+        UPGRADE,
+        { ...UPGRADE, packageName: 'qtap-plugin-old', pluginTitle: 'Old', builtForOlderContract: older },
+        { ...UPGRADE, packageName: 'qtap-plugin-new', pluginTitle: 'New', needsQuilltapVersion: 'plugin contract 2' },
+      ])
+      renderWithQuery(<PluginsTab />)
+
+      expect(await screen.findByRole('button', { name: 'Upgrades (1)' })).toBeInTheDocument()
+      expect(screen.getByText('Upgrades', { selector: 'p' }).nextElementSibling).toHaveTextContent('1')
+    })
+
+    it('shows no count when no version can be installed, but still lists them', async () => {
+      stubPluginRoutes([{ ...UPGRADE, builtForOlderContract: older }])
+      renderWithQuery(<PluginsTab />)
+
+      fireEvent.click(await screen.findByRole('button', { name: /^Upgrades/ }))
+      // The check has answered once its row is on screen; only then is the label settled.
+      expect(await screen.findByText(new RegExp(older))).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Upgrades' })).toBeInTheDocument()
+      expect(screen.getByText('Upgrades', { selector: 'p' }).nextElementSibling).toHaveTextContent('0')
+    })
   })
 })

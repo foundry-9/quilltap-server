@@ -7,14 +7,17 @@
  * custom ones included. So the installer's first step and the update check
  * judge each version with `assessContract` from the packument alone, before
  * anything is downloaded (refactor-4-17-plugin-contract.md §5.6). A version
- * with no stamp was built for an older plugin contract and is never offered.
+ * whose `package.json` has no stamp is never offered. That is either a build
+ * for an older plugin contract or a contract-1 build whose author stamped
+ * only `manifest.json`; the packument cannot tell which, so the refusal says
+ * what is missing rather than guessing (#577).
  *
  * Pure: no I/O. The registry client reads the packument.
  *
  * @module plugins/published-versions
  */
 
-import { assessContract, type ContractAssessment } from '@quilltap/plugin-sdk';
+import { assessContract, CONTRACT_VERSION, type ContractAssessment } from '@quilltap/plugin-sdk';
 import { compareVersions, parseVersion } from '@/lib/utils/semver';
 
 /** One version of a package as the packument lists it. */
@@ -38,11 +41,26 @@ export interface VersionChoice {
   refused: RefusedVersion[];
 }
 
+/**
+ * The refusal of a version whose `package.json` carries no `quilltap` stamp.
+ * `assessContract`'s `CONTRACT_MISSING` message says the plugin was built for
+ * an older contract, which is wrong for a contract-1 plugin whose author
+ * stamped only `manifest.json` (it loads when installed by version); this
+ * names what is missing instead. Same code, so callers sort it the same way.
+ */
+export function missingPackageStampMessage(packageName: string): string {
+  return (
+    `${packageName} has no Quilltap contract stamp in its package.json, so this Quilltap cannot tell which plugin contract it was built for. ` +
+    `Its author must publish a build stamped by @quilltap/plugin-sdk (contract ${CONTRACT_VERSION}), which stamps package.json as well as manifest.json.`
+  );
+}
+
 /** Judge one published version by the contract stamp in its `package.json`. */
 export function assessPublishedVersion(packageName: string, published: PublishedVersion): ContractAssessment {
-  const stamp = published.quilltap && typeof published.quilltap === 'object'
-    ? (published.quilltap as { contract?: unknown; sdkVersion?: unknown })
-    : {};
+  if (!published.quilltap || typeof published.quilltap !== 'object') {
+    return { ok: false, code: 'CONTRACT_MISSING', message: missingPackageStampMessage(packageName) };
+  }
+  const stamp = published.quilltap as { contract?: unknown; sdkVersion?: unknown };
   return assessContract({ name: packageName, contract: stamp.contract, sdkVersion: stamp.sdkVersion });
 }
 

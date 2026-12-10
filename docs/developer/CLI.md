@@ -536,7 +536,8 @@ server knows what loaded). `ls` (read, a list) reads `GET /api/v1/plugins` (each
 older server. A plugin's `state` is `loaded`, `off`, `failed` (switched on, `loadErrors` not empty)
 or `refused` (in `errors`); sources print as `bundled`, `npm`, `linked`. `check` (read) runs `GET
 /api/v1/plugins?action=check-upgrades`, the Upgrades view's own read, which asks npm and records
-nothing; each npm plugin is `update`, `no-update`, `needs-newer-quilltap` or
+nothing; each npm plugin is `update`, `no-update`, `check-failed` (in the answer's `failed`: npm
+could not be asked, the reason in `why`, plus a `CHECK_FAILED` warning), `needs-newer-quilltap` or
 `built-for-older-contract`, with the newest version not offered and why. `upgrade` is a guarded write
 (`writeGuard: true`): it plans from the same two reads (with a name and `--to`, that version, and no
 check), previews, asks `confirmWrite`, then posts `?action=install { packageName, version }` once per

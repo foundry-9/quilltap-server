@@ -13,7 +13,8 @@
  *   /api/v1/system/plugins?action=upgrades`, which costs no network call.
  * - `check` runs the update check afresh, `GET
  *   /api/v1/plugins?action=check-upgrades` (the Upgrades view's read: it asks
- *   npm and records nothing), and reports each npm plugin.
+ *   npm and records nothing), and reports each npm plugin. A plugin npm could
+ *   not be asked about is `check-failed`, with a warning, never `no-update`.
  * - `upgrade [name] [--to v]` plans from the same two reads, previews,
  *   asks the `--write` guard, then installs each plugin with
  *   `POST /api/v1/plugins?action=install { packageName, version }`, the
@@ -147,7 +148,32 @@ function judgeUpdate(u) {
   };
 }
 
-/** Run the server's update check: `{ checkedAt, updates }` (updates judged, by package name). */
+/**
+ * A plugin the server's check could not ask npm about (`failed[]`, #587):
+ * nothing is known of its versions, which is not the same as nothing newer.
+ */
+function checkFailure(f) {
+  return {
+    name: String(f.packageName),
+    current: f.currentVersion ? String(f.currentVersion) : null,
+    latest: null,
+    breaking: null,
+    status: 'check-failed',
+    newest: null,
+    why: f.error ? String(f.error) : 'the update check could not reach npm',
+  };
+}
+
+/** Why `upgrade` passes over a plugin the check offered nothing installable for. */
+function skipReason(judged) {
+  return judged.status === 'check-failed' ? `the update check failed: ${judged.why}` : `${judged.newest} ${judged.why}`;
+}
+
+/**
+ * Run the server's update check: `{ checkedAt, updates }` (by package name:
+ * each update judged, and each plugin the check could not make as
+ * `check-failed`). A server older than the `failed` field answers none.
+ */
 async function runUpdateCheck(client) {
   const body = await client.request('GET', CHECK_PATH, {
     timeoutMs: CHECK_TIMEOUT_MS,
@@ -158,6 +184,9 @@ async function runUpdateCheck(client) {
   const updates = new Map();
   for (const u of Array.isArray(body && body.upgrades) ? body.upgrades : []) {
     if (u && u.packageName) updates.set(String(u.packageName), judgeUpdate(u));
+  }
+  for (const f of Array.isArray(body && body.failed) ? body.failed : []) {
+    if (f && f.packageName) updates.set(String(f.packageName), checkFailure(f));
   }
   return { checkedAt: body && body.lastChecked ? String(body.lastChecked) : new Date().toISOString(), updates };
 }
@@ -253,8 +282,10 @@ async function lsPlugins(input, ctx) {
  * `plugins check`: ask npm, through the server, for a newer version of every
  * npm-installed plugin. A row per npm plugin: the version offered (the newest
  * this Quilltap can run), whether it is a new major, and the newest version
- * not offered with why. Bundled plugins update with Quilltap; development
- * plugins are their author's.
+ * not offered with why. A plugin npm could not be asked about is
+ * `check-failed`, with the reason in `why` and a CHECK_FAILED warning.
+ * Bundled plugins update with Quilltap; development plugins are their
+ * author's.
  */
 async function checkPlugins(input, ctx) {
   const o = out();
@@ -280,6 +311,13 @@ async function checkPlugins(input, ctx) {
   }
   plugins.sort((a, b) => a.name.localeCompare(b.name));
   const data = { checkedAt, available: plugins.filter((p) => p.status === 'update').length, plugins };
+  const failed = plugins.filter((p) => p.status === 'check-failed');
+  if (failed.length) {
+    o.warn(
+      'CHECK_FAILED',
+      `npm could not be asked about ${failed.length === 1 ? '1 plugin' : `${failed.length} plugins`}, so whether a newer version exists is unknown: ${failed.map((p) => `${p.name}: ${p.why}`).join('; ')}`,
+    );
+  }
 
   if (!o.json) {
     if (plugins.length === 0) {
@@ -289,12 +327,14 @@ async function checkPlugins(input, ctx) {
         plugin: p.name,
         current: p.current || '',
         offered: p.latest ? `${p.latest}${p.breaking ? ' (major)' : ''}` : '',
-        status: p.status === 'no-update' ? 'no update found' : p.status,
+        status: p.status === 'no-update' ? 'no update found' : p.status === 'check-failed' ? 'check failed' : p.status,
         'not offered': p.newest ? `${p.newest}: ${p.why}` : '',
       })));
       o.line(data.available
         ? `\n${data.available} update${data.available === 1 ? '' : 's'} available. Install with "quilltap plugins upgrade --write".`
-        : '\nNothing to upgrade.');
+        : failed.length
+          ? '\nNothing to upgrade among the plugins that could be checked.'
+          : '\nNothing to upgrade.');
     }
   }
   return data;
@@ -399,7 +439,7 @@ async function planUpgrade(client, input) {
     if (!judged) {
       skipped.push({ name: pkg, reason: 'no newer version found' });
     } else if (!judged.latest) {
-      skipped.push({ name: pkg, reason: `${judged.newest} ${judged.why}` });
+      skipped.push({ name: pkg, reason: skipReason(judged) });
     } else {
       return { plugins: [step(pkg, judged.current || row.version, judged.latest)], skipped };
     }
@@ -413,7 +453,7 @@ async function planUpgrade(client, input) {
     if (judged.latest) {
       plugins.push(step(pkg, judged.current || (npm.get(pkg) && npm.get(pkg).version), judged.latest));
     } else {
-      skipped.push({ name: pkg, reason: `${judged.newest} ${judged.why}` });
+      skipped.push({ name: pkg, reason: skipReason(judged) });
     }
   }
   return { plugins, skipped };

@@ -51,6 +51,7 @@ function makeServer() {
       { packageName: '@quilltap/qtap-plugin-old-lamp', currentVersion: '0.9.0', latestVersion: '2.0.0', isNonBreaking: false },
       { packageName: 'qtap-plugin-brass-tally', currentVersion: '1.0.0', latestVersion: '3.0.0', isNonBreaking: false, needsQuilltapVersion: 'plugin contract 2' },
     ],
+    failed: [],
     startup: 'default',
     installs: [],
     install: (body) => {
@@ -70,7 +71,7 @@ function route(url, init) {
     return jsonResponse(200, { plugins: server.plugins, errors: server.errors, stats: {}, count: server.plugins.length });
   }
   if (u.pathname === '/api/v1/plugins' && method === 'GET' && action === 'check-upgrades') {
-    return jsonResponse(200, { upgrades: server.checks, lastChecked: '2026-12-09T10:00:00.000Z', count: server.checks.length });
+    return jsonResponse(200, { upgrades: server.checks, failed: server.failed, lastChecked: '2026-12-09T10:00:00.000Z', count: server.checks.length });
   }
   if (u.pathname === '/api/v1/system/plugins' && action === 'upgrades') {
     if (server.startup === 'old-server') return jsonResponse(400, { error: 'Unknown action: upgrades' });
@@ -198,6 +199,33 @@ describe('plugins check', () => {
     expect(r.json.data.available).toBe(0);
   });
 
+  it('reports a plugin npm could not be asked about as check-failed, with a warning, not as no-update (#587)', async () => {
+    server.checks = [];
+    server.failed = [{ packageName: 'qtap-plugin-word-count', pluginTitle: 'Word Count', currentVersion: '1.0.0', error: 'Could not read qtap-plugin-word-count from the npm registry' }];
+    const r = await runLine([...line('plugins', 'check'), '--json']);
+    expect(r.code).toBe(0);
+    expect(validate(schemaFor('plugins check'), r.json.data)).toEqual([]);
+    const byName = Object.fromEntries(r.json.data.plugins.map((p) => [p.name, p]));
+    expect(byName['qtap-plugin-word-count']).toEqual({
+      name: 'qtap-plugin-word-count', current: '1.0.0', latest: null, breaking: null, status: 'check-failed', newest: null,
+      why: 'Could not read qtap-plugin-word-count from the npm registry',
+    });
+    expect(byName['qtap-plugin-brass-tally']).toMatchObject({ status: 'no-update' });
+    expect(r.json.warnings).toEqual([
+      expect.objectContaining({ code: 'CHECK_FAILED', message: expect.stringContaining('qtap-plugin-word-count: Could not read qtap-plugin-word-count from the npm registry') }),
+    ]);
+  });
+
+  it('says in text mode which plugins could not be checked', async () => {
+    server.checks = [];
+    server.failed = [{ packageName: 'qtap-plugin-word-count', pluginTitle: 'Word Count', currentVersion: '1.0.0', error: 'Could not read qtap-plugin-word-count from the npm registry' }];
+    const r = await runLine(line('plugins', 'check'));
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain('check failed');
+    expect(r.stdout).not.toContain('Nothing to upgrade.');
+    expect(r.stderr).toContain('qtap-plugin-word-count: Could not read qtap-plugin-word-count from the npm registry');
+  });
+
   it('says so when no plugin came from npm', async () => {
     server.plugins = server.plugins.filter((p) => p.source !== 'npm');
     server.errors = [];
@@ -307,6 +335,21 @@ describe('plugins upgrade --write', () => {
 });
 
 describe('plugins upgrade: nothing to do, and refusals', () => {
+  it('skips a plugin npm could not be asked about, saying the check failed (#587)', async () => {
+    server.checks = [];
+    server.failed = [{ packageName: 'qtap-plugin-word-count', pluginTitle: 'Word Count', currentVersion: '1.0.0', error: 'Could not read qtap-plugin-word-count from the npm registry' }];
+    let r = await runLine([...line('plugins', 'upgrade', 'qtap-plugin-word-count'), '--json']);
+    expect(r.code).toBe(0);
+    expect(r.json.data.skipped).toEqual([
+      { name: 'qtap-plugin-word-count', reason: 'the update check failed: Could not read qtap-plugin-word-count from the npm registry' },
+    ]);
+    r = await runLine([...line('plugins', 'upgrade'), '--dry-run', '--json']);
+    expect(r.json.data.skipped).toEqual([
+      { name: 'qtap-plugin-word-count', reason: 'the update check failed: Could not read qtap-plugin-word-count from the npm registry' },
+    ]);
+    expect(installCalls()).toEqual([]);
+  });
+
   it('exits 0 and installs nothing when the named plugin has no update', async () => {
     server.checks = [];
     const r = await runLine([...line('plugins', 'upgrade', 'qtap-plugin-word-count'), '--json']);
