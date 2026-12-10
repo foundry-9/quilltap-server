@@ -100,6 +100,9 @@ USER nextjs
 EXPOSE 3000
 
 ENV PORT=3000
+# QUILLTAP_HOST is the bind address the server reads; HOSTNAME is kept beside
+# it (see Dockerfile).
+ENV QUILLTAP_HOST="0.0.0.0"
 ENV HOSTNAME="0.0.0.0"
 ENV NODE_OPTIONS="--max-old-space-size=4096"
 

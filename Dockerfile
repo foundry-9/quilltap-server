@@ -179,6 +179,10 @@ USER nextjs
 EXPOSE 3000
 
 ENV PORT=3000
+# QUILLTAP_HOST is the bind address the server reads. HOSTNAME stays beside it
+# for anything that still reads it; the server honours HOSTNAME only when it
+# holds an IP address or localhost (lib/net/bind-address.ts).
+ENV QUILLTAP_HOST="0.0.0.0"
 ENV HOSTNAME="0.0.0.0"
 ENV NODE_OPTIONS="--max-old-space-size=4096"
 

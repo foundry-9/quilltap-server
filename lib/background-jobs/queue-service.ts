@@ -5,10 +5,20 @@
  * Jobs are stored in the database and processed by the job processor.
  */
 
+import type { z } from 'zod';
 import { getRepositories } from '@/lib/repositories/factory';
 import { BackgroundJobType, BackgroundJobTypeEnum, type BackgroundJob, type BackgroundJobStatus } from '@/lib/schemas/types';
 import { logger } from '@/lib/logger';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types';
+import type {
+  OperatorJobPayload,
+  OperatorJobType,
+  ConversationRenderPayloadSchema,
+  EmbeddingReapplyProfilePayloadSchema,
+  EmbeddingRefitPayloadSchema,
+  EmbeddingReindexAllPayloadSchema,
+} from '@/lib/schemas/job.types';
 import { MAINTENANCE_PHASES, type MaintenancePhase, type MaintenanceReason, type MaintenanceRunSettings } from '@/lib/memory/maintenance/types';
 import type { QueueStats } from '@/lib/database/repositories';
 import { ensureProcessorRunning } from './processor';
@@ -224,43 +234,27 @@ export interface EmbeddingGeneratePayload {
 }
 
 /**
- * Payload for embedding refit job (TF-IDF vocabulary rebuild)
+ * Payload for embedding refit job (TF-IDF vocabulary rebuild). Inferred from
+ * its schema, which `POST /api/v1/system/jobs` also parses with.
  */
-export interface EmbeddingRefitPayload {
-  /** ID of the embedding profile */
-  profileId: string;
-  /** Whether to enqueue reindex jobs after refit */
-  triggerReindex?: boolean;
-}
+export type EmbeddingRefitPayload = z.infer<typeof EmbeddingRefitPayloadSchema>;
 
 /**
- * Payload for embedding reindex all job
+ * Payload for embedding reindex all job. `scope` defaults to `'all'`: wipe and
+ * re-embed every memory, conversation chunk and help doc (the manual
+ * "Re-embed Everything" path after a model swap). `'mismatched-dim'`
+ * re-embeds only rows whose stored embedding dim differs from the profile's
+ * target dim (`truncateToDimensions ?? dimensions`), to clean up orphans a
+ * previous model left without paying for a full reindex; it does not delete
+ * vector stores or cancel in-flight jobs. Inferred from its schema.
  */
-export interface EmbeddingReindexAllPayload {
-  /** ID of the embedding profile */
-  profileId: string;
-  /**
-   * Selection scope. Defaults to `'all'` for backwards compatibility.
-   *
-   * - `'all'` (default): wipe and re-embed every memory, conversation chunk,
-   *   and help doc. This is the path the manual "Re-embed Everything" button
-   *   takes after a model swap.
-   * - `'mismatched-dim'`: only re-embed rows whose stored embedding dim
-   *   differs from the profile's target dim
-   *   (`truncateToDimensions ?? dimensions`). Used to clean up orphans left
-   *   behind by a previous embedding model without paying for a full reindex.
-   *   Does not delete vector stores or cancel in-flight jobs.
-   */
-  scope?: 'all' | 'mismatched-dim';
-}
+export type EmbeddingReindexAllPayload = z.infer<typeof EmbeddingReindexAllPayloadSchema>;
 
 /**
- * Payload for embedding re-apply-profile job (Matryoshka slice + renormalize)
+ * Payload for embedding re-apply-profile job (Matryoshka slice + renormalize).
+ * Inferred from its schema.
  */
-export interface EmbeddingReapplyProfilePayload {
-  /** ID of the embedding profile whose truncateToDimensions + normalizeL2 will be applied */
-  profileId: string;
-}
+export type EmbeddingReapplyProfilePayload = z.infer<typeof EmbeddingReapplyProfilePayloadSchema>;
 
 /**
  * Payload for story background generation job
@@ -357,13 +351,11 @@ export interface ChatDangerClassificationEnqueueResult {
 }
 
 /**
- * Payload for conversation render job (Scriptorium)
+ * Payload for conversation render job (Scriptorium). `fullReembed` embeds
+ * every interchange chunk, not just the newest (an on-demand re-render).
+ * Inferred from its schema.
  */
-export interface ConversationRenderPayload {
-  chatId: string;
-  /** If true, embed all interchange chunks (not just the newest). Used for on-demand re-render. */
-  fullReembed?: boolean;
-}
+export type ConversationRenderPayload = z.infer<typeof ConversationRenderPayloadSchema>;
 
 /**
  * Result of enqueueing a conversation render job
@@ -1560,6 +1552,46 @@ export async function enqueueWardrobeOutfitAnnouncement(
     ...(result.isNew ? { scheduledAt: scheduledAt.toISOString() } : {}),
   });
   return result;
+}
+
+/**
+ * Start a job an operator asked for by hand (`POST /api/v1/system/jobs`). Only
+ * the types in `OPERATOR_JOB_PAYLOAD_SCHEMAS` are accepted, each already
+ * parsed by its schema, and each goes through its own enqueue function, so
+ * the type's dedupe rule and attempt limit apply as they do for any other
+ * caller. The record is total over the listed types: a type added to the
+ * list without an entry here is a type error.
+ */
+const OPERATOR_JOB_ENQUEUERS: {
+  [T in OperatorJobType]: (payload: OperatorJobPayload<T>, options?: EnqueueJobOptions) => Promise<string>;
+} = {
+  // No payload: the handler reads both retentions from the saved settings.
+  LLM_LOG_CLEANUP: (_payload, options) => enqueueLLMLogCleanup({ userId: SINGLE_USER_ID }, options),
+  EMBEDDING_REFIT: (payload, options) => enqueueEmbeddingRefit(payload, options),
+  EMBEDDING_REINDEX_ALL: (payload, options) => enqueueEmbeddingReindexAll(payload, options),
+  EMBEDDING_REAPPLY_PROFILE: (payload, options) => enqueueEmbeddingReapplyProfile(payload, options),
+  CONVERSATION_RENDER: async (payload, options) => (await enqueueConversationRender(payload, options)).jobId,
+  REGENERATE_CONVERSATION_SUMMARIES: async (_payload, options) =>
+    (await enqueueRegenerateConversationSummaries(options)).jobId,
+};
+
+/** Queue a hand-started job of a listed type; returns its id (or the id of the queued job that absorbs it). */
+export async function enqueueOperatorJob<T extends OperatorJobType>(
+  type: T,
+  payload: OperatorJobPayload<T>,
+  options?: EnqueueJobOptions,
+): Promise<string> {
+  logger.debug('Operator job requested', {
+    context: 'background-jobs.queue',
+    type,
+    lane: options?.lane ?? 'by job type',
+    maxAttempts: options?.maxAttempts ?? 'by job type',
+  });
+  const enqueue = OPERATOR_JOB_ENQUEUERS[type] as (
+    payload: OperatorJobPayload<T>,
+    options?: EnqueueJobOptions,
+  ) => Promise<string>;
+  return enqueue(payload, options);
 }
 
 /**

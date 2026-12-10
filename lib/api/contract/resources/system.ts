@@ -66,7 +66,7 @@ export const system = defineResource({
     },
     '/api/v1/system/jobs': {
       GET: { default: read('Get background job queue statistics, optionally with recent jobs and a chat\'s pending jobs', { query: jobStatsQuery }) },
-      POST: { default: write('Enqueue a background job of any type (an operator tool) and start the processor') },
+      POST: { default: write('Start a background job of a listed type by hand (an operator tool), its payload checked by the type\'s schema; any other type is a 400 that names the list') },
     },
     '/api/v1/system/jobs/[id]': {
       GET: { default: read('Get one background job') },

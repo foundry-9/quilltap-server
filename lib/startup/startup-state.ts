@@ -68,6 +68,22 @@ export interface InstanceLockConflict {
   lockPath: string;
 }
 
+/** Why start-up stopped for good: the names `/api/health` reports. */
+export type StartupStopReason = 'lock-conflict' | 'version-blocked' | 'failed';
+
+/**
+ * A start-up that stopped and will not finish in this process: an instance
+ * lock conflict, a version guard block, or the `failed` phase. The details are
+ * the ones the start-up screen already reads from the start-up status route.
+ */
+export interface StartupStop {
+  reason: StartupStopReason;
+  /** The server's account of why (the start-up error message), if it has one. */
+  errorMessage: string | null;
+  instanceLockConflict?: InstanceLockConflict;
+  versionGuardBlock?: VersionGuardBlock;
+}
+
 interface StartupStateData {
   phase: StartupPhase;
   migrationsComplete: boolean;
@@ -527,6 +543,28 @@ export const startupState = {
    */
   getInstanceLockConflict(): InstanceLockConflict | null {
     return getGlobalState().instanceLockConflict;
+  },
+
+  /**
+   * Whether start-up has stopped for good, and why: the server is not ready
+   * and an instance lock conflict, a version guard block or the `failed`
+   * phase is recorded. Null while start-up is still running (or locked, or
+   * waiting for setup) and once it is ready. The readiness gate refuses API
+   * requests at once while this answers.
+   */
+  getStartupStop(): StartupStop | null {
+    const state = getGlobalState();
+    if (state.isReady) return null;
+    if (state.instanceLockConflict) {
+      return { reason: 'lock-conflict', errorMessage: state.error, instanceLockConflict: state.instanceLockConflict };
+    }
+    if (state.versionGuardBlock) {
+      return { reason: 'version-blocked', errorMessage: state.error, versionGuardBlock: state.versionGuardBlock };
+    }
+    if (state.phase === 'failed') {
+      return { reason: 'failed', errorMessage: state.error };
+    }
+    return null;
   },
 
   /**

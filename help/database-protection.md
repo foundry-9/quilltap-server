@@ -144,6 +144,10 @@ A crash or power loss at the wrong moment can leave the lock file empty or damag
 
 Quilltap records the highest version that has ever opened your database. If an older version later tries to open it, it refuses and shows a page titled "A Most Regrettable Anachronism", naming both versions. The fix is to install the newer version. Normal upgrades need nothing from you.
 
+### When startup stops
+
+When startup stops for good (the version floor above, another copy holding the lock, or an error during startup), Quilltap keeps running so it can show you why, but it answers no requests for your data. The startup screen stays up with the reason. Anything else that asks Quilltap for data, such as a script or the `quilltap` command, gets an immediate "Start-up stopped" answer that names the reason. Fix the cause and restart Quilltap.
+
 ### New instances are filled only when empty
 
 On a brand-new instance, Quilltap adds a starter character or two, a default embedding profile and the built-in roleplay templates. It does this only when it can positively see the database is empty. If it cannot read the database (a lock held elsewhere, or a file a cloud-sync service has not finished downloading), it adds nothing and logs why.

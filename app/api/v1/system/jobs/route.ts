@@ -2,17 +2,17 @@
  * System Jobs API v1 - Collection Endpoint
  *
  * GET /api/v1/system/jobs - Get queue statistics and recent jobs
- * POST /api/v1/system/jobs - Create a new background job
+ * POST /api/v1/system/jobs - Start a background job of a listed type by hand
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
-import { getQueueStats, getActiveCountsByType, getActivitySnapshot, enqueueJob, ensureProcessorRunning, getProcessorStatus } from '@/lib/background-jobs';
-import { BackgroundJobTypeEnum } from '@/lib/schemas/types';
+import { getQueueStats, getActiveCountsByType, getActivitySnapshot, enqueueOperatorJob, ensureProcessorRunning, getProcessorStatus } from '@/lib/background-jobs';
+import { OPERATOR_JOB_PAYLOAD_SCHEMAS, OPERATOR_JOB_TYPES, isOperatorJobType } from '@/lib/schemas/job.types';
 import { JOB_LANES } from '@/lib/background-jobs/job-lanes';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
-import { created, serverError } from '@/lib/api/responses';
+import { badRequest, created, serverError } from '@/lib/api/responses';
 import { z } from 'zod';
 
 /**
@@ -77,14 +77,14 @@ export const GET = createContextHandler(async (req: NextRequest, { repos }: Requ
 });
 
 /**
- * The POST envelope. The job type is checked against the enum and the payload
- * must be an object; what each type's payload must hold is not yet schema'd
- * per type (the handlers read it defensively), so this endpoint stays an
- * operator tool rather than a general API.
+ * The POST envelope. `type` is read as a string so an unlisted type gets the
+ * 400 below, which names the types this route starts; the payload is then
+ * parsed by that type's own schema (`OPERATOR_JOB_PAYLOAD_SCHEMAS`,
+ * `lib/schemas/job.types.ts`), where a failure is the middleware's 400.
  */
 const CreateJobSchema = z
   .object({
-    type: BackgroundJobTypeEnum,
+    type: z.string({ error: 'type is required' }),
     payload: z.record(z.string(), z.unknown(), { error: 'Payload is required and must be an object' }),
     lane: z.enum(JOB_LANES).optional(),
     maxAttempts: z.number().int().min(1).max(20).optional(),
@@ -92,11 +92,14 @@ const CreateJobSchema = z
   .strict();
 
 /**
- * POST /api/v1/system/jobs - Create a new background job
+ * POST /api/v1/system/jobs - Start a background job by hand
+ *
+ * An operator tool. Only the job types in `OPERATOR_JOB_TYPES` start here;
+ * any other type is a 400 that lists them.
  *
  * Body: {
- *   type: BackgroundJobType,
- *   payload: object,
+ *   type: one of OPERATOR_JOB_TYPES,
+ *   payload: object, parsed by the type's schema,
  *   lane?: 'foreground' | 'indexing' | 'conversation' | 'backfill',  (default: by job type)
  *   maxAttempts?: integer 1–20
  * }
@@ -105,12 +108,27 @@ export const POST = createContextHandler(async (req: NextRequest) => {
   // A malformed body is the middleware's 400.
   const { type, payload, lane, maxAttempts } = CreateJobSchema.parse(await req.json());
 
-  logger.info('[System Jobs v1] Creating job', { type });
+  if (!isOperatorJobType(type)) {
+    logger.debug('[System Jobs v1] Refused a job type that is not started by hand', {
+      type,
+      startableTypes: OPERATOR_JOB_TYPES,
+    });
+    return badRequest(
+      `Job type "${type}" cannot be started here. This route starts: ${OPERATOR_JOB_TYPES.join(', ')}.`,
+      { startableTypes: OPERATOR_JOB_TYPES },
+    );
+  }
+
+  // A payload that fails its type's schema throws a ZodError: the middleware's 400.
+  const parsed = OPERATOR_JOB_PAYLOAD_SCHEMAS[type].parse(payload);
+
+  logger.info('[System Jobs v1] Creating job', { type, lane: lane ?? 'by job type' });
 
   ensureProcessorRunning();
 
-  // `enqueueJob` is typed per job; this endpoint takes any type by design.
-  const jobId = await enqueueJob(type, payload as never, { lane, maxAttempts });
+  const jobId = await enqueueOperatorJob(type, parsed, { lane, maxAttempts });
+
+  logger.debug('[System Jobs v1] Job created', { type, jobId });
 
   return created({ jobId, message: 'Job created successfully' });
 });

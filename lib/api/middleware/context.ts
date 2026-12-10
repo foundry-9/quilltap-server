@@ -9,7 +9,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getServerSession, type ExtendedSession } from '@/lib/auth/session';
 import { getRepositoriesSafe, type RepositoryContainer } from '@/lib/repositories/factory';
-import { startupState } from '@/lib/startup/startup-state';
+import { startupState, type StartupStop } from '@/lib/startup/startup-state';
 import { logger } from '@/lib/logger';
 import { validationError, serverError, badRequest } from '@/lib/api/responses';
 import { guardRequestBodyParsers, RequestBodyParseError } from '@/lib/api/request-body';
@@ -42,8 +42,15 @@ async function ensureServerReady(): Promise<void> {
   }
 
   if (!startupState.isReady()) {
+    // A start-up that has stopped for good (an instance lock conflict, the
+    // version guard, the `failed` phase) will never become ready in this
+    // process: refuse at once rather than wait for it.
+    refuseIfStartupStopped();
     const isReady = await startupState.waitForReady(30000);
     if (!isReady) {
+      // Start-up may have stopped while this request waited (`failed`
+      // resolves the wait early).
+      refuseIfStartupStopped();
       contextLogger.warn('Server startup not complete after 30s, proceeding anyway', {
         currentPhase: startupState.getPhase(),
       });
@@ -53,6 +60,30 @@ async function ensureServerReady(): Promise<void> {
   if (!startupState.isPepperResolved()) {
     const pepperState = startupState.getPepperState();
     throw new PepperNotReadyError(pepperState);
+  }
+}
+
+/** Throw `StartupStoppedError` when start-up has stopped for good. */
+function refuseIfStartupStopped(): void {
+  const stop = startupState.getStartupStop();
+  if (!stop) return;
+  contextLogger.debug('Refusing API request — start-up has stopped', {
+    reason: stop.reason,
+    errorMessage: stop.errorMessage,
+    phase: startupState.getPhase(),
+  });
+  throw new StartupStoppedError(stop);
+}
+
+/**
+ * Error thrown when start-up has stopped and will not finish in this process
+ */
+class StartupStoppedError extends Error {
+  public stop: StartupStop;
+  constructor(stop: StartupStop) {
+    super('Start-up stopped');
+    this.name = 'StartupStoppedError';
+    this.stop = stop;
   }
 }
 
@@ -108,9 +139,13 @@ type ContextBuildResult = { context: RequestContext } | { response: NextResponse
  * wait for start-up (`ensureServerReady`), then answer at once while the
  * database key is not resolved — **423** `{ error: 'Locked', unlockUrl,
  * pepperState }` while a passphrase is pending, **503** `{ error: 'Setup
- * required', setupUrl, pepperState }` while first-run setup is needed.
- * Returns that early response, or null when the request may go on. Any other
- * error is thrown. `buildRequestContext` (every `/api/v1/` route with a
+ * required', setupUrl, pepperState }` while first-run setup is needed — or
+ * while start-up has stopped for good — **503** `{ error: 'Start-up stopped',
+ * reason, errorMessage, statusUrl }` plus `instanceLockConflict` or
+ * `versionGuardBlock` (`startupState.getStartupStop()`). A start-up that is
+ * still running is waited for up to 30 seconds and then let through, as
+ * before. Returns that early response, or null when the request may go on.
+ * Any other error is thrown. `buildRequestContext` (every `/api/v1/` route with a
  * context) and `/api/plugin-routes/[...path]` both call it; it is the one
  * copy of the gate.
  */
@@ -118,6 +153,22 @@ export async function checkServerReadiness(): Promise<NextResponse | null> {
   try {
     await ensureServerReady();
   } catch (error) {
+    if (error instanceof StartupStoppedError) {
+      // Same family as the setup 503: an `error` string plus what the
+      // start-up screen already shows for this state.
+      const { reason, errorMessage, instanceLockConflict, versionGuardBlock } = error.stop;
+      return NextResponse.json(
+        {
+          error: 'Start-up stopped',
+          reason,
+          errorMessage,
+          statusUrl: '/api/v1/system/startup-status',
+          ...(instanceLockConflict ? { instanceLockConflict } : {}),
+          ...(versionGuardBlock ? { versionGuardBlock } : {}),
+        },
+        { status: 503 }
+      );
+    }
     if (error instanceof PepperNotReadyError) {
       // Locked (passphrase pending) answers 423, like /api/health; a key that
       // still needs first-run setup keeps its 503.

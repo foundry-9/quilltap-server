@@ -82,7 +82,7 @@ Only needed when exposing Quilltap on a custom domain. For local use, everything
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `QUILLTAP_HOST` | Address the server binds to. Outside Docker the default is loopback only; set `0.0.0.0` to listen on every interface (see [Network exposure](#network-exposure)). The CLI's `--host` flag sets it | `127.0.0.1` (`0.0.0.0` in the Docker image, via `HOSTNAME`) |
+| `QUILLTAP_HOST` | Address the server binds to. Outside Docker the default is loopback only; set `0.0.0.0` to listen on every interface (see [Network exposure](#network-exposure)). The CLI's `--host` flag sets it. When it is unset, `HOSTNAME` is used only if it holds an IP address or `localhost`; a machine name in `HOSTNAME` is ignored. A bind other than loopback is logged as a warning at start-up | `127.0.0.1` (`0.0.0.0` in the Docker image) |
 | `QUILLTAP_ALLOWED_HOSTS` | Comma-separated host names the server answers to, besides loopback names, IP addresses and the host of `BASE_URL`. `*.example.com` matches subdomains | — |
 | `QUILLTAP_HOST_IP` | Host gateway IP for localhost URL rewriting. Auto-detected in Docker; **required** to enable rewriting in a self-managed VM | Auto-detected in Docker |
 
