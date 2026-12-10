@@ -18,6 +18,7 @@ This document tracks planned features and improvements for Quilltap.
 ### Chat & Conversation (The Salon)
 
 - [ ] Character checkpointing (backups of a character at a certain point in time)
+- [ ] Scene closing and the running history — close a stretch of a chat at any time; a model drafts what happened as items and the operator says how far each one reaches (present only, a group, the project, Quilltap General); wider items are filed to a `Knowledge/History/` folder, and a world change's bare fact goes to standing facts that every character in scope carries (design: [scene-closing-and-history.md](scene-closing-and-history.md))
 - [x] Disguises — a "virtual character" kept in a tiered `Disguises/` folder that the operator puts on a seated character for one chat: the room meets another name, identity, description, appearance and portrait, announced by the Host as a departure and an arrival or as a reveal; offered in the Salon and in New Chat, Add Character and Merge From; with an optional outfit, a redrawn avatar and its own post. Begins with one door for a character's outward facts, a refactor that stands alone (design: [disguises.md](disguises.md)) — designed and implemented 2026-12-02
 - [ ] "Visual Novel" options
 - [X] Almost everything needs a way to handle "dangerous" (largely uncensored) content
