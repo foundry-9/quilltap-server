@@ -52,6 +52,7 @@ export { DocMountFoldersRepository } from './doc-mount-folders.repository';
 export { DocMountChunksRepository } from './doc-mount-chunks.repository';
 export { DocMountDocumentsRepository } from './doc-mount-documents.repository';
 export { DocMountBlobsRepository } from './doc-mount-blobs.repository';
+export { DocMountLinkAliasesRepository } from './doc-mount-link-aliases.repository';
 export { ProjectDocMountLinksRepository } from './project-doc-mount-links.repository';
 export { GroupDocMountLinksRepository } from './group-doc-mount-links.repository';
 export { GroupCharacterMembersRepository } from './group-character-members.repository';
@@ -102,6 +103,7 @@ import { DocMountFoldersRepository } from './doc-mount-folders.repository';
 import { DocMountChunksRepository } from './doc-mount-chunks.repository';
 import { DocMountDocumentsRepository } from './doc-mount-documents.repository';
 import { DocMountBlobsRepository } from './doc-mount-blobs.repository';
+import { DocMountLinkAliasesRepository } from './doc-mount-link-aliases.repository';
 import { ProjectDocMountLinksRepository } from './project-doc-mount-links.repository';
 import { GroupDocMountLinksRepository } from './group-doc-mount-links.repository';
 import { GroupCharacterMembersRepository } from './group-character-members.repository';
@@ -156,6 +158,7 @@ export interface RepositoryContainer {
   docMountChunks: DocMountChunksRepository;
   docMountDocuments: DocMountDocumentsRepository;
   docMountBlobs: DocMountBlobsRepository;
+  docMountLinkAliases: DocMountLinkAliasesRepository;
   projectDocMountLinks: ProjectDocMountLinksRepository;
   groupDocMountLinks: GroupDocMountLinksRepository;
   groupCharacterMembers: GroupCharacterMembersRepository;
@@ -222,6 +225,8 @@ export function createRepositories(): RepositoryContainer {
       docMountChunks: new DocMountChunksRepository(),
       docMountDocuments: new DocMountDocumentsRepository(),
       docMountBlobs: new DocMountBlobsRepository(),
+      // Retired files.id → link (refactor 4.17 Phase 4); read by resolveStoredFile for ids from text.
+      docMountLinkAliases: new DocMountLinkAliasesRepository(),
       projectDocMountLinks: new ProjectDocMountLinksRepository(),
       groupDocMountLinks: new GroupDocMountLinksRepository(),
       groupCharacterMembers: new GroupCharacterMembersRepository(),

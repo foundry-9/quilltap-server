@@ -322,7 +322,7 @@ CREATE TABLE "characters" (
   "id" TEXT PRIMARY KEY,
   "userId" TEXT NOT NULL,  -- legacy: filled with the single user's id at insert, never read
   "name" TEXT NOT NULL,
-  "defaultImageId" TEXT,                  -- Vault link id (doc_mount_file_links.id) of the character's portrait.
+  "defaultImageId" TEXT,                  -- Link id (doc_mount_file_links.id) of the character's portrait. Older files.id values were rewritten by retarget-file-references-to-links-v1 (4.17); one whose bytes are gone stays and names nothing.
   "defaultConnectionProfileId" TEXT,
   "defaultPartnerId" TEXT,
   "sillyTavernData" TEXT,
@@ -331,7 +331,7 @@ CREATE TABLE "characters" (
   "controlledBy" TEXT DEFAULT 'llm',
   "partnerLinks" TEXT DEFAULT '[]',
   "tags" TEXT DEFAULT '[]',
-  "avatarOverrides" TEXT DEFAULT '[]',    -- JSON array of { chatId, imageId } where imageId is a vault link id.
+  "avatarOverrides" TEXT DEFAULT '[]',    -- JSON array of { chatId, imageId } where imageId is a link id (older files.id values rewritten in 4.17 as above).
   "createdAt" TEXT NOT NULL,
   "updatedAt" TEXT NOT NULL,
   "defaultImageProfileId" TEXT,
@@ -347,7 +347,7 @@ CREATE TABLE "characters" (
   "characterDocumentMountPointId" TEXT DEFAULT NULL,
   "archivedAt" TEXT DEFAULT NULL,            -- ISO timestamp when the character was archived into a tombstone.
   "archiveFileId" TEXT DEFAULT NULL,         -- File row holding the archived character bundle export.
-  "archivedAvatarFileId" TEXT DEFAULT NULL,  -- File row holding the archived avatar thumbnail copy.
+  "archivedAvatarFileId" TEXT DEFAULT NULL,  -- Retired: nothing has written it since the archive revision; retarget-file-references-to-links-v1 (4.17) nulled every value (its thumbnail's disk file became a stray). Stays physically; Step B drops it with files.
   "systemTransparency" INTEGER DEFAULT NULL,  -- when 1 (true), this character may inspect "the Staff" — the chat-level toggles for self_inventory, Staff messages (Lantern/Aurora/Librarian/Prospero/Host), and character vaults still apply. When NULL or 0 (false), the character cannot see Staff messages, the self_inventory tool is withheld, and all character vaults (own + peers) are hidden from doc_* tools — a hard override on top of chat/project settings. Default NULL (opaque).
   "coreWhisperEnabled" INTEGER DEFAULT NULL,  -- per-character override of the global coreWhisper.enabled setting (Aurora's Core whisper). NULL = inherit from global. Resolution: chat → character → global.
   "canBeCarina" INTEGER DEFAULT NULL          -- Carina (inline LLM queries): when 1 (true), this character can answer @Name queries / ask_carina calls as an isolated reference answer (identity only, no history, no memory). NULL/0 = not an answerer. Added by add-carina-flag-v1.
@@ -607,7 +607,7 @@ CREATE TABLE "chat_avatar_timeline" (
   "id" TEXT PRIMARY KEY,
   "chatId" TEXT NOT NULL REFERENCES "chats"("id") ON DELETE CASCADE,
   "characterId" TEXT NOT NULL,   -- no FK: characters may be archived tombstones
-  "imageId" TEXT,                -- link id (written since 4.17) or legacy files.id; NULL = the character's own avatar from here on
+  "imageId" TEXT,                -- link id; NULL = the character's own avatar from here on. Older files.id values were rewritten to link ids in 4.17 (retarget-file-references-to-links-v1); one whose bytes are gone stays and names nothing
   "effectiveAt" TEXT NOT NULL,   -- ISO time the avatar took effect (the bind); baselines use 1970-01-01T00:00:00.000Z
   "source" TEXT NOT NULL,        -- baseline | generated | cache | operator | operator-removed | disguise | disguise-removed
   "createdAt" TEXT NOT NULL
@@ -651,7 +651,7 @@ CREATE TABLE "chat_disguise_timeline" (
   "kind" TEXT NOT NULL,            -- on | off | refresh | audience
   "disguiseId" TEXT,               -- the disguise's frontmatter id; NULL on an off row
   "disguiseName" TEXT,             -- its name at that moment
-  "snapshot" TEXT,                 -- JSON DisguiseSnapshot; NULL on an off row
+  "snapshot" TEXT,                 -- JSON DisguiseSnapshot; NULL on an off row. Its portraitImageId is a link id (older files.id values rewritten in 4.17)
   "announcement" TEXT NOT NULL,    -- arrival | swap | reveal | none
   "knownTo" TEXT NOT NULL,         -- JSON: "everyone" or an array of participant ids
   "outfitEntryBefore" INTEGER,     -- the outfit-history entry current before the disguise's outfit went on
@@ -826,7 +826,7 @@ CREATE TABLE "chats" (
   "compressionCache" TEXT DEFAULT NULL,
   "agentModeEnabled" INTEGER DEFAULT NULL,
   "agentTurnCount" INTEGER DEFAULT 0,
-  "storyBackgroundImageId" TEXT DEFAULT NULL,  -- vault/store link id (doc_mount_file_links.id) since 4.17; older values are a legacy files.id, still resolved
+  "storyBackgroundImageId" TEXT DEFAULT NULL,  -- store link id (doc_mount_file_links.id). Older files.id values were rewritten in 4.17 (the migration for mount-blob rows, settleLegacyFileReferences for disk-keyed ones)
   "lastBackgroundGeneratedAt" TEXT DEFAULT NULL,
   "imageProfileId" TEXT DEFAULT NULL,
   "isDangerousChat" INTEGER DEFAULT NULL,
@@ -851,7 +851,7 @@ CREATE TABLE "chats" (
   "equippedOutfit" TEXT DEFAULT NULL,  -- JSON map { [characterId]: { top: [], bottom: [], footwear: [], accessories: [], hair: [] } }, each slot an array of wardrobe item ids (layering order significant). Unconstrained JSON: rows written before a slot existed simply lack the key and parse with an empty array.
   "equippedInventory" TEXT DEFAULT NULL,  -- JSON map { [characterId]: string[] } of Inventory object ids each character carries in this chat (sorted, deduplicated). Patch-only: written solely by ChatsRepository.setEquippedInventory, never by a whole-row update. Added by add-chat-equipped-inventory-v1.
   "pendingOutfitNotifications" TEXT DEFAULT NULL,
-  "characterAvatars" TEXT DEFAULT NULL,  -- JSON map { [characterId]: { imageId, generatedAt, afterMessageCount } } where imageId is a vault link id (post-photos-Phase-3); pre-cutover values were legacy files.id and are translated by the migration.
+  "characterAvatars" TEXT DEFAULT NULL,  -- JSON map { [characterId]: { imageId, generatedAt, afterMessageCount } } where imageId is a link id. The avatar job bound a files.id until 4.17 (refactor Phase 3); retarget-file-references-to-links-v1 rewrote those.
   "avatarGenerationEnabled" INTEGER DEFAULT NULL,
   "alertCharactersOfLanternImages" INTEGER DEFAULT NULL,
   "chatType" TEXT DEFAULT 'salon',                  -- 'salon' | 'help' | 'autonomous' | 'brahma' | 'calliope'
@@ -1191,7 +1191,7 @@ CREATE TABLE "chat_messages" (
   "completionTokens" INTEGER,
   "swipeGroupId" TEXT,
   "swipeIndex" INTEGER,
-  "attachments" TEXT DEFAULT '[]',          -- JSON array of stored-file ids: link ids (doc_mount_file_links.id) since 4.17; older messages hold a files.id or a content id (doc_mount_files.id), still resolved
+  "attachments" TEXT DEFAULT '[]',          -- JSON array of stored-file ids: link ids (doc_mount_file_links.id). retarget-file-references-to-links-v1 (4.17) rewrote older files.id values through their aliases and content ids (doc_mount_files.id) to the content's oldest link; a disk-keyed row's id is rewritten by settleLegacyFileReferences once it is filed. An id whose bytes are gone stays and names nothing
   "debugMemoryLogs" TEXT,
   "thoughtSignature" TEXT,
   "participantId" TEXT,
@@ -1215,7 +1215,7 @@ CREATE TABLE "chat_messages" (
   "summaryAnchor" TEXT DEFAULT NULL,
   "customAnnouncer" TEXT DEFAULT NULL,
   "pendingExternalPrompt" TEXT DEFAULT NULL,
-  "pendingExternalAttachments" TEXT DEFAULT NULL,
+  "pendingExternalAttachments" TEXT DEFAULT NULL,  -- The Courier: JSON [{ fileId, filename, mimeType, sizeBytes, downloadUrl }]; fileId is a link id and downloadUrl `/api/v1/files/<fileId>` (both rewritten from a files.id in 4.17)
   "pendingExternalPromptFull" TEXT DEFAULT NULL,
   "opaqueContent" TEXT DEFAULT NULL,
   "reasoningContent" TEXT DEFAULT NULL,
@@ -1610,6 +1610,7 @@ CREATE TABLE "files" (
 );
 
 CREATE INDEX "idx_files_category" ON "files" ("category");
+CREATE INDEX "idx_files_mountLinkId" ON "files" ("mountLinkId");  -- retarget-file-references-to-links-v1 (4.17)
 CREATE INDEX "idx_files_createdAt" ON "files" ("createdAt" DESC);
 CREATE INDEX "idx_files_generationKey" ON "files" ("generationKey");
 CREATE INDEX "idx_files_projectId" ON "files" ("projectId");
@@ -1623,9 +1624,11 @@ CREATE INDEX "idx_files_userId" ON "files" ("userId");
 
 `generationKey` is the avatar configuration cache key: one image per character per configuration, looked up before the avatar job spends a Concierge classification call or an image call. It hashes the generation prompt and nothing else — the prompt is already the canonical serialization of the character's appearance, resolved outfit, the carried objects flagged `showInAvatar` and the art direction, since `buildCharacterAvatarPrompt` is pure. The image profile, model and provider params are deliberately not part of it: a portrait is reused whichever profile the chat uses, and a different painter's take is asked for by hand. `lib/image-gen/avatar-cache.ts` is the only thing that derives or looks up a key; a call site that computes its own is a second format, and the two drift. Several rows may hold one key; the lookup takes the newest, which is what makes the regenerate button a reroll for that configuration. The hashed payload carries a `v` discriminator: the current format is `v: 2`; `rekey-avatar-rolls-prompt-only-v1` moved every older row (`v: 1`, which also hashed the profile and params, and `v: 0`, assigned to pre-cache rows by `collapse-duplicate-avatar-rolls-v1`) onto it from its stored `generationPrompt`. Null on every file that is not a cached avatar.
 
-`mountLinkId` names the document-store link (`doc_mount_file_links.id`, in the mount-index database) that a `mount-blob:` row's write created. The storageKey names content — `mount-blob:<mountPointId>:<blobId>` — and a store keeps one copy of identical bytes however many paths hold them, so the key cannot say which path is the row's. `deleteMountBlob` (`lib/file-storage/store-blob.ts`) deletes exactly this link when the row goes, and nothing when the link is gone, has been re-pointed at other bytes, sits outside the key's store or under `photos/`, or is named by another row too (#401: deleting an upload used to take a copy of it elsewhere in the store, and of two identical uploads one delete took both). Every writer that creates or repoints a mount-blob row records it from its bridge's result (`StoredBlob.linkId`, `UploadResult.linkId`, `WriteLibraryFileBytesResult.linkId`, `StoredImageBytes.linkId`), the Almanack's report writer (`lib/system-tools/almanack-reports.ts`) included. Since 4.17 (refactor Phase 3) this link id, not the row's `id`, is what writers bind into references (attachments, avatars, story backgrounds, item pictures) and what the API answers as a file's `id`; `findByMountLinkId`, `findByIdOrMountLinkId` and `findByIdsOrMountLinkIds` look a row up by it, and `addLink` / `addTag` / `removeTag` accept it (they resolve the row first). The column has no index; those lookups scan. A null row is deleted by the legacy rule: among the key's links in its store that no other row names, the one whose file name is the row's and that was created nearest the row; nothing when another null row would pick the same link. Not backfilled — a guess written into the column would be trusted as fact. Never exported (the importer's own write makes the row's link); restore remaps it beside the archived links a carried row restores with, and a replayed row records its new write's link. `add-files-mount-link-id-v1` added it.
+`mountLinkId` names the document-store link (`doc_mount_file_links.id`, in the mount-index database) that a `mount-blob:` row's write created. The storageKey names content — `mount-blob:<mountPointId>:<blobId>` — and a store keeps one copy of identical bytes however many paths hold them, so the key cannot say which path is the row's. `deleteMountBlob` (`lib/file-storage/store-blob.ts`) deletes exactly this link when the row goes, and nothing when the link is gone, has been re-pointed at other bytes, sits outside the key's store or under `photos/`, or is named by another row too (#401: deleting an upload used to take a copy of it elsewhere in the store, and of two identical uploads one delete took both). Every writer that creates or repoints a mount-blob row records it from its bridge's result (`StoredBlob.linkId`, `UploadResult.linkId`, `WriteLibraryFileBytesResult.linkId`, `StoredImageBytes.linkId`), the Almanack's report writer (`lib/system-tools/almanack-reports.ts`) included. Since 4.17 (refactor Phase 3) this link id, not the row's `id`, is what writers bind into references (attachments, avatars, story backgrounds, item pictures) and what the API answers as a file's `id`; `findByMountLinkId`, `findByIdOrMountLinkId` and `findByIdsOrMountLinkIds` look a row up by it, and `addLink` / `addTag` / `removeTag` accept it (they resolve the row first); `idx_files_mountLinkId`, added by `retarget-file-references-to-links-v1` (4.17), serves those lookups. A null row is deleted by the legacy rule: among the key's links in its store that no other row names, the one whose file name is the row's and that was created nearest the row; nothing when another null row would pick the same link. Not backfilled — a guess written into the column would be trusted as fact. The 4.17 reference rewrite records its matches in `doc_mount_link_aliases` (mount-index database) instead, never here. Never exported (the importer's own write makes the row's link); restore remaps it beside the archived links a carried row restores with, and a replayed row records its new write's link. `add-files-mount-link-id-v1` added it.
 
 `generationModeration` records whether a generated picture came from an uncensored provider, and how it got there. `moderated`: an ordinary profile drew it. `uncensored-profile`: the profile chosen was itself uncensored (marked uncensored-compatible, or the Concierge's image desk). `uncensored-routed`: the Concierge sent the call to an uncensored profile before it ran (an Unmoderated chat, a pre-screen verdict, a "retry uncensored"). `uncensored-failover`: an ordinary profile refused and the uncensored understudy drew it. It is derived only by `generationModerationOf` (`lib/services/dangerous-content/image-failover.ts`), which every `generateImageWithConciergeFailover` outcome carries as `moderation`; callers pass it to `createGeneratedFileRow`. Only avatars, story backgrounds and the image tool / dialog record it — wardrobe, Inventory and Atlas pictures leave it null. `isUncensoredGeneration` (`file.types.ts`) is the yes/no reading. Not backfilled: the route an older picture took was never recorded.
+
+**Stored-file references re-addressed to link ids (4.17, refactor Phase 4).** Before 4.17 several columns held a `files.id` where they now hold a link id (`characters.defaultImageId`, `characters.avatarOverrides[].imageId`, `chats.characterAvatars{}.imageId`, `chats.storyBackgroundImageId`, `chat_avatar_timeline.imageId`, `chat_messages.attachments[]`, `chat_messages.pendingExternalAttachments[].fileId`, the disguise ledger's `snapshot.portraitImageId`, a project's `storyBackgroundImageId` / `staticBackgroundImageId` in its `properties.json`, and `imageFileId` on Wardrobe, Inventory, Atlas and Disguises items). `retarget-file-references-to-links-v1` gives every `mount-blob:` row an alias in `doc_mount_link_aliases` (its recorded `mountLinkId`, else a one-to-one match by store, content, name and time) and rewrites the main database's columns through those aliases, in JS, one table per transaction; it also turns a content id in `attachments` into the content's oldest link, nulls `characters.archivedAvatarFileId`, and deletes each of those ids' thumbnail `files` row unless another holder names it (the bytes on disk become a stray). The migration is `resumable`. The boot step `settleLegacyFileReferences` (`lib/startup/settle-legacy-file-references.ts`) waits until the migration is in `migrations_state`, then files each disk-keyed row (not `ARCHIVE`, not `BACKUP`; a stray — `isLoose`, `lib/files/stray-files.ts` — only when a stored reference names it) into its project's store when that store takes uploads and the row's folder is a valid store path, else Quilltap Uploads `recovered/`. When the target store already holds the same bytes (by SHA-256, as read or as the store would transcode them; never by name) it aliases that link instead of writing. It records the alias and points the row at the store's copy (`storageKey`, `mountLinkId`, and the stored bytes' `mimeType`, `size`, `sha256`), as the stray-file tool does when it files a stray; the loose original stays on disk and becomes a stray at the next boot's reconciliation. It then rewrites the main database again and the store-held references through `repos.projects.update` and each item family's `vault-writes.ts`, and records `instance_settings['fileReferenceRetarget'] = "done"` after a pass with no failure a retry could cure (a row whose bytes are gone does not hold it open). Not rewritten: `files.linkedTo` (subject ids, Step B), `characters.archiveFileId` (an archive bundle), ids in message prose and old tool results (they resolve through the aliases), a reference whose bytes are gone (it already named nothing), and item pictures in an archived character's vault (a tombstone). The migration changes no `files` row; the boot step changes only the disk-keyed rows it files.
 
 ### folders — REMOVED in 4.17
 
@@ -2069,6 +2072,7 @@ Known keys (others may be present from migrations / startup hooks):
 - `chatParallelCalls` (4.16+) — JSON: `{maxParallelCalls: number}` (integer 1–16, default 4). How many calls a chat makes at once where they do not read one another's answers. Three readers, each once per unit of work: `processToolCalls` (`lib/services/chat-message/tool-execution.service.ts`) for the read-only tool calls of one model response, split by `planToolCallSteps` (`lib/tools/parallel-calls.ts`) and run through `mapLimited`; `buildExtractionContext` (`lib/memory/extraction/context.ts`) for the gate (`ctx.modelCalls`, `lib/utils/call-gate.ts`) a memory extraction's model calls go through — one lane for a `backfill` context; and the context-summary fold (`lib/chat/context-summary.ts`), which shares one gate between its two memory passes and its title call. 1 is strictly sequential. Separate from `characterGeneration` on purpose. Accessors in `lib/instance-settings`; updated by `PUT /api/v1/settings/chat-parallel-calls` (Settings → Connections → Parallel Calls in Chats). Schema: `ChatParallelCallsSettingsSchema` in `lib/schemas/settings.types.ts`. Portable (travels in the instance-settings export).
 - `webSearch` (4.16+) — JSON: `{providerName?: string | null}`. The search provider (`metadata.providerName`, e.g. `SERPER`, `BRAVE`) the `search_web` tool runs on when neither the chat (`chats.webSearchProviderName`) nor its project (`properties.json` `webSearchProviderName`) names one; null = automatic (the first registered provider that can run). A choice that cannot run, or whose search fails, falls through to the next candidate. Resolved only by `resolveSearchProvider` (`lib/tools/handlers/web-search-handler.ts`). Accessors `getWebSearchSettings` / `setWebSearchSettings` in `lib/instance-settings`; updated by `PUT /api/v1/settings/web-search` (Settings → Games & Tools → Web Search Provider). Schema: `WebSearchSettingsSchema` in `lib/schemas/settings.types.ts`. Portable (travels in the instance-settings export).
 - `taboo` (4.8+) — JSON: `{phrases: string[]}` (each 1–200 chars after trim, at most 500 entries, default `[]`). Per-instance list of phrases characters must never say. Normalized on write (trim, drop empties, case-insensitive dedupe, **user order preserved** — the rendering sits in the cacheable system-prompt prefix, so order is deliberately not sorted). Read once per turn by `buildContext()` (`lib/chat/context-manager.ts`) via `getTabooSettings` and rendered by `renderTabooSection` (`lib/chat/context/system-prompt-builder.ts`) between the universal math-formatting note and the per-turn tool instructions; an empty list renders no section at all. Updated by `PUT /api/v1/settings/taboo` (Settings → Chat → Taboo). Accessors in `lib/instance-settings`. Schema: `TabooSettingsSchema` in `lib/schemas/settings.types.ts`.
+- `fileReferenceRetarget` (4.17+) — JSON `"done"` once the boot step `settleLegacyFileReferences` (`lib/startup/settle-legacy-file-references.ts`) has made a full pass with nothing failing: disk-keyed `files` rows filed into a store and aliased, and project backgrounds and item pictures re-addressed to link ids (refactor 4.17 file identity, Phase 4). Absent until then, and the step runs at every boot; a value its schema refuses reads as not done. Read by `isFileReferenceRetargetDone`, written by `markFileReferenceRetargetDone` (`lib/instance-settings`, parent only). Class `state`: never in an Instance Settings export; a backup carries it.
 - `lastMaintenanceSweepAt` (4.7+) — ISO 8601 timestamp of the last completed scheduled-maintenance pass. Written/read by `lib/background-jobs/scheduled-maintenance.ts` to skip the startup tick when a sweep ran within the last 20 h (dev-restart friendliness). Internal; not exported.
 - `lanternBackgroundsMountPointId` (4.3+) — UUID of the global "Lantern Backgrounds" database-backed mount point in `quilltap-mount-index.db`. Read by `lib/file-storage/lantern-store-bridge.ts`; written by `provision-lantern-backgrounds-mount-v1`. Used to land story-background job output and generic `generate_image` tool output when no project context is available.
 - `userUploadsMountPointId` (4.4+) — UUID of the global "Quilltap Uploads" database-backed mount point in `quilltap-mount-index.db`. Read by `lib/file-storage/user-uploads-bridge.ts`; written by `provision-user-uploads-mount-v1`. Used for every project-less file write: chat attachments, paste/drag-drop images, the Files-tab uploader, capabilities-report exports, and backup-restore replay of project-less files. Replaces the legacy `<filesDir>/_general/` namespace as the catch-all destination.
@@ -2108,7 +2112,7 @@ the registry's `idFields`, listed in the id-field table as entity
 |---|---|---|---|---|
 | `preference` | the 25 keys above | yes, with the ids inside them matched by name on import | cleared (`deleteInstancePreferences`), then written from the archive | written only where the key is absent |
 | `setting` | `memoryExtractionLimits`, `memoryRecall`, `memoryConsolidation`, `memoryExtractionMode`, `memoryMaintenance`, `dataRetention`, `brahmaConsole`, `calliope`, `taboo`, `characterGeneration`, `chatParallelCalls`, `webSearch`, `maxConcurrentJobs`, `characterLog` | yes | upserted | upserted |
-| `state` | the three mount-point pointers, `lastMaintenanceSweepAt`, `highest_app_version`, `builtInRoleplayTemplateRekeys`, the one-shot flags, any unregistered key | no; import skips one an older archive carries | upserted | upserted |
+| `state` | the three mount-point pointers, `lastMaintenanceSweepAt`, `highest_app_version`, `builtInRoleplayTemplateRekeys`, `fileReferenceRetarget`, the one-shot flags, any unregistered key | no; import skips one an older archive carries | upserted | upserted |
 
 Restore writes through `restoreInstanceSettingRows` (`lib/instance-settings/restore-rows.ts`); in new-account mode the
 mount-point pointers follow their stores and the `instanceSetting` id fields
@@ -2494,6 +2498,26 @@ CREATE UNIQUE INDEX IF NOT EXISTS "idx_group_character_members_group_char"
 ```
 
 Note: both `groupId` and `characterId` reference tables in the main database (`groups`, `characters`). Cross-database foreign keys are not enforced by SQLite; referential integrity is maintained at the application layer.
+
+### doc_mount_link_aliases
+
+```sql
+CREATE TABLE IF NOT EXISTS "doc_mount_link_aliases" (
+  "legacyFileId" TEXT PRIMARY KEY,   -- a retired files.id
+  "linkId" TEXT NOT NULL,            -- doc_mount_file_links.id
+  "matchedBy" TEXT NOT NULL,         -- 'recorded' (files.mountLinkId, or a link the boot step wrote for the row) | 'inferred' (store, content, name, time)
+  "createdAt" TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_doc_mount_link_aliases_link" ON "doc_mount_link_aliases" ("linkId");
+```
+
+Added in 4.17 (refactor file identity, Phase 4). One row per retired `files.id` that the reference rewrite re-addressed to a link: `retarget-file-references-to-links-v1` writes them for `mount-blob:` rows, and the boot step `settleLegacyFileReferences` for the disk-keyed rows it files into a store. **Permanent.** An `inferred` alias is the migration's one-to-one match: among the key's store's links to the row's content (`photos/` links only when the store has no other), leaving out links another row recorded or was already given, each row gets the link nearest it by file name then creation time (`matchLegacyRowsToLinks`, `lib/file-storage/legacy-row-link.ts`); when there are more rows than links, a row left over shares the link it most likely made. A row whose bytes are gone, or whose content no link in its key's store holds, has no alias.
+
+- **Read** by `resolveStoredFile(…, { fromText: true })` (`lib/files/stored-file-ref.ts`), between the link step and the legacy-row step, for ids found in text Quilltap cannot rewrite (old `/api/v1/files/<id>` URLs in prose, uuids in old tool results); by `deleteMountBlob` (`lib/file-storage/store-blob.ts`) for a row with no `mountLinkId`, before its guess, so a twin's delete takes the link the migration gave it (never written back into `mountLinkId`); and whole by the boot step (`findAllWithLiveLink`, which skips a malformed row with a warning). Importers and restore never translate ids through it.
+- **Written** only with `INSERT OR IGNORE` (`DOC_MOUNT_LINK_ALIASES_INSERT_SQL`): by the migration, by `DocMountLinkAliasesRepository.addAliases` (the boot step, restore). An alias is never replaced.
+- **Deleted** with its link: `removeLinkTx` / `removeLinksTx` delete a link's aliases in the same transaction, so an alias never names a link that is gone (an old prose URL for a deleted file answers 404). A replace-mode restore and "delete all data" empty the table with the other mount-index tables.
+- **Not minted from the Zod schema** (`DocMountLinkAliasSchema`): its key is `legacyFileId`, not `id`. DDL single source: `lib/database/backends/sqlite/doc-mount-link-aliases-ddl.ts`; the repository (`doc-mount-link-aliases.repository.ts`) and the migration both create it through `ensureDocMountLinkAliasesTable`, never on a read-only handle.
+- **Backups** carry it as `data/doc-mount-link-aliases.json` (optional on restore; no format change). A replace-mode restore puts each row back as it was; a new-account restore remaps `linkId` with the links it travels beside, drops an alias whose link the backup does not carry, and keeps `legacyFileId` verbatim (the text that quotes it is not rewritten). `.qtap` exports do not carry it: the retired ids are this instance's.
 
 ### doc_mount_documents
 

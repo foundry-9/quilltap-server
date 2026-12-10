@@ -58,6 +58,7 @@ export const MOUNT_INDEX_REPO_KEYS: ReadonlySet<string> = new Set([
   'docMountChunks',
   'docMountDocuments',
   'docMountBlobs',
+  'docMountLinkAliases',
   'projectDocMountLinks',
   'groupDocMountLinks',
   'groupCharacterMembers',

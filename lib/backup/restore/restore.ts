@@ -51,6 +51,8 @@ import { updateMountWardrobeItem } from '@/lib/wardrobe/vault-writes';
 import { updateInventoryManyInMount } from '@/lib/inventory/vault-writes';
 import { updateAtlasManyInMount } from '@/lib/atlas/vault-writes';
 import { coerceDocMountPointRow, coerceDocMountFileLinkRow } from './mount-index-coercion';
+import { DocMountLinkAliasSchema } from '@/lib/schemas/mount-index.types';
+import { getErrorMessage } from '@/lib/error-utils';
 import { withoutLegacyOwner } from '@/lib/database/legacy-owner-columns';
 import { insertUnderPolicy, OutcomeTally, type InsertOutcome } from '../insert-policy';
 import { decodeIndexKeyedEmbedding } from './index-keyed-embedding';
@@ -828,6 +830,32 @@ export async function restore(
       });
     }
 
+    // 22d-bis. Link aliases: each retired files.id the 4.17 reference rewrite
+    // re-addressed, and its link (refactor 4.17 file identity §5.4). Put back
+    // as they were (`INSERT OR IGNORE`: an alias already here is kept); restore
+    // never translates ids through them. In new-account mode the link follows
+    // its remap and the retired id stays verbatim, since the text that quotes
+    // it is not rewritten.
+    let docMountLinkAliasesRestored = 0;
+    const carriedAliases = data.docMountLinkAliases || [];
+    if (carriedAliases.length > 0) {
+      try {
+        const validAliases = carriedAliases.filter(alias => DocMountLinkAliasSchema.safeParse(alias).success);
+        if (validAliases.length < carriedAliases.length) {
+          warnings.push(`${carriedAliases.length - validAliases.length} link alias(es) in the backup were malformed and were skipped`);
+        }
+        docMountLinkAliasesRestored = await globalRepos.docMountLinkAliases.addAliases(validAliases);
+        moduleLogger.debug('Restored link aliases', {
+          carried: carriedAliases.length,
+          valid: validAliases.length,
+          restored: docMountLinkAliasesRestored,
+        });
+      } catch (error) {
+        warnings.push(`Failed to restore link aliases: ${getErrorMessage(error)}`);
+        moduleLogger.warn('Failed to restore link aliases', { error });
+      }
+    }
+
     // 22e. Document store text documents (database-backed text content).
     const docMountDocumentsTally = new OutcomeTally();
     for (const doc of data.docMountDocuments || []) {
@@ -1459,6 +1487,7 @@ export async function restore(
       projectDocMountLinks: projectDocMountLinksTally.written,
       groupDocMountLinks: groupDocMountLinksTally.written,
       groupCharacterMembers: groupCharacterMembersTally.written,
+      docMountLinkAliases: docMountLinkAliasesRestored,
       textReplacementRules: textReplacementRulesRestored,
       wardrobeWear: wardrobeWearRestored,
       wardrobeHistory: wardrobeHistoryRestored,

@@ -435,6 +435,8 @@ import { foldChatSettingsIntoInstanceSettingsMigration } from './fold-chat-setti
 import { rehomeRetiredUserRowsMigration } from './rehome-retired-user-rows-v1';
 // Files: drop the legacy folders table nothing reads (4.17 file identity, Phase 2)
 import { dropLegacyFoldersTableMigration } from './drop-legacy-folders-table-v1';
+// Files: stored references re-addressed to link ids, with aliases for the retired ids (4.17 file identity, Phase 4)
+import { retargetFileReferencesToLinksMigration } from './retarget-file-references-to-links-v1';
 // Message route trail: routeTrail column on chat_messages (every model tried, in order)
 import { addRouteTrailMessageColumnMigration } from './add-route-trail-message-column-v1';
 // Fixed rotation: cycleOrderParticipantIds column on chats (the cycle's drawn speaking order)
@@ -1091,6 +1093,8 @@ export const migrations: Migration[] = [
   rehomeRetiredUserRowsMigration,
   // Files: the legacy folders table goes
   dropLegacyFoldersTableMigration,
+  // Files: stored references re-addressed to link ids, with aliases for the retired ids
+  retargetFileReferencesToLinksMigration,
 ];
 
 export {
@@ -1594,5 +1598,6 @@ export {
   foldChatSettingsIntoInstanceSettingsMigration,
   rehomeRetiredUserRowsMigration,
   dropLegacyFoldersTableMigration,
+  retargetFileReferencesToLinksMigration,
 };
 

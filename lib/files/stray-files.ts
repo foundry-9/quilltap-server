@@ -72,7 +72,13 @@ interface StrayPartition {
   unique: FileEntry[];
 }
 
-function isLoose(file: FileEntry): boolean {
+/**
+ * Whether a `files` row is a stray: loose bytes under `files/` that Quilltap
+ * did not file (marked `orphaned`, or set aside in the old `/orphans/`
+ * folder). The 4.17 reference settle (`settleLegacyFileReferences`) leaves
+ * these to this module.
+ */
+export function isLoose(file: FileEntry): boolean {
   if (!file.storageKey || isMountBlobStorageKey(file.storageKey)) return false;
   if (file.fileStatus === 'orphaned') return true;
   return !file.projectId && normalizeFolderPath(file.folderPath) === SET_ASIDE_FOLDER;

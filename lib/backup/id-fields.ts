@@ -76,7 +76,8 @@ export type IdEntity =
   | 'docMountBlob'
   | 'projectDocMountLink'
   | 'groupDocMountLink'
-  | 'groupCharacterMember';
+  | 'groupCharacterMember'
+  | 'docMountLinkAlias';
 
 /** The kind of row an id names. `any` is a polymorphic reference. */
 export type IdTarget =
@@ -340,6 +341,8 @@ export const ID_FIELDS: readonly IdField[] = [
   { entity: 'groupDocMountLink', path: 'mountPointId', target: 'mountPoint', onMissing: 'drop-row' },
   { entity: 'groupCharacterMember', path: 'groupId', target: 'group', onMissing: 'drop-row' },
   { entity: 'groupCharacterMember', path: 'characterId', target: 'character', onMissing: 'drop-row' },
+  // A retired files.id's link (refactor 4.17 Phase 4): an alias to no link names nothing.
+  { entity: 'docMountLinkAlias', path: 'linkId', target: 'docMountFileLink', onMissing: 'drop-row' },
 ];
 
 /**
@@ -364,6 +367,7 @@ export const ID_FIELD_EXEMPTIONS: ReadonlyArray<{ entity: IdEntity; path: string
   { entity: 'llmLog', path: 'autonomousRunId', reason: 'an opaque run token, not a row reference' },
   { entity: 'llmLog', path: 'storytellerRoundId', reason: 'an opaque round token, not a row reference' },
   { entity: 'docMountFileLink', path: 'linkGroupId', reason: 'a hard-link group key, not a row reference (restore reissues it consistently)' },
+  { entity: 'docMountLinkAlias', path: 'legacyFileId', reason: 'the retired files.id as text quotes it; text is never rewritten, so the alias keeps it verbatim' },
 ];
 
 /** What a resolver knows about an id: its id in the destination, or nothing. */

@@ -64,6 +64,7 @@ import type {
   ProjectDocMountLink,
   GroupDocMountLink,
   GroupCharacterMember,
+  DocMountLinkAlias,
 } from '@/lib/schemas/mount-index.types';
 import {
   inspectBackupArchive,
@@ -300,6 +301,8 @@ export async function parseBackupZip(zipPath: string): Promise<{ data: BackupDat
     const projectDocMountLinks = await readJsonArrayFileOptional<ProjectDocMountLink>(rootPath, 'data/project-doc-mount-links.json', []);
     const groupDocMountLinks = await readJsonArrayFileOptional<GroupDocMountLink>(rootPath, 'data/group-doc-mount-links.json', []);
     const groupCharacterMembers = await readJsonArrayFileOptional<GroupCharacterMember>(rootPath, 'data/group-character-members.json', []);
+    // Link aliases (4.17) — optional, so an older archive just has none.
+    const docMountLinkAliases = await readJsonArrayFileOptional<DocMountLinkAlias>(rootPath, 'data/doc-mount-link-aliases.json', []);
     const textReplacementRules = await readJsonArrayFileOptional<TextReplacementRule>(rootPath, 'data/text-replacement-rules.json', []);
     // Wear ledger (4.11) — optional, so an older archive just has none.
     const wardrobeWear = await readJsonArrayFileOptional<WardrobeWearStatsRow>(rootPath, 'data/wardrobe-wear.json', []);
@@ -356,6 +359,7 @@ export async function parseBackupZip(zipPath: string): Promise<{ data: BackupDat
       projectDocMountLinks,
       groupDocMountLinks,
       groupCharacterMembers,
+      docMountLinkAliases,
       textReplacementRules,
       wardrobeWear,
       wardrobeHistory,

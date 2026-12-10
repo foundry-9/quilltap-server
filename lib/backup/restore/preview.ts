@@ -69,6 +69,7 @@ export async function previewRestore(zipPath: string): Promise<RestoreSummary> {
       projectDocMountLinks: data.projectDocMountLinks?.length || 0,
       groupDocMountLinks: data.groupDocMountLinks?.length || 0,
       groupCharacterMembers: data.groupCharacterMembers?.length || 0,
+      docMountLinkAliases: data.docMountLinkAliases?.length || 0,
       textReplacementRules: data.textReplacementRules?.length || 0,
       wardrobeWear: data.wardrobeWear?.length || 0,
       wardrobeHistory: data.wardrobeHistory?.length || 0,

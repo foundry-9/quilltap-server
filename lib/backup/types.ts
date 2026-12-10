@@ -51,6 +51,7 @@ import type {
   ProjectDocMountLink,
   GroupDocMountLink,
   GroupCharacterMember,
+  DocMountLinkAlias,
 } from '@/lib/schemas/mount-index.types';
 
 /**
@@ -254,6 +255,8 @@ export interface BackupManifest {
     groupDocMountLinks?: number;
     /** Number of GroupCharacterMember entities (group ↔ character membership) */
     groupCharacterMembers?: number;
+    /** Number of link aliases (`doc_mount_link_aliases`: retired files.id → link) */
+    docMountLinkAliases?: number;
     /** Number of TextReplacementRule entities (global find→replace rules) */
     textReplacementRules?: number;
     /** Number of wardrobe wear-ledger rows (`wardrobe_wear_stats`) */
@@ -431,6 +434,14 @@ export interface BackupData {
 
   /** Group ↔ character membership (mount-index join table). */
   groupCharacterMembers?: GroupCharacterMember[];
+
+  /**
+   * Link aliases (`doc_mount_link_aliases`): each retired `files.id` that
+   * refactor 4.17 Phase 4 re-addressed, and the link it became. Optional in
+   * an archive (none before 4.17). Restore puts them back as they were; it
+   * never translates ids through them.
+   */
+  docMountLinkAliases?: DocMountLinkAlias[];
 
   /**
    * Global find→replace rules (no userId). Ordinary user content, not a
@@ -671,6 +682,9 @@ export interface RestoreSummary {
 
   /** Number of GroupCharacterMember entities restored */
   groupCharacterMembers?: number;
+
+  /** Number of link aliases restored (new ones; an alias already present is kept) */
+  docMountLinkAliases?: number;
 
   /** Number of TextReplacementRule entities restored */
   textReplacementRules?: number;

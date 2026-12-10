@@ -76,6 +76,7 @@ const SCHEMAS: Record<IdEntity, z.ZodType> = {
   projectDocMountLink: MI.ProjectDocMountLinkSchema,
   groupDocMountLink: MI.GroupDocMountLinkSchema,
   groupCharacterMember: MI.GroupCharacterMemberSchema,
+  docMountLinkAlias: MI.DocMountLinkAliasSchema,
 }
 
 /** Paths of every UUID-typed field under `schema`, in the table's grammar. */

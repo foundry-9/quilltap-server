@@ -338,3 +338,26 @@ export const DocMountBlobMetadataSchema = z.object({
 });
 
 export type DocMountBlobMetadata = z.infer<typeof DocMountBlobMetadataSchema>;
+
+// ============================================================================
+// DOCUMENT MOUNT LINK ALIAS (a retired files.id → the link it became)
+// ============================================================================
+
+/** How an alias's link was found: the row's own record, or a match by store, content, name and time. */
+export const DocMountLinkAliasMatchedBySchema = z.enum(['recorded', 'inferred']);
+export type DocMountLinkAliasMatchedBy = z.infer<typeof DocMountLinkAliasMatchedBySchema>;
+
+// One row per retired `files.id` that refactor 4.17 Phase 4 re-addressed to a
+// document-store link (`retarget-file-references-to-links-v1`, and the boot
+// step `settleLegacyFileReferences` for the disk-keyed rows it files). Keyed
+// by `legacyFileId`, not an `id` of its own. Permanent; read only by
+// `resolveStoredFile(…, { fromText: true })`; leaves with its link in
+// `removeLinkTx`. DDL: `lib/database/backends/sqlite/doc-mount-link-aliases-ddl.ts`.
+export const DocMountLinkAliasSchema = z.object({
+  legacyFileId: UUIDSchema,            // the retired files.id (main database)
+  linkId: UUIDSchema,                  // doc_mount_file_links.id
+  matchedBy: DocMountLinkAliasMatchedBySchema,
+  createdAt: TimestampSchema,
+});
+
+export type DocMountLinkAlias = z.infer<typeof DocMountLinkAliasSchema>;

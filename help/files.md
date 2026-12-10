@@ -28,7 +28,7 @@ Quilltap files things into this store by itself, each in a folder named for wher
 | `photos/` | The general photo gallery (see [My Photos](photo-gallery.md)) |
 | `diagnostics/` | System capabilities reports (see [The Almanack](the-almanack.md)) |
 | `restored/` and `imported/` | Project-less files that came back with a backup restore or a file import |
-| `recovered/` | Stray files you chose to keep (see "Stray Files" below) |
+| `recovered/` | Stray files you chose to keep (see "Stray Files" below), and older files Quilltap moved in when it updated to 4.17 (see below) |
 
 Quilltap keeps using these names. If you rename or delete one, Quilltap makes it again the next time something needs it. You can add your own folders beside them and move files around freely.
 
@@ -85,6 +85,14 @@ When strays exist, a notice at the top of the Files page says how many there are
 Two rules apply either way. A stray that is only a copy of a file Quilltap already tracks is removed. A stray that something still uses, such as a character's portrait, is never removed.
 
 If your data directory is on a network share and Quilltap does not notice changes, set the environment variable `QUILLTAP_WATCHER_POLLING=1`. Quilltap then checks the directory every couple of seconds instead of waiting for change events.
+
+### Older files moved in by the 4.17 update
+
+Before Quilltap 4.17, some uploads and generated pictures were kept as loose files in the `files/` folder instead of in a store. The first time Quilltap 4.17 starts, it copies each of those files into a store: the file's project store if it belonged to a project and that store can take uploads, and otherwise this store under `recovered/`. If the store already holds the same file, Quilltap uses that one instead of making a copy. Portraits, chat attachments, story backgrounds and item pictures that used one of those files now use the copy, so they keep showing the same picture. Loose files that you dropped into the folder yourself, and that nothing uses, are left for you to file or discard as strays.
+
+The loose original stays in the `files/` folder. The next time Quilltap starts, it is listed as a stray on this page (see "Stray Files" above). The store already has a copy, so discarding it is the usual choice. For a picture, choosing **File them** makes a second copy: the store's copy was saved as WebP, so the original no longer matches it and counts as a different file. If you want to keep the original image file, copy it out of the folder before you discard it.
+
+If you delete one of these copies, anything that used it shows a missing picture, as with any other deleted file.
 
 ## Common Questions
 

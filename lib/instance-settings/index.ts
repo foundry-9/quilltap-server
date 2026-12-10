@@ -93,6 +93,7 @@ const KEY_CHARACTER_GENERATION = 'characterGeneration';
 const KEY_CHAT_PARALLEL_CALLS = 'chatParallelCalls';
 const KEY_WEB_SEARCH = 'webSearch';
 const KEY_CHARACTER_LOG = 'characterLog';
+const KEY_FILE_REFERENCE_RETARGET = 'fileReferenceRetarget';
 
 /** Key the version guard writes (see `lib/startup/version-guard.ts`). */
 const KEY_HIGHEST_APP_VERSION = 'highest_app_version';
@@ -548,6 +549,36 @@ export async function getLastMaintenanceSweepAt(): Promise<Date | null> {
  */
 export async function setLastMaintenanceSweepAt(when: Date = new Date()): Promise<void> {
   await writeSetting(KEY_LAST_MAINTENANCE_SWEEP_AT, when.toISOString());
+}
+
+/**
+ * Whether the boot step `settleLegacyFileReferences` (refactor 4.17 Phase 4)
+ * has finished: true once a full pass found nothing left to file or rewrite.
+ * A stored value the key's schema refuses reads as not finished, so the step
+ * runs again rather than being skipped on a guess.
+ */
+export async function isFileReferenceRetargetDone(): Promise<boolean> {
+  const raw = await readSetting(KEY_FILE_REFERENCE_RETARGET);
+  if (raw === null) return false;
+  try {
+    return INSTANCE_SETTING_KEYS.fileReferenceRetarget.schema.safeParse(JSON.parse(raw)).success;
+  } catch {
+    logger.warn('[InstanceSettings] fileReferenceRetarget is not valid JSON; treating the step as unfinished');
+    return false;
+  }
+}
+
+/**
+ * Record that `settleLegacyFileReferences` has finished (`"done"`), so later
+ * boots skip it. Parent only: in the job child it throws
+ * {@link InstanceSettingsWriteInChildError}.
+ */
+export async function markFileReferenceRetargetDone(): Promise<void> {
+  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+    throw new InstanceSettingsWriteInChildError([KEY_FILE_REFERENCE_RETARGET]);
+  }
+  await writeSetting(KEY_FILE_REFERENCE_RETARGET, JSON.stringify('done'));
+  logger.debug('[InstanceSettings] Recorded the stored-file reference retarget as done');
 }
 
 /**

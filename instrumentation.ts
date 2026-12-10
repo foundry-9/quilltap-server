@@ -1001,6 +1001,29 @@ export async function register() {
       }
 
       // ================================================================
+      // PHASE 3.4c: Settle legacy file references (refactor 4.17 Phase 4)
+      // ================================================================
+      // The migration `retarget-file-references-to-links-v1` re-addressed the
+      // main database's references to link ids. What it could not reach is
+      // done here, through the write doors: disk-keyed `files` rows are filed
+      // into a store, and project backgrounds and item pictures are rewritten.
+      // After the vault backfills (items live in vaults) and the database-store
+      // scan; held inside the UI gate below, so no one is editing while it
+      // runs. A no-op once it has recorded `fileReferenceRetarget: "done"`.
+      const fileReferencesSettled: Promise<unknown> = Promise.allSettled([vaultBackfillSettled, mountScanSettled])
+        .then(async () => {
+          const { settleLegacyFileReferences } = await import('./lib/startup/settle-legacy-file-references');
+          await settleLegacyFileReferences();
+        })
+        .catch(async (settleError) => {
+          const { getErrorMessage } = await import('./lib/error-utils');
+          logger.warn('Error settling legacy file references; it runs again next boot', {
+            context: 'instrumentation.register',
+            error: getErrorMessage(settleError),
+          });
+        });
+
+      // ================================================================
       // PHASE 3.5: Start Background Schedulers (non-critical)
       // ================================================================
       try {
@@ -1212,7 +1235,8 @@ export async function register() {
       // PHASE 4.5: Track background settling (UI gate only)
       // ================================================================
       // The server is `isReady` and serving now, but the Phase 3.2 vault
-      // backfill chain and Phase 3.3 database-store scan are still running.
+      // backfill chain, the Phase 3.3 database-store scan and the Phase 3.4c
+      // file-reference settle may still be running.
       // Until they settle, server-rendered pages (the home dashboard especially) can read
       // empty/partial data and look like total data loss. Flip a UI-only
       // `backgroundSettled` flag once both finish so the startup gate can hold
@@ -1221,7 +1245,7 @@ export async function register() {
       // this never gates request handling (that's `isReady`).
       const SETTLE_CAP_MS = 5 * 60_000;
       void Promise.race([
-        Promise.allSettled([vaultBackfillSettled, mountScanSettled]),
+        Promise.allSettled([vaultBackfillSettled, mountScanSettled, fileReferencesSettled]),
         new Promise((resolve) => setTimeout(resolve, SETTLE_CAP_MS)),
       ]).then(() => {
         if (!startupState.isBackgroundSettled()) {

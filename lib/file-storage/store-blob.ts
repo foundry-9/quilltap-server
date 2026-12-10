@@ -185,6 +185,42 @@ export async function mountBlobExists(storageKey: string): Promise<boolean> {
 export type { MountBlobOwner };
 
 /**
+ * The link the 4.17 reference rewrite matched a row (with no `mountLinkId`)
+ * to, from the alias table (`doc_mount_link_aliases`): `undefined` when the
+ * row has no alias that names one of the key's links (the caller guesses as
+ * before), `null` when it does but that link may not be taken (in
+ * `photos/`, outside the key's store, recorded by another row, or the alias
+ * of another row of this key too: shared between rows, so not plainly this
+ * one's), else the link.
+ */
+async function aliasedLinkOf(
+  owner: MountBlobOwner,
+  otherRows: ReadonlyArray<Pick<MountBlobOwner, 'id' | 'mountLinkId'>>,
+  links: ReadonlyArray<CandidateLink>,
+  candidates: ReadonlyArray<CandidateLink>,
+): Promise<CandidateLink | null | undefined> {
+  const aliases = getRepositories().docMountLinkAliases;
+  const linkId = await aliases.findLinkIdByLegacyFileId(owner.id);
+  if (!linkId || !links.some(link => link.id === linkId)) return undefined;
+  const target = candidates.find(link => link.id === linkId) ?? null;
+  let shared = false;
+  for (const other of otherRows) {
+    if (!other.mountLinkId && (await aliases.findLinkIdByLegacyFileId(other.id)) === linkId) {
+      shared = true;
+      break;
+    }
+  }
+  logger.debug('Mount-blob row matched to its link through its alias', {
+    context: LOG_CONTEXT,
+    fileId: owner.id,
+    linkId,
+    takeable: !!target && !shared,
+    shared,
+  });
+  return target && !shared ? target : null;
+}
+
+/**
  * Delete what a `files` row with this mount-blob storageKey owns in its store.
  *
  * The key names a blob, and a blob is content: the store keeps one copy of
@@ -203,7 +239,8 @@ export type { MountBlobOwner };
  *     links in the key's store that no other row names. When another such
  *     row would point to the same link, the delete cannot tell whose it is
  *     and leaves it: a stray link is visible and can be deleted, a file taken
- *     from its owner cannot be put back.
+ *     from its owner cannot be put back. A row the 4.17 rewrite aliased takes
+ *     its alias's link instead of the guess (`aliasedLinkOf`).
  *
  * A link's content is collected with it only when it was the last link
  * (`deleteWithGC`). No-op when the key is malformed or the blob is gone.
@@ -248,19 +285,28 @@ export async function deleteMountBlob(storageKey: string, owner: MountBlobOwner)
     target = own;
   } else {
     const candidates = links.filter(link => inKeyStore(link) && !claimedByOthers.has(link.id));
-    target = likelyLinkOf(owner, candidates);
-    const contested = target
-      ? otherRows.filter(f => !f.mountLinkId).some(f => likelyLinkOf(f, candidates)?.id === target!.id)
-      : false;
-    if (!target || contested) {
-      logger.debug('Mount-blob left in place: no link is plainly this older row\'s', {
-        context: LOG_CONTEXT,
-        storageKey,
-        fileId: owner.id,
-        candidates: candidates.length,
-        contested,
-      });
-      return;
+    // The 4.17 reference rewrite matched this row to one link and recorded
+    // it as an alias (one to one between twins). That match decides before
+    // any guess; it is read only, and never written into `mountLinkId`.
+    const aliased = await aliasedLinkOf(owner, otherRows, links, candidates);
+    if (aliased !== undefined) {
+      if (!aliased) return;
+      target = aliased;
+    } else {
+      target = likelyLinkOf(owner, candidates);
+      const contested = target
+        ? otherRows.filter(f => !f.mountLinkId).some(f => likelyLinkOf(f, candidates)?.id === target!.id)
+        : false;
+      if (!target || contested) {
+        logger.debug('Mount-blob left in place: no link is plainly this older row\'s', {
+          context: LOG_CONTEXT,
+          storageKey,
+          fileId: owner.id,
+          candidates: candidates.length,
+          contested,
+        });
+        return;
+      }
     }
   }
 

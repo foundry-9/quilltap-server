@@ -1107,5 +1107,9 @@ module.exports = [
   {
     "id": "drop-legacy-folders-table-v1",
     "description": "Files: drop the legacy folders table nothing reads (4.17 file identity, Phase 2)"
+  },
+  {
+    "id": "retarget-file-references-to-links-v1",
+    "description": "Files: stored references re-addressed to link ids, with aliases for the retired ids (4.17 file identity, Phase 4)"
   }
 ];

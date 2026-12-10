@@ -4,27 +4,29 @@
  * A stored file is a document-store link (`doc_mount_file_links` row): one
  * visible location of some bytes. Every reference Quilltap writes from 4.17
  * on holds a link id. References written before then may hold a `files.id`
- * instead (an upload, a generated picture, an avatar the job bound), so until
- * those are rewritten (refactor 4.17, Phase 4) a `files.id` still resolves,
- * through the link that holds its row's bytes.
+ * instead (an upload, a generated picture, an avatar the job bound). Refactor
+ * 4.17 Phase 4 rewrites those to link ids; until Phase 5 a `files.id` still
+ * resolves, through the link that holds its row's bytes.
  *
  * Resolution order:
  *
  *   1. `link` — a link with that id.
- *   2. `legacy-row` — a `files` row with that id whose bytes a link holds
+ *   2. `alias` — only for an id from text (`fromText`): a retired `files.id`
+ *      that refactor 4.17 Phase 4 re-addressed, through its alias
+ *      (`doc_mount_link_aliases`), while that link exists.
+ *   3. `legacy-row` — a `files` row with that id whose bytes a link holds
  *      (`findLinkForLegacyFileRow`: the recorded `mountLinkId`, else the
  *      key's store's links to that content by name and time). A row whose
  *      bytes are in no store (an archive bundle, a disk-keyed row, bytes
- *      since deleted) resolves to nothing here.
+ *      since deleted) resolves to nothing here. Phase 5 removes this step.
  *
  * `fromText` marks an id that came from text Quilltap cannot rewrite (a
  * `/api/v1/files/<id>` URL in message prose, a uuid a model quotes from old
  * chat history). Only the byte-serving routes, the image tools' `uuid`
- * argument and the chat gallery's prose pass pass it. Such an id may also be
- * a retired `files.id` that the Phase 4 migration has re-addressed; the
- * alias table that records those (`doc_mount_link_aliases`) and its step in
- * this order arrive with that migration, and the callers already say which
- * ids are from text.
+ * argument and the chat gallery's prose pass pass it; nothing else reads an
+ * alias. Stored references were rewritten to link ids by the Phase 4
+ * migration and boot step, and importers and restore translate through their
+ * own maps, never through aliases.
  *
  * Server-only.
  *
@@ -42,7 +44,7 @@ import type { FileEntry } from '@/lib/schemas/file.types';
 const LOG_CONTEXT = 'files.stored-file-ref';
 
 /** How an id reached its link. */
-export type StoredFileVia = 'link' | 'legacy-row';
+export type StoredFileVia = 'link' | 'alias' | 'legacy-row';
 
 /** A resolved stored file: the link that holds it, and how the id got there. */
 export interface ResolvedStoredFile {
@@ -58,7 +60,7 @@ export interface ResolveStoredFileOptions {
 }
 
 /** The slice of the repositories resolution reads. */
-export type StoredFileRepos = Pick<RepositoryContainer, 'docMountFileLinks' | 'docMountBlobs' | 'files'>;
+export type StoredFileRepos = Pick<RepositoryContainer, 'docMountFileLinks' | 'docMountBlobs' | 'docMountLinkAliases' | 'files'>;
 
 /** A reference write was handed an id that is not a link's. */
 export class StoredFileRefError extends Error {
@@ -84,6 +86,11 @@ export async function resolveStoredFile(
     return { linkId: link.id, link, via: 'link' };
   }
 
+  if (opts.fromText) {
+    const aliased = await findLinkByAlias(id, repos);
+    if (aliased) return { linkId: aliased.id, link: aliased, via: 'alias' };
+  }
+
   const row = await repos.files.findById(id);
   if (row) {
     const held = await findLinkForLegacyFileRow(row, repos);
@@ -105,6 +112,27 @@ export async function resolveStoredFile(
     fromText: opts.fromText === true,
   });
   return null;
+}
+
+/**
+ * The link a retired `files.id` was re-addressed to, through its alias
+ * (`doc_mount_link_aliases`), while that link exists; else null. The alias
+ * step of {@link resolveStoredFile}, for ids from text only.
+ */
+async function findLinkByAlias(
+  id: string,
+  repos: Pick<RepositoryContainer, 'docMountFileLinks' | 'docMountLinkAliases'>,
+): Promise<DocMountFileLinkWithContent | null> {
+  const linkId = await repos.docMountLinkAliases.findLinkIdByLegacyFileId(id);
+  if (!linkId) return null;
+  const link = await repos.docMountFileLinks.findByIdWithContent(linkId);
+  logger.debug('Stored file reference from text resolved through its alias', {
+    context: LOG_CONTEXT,
+    id,
+    linkId,
+    linkExists: !!link,
+  });
+  return link;
 }
 
 /**
@@ -280,9 +308,10 @@ export async function resolveStoredFileImages(
  * {@link resolveStoredFile} answers nothing for it; but before 4.17 its id
  * was served straight from the row, and references to it must keep working.
  * These helpers serve it the old way. Phase 4's boot step
- * (`settleLegacyFileReferences`) files every such row into a store and
- * rewrites its references to the new link, and Phase 5 deletes this fallback
- * with the `legacy-row` branch. `ARCHIVE` rows (a character's archive bundle)
+ * (`settleLegacyFileReferences`) files every disk-keyed row that is not a
+ * stray into a store and rewrites its references to the new link (a
+ * mount-blob row whose link has gone names nothing and is left), and Phase 5
+ * deletes this fallback with the `legacy-row` branch. `ARCHIVE` rows (a character's archive bundle)
  * are not stored files a reference may name, and are never returned.
  */
 
@@ -305,7 +334,7 @@ export async function findUnstoredLegacyRow(
     });
     return null;
   }
-  logger.debug('Reference answered by a legacy row no store holds; served from the row until Phase 4 files it', {
+  logger.debug('Reference answered by a legacy row no store holds; served from the row until the Phase 4 boot step files it', {
     context: LOG_CONTEXT,
     id,
     storageKey: row.storageKey,

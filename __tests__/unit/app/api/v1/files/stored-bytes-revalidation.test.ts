@@ -68,6 +68,8 @@ function ctxFor(entry: ReturnType<typeof row>): RequestContext {
       files: { findById: jest.fn().mockResolvedValue(entry), findByIdOrMountLinkId: jest.fn().mockResolvedValue(entry) },
       // No link holds these bytes: the row is disk-keyed, served from its key.
       docMountFileLinks: { findByIdWithContent: jest.fn().mockResolvedValue(null) },
+      // The byte route resolves ids from text, so it asks for an alias first; none here.
+      docMountLinkAliases: { findLinkIdByLegacyFileId: jest.fn().mockResolvedValue(null) },
     },
   } as unknown as RequestContext;
 }

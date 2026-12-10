@@ -71,6 +71,7 @@ import type {
   ProjectDocMountLink,
   GroupDocMountLink,
   GroupCharacterMember,
+  DocMountLinkAlias,
 } from '@/lib/schemas/mount-index.types';
 
 const moduleLogger = logger.child({ module: 'backup:uuid-remap' });
@@ -389,6 +390,19 @@ function issueBackupRowIds(data: BackupData, remapper: UuidRemapper): void {
   }
 }
 
+/** Link aliases under new-account remapping: each kept only while its link resolves. */
+function remapLinkAliases(rows: readonly DocMountLinkAlias[] | undefined, resolve: IdResolver): DocMountLinkAlias[] {
+  const out: DocMountLinkAlias[] = [];
+  for (const alias of rows ?? []) {
+    const remapped = remapEntity('docMountLinkAlias', alias, resolve, { side: 'restore' }).row;
+    if (remapped) out.push(remapped);
+  }
+  if (out.length < (rows ?? []).length) {
+    moduleLogger.debug('Dropped link aliases whose link the backup does not carry', { dropped: (rows ?? []).length - out.length });
+  }
+  return out;
+}
+
 /**
  * The restore side's resolver: an id issued for a row in the backup, or a
  * built-in roleplay template (the same id on every instance), else unknown.
@@ -673,6 +687,10 @@ export function remapBackupData(
     projectDocMountLinks: remapRows('projectDocMountLink', data.projectDocMountLinks) as ProjectDocMountLink[],
     groupDocMountLinks: remapRows('groupDocMountLink', data.groupDocMountLinks) as GroupDocMountLink[],
     groupCharacterMembers: remapRows('groupCharacterMember', data.groupCharacterMembers) as GroupCharacterMember[],
+    // Link aliases: the link follows its remap (an alias to a link the backup
+    // does not carry is dropped); the retired files.id stays verbatim, because
+    // the text that quotes it is not rewritten. Keyed by that id, not an `id`.
+    docMountLinkAliases: remapLinkAliases(data.docMountLinkAliases, resolve),
     // Text replacement rules: global config, no userId, no FKs to remapped
     // entities, and nothing references rule IDs — pass through unchanged.
     textReplacementRules: data.textReplacementRules || [],

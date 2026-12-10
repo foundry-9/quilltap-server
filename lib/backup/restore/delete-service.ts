@@ -107,6 +107,7 @@ async function clearFormat3Entities(): Promise<void> {
     'project_doc_mount_links',
     'group_doc_mount_links',
     'group_character_members',
+    'doc_mount_link_aliases',
     'doc_mount_points',
   ];
   for (const table of mountTables) {

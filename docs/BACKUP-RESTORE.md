@@ -46,6 +46,10 @@ The backup creates a ZIP file containing:
 - Database-backed document text, and binary blobs (staged as loose files under
   `mount-blobs/` rather than base64-inflated into JSON)
 - Project ↔ store and group ↔ store associations
+- Link aliases (`doc_mount_link_aliases`, 4.17): each retired `files.id` and the
+  link it was re-addressed to, so ids quoted in old chat text still resolve
+  after a restore (`data/doc-mount-link-aliases.json`; optional, so older
+  archives restore without it)
 - This is where vault-first content travels: character fields, scenarios,
   knowledge, and **wardrobe items** are `Wardrobe/*.md` and `Scenarios/*.md`
   documents in a store, not rows of their own. (The `wardrobe_items` and

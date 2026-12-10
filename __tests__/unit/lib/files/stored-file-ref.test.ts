@@ -72,10 +72,20 @@ function link(id: string, overrides: Partial<Link> = {}): Link {
   };
 }
 
-function makeRepos(options: { links?: Link[]; rows?: Row[]; blob?: { id: string; fileId: string } | null }) {
+function makeRepos(options: {
+  links?: Link[];
+  rows?: Row[];
+  blob?: { id: string; fileId: string } | null;
+  /** Retired files.id → link id (`doc_mount_link_aliases`). */
+  aliases?: Record<string, string>;
+}) {
   const links = options.links ?? [];
   const rows = options.rows ?? [];
+  const aliases = options.aliases ?? {};
   return {
+    docMountLinkAliases: {
+      findLinkIdByLegacyFileId: jest.fn(async (id: string) => aliases[id] ?? null),
+    },
     docMountFileLinks: {
       findByIdWithContent: jest.fn(async (id: string) => links.find((l) => l.id === id) ?? null),
       findByIdsWithContent: jest.fn(async (ids: string[]) => links.filter((l) => ids.includes(l.id))),
@@ -166,10 +176,47 @@ describe('resolveStoredFile', () => {
     expect(await resolveStoredFile('', unknown as never)).toBeNull();
   });
 
-  it('an id from text resolves the same way today (the alias step arrives with Phase 4)', async () => {
-    const repos = makeRepos({ links: [link('link-a')], rows: [{ id: 'file-1', storageKey: KEY, mountLinkId: 'link-a' }] });
-    expect(await resolveStoredFile('link-a', repos as never, { fromText: true })).toMatchObject({ linkId: 'link-a', via: 'link' });
-    expect(await resolveStoredFile('file-1', repos as never, { fromText: true })).toMatchObject({ linkId: 'link-a', via: 'legacy-row' });
+  it('an id from text resolves through its alias, between the link and legacy-row steps', async () => {
+    // The row would infer link-near; the alias (the Phase 4 migration's
+    // one-to-one match) names link-aliased, and for an id from text it wins.
+    const repos = makeRepos({
+      links: [link('link-near', { originalFileName: 'a.webp' }), link('link-aliased', { originalFileName: 'b.webp' })],
+      rows: [{ id: 'file-1', storageKey: KEY, mountLinkId: null, originalFilename: 'a.webp' }],
+      aliases: { 'file-1': 'link-aliased' },
+    });
+    expect(await resolveStoredFile('file-1', repos as never, { fromText: true })).toMatchObject({ linkId: 'link-aliased', via: 'alias' });
+    // A link id never reaches the alias table.
+    expect(await resolveStoredFile('link-near', repos as never, { fromText: true })).toMatchObject({ linkId: 'link-near', via: 'link' });
+    expect(repos.docMountLinkAliases.findLinkIdByLegacyFileId).toHaveBeenCalledTimes(1);
+  });
+
+  it('an id not from text never reads an alias', async () => {
+    const repos = makeRepos({
+      links: [link('link-near', { originalFileName: 'a.webp' }), link('link-aliased', { originalFileName: 'b.webp' })],
+      rows: [{ id: 'file-1', storageKey: KEY, mountLinkId: null, originalFilename: 'a.webp' }],
+      aliases: { 'file-1': 'link-aliased' },
+    });
+    expect(await resolveStoredFile('file-1', repos as never)).toMatchObject({ linkId: 'link-near', via: 'legacy-row' });
+    expect(repos.docMountLinkAliases.findLinkIdByLegacyFileId).not.toHaveBeenCalled();
+  });
+
+  it('an alias whose link is gone falls through to the legacy row, then to nothing', async () => {
+    const withRow = makeRepos({
+      links: [link('link-a')],
+      rows: [{ id: 'file-1', storageKey: KEY, mountLinkId: 'link-a' }],
+      aliases: { 'file-1': 'link-deleted' },
+    });
+    expect(await resolveStoredFile('file-1', withRow as never, { fromText: true })).toMatchObject({ linkId: 'link-a', via: 'legacy-row' });
+
+    // A retired id whose row is gone too (Step B) and whose aliased link was deleted names nothing.
+    const neither = makeRepos({ aliases: { 'file-9': 'link-deleted' } });
+    expect(await resolveStoredFile('file-9', neither as never, { fromText: true })).toBeNull();
+  });
+
+  it('an alias answers for a retired id whose files row is gone', async () => {
+    const repos = makeRepos({ links: [link('link-a')], aliases: { 'file-9': 'link-a' } });
+    expect(await resolveStoredFile('file-9', repos as never, { fromText: true })).toMatchObject({ linkId: 'link-a', via: 'alias' });
+    expect(repos.files.findById).not.toHaveBeenCalled();
   });
 });
 

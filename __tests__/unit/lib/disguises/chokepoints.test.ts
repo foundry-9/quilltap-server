@@ -37,7 +37,13 @@ it('only lib/disguises/vault-writes.ts binds the folder store for disguises', ()
 
 it('nothing outside lib/disguises/ writes a disguise file through the writer', () => {
   const writers = grep('(create|update|delete)Disguises?(Many)?InMount', SOURCE)
-  expect(writers.filter((f) => !['lib/disguises/vault-writes.ts', 'lib/disguises/location.ts'].includes(f))).toEqual([])
+  // The 4.17 Phase 4 boot step re-addresses disguise portraits (`imageFileId`)
+  // through the writer's guarded `updateMany`, as it does every item family's.
+  expect(writers.filter((f) => ![
+    'lib/disguises/vault-writes.ts',
+    'lib/disguises/location.ts',
+    'lib/startup/settle-legacy-file-references.ts',
+  ].includes(f))).toEqual([])
   const projectors = grep('projectArrayIntoVaultFolder\\(', ['lib/disguises/*.ts'])
   expect(projectors).toEqual([])
 })

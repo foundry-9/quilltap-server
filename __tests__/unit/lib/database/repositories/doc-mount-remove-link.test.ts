@@ -16,7 +16,10 @@
  *   - removing a chunked document leaves no chunk rows (#189);
  *   - two stores share a file; emptying one leaves the other readable (#191);
  *   - `doc_delete_blob` drops the blob's chunks, dissolves a link group of
- *     one and invalidates the mount, and refuses a document path.
+ *     one and invalidates the mount, and refuses a document path;
+ *   - a link's aliases (`doc_mount_link_aliases`, refactor 4.17 Phase 4) go
+ *     with it, and nobody else's do; a mount index with no alias table yet
+ *     is no failure (every other test here runs without one).
  */
 
 import path from 'path';
@@ -71,6 +74,7 @@ import { DocMountFoldersRepository } from '@/lib/database/repositories/doc-mount
 import { DocMountDocumentsRepository } from '@/lib/database/repositories/doc-mount-documents.repository';
 import { DocMountChunksRepository } from '@/lib/database/repositories/doc-mount-chunks.repository';
 import { DocMountBlobsRepository } from '@/lib/database/repositories/doc-mount-blobs.repository';
+import { DocMountLinkAliasesRepository } from '@/lib/database/repositories/doc-mount-link-aliases.repository';
 import { deleteStoreCascade, emptyStore } from '@/lib/mount-index/delete-store-cascade';
 import { handleDeleteBlob } from '@/lib/tools/handlers/doc-edit/blob-handlers';
 
@@ -264,6 +268,76 @@ describe('removeLinkTx — the one way a link leaves', () => {
     expect(count('doc_mount_documents WHERE fileId = ?', solo.fileId)).toBe(0);
     expect(contentOf(b.id)).toBe(SHARED);
     expect(mockInvalidateMountPoint).toHaveBeenCalledWith(MP_A);
+  });
+});
+
+describe('a link\'s aliases go with it (refactor 4.17 Phase 4)', () => {
+  let aliases: DocMountLinkAliasesRepository;
+  const aliasedIds = (): string[] =>
+    (db.prepare('SELECT legacyFileId FROM doc_mount_link_aliases ORDER BY legacyFileId').all() as Array<{ legacyFileId: string }>)
+      .map(r => r.legacyFileId);
+
+  beforeEach(() => {
+    aliases = new DocMountLinkAliasesRepository();
+  });
+
+  it('removeLinkTx deletes the link\'s aliases in its transaction and keeps the others', async () => {
+    const gone = await writeBlob(MP_A, 'chat/gone.png');
+    const kept = await writeBlob(MP_A, 'chat/kept.png', Buffer.from('other bytes'));
+    const [oldA, oldB, oldC] = [randomUUID(), randomUUID(), randomUUID()].sort();
+    await aliases.addAliases([
+      { legacyFileId: oldA, linkId: gone.id, matchedBy: 'recorded' },
+      { legacyFileId: oldB, linkId: gone.id, matchedBy: 'inferred' },
+      { legacyFileId: oldC, linkId: kept.id, matchedBy: 'inferred' },
+    ]);
+
+    db.transaction(() => removeLinkTx(db, gone.id))();
+
+    expect(aliasedIds()).toEqual([oldC]);
+    expect(await aliases.findLinkIdByLegacyFileId(oldA)).toBeNull();
+    expect(await aliases.findLinkIdByLegacyFileId(oldC)).toBe(kept.id);
+  });
+
+  it('a failure later in the transaction puts the aliases back with the link', async () => {
+    const link = await writeBlob(MP_A, 'chat/stays.png');
+    const old = randomUUID();
+    await aliases.addAliases([{ legacyFileId: old, linkId: link.id, matchedBy: 'recorded' }]);
+
+    expect(() => db.transaction(() => {
+      removeLinkTx(db, link.id);
+      throw new Error('later step failed');
+    })()).toThrow('later step failed');
+
+    expect(aliasedIds()).toEqual([old]);
+    expect(count('doc_mount_file_links WHERE id = ?', link.id)).toBe(1);
+  });
+
+  it('emptying a store takes its links\' aliases, not another store\'s', async () => {
+    const inA = await writeBlob(MP_A, 'chat/a.png');
+    const inB = await writeBlob(MP_B, 'chat/b.png', Buffer.from('b bytes'));
+    const [oldA, oldB] = [randomUUID(), randomUUID()];
+    await aliases.addAliases([
+      { legacyFileId: oldA, linkId: inA.id, matchedBy: 'inferred' },
+      { legacyFileId: oldB, linkId: inB.id, matchedBy: 'inferred' },
+    ]);
+
+    await emptyStore(MP_A);
+
+    expect(aliasedIds()).toEqual([oldB]);
+  });
+
+  it('addAliases never replaces an alias, and findAllWithLiveLink drops one whose link has gone', async () => {
+    const live = await writeBlob(MP_A, 'chat/live.png');
+    const old = randomUUID();
+    const dangling = randomUUID();
+    expect(await aliases.addAliases([{ legacyFileId: old, linkId: live.id, matchedBy: 'recorded' }])).toBe(1);
+    expect(await aliases.addAliases([{ legacyFileId: old, linkId: randomUUID(), matchedBy: 'inferred' }])).toBe(0);
+    // Written by hand: no writer makes an alias to a link that is not there.
+    db.prepare(`INSERT INTO doc_mount_link_aliases VALUES (?, ?, 'inferred', ?)`).run(dangling, randomUUID(), new Date().toISOString());
+
+    expect(await aliases.findLinkIdByLegacyFileId(old)).toBe(live.id);
+    expect((await aliases.findAllWithLiveLink()).map(a => a.legacyFileId)).toEqual([old]);
+    expect(await aliases.verifyStructure()).toBeNull();
   });
 });
 

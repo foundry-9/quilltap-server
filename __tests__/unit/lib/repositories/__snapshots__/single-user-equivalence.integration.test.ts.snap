@@ -18,6 +18,7 @@ exports[`single-user equivalence a backup counts the entities recorded 1`] = `
   "docMountFileLinks": 26,
   "docMountFiles": 9,
   "docMountFolders": 23,
+  "docMountLinkAliases": 0,
   "docMountPoints": 7,
   "embeddingProfiles": 1,
   "embeddingStatus": 1,

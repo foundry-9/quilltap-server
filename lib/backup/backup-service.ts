@@ -337,6 +337,9 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
   // group_character_members is the group↔character membership.
   const groupDocMountLinks = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').GroupDocMountLink>('group_doc_mount_links');
   const groupCharacterMembers = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').GroupCharacterMember>('group_character_members');
+  // Retired files.id → link (refactor 4.17 Phase 4). Permanent, so it travels
+  // with the store's links; restore puts it back as it was.
+  const docMountLinkAliases = dumpMountIndexTable<import('@/lib/schemas/mount-index.types').DocMountLinkAlias>('doc_mount_link_aliases');
   // Chunk embeddings are BLOBs in SQLite; the raw rows come back with Buffer
   // values for the embedding column. Normalise into number[] so JSON can hold
   // them without base64 plumbing.
@@ -433,6 +436,7 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
     projectDocMountLinks,
     groupDocMountLinks,
     groupCharacterMembers,
+    docMountLinkAliases,
     textReplacementRules,
     wardrobeWear,
     wardrobeHistory,
@@ -540,6 +544,7 @@ function createManifest(
       projectDocMountLinks: data.projectDocMountLinks?.length || 0,
       groupDocMountLinks: data.groupDocMountLinks?.length || 0,
       groupCharacterMembers: data.groupCharacterMembers?.length || 0,
+      docMountLinkAliases: data.docMountLinkAliases?.length || 0,
       textReplacementRules: data.textReplacementRules?.length || 0,
       wardrobeWear: data.wardrobeWear?.length || 0,
       wardrobeHistory: data.wardrobeHistory?.length || 0,
@@ -736,6 +741,9 @@ export async function createBackup(
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'project-doc-mount-links.json'), data.projectDocMountLinks || []);
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'group-doc-mount-links.json'), data.groupDocMountLinks || []);
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'group-character-members.json'), data.groupCharacterMembers || []);
+    // Link aliases (4.17). Optional on the way back in, so an older restorer
+    // simply does not see it.
+    await writeJsonArrayFile(path.join(stagingDir, 'data', 'doc-mount-link-aliases.json'), data.docMountLinkAliases || []);
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'text-replacement-rules.json'), data.textReplacementRules || []);
     // Wear ledger (4.11). Optional on the way back in, so an older restorer
     // simply does not see it.
