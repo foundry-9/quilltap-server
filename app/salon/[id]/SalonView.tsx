@@ -804,6 +804,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
     inputRef as React.RefObject<ComposerEditorHandle>,
     messagesEndRef as React.RefObject<HTMLDivElement>,
     chatSettings,
+    swipeStates,
   )
 
   // --- Regeneration ---

@@ -61,7 +61,7 @@ Before some actions, Quilltap shows a confirmation that describes what is about 
 
 Every confirmation for something that deletes, removes, discards or replaces your data looks the same:
 
-- The button that goes ahead is red and says what it does, such as **Delete chat**, **Delete message**, **Remove from chat**, **Discard changes** or **Replace all**. No delete confirmation has a button that just says **Confirm** or **OK**.
+- The button that goes ahead is red and says what it does, such as **Delete chat**, **Delete message**, **Remove from chat**, **Discard changes** or **Replace all**. No delete confirmation has a button that just says **Confirm** or **OK**. When a delete takes more than one thing, the button counts it, such as **Delete all 3 swipes** for a message with several versions, or **Delete character and 3 chats** when you choose to delete a character's chats with them.
 - **Cancel** is selected when the confirmation opens, so pressing Enter or Space cancels instead of deleting. A few confirmations name the safe button differently, such as **Keep editing** or **Back**.
 - Red is used only for the button that actually deletes. The button you click to start a delete, such as a trash icon on a card or a **Delete** button on a row, is plain. It only opens the confirmation.
 

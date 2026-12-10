@@ -39,3 +39,12 @@ describe('ChatCard keyboard', () => {
     expect(navigate).toHaveBeenCalledWith('/salon/chat-1')
   })
 })
+
+describe('ChatCard delete trigger (S13.P3)', () => {
+  it('is a quiet icon button that keeps its name, class and hit area', () => {
+    render(<ChatCard chat={chat as any} onDelete={jest.fn()} />)
+    const trigger = screen.getByRole('button', { name: 'Delete chat' })
+    expect(trigger).toHaveClass('chat-card__action', 'qt-button-icon', 'qt-button-ghost', 'h-10', 'w-10', 'hover:qt-text-destructive')
+    expect(trigger.className).not.toMatch(/(^|\s)qt-bg-destructive(\s|$)/)
+  })
+})

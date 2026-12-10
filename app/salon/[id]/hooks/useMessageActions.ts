@@ -8,6 +8,7 @@ import type { Message, MemoryCascadeAction, ChatSettings } from '../types'
 import type { ComposerEditorHandle } from '@/components/chat/lexical/types'
 import { apiFetch } from '@/lib/query/fetcher'
 import type { MessageEditImpact } from '@/lib/schemas/message-edit-impact.types'
+import type { SwipeState } from './useChatData'
 
 /** The open editor's impact check: in flight, answered, or failed. */
 export interface EditImpactState {
@@ -39,6 +40,8 @@ export function useMessageActions(
   inputRef: React.RefObject<ComposerEditorHandle | null>,
   messagesEndRef: React.RefObject<HTMLDivElement>,
   chatSettings?: ChatSettings | null,
+  /** The transcript's swipe groups: a delete takes every swipe in its group. */
+  swipeStates?: Record<string, SwipeState>,
 ) {
   const { save: saveChatSettings } = useChatSettingsMutation()
   // The actions are handed to memoised rows that keep whichever closure they
@@ -49,6 +52,11 @@ export function useMessageActions(
   useEffect(() => {
     messagesRef.current = messages
   }, [messages])
+  // Same reason: the delete confirm counts the group's swipes from this ref.
+  const swipeStatesRef = useRef(swipeStates)
+  useEffect(() => {
+    swipeStatesRef.current = swipeStates
+  }, [swipeStates])
   // State for memory cascade dialog
   const [memoryCascadeConfirmation, setMemoryCascadeConfirmation] = useState<MemoryCascadeConfirmation | null>(null)
   // What editing the open line would disturb (fetched when the editor opens),
@@ -199,11 +207,21 @@ export function useMessageActions(
     setMemoryCascadeConfirmation(null)
   }
 
+  /** How many swipes the line's group holds; 1 for a line with no group. */
+  const swipeCountOf = (messageId: string): number => {
+    const groupId = messagesRef.current.find(m => m.id === messageId)?.swipeGroupId
+    return (groupId && swipeStatesRef.current?.[groupId]?.total) || 1
+  }
+
   const deleteMessage = async (messageId: string) => {
-    // First confirm they want to delete
+    // First confirm they want to delete. The server deletes the whole swipe
+    // group, so the button says how many go (S13.P3).
+    const swipeCount = swipeCountOf(messageId)
     if (!(await showConfirmation({
-      body: 'Strike this message from the record? It cannot be undone.',
-      confirmLabel: 'Delete message',
+      body: swipeCount > 1
+        ? `Strike this message from the record, and every swipe in its group with it: all ${swipeCount} go together. It cannot be undone.`
+        : 'Strike this message from the record? It cannot be undone.',
+      confirmLabel: swipeCount > 1 ? `Delete all ${swipeCount} swipes` : 'Delete message',
       tone: 'danger',
     }))) return
 

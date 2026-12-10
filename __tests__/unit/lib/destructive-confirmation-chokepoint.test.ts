@@ -38,10 +38,6 @@ const RED_DOORS = new Set(['components/ui/DestructiveActions.tsx', 'components/u
  * whose count falls or that disappears fails as stale, so take it out.
  */
 const RED_BASELINE: Record<string, { count: number; reason: string }> = {
-  'components/character-delete-dialog.tsx': {
-    count: 1,
-    reason: 'Its footer moves onto DestructiveActions with the counted labels in Phase 3 (S13.P3).',
-  },
   'components/settings/plugins-tab.tsx': {
     count: 2,
     reason: 'Uninstall removes the plugin on this click, with no confirmation; a reinstall brings it back.',

@@ -378,7 +378,7 @@ export function ChatCard({
                 onClick={handleAction}
                 className={
                   actionType === 'delete'
-                    ? 'chat-card__action inline-flex h-10 w-10 items-center justify-center rounded-lg qt-bg-destructive qt-text-on-destructive shadow transition hover:qt-bg-destructive/90'
+                    ? 'chat-card__action qt-button-icon qt-button-ghost h-10 w-10 hover:qt-text-destructive'
                     : 'inline-flex h-10 w-10 items-center justify-center rounded-lg qt-bg-muted qt-text-secondary shadow transition hover:qt-text-destructive hover:qt-bg-destructive/10'
                 }
                 aria-label={actionType === 'delete' ? 'Delete chat' : 'Remove from project'}

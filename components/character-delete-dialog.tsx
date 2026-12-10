@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
+import { DestructiveActions } from '@/components/ui/DestructiveActions'
 
 interface ExclusiveChat {
   id: string
@@ -21,6 +22,26 @@ interface CascadePreview {
   exclusiveChatImageCount: number
   totalExclusiveImageCount: number
   memoryCount: number
+}
+
+function counted(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? '' : 's'}`
+}
+
+/**
+ * The red button names everything the click takes: "Delete character",
+ * "Delete character and 3 chats", "Delete character and 12 images",
+ * "Delete character, 3 chats and 12 images". Memories always go with the
+ * character; the body says so, the button does not.
+ */
+export function characterDeleteLabel(chats: number, images: number): string {
+  const extras = [
+    chats > 0 ? counted(chats, 'chat') : null,
+    images > 0 ? counted(images, 'image') : null,
+  ].filter((part): part is string => part !== null)
+  if (extras.length === 0) return 'Delete character'
+  if (extras.length === 1) return `Delete character and ${extras[0]}`
+  return `Delete character, ${extras[0]} and ${extras[1]}`
 }
 
 interface CharacterDeleteDialogProps {
@@ -41,8 +62,10 @@ export function CharacterDeleteDialog({
   onClose,
   onConfirm,
 }: CharacterDeleteDialogProps) {
-  const [deleteChats, setDeleteChats] = useState(true)
-  const [deleteImages, setDeleteImages] = useState(true)
+  // Both cascades start unticked: with no undo, taking more than the
+  // character must be the user's own act (S13.P3).
+  const [deleteChats, setDeleteChats] = useState(false)
+  const [deleteImages, setDeleteImages] = useState(false)
   const [deleting, setDeleting] = useState(false)
   // The ref answers a second click that lands before the re-render disables
   // the button; the state drives the markup.
@@ -67,15 +90,19 @@ export function CharacterDeleteDialog({
   // Cascade only what the preview showed and offered a choice over (#241).
   // When the preview failed, or showed nothing of a kind, the character goes
   // alone and its chats and images stay.
+  const cascadeChats = !!preview && preview.exclusiveChats.length > 0 && deleteChats
+  const cascadeImages = !!preview && preview.totalExclusiveImageCount > 0 && deleteImages
+  const confirmLabel = characterDeleteLabel(
+    cascadeChats ? preview!.exclusiveChats.length : 0,
+    cascadeImages ? preview!.totalExclusiveImageCount : 0,
+  )
+
   const handleConfirm = async () => {
     if (deletingRef.current) return
     deletingRef.current = true
     setDeleting(true)
     try {
-      await onConfirm({
-        cascadeChats: !!preview && preview.exclusiveChats.length > 0 && deleteChats,
-        cascadeImages: !!preview && preview.totalExclusiveImageCount > 0 && deleteImages,
-      })
+      await onConfirm({ cascadeChats, cascadeImages })
     } finally {
       // On success the caller has usually unmounted the dialog; on failure
       // it stays open and the buttons come back.
@@ -114,7 +141,7 @@ export function CharacterDeleteDialog({
       ) : (
         <>
           <p className="qt-text-small mb-4">
-            Are you sure you want to delete <strong className="qt-text">{characterName}</strong>?
+            <strong className="qt-text">{characterName}</strong> is to be shown the door for good, with every memory they hold, and no butler in the land can fetch them back.
           </p>
 
           {hasExclusiveData && (
@@ -192,23 +219,13 @@ export function CharacterDeleteDialog({
         </>
       )}
 
-      <div className="flex gap-3 justify-end">
-        <button
-          onClick={onClose}
-          disabled={deleting}
-          className="qt-button qt-button-secondary"
-        >
-          Cancel
-        </button>
-        <button
-          onClick={() => void handleConfirm()}
-          disabled={loading || deleting}
-          aria-busy={deleting || undefined}
-          className="qt-button qt-button-destructive"
-        >
-          Delete Character
-        </button>
-      </div>
+      <DestructiveActions
+        confirmLabel={confirmLabel}
+        onConfirm={() => void handleConfirm()}
+        onCancel={onClose}
+        busy={deleting}
+        confirmDisabled={loading}
+      />
     </BaseModal>
   )
 }

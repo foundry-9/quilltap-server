@@ -1,6 +1,6 @@
 # Refactor 4.17 — Dialogs, feedback and wording
 
-**Status:** In progress (Phase 1 landed 2026-12-07, Phase 2 2026-12-10). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every destructive confirmation behind one helper with a plain red verb and Cancel focused, guards typed work in dialogs with a `dirty` prop on the modal shell, gives toasts a close button, durations and an action slot, and makes each destination's rail label, tab title and page heading come from one table. Fixes #516.
+**Status:** In progress (Phase 1 landed 2026-12-07, Phases 2 and 3 2026-12-10). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Puts every destructive confirmation behind one helper with a plain red verb and Cancel focused, guards typed work in dialogs with a `dirty` prop on the modal shell, gives toasts a close button, durations and an action slot, and makes each destination's rail label, tab title and page heading come from one table. Fixes #516.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -354,3 +354,13 @@ Departures and additions:
 - **Bodies.** New house-voice bodies where the old one was "Are you sure…" (chat, message, memory, file, capabilities report, project); existing house-voice bodies kept. The message confirm's body and label wait for Phase 3's swipe count.
 - **Fitting room.** All three of its replace asks (reset to worn, reset to defaults, empty every slot) read "Replace outfit".
 - **Left as they are:** Ariel's click-twice terminal kill and the embedding profile's click-twice re-embed arms (neither deletes your data); the Inventory archetype delete's `requestAlert` choice ("Detach all and delete" / "Cancel", through `showAlert`) — a choice between two outcomes, not a confirm, which the gate does not see; the Tags card's **Remove Style**, which acts on its click and is red text, not the gated class. Triggers painted red with `qt-bg-destructive` rather than the gated class also stay: the chat card's (Phase 3), the lightbox delete buttons in `ImageModal.tsx` and `ChatGalleryImageViewModal.tsx`, the tile bin in `image-gallery.tsx` and the Remove button in `DeletedImagePlaceholder.tsx`. Rule 4 does not see them; a later pass can widen it.
+
+### Phase 3 (S13.P3), 2026-12-10
+
+Landed as §5.4 describes. The character delete dialog's cascade boxes start unticked; its footer is `DestructiveActions`, whose verb is built by `characterDeleteLabel(chats, images)` from the preview's counts of what is ticked ("Delete character", "Delete character and 1 chat", "Delete character, 3 chats and 12 images"); it stays disabled while the preview loads, and a failed preview leaves it at "Delete character". The dialog leaves the red-button baseline. `useMessageActions` takes `swipeStates` as a new last argument (read through a ref, as `messages` is, for the memoised rows' closures) and asks "Delete all N swipes" when the line's group total is above one. The chat card's trigger is `qt-button-icon qt-button-ghost h-10 w-10 hover:qt-text-destructive` with its class and name kept. Every new behaviour's test failed on the commit before this phase. Owner confirmed the §8 choices at the stage 10 checkpoint.
+
+Departures and notes:
+
+- The dialog's heading stays "Delete Character"; only the button is the counted verb. Its "Are you sure…" body became a house-voice line that says the character's memories go with it, which §5.4 keeps in the body.
+- `help/dialogs-and-messages.md` gained a sentence on counted buttons beside the three pages the phase names.
+- Not done here, because §5.4 does not cover them: the picture viewers' delete triggers painted with `qt-bg-destructive` (`ImageModal.tsx`, `ChatGalleryImageViewModal.tsx`, `image-gallery.tsx`, `DeletedImagePlaceholder.tsx`). Rule 4 still reads only `qt-button-destructive`.

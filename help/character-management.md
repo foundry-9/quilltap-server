@@ -132,10 +132,14 @@ To delete a character:
    - **Exclusive chats**: chats in which this is the only AI-controlled character. Chats with other characters, or with a character you play, are not exclusive.
    - **Exclusive images**: images used nowhere else.
    - The number of memories.
-3. Keep or clear the **Delete exclusive chats** and **Delete exclusive images** boxes. Both start ticked. Clear a box to keep those chats or images.
-4. Click **Delete Character**.
+3. Tick **Delete exclusive chats** or **Delete exclusive images** if you want those to go too. Both boxes start unticked, so by default only the character and their memories are deleted, and the chats and images are kept.
+4. Click the red button. Its label names everything that will be deleted, and changes as you tick the boxes:
+   - **Delete character** when no box is ticked.
+   - **Delete character and 3 chats** when only the chats box is ticked.
+   - **Delete character and 12 images** when only the images box is ticked.
+   - **Delete character, 3 chats and 12 images** when both are ticked.
 
-Memories are always deleted with the character. If the dialog says "Failed to load preview", **Delete Character** removes only the character. Every chat and image is kept, because the dialog could not show you what was there.
+**Cancel** is selected when the dialog opens, so pressing Enter cancels. Memories are always deleted with the character; the dialog's text says so, and the button does not count them. If the dialog says "Failed to load preview", the button reads **Delete character** and removes only the character. Every chat and image is kept, because the dialog could not show you what was there.
 
 ### What Deleting Leaves Behind
 

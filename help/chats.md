@@ -193,7 +193,7 @@ To go back to automatic naming, reopen **Rename** and tick **Use automatic namin
 
 ## Deleting a chat
 
-1. On the **Chats** page, press the red **Delete chat** button on the chat's card.
+1. On the **Chats** page, press the trash icon at the right end of the chat's card. Its name is **Delete chat**. It is a plain icon that turns red when you point at it; it only opens the confirmation and does not delete anything by itself.
 2. In the confirmation, click **Delete chat**. **Cancel** is selected when it opens, so pressing Enter cancels.
 
 Deleting a chat is permanent, and the confirmation does not ask about memories. Deleting a chat does not delete the memories already extracted from it, so they stay in the characters' Commonplace Books. To remove the memories extracted from a chat on purpose, use **Delete Memories** in the **Edit Content** drawer before you delete the chat. See [Memory Maintenance](memory-maintenance.md) for how memories are managed.

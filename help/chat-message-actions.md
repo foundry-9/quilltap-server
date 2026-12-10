@@ -72,7 +72,9 @@ If no connection profile is available to draw new memories with, the notice says
 ## Delete a message
 
 1. Click the **trash** icon under the message.
-2. In the confirmation, click **Delete message**. **Cancel** is selected when it opens.
+2. In the confirmation, click the red button. **Cancel** is selected when it opens.
+   - For a message with one version, the button reads **Delete message**.
+   - For a character message with several swipes (versions made by regenerating it), the button counts them, for example **Delete all 3 swipes**, and the confirmation says that every swipe in the group goes.
 3. If the message produced memories, you may be asked what to do with them (see the next section).
 
 Deletion is permanent and cannot be undone. Deleting a character message deletes every swipe in its group, because you cannot delete a single swipe on its own. Replies that followed it stay in the chat, so the conversation may read oddly around the gap. Editing is usually better than deleting when you only want to change what was said.

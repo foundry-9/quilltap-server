@@ -4,6 +4,7 @@
  * - #264 — a row's stale action closure wrote back the transcript it closed
  *   over, so one swipe or delete undid another.
  * - #281 — the delete dialog always said "1 swipes".
+ * - S13.P3 — the first delete confirm names every swipe the click takes.
  * - #306 — a refused queue / dequeue kept its optimistic state, and Copy
  *   claimed success before the clipboard answered.
  * - #313 — a server-side end of an impersonation left "Speaking as" on screen.
@@ -42,6 +43,8 @@ import { useTurnManagement } from '@/app/salon/[id]/hooks/useTurnManagement'
 import { useImpersonation } from '@/app/salon/[id]/hooks/useImpersonation'
 import { useTerminalMode } from '@/app/salon/[id]/hooks/useTerminalMode'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
+import { showConfirmation } from '@/lib/alert'
+import type { SwipeState } from '@/app/salon/[id]/hooks/useChatData'
 import type { Chat, Message, ChatSettings } from '@/app/salon/[id]/types'
 
 const fetchMock = global.fetch as jest.Mock
@@ -54,7 +57,11 @@ function okJson(body: unknown) {
   return Promise.resolve({ ok: true, status: 200, statusText: 'OK', json: async () => body })
 }
 
-function renderActions(initial: Message[], chatSettings: Partial<ChatSettings> | null) {
+function renderActions(
+  initial: Message[],
+  chatSettings: Partial<ChatSettings> | null,
+  swipeStates: Record<string, SwipeState> = {},
+) {
   return renderHook(() => {
     const [messages, setMessages] = useState<Message[]>(initial)
     const actions = useMessageActions(
@@ -71,6 +78,7 @@ function renderActions(initial: Message[], chatSettings: Partial<ChatSettings> |
       { current: null },
       { current: null } as unknown as React.RefObject<HTMLDivElement>,
       chatSettings as ChatSettings | null,
+      swipeStates,
     )
     return { messages, setMessages, actions }
   })
@@ -115,6 +123,38 @@ describe('useMessageActions', () => {
     expect(result.current.actions.memoryCascadeConfirmation).toEqual(
       expect.objectContaining({ isSwipeGroup: true, memoryCount: 4, swipeCount: 3 }),
     )
+  })
+
+  it('names every swipe in the group on the first confirm (S13.P3)', async () => {
+    jest.mocked(showConfirmation).mockResolvedValueOnce(false)
+    const group = [msg('a', { swipeGroupId: 'g' }), msg('a2', { swipeGroupId: 'g' }), msg('a3', { swipeGroupId: 'g' })]
+    const { result } = renderActions([group[0]], null, { g: { current: 0, total: 3, messages: group } })
+
+    await act(async () => {
+      await result.current.actions.deleteMessage('a')
+    })
+
+    expect(showConfirmation).toHaveBeenCalledWith(expect.objectContaining({
+      confirmLabel: 'Delete all 3 swipes',
+      tone: 'danger',
+      body: expect.stringMatching(/every swipe/i),
+    }))
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('says "Delete message" for a line with one swipe or none (S13.P3)', async () => {
+    jest.mocked(showConfirmation).mockResolvedValue(false)
+    const solo = msg('s', { swipeGroupId: 'h' })
+    const { result } = renderActions([msg('a'), solo], null, { h: { current: 0, total: 1, messages: [solo] } })
+
+    await act(async () => {
+      await result.current.actions.deleteMessage('a')
+      await result.current.actions.deleteMessage('s')
+    })
+
+    const labels = jest.mocked(showConfirmation).mock.calls.map(([options]) => (options as { confirmLabel: string }).confirmLabel)
+    expect(labels).toEqual(['Delete message', 'Delete message'])
+    jest.mocked(showConfirmation).mockResolvedValue(true)
   })
 
   it('does not claim a copy the clipboard refused (#306)', async () => {
