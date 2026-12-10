@@ -77,6 +77,8 @@ To keep a plugin off from startup, an administrator can set the `SITE_PLUGINS_DI
 2. Change the fields in the window titled "<plugin name> Settings".
 3. Click **Save**. A message confirms "Configuration saved successfully".
 
+For a tool plugin, the new settings apply from the next chat reply or tool call, to every tool it offers, whatever those tools are called.
+
 Fields that hold secrets, such as the MCP connector's server list (which can contain tokens), are left out of exports and backups. Enter them again on a new instance.
 
 The curl tool is an example worth knowing about. Its **Allowed URL Patterns** setting is a list, one pattern per line, such as `api.github.com` or `*.example.com`. If it is empty, the tool blocks every request. A pattern without a port allows only the default port for its scheme. Quilltap itself checks every address curl connects to, including each redirect: a private or local address (such as `localhost`, `127.0.0.1` or `192.168.x.x`) is always refused, even if a pattern allows it, and a redirect is followed only to an allowed address. See [Tools Settings](tools-settings.md).

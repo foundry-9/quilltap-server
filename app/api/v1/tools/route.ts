@@ -18,6 +18,7 @@ import { createContextHandler } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { successResponse, serverError } from '@/lib/api/responses';
 import { toolRegistry } from '@/lib/plugins/tool-registry';
+import { loadSavedToolConfigs } from '@/lib/plugins/tool-configs';
 import type { UniversalTool } from '@quilltap/plugin-sdk';
 import { isWebSearchConfigured } from '@/lib/tools/handlers/web-search-handler';
 import {
@@ -159,12 +160,11 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
     // Add plugin tools from the tool registry
     const pluginToolConfigs = new Map<string, Record<string, unknown>>();
 
-    // Load user's plugin configurations to get properly configured tools
+    // Load user's plugin configurations to get properly configured tools,
+    // keyed by each plugin's registry key through the plugin that owns it (#578)
     try {
-      const userPluginConfigs = await repos.pluginConfigs.findAll();
-      for (const config of userPluginConfigs) {
-        const toolName = config.pluginName.replace(/^qtap-plugin-/, '');
-        pluginToolConfigs.set(toolName, config.config);
+      for (const [pluginKey, config] of await loadSavedToolConfigs()) {
+        pluginToolConfigs.set(pluginKey, config);
       }
     } catch (configError) {
       logger.warn('[Tools v1] Failed to load user plugin configs', {
@@ -182,7 +182,8 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
 
     for (const plugin of allPlugins) {
       const pluginName = plugin.metadata.toolName;
-      const config = pluginToolConfigs.get(pluginName) || {};
+      // Its own saved settings, or its own defaults; never another plugin's
+      const config = toolRegistry.configFor(pluginName, pluginToolConfigs);
 
       // Check if plugin is configured (if it requires configuration)
       if (plugin.isConfigured && !plugin.isConfigured(config)) {
@@ -251,7 +252,8 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
       if (typeof plugin.getToolHierarchy === 'function') {
         try {
           const pluginName = plugin.metadata.toolName;
-          const config = pluginToolConfigs.get(pluginName) || {};
+          // Its own saved settings, or its own defaults; never another plugin's
+          const config = toolRegistry.configFor(pluginName, pluginToolConfigs);
           const hierarchy = await plugin.getToolHierarchy(config);
 
           // Merge hierarchy info into the corresponding tools

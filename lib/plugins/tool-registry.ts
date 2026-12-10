@@ -31,6 +31,12 @@ export interface ToolRegistryState extends BaseRegistryState {
   /** All registered tool plugins */
   plugins: Map<string, ToolPlugin>;
   errors: Map<string, string>;
+  /**
+   * The plugin that owns each registered tool plugin, by registry key
+   * (`metadata.toolName`): its manifest name, the name its saved
+   * configuration is stored under. Filled by the loader.
+   */
+  owners: Map<string, string>;
 }
 
 // ============================================================================
@@ -56,6 +62,7 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
       initialized: false,
       plugins: new Map(),
       errors: new Map(),
+      owners: new Map(),
       lastInitTime: null,
     };
   }
@@ -133,13 +140,54 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
   }
 
   /**
+   * The manifest name of the plugin that registered a tool plugin, which is
+   * the name its saved configuration is stored under (`plugin_configs`), or
+   * null when the registry was filled without one. Never rebuild it from a
+   * tool name: `qtap-plugin-word-count` registers `word_count` (#578).
+   *
+   * @param name The registry key (`metadata.toolName`)
+   */
+  getOwningPluginName(name: string): string | null {
+    // `?.`: a state object made by an older copy of this module (a dev
+    // server's hot reload keeps it on globalThis) has no owners map.
+    return this.state.owners?.get(name) ?? null;
+  }
+
+  /**
+   * The configuration a tool plugin is called with: its own saved settings
+   * from `configs`, or its own defaults (`getDefaultConfig`) when none are
+   * saved. Never another plugin's: saved settings can hold tokens and
+   * addresses. Every registry path that calls into a plugin with a
+   * configuration resolves it here.
+   *
+   * @param name The registry key (`metadata.toolName`)
+   * @param configs Registry key → saved settings, as `loadSavedToolConfigs`
+   *   (`lib/plugins/tool-configs.ts`) returns it
+   */
+  configFor(name: string, configs: ReadonlyMap<string, Record<string, unknown>>): Record<string, unknown> {
+    const saved = configs.get(name);
+    if (saved) return saved;
+    try {
+      return this.getDefaultConfig(name);
+    } catch (error) {
+      this.registryLogger.warn('Tool plugin defaults unavailable; it is called with an empty configuration', {
+        plugin: name,
+        error: getErrorMessage(error),
+      });
+      return {};
+    }
+  }
+
+  /**
    * Every plugin tool's declared effect, keyed by tool name: a plain effect, or
    * one computed from the call's input when the plugin declares a
    * `ToolCallEffect`. A plugin that declares nothing (or whose declaration
    * fails or is malformed) contributes nothing, so its tools count as `write`
    * wherever this map is consulted.
    *
-   * @param configs Plugin name (without the `qtap-plugin-` prefix) → user configuration
+   * @param configs Registry key (`metadata.toolName`) → saved settings, as
+   *   `loadSavedToolConfigs` (`lib/plugins/tool-configs.ts`) returns it; each
+   *   plugin gets only its own (see {@link configFor})
    */
   async getToolEffects(configs: ReadonlyMap<string, Record<string, unknown>>): Promise<Map<string, ToolEffectSpec>> {
     const effects = new Map<string, ToolEffectSpec>();
@@ -147,7 +195,7 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
       if (typeof plugin.getToolEffects !== 'function') continue;
       const pluginName = plugin.metadata.toolName;
       try {
-        const declared = await plugin.getToolEffects(configs.get(pluginName) ?? {});
+        const declared = await plugin.getToolEffects(this.configFor(pluginName, configs));
         for (const [toolName, entry] of Object.entries(declared ?? {})) {
           const spec = toolEffectSpecFromDeclaration(entry);
           if (spec !== undefined) {
@@ -252,16 +300,16 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
    *
    * Filters out tools that require configuration but haven't been configured.
    *
-   * @param toolConfigs Map of plugin name to user configuration
+   * @param toolConfigs Registry key → saved settings; each plugin gets only its own
    * @returns Promise resolving to array of tool definitions for configured tools
    */
   async getConfiguredToolDefinitions(
-    toolConfigs: Map<string, Record<string, unknown>>
+    toolConfigs: ReadonlyMap<string, Record<string, unknown>>
   ): Promise<UniversalTool[]> {
     const tools: UniversalTool[] = [];
 
     for (const [pluginName, plugin] of this.state.plugins) {
-      const config = toolConfigs.get(pluginName) || {};
+      const config = this.configFor(pluginName, toolConfigs);
 
       // Check if plugin is configured (if it requires configuration)
       if (plugin.isConfigured && !plugin.isConfigured(config)) {
@@ -287,15 +335,15 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
    * Find which plugin owns a tool by checking tool definitions
    *
    * @param toolName The tool name to find
-   * @param toolConfigs Map of plugin name to user configuration
+   * @param toolConfigs Registry key → saved settings; each plugin is asked with only its own
    * @returns The plugin and its config, or null if not found
    */
   private async findPluginForTool(
     toolName: string,
-    toolConfigs: Map<string, Record<string, unknown>>
+    toolConfigs: ReadonlyMap<string, Record<string, unknown>>
   ): Promise<{ plugin: ToolPlugin; config: Record<string, unknown> } | null> {
     for (const [pluginName, plugin] of this.state.plugins) {
-      const config = toolConfigs.get(pluginName) || {};
+      const config = this.configFor(pluginName, toolConfigs);
 
       // Skip if plugin is not configured
       if (plugin.isConfigured && !plugin.isConfigured(config)) {
@@ -328,29 +376,20 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
    *
    * @param toolName The name of the tool to execute
    * @param input The input arguments from the LLM
-   * @param context Execution context with user/chat info
+   * @param context Execution context with user/chat info; the plugin's own
+   *   configuration is added as `toolConfig`
+   * @param toolConfigs Registry key → saved settings, as `loadSavedToolConfigs`
+   *   returns it. Each plugin consulted (the owner search included) gets only
+   *   its own settings, or its own defaults; omitted, every plugin gets its
+   *   defaults
    * @returns Promise resolving to the execution result
    */
   async executeTool(
     toolName: string,
     input: Record<string, unknown>,
-    context: ToolExecutionContext
+    context: Omit<ToolExecutionContext, 'toolConfig'>,
+    toolConfigs: ReadonlyMap<string, Record<string, unknown>> = new Map()
   ): Promise<ToolExecutionResult> {
-    // Build tool configs map from context
-    // The context.toolConfig might be a flat config or nested by plugin name
-    const toolConfigs = new Map<string, Record<string, unknown>>();
-
-    // First, add all plugin names with their specific configs if nested
-    for (const pluginName of this.state.plugins.keys()) {
-      const nestedConfig = context.toolConfig[pluginName] as Record<string, unknown> | undefined;
-      if (nestedConfig && typeof nestedConfig === 'object') {
-        toolConfigs.set(pluginName, nestedConfig);
-      } else {
-        // Use the full config if not nested
-        toolConfigs.set(pluginName, context.toolConfig);
-      }
-    }
-
     // Find which plugin owns this tool
     const found = await this.findPluginForTool(toolName, toolConfigs);
 
@@ -364,6 +403,11 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
     }
 
     const { plugin, config } = found;
+    this.registryLogger.debug('Tool plugin found for the call', {
+      toolName,
+      plugin: plugin.metadata.toolName,
+      savedSettings: toolConfigs.has(plugin.metadata.toolName),
+    });
 
     // Validate input; the tool's name tells a multi-tool plugin which schema applies
     if (!plugin.validateInput(input, toolName)) {
@@ -376,11 +420,11 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
     }
 
     try {
-      // Execute with plugin-specific config in context
+      // Execute with the plugin's own configuration, as the one flat object it receives
       const pluginContext = {
         ...context,
         toolConfig: config,
-      };
+      } satisfies ToolExecutionContext;
       const result = await plugin.executeByName(toolName, input, pluginContext);
 
       return result;
@@ -403,13 +447,14 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
    *
    * @param toolName The name of the tool
    * @param result The execution result to format
-   * @param toolConfigs Map of plugin name to user configuration
+   * @param toolConfigs Registry key → saved settings; each plugin is asked with
+   *   only its own (defaults when absent)
    * @returns Formatted string for LLM consumption
    */
   async formatToolResults(
     toolName: string,
     result: ToolExecutionResult,
-    toolConfigs?: Map<string, Record<string, unknown>>
+    toolConfigs?: ReadonlyMap<string, Record<string, unknown>>
   ): Promise<string> {
     // Try to find the plugin that owns this tool
     const configs = toolConfigs || new Map<string, Record<string, unknown>>();
@@ -443,16 +488,27 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
    * Initialize the registry (called by the plugin system)
    *
    * @param plugins Array of tool plugins to register
+   * @param owners Each plugin's manifest name, keyed by the plugin object (the
+   *   loader's map); a plugin missing from it has no saved configuration
    */
-  async initialize(plugins: ToolPlugin[]): Promise<void> {
+  async initialize(plugins: ToolPlugin[], owners?: ReadonlyMap<object, string>): Promise<void> {
     // Clear existing state
     this.state.plugins.clear();
     this.state.errors.clear();
+    this.state.owners = new Map();
 
     // Register all plugins
     for (const plugin of plugins) {
       try {
         this.registerPlugin(plugin);
+        const owner = owners?.get(plugin);
+        if (owner) {
+          this.state.owners.set(plugin.metadata.toolName, owner);
+        } else {
+          this.registryLogger.debug('Tool plugin registered without an owning plugin name; its saved configuration cannot be found', {
+            plugin: plugin.metadata.toolName,
+          });
+        }
       } catch (error) {
         const pluginName = plugin.metadata.toolName;
         const errorMessage = getErrorMessage(error);
@@ -623,7 +679,7 @@ export function getAllPluginMetadata(): ToolMetadata[] {
  * @returns Promise resolving to array of tool definitions
  */
 export async function getConfiguredToolDefinitions(
-  toolConfigs: Map<string, Record<string, unknown>>
+  toolConfigs: ReadonlyMap<string, Record<string, unknown>>
 ): Promise<UniversalTool[]> {
   return toolRegistry.getConfiguredToolDefinitions(toolConfigs);
 }
@@ -633,15 +689,17 @@ export async function getConfiguredToolDefinitions(
  *
  * @param toolName The tool name
  * @param input The input arguments
- * @param context Execution context
+ * @param context Execution context (the plugin's own configuration is added)
+ * @param toolConfigs Registry key → saved settings
  * @returns Execution result
  */
 export async function executeTool(
   toolName: string,
   input: Record<string, unknown>,
-  context: ToolExecutionContext
+  context: Omit<ToolExecutionContext, 'toolConfig'>,
+  toolConfigs: ReadonlyMap<string, Record<string, unknown>>
 ): Promise<ToolExecutionResult> {
-  return toolRegistry.executeTool(toolName, input, context);
+  return toolRegistry.executeTool(toolName, input, context, toolConfigs);
 }
 
 /**
@@ -672,9 +730,13 @@ export function getDefaultToolConfig(pluginName: string): Record<string, unknown
  * Initialize the tool registry
  *
  * @param plugins Array of tool plugins to register
+ * @param owners Each plugin's manifest name, keyed by the plugin object
  */
-export async function initializeToolRegistry(plugins: ToolPlugin[]): Promise<void> {
-  return toolRegistry.initialize(plugins);
+export async function initializeToolRegistry(
+  plugins: ToolPlugin[],
+  owners?: ReadonlyMap<object, string>
+): Promise<void> {
+  return toolRegistry.initialize(plugins, owners);
 }
 
 /**

@@ -8,6 +8,7 @@ import type { RouteAttempt } from '@/lib/schemas/chat.types';
 import { logger } from '@/lib/logger'
 import { providerRegistry } from '@/lib/plugins/provider-registry'
 import { toolRegistry } from '@/lib/plugins/tool-registry'
+import { loadSavedToolConfigs } from '@/lib/plugins/tool-configs'
 import { getRepositories } from '@/lib/repositories/factory'
 import type { ToolExecutionContext as PluginToolContext } from '@quilltap/plugin-sdk'
 import type { MessageEvent } from '@/lib/schemas/types'
@@ -428,63 +429,47 @@ export async function executeToolCallWithContext(
     const isMultiToolPluginTool = !isBuiltInTool && !isStaticTool && toolRegistry.getAllPlugins().length > 0;
 
     if (isStaticTool || isMultiToolPluginTool) {
-      // Fetch user's tool configuration from database
-      let toolConfig: Record<string, unknown> = {};
+      // Every plugin's saved settings, keyed by registry key and found through
+      // the plugin that owns each (#578). The registry hands each plugin it
+      // consults only its own settings, or its own defaults.
+      let savedConfigs = new Map<string, Record<string, unknown>>();
       try {
-        const repos = getRepositories();
-
-        if (isStaticTool) {
-          // For static tools, look up config by tool name pattern
-          const pluginName = `qtap-plugin-${toolCall.name}`;
-          const userConfig = await repos.pluginConfigs.findByPlugin(pluginName);
-          if (userConfig) {
-            toolConfig = userConfig.config;
-          } else {
-            toolConfig = toolRegistry.getDefaultConfig(toolCall.name);
-          }
-        } else {
-          // For multi-tool plugins (like MCP), we need to load configs for all multi-tool plugins
-          // The tool registry's executeTool will find the right plugin
-          const multiToolPluginNames = toolRegistry.getPluginNames();
-          for (const pluginName of multiToolPluginNames) {
-            const fullPluginName = `qtap-plugin-${pluginName}`;
-            const userConfig = await repos.pluginConfigs.findByPlugin(fullPluginName);
-            if (userConfig) {
-              // Pass the config under the plugin name key so executeTool can find it
-              toolConfig[pluginName] = userConfig.config;
-            }
-          }
-        }
+        savedConfigs = await loadSavedToolConfigs();
       } catch (configError) {
         logger.warn('Failed to load tool config, using defaults', {
           context: 'tool-executor',
           toolName: toolCall.name,
           error: configError instanceof Error ? configError.message : String(configError),
         });
-        if (isStaticTool) {
-          toolConfig = toolRegistry.getDefaultConfig(toolCall.name);
-        }
       }
+      logger.debug('Plugin tool call: saved tool settings read', {
+        context: 'tool-executor',
+        toolName: toolCall.name,
+        namedAfterPlugin: isStaticTool,
+        configured: [...savedConfigs.keys()],
+      });
 
-      // Build context for plugin tool execution
-      const pluginContext: PluginToolContext = {
+      // Build context for plugin tool execution; the registry adds the owning
+      // plugin's own configuration as `toolConfig`
+      const pluginContext: Omit<PluginToolContext, 'toolConfig'> = {
         userId,
         chatId,
         projectId: context.projectId,
         characterId,
         callingParticipantId: context.callingParticipantId,
-        toolConfig,
         browserUserAgent: context.browserUserAgent,
       };
 
       const result = await toolRegistry.executeTool(
         toolCall.name,
         toolCall.arguments,
-        pluginContext
+        pluginContext,
+        savedConfigs
       );
 
-      // Format results for LLM
-      const formattedResult = toolRegistry.formatToolResults(toolCall.name, result);
+      // Format results for LLM. The formatter is async (it finds the owning
+      // plugin first): without the await the model was handed a pending promise.
+      const formattedResult = await toolRegistry.formatToolResults(toolCall.name, result, savedConfigs);
 
       // Build result object - only spread if result.result is a plain object
       const resultData = result.success ? {

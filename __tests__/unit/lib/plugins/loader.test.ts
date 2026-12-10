@@ -244,6 +244,22 @@ describe('the plugin loader (§5.5)', () => {
     expect(events('qtap-plugin-llm')).toEqual(['load']);
   });
 
+  it('tells the tool and search registries which plugin owns each export (#578, #579)', async () => {
+    install(tool('qtap-plugin-word-count', 'linked', 'word_count'));
+    install({
+      name: 'qtap-plugin-tide-search',
+      source: 'linked',
+      capabilities: ['SEARCH_PROVIDER'],
+      version: '1.0.0',
+      body: `module.exports = { plugin: { ${providerFields('TIDE_SEARCH')} executeSearch: async () => [], formatResults: () => '' } };`,
+    });
+
+    await initializePlugins();
+
+    expect(toolRegistry.getOwningPluginName('word_count')).toBe('qtap-plugin-word-count');
+    expect(searchProviderRegistry.getOwningPluginName('TIDE_SEARCH')).toBe('qtap-plugin-tide-search');
+  });
+
   it('a plugin whose module fails to load is reported, and the others load', async () => {
     install({
       name: 'qtap-plugin-broken',

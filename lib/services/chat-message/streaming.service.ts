@@ -8,7 +8,6 @@
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { createLLMProvider, type LLMMessage } from '@/lib/llm'
 import { buildToolsForProvider, checkModelSupportsTools, type DocToolsMode, type ResearchKitMode } from '@/lib/tools'
-import { getRepositories } from '@/lib/repositories/factory'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
 import { normalizeContentBlockFormat } from '@/lib/llm/message-formatter'
 import { computeRequestPrefixHashes } from '@/lib/llm/cache-prefix-hashes'
@@ -402,17 +401,12 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
     return { tools: [], modelSupportsNativeTools, useNativeWebSearch, customToolEffects, pluginToolEffects, offer: offeredTools([]) }
   }
 
-  // Fetch user's plugin tool configurations from database
+  // Fetch user's plugin tool configurations from database, keyed by each
+  // plugin's registry key through the plugin that owns it (#578)
   let toolConfigs = new Map<string, Record<string, unknown>>()
   try {
-    const repos = getRepositories()
-    const userPluginConfigs = await repos.pluginConfigs.findAll()
-    for (const config of userPluginConfigs) {
-      // Extract tool name from plugin name (e.g., 'qtap-plugin-curl' -> 'curl')
-      const toolName = config.pluginName.replace(/^qtap-plugin-/, '')
-      toolConfigs.set(toolName, config.config)
-    }
-
+    const { loadSavedToolConfigs } = await import('@/lib/plugins/tool-configs')
+    toolConfigs = await loadSavedToolConfigs()
   } catch (configError) {
     logger.warn('Failed to load plugin tool configs, using defaults', {
       userId,
@@ -497,12 +491,14 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
     const toolSourceMap = new Map<string, ToolSourceMetadata>()
 
     // Get hierarchy info from all plugins that support it
-    const allPlugins = (await import('@/lib/plugins/tool-registry')).toolRegistry.getAllPlugins()
+    const { toolRegistry: hierarchyRegistry } = await import('@/lib/plugins/tool-registry')
+    const allPlugins = hierarchyRegistry.getAllPlugins()
     for (const plugin of allPlugins) {
       if (typeof plugin.getToolHierarchy === 'function') {
         try {
           const pluginName = plugin.metadata.toolName
-          const config = toolConfigs.get(pluginName) || {}
+          // Its own saved settings, or its own defaults; never another plugin's
+          const config = hierarchyRegistry.configFor(pluginName, toolConfigs)
           const hierarchy = await plugin.getToolHierarchy(config)
 
           for (const info of hierarchy) {

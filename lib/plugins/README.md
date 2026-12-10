@@ -38,8 +38,9 @@ Two rules are enforced by tests (`__tests__/unit/lib/plugins/plugin-loader-choke
 |---|---|
 | `base-registry.ts`, `abstract-map-registry.ts`, `abstract-provider-registry.ts` | The shared bases: HMR-safe global state, item and error maps, registration, lookup, stats. |
 | `provider-registry.ts` | Providers (`ProviderPlugin`: `text`, `image`, `embedding` parts), with factories (`createLLMProvider`, `createImageProvider`), metadata and capability queries. |
-| `tool-registry.ts` | Tool plugins. Refuses a tool whose name is reserved for a built-in; the error appears on the plugin's card. |
-| `search-provider-registry.ts` | Backends for the `search_web` tool. |
+| `tool-registry.ts` | Tool plugins. Refuses a tool whose name is reserved for a built-in; the error appears on the plugin's card. Records which plugin (manifest name) owns each registered tool plugin. |
+| `tool-configs.ts` | `loadSavedToolConfigs`: each tool plugin's saved configuration, found under its owning plugin's name and keyed by its registry key. The only reader for tool calls, a turn's offer and the tool list. |
+| `search-provider-registry.ts` | Backends for the `search_web` tool. Records which plugin owns each provider, so the host can read its manifest's base URL default. |
 | `moderation-provider-registry.ts` | Moderation backends for the Concierge. |
 | `system-prompt-registry.ts` | System prompt collections, identified as `pluginShortName/promptName`. |
 

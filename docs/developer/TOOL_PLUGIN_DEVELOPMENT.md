@@ -211,7 +211,7 @@ Three code hooks go with it:
 - `getDefaultConfig()` supplies values when the user has saved nothing.
 - `onConfigurationChange(config)` lets a plugin that holds state (connections) rebuild it.
 
-One thing to get right: the host looks up a plugin's saved configuration under `qtap-plugin-<metadata.toolName>`, the plugin's package name with the tool name in place of the words. For a package named `qtap-plugin-curl` with `metadata.toolName: 'curl'` that is exact. If the name has hyphens (the kit writes `word_count` for `qtap-plugin-word-count`) the lookup key is `qtap-plugin-word_count`, which is not the name the configuration is saved under, so the plugin sees its defaults. Until that is changed in the host, a plugin that needs saved configuration should use a `metadata.toolName` that equals its package name without the `qtap-plugin-` prefix (a single word, or the hyphenated form), and test it in a real instance.
+The configuration is saved under the plugin's package name (the manifest's `name`, scope included) and found under that name when a tool runs, whatever `metadata.toolName` and the tool names are: `qtap-plugin-word-count` with the kit's `word_count` gets its saved values.
 
 ## Reserved names
 
@@ -283,5 +283,5 @@ If the plugin ships extra files (data, prompts), add them to `files` in `package
 - **"Not loaded" on the card.** Read the message. A missing stamp means a rebuild with the SDK's `build.mjs` steps; "Update Quilltap" means the plugin was built against a newer contract or SDK than this Quilltap lends.
 - **The tool never appears.** `isConfigured` is returning false, the plugin is switched off, or a tool name was refused as reserved (the card says so).
 - **The tool is missing on some turns.** It has no declared effect, or a declared one above that turn's allowance.
-- **Saved settings never reach the plugin.** See the note on `metadata.toolName` under Configuration.
+- **Saved settings never reach the plugin.** Check that the setting is a `configSchema` field: values for keys the schema does not declare are not saved.
 - **Changes do not show.** Rebuild, then run `quilltap plugins link` again.

@@ -13,7 +13,8 @@ import {
 } from '@/lib/tools/handlers/web-search-handler'
 
 jest.mock('@/lib/plugins/search-provider-registry', () => ({
-  searchProviderRegistry: { getAllProviders: jest.fn(), getProvider: jest.fn() },
+  // No owning plugin: these providers declare no base URL (#579 is in web-search-base-url.test.ts)
+  searchProviderRegistry: { getAllProviders: jest.fn(), getProvider: jest.fn(), getOwningPluginName: jest.fn(() => null) },
 }))
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),

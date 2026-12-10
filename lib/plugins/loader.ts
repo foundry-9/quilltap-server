@@ -102,8 +102,12 @@ interface CapabilityRow {
   capabilities: readonly PluginCapability[];
   /** The module export the registry takes. */
   exportName: 'plugin' | 'moderationPlugin';
-  /** Fill the registry with the exports of the enabled plugins; called even when empty. */
-  initialize(exports: unknown[]): Promise<void>;
+  /**
+   * Fill the registry with the exports of the enabled plugins; called even
+   * when empty. `owners` names each export's plugin (its manifest name), for
+   * a registry that must find what is stored under that name.
+   */
+  initialize(exports: unknown[], owners: ReadonlyMap<object, string>): Promise<void>;
 }
 
 // ============================================================================
@@ -128,14 +132,14 @@ const CAPABILITY_ROWS: readonly CapabilityRow[] = [
     registry: 'tool',
     capabilities: ['TOOL_PROVIDER'],
     exportName: 'plugin',
-    initialize: (exports) => initializeToolRegistry(exports as Parameters<typeof initializeToolRegistry>[0]),
+    initialize: (exports, owners) => initializeToolRegistry(exports as Parameters<typeof initializeToolRegistry>[0], owners),
   },
   {
     registry: 'search provider',
     capabilities: ['SEARCH_PROVIDER'],
     exportName: 'plugin',
-    initialize: (exports) =>
-      initializeSearchProviderRegistry(exports as Parameters<typeof initializeSearchProviderRegistry>[0]),
+    initialize: (exports, owners) =>
+      initializeSearchProviderRegistry(exports as Parameters<typeof initializeSearchProviderRegistry>[0], owners),
   },
   {
     registry: 'moderation provider',
@@ -357,6 +361,7 @@ export async function syncRegistries(): Promise<PluginLoadFailure[]> {
   const refused = new Set<string>();
   for (const row of CAPABILITY_ROWS) {
     const exports: unknown[] = [];
+    const owners = new Map<object, string>();
     for (const plugin of enabledPluginsFor(row.capabilities)) {
       const name = plugin.manifest.name;
       if (refused.has(name)) continue;
@@ -376,9 +381,12 @@ export async function syncRegistries(): Promise<PluginLoadFailure[]> {
       }
       const exported = taken.exported;
       exports.push(exported);
-      if (exported && typeof exported === 'object') nowActive.set(exported, plugin.manifest.name);
+      if (exported && typeof exported === 'object') {
+        nowActive.set(exported, plugin.manifest.name);
+        owners.set(exported, plugin.manifest.name);
+      }
     }
-    await row.initialize(exports);
+    await row.initialize(exports, owners);
     logger.info('Capability registry initialized', { context: CONTEXT, registry: row.registry, plugins: exports.length });
   }
 
