@@ -5,7 +5,7 @@
  * GET /api/v1/plugins?filter=installed - List only installed plugins
  * GET /api/v1/plugins?action=check-upgrades - Ask npm for newer versions (`upgrades`, and `failed`: plugins it could not check)
  * POST /api/v1/plugins?action=search - Search npm registry for plugins
- * POST /api/v1/plugins?action=install - Install or upgrade a plugin (`version` optional; else latest)
+ * POST /api/v1/plugins?action=install - Install or upgrade a plugin (`version` exactly; else the newest installable, never older than the installed one: 409 WOULD_DOWNGRADE, or 200 `unchanged`)
  * POST /api/v1/plugins?action=uninstall - Uninstall a plugin
  * POST /api/v1/plugins?action=reload - Rescan the plugin folders and reload every plugin
  */
@@ -19,7 +19,7 @@ import { installPlugin, uninstallPlugin } from '@/lib/plugins/installer';
 import { checkForUpdatesWithMetadata } from '@/lib/plugins/version-checker';
 import { installPluginSchema, searchPluginsSchema, uninstallPluginSchema } from '@/lib/api/contract/schemas/plugins';
 import { logger } from '@/lib/logger';
-import { badRequest, serverError, successResponse, created } from '@/lib/api/responses';
+import { badRequest, errorResponse, serverError, successResponse, created } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { API } from '@/lib/api/contract';
 
@@ -123,10 +123,26 @@ async function handleInstall(req: NextRequest, context: any) {
     version: validatedData.version,
   });
 
-  // The staged install: the requested version (else latest), swapped in only
+  // The staged install: the requested version (else the newest this Quilltap
+  // can install, refused when older than the installed one), swapped in only
   // once it has loaded. It reloads the plugins itself (registries, the
   // built-in prompts, the job child).
   const result = await installPlugin(validatedData.packageName, { version: validatedData.version });
+
+  if (!result.success && result.code === 'WOULD_DOWNGRADE') {
+    // An install with no version that would go backwards is refused (#576).
+    logger.warn('[Plugins v1] Plugin install refused: it would downgrade', {
+      userId: context.user.id,
+      packageName: validatedData.packageName,
+      installedVersion: result.installedVersion,
+      newestVersion: result.version,
+    });
+    return errorResponse(result.error || 'Install refused: it would downgrade the plugin', 409, {
+      code: result.code,
+      installedVersion: result.installedVersion,
+      newestVersion: result.version,
+    });
+  }
 
   if (!result.success) {
     logger.warn('[Plugins v1] Plugin install failed', {
@@ -135,6 +151,23 @@ async function handleInstall(req: NextRequest, context: any) {
       error: result.error,
     });
     return badRequest(result.error || 'Failed to install plugin');
+  }
+
+  if (result.unchanged) {
+    logger.info('[Plugins v1] Plugin already at the newest installable version; nothing installed', {
+      userId: context.user.id,
+      packageName: validatedData.packageName,
+      version: result.version,
+    });
+    return successResponse({
+      success: true,
+      unchanged: true,
+      message: result.message,
+      plugin: {
+        name: validatedData.packageName,
+        version: result.version,
+      },
+    });
   }
 
   logger.info('[Plugins v1] Plugin installed successfully', {

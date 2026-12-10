@@ -40,7 +40,7 @@ quilltap plugins check --instance Sandbox
 
 `check` asks npm, through the running server, whether any plugin you installed from npm has a newer version. It is the same check as the **Check for Updates** button in the **Upgrades** view. It installs nothing.
 
-For each npm plugin it shows the version you have, the version it offers, and whether that is a major version (one that may change how the plugin behaves; read its changelog first). It offers the newest version that this Quilltap can run. If an even newer version exists that this Quilltap cannot run, the last column says so and why: it needs a newer Quilltap, or it was built for an older one.
+For each npm plugin it shows the version you have, the version it offers, and whether that is a major version (one that may change how the plugin behaves; read its changelog first). It offers the newest version that this Quilltap can run. A plugin you installed as a regular release is offered regular releases (and the version npm marks as current); a plugin you installed as a test version, such as `1.2.0-beta.1`, is also offered any newer version, including its finished release `1.2.0`. If an even newer version exists that this Quilltap cannot run, the last column says so and why: it needs a newer Quilltap, or it was built for an older one.
 
 A plugin shows "no update found" when nothing newer was published. If npm could not be asked about a plugin (for example, you are offline, or npm does not list it), the plugin shows "check failed" instead, with the reason, and the command prints a warning that names it. Nothing is known about its versions until a later check succeeds, and `upgrade` skips it with the same reason. Bundled plugins are not listed; they are updated together with Quilltap.
 
@@ -53,7 +53,7 @@ quilltap plugins upgrade qtap-plugin-word-count --write --instance Sandbox
 quilltap plugins upgrade qtap-plugin-word-count --to 1.2.0 --write --instance Sandbox
 ```
 
-Without a plugin name, `upgrade` installs every update that `check` offers. With a name, it upgrades that plugin only. With `--to` and a version number, it installs exactly that version, which can also be an older one.
+Without a plugin name, `upgrade` installs every update that `check` offers. With a name, it upgrades that plugin only. With `--to` and a version number, it installs exactly that version, which can also be an older one. `upgrade` never moves a plugin to an older version unless you name that version with `--to`, and the preview marks such a step "an older version". Test versions count as older than their finished release, so `--to 1.2.0` upgrades a plugin installed as `1.2.0-beta.1`.
 
 `upgrade` first shows what it will do: each plugin with its current and new version, and a warning for a major version. On a terminal it then asks `Apply? [y/N]`. Add `--write` to go ahead without the question, or `--dry-run` to see the list and change nothing. In a script without `--write`, it changes nothing and stops with exit status 2.
 

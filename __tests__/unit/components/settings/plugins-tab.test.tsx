@@ -11,10 +11,12 @@ import React from 'react'
 import { screen, fireEvent, waitFor } from '@testing-library/react'
 import { renderWithQuery } from '../../../helpers/renderWithQuery'
 import PluginsTab from '@/components/settings/plugins-tab'
+import { showErrorToast, showInfoToast, showSuccessToast } from '@/lib/toast'
 
 jest.mock('@/lib/toast', () => ({
   showSuccessToast: jest.fn(),
   showErrorToast: jest.fn(),
+  showInfoToast: jest.fn(),
 }))
 
 const PLUGIN = {
@@ -54,6 +56,10 @@ interface StubOptions {
   checkStatus?: number
   /** What the deployment route says (it is read only if the card still asks). */
   isHosted?: boolean
+  /** npm search results for the Browse tab. */
+  searchResults?: unknown[]
+  /** Answer an install with this HTTP status and body. */
+  install?: { status: number; body: unknown }
 }
 
 function stubPluginRoutes(upgrades: unknown[] = [], loadErrors: unknown[] = [], options: StubOptions = {}) {
@@ -69,7 +75,16 @@ function stubPluginRoutes(upgrades: unknown[] = [], loadErrors: unknown[] = [], 
         }
         return json({ upgrades, failed: options.failed ?? [], lastChecked: '2026-11-27T00:00:00Z' })
       }
-      if (url === '/api/v1/plugins?action=install' && init?.method === 'POST') return json({ message: 'Plugin installed successfully' })
+      if (url === '/api/v1/plugins?action=install' && init?.method === 'POST') {
+        if (options.install) {
+          const { status, body } = options.install
+          return Promise.resolve({ ok: status < 300, status, statusText: '', json: async () => body } as Response)
+        }
+        return json({ message: 'Plugin installed successfully' })
+      }
+      if (url === '/api/v1/plugins?action=search' && init?.method === 'POST') {
+        return json({ results: options.searchResults ?? [], count: (options.searchResults ?? []).length })
+      }
       if (url === '/api/v1/plugins') {
         return json({
           plugins: [{ ...PLUGIN, enabled, ...options.plugin }],
@@ -276,6 +291,65 @@ describe('PluginsTab', () => {
       expect(await screen.findByText(new RegExp(older))).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Upgrades' })).toBeInTheDocument()
       expect(screen.getByText('Upgrades', { selector: 'p' }).nextElementSibling).toHaveTextContent('0')
+    })
+  })
+
+  describe('Browse: an install with no version (#576)', () => {
+    const GEARBOX = { name: 'qtap-plugin-gearbox', version: '1.2.0', description: 'Gears', keywords: [], updated: '', score: 1 }
+
+    async function installFromBrowse() {
+      renderWithQuery(<PluginsTab />)
+      fireEvent.click(await screen.findByRole('button', { name: /Browse npm/ }))
+      fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Install' }))
+    }
+
+    beforeEach(() => {
+      jest.mocked(showErrorToast).mockClear()
+      jest.mocked(showInfoToast).mockClear()
+      jest.mocked(showSuccessToast).mockClear()
+    })
+
+    it('says, in its own words, that a would-be downgrade was declined', async () => {
+      stubPluginRoutes([], [], {
+        searchResults: [GEARBOX],
+        install: {
+          status: 409,
+          body: {
+            error: 'qtap-plugin-gearbox 1.3.0 is installed, which is newer than 1.2.0, the newest version this Quilltap can install.',
+            details: { code: 'WOULD_DOWNGRADE', installedVersion: '1.3.0', newestVersion: '1.2.0' },
+          },
+        },
+      })
+      await installFromBrowse()
+
+      await waitFor(() => expect(showErrorToast).toHaveBeenCalledTimes(1))
+      expect(jest.mocked(showErrorToast).mock.calls[0][0]).toBe(
+        'qtap-plugin-gearbox 1.3.0 already graces the shelf, a newer edition than 1.2.0, the finest this establishment can run. ' +
+          'The House declines to step backwards unbidden, and not a cog was disturbed.',
+      )
+      expect(showSuccessToast).not.toHaveBeenCalled()
+    })
+
+    it('says nothing changed when the installed version already is the newest', async () => {
+      stubPluginRoutes([], [], {
+        searchResults: [GEARBOX],
+        install: { status: 200, body: { success: true, unchanged: true, message: 'already installed', plugin: { name: 'qtap-plugin-gearbox', version: '1.2.0' } } },
+      })
+      await installFromBrowse()
+
+      await waitFor(() => expect(showInfoToast).toHaveBeenCalledTimes(1))
+      expect(jest.mocked(showInfoToast).mock.calls[0][0]).toBe(
+        'qtap-plugin-gearbox 1.2.0 is already on the shelf, and no fresher edition fit for this establishment exists. Not a cog was turned.',
+      )
+      expect(showSuccessToast).not.toHaveBeenCalled()
+    })
+
+    it('keeps the server\'s message for any other refusal', async () => {
+      stubPluginRoutes([], [], { searchResults: [GEARBOX], install: { status: 400, body: { error: 'Kept version 1.0.0: boom' } } })
+      await installFromBrowse()
+
+      await waitFor(() => expect(showErrorToast).toHaveBeenCalledWith('Kept version 1.0.0: boom'))
     })
   })
 })

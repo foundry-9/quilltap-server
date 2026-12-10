@@ -202,6 +202,25 @@ describe('Plugin Version Checker', () => {
       const p = packument('1.1.0', { '1.1.0': GOOD, '1.2.0-rc.1': GOOD, '1.3.0': GOOD });
       expect(judgeUpdate('qtap-plugin-x', '1.0.0', p.versions, p.latest)).toMatchObject({ latestVersion: '1.1.0' });
     });
+
+    it('offers a plugin installed at a prerelease its release (#576)', () => {
+      const p = packument('1.2.0', { '1.1.0': GOOD, '1.2.0-beta.1': GOOD, '1.2.0': GOOD });
+      expect(judgeUpdate('qtap-plugin-x', '1.2.0-beta.1', p.versions, p.latest)).toMatchObject({
+        currentVersion: '1.2.0-beta.1',
+        latestVersion: '1.2.0',
+        isNonBreaking: true,
+      });
+    });
+
+    it('offers a plugin installed at a prerelease a later prerelease the latest tag has not reached', () => {
+      const p = packument('1.1.0', { '1.1.0': GOOD, '1.2.0-beta.1': GOOD, '1.2.0-beta.2': GOOD });
+      expect(judgeUpdate('qtap-plugin-x', '1.2.0-beta.1', p.versions, p.latest)).toMatchObject({ latestVersion: '1.2.0-beta.2' });
+    });
+
+    it('offers nothing to a plugin installed at a release when only its prerelease is published', () => {
+      const p = packument('2.0.0-rc.1', { '2.0.0-rc.1': GOOD, '2.0.0': GOOD });
+      expect(judgeUpdate('qtap-plugin-x', '2.0.0', p.versions, p.latest)).toBeUndefined();
+    });
   });
 
   describe('checkForUpdates (the startup check)', () => {

@@ -99,7 +99,7 @@ Quilltap checks npm for newer versions of the plugins you installed from npm, wh
 3. A badge says **Update** for a routine upgrade, or **Breaking** for a new major version that may change how the plugin behaves.
 4. Click **Upgrade**. A routine upgrade starts immediately. A breaking upgrade first shows a warning window with a link to the changelog, and you click **Upgrade Anyway** to continue.
 
-Quilltap offers only versions it can run, and installs the exact version the list showed you. Each published version of a plugin records which toolkit it was built with, and Quilltap reads that before it downloads anything:
+Quilltap offers only versions it can run, and installs the exact version the list showed you. If you installed a regular release, Quilltap offers regular releases, plus whatever version the plugin's author has marked as the current one on npm. If you installed a test version (a prerelease, such as `1.2.0-beta.1`), Quilltap also offers any newer version, test or regular, so a beta is offered its finished release (`1.2.0`) when it appears. Each published version of a plugin records which toolkit it was built with, and Quilltap reads that before it downloads anything:
 
 - If the newest version needs a newer Quilltap than the one you are running, and no other newer version will run, the card says "Needs a newer Quilltap" with what it asks for, and its **Upgrade** button is greyed out. Update Quilltap first, then upgrade the plugin.
 - If a newer version will run but an even newer one needs a newer Quilltap, the card offers the one that runs and adds a line such as "Version 2.1.0 needs a newer Quilltap".
@@ -134,6 +134,8 @@ If updates are available, a short notice appears once in the corner of the scree
 2. Type a word such as `theme` or `openai` and click **Search**. Leaving the box empty and clicking **Search** lists the Quilltap plugins on npm.
 3. Each result shows its name, description, version, author, update date and keywords.
 4. Click **Install**. Quilltap installs the newest version of the plugin that this Quilltap can run, and switches to the **Installed** view. If no version can run, you see why (for example, the plugin was built for an older version of Quilltap) and nothing is installed.
+
+**Install** never replaces a plugin with an older version. If the plugin is already installed and the newest version this Quilltap can run is older than yours, Quilltap refuses and says so, and nothing changes. If you already have the newest version, Quilltap says so and nothing changes. To install an older version on purpose, use `quilltap plugins upgrade` with `--to` and the version number (see [Plugins from the Command Line](cli-plugins.md)).
 
 All Quilltap plugins have names that start with `qtap-plugin-`. Results already installed show **Installed** instead of the button.
 

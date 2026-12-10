@@ -1011,7 +1011,9 @@ Routes: [`photos`](#photos). Service: `lib/photos/user-gallery-service.ts`.
 
 `POST /api/v1/plugins?action=install` extracts the download into a staging folder and checks it there (package name, manifest, Quilltap compatibility, main file); only then does it replace the working copy by rename and reload the plugins. If the new version fails to load, the previous copy is put back and the answer is `400` with the error `Kept version X: <reason>`. A failed or refused install never removes the working copy. Success is `201`.
 
-`GET /api/v1/plugins?action=check-upgrades` installs nothing and records nothing. It answers `{ upgrades, failed, lastChecked, count }`. Each upgrade is judged by the contract stamp each published version's `package.json` carries in the packument: one this Quilltap cannot run carries `needsQuilltapVersion` (the newer contract or SDK it needs) or `builtForOlderContract` (the refusal: an older contract, or no `package.json` stamp at all), and the UI shows it without an install button and leaves it out of the Upgrades count. `failed` lists the npm plugins the check could not ask npm about (`{ packageName, pluginTitle, currentVersion, error }`); such a plugin is not in `upgrades` and must not be read as up to date. A check that cannot run at all is a `500`. `count` is `upgrades.length`. `quilltap plugins check` reads it (a `failed` plugin is `check-failed`), and `quilltap plugins upgrade` installs each version it offers with `?action=install` and an explicit `version`, as the Upgrade button does.
+With a `version`, exactly that version is installed, an older one included. Without one, the version is the newest whose `package.json` stamp this Quilltap accepts, chosen as the update check chooses (stable versions up to the `latest` tag, `latest` itself, the installed version, and, when the installed version is a prerelease, any version above it; precedence by semver, a prerelease below its release). That choice is then held against the installed version: older is refused with `409` and `{ error, details: { code: 'WOULD_DOWNGRADE', installedVersion, newestVersion } }`; equal is `200` `{ success: true, unchanged: true, message, plugin: { name, version } }`. Neither downloads anything.
+
+`GET /api/v1/plugins?action=check-upgrades` installs nothing and records nothing. It answers `{ upgrades, failed, lastChecked, count }`. Each upgrade is judged by the contract stamp each published version's `package.json` carries in the packument, among the versions newer than the installed one by the rule above: one this Quilltap cannot run carries `needsQuilltapVersion` (the newer contract or SDK it needs) or `builtForOlderContract` (the refusal: an older contract, or no `package.json` stamp at all), and the UI shows it without an install button and leaves it out of the Upgrades count. `failed` lists the npm plugins the check could not ask npm about (`{ packageName, pluginTitle, currentVersion, error }`); such a plugin is not in `upgrades` and must not be read as up to date. A check that cannot run at all is a `500`. `count` is `upgrades.length`. `quilltap plugins check` reads it (a `failed` plugin is `check-failed`), and `quilltap plugins upgrade` installs each version it offers with `?action=install` and an explicit `version`, as the Upgrade button does.
 
 #### The list
 
@@ -1481,7 +1483,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `e79160ea409b597d561a7c400eb7a58e1fb2cfffb7986c4701d0cb4ef707f192`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `9ef9d8f096a037094ed32a8095f54af12ec8cb8eece0f0ef24303f7705dcf9f4`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -3068,7 +3070,7 @@ Stored files as gallery entries: the /photos view, the user's saved pictures and
 |---|---|---|---|---|---|
 | GET | — | read | List registered plugins with stats and load errors, optionally only the enabled ones |  | json |
 | GET | `check-upgrades` | read | Check installed plugins for newer versions; calls the npm registry |  | json |
-| POST | `install` | write | Install or upgrade a plugin from npm (a version, else the newest whose contract stamp this Quilltap accepts) and reload the plugins |  | json |
+| POST | `install` | write | Install or upgrade a plugin from npm (a version exactly, else the newest whose contract stamp this Quilltap accepts, refused when older than the installed one) and reload the plugins |  | json |
 | POST | `reload` | write | Rescan the plugin folders and reload every plugin, as a switch or an install does (quilltap plugins link) |  | json |
 | POST | `search` | read | Search the npm registry for Quilltap plugins |  | json |
 | POST | `uninstall` | destructive | Uninstall a plugin and reload the plugins |  | json |

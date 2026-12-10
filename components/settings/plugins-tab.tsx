@@ -2,10 +2,10 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
+import { ApiFetchError, apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { pluginLoadErrors, pluginProblemCount, usePluginsQuery } from '@/lib/hooks/use-plugins'
-import { showErrorToast, showSuccessToast } from '@/lib/toast'
+import { showErrorToast, showInfoToast, showSuccessToast } from '@/lib/toast'
 import { BrandName } from '@/components/ui/brand-name'
 import { PluginConfigModal } from './plugins/PluginConfigModal'
 import { UpgradeConfirmModal, type PluginUpgrade } from './plugins/UpgradeConfirmModal'
@@ -62,6 +62,29 @@ interface UpdateCheckResponse {
  */
 function isInstallableUpgrade(upgrade: PluginUpgrade): boolean {
   return !upgrade.needsQuilltapVersion && !upgrade.builtForOlderContract
+}
+
+/** What `POST /api/v1/plugins?action=install` (and `uninstall`) answers on success. */
+interface PackageActionResponse {
+  message?: string
+  /** An install with no version found the installed version already the newest (#576). */
+  unchanged?: boolean
+  plugin?: { version?: string }
+}
+
+/**
+ * The House's word on a plain install the server declined because the newest
+ * version it could install is older than the one already installed (409,
+ * `WOULD_DOWNGRADE`, #576); null for any other failure.
+ */
+function downgradeRefusalMessage(err: unknown, packageName: string): string | null {
+  if (!(err instanceof ApiFetchError) || err.status !== 409) return null
+  const details = (err.info as { details?: { code?: unknown; installedVersion?: unknown; newestVersion?: unknown } } | undefined)?.details
+  if (!details || details.code !== 'WOULD_DOWNGRADE') return null
+  return (
+    `${packageName} ${String(details.installedVersion)} already graces the shelf, a newer edition than ${String(details.newestVersion)}, ` +
+    'the finest this establishment can run. The House declines to step backwards unbidden, and not a cog was disturbed.'
+  )
 }
 
 interface NpmPlugin {
@@ -278,7 +301,7 @@ export default function PluginsTab() {
   // Install, upgrade and uninstall all answer `{ message? }`. An upgrade names the version it offered.
   const packageMutation = useMutation({
     mutationFn: ({ action, packageName, version }: { action: 'install' | 'uninstall'; packageName: string; version?: string }) =>
-      apiFetch<{ message?: string }>(`/api/v1/plugins?action=${action}`, {
+      apiFetch<PackageActionResponse>(`/api/v1/plugins?action=${action}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ packageName, version }),
@@ -325,14 +348,19 @@ export default function PluginsTab() {
     setActionInProgress(packageName)
     try {
       const data = await packageMutation.mutateAsync({ action: 'install', packageName })
-      showSuccessToast(data.message || 'Plugin installed successfully!')
+      if (data.unchanged) {
+        const installed = data.plugin?.version ? `${packageName} ${data.plugin.version}` : packageName
+        showInfoToast(`${installed} is already on the shelf, and no fresher edition fit for this establishment exists. Not a cog was turned.`)
+      } else {
+        showSuccessToast(data.message || 'Plugin installed successfully!')
+      }
 
       // Refresh the lists and switch to the installed tab
       await refreshPlugins()
       setActiveTab('installed')
 
     } catch (err) {
-      showErrorToast(apiErrorMessage(err, 'Installation failed'))
+      showErrorToast(downgradeRefusalMessage(err, packageName) ?? apiErrorMessage(err, 'Installation failed'))
     } finally {
       setActionInProgress(null)
     }

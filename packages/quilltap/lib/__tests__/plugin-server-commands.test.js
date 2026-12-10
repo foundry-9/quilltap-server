@@ -323,6 +323,28 @@ describe('plugins upgrade --write', () => {
     expect(apiCalls(global.fetch).some(([url]) => /check-upgrades/.test(String(url)))).toBe(false);
   });
 
+  it('--to the release of an installed prerelease installs it, not "already installed" (#576)', async () => {
+    server.plugins.find((p) => p.name === 'qtap-plugin-word-count').version = '1.2.0-beta.1';
+    const r = await runLine([...line('plugins', 'upgrade', 'qtap-plugin-word-count', '--to', '1.2.0'), '--write', '--json']);
+    expect(r.code).toBe(0);
+    expect(server.installs).toEqual([{ packageName: 'qtap-plugin-word-count', version: '1.2.0' }]);
+    expect(r.json.data.plugins[0]).toMatchObject({ from: '1.2.0-beta.1', to: '1.2.0', downgrade: false });
+  });
+
+  it('--to a prerelease of the installed release is marked older (#576)', async () => {
+    server.plugins.find((p) => p.name === 'qtap-plugin-word-count').version = '1.2.0';
+    const r = await runLine([...line('plugins', 'upgrade', 'qtap-plugin-word-count', '--to', '1.2.0-rc.1'), '--write', '--json']);
+    expect(r.code).toBe(0);
+    expect(r.json.data.plugins[0]).toMatchObject({ from: '1.2.0', to: '1.2.0-rc.1', downgrade: true });
+  });
+
+  it('--to the installed version, build metadata aside, changes nothing', async () => {
+    const r = await runLine([...line('plugins', 'upgrade', 'qtap-plugin-word-count', '--to', '1.0.0+build.7'), '--write', '--json']);
+    expect(r.code).toBe(0);
+    expect(server.installs).toEqual([]);
+    expect(r.json.data.skipped).toEqual([{ name: 'qtap-plugin-word-count', reason: '1.0.0+build.7 is already installed' }]);
+  });
+
   it('--to without a plugin, or not a version, is a usage error', async () => {
     let r = await runLine([...line('plugins', 'upgrade', '--to', '1.2.0'), '--write', '--json']);
     expect(r.code).toBe(2);

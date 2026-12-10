@@ -11,7 +11,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { parseVersion, compareVersions } from '@/lib/utils/semver';
+import { parseVersion, isPrerelease } from '@/lib/utils/semver';
 import { CONTRACT_VERSION, SDK_VERSION } from '@quilltap/plugin-sdk';
 import { getInstalledPlugins } from './installer';
 import { getPublishedVersions } from './registry-client';
@@ -177,6 +177,9 @@ function newerQuilltapRequirement(refused: RefusedVersion, published: PublishedV
  * the newest newer version this Quilltap can run, with a note of any newer
  * one that needs a newer Quilltap; or, when none can run, the newest newer
  * version with why it is not offered. Undefined when nothing is newer.
+ * A plugin installed at a stable version is offered stable versions up to the
+ * `latest` tag (and `latest` itself); one installed at a prerelease is also
+ * offered any version above it, its release included (#576).
  */
 export function judgeUpdate(
   packageName: string,
@@ -184,7 +187,16 @@ export function judgeUpdate(
   published: PublishedVersion[],
   latest: string | undefined,
 ): PluginUpdateInfo | undefined {
-  const choice = chooseInstallableVersion(packageName, published, latest, currentVersion);
+  const choice = chooseInstallableVersion(packageName, published, latest, { installed: currentVersion, onlyNewer: true });
+  logger.debug('Judged the published versions against the installed one', {
+    context: 'VersionChecker.judgeUpdate',
+    packageName,
+    currentVersion,
+    latest: latest ?? null,
+    installedIsPrerelease: isPrerelease(currentVersion),
+    chosen: choice.version ?? null,
+    refused: choice.refused.map((r) => r.version),
+  });
 
   if (choice.version) {
     const update: PluginUpdateInfo = {

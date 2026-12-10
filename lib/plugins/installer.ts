@@ -17,6 +17,7 @@ import { safeValidateManifest, type PluginManifest } from '@/lib/schemas/plugin-
 import { getNpmPluginsDir } from '@/lib/paths';
 import { getPublishedVersions, installPackageFromRegistry } from './registry-client';
 import { chooseInstallableVersion } from './published-versions';
+import { compareVersions, parseVersion } from '@/lib/utils/semver';
 import { processSingleton } from '@/lib/utils/process-singleton';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 
@@ -27,8 +28,24 @@ import { createKeyedLock } from '@/lib/utils/keyed-lock';
 export interface InstallResult {
   success: boolean;
   error?: string;
+  /**
+   * Set when an install with no version was refused because the newest
+   * version this Quilltap can install is older than the installed one (#576).
+   * `version` is then that newest version and `installedVersion` the
+   * installed one.
+   */
+  code?: 'WOULD_DOWNGRADE';
   manifest?: PluginManifest;
   version?: string;
+  /** The version installed before this call, when the refusal or `unchanged` answer names it. */
+  installedVersion?: string;
+  /**
+   * Set when an install with no version found the installed version already
+   * the newest this Quilltap can install: nothing was downloaded or changed.
+   */
+  unchanged?: boolean;
+  /** What happened, for an `unchanged` answer. */
+  message?: string;
 }
 
 export interface UninstallResult {
@@ -237,18 +254,26 @@ function rawStamp(data: unknown, fallbackName: string): { name: string; contract
 
 /**
  * Step 1 when no version was asked for: the newest published version whose
- * `package.json` stamp passes `assessContract`, judged from the packument.
+ * `package.json` stamp passes `assessContract`, judged from the packument
+ * (a plugin installed at a prerelease may also be given a version above it;
+ * see `chooseInstallableVersion`). Whether that is older than the installed
+ * version is the caller's question ({@link judgeAgainstInstalled}).
  * Newer versions that fail are logged; when none passes, the newest refusal
  * is the error, so the user reads why (an older contract, or a newer Quilltap
  * needed) before anything is downloaded.
  */
-async function chooseVersionToInstall(packageName: string): Promise<{ version: string } | { error: string }> {
+async function chooseVersionToInstall(
+  packageName: string,
+  installedVersion: string | null,
+): Promise<{ version: string } | { error: string }> {
   const context = 'PluginInstaller.chooseVersionToInstall';
   const published = await getPublishedVersions(packageName);
   if (!published) {
     return { error: `Could not read ${packageName} from the npm registry` };
   }
-  const choice = chooseInstallableVersion(packageName, published.versions, published.latest);
+  const choice = chooseInstallableVersion(packageName, published.versions, published.latest, {
+    installed: installedVersion ?? undefined,
+  });
   if (choice.refused.length > 0) {
     logger.info('Published versions this Quilltap cannot run were passed over', {
       context,
@@ -266,6 +291,48 @@ async function chooseVersionToInstall(packageName: string): Promise<{ version: s
   }
   logger.debug('Chose the version to install', { context, packageName, version: choice.version, latest: published.latest ?? null });
   return { version: choice.version };
+}
+
+/**
+ * An install with no version must never go backwards, nor reinstall what is
+ * already the newest (#576; owner's decision of 2026-12-10: a would-be
+ * downgrade is refused with the reason, not confirmed). Returns the answer to
+ * give instead of installing, or null to go on. An explicit version is never
+ * judged here: it installs, an older one included. An installed version that
+ * is not a version number ("unknown") cannot be compared, so the install goes
+ * on.
+ */
+export function judgeAgainstInstalled(
+  packageName: string,
+  installedVersion: string | null,
+  chosenVersion: string,
+): InstallResult | null {
+  const context = 'PluginInstaller.judgeAgainstInstalled';
+  if (installedVersion === null || !parseVersion(installedVersion)) {
+    logger.debug('No comparable installed version; installing the chosen one', { context, packageName, installedVersion, chosenVersion });
+    return null;
+  }
+  const order = compareVersions(chosenVersion, installedVersion);
+  logger.debug('Compared the chosen version with the installed one', { context, packageName, installedVersion, chosenVersion, order });
+  if (order > 0) return null;
+  if (order === 0) {
+    return {
+      success: true,
+      unchanged: true,
+      version: installedVersion,
+      installedVersion,
+      message: `${packageName} ${installedVersion} is already installed, and it is the newest version this Quilltap can install. Nothing was changed.`,
+    };
+  }
+  return {
+    success: false,
+    code: 'WOULD_DOWNGRADE',
+    installedVersion,
+    version: chosenVersion,
+    error:
+      `${packageName} ${installedVersion} is installed, which is newer than ${chosenVersion}, the newest version this Quilltap can install. ` +
+      `Nothing was changed. To install ${chosenVersion} anyway, ask for that version by number.`,
+  };
 }
 
 /**
@@ -368,7 +435,11 @@ async function reloadAfterInstallStep(): Promise<Array<{ plugin: string; error: 
 // ============================================================================
 
 export interface InstallOptions {
-  /** The version to install; the registry's `latest` when omitted. */
+  /**
+   * The version to install, exactly (an older one too). When omitted, the
+   * newest version this Quilltap can install, unless that is the installed
+   * version (nothing changes) or older than it (refused, `WOULD_DOWNGRADE`).
+   */
   version?: string;
 }
 
@@ -379,7 +450,9 @@ export interface InstallOptions {
  * 1. Pick `version`, else the newest published version whose `package.json`
  *    contract stamp passes `assessContract` (read from the packument). Newer
  *    versions that fail are logged, not offered; when none passes, the
- *    newest one's refusal is the error.
+ *    newest one's refusal is the error. Without `version`, a choice older
+ *    than the installed version is refused (`WOULD_DOWNGRADE`) and one equal
+ *    to it is answered `unchanged`; neither downloads anything (#576).
  * 2. Download and extract into `<npm>/.staging/<dir>-<random>/`.
  * 3. Check the staged package; any failure deletes staging and returns.
  * 4. Swap: `<dir>` → `.previous/<dir>`, staging → `<dir>`.
@@ -449,10 +522,29 @@ async function runInstall(packageName: string, options: InstallOptions): Promise
       });
     }
 
-    // Step 1: the version asked for, else the newest whose stamp passes
-    const chosen = options.version ? { version: options.version } : await chooseVersionToInstall(packageName);
+    // Step 1: the version asked for, else the newest whose stamp passes,
+    // never older than the installed one and never the same again (#576)
+    const chosen = options.version
+      ? { version: options.version }
+      : await chooseVersionToInstall(packageName, previousVersion);
     if ('error' in chosen) {
       return { success: false, error: chosen.error };
+    }
+    if (!options.version) {
+      const instead = judgeAgainstInstalled(packageName, previousVersion, chosen.version);
+      if (instead) {
+        if (instead.unchanged) {
+          logger.info('Plugin already at the newest installable version; nothing installed', { context, packageName, version: chosen.version });
+        } else {
+          logger.warn('Install with no version refused: it would downgrade the plugin', {
+            context,
+            packageName,
+            installedVersion: previousVersion,
+            newestInstallable: chosen.version,
+          });
+        }
+        return instead;
+      }
     }
 
     // Step 2: download into staging

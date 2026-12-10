@@ -18,7 +18,7 @@
  */
 
 import { assessContract, CONTRACT_VERSION, type ContractAssessment } from '@quilltap/plugin-sdk';
-import { compareVersions, parseVersion } from '@/lib/utils/semver';
+import { compareVersions, isPrerelease, parseVersion } from '@/lib/utils/semver';
 
 /** One version of a package as the packument lists it. */
 export interface PublishedVersion {
@@ -64,36 +64,59 @@ export function assessPublishedVersion(packageName: string, published: Published
   return assessContract({ name: packageName, contract: stamp.contract, sdkVersion: stamp.sdkVersion });
 }
 
-/** Whether a version carries a prerelease suffix (`1.2.0-beta.1`). */
-function isPrerelease(version: string): boolean {
-  return /^v?\d+\.\d+\.\d+-/.test(version);
+/** What {@link chooseInstallableVersion} knows of the installed copy. */
+export interface ChoiceOptions {
+  /**
+   * The installed version, if any. A prerelease opens every version above it
+   * to the choice, stable or prerelease: its owner has chosen the prerelease
+   * line (#576).
+   */
+  installed?: string;
+  /** Only versions newer than `installed` count (the update check). */
+  onlyNewer?: boolean;
 }
 
 /**
  * Pick the newest published version this Quilltap can run.
  *
- * Candidates are the versions no newer than the `latest` dist-tag, without a
- * prerelease suffix (`latest` itself always counts), and newer than `above`
- * when it is given (the installed version, for the update check). Each is
- * judged by its stamp, newest first; the first that passes is chosen, and the
- * failing ones newer than it are reported.
+ * Candidates are the stable versions no newer than the `latest` dist-tag,
+ * and `latest` itself even when it is a prerelease (S1.P8). The installed
+ * version itself counts, so an install never steps below it only because it
+ * is above `latest` or a prerelease. When the installed version is a
+ * prerelease, every version above it counts too, stable or prerelease and
+ * whatever `latest` says. With `onlyNewer`, only
+ * versions above the installed one count. Versions order by semver
+ * precedence, a prerelease below its release (`compareVersions`), so the
+ * packument's order never decides. Each candidate is judged by its stamp,
+ * newest first; the first that passes is chosen, and the failing ones newer
+ * than it are reported.
  *
  * @param packageName - The package, named in the refusal messages
  * @param versions - Every version the packument lists
  * @param latest - The `latest` dist-tag
- * @param above - Only versions newer than this count
+ * @param options - The installed version, and whether only newer ones count
  */
 export function chooseInstallableVersion(
   packageName: string,
   versions: PublishedVersion[],
   latest: string | undefined,
-  above?: string,
+  options: ChoiceOptions = {},
 ): VersionChoice {
+  const installed = options.installed && parseVersion(options.installed) ? options.installed : undefined;
+  const fromPrerelease = installed !== undefined && isPrerelease(installed);
+  const isCandidate = (version: string): boolean => {
+    if (installed !== undefined) {
+      const order = compareVersions(version, installed);
+      if (order === 0 || (fromPrerelease && order > 0)) return true;
+    }
+    if (version !== latest && isPrerelease(version)) return false;
+    return !latest || compareVersions(version, latest) <= 0;
+  };
+
   const candidates = versions
     .filter((v) => parseVersion(v.version) !== null)
-    .filter((v) => v.version === latest || !isPrerelease(v.version))
-    .filter((v) => !latest || compareVersions(v.version, latest) <= 0)
-    .filter((v) => !above || compareVersions(v.version, above) > 0)
+    .filter((v) => isCandidate(v.version))
+    .filter((v) => !options.onlyNewer || !installed || compareVersions(v.version, installed) > 0)
     .sort((a, b) => compareVersions(b.version, a.version));
 
   const refused: RefusedVersion[] = [];

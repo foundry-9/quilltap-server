@@ -406,6 +406,92 @@ describe('staged plugin install (#477)', () => {
     });
   });
 
+  describe('no silent downgrade (#576)', () => {
+    it('keeps a stable version installed above the latest tag, rather than stepping down to latest', async () => {
+      installedAt('1.3.0');
+      packumentLists('1.2.0', { '1.2.0': GOOD_STAMP, '1.3.0': GOOD_STAMP });
+
+      const result = await installPlugin(PKG);
+
+      expect(result).toMatchObject({ success: true, unchanged: true, version: '1.3.0' });
+      expect(installPackageFromRegistry).not.toHaveBeenCalled();
+    });
+
+    /** Replace the working install with this version. */
+    function installedAt(version: string): void {
+      fs.rmSync(path.join(npmDir, PKG), { recursive: true, force: true });
+      writePackage(path.join(npmDir, PKG), version);
+    }
+
+    it('refuses an install with no version whose newest installable version is older than the installed one', async () => {
+      installedAt('1.3.0');
+      packumentLists('1.2.0', { '1.1.0': GOOD_STAMP, '1.2.0': GOOD_STAMP, '1.3.0': { contract: 1, sdkVersion: '1.999.0' } });
+
+      const result = await installPlugin(PKG);
+
+      expect(result).toEqual({
+        success: false,
+        code: 'WOULD_DOWNGRADE',
+        installedVersion: '1.3.0',
+        version: '1.2.0',
+        error:
+          `${PKG} 1.3.0 is installed, which is newer than 1.2.0, the newest version this Quilltap can install. ` +
+          'Nothing was changed. To install 1.2.0 anyway, ask for that version by number.',
+      });
+      expect(installPackageFromRegistry).not.toHaveBeenCalled();
+      expect(installedVersion(npmDir)).toBe('1.3.0');
+    });
+
+    it('still installs an older version asked for by version', async () => {
+      installedAt('1.3.0');
+      registryServes('1.2.0');
+
+      const result = await installPlugin(PKG, { version: '1.2.0' });
+
+      expect(result).toMatchObject({ success: true, version: '1.2.0' });
+      expect(installedVersion(npmDir)).toBe('1.2.0');
+    });
+
+    it('changes nothing, and says so, when the installed version already is the newest', async () => {
+      installedAt('1.1.0');
+      packumentLists('1.1.0', { '1.0.0': GOOD_STAMP, '1.1.0': GOOD_STAMP });
+
+      const result = await installPlugin(PKG);
+
+      expect(result).toEqual({
+        success: true,
+        unchanged: true,
+        version: '1.1.0',
+        installedVersion: '1.1.0',
+        message: `${PKG} 1.1.0 is already installed, and it is the newest version this Quilltap can install. Nothing was changed.`,
+      });
+      expect(installPackageFromRegistry).not.toHaveBeenCalled();
+      expect(reloadPlugins).not.toHaveBeenCalled();
+    });
+
+    it('installs the release over its installed prerelease (#576)', async () => {
+      installedAt('1.2.0-beta.1');
+      registryServes('1.2.0');
+      packumentLists('1.2.0', { '1.1.0': GOOD_STAMP, '1.2.0-beta.1': GOOD_STAMP, '1.2.0': GOOD_STAMP });
+
+      const result = await installPlugin(PKG);
+
+      expect(result).toMatchObject({ success: true, version: '1.2.0' });
+      expect(installPackageFromRegistry).toHaveBeenCalledWith(PKG, expect.any(String), { version: '1.2.0' });
+    });
+
+    it('does not take a plugin installed at a prerelease back to the stable latest below it', async () => {
+      // The installed prerelease is itself on offer, so nothing is newer and nothing changes.
+      installedAt('1.2.0-beta.1');
+      packumentLists('1.1.0', { '1.1.0': GOOD_STAMP, '1.2.0-beta.1': GOOD_STAMP });
+
+      const result = await installPlugin(PKG);
+
+      expect(result).toMatchObject({ success: true, unchanged: true, version: '1.2.0-beta.1' });
+      expect(installPackageFromRegistry).not.toHaveBeenCalled();
+    });
+  });
+
   describe('the installed listing', () => {
     it('lists a stamped npm plugin', async () => {
       const listed = await getInstalledPlugins('site');

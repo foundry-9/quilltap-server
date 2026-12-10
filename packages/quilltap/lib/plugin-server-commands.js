@@ -32,6 +32,7 @@ const { out, result, pageOf, listBounds } = require('./cli/output');
 const { CliError, CliUsageError } = require('./cli/errors');
 const { palette } = require('./cli/colour');
 const { LONG_TIMEOUT_MS } = require('./cli/server-client');
+const { cliCore } = require('./db-helpers');
 
 const c = palette(process.stdout);
 
@@ -387,18 +388,19 @@ function releaseOf(version) {
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
 }
 
-/** -1, 0 or 1 by the release numbers; null when either is not a version. */
-function compareVersions(a, b) {
-  const x = releaseOf(a);
-  const y = releaseOf(b);
-  if (!x || !y) return null;
-  for (let i = 0; i < 3; i += 1) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
-  return 0;
+/**
+ * -1, 0 or 1 by semver precedence, a prerelease below its release (the
+ * server's `compareVersions`, through the core bundle, #576); null when either
+ * is not a version.
+ */
+function versionOrder(a, b) {
+  if (!releaseOf(a) || !releaseOf(b)) return null;
+  return cliCore().compareVersions(String(a), String(b));
 }
 
 /** One planned step: `{ name, from, to, breaking, downgrade }`. */
 function step(name, from, to) {
-  const order = compareVersions(to, from);
+  const order = versionOrder(to, from);
   const a = releaseOf(from);
   const b = releaseOf(to);
   return { name, from: from || null, to, breaking: Boolean(a && b && a[0] !== b[0]), downgrade: order === -1 };
@@ -428,7 +430,7 @@ async function planUpgrade(client, input) {
     refuseNotNpm(row);
     const pkg = packageOf(row);
     if (version !== undefined) {
-      if (row.version && compareVersions(version, row.version) === 0) {
+      if (row.version && versionOrder(version, row.version) === 0) {
         skipped.push({ name: pkg, reason: `${version} is already installed` });
         return { plugins: [], skipped };
       }
@@ -583,4 +585,4 @@ const handlers = {
   upgrade: upgradePlugins,
 };
 
-module.exports = { handlers, pluginRows, judgeUpdate, findPlugin, compareVersions };
+module.exports = { handlers, pluginRows, judgeUpdate, findPlugin, versionOrder };
