@@ -45,9 +45,10 @@ export function useImageActions(
       try {
         setSavingToGalleryFor((prev) => new Set(prev).add(characterId))
 
-        const payload = image.linkId
-          ? { linkId: image.linkId }
-          : { fileId: image.id }
+        // The picture as a stored file: its link id where the viewer was
+        // given one, else its id (a link id from 4.17, or an older
+        // `files.id`); the route resolves either.
+        const payload = { linkId: image.linkId ?? image.id }
         const response = await fetch(`/api/v1/characters/${characterId}/photos`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -178,8 +179,8 @@ export function useImageActions(
       const response = await fetch('/api/v1/photos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        // An album picture has no FileEntry; save it by its link (#260).
-        body: JSON.stringify(image.linkId ? { linkId: image.linkId } : { fileId: image.id }),
+        // Saved by its link (#260); an older `files.id` resolves too.
+        body: JSON.stringify({ linkId: image.linkId ?? image.id }),
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) {

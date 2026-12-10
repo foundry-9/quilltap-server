@@ -11,7 +11,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler, RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
-import { getFilePath } from '@/lib/api/middleware/file-path';
+import { findUnstoredLegacyRow, legacyRowUrl, resolveStoredFile, storedFileUrl } from '@/lib/files/stored-file-ref';
 import { themeRegistry } from '@/lib/themes/theme-registry';
 import { ThemePreferenceSchema, type ThemePreference } from '@/lib/themes/types';
 import { avatarSchema, themePreferenceUpdateSchema, updateProfileSchema } from '@/lib/api/contract/schemas/user';
@@ -210,32 +210,46 @@ async function handleSetAvatar(req: NextRequest, { user, repos }: RequestContext
   const body = await req.json();
   const { imageId } = avatarSchema.parse(body);
 
-  // If imageId is provided, verify it from repository
+  // If imageId is provided, verify it: a stored file's link id or a
+  // `files.id`, resolved through the stored-file door. The profile records the
+  // link's stable URL (refactor 4.17, Phase 3).
+  let imageUrl: string | null = null;
   if (imageId) {
-    const fileEntry = await repos.files.findById(imageId);
-
-    // Verify file exists
-    if (!fileEntry) {
-      logger.warn('[User Profile v1] File not found for avatar', {
-        fileId: imageId,
-        userId: user.id,
-      });
-      return notFound('File');
-    }
-
-    // Verify file category is valid for avatar
-    const validCategories = ['IMAGE', 'AVATAR'];
-    if (!validCategories.includes(fileEntry.category)) {
-      logger.warn('[User Profile v1] File category invalid for avatar', {
-        fileId: imageId,
-        category: fileEntry.category,
-      });
-      return badRequest(`Invalid file category. Expected IMAGE or AVATAR, got ${fileEntry.category}`);
+    const resolved = await resolveStoredFile(imageId, repos);
+    if (resolved) {
+      // Verify the file is a picture: the row's category where a row
+      // describes it, else the link's type.
+      const fileEntry = await repos.files.findByIdOrMountLinkId(imageId);
+      const validCategories = ['IMAGE', 'AVATAR'];
+      if (fileEntry ? !validCategories.includes(fileEntry.category) : !(resolved.link.originalMimeType ?? '').startsWith('image/')) {
+        logger.warn('[User Profile v1] File category invalid for avatar', {
+          fileId: imageId,
+          category: fileEntry?.category ?? null,
+          mimeType: resolved.link.originalMimeType ?? null,
+        });
+        return badRequest(`Invalid file category. Expected IMAGE or AVATAR, got ${fileEntry?.category ?? resolved.link.originalMimeType ?? 'unknown'}`);
+      }
+      imageUrl = storedFileUrl(resolved.linkId);
+    } else {
+      // A legacy row no store holds is served from the row, as before 4.17,
+      // until Phase 4's boot step files it into a store.
+      const unstored = await findUnstoredLegacyRow(imageId, repos);
+      if (!unstored) {
+        logger.warn('[User Profile v1] File not found for avatar', {
+          fileId: imageId,
+          userId: user.id,
+        });
+        return notFound('File');
+      }
+      if (!['IMAGE', 'AVATAR'].includes(unstored.category)) {
+        return badRequest(`Invalid file category. Expected IMAGE or AVATAR, got ${unstored.category}`);
+      }
+      logger.debug('[User Profile v1] Avatar set from an unstored legacy row', { fileId: imageId });
+      imageUrl = legacyRowUrl(unstored.id);
     }
   }
 
-  // Update user with the image URL (file API path) or null
-  const imageUrl = imageId ? `/api/v1/files/${imageId}` : null;
+  // Update user with the image URL (the stored file's stable URL) or null
   const updatedUser = await repos.users.update(user.id, { image: imageUrl });
 
   if (!updatedUser) {
@@ -246,20 +260,8 @@ async function handleSetAvatar(req: NextRequest, { user, repos }: RequestContext
   logger.info('[User Profile v1] Avatar updated', {
     userId: user.id,
     imageId: imageId || null,
+    imageUrl,
   });
-
-  // Build response with image info
-  let image = null;
-  if (imageId) {
-    const fileEntry = await repos.files.findById(imageId);
-    if (fileEntry) {
-      image = {
-        id: fileEntry.id,
-        filepath: getFilePath(fileEntry),
-        url: imageUrl,
-      };
-    }
-  }
 
   return successResponse({
     profile: {

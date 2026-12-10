@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import type { RequestContext } from '@/lib/api/middleware';
-import { getFilePath } from '@/lib/api/middleware/file-path';
+import { storedFileUrl } from '@/lib/files/stored-file-ref';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { writeUserUploadToMountStore } from '@/lib/file-storage/user-uploads-bridge';
 import { resolveEffectiveFolderPath, normalizeFolderPath, validateFolderPath } from '@/lib/files/folder-utils';
@@ -9,12 +9,21 @@ import { findAndPrepareOverwrite } from '@/lib/files/overwrite-utils';
 import { logger } from '@/lib/logger';
 import type { FileCategory } from '@/lib/schemas/file.types';
 
+/**
+ * A `files` row as the Files API answers with it. `id` is the stored file's
+ * link id — the link the row records (`mountLinkId`), which every write since
+ * 4.17's Phase 3 records — and `fileId` the row's own id. A row written before
+ * rows recorded their link answers with its row id in both, which every
+ * reader still resolves.
+ */
 export function serializeFileEntry(file: any) {
+  const id: string = file.mountLinkId || file.id;
   return {
-    id: file.id,
+    id,
+    fileId: file.id,
     originalFilename: file.originalFilename,
     filename: file.originalFilename,
-    filepath: getFilePath(file),
+    filepath: storedFileUrl(id),
     mimeType: file.mimeType,
     size: file.size,
     category: file.category,

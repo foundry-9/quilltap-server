@@ -238,7 +238,8 @@ export function createItemTransfer<R extends TransferableItem, L extends ItemTra
         planned.imageFileId = original.imageFileId
           ? fileIdMap.get(original.imageFileId) ?? null
           : config.keepAbsentImageFileId ? original.imageFileId : null;
-        carried.push({ traveller, pictures: fileIdMap.size, pendingMove });
+        // The map keys each picture by both of its ids (row and link); count pictures.
+        carried.push({ traveller, pictures: new Set(fileIdMap.values()).size, pendingMove });
       }
     } catch (error) {
       // A carry that stops part-way leaves the pictures already carried for

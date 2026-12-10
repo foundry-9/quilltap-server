@@ -44,7 +44,7 @@ import {
 import { getPhotoLinkSummaryBySha256, type PhotoLinkSummary } from './photo-link-summary';
 import type { GenerationModeration } from '@/lib/schemas/file.types';
 import { withGenerationModeration } from './uncensored-images';
-import { buildMountFileUrl } from './resolve-character-avatar';
+import { buildMountFileUrl } from '@/lib/files/stored-file-ref';
 
 export interface SaveToCharacterGalleryInput {
   characterId: string;
@@ -375,7 +375,8 @@ export async function saveFileToCharacterGallery(
 ): Promise<SaveToCharacterGalleryOutput> {
   const { characterId, fileId, caption, tags, repos } = input;
 
-  const fileEntry = await repos.files.findById(fileId);
+  // The row's id, or the link id a reference holds from 4.17.
+  const fileEntry = await repos.files.findByIdOrMountLinkId(fileId);
   if (!fileEntry) {
     throw new Error(`Image not found: ${fileId}`);
   }

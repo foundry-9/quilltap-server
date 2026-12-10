@@ -971,7 +971,8 @@ export async function runCharacterWizardStreaming(
     // Handle image description if needed
     let imageDescription: string | undefined;
     if ((request.sourceType === 'upload' || request.sourceType === 'gallery') && request.imageId) {
-      const imageFile = await repos.files.findById(request.imageId);
+      // A link id (what uploads answer with from 4.17) or a `files.id`.
+      const imageFile = await repos.files.findByIdOrMountLinkId(request.imageId);
       if (!imageFile) {
         throw new Error('Image not found');
       }
@@ -1011,7 +1012,8 @@ export async function runCharacterWizardStreaming(
     // Handle document content extraction if needed
     let documentContent: string | undefined;
     if (request.sourceType === 'document' && request.documentId) {
-      const documentFile = await repos.files.findById(request.documentId);
+      // A link id (what uploads answer with from 4.17) or a `files.id`.
+      const documentFile = await repos.files.findByIdOrMountLinkId(request.documentId);
       if (!documentFile) {
         throw new Error('Document not found');
       }

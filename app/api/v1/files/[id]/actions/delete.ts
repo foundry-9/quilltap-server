@@ -14,10 +14,15 @@ export async function handleDeleteFile(
   fileId: string
 ): Promise<NextResponse> {
   try {
-    const fileEntry = await ctx.repos.files.findById(fileId);
+    // The row describing the file: by its own id, or by the link id a
+    // reference holds from 4.17. From here on the row's id is what is used.
+    const fileEntry = await ctx.repos.files.findByIdOrMountLinkId(fileId);
     if (!fileEntry) {
       return notFound('File');
     }
+    const requestedId = fileId;
+    fileId = fileEntry.id;
+    logger.debug('[Files v1] Delete resolved its file row', { requestedId, fileId, mountLinkId: fileEntry.mountLinkId ?? null });
 
     const force = request.nextUrl.searchParams.get('force') === 'true';
     const dissociate = request.nextUrl.searchParams.get('dissociate') === 'true';
@@ -47,7 +52,11 @@ export async function handleDeleteFile(
     }
 
     if (!force && !dissociate && fileEntry.linkedTo.length > 0) {
-      const associations = await getFileAssociations(fileId, fileEntry.linkedTo, ctx.repos);
+      const associations = await getFileAssociations(
+        fileEntry.mountLinkId ? [fileId, fileEntry.mountLinkId] : fileId,
+        fileEntry.linkedTo,
+        ctx.repos,
+      );
       const hasRealAssociations =
         associations.characters.length > 0 || associations.messages.length > 0;
 
@@ -78,7 +87,7 @@ export async function handleDeleteFile(
     }
 
     if (canGenerateThumbnail(fileEntry.mimeType)) {
-      cleanupThumbnails(fileEntry).catch((error) => {
+      cleanupThumbnails(fileEntry.id, fileEntry.mountLinkId, requestedId).catch((error) => {
         logger.warn('[Files v1] Failed to clean up thumbnails', {
           fileId,
           error: error instanceof Error ? error.message : 'Unknown error',

@@ -13,6 +13,7 @@ import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { getInheritedTags, mergeTags } from './files/tag-inheritance';
 import { convertToWebP } from './files/webp-conversion';
 import { safeFetch, SafeFetchError } from '@/lib/net/safe-fetch';
+import { linkIdForFileRow, storedFileUrl } from '@/lib/files/stored-file-ref';
 
 export interface ImageUploadResult {
   id: string;
@@ -58,10 +59,25 @@ async function getImageDimensions(buffer: Buffer, _mimeType: string): Promise<{ 
 }
 
 /**
- * Get the filepath for a file - always returns the API path for S3-backed files
+ * An upload result for a row, addressed by the stored file's link (refactor
+ * 4.17, Phase 3): the link its row records, or for an older deduplicated row
+ * the link holding its bytes. The row's own id only when no link holds them.
  */
-function getFileApiPath(fileId: string): string {
-  return `/api/v1/files/${fileId}`;
+async function uploadResultOf(fileEntry: FileEntry, extra: { url?: string } = {}): Promise<ImageUploadResult> {
+  const linkId = await linkIdForFileRow(fileEntry, getRepositories());
+  const id = linkId ?? fileEntry.id;
+  logger.debug('Image upload addressed by its link', { fileId: fileEntry.id, linkId });
+  return {
+    id,
+    filename: fileEntry.originalFilename,
+    filepath: storedFileUrl(id),
+    mimeType: fileEntry.mimeType,
+    size: fileEntry.size,
+    width: fileEntry.width || undefined,
+    height: fileEntry.height || undefined,
+    ...(extra.url ? { url: extra.url } : {}),
+    sha256: fileEntry.sha256,
+  };
 }
 
 interface CreateFileParams {
@@ -248,16 +264,7 @@ export async function uploadImage(file: File, userId: string, linkedTo: string[]
     ...dimensions,
   });
 
-  return {
-    id: fileEntry.id,
-    filename: fileEntry.originalFilename,
-    filepath: getFileApiPath(fileEntry.id),
-    mimeType: fileEntry.mimeType,
-    size: fileEntry.size,
-    width: fileEntry.width || undefined,
-    height: fileEntry.height || undefined,
-    sha256: fileEntry.sha256,
-  };
+  return uploadResultOf(fileEntry);
 }
 
 /**
@@ -309,17 +316,7 @@ export async function importImageFromUrl(url: string, userId: string, linkedTo: 
     ...dimensions,
   });
 
-  return {
-    id: fileEntry.id,
-    filename: fileEntry.originalFilename,
-    filepath: getFileApiPath(fileEntry.id),
-    mimeType: fileEntry.mimeType,
-    size: fileEntry.size,
-    width: fileEntry.width || undefined,
-    height: fileEntry.height || undefined,
-    url,
-    sha256: fileEntry.sha256,
-  };
+  return uploadResultOf(fileEntry, { url });
 }
 
 /**

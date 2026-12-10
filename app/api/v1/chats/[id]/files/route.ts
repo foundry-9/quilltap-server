@@ -98,9 +98,9 @@ async function handleUploadFile(
       // Normal upload result - type is narrowed to ChatFileUploadResult
       const successResult = uploadResult as { id: string; filename: string; filepath: string; mimeType: string; size: number };
 
-      // Get the file entry from repository to determine correct filepath
-      const fileEntry = await repos.files.findById(successResult.id);
-      const filepath = fileEntry ? getFilePath(fileEntry) : successResult.filepath;
+      // `id` is the stored file's link id and `filepath` its stable URL
+      // (`storedFileUrl`), both from the upload itself.
+      const filepath = successResult.filepath;
 
       logger.info('[Chats v1 Files] File uploaded', {
         chatId,
@@ -452,7 +452,9 @@ export const GET = createContextParamsHandler<{ id: string }>(
       // `lib/photos/chat-gallery.ts` alongside the chat gallery's own passes,
       // so this listing and the gallery can never disagree about which
       // attachments a message carries.
-      const seenIds = new Set(allFiles.map((f) => f.id));
+      // A message attachment written from 4.17 names the link a row records
+      // (`mountLinkId`), not the row: both ids count as seen.
+      const seenIds = new Set(chatFiles.flatMap((f) => (f.mountLinkId ? [f.id, f.mountLinkId] : [f.id])));
       // A message read that fails costs the mount-file attachments and nothing
       // else; the linked files are already in hand and are the better half of
       // the answer. This listing has always degraded rather than 500'd here.
@@ -480,7 +482,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
       }
       logger.debug('[Chats v1 Files] Resolved mount-file attachments', {
         chatId,
-        linkedFiles: seenIds.size,
+        linkedFiles: chatFiles.length,
         mountAttachments: mountAttachments.length,
       });
 

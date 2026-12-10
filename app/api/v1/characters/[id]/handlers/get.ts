@@ -11,11 +11,17 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { exists, enrichWithDefaultImage, getFilePath, resolveEditorTags } from '@/lib/api/middleware';
+import { exists, enrichWithDefaultImage, resolveEditorTags } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { getCascadeDeletePreview } from '@/lib/cascade-delete';
 import { exportSTCharacter, createSTCharacterPNG } from '@/lib/sillytavern/character';
-import { readCharacterAvatarBuffer } from '@/lib/photos/resolve-character-avatar';
+import {
+  findUnstoredLegacyRow,
+  readStoredFileBytes,
+  readUnstoredLegacyRowBytes,
+  resolveStoredFile,
+  resolveStoredFileImage,
+} from '@/lib/files/stored-file-ref';
 import { isCharacterAlbumRelativePath } from '@/lib/photos/photos-paths';
 import { CHARACTER_VAULT_FILE_PATHS } from '@/lib/characters/vault/layout';
 import { inspectCharacterVault } from '@/lib/characters/vault/health';
@@ -132,7 +138,16 @@ function hydratedGetHandlers(
         if (format === 'png') {
           let avatarBuffer: Buffer | undefined;
           if (character.defaultImageId) {
-            const bytes = await readCharacterAvatarBuffer(character.defaultImageId, repos);
+            const resolved = await resolveStoredFile(character.defaultImageId, repos);
+            let bytes: Buffer | null = null;
+            if (resolved) {
+              bytes = (await readStoredFileBytes(resolved.link))?.bytes ?? null;
+            } else {
+              // A legacy row no store holds is read from the row until
+              // Phase 4's boot step files it.
+              const row = await findUnstoredLegacyRow(character.defaultImageId, repos);
+              bytes = row ? await readUnstoredLegacyRowBytes(row) : null;
+            }
             if (bytes) {
               avatarBuffer = bytes;
             } else {
@@ -264,11 +279,13 @@ function hydratedGetHandlers(
 
             let storyBackground = null;
             if (chat.storyBackgroundImageId) {
-              const bgFile = await repos.files.findById(chat.storyBackgroundImageId);
-              if (bgFile) {
+              // A link, a `files.id` through its link, or a legacy row no
+              // store holds (served from the row until Phase 4 files it).
+              const bg = await resolveStoredFileImage(chat.storyBackgroundImageId, repos);
+              if (bg) {
                 storyBackground = {
-                  id: bgFile.id,
-                  filepath: getFilePath(bgFile),
+                  id: chat.storyBackgroundImageId,
+                  filepath: bg.fileUrl,
                 };
               }
             }

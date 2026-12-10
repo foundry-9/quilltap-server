@@ -27,6 +27,7 @@ import { getFilePath } from '@/lib/api/middleware/file-path';
 import { getCharacterDetail } from '@/lib/services/chat-enrichment.service';
 import { renderMarkdownToHtml, canPreRenderMessage } from '@/lib/services/markdown-renderer.service';
 import { logger } from '@/lib/logger';
+import { findLinkByContentId, resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { BRAHMA_CARINA_ANSWERER_ID } from '@/lib/services/carina/brahma-answerer';
 import {
   getPhotoLinkSummaryBySha256,
@@ -121,6 +122,7 @@ export async function projectChatTranscript(
         if (event.type !== 'message') return null;
 
         const linkedFiles = await repos.files.findByLinkedTo(event.id);
+        const eventAttachmentIds = Array.isArray(event.attachments) ? event.attachments : [];
         // Surface sha256 + linkSummary for every image attachment so the
         // Salon UI can offer "save to my gallery" affordances and show
         // a count of where the bytes are hard-linked elsewhere. Non-image
@@ -134,8 +136,13 @@ export async function projectChatTranscript(
           linkSummary?: PhotoLinkSummary;
         }> = await Promise.all(
           linkedFiles.map(async (file) => {
+            // The id the message's `attachments` names: from 4.17 the link
+            // the row records, before then the row's own.
+            const id = !eventAttachmentIds.includes(file.id) && file.mountLinkId && eventAttachmentIds.includes(file.mountLinkId)
+              ? file.mountLinkId
+              : file.id;
             const base = {
-              id: file.id,
+              id,
               filename: file.originalFilename,
               filepath: getFilePath(file),
               mimeType: file.mimeType,
@@ -151,18 +158,19 @@ export async function projectChatTranscript(
 
         // Mount-file attachments (Scriptorium documents pinned to a chat
         // via a Librarian announcement) live entirely in event.attachments
-        // — there's no linkedTo entry for them. Resolve any ids that the
-        // legacy lookup didn't cover by probing doc_mount_files.
-        const eventAttachmentIds = Array.isArray(event.attachments) ? event.attachments : [];
-        const alreadyResolved = new Set(attachments.map((a) => a.id));
+        // — there's no linkedTo entry for them. Resolve any ids the linked
+        // rows didn't cover (a row covers its own id and its recorded link)
+        // through the stored-file door, or as an older chat's content id.
+        const alreadyResolved = new Set([
+          ...attachments.map((a) => a.id),
+          ...linkedFiles.flatMap((f) => (f.mountLinkId ? [f.id, f.mountLinkId] : [f.id])),
+        ]);
         for (const attachmentId of eventAttachmentIds) {
           if (alreadyResolved.has(attachmentId)) continue;
           try {
-            let mountLink = await repos.docMountFileLinks.findByIdWithContent(attachmentId);
-            if (!mountLink) {
-              const links = await repos.docMountFileLinks.findByFileId(attachmentId);
-              mountLink = links[0] ?? null;
-            }
+            const mountLink =
+              (await resolveStoredFile(attachmentId, repos))?.link ??
+              (await findLinkByContentId(attachmentId, repos));
             if (!mountLink) continue;
             const blob = await repos.docMountBlobs.findByFileId(mountLink.fileId);
             if (!blob) continue;

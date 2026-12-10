@@ -386,6 +386,32 @@ describe('Cascade Delete Utilities', () => {
     })
   })
 
+  describe('findExclusiveImagesForCharacter with a disk-keyed legacy row (until Phase 4)', () => {
+    it('still lists an exclusive avatar no store holds, judged by its row', async () => {
+      const character = { ...createMockCharacter('char-1'), defaultImageId: 'disk-img', avatarOverrides: [] }
+      const diskRow = { ...createMockFile('disk-img', ['char-1']), storageKey: 'disk-img/portrait.jpg' }
+      const sharedRow = { ...createMockFile('disk-shared', ['char-1', 'chat-9']), storageKey: 'disk-shared/x.jpg' }
+
+      mockGetRepositories.mockReturnValue({
+        characters: {
+          findByIdRaw: jest.fn().mockResolvedValue({ ...character, avatarOverrides: [{ chatId: 'chat-9', imageId: 'disk-shared' }] }),
+          findByDefaultImageId: jest.fn().mockResolvedValue([]),
+          findByAvatarOverrideImageId: jest.fn().mockResolvedValue([]),
+        },
+        files: {
+          findById: jest.fn(async (id: string) => (id === 'disk-img' ? diskRow : id === 'disk-shared' ? sharedRow : null)),
+        },
+        docMountFileLinks: { findByIdWithContent: jest.fn().mockResolvedValue(null) },
+        docMountBlobs: { findById: jest.fn().mockResolvedValue(null) },
+      } as any)
+
+      const result = await findExclusiveImagesForCharacter('char-1')
+
+      // The exclusive row is listed for deletion; the one another chat holds is not.
+      expect(result).toEqual([{ id: 'disk-img', linkId: null, characterId: 'char-1', file: diskRow }])
+    })
+  })
+
   describe('findExclusiveImagesForChats', () => {
     it('should return empty array for empty chat IDs', async () => {
       const result = await findExclusiveImagesForChats([])

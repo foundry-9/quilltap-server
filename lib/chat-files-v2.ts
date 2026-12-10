@@ -17,6 +17,17 @@ import { resizeImageForProvider, canResizeImage, calculateBase64Size, getProvide
 import { shrinkImageForLlmTransport } from './files/llm-image-budget';
 import { autoDescribeChatImageAttachment } from './photos/auto-describe-attachment';
 import { nativeTextAttachmentMime } from './mount-index/path-utils';
+import { getUserUploadsStore } from './file-storage/user-uploads-bridge';
+import {
+  findLinkByContentId,
+  findUnstoredLegacyRow,
+  legacyRowUrl,
+  linkIdForFileRow,
+  readUnstoredLegacyRowBytes,
+  resolveStoredFile,
+  storedFileUrl,
+} from './files/stored-file-ref';
+import type { DocMountFileLinkWithContent } from './schemas/mount-index.types';
 
 export interface ChatFileUploadResult {
   id: string;
@@ -101,10 +112,62 @@ function generateUniqueFilename(
 }
 
 /**
- * Get the filepath for a file - always returns API path for S3-backed files
+ * The id a chat references an upload by: the link its row records, or (for a
+ * row written before rows recorded their link, or whose link is gone) the
+ * link that holds its bytes.
+ * Falls back to the row's own id only when no link holds the bytes, which a
+ * reader still resolves as nothing.
  */
-function getFileApiPath(fileId: string): string {
-  return `/api/v1/files/${fileId}`;
+async function referenceIdOf(row: FileEntry): Promise<string> {
+  return (await linkIdForFileRow(row, getRepositories())) ?? row.id;
+}
+
+/** An upload result for an existing row, addressed by its link. */
+async function uploadResultOf(row: FileEntry): Promise<ChatFileUploadResult> {
+  const id = await referenceIdOf(row);
+  return {
+    id,
+    filename: row.originalFilename,
+    filepath: storedFileUrl(id),
+    mimeType: row.mimeType,
+    size: row.size,
+    sha256: row.sha256,
+    width: row.width || undefined,
+    height: row.height || undefined,
+  };
+}
+
+/**
+ * An earlier upload of the same bytes that a chat upload may reuse: a row with
+ * this hash whose recorded link still lives in Quilltap Uploads, where a
+ * project-less upload would land. A row whose link is elsewhere (a Lantern
+ * picture, a project's store) or gone is not reused; the upload writes a link
+ * of its own, and the store shares the content.
+ */
+async function findReusableUpload(sha256: string): Promise<FileEntry | null> {
+  const repos = getRepositories();
+  const rows = await repos.files.findBySha256(sha256);
+  if (rows.length === 0) return null;
+  const uploads = await getUserUploadsStore();
+  if (!uploads) return null;
+  for (const row of rows) {
+    if (!row.mountLinkId) continue;
+    const link = await resolveStoredFile(row.mountLinkId, repos);
+    if (link && link.via === 'link' && link.link.mountPointId === uploads.mountPointId) {
+      logger.debug('Chat upload reuses an existing link in Quilltap Uploads', {
+        context: 'chat-files-v2',
+        fileId: row.id,
+        linkId: row.mountLinkId,
+      });
+      return row;
+    }
+  }
+  logger.debug('No earlier upload of these bytes lives in Quilltap Uploads; storing anew', {
+    context: 'chat-files-v2',
+    sha256,
+    rowsWithHash: rows.length,
+  });
+  return null;
 }
 
 /**
@@ -200,7 +263,7 @@ export async function uploadChatFile(
         duplicate: true,
         conflictType,
         existingFile: {
-          id: existingFile.id,
+          id: await referenceIdOf(existingFile),
           filename: existingFile.originalFilename,
           size: existingFile.size,
           createdAt: existingFile.createdAt,
@@ -218,8 +281,10 @@ export async function uploadChatFile(
     if (resolution) {
       if (resolution === 'skip') {
         // User chose to skip - return the existing file info
+        // The conflicting id is whichever the client was handed: a link id,
+        // or a row id from before 4.17.
         const existingFile = conflictingFileId
-          ? await repos.files.findById(conflictingFileId)
+          ? await repos.files.findByIdOrMountLinkId(conflictingFileId)
           : (filenameDuplicate || contentDuplicate);
 
         if (existingFile) {
@@ -234,22 +299,13 @@ export async function uploadChatFile(
               linked = updated;
             }
           }
-          return {
-            id: linked.id,
-            filename: linked.originalFilename,
-            filepath: getFileApiPath(linked.id),
-            mimeType: linked.mimeType,
-            size: linked.size,
-            sha256: linked.sha256,
-            width: linked.width || undefined,
-            height: linked.height || undefined,
-          };
+          return uploadResultOf(linked);
         }
       }
 
       if (resolution === 'replace' && conflictingFileId) {
         // Delete the existing file first
-        const existingFile = await repos.files.findById(conflictingFileId);
+        const existingFile = await repos.files.findByIdOrMountLinkId(conflictingFileId);
         if (existingFile) {
           try {
             await fileStorageManager.deleteFile(existingFile);
@@ -259,8 +315,8 @@ export async function uploadChatFile(
               fileId: conflictingFileId,
             }, error instanceof Error ? error : undefined);
           }
+          await repos.files.delete(existingFile.id);
         }
-        await repos.files.delete(conflictingFileId);
       }
 
       // For 'keepBoth', generate a unique filename
@@ -287,37 +343,17 @@ export async function uploadChatFile(
     }
   }
 
-  // Non-project files: use existing behavior with hash-based deduplication
-  const existingFiles = await repos.files.findBySha256(sha256);
-  if (existingFiles.length > 0) {
-    const existing = existingFiles[0];
-    // File already exists, just update the linkedTo array if needed
-    const updatedLinkedTo = Array.from(new Set([...existing.linkedTo, ...linkedTo]));
-    if (updatedLinkedTo.length > existing.linkedTo.length) {
-      const updated = await repos.files.update(existing.id, { linkedTo: updatedLinkedTo });
-      if (updated) {
-        return {
-          id: updated.id,
-          filename: updated.originalFilename,
-          filepath: getFileApiPath(updated.id),
-          mimeType: updated.mimeType,
-          size: updated.size,
-          sha256: updated.sha256,
-          width: updated.width || undefined,
-          height: updated.height || undefined,
-        };
-      }
+  // Non-project files: the same bytes uploaded before into Quilltap Uploads
+  // are reused — the existing link, its row gaining this chat in `linkedTo`.
+  if (!projectId) {
+    const existing = await findReusableUpload(sha256);
+    if (existing) {
+      const updatedLinkedTo = Array.from(new Set([...existing.linkedTo, ...linkedTo]));
+      const row = updatedLinkedTo.length > existing.linkedTo.length
+        ? (await repos.files.update(existing.id, { linkedTo: updatedLinkedTo })) ?? existing
+        : existing;
+      return uploadResultOf(row);
     }
-    return {
-      id: existing.id,
-      filename: existing.originalFilename,
-      filepath: getFileApiPath(existing.id),
-      mimeType: existing.mimeType,
-      size: existing.size,
-      sha256: existing.sha256,
-      width: existing.width || undefined,
-      height: existing.height || undefined,
-    };
   }
 
   // No project - upload as before (general file)
@@ -449,10 +485,18 @@ async function uploadFileToProject(
       });
   }
 
+  // The chat references the upload by the link the write created; the row
+  // records it as `mountLinkId` (refactor 4.17, Phase 3).
+  logger.debug('Chat upload stored; referenced by its link', {
+    context: 'chat-files-v2',
+    fileId: fileEntry.id,
+    linkId: mountLinkId,
+    chatId,
+  });
   return {
-    id: fileEntry.id,
+    id: mountLinkId,
     filename: fileEntry.originalFilename,
-    filepath: getFileApiPath(fileEntry.id),
+    filepath: storedFileUrl(mountLinkId),
     mimeType: fileEntry.mimeType,
     size: fileEntry.size,
     sha256: fileEntry.sha256,
@@ -472,124 +516,106 @@ export interface LoadChatFilesOptions {
 }
 
 /**
- * Read a file as base64 from S3, optionally resizing images for provider limits
+ * Trim an image's bytes for one request to a model; anything else passes
+ * through. The transport budget first — a character's avatar lives in their
+ * vault, so this is the path every generated portrait takes to a model, and
+ * it is the path bug 151 put 4.52 MB of base64 on the wire through — then the
+ * provider ceiling as a backstop, which fires only for a format the budget had
+ * to pass through. The stored file keeps its full resolution; only this
+ * request's copy is trimmed. `provider` undefined (an `autoResize: false`
+ * caller) leaves the bytes verbatim.
  */
-async function readFileAsBase64(
-  fileId: string,
+async function fitImageForModel(
+  bytes: Buffer,
   mimeType: string,
-  provider?: Provider
-): Promise<{ data: string; wasResized?: boolean; mimeType: string }> {
-  const repos = getRepositories();
-  const entry = await repos.files.findById(fileId);
-
-  if (!entry) {
-    throw new Error(`File not found: ${fileId}`);
-  }
-
-  if (!entry.storageKey) {
-    throw new Error(`File ${fileId} has no storage key - file may need migration`);
-  }
-
-  // Download from file storage
-  let buffer = await fileStorageManager.downloadFile(entry);
+  filename: string,
+  fileId: string,
+  provider: Provider | undefined,
+): Promise<{ buffer: Buffer; mimeType: string }> {
+  let buffer = bytes;
   let outputMimeType = mimeType;
-  let wasResized = false;
-  // Trim the image to what a model needs to read it before anything else
-  // looks at its size. These bytes are for one request and are discarded
-  // after it; the stored file keeps its full resolution and quality 90.
-  // `provider` is already the caller's `autoResize` switch — `loadChatFilesForLLM`
-  // passes it only when resizing is wanted — so an `autoResize: false` caller
-  // still gets the stored bytes verbatim.
-  if (provider && mimeType.startsWith('image/')) {
-    const shrunk = await shrinkImageForLlmTransport({
-      buffer,
-      mimeType,
-      provider,
-      filename: entry.originalFilename,
-    });
-    if (shrunk.wasShrunk) {
-      buffer = shrunk.buffer;
-      outputMimeType = shrunk.mimeType;
-      wasResized = true;
-    }
+  if (!provider || !outputMimeType.startsWith('image/')) {
+    return { buffer, mimeType: outputMimeType };
   }
 
-  // Provider ceiling, as a backstop: the transport budget above is the lower
-  // limit in every case we know of, so this fires only for a format it had to
-  // pass through (and for `autoResize: false` callers, who get the old
-  // behaviour untouched).
-  if (provider && outputMimeType.startsWith('image/') && canResizeImage(outputMimeType)) {
+  const shrunk = await shrinkImageForLlmTransport({ buffer, mimeType: outputMimeType, provider, filename });
+  if (shrunk.wasShrunk) {
+    buffer = shrunk.buffer;
+    outputMimeType = shrunk.mimeType;
+  }
+
+  if (canResizeImage(outputMimeType)) {
     const maxBase64Size = getProviderMaxBase64Size(provider);
     const base64Size = calculateBase64Size(buffer);
-
     if (base64Size > maxBase64Size) {
-      logger.info('Image exceeds provider limits, attempting resize', {
-        module: 'chat-files-v2',
+      logger.info('[chat-files-v2] Image exceeds provider limits, resizing', {
         fileId,
         originalSize: buffer.length,
         base64Size,
         maxBase64Size,
         provider,
       });
-
-      const resizeResult = await resizeImageForProvider({
-        provider,
-        buffer,
-        mimeType: outputMimeType,
-        filename: entry.originalFilename,
-      });
-
+      const resizeResult = await resizeImageForProvider({ provider, buffer, mimeType: outputMimeType, filename });
       if (resizeResult.wasResized) {
         buffer = resizeResult.buffer;
         outputMimeType = resizeResult.mimeType;
-        wasResized = true;
-
-        logger.info('Image resized successfully', {
-          module: 'chat-files-v2',
-          fileId,
-          originalSize: resizeResult.originalSize,
-          finalSize: resizeResult.finalSize,
-          dimensions: resizeResult.width && resizeResult.height
-            ? `${resizeResult.width}x${resizeResult.height}`
-            : 'unknown',
-        });
       }
     }
   }
-
-  return {
-    data: buffer.toString('base64'),
-    wasResized,
-    mimeType: outputMimeType,
-  };
+  return { buffer, mimeType: outputMimeType };
 }
 
 /**
- * Load a Scriptorium document-store file (doc_mount_files row) as a
- * FileAttachment for the LLM. Used when an attachment id refers to a
- * mount-point file rather than a row in the legacy `files` table — the two
- * tables draw IDs from disjoint UUID space, so callers can probe the legacy
- * table first and fall through here on miss. Returns null when the id isn't
- * a mount-file or its bytes are unreachable.
+ * Load a legacy `files` row no store holds (bytes on disk, or under a key
+ * whose link is gone) as a FileAttachment, from the row as before 4.17. The
+ * one fallback after the resolver: Phase 4's boot step
+ * (`settleLegacyFileReferences`) files every such row into a store and
+ * rewrites the attachment to its link, and this goes with the `legacy-row`
+ * branch in Phase 5. Null when the id names no such row or its bytes are
+ * unreadable.
  */
-async function loadMountFileAsAttachment(
-  mountFileId: string,
+async function loadUnstoredLegacyRowAsAttachment(
+  fileId: string,
   options: LoadChatFilesOptions = {}
 ): Promise<FileAttachment | null> {
   const { provider, autoResize = true } = options;
   const repos = getRepositories();
+  const row = await findUnstoredLegacyRow(fileId, repos);
+  if (!row) return null;
+  const bytes = await readUnstoredLegacyRowBytes(row);
+  if (!bytes) return null;
 
-  // The chat attachment id can be either a file id or a link id depending
-  // on when the chat was created. Try as a link id first (the modern path);
-  // fall back to looking up by file id.
-  let mountLink = await repos.docMountFileLinks.findByIdWithContent(mountFileId);
-  if (!mountLink) {
-    const links = await repos.docMountFileLinks.findByFileId(mountFileId);
-    mountLink = links[0] ?? null;
-  }
-  if (!mountLink) {
-    return null;
-  }
+  const fitted = await fitImageForModel(bytes, row.mimeType, row.originalFilename, fileId, autoResize ? provider : undefined);
+  logger.debug('[chat-files-v2] Attachment loaded from an unstored legacy row', {
+    fileId,
+    mimeType: fitted.mimeType,
+    size: fitted.buffer.length,
+  });
+  // `filepath` only, never `url`: see the note in loadMountFileAsAttachment.
+  return {
+    id: row.id,
+    filepath: legacyRowUrl(row.id),
+    filename: row.originalFilename,
+    mimeType: fitted.mimeType,
+    size: row.size,
+    data: fitted.buffer.toString('base64'),
+  };
+}
+
+/**
+ * Load a stored file's link as a FileAttachment for the LLM. `requestedId` is
+ * the id the message holds (a link id, a `files.id` resolved through its
+ * link, or an older chat's content id), kept as the attachment's `id`. Returns
+ * null when its bytes are unreachable.
+ */
+async function loadMountFileAsAttachment(
+  mountLink: DocMountFileLinkWithContent,
+  requestedId: string,
+  options: LoadChatFilesOptions = {}
+): Promise<FileAttachment | null> {
+  const { provider, autoResize = true } = options;
+  const repos = getRepositories();
+  const mountFileId = requestedId;
 
   const blob = await repos.docMountBlobs.findByFileId(mountLink.fileId);
   if (!blob) {
@@ -603,7 +629,7 @@ async function loadMountFileAsAttachment(
         const buffer = Buffer.from(document.content, 'utf-8');
         // `filepath` only, never `url`: see the note on the blob branch below.
         return {
-          id: mountLink.id,
+          id: requestedId,
           filepath: `/api/v1/mount-points/${mountLink.mountPointId}/files/${encodeURI(mountLink.relativePath)}`,
           filename: mountLink.originalFileName ?? mountLink.fileName,
           mimeType: textMime,
@@ -629,57 +655,22 @@ async function loadMountFileAsAttachment(
     return null;
   }
 
-  let buffer = bytes;
-  let outputMimeType = blob.storedMimeType;
-
-  // The transport budget first — a character's avatar lives in their vault, so
-  // this is the path every generated portrait takes to a model, and it is the
-  // path bug 151 put 4.52 MB of base64 on the wire through. The blob keeps its
-  // stored resolution; only this request's copy is trimmed.
-  if (autoResize && provider && outputMimeType.startsWith('image/')) {
-    const shrunk = await shrinkImageForLlmTransport({
-      buffer,
-      mimeType: outputMimeType,
-      provider,
-      filename: mountLink.originalFileName ?? mountLink.fileName,
-    });
-    if (shrunk.wasShrunk) {
-      buffer = shrunk.buffer;
-      outputMimeType = shrunk.mimeType;
-    }
-  }
-
-  // Provider ceiling, as a backstop (see the matching note in readFileAsBase64).
-  if (autoResize && provider && outputMimeType.startsWith('image/') && canResizeImage(outputMimeType)) {
-    const maxBase64Size = getProviderMaxBase64Size(provider);
-    const base64Size = calculateBase64Size(buffer);
-    if (base64Size > maxBase64Size) {
-      logger.info('[chat-files-v2] Mount image exceeds provider limits, resizing', {
-        mountFileId,
-        originalSize: buffer.length,
-        base64Size,
-        maxBase64Size,
-        provider,
-      });
-      const resizeResult = await resizeImageForProvider({
-        provider,
-        buffer,
-        mimeType: outputMimeType,
-        filename: mountLink.originalFileName ?? mountLink.fileName,
-      });
-      if (resizeResult.wasResized) {
-        buffer = resizeResult.buffer;
-        outputMimeType = resizeResult.mimeType;
-      }
-    }
-  }
+  const fitted = await fitImageForModel(
+    bytes,
+    blob.storedMimeType,
+    mountLink.originalFileName ?? mountLink.fileName,
+    mountFileId,
+    autoResize ? provider : undefined,
+  );
+  const buffer = fitted.buffer;
+  const outputMimeType = fitted.mimeType;
 
   // The server path goes in `filepath` and never in `url`. `FileAttachment.url`
   // means "a URL the provider can fetch", and a plugin that honours it sends
   // it in place of the bytes — so a server-relative path there reached Z.AI
   // and NanoGPT as an unfetchable image and the turn died with a 400 (bug 174).
   return {
-    id: mountLink.id,
+    id: requestedId,
     filepath: `/api/v1/mount-points/${mountLink.mountPointId}/blobs/${encodeURI(mountLink.relativePath)}`,
     filename: mountLink.originalFileName ?? mountLink.fileName,
     mimeType: outputMimeType,
@@ -689,49 +680,43 @@ async function loadMountFileAsAttachment(
 }
 
 /**
- * Convert file entries to FileAttachment format for LLM
+ * Convert attachment ids to FileAttachment format for LLM.
  * Loads file data as base64, optionally resizing images for provider limits.
  *
- * Each id is probed against the legacy `files` table first; on miss it falls
- * through to the Scriptorium document-store (doc_mount_files), so chats can
- * mix uploaded attachments with mount-linked documents in the same set.
+ * Each id resolves through `resolveStoredFile` (a link id, or a `files.id`
+ * through the link that holds its row's bytes); an older chat's content id
+ * (`doc_mount_files.id`) through its oldest link. Uploads, generated pictures
+ * and mount-linked documents therefore all load the same way. A legacy row
+ * no store holds loads from the row until Phase 4 files it
+ * (`loadUnstoredLegacyRowAsAttachment`).
  */
 export async function loadChatFilesForLLM(
   fileIds: string[],
   options: LoadChatFilesOptions = {}
 ): Promise<FileAttachment[]> {
-  const { provider, autoResize = true } = options;
   const attachments: FileAttachment[] = [];
   const repos = getRepositories();
 
   for (const fileId of fileIds) {
     try {
-      const fileEntry = await repos.files.findById(fileId);
-      if (fileEntry) {
-        const { data, mimeType } = await readFileAsBase64(
-          fileId,
-          fileEntry.mimeType,
-          autoResize ? provider : undefined
-        );
-
-        attachments.push({
-          id: fileEntry.id,
-          filepath: getFileApiPath(fileEntry.id),
-          filename: fileEntry.originalFilename,
-          mimeType,
-          size: fileEntry.size,
-          data,
-        });
-        continue;
+      const mountLink =
+        (await resolveStoredFile(fileId, repos))?.link ??
+        (await findLinkByContentId(fileId, repos));
+      if (mountLink) {
+        const attachment = await loadMountFileAsAttachment(mountLink, fileId, options);
+        if (attachment) {
+          attachments.push(attachment);
+          continue;
+        }
+      } else {
+        const legacy = await loadUnstoredLegacyRowAsAttachment(fileId, options);
+        if (legacy) {
+          attachments.push(legacy);
+          continue;
+        }
       }
 
-      const mountAttachment = await loadMountFileAsAttachment(fileId, options);
-      if (mountAttachment) {
-        attachments.push(mountAttachment);
-        continue;
-      }
-
-      logger.error(`File not found in either files or doc_mount_files: ${fileId}`, { fileId });
+      logger.error(`Attachment names no stored file: ${fileId}`, { fileId, linkFound: !!mountLink });
     } catch (error) {
       logger.error(`Failed to load chat file ${fileId}:`, {}, error instanceof Error ? error : new Error(String(error)));
       // Skip files that can't be loaded

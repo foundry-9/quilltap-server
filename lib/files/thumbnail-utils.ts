@@ -12,7 +12,6 @@ import sharp from 'sharp';
 import { createLogger } from '@/lib/logging/create-logger';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { canResizeImage } from '@/lib/files/image-processing';
-import type { FileEntry } from '@/lib/schemas/file.types';
 
 const logger = createLogger('files:thumbnails');
 
@@ -42,7 +41,8 @@ export const THUMBNAIL_KEY_PREFIX = '_thumbnails';
 /**
  * Build the canonical storage key for a cached thumbnail.
  *
- * Format: `_thumbnails/{fileId}_{size}.webp`
+ * Format: `_thumbnails/{id}_{size}.webp`, where `id` is the id the thumbnail
+ * was requested by (a stored file's link id, or an older `files.id`)
  *
  * This MUST be the single source of truth for thumbnail cache keys.
  * Both cache reads and cache writes must use this function.
@@ -94,37 +94,45 @@ export interface ThumbnailResult {
 }
 
 /**
- * Generate a thumbnail for a file entry, using cache when available.
+ * What a thumbnail is made from: the id it is cached under (the id the
+ * request named — a stored file's link id, or a `files.id` an older reference
+ * holds), and how to read the full-size bytes on a cache miss.
+ */
+export interface ThumbnailSource {
+  id: string;
+  read(): Promise<Buffer>;
+}
+
+/**
+ * Generate a thumbnail, using cache when available.
  *
  * 1. Checks if a cached thumbnail exists at the canonical storage key
+ *    (`_thumbnails/<id>_<size>.webp`)
  * 2. If cached, returns it immediately
- * 3. If not, downloads the original, generates a thumbnail via Sharp,
+ * 3. If not, reads the original, generates a thumbnail via Sharp,
  *    caches it at the canonical key, and returns it
  *
- * @param fileEntry - The file entry to thumbnail
+ * @param source - The id to cache under and the original's reader
  * @param size - Desired thumbnail size in pixels (width & height, cover fit)
  * @returns The thumbnail buffer and cache status
- * @throws If the file cannot be downloaded or Sharp processing fails
+ * @throws If the original cannot be read or Sharp processing fails
  */
 export async function generateThumbnail(
-  fileEntry: FileEntry,
+  source: ThumbnailSource,
   size: number = DEFAULT_THUMBNAIL_SIZE
 ): Promise<ThumbnailResult> {
   const clampedSize = Math.min(size, MAX_THUMBNAIL_SIZE);
-  const thumbnailKey = buildThumbnailStorageKey(fileEntry.id, clampedSize);
-
-  // Build a synthetic FileEntry pointing at the thumbnail key for cache lookup
-  const thumbnailFileEntry = { ...fileEntry, storageKey: thumbnailKey };
+  const thumbnailKey = buildThumbnailStorageKey(source.id, clampedSize);
 
   // Check cache
-  const exists = await fileStorageManager.fileExists(thumbnailFileEntry);
-  if (exists) {
-    const cachedBuffer = await fileStorageManager.downloadFile(thumbnailFileEntry);
-    return { buffer: cachedBuffer, fromCache: true };
+  const cached = await fileStorageManager.readRaw(thumbnailKey);
+  if (cached) {
+    logger.debug('Thumbnail served from cache', { id: source.id, size: clampedSize });
+    return { buffer: cached, fromCache: true };
   }
 
   // Cache miss — generate
-  const imageBuffer = await fileStorageManager.downloadFile(fileEntry);
+  const imageBuffer = await source.read();
 
   const thumbnailBuffer = await sharp(imageBuffer)
     .resize(clampedSize, clampedSize, {
@@ -141,11 +149,12 @@ export async function generateThumbnail(
     contentType: 'image/webp',
   }).catch((cacheError) => {
     logger.warn('Failed to cache thumbnail', {
-      fileId: fileEntry.id,
+      id: source.id,
       error: cacheError instanceof Error ? cacheError.message : 'Unknown error',
     });
   });
 
+  logger.debug('Thumbnail generated', { id: source.id, size: clampedSize });
   return { buffer: thumbnailBuffer, fromCache: false };
 }
 
@@ -154,18 +163,21 @@ export async function generateThumbnail(
 // ============================================================================
 
 /**
- * Delete cached thumbnails for a file across all common sizes.
+ * Delete cached thumbnails for the given ids across all common sizes (a
+ * `files` row's id and the link it records each have their own cache).
  *
  * Called during file deletion to clean up thumbnail cache entries.
  * Failures are logged but do not throw.
  */
-export async function cleanupThumbnails(fileEntry: FileEntry): Promise<void> {
-  for (const size of COMMON_THUMBNAIL_SIZES) {
-    const key = buildThumbnailStorageKey(fileEntry.id, size);
-    try {
-      await fileStorageManager.deleteRaw(key);
-    } catch (error) {
-      // Silently ignore — thumbnail may not exist for this size
+export async function cleanupThumbnails(...ids: Array<string | null | undefined>): Promise<void> {
+  for (const id of new Set(ids.filter((v): v is string => !!v))) {
+    for (const size of COMMON_THUMBNAIL_SIZES) {
+      const key = buildThumbnailStorageKey(id, size);
+      try {
+        await fileStorageManager.deleteRaw(key);
+      } catch {
+        // Silently ignore — thumbnail may not exist for this size
+      }
     }
   }
 }

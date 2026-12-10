@@ -19,11 +19,10 @@
 
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import type { FileEntry } from '@/lib/schemas/file.types';
-import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
 import { buildMountBlobStorageKey, parseMountBlobStorageKey } from './mount-blob-key';
+import { likelyLinkOf, type CandidateLink, type MountBlobOwner } from './legacy-row-link';
 
 const LOG_CONTEXT = 'file-storage.store-blob';
 
@@ -183,35 +182,7 @@ export async function mountBlobExists(storageKey: string): Promise<boolean> {
 }
 
 /** The `files` row a mount-blob delete is for: who it is, and which link is its own. */
-export type MountBlobOwner = Pick<FileEntry, 'id'> &
-  Partial<Pick<FileEntry, 'mountLinkId' | 'originalFilename' | 'createdAt'>>;
-
-/** The slice of a link the delete judges by. */
-type CandidateLink = Pick<DocMountFileLinkWithContent, 'id' | 'mountPointId' | 'relativePath' | 'fileName' | 'originalFileName' | 'createdAt'>;
-
-/**
- * The link a row written before `files.mountLinkId` most likely made: one
- * whose name is the row's file name if any is, and of those the one created
- * nearest the row (a write makes its link and its row together; a copy made
- * later is further off). Null when there are no candidates.
- */
-function likelyLinkOf(row: MountBlobOwner, candidates: CandidateLink[]): CandidateLink | null {
-  if (candidates.length === 0) return null;
-  const named = row.originalFilename
-    ? candidates.filter(l => l.originalFileName === row.originalFilename || l.fileName === row.originalFilename)
-    : [];
-  const pool = named.length > 0 ? named : candidates;
-  const rowTime = row.createdAt ? Date.parse(row.createdAt) : NaN;
-  const distance = (l: CandidateLink): number => {
-    const linkTime = l.createdAt ? Date.parse(l.createdAt) : NaN;
-    return Number.isNaN(rowTime) || Number.isNaN(linkTime) ? 0 : Math.abs(linkTime - rowTime);
-  };
-  return [...pool].sort((a, b) =>
-    distance(a) - distance(b)
-    || (a.createdAt ?? '').localeCompare(b.createdAt ?? '')
-    || a.id.localeCompare(b.id),
-  )[0];
-}
+export type { MountBlobOwner };
 
 /**
  * Delete what a `files` row with this mount-blob storageKey owns in its store.

@@ -36,6 +36,7 @@ import { resolveAesthetic } from '@/lib/image-gen/aesthetic';
 import { resolveAvatarImageProfile } from '@/lib/image-gen/profile-resolution';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
 import { createGeneratedFileRow } from '@/lib/files/generated-file-row';
+import { storedFileUrl } from '@/lib/files/stored-file-ref';
 import { saveFileToCharacterGallery } from '@/lib/photos/character-gallery-service';
 import { trackActivity } from '@/lib/background-jobs/activity-registry';
 import {
@@ -231,15 +232,18 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
       context: LOG_CONTEXT,
       characterId,
       fileId: file.id,
+      linkId: written.linkId,
       albumLinkId,
       profileId: failover.profile.id,
       rerouted: failover.rerouted,
     });
 
+    // The preview is addressed by the link the vault write created (refactor
+    // 4.17, Phase 3); its row records the same link.
     return NextResponse.json({
-      fileId: file.id,
+      fileId: written.linkId,
       albumLinkId,
-      url: `/api/v1/files/${file.id}`,
+      url: storedFileUrl(written.linkId),
       mimeType: written.storedMimeType,
       prompt,
       rerouted: failover.rerouted,

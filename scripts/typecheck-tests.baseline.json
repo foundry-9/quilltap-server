@@ -330,9 +330,6 @@
   "__tests__/unit/lib/chat-files-v2-mount-document.test.ts": {
     "TS2769": 1
   },
-  "__tests__/unit/lib/chat-files-v2-stored-sha256.test.ts": {
-    "TS2345": 1
-  },
   "__tests__/unit/lib/chat-utils.test.ts": {
     "TS2322": 8
   },

@@ -27,8 +27,10 @@ jest.mock('@/lib/sillytavern/character', () => ({
   createSTCharacterPNG: jest.fn(),
 }))
 
-jest.mock('@/lib/photos/resolve-character-avatar', () => ({
-  readCharacterAvatarBuffer: jest.fn(async () => null),
+jest.mock('@/lib/files/stored-file-ref', () => ({
+  resolveStoredFile: jest.fn(async () => null),
+  readStoredFileBytes: jest.fn(async () => null),
+  storedFileUrl: (linkId: string) => `/api/v1/files/${linkId}`,
 }))
 
 const { handleGet } = require('@/app/api/v1/characters/[id]/handlers/get')

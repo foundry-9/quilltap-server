@@ -123,6 +123,13 @@ jest.mock('@/lib/images-v2', () => ({
   readImageBuffer: jest.fn(),
 }));
 
+// The stored-file door, over this file's fixtures: a link by its id, else a
+// picture row (by `getImageById`) through a link of its own outside any album.
+jest.mock('@/lib/files/stored-file-ref', () => ({
+  resolveStoredFile: jest.fn(),
+  findUnstoredLegacyRow: jest.fn(),
+}));
+
 jest.mock('@/lib/photos/chunk-extracted-text', () => ({
   chunkAndInsertExtractedText: jest.fn().mockResolvedValue({ chunksCreated: 2, plainTextLength: 1000 }),
 }));
@@ -156,6 +163,7 @@ jest.mock('@/lib/services/librarian-notifications/writer', () => ({
 const mockRepos = {
   files: {
     findById: jest.fn(),
+    findByIdOrMountLinkId: jest.fn(),
     findBySha256: jest.fn().mockResolvedValue([]),
   },
   chats: { findById: jest.fn().mockResolvedValue(null) },
@@ -190,6 +198,7 @@ import { chunkAndInsertExtractedText } from '@/lib/photos/chunk-extracted-text';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import { searchDocumentChunks } from '@/lib/mount-index/document-search';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
+import { findUnstoredLegacyRow, resolveStoredFile } from '@/lib/files/stored-file-ref';
 
 // The stored image bytes saveImageToAlbum reads back. Their real hash differs
 // from the FileEntry's upload-time input sha ('a'.repeat(64)) — dedup and the
@@ -277,6 +286,18 @@ function buildLink(overrides: Record<string, unknown> = {}) {
 describe('photo album handlers', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    // A row is found by its id (`getImageById` stands in for the files table).
+    mockRepos.files.findByIdOrMountLinkId.mockImplementation(async (id: string) => mockGetImageById(id));
+    (resolveStoredFile as jest.Mock).mockImplementation(async (id: string) => {
+      const link = await mockRepos.docMountFileLinks.findByIdWithContent(id);
+      if (link) return { linkId: link.id, link, via: 'link' };
+      const row = await mockGetImageById(id);
+      if (!row) return null;
+      const held = buildLink({ id: `link-of-${row.id}`, mountPointId: 'mp-lantern', relativePath: 'tool/generated.webp', sha256: row.sha256 });
+      return { linkId: held.id, link: held, via: 'legacy-row' };
+    });
+    // No legacy row outside every store unless a test says so.
+    (findUnstoredLegacyRow as jest.Mock).mockResolvedValue(null);
     mockGetCharacterVaultStore.mockResolvedValue(fridayVault);
     mockRepos.characters.findById.mockImplementation(async (id: string) =>
       id === 'char-friday' ? fridayCharacter : null
@@ -578,6 +599,19 @@ describe('photo album handlers', () => {
       expect(result.error).toMatch(/describe_image/);
     });
 
+    it('shows a legacy files row no store holds through its kept copy (until Phase 4)', async () => {
+      (resolveStoredFile as jest.Mock).mockResolvedValueOnce(null);
+      (findUnstoredLegacyRow as jest.Mock).mockResolvedValueOnce({ ...buildFileEntry(), id: 'disk-file-1', storageKey: 'uploads/kettle.png' });
+      mockRepos.docMountFileLinks.findByMountPointId.mockResolvedValue([buildLink()]);
+      mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(buildLink());
+
+      const result = await executeDocEditTool('show_image', { uuid: 'disk-file-1' }, baseContext);
+
+      expect(result.success).toBe(true);
+      const descriptors = result.result as Array<Record<string, unknown>>;
+      expect(descriptors[0].id).toBe('link-1');
+    });
+
     it('refuses cross-vault link ids', async () => {
       mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(
         buildLink({ mountPointId: 'mp-someone-else' })
@@ -587,13 +621,25 @@ describe('photo album handlers', () => {
       expect(result.error).toMatch(/another character/);
     });
 
-    it('refuses non-photos paths', async () => {
+    it('shows a picture outside the album through its kept copy, found by its bytes', async () => {
+      // A generate_image result is a link id from 4.17, outside any album.
+      mockRepos.docMountFileLinks.findByIdWithContent
+        .mockResolvedValueOnce(buildLink({ id: 'link-tool', mountPointId: 'mp-lantern', relativePath: 'tool/generated.webp' }))
+        .mockResolvedValueOnce(buildLink());
+      mockRepos.docMountFileLinks.findByMountPointId.mockResolvedValue([buildLink()]);
+
+      const result = await executeDocEditTool('show_image', { uuid: 'link-tool' }, baseContext);
+      expect(result.success).toBe(true);
+      expect((result.result as Array<Record<string, unknown>>)[0].id).toBe('link-1');
+    });
+
+    it('refuses a picture outside the album with no kept copy, pointing at keep_image', async () => {
       mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(
         buildLink({ relativePath: 'images/avatar.webp' })
       );
       const result = await executeDocEditTool('show_image', { uuid: 'link-1' }, baseContext);
       expect(result.success).toBe(false);
-      expect(result.error).toMatch(/not a kept image/);
+      expect(result.error).toMatch(/keep_image/);
     });
   });
 
@@ -704,6 +750,22 @@ describe('photo album handlers', () => {
 
       expect(result.success).toBe(true);
       expect(result.formattedText).toContain('From the album.');
+    });
+
+    it('describes a legacy files row no store holds from the row (until Phase 4)', async () => {
+      (resolveStoredFile as jest.Mock).mockResolvedValueOnce(null);
+      (findUnstoredLegacyRow as jest.Mock).mockResolvedValueOnce({
+        ...imageEntry,
+        id: 'disk-file-1',
+        storageKey: 'uploads/pool.webp',
+        description: 'A pool at dusk.',
+      });
+
+      const result = await executeDocEditTool('describe_image', { uuid: 'disk-file-1' }, baseContext);
+
+      expect(result.success).toBe(true);
+      expect(result.formattedText).toContain('A pool at dusk.');
+      expect((result.result as { file_id: string }).file_id).toBe('disk-file-1');
     });
 
     it('reports an unresolvable uuid without pretending', async () => {

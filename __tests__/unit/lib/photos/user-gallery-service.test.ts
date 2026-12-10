@@ -44,6 +44,15 @@ jest.mock('@/lib/embedding/embedding-service', () => ({
   generateEmbeddingForUser: jest.fn(),
 }));
 
+// What is saved is a stored file: the id (a link id or a `files.id`) resolves
+// to the link holding the bytes, which are read from the link.
+jest.mock('@/lib/files/stored-file-ref', () => ({
+  resolveStoredFile: jest.fn(),
+  readStoredFileBytes: jest.fn(),
+  findUnstoredLegacyRow: jest.fn(async () => null),
+  readUnstoredLegacyRowBytes: jest.fn(async () => null),
+}));
+
 import {
   saveToUserGallery,
   listUserGallery,
@@ -52,16 +61,37 @@ import {
 import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
+import {
+  findUnstoredLegacyRow,
+  readStoredFileBytes,
+  readUnstoredLegacyRowBytes,
+  resolveStoredFile,
+} from '@/lib/files/stored-file-ref';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 
 const mockGetStore = getUserUploadsStore as jest.MockedFunction<typeof getUserUploadsStore>;
 const mockDownload = fileStorageManager.downloadFile as jest.MockedFunction<typeof fileStorageManager.downloadFile>;
 const mockLinkSummary = getPhotoLinkSummaryBySha256 as jest.MockedFunction<typeof getPhotoLinkSummaryBySha256>;
+const mockResolve = resolveStoredFile as jest.Mock;
+const mockReadBytes = readStoredFileBytes as jest.Mock;
+
+/** The link holding `baseFile`'s bytes, as the door resolves a `files.id`. */
+const HELD_LINK = {
+  id: 'link-file-1',
+  fileId: 'content-1',
+  mountPointId: 'mp-uploads',
+  relativePath: 'images/kettle.webp',
+  fileName: 'kettle.webp',
+  originalFileName: 'kettle.png',
+  originalMimeType: 'image/png',
+};
 
 function buildRepos() {
   return {
     files: {
       findById: jest.fn(),
+      // The row describing a picture, by its id or the link id it records.
+      findByIdOrMountLinkId: jest.fn(),
     },
     chats: {
       findById: jest.fn(),
@@ -122,7 +152,8 @@ describe('saveToUserGallery', () => {
 
   it('rejects non-image FileEntries', async () => {
     const repos = buildRepos();
-    repos.files.findById.mockResolvedValue({ ...baseFile, category: 'ATTACHMENT', mimeType: 'application/pdf' });
+    mockResolve.mockResolvedValue({ linkId: 'link-file-1', via: 'legacy-row', link: { ...HELD_LINK, originalMimeType: 'application/pdf' } });
+    repos.files.findByIdOrMountLinkId.mockResolvedValue({ ...baseFile, category: 'ATTACHMENT', mimeType: 'application/pdf' });
     await expect(
       saveToUserGallery({ fileId: 'file-1', userId: 'user-1', repos: repos as any })
     ).rejects.toThrow('not an image');
@@ -130,8 +161,9 @@ describe('saveToUserGallery', () => {
 
   it('refuses a second save of the same image into the gallery', async () => {
     const repos = buildRepos();
-    repos.files.findById.mockResolvedValue(baseFile);
-    mockDownload.mockResolvedValue(BYTES);
+    mockResolve.mockResolvedValue({ linkId: 'link-file-1', via: 'legacy-row', link: HELD_LINK });
+    repos.files.findByIdOrMountLinkId.mockResolvedValue(baseFile);
+    mockReadBytes.mockResolvedValue({ bytes: BYTES });
     mockLinkSummary.mockResolvedValue({
       count: 1,
       linkers: [{
@@ -161,9 +193,10 @@ describe('saveToUserGallery', () => {
 
   it('saves a new image — links blob, chunks the markdown, returns metadata', async () => {
     const repos = buildRepos();
-    repos.files.findById.mockResolvedValue(baseFile);
+    mockResolve.mockResolvedValue({ linkId: 'link-file-1', via: 'legacy-row', link: HELD_LINK });
+    repos.files.findByIdOrMountLinkId.mockResolvedValue(baseFile);
     mockLinkSummary.mockResolvedValue({ count: 0, linkers: [] });
-    mockDownload.mockResolvedValue(BYTES);
+    mockReadBytes.mockResolvedValue({ bytes: BYTES });
     repos.docMountFileLinks.linkBlobContent.mockResolvedValue({
       link: { id: 'new-link', mountPointId: 'mp-uploads', relativePath: 'photos/x.png', sha256: BYTES_SHA },
       file: { id: 'new-file' },
@@ -205,15 +238,18 @@ describe('saveToUserGallery from an album link (#260)', () => {
     mockGetStore.mockResolvedValue({ mountPointId: 'mp-uploads' });
   });
 
+  const ALBUM_LINK = {
+    id: 'album-link',
+    fileId: 'blob-file-1',
+    fileName: 'portrait.webp',
+    originalFileName: 'portrait.png',
+    originalMimeType: 'image/png',
+  };
+
   function primeLinkSave(repos: ReturnType<typeof buildRepos>) {
-    repos.docMountFileLinks.findByIdWithContent.mockResolvedValue({
-      id: 'album-link',
-      fileId: 'blob-file-1',
-      fileName: 'portrait.webp',
-      originalFileName: 'portrait.png',
-      originalMimeType: 'image/png',
-    });
-    repos.docMountBlobs.readDataByFileId.mockResolvedValue(BYTES);
+    mockResolve.mockResolvedValue({ linkId: 'album-link', via: 'link', link: ALBUM_LINK });
+    repos.files.findByIdOrMountLinkId.mockResolvedValue(null);
+    mockReadBytes.mockResolvedValue({ bytes: BYTES });
     mockLinkSummary.mockResolvedValue({ count: 1, linkers: [] });
     repos.docMountFileLinks.linkBlobContent.mockResolvedValue({
       link: { id: 'new-link', mountPointId: 'mp-uploads', relativePath: 'photos/x.png', sha256: BYTES_SHA },
@@ -229,18 +265,39 @@ describe('saveToUserGallery from an album link (#260)', () => {
 
     const result = await saveToUserGallery({ linkId: 'album-link', userId: 'user-1', repos: repos as any });
 
-    expect(repos.files.findById).not.toHaveBeenCalled();
+    // No row describes an album picture; its bytes come from its link.
+    expect(repos.files.findByIdOrMountLinkId).toHaveBeenCalledWith('album-link');
     expect(mockDownload).not.toHaveBeenCalled();
-    expect(repos.docMountBlobs.readDataByFileId).toHaveBeenCalledWith('blob-file-1');
+    expect(mockReadBytes).toHaveBeenCalledWith(ALBUM_LINK);
     expect(result).toMatchObject({ linkId: 'new-link', fileId: 'blob-file-1', sha256: BYTES_SHA });
     expect(repos.docMountFileLinks.linkBlobContent).toHaveBeenCalledWith(
       expect.objectContaining({ originalFileName: 'portrait.png', originalMimeType: 'image/png', sha256: BYTES_SHA })
     );
   });
 
+  it('saves a legacy files row no store holds from the row\'s own bytes (until Phase 4)', async () => {
+    const repos = buildRepos();
+    mockResolve.mockResolvedValue(null);
+    (findUnstoredLegacyRow as jest.Mock).mockResolvedValueOnce({ ...baseFile, storageKey: 'uploads/kettle.png' });
+    (readUnstoredLegacyRowBytes as jest.Mock).mockResolvedValueOnce(BYTES);
+    mockLinkSummary.mockResolvedValue({ count: 0, linkers: [] });
+    repos.docMountFileLinks.linkBlobContent.mockResolvedValue({
+      link: { id: 'new-link', mountPointId: 'mp-uploads', relativePath: 'photos/x.png', sha256: BYTES_SHA },
+      file: { id: 'new-file' },
+      blobId: 'new-blob',
+    });
+    repos.docMountPoints.findById.mockResolvedValue({ id: 'mp-uploads', name: 'Quilltap Uploads' });
+
+    const result = await saveToUserGallery({ fileId: 'file-1', userId: 'user-1', repos: repos as any });
+
+    expect(findUnstoredLegacyRow).toHaveBeenCalledWith('file-1', repos);
+    expect(mockReadBytes).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ linkId: 'new-link', fileId: 'file-1', sha256: BYTES_SHA });
+  });
+
   it('reports a missing link as "Image not found"', async () => {
     const repos = buildRepos();
-    repos.docMountFileLinks.findByIdWithContent.mockResolvedValue(null);
+    mockResolve.mockResolvedValue(null);
     await expect(
       saveToUserGallery({ linkId: 'gone', userId: 'user-1', repos: repos as any })
     ).rejects.toThrow('Image not found: gone');

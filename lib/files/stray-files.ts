@@ -155,7 +155,7 @@ export async function surveyStrayFiles(repos: StrayRepos): Promise<StrayFileSurv
 /** Remove a loose file: its bytes, its thumbnails, its row. */
 async function discardFile(repos: StrayRepos, file: FileEntry): Promise<void> {
   await fileStorageManager.deleteFile(file);
-  if (canGenerateThumbnail(file.mimeType)) await cleanupThumbnails(file);
+  if (canGenerateThumbnail(file.mimeType)) await cleanupThumbnails(file.id, file.mountLinkId);
   await repos.files.delete(file.id);
 }
 

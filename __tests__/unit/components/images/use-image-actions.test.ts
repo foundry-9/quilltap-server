@@ -94,7 +94,9 @@ describe('useImageActions — #260 (save an album picture by its link)', () => {
     expect(postedBody()).toEqual({ linkId: 'link-7' })
   })
 
-  it('posts { fileId } for an image without a linkId', async () => {
+  it('posts its id as the link for an image without a separate linkId (refactor 4.17)', async () => {
+    // From 4.17 an image's id is its link id; an older `files.id` resolves
+    // through the same field, so the client sends one shape.
     respond({ data: {} })
     const { result } = renderHook(() => useImageActions(image, EMPTY))
 
@@ -102,7 +104,7 @@ describe('useImageActions — #260 (save an album picture by its link)', () => {
       await result.current.handleSaveToGallery()
     })
 
-    expect(postedBody()).toEqual({ fileId: 'img-1' })
+    expect(postedBody()).toEqual({ linkId: 'img-1' })
   })
 })
 

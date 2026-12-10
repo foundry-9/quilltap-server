@@ -45,7 +45,7 @@ import { POST } from '@/app/api/v1/inventory/[itemId]/images/route'
 import { generateInventoryItemImage } from '@/lib/inventory/item-image-generation'
 
 type Handler = (req: NextRequest, ctx: unknown, params: unknown) => Promise<Response>
-const ctx = { user: { id: 'user-1' }, repos: { files: { findById: jest.fn(async () => ({ id: 'file-1' })) } } }
+const ctx = { user: { id: 'user-1' }, repos: { files: { findByIdOrMountLinkId: jest.fn(async () => ({ id: 'file-1' })) } } }
 const generate = (body: string) =>
   (POST as unknown as Handler)(
     new NextRequest('http://localhost/x?action=generate&scope=general', { method: 'POST', body, headers: { 'content-type': 'application/json' } }),

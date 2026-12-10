@@ -57,6 +57,9 @@ describe('files item delete action', () => {
         },
       },
     };
+    // The route finds the row by its id or by the link id a reference holds
+    // (4.17); here both answer through the row mock the cases configure.
+    ctx.repos.files.findByIdOrMountLinkId = jest.fn((id: string) => ctx.repos.files.findById(id));
 
     jest.isolateModules(() => {
       handleDeleteFile = require('@/app/api/v1/files/[id]/actions/delete').handleDeleteFile;

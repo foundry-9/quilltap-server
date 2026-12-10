@@ -120,7 +120,9 @@ describe('findAndPrepareOverwrite', () => {
     });
 
     expect(result).not.toBeNull();
-    expect(cleanupThumbnails).toHaveBeenCalledWith(existingImage);
+    // Thumbnails are cached under the id they were asked for: the row's, and
+    // the link it records.
+    expect(cleanupThumbnails).toHaveBeenCalledWith(existingImage.id, existingImage.mountLinkId);
   });
 
   it('does not clean up thumbnails for non-image files', async () => {

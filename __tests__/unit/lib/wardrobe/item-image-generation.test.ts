@@ -167,7 +167,8 @@ beforeEach(() => {
   mockGetProjectOfficialMountPointId.mockResolvedValue(null)
   mockGenerateImage.mockResolvedValue({ images: [{ data: Buffer.from('png-bytes').toString('base64'), mimeType: 'image/png' }] })
   mockConvertToWebP.mockResolvedValue({ buffer: Buffer.from('webp'), mimeType: 'image/webp', width: 768, height: 1024 })
-  mockAddImage.mockResolvedValue({ file: { id: 'file-new', size: 4 }, item: { ...garment, imageFileId: 'file-new' } })
+  // The new picture's row, and the link the bridge wrote, which the item binds.
+  mockAddImage.mockResolvedValue({ file: { id: 'file-new', size: 4 }, linkId: 'link-new', item: { ...garment, imageFileId: 'link-new' } })
   // Default: the primary answers first time — run the real attempt closure.
   mockFailover.mockImplementation(async (prim: any, attempt: any) => ({
     result: await attempt(prim.profile, prim.apiKey),
@@ -253,8 +254,9 @@ describe('generateWardrobeItemImage', () => {
       generationModel: 'gpt-image-1',
     })
     expect(result).toMatchObject({
-      fileId: 'file-new',
-      url: '/api/v1/files/file-new',
+      // The result names the picture by its link (refactor 4.17).
+      fileId: 'link-new',
+      url: '/api/v1/files/link-new',
       rerouted: false,
       trail: null,
       profile: { id: 'prof-primary', name: 'Primary' },

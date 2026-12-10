@@ -50,9 +50,28 @@ function createMockRepositories(): RepositoryContainer {
       findById: jest.fn(),
       findByLinkedTo: jest.fn(),
     },
+    // A `files` row keyed `mount-blob:mp-1:blob-<id>` is held by one link,
+    // `link-<id>` at `images/<id>.png` in store mp-1 (the resolver's
+    // legacy-row step).
+    docMountBlobs: {
+      findById: jest.fn(async (blobId: string) => ({ id: blobId, fileId: `content-${blobId.replace(/^blob-/, '')}` })),
+    },
     docMountFileLinks: {
       findByIdWithContent: jest.fn().mockResolvedValue(null),
       findByIdsWithContent: jest.fn().mockResolvedValue([]),
+      findByFileId: jest.fn(async (contentId: string) => {
+        const id = contentId.replace(/^content-/, '')
+        return [{
+          id: `link-${id}`,
+          mountPointId: 'mp-1',
+          relativePath: `images/${id}.png`,
+          fileName: `${id}.png`,
+          fileId: contentId,
+          originalMimeType: 'image/png',
+          sha256: `sha-${id}`,
+          createdAt: '2026-01-01T00:00:00.000Z',
+        }]
+      }),
     },
     tags: {
       findByIds: jest.fn(),
@@ -95,6 +114,24 @@ describe('chat-enrichment.service', () => {
   })
 
   describe('getCharacterSummary', () => {
+    it('shows a portrait that is a disk-keyed legacy row from its own byte route (until Phase 4)', async () => {
+      const character = createMockCharacter({ id: 'char-1', name: 'Alice', defaultImageId: 'disk-img' })
+      jest.mocked(mockRepos.characters.findById).mockResolvedValue(character as never)
+      // A `files/`-keyed row: no store holds it, so no link answers for it.
+      jest.mocked(mockRepos.files.findById).mockResolvedValue({
+        id: 'disk-img',
+        originalFilename: 'alice.png',
+        mimeType: 'image/png',
+        category: 'IMAGE',
+        storageKey: 'disk-img/alice.png',
+      } as never)
+
+      const result = await getCharacterSummary('char-1', mockRepos)
+
+      expect(result?.avatarUrl).toBe('/api/v1/files/disk-img')
+      expect(result?.defaultImage).toEqual({ id: 'disk-img', filepath: '/api/v1/files/disk-img', url: null })
+    })
+
     it('should enrich character with tags and default image', async () => {
       const character = createMockCharacter({
         id: 'char-1',
@@ -106,6 +143,7 @@ describe('chat-enrichment.service', () => {
       const mockFile = {
         id: 'img-1',
         originalFilename: 'alice.png',
+        storageKey: 'mount-blob:mp-1:blob-img-1',
       }
 
       mockRepos.characters.findById.mockResolvedValue(character)
@@ -117,11 +155,11 @@ describe('chat-enrichment.service', () => {
         id: 'char-1',
         name: 'Alice',
         title: null,
-        avatarUrl: '/api/v1/files/img-1',
+        avatarUrl: '/api/v1/mount-points/mp-1/blobs/images/img-1.png',
         defaultImageId: 'img-1',
         defaultImage: {
           id: 'img-1',
-          filepath: '/api/v1/files/img-1',
+          filepath: '/api/v1/mount-points/mp-1/blobs/images/img-1.png',
           url: null,
         },
         talkativeness: 0.5,
@@ -205,7 +243,7 @@ describe('chat-enrichment.service', () => {
       })
 
       mockRepos.characters.findById.mockResolvedValue(character)
-      mockRepos.files.findById.mockResolvedValue({ id: 'img-9', originalFilename: 'alice-alt.png' })
+      mockRepos.files.findById.mockResolvedValue({ id: 'img-9', originalFilename: 'alice-alt.png', storageKey: 'mount-blob:mp-1:blob-img-9' })
 
       const result = await getCharacterDetail('char-1', mockRepos, 'chat-1')
 
@@ -555,6 +593,30 @@ describe('chat-enrichment.service', () => {
       expect(result[2].id).toBe('chat-1') // Oldest
     })
 
+    it('shows a disk-keyed legacy row avatar and backdrop on the chat cards (until Phase 4)', async () => {
+      const chat = createMockChat({
+        id: 'chat-1',
+        participants: [createMockChatParticipant({ type: 'CHARACTER', characterId: 'char-1' })],
+        tags: [],
+        storyBackgroundImageId: 'disk-bg',
+      })
+      const character = createMockCharacter({ id: 'char-1', defaultImageId: 'disk-avatar' })
+      const diskRows: Record<string, unknown> = {
+        'disk-avatar': { id: 'disk-avatar', category: 'IMAGE', mimeType: 'image/png', storageKey: 'disk-avatar/a.png' },
+        'disk-bg': { id: 'disk-bg', category: 'IMAGE', mimeType: 'image/png', storageKey: 'disk-bg/b.png' },
+      }
+      ;(mockRepos.characters as any).findByIds = jest.fn().mockResolvedValue([character])
+      ;(mockRepos.files as any).findByIds = jest.fn(async (ids: string[]) => ids.map((id) => diskRows[id]).filter(Boolean))
+      jest.mocked(mockRepos.files.findById).mockImplementation((async (id: string) => diskRows[id] ?? null) as never)
+      ;(mockRepos.projects as any).findByIds = jest.fn().mockResolvedValue([])
+      jest.mocked(mockRepos.tags.findByIds).mockResolvedValue([])
+
+      const result = await enrichChatsForList([chat], mockRepos)
+
+      expect(result[0].participants[0].character?.avatarUrl).toBe('/api/v1/files/disk-avatar')
+      expect(result[0].storyBackground).toEqual({ id: 'disk-bg', filepath: '/api/v1/files/disk-bg' })
+    })
+
     it('resolves an avatar picked from Avatar Rolls (a files row) on the chat cards (#468)', async () => {
       const chat = createMockChat({
         id: 'chat-1',
@@ -563,14 +625,14 @@ describe('chat-enrichment.service', () => {
       })
       const character = createMockCharacter({ id: 'char-1', defaultImageId: 'roll-file-1' })
       ;(mockRepos.characters as any).findByIds = jest.fn().mockResolvedValue([character])
-      ;(mockRepos.files as any).findByIds = jest.fn().mockResolvedValue([{ id: 'roll-file-1' }])
+      ;(mockRepos.files as any).findByIds = jest.fn().mockResolvedValue([{ id: 'roll-file-1', storageKey: 'mount-blob:mp-1:blob-roll-file-1' }])
       ;(mockRepos.projects as any).findByIds = jest.fn().mockResolvedValue([])
       mockRepos.tags.findByIds.mockResolvedValue([])
 
       const result = await enrichChatsForList([chat], mockRepos)
 
       expect((mockRepos.files as any).findByIds).toHaveBeenCalledWith(['roll-file-1'])
-      expect(result[0].participants[0].character?.avatarUrl).toBe('/api/v1/files/roll-file-1')
+      expect(result[0].participants[0].character?.avatarUrl).toBe('/api/v1/mount-points/mp-1/blobs/images/roll-file-1.png')
     })
 
     it('should ignore updatedAt — a background image or summary must not reorder the list', async () => {

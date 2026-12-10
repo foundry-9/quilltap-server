@@ -44,8 +44,8 @@ jest.mock('@/lib/mount-index/character-vault', () => ({
   ensureCharacterVault: jest.fn(),
 }));
 
-jest.mock('@/lib/photos/resolve-character-avatar', () => ({
-  resolveCharacterAvatar: jest.fn(),
+jest.mock('@/lib/files/stored-file-ref', () => ({
+  resolveStoredFileImage: jest.fn(),
 }));
 
 const { logger } = jest.requireMock('@/lib/logger') as {

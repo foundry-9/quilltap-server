@@ -92,7 +92,7 @@ export async function findAndPrepareOverwrite(
   // Clean up thumbnails if applicable
   if (canGenerateThumbnail(existingFile.mimeType)) {
     try {
-      await cleanupThumbnails(existingFile);
+      await cleanupThumbnails(existingFile.id, existingFile.mountLinkId);
     } catch (error) {
       logger.warn('Failed to clean up thumbnails during overwrite — continuing', {
         fileId: existingFile.id,

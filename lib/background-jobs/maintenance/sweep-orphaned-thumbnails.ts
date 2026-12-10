@@ -7,8 +7,10 @@
  * delete-all, an out-of-app edit — strands its thumbnails, and nothing ever
  * reaps them, so the directory only grows (Bug 43).
  *
- * This sweep enumerates the cache, parses the leading `fileId` off each entry,
- * and deletes those whose source `files` row no longer exists. Because the cache
+ * This sweep enumerates the cache, parses the leading id off each entry, and
+ * deletes those whose source no longer exists: the id names neither a `files`
+ * row nor a document-store link (a thumbnail is cached under the id it was
+ * requested by, which from 4.17 is usually a link id). Because the cache
  * is derived and regenerated on demand, deletion is always safe. Unparseable
  * names are skipped and logged (never deleted blind). Runs on the parent inside
  * the daily maintenance pass.
@@ -36,8 +38,8 @@ export interface OrphanedThumbnailSweepResult {
 }
 
 /**
- * Sweep orphaned thumbnails: delete every `_thumbnails/{fileId}_{size}.webp`
- * whose `fileId` has no surviving `files` row. Never throws — storage/DB errors
+ * Sweep orphaned thumbnails: delete every `_thumbnails/{id}_{size}.webp`
+ * whose `id` names no surviving `files` row and no document-store link. Never throws — storage/DB errors
  * are logged and the sweep reports what it managed.
  */
 export async function sweepOrphanedThumbnails(): Promise<OrphanedThumbnailSweepResult> {
@@ -68,9 +70,11 @@ export async function sweepOrphanedThumbnails(): Promise<OrphanedThumbnailSweepR
     return result;
   }
 
-  const existing = new Set(
-    (await getRepositories().files.findByIds(uniqueFileIds)).map((f) => f.id),
-  );
+  const repos = getRepositories();
+  const existing = new Set([
+    ...(await repos.files.findByIds(uniqueFileIds)).map((f) => f.id),
+    ...(await repos.docMountFileLinks.findByIdsWithContent(uniqueFileIds)).map((l) => l.id),
+  ]);
 
   for (const [key, fileId] of keyToFileId) {
     if (existing.has(fileId)) continue;

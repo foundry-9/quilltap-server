@@ -6,8 +6,10 @@
  *
  * Each picture's bytes are a blob link under `<Family>/images/<id>/` in the
  * item's own tier mount, plus a `files` row (`linkedTo: [id]`, category
- * IMAGE). The history is `files.findByLinkedTo(id)`; the item's file carries
- * only the current pick, `imageFileId`. The generic steps (listing, the choice
+ * IMAGE) that records the link as `mountLinkId`. The history is
+ * `files.findByLinkedTo(id)`; the item's file carries only the current pick,
+ * `imageFileId`, which names the picture by its link id from 4.17 (an item
+ * written before then holds the row's `files.id`, which still matches). The generic steps (listing, the choice
  * check, removal, transfer carry) are the wardrobe's, called with the
  * family's images folder. An item with a parent (an Inventory instance) and
  * no pictures of its own shows its parent's, marked `inherited` (read-only).
@@ -47,7 +49,9 @@ import {
   commitMovedImages,
   discardMovedImages,
   ForeignWardrobeImageError,
+  isPictureRef,
   listWardrobeItemImages,
+  pictureIdOf,
   removeImageFile,
   toWardrobeImageSummary,
   type PendingImageMove,
@@ -186,7 +190,7 @@ export function createItemImages<
     assertItemImageChoice(repos, itemId, fileId);
 
   /** Store a new picture for the item and make it current. */
-  async function add(repos: RepositoryContainer, home: Home, input: AddItemImageInput): Promise<{ file: FileEntry; record: R | null }> {
+  async function add(repos: RepositoryContainer, home: Home, input: AddItemImageInput): Promise<{ file: FileEntry; linkId: string; record: R | null }> {
     const mountPointId = await home.location.writableMountPointId();
     const written = await writeWardrobeItemImage({
       mountPointId,
@@ -212,37 +216,44 @@ export function createItemImages<
         revisedPrompt: input.generationRevisedPrompt ?? null,
       },
     });
-    const record = await home.location.update(home.record.id, { imageFileId: file.id });
+    // The item binds the link the bridge wrote (refactor 4.17, Phase 3); the
+    // row records the same link as `mountLinkId`.
+    const record = await home.location.update(home.record.id, { imageFileId: written.linkId });
     logger.info(`${tags.images} Added ${noun} picture`, {
       context: LOG_CONTEXT,
       scope: home.location.scope,
       [idKey]: home.record.id,
       fileId: file.id,
+      linkId: written.linkId,
       kind: input.kind,
       sizeBytes: written.sizeBytes,
     });
-    return { file, record };
+    return { file, linkId: written.linkId, record };
   }
 
   /** Make one of the item's own pictures current. */
   async function setCurrent(repos: RepositoryContainer, home: Home, fileId: string): Promise<string> {
-    await assertChoice(repos, home.record.id, fileId);
+    const chosen = (await list(repos, home.record.id)).find((f) => isPictureRef(f, fileId));
+    if (!chosen) throw new ForeignWardrobeImageError(home.record.id, fileId);
     await home.location.writableMountPointId();
-    await home.location.update(home.record.id, { imageFileId: fileId });
-    logger.debug(`${tags.images} Set current ${noun} picture`, { context: LOG_CONTEXT, [idKey]: home.record.id, fileId });
-    return fileId;
+    // Whichever id it was chosen by, the item records the picture's link id.
+    const pictureId = pictureIdOf(chosen);
+    await home.location.update(home.record.id, { imageFileId: pictureId });
+    logger.debug(`${tags.images} Set current ${noun} picture`, { context: LOG_CONTEXT, [idKey]: home.record.id, fileId, pictureId });
+    return pictureId;
   }
 
   /** Delete one of the item's pictures; the next-newest becomes current. */
   async function remove(repos: RepositoryContainer, home: Home, fileId: string): Promise<string | null> {
     const images = await list(repos, home.record.id);
-    const target = images.find((f) => f.id === fileId);
+    const target = images.find((f) => isPictureRef(f, fileId));
     if (!target) throw new ForeignWardrobeImageError(home.record.id, fileId);
     await home.location.writableMountPointId();
     await removeImageFile(repos, home.record.id, target, imagesFolder);
     let current = home.record.imageFileId ?? null;
-    if (current === fileId || (current && !images.some((f) => f.id === current))) {
-      current = images.find((f) => f.id !== fileId)?.id ?? null;
+    if (isPictureRef(target, current) || (current && !images.some((f) => isPictureRef(f, current)))) {
+      const next = images.find((f) => f.id !== target.id);
+      current = next ? pictureIdOf(next) : null;
       await home.location.update(home.record.id, { imageFileId: current });
     }
     logger.info(`${tags.images} Deleted ${noun} picture`, { context: LOG_CONTEXT, [idKey]: home.record.id, fileId, current });
@@ -327,7 +338,7 @@ export function createItemImages<
     if (!decoded) {
       throw new GenerationError('The image provider returned no picture', failover.trail.length ? failover.trail : null, false);
     }
-    const { file } = await add(repos, home, {
+    const { file, linkId } = await add(repos, home, {
       userId,
       kind: 'generated',
       content: decoded.buffer,
@@ -342,11 +353,13 @@ export function createItemImages<
       context: GEN_CONTEXT,
       [idKey]: home.record.id,
       fileId: file.id,
+      linkId,
       profileId: failover.profile.id,
       rerouted: failover.rerouted,
     });
     return {
-      fileId: file.id,
+      // The new picture's link id: what the item now records as current.
+      fileId: linkId,
       prompt,
       profile: { id: failover.profile.id, name: failover.profile.name },
       rerouted: failover.rerouted,

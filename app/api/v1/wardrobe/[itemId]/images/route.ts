@@ -40,6 +40,7 @@ import {
   linkWardrobeItemImage,
   listWardrobeItemImages,
   resolveWardrobeItemHome,
+  pictureIdOf,
   setCurrentWardrobeItemImage,
   toWardrobeImageSummary,
   type WardrobeItemHome,
@@ -80,7 +81,8 @@ const handleLinkImage: ItemImagesAction<WardrobeItemHome> = async (req, ctx, fou
       sourceFileId: fileId,
     });
     logger.info(`${LOG_TAG} Linked an existing picture to a wardrobe item`, { ...meta, sourceFileId: fileId, fileId: stored.id });
-    return created({ image: toWardrobeImageSummary(stored), current: stored.id });
+    // The item records the picture by its link id (refactor 4.17, Phase 3).
+    return created({ image: toWardrobeImageSummary(stored), current: pictureIdOf(stored) });
   } catch (error) {
     if (error instanceof UnlinkableWardrobeImageError) {
       return badRequest('That picture cannot be linked');

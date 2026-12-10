@@ -51,7 +51,7 @@ jest.mock('@/lib/memory/cheap-llm-tasks', () => ({ craftImagePrompt: jest.fn() }
 jest.mock('@/lib/file-storage/lantern-store-bridge', () => ({
   getLanternBackgroundsStore: jest.fn(async () => ({ mountPointId: 'lantern' })),
   writeLanternBackgroundToMountStore: jest.fn(async () => ({
-    storageKey: 'mount-blob:lantern:b1', storedMimeType: 'image/webp', sizeBytes: 4,
+    storageKey: 'mount-blob:lantern:b1', storedMimeType: 'image/webp', sizeBytes: 4, linkId: 'link-b1',
   })),
 }))
 jest.mock('@/lib/files/webp-conversion', () => ({
@@ -180,6 +180,16 @@ describe('generate_image — the bikini case', () => {
     }))
     // The Lantern's bubble for the picture carries the call sheet as well.
     expect((postLanternImageNotification as jest.Mock).mock.calls[0][0].routeTrail).toHaveLength(2)
+
+    // The result, its URLs and the notice name the picture by the link the
+    // Lantern write created; the row records it (refactor 4.17, Phase 3).
+    expect((files.create.mock.calls[0][0] as { mountLinkId: string }).mountLinkId).toBe('link-b1')
+    expect(result.images?.[0]).toMatchObject({
+      id: 'link-b1',
+      url: '/api/v1/images/link-b1',
+      filepath: '/api/v1/files/link-b1',
+    })
+    expect((postLanternImageNotification as jest.Mock).mock.calls[0][0].linkId).toBe('link-b1')
   })
 
   it('with the Concierge off duty, fails with the trail and announces nothing', async () => {

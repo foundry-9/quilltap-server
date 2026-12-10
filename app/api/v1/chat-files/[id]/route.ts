@@ -58,8 +58,9 @@ async function handleTag(
 
   const { tagType, tagId } = parseResult.data;
 
-  // Get the file from the repository
-  const fileEntry = await repos.files.findById(id);
+  // The row describing the file: by its own id, or by the link id a chat
+  // attachment holds from 4.17.
+  const fileEntry = await repos.files.findByIdOrMountLinkId(id);
 
   if (!fileEntry) {
     return notFound('File');
@@ -91,7 +92,7 @@ async function handleTag(
   }
 
   // Add the tag to the file using repository
-  const updatedFileEntry = await repos.files.addTag(id, tagId);
+  await repos.files.addTag(fileEntry.id, tagId);
 
   return NextResponse.json({
     data: {
@@ -128,12 +129,14 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
     const { repos } = ctx;
 
     try {
-      // Get the file from repository
-      const fileEntry = await repos.files.findById(id);
+      // The row describing the file: by its own id, or by the link id a chat
+      // attachment holds from 4.17.
+      const fileEntry = await repos.files.findByIdOrMountLinkId(id);
 
       if (!fileEntry) {
         return notFound('File');
       }
+      logger.debug('DELETE /api/v1/chat-files/[id] - resolved the file row', { id, fileId: fileEntry.id });
 
       // The file must belong to a chat that still exists
       const chat = await findLinkedChat(repos, fileEntry.linkedTo, id);
@@ -156,7 +159,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
       }
 
       // Delete the file metadata from repository
-      const deleted = await repos.files.delete(id);
+      const deleted = await repos.files.delete(fileEntry.id);
 
       if (!deleted) {
         return notFound('File');

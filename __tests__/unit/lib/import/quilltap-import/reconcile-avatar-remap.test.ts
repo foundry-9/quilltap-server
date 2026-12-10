@@ -4,6 +4,10 @@ import { getRepositories } from '@/lib/repositories/factory';
 
 jest.mock('@/lib/logger', () => ({
   logger: {
+    debug: jest.fn(),
+    info: jest.fn(),
+    warn: jest.fn(),
+    error: jest.fn(),
     child: jest.fn().mockReturnValue({
       debug: jest.fn(),
       info: jest.fn(),
@@ -67,6 +71,18 @@ function makeRepos(character: Record<string, unknown>, files: Record<string, unk
     embeddingProfiles: { findById: jest.fn().mockResolvedValue(null) },
     files: {
       findById: jest.fn(async (id: string) => (files as Record<string, unknown>)[id] ?? null),
+    },
+    // The resolver's surface: no link answers to a vault id that the map did
+    // not carry; blob `blob-1` (content `content-1`) is held by `held-link`.
+    docMountFileLinks: {
+      findByIdWithContent: jest.fn().mockResolvedValue(null),
+      findByFileId: jest.fn(async (contentId: string) =>
+        contentId === 'content-1'
+          ? [{ id: 'held-link', mountPointId: 'mp-1', relativePath: 'images/ada.png', fileName: 'ada.png' }]
+          : []),
+    },
+    docMountBlobs: {
+      findById: jest.fn(async (blobId: string) => (blobId === 'blob-1' ? { id: blobId, fileId: 'content-1' } : null)),
     },
   } as any;
   return { repos, update };
@@ -146,14 +162,37 @@ describe('reconcileRelationships avatar remapping', () => {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
-    // The dual-shape avatar: an id that resolves in the files table, not the vault.
-    const { repos, update } = makeRepos(character, { 'legacy-file-id': { id: 'legacy-file-id' } });
+    // A legacy avatar: a files.id whose bytes a document-store link holds
+    // (the resolver's legacy-row step), not an id from the vault's link map.
+    const { repos, update } = makeRepos(character, { 'legacy-file-id': { id: 'legacy-file-id', storageKey: 'mount-blob:mp-1:blob-1' } });
     const warnings: string[] = [];
 
     await reconcileRelationships(repos, makeIdMaps(), warnings);
 
     expect(warnings).toEqual([]);
     // Nothing moved, so nothing is written.
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('leaves a disk-keyed legacy files.id avatar alone (no store holds it until Phase 4)', async () => {
+    const character = {
+      id: 'char-1',
+      name: 'Ada',
+      userId: 'user-1',
+      tags: [],
+      defaultImageId: 'disk-file-id',
+      avatarOverrides: [{ chatId: 'chat-1', imageId: 'disk-file-id' }],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    const { repos, update } = makeRepos(character, {
+      'disk-file-id': { id: 'disk-file-id', category: 'IMAGE', storageKey: 'disk-file-id/ada.png' },
+    });
+    const warnings: string[] = [];
+
+    await reconcileRelationships(repos, makeIdMaps(), warnings);
+
+    expect(warnings).toEqual([]);
     expect(update).not.toHaveBeenCalled();
   });
 
@@ -202,7 +241,7 @@ describe('reconcileRelationships avatar remapping', () => {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
-    const { repos, update } = makeRepos(character, { 'legacy-file-id': { id: 'legacy-file-id' } });
+    const { repos, update } = makeRepos(character, { 'legacy-file-id': { id: 'legacy-file-id', storageKey: 'mount-blob:mp-1:blob-1' } });
 
     await reconcileRelationships(repos, makeIdMaps(), []);
 

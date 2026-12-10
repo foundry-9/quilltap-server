@@ -429,7 +429,8 @@ async function runGenerateImageDescription(
   // that. User uploads may have been auto-described earlier (FileEntry.description).
   // Either way, this takes the vision call off the inline reply path entirely.
   try {
-    const entry = file.id ? await repos.files.findById(file.id) : null
+    // The attachment id is the row's or, from 4.17, the link it records.
+    const entry = file.id ? await repos.files.findByIdOrMountLinkId(file.id) : null
     const reused =
       entry?.generationRevisedPrompt?.trim() ||
       entry?.generationPrompt?.trim() ||

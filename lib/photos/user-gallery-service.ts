@@ -26,6 +26,12 @@ import { truncateText } from '@/lib/utils/truncate-text'
 import { logger } from '@/lib/logger';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
+import {
+  findUnstoredLegacyRow,
+  readStoredFileBytes,
+  readUnstoredLegacyRowBytes,
+  resolveStoredFile,
+} from '@/lib/files/stored-file-ref';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
@@ -287,67 +293,69 @@ interface GallerySource {
 }
 
 /**
- * Read the bytes and provenance of what is being saved: an images-v2
- * FileEntry by `fileId`, or an album picture by `linkId`.
+ * Read the bytes and provenance of what is being saved. The request names it
+ * by `fileId` or `linkId` (exactly one, as the route has always asked); either
+ * id may be a link id or a `files.id`, and both resolve through
+ * `resolveStoredFile`. The provenance (generation prompt, model) is the
+ * `files` row's, where one describes the picture.
  */
 async function resolveGallerySource(input: SaveToUserGalleryInput): Promise<GallerySource> {
   const { fileId, linkId, repos } = input;
   if ((fileId ? 1 : 0) + (linkId ? 1 : 0) !== 1) {
     throw new Error('Provide exactly one of fileId or linkId');
   }
+  const id = (fileId ?? linkId)!;
 
-  if (linkId) {
-    const link = await repos.docMountFileLinks.findByIdWithContent(linkId);
-    if (!link) {
-      throw new Error(`Image not found: ${linkId}`);
+  const resolved = await resolveStoredFile(id, repos);
+  if (!resolved) {
+    // A legacy row no store holds is read from the row, as before 4.17,
+    // until Phase 4's boot step files it into a store.
+    const row = await findUnstoredLegacyRow(id, repos);
+    if (!row) {
+      throw new Error(`Image not found: ${id}`);
     }
-    const mimeType = link.originalMimeType ?? 'application/octet-stream';
-    if (!mimeType.startsWith('image/')) {
-      throw new Error(`Link ${linkId} is not an image`);
+    if (row.category !== 'IMAGE' && !row.mimeType.startsWith('image/')) {
+      throw new Error(`File ${id} is not an image (category=${row.category})`);
     }
-    const buffer = await repos.docMountBlobs.readDataByFileId(link.fileId);
+    const buffer = await readUnstoredLegacyRowBytes(row);
     if (!buffer || buffer.length === 0) {
-      throw new Error(`Image ${linkId} has empty bytes`);
+      throw new Error(`Image ${id} has empty bytes`);
     }
-    logger.debug('Resolved album link for user gallery save', { linkId, fileId: link.fileId });
+    logger.debug('Resolved an unstored legacy row for user gallery save', { id });
     return {
       buffer,
-      fileId: link.fileId,
-      mimeType,
-      originalFilename: link.originalFileName ?? link.fileName,
-      generationPrompt: null,
-      generationRevisedPrompt: null,
-      generationModel: null,
+      fileId: row.id,
+      mimeType: row.mimeType,
+      originalFilename: row.originalFilename,
+      generationPrompt: row.generationPrompt ?? null,
+      generationRevisedPrompt: row.generationRevisedPrompt ?? null,
+      generationModel: row.generationModel ?? null,
     };
   }
-
-  const fileEntry = await repos.files.findById(fileId!);
-  if (!fileEntry) {
-    throw new Error(`Image not found: ${fileId}`);
+  const { link } = resolved;
+  const fileEntry = await repos.files.findByIdOrMountLinkId(id);
+  const mimeType = fileEntry?.mimeType ?? link.originalMimeType ?? 'application/octet-stream';
+  if (!mimeType.startsWith('image/') && fileEntry?.category !== 'IMAGE') {
+    throw new Error(`File ${id} is not an image`);
   }
-  if (fileEntry.category !== 'IMAGE' && !fileEntry.mimeType.startsWith('image/')) {
-    throw new Error(`File ${fileId} is not an image (category=${fileEntry.category})`);
+  const bytes = await readStoredFileBytes(link);
+  if (!bytes || bytes.bytes.length === 0) {
+    throw new Error(`Image ${id} has empty bytes`);
   }
-
-  // Read the bytes via the file storage manager (handles mount-blob / disk /
-  // legacy storage all the same). Done lazy-import to keep sharp/webp out of
-  // the gallery service module load. The caller hashes the actual bytes once
-  // and reuses the value for both the re-save guard and the link write — the
-  // FileEntry's sha256 is an upload-time input hash that can diverge from the
-  // stored bytes across a transcode.
-  const { fileStorageManager } = await import('@/lib/file-storage/manager');
-  const buffer = await fileStorageManager.downloadFile(fileEntry);
-  if (!buffer || buffer.length === 0) {
-    throw new Error(`Image ${fileId} has empty bytes`);
-  }
+  logger.debug('Resolved stored file for user gallery save', {
+    id,
+    linkId: resolved.linkId,
+    via: resolved.via,
+    hasFileRow: !!fileEntry,
+  });
   return {
-    buffer,
-    fileId: fileEntry.id,
-    mimeType: fileEntry.mimeType,
-    originalFilename: fileEntry.originalFilename,
-    generationPrompt: fileEntry.generationPrompt ?? null,
-    generationRevisedPrompt: fileEntry.generationRevisedPrompt ?? null,
-    generationModel: fileEntry.generationModel ?? null,
+    buffer: bytes.bytes,
+    fileId: fileEntry?.id ?? link.fileId,
+    mimeType,
+    originalFilename: fileEntry?.originalFilename ?? link.originalFileName ?? link.fileName,
+    generationPrompt: fileEntry?.generationPrompt ?? null,
+    generationRevisedPrompt: fileEntry?.generationRevisedPrompt ?? null,
+    generationModel: fileEntry?.generationModel ?? null,
   };
 }
 

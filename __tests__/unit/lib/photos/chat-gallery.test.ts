@@ -109,9 +109,32 @@ interface FakeWorld {
   blobs?: Array<{ fileId: string; storedMimeType: string; sizeBytes: number; sha256: string }>;
 }
 
+/**
+ * Every `files` row's bytes are a blob in the uploads store, held by a link of
+ * their own (`held-<rowId>`): what `resolveStoredFile` reaches a `files.id`
+ * through. A row that records its link (`mountLinkId`) is held by that one.
+ */
+function heldLinkOf(row: FileEntry) {
+  return {
+    id: row.mountLinkId ?? `held-${row.id}`,
+    fileId: `content-${row.id}`,
+    mountPointId: MOUNT_STORE,
+    relativePath: `uploads/${row.originalFilename}`,
+    fileName: row.originalFilename,
+    originalFileName: row.originalFilename,
+    originalMimeType: row.mimeType,
+    fileSizeBytes: row.size,
+    sha256: row.sha256,
+    createdAt: row.createdAt,
+  };
+}
+
 function makeRepos(world: FakeWorld): RepositoryContainer {
-  const files = world.files ?? [];
-  const links = world.links ?? [];
+  const files = (world.files ?? []).map((f) => ({
+    ...f,
+    storageKey: f.storageKey ?? `mount-blob:${MOUNT_STORE}:blob-${f.id}`,
+  }));
+  const links = [...(world.links ?? []), ...files.filter((f) => f.mountLinkId).map(heldLinkOf)];
   const blobs = world.blobs ?? [];
   const characters = world.characters ?? [];
 
@@ -127,6 +150,9 @@ function makeRepos(world: FakeWorld): RepositoryContainer {
         files.filter((f) => (f.linkedTo ?? []).includes(entityId)),
       ),
       findById: jest.fn(async (id: string) => files.find((f) => f.id === id) ?? null),
+      findByIdOrMountLinkId: jest.fn(
+        async (id: string) => files.find((f) => f.id === id || f.mountLinkId === id) ?? null,
+      ),
     },
     characters: {
       findByIds: jest.fn(async (ids: string[]) => characters.filter((c) => ids.includes(c.id))),
@@ -134,7 +160,10 @@ function makeRepos(world: FakeWorld): RepositoryContainer {
     },
     docMountFileLinks: {
       findByIdWithContent: jest.fn(async (id: string) => links.find((l) => l.id === id) ?? null),
-      findByFileId: jest.fn(async (fileId: string) => links.filter((l) => l.fileId === fileId)),
+      findByFileId: jest.fn(async (fileId: string) => {
+        const held = files.filter((f) => `content-${f.id}` === fileId && !f.mountLinkId).map(heldLinkOf);
+        return [...links.filter((l) => l.fileId === fileId), ...held];
+      }),
       findByMountPointAndPath: jest.fn(
         async (mountPointId: string, relativePath: string) =>
           links.find((l) => l.mountPointId === mountPointId && l.relativePath === relativePath) ??
@@ -143,6 +172,11 @@ function makeRepos(world: FakeWorld): RepositoryContainer {
     },
     docMountBlobs: {
       findByFileId: jest.fn(async (fileId: string) => blobs.find((b) => b.fileId === fileId) ?? null),
+      // A row's `mount-blob:` key names this blob; its content is the row's.
+      findById: jest.fn(async (blobId: string) => {
+        const row = files.find((f) => `blob-${f.id}` === blobId);
+        return row ? { id: blobId, fileId: `content-${row.id}` } : null;
+      }),
     },
     docMountDocuments: {
       findByFileId: jest.fn(async () => null),
@@ -193,6 +227,23 @@ describe('listChatGallery — the nine ways an image reaches a chat', () => {
     expect(entries[0]).toMatchObject({
       source: 'generated',
       messageId: 'msg-1',
+      deletable: true,
+    });
+  });
+
+  it('#2 (4.17) a generate_image output attached by its link id is one entry, hung beneath its message', async () => {
+    const repos = makeRepos({
+      files: [file({ id: 'gen-2', source: 'GENERATED', mountLinkId: 'link-gen-2' } as Partial<FileEntry> & { id: string })],
+      events: [message({ id: 'msg-2', role: 'TOOL', attachments: ['link-gen-2'] })],
+    });
+    const entries = await listChatGallery(CHAT_ID, repos);
+
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      id: 'gen-2',
+      idKind: 'file',
+      source: 'generated',
+      messageId: 'msg-2',
       deletable: true,
     });
   });
@@ -460,6 +511,38 @@ describe('listChatGallery — the nine ways an image reaches a chat', () => {
       messageId: 'msg-4',
       deletable: false,
     });
+  });
+
+  it('#9 (4.17) a prose reference to a disk-keyed legacy row is still shown, from the row', async () => {
+    // No store holds a `files/`-keyed row, so the resolver answers nothing;
+    // the gallery shows it from its own byte route until Phase 4 files it.
+    const repos = makeRepos({
+      files: [file({ id: 'disk-file', linkedTo: [], storageKey: 'disk-file/map.webp' })],
+      events: [message({ id: 'msg-5', content: 'The chart, again. ![map](/api/v1/files/disk-file)' })],
+    });
+
+    const entries = await listChatGallery(CHAT_ID, repos);
+
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      id: 'disk-file',
+      idKind: 'file',
+      url: '/api/v1/files/disk-file',
+      source: 'inline',
+      messageId: 'msg-5',
+    });
+  });
+
+  it('#8 (4.17) a cast portrait that is a disk-keyed legacy row is still shown, from the row', async () => {
+    const repos = makeRepos({
+      characters: [character({ id: CHAR_A, name: 'Amelia', defaultImageId: 'disk-portrait' })],
+      files: [file({ id: 'disk-portrait', linkedTo: [], storageKey: 'disk-portrait/amelia.webp' })],
+    });
+
+    const portraits = bySource(await listChatGallery(CHAT_ID, repos), 'portrait');
+
+    expect(portraits).toHaveLength(1);
+    expect(portraits[0]).toMatchObject({ id: 'disk-portrait', idKind: 'file', url: '/api/v1/files/disk-portrait' });
   });
 
   it('#9 a relative Markdown path resolves against the author’s own vault', async () => {

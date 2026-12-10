@@ -39,6 +39,7 @@ import { appendKnownThings, loadImageAtlasView, resolveAtlasImageReferences } fr
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import type { Character } from '@/lib/schemas/character.types';
 import { API } from '@/lib/api/contract';
+import { resolveStoredFiles, storedFileUrl } from '@/lib/files/stored-file-ref';
 import { getInstanceSettings } from '@/lib/instance-settings';
 
 const importFromUrlSchema = z.object({
@@ -121,10 +122,24 @@ export const GET = createContextHandler(async (request, { user, repos }) => {
     // The gallery's Uncensored badge: asked by content hash, like every gallery.
     const uncensored = await findUncensoredImages(repos, images.map(img => img.sha256));
 
+    // Each picture is addressed by its link (refactor 4.17, Phase 3): the one
+    // its row records, or for an older row the one holding its bytes.
+    const olderRowIds = images.filter(img => !img.mountLinkId).map(img => img.id);
+    const olderLinks = await resolveStoredFiles(olderRowIds, repos);
+    logger.debug('[Images v1] Listing images by their links', {
+      images: images.length,
+      olderRows: olderRowIds.length,
+      olderRowsResolved: olderLinks.size,
+    });
+
     const data = images.map(img => {
+      const linkId = img.mountLinkId ?? olderLinks.get(img.id)?.linkId ?? null;
+      // A reference to this picture holds its link id or (before 4.17) its row id.
+      const refIds = linkId ? [img.id, linkId] : [img.id];
+
       // Count characters using this image as default
       const charactersUsingAsDefault = allCharacters.filter(
-        c => c.defaultImageId === img.id
+        c => !!c.defaultImageId && refIds.includes(c.defaultImageId)
       ).length;
 
       // Count chat avatar overrides
@@ -132,7 +147,7 @@ export const GET = createContextHandler(async (request, { user, repos }) => {
       for (const char of allCharacters) {
         if (char.avatarOverrides) {
           chatAvatarOverrides += char.avatarOverrides.filter(
-            override => override.imageId === img.id
+            override => refIds.includes(override.imageId)
           ).length;
         }
       }
@@ -152,10 +167,12 @@ export const GET = createContextHandler(async (request, { user, repos }) => {
                      img.source === 'GENERATED' ? 'generated' : 'upload';
 
       // Use API route for file path
-      const filepath = img.storageKey ? `/api/v1/files/${img.id}` : img.originalFilename;
+      const id = linkId ?? img.id;
+      const filepath = img.storageKey ? storedFileUrl(id) : img.originalFilename;
 
       return {
-        id: img.id,
+        id,
+        fileId: img.id,
         userId: user.id,
         filename: img.originalFilename,
         filepath,
@@ -561,11 +578,13 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
         mountLinkId: written.linkId,
       }, { id: fileId });
 
-      // Use API route for file path
-      const filepath = `/api/v1/files/${file.id}`;
+      // The picture is addressed by its link (refactor 4.17, Phase 3); the
+      // row records it as `mountLinkId`.
+      const filepath = storedFileUrl(written.linkId);
+      logger.debug('[Images v1] Generated image stored', { fileId: file.id, linkId: written.linkId });
 
       return {
-        id: file.id,
+        id: written.linkId,
         filename: file.originalFilename,
         filepath,
         url: filepath,

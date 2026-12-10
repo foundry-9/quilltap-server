@@ -17,8 +17,11 @@
  *
  *  - **Ids are of two species.** `files.id` and `doc_mount_file_links.id` both
  *    appear in `attachments`, in `chats.characterAvatars`, in
- *    `characters.defaultImageId`. Every entry therefore carries its `idKind`
- *    and every action branches on it rather than guessing.
+ *    `characters.defaultImageId` (from 4.17 every new reference is a link id,
+ *    and a `files` row records the link it describes as `mountLinkId`). Every
+ *    entry therefore carries its `idKind` and every action branches on it
+ *    rather than guessing; a row's entry also answers to its recorded link id,
+ *    so a message attachment naming the link finds the row's entry.
  *  - **Announcement messages are optional.** `postLanternImageNotification` is
  *    skipped when `alertCharactersOfLanternImages` is off, which is the
  *    default, so backgrounds and avatars usually have no message row at all.
@@ -30,7 +33,14 @@
 import path from 'path';
 import { logger } from '@/lib/logger';
 import { getFilePath } from '@/lib/api/middleware/file-path';
-import { resolveCharacterAvatar } from './resolve-character-avatar';
+import {
+  findLinkByContentId,
+  resolveStoredFile,
+  resolveStoredFileImage,
+  findUnstoredLegacyRow,
+  legacyRowUrl,
+  storedFileUrl,
+} from '@/lib/files/stored-file-ref';
 import { getPhotoLinkSummaryBySha256, type PhotoLinkSummary } from './photo-link-summary';
 import { isPhotosRelativePath } from './photos-paths';
 import { nativeTextAttachmentMime } from '@/lib/mount-index/path-utils';
@@ -182,12 +192,11 @@ export async function resolveMessageAttachmentEntries(
       for (const attachmentId of ids) {
         if (skipIds.has(attachmentId) || seen.has(attachmentId)) continue;
 
-        // Try as a link id (modern) or fall back to file id.
-        let mountLink = await repos.docMountFileLinks.findByIdWithContent(attachmentId);
-        if (!mountLink) {
-          const links = await repos.docMountFileLinks.findByFileId(attachmentId);
-          mountLink = links[0] ?? null;
-        }
+        // A link id (or a `files.id` reached through its link), else the
+        // content id some older chats hold.
+        const mountLink =
+          (await resolveStoredFile(attachmentId, repos))?.link ??
+          (await findLinkByContentId(attachmentId, repos));
         if (!mountLink) continue;
         if (seen.has(mountLink.id) || skipIds.has(mountLink.id)) continue;
 
@@ -427,11 +436,13 @@ async function passLinkedFiles(
       : undefined;
     const paths = linkSummary?.linkers.map((l) => l.relativePath) ?? [];
 
+    // A reference holds the row's id or, from 4.17, the link it records.
+    const refIds = file.mountLinkId ? [file.id, file.mountLinkId] : [file.id];
     const isCurrentBackground =
-      current.backgroundIds.has(file.id) ||
+      refIds.some((id) => current.backgroundIds.has(id)) ||
       (!!file.sha256 && current.backgroundShas.has(file.sha256));
     const avatarOwner =
-      current.avatarIds.get(file.id) ??
+      refIds.map((id) => current.avatarIds.get(id)).find(Boolean) ??
       (file.sha256 ? current.avatarShas.get(file.sha256) : undefined);
 
     let source: ChatGallerySource;
@@ -441,12 +452,12 @@ async function passLinkedFiles(
     if (isCurrentBackground || isStoryBackgroundFile(file, paths)) {
       source = 'story-background';
       isCurrent = isCurrentBackground;
-    } else if (avatarOwner || isAvatarFile(file, paths) || overrideOwners.has(file.id)) {
+    } else if (avatarOwner || isAvatarFile(file, paths) || refIds.some((id) => overrideOwners.has(id))) {
       source = 'avatar';
       isCurrent = !!avatarOwner;
       characterId =
         avatarOwner ??
-        overrideOwners.get(file.id) ??
+        refIds.map((id) => overrideOwners.get(id)).find(Boolean) ??
         // The avatar job tags the file with the character it painted, and
         // links it to `[chatId, characterId]`; either is a usable fallback
         // for a repaint the chat has since moved on from.
@@ -476,7 +487,7 @@ async function passLinkedFiles(
       // one it is currently showing.
       deletable: !isCurrent && OWNED_SOURCES.has(source),
       linkSummary,
-    });
+    }, file.mountLinkId ? [file.mountLinkId] : []);
     found += 1;
   }
 
@@ -604,10 +615,7 @@ async function passCurrentAvatars(
     if (!resolved) continue;
     if (resolved.sha256 && collector.hasSha(resolved.sha256)) continue;
 
-    const file =
-      resolved.kind === 'legacy-file'
-        ? await repos.files.findById(imageId).catch(() => null)
-        : null;
+    const file = await repos.files.findByIdOrMountLinkId(imageId).catch(() => null);
     const filename =
       file?.originalFilename ??
       (resolved.relativePath ? path.posix.basename(resolved.relativePath) : null) ??
@@ -615,7 +623,7 @@ async function passCurrentAvatars(
 
     collector.add({
       id: imageId,
-      idKind: resolved.kind === 'vault-link' ? 'link' : 'file',
+      idKind: resolved.via === 'link' ? 'link' : 'file',
       url: resolved.url,
       filename,
       mimeType: resolved.mimeType ?? file?.mimeType ?? 'image/webp',
@@ -672,7 +680,7 @@ async function passCastPortraits(
 
     collector.add({
       id: character.defaultImageId,
-      idKind: resolved.kind === 'vault-link' ? 'link' : 'file',
+      idKind: resolved.via === 'link' ? 'link' : 'file',
       url: resolved.url,
       filename,
       mimeType: resolved.mimeType ?? 'image/webp',
@@ -700,7 +708,7 @@ async function passCastPortraits(
 
 /** `![alt](url)` — the url runs to the first whitespace or closing paren. */
 const MARKDOWN_IMAGE_RE = /!\[[^\]]*\]\(\s*([^)\s]+)/g;
-// The id segment is matched loosely and `files.findById` is the arbiter: a
+// The id segment is matched loosely and `resolveStoredFile` is the arbiter: a
 // path that looks like a file URL but names nothing is a skip, and a stricter
 // pattern here would only turn "not found" into "not even looked for".
 const FILE_URL_RE = /^\/api\/v1\/files\/([A-Za-z0-9_-]+)(?:[/?#]|$)/;
@@ -714,9 +722,10 @@ const IMAGE_EXTENSIONS = new Set(['.webp', '.png', '.jpg', '.jpeg', '.gif', '.av
  * URLs are taken as written. A relative path is resolved against the author's
  * own vault mount, mirroring what `MessageContent.tsx` does at render time.
  *
- * A resolvable reference becomes a real entry carrying a real id — the
- * `files.id` from the URL, or the `doc_mount_file_links.id` the blob path
- * names — so Save works on it like any other picture. A reference that
+ * A resolvable reference becomes a real entry carrying a real id — the id
+ * from the URL (a link id, or a `files.id` in older prose, resolved through
+ * `resolveStoredFile` as text), or the `doc_mount_file_links.id` the blob
+ * path names — so Save works on it like any other picture. A reference that
  * resolves to no record is skipped with a `debug` line, never an error.
  * Anything already on the roll from an earlier pass keeps the source it earned
  * there, so a `generate_image` output the model also wrote into its prose
@@ -843,9 +852,10 @@ async function addBlobReference(
 }
 
 /**
- * Turn a `/api/v1/files/<uuid>` reference into an entry off the file row it
- * names, so the picture carries its real filename, size and hash rather than a
- * shape guessed from the URL. Returns false when the row is gone.
+ * Turn a `/api/v1/files/<uuid>` reference into an entry off the stored file it
+ * names (`resolveStoredFile`, from text), with the `files` row's filename,
+ * size and hash where one describes it rather than a shape guessed from the
+ * URL. Returns false when the id names nothing.
  */
 async function addFileReference(
   fileId: string,
@@ -857,28 +867,62 @@ async function addFileReference(
     collector.noteMessage(fileId, messageId);
     return false;
   }
-  const file = await repos.files.findById(fileId).catch(() => null);
-  if (!file || !isImageMime(file.mimeType)) {
-    log.debug('Inline image reference names no file row', { fileId });
+  const resolved = await resolveStoredFile(fileId, repos, { fromText: true }).catch(() => null);
+  if (!resolved) {
+    // A legacy row no store holds is shown from the row, as before 4.17,
+    // until Phase 4's boot step files it into a store.
+    const row = await findUnstoredLegacyRow(fileId, repos).catch(() => null);
+    if (!row || !isImageMime(row.mimeType)) {
+      log.debug('Inline image reference names no stored file', { fileId, unstoredRow: !!row });
+      return false;
+    }
+    log.debug('Inline image reference shown from an unstored legacy row', { fileId });
+    collector.add({
+      id: row.id,
+      idKind: 'file',
+      url: legacyRowUrl(row.id),
+      filename: row.originalFilename,
+      mimeType: row.mimeType,
+      size: row.size,
+      width: row.width ?? undefined,
+      height: row.height ?? undefined,
+      sha256: row.sha256 || undefined,
+      createdAt: row.createdAt,
+      source: 'inline',
+      messageId,
+      isCurrent: false,
+      deletable: false,
+    });
+    return true;
+  }
+  if (collector.has(resolved.linkId)) {
+    collector.noteMessage(resolved.linkId, messageId);
+    return false;
+  }
+  const file = await repos.files.findByIdOrMountLinkId(fileId).catch(() => null);
+  const { link } = resolved;
+  const mimeType = file?.mimeType ?? link.originalMimeType ?? mimeFromExtension(link.fileName);
+  if (!isImageMime(mimeType)) {
+    log.debug('Inline image reference names a stored file that is not an image', { fileId, mimeType });
     return false;
   }
   collector.add({
-    id: file.id,
-    idKind: 'file',
-    url: getFilePath(file),
-    filename: file.originalFilename,
-    mimeType: file.mimeType,
-    size: file.size,
-    width: file.width ?? undefined,
-    height: file.height ?? undefined,
-    sha256: file.sha256 || undefined,
-    createdAt: file.createdAt,
+    id: fileId,
+    idKind: resolved.via === 'link' ? 'link' : 'file',
+    url: storedFileUrl(resolved.linkId),
+    filename: file?.originalFilename ?? link.originalFileName ?? link.fileName,
+    mimeType,
+    size: file?.size ?? link.fileSizeBytes ?? 0,
+    width: file?.width ?? undefined,
+    height: file?.height ?? undefined,
+    sha256: file?.sha256 || link.sha256 || undefined,
+    createdAt: file?.createdAt ?? link.createdAt,
     source: 'inline',
     messageId,
     isCurrent: false,
     // Woven into someone's prose; the chat did not mint the record.
     deletable: false,
-  });
+  }, resolved.linkId !== fileId ? [resolved.linkId] : []);
   return true;
 }
 
@@ -921,26 +965,31 @@ class EntryCollector {
   /** messageId for an attachment id seen before its entry existed. */
   private readonly pendingMessages = new Map<string, string>();
 
-  add(entry: ChatGalleryEntry): void {
+  /**
+   * @param aliases Other ids the same record answers to: a `files` row's
+   *   recorded link, which a reference written from 4.17 holds instead.
+   */
+  add(entry: ChatGalleryEntry, aliases: readonly string[] = []): void {
     if (this.byId.has(entry.id)) return;
+    const ids = [entry.id, ...aliases];
     if (entry.sha256) {
       const twin = this.bySha.get(entry.sha256);
       if (twin) {
         // The same bytes under a second id — one picture, whichever pass saw
         // it first. The later sighting may still contribute the message the
         // picture hangs beneath, which is the one field a later pass may add.
-        this.byId.set(entry.id, twin);
-        const messageId = entry.messageId ?? this.pendingMessages.get(entry.id);
+        for (const id of ids) if (!this.byId.has(id)) this.byId.set(id, twin);
+        const messageId = entry.messageId ?? ids.map((id) => this.pendingMessages.get(id)).find(Boolean);
         if (messageId && !twin.messageId) twin.messageId = messageId;
         return;
       }
     }
 
-    const pending = this.pendingMessages.get(entry.id);
+    const pending = ids.map((id) => this.pendingMessages.get(id)).find(Boolean);
     if (pending && !entry.messageId) entry.messageId = pending;
 
     this.entries.push(entry);
-    this.byId.set(entry.id, entry);
+    for (const id of ids) if (!this.byId.has(id)) this.byId.set(id, entry);
     if (entry.sha256) this.bySha.set(entry.sha256, entry);
   }
 
@@ -1015,7 +1064,7 @@ function participantCharacterIds(chat: ChatMetadata): string[] {
 
 async function safeResolveAvatar(id: string, repos: RepositoryContainer) {
   try {
-    return await resolveCharacterAvatar(id, repos);
+    return await resolveStoredFileImage(id, repos);
   } catch (err) {
     log.debug('Avatar id did not resolve', {
       id,

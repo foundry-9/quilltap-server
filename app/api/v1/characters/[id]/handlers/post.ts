@@ -18,7 +18,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { exists, enrichWithDefaultImage } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
-import { resolveCharacterAvatar } from '@/lib/photos/resolve-character-avatar';
+import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { notFound, badRequest, serverError, conflict } from '@/lib/api/responses';
@@ -212,11 +212,12 @@ function hydratedPostHandlers(
       const body = await req.json();
       const { imageId } = avatarSchema.parse(body);
 
-      // Validate image if provided. Post-Phase-3 imageId is a doc_mount_file_links
-      // id pointing into the character's vault `photos/`; the resolver falls back
-      // to a legacy `files.id` for pre-migration imports.
+      // Validate image if provided. The id may be a stored file's link id or a
+      // `files.id` a client still holds; either resolves, and what is stored
+      // is always the link id (refactor 4.17, Phase 3).
+      let storedImageId: string | null = null;
       if (imageId) {
-        const resolved = await resolveCharacterAvatar(imageId, repos);
+        const resolved = await resolveStoredFileImage(imageId, repos);
 
         if (!resolved) {
           return notFound('Image file');
@@ -225,10 +226,19 @@ function hydratedPostHandlers(
         if (resolved.mimeType && !resolved.mimeType.startsWith('image/')) {
           return badRequest(`Invalid file type. Expected an image, got ${resolved.mimeType}`);
         }
+        // A legacy row no store holds keeps its own id until Phase 4's boot
+        // step files it (`unstored-row`).
+        storedImageId = resolved.linkId ?? resolved.id;
+        logger.debug('[Characters v1] Avatar choice resolved to its link', {
+          characterId: id,
+          imageId,
+          linkId: resolved.linkId,
+          via: resolved.via,
+        });
       }
 
       const updatedCharacter = await repos.characters.update(id, {
-        defaultImageId: imageId,
+        defaultImageId: storedImageId,
       });
 
       // Build response with file info
@@ -236,7 +246,7 @@ function hydratedPostHandlers(
 
       logger.info('[Characters v1] Avatar updated', {
         characterId: id,
-        newImageId: imageId,
+        newImageId: storedImageId,
       });
 
       // `{ character }`, like every other character-returning action.

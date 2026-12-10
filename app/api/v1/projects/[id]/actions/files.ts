@@ -137,16 +137,17 @@ export async function handleAddFile(
   const body = await req.json();
   const { fileId } = addFileSchema.parse(body);
 
-  // Check file exists and is owned by user
-  const file = await repos.files.findById(fileId);
+  // Check the file exists: a link id (what uploads answer with from 4.17) or
+  // a `files.id` finds its row.
+  const file = await repos.files.findByIdOrMountLinkId(fileId);
   if (!file) {
     return notFound('File');
   }
 
   // Associate file with project
-  await repos.files.update(fileId, { projectId });
+  await repos.files.update(file.id, { projectId });
 
-  logger.info('[Projects v1] File added to project', { projectId, fileId });
+  logger.info('[Projects v1] File added to project', { projectId, fileId, fileRowId: file.id });
 
   return successResponse({ success: true });
 }
@@ -167,10 +168,14 @@ export async function handleRemoveFile(
   const body = await req.json();
   const { fileId } = removeFileSchema.parse(body);
 
-  // Remove projectId from file
-  await repos.files.update(fileId, { projectId: null });
+  // Remove projectId from the file's row (found by its id or the link id a
+  // reference holds from 4.17).
+  const file = await repos.files.findByIdOrMountLinkId(fileId);
+  if (file) {
+    await repos.files.update(file.id, { projectId: null });
+  }
 
-  logger.info('[Projects v1] File removed from project', { projectId, fileId });
+  logger.info('[Projects v1] File removed from project', { projectId, fileId, fileRowId: file?.id ?? null });
 
   return successResponse({ success: true });
 }

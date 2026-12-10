@@ -166,7 +166,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   mockCtx = {
     user: { id: 'user-1', name: 'Ada' },
-    repos: { files: { findById: jest.fn(async (id: string) => ({ id })) } },
+    repos: { files: { findByIdOrMountLinkId: jest.fn(async (id: string) => ({ id })) } },
   }
   mockResolveHome.mockResolvedValue(home)
   mockList.mockResolvedValue([{ id: 'file-b' }, { id: 'file-a' }])

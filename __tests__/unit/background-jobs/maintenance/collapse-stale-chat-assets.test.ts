@@ -1,6 +1,6 @@
 import { collapseStaleChatAssets } from '@/lib/background-jobs/maintenance/collapse-stale-chat-assets';
 import { getRepositories } from '@/lib/repositories/factory';
-import { resolveCharacterAvatar } from '@/lib/photos/resolve-character-avatar';
+import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
 import { deleteFileCompletely } from '@/lib/cascade-delete';
 
@@ -15,12 +15,12 @@ jest.mock('@/lib/logger', () => ({
 }));
 
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }));
-jest.mock('@/lib/photos/resolve-character-avatar', () => ({ resolveCharacterAvatar: jest.fn() }));
+jest.mock('@/lib/files/stored-file-ref', () => ({ resolveStoredFileImage: jest.fn() }));
 jest.mock('@/lib/photos/photo-link-summary', () => ({ getPhotoLinkSummaryBySha256: jest.fn() }));
 jest.mock('@/lib/cascade-delete', () => ({ deleteFileCompletely: jest.fn() }));
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>;
-const mockResolveAvatar = resolveCharacterAvatar as jest.MockedFunction<typeof resolveCharacterAvatar>;
+const mockResolveAvatar = resolveStoredFileImage as jest.MockedFunction<typeof resolveStoredFileImage>;
 const mockLinkSummary = getPhotoLinkSummaryBySha256 as jest.MockedFunction<typeof getPhotoLinkSummaryBySha256>;
 const mockDeleteFile = deleteFileCompletely as jest.MockedFunction<typeof deleteFileCompletely>;
 
@@ -107,7 +107,7 @@ beforeEach(() => {
   // Keep-set ids resolve to their content hashes (legacy files.id shape here).
   const shaById: Record<string, string> = { 'bg-current': 'sha-current', 'av-current': 'sha-avc' };
   mockResolveAvatar.mockImplementation(async (id) =>
-    id && shaById[id] ? ({ id, kind: 'legacy-file', sha256: shaById[id] } as any) : null,
+    id && shaById[id] ? ({ id, via: 'legacy-row', sha256: shaById[id] } as any) : null,
   );
 
   // Only the album-saved bytes surface a keep-worthy link.

@@ -9,8 +9,9 @@
  *   Throw the plate away, scrubbing every pointer at it first. An album copy
  *   of the same bytes is never a casualty.
  *
- * `[fileId]` is the `files.id` returned by `GET .../avatar-rolls` — the id a
- * chat binds when the wardrobe avatar job reuses a cached configuration.
+ * `[fileId]` is the roll's `linkId` returned by `GET .../avatar-rolls` — the
+ * id a chat binds when the wardrobe avatar job reuses a cached configuration —
+ * or, from a client that still holds one, its `files.id`.
  *
  * Backed by `lib/photos/avatar-rolls-service.ts`.
  */

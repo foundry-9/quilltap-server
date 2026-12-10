@@ -71,6 +71,8 @@ const baseProfile: ConnectionProfile = {
   updatedAt: new Date().toISOString(),
 }
 
+const mockFilesFindById = jest.fn()
+
 const mockRepos = {
   connections: {
     findById: jest.fn(),
@@ -78,7 +80,10 @@ const mockRepos = {
     findApiKeyById: jest.fn(),
   },
   files: {
-    findById: jest.fn(),
+    findById: mockFilesFindById,
+    // The reader looks a row up by either id (row id or recorded link id);
+    // in these tests it answers whatever `findById` is set to.
+    findByIdOrMountLinkId: jest.fn((id: string): Promise<unknown> => mockFilesFindById(id)),
   },
   chats: {
     findById: jest.fn(),

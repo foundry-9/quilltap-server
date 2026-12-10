@@ -25,6 +25,7 @@ import { FileContentMissingError } from './errors';
 import { getFilesDir } from '@/lib/paths';
 import { writeProjectFileToMountStore } from './project-store-bridge';
 import { isMountBlobStorageKey } from './mount-blob-key';
+import { getErrorMessage } from '@/lib/error-utils';
 import { readMountBlob, mountBlobExists, deleteMountBlob } from './store-blob';
 
 const logger = createLogger('file-storage:manager');
@@ -379,6 +380,29 @@ class FileStorageManager {
       });
 
       throw new Error(`Failed to upload raw content at '${storageKey}': ${errorMsg}`);
+    }
+  }
+
+  /**
+   * Read content at an explicit storage key, or null when nothing is there.
+   *
+   * Counterpart to uploadRaw() for derived data read back by key (a cached
+   * thumbnail). A failed read is logged and answered as null: derived data
+   * is regenerated, never relied on.
+   *
+   * @param storageKey - The explicit key to read
+   */
+  async readRaw(storageKey: string): Promise<Buffer | null> {
+    try {
+      const backend = await this.getBackend();
+      if (!(await backend.exists(storageKey))) return null;
+      return await backend.download(storageKey);
+    } catch (error) {
+      logger.warn('Raw read failed; treating as absent', {
+        storageKey,
+        error: getErrorMessage(error),
+      });
+      return null;
     }
   }
 

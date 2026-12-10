@@ -11,6 +11,8 @@ import type { AvatarRoll, GalleryImage } from '../types'
 
 interface AvatarRollEntry {
   fileId: string
+  /** The roll's own link: what promote, keep and delete send (its `fileId` when null). */
+  linkId: string | null
   rollLinkId: string | null
   albumLinkId: string | null
   fileName: string
@@ -36,7 +38,7 @@ interface AvatarRollsListResponse {
 
 function toAvatarRoll(entry: AvatarRollEntry): AvatarRoll {
   return {
-    id: entry.fileId,
+    id: entry.linkId ?? entry.fileId,
     filename: entry.fileName,
     filepath: entry.url,
     mimeType: entry.mimeType,

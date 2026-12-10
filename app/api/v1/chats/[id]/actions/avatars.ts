@@ -7,7 +7,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { notFound, serverError } from '@/lib/api/responses';
-import { resolveCharacterAvatar } from '@/lib/photos/resolve-character-avatar';
+import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
 import { avatarOverrideSchema, removeAvatarSchema } from '@/lib/api/contract/schemas/chats';
 import { loadAvatarTimeline } from '@/lib/chat/salon-avatar-loader';
@@ -37,7 +37,7 @@ export async function handleGetAvatars(
         (character.avatarOverrides || [])
           .filter(override => override.chatId === chatId)
           .map(async (override) => {
-            const resolved = await resolveCharacterAvatar(override.imageId, repos);
+            const resolved = await resolveStoredFileImage(override.imageId, repos);
             const linkSummary = resolved?.sha256
               ? await getPhotoLinkSummaryBySha256(resolved.sha256, repos)
               : null;
@@ -82,14 +82,18 @@ export async function handleSetAvatar(
     return notFound('Character');
   }
 
-  // Verify image exists (either as a vault link or a legacy files row).
-  const resolved = await resolveCharacterAvatar(imageId, repos);
+  // Verify the image exists: a link id, or a `files.id` reached through its
+  // link. What is bound is the link id (refactor 4.17, Phase 3); a legacy row
+  // no store holds keeps its own id until Phase 4's boot step files it.
+  const resolved = await resolveStoredFileImage(imageId, repos);
   if (!resolved) {
     return notFound('Image');
   }
+  const boundImageId: string = resolved.linkId ?? resolved.id;
+  logger.debug('[Chats v1] Avatar override resolved to its link', { chatId, characterId, imageId, linkId: boundImageId, via: resolved.via });
 
   // The one door for a hand-set face: timeline row first, then the override.
-  await setChatAvatar(repos, { chatId, characterId, imageId, source: 'operator' });
+  await setChatAvatar(repos, { chatId, characterId, imageId: boundImageId, source: 'operator' });
 
   const linkSummary = resolved.sha256
     ? await getPhotoLinkSummaryBySha256(resolved.sha256, repos)
@@ -97,10 +101,10 @@ export async function handleSetAvatar(
   const override = {
     chatId,
     characterId,
-    imageId,
+    imageId: boundImageId,
     character: { id: character.id, name: character.name },
     image: {
-      id: resolved.id,
+      id: boundImageId,
       filepath: resolved.url,
       url: null,
       sha256: resolved.sha256,
@@ -108,7 +112,7 @@ export async function handleSetAvatar(
     },
   };
 
-  logger.info('[Chats v1] Avatar override set', { chatId, characterId, imageId });
+  logger.info('[Chats v1] Avatar override set', { chatId, characterId, imageId: boundImageId });
 
   return NextResponse.json({ data: override });
 }

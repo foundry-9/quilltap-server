@@ -410,7 +410,8 @@ async function buildSourceContext(
 
   // Extract content from uploaded files
   for (const fileId of sourceFileIds) {
-    const file = await repos.files.findById(fileId);
+    // A link id (what uploads answer with from 4.17) or a `files.id`.
+    const file = await repos.files.findByIdOrMountLinkId(fileId);
     if (!file) {
       logger.warn('[AIImport] Source file not found or unauthorized', { fileId });
       continue;

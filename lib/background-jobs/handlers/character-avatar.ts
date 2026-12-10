@@ -39,6 +39,8 @@ import { resolveAesthetic, getProjectOfficialMountPointId } from '@/lib/image-ge
 import { buildImageGenParams } from '@/lib/image-gen/params-builder';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
 import { createGeneratedFileRow } from '@/lib/files/generated-file-row';
+import { findUnstoredLegacyRow, linkIdForFileRow } from '@/lib/files/stored-file-ref';
+import { isMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
 import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer';
 import { deriveAvatarCacheKey, lookupCachedAvatar } from '@/lib/image-gen/avatar-cache';
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
@@ -59,12 +61,17 @@ async function bindAvatarToChat(
     chat: { characterAvatars?: unknown; messageCount?: number | null };
     character: { id: string; avatarOverrides?: Array<{ chatId: string; imageId: string }> | null };
     chatId: string;
-    fileId: string;
+    /**
+     * The picture's link id — the bridge's `written.linkId`, or a cached
+     * roll's own link — which every binding below records (refactor 4.17,
+     * Phase 3). Never the `files` row's id.
+     */
+    linkId: string;
     /** Timeline source: a freshly drawn avatar, or a reused one for the same configuration. */
     source: 'generated' | 'cache';
   },
 ): Promise<void> {
-  const { chat, character, chatId, fileId, source } = args;
+  const { chat, character, chatId, linkId, source } = args;
 
   // The Salon avatar timeline: from this moment the chat's bubbles for this
   // character carry the new look; earlier bubbles keep theirs. Recorded
@@ -74,7 +81,7 @@ async function bindAvatarToChat(
   await repos.avatarTimeline.record({
     chatId,
     characterId: character.id,
-    imageId: fileId,
+    imageId: linkId,
     source,
     priorImageId,
   });
@@ -84,7 +91,7 @@ async function bindAvatarToChat(
   // read the same snapshot, and a whole-map write from each dropped the
   // other's binding.
   await repos.chats.setCharacterAvatar(chatId, character.id, {
-    imageId: fileId,
+    imageId: linkId,
     generatedAt: new Date().toISOString(),
     afterMessageCount: chat.messageCount ?? 0,
   });
@@ -92,13 +99,13 @@ async function bindAvatarToChat(
     context: 'background-jobs.character-avatar',
     chatId,
     characterId: character.id,
-    fileId,
+    linkId,
     source,
   });
 
   const existingOverrides = character.avatarOverrides || [];
   const filteredOverrides = existingOverrides.filter(o => o.chatId !== chatId);
-  filteredOverrides.push({ chatId, imageId: fileId });
+  filteredOverrides.push({ chatId, imageId: linkId });
 
   await repos.characters.update(character.id, {
     avatarOverrides: filteredOverrides,
@@ -259,12 +266,36 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     const cached = await lookupCachedAvatar(repos, cacheKey, payload.characterId, {
       allowUncensored: allowUncensoredCached,
     });
-    if (cached) {
+    // A hit binds the roll's own link: the one its row records, or for an
+    // older roll the link holding its bytes. An old roll whose bytes are on
+    // disk (no store holds it) binds its own row id, as before 4.17, until
+    // Phase 4's boot step files it. A mount-blob roll no link holds any more
+    // is a miss — its bytes went with its last link — and is drawn again.
+    let cachedLinkId = cached ? await linkIdForFileRow(cached, repos) : null;
+    if (cached && !cachedLinkId && !isMountBlobStorageKey(cached.storageKey)) {
+      const unstored = await findUnstoredLegacyRow(cached.id, repos);
+      if (unstored) {
+        cachedLinkId = unstored.id;
+        logger.debug('[CharacterAvatar] Cached avatar is a disk-keyed legacy row; binding its row id', {
+          context: 'background-jobs.character-avatar',
+          jobId: job.id,
+          fileId: cached.id,
+        });
+      }
+    }
+    if (cached && !cachedLinkId) {
+      logger.info('[CharacterAvatar] Cached avatar has no link holding its bytes; regenerating', {
+        context: 'background-jobs.character-avatar',
+        jobId: job.id,
+        fileId: cached.id,
+      });
+    }
+    if (cached && cachedLinkId) {
       await bindAvatarToChat(repos, {
         chat,
         character,
         chatId: payload.chatId,
-        fileId: cached.id,
+        linkId: cachedLinkId,
         source: 'cache',
       });
 
@@ -276,6 +307,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
         chatId: payload.chatId,
         characterId: payload.characterId,
         fileId: cached.id,
+        linkId: cachedLinkId,
         leafCounts,
       });
       return;
@@ -472,6 +504,9 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
   }
 
   const fileId = crypto.randomUUID();
+  // The link the vault write creates: what the chat binds and the notice
+  // carries. Set by the bridge (over host-RPC in the job child, so it is real).
+  let linkId: string;
 
   try {
     // Every avatar goes to the character's vault, project context or not.
@@ -530,10 +565,13 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
       generationModeration: failover.moderation,
     });
 
+    linkId = written.linkId;
+
     logger.info('[CharacterAvatar] Avatar image saved', {
       context: 'background-jobs.character-avatar',
       jobId: job.id,
       fileId,
+      linkId,
     });
   } catch (error) {
     logger.error('[CharacterAvatar] Failed to save avatar image', {
@@ -548,7 +586,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     chat,
     character,
     chatId: payload.chatId,
-    fileId,
+    linkId,
     source: 'generated',
   });
 
@@ -558,13 +596,14 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     chatId: payload.chatId,
     characterId: payload.characterId,
     fileId,
+    linkId,
   });
 
   // The portrait notice names the sitter as the picture shows them: the
   // room's view of the seat (the outward door).
   await postLanternImageNotification({
     chatId: payload.chatId,
-    fileId,
+    linkId,
     kind: { kind: 'avatar', characterName: figure.outward.name },
     prompt,
     routeTrail: failover.trail,

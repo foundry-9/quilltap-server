@@ -7,7 +7,8 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { exists, enrichWithDefaultImage, getFilePath } from '@/lib/api/middleware';
+import { exists, enrichWithDefaultImage } from '@/lib/api/middleware';
+import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
 import { readPagination } from '@/lib/api/query-params';
 import { logger } from '@/lib/logger';
 import { notFound, serverError, successResponse } from '@/lib/api/responses';
@@ -82,11 +83,13 @@ export async function handleListChats(
         // Get story background if available
         let storyBackground = null;
         if (chat.storyBackgroundImageId) {
-          const bgFile = await repos.files.findById(chat.storyBackgroundImageId);
-          if (bgFile) {
+          // A link, a `files.id` through its link, or a legacy row no store
+          // holds (served from the row until Phase 4 files it).
+          const bg = await resolveStoredFileImage(chat.storyBackgroundImageId, repos);
+          if (bg) {
             storyBackground = {
-              id: bgFile.id,
-              filepath: getFilePath(bgFile),
+              id: chat.storyBackgroundImageId,
+              filepath: bg.fileUrl,
             };
           }
         }

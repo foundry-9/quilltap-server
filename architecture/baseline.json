@@ -225,7 +225,6 @@
     {"from":"lib/search-replace/character-plan.ts","to":"lib/api/middleware/index.ts","fromLayer":"orchestration","toLayer":"api"},
     {"from":"lib/search-replace/search-replace-service.ts","to":"components/tools/search-replace/types.ts","fromLayer":"orchestration","toLayer":"ui"},
     {"from":"lib/services/character-rename.service.ts","to":"lib/api/middleware/index.ts","fromLayer":"orchestration","toLayer":"api"},
-    {"from":"lib/services/chat-enrichment.service.ts","to":"lib/api/middleware/file-path.ts","fromLayer":"orchestration","toLayer":"api"},
     {"from":"lib/services/dangerous-content/concierge-state-presentation.ts","to":"components/ui/icons/icon-registry.ts","fromLayer":"orchestration","toLayer":"ui"},
     {"from":"lib/services/home-data.service.ts","to":"components/homepage/index.ts","fromLayer":"orchestration","toLayer":"ui"},
     {"from":"lib/services/home-data.service.ts","to":"lib/api/middleware/index.ts","fromLayer":"orchestration","toLayer":"api"},

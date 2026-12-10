@@ -5,7 +5,8 @@
  */
 
 import { NextResponse } from 'next/server';
-import { exists, getFilePath } from '@/lib/api/middleware';
+import { exists } from '@/lib/api/middleware';
+import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
 import { logger } from '@/lib/logger';
 import { notFound, serverError } from '@/lib/api/responses';
 import { normalizeBackgroundDisplayMode } from '@/lib/schemas/project.types';
@@ -44,10 +45,12 @@ export async function handleGetBackground(
         .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
 
       if (projectChats.length > 0 && projectChats[0].storyBackgroundImageId) {
-        const file = await repos.files.findById(projectChats[0].storyBackgroundImageId);
-        if (file) {
+        // A legacy row no store holds is served from the row until Phase 4 files it.
+        const bg = await resolveStoredFileImage(projectChats[0].storyBackgroundImageId, repos);
+        if (bg) {
+          logger.debug('[Projects v1] Latest chat backdrop resolved', { projectId, linkId: bg.linkId, via: bg.via });
           return NextResponse.json({
-            backgroundUrl: getFilePath(file),
+            backgroundUrl: bg.fileUrl,
             displayMode,
             sourceChatId: projectChats[0].id,
           });

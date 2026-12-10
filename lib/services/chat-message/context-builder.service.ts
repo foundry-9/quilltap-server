@@ -207,15 +207,23 @@ export async function findAttachedFiles(
 ): Promise<AttachedFile[]> {
   if (!fileIds || fileIds.length === 0) return []
   const chatFiles = await repos.files.findByLinkedTo(chatId)
-  return chatFiles
-    .filter(file => fileIds.includes(file.id))
-    .map(file => ({
-      id: file.id,
-      filepath: `api/files/${file.id}`,
-      filename: file.originalFilename,
-      mimeType: file.mimeType,
-      size: file.size,
-    }))
+  // A requested id is the upload's link id (what an upload answers with from
+  // 4.17) or, from an older client, the row's own id; the attached file keeps
+  // the id that was sent.
+  const attached = chatFiles.flatMap(file => {
+    const id = fileIds.find(requested => requested === file.id || (!!file.mountLinkId && requested === file.mountLinkId))
+    return id
+      ? [{
+          id,
+          filepath: `api/files/${id}`,
+          filename: file.originalFilename,
+          mimeType: file.mimeType,
+          size: file.size,
+        }]
+      : []
+  })
+  logger.debug('Attached files found for the turn', { chatId, requested: fileIds.length, found: attached.length })
+  return attached
 }
 
 /**
@@ -501,15 +509,15 @@ export function collectUnseenUserAttachmentsForCharacter(
  * Is a description of this image on file, so that describing it past the
  * request budget costs no vision call? Mirrors the reuse check in
  * `generateImageDescription`: a generated image's (revised) prompt, or a
- * stored description. A vault-stored image arrives with a mount-link id that
- * the `files` table does not hold, so it answers false. Never throws.
+ * stored description. The id may be a row's or the link it records; a
+ * vault-stored image whose link no row records answers false. Never throws.
  */
 async function hasPersistedImageDescription(
   repos: ReturnType<typeof getRepositories>,
   fileId: string,
 ): Promise<boolean> {
   try {
-    const entry = await repos.files.findById(fileId)
+    const entry = await repos.files.findByIdOrMountLinkId(fileId)
     return !!(
       entry?.generationRevisedPrompt?.trim() ||
       entry?.generationPrompt?.trim() ||

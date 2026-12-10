@@ -23,6 +23,7 @@ import {
   saveLinkToCharacterGallery,
   listCharacterGallery,
 } from '@/lib/photos/character-gallery-service';
+import { findUnstoredLegacyRow, resolveStoredFile } from '@/lib/files/stored-file-ref';
 
 export const GET = createContextParamsHandler<{ id: string }>(
   async (req: NextRequest, { repos }, { id }) => {
@@ -87,21 +88,42 @@ export const POST = createContextParamsHandler<{ id: string }>(
           return badRequest(parsed.error.issues.map(i => i.message).join('; '));
         }
 
-        const result = parsed.data.linkId
-          ? await saveLinkToCharacterGallery({
+        // Either field may hold a link id or a `files.id`; both resolve to
+        // the link that holds the picture, which is what is saved.
+        const requestedId = (parsed.data.linkId ?? parsed.data.fileId)!;
+        const resolved = await resolveStoredFile(requestedId, repos);
+        if (!resolved) {
+          // A legacy row no store holds is copied in from the row's bytes, as
+          // before 4.17, until Phase 4's boot step files it into a store.
+          if (await findUnstoredLegacyRow(requestedId, repos)) {
+            logger.debug('[Characters/Photos v1] Saving an unstored legacy row to the album', {
               characterId: id,
-              sourceLinkId: parsed.data.linkId,
-              caption: parsed.data.caption ?? null,
-              tags: parsed.data.tags,
-              repos,
-            })
-          : await saveFileToCharacterGallery({
+              requestedId,
+            });
+            const fromRow = await saveFileToCharacterGallery({
               characterId: id,
-              fileId: parsed.data.fileId!,
+              fileId: requestedId,
               caption: parsed.data.caption ?? null,
               tags: parsed.data.tags,
               repos,
             });
+            return created(fromRow);
+          }
+          return badRequest(`Image not found: ${requestedId}`);
+        }
+        logger.debug('[Characters/Photos v1] Saving a stored file to the album', {
+          characterId: id,
+          requestedId,
+          linkId: resolved.linkId,
+          via: resolved.via,
+        });
+        const result = await saveLinkToCharacterGallery({
+          characterId: id,
+          sourceLinkId: resolved.linkId,
+          caption: parsed.data.caption ?? null,
+          tags: parsed.data.tags,
+          repos,
+        });
 
         return created(result);
       }

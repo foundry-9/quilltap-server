@@ -1040,6 +1040,10 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   }
   const { buffer, mimeType, filename: originalFilename } = decoded;
   const fileId = crypto.randomUUID();
+  // The link the store write creates: what the chat (and a 'latest_chat'
+  // project) binds and the notice carries (refactor 4.17, Phase 3). The
+  // bridges run over host-RPC in the job child, so it is real.
+  let linkId: string;
 
   // Build linkedTo array with chat and character IDs
   const linkedTo = [payload.chatId, ...payload.characterIds];
@@ -1103,10 +1107,16 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
       generationModeration: failover.moderation,
     });
 
+    if (!stored.linkId) {
+      throw new Error('The storage bridge reported no link for the stored background');
+    }
+    linkId = stored.linkId;
+
     logger.info('[StoryBackground] Image saved successfully', {
       context: 'background-jobs.story-background',
       jobId: job.id,
       fileId,
+      linkId,
     });
   } catch (error) {
     logger.error('[StoryBackground] Failed to save image', {
@@ -1118,7 +1128,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
 
   // 12. Update chat with the new background image ID
   await repos.chats.update(payload.chatId, {
-    storyBackgroundImageId: fileId,
+    storyBackgroundImageId: linkId,
     lastBackgroundGeneratedAt: new Date().toISOString(),
   });
 
@@ -1127,7 +1137,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
     const project = await repos.projects.findById(payload.projectId);
     if (project && project.backgroundDisplayMode === 'latest_chat') {
       await repos.projects.update(payload.projectId, {
-        storyBackgroundImageId: fileId,
+        storyBackgroundImageId: linkId,
       });
 
     }
@@ -1138,11 +1148,12 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
     jobId: job.id,
     chatId: payload.chatId,
     fileId,
+    linkId,
   });
 
   await postLanternImageNotification({
     chatId: payload.chatId,
-    fileId,
+    linkId,
     kind: { kind: 'background' },
     prompt: sentPrompt,
     // A "Try uncensored" backdrop answered first time still says who sent it.

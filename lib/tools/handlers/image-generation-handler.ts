@@ -15,6 +15,7 @@ import { getImageProviderConstraints } from '@/lib/plugins/provider-registry';
 import { resolveProfileLoras } from '@/lib/image-gen/params-builder';
 import { decodeProviderImage, makeLoggedImageAttempt, type DecodedProviderImage } from '@/lib/image-gen/image-attempt';
 import { createGeneratedFileRow } from '@/lib/files/generated-file-row';
+import { storedFileUrl } from '@/lib/files/stored-file-ref';
 import type { GenerationModeration } from '@/lib/schemas/file.types';
 import type { ImageGenParams, ImageOrientation } from '@quilltap/plugin-sdk';
 import {
@@ -196,22 +197,27 @@ async function saveGeneratedImage(
       generationModeration: metadata.moderation ?? null,
     });
 
-    // Always use API route for S3-backed files
-    const filepath = `/api/v1/files/${fileEntry.id}`;
+    // The picture is addressed by the link the bridge wrote (refactor 4.17,
+    // Phase 3): the tool result, its URLs and the Lantern's notice all carry
+    // it, and the row records it as `mountLinkId`. In an autonomous turn's
+    // job child the bridge ran over host-RPC, so the link id is real.
+    const linkId = written.linkId;
+    const filepath = storedFileUrl(linkId);
+    logger.debug('[ImageGeneration] Generated image stored', { fileId: fileEntry.id, linkId, chatId: chatId ?? null });
 
     if (chatId) {
       const requesterName = await resolveRequesterName(chatId, callingParticipantId);
       await postLanternImageNotification({
         chatId,
-        fileId: fileEntry.id,
+        linkId,
         kind: { kind: 'character-image', requesterName },
         routeTrail: metadata.routeTrail,
       });
     }
 
     return {
-      id: fileEntry.id,
-      url: `/api/v1/images/${fileEntry.id}`,
+      id: linkId,
+      url: `/api/v1/images/${linkId}`,
       filename: fileEntry.originalFilename,
       revisedPrompt: metadata.revisedPrompt,
       filepath,

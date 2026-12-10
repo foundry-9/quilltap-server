@@ -26,7 +26,7 @@ import {
   writeCharacterAvatarToVault,
 } from '@/lib/file-storage/character-vault-bridge';
 import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
-import { resolveCharacterAvatar } from '@/lib/photos/resolve-character-avatar';
+import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
 
 /**
  * Seed initial data if the database is empty
@@ -330,11 +330,10 @@ async function seedAvatars(
           continue;
         }
 
-        // Skip if the character already has a valid avatar. Post-Phase-3 the
-        // id is a doc_mount_file_links id; the resolver also covers legacy
-        // pre-migration files.id values.
+        // Skip if the character already has a valid avatar: a link id, or a
+        // `files.id` the resolver reaches through its link.
         if (character.defaultImageId) {
-          const resolved = await resolveCharacterAvatar(character.defaultImageId, repos);
+          const resolved = await resolveStoredFileImage(character.defaultImageId, repos);
           if (resolved) {
             continue;
           }

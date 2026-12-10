@@ -189,7 +189,14 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
     const images = await kind.listImages(ctx.repos, found.home, itemId);
     const ids = new Set(images.map((image) => image.fileId));
     const wanted = found.home.item.imageFileId ?? null;
-    const current = wanted && ids.has(wanted) ? wanted : null;
+    // A picture is listed by its link id from 4.17; an item written before
+    // then holds its row's `files.id`, reported here as the picture's link id.
+    let current = wanted && ids.has(wanted) ? wanted : null;
+    if (wanted && !current) {
+      const row = await ctx.repos.files.findByIdOrMountLinkId(wanted);
+      const pictureId = row ? row.mountLinkId || row.id : null;
+      current = pictureId && ids.has(pictureId) ? pictureId : null;
+    }
     logger.debug(`${logTag} Listed item images`, metaOf(itemId, found, { count: images.length, current }));
     return successResponse({ current, images });
   };
@@ -221,7 +228,8 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
           imageProfileId: parsed.data.imageProfileId ?? null,
         }),
       );
-      const file = await ctx.repos.files.findById(result.fileId);
+      // `result.fileId` is the new picture's link id; its row records it.
+      const file = await ctx.repos.files.findByIdOrMountLinkId(result.fileId);
       logger.debug(`${logTag} Generated item image`, { ...meta, fileId: result.fileId });
       return created({
         image: file ? kind.summarize(file) : { fileId: result.fileId, url: result.url },
@@ -275,8 +283,10 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
         width: converted.width ?? null,
         height: converted.height ?? null,
       });
-      logger.info(`${logTag} Uploaded item image`, { ...meta, fileId: stored.id, bytes: stored.size });
-      return created({ image: kind.summarize(stored), current: stored.id });
+      // The item records the picture by the link its row records (4.17).
+      const current = stored.mountLinkId || stored.id;
+      logger.info(`${logTag} Uploaded item image`, { ...meta, fileId: stored.id, linkId: stored.mountLinkId ?? null, bytes: stored.size });
+      return created({ image: kind.summarize(stored), current });
     } catch (error) {
       return kind.errorResponse(error, meta);
     }

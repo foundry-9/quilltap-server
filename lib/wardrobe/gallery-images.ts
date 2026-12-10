@@ -23,7 +23,7 @@ import type { GenerationModeration } from '@/lib/schemas/file.types';
 import { findUncensoredImages } from '@/lib/photos/uncensored-images';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { loadWearablePool } from '@/lib/wardrobe/pool';
-import { wardrobeImageThumbnailUrl, wardrobeImageUrl } from '@/lib/wardrobe/item-images';
+import { isPictureRef, pictureIdOf, wardrobeImageThumbnailUrl, wardrobeImageUrl } from '@/lib/wardrobe/item-images';
 import {
   wardrobeOriginLabel,
   type WardrobeContainerScope,
@@ -100,11 +100,13 @@ export async function listWardrobeGalleryImages(
     if (file.category !== 'IMAGE' || file.source !== 'GENERATED') continue;
     const item = file.linkedTo.map((id) => itemsById.get(id)).find(Boolean);
     if (!item) continue;
+    // A picture is named by its link id from 4.17 (`pictureIdOf`).
+    const pictureId = pictureIdOf(file);
     entries.push({
-      fileId: file.id,
+      fileId: pictureId,
       fileName: file.originalFilename,
-      url: wardrobeImageUrl(file.id),
-      thumbnailUrl: wardrobeImageThumbnailUrl(file.id),
+      url: wardrobeImageUrl(pictureId),
+      thumbnailUrl: wardrobeImageThumbnailUrl(pictureId),
       mimeType: file.mimeType ?? null,
       fileSizeBytes: file.size,
       width: file.width ?? null,
@@ -117,7 +119,7 @@ export async function listWardrobeGalleryImages(
       scope: item.origin.scope,
       locationLabel: wardrobeOriginLabel(item.origin) ?? OWN_WARDROBE_LABEL,
       itemArchived: !!item.archivedAt,
-      isCurrentItemImage: item.imageFileId === file.id,
+      isCurrentItemImage: isPictureRef(file, item.imageFileId),
       generationModeration: uncensored.get(file.sha256) ?? null,
     });
   }

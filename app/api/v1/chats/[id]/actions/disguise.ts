@@ -22,7 +22,7 @@ import {
   takeOffDisguise,
   WearRefusal,
 } from '@/lib/disguises/wear';
-import { resolveCharacterAvatar } from '@/lib/photos/resolve-character-avatar';
+import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
 
 /** POST ?action=disguise */
 export async function handleDisguise(
@@ -81,7 +81,7 @@ export async function handleGetDisguiseLedger(
       const id = row.snapshot?.portraitImageId;
       if (!id || id in portraitUrls) continue;
       try {
-        portraitUrls[id] = (await resolveCharacterAvatar(id, repos))?.url ?? null;
+        portraitUrls[id] = (await resolveStoredFileImage(id, repos))?.url ?? null;
       } catch (error) {
         logger.debug('[Chats v1] A disguise portrait could not be resolved; it shows the mask', {
           chatId,

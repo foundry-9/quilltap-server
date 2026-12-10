@@ -55,6 +55,8 @@ function setup(linkedTo: string[]) {
     repos: {
       files: {
         findById: jest.fn(async (id: string) => (id === FILE_ID ? fileEntry : null)),
+        // The route finds the row by its id or by the link id an attachment holds.
+        findByIdOrMountLinkId: jest.fn(async (id: string) => (id === FILE_ID ? fileEntry : null)),
         delete: jest.fn(async () => true),
         addTag: jest.fn(async () => fileEntry),
       },

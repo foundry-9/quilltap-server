@@ -65,6 +65,7 @@ function stubRepos() {
       findByFilenameInProject: jest.fn(async () => [] as unknown[]),
       findByProjectId: jest.fn(async () => [] as unknown[]),
       findById: jest.fn(async () => null),
+      findByIds: jest.fn(async () => [] as unknown[]),
       addLink: jest.fn(async () => null),
       update: jest.fn(async () => null),
       delete: jest.fn(async () => undefined),
@@ -73,6 +74,24 @@ function stubRepos() {
         created.push(row);
         return row;
       }),
+    },
+    // Links the dedupe can find by id: `existing-link` lives in Quilltap
+    // Uploads, `lantern-link` in another store.
+    docMountFileLinks: {
+      findByIdWithContent: jest.fn(async (id: string) => {
+        if (id === 'existing-link') return { id, mountPointId: 'mock-uploads-mount', relativePath: 'chat/kettle.webp' };
+        if (id === 'lantern-link') return { id, mountPointId: 'lantern-mount', relativePath: 'images/kettle.webp' };
+        return null;
+      }),
+      findByIdsWithContent: jest.fn(async () => [] as unknown[]),
+      findByFileId: jest.fn(async (contentId: string) =>
+        contentId === 'existing-content'
+          ? [{ id: 'existing-link', mountPointId: 'mock-uploads-mount', relativePath: 'chat/kettle.webp' }]
+          : []),
+    },
+    docMountBlobs: {
+      findById: jest.fn(async (blobId: string) =>
+        blobId === 'existing-blob' ? { id: blobId, fileId: 'existing-content' } : null),
     },
   };
   return { repos, created };
@@ -88,6 +107,7 @@ function bridgeHashesWhatItStores() {
     storedMimeType: input.contentType,
     sizeBytes: input.content.length,
     sha256: sha(input.content),
+    linkId: 'mock-link-id',
   }));
 }
 
@@ -179,6 +199,8 @@ describe('Bug 117 — files.sha256 names the stored bytes', () => {
     // under the stored hash, and the lookup must find it.
     const existing = {
       id: 'existing-file',
+      mountLinkId: 'existing-link',
+      storageKey: 'mount-blob:mock-uploads-mount:existing-blob',
       originalFilename: 'kettle.png',
       mimeType: 'image/webp',
       size: 1,
@@ -196,8 +218,51 @@ describe('Bug 117 — files.sha256 names the stored bytes', () => {
     );
 
     expect(repos.files.findBySha256).toHaveBeenLastCalledWith(storedSha);
-    expect('id' in second && second.id).toBe('existing-file');
+    // The duplicate is answered with the existing upload's link, not its row id.
+    expect('id' in second && second.id).toBe('existing-link');
     // No second row was written.
     expect(created).toHaveLength(1);
+  });
+});
+
+describe('Chat uploads are referenced by their link (refactor 4.17, S7.P3)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    bridgeHashesWhatItStores();
+  });
+
+  it('returns the bridge\'s link id and records it on the row', async () => {
+    const png = await makePng();
+    const { repos, created } = stubRepos();
+    jest.mocked(getRepositories).mockReturnValue(repos as never);
+
+    const result = await uploadChatFile(fileFrom(png, 'kettle.png', 'image/png'), CHAT_ID, USER_ID);
+
+    expect(created[0].mountLinkId).toBe('mock-link-id');
+    expect('id' in result && result.id).toBe('mock-link-id');
+    expect('filepath' in result && result.filepath).toBe('/api/v1/files/mock-link-id');
+    // The row's own id is not what the chat is handed.
+    expect('id' in result && result.id).not.toBe(created[0].id);
+  });
+
+  it('does not reuse an earlier row whose link lives outside Quilltap Uploads', async () => {
+    const png = await makePng();
+    const { repos, created } = stubRepos();
+    jest.mocked(getRepositories).mockReturnValue(repos as never);
+    repos.files.findBySha256.mockResolvedValue([{
+      id: 'lantern-file',
+      mountLinkId: 'lantern-link',
+      storageKey: 'mount-blob:lantern-mount:lantern-blob',
+      originalFilename: 'kettle.png',
+      mimeType: 'image/webp',
+      size: 1,
+      sha256: 'whatever',
+      linkedTo: [],
+    }]);
+
+    const result = await uploadChatFile(fileFrom(png, 'kettle.png', 'image/png'), CHAT_ID, USER_ID);
+
+    expect(created).toHaveLength(1);
+    expect('id' in result && result.id).toBe('mock-link-id');
   });
 });

@@ -40,6 +40,7 @@ import {
 } from './keep-image-markdown';
 import { chunkAndInsertExtractedText } from './chunk-extracted-text';
 import { buildPhotosRelativePath, isPhotosRelativePath, PHOTOS_FOLDER } from './photos-paths';
+import { resolveStoredFile } from '@/lib/files/stored-file-ref';
 
 /**
  * The request body both Salon save-image routes accept — the message-scoped
@@ -69,8 +70,13 @@ export interface SaveImageAttribution {
 export interface SaveImageToAlbumInput {
   /** Any `doc_mount_point` id — character vault, project store, Quilltap General, etc. */
   mountPointId: string;
-  /** image-v2 FileEntry id to save. */
+  /** The picture to save: a stored file's link id, or a `files.id`. */
   fileId: string;
+  /**
+   * The id came from a model's text (`keep_image`'s `uuid`), which may quote
+   * an id from old chat history (`resolveStoredFile`'s `fromText`).
+   */
+  idFromText?: boolean;
   caption?: string | null;
   tags?: string[];
   /** When provided, the chat's `sceneState` is snapshotted into the markdown sidecar. */
@@ -159,22 +165,26 @@ export async function saveImageToAlbum(
 
   // Lazy-import images-v2 so the photos module doesn't pull sharp/webp into
   // unrelated consumers' module load (mirrors the pattern in keep_image).
-  const { getImageById, readImageBuffer, ingestImageBuffer } = await import('@/lib/images-v2');
+  const { readImageBuffer, ingestImageBuffer } = await import('@/lib/images-v2');
 
-  // `fileId` may be either an images-v2 FileEntry id (the original
-  // generated/uploaded image's UUID) or a `doc_mount_file_links.id` — the
-  // latter is what the Librarian attach announcement now surfaces, so an
-  // LLM seeing an attached photo can call `keep_image` with the same id it
-  // saw in the message. When given a link id we resolve to the underlying
-  // FileEntry by sha256; this preserves the generation metadata for the new
-  // save. If the sister FileEntry was reaped (or never existed for a
-  // filesystem-scanned mount-file), fall back to ingesting the mount-blob
-  // bytes so the save can still proceed — we lose the original generation
-  // metadata, but the photo itself survives.
-  let fileEntry = await getImageById(fileId);
+  // `fileId` is a stored file's link id (what every writer binds from 4.17,
+  // and what the Librarian attach announcement surfaces) or a `files.id`. The
+  // `files` row that describes it — by its own id, or by the link it records
+  // — carries the generation metadata for the new save. A link no row
+  // records resolves to its bytes (`resolveStoredFile`) and to a row for the
+  // same bytes by sha256; with none at all, the bytes are ingested so the
+  // save can still proceed — we lose the original generation metadata, but
+  // the photo itself survives.
+  const reposEarly = getRepositories();
+  let fileEntry = await reposEarly.files.findByIdOrMountLinkId(fileId);
   if (!fileEntry) {
-    const reposEarly = getRepositories();
-    const sourceLink = await reposEarly.docMountFileLinks.findByIdWithContent(fileId);
+    const resolved = await resolveStoredFile(fileId, reposEarly, { fromText: input.idFromText === true });
+    const sourceLink = resolved?.link ?? null;
+    logger.debug('[saveImageToAlbum] Resolved a picture with no row of its own', {
+      fileId,
+      linkId: sourceLink?.id ?? null,
+      via: resolved?.via ?? null,
+    });
     if (sourceLink) {
       const sisters = await reposEarly.files.findBySha256(sourceLink.sha256);
       const sister = sisters.find(f => f.category === 'IMAGE') ?? sisters[0] ?? null;

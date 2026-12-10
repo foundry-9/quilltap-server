@@ -97,7 +97,7 @@ function kindFor(name: 'wardrobe' | 'inventory'): ItemImagesKind<Home, 'link-ima
   }
 }
 
-const ctx = { user: { id: 'user-1', name: 'Ada' }, repos: { files: { findById: jest.fn(async (id: string) => ({ id })) } } }
+const ctx = { user: { id: 'user-1', name: 'Ada' }, repos: { files: { findByIdOrMountLinkId: jest.fn(async (id: string) => ({ id })) } } }
 const params = { itemId: 'item-1' }
 const url = (query: string) => `http://localhost/api/v1/x/item-1/images?${query}`
 const get = (query: string) => new NextRequest(url(query))

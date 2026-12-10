@@ -19,6 +19,9 @@ jest.mock('@/lib/wardrobe/pool', () => ({
 }))
 
 jest.mock('@/lib/wardrobe/item-images', () => ({
+  pictureIdOf: (file: { id: string; mountLinkId?: string | null }) => file.mountLinkId || file.id,
+  isPictureRef: (file: { id: string; mountLinkId?: string | null }, ref: string | null | undefined) =>
+    !!ref && (ref === file.id || (!!file.mountLinkId && ref === file.mountLinkId)),
   wardrobeImageUrl: (id: string) => `/api/v1/files/${id}`,
   wardrobeImageThumbnailUrl: (id: string) => `/api/v1/files/${id}?action=thumbnail`,
 }))

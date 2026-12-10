@@ -49,7 +49,12 @@ export interface LanternRefusalKind {
 
 interface PostParams {
   chatId: string;
-  fileId: string;
+  /**
+   * The picture's link id (`written.linkId` from the storage bridge): what the
+   * notice attaches and quotes as the uuid a character hands the image tools.
+   * Its `files` row records the same link, so `files.addLink` finds it.
+   */
+  linkId: string;
   kind: LanternNotificationKind;
   // Generation prompt to quote in the announcement. Callers pass it in
   // because the file row is typically a still-buffered write in the
@@ -106,7 +111,7 @@ function senderForKind(kind: LanternNotificationKind): 'lantern' | 'aurora' {
 }
 
 export async function postLanternImageNotification(params: PostParams): Promise<void> {
-  const { chatId, fileId, kind, prompt = null, routeTrail = null } = params;
+  const { chatId, linkId, kind, prompt = null, routeTrail = null } = params;
 
   try {
     const repos = getRepositories();
@@ -131,9 +136,9 @@ export async function postLanternImageNotification(params: PostParams): Promise<
       type: 'message',
       id: messageId,
       role: 'ASSISTANT',
-      content: buildContent(kind, prompt, fileId),
-      opaqueContent: buildOpaqueContent(kind, prompt, fileId),
-      attachments: [fileId],
+      content: buildContent(kind, prompt, linkId),
+      opaqueContent: buildOpaqueContent(kind, prompt, linkId),
+      attachments: [linkId],
       createdAt: now,
       participantId: null,
       systemSender: senderForKind(kind),
@@ -144,12 +149,12 @@ export async function postLanternImageNotification(params: PostParams): Promise<
     await repos.chats.addMessage(chatId, message);
 
     try {
-      await repos.files.addLink(fileId, messageId);
+      await repos.files.addLink(linkId, messageId);
     } catch (linkError) {
       logger.warn('[LanternNotification] Could not link file to message', {
         context: 'lantern-notifications',
         chatId,
-        fileId,
+        linkId,
         messageId,
         error: getErrorMessage(linkError),
       });
@@ -158,7 +163,7 @@ export async function postLanternImageNotification(params: PostParams): Promise<
     logger.info('[LanternNotification] Announcement posted', {
       context: 'lantern-notifications',
       chatId,
-      fileId,
+      linkId,
       messageId,
       kind: kind.kind,
       routeTrailLength: routeTrail?.length ?? 0,
@@ -167,7 +172,7 @@ export async function postLanternImageNotification(params: PostParams): Promise<
     logger.error('[LanternNotification] Failed to post announcement', {
       context: 'lantern-notifications',
       chatId,
-      fileId,
+      linkId,
       kind: kind.kind,
       error: getErrorMessage(error),
     }, error as Error);

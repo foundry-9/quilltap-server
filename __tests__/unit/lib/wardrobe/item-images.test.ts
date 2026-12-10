@@ -123,7 +123,8 @@ beforeEach(() => {
   mockReadMountBlob.mockImplementation(async (key: string) => Buffer.from(`bytes:${key}`))
   mockWriteImage.mockImplementation(async (input: any) => ({
     storageKey: `mount-blob:${input.mountPointId}:blob-dest-${input.leafName ?? 'new'}`,
-    linkId: 'link-x',
+    // Each write mints its own link.
+    linkId: `link-${input.leafName ?? 'new'}`,
     blobId: `blob-dest-${input.leafName ?? 'new'}`,
     relativePath: `Wardrobe/images/${input.itemId}/${input.leafName ?? 'new.webp'}`,
     leafName: input.leafName ?? '20261007-120000-generated.webp',
@@ -173,10 +174,58 @@ describe('addWardrobeItemImage', () => {
         generationModel: 'gpt-image-1',
         originalFilename: '20261007-120000-generated.webp',
         storageKey: 'mount-blob:vault-src:blob-dest-new',
+        // The row records the link the bridge wrote (#401).
+        mountLinkId: 'link-new',
       }),
       expect.objectContaining({ id: expect.any(String) }),
     )
-    expect(home.update).toHaveBeenCalledWith({ imageFileId: stored.id })
+    // The item binds the bridge's link id, never the `files` row's id
+    // (refactor 4.17, Phase 3: the traced claim that `imageFileId` held a
+    // `files.id`).
+    expect(home.update).toHaveBeenCalledWith({ imageFileId: 'link-new' })
+    expect(home.update).not.toHaveBeenCalledWith({ imageFileId: stored.id })
+  })
+})
+
+describe('pictures named by either id (refactor 4.17, Phase 3)', () => {
+  // Rows that record their link: the item names them by it from 4.17, and an
+  // item written before then still names them by the row id.
+  const linkedOld = file('file-a', '2026-01-01T00:00:00.000Z', { mountLinkId: 'link-a' } as Partial<FileEntry>)
+  const linkedNew = file('file-b', '2026-02-01T00:00:00.000Z', { mountLinkId: 'link-b' } as Partial<FileEntry>)
+
+  beforeEach(() => {
+    repos.files.findByLinkedTo.mockResolvedValue([linkedOld, linkedNew])
+  })
+
+  it('accepts a choice by link id or by row id', async () => {
+    await expect(assertItemImageChoice(repos, ITEM_ID, 'link-a')).resolves.toBeUndefined()
+    await expect(assertItemImageChoice(repos, ITEM_ID, 'file-a')).resolves.toBeUndefined()
+    await expect(assertItemImageChoice(repos, ITEM_ID, 'link-elsewhere')).rejects.toBeInstanceOf(ForeignWardrobeImageError)
+  })
+
+  it('records the link id whichever id the picture was chosen by', async () => {
+    const home = makeHome(null)
+    expect(await setCurrentWardrobeItemImage(repos, home as any, 'file-a')).toBe('link-a')
+    expect(home.update).toHaveBeenCalledWith({ imageFileId: 'link-a' })
+  })
+
+  it('deleting the current picture named by its old row id promotes the next by its link id', async () => {
+    const home = makeHome('file-b')
+    expect(await deleteWardrobeItemImage(repos, home as any, 'link-b')).toBe('link-a')
+    expect(repos.files.delete).toHaveBeenCalledWith('file-b')
+    expect(home.update).toHaveBeenCalledWith({ imageFileId: 'link-a' })
+  })
+
+  it('a transfer maps both of a picture\'s ids to its new link', async () => {
+    const { fileIdMap } = await carryItemImages(repos, {
+      mode: 'move',
+      sourceItemId: ITEM_ID,
+      destinationItemId: ITEM_ID,
+      destinationMountPointId: 'vault-dest',
+      userId: 'user-1',
+    })
+    expect(fileIdMap.get('file-a')).toBe('link-file-a.webp')
+    expect(fileIdMap.get('link-a')).toBe('link-file-a.webp')
   })
 })
 
@@ -285,15 +334,16 @@ describe('carryItemImages', () => {
     expect(repos.files.update).not.toHaveBeenCalled()
     expect(mockDeleteLink).not.toHaveBeenCalled()
     expect(repos.files.create).not.toHaveBeenCalled()
+    // The landed item names each picture by its destination link (4.17).
     expect([...fileIdMap.entries()]).toEqual(
-      expect.arrayContaining([['file-a', 'file-a'], ['file-b', 'file-b'], ['file-c', 'file-c']]),
+      expect.arrayContaining([['file-a', 'link-file-a.webp'], ['file-b', 'link-file-b.webp'], ['file-c', 'link-file-c.webp']]),
     )
     expect(pendingMove.repoints).toEqual(expect.arrayContaining([
       {
         fileId: 'file-a',
         storageKey: 'mount-blob:vault-dest:blob-dest-file-a.webp',
         // The destination link the row will own once it is repointed (#401).
-        linkId: 'link-x',
+        linkId: 'link-file-a.webp',
         // Where that link is, so an unfinished move can drop it.
         destinationLink: { mountPointId: 'vault-dest', leafName: 'file-a.webp' },
         sourceLink: { mountPointId: 'vault-src', leafName: 'file-a.webp' },
@@ -331,14 +381,15 @@ describe('carryItemImages', () => {
       expect(data.tags).toEqual(['item-copy'])
       expect(String(data.storageKey)).toMatch(/^mount-blob:vault-dest:/)
       // The copy's own link, never the source row's (#401).
-      expect(data.mountLinkId).toBe('link-x')
+      expect(data.mountLinkId).toBe(`link-${data.originalFilename}`)
       expect(data.category).toBe('IMAGE')
       expect(data.id).toBeUndefined()
     }
     expect(fileIdMap.size).toBe(3)
+    // The copy's item names each picture by the copy's own link (4.17).
     for (const [from, to] of fileIdMap) {
       expect(['file-a', 'file-b', 'file-c']).toContain(from)
-      expect(to).toMatch(/^copy-\d$/)
+      expect(to).toBe(`link-${from}.webp`)
     }
     expect(pendingMove.repoints).toEqual([])
   })

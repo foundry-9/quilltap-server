@@ -335,7 +335,7 @@ export async function generateWardrobeItemImage(
     throw new WardrobeImageGenerationError('The image provider returned no picture', failover.trail.length ? failover.trail : null, false);
   }
 
-  const { file, item } = await addWardrobeItemImage(repos, home, {
+  const { file, linkId, item } = await addWardrobeItemImage(repos, home, {
     userId,
     kind: 'generated',
     content: decoded.buffer,
@@ -347,10 +347,13 @@ export async function generateWardrobeItemImage(
     generationRevisedPrompt: decoded.revisedPrompt,
   });
 
+  // The new picture's link id: what the item now records as current.
+  const pictureId = linkId;
   logger.info('[WardrobeItemImage] Wardrobe item image generated', {
     context: LOG_CONTEXT,
     itemId: home.item.id,
     fileId: file.id,
+    pictureId,
     bytes: file.size,
     subject,
     profileId: failover.profile.id,
@@ -359,8 +362,8 @@ export async function generateWardrobeItemImage(
   });
 
   return {
-    fileId: file.id,
-    url: wardrobeImageUrl(file.id),
+    fileId: pictureId,
+    url: wardrobeImageUrl(pictureId),
     prompt,
     subject,
     profile: { id: failover.profile.id, name: failover.profile.name },

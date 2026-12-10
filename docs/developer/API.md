@@ -319,14 +319,14 @@ Routes: [`characters`](#characters).
 
 #### Photos
 
-- The gallery lives in the vault's `photos/` folder (`lib/photos/character-gallery-service.ts`), separate from per-chat albums. `POST /api/v1/characters/[id]/photos` takes multipart (`file`, optional `caption`, repeated `tags`) or JSON with exactly one of `fileId` / `linkId` (plus `caption`, `tags`) to copy an existing image in.
+- The gallery lives in the vault's `photos/` folder (`lib/photos/character-gallery-service.ts`), separate from per-chat albums. `POST /api/v1/characters/[id]/photos` takes multipart (`file`, optional `caption`, repeated `tags`) or JSON with exactly one of `fileId` / `linkId` (plus `caption`, `tags`) to copy an existing image in; either field may hold a link id or a `files.id`.
 - `DELETE /api/v1/characters/[id]/photos/[linkId]` takes the mount-file link id. It nulls `defaultImageId` and any `avatarOverrides[].imageId` that named the photo.
 
 #### Avatar rolls
 
-- A roll is a cached portrait for one combination of outfit, provider, image profile and model (`lib/photos/avatar-rolls-service.ts`). Membership is `files.generationKey` set plus the character's id in `files.tags`, never a path. Listed newest first; `albumLinkId` is non-null when the bytes are already in `photos/`.
+- A roll is a cached portrait for one combination of outfit, provider, image profile and model (`lib/photos/avatar-rolls-service.ts`). Membership is `files.generationKey` set plus the character's id in `files.tags`, never a path. Listed newest first; each entry's `linkId` is the roll's own link (the id a chat or character should hold), `fileId` its row, and `albumLinkId` is non-null when the bytes are already in `photos/`.
 - `save-to-album` is idempotent: a roll already in the album answers its existing `linkId` with `alreadyInAlbum: true`. `set-avatar` saves to the album if needed and points `defaultImageId` at the album link, not the `files` row (every avatar pointer is a link id).
-- `DELETE /api/v1/characters/[id]/avatar-rolls/[fileId]` first scrubs `chats.characterAvatars`, `avatarOverrides` and a legacy `defaultImageId` naming the file, then drops only the roll's own link and the cache row. An album copy of the same bytes is never removed. Answers `{ deleted, blobRemoved, chatsScrubbed, keptInAlbum }`.
+- `DELETE /api/v1/characters/[id]/avatar-rolls/[fileId]` takes the roll's link id or row id. It first scrubs `chats.characterAvatars`, `avatarOverrides` and a legacy `defaultImageId` naming the file, then drops only the roll's own link and the cache row. An album copy of the same bytes is never removed. Answers `{ deleted, blobRemoved, chatsScrubbed, keptInAlbum }`.
 
 #### Wardrobe pictures
 
@@ -682,14 +682,18 @@ The body is `EmbeddingProfileCreateSchema` (`lib/embedding/embedding-profile-inp
 
 Routes: [`files`](#files). The file library addresses content by file id and carries metadata the mount index has no columns for (category, generation prompt and model, `linkedTo` associations, tags, dimensions, thumbnails, avatar back-references). Its uploads land in document stores through `storeMountFile`. For raw content by (store, path), use `mount-points` instead.
 
+#### Ids
+
+A stored file's id is its document-store link id (`doc_mount_file_links.id`). Every route here that answers a file answers that id as `id` (and the row's own id as `fileId` where a row exists), and every byte URL it builds is `/api/v1/files/<linkId>`. Until the 4.17 reference rewrite (refactor Phase 4) has run, references written earlier hold a `files.id`, so every route that takes an id in its path or body accepts either: `resolveStoredFile` (`lib/files/stored-file-ref.ts`) finds a link by its id, else a `files` row and the link that holds its bytes. An old row no store holds (bytes under a `files/` key) is still answered from the row, by its own id and `/api/v1/files/<files.id>`, until Phase 4 files it into a store. A route that stores a reference (character `?action=avatar`, chat `?action=set-avatar`, story backgrounds, the profile avatar) stores the resolved link id whichever id it was sent.
+
 #### Upload
 
-`POST /api/v1/files?action=upload` takes `multipart/form-data` with fields `file` (required), `projectId`, `folderPath` and `tags` (a JSON string of tag associations). A file with the same name in the same project and folder is overwritten in place and keeps its file id: the answer is `200` for an overwrite and `201` for a new file.
+`POST /api/v1/files?action=upload` takes `multipart/form-data` with fields `file` (required), `projectId`, `folderPath` and `tags` (a JSON string of tag associations). A file with the same name in the same project and folder is overwritten in place and keeps its ids: the answer is `200` for an overwrite and `201` for a new file. Chat uploads (`POST /api/v1/chats/[id]/files`) answer the new link's id; a project-less upload of bytes already in Quilltap Uploads answers that existing link instead of writing a second copy.
 
 #### Serving bytes and caching
 
-- `GET /api/v1/files/[id]` (and its `?action=thumbnail`) answers `Cache-Control: private, no-cache` with a strong `ETag` built from the row's `sha256` and `size`; a thumbnail's tag adds its edge size. A matching `If-None-Match` (or `*`) gets `304` with no body, before any bytes are read or a thumbnail generated. A row with no `sha256` gets no `ETag` and never a `304`. Helpers: `REVALIDATE_CACHE_CONTROL` and `storedBytesETag` in `lib/api/serve-stored-bytes.ts`.
-- A server-side cached thumbnail is dropped only by an overwrite upload, not by an edit on disk.
+- `GET /api/v1/files/[id]` (and its `?action=thumbnail`) takes a link id or a `files.id`. It serves the link's bytes when the id resolves to one, and falls back to the `files` row for bytes outside any store (an archive bundle, a disk-keyed row). It answers `Cache-Control: private, no-cache` with a strong `ETag` built from the content's `sha256` and `size`; a thumbnail's tag adds its edge size. A matching `If-None-Match` (or `*`) gets `304` with no body, before any bytes are read or a thumbnail generated. A row with no `sha256` gets no `ETag` and never a `304`. Helpers: `REVALIDATE_CACHE_CONTROL` and `storedBytesETag` in `lib/api/serve-stored-bytes.ts`.
+- A server-side cached thumbnail is kept under the id it was asked for (`_thumbnails/<id>_<size>.webp`) and is dropped only by an overwrite upload or a delete (both of the file's ids), not by an edit on disk.
 - `download=1` (or `true`) on `GET /api/v1/files/[id]`, `GET /api/v1/files/proxy/[...key]` and `GET /api/v1/mount-points/[id]/blobs/[...path]` changes only `Content-Disposition` from `inline` to `attachment`; a non-ASCII filename still carries an RFC 5987 `filename*`. It lets the client hand a URL to the browser (or the Electron shell's download handler) instead of buffering a Blob. Client helpers: `downloadImageUrl` and `downloadGalleryEntry` in `lib/download-utils.ts`.
 - `404` covers both a missing row and a row whose content is gone (a dangling pointer into a deleted store, or a storage key with nothing behind it). That is permanent: fall back, don't retry. `500` means the read itself failed. The same applies to `GET /api/v1/files/proxy/[...key]`.
 
@@ -777,6 +781,10 @@ The body is `ImageProfileCreateSchema` (`lib/image-gen/image-profile-input.ts`),
 #### Generation
 
 In `POST /api/v1/images?action=generate`, `options.orientation` (`portrait` | `landscape` | `square`) asks for a shape rather than a size; `buildImageGenParams` (`lib/image-gen/params-builder.ts`) maps it onto the provider's own mechanism, and it outranks `size` and `aspectRatio`. The avatar picker sends `portrait`. The answer is `{ data, metadata }`, where `metadata` names the prompt, provider, model and count.
+
+#### Ids
+
+Every image this resource answers is named by its link id: `GET /api/v1/images` entries' `id` is the link id (`fileId` is the row's), `POST` (upload, import and `?action=generate`) answers link ids, and `GET /api/v1/images/[id]` answers `id` and `linkId` as the link id and `fileId` as the row's. `[id]` accepts a link id or a `files.id` (see [Notes: files](#notes-files)); `DELETE` counts a picture's uses under both before it removes the row.
 
 #### Album link ids
 
@@ -992,7 +1000,7 @@ Routes: [`photos`](#photos). Service: `lib/photos/user-gallery-service.ts`.
 
 - The gallery is a roll-up of the `photos/` folder in every enabled non-character store, deduped by SHA-256. Saves land in `<userUploadsMountPointId>/photos/`. Character vaults are left out; each is its character's own album.
 - `GET /api/v1/photos` with `album=<mountPointId>` lists that one store's `photos/` folder instead, character vaults included; 404 for an unknown or disabled album. `?action=albums` leaves out archived character vaults.
-- `POST /api/v1/photos` takes exactly one of `fileId` (a `FileEntry` id) or `linkId` (an album picture's `doc_mount_file_links.id`); both or neither is a 400. Saving the same bytes twice is refused.
+- `POST /api/v1/photos` takes exactly one of `fileId` or `linkId`; both or neither is a 400. Either field may hold a link id or a `files.id` (the image viewer sends `linkId` with whichever id it was given). Saving the same bytes twice is refused.
 - `[id]` is a `doc_mount_file_links.id` (the `linkId` from list or save). DELETE refuses a link in a character vault; use `DELETE /api/v1/characters/[id]/photos/[linkId]`. It cascades to chunks, and garbage collection drops the file row when this was its last link.
 
 ### Notes: plugins
@@ -1423,7 +1431,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 - A component cycle is a 400. A `PUT` answers 404 for a missing item before checking `imageFileId`. A write to an archived character's vault is a 409.
 - A composite's `types` are recomputed from its components (`buildCompositeTypes`) and only widen: a `PUT` that changes components without restating `types` keeps every slot already claimed.
 - `archived: boolean` on `PUT` maps to `archivedAt` through `archivedPatch()` (`lib/mount-index/item-rules.ts`): re-archiving keeps the original timestamp, `false` restores, omitting leaves it. Archiving does not unequip a garment being worn.
-- `imageFileId` on `PUT` must be one of the item's own pictures (400 otherwise); create bodies never carry it.
+- `imageFileId` on `PUT` must be one of the item's own pictures (400 otherwise); create bodies never carry it. A picture is named by its link id; a picture saved before 4.17 may still be named by its `files.id`, and either is accepted. The picture routes (`?action=set-current`, `delete-image`) take either too, and list, upload and `generate` answer link ids.
 - `DELETE` removes all character references first, then the item's pictures (links and `files` rows) after the item is gone.
 - 404 messages name the tier: `Wardrobe item`, `Group wardrobe item`, `Project wardrobe item`, `Archetype wardrobe item` (General).
 
@@ -1464,14 +1472,14 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 #### Image analysis and avatar preview
 
 - `POST /api/v1/wardrobe?action=analyze-image` takes a base64 `image` (up to 14 MB), `mimeType` and optional `guidance`, and answers `proposedItems`, `proposedOutfit`, `provider`, `model`. `GET ?action=analyze-image` lists the vision profiles the dialog may offer.
-- `POST /api/v1/wardrobe?action=preview-avatar` (`{ characterId, equippedSlots, imageProfileId? }`) draws a one-off avatar for an outfit snapshot. It is saved as an avatar roll under `images/history/` in the character's vault and linked into its `photos/`, but never written to `avatarOverrides` or any chat's `characterAvatars`. `albumLinkId` is null when the album copy failed (the preview is still returned); `rerouted` is true when the Concierge moved the request, and `trail` lists the profiles tried (null when only one).
+- `POST /api/v1/wardrobe?action=preview-avatar` (`{ characterId, equippedSlots, imageProfileId? }`) draws a one-off avatar for an outfit snapshot. It is saved as an avatar roll under `images/history/` in the character's vault and linked into its `photos/`, but never written to `avatarOverrides` or any chat's `characterAvatars`. The answer's `fileId` is the roll's link id. `albumLinkId` is null when the album copy failed (the preview is still returned); `rerouted` is true when the Concierge moved the request, and `trail` lists the profiles tried (null when only one).
 
 <!-- api-reference:start -->
 <!-- Generated by scripts/generate-api-reference.ts from the registry in lib/api/contract/. Do not edit by hand: run `npm run generate:api-reference`. -->
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `e808403cdbde7ba4335c357a5a712aa2a43f15d543eeb37cd63e8de8c3c8aa00`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `ec16ba05bcbe2809f0a107d1c9029ea741b0dafd44698d538f538f80a5dddb33`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -2383,8 +2391,8 @@ Stored files as file rows: the Files page's view of uploads, project files and t
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| GET | — | read | List file rows, newest first, filtered by project, folder, category or `filter=general` |  | json |
-| POST | `upload` | write | Upload a file (multipart) to a project or the Uploads store; a same-named file in the folder is overwritten |  | json |
+| GET | — | read | List file rows, newest first, filtered by project, folder, category or `filter=general`; each entry's `id` is its link id, `fileId` its row id |  | json |
+| POST | `upload` | write | Upload a file (multipart) to a project or the Uploads store; a same-named file in the folder is overwritten; answers with the stored file's link id |  | json |
 
 - `GET` query: `projectId` string; `folderPath` string; `filter` string; `category` string
 
@@ -2392,9 +2400,9 @@ Stored files as file rows: the Files page's view of uploads, project files and t
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| GET | — | read | Serve a file's bytes; `download=1` makes it an attachment |  | bytes |
-| GET | `thumbnail` | read | Serve a WebP thumbnail of an image file, generating and caching it when needed |  | bytes |
-| DELETE | — | destructive | Delete a file and its bytes; refuses a linked file unless `force` or `dissociate` is set |  | json |
+| GET | — | read | Serve a stored file's bytes by its link id (or a `files.id` from before 4.17); `download=1` makes it an attachment |  | bytes |
+| GET | `thumbnail` | read | Serve a WebP thumbnail of an image file by its link id or `files.id`, generating and caching it under that id when needed |  | bytes |
+| DELETE | — | destructive | Delete a file row (named by its link id or `files.id`) and its bytes; refuses a linked file unless `force` or `dissociate` is set |  | json |
 
 - `GET` query: `download` string
 - `GET ?action=thumbnail` query: `size` string
@@ -2695,9 +2703,9 @@ The bundled help documents the Guide shows and searches.
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| GET | — | read | List image files with their tags and usage counts, optionally by tag |  | json |
-| POST | — | write | Upload an image (multipart) or import one from a URL (JSON) |  | json |
-| POST | `generate` | write | Generate images with a connection profile and store them; calls the image provider, and the LLM provider to screen the prompt when the Concierge asks |  | json |
+| GET | — | read | List image files with their tags and usage counts, optionally by tag; each entry's `id` is its link id, `fileId` its row id |  | json |
+| POST | — | write | Upload an image (multipart) or import one from a URL (JSON); answers with its link id |  | json |
+| POST | `generate` | write | Generate images with a connection profile and store them, answering with their link ids; calls the image provider, and the LLM provider to screen the prompt when the Concierge asks |  | json |
 
 - `GET` query: `tagId` string
 
@@ -2705,10 +2713,10 @@ The bundled help documents the Guide shows and searches.
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| GET | — | read | Get one image with its usages and the character albums that hold a copy; also answers for an album link id |  | json |
+| GET | — | read | Get one image by its link id or `files.id`, with its usages and the character albums that hold a copy; also answers for an album link id |  | json |
 | POST | `add-tag` | write | Tag an image with a chat or theme |  | json |
 | POST | `remove-tag` | write | Remove a tag from an image |  | json |
-| DELETE | — | destructive | Delete an image and its bytes; refuses one in use unless its file is already gone |  | json |
+| DELETE | — | destructive | Delete an image (named by its link id or `files.id`) and its bytes; refuses one in use unless its file is already gone |  | json |
 
 - `POST ?action=add-tag` body: `tagType` 'CHAT' | 'THEME', required; `tagId` string, required
 - `POST ?action=remove-tag` body: `tagId` string, required

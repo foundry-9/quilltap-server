@@ -32,8 +32,21 @@ import type { ChatInform } from '@/lib/schemas/chat-inform.types';
 import type { IdMappingState } from './types';
 import { remapImportedMessageId } from './message-id-remap';
 import { remapCharacterKeyedChatFields } from '@/lib/chat/character-keyed-fields';
+import { findUnstoredLegacyRow, resolveStoredFile } from '@/lib/files/stored-file-ref';
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
+
+/**
+ * Whether an avatar id the import did not remap still names a stored file
+ * here: a link, a `files.id` through its link, or a legacy row no store holds
+ * (kept as before 4.17 until Phase 4's boot step files it).
+ */
+async function namesStoredFile(id: string, repos: RepositoryContainer): Promise<boolean> {
+  if (await resolveStoredFile(id, repos)) return true;
+  const unstored = await findUnstoredLegacyRow(id, repos);
+  moduleLogger.debug('Unmapped avatar id checked against legacy rows', { id, unstoredRow: !!unstored });
+  return !!unstored;
+}
 
 /**
  * What one imported `chat_informs` row resolved to: either an insertable
@@ -348,15 +361,16 @@ export async function reconcileRelationships(
 
       // Remap avatar ids through the imported document-store link map. These
       // values are doc_mount_file_links.id values in the source instance's
-      // vault. If the source used a legacy files.id, leave it unchanged;
-      // otherwise null it with a warning so the character never keeps a
-      // dangling reference after import.
+      // vault. An id the map does not hold is kept only when it still names a
+      // stored file here (`resolveStoredFile`: a link, or a legacy files.id
+      // whose bytes a link holds); otherwise it is nulled with a warning so
+      // the character never keeps a dangling reference after import.
       if (character.defaultImageId) {
         const remappedDefaultImageId = remapId(character.defaultImageId, idMaps.docMountFileLinks);
         if (remappedDefaultImageId) {
           updates.defaultImageId = remappedDefaultImageId;
           hasUpdates = true;
-        } else if (!(await repos.files.findById(character.defaultImageId))) {
+        } else if (!(await namesStoredFile(character.defaultImageId, repos))) {
           warnings.push(
             `Character "${character.name}" defaultImageId could not be remapped and was cleared: ${character.defaultImageId}`
           );
@@ -374,7 +388,7 @@ export async function reconcileRelationships(
               overridesChanged = true;
               return { ...override, imageId: remappedImageId };
             }
-            if (await repos.files.findById(override.imageId)) {
+            if (await namesStoredFile(override.imageId, repos)) {
               return override;
             }
             warnings.push(

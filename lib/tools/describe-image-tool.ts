@@ -54,7 +54,7 @@ export function validateDescribeImageInput(input: unknown): DescribeImageInput |
 }
 
 export interface DescribeImageOutput {
-  /** Image-v2 FileEntry uuid the description belongs to. */
+  /** The stored file's link id: the uuid to hand any other image tool. */
   file_id: string;
   filename: string;
   mime_type: string;

@@ -12,17 +12,14 @@ import type {
   ChatParticipantBase,
   ChatMetadata,
   Character,
-  FileEntry,
   Project,
 } from '@/lib/schemas/types'
-import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
-import { getFilePath } from '@/lib/api/middleware/file-path'
 import {
-  resolveCharacterAvatar,
-  buildMountFileUrl,
-  buildLegacyFileUrl,
-} from '@/lib/photos/resolve-character-avatar'
+  resolveStoredFileImage,
+  resolveStoredFileImages,
+  type StoredFileImage,
+} from '@/lib/files/stored-file-ref'
 import { logger } from '@/lib/logger'
 import { byChatActivityDesc } from '@/lib/chat/chat-activity'
 import { getConciergeProvenance, getConciergeReason, getConciergeState } from '@/lib/services/dangerous-content/chat-override'
@@ -43,14 +40,12 @@ type Repos = RepositoryContainer
  */
 export interface ChatListPreloaded {
   characters: Map<string, Character>
-  files: Map<string, FileEntry>
   /**
-   * Vault link ids resolved up front for character avatars and story
-   * backgrounds. Post-Phase-3 `defaultImageId` / `storyBackgroundImageId`
-   * carry `doc_mount_file_links.id`; we look them up alongside `files`
-   * so the per-character enrichment hot path stays one map lookup.
+   * Character avatars and story backgrounds resolved up front
+   * (`resolveStoredFileImages`), keyed by the id the reference holds, so the
+   * per-character enrichment hot path stays one map lookup.
    */
-  docMountFileLinks: Map<string, DocMountFileLinkWithContent>
+  storedFiles: Map<string, StoredFileImage>
   projects: Map<string, Project>
   /** Memory counts per chatId (zero when absent). */
   memoryCounts: Map<string, number>
@@ -272,21 +267,12 @@ export async function getCharacterSummary(
   let defaultImage: EnrichedImage | null = null
   if (character.defaultImageId) {
     if (preloaded) {
-      const link = preloaded.docMountFileLinks.get(character.defaultImageId)
-      if (link) {
-        defaultImage = {
-          id: character.defaultImageId,
-          filepath: buildMountFileUrl(link.mountPointId, link.relativePath),
-          url: null,
-        }
-      } else {
-        const fileEntry = preloaded.files.get(character.defaultImageId) ?? null
-        if (fileEntry) {
-          defaultImage = { id: fileEntry.id, filepath: buildLegacyFileUrl(fileEntry.id), url: null }
-        }
+      const resolved = preloaded.storedFiles.get(character.defaultImageId)
+      if (resolved) {
+        defaultImage = { id: character.defaultImageId, filepath: resolved.url, url: null }
       }
     } else {
-      const resolved = await resolveCharacterAvatar(character.defaultImageId, repos)
+      const resolved = await resolveStoredFileImage(character.defaultImageId, repos)
       if (resolved) {
         defaultImage = { id: resolved.id, filepath: resolved.url, url: null }
       }
@@ -332,7 +318,7 @@ export async function getCharacterDetail(
   if (chatId && character.avatarOverrides?.length) {
     const override = character.avatarOverrides.find(o => o.chatId === chatId)
     if (override) {
-      const resolved = await resolveCharacterAvatar(override.imageId, repos)
+      const resolved = await resolveStoredFileImage(override.imageId, repos)
       if (resolved) {
         const overrideImage: EnrichedImage = { id: resolved.id, filepath: resolved.url, url: null }
         return {
@@ -353,7 +339,7 @@ export async function getCharacterDetail(
 
   let defaultImage: EnrichedImage | null = null
   if (character.defaultImageId) {
-    const resolved = await resolveCharacterAvatar(character.defaultImageId, repos)
+    const resolved = await resolveStoredFileImage(character.defaultImageId, repos)
     if (resolved) {
       defaultImage = { id: resolved.id, filepath: resolved.url, url: null }
     }
@@ -572,13 +558,15 @@ export async function enrichChatForList(
 
   let storyBackground: EnrichedStoryBackground | null = null
   if (chat.storyBackgroundImageId) {
-    const bgFile = preloaded
-      ? preloaded.files.get(chat.storyBackgroundImageId) ?? null
-      : await repos.files.findById(chat.storyBackgroundImageId)
-    if (bgFile) {
+    // A link, a `files.id` through its link, or a legacy row no store holds
+    // (served from the row until Phase 4 files it).
+    const bg = preloaded
+      ? preloaded.storedFiles.get(chat.storyBackgroundImageId) ?? null
+      : await resolveStoredFileImage(chat.storyBackgroundImageId, repos)
+    if (bg) {
       storyBackground = {
-        id: bgFile.id,
-        filepath: getFilePath(bgFile),
+        id: chat.storyBackgroundImageId,
+        filepath: bg.fileUrl,
       }
     }
   }
@@ -647,10 +635,10 @@ export async function enrichChatsForList(
 
   const characterIds = new Set<string>()
   const projectIds = new Set<string>()
-  const fileIds = new Set<string>()
+  const storedFileIds = new Set<string>()
   for (const chat of sortedChats) {
     if (chat.projectId) projectIds.add(chat.projectId)
-    if (chat.storyBackgroundImageId) fileIds.add(chat.storyBackgroundImageId)
+    if (chat.storyBackgroundImageId) storedFileIds.add(chat.storyBackgroundImageId)
     for (const p of chat.participants) {
       if (p.type === 'CHARACTER' && p.characterId) characterIds.add(p.characterId)
     }
@@ -661,26 +649,16 @@ export async function enrichChatsForList(
     : []
   const charactersMap = new Map(characters.map(c => [c.id, c]))
 
-  // Story backgrounds still resolve through the legacy files table (they
-  // live in the Lantern Backgrounds mount but `chat.storyBackgroundImageId`
-  // continues to point at a `files` row by design).
-  const characterAvatarIds = new Set<string>()
+  // Avatars and backdrops resolve through the one door: a link id, or a
+  // `files.id` not yet rewritten, reached through its link (#468).
   for (const character of characters) {
-    if (character.defaultImageId) characterAvatarIds.add(character.defaultImageId)
+    if (character.defaultImageId) storedFileIds.add(character.defaultImageId)
   }
-  // An avatar is usually a vault link, but one picked from Avatar Rolls (or
-  // not yet migrated) is a `files` row — the same two paths
-  // `resolveCharacterAvatar` walks. Ask the files batch for them too, or the
-  // chat cards fall back to a lettered placeholder (#468).
-  for (const avatarId of characterAvatarIds) fileIds.add(avatarId)
 
   const chatIds = sortedChats.map((c) => c.id)
 
-  const [files, links, projects, memoryCounts, conversationChunkCounts, messageCounts] = await Promise.all([
-    fileIds.size > 0 ? repos.files.findByIds(Array.from(fileIds)) : Promise.resolve([] as FileEntry[]),
-    characterAvatarIds.size > 0
-      ? repos.docMountFileLinks.findByIdsWithContent(Array.from(characterAvatarIds))
-      : Promise.resolve([] as DocMountFileLinkWithContent[]),
+  const [storedFiles, projects, memoryCounts, conversationChunkCounts, messageCounts] = await Promise.all([
+    resolveStoredFileImages(Array.from(storedFileIds), repos),
     projectIds.size > 0 ? repos.projects.findByIds(Array.from(projectIds)) : Promise.resolve([] as Project[]),
     chatIds.length > 0
       ? repos.memories.countByChatIds(chatIds)
@@ -695,8 +673,7 @@ export async function enrichChatsForList(
 
   const preloaded: ChatListPreloaded = {
     characters: charactersMap,
-    files: new Map(files.map(f => [f.id, f])),
-    docMountFileLinks: new Map(links.map(l => [l.id, l])),
+    storedFiles,
     projects: new Map(projects.map(p => [p.id, p])),
     memoryCounts,
     conversationChunkCounts,

@@ -210,7 +210,7 @@ beforeEach(() => {
 
   mockWriteLantern.mockResolvedValue({
     storageKey: 'mount-blob:mock-lantern:blob-1', mountPointId: 'mock-lantern',
-    blobId: 'blob-1', relativePath: 'generated/story.webp',
+    blobId: 'blob-1', linkId: 'link-1', relativePath: 'generated/story.webp',
     storedMimeType: 'image/webp', sizeBytes: WEBP_BYTES.length, sha256: 'unused',
   } as never)
 })

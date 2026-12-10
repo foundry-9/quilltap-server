@@ -158,12 +158,81 @@ export class FilesRepository extends TaggableBaseRepository<FileEntry> {
   }
 
   /**
-   * Add entity to linkedTo array
+   * The row that records this document-store link as its own
+   * (`mountLinkId`). Every writer since 4.17's Phase 3 records it, and binds
+   * the link id rather than the row id, so a reference holding a link id
+   * finds the row's metadata (category, generation record, tags, `linkedTo`)
+   * here. Null for a link no row records (an album keep, a Console
+   * attachment). When two rows record one link (a copy repointed onto it),
+   * the newest wins.
+   */
+  async findByMountLinkId(linkId: string): Promise<FileEntry | null> {
+    return this.safeQuery(
+      async () => {
+        const rows = await this.findByFilter({ mountLinkId: linkId });
+        if (rows.length === 0) return null;
+        const newest = [...rows].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
+        logger.debug('Found file row by its recorded link', { linkId, fileId: newest.id, rows: rows.length });
+        return newest;
+      },
+      'Error finding file by mount link id',
+      { linkId }
+    );
+  }
+
+  /**
+   * The row a stored reference names, whichever id it holds: the row itself
+   * for a `files.id`, the row that records the link for a link id
+   * ({@link findByMountLinkId}). Used while references move from row ids to
+   * link ids (refactor 4.17, Step A) by the readers that still want the row's
+   * metadata; the bytes are `resolveStoredFile`'s (`lib/files/stored-file-ref.ts`).
+   */
+  async findByIdOrMountLinkId(id: string): Promise<FileEntry | null> {
+    return this.safeQuery(
+      async () => (await this.findById(id)) ?? (await this.findByMountLinkId(id)),
+      'Error finding file by id or mount link id',
+      { id }
+    );
+  }
+
+  /**
+   * The rows a batch of stored references name ({@link findByIdOrMountLinkId}
+   * for many ids): rows whose id is listed, and rows that record a listed
+   * link. Each row once.
+   */
+  async findByIdsOrMountLinkIds(ids: readonly string[]): Promise<FileEntry[]> {
+    const unique = Array.from(new Set(ids.filter(Boolean)));
+    if (unique.length === 0) return [];
+    return this.safeQuery(
+      async () => {
+        const byId = await this.findByIds(unique);
+        const seen = new Set(byId.map(f => f.id));
+        const out = [...byId];
+        for (let i = 0; i < unique.length; i += SHA_CHUNK) {
+          const chunk = unique.slice(i, i + SHA_CHUNK);
+          const rows = await this.findByFilter({ mountLinkId: { $in: chunk } } as TypedQueryFilter<FileEntry>);
+          for (const row of rows) {
+            if (seen.has(row.id)) continue;
+            seen.add(row.id);
+            out.push(row);
+          }
+        }
+        logger.debug('Found file rows by id or recorded link', { requested: unique.length, found: out.length });
+        return out;
+      },
+      'Error finding files by ids or mount link ids',
+      { count: unique.length }
+    );
+  }
+
+  /**
+   * Add entity to linkedTo array. `fileId` may be the row's id or the link id
+   * a writer bound in its place ({@link findByIdOrMountLinkId}).
    */
   async addLink(fileId: string, entityId: string): Promise<FileEntry | null> {
     return this.safeQuery(
       async () => {
-        const file = await this.findById(fileId);
+        const file = await this.findByIdOrMountLinkId(fileId);
         if (!file) {
           logger.warn('File not found for adding link', { fileId });
           return null;
@@ -171,13 +240,39 @@ export class FilesRepository extends TaggableBaseRepository<FileEntry> {
 
         if (!file.linkedTo.includes(entityId)) {
           file.linkedTo.push(entityId);
-          return await this.update(fileId, { linkedTo: file.linkedTo });
+          return await this.update(file.id, { linkedTo: file.linkedTo });
         }
         return file;
       },
       'Error adding link to file',
       { fileId, entityId }
     );
+  }
+
+  /**
+   * Add a tag. `entityId` may be the row's id or the link id a writer bound
+   * in its place ({@link findByIdOrMountLinkId}).
+   */
+  async addTag(entityId: string, tagId: string): Promise<FileEntry | null> {
+    const row = await this.findByIdOrMountLinkId(entityId);
+    if (!row) {
+      logger.warn('File not found for tag addition', { fileId: entityId, tagId });
+      return null;
+    }
+    return super.addTag(row.id, tagId);
+  }
+
+  /**
+   * Remove a tag. `entityId` may be the row's id or the link id a writer
+   * bound in its place ({@link findByIdOrMountLinkId}).
+   */
+  async removeTag(entityId: string, tagId: string): Promise<FileEntry | null> {
+    const row = await this.findByIdOrMountLinkId(entityId);
+    if (!row) {
+      logger.warn('File not found for tag removal', { fileId: entityId, tagId });
+      return null;
+    }
+    return super.removeTag(row.id, tagId);
   }
 
   // =========================================================================

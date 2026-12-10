@@ -31,7 +31,7 @@
 import type { DisguiseSelectionMode } from '@/lib/schemas/disguise.types'
 import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'
 import { sourceWearingFor } from '@/lib/disguises/arrival'
-import { resolveCharacterAvatar } from '@/lib/photos/resolve-character-avatar'
+import { resolveStoredFileImage } from '@/lib/files/stored-file-ref'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
@@ -185,7 +185,7 @@ export async function resolveCastingDefaults(input: ResolveCastingDefaultsInput)
       let portraitUrl: string | null = null
       if (worn.snapshot.portraitImageId) {
         try {
-          portraitUrl = (await resolveCharacterAvatar(worn.snapshot.portraitImageId, repos))?.url ?? null
+          portraitUrl = (await resolveStoredFileImage(worn.snapshot.portraitImageId, repos))?.url ?? null
         } catch {
           portraitUrl = null
         }

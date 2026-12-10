@@ -21,13 +21,15 @@
  *
  * ## What it stores vs. what the spec assumed
  * `chat.storyBackgroundImageId` and `chat.characterAvatars[].imageId` hold
- * **`files.id`** values (freshly minted UUIDs used as the `files`-row PK by the
- * story-background / character-avatar handlers) — NOT `doc_mount_file_links.id`.
- * So we enumerate via `repos.files.findByLinkedTo(chatId)` and delete through
+ * the picture's `doc_mount_file_links.id` from 4.17 (the story-background and
+ * character-avatar handlers bind the link their bridge wrote, which the
+ * `files` row records as `mountLinkId`), and **`files.id`** values written
+ * before then. The `files` rows are still what is enumerated and deleted, so
+ * we enumerate via `repos.files.findByLinkedTo(chatId)` and delete through
  * the end-to-end `deleteFileCompletely` chokepoint, which internally walks
  * `files.storageKey` → mount blob → `deleteWithGC`. Imports (or a future
  * migration) can still land link ids in those fields, so the keep-set is
- * resolved through `resolveCharacterAvatar` (link-id first, files.id fallback)
+ * resolved through `resolveStoredFileImage` (a link id, or a `files.id` through its link)
  * and matched on both id AND content sha256.
  *
  * ## Safety
@@ -51,7 +53,7 @@
 
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { resolveCharacterAvatar } from '@/lib/photos/resolve-character-avatar';
+import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
 import { deleteFileCompletely } from '@/lib/cascade-delete';
 import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
@@ -181,7 +183,7 @@ async function buildKeepSet(
     // here aborts this chat's collapse before any deletion ("when unsure,
     // skip") and it retries on the next sweep. A clean `null` (the id resolves
     // to nothing in either table) is safe: there is no live asset to protect.
-    const resolved = await resolveCharacterAvatar(id, repos);
+    const resolved = await resolveStoredFileImage(id, repos);
     if (resolved?.sha256) keepShas.add(resolved.sha256);
   }
 
@@ -199,6 +201,7 @@ async function skipReason(
   repos: ReturnType<typeof getRepositories>,
 ): Promise<string | null> {
   if (keepIds.has(file.id)) return 'current';
+  if (file.mountLinkId && keepIds.has(file.mountLinkId)) return 'current';
   if (file.sha256 && keepShas.has(file.sha256)) return 'current-sha';
 
   // Saved to a character album / user gallery, or hard-linked into a vault:
@@ -214,6 +217,7 @@ async function skipReason(
   // Promoted to a character default or used as an avatar override (possibly in
   // another, still-active chat): character-level content, out of scope.
   if (await isCharacterReferenced(file.id, repos)) return 'character-reference';
+  if (file.mountLinkId && await isCharacterReferenced(file.mountLinkId, repos)) return 'character-reference';
 
   // The links this delete could take. A `mount-blob:` key's delete takes the
   // row's own link (`deleteMountBlob`, #401); every link to the blob's file is

@@ -31,6 +31,7 @@ import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resol
 import { writeCharacterAvatarToVault } from '@/lib/file-storage/character-vault-bridge'
 import { resolveImageProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service'
 import { deriveAvatarCacheKey, lookupCachedAvatar } from '@/lib/image-gen/avatar-cache'
+import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer'
 
 jest.mock('@/lib/logger', () => {
   const makeLogger = () => ({
@@ -67,6 +68,13 @@ jest.mock('@/lib/files/webp-conversion', () => ({
 
 jest.mock('@/lib/services/lantern-notifications/writer', () => ({
   postLanternImageNotification: jest.fn().mockResolvedValue(undefined),
+}))
+
+// A cached roll is bound by its own link: the one its row records here.
+jest.mock('@/lib/files/stored-file-ref', () => ({
+  linkIdForFileRow: jest.fn(async (row: { mountLinkId?: string | null }) => row.mountLinkId ?? null),
+  // A cached roll keyed on disk is the row itself (no store holds it).
+  findUnstoredLegacyRow: jest.fn(async (id: string) => ({ id, storageKey: `${id}/roll.webp` })),
 }))
 
 const USER = 'user-1'
@@ -367,8 +375,10 @@ describe('character-avatar handler — binding the chat avatar', () => {
     await handleCharacterAvatarGeneration(makeJob())
 
     expect(setCharacterAvatar).toHaveBeenCalledTimes(1)
+    // The chat binds the link the vault write created, never the row id
+    // (refactor 4.17, Phase 3).
     expect(setCharacterAvatar).toHaveBeenCalledWith(CHAT_ID, CHARACTER_ID, {
-      imageId: expect.any(String),
+      imageId: 'link-1',
       generatedAt: expect.any(String),
       afterMessageCount: 7,
     })
@@ -377,14 +387,50 @@ describe('character-avatar handler — binding the chat avatar', () => {
     }
   })
 
-  it('binds a cached avatar through the same one-key write', async () => {
-    mockLookupCachedAvatar.mockResolvedValue({ id: 'cached-file' } as any)
+  it('binds the link the vault write created everywhere the avatar is bound, and the notice carries it', async () => {
+    const repos = mockGetRepositories() as any
+
+    await handleCharacterAvatarGeneration(makeJob())
+
+    const [created, options] = filesCreate.mock.calls[0] as [Record<string, unknown>, { id: string }]
+    expect(created.mountLinkId).toBe('link-1')
+    expect(options.id).not.toBe('link-1')
+    expect(avatarTimelineRecord).toHaveBeenCalledWith(expect.objectContaining({ imageId: 'link-1' }))
+    expect(repos.characters.update).toHaveBeenCalledWith(CHARACTER_ID, {
+      avatarOverrides: [{ chatId: CHAT_ID, imageId: 'link-1' }],
+    })
+    expect(jest.mocked(postLanternImageNotification)).toHaveBeenCalledWith(expect.objectContaining({ linkId: 'link-1' }))
+  })
+
+  it('binds a cached avatar through the same one-key write, by the roll\'s own link', async () => {
+    mockLookupCachedAvatar.mockResolvedValue({ id: 'cached-file', mountLinkId: 'cached-link' } as any)
 
     await handleCharacterAvatarGeneration(makeJob())
 
     expect(mockCreateImageProvider).not.toHaveBeenCalled()
-    expect(setCharacterAvatar).toHaveBeenCalledWith(CHAT_ID, CHARACTER_ID, expect.objectContaining({ imageId: 'cached-file' }))
+    expect(setCharacterAvatar).toHaveBeenCalledWith(CHAT_ID, CHARACTER_ID, expect.objectContaining({ imageId: 'cached-link' }))
+    expect(avatarTimelineRecord).toHaveBeenCalledWith(expect.objectContaining({ imageId: 'cached-link', source: 'cache' }))
     expect(chatsUpdate).not.toHaveBeenCalled()
+  })
+
+  it('draws again when no link holds a cached mount-blob roll\'s bytes', async () => {
+    mockLookupCachedAvatar.mockResolvedValue({ id: 'cached-file', mountLinkId: null, storageKey: 'mount-blob:mp:blob-gone' } as any)
+
+    await handleCharacterAvatarGeneration(makeJob())
+
+    expect(mockCreateImageProvider).toHaveBeenCalled()
+    expect(setCharacterAvatar).toHaveBeenCalledWith(CHAT_ID, CHARACTER_ID, expect.objectContaining({ imageId: 'link-1' }))
+  })
+})
+
+describe('character-avatar handler — a disk-keyed cached roll (until Phase 4)', () => {
+  it('binds the roll\'s row id, as before 4.17, and draws nothing', async () => {
+    mockLookupCachedAvatar.mockResolvedValue({ id: 'disk-roll', mountLinkId: null, storageKey: 'disk-roll/roll.webp' } as any)
+
+    await handleCharacterAvatarGeneration(makeJob())
+
+    expect(mockCreateImageProvider).not.toHaveBeenCalled()
+    expect(setCharacterAvatar).toHaveBeenCalledWith(CHAT_ID, CHARACTER_ID, expect.objectContaining({ imageId: 'disk-roll' }))
   })
 })
 

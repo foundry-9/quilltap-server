@@ -35,6 +35,7 @@ import type { LLMMessage } from '@quilltap/plugin-sdk'
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { ChatMetadataBase, Character } from '@/lib/schemas/types'
 import type { ProcessMessageResult, StreamingState } from './types'
+import { findUnstoredLegacyRow, legacyRowUrl, resolveStoredFile, storedFileUrl } from '@/lib/files/stored-file-ref'
 
 const logger = createServiceLogger('CourierTransport')
 
@@ -296,21 +297,39 @@ async function buildCourierDeltaEvents(
       if (!isSender && !isTarget) continue
     }
 
-    // Look up attachment descriptors. Files referenced by ID are fetched
-    // through the standard files repo; missing files are skipped (with
-    // the same "we already logged this" pattern other call sites use).
+    // Look up attachment descriptors. Each id resolves through the stored-file
+    // door; the descriptor names the link (`fileId`, `downloadUrl`), with the
+    // `files` row's name and type where one describes it. Ids that name
+    // nothing are skipped (with the same "we already logged this" pattern
+    // other call sites use).
     const attachments: CourierAttachmentDescriptor[] = []
     const attachmentIds = (event.attachments as string[] | undefined) ?? []
     for (const fileId of attachmentIds) {
       try {
-        const file = await repos.files.findById(fileId)
-        if (!file) continue
+        const resolved = await resolveStoredFile(fileId, repos)
+        if (!resolved) {
+          // A legacy row no store holds is described from the row, as before
+          // 4.17, until Phase 4's boot step files it into a store.
+          const row = await findUnstoredLegacyRow(fileId, repos)
+          if (row) {
+            attachments.push({
+              fileId: row.id,
+              filename: row.originalFilename,
+              mimeType: row.mimeType,
+              sizeBytes: row.size,
+              downloadUrl: legacyRowUrl(row.id),
+            })
+          }
+          continue
+        }
+        const file = await repos.files.findByIdOrMountLinkId(fileId)
+        const { link } = resolved
         attachments.push({
-          fileId: file.id,
-          filename: file.originalFilename,
-          mimeType: file.mimeType,
-          sizeBytes: file.size,
-          downloadUrl: `/api/v1/files/${file.id}`,
+          fileId: resolved.linkId,
+          filename: file?.originalFilename ?? link.originalFileName ?? link.fileName,
+          mimeType: file?.mimeType ?? link.originalMimeType ?? 'application/octet-stream',
+          sizeBytes: file?.size ?? link.fileSizeBytes,
+          downloadUrl: storedFileUrl(resolved.linkId),
         })
       } catch (err) {
         logger.warn('Courier delta: could not load attachment metadata', {
