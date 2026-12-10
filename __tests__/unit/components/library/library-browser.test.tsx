@@ -170,7 +170,9 @@ describe('LibraryBrowser', () => {
         body: { path: 'Drafts', recursive: true },
       }),
     )
-    expect(showConfirmation).toHaveBeenCalledWith(expect.stringContaining('the 2 files inside it'))
+    expect(showConfirmation).toHaveBeenCalledWith(
+      expect.objectContaining({ body: expect.stringContaining('the 2 files inside it'), confirmLabel: 'Remove folder', tone: 'danger' }),
+    )
   })
 
   it('moves a file to a folder of another store', async () => {

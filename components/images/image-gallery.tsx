@@ -69,9 +69,12 @@ export function ImageGallery({ tagType, tagId, onSelectImage, selectedImageId, c
   }, [mutateImages]);
 
   async function handleDeleteImage(imageId: string) {
-    if (!(await showConfirmation('Permanently delete this image? This cannot be undone.'))) {
-      return;
-    }
+    const confirmed = await showConfirmation({
+      body: 'Permanently delete this image? This cannot be undone.',
+      confirmLabel: 'Delete image',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
 
     try {
       const response = await fetch(`/api/v1/images/${imageId}`, {

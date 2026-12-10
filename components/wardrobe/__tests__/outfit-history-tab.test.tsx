@@ -106,9 +106,11 @@ describe('OutfitHistoryTab', () => {
     const props = renderTab({ hasStagedEdits: true })
     fireEvent.click(within(await screen.findByTestId('outfit-history-entry-0')).getByText('Wear again'))
     await waitFor(() => expect(props.stageEntry).toHaveBeenCalled())
-    expect(props.requestConfirmation).toHaveBeenCalledWith(
-      "Discard the staged changes to Bertie's outfit and stage outfit 0 instead?",
-    )
+    expect(props.requestConfirmation).toHaveBeenCalledWith({
+      body: "Discard the staged changes to Bertie's outfit and stage outfit 0 instead?",
+      confirmLabel: 'Discard changes',
+      tone: 'danger',
+    })
     expect(rollbackCalls()).toHaveLength(0)
   })
 

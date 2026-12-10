@@ -151,6 +151,7 @@ function ProfileCardContent({
         onConfirmChange: (confirming) => onDeleteConfirmChange(confirming ? profile.id : null),
         onConfirm: () => onDelete(profile.id),
         message: 'Delete this profile?',
+        confirmLabel: 'Delete profile',
         isDeleting: isDeleting,
       }}
     >

@@ -12,11 +12,11 @@ import {
   DocumentStoresGrid,
   CreateDocumentStoreDialog,
   EditDocumentStoreDialog,
-  DeleteDocumentStoreDialog,
   ConvertToDatabaseDialog,
   DeconvertToFilesystemDialog,
 } from './components'
 import type { DocumentStore, CreateDocumentStoreData, UpdateDocumentStoreData } from './types'
+import { showConfirmation } from '@/lib/alert'
 import { useSubsystemBackgroundStyle } from '@/components/providers/theme-provider'
 import { useOnTabActivated } from '@/components/workspace/workspace-tab-context'
 import { useInTabDrilldown } from '@/components/workspace/useInTabDrilldown'
@@ -50,7 +50,6 @@ export function ScriptoriumView({ initialStoreId }: ScriptoriumViewProps = {}) {
 
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
   const [editStore, setEditStore] = useState<DocumentStore | null>(null)
-  const [deleteStoreId, setDeleteStoreId] = useState<string | null>(null)
   const [convertStoreTarget, setConvertStoreTarget] = useState<DocumentStore | null>(null)
   const [deconvertStoreTarget, setDeconvertStoreTarget] = useState<DocumentStore | null>(null)
   const [scanningIds, setScanningIds] = useState<Set<string>>(new Set())
@@ -84,13 +83,20 @@ export function ScriptoriumView({ initialStoreId }: ScriptoriumViewProps = {}) {
     }
   }
 
-  const handleDelete = async () => {
-    if (deleteStoreId) {
-      const success = await deleteStore(deleteStoreId)
-      if (success) {
-        setDeleteStoreId(null)
-      }
-    }
+  const handleDelete = async (storeId: string) => {
+    // A database-backed store keeps its documents only here; a filesystem or
+    // Obsidian store mirrors a folder, which the deletion leaves alone.
+    const isDatabaseBacked = stores.find((store) => store.id === storeId)?.mountType === 'database'
+    const confirmed = await showConfirmation({
+      body:
+        'Delete this document store? All indexed files, text chunks, and embeddings will be permanently removed. ' +
+        (isDatabaseBacked
+          ? 'This store keeps its documents inside Quilltap and nowhere else, so deleting it destroys the only copy of them.'
+          : 'The original files on disk will not be affected.'),
+      confirmLabel: 'Delete document store',
+      tone: 'danger',
+    })
+    if (confirmed) await deleteStore(storeId)
   }
 
   const handleScan = async (storeId: string) => {
@@ -165,7 +171,7 @@ export function ScriptoriumView({ initialStoreId }: ScriptoriumViewProps = {}) {
         scanningIds={scanningIds}
         onCreateClick={() => setCreateDialogOpen(true)}
         onEditClick={setEditStore}
-        onDeleteClick={setDeleteStoreId}
+        onDeleteClick={(storeId) => void handleDelete(storeId)}
         onScanClick={handleScan}
         onConvertClick={setConvertStoreTarget}
         onDeconvertClick={setDeconvertStoreTarget}
@@ -186,13 +192,6 @@ export function ScriptoriumView({ initialStoreId }: ScriptoriumViewProps = {}) {
           onSubmit={handleUpdate}
         />
       )}
-
-      <DeleteDocumentStoreDialog
-        open={deleteStoreId !== null}
-        onClose={() => setDeleteStoreId(null)}
-        onConfirm={handleDelete}
-        isDatabaseBacked={stores.find((store) => store.id === deleteStoreId)?.mountType === 'database'}
-      />
 
       <ConvertToDatabaseDialog
         store={convertStoreTarget}

@@ -47,7 +47,7 @@ export function TaskDetails({
             <button
               onClick={onDelete}
               disabled={jobActionLoading === job.id}
-              className="qt-button qt-button-destructive"
+              className="qt-button qt-button-secondary hover:qt-text-destructive"
             >
               {jobActionLoading === job.id ? (
                 <Spinner className="w-4 h-4" />

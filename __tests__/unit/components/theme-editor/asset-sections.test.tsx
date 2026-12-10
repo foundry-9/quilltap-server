@@ -146,7 +146,7 @@ describe('the operations', () => {
   it('flushes unsaved edits first and calls with the newest manifest revision', async () => {
     renderSection(detail(), (d) => <FilesPanel detail={d} />)
     fireEvent.click(screen.getByRole('button', { name: 'Remove images/spare.jpg' }))
-    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove file' }))
     await waitFor(() => expect(drafts.themeDraftAction).toHaveBeenCalledWith('my-theme', 'remove-file', { manifestRevision: 'mrev-1', path: 'images/spare.jpg' }))
     expect(flush).toHaveBeenCalled()
     expect(flush.mock.invocationCallOrder[0]).toBeLessThan(drafts.themeDraftAction.mock.invocationCallOrder[0])
@@ -158,7 +158,7 @@ describe('the operations', () => {
     drafts.fetchThemeDraft.mockResolvedValueOnce(fresh)
     renderSection(detail(), (d) => <FilesPanel detail={d} />)
     fireEvent.click(screen.getByRole('button', { name: 'Remove images/spare.jpg' }))
-    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove file' }))
     await waitFor(() => expect(onConflict).toHaveBeenCalledWith(fresh))
     expect(toast.showWarningToast).toHaveBeenCalledWith(CHANGED_ELSEWHERE)
     expect(CHANGED_ELSEWHERE).toMatch(/Document Mode/)
@@ -171,7 +171,7 @@ describe('the operations', () => {
     )
     renderSection(detail(), (d) => <FilesPanel detail={d} />)
     fireEvent.click(screen.getByRole('button', { name: 'Remove images/spare.jpg' }))
-    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove file' }))
     await waitFor(() => expect(toast.showErrorToast).toHaveBeenCalledWith('The file is still in use — used by the token --theme-x'))
     expect(onConflict).not.toHaveBeenCalled()
   })
@@ -296,7 +296,7 @@ describe('Fonts', () => {
   it('removes a face after an alertdialog', async () => {
     renderSection(detail(), (d) => <FontsSection detail={d} tokens={LORA_SANS} previewing onShowFontTokens={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'Remove Lora 400 normal' }))
-    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove font' }))
     await waitFor(() => expect(drafts.themeDraftAction).toHaveBeenCalledWith('my-theme', 'remove-font', { manifestRevision: 'mrev-1', index: 0 }))
   })
 })
@@ -326,7 +326,7 @@ describe('Images', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove images/spare.jpg' }))
-    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove picture' }))
     await waitFor(() => expect(drafts.themeDraftAction).toHaveBeenCalledWith('my-theme', 'remove-file', { manifestRevision: 'mrev-2', path: 'images/spare.jpg' }))
   })
 
@@ -373,7 +373,7 @@ describe('Icons', () => {
     fireEvent.change(screen.getByLabelText('Search the icons by name'), { target: { value: 'sta' } })
     fireEvent.click(screen.getByRole('button', { name: 'star, redrawn by this theme' }))
     fireEvent.click(within(await screen.findByRole('dialog', { name: 'The star icon' })).getByRole('button', { name: 'Remove the override' }))
-    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove override' }))
     await waitFor(() => expect(drafts.themeDraftAction).toHaveBeenCalledWith('my-theme', 'clear-icon', { manifestRevision: 'mrev-1', name: 'star' }))
   })
 })

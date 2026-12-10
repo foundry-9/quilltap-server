@@ -16,7 +16,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { CollapsibleCard } from '@/components/ui/CollapsibleCard'
 import { Icon } from '@/components/ui/icon'
-import { showConfirmation } from '@/lib/alert'
+import { showConfirmation, type ConfirmFn } from '@/lib/alert'
 import type { WardrobeContainer } from '@/lib/wardrobe/wardrobe-container'
 import { WardrobeBrowser, WardrobeItemOverlays } from '@/components/wardrobe/WardrobeBrowser'
 import { WardrobeInstructionsSection } from '@/components/wardrobe/WardrobeInstructionsSection'
@@ -35,7 +35,7 @@ export function WardrobeCard({ projectId, projectName, expanded, onToggle }: War
   // "Show archived" is a different server read, not a client-side filter.
   const [showArchived, setShowArchived] = useState(false)
   const data = useWardrobeListData(container, { includeArchived: showArchived })
-  const requestConfirmation = useCallback((message: string) => showConfirmation(message), [])
+  const requestConfirmation = useCallback<ConfirmFn>((options) => showConfirmation(options), [])
   const actions = useWardrobeItemActions({
     container,
     chatId: null,

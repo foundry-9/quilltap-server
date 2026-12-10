@@ -36,7 +36,7 @@ Each prompt in the list has these buttons:
 - **Preview** (eye icon) shows the prompt as formatted text, with an **Edit** button.
 - **Edit** (pencil icon) opens the dialog. Change what you need, then click **Update**.
 - **Set as default** (star icon). Not shown on the prompt that is already the default.
-- **Delete** (trash icon) asks "Delete this prompt?" and then deletes on confirmation.
+- **Delete** (trash icon) asks "Delete this prompt?" in a small box. Click **Delete prompt** to delete it, or **Cancel**.
 
 ## Choose the Default Prompt
 

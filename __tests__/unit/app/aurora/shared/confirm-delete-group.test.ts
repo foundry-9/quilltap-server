@@ -18,7 +18,9 @@ describe('confirmAndDeleteGroup', () => {
     confirm.mockResolvedValue(false)
     const deleteGroup = jest.fn()
     await expect(confirmAndDeleteGroup('g1', groups, deleteGroup)).resolves.toBe(false)
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('The Drones Club'))
+    expect(confirm).toHaveBeenCalledWith(
+      expect.objectContaining({ body: expect.stringContaining('The Drones Club'), confirmLabel: 'Delete group', tone: 'danger' }),
+    )
     expect(deleteGroup).not.toHaveBeenCalled()
   })
 

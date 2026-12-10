@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
+import { showConfirmation } from '@/lib/alert'
 import { notifyQueueChange } from '@/components/layout/queue-status-badges'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
@@ -21,7 +22,6 @@ const STATUS_URL = '/api/v1/memories?action=regenerate-all'
 const POLL_INTERVAL_MS = 5000
 
 export function MemoryRegenerateCard() {
-  const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const queryClient = useQueryClient()
 
@@ -51,7 +51,6 @@ export function MemoryRegenerateCard() {
       notifyQueueChange()
       // Refresh status so the badge in this card lights up immediately.
       await queryClient.invalidateQueries({ queryKey: queryKeys.memories.regenerateStatus })
-      setConfirming(false)
     },
     onError: err => {
       const msg = writeErrorText(err, 'Failed to start regeneration')
@@ -61,7 +60,13 @@ export function MemoryRegenerateCard() {
   })
   const submitting = regenerate.isPending
 
-  const handleConfirm = () => {
+  const handleRegenerate = async () => {
+    const confirmed = await showConfirmation({
+      body: 'This will delete and rebuild every chat-linked memory, for every character. Hand-written entries are kept; the rest cannot be brought back once it goes.',
+      confirmLabel: 'Rebuild memories',
+      tone: 'danger',
+    })
+    if (!confirmed) return
     setError(null)
     regenerate.mutate()
   }
@@ -87,41 +92,17 @@ export function MemoryRegenerateCard() {
         </p>
       )}
 
-      {!confirming ? (
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            className="qt-button qt-button-destructive"
-            disabled={submitting}
-            onClick={() => setConfirming(true)}
-          >
-            Delete and regenerate all memories
-          </button>
-          <span className="qt-text-small qt-text-muted">Affects every chat-linked memory across all characters.</span>
-        </div>
-      ) : (
-        <div className="flex items-center gap-3">
-          <span className="qt-body">
-            This will delete and rebuild every chat-linked memory. Continue?
-          </span>
-          <button
-            type="button"
-            className="qt-button qt-button-destructive"
-            disabled={submitting}
-            onClick={handleConfirm}
-          >
-            {submitting ? 'Enqueuing…' : 'Yes, regenerate'}
-          </button>
-          <button
-            type="button"
-            className="qt-button qt-button-secondary"
-            disabled={submitting}
-            onClick={() => setConfirming(false)}
-          >
-            Cancel
-          </button>
-        </div>
-      )}
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          className="qt-button qt-button-secondary hover:qt-text-destructive"
+          disabled={submitting}
+          onClick={() => void handleRegenerate()}
+        >
+          {submitting ? 'Enqueuing…' : 'Delete and regenerate all memories'}
+        </button>
+        <span className="qt-text-small qt-text-muted">Affects every chat-linked memory across all characters.</span>
+      </div>
 
       {error && <p className="qt-text-small qt-text-destructive">{error}</p>}
     </div>

@@ -192,9 +192,11 @@ export function useTasksQueue() {
   const deleteJob = async (jobId: string) => {
     // Deleting a job cannot be undone, so it asks first (#327) — from the row
     // and from the details dialog alike.
-    const confirmed = await showConfirmation(
-      'Strike this errand from the queue? Once struck, it cannot be restored.',
-    )
+    const confirmed = await showConfirmation({
+      body: 'Strike this errand from the queue? Once struck, it cannot be restored.',
+      confirmLabel: 'Delete task',
+      tone: 'danger',
+    })
     if (!confirmed) return
 
     try {

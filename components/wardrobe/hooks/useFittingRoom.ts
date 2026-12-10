@@ -32,6 +32,7 @@ import {
   buildSetAllEquipBody,
   type StagedGesture,
 } from '@/lib/wardrobe/staged-live-outfits'
+import type { ConfirmFn } from '@/lib/alert'
 
 export interface UseFittingRoomOptions {
   chatId: string | null
@@ -40,7 +41,7 @@ export interface UseFittingRoomOptions {
   wornSlots: EquippedSlots | undefined
   /** The character's wearable pool (defaults are picked from it). */
   items: WardrobeItem[]
-  requestConfirmation: (message: string) => Promise<boolean>
+  requestConfirmation: ConfirmFn
 }
 
 export interface UseFittingRoomResult {
@@ -97,7 +98,10 @@ export function useFittingRoom({
   /** Replace the composition wholesale, asking first if it would discard work. */
   const replaceWith = useCallback(
     async (target: EquippedSlots, bundleIds: string[], question: string): Promise<void> => {
-      if (!equippedSlotsEqual(slots, target) && !(await requestConfirmation(question))) return
+      if (
+        !equippedSlotsEqual(slots, target) &&
+        !(await requestConfirmation({ body: question, confirmLabel: 'Replace outfit', tone: 'danger' }))
+      ) return
       setSlots(target)
       setWornBundleIds(bundleIds)
     },

@@ -263,7 +263,12 @@ function ActiveImageSection({
   }
 
   const handleDelete = async (fileId: string): Promise<void> => {
-    if (!(await showConfirmation('Take this picture down for good? It cannot be rehung.'))) return
+    const confirmed = await showConfirmation({
+      body: 'Take this picture down for good? It cannot be rehung.',
+      confirmLabel: 'Delete picture',
+      tone: 'danger',
+    })
+    if (!confirmed) return
     deleteMutation.mutate(fileId)
   }
 

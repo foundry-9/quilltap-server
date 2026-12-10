@@ -72,7 +72,7 @@ If no connection profile is available to draw new memories with, the notice says
 ## Delete a message
 
 1. Click the **trash** icon under the message.
-2. Confirm that you want to delete it.
+2. In the confirmation, click **Delete message**. **Cancel** is selected when it opens.
 3. If the message produced memories, you may be asked what to do with them (see the next section).
 
 Deletion is permanent and cannot be undone. Deleting a character message deletes every swipe in its group, because you cannot delete a single swipe on its own. Replies that followed it stay in the chat, so the conversation may read oddly around the gap. Editing is usually better than deleting when you only want to change what was said.
@@ -85,7 +85,7 @@ When the message you delete has memories attached, Quilltap uses your **Memory C
 - **Keep memories** leaves the memories in place without a link to a source message.
 - **Delete and regenerate** removes the old memories and extracts new ones from the conversation as it now stands.
 
-Tick **Remember this choice** to make your pick the new default. You can change it later in the **Memory Cascade** card. Click **Delete Message** to go ahead or **Cancel** to keep the message.
+Tick **Remember this choice** to make your pick the new default. You can change it later in the **Memory Cascade** card. Click **Delete message** to go ahead or **Cancel** to keep the message.
 
 To change the defaults, open **Settings**, go to the **Context & Memory** group and open the **Memory Cascade** card. It has two menus. **When deleting a message:** (default **Ask every time**) offers **Ask every time**, **Always delete memories**, **Always keep memories** and **Delete and regenerate**. **When regenerating a response (swipe):** (default **Always delete memories**) offers the same choices except **Ask every time**, since a swipe never asks.
 

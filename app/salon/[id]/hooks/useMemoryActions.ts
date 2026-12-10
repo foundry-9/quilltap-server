@@ -36,9 +36,11 @@ export function useMemoryActions({ chatId, chatMemoryCount, setChatMemoryCount }
       return
     }
 
-    const confirmed = await showConfirmation(
-      `Delete the memories extracted from this chat (${count} on record)? Hand-written entries, archived entries and consolidated digests stay on the shelf. This action cannot be undone.`
-    )
+    const confirmed = await showConfirmation({
+      body: `Delete the memories extracted from this chat (${count} on record)? Hand-written entries, archived entries and consolidated digests stay on the shelf. This action cannot be undone.`,
+      confirmLabel: 'Delete memories',
+      tone: 'danger',
+    })
 
     if (!confirmed) {
       return

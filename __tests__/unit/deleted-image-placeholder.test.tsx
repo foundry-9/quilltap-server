@@ -127,9 +127,11 @@ describe('DeletedImagePlaceholder', () => {
       fireEvent.click(removeButton)
 
       await waitFor(() => {
-        expect(showConfirmation).toHaveBeenCalledWith(
-          'This image file has been deleted. Remove this reference from the database?'
-        )
+        expect(showConfirmation).toHaveBeenCalledWith({
+          body: 'This image file has been deleted. Remove this reference from the database? It cannot be undone.',
+          confirmLabel: 'Remove reference',
+          tone: 'danger',
+        })
       })
 
       await waitFor(() => {

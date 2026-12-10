@@ -134,9 +134,11 @@ export function ScenariosManager({
   )
 
   async function handleDelete(scenario: Scenario) {
-    const confirmed = await showConfirmation(
-      `Delete scenario "${scenario.name}"? This cannot be undone.`,
-    )
+    const confirmed = await showConfirmation({
+      body: `Delete scenario "${scenario.name}"? This cannot be undone.`,
+      confirmLabel: 'Delete scenario',
+      tone: 'danger',
+    })
     if (!confirmed) return
     setActionError(null)
     const result = await deleteScenario(scenario.path)

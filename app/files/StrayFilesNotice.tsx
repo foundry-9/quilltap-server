@@ -59,7 +59,12 @@ export function StrayFilesNotice() {
     const losing = survey.uniqueCount > 0
       ? ` ${count(survey.uniqueCount, 'file')} (${formatBytes(survey.uniqueSize)}) exist nowhere else and will be gone for good.`
       : ''
-    if (await showConfirmation(`Discard ${count(survey.strayCount, 'stray file')}?${losing}`)) settle('discard')
+    const confirmed = await showConfirmation({
+      body: `Discard ${count(survey.strayCount, 'stray file')}?${losing}`,
+      confirmLabel: 'Discard files',
+      tone: 'danger',
+    })
+    if (confirmed) settle('discard')
   }
 
   return (

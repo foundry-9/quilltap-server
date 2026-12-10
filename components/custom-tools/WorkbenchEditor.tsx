@@ -382,7 +382,10 @@ export function WorkbenchEditor({ source, create, onBack, onOpenOther }: Readonl
 
     // Repair mode may save an invalid file back only as itself (§6.4).
     if (liveJson && !liveJson.valid) {
-      const confirmed = await showConfirmation('Save it broken? It will stay off the table until it validates.')
+      const confirmed = await showConfirmation({
+        body: 'Save it broken? It will stay off the table until it validates.',
+        confirmLabel: 'Save anyway',
+      })
       if (!confirmed) return
     }
 
@@ -466,7 +469,15 @@ export function WorkbenchEditor({ source, create, onBack, onOpenOther }: Readonl
   }
 
   const handleBack = async () => {
-    if (dirty && !(await showConfirmation('Leave the workbench? Unsaved changes will be lost.'))) return
+    if (dirty) {
+      const confirmed = await showConfirmation({
+        body: 'Leave the workbench? Unsaved changes will be lost.',
+        confirmLabel: 'Discard changes',
+        cancelLabel: 'Keep editing',
+        tone: 'danger',
+      })
+      if (!confirmed) return
+    }
     onBack()
   }
 

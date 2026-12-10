@@ -30,13 +30,12 @@ export default function DeletedImagePlaceholder({
   className = '',
 }: DeletedImagePlaceholderProps) {
   const handleCleanup = async () => {
-    if (
-      !(await showConfirmation(
-        'This image file has been deleted. Remove this reference from the database?'
-      ))
-    ) {
-      return
-    }
+    const confirmed = await showConfirmation({
+      body: 'This image file has been deleted. Remove this reference from the database? It cannot be undone.',
+      confirmLabel: 'Remove reference',
+      tone: 'danger',
+    })
+    if (!confirmed) return
 
     try {
       if (onRemove) {

@@ -170,7 +170,12 @@ function InventoryControlDialogInner({ initialContainer, chatId, projectId, onCl
 
   const reset = useCallback(async () => {
     if (!characterId) return
-    if (!(await requestConfirmation(`Put back everything ${characterName} carries here and start again from their equipped-by-default objects?`))) return
+    const confirmed = await requestConfirmation({
+      body: `Put back everything ${characterName} carries here and start again from their equipped-by-default objects?`,
+      confirmLabel: 'Start over',
+      tone: 'danger',
+    })
+    if (!confirmed) return
     try {
       await chat.resetToDefaults(characterId)
       showSuccessToast(`${characterName} is carrying their defaults again`)

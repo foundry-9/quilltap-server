@@ -26,6 +26,12 @@ export interface DestructiveActionsProps {
   busyLabel?: string
   /** Hold the red button back (a typed-word step not yet satisfied). */
   confirmDisabled?: boolean
+  /**
+   * Cancel takes focus when the footer mounts. A typed-word step turns this
+   * off so its own field keeps focus; the red button stays disabled until the
+   * word is typed, so Enter still cannot delete by accident.
+   */
+  focusCancel?: boolean
 }
 
 export function DestructiveActions({
@@ -36,6 +42,7 @@ export function DestructiveActions({
   busy = false,
   busyLabel,
   confirmDisabled = false,
+  focusCancel = true,
 }: DestructiveActionsProps) {
   return (
     <div className="flex gap-3 justify-end">
@@ -47,8 +54,8 @@ export function DestructiveActions({
         // Cancel takes focus on open, so Enter never deletes by accident.
         // `data-autofocus` lets useDialogFocus put it back there if React's
         // one-shot autoFocus ran before the dialog was attached.
-        autoFocus
-        data-autofocus=""
+        autoFocus={focusCancel}
+        data-autofocus={focusCancel ? '' : undefined}
       >
         {cancelLabel}
       </button>

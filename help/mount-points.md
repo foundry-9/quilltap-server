@@ -75,9 +75,9 @@ This dialog cannot move a store between a folder and the database, because that 
 
 ## Delete a store
 
-Click the trash can on a card and confirm. Quilltap removes the store's index, chunks and embeddings. For a filesystem or Obsidian store, the files on your disk are never touched.
+Click the trash can on a card, then click **Delete document store** in the confirmation. Quilltap removes the store's index, chunks and embeddings. For a filesystem or Obsidian store, the files on your disk are never touched.
 
-For a database-backed store, the files are held in the database and are not on your disk, so deleting the store deletes your only copy. The confirmation text mentions files on disk, but a database-backed store has none. Convert or export the store first if you want to keep the files.
+For a database-backed store, the files are held in the database and are not on your disk, so deleting the store deletes your only copy. The confirmation says so. Convert or export the store first if you want to keep the files.
 
 Quilltap refuses to delete a store in two cases, and tells you why:
 
@@ -140,7 +140,7 @@ Click a file name to open it in a read-only viewer: images and PDFs as themselve
 
 - **Upload here** (at the bottom of the browser) uploads one or more files into the folder you are viewing.
 - **New folder** (in the folder bar) creates a folder. You can also move or upload a file into a new path.
-- **Select** turns on checkboxes. Tick files, then choose **Move…**, **Copy…** or **Delete**.
+- **Select** turns on checkboxes. Tick files, then choose **Move…**, **Copy…** or **Delete**. **Delete** asks first; its confirmation button names how many files go, such as **Delete 3 files**.
 
 ### The ⋮ menu
 
@@ -155,7 +155,7 @@ Every file has a ⋮ menu. Which items appear depends on the store and the file:
 - **Open in Pascal's Workbench**: only for a custom tool definition in the `Tools` folder. See [Pascal's Workbench](pascals-workbench.md).
 - **Delete**.
 
-Each folder has a ⋮ menu with **Rename**, **Move to…**, **Copy to…** and **Delete**. Moving or copying a folder carries everything inside. Deleting a folder deletes what is inside it, after a confirmation. On a filesystem store, Quilltap refuses to delete a folder that holds files it does not index, so nothing on your disk disappears unseen. If you move a folder that holds a document open in a chat, the chat follows the document to its new address.
+Each folder has a ⋮ menu with **Rename**, **Move to…**, **Copy to…** and **Delete**. Moving or copying a folder carries everything inside. Deleting a folder deletes what is inside it, after a confirmation whose button reads **Remove folder**. On a filesystem store, Quilltap refuses to delete a folder that holds files it does not index, so nothing on your disk disappears unseen. If you move a folder that holds a document open in a chat, the chat follows the document to its new address.
 
 A disabled store, or a store in the middle of a conversion, offers only viewing and downloading. This applies to everything that writes to the store, not only to this page. A save from Document Mode, a character's document tool and a `quilltap stores` command are all refused, with a message that says the store is disabled or is being converted.
 

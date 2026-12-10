@@ -229,7 +229,9 @@ describe('the warnings', () => {
     const detachMutation = jest.fn(async () => ({}))
     const { result, requestConfirmation } = hook(jest.fn(), detachMutation)
     await act(() => result.current.detach(obj('i-1', { parentId: 'bow', parentName: 'Magic bow' })))
-    expect(requestConfirmation).toHaveBeenCalledWith(expect.stringContaining('stop following "Magic bow"'))
+    expect(requestConfirmation).toHaveBeenCalledWith(
+      expect.objectContaining({ body: expect.stringContaining('stop following "Magic bow"'), confirmLabel: 'Detach' }),
+    )
     expect(detachMutation).toHaveBeenCalled()
   })
 

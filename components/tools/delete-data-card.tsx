@@ -5,6 +5,7 @@ import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { getErrorMessage } from '@/lib/error-utils'
 import { Icon } from '@/components/ui/icon'
 import { WizardModal } from '@/components/ui/WizardModal'
+import { DestructiveActions } from '@/components/ui/DestructiveActions'
 import type { DeleteSummary } from '@/lib/backup/restore-service'
 import { Spinner } from '@/components/ui/Spinner'
 
@@ -160,7 +161,7 @@ export function DeleteDataCard() {
         {/* Action Button */}
         <button
           onClick={handleOpenDialog}
-          className="qt-button qt-button-destructive"
+          className="qt-button qt-button-secondary hover:qt-text-destructive"
         >
           Delete All Data
         </button>
@@ -196,7 +197,7 @@ export function DeleteDataCard() {
                   <button
                     onClick={handleProceedToConfirm}
                     disabled={loading || !preview || getTotalCount(preview) === 0}
-                    className="qt-button qt-button-destructive"
+                    className="qt-button qt-button-primary"
                   >
                     Continue
                   </button>
@@ -204,21 +205,14 @@ export function DeleteDataCard() {
               )}
 
               {step === 'confirm' && (
-                <>
-                  <button
-                    onClick={() => setStep('preview')}
-                    className="qt-button qt-button-secondary"
-                  >
-                    Back
-                  </button>
-                  <button
-                    onClick={handleDelete}
-                    disabled={confirmText !== 'DELETE'}
-                    className="qt-button qt-button-destructive"
-                  >
-                    Delete Everything
-                  </button>
-                </>
+                <DestructiveActions
+                  confirmLabel="Delete everything"
+                  cancelLabel="Back"
+                  onConfirm={() => void handleDelete()}
+                  onCancel={() => setStep('preview')}
+                  confirmDisabled={confirmText !== 'DELETE'}
+                  focusCancel={false}
+                />
               )}
 
               {step === 'complete' && (

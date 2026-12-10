@@ -154,7 +154,12 @@ export function WorkbenchLibrary({ onOpen, onCreate, onDuplicate }: Readonly<Wor
   }
 
   const handleDelete = async (tool: { mountPointId: string; definitionPath: string; title: string }) => {
-    if (!(await showConfirmation(`Clear ${tool.title} from the table? The file ${tool.definitionPath} will be deleted.`))) return
+    const confirmed = await showConfirmation({
+      body: `Clear ${tool.title} from the table? The file ${tool.definitionPath} will be deleted, and it cannot be undone.`,
+      confirmLabel: 'Delete tool',
+      tone: 'danger',
+    })
+    if (!confirmed) return
     deleteMutation.mutate({ mountPointId: tool.mountPointId, path: tool.definitionPath, title: tool.title })
   }
 

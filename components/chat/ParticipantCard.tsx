@@ -705,7 +705,7 @@ export function ParticipantCard({
           <button
             onClick={() => onRemove(participant.id)}
             disabled={isGenerating}
-            className="qt-button qt-button-destructive qt-button-sm qt-participant-card-icon-button"
+            className="qt-button qt-button-secondary qt-button-sm qt-participant-card-icon-button hover:qt-text-destructive"
             title={`Remove ${name} from chat`}
             aria-label={`Remove ${name} from chat`}
           >

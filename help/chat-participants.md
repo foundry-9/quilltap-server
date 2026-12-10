@@ -173,7 +173,7 @@ You can make a seated character appear to the others as someone else: another na
 ## Removing a Character
 
 1. Click the **X** on the character's card.
-2. Confirm in the dialog.
+2. Click **Remove from chat** in the confirmation.
 
 You cannot remove a character while they are generating a reply, and the X is hidden when only one AI-controlled character is left. A chat needs at least one.
 

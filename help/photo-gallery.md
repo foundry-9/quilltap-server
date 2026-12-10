@@ -77,6 +77,7 @@ Search needs an embedding profile (the setting that lets Quilltap compare meanin
 
 1. Click the thumbnail to open the detail card.
 2. Click **Remove from this album**.
+3. Click **Remove from album** in the confirmation.
 
 The link is removed from this album. If this album was the last place that used the image file, the file is deleted. If another album, a chat attachment or anything else still uses it, the file stays and only this album's link goes.
 

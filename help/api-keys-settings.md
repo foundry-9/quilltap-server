@@ -77,7 +77,7 @@ You cannot edit a key. To swap in a new one from the provider:
 ## Delete a key
 
 1. Click the delete button on the key's row.
-2. Confirm. The prompt reads "Delete this API key?".
+2. A small box asks "Delete this API key?". Click **Delete key**.
 
 Deleting a key does not delete the profiles that used it. Those profiles show a **No API Key** badge, and a notice at the top of Settings says that a profile is missing its key or provider. Choose another key for each profile, or add a new key, to fix it.
 

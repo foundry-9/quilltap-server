@@ -1,7 +1,8 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useRef } from 'react'
 import { Icon } from '@/components/ui/icon'
+import { showConfirmation } from '@/lib/alert'
 import { useAnchorReveal } from '@/hooks/useAnchorReveal'
 import ImageDetailModal from '../ImageDetailModal'
 import { GalleryControls } from './GalleryControls'
@@ -32,7 +33,6 @@ export function EmbeddedPhotoGallery({
   const [selectedIndex, setSelectedIndex] = useState(-1)
   const [settingAvatar, setSettingAvatar] = useState<string | null>(null)
   const [deletingImage, setDeletingImage] = useState<string | null>(null)
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -53,13 +53,6 @@ export function EmbeddedPhotoGallery({
   const thumbnailSize = THUMBNAIL_SIZES[thumbnailSizeIndex]
   const images = allImages
   const selectedImage = selectedIndex >= 0 ? images[selectedIndex] : null
-
-  useEffect(() => {
-    if (confirmDelete) {
-      const timer = setTimeout(() => setConfirmDelete(null), 3000)
-      return () => clearTimeout(timer)
-    }
-  }, [confirmDelete])
 
   const handlePrevious = () => {
     if (selectedIndex > 0) setSelectedIndex(selectedIndex - 1)
@@ -98,12 +91,13 @@ export function EmbeddedPhotoGallery({
 
   const handleDeleteImageClick = async (e: React.MouseEvent, image: GalleryImage) => {
     e.stopPropagation()
-    if (confirmDelete !== image.id) {
-      setConfirmDelete(image.id)
-      return
-    }
+    const confirmed = await showConfirmation({
+      body: `Take this photo out of ${entityName}'s album? It cannot be undone.`,
+      confirmLabel: 'Delete photo',
+      tone: 'danger',
+    })
+    if (!confirmed) return
     setDeletingImage(image.id)
-    setConfirmDelete(null)
     try {
       // Only a delete the server accepted takes the tile down (#301).
       const deleted = await handleDeleteImage(image, currentAvatarId, onAvatarChange)
@@ -194,7 +188,6 @@ export function EmbeddedPhotoGallery({
               missingImages={missingImages}
               settingAvatar={settingAvatar}
               deletingImage={deletingImage}
-              confirmDelete={confirmDelete}
               onImageClick={(index) => setSelectedIndex(index)}
               onImageError={handleImageError}
               onSetAvatar={handleSetAvatarClick}

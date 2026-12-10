@@ -229,7 +229,12 @@ export function PhotosView() {
 
   const handleDelete = useCallback(
     async (linkId: string) => {
-      if (!(await showConfirmation('Remove this photo from this album? Other albums that link the same image will keep their copy.'))) return;
+      const confirmed = await showConfirmation({
+        body: 'Remove this photo from this album? Other albums that link the same image will keep their copy.',
+        confirmLabel: 'Remove from album',
+        tone: 'danger',
+      });
+      if (!confirmed) return;
       setDeleting(linkId);
       try {
         const res = await fetch(photoDeleteUrl(album, linkId), { method: 'DELETE' });
@@ -622,7 +627,7 @@ function PhotoDetailModal({
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t qt-border-default/60 px-6 py-4">
         <button
           type="button"
-          className="qt-button qt-button-destructive"
+          className="qt-button qt-button-secondary hover:qt-text-destructive"
           onClick={onDelete}
           disabled={deleting}
         >

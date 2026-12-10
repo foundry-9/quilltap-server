@@ -573,7 +573,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
                 )}
                 <button
                   onClick={() => openDeleteDialog(character)}
-                  className="character-card__action qt-button-destructive qt-shadow-sm"
+                  className="character-card__action qt-button-secondary qt-shadow-sm hover:qt-text-destructive"
                   title="Delete this character"
                   aria-label={`Delete ${character.name}`}
                 >

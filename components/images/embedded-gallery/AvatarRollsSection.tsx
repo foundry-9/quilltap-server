@@ -1,7 +1,8 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Icon } from '@/components/ui/icon'
+import { showConfirmation } from '@/lib/alert'
 import ImageDetailModal from '../ImageDetailModal'
 import { GalleryGrid } from './GalleryGrid'
 import { useAvatarRolls } from './hooks/useAvatarRolls'
@@ -37,7 +38,6 @@ export function AvatarRollsSection({
 }: AvatarRollsSectionProps) {
   const [expanded, setExpanded] = useState(false)
   const [selectedIndex, setSelectedIndex] = useState(-1)
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
 
   const {
     rolls,
@@ -51,13 +51,6 @@ export function AvatarRollsSection({
     deleteRoll,
     downloadRoll,
   } = useAvatarRolls(characterId)
-
-  useEffect(() => {
-    if (confirmDelete) {
-      const timer = setTimeout(() => setConfirmDelete(null), 3000)
-      return () => clearTimeout(timer)
-    }
-  }, [confirmDelete])
 
   const selectedRoll = selectedIndex >= 0 ? rolls[selectedIndex] : null
   const albumMemberIds = new Set(rolls.filter(r => r.albumLinkId).map(r => r.id))
@@ -86,11 +79,12 @@ export function AvatarRollsSection({
 
   const handleDelete = async (e: React.MouseEvent, image: GalleryImage) => {
     e.stopPropagation()
-    if (confirmDelete !== image.id) {
-      setConfirmDelete(image.id)
-      return
-    }
-    setConfirmDelete(null)
+    const confirmed = await showConfirmation({
+      body: `${describeDelete(image)}? It cannot be undone.`,
+      confirmLabel: 'Delete image',
+      tone: 'danger',
+    })
+    if (!confirmed) return
     // The server clears every pointer at the plate before the bytes go, so a
     // portrait or a chat seat resolved to it needs re-reading afterwards.
     await deleteRoll(image as AvatarRoll)
@@ -154,7 +148,6 @@ export function AvatarRollsSection({
               missingImages={missingRolls}
               settingAvatar={null}
               deletingImage={null}
-              confirmDelete={confirmDelete}
               onImageClick={index => setSelectedIndex(index)}
               onImageError={handleRollError}
               onSetAvatar={handleSetAvatar}

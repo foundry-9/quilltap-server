@@ -34,7 +34,7 @@ An archived character's card is read-only. Rehydrate the character first.
 
 A character can carry at most 32 progressions. At that point the button is greyed out.
 
-To change an entry, click its pencil icon, make your edits and click **Save changes**. To remove one, click its trash icon and confirm with **Delete**. Any custom tool that names it will stop finding it.
+To change an entry, click its pencil icon, make your edits and click **Save changes**. To remove one, click its trash icon and confirm with **Delete progression**. Any custom tool that names it will stop finding it.
 
 ## The Fields
 

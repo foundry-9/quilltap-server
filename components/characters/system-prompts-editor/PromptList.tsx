@@ -2,6 +2,7 @@
 
 import { truncateText } from '@/lib/utils/truncate-text'
 import { Icon } from '@/components/ui/icon'
+import { DeleteConfirmPopover } from '@/components/ui/DeleteConfirmPopover'
 import { CharacterSystemPrompt } from './types'
 
 interface PromptListProps {
@@ -110,31 +111,22 @@ export function PromptList({
                   onClick={() => onDeleteToggle(deleteConfirm === prompt.id ? null : prompt.id)}
                   className="qt-button-icon qt-button-ghost hover:qt-text-destructive"
                   title="Delete"
+                  aria-label={`Delete prompt ${prompt.name}`}
+                  aria-expanded={deleteConfirm === prompt.id}
+                  aria-controls={`delete-prompt-${prompt.id}`}
                 >
                   <Icon name="trash" className="w-4 h-4" />
                 </button>
-                {deleteConfirm === prompt.id && (
-                  <div className="absolute right-0 top-full mt-1 p-3 qt-bg-card border qt-border-default rounded-lg qt-shadow-lg z-10 min-w-[180px]">
-                    <p className="text-sm qt-text mb-2">Delete this prompt?</p>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => onDelete(prompt.id)}
-                        disabled={saving}
-                        className="qt-button-destructive qt-button-sm flex-1"
-                      >
-                        Delete
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteToggle(null)}
-                        className="qt-button-secondary qt-button-sm flex-1"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                )}
+                <DeleteConfirmPopover
+                  id={`delete-prompt-${prompt.id}`}
+                  align="end"
+                  isOpen={deleteConfirm === prompt.id}
+                  onCancel={() => onDeleteToggle(null)}
+                  onConfirm={() => onDelete(prompt.id)}
+                  message="Delete this prompt?"
+                  confirmLabel="Delete prompt"
+                  isDeleting={saving}
+                />
               </div>
             </div>
           </div>

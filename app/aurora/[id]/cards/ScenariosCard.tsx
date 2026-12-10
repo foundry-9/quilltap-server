@@ -16,6 +16,7 @@ import { useId, useState } from 'react'
 import { BaseModal } from '@/components/ui/BaseModal'
 import { jsonEqual } from '@/lib/hooks/use-draft'
 import { Icon } from '@/components/ui/icon'
+import { DeleteConfirmPopover } from '@/components/ui/DeleteConfirmPopover'
 import MarkdownLexicalEditor from '@/components/markdown-editor/MarkdownLexicalEditor'
 import { PROMPT_FIELD_HINTS } from '@/components/prompt-fields/field-hints'
 import { placeholderFromHint } from '@/components/characters/fields/MarkdownField'
@@ -236,34 +237,22 @@ export function ScenariosCard() {
                         type="button"
                         disabled={readOnly}
                         onClick={() => setDeleteConfirm(deleteConfirm === scenario.id ? null : scenario.id)}
+                        aria-expanded={deleteConfirm === scenario.id}
+                        aria-controls={`delete-scenario-${scenario.id}`}
                         className="qt-button-icon qt-button-ghost hover:qt-text-destructive"
                         aria-label={`Delete scenario ${scenario.title}`}
                       >
                         <Icon name="trash" className="w-4 h-4" />
                       </button>
-                      {deleteConfirm === scenario.id && (
-                        <div className="absolute right-0 top-full z-10 mt-1 min-w-[220px] rounded-lg border qt-border-default qt-bg-card p-3 qt-shadow-lg">
-                          <p className="text-sm qt-text mb-2">
-                            Delete this scenario? Chats already begun keep their scene.
-                          </p>
-                          <div className="flex gap-2">
-                            <button
-                              type="button"
-                              onClick={() => void remove(scenario)}
-                              className="qt-button-destructive qt-button-sm flex-1"
-                            >
-                              Delete
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setDeleteConfirm(null)}
-                              className="qt-button-secondary qt-button-sm flex-1"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        </div>
-                      )}
+                      <DeleteConfirmPopover
+                        id={`delete-scenario-${scenario.id}`}
+                        align="end"
+                        isOpen={deleteConfirm === scenario.id}
+                        onCancel={() => setDeleteConfirm(null)}
+                        onConfirm={() => void remove(scenario)}
+                        message="Delete this scenario? Chats already begun keep their scene."
+                        confirmLabel="Delete scenario"
+                      />
                     </div>
                   </div>
                 </div>

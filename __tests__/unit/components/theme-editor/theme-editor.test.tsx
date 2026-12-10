@@ -475,7 +475,7 @@ describe('custom CSS', () => {
     })
     typeCss(0, '/* last words */\n')
     fireEvent.click(screen.getByRole('button', { name: 'Remove the stylesheet' }))
-    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove it' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove stylesheet' }))
 
     await screen.findByRole('button', { name: 'Begin a stylesheet' })
     const put = calls.findIndex((c) => c.method === 'PUT')

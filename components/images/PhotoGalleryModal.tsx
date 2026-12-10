@@ -266,7 +266,12 @@ export default function PhotoGalleryModal(props: PhotoGalleryModalProps) {
       // `/chat-files/[id]` only understands a `files.id`. Both guards, because
       // an entry arriving here without them would be a bug, not a user action.
       if (!entry.deletable || entry.idKind !== 'file') return
-      if (!(await showConfirmation('Permanently delete this photo? This cannot be undone.'))) return
+      const confirmed = await showConfirmation({
+        body: 'Permanently delete this photo? This cannot be undone.',
+        confirmLabel: 'Delete photo',
+        tone: 'danger',
+      })
+      if (!confirmed) return
 
       try {
         const response = await fetch(`/api/v1/chat-files/${entry.id}`, { method: 'DELETE' })

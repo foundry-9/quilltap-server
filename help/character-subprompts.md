@@ -28,7 +28,7 @@ If a subprompt grows to several paragraphs, consider making it a system prompt o
 
 Write the instruction to the character, in the second person: "You never reveal the ending," not "Ariadne never reveals the ending." Subprompts go to the character the same way the system prompt does, and nobody else reads them. Markdown works, and `{{char}}` and `{{user}}` are replaced with the character's name and the user's name, as they are everywhere else.
 
-Each card on the list shows the title, the file path in the vault, and the start of the instruction. Use the pencil button to edit and the bin button to delete. Deleting asks for confirmation first.
+Each card on the list shows the title, the file path in the vault, and the start of the instruction. Use the pencil button to edit and the bin button to delete. Deleting asks first, in a small box with a **Delete subprompt** button.
 
 ## Where subprompts are stored
 

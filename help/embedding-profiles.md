@@ -152,7 +152,7 @@ A new Built-in profile shows "Vocabulary not yet fitted. Add some memories to ge
 ## Delete an embedding profile
 
 1. Switch the Providers card to **By kind** and find the profile in the Embedding Profiles list.
-2. Click **Delete** and confirm. The confirmation reads "Delete this profile?".
+2. Click **Delete**. A small box asks "Delete this profile?". Click **Delete profile**.
 
 Deleting is only done from the **By kind** list. Make another profile the default before you delete the current default, so memory search keeps working.
 

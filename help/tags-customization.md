@@ -61,7 +61,7 @@ Quick-hide lets you temporarily hide everything that carries a tag. When **Enabl
 
 1. Find the tag and choose **Delete**.
 2. A confirmation shows how many items the tag will be removed from.
-3. Choose to confirm, or cancel.
+3. Click **Delete tag** to go ahead, or **Cancel**.
 
 Deleting a tag removes it from everything that carried it and permanently removes its style and quick-hide setting. This cannot be undone. Deleting an unused tag affects nothing else.
 

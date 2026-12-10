@@ -113,9 +113,12 @@ export default function ImageModal({
   const handleDelete = async () => {
     if (!fileId) return
 
-    if (!(await showConfirmation('Permanently delete this photo? This cannot be undone.'))) {
-      return
-    }
+    const confirmed = await showConfirmation({
+      body: 'Permanently delete this photo? This cannot be undone.',
+      confirmLabel: 'Delete photo',
+      tone: 'danger',
+    })
+    if (!confirmed) return
 
     setIsDeleting(true)
     try {

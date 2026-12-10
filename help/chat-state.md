@@ -64,7 +64,7 @@ The chat's editor also shows a note listing any keys inherited from the project,
 - Press **Edit** to change it. Type or paste JSON.
 - If the JSON is invalid, an error message appears under the box and **Save** is disabled until you fix it. The top level must be an object, written `{ ... }`. A list or a bare value passes the check, but **Save** then refuses with "State must be a JSON object".
 - Press **Save** to store your changes. Press **Cancel** to discard them.
-- Press **Reset State** to empty the tier. Quilltap asks you to press **Confirm Reset**. Resetting removes everything in that tier, and it cannot be undone. **Reset State** appears only when the tier has some data.
+- Press **Reset State** to empty the tier. Quilltap asks first; press **Reset state** in the confirmation. Resetting removes everything in that tier, and it cannot be undone. **Reset State** appears only when the tier has some data.
 
 State is saved immediately when you press **Save**. You do not need to reload the chat.
 

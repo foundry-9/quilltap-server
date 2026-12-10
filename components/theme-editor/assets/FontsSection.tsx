@@ -104,6 +104,7 @@ export function FontsSection({ detail, tokens, previewing, onShowFontTokens }: F
       <ConfirmRemoveDialog
         subject={removing ? removing.family : null}
         title="Remove this font?"
+        confirmLabel="Remove font"
         body={
           removing && (
             <>

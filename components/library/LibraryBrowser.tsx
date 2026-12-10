@@ -232,7 +232,12 @@ function LibraryStoreBrowser({
       targets.length === 1
         ? `Delete "${targets[0].fileName}"? It goes for good, and links to it elsewhere will find nothing.`
         : `Delete ${pluralize(targets.length, 'file')}? They go for good.`
-    if (!(await showConfirmation(message))) return
+    const confirmed = await showConfirmation({
+      body: message,
+      confirmLabel: targets.length === 1 ? 'Delete file' : `Delete ${pluralize(targets.length, 'file')}`,
+      tone: 'danger',
+    })
+    if (!confirmed) return
     let done = 0
     for (const entry of targets) {
       try {
@@ -493,7 +498,7 @@ function LibraryStoreBrowser({
           {caps.canDelete && allows('delete') && (
             <button
               type="button"
-              className="qt-button-destructive qt-button-sm"
+              className="qt-button-secondary qt-button-sm hover:qt-text-destructive"
               disabled={selectedCount === 0}
               onClick={() => void deleteFiles(selectedItems)}
             >

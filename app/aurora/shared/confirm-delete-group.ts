@@ -11,9 +11,11 @@ export async function confirmAndDeleteGroup(
   deleteGroup: (id: string) => Promise<boolean>,
 ): Promise<boolean> {
   const name = groups.find((g) => g.id === groupId)?.name ?? 'this group'
-  const confirmed = await showConfirmation(
-    `Shall the group "${name}" be dissolved? This cannot be undone.`,
-  )
+  const confirmed = await showConfirmation({
+    body: `Shall the group "${name}" be dissolved? This cannot be undone.`,
+    confirmLabel: 'Delete group',
+    tone: 'danger',
+  })
   if (!confirmed) return false
   return deleteGroup(groupId)
 }

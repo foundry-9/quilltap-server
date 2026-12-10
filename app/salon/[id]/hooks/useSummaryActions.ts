@@ -18,9 +18,11 @@ interface UseSummaryActionsParams {
  */
 export function useSummaryActions({ chatId }: UseSummaryActionsParams) {
   const handleRebuildSummary = useCallback(async () => {
-    const confirmed = await showConfirmation(
-      'Discard this chat’s running summary and rebuild it from the beginning? The summary will be empty until the next few folds refill it.'
-    )
+    const confirmed = await showConfirmation({
+      body: 'Discard this chat’s running summary and rebuild it from the beginning? The summary will be empty until the next few folds refill it.',
+      confirmLabel: 'Rebuild summary',
+      tone: 'danger',
+    })
 
     if (!confirmed) {
       return

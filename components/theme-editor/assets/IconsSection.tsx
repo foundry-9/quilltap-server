@@ -175,6 +175,7 @@ export function IconsSection({ detail }: { detail: DraftDetail }) {
       <ConfirmRemoveDialog
         subject={removing}
         title="Remove this override?"
+        confirmLabel="Remove override"
         body={removing && <p>The {removing} icon goes back to Quilltap&rsquo;s own, and its file leaves the draft unless something else uses it.</p>}
         onConfirm={async () => {
           if (!removing) return false

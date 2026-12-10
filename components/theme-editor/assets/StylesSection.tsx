@@ -191,7 +191,7 @@ export function StylesSection({ detail, value, onChange, status, flushRef, token
       <ConfirmRemoveDialog
         subject={removing ? styles.path : null}
         title="Remove the stylesheet?"
-        confirmLabel="Remove it"
+        confirmLabel="Remove stylesheet"
         onConfirm={remove}
         onClose={() => setRemoving(false)}
         body={

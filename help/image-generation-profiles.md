@@ -178,7 +178,7 @@ To edit a profile:
 2. Change the name, key, model, options or LoRAs. When you change the model, the options rearrange to fit it.
 3. Click **Update**.
 
-To delete a profile, go to **By kind**, open **Image Profiles**, click **Delete** on the profile and confirm. Deleting is not done from the By provider view. A chat that used the deleted profile will need another one.
+To delete a profile, go to **By kind**, open **Image Profiles**, click **Delete** on the profile, then **Delete profile** in the small box that asks first. Deleting is not done from the By provider view. A chat that used the deleted profile will need another one.
 
 ## The default profile
 

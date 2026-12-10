@@ -68,7 +68,8 @@ describe('StrayFilesNotice', () => {
     renderWithQuery(<StrayFilesNotice />)
     fireEvent.click(await screen.findByRole('button', { name: 'Discard them' }))
     await waitFor(() => expect(mockSuccess).toHaveBeenCalledWith('Strays settled: 3 files discarded.'))
-    expect(mockConfirm.mock.calls[0][0]).toMatch(/^Discard 3 stray files\? 2 files \(.+\) exist nowhere else/)
+    expect(mockConfirm.mock.calls[0][0]).toMatchObject({ confirmLabel: 'Discard files', tone: 'danger' })
+    expect(mockConfirm.mock.calls[0][0].body).toMatch(/^Discard 3 stray files\? 2 files \(.+\) exist nowhere else/)
   })
 
   it('does nothing when the discard is declined', async () => {

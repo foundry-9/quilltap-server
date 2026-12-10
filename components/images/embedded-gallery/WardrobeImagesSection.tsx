@@ -92,7 +92,6 @@ export function WardrobeImagesSection({
               missingImages={missingImages}
               settingAvatar={null}
               deletingImage={null}
-              confirmDelete={null}
               onImageClick={index => setSelectedIndex(index)}
               onImageError={handleImageError}
               onDownloadImage={handleDownload}

@@ -87,7 +87,6 @@ export interface GalleryImageProps {
   isAvatar: boolean
   isUpdating: boolean
   isDeletingImage: boolean
-  isConfirmingDelete: boolean
   isMissingImage: boolean
   thumbnailSize: number
   onImageClick: (index: number) => void

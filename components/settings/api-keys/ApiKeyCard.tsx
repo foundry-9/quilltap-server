@@ -53,6 +53,7 @@ export function ApiKeyCard({ apiKey, actions, headerExtra }: ApiKeyCardProps) {
         onConfirmChange: (confirming) => actions.setDeleteConfirmId(confirming ? apiKey.id : null),
         onConfirm: actions.handleDeleteConfirm,
         message: 'Delete this API key?',
+        confirmLabel: 'Delete key',
         isDeleting: actions.isDeleting,
       }}
     >

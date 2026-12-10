@@ -146,6 +146,7 @@ export default function ImageProfilesTab() {
                   onConfirmChange: (confirming) => setDeleteConfirming(confirming ? profile.id : null),
                   onConfirm: () => handleDelete(profile.id),
                   message: 'Delete this profile?',
+                  confirmLabel: 'Delete profile',
                   isDeleting: deletingProfile,
                 }}
               >

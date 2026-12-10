@@ -80,7 +80,7 @@ Quilltap watches the `files/` folder inside your [data directory](data-directory
 When strays exist, a notice at the top of the Files page says how many there are and how big they are. It offers two choices:
 
 - **File them** copies each stray that exists nowhere else into this store under `recovered/`, then removes the loose original.
-- **Discard them** deletes the strays after a confirmation. The confirmation tells you how many exist nowhere else and will be gone for good.
+- **Discard them** deletes the strays after a confirmation whose button reads **Discard files**. The confirmation tells you how many exist nowhere else and will be gone for good.
 
 Two rules apply either way. A stray that is only a copy of a file Quilltap already tracks is removed. A stray that something still uses, such as a character's portrait, is never removed.
 

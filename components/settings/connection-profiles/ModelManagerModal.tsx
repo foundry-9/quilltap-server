@@ -149,9 +149,11 @@ export function ModelManagerModal({
   }
 
   const handleRemove = async (model: ManagedModel) => {
-    const confirmed = await showConfirmation(
-      `Strike ${model.id} from the server's shelves? Should you want it again, it must be sent for afresh.`
-    )
+    const confirmed = await showConfirmation({
+      body: `Strike ${model.id} from the server's shelves? Should you want it again, it must be sent for afresh.`,
+      confirmLabel: 'Remove model',
+      tone: 'danger',
+    })
     if (confirmed) run('remove', model.id)
   }
 
@@ -279,7 +281,7 @@ export function ModelManagerModal({
                             </button>
                           )}
                           {model.canRemove && model.status !== 'downloading' && model.status !== 'loading' && (
-                            <button type="button" className="qt-button-destructive qt-button-sm" disabled={modelAction.isPending} onClick={() => handleRemove(model)}>
+                            <button type="button" className="qt-button-secondary qt-button-sm hover:qt-text-destructive" disabled={modelAction.isPending} onClick={() => handleRemove(model)}>
                               Delete
                             </button>
                           )}

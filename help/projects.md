@@ -78,7 +78,7 @@ A character does not need you to tell it to use these tools. If you ask "what do
 
 ## Deleting a Project
 
-On the Projects page, click the trash icon on a project's card and confirm in the **Delete Project** dialog. The dialog says that chats and files are disassociated but not deleted. The chats stay in your Salon list with no project, and your files are not erased.
+On the Projects page, click the trash icon on a project's card, then click **Delete project** in the confirmation. The confirmation says that the project's chats and files are set loose, not deleted. The chats stay in your Salon list with no project, and your files are not erased. The project itself cannot be brought back.
 
 ## Troubleshooting
 

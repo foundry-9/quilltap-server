@@ -162,7 +162,11 @@ export function transformCharacterChatToCardData(chat: CharacterChatShape): Chat
  * refresh (query invalidation, local state update, etc.).
  */
 export async function confirmAndDeleteChat(chatId: string): Promise<boolean> {
-  const confirmed = await showConfirmation('Are you sure you want to delete this chat?')
+  const confirmed = await showConfirmation({
+    body: 'Consign this chat to oblivion? Every message in it goes, and it cannot be undone.',
+    confirmLabel: 'Delete chat',
+    tone: 'danger',
+  })
   if (!confirmed) return false
   try {
     const res = await fetch(`/api/v1/chats/${chatId}`, { method: 'DELETE' })
@@ -191,7 +195,11 @@ export const REEXTRACT_MEMORIES_CONFIRMATION =
  * own. Returns whether the rebuild was queued.
  */
 export async function confirmAndReextractChatMemories(chatId: string): Promise<boolean> {
-  const confirmed = await showConfirmation(REEXTRACT_MEMORIES_CONFIRMATION)
+  const confirmed = await showConfirmation({
+    body: REEXTRACT_MEMORIES_CONFIRMATION,
+    confirmLabel: 'Rebuild memories',
+    tone: 'danger',
+  })
   if (!confirmed) return false
   try {
     const data = await apiFetch<{ turnCount: number }>(

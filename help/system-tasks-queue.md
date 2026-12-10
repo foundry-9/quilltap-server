@@ -80,7 +80,7 @@ Each row has small icon buttons.
 - **Pause** (pause icon): appears on pending and failed tasks. A paused task stays in the list and does not run. You cannot pause a task that is already running.
 - **Resume** (play icon): appears on paused tasks and puts them back in line.
 - **View Details** (eye icon): opens the **Job Details** dialog with the status, station, attempts, schedule, last error, and the job's parameters.
-- **Delete** (trash icon): removes the task. Quilltap asks you to confirm, because a deleted task cannot be restored. You cannot delete a task while it is running.
+- **Delete** (trash icon): removes the task. Quilltap asks first, because a deleted task cannot be restored; click **Delete task** in the confirmation. The **Delete Job** button in the **Job Details** dialog asks the same question. You cannot delete a task while it is running.
 
 Deleting a task discards the work it would have done. For example, deleting a memory task means that batch of messages does not produce memories unless you regenerate them later. See [Memory Maintenance](memory-maintenance.md) and [Memory Regeneration](memory-regenerate.md).
 

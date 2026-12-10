@@ -140,7 +140,11 @@ export function MemoryList({ characterId, refreshKey }: MemoryListProps) {
   }, [])
 
   const handleDelete = useCallback(async (id: string) => {
-    const confirmed = await showConfirmation('Are you sure you want to delete this memory?')
+    const confirmed = await showConfirmation({
+      body: 'Tear this page from the Commonplace Book? The memory is gone for good once it is.',
+      confirmLabel: 'Delete memory',
+      tone: 'danger',
+    })
     if (!confirmed) return
 
     setDeletingId(id)

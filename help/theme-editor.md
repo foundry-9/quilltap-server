@@ -28,7 +28,7 @@ The Atelier opens on your list of drafts. To start one:
 
 To work from a file instead, click **Open a theme file** and choose a `.qtap-theme` file. The file goes through the same checks as an install. A file that would not install is refused with the reasons, and a theme made for an earlier Quilltap is refused outright. The draft keeps the file's name and version. If its id is already taken (always the case when you open a theme you have installed), the draft gets the next free id, such as `rains-2`, and the Atelier tells you. Nothing you already have is replaced.
 
-To delete a draft, click the bin icon beside it in the list and confirm. A deleted draft is gone for good. A theme you already installed from it stays installed, and the draft's Calliope conversations are deleted with it.
+To delete a draft, click the bin icon beside it in the list and click **Delete draft** in the confirmation. A deleted draft is gone for good. A theme you already installed from it stays installed, and the draft's Calliope conversations are deleted with it.
 
 ## Where drafts are stored
 
@@ -112,7 +112,7 @@ The **Primitives** card is folded and sits below all the token sections, above F
 - Rename it. Every reference to it is rewritten.
 - Change its kind.
 - See what follows it.
-- **Remove** it. If anything follows it, the Atelier lists every value that will take the primitive's value instead and asks you to confirm. The theme looks the same afterwards, with one fewer name.
+- **Remove** it. If anything follows it, the Atelier lists every value that will take the primitive's value instead and asks you to confirm with **Remove primitive**. The theme looks the same afterwards, with one fewer name.
 
 ## Undo, redo and saving
 
@@ -248,7 +248,7 @@ You can also attach a picture (a painting, a photograph, a swatch) and tell her 
 
 ## Calliope's conversations
 
-Her conversations belong to the draft. The menu at the top of her panel lists this draft's conversations and opens on the most recent. **+** starts a new one. The bin deletes the current one, with its attached pictures, after asking. Deleting a draft deletes its conversations. What you kept stays in the draft whatever happens to the conversation. Her conversations are left out of global search.
+Her conversations belong to the draft. The menu at the top of her panel lists this draft's conversations and opens on the most recent. **+** starts a new one. The bin deletes the current one, with its attached pictures, after asking. The confirmation's button reads **Delete conversation**. Deleting a draft deletes its conversations. What you kept stays in the draft whatever happens to the conversation. Her conversations are left out of global search.
 
 The model she is using is shown at the top of her panel. Choose another there for this conversation only. The list holds only connection profiles with **Allow tool use** ticked, because she reads your draft and makes proposals by calling tools.
 

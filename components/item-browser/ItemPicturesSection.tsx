@@ -91,7 +91,12 @@ export function ItemPicturesSection({ spec, container, itemId, itemTitle }: Item
   // A deleted picture is gone for good — a generated one would have to be
   // drawn (and paid for) again — so ask first, as the Wardrobe does (#311).
   const deleteImage = async (fileId: string) => {
-    if (!(await showConfirmation('Take this picture down for good? It cannot be rehung.'))) return
+    const confirmed = await showConfirmation({
+      body: 'Take this picture down for good? It cannot be rehung.',
+      confirmLabel: 'Delete picture',
+      tone: 'danger',
+    })
+    if (!confirmed) return
     imageAction('delete', 'delete-image', { linkId: fileId })
   }
   const inherited = images.some((image) => image.inherited)

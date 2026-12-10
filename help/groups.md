@@ -96,7 +96,7 @@ Any member can add, edit or delete files in the Group's store and its linked sto
 ## Delete a Group
 
 1. Click the trash button on the Group's card.
-2. Confirm. The confirmation names the Group, because deleting cannot be undone.
+2. Click **Delete group** in the confirmation. The confirmation names the Group, because deleting cannot be undone.
 
 Deleting a Group removes its memberships and unlinks its linked stores. The Group's own store and its files are not deleted. They stay in the Scriptorium in case you want them.
 

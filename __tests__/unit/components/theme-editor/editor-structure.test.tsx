@@ -236,7 +236,7 @@ describe('the primitives panel', () => {
     const dialog = await screen.findByRole('alertdialog')
     expect(dialog).toHaveTextContent('One value follows it')
     expect(dialog).toHaveTextContent('--theme-card')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove the primitive' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove primitive' }))
     await waitFor(() => expect(lastPreviewCss()).not.toContain('--p-ink'))
     expect(lastPreviewCss()).toContain('#112233')
   })

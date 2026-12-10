@@ -201,7 +201,11 @@ export function useMessageActions(
 
   const deleteMessage = async (messageId: string) => {
     // First confirm they want to delete
-    if (!(await showConfirmation('Are you sure you want to delete this message?'))) return
+    if (!(await showConfirmation({
+      body: 'Strike this message from the record? It cannot be undone.',
+      confirmLabel: 'Delete message',
+      tone: 'danger',
+    }))) return
 
     // Get the user's default cascade preference
     const defaultAction = chatSettings?.memoryCascadePreferences?.onMessageDelete || 'ASK_EVERY_TIME'

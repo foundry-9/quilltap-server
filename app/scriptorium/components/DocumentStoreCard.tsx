@@ -222,8 +222,9 @@ export function DocumentStoreCard({ store, onClick, onEdit, onDelete, onScan, on
         <button
           onClick={(e) => { e.stopPropagation(); onDelete() }}
           disabled={conversionInFlight}
-          className={`qt-button-destructive qt-shadow-sm ${conversionInFlight ? 'opacity-50 cursor-not-allowed' : ''}`}
+          className={`qt-button-secondary qt-shadow-sm hover:qt-text-destructive ${conversionInFlight ? 'opacity-50 cursor-not-allowed' : ''}`}
           title="Delete document store"
+          aria-label="Delete document store"
         >
           <Icon name="trash" className="w-4 h-4" />
         </button>

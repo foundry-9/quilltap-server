@@ -308,7 +308,7 @@ describe('removing the stylesheet', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Remove the stylesheet' }))
     const dialog = await screen.findByRole('alertdialog')
     expect(within(dialog).getByRole('checkbox', { name: /Throw away styles.css as well/ })).toBeChecked()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove it' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove stylesheet' }))
     await waitFor(() =>
       expect(drafts.themeDraftAction).toHaveBeenCalledWith('my-theme', 'clear-styles-file', { manifestRevision: 'mrev-1', deleteFile: true }),
     )
@@ -321,7 +321,7 @@ describe('removing the stylesheet', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Remove the stylesheet' }))
     const dialog = await screen.findByRole('alertdialog')
     fireEvent.click(within(dialog).getByRole('checkbox', { name: /Throw away/ }))
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove it' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove stylesheet' }))
     await waitFor(() =>
       expect(drafts.themeDraftAction).toHaveBeenCalledWith('my-theme', 'clear-styles-file', { manifestRevision: 'mrev-1', deleteFile: false }),
     )

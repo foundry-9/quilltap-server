@@ -102,7 +102,7 @@ Click **Preview** on a card to read the full text. The text is shown formatted, 
 ## Editing and deleting your prompts
 
 - To edit, click **Edit** on a card in **My Prompts**, change the fields and click **Save Changes**.
-- To delete, click the delete control on the card and confirm in the small box that appears. Deleting is permanent.
+- To delete, click the delete control on the card and click **Delete template** in the small box that appears. Deleting is permanent.
 
 Samples have no **Edit** or delete control.
 

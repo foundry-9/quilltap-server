@@ -30,7 +30,7 @@ Hover over a thumbnail to see its buttons. Click the thumbnail itself to open an
 - **Set as avatar**: click the silhouette button on a thumbnail. That picture becomes the character's avatar everywhere: in the Salon (Quilltap's chat screen), the chat list, announcements and the rest of Quilltap. The current avatar carries an **Avatar** badge.
 - **Clear Avatar**: click **Clear Avatar** at the top of the card (it appears only when an avatar is set) to remove the avatar without choosing another.
 - **Download**: click the download arrow on a thumbnail, or the **Download** button in the enlarged view. In the desktop app you get a normal save dialog; in a browser the file goes where your browser normally saves downloads. The enlarged view also has a **Copy** button that puts the picture on your clipboard.
-- **Delete**: click the trash button on a thumbnail, then click it again to confirm. The photo is removed from this album. If nothing else in Quilltap uses that image (another album, a chat attachment, your own gallery), the image file is deleted as well. If something else still uses it, the file stays and only this album's copy goes.
+- **Delete**: click the trash button on a thumbnail, then click **Delete photo** in the confirmation. The photo is removed from this album. If nothing else in Quilltap uses that image (another album, a chat attachment, your own gallery), the image file is deleted as well. If something else still uses it, the file stays and only this album's copy goes.
 - **Zoom**: use the magnifier buttons (**Smaller thumbnails** and **Larger thumbnails**) to change the thumbnail size. The current size in pixels is shown between them.
 - **Uncensored badge**: a red **Uncensored** badge on a picture means an uncensored image provider drew it (see [The Concierge](the-concierge.md)). Hover over the badge to see how it came to be drawn that way.
 
@@ -57,7 +57,7 @@ Each roll has these buttons:
 - **Set as avatar**: makes this picture the character's avatar. It is also copied into the album if it is not there already.
 - **Keep in the photo album**: the bookmark button. It adds the picture to the album. If it is already there, the bookmark is filled in and the button does nothing.
 - **Download**: saves the picture.
-- **Delete**: the trash button, clicked twice. The tooltip says how many conversations are showing this picture. Any chat that was showing it stops pointing at it. If you had kept a copy in the album, that copy stays. The next time the character wears that outfit, Quilltap draws a new portrait.
+- **Delete**: the trash button, then **Delete image** in the confirmation. The tooltip and the confirmation say how many conversations are showing this picture. Any chat that was showing it stops pointing at it. If you had kept a copy in the album, that copy stays. The next time the character wears that outfit, Quilltap draws a new portrait.
 - **Enlarged view**: click the picture to see its generation prompt (the text sent to the image model), **Copy**, **Download** and **Save to my gallery**, which files it in your own **My Photos** collection instead of the character's album. Where your system can share files, the enlarged view also has a Share button; see [Sharing a File or Picture](sharing.md).
 
 Rolls do not appear in the album unless you keep them. If an avatar roll delete is refused, the picture stays in the grid and an error is shown, so you are never told something was removed when it was not.

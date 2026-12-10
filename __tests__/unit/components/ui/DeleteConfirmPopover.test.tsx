@@ -17,6 +17,7 @@ describe('DeleteConfirmPopover', () => {
         isOpen={false}
         onCancel={onCancel}
         onConfirm={onConfirm}
+        confirmLabel="Delete item"
       />
     )
 
@@ -32,6 +33,7 @@ describe('DeleteConfirmPopover', () => {
         isOpen={true}
         onCancel={onCancel}
         onConfirm={onConfirm}
+        confirmLabel="Delete item"
       />
     )
 
@@ -48,6 +50,7 @@ describe('DeleteConfirmPopover', () => {
         isOpen={true}
         onCancel={onCancel}
         onConfirm={onConfirm}
+        confirmLabel="Delete item"
         message={customMessage}
       />
     )
@@ -64,6 +67,7 @@ describe('DeleteConfirmPopover', () => {
         isOpen={true}
         onCancel={onCancel}
         onConfirm={onConfirm}
+        confirmLabel="Delete item"
       />
     )
 
@@ -83,10 +87,11 @@ describe('DeleteConfirmPopover', () => {
         isOpen={true}
         onCancel={onCancel}
         onConfirm={onConfirm}
+        confirmLabel="Delete item"
       />
     )
 
-    const deleteButton = screen.getByRole('button', { name: /delete/i })
+    const deleteButton = screen.getByRole('button', { name: 'Delete item' })
     fireEvent.click(deleteButton)
 
     expect(onConfirm).toHaveBeenCalledTimes(1)
@@ -102,6 +107,7 @@ describe('DeleteConfirmPopover', () => {
         isOpen={true}
         onCancel={onCancel}
         onConfirm={onConfirm}
+        confirmLabel="Delete item"
         isDeleting={true}
       />
     )
@@ -122,6 +128,7 @@ describe('DeleteConfirmPopover', () => {
         isOpen={true}
         onCancel={onCancel}
         onConfirm={onConfirm}
+        confirmLabel="Delete item"
         isDeleting={true}
       />
     )
@@ -138,6 +145,7 @@ describe('DeleteConfirmPopover', () => {
         isOpen={true}
         onCancel={onCancel}
         onConfirm={onConfirm}
+        confirmLabel="Delete item"
       />
     )
 
@@ -154,6 +162,7 @@ describe('DeleteConfirmPopover', () => {
         isOpen={true}
         onCancel={onCancel}
         onConfirm={onConfirm}
+        confirmLabel="Delete item"
       />
     )
 
@@ -162,12 +171,12 @@ describe('DeleteConfirmPopover', () => {
     expect(wrapper).toHaveClass('absolute', 'top-0', 'left-0', 'z-50')
   })
 
-  it('is a labelled dialog that focuses Cancel and closes on Escape (#277)', () => {
+  it('is a labelled alert dialog that focuses Cancel and closes on Escape (#277)', () => {
     const onCancel = jest.fn()
     render(
-      <DeleteConfirmPopover isOpen onCancel={onCancel} onConfirm={jest.fn()} message="Delete tag?" />
+      <DeleteConfirmPopover isOpen onCancel={onCancel} onConfirm={jest.fn()} confirmLabel="Delete tag" message="Delete tag?" />
     )
-    const dialog = screen.getByRole('dialog', { name: 'Delete tag?' })
+    const dialog = screen.getByRole('alertdialog', { name: 'Delete tag?' })
     expect(dialog).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus()
     fireEvent.keyDown(document, { key: 'Escape' })
@@ -179,11 +188,29 @@ describe('DeleteConfirmPopover', () => {
     document.body.appendChild(opener)
     opener.focus()
     const { rerender } = render(
-      <DeleteConfirmPopover isOpen onCancel={jest.fn()} onConfirm={jest.fn()} />
+      <DeleteConfirmPopover isOpen onCancel={jest.fn()} onConfirm={jest.fn()}
+        confirmLabel="Delete item" />
     )
     expect(opener).not.toHaveFocus()
-    rerender(<DeleteConfirmPopover isOpen={false} onCancel={jest.fn()} onConfirm={jest.fn()} />)
+    rerender(<DeleteConfirmPopover isOpen={false} onCancel={jest.fn()} onConfirm={jest.fn()}
+        confirmLabel="Delete item" />)
     expect(opener).toHaveFocus()
     opener.remove()
+  })
+
+  it('names its red button with the given verb', () => {
+    render(
+      <DeleteConfirmPopover isOpen onCancel={jest.fn()} onConfirm={jest.fn()} confirmLabel="Delete profile" />
+    )
+    const verb = screen.getByRole('button', { name: 'Delete profile' })
+    expect(verb).toHaveClass('qt-button-destructive')
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+  })
+
+  it('hangs from the end of its parent when asked', () => {
+    const { container } = render(
+      <DeleteConfirmPopover isOpen onCancel={jest.fn()} onConfirm={jest.fn()} confirmLabel="Delete item" align="end" />
+    )
+    expect(container.firstChild).toHaveClass('absolute', 'right-0', 'top-full', 'z-50')
   })
 })

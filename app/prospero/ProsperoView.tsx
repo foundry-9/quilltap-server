@@ -8,7 +8,8 @@
 
 import { useState, type ReactNode } from 'react'
 import { useProjects } from './hooks/useProjects'
-import { ProjectsGrid, CreateProjectDialog, DeleteProjectDialog } from './components'
+import { ProjectsGrid, CreateProjectDialog } from './components'
+import { showConfirmation } from '@/lib/alert'
 import { useSubsystemBackgroundStyle } from '@/components/providers/theme-provider'
 import { useOnTabActivated } from '@/components/workspace/workspace-tab-context'
 import { useInTabDrilldown } from '@/components/workspace/useInTabDrilldown'
@@ -29,7 +30,6 @@ export interface ProsperoViewProps {
 export function ProsperoView({ initialProjectId }: ProsperoViewProps = {}) {
   const { projects, loading, error, fetchProjects, createProject, deleteProject } = useProjects()
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
-  const [deleteProjectId, setDeleteProjectId] = useState<string | null>(null)
   // In a workspace tab, drilling into a project renders in place (keep-alive).
   const {
     inTab,
@@ -50,13 +50,13 @@ export function ProsperoView({ initialProjectId }: ProsperoViewProps = {}) {
     }
   }
 
-  const handleDelete = async () => {
-    if (deleteProjectId) {
-      const success = await deleteProject(deleteProjectId)
-      if (success) {
-        setDeleteProjectId(null)
-      }
-    }
+  const handleDelete = async (projectId: string) => {
+    const confirmed = await showConfirmation({
+      body: 'Strike this project from the ledger? Its chats and files are set loose, not deleted, but the project itself cannot be brought back.',
+      confirmLabel: 'Delete project',
+      tone: 'danger',
+    })
+    if (confirmed) await deleteProject(projectId)
   }
 
   if (loading) {
@@ -104,7 +104,7 @@ export function ProsperoView({ initialProjectId }: ProsperoViewProps = {}) {
       <ProjectsGrid
         projects={projects}
         onCreateClick={() => setCreateDialogOpen(true)}
-        onDeleteClick={setDeleteProjectId}
+        onDeleteClick={(projectId) => void handleDelete(projectId)}
         onOpenProject={inTab ? setSelectedProjectId : undefined}
       />
 
@@ -112,12 +112,6 @@ export function ProsperoView({ initialProjectId }: ProsperoViewProps = {}) {
         open={createDialogOpen}
         onClose={() => setCreateDialogOpen(false)}
         onSubmit={handleCreate}
-      />
-
-      <DeleteProjectDialog
-        open={deleteProjectId !== null}
-        onClose={() => setDeleteProjectId(null)}
-        onConfirm={handleDelete}
       />
     </ProsperoListShell>
   )

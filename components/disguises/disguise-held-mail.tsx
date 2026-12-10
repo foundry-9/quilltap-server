@@ -33,8 +33,13 @@ export function DisguiseHeldMail({ container, disguiseId, disguiseName }: Disgui
   const [open, setOpen] = useState<string | null>(null)
   const headingId = `disguise-held-mail-${disguiseId}`
 
-  const run = async (ids: string[] | 'all', message: string) => {
-    if (!(await showConfirmation(message))) return
+  const run = async (ids: string[] | 'all', body: string) => {
+    const confirmed = await showConfirmation({
+      body,
+      confirmLabel: ids === 'all' ? 'Discard all letters' : 'Discard letter',
+      tone: 'danger',
+    })
+    if (!confirmed) return
     try {
       await discard(ids)
       showSuccessToast(ids === 'all' ? 'The post-bag is emptied into the grate' : 'The letter is consigned to the grate')

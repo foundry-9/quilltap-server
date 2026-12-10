@@ -106,7 +106,11 @@ export function useFileActions({
   }, [file.id, bytesOf])
 
   const handleDelete = useCallback(async () => {
-    const confirmed = await showConfirmation('Are you sure you want to delete this file? This cannot be undone.')
+    const confirmed = await showConfirmation({
+      body: 'Send this file to the incinerator? This cannot be undone.',
+      confirmLabel: 'Delete file',
+      tone: 'danger',
+    })
     if (!confirmed) {
       return
     }

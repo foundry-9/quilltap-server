@@ -193,9 +193,11 @@ describe('useItemFolderHandlers', () => {
     const { result, confirm } = setup(o)
     act(() => result.current.state.navigate(OWN_TIER, 'Hats/Caps'))
     await act(() => result.current.handlers.deleteFolder('Hats'))
-    expect(confirm).toHaveBeenCalledWith(
-      'Send its 2 items up to the top of the wardrobe? Only the folder itself goes.',
-    )
+    expect(confirm).toHaveBeenCalledWith({
+      body: 'Send its 2 items up to the top of the wardrobe? Only the folder itself goes.',
+      confirmLabel: 'Remove folder',
+      tone: 'danger',
+    })
     expect(o.remove).toHaveBeenCalledWith('Hats')
     expect(showSuccessToast).toHaveBeenCalledWith('2 items moved up')
     expect(result.current.state.currentFolder).toBe('')

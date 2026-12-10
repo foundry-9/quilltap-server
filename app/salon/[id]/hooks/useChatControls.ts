@@ -356,9 +356,11 @@ export function useChatControls({
       return
     }
 
-    const confirmed = await showConfirmation(
-      `Remove ${characterName} from this chat? Their past messages will remain visible, but they will no longer participate in the conversation.`
-    )
+    const confirmed = await showConfirmation({
+      body: `Remove ${characterName} from this chat? Their past messages will remain visible, but they will no longer participate in the conversation.`,
+      confirmLabel: 'Remove from chat',
+      tone: 'danger',
+    })
 
     if (!confirmed) {
       return

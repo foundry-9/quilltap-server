@@ -157,7 +157,7 @@ Max Tokens and Top P are sent on every kind of reply, including the first reply 
 
 To edit, click the profile's row on its provider card, or **Edit** in the **By kind** list. Change what you need and click **Update Profile**. A change affects future messages, not earlier ones.
 
-To delete, switch the **Providers** card to **By kind**, open **Connection Profiles**, and use the delete control on the profile's card. It asks "Delete this profile?" before it deletes. Chats and characters that used the profile will need another profile assigned. The provider's row view does not have a delete button.
+To delete, switch the **Providers** card to **By kind**, open **Connection Profiles**, and use the delete control on the profile's card. It asks "Delete this profile?" before it deletes; click **Delete profile** to go ahead. Chats and characters that used the profile will need another profile assigned. The provider's row view does not have a delete button.
 
 ## Choose a profile in a chat
 
@@ -451,7 +451,7 @@ Each model shows what it is doing:
 - **Warming up**: being loaded into memory.
 - **In memory**: ready to answer. **Unload** frees the memory it uses.
 
-**Use in Profile** puts a model's name into the profile's **Model** field. **Delete** removes a model's files from the server after you confirm. To use it again you must download it again.
+**Use in Profile** puts a model's name into the profile's **Model** field. **Delete** removes a model's files from the server after you confirm with **Remove model**. To use it again you must download it again.
 
 You do not have to load a model by hand. By default the server loads a model the first time a profile uses it, and that first reply waits while the model loads. The line at the bottom of the window says how many models the server keeps in memory at once (four by default, set with `--models-max` when you start the server).
 

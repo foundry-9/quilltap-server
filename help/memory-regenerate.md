@@ -17,7 +17,7 @@ To rebuild only one chat, use **Re-extract Memories** instead (see "Rebuilding j
 
 ## What it does
 
-When you click **Delete and regenerate all memories** and then **Yes, regenerate**, Quilltap does the following for every chat:
+When you click **Delete and regenerate all memories** and then **Rebuild memories** in the confirmation, Quilltap does the following for every chat:
 
 1. **Deletes the chat's extracted memories.** It also removes them from the character's search index, so they cannot come back in a search.
 2. **Splits the chat into turns.** Each message from the user begins a turn, and the replies up to the next user message belong to it. The character's greeting before your first message is a turn of its own. In an autonomous room, where no user speaks, each character's contribution is a turn.
@@ -56,7 +56,7 @@ These jobs run in the lowest-priority lane, so they wait while you are chatting 
 
 ## Rebuilding just one chat
 
-Open the chat's sidebar, unfold the **Edit Content** card and choose **Re-extract Memories**. You can also click the memory count badge on the chat's card in the Salon list or in the **Conversations** section of a character's **History** tab. Its tooltip reads "Memories: click to delete and re-extract". Quilltap asks you to confirm, then does the same wipe and rebuild for that one chat only. It costs the same kind of model calls as the full version, for one chat. It checks first that a connection profile is available and that the chat has messages. If either check fails, it reports the problem and deletes nothing. The same **Edit Content** card has a **Delete Memories** action that removes a chat's extracted memories without rebuilding them. It is greyed out when the chat has no memories.
+Open the chat's sidebar, unfold the **Edit Content** card and choose **Re-extract Memories**. You can also click the memory count badge on the chat's card in the Salon list or in the **Conversations** section of a character's **History** tab. Its tooltip reads "Memories: click to delete and re-extract". Quilltap asks first (the button reads **Rebuild memories**), then does the same wipe and rebuild for that one chat only. It costs the same kind of model calls as the full version, for one chat. It checks first that a connection profile is available and that the chat has messages. If either check fails, it reports the problem and deletes nothing. The same **Edit Content** card has a **Delete Memories** action that removes a chat's extracted memories without rebuilding them, after a confirmation whose button reads **Delete memories**. It is greyed out when the chat has no memories.
 
 ## When to use it
 

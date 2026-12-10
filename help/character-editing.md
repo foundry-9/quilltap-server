@@ -245,7 +245,7 @@ notice small details others miss. Stay in character as Sarah always.
 
 **Scenarios** are named scenes, each with a title and Markdown text. A character can have any number of them, such as one for the tavern and one for the road.
 
-- Click **+ Add Scenario** to open a dialog with a title and a body. Both are required before you can save. The pencil on a row opens the same dialog. The bin deletes the scenario.
+- Click **+ Add Scenario** to open a dialog with a title and a body. Both are required before you can save. The pencil on a row opens the same dialog. The bin asks first, in a small box with a **Delete scenario** button, then deletes the scenario.
 - The **star** on a row makes it the default scenario, which a new chat opens on unless you pick another. Click it again to clear the default.
 - **Archive** a scenario you are done with instead of deleting it. It stays on the card with an **Archived** badge and a **Restore** button, but it disappears from the starting-scenario drop-downs in chats until someone ticks **Show archived**. Existing chats that already used it are not affected.
 - If you delete the default scenario, the character has no default until you star another.
@@ -268,7 +268,7 @@ notice small details others miss. Stay in character as Sarah always.
 
 A character has exactly one physical description. It helps the AI keep the character's looks consistent and gives image generators something accurate to paint. The card has no **Save** button. Text fields save as the Dossier fields do, and **Humanoid** saves when you click it.
 
-**Clear** (it asks you to confirm with **Remove** or **Keep**) empties the whole description: the full text and every prompt. It leaves the **Humanoid** setting as it was.
+**Clear** (it asks first, in a small box with **Delete description** and **Cancel**) empties the whole description: the full text and every prompt. It leaves the **Humanoid** setting as it was.
 
 Each prompt box shows a character counter:
 

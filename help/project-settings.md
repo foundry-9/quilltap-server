@@ -58,7 +58,7 @@ The instructions are cached by the model provider between replies when the provi
 
 ## Project State
 
-The **Project Settings** card also has a **Project State** row with a **View/Edit** button. The state is a block of JSON (structured data) that characters and custom tools can read and write: counters, flags, a score, an inventory list, anything a game or story needs to remember. The **Project State** dialog lets you edit the JSON by hand and click **Save**. **Reset State** clears it, after a **Confirm Reset** click.
+The **Project Settings** card also has a **Project State** row with a **View/Edit** button. The state is a block of JSON (structured data) that characters and custom tools can read and write: counters, flags, a score, an inventory list, anything a game or story needs to remember. The **Project State** dialog lets you edit the JSON by hand and click **Save**. **Reset State** clears it, after you press **Reset state** in the confirmation.
 
 ## Model Behavior Card
 

@@ -57,10 +57,17 @@ Pressing Escape again, or clicking outside the question, is the same as **Keep e
 
 ## Confirmations
 
-Before some actions, Quilltap shows a confirmation that describes what is about to happen. Read it, then choose:
+Before some actions, Quilltap shows a confirmation that describes what is about to happen. Read it, then choose.
 
-- Most confirmations have **Cancel** and **Confirm**. Click **Confirm** to go ahead.
-- Some name the action on a red button, such as **Discard changes**. In these, **Cancel** (or a button like **Keep editing**) is selected when the confirmation opens, so pressing Enter or Space does not carry out the action by mistake.
+Every confirmation for something that deletes, removes, discards or replaces your data looks the same:
+
+- The button that goes ahead is red and says what it does, such as **Delete chat**, **Delete message**, **Remove from chat**, **Discard changes** or **Replace all**. No delete confirmation has a button that just says **Confirm** or **OK**.
+- **Cancel** is selected when the confirmation opens, so pressing Enter or Space cancels instead of deleting. A few confirmations name the safe button differently, such as **Keep editing** or **Back**.
+- Red is used only for the button that actually deletes. The button you click to start a delete, such as a trash icon on a card or a **Delete** button on a row, is plain. It only opens the confirmation.
+
+Some confirmations open as a small box next to the button you clicked instead of in the middle of the screen. Examples are the **Delete** buttons on profiles, API keys, templates and tags in Settings, and the trash icons on a character's prompts, subprompts, progressions and scenarios. They work the same way: a red button that names what goes, with **Cancel** selected.
+
+Confirmations for actions that do not delete anything have a button that names the action, such as **Save anyway** or **Detach**. These buttons are not red.
 
 Pressing Escape or clicking outside a confirmation always cancels it. Nothing happens unless you click the button that goes ahead.
 

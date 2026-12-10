@@ -33,7 +33,7 @@ Each card shows the tool's title, its name, its description and a row of badges:
 - **read** or **write**, the tool's effect. A tool that only rolls and announces is a read. A tool with any side effect (a value written, an outfit changed, an object picked up, a log line) is a write. In [Storyteller Mode](storyteller-mode.md) a character must bid Lookup to run a read tool and Act to run a write tool.
 - **this name is defined in N places**, when the same name exists in several stores.
 
-Each card also has buttons to open, duplicate (a copy opens unsaved, ready to save elsewhere) and delete the file. Delete asks you to confirm and removes the file for good. **reveal in Scriptorium** opens the store.
+Each card also has buttons to open, duplicate (a copy opens unsaved, ready to save elsewhere) and delete the file. Delete asks you to confirm with **Delete tool** and removes the file for good. **reveal in Scriptorium** opens the store.
 
 ## Tools that will not load
 
@@ -45,7 +45,7 @@ When several stores define a tool with the same name, a chat uses the nearest on
 
 ## The editor
 
-Click a card (or **New contrivance**) to open the editor. The form is on the left. The **Form** and **JSON** switch at the top changes between the form and a raw JSON editor, and the dice button hides or shows the proving bench (the test panel on the right, described below). **Library** returns to the list. A dot next to the title means unsaved changes.
+Click a card (or **New contrivance**) to open the editor. The form is on the left. The **Form** and **JSON** switch at the top changes between the form and a raw JSON editor, and the dice button hides or shows the proving bench (the test panel on the right, described below). **Library** returns to the list. A dot next to the title means unsaved changes; with unsaved changes, **Library** asks first, and **Discard changes** leaves them behind while **Keep editing** stays in the editor.
 
 The form has these parts, from top to bottom: the tool itself, who may reach for it, parameters, the roll, the oracle, side effects, and the outcome table. Each is described below. Press **Save** to write the file. **Save As…** writes a copy to another store and leaves the original alone.
 

@@ -24,6 +24,7 @@ import { PROMPT_FIELD_HINTS, type PromptFieldHint } from '@/components/prompt-fi
 import { PromptFieldLabel } from '@/components/prompt-fields/PromptFieldLabel'
 import { charCountClass } from '@/lib/utils/char-count'
 import { showSuccessToast } from '@/lib/toast'
+import { DeleteConfirmPopover } from '@/components/ui/DeleteConfirmPopover'
 import { SectionCard } from '../components/SectionCard'
 import { useMarkdownBinding, useTextBinding } from '../components/autosave-bindings'
 import { useCharacterPage } from '../CharacterPageContext'
@@ -141,26 +142,27 @@ export function PhysicalDescriptionCard() {
       }
       actions={
         pd ? (
-          confirmClear ? (
-            <span className="flex items-center gap-2">
-              <span className="qt-text-small">Remove it entirely?</span>
-              <button type="button" onClick={() => void clear()} className="qt-button-destructive qt-button-sm">
-                Remove
-              </button>
-              <button type="button" onClick={() => setConfirmClear(false)} className="qt-button-secondary qt-button-sm">
-                Keep
-              </button>
-            </span>
-          ) : (
+          <span className="relative inline-block">
             <button
               type="button"
               disabled={readOnly}
-              onClick={() => setConfirmClear(true)}
+              onClick={() => setConfirmClear(!confirmClear)}
               className="qt-button-secondary qt-button-sm"
+              aria-expanded={confirmClear}
+              aria-controls={`${fieldId}-clear`}
             >
               Clear
             </button>
-          )
+            <DeleteConfirmPopover
+              id={`${fieldId}-clear`}
+              align="end"
+              isOpen={confirmClear}
+              onCancel={() => setConfirmClear(false)}
+              onConfirm={() => void clear()}
+              message="Remove the physical description entirely? The prompts go with it, and it cannot be undone."
+              confirmLabel="Delete description"
+            />
+          </span>
         ) : undefined
       }
     >

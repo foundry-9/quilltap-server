@@ -626,9 +626,11 @@ export default function DocumentPane({
   }, [editTitle, document.displayTitle, onTitleChange])
 
   const handleDeleteClick = useCallback(async () => {
-    const confirmed = await showConfirmation(
-      `Delete "${document.displayTitle}"? This removes the underlying file and cannot be undone.`,
-    )
+    const confirmed = await showConfirmation({
+      body: `Delete "${document.displayTitle}"? This removes the underlying file and cannot be undone.`,
+      confirmLabel: 'Delete document',
+      tone: 'danger',
+    })
     if (!confirmed) return
     onDeleteDocument()
   }, [document.displayTitle, onDeleteDocument])

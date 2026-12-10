@@ -39,7 +39,7 @@ A fresh Console opens on a list headed **Recent Console Conversations**, with a 
 - **Start a new conversation** by typing in the message box and sending.
 - **Resume an old one** by clicking its title. A pencil mark beside a title means it is a Writing Assistant conversation. A paperclip with a number means it has attached files.
 - **Go back to the list** from inside a conversation with the clock button in the title bar (**Past conversations**). The plus button (**New conversation**) also returns you to the list, where you can start fresh.
-- **Delete a conversation** with the small close button that appears when you point at its row. Quilltap asks **Delete this conversation?** and tells you how many attached files will be deleted with it.
+- **Delete a conversation** with the small close button that appears when you point at its row. Quilltap asks **Delete this conversation?** and tells you how many attached files will be deleted with it. Click **Delete conversation** to go ahead, or **Cancel**, which is selected when the question opens.
 - **Copy a message.** Every message has a small copy button under it. It copies the message as Markdown and shows a check mark when done.
 
 ## Choosing the model
