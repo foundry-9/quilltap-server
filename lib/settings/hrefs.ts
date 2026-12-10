@@ -15,6 +15,11 @@ export function settingsCardHref(cardId: string): string {
   return `/settings?section=${cardId}`
 }
 
+/** The Tasks Queue card, where queued background work can be watched. */
+export function tasksQueueHref(): string {
+  return settingsCardHref('tasks-queue')
+}
+
 /** `/settings?persona=<subsystemId>` — the page through one persona's lens. */
 export function settingsPersonaHref(persona: string): string {
   return `/settings?persona=${persona}`

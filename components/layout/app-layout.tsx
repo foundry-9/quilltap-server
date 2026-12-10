@@ -19,6 +19,7 @@ import { BrahmaConsoleProvider } from '@/components/providers/brahma-console-pro
 import { BrahmaConsoleDialog } from '@/components/brahma-console/BrahmaConsoleDialog'
 import { BrahmaConsoleLauncher } from '@/components/brahma-console/BrahmaConsoleLauncher'
 import { QtapLinkProvider } from '@/components/providers/qtap-link-provider'
+import { ThemeFallbackNotice } from '@/components/providers/theme/ThemeFallbackNotice'
 import { WardrobeDialogProvider } from '@/components/providers/wardrobe-dialog-provider'
 import { WardrobeControlDialog } from '@/components/wardrobe/wardrobe-control-dialog'
 import { InventoryDialogProvider } from '@/components/providers/inventory-dialog-provider'
@@ -135,6 +136,7 @@ function AppLayoutInner({ children }: AppLayoutProps) {
               <DisguisesDialogProvider>
                 <DictionaryFeedMount />
                 <WorkspaceProviders>
+                  <ThemeFallbackNotice />
                   <QtapLinkProvider>{railAndContent}</QtapLinkProvider>
                 </WorkspaceProviders>
                 <HelpChatDialog />

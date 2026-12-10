@@ -443,6 +443,9 @@ export function useDocumentMode({ chatId, chat, onLibrarianMessage }: UseDocumen
     }
   }, [applyDocContent, chatId])
 
+  // The close failure's Retry runs the close again; it reads the hook's
+  // current close through this ref, since a callback cannot name itself.
+  const closeDocumentRef = useRef<(docId?: string) => Promise<void>>(async () => {})
   const closeDocument = useCallback(async (docId?: string) => {
     const targetId = docId ?? focusedDocIdRef.current
     if (!targetId) return
@@ -461,7 +464,9 @@ export function useDocumentMode({ chatId, chat, onLibrarianMessage }: UseDocumen
       // The server still has it open; keep the pane rather than let the next
       // reconcile bring it back unexplained (#306).
       console.error('[DocumentMode] Failed to close document', error)
-      showErrorToast(apiErrorMessage(error, 'The document could not be closed. Please try again.'))
+      showErrorToast(apiErrorMessage(error, 'The document could not be closed. Please try again.'), {
+        action: { label: 'Retry', onClick: () => { void closeDocumentRef.current(targetId) } },
+      })
       return
     }
 
@@ -474,6 +479,9 @@ export function useDocumentMode({ chatId, chat, onLibrarianMessage }: UseDocumen
       await persistMode('normal')
     }
   }, [chatId, saveDocument, removeEntry, persistMode, clearTimerFor, hasUnsavedEdits])
+  useEffect(() => {
+    closeDocumentRef.current = closeDocument
+  }, [closeDocument])
 
   const renameDocument = useCallback(async (docId: string, newTitle: string) => {
     const entry = openDocsRef.current.find(e => e.document.id === docId)

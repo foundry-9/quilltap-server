@@ -14,7 +14,6 @@ import {
   STREAM_CLOSED_EARLY_MESSAGE,
   SUBMISSION_RESTORED_NOTE,
   sendFailureToastText,
-  SEND_FAILURE_TOAST_MS,
 } from '@/app/salon/[id]/hooks/useSSEStreaming'
 import type { Message, PendingToolResult } from '@/app/salon/[id]/types'
 import { showErrorToast } from '@/lib/toast'
@@ -203,7 +202,9 @@ describe('useSSEStreaming — a send that fails before the server saves it', () 
     const [message, duration] = jest.mocked(showErrorToast).mock.calls[0]
     expect(message).toContain('No API key configured for this connection profile')
     expect(message).toContain(SUBMISSION_RESTORED_NOTE)
-    expect(duration).toBe(SEND_FAILURE_TOAST_MS)
+    // An error stays until dismissed: no duration is passed, so the toast
+    // module's sticky default applies.
+    expect(duration).toBeUndefined()
     expectRestored(h)
   })
 
@@ -274,7 +275,7 @@ describe('useSSEStreaming — a stream that ends without a terminal event', () =
 
     expect(showErrorToast).toHaveBeenCalledTimes(1)
     expect(jest.mocked(showErrorToast).mock.calls[0][0]).toContain(STREAM_CLOSED_EARLY_MESSAGE)
-    expect(jest.mocked(showErrorToast).mock.calls[0][1]).toBe(SEND_FAILURE_TOAST_MS)
+    expect(jest.mocked(showErrorToast).mock.calls[0][1]).toBeUndefined()
   })
 
   it('restores the submission when the read shows no row for it', async () => {

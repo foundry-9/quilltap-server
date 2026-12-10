@@ -9,6 +9,7 @@ import type { ComposerEditorHandle } from '@/components/chat/lexical/types'
 import { apiFetch } from '@/lib/query/fetcher'
 import type { MessageEditImpact } from '@/lib/schemas/message-edit-impact.types'
 import type { SwipeState } from './useChatData'
+import { canResendMessage as canResendInTranscript } from './resend-target'
 
 /** The open editor's impact check: in flight, answered, or failed. */
 export interface EditImpactState {
@@ -283,30 +284,8 @@ export function useMessageActions(
     }
   }
 
-  // Check if a user message can be resent. Resolves the message by id (not by
-  // a positional index), since the rendered list is whisper-filtered and has
-  // tool rows folded into assistant bubbles, so render indices diverge from
-  // this full `messages` array.
-  const canResendMessage = (messageId: string): boolean => {
-    const messageIndex = messages.findIndex(m => m.id === messageId)
-    const message = messages[messageIndex]
-    if (!message || message.role !== 'USER') return false
-
-    const messagesAfter = messages.slice(messageIndex + 1)
-    if (messagesAfter.length === 0) return true
-
-    for (const msg of messagesAfter) {
-      if (msg.role === 'TOOL') continue
-      if (msg.role === 'ASSISTANT' && msg.content && msg.content.trim().length > 0) {
-        return false
-      }
-      if (msg.role === 'USER') {
-        return false
-      }
-    }
-
-    return true
-  }
+  // Whether Resend is offered on a message (resolved by id; see resend-target).
+  const canResendMessage = (messageId: string): boolean => canResendInTranscript(messages, messageId)
 
   // Strip [Attached: ...] from message content for display
   const getDisplayContent = (content: string) => {

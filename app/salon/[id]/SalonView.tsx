@@ -806,6 +806,17 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
     chatSettings,
     swipeStates,
   )
+  // Resend is the recovery the inline turn error points at; pressing it spends
+  // the error line.
+  const { clearTurnError } = sseStreaming
+  const { resendMessage } = messageActions
+  const listMessageActions = {
+    ...messageActions,
+    resendMessage: async (message: Message) => {
+      clearTurnError()
+      await resendMessage(message)
+    },
+  }
 
   // --- Regeneration ---
   // A re-roll of an already-spoken line. It runs on its own transport, not the
@@ -1490,7 +1501,8 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
           chatId={id}
           regeneration={regenerationController.regeneration}
           onRegenerate={handleRegenerate}
-          messageActions={messageActions}
+          messageActions={listMessageActions}
+          turnError={sseStreaming.turnError}
           setEditContent={setEditContent}
           onOverrideDangerFlag={chatControls.handleOverrideDangerFlag}
           conciergeRetry={conciergeRetry}

@@ -93,7 +93,9 @@ To change the defaults, open **Settings**, go to the **Context & Memory** group 
 
 ## Resend your message
 
-**Resend** is available on your last message when no reply has followed it, or when the reply is blank because generation failed. This lets you recover from a failed turn.
+**Resend** is available on your last message when no reply has followed it, or when the reply is blank because generation failed. Notices from Quilltap's helpers, such as a Commonplace Book memory note, do not count as a reply. This lets you recover from a failed turn.
+
+When a reply fails, an error message appears in the corner, and the reason also appears as one line under your message, next to the **Resend** button. The line marks where to start again and says what went wrong, for example that the provider refused the API key. It goes away when you click **Resend** or send another message. It is not saved, so it is gone after you reload the page. If the send failed before your message was saved, your text goes back into the composer instead, and no line appears.
 
 1. Click the **send** icon under your message.
 2. Quilltap removes any blank reply and your original message, and places the text back in the composer (the box you type in).
@@ -194,6 +196,8 @@ In the **Organize** drawer, **Export** downloads the chat as a SillyTavern-forma
 **I do not see the re-attribute icon.** The chat has no other participant to move the message to, or the message is not from a character.
 
 **I do not see Resend.** A reply has already followed your message. Resend works only on your last message while it has no reply.
+
+**A line under my message says the reply went astray.** The reply failed. The line gives the reason. Fix the cause if you can (for example, check the connection profile's API key), then click **Resend**.
 
 **A character still acts on something I edited out.** Replies written before your edit are unchanged. Edit or regenerate those replies, and regenerate the memories in the editor notice.
 

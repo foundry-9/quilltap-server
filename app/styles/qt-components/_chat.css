@@ -1149,6 +1149,30 @@
     @apply opacity-100;
   }
 
+  /**
+   * Inline turn error: one line under the operator's message, beside Resend,
+   * saying why no reply came. The bubble's own foreground keeps its contrast;
+   * the destructive rule at its edge marks it as a failure.
+   */
+  .qt-message-turn-error {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.375rem;
+    margin-top: 0.5rem;
+    padding-left: 0.5rem;
+    border-left: 3px solid var(--color-destructive);
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    overflow-wrap: anywhere;
+  }
+
+  .qt-message-turn-error .qt-icon {
+    flex-shrink: 0;
+    width: 1rem;
+    height: 1rem;
+    margin-top: 0.125rem;
+  }
+
   /* ==========================================================================
      CHAT COMPOSER
      ========================================================================== */

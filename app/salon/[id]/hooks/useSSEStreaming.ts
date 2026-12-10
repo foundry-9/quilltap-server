@@ -19,12 +19,12 @@ import {
   assistantMessageFromDone,
   isHandUp,
   SalonSendError,
-  SEND_FAILURE_TOAST_MS,
   sendFailureToastText,
   settleHandAtStreamEnd,
   type ConcurrentStream,
   type RaisedHandStatus,
   type StorytellerStreamEvent,
+  type TurnError,
 } from './stream-helpers'
 
 // The pure helpers and shared types moved to `stream-helpers.ts`; re-exported
@@ -164,6 +164,17 @@ export function useSSEStreaming({
   const handRaised = isHandUp(handStatus)
   const [stopping, setStopping] = useState(false)
   const stoppingRef = useRef(false)
+  // The inline turn error: the last failed send's reason, kept with the chat
+  // it belongs to. The row that offers Resend draws it, whenever the saved
+  // line reaches the transcript, so nothing here depends on what the
+  // transcript held at one instant. A chat change drops it (adjusted during
+  // render, React's pattern for state that follows a prop, not an effect).
+  const [turnErrorState, setTurnErrorState] = useState<(TurnError & { chatId: string }) | null>(null)
+  if (turnErrorState && turnErrorState.chatId !== chatId) setTurnErrorState(null)
+  const turnError: TurnError | null = turnErrorState && turnErrorState.chatId === chatId
+    ? { message: turnErrorState.message }
+    : null
+  const clearTurnError = useCallback(() => setTurnErrorState(null), [])
   // Mirror the live "Speaking As" selection into a ref so the send/continue
   // callbacks read the current value without re-creating on every selection.
   const activeTypingParticipantIdRef = useRef(activeTypingParticipantId)
@@ -336,9 +347,32 @@ export function useSSEStreaming({
   }, [])
 
   /**
+   * Peek at the live transcript. The page's setter resolves updaters against
+   * its own ref synchronously, and handing back the same array is a no-op.
+   */
+  const peekMessages = useCallback((): Message[] => {
+    let current: Message[] = []
+    setMessages((prev) => {
+      current = prev
+      return prev
+    })
+    return current
+  }, [setMessages])
+
+  /**
+   * Keep a failed turn's reason for the row that offers Resend. Called only
+   * for a send whose user line was saved; one handed back to the composer (or
+   * never saved) gets the toast alone.
+   */
+  const recordTurnError = useCallback((message: string) => {
+    console.debug('[Salon] Turn failed; reason kept for the line that offers Resend', { chatId })
+    setTurnErrorState({ chatId, message })
+  }, [chatId])
+
+  /**
    * After a failed send, put back whatever of the submission the server never
-   * saved (bug 241). Returns true when the typed text or attachments went back
-   * into the composer.
+   * saved (bug 241). Says whether the typed text or attachments went back
+   * into the composer, and whether the user's line was saved.
    *
    * What was saved is taken from the error frame when it says; otherwise it is
    * read off the transcript as it stands after the post-error `fetchChat()` —
@@ -357,16 +391,10 @@ export function useSSEStreaming({
     persistDraft?: (text: string) => void
     tempUserMessageId: string
     tempToolMessageIds: string[]
-  }): boolean => {
+  }): { restored: boolean; userRowSaved: boolean } => {
     const { err, input, setInput, attachedFiles, toolResultsToSend, setPendingToolResults, persistDraft } = args
 
-    // Peek at the live transcript. The page's setter resolves updaters against
-    // its own ref synchronously, and handing back the same array is a no-op.
-    let current: Message[] = []
-    setMessages((prev) => {
-      current = prev
-      return prev
-    })
+    const current = peekMessages()
     const stillShowing = (id: string) => current.some((m) => m.id === id)
 
     const said = err instanceof SalonSendError ? err : null
@@ -379,10 +407,11 @@ export function useSSEStreaming({
         : args.tempToolMessageIds.some(stillShowing)
     )
 
-    if (!userRowMissing && !toolRowsMissing) return false
+    const userRowSaved = !userRowMissing
+    if (!userRowMissing && !toolRowsMissing) return { restored: false, userRowSaved }
 
     const composerNow = inputRef.current?.getMarkdown() ?? ''
-    if (composerNow.trim()) return false
+    if (composerNow.trim()) return { restored: false, userRowSaved }
 
     let restored = false
     if (userRowMissing) {
@@ -403,8 +432,8 @@ export function useSSEStreaming({
       setPendingToolResults(toolResultsToSend)
       restored = true
     }
-    return restored
-  }, [setMessages, setAttachedFiles, inputRef])
+    return { restored, userRowSaved }
+  }, [peekMessages, setAttachedFiles, inputRef])
 
   // Focus input after response completes
   const focusInput = useCallback(() => {
@@ -643,8 +672,10 @@ export function useSSEStreaming({
       refusal: STILL_SPEAKING_KEEP_TEXT,
       participantId: getFirstCharacterParticipant()?.id || null,
       before: () => {
-        // The operator has the floor now; the last hand's outcome is spent.
+        // The operator has the floor now; the last hand's outcome is spent,
+        // and so is the last failure's line.
         setHandStatus(null)
+        setTurnErrorState(null)
         setInput('')
         clearDraft()
         setAttachedFiles([])
@@ -717,9 +748,14 @@ export function useSSEStreaming({
           }
 
           if (data.outcome === 'empty') {
-            showErrorToast(data.emptyResponseReason || 'The AI returned an empty response. Use the Resend button to try again.')
+            const reason = data.emptyResponseReason || 'The AI returned an empty response. Use the Resend button to try again.'
+            showErrorToast(reason)
             resetLiveTurn()
             setRespondingParticipantId(null)
+            // A done frame means the user's line was saved: its row offers
+            // Resend once it is in the transcript, and shows the reason.
+            await fetchChat()
+            recordTurnError(reason)
             return
           }
 
@@ -788,7 +824,7 @@ export function useSSEStreaming({
         // can't (a dropped connection, an older server) the read above
         // answers instead: a temp bubble still standing after it was not
         // reconciled to any persisted row.
-        const restored = restoreUnpersistedSubmission({
+        const { restored, userRowSaved } = restoreUnpersistedSubmission({
           err,
           input,
           setInput,
@@ -800,17 +836,18 @@ export function useSSEStreaming({
           tempToolMessageIds,
         })
 
-        showErrorToast(
-          sendFailureToastText(displayMessage || 'Failed to send message', restored),
-          SEND_FAILURE_TOAST_MS,
-        )
+        const reason = displayMessage || 'Failed to send message'
+        showErrorToast(sendFailureToastText(reason, restored))
+        // A send handed back to the composer, or never saved, has no line to
+        // carry the reason: the toast alone tells of it.
+        if (!restored && userRowSaved) recordTurnError(reason)
       },
       // The turn is over, so every optimistic bubble has had its chance: the
       // reads above retire the ones the server persisted, and anything still
       // standing belongs to a send that never landed at all.
       after: clearProvisionalMessages,
     })
-  }, [chatId, runTurnStream, setMessages, clearProvisionalMessages, scrollOnUserMessage, scrollOnStreamComplete, fetchChat, setAttachedFiles, setRespondingParticipantId, getFirstCharacterParticipant, extractErrorMessage, restoreUnpersistedSubmission, resetStreamingContent, resetLiveTurn, clearStreamingToolBatches, finishSkippedTurn, clearPendingToolExecutionStatus])
+  }, [chatId, runTurnStream, setMessages, clearProvisionalMessages, scrollOnUserMessage, scrollOnStreamComplete, fetchChat, setAttachedFiles, setRespondingParticipantId, getFirstCharacterParticipant, extractErrorMessage, restoreUnpersistedSubmission, recordTurnError, resetStreamingContent, resetLiveTurn, clearStreamingToolBatches, finishSkippedTurn, clearPendingToolExecutionStatus])
 
   /**
    * Open a chat that was cast but not yet opened: the server runs the opening
@@ -1078,5 +1115,7 @@ export function useSSEStreaming({
     toggleRaisedHand,
     dismissHandStatus,
     stopping,
+    turnError,
+    clearTurnError,
   }
 }

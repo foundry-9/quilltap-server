@@ -150,7 +150,7 @@ The Chat Sidebar on the right holds the controls for this one chat. Its drawers 
 
 If you press **Enter** while a reply is still coming in, Quilltap does not send your message. It shows "One moment — the room is still speaking. Your remark waits in the composer." Your text stays where it is. The **Nudge**, **Continue** and **Skip** controls give the same answer if used too early.
 
-If a send fails before the message is saved, for example because a connection profile has no API key, a red notice appears. Your words go back into the composer, with any attachments, so you can fix the problem and send again. If the message was saved before the failure, it stays in the transcript and the composer is left empty. Use **Resend** on that message instead of typing it again.
+If a send fails before the message is saved, for example because a connection profile has no API key, a red notice appears. Your words go back into the composer, with any attachments, so you can fix the problem and send again. If the message was saved before the failure, it stays in the transcript and the composer is left empty, and a line under the message gives the reason, next to the **Resend** button. Use **Resend** on that message instead of typing it again. The line goes away when you resend, send another message or reload. Error notices stay in the corner until you close them.
 
 ## Messages and actions
 
@@ -319,7 +319,7 @@ If the live connection drops, nothing is lost. When it comes back, open windows 
 - Check your internet connection and the provider's status.
 - On one of the character's messages, use **View LLM request/response logs** in its action bar to see the exact error. See [Message Actions](chat-message-actions.md).
 
-**My message vanished.** If the send failed, your text returns to the composer. If it was saved, it stays in the transcript with **Resend** available.
+**My message vanished.** If the send failed, your text returns to the composer. If it was saved, it stays in the transcript with **Resend** available and a line under it saying why the reply failed.
 
 **The chat is slow.**
 - A very long chat gives the model a lot to read. Consider **Continue Elsewhere**.

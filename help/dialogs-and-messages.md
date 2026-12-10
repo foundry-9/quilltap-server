@@ -77,11 +77,34 @@ Quilltap has no Trash and no Undo for deletions. When you confirm a delete, the 
 
 ## Messages in the corner
 
-Short messages appear in the bottom-right corner of the screen. They say that something worked ("Subprompt created"), that something needs your attention, or that something failed. Errors are shown in a different color from success messages.
+Short messages appear in the bottom-right corner of the screen. They say that something worked ("Subprompt created"), that something needs your attention, or that something failed. Errors are shown in a different color from success messages. They do not block the page.
 
-Most messages disappear on their own after about three seconds. A few stay longer. They do not need a click, and they do not block the page.
+How long a message stays depends on its kind:
+
+| Kind | Stays for |
+|---|---|
+| Success | about 4 seconds |
+| Information | about 5 seconds |
+| Warning | about 8 seconds |
+| Error | until you close it |
+
+A few messages stay longer than their kind's usual time because they have more to say.
+
+Every message has a **Dismiss** button (an X) that closes it at once. While your pointer is over the messages, or while you have tabbed into one with the keyboard, none of them close on their own. They carry on counting down when you move away.
+
+Some messages have a button that helps you recover. Clicking it does the thing it names and closes the message:
+
+- **Retry** tries a failed action again, for example when adding a character to the turn queue or closing a document did not work.
+- **Open settings** opens the **Appearance** card in Settings, on the message that says your chosen theme could not be used.
+- **Open Tasks Queue** opens the **Tasks Queue** card in Settings, on messages that say work was queued, such as a new story background, an avatar or a conversation rendering.
+
+No message offers to undo a delete. See [Deleting is permanent](#deleting-is-permanent).
+
+If the same message appears again while it is still showing, Quilltap does not show a second copy. The one already showing starts its time over. At most five messages show at once. When a sixth arrives, the oldest one that would close on its own goes first. If every message showing is an error, the oldest error goes.
 
 If you use a screen reader, it reads each message aloud when it appears. Error messages are read immediately; others are read when the screen reader finishes what it is saying.
+
+When a reply in a chat fails, the reason also stays in the chat, under your message, next to the **Resend** button. See [Message Actions](chat-message-actions.md#resend-your-message).
 
 ## If something goes wrong
 
@@ -91,7 +114,9 @@ If you use a screen reader, it reads each message aloud when it appears. Error m
 
 **A dialog will not close with Escape or Close.** It is probably busy saving or creating something. Wait for it to finish.
 
-**A message disappeared before I could read it.** Most messages show for about three seconds. If the action failed, the dialog or page usually still shows the problem, or you can try the action again.
+**A message disappeared before I could read it.** Success and information messages close after a few seconds; error messages stay until you close them. To keep a message on screen while you read it, move your pointer over it. If a reply in a chat failed, the reason is also under your message in the chat.
+
+**There are too many messages in the corner.** Click the X on each to close it. Errors stay until you do. At most five show at a time.
 
 ## In-Chat Navigation
 

@@ -9,6 +9,7 @@ import { orderProfilesByChatUse } from '@/lib/llm/profile-usage'
 import { showConfirmation } from '@/lib/alert'
 import { showSuccessToast, showErrorToast, showInfoToast } from '@/lib/toast'
 import { notifyQueueChange } from '@/components/layout/queue-status-badges'
+import { useOpenTasksQueueAction } from '@/components/tools/tasks-queue/hooks/useOpenTasksQueueAction'
 import type { ParticipantData } from '@/components/chat/ParticipantCard'
 import type { ChatParticipantBase } from '@/lib/schemas/types'
 import type { TurnState } from '@/lib/chat/turn-manager'
@@ -103,6 +104,7 @@ export function useChatControls({
   setChat,
   startBackgroundPolling,
 }: UseChatControlsParams) {
+  const openTasksQueue = useOpenTasksQueueAction()
   // Local state
   const [documentEditingMode, setDocumentEditingMode] = useState(false)
   const [agentModeEnabled, setAgentModeEnabled] = useState<boolean | null>(null)
@@ -319,14 +321,14 @@ export function useChatControls({
     try {
       await postChatAction(chatId, 'regenerate-background')
 
-      showSuccessToast('Story background regeneration queued')
+      showSuccessToast('Story background regeneration queued', { action: openTasksQueue })
       notifyQueueChange()
 
       startBackgroundPolling()
     } catch (err) {
       showErrorToast(apiErrorMessage(err, 'Failed to regenerate background'))
     }
-  }, [chatId, startBackgroundPolling])
+  }, [chatId, startBackgroundPolling, openTasksQueue])
 
   // Character management handlers
   const handleCharacterAdded = useCallback(() => {

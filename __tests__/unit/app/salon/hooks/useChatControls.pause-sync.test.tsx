@@ -33,10 +33,15 @@ jest.mock('@/lib/toast', () => ({
   showInfoToast: jest.fn(),
 }))
 jest.mock('@/components/layout/queue-status-badges', () => ({ notifyQueueChange: jest.fn() }))
+// The queued-work toast's action navigates; no app router is mounted here.
+jest.mock('@/components/tools/tasks-queue/hooks/useOpenTasksQueueAction', () => ({
+  useOpenTasksQueueAction: jest.fn(),
+}))
 
 import { useChatControls } from '@/app/salon/[id]/hooks/useChatControls'
 import { patchChat } from '@/lib/chat/patch-chat'
 import type { Chat } from '@/app/salon/[id]/types'
+import { useOpenTasksQueueAction } from '@/components/tools/tasks-queue/hooks/useOpenTasksQueueAction'
 
 const mockPatchChat = patchChat as jest.MockedFunction<typeof patchChat>
 
@@ -73,6 +78,7 @@ describe('useChatControls — pause sync (bug 123)', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    jest.mocked(useOpenTasksQueueAction).mockReturnValue({ label: 'Open Tasks Queue', onClick: jest.fn() })
     setIsPaused = jest.fn()
     setChat = jest.fn()
   })

@@ -15,6 +15,11 @@ import {
 import type { ChatParticipantBase } from '@/lib/schemas/types'
 import { postChatAction } from './chat-actions'
 
+/** A turn action the server refused, with a Retry that runs it again. */
+function showRetryToast(message: string, retry: () => unknown): void {
+  showErrorToast(message, { action: { label: 'Retry', onClick: () => { void retry() } } })
+}
+
 export interface TurnManagementActions {
   handleNudge: (participantId: string) => void | Promise<void>
   handleQueue: (participantId: string) => void | Promise<void>
@@ -158,7 +163,7 @@ export function useTurnManagement(
     triggerContinueMode(participantId, true)
   }, [turnState, participantsAsBase, setTurnState, triggerContinueMode])
 
-  const handleQueue = useCallback(async (participantId: string) => {
+  const handleQueue = useCallback(async function queue(participantId: string) {
     // Optimistic local update for immediate UI feedback
     const newTurnState = addToQueue(turnState, participantId)
     setTurnState(newTurnState)
@@ -170,11 +175,11 @@ export function useTurnManagement(
     } else {
       // The server refused: take the optimistic change back and say so (#306).
       setTurnState(turnState)
-      showErrorToast('Could not add them to the queue. Please try again.')
+      showRetryToast('Could not add them to the queue. Please try again.', () => queue(participantId))
     }
   }, [chatId, turnState, setTurnState, setTurnSelectionResult])
 
-  const handleDequeue = useCallback(async (participantId: string) => {
+  const handleDequeue = useCallback(async function dequeue(participantId: string) {
     // Optimistic local update for immediate UI feedback
     const newTurnState = removeFromQueue(turnState, participantId)
     setTurnState(newTurnState)
@@ -186,11 +191,11 @@ export function useTurnManagement(
     } else {
       // The server refused: take the optimistic change back and say so (#306).
       setTurnState(turnState)
-      showErrorToast('Could not take them out of the queue. Please try again.')
+      showRetryToast('Could not take them out of the queue. Please try again.', () => dequeue(participantId))
     }
   }, [chatId, turnState, setTurnState, setTurnSelectionResult])
 
-  const handleContinue = useCallback(async () => {
+  const handleContinue = useCallback(async function continueTurn() {
     // Edge case: No active characters
     if (!hasActiveCharacters) {
       showErrorToast('No characters available. Add a character to continue.')
@@ -201,7 +206,7 @@ export function useTurnManagement(
     const response = await callTurnAction(chatId, 'query')
 
     if (!response) {
-      showErrorToast('Failed to determine next speaker. Please try again.')
+      showRetryToast('Failed to determine next speaker. Please try again.', continueTurn)
       return
     }
 
@@ -229,7 +234,7 @@ export function useTurnManagement(
   // seat (`isUserDrivenSeat`), records the pass, and picks the next speaker from
   // there; the client's guard must agree, so it reads the overlay too rather than
   // the bare `controlledBy` column (Bug 44).
-  const handleSkipUserTurn = useCallback(async (participantId: string) => {
+  const handleSkipUserTurn = useCallback(async function skipTurn(participantId: string) {
     const participant = participantsAsBase.find(p => p.id === participantId)
     if (!participant || !isUserDrivenSeat(participant, impersonatingParticipantIds)) {
       showErrorToast('Only a character you are speaking as can be skipped.')
@@ -241,7 +246,7 @@ export function useTurnManagement(
 
     const response = await callTurnAction(chatId, 'skipUserTurn', participantId)
     if (!response) {
-      showErrorToast('Failed to skip turn. Please try again.')
+      showRetryToast('Failed to skip turn. Please try again.', () => skipTurn(participantId))
       return
     }
 

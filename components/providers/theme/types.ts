@@ -89,6 +89,16 @@ export interface ThemeContextValue {
    * the same `<style>` element and `<html>` attributes as the worn theme.
    */
   setPreview: (value: ThemePreview | null) => void;
+
+  /**
+   * The notice that the preferred theme could not be worn and the default
+   * stands in, waiting to be shown (once per browser, per theme), or null.
+   * `ThemeFallbackNotice` shows it inside the workspace.
+   */
+  fallbackNotice: string | null;
+
+  /** Marks the fallback notice as shown. */
+  clearFallbackNotice: () => void;
 }
 
 /** A theme shown in place of the worn one: what the provider would load for it. */

@@ -11,6 +11,7 @@ import { useQuickHide } from '@/components/providers/quick-hide-provider'
 import { ChatCard } from '@/components/chat/ChatCard'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { notifyQueueChange } from '@/components/layout/queue-status-badges'
+import { useOpenTasksQueueAction } from '@/components/tools/tasks-queue/hooks/useOpenTasksQueueAction'
 import { useRealtimeConnected, useRealtimeTopic } from '@/hooks/useRealtime'
 import {
   confirmAndDeleteChat,
@@ -49,6 +50,7 @@ const EMPTY_CHATS: Chat[] = []
 
 export function CharacterConversationsTab({ characterId, characterName, refreshKey }: CharacterConversationsTabProps) {
   const [refreshingArchive, setRefreshingArchive] = useState(false)
+  const openTasksQueue = useOpenTasksQueueAction()
   const { shouldHideChat } = useQuickHide()
   const [searchQuery, setSearchQuery] = useState('')
   // The page belongs to one search term; a new term starts at the first page.
@@ -179,7 +181,7 @@ export function CharacterConversationsTab({ characterId, characterName, refreshK
       const data = await res.json()
 
       if (res.ok) {
-        showSuccessToast('Conversation rendering queued')
+        showSuccessToast('Conversation rendering queued', { action: openTasksQueue })
         notifyQueueChange()
         // Refresh immediately
         void fetchChats()
@@ -206,7 +208,7 @@ export function CharacterConversationsTab({ characterId, characterName, refreshK
       const data = await res.json()
 
       if (res.ok) {
-        showSuccessToast(`Queued re-render for ${data.queued} of ${data.total} conversations`)
+        showSuccessToast(`Queued re-render for ${data.queued} of ${data.total} conversations`, { action: openTasksQueue })
         notifyQueueChange()
         // Watch the fan-out for a minute; there's no single chat to wait on.
         setScriptoriumWatch({

@@ -33,7 +33,7 @@ import { ThemeStyleInjector } from '@/components/providers/theme-style-injector'
 import type { ThemeContextValue, ThemeProviderProps, ThemeSummary, SubsystemOverride, ThemePreview } from './types';
 import type { ColorMode } from '@/lib/themes/types';
 import type { RefusedTheme } from '@/lib/themes/refused';
-import { showErrorToast, showWarningToast } from '@/lib/toast';
+import { showErrorToast } from '@/lib/toast';
 import {
   resolveColorMode,
   applyThemeToDom,
@@ -56,9 +56,14 @@ const FALLBACK_NOTICE_KEY = 'quilltap.themeFallbackNoticed';
 
 /**
  * Say once (per browser, per theme id) that the preferred theme could not be
- * worn. Storage may be unavailable; then the notice simply shows each load.
+ * worn: returns the notice to show, or null when it has been shown before.
+ * Storage may be unavailable; then the notice simply shows each load.
+ *
+ * The provider only holds the notice; `ThemeFallbackNotice`, mounted inside
+ * the workspace, shows it, because its "Open settings" action must open the
+ * Settings tab in place, and this provider sits above the workspace.
  */
-function noticeFallbackOnce(themeId: string, refused: RefusedTheme | undefined): void {
+function fallbackNoticeOnce(themeId: string, refused: RefusedTheme | undefined): string | null {
   let seen: string[] = [];
   try {
     seen = JSON.parse(window.localStorage.getItem(FALLBACK_NOTICE_KEY) || '[]');
@@ -66,13 +71,13 @@ function noticeFallbackOnce(themeId: string, refused: RefusedTheme | undefined):
   } catch {
     seen = [];
   }
-  if (seen.includes(themeId)) return;
-  showWarningToast(fallbackNotice(themeId, refused), 10000);
+  if (seen.includes(themeId)) return null;
   try {
     window.localStorage.setItem(FALLBACK_NOTICE_KEY, JSON.stringify([...seen, themeId]));
   } catch {
     // Storage unavailable: the notice shows again next time.
   }
+  return fallbackNotice(themeId, refused);
 }
 
 /**
@@ -110,6 +115,9 @@ export function ThemeProvider({
   const [availableThemes, setAvailableThemes] = useState<ThemeSummary[]>([]);
   const [defaultTheme, setDefaultTheme] = useState<ThemeSummary | null>(null);
   const [refusedThemes, setRefusedThemes] = useState<RefusedTheme[]>([]);
+  // The fallback notice waiting for ThemeFallbackNotice to show it.
+  const [pendingFallbackNotice, setPendingFallbackNotice] = useState<string | null>(null);
+  const clearFallbackNotice = useCallback(() => setPendingFallbackNotice(null), []);
   // The active theme: compiled CSS, the app-owned features it switches on, its choices.
   const [compiledCss, setCompiledCss] = useState<string | null>(null);
   const [themeFeatures, setThemeFeatures] = useState<ThemeDomFeatures>({});
@@ -229,7 +237,8 @@ export function ThemeProvider({
           const worn = await loadThemeTokens(preference.activeThemeId);
           if (!worn) {
             setActiveThemeId(null);
-            noticeFallbackOnce(preference.activeThemeId, refused.find(r => r.id === preference.activeThemeId));
+            const notice = fallbackNoticeOnce(preference.activeThemeId, refused.find(r => r.id === preference.activeThemeId));
+            if (notice) setPendingFallbackNotice(notice);
           }
         }
       }
@@ -341,6 +350,8 @@ export function ThemeProvider({
       refreshThemes,
       preview,
       setPreview,
+      fallbackNotice: pendingFallbackNotice,
+      clearFallbackNotice,
     }),
     [
       activeThemeId,
@@ -358,6 +369,8 @@ export function ThemeProvider({
       refreshThemes,
       preview,
       setPreview,
+      pendingFallbackNotice,
+      clearFallbackNotice,
     ]
   );
 

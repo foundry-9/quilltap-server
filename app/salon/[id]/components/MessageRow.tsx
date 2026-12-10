@@ -70,6 +70,11 @@ interface MessageRowProps {
   viewSourceMessageIds: Set<string>
   swipeState: { current: number; total: number } | null
   showResendButton: boolean
+  /**
+   * Why the last send got no reply, when this is the line Resend is offered
+   * on (the inline turn error); null everywhere else.
+   */
+  turnError?: string | null
   shouldShowAvatars: boolean
   messageAvatar: MessageAvatarInfo | null
   /** Patterns for styling roleplay text in message content */
@@ -168,6 +173,7 @@ function MessageRowInner({
   viewSourceMessageIds,
   swipeState,
   showResendButton,
+  turnError = null,
   shouldShowAvatars,
   messageAvatar,
   renderingPatterns,
@@ -597,6 +603,15 @@ function MessageRowInner({
                 </div>
               )}
 
+              {/* Inline turn error: why no reply came, beside Resend. The
+                  toast already announced it, so no live-region role here. */}
+              {turnError && message.role === 'USER' && showResendButton && (
+                <p className="qt-message-turn-error" data-testid="message-turn-error">
+                  <Icon name="alert-triangle" />
+                  <span>The reply went astray: {turnError}</span>
+                </p>
+              )}
+
               {/* Action bar - shows action icons at bottom of message */}
               <MessageActionBar
                 disabled={!!regeneration}
@@ -660,6 +675,7 @@ export const MessageRow = memo(MessageRowInner, (prev, next) => {
 
   // Display toggles
   if (prev.showResendButton !== next.showResendButton) return false
+  if ((prev.turnError ?? null) !== (next.turnError ?? null)) return false
   if (prev.shouldShowAvatars !== next.shouldShowAvatars) return false
 
   // Streaming/generation and turn state. The row draws none of these, but the

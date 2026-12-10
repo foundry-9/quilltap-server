@@ -7,6 +7,7 @@ import { postChatAction } from './chat-actions'
 import { queryKeys } from '@/lib/query/keys'
 import { useRealtimeFallbackPoll, useRealtimeRefetchInterval, useRealtimeTopic } from '@/hooks/useRealtime'
 import { showErrorToast, showInfoToast } from '@/lib/toast'
+import { useOpenTasksQueueAction } from '@/components/tools/tasks-queue/hooks/useOpenTasksQueueAction'
 import { BRAHMA_CARINA_ANSWERER_ID } from '@/lib/services/carina/brahma-answerer'
 import { staffAvatar } from '@/lib/chat/staff-display-names'
 import { avatarAt, indexAvatarTimeline, type SalonAvatarSegment } from '@/lib/chat/salon-avatar'
@@ -50,6 +51,7 @@ export function useSalonAvatars({
   // CHARACTER_AVATAR_GENERATION job's writes commit — normally the very first
   // check finds the new avatar. The interval is the fallback for a dropped
   // socket, and the expiry keeps a failed generation from watching forever.
+  const openTasksQueue = useOpenTasksQueueAction()
   const [avatarWatch, setAvatarWatch] = useState<
     { characterId: string; snapshotAvatarUrl: string | null; expiresAt: number } | null
   >(null)
@@ -113,7 +115,7 @@ export function useSalonAvatars({
     if (!characterId) return
     try {
       await postChatAction(id, 'regenerate-avatar', { characterId })
-      showInfoToast(`Avatar regeneration queued for ${name}`)
+      showInfoToast(`Avatar regeneration queued for ${name}`, { action: openTasksQueue })
       startAvatarPoll(characterId)
     } catch (err) {
       // The server's sentence when it gave one; a network fault says only this.
@@ -121,7 +123,7 @@ export function useSalonAvatars({
         ? apiErrorMessage(err, 'Failed to regenerate avatar')
         : 'Failed to regenerate avatar')
     }
-  }, [chat?.participants, id, startAvatarPoll])
+  }, [chat?.participants, id, startAvatarPoll, openTasksQueue])
 
   // The chat's avatar timeline: each bubble shows its author as they looked
   // when it was written (lib/chat/salon-avatar.ts). Rides the `chats`

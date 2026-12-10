@@ -13,6 +13,7 @@ import { ImportWizard } from '@/components/import/import-wizard'
 import { ChatCard } from '@/components/chat/ChatCard'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { notifyQueueChange } from '@/components/layout/queue-status-badges'
+import { useOpenTasksQueueAction } from '@/components/tools/tasks-queue/hooks/useOpenTasksQueueAction'
 import {
   confirmAndDeleteChat,
   confirmAndReextractChatMemories,
@@ -30,6 +31,7 @@ interface AutonomousRoomsListResponse {
 
 export function SalonListView() {
   const queryClient = useQueryClient()
+  const openTasksQueue = useOpenTasksQueueAction()
   const [importDialogOpen, setImportDialogOpen] = useState(false)
   const [highlightedChatId, setHighlightedChatId] = useState<string | null>(null)
   const importedChatRef = useRef<HTMLDivElement>(null)
@@ -126,7 +128,7 @@ export function SalonListView() {
       const data = await res.json()
 
       if (res.ok) {
-        showSuccessToast('Conversation rendering queued')
+        showSuccessToast('Conversation rendering queued', { action: openTasksQueue })
         notifyQueueChange()
         await mutateChats()
       } else {
@@ -135,7 +137,7 @@ export function SalonListView() {
     } catch (err) {
       showErrorToast(err instanceof Error ? err.message : 'Failed to render conversation')
     }
-  }, [mutateChats])
+  }, [mutateChats, openTasksQueue])
 
   /**
    * Handle import completion from the new wizard

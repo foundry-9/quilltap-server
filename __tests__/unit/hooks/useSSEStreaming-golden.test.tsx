@@ -188,7 +188,8 @@ describe('useSSEStreaming — golden streams', () => {
 
     expect(showWarningToast).toHaveBeenCalledWith('Trying the understudy')
     expect(showErrorToast).toHaveBeenCalledWith('Nothing came back.')
-    expect(showErrorToast).toHaveBeenCalledWith(expect.stringContaining('Failed to send: boom'), expect.any(Number))
+    // No duration: a failed send's toast stays until dismissed (S13.P4).
+    expect(showErrorToast).toHaveBeenCalledWith(expect.stringContaining('Failed to send: boom'))
     expect(h.messages().some((m) => m.role === 'ASSISTANT')).toBe(false)
   })
 
