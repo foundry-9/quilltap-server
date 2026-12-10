@@ -1864,7 +1864,7 @@ CREATE TABLE "background_jobs" (
   "id" TEXT PRIMARY KEY,
   "userId" TEXT NOT NULL,  -- legacy: filled with the single user's id at insert, never read
   "type" TEXT NOT NULL,
-  "status" TEXT DEFAULT 'PENDING',
+  "status" TEXT DEFAULT 'PENDING',               -- PENDING, PROCESSING, COMPLETED, FAILED, DEAD, PAUSED or HELD (BackgroundJobStatusEnum)
   "payload" TEXT DEFAULT '{}',
   "priority" INTEGER DEFAULT 0,                   -- a lane from lib/background-jobs/job-lanes.ts: 400 foreground, 300 indexing, 200 conversation, 100 backfill
   "attempts" INTEGER DEFAULT 0,
@@ -1884,6 +1884,8 @@ CREATE INDEX "idx_background_jobs_userId" ON "background_jobs" ("userId");
 ```
 
 `priority` is a lane value, written only by `newJobRow` (`lib/background-jobs/queue-service.ts`). The claimer orders by `priority DESC, createdAt ASC`. The column default of 0 is never used by an insert; a queued row holding any value that is not a lane (one an older build wrote) is re-ranked when the dispatcher starts.
+
+`status`: the claimer takes `PENDING` and `FAILED` (with attempts left) whose `scheduledAt` has come. `PAUSED` waits for the operator; `HELD` waits for its chat's next turn (today only `CHARACTER_AVATAR_GENERATION` with `payload.awaitingTurn: true`), with an ordinary `scheduledAt`, and is moved to `PENDING` when the turn starts or cancelled to `DEAD` when the chat is deleted. Until 4.17 a held job was a `PENDING` row scheduled at `9999-12-31T23:59:59.999Z`; the migration `convert-held-avatar-jobs-to-held-status-v1` (4.17.0) gave those rows `HELD` and their `createdAt` as `scheduledAt` (#598). The column has no `CHECK`, so the new value needed no table change.
 
 ### embedding_profiles
 

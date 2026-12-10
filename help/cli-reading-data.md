@@ -146,7 +146,7 @@ quilltap jobs show <id>
 
 Quilltap does some work in the background: extracting memories, summarizing chats, drawing images, indexing documents. Each piece of work is a job in a queue. `jobs ls` lists jobs, newest first, with their type, state, number of attempts and last error.
 
-Without `--status`, it lists every job that has not completed. A job's state is `PENDING` (waiting), `PROCESSING` (running), `COMPLETED`, `FAILED` (it will be tried again), `DEAD` (it failed too many times and will not be retried) or `PAUSED`. Give several states separated by commas, or `all`.
+Without `--status`, it lists every job that has not completed. A job's state is `PENDING` (waiting), `PROCESSING` (running), `COMPLETED`, `FAILED` (it will be tried again), `DEAD` (it failed too many times and will not be retried), `PAUSED` or `HELD` (waiting for its chat's next turn; only automatic avatar refreshes are held). Give several states separated by commas, or `all`.
 
 ```bash
 quilltap jobs ls --status DEAD,FAILED --limit 1 --instance Sandbox

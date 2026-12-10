@@ -7,7 +7,6 @@
 
 import { getRepositories } from '@/lib/repositories/factory';
 import { BackgroundJobType, BackgroundJobTypeEnum, type BackgroundJob, type BackgroundJobStatus } from '@/lib/schemas/types';
-import { HELD_UNTIL_NEXT_TURN, isHeldForNextTurn } from '@/lib/schemas/job.types';
 import { logger } from '@/lib/logger';
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types';
 import { MAINTENANCE_PHASES, type MaintenancePhase, type MaintenanceReason, type MaintenanceRunSettings } from '@/lib/memory/maintenance/types';
@@ -41,6 +40,12 @@ export interface EnqueueJobOptions {
   maxAttempts?: number;
   /** When the job should become eligible to run (default: now) */
   scheduledAt?: Date;
+  /**
+   * Write the job HELD for its chat's next turn instead of PENDING: the
+   * claimer never takes it until it is released. Only automatic avatar
+   * refreshes are held (`enqueueCharacterAvatarGeneration`).
+   */
+  held?: boolean;
   /**
    * Skip the per-call dedup scan for enqueue helpers that own a precomputed
    * in-flight set. Set this when bulk-enqueuing many jobs in a tight loop —
@@ -313,7 +318,7 @@ export interface CharacterAvatarGenerationPayload {
   force?: boolean;
   /**
    * An automatic refresh held until the chat's next turn: the job is enqueued
-   * with `scheduledAt` at `HELD_UNTIL_NEXT_TURN` and released by
+   * with status `HELD` and released (moved to `PENDING`) by
    * {@link releaseHeldAvatarRefreshes} when a turn is triggered. Every later
    * wardrobe or Inventory change for the character collapses into the one held
    * job (the handler reads the outfit when it runs).
@@ -508,8 +513,18 @@ export async function enqueueConversationRender(
  * - `'active'`: a PROCESSING job absorbs it too. Only where a running job
  *   provably covers a later request (the request names something immutable,
  *   or a second run would repeat the first's work).
+ * - `'held'`: only a job HELD for its chat's next turn absorbs it. For an
+ *   enqueue that is itself held (`options.held`), so a held request collapses
+ *   into the held job and never into one already queued to run.
  */
-export type DedupeAbsorbs = 'pending' | 'active';
+export type DedupeAbsorbs = 'pending' | 'active' | 'held';
+
+/** The statuses whose jobs may absorb an enqueue under each rule. */
+const ABSORBING_STATUSES: Record<DedupeAbsorbs, BackgroundJobStatus[]> = {
+  pending: ['PENDING'],
+  active: ['PENDING', 'PROCESSING'],
+  held: ['HELD'],
+};
 
 export interface DedupeRule<P> {
   /** What makes two jobs "the same", computed on the queued payloads as well. */
@@ -545,7 +560,7 @@ export async function enqueueDeduped<P extends object>(
 ): Promise<DedupedEnqueueResult> {
   if (!options?.skipDedupCheck) {
     try {
-      const statuses: BackgroundJobStatus[] = rule.absorbs === 'active' ? ['PENDING', 'PROCESSING'] : ['PENDING'];
+      const statuses = ABSORBING_STATUSES[rule.absorbs];
       const scopeValue = rule.scope ? (payload as Record<string, unknown>)[rule.scope] : undefined;
       const candidates = await getRepositories().backgroundJobs.findAbsorbers(type, statuses, {
         ...(rule.scope && typeof scopeValue === 'string' ? { payloadField: rule.scope, payloadValue: scopeValue } : {}),
@@ -598,9 +613,15 @@ export function newJobRow(
       defaultLane,
     });
   }
+  if (options?.held) {
+    logger.debug('Background job written held for its chat\'s next turn', {
+      context: 'background-jobs.queue',
+      type,
+    });
+  }
   return {
     type,
-    status: 'PENDING',
+    status: options?.held ? 'HELD' : 'PENDING',
     payload,
     priority: priorityForLane(lane),
     attempts: 0,
@@ -1363,9 +1384,10 @@ export async function getPendingJobsForChat(chatId: string) {
  * already built its prompt, so a change made after that point needs a fresh
  * job.
  *
- * An automatic refresh (`awaitingTurn`) is held until the chat's next turn
- * and collapses only onto another held one; a manual regenerate is never
- * absorbed by a held job, which would park the button's request.
+ * An automatic refresh (`awaitingTurn`) is written HELD until the chat's next
+ * turn and collapses only onto another HELD job (`'held'`); a manual
+ * regenerate is never absorbed by a held job, which would park the button's
+ * request, and a held request is never absorbed by a PENDING one.
  */
 export async function enqueueCharacterAvatarGeneration(
   payload: CharacterAvatarGenerationPayload,
@@ -1373,11 +1395,13 @@ export async function enqueueCharacterAvatarGeneration(
 ): Promise<DedupedEnqueueResult> {
   const held = payload.awaitingTurn === true;
   const result = await enqueueDeduped('CHARACTER_AVATAR_GENERATION', payload, {
+    // A released held job is PENDING with `awaitingTurn` still set; the key
+    // keeps a manual regenerate from collapsing into it.
     key: p => `${p.characterId}:${p.awaitingTurn === true ? 'held' : 'now'}`,
-    absorbs: 'pending',
+    absorbs: held ? 'held' : 'pending',
     scope: 'chatId',
     label: 'CharacterAvatar',
-  }, held ? { ...options, scheduledAt: new Date(HELD_UNTIL_NEXT_TURN) } : options);
+  }, held ? { ...options, held: true } : options);
   logger.info(result.isNew ? '[CharacterAvatar] Avatar generation job enqueued' : '[CharacterAvatar] Reusing existing pending job', {
     context: 'background-jobs.queue',
     chatId: payload.chatId,
@@ -1388,29 +1412,35 @@ export async function enqueueCharacterAvatarGeneration(
   return result;
 }
 
-/** The chat's avatar refreshes still held for its next turn. */
+/** The chat's avatar refreshes still held for its next turn (status HELD). */
 async function findHeldAvatarRefreshes(chatId: string): Promise<BackgroundJob[]> {
   const jobs = await getRepositories().backgroundJobs.findAbsorbers(
     'CHARACTER_AVATAR_GENERATION',
-    ['PENDING'],
+    ['HELD'],
     { payloadField: 'chatId', payloadValue: chatId },
   );
-  return jobs.filter(isHeldForNextTurn);
+  logger.debug('[CharacterAvatar] Read the avatar refreshes held for the next turn', {
+    context: 'background-jobs.queue',
+    chatId,
+    held: jobs.length,
+  });
+  return jobs;
 }
 
 /**
  * A turn was triggered in this chat: release every avatar refresh held for it
- * so they run now, side by side, and land in the conversation as they finish.
- * Returns how many were released. Never throws.
+ * (HELD → PENDING, scheduled now) so they run now, side by side, and land in
+ * the conversation as they finish. Returns how many were released, counted
+ * from the read: in the job child (an autonomous room's turn) the release is
+ * a buffered write whose return is `undefined`. Never throws.
  */
 export async function releaseHeldAvatarRefreshes(chatId: string): Promise<number> {
   try {
     const held = await findHeldAvatarRefreshes(chatId);
     if (held.length === 0) return 0;
-    const now = new Date().toISOString();
     const repos = getRepositories();
     for (const job of held) {
-      await repos.backgroundJobs.update(job.id, { scheduledAt: now });
+      await repos.backgroundJobs.markReleasedFromHold(job.id);
     }
     logger.info('[CharacterAvatar] Released avatar refreshes held for the next turn', {
       context: 'background-jobs.queue',
@@ -1536,7 +1566,7 @@ export async function enqueueWardrobeOutfitAnnouncement(
  * Reap finished background jobs using the per-status retention windows from
  * `lib/background-jobs/maintenance/retention-constants.ts`: COMPLETED jobs
  * after the short window, DEAD jobs after the longer one. PENDING/PROCESSING/
- * FAILED/PAUSED are left untouched. Called by the daily maintenance tick.
+ * FAILED/PAUSED/HELD are left untouched. Called by the daily maintenance tick.
  */
 export async function cleanupFinishedJobs(): Promise<{ completed: number; dead: number }> {
   const repos = getRepositories();

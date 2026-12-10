@@ -3,7 +3,8 @@
  *
  * The Tasks Queue lists jobs in the order they will run (jobs 4.15 §7):
  * running first, then claimable jobs as the claimer takes them (lane, then
- * oldest), then jobs not yet claimable by when they are scheduled.
+ * oldest), then jobs not yet claimable by when they are scheduled, and last
+ * the jobs HELD for their chat's next turn (#598).
  */
 
 import { handleTasksQueue, sortInClaimOrder } from '@/lib/system-tools/tasks-queue';
@@ -43,9 +44,10 @@ function job(id: string, overrides: Partial<BackgroundJob> = {}): BackgroundJob 
   } as BackgroundJob;
 }
 
-it('lists running jobs, then claimable jobs by lane and age, then the rest by schedule', () => {
+it('lists running jobs, then claimable jobs by lane and age, then the rest by schedule, then held jobs', () => {
   const jobs = [
-    job('held', { priority: 400, scheduledAt: '9999-12-31T23:59:59.999Z' }),
+    // HELD with an ordinary, past scheduledAt: still never claimable.
+    job('held', { priority: 400, status: 'HELD', scheduledAt: '2026-06-01T08:00:00.000Z', createdAt: '2026-06-01T08:00:00.000Z' }),
     job('paused', { priority: 400, status: 'PAUSED' }),
     job('old-memory', { priority: 200, createdAt: '2026-06-01T10:00:00.000Z' }),
     job('backoff', { priority: 400, status: 'FAILED', scheduledAt: '2026-06-01T12:05:00.000Z' }),
@@ -82,10 +84,10 @@ it('counts every active job in activeTotal, not just the capped list', async () 
     job('retryable', { status: 'FAILED', attempts: 1, maxAttempts: 3 }),
     job('spent', { status: 'FAILED', attempts: 3, maxAttempts: 3 }),
   ];
-  const byStatus: Record<string, BackgroundJob[]> = { PENDING: pending, PROCESSING: processing, FAILED: failed, PAUSED: [] };
+  const byStatus: Record<string, BackgroundJob[]> = { PENDING: pending, PROCESSING: processing, FAILED: failed, PAUSED: [], HELD: [] };
   const repos = {
     backgroundJobs: {
-      getStats: jest.fn().mockResolvedValue({ pending: 173, processing: 4, completed: 263, failed: 2, dead: 0, paused: 1 }),
+      getStats: jest.fn().mockResolvedValue({ pending: 173, processing: 4, completed: 263, failed: 2, dead: 0, paused: 1, held: 2 }),
       findWindow: jest.fn(async (status: string) => byStatus[status] ?? []),
       countRetryableFailed: jest.fn().mockResolvedValue(1),
     },
@@ -96,6 +98,40 @@ it('counts every active job in activeTotal, not just the capped list', async () 
   const response = await handleTasksQueue({} as NextRequest, context);
   const body = await response.json();
 
-  // 173 pending + 4 processing + 1 paused + 1 retryable failure
-  expect(body.stats.activeTotal).toBe(179);
+  // 173 pending + 4 processing + 1 paused + 2 held + 1 retryable failure
+  expect(body.stats.activeTotal).toBe(181);
+  expect(body.stats.held).toBe(2);
+});
+
+// #598: a held avatar refresh is its own status, listed as waiting for the
+// next turn, after everything the claimer could take.
+it('lists a HELD job as waiting for the next turn, after the claimable work', async () => {
+  const held = job('held-avatar', {
+    type: 'CHARACTER_AVATAR_GENERATION',
+    status: 'HELD',
+    priority: 400,
+    scheduledAt: '2026-06-01T08:00:00.000Z',
+    createdAt: '2026-06-01T08:00:00.000Z',
+    payload: { chatId: 'chat-1', characterId: 'char-1', awaitingTurn: true },
+  });
+  const pending = job('title', { type: 'TITLE_UPDATE', priority: 400 });
+  const byStatus: Record<string, BackgroundJob[]> = { PENDING: [pending], HELD: [held] };
+  const repos = {
+    backgroundJobs: {
+      getStats: jest.fn().mockResolvedValue({ pending: 1, processing: 0, completed: 0, failed: 0, dead: 0, paused: 0, held: 1 }),
+      findWindow: jest.fn(async (status: string) => byStatus[status] ?? []),
+      countRetryableFailed: jest.fn().mockResolvedValue(0),
+    },
+    characters: { findById: jest.fn().mockResolvedValue({ name: 'Wilhelmina Fogg' }) },
+  };
+  const context = { user: { id: 'u1' }, repos } as unknown as RequestContext;
+
+  const body = await (await handleTasksQueue({} as NextRequest, context)).json();
+
+  expect(repos.backgroundJobs.findWindow).toHaveBeenCalledWith('HELD', expect.anything());
+  expect(body.jobs.map((j: { id: string }) => j.id)).toEqual(['title', 'held-avatar']);
+  expect(body.jobs[1]).toEqual(expect.objectContaining({ status: 'HELD', awaitingTurn: true, characterName: 'Wilhelmina Fogg' }));
+  expect(body.jobs[0].awaitingTurn).toBe(false);
+  expect(body.stats.pending).toBe(1);
+  expect(body.stats.activeTotal).toBe(2);
 });

@@ -8,7 +8,6 @@
  */
 
 import { BackgroundJob, BackgroundJobSchema, BackgroundJobType, BackgroundJobStatus } from '@/lib/schemas/types';
-import { HELD_UNTIL_NEXT_TURN } from '@/lib/schemas/job.types';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
 import { QueryFilter, TypedQueryFilter } from '../interfaces';
 import { logger } from '@/lib/logger';
@@ -30,6 +29,8 @@ export interface QueueStats {
   failed: number;
   dead: number;
   paused: number;
+  /** Held for their chat's next turn: waiting, not working. */
+  held: number;
 }
 
 /**
@@ -240,7 +241,9 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
 
   /**
    * Claim the next available job atomically
-   * Uses findOneAndUpdate for concurrent-safe job claiming.
+   * Uses findOneAndUpdate for concurrent-safe job claiming. Only PENDING and
+   * FAILED jobs are taken: a PAUSED or HELD job never is, however old its
+   * `scheduledAt`.
    * Jobs are sorted by priority (highest first), then creation time (oldest first).
    */
   async claimNextJob(): Promise<BackgroundJob | null> {
@@ -290,7 +293,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
   }
 
   /**
-   * Queued rows (PENDING, FAILED, PAUSED) whose `priority` is none of the
+   * Queued rows (PENDING, FAILED, PAUSED, HELD) whose `priority` is none of the
    * given lane values, for the start-up re-ranking pass
    * (`normalizeJobPriorities`). Rows are returned unvalidated — id, type and
    * payload only — so a row whose type this build no longer knows is the
@@ -303,7 +306,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
       async () => {
         const collection = await this.getCollection();
         const rows = await collection.find({
-          status: { $in: ['PENDING', 'FAILED', 'PAUSED'] },
+          status: { $in: ['PENDING', 'FAILED', 'PAUSED', 'HELD'] },
           priority: { $nin: [...lanePriorities] },
         } as TypedQueryFilter<BackgroundJob>);
         logger.debug('Read queued jobs whose priority is not a lane', { found: rows.length });
@@ -579,6 +582,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
           { key: 'failed', status: 'FAILED' },
           { key: 'dead', status: 'DEAD' },
           { key: 'paused', status: 'PAUSED' },
+          { key: 'held', status: 'HELD' },
         ];
 
         const stats: QueueStats = {
@@ -588,6 +592,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
           failed: 0,
           dead: 0,
           paused: 0,
+          held: 0,
         };
 
         for (const { key, status } of statuses) {
@@ -599,7 +604,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
       },
       'Error getting queue statistics',
       {},
-      { pending: 0, processing: 0, completed: 0, failed: 0, dead: 0, paused: 0 }
+      { pending: 0, processing: 0, completed: 0, failed: 0, dead: 0, paused: 0, held: 0 }
     );
   }
 
@@ -625,11 +630,11 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
           );
           if (types.length === 0) continue;
 
-          // A job held for its chat's next turn is waiting, not working.
+          // A HELD job (waiting for its chat's next turn) is waiting, not
+          // working: the status list leaves it out.
           const filter: TypedQueryFilter<BackgroundJob> = {
             status: { $in: ['PENDING', 'PROCESSING'] },
             type: { $in: types },
-            scheduledAt: { $lt: HELD_UNTIL_NEXT_TURN },
           } as TypedQueryFilter<BackgroundJob>;
 
           counts[kind] = await collection.countDocuments(filter);
@@ -649,10 +654,10 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
   async getActiveCountsByType(): Promise<Record<string, number>> {
     return this.safeQuery(
       async () => {
-        // A job held for its chat's next turn is waiting, not working.
+        // A HELD job (waiting for its chat's next turn) is waiting, not
+        // working: the status list leaves it out.
         const filter: TypedQueryFilter<BackgroundJob> = {
           status: { $in: ['PENDING', 'PROCESSING'] },
-          scheduledAt: { $lt: HELD_UNTIL_NEXT_TURN },
         } as TypedQueryFilter<BackgroundJob>;
 
         const jobs = await this.findByFilter(filter);
@@ -674,7 +679,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
    * Reap finished jobs on per-status retention windows, keyed off
    * `completedAt`. COMPLETED jobs are reaped after the shorter window; DEAD
    * (retry-exhausted) jobs after the longer one. PENDING, PROCESSING, FAILED,
-   * and PAUSED are deliberately left alone — FAILED in particular is the
+   * PAUSED and HELD are deliberately left alone — FAILED in particular is the
    * transient between-retries state and must not be reaped on a timer.
    *
    * @returns counts of rows deleted in each bucket.
@@ -709,7 +714,8 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
   }
 
   /**
-   * Cancel a pending job
+   * Cancel a job that has not started: PENDING, FAILED, or HELD for its
+   * chat's next turn. It becomes DEAD, stamped finished.
    */
   async cancel(id: string): Promise<boolean> {
     return this.safeQuery(
@@ -717,7 +723,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
         const collection = await this.getCollection();
         const now = this.getCurrentTimestamp();
         const result = await collection.updateOne(
-          { id, status: { $in: ['PENDING', 'FAILED'] } },
+          { id, status: { $in: ['PENDING', 'FAILED', 'HELD'] } },
           {
             $set: {
               status: 'DEAD',
@@ -737,6 +743,33 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
         return true;
       },
       'Error cancelling background job',
+      { jobId: id },
+      false
+    );
+  }
+
+  /**
+   * Release a job held for its chat's next turn: HELD becomes PENDING,
+   * scheduled now, so the claimer takes it. A compare-and-set on HELD, so a
+   * job cancelled (or already released) since the caller read it is left as
+   * it is. Returns whether the row changed; in the job child the write is
+   * buffered and the return is `undefined`, so a caller reports from its
+   * own read.
+   */
+  async markReleasedFromHold(id: string): Promise<boolean> {
+    return this.safeQuery(
+      async () => {
+        const collection = await this.getCollection();
+        const now = this.getCurrentTimestamp();
+        const result = await collection.updateOne(
+          { id, status: 'HELD' } as TypedQueryFilter<BackgroundJob>,
+          { $set: { status: 'PENDING', scheduledAt: now, updatedAt: now } }
+        );
+        const released = result.modifiedCount > 0;
+        logger.debug(released ? 'Released a held job' : 'Held job not found or no longer held', { jobId: id });
+        return released;
+      },
+      'Error releasing a held background job',
       { jobId: id },
       false
     );

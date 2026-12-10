@@ -2642,6 +2642,7 @@ exports[`single-user equivalence every userId read and scoped read answers as re
     "completed": 0,
     "dead": 0,
     "failed": 0,
+    "held": 0,
     "paused": 0,
     "pending": 1,
     "processing": 0,

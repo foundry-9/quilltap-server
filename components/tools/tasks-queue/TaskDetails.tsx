@@ -83,7 +83,7 @@ export function TaskDetails({
           <div>
             <span className="qt-text-xs">Status</span>
             <div className={`font-medium ${jobStatusColor(job.status)}`}>
-              {job.status}
+              {isHeldForNextTurn(job) ? 'Waiting for the next turn' : job.status}
             </div>
           </div>
           <div>

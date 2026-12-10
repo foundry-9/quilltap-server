@@ -1111,5 +1111,9 @@ module.exports = [
   {
     "id": "retarget-file-references-to-links-v1",
     "description": "Files: stored references re-addressed to link ids, with aliases for the retired ids (4.17 file identity, Phase 4)"
+  },
+  {
+    "id": "convert-held-avatar-jobs-to-held-status-v1",
+    "description": "Background jobs: avatar refreshes held for the next turn get the HELD status (#598)"
   }
 ];

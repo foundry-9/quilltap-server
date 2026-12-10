@@ -15,10 +15,10 @@ module.exports = [
     grammar: '[--status <S[,S]>|all] [--type <type>] [--since <time>]',
     details:
       'Without --status, every job but the COMPLETED ones. States: PENDING, PROCESSING, COMPLETED, FAILED, DEAD, ' +
-      'PAUSED; several separated by commas, or all. With --json, each job is { id, type, status, attempts, ' +
+      'PAUSED, HELD (waiting for its chat\'s next turn); several separated by commas, or all. With --json, each job is { id, type, status, attempts, ' +
       'maxAttempts, lastError, createdAt, completedAt }.',
     flags: [
-      { name: 'status', type: 'string', value: 'S[,S]|all', complete: { values: ['all', 'PENDING', 'PROCESSING', 'COMPLETED', 'FAILED', 'DEAD', 'PAUSED'], comma: true }, summary: 'Only jobs in these states (default: all but COMPLETED)' },
+      { name: 'status', type: 'string', value: 'S[,S]|all', complete: { values: ['all', 'PENDING', 'PROCESSING', 'COMPLETED', 'FAILED', 'DEAD', 'PAUSED', 'HELD'], comma: true }, summary: 'Only jobs in these states (default: all but COMPLETED)' },
       { name: 'type', type: 'string', value: 'type', summary: 'Only jobs of this type (MEMORY_EXTRACTION, …)' },
       { name: 'since', type: 'time', value: 'time', summary: 'Only jobs created at or after this time' },
     ],

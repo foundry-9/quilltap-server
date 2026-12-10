@@ -52,6 +52,9 @@ export const BackgroundJobStatusEnum = z.enum([
   'FAILED',
   'DEAD',
   'PAUSED',
+  // Held until its chat's next turn (today, only automatic avatar refreshes).
+  // Never claimed; releasing it moves it to PENDING.
+  'HELD',
 ]);
 export type BackgroundJobStatus = z.infer<typeof BackgroundJobStatusEnum>;
 
@@ -78,13 +81,10 @@ export const BackgroundJobSchema = z.object({
 export type BackgroundJob = z.infer<typeof BackgroundJobSchema>;
 
 /**
- * The `scheduledAt` of a job held until its chat's next turn (today, only
- * automatic avatar refreshes) — a far-future time the claimer never reaches.
- * Releasing the job sets `scheduledAt` to now.
+ * Is this job still held for its chat's next turn (status `HELD`)? The
+ * claimer never takes a held job; releasing it moves it to `PENDING`.
+ * Client-safe.
  */
-export const HELD_UNTIL_NEXT_TURN = '9999-12-31T23:59:59.999Z';
-
-/** Is this job still held for its chat's next turn? Client-safe. */
-export function isHeldForNextTurn(job: { scheduledAt: string; payload?: Record<string, unknown> | null }): boolean {
-  return job.payload?.awaitingTurn === true && job.scheduledAt >= HELD_UNTIL_NEXT_TURN;
+export function isHeldForNextTurn(job: { status: string }): boolean {
+  return job.status === 'HELD';
 }

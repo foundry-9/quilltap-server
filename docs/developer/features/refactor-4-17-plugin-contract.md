@@ -1,6 +1,6 @@
 # Refactor 4.17 — One plugin SDK, one contract, one loader
 
-**Status:** In progress (Phases 1–6 landed 2026-12-07, Phases 7 and 8 2026-12-08, Phases 9 and 10 2026-12-09; Phase 10's live pass on V4test is the owner's, and closes the spec). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Replaces `@quilltap/plugin-types` and `@quilltap/plugin-utils` with one `@quilltap/plugin-sdk` whose contract entry is the only thing the host imports, derives the manifest type from the host's Zod schema, gives every plugin an integer contract version, and puts startup load, install, upgrade and the on/off switch on one loader. Fixes #476, #477, #478, #479, #480, #481 and #482.
+**Status:** In progress (Phases 1–6 landed 2026-12-07, Phases 7 and 8 2026-12-08, Phases 9 and 10 2026-12-09; Phase 10's live pass on V4test is the owner's; follow-up Phases 11 to 15, added 2026-12-10, are open and close the spec). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Replaces `@quilltap/plugin-types` and `@quilltap/plugin-utils` with one `@quilltap/plugin-sdk` whose contract entry is the only thing the host imports, derives the manifest type from the host's Zod schema, gives every plugin an integer contract version, and puts startup load, install, upgrade and the on/off switch on one loader. Fixes #476, #477, #478, #479, #480, #481 and #482.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -277,6 +277,14 @@ Shared code in `lib/cli-core/plugins/`: `load-module.ts` (lending resolver), `ch
 9. **Remove the transition** (needs spec 2 finished). Delete `legacy-contract.ts`, `packages/plugin-types/`, `packages/plugin-utils/`, the root dependency on `@quilltap/plugin-types`, the Jest mappings and any alias spec 2 added; CI runs `plugins validate` on every bundled plugin. Neutral.
 10. **Server verbs** (needs spec 4's server client and catalogue). `plugins ls / check / upgrade`, write-classed in the catalogue.
 
+**Follow-up phases (added 2026-12-10, owner): the plugin issues filed during Phases 1 to 10, fixed before 4.17.0.** Each issue's body names its symptom and fix site; the phase is those fixes and their tests, and nothing beyond them.
+
+11. **The Plugins page says what is true.** #573 (the "restart needed" note and the plugin kinds that no longer exist), #586 (a plugin that failed to load is shown as failed, with its error, not as on), #587 (an update check that could not reach npm says so, and is not "up to date"), #577 (a distinct message when only `package.json` lacks the stamp; "Upgrades (N)" counts installable versions only).
+12. **Version choice.** #576: semver prerelease precedence in `lib/utils/semver.ts` and `published-versions.ts`; an install with no version that would replace a newer installed version is refused with the reason, and an explicit version still installs.
+13. **Saved settings reach the plugin.** #578 (a tool's saved configuration is looked up by its owning plugin from the tool registry); #579 (a search provider is given its base URL from the search profile, else the manifest's default).
+14. **Loader leftovers.** #581 (plugin API route handlers load through `loadPluginModuleFile`; the session call goes), #582 (`validatePluginSecurity`'s startup warnings and `UpgradeResult.requiresRestart` go), #588 (`lib/plugins/upgrader.ts`, which has no production caller, is deleted).
+15. **Plugin SDK 1.1.0.** #574 (the runtime marker survives bundling; the kit's inline-SDK check is simplified), #580 (`createSystemPromptPlugin` keeps `dispose`; `OpenAICompatibleProvider` maps HTTP statuses to `PLUGIN_ERROR_CODES`; the kit's provider template sets codes and time limits), #575 (the README says the `quilltap plugins` kit needs Quilltap 4.17 or later). `packages/plugin-sdk` goes to 1.1.0 and `CONTRACT_VERSION` stays 1; the committed host copy and every bundled plugin are rebuilt; a plugin built against 1.0.0 still loads. The release publishes the new version; nothing is published by hand. After Phase 14.
+
 No phase touches the database schema, exports or backups: `plugin_configs` is unchanged.
 
 ## 7. Tests and gates
@@ -298,6 +306,13 @@ No phase touches the database schema, exports or backups: `plugin_configs` is un
 1. Bundled plugins are built in-tree against the SDK source and get the SDK runtime from the host at load. The SDK publishes at release, like the CLI. One sample plugin built against the published package, and `quilltap plugins validate` in CI, keep the public contract honest.
 2. One `@quilltap/plugin-sdk` with `contract`, `runtime`, `testing` and `openai-compatible` entry points. `@quilltap/plugin-types` and `@quilltap/plugin-utils` are deprecated on npm at once, with no shim major; the host accepts only the new contract version, so every third-party plugin must be rebuilt.
 3. Plugin updates: startup only checks; Settings > Plugins shows an update and the user installs it with a click (or `quilltap plugins upgrade`). The failed-upgrade bug is fixed regardless.
+
+**Decided by the owner (2026-12-10), for the follow-up phases:**
+
+- The thirteen open plugin issues are fixed before 4.17.0, as Phases 11 to 15.
+- Phase 12: an install with no version that would downgrade is refused, not confirmed.
+- Phase 14: the uncalled upgrader module is deleted, not wired in.
+- Phase 15: the SDK becomes 1.1.0; the contract stays 1.
 
 **Settled in this spec:**
 

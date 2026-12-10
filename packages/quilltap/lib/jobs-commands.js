@@ -14,7 +14,7 @@ const { parseTimeArg } = require('./cli/time');
 const { notAvailable } = require('./settings-commands');
 
 /** The job states (BackgroundJobStatusEnum, lib/schemas/job.types.ts). */
-const JOB_STATUSES = ['PENDING', 'PROCESSING', 'COMPLETED', 'FAILED', 'DEAD', 'PAUSED'];
+const JOB_STATUSES = ['PENDING', 'PROCESSING', 'COMPLETED', 'FAILED', 'DEAD', 'PAUSED', 'HELD'];
 
 /** The --status filter as a list of states, or null for every state. */
 function statusFilter(raw) {

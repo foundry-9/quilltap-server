@@ -19,7 +19,6 @@ import {
   cancelHeldAvatarRefreshes,
 } from '@/lib/background-jobs/queue-service';
 import * as queueService from '@/lib/background-jobs/queue-service';
-import { HELD_UNTIL_NEXT_TURN } from '@/lib/schemas/job.types';
 import { getRepositories } from '@/lib/repositories/factory';
 import { ensureProcessorRunning } from '@/lib/background-jobs/processor';
 
@@ -58,6 +57,7 @@ type MockBackgroundJobRepo = {
   findPendingForChat: jest.Mock;
   findAbsorbers: jest.Mock;
   update: jest.Mock;
+  markReleasedFromHold: jest.Mock;
   cleanupOldJobsByStatus: jest.Mock;
 };
 
@@ -82,6 +82,7 @@ beforeEach(() => {
     findAbsorbers: jest.fn(async (type: string, statuses: string[]) =>
       queued.filter(j => j.type === type && statuses.includes(j.status))),
     update: jest.fn().mockResolvedValue({}),
+    markReleasedFromHold: jest.fn().mockResolvedValue(true),
     cleanupOldJobsByStatus: jest.fn().mockResolvedValue({ completed: 3, dead: 1 }),
   };
 
@@ -251,18 +252,26 @@ describe('enqueueCharacterAvatarGeneration', () => {
     expect(backgroundJobs.create).toHaveBeenCalledTimes(1);
   });
 
-  it('holds an automatic refresh until the next turn', async () => {
+  it('holds an automatic refresh until the next turn with the HELD status and an ordinary scheduledAt', async () => {
+    const before = new Date().toISOString();
     await enqueueCharacterAvatarGeneration({ ...payload, awaitingTurn: true });
 
-    expect(backgroundJobs.create).toHaveBeenCalledWith(expect.objectContaining({
-      scheduledAt: HELD_UNTIL_NEXT_TURN,
+    expect(backgroundJobs.findAbsorbers).toHaveBeenCalledWith('CHARACTER_AVATAR_GENERATION', ['HELD'], {
+      payloadField: 'chatId', payloadValue: 'chat-1',
+    });
+    const created = backgroundJobs.create.mock.calls[0][0];
+    expect(created).toEqual(expect.objectContaining({
+      status: 'HELD',
       payload: expect.objectContaining({ awaitingTurn: true }),
     }));
+    // Its creation time, not a far-future sentinel.
+    expect(created.scheduledAt >= before).toBe(true);
+    expect(created.scheduledAt <= new Date().toISOString()).toBe(true);
   });
 
   it('collapses later automatic refreshes onto the held job', async () => {
     const held = { ...payload, awaitingTurn: true };
-    queued = [{ id: 'avatar-held', type: 'CHARACTER_AVATAR_GENERATION', status: 'PENDING', payload: held, scheduledAt: HELD_UNTIL_NEXT_TURN }];
+    queued = [{ id: 'avatar-held', type: 'CHARACTER_AVATAR_GENERATION', status: 'HELD', payload: held }];
 
     const result = await enqueueCharacterAvatarGeneration(held);
 
@@ -271,13 +280,25 @@ describe('enqueueCharacterAvatarGeneration', () => {
   });
 
   it('never parks a manual regenerate inside a held job', async () => {
-    queued = [{ id: 'avatar-held', type: 'CHARACTER_AVATAR_GENERATION', status: 'PENDING', payload: { ...payload, awaitingTurn: true }, scheduledAt: HELD_UNTIL_NEXT_TURN }];
+    queued = [{ id: 'avatar-held', type: 'CHARACTER_AVATAR_GENERATION', status: 'HELD', payload: { ...payload, awaitingTurn: true } }];
 
     const result = await enqueueCharacterAvatarGeneration({ ...payload, force: true });
 
     expect(result.isNew).toBe(true);
     const created = backgroundJobs.create.mock.calls[0][0];
-    expect(created.scheduledAt).not.toBe(HELD_UNTIL_NEXT_TURN);
+    expect(created.status).toBe('PENDING');
+  });
+
+  it('never collapses a held refresh into a PENDING job, released or manual', async () => {
+    queued = [
+      { id: 'released', type: 'CHARACTER_AVATAR_GENERATION', status: 'PENDING', payload: { ...payload, awaitingTurn: true } },
+      { id: 'manual', type: 'CHARACTER_AVATAR_GENERATION', status: 'PENDING', payload },
+    ];
+
+    const result = await enqueueCharacterAvatarGeneration({ ...payload, awaitingTurn: true });
+
+    expect(result).toEqual({ jobId: 'job-123', isNew: true });
+    expect(backgroundJobs.create.mock.calls[0][0].status).toBe('HELD');
   });
 });
 
@@ -285,9 +306,8 @@ describe('held avatar refreshes', () => {
   const heldJob = (id: string, characterId: string) => ({
     id,
     type: 'CHARACTER_AVATAR_GENERATION',
-    status: 'PENDING',
+    status: 'HELD',
     payload: { chatId: 'chat-1', characterId, awaitingTurn: true },
-    scheduledAt: HELD_UNTIL_NEXT_TURN,
   });
 
   it('releases every held refresh for the chat at once', async () => {
@@ -295,27 +315,32 @@ describe('held avatar refreshes', () => {
       heldJob('held-a', 'char-a'),
       heldJob('held-b', 'char-b'),
       // Already released: not touched again.
-      { ...heldJob('released', 'char-c'), scheduledAt: '2026-01-01T00:00:00.000Z' },
+      { ...heldJob('released', 'char-c'), status: 'PENDING' },
       // A manual job: never held.
-      { id: 'manual', type: 'CHARACTER_AVATAR_GENERATION', status: 'PENDING', payload: { chatId: 'chat-1', characterId: 'char-d' }, scheduledAt: '2026-01-01T00:00:00.000Z' },
+      { id: 'manual', type: 'CHARACTER_AVATAR_GENERATION', status: 'PENDING', payload: { chatId: 'chat-1', characterId: 'char-d' } },
     ];
 
     const released = await releaseHeldAvatarRefreshes('chat-1');
 
     expect(released).toBe(2);
-    expect(backgroundJobs.findAbsorbers).toHaveBeenCalledWith('CHARACTER_AVATAR_GENERATION', ['PENDING'], {
+    expect(backgroundJobs.findAbsorbers).toHaveBeenCalledWith('CHARACTER_AVATAR_GENERATION', ['HELD'], {
       payloadField: 'chatId', payloadValue: 'chat-1',
     });
-    expect(backgroundJobs.update.mock.calls.map(c => c[0])).toEqual(['held-a', 'held-b']);
-    for (const [, patch] of backgroundJobs.update.mock.calls) {
-      expect(patch.scheduledAt < HELD_UNTIL_NEXT_TURN).toBe(true);
-    }
+    expect(backgroundJobs.markReleasedFromHold.mock.calls.map(c => c[0])).toEqual(['held-a', 'held-b']);
+    expect(backgroundJobs.update).not.toHaveBeenCalled();
     expect(mockEnsureProcessorRunning).toHaveBeenCalled();
+  });
+
+  it('counts the release from its read, not the write return (undefined in the job child)', async () => {
+    queued = [heldJob('held-a', 'char-a')];
+    backgroundJobs.markReleasedFromHold.mockResolvedValue(undefined);
+
+    expect(await releaseHeldAvatarRefreshes('chat-1')).toBe(1);
   });
 
   it('does nothing when nothing is held', async () => {
     expect(await releaseHeldAvatarRefreshes('chat-1')).toBe(0);
-    expect(backgroundJobs.update).not.toHaveBeenCalled();
+    expect(backgroundJobs.markReleasedFromHold).not.toHaveBeenCalled();
     expect(mockEnsureProcessorRunning).not.toHaveBeenCalled();
   });
 
@@ -325,9 +350,10 @@ describe('held avatar refreshes', () => {
   });
 
   it('cancels held refreshes when the chat is deleted', async () => {
-    queued = [heldJob('held-a', 'char-a')];
+    queued = [heldJob('held-a', 'char-a'), { ...heldJob('released', 'char-b'), status: 'PENDING' }];
     expect(await cancelHeldAvatarRefreshes('chat-1')).toBe(1);
     expect(backgroundJobs.cancel).toHaveBeenCalledWith('held-a');
+    expect(backgroundJobs.cancel).toHaveBeenCalledTimes(1);
   });
 });
 
