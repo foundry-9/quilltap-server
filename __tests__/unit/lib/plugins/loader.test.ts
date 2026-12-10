@@ -58,7 +58,7 @@ const seedSamplePrompts = jest.fn(async () => undefined);
 
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: () => ({
-    pluginConfigs: { findByUserId: async () => [] },
+    pluginConfigs: { findEnablementChoicesOrThrow: async () => [] },
     promptTemplates: { seedSamplePrompts },
   }),
 }));

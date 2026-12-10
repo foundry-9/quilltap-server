@@ -58,13 +58,17 @@ jest.mock('@/lib/background-jobs/host/processor-host', () => ({
 
 /** The saved on/off choices (`plugin_configs.enabled`), by plugin name. */
 const savedChoices = new Map<string, boolean>();
+/** When set, reading the saved choices fails (writing them still works). */
+const readFailure: { error: Error | null } = { error: null };
 const seedSamplePrompts = jest.fn(async () => undefined);
 
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: () => ({
     pluginConfigs: {
-      findAll: async () =>
-        Array.from(savedChoices.entries()).map(([pluginName, enabled]) => ({ pluginName, enabled })),
+      findEnablementChoicesOrThrow: async () => {
+        if (readFailure.error) throw readFailure.error;
+        return Array.from(savedChoices.entries()).map(([pluginName, enabled]) => ({ pluginName, enabled }));
+      },
       upsertForPlugin: async (pluginName: string, _config: unknown, enabled: boolean) => {
         savedChoices.set(pluginName, enabled);
       },
@@ -173,6 +177,7 @@ afterAll(() => {
 beforeEach(async () => {
   jest.clearAllMocks();
   savedChoices.clear();
+  readFailure.error = null;
   jest.mocked(scanPlugins).mockImplementation(async () => scanResult() as never);
   resetPluginSystem();
   await initializePlugins();
@@ -235,5 +240,17 @@ describe('the plugin on/off switch applies at once (#476)', () => {
     await toggle('qtap-plugin-curl', false);
 
     expect(seedSamplePrompts).toHaveBeenCalled();
+  });
+
+  it('answers 202, saved but not yet in effect, when the reload could not load the plugins', async () => {
+    readFailure.error = new Error('database is not open');
+
+    const res = await toggle('qtap-plugin-curl', false);
+    const body = await (res as Response).json();
+
+    expect(res.status).toBe(202);
+    expect(body).toMatchObject({ success: true, pending: true, name: 'qtap-plugin-curl', enabled: false });
+    expect(body.message).toMatch(/next load/i);
+    expect(savedChoices.get('qtap-plugin-curl')).toBe(false);
   });
 });

@@ -120,6 +120,15 @@ export async function register() {
     const { startupState } = await import('./lib/startup/startup-state');
     const { startupProgress } = await import('./lib/startup/progress');
 
+    // No plugin module loads in this process until this start-up has run its
+    // database migrations (cleared after PHASE 1.1). Set on every run: after an
+    // unlock this function runs again while the server already answers
+    // requests, and the theme routes reach the plugin loader. A start-up that
+    // stops before then (the version guard, an instance lock conflict, an
+    // error thrown before the migrations finish) leaves it set, so such an
+    // instance serves themes only. Failed migrations stop the process.
+    startupState.markStartupMigrationsPending();
+
     startupProgress.setCurrent('subsystem:booting');
 
     // Transfer pepper state from global to startupState
@@ -555,6 +564,10 @@ export async function register() {
           error: repairError instanceof Error ? repairError.message : String(repairError),
         });
       }
+
+      // The database is migrated: the saved plugin on/off choices can be read,
+      // and the plugin loader may load plugin modules from here on.
+      startupState.markStartupMigrationsSettled();
 
       // ================================================================
       // PHASE 1.5: Check npm-installed plugins for updates

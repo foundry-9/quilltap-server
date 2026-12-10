@@ -7,9 +7,11 @@
  *
  * Quilltap plugins bundle their own dependencies, so this client only
  * downloads and extracts the single package tarball — no dependency
- * resolution is performed.
+ * resolution is performed. The downloaded bytes are checked against the
+ * registry's integrity value for that version before anything is extracted.
  */
 
+import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs/promises';
 import * as tar from 'tar';
@@ -189,15 +191,93 @@ async function fetchPackument(packageName: string, registryUrl: string): Promise
   return fetchRegistryJson<NpmPackageMetadata>(url, VERSION_CHECK_TIMEOUT, isCustomRegistry(registryUrl));
 }
 
+/** The SRI algorithms a download can be checked with, strongest first. */
+const INTEGRITY_ALGORITHMS = ['sha512', 'sha384', 'sha256'] as const;
+
+/**
+ * The check a downloaded tarball must pass: every entry of the strongest
+ * algorithm (sha512, then sha384, then sha256) in `dist.integrity` (SRI,
+ * space-separated entries), of which the bytes must match one; or, when
+ * `integrity` is absent or holds none of those, `dist.shasum` (sha1, hex).
+ * Null when the registry gives no value this can check.
+ */
+function expectedDigests(
+  dist: NpmVersionDist,
+): { algorithm: string; encoding: 'base64' | 'hex'; digests: string[] } | null {
+  const integrity = typeof dist.integrity === 'string' ? dist.integrity.trim() : '';
+  if (integrity) {
+    const entries = new Map<string, string[]>();
+    for (const entry of integrity.split(/\s+/)) {
+      const dash = entry.indexOf('-');
+      if (dash <= 0) continue;
+      const algorithm = entry.slice(0, dash).toLowerCase();
+      // An SRI entry may carry `?options` after the digest.
+      const digest = entry.slice(dash + 1).split('?')[0];
+      if (digest) entries.set(algorithm, [...(entries.get(algorithm) ?? []), digest]);
+    }
+    for (const algorithm of INTEGRITY_ALGORITHMS) {
+      const digests = entries.get(algorithm);
+      if (digests) return { algorithm, encoding: 'base64', digests };
+    }
+    log.debug('Registry integrity value holds no sha512, sha384 or sha256 entry; trying shasum', {
+      algorithms: [...entries.keys()],
+    });
+  }
+  const shasum = typeof dist.shasum === 'string' ? dist.shasum.trim().toLowerCase() : '';
+  if (/^[0-9a-f]{40}$/.test(shasum)) return { algorithm: 'sha1', encoding: 'hex', digests: [shasum] };
+  return null;
+}
+
+/**
+ * Check downloaded bytes against the registry's integrity value for that
+ * version. Returns an error message to refuse the install with, or null when
+ * the bytes match.
+ */
+function checkTarballIntegrity(
+  packageName: string,
+  version: string,
+  dist: NpmVersionDist,
+  bytes: Buffer,
+): string | null {
+  const expected = expectedDigests(dist);
+  if (!expected) {
+    log.warn('Refused a plugin download: the registry gave no integrity value to check it against', {
+      packageName,
+      version,
+      hasIntegrity: !!dist.integrity,
+      hasShasum: !!dist.shasum,
+    });
+    return `The registry gave no integrity value for ${packageName}@${version} that Quilltap can check, so it was not installed.`;
+  }
+  const actual = crypto.createHash(expected.algorithm).update(bytes).digest(expected.encoding);
+  if (!expected.digests.includes(actual)) {
+    log.warn('Refused a plugin download: its bytes do not match the registry integrity value', {
+      packageName,
+      version,
+      algorithm: expected.algorithm,
+      entries: expected.digests.length,
+    });
+    return `The download of ${packageName}@${version} does not match the registry's integrity value (${expected.algorithm}), so it was not installed. Try again later.`;
+  }
+  log.debug('Plugin download matches the registry integrity value', {
+    packageName,
+    version,
+    algorithm: expected.algorithm,
+    bytes: bytes.byteLength,
+  });
+  return null;
+}
+
 /**
  * Pick the version to install: the explicit one when given, else the
- * `latest` dist-tag. Returns the version and its tarball URL, or an error.
+ * `latest` dist-tag. Returns the version, its tarball URL and its `dist`
+ * (for the integrity check), or an error.
  */
 function resolveVersion(
   metadata: NpmPackageMetadata,
   packageName: string,
   requested: string | undefined,
-): { version: string; tarballUrl: string } | { error: string } {
+): { version: string; tarballUrl: string; dist: NpmVersionDist } | { error: string } {
   const version = requested ?? metadata['dist-tags']?.latest;
   if (!version) {
     return { error: 'No latest version found in registry' };
@@ -218,7 +298,7 @@ function resolveVersion(
   }
 
   log.debug('Resolved package version', { packageName, requested: requested ?? null, version });
-  return { version, tarballUrl };
+  return { version, tarballUrl, dist: versionInfo.dist };
 }
 
 export interface RegistryInstallOptions {
@@ -271,6 +351,8 @@ export async function getPublishedVersions(
 /**
  * Install a package from the npm registry by downloading and extracting
  * its tarball directly — no npm CLI or dependency resolution required.
+ * The download is refused, before anything is extracted, unless it matches
+ * the registry's integrity value for the version (see {@link expectedDigests}).
  *
  * The tarball is extracted to `targetDir/node_modules/{packageName}/`.
  * For scoped packages the scope directory (e.g. `node_modules/@org/`) is
@@ -295,10 +377,15 @@ export async function installPackageFromRegistry(
     if ('error' in resolved) {
       return { success: false, error: resolved.error };
     }
-    const { version, tarballUrl } = resolved;
+    const { version, tarballUrl, dist } = resolved;
 
-    // 2. Download the tarball
+    // 2. Download the tarball and check it against the registry's integrity
+    //    value before anything touches the disk.
     const tarballBuffer = await downloadBuffer(tarballUrl, DOWNLOAD_TIMEOUT, isCustomRegistry(registryUrl));
+    const integrityError = checkTarballIntegrity(packageName, version, dist, tarballBuffer);
+    if (integrityError) {
+      return { success: false, error: integrityError };
+    }
 
     // 3. Prepare the extraction target
     const extractDir = path.join(targetDir, 'node_modules', packageName);

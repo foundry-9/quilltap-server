@@ -98,7 +98,7 @@ export const system = defineResource({
       },
       POST: {
         actions: {
-          initialize: write('Scan and load every plugin; safe to repeat'),
+          initialize: write('Load the plugins (themes only until the instance is unlocked and migrated); safe to repeat'),
           'mark-upgrades-notified': write('Mark the plugin update notice as shown'),
         },
       },

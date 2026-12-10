@@ -49,6 +49,7 @@ import { dispatchHostRpc } from './host-rpc-dispatcher';
 import { applyChildActivityDelta, resetChildActivity } from '../activity-registry';
 import { applyChildAgentRun, resetChildAgentRuns } from '@/lib/agent-runs/registry';
 import { registerShutdownDrain } from '@/lib/process-lifecycle';
+import { startupState } from '@/lib/startup/startup-state';
 
 const log = logger.child({ module: 'jobs:processor-host' });
 
@@ -508,6 +509,15 @@ export function ensureProcessorRunning(): void {
   if (!state.child) {
     if (!pepperAvailable()) {
       log.debug('Deferring background-job child until the encryption key is resolved');
+      return;
+    }
+    // The child loads the plugins for itself, with the saved on/off choices
+    // it reads from the database. Until this process's start-up has run its
+    // migrations that database is not ready to be read, so the child waits:
+    // start-up starts the processor when it reaches its schedulers, and the
+    // jobs queued meanwhile are claimed then.
+    if (startupState.areStartupMigrationsPending()) {
+      log.debug('Deferring background-job child until start-up has run its database migrations');
       return;
     }
     spawnChild();

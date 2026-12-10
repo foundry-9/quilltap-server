@@ -294,6 +294,26 @@ export const PUT = createContextParamsHandler<{ name: string }>(
       logger.debug('[Plugins v1] Plugin choice saved; reloading the plugins', { pluginName, enabled });
       const reload = await reloadPlugins();
 
+      // The reload could not load the plugins (the saved choices could not be
+      // read): the choice is saved and takes effect at the next full load.
+      if (reload.themesOnly) {
+        logger.warn('[Plugins v1] Plugin choice saved, but the plugins could not be reloaded; it takes effect at the next load', {
+          pluginName,
+          enabled,
+          reloadErrors: reload.errors.map((e) => e.error),
+        });
+        return NextResponse.json(
+          {
+            success: true,
+            pending: true,
+            message: `Your choice is saved, but the plugins could not be reloaded just now. The plugin will be ${enabled ? 'switched on' : 'switched off'} at the next load.`,
+            name: pluginName,
+            enabled,
+          },
+          { status: 202 },
+        );
+      }
+
       logger.info('[Plugins v1] Plugin toggled', {
         pluginName,
         enabled,

@@ -36,6 +36,34 @@ export class PluginConfigRepository extends AbstractBaseRepository<PluginConfig>
   }
 
   /**
+   * The saved on/off choice of every plugin that has one, read from the
+   * `pluginName` and `enabled` columns alone, or a throw when the table cannot
+   * be read. The plugin loader reads the choices through this, for two
+   * reasons: a failed read is never taken for "no choices saved" (`findAll`
+   * reports a failed read as an empty list), and a row whose other fields fail
+   * validation still gives its choice (`findAll` drops such a row), so a
+   * plugin saved as off is read as off whatever else its row holds.
+   *
+   * @throws whatever the underlying query threw
+   */
+  async findEnablementChoicesOrThrow(): Promise<Array<{ pluginName: string; enabled: boolean }>> {
+    return this.safeQuery(async () => {
+      const collection = await this.getCollection();
+      const rows = (await collection.find({})) as Array<Record<string, unknown>>;
+      const choices: Array<{ pluginName: string; enabled: boolean }> = [];
+      for (const row of rows) {
+        const pluginName = row.pluginName;
+        if (typeof pluginName !== 'string' || pluginName === '') continue;
+        const enabled = row.enabled;
+        if (enabled === true || enabled === 1) choices.push({ pluginName, enabled: true });
+        else if (enabled === false || enabled === 0) choices.push({ pluginName, enabled: false });
+      }
+      logger.debug('Read the saved plugin on/off choices', { rows: rows.length, choices: choices.length });
+      return choices;
+    }, 'Error reading the saved plugin on/off choices');
+  }
+
+  /**
    * Update a plugin's config (creates it if it does not exist).
    * One row per plugin: the read is strict and a lost race on the unique
    * constraint resolves to the winning row (#414).

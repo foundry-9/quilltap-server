@@ -54,6 +54,7 @@ jest.mock('@/lib/startup/startup-state', () => ({
     waitForReady: async () => true,
     getPhase: () => 'ready',
     isLockedMode: () => mockReadiness.pepperState === 'needs-passphrase',
+    areStartupMigrationsPending: () => false,
   },
 }));
 
@@ -87,7 +88,7 @@ jest.mock('@/lib/themes/theme-registry', () => ({
 }));
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: () => ({
-    pluginConfigs: { findAll: async () => [], findByUserId: async () => [] },
+    pluginConfigs: { findEnablementChoicesOrThrow: async () => [] },
     promptTemplates: { seedSamplePrompts: async () => undefined },
   }),
 }));

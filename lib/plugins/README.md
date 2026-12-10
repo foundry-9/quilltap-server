@@ -26,7 +26,7 @@ Two rules are enforced by tests (`__tests__/unit/lib/plugins/plugin-loader-choke
 |---|---|
 | `loader.ts` | `initializePlugins`, `reloadPlugins`, `syncRegistries`, `loadPluginModule`, `loadPluginRouteHandler` (an API route's handler file, with the same lending and cache), the capability table (`CAPABILITY_ROWS`), the module cache (by path and version), `dispose()` of exports that left a registry, and reload listeners (the background-job child is told through one). |
 | `registry.ts` | `pluginRegistry`: the scanned plugins, the scan errors (`exportState().errors`, which Settings > Plugins draws as "Not loaded" cards) and an index by capability. |
-| `enablement.ts` | The saved on/off choice per plugin (`plugin_configs.enabled`): applied at load, settled after a locked instance unlocks, persisted by the toggle route. |
+| `enablement.ts` | The saved on/off choice per plugin (`plugin_configs.enabled`): whether it can be read now (not while the instance is locked or this process's start-up has not run its migrations; the loader then loads themes only), applied at load through a read that throws on failure (a failed read loads no plugin module), persisted by the toggle route and by a `.qtap` import that switches a plugin off. |
 | `host-services.ts` | The host's implementation of the services the contract defines (logger, app version, reserved tool names, guarded fetch), provided to plugins before any module loads. |
 | `plugin-logger-bridge.ts` | The logger a plugin writes through, tagged with the plugin's name. |
 | `route-loader.ts` | Registers each enabled plugin's `apiRoutes` (the `API_ROUTES` capability) and matches requests to them (served at `/api/plugin-routes/...`, which requires the handler file through `loader.ts`). |
@@ -58,7 +58,7 @@ Two rules are enforced by tests (`__tests__/unit/lib/plugins/plugin-loader-choke
 | File | What it does |
 |---|---|
 | `installer.ts` | The staged install: stage beside the working copy, check, swap by rename, reload, roll back on a load error. `recoverInterruptedPluginInstalls()` restores an interrupted swap at the start of every load. Also uninstall and the installed-plugin listing. |
-| `registry-client.ts` | A small npm registry client: `getPublishedVersions` (every version with the contract stamp from its `package.json`, read from the packument), `getLatestVersion`, and tarball download and extraction. |
+| `registry-client.ts` | A small npm registry client: `getPublishedVersions` (every version with the contract stamp from its `package.json`, read from the packument), `getLatestVersion`, and tarball download and extraction; a download must match one of the version's `dist.integrity` entries of its strongest algorithm (sha512 / sha384 / sha256) or, when `integrity` is absent or holds none of those, `dist.shasum`, and is refused before extraction on a mismatch or when no value can be checked. |
 | `published-versions.ts` | New in 4.17. Pure functions that judge each published version by its `package.json` `quilltap` stamp (`assessContract`) and pick the newest installable one (`chooseInstallableVersion`). Used by the installer's first step and by the update check. |
 | `version-checker.ts` | The update check: offers only a version whose stamp passes, flags ones that need a newer Quilltap, and never installs by itself. An upgrade is `installPlugin` with the version the check offered (the Upgrades view and `quilltap plugins upgrade` both post `?action=install`); nothing waits for a restart. |
 

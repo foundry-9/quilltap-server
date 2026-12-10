@@ -60,6 +60,8 @@ interface StubOptions {
   searchResults?: unknown[]
   /** Answer an install with this HTTP status and body. */
   install?: { status: number; body: unknown }
+  /** Answer the on/off switch with this HTTP status and body. */
+  toggle?: { status: number; body: unknown }
 }
 
 function stubPluginRoutes(upgrades: unknown[] = [], loadErrors: unknown[] = [], options: StubOptions = {}) {
@@ -94,6 +96,10 @@ function stubPluginRoutes(upgrades: unknown[] = [], loadErrors: unknown[] = [], 
       }
       if (url.startsWith('/api/v1/plugins/') && init?.method === 'PUT') {
         enabled = JSON.parse(String(init.body)).enabled
+        if (options.toggle) {
+          const { status, body } = options.toggle
+          return Promise.resolve({ ok: status < 300, status, statusText: '', json: async () => body } as Response)
+        }
         return json({ ok: true })
       }
       return Promise.reject(new Error(`unexpected fetch: ${url}`))
@@ -122,6 +128,19 @@ describe('PluginsTab', () => {
     await waitFor(() => expect(screen.getByRole('switch', { name: `Enable ${PLUGIN.name}` })).toHaveAttribute('aria-checked', 'false'))
     expect(callsTo(spy, '/api/v1/plugins')).toBeGreaterThan(listReads)
     expect(callsTo(spy, '/api/v1/plugins?action=check-upgrades')).toBe(1)
+  })
+
+  it('says a switch is saved but not yet in effect when the server could not reload the plugins', async () => {
+    const message = 'Your choice is saved, but the plugins could not be reloaded just now. The plugin will be switched off at the next load.'
+    jest.mocked(showSuccessToast).mockClear()
+    jest.mocked(showInfoToast).mockClear()
+    stubPluginRoutes([], [], { toggle: { status: 202, body: { success: true, pending: true, message, name: PLUGIN.name, enabled: false } } })
+    renderWithQuery(<PluginsTab />)
+
+    fireEvent.click(await screen.findByRole('switch', { name: `Enable ${PLUGIN.name}` }))
+
+    await waitFor(() => expect(showInfoToast).toHaveBeenCalledWith(message))
+    expect(showSuccessToast).not.toHaveBeenCalled()
   })
 
   it('upgrades to the version the check offered', async () => {

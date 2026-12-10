@@ -71,6 +71,17 @@ export interface InstanceLockConflict {
 interface StartupStateData {
   phase: StartupPhase;
   migrationsComplete: boolean;
+  /**
+   * True from the start of this process's start-up (`register()` in
+   * `instrumentation.ts`, run again after an unlock) until its database
+   * migrations and the embedding repair have run. A start-up that stops
+   * before then (the version guard, an instance lock conflict, an error
+   * thrown before the migrations finish) leaves it set. A process that never runs start-up (the job
+   * child, the CLI's core, tests) never sets it. While it is set no plugin
+   * module is loaded: the saved on/off choices are read only from a migrated
+   * database.
+   */
+  startupMigrationsPending?: boolean;
   isReady: boolean;
   /**
    * True once the fire-and-forget post-startup backfills (character vault
@@ -131,6 +142,7 @@ function getGlobalState(): StartupStateData {
     global.__quilltapStartupState = {
       phase: 'pending',
       migrationsComplete: false,
+      startupMigrationsPending: false,
       isReady: false,
       backgroundSettled: false,
       startTime: Date.now(),
@@ -227,6 +239,32 @@ export const startupState = {
    */
   areMigrationsComplete(): boolean {
     return getGlobalState().migrationsComplete;
+  },
+
+  /**
+   * Mark that this process's start-up has begun and its database migrations
+   * have not run yet. Called at the top of start-up, every time it runs.
+   */
+  markStartupMigrationsPending(): void {
+    getGlobalState().startupMigrationsPending = true;
+    logger.debug('Start-up migrations pending: plugin modules wait for them', { context: 'startup-state' });
+  },
+
+  /**
+   * Mark that this process's start-up has run its database migrations (and
+   * the embedding repair after them).
+   */
+  markStartupMigrationsSettled(): void {
+    getGlobalState().startupMigrationsPending = false;
+    logger.debug('Start-up migrations settled: plugin modules may load', { context: 'startup-state' });
+  },
+
+  /**
+   * Whether this process's start-up has begun and not yet run its database
+   * migrations. False in a process that never runs start-up.
+   */
+  areStartupMigrationsPending(): boolean {
+    return getGlobalState().startupMigrationsPending === true;
   },
 
   /**
@@ -570,6 +608,7 @@ export const startupState = {
     global.__quilltapStartupState = {
       phase: 'pending',
       migrationsComplete: false,
+      startupMigrationsPending: false,
       isReady: false,
       backgroundSettled: false,
       startTime: Date.now(),

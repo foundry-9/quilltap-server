@@ -416,18 +416,22 @@ function findLoadError(
 
 /**
  * Reload the plugins (`reloadPlugins()`, which also tells the job child) and
- * return the load errors. Imported lazily: the loader imports this module for
- * its install recovery.
+ * return the load errors and whether the reload loaded the plugins at all (a
+ * theme-only reload, when the saved on/off choices could not be read, loads
+ * none). Imported lazily: the loader imports this module for its install
+ * recovery.
  */
-async function reloadAfterInstallStep(): Promise<Array<{ plugin: string; error: string }>> {
+async function reloadAfterInstallStep(): Promise<{ errors: Array<{ plugin: string; error: string }>; loaded: boolean }> {
   const { reloadPlugins } = await import('./loader');
   const result = await reloadPlugins();
+  const loaded = !result.themesOnly;
   logger.debug('Plugins reloaded after install step', {
     context: 'PluginInstaller.reloadAfterInstallStep',
     success: result.success,
+    loaded,
     errors: result.errors.length,
   });
-  return result.errors;
+  return { errors: result.errors, loaded };
 }
 
 // ============================================================================
@@ -593,7 +597,14 @@ async function runInstall(packageName: string, options: InstallOptions): Promise
     // Step 5: reload, and roll back on a load error for this plugin
     let loadError: string | undefined;
     try {
-      loadError = findLoadError(await reloadAfterInstallStep(), packageName, safeDirName);
+      const reload = await reloadAfterInstallStep();
+      // A reload that loaded no plugin has not shown the new version loads:
+      // it is not a verified install, so the previous version is kept.
+      loadError = reload.loaded
+        ? findLoadError(reload.errors, packageName, safeDirName)
+        : `the plugins could not be loaded to check the new version (${
+            reload.errors.map((e) => e.error).join('; ') || 'the saved plugin on/off choices could not be read'
+          }). Try again in a moment.`;
     } catch (reloadError) {
       loadError = reloadError instanceof Error ? reloadError.message : String(reloadError);
     }

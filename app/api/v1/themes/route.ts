@@ -61,7 +61,7 @@ async function readBody<T>(request: NextRequest, schema: z.ZodType<T>): Promise<
 async function ensureInitialized() {
   const { isPluginSystemInitialized, initializePlugins } = await getPluginInit();
   if (!isPluginSystemInitialized()) {
-    logger.info('Plugin system not initialized, initializing now', {
+    logger.debug('Plugin system not initialized, initializing now', {
       context: 'themes-api',
     });
     await initializePlugins();

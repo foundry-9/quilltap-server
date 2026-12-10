@@ -47,7 +47,7 @@ jest.mock('@/lib/themes/theme-registry', () => ({
 
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: () => ({
-    pluginConfigs: { findByUserId: async () => [] },
+    pluginConfigs: { findEnablementChoicesOrThrow: async () => [] },
     promptTemplates: { seedSamplePrompts: jest.fn(async () => undefined) },
   }),
 }));

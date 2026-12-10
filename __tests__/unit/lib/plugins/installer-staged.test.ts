@@ -245,6 +245,26 @@ describe('staged plugin install (#477)', () => {
     expect(reloadPlugins).toHaveBeenCalledWith();
   });
 
+  it('a reload that could not load the plugins is not a verified install: the previous version is kept', async () => {
+    registryServes('1.1.0');
+    jest.mocked(reloadPlugins)
+      .mockResolvedValueOnce({
+        ...okReload(),
+        success: false,
+        themesOnly: true,
+        errors: [{ plugin: 'system', error: 'The saved plugin on/off choices could not be read, so no plugin was loaded: database is not open' }],
+      })
+      .mockResolvedValueOnce(okReload());
+
+    const result = await installPlugin(PKG);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/^Kept version 1\.0\.0: /);
+    expect(result.error).toMatch(/could not be loaded to check/);
+    expect(installedVersion(npmDir)).toBe('1.0.0');
+    expect(reloadPlugins).toHaveBeenCalledTimes(2);
+  });
+
   it('the reload during the swap sees the new copy and leaves the previous one alone', async () => {
     registryServes('1.1.0');
     let seenDuringReload: string | null = null;

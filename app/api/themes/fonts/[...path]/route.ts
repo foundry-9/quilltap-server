@@ -75,7 +75,7 @@ export async function GET(
 
     // Ensure plugin/theme system is initialized
     if (!isPluginSystemInitialized()) {
-      logger.info('Plugin system not initialized, initializing now', {
+      logger.debug('Plugin system not initialized, initializing now', {
         context: 'themes-fonts-GET',
       });
       await initializePlugins();

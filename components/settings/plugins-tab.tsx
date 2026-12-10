@@ -282,9 +282,11 @@ export default function PluginsTab() {
   const [upgradeInProgress, setUpgradeInProgress] = useState<string | null>(null)
   const [confirmingUpgrade, setConfirmingUpgrade] = useState<PluginUpgrade | null>(null)
 
+  // The switch answers `{ pending: true, message }` (202) when the choice was
+  // saved but the server could not reload the plugins yet.
   const toggleMutation = useMutation({
     mutationFn: ({ pluginName, enabled }: { pluginName: string; enabled: boolean }) =>
-      apiFetch(`/api/v1/plugins/${encodeURIComponent(pluginName)}`, {
+      apiFetch<{ pending?: boolean; message?: string }>(`/api/v1/plugins/${encodeURIComponent(pluginName)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ enabled }),
@@ -311,13 +313,17 @@ export default function PluginsTab() {
   const handleTogglePlugin = async (pluginName: string, currentEnabled: boolean) => {
     setToggling(prev => new Set(prev).add(pluginName))
     try {
-      await toggleMutation.mutateAsync({ pluginName, enabled: !currentEnabled })
+      const answer = await toggleMutation.mutateAsync({ pluginName, enabled: !currentEnabled })
 
       await refreshPluginList()
 
-      showSuccessToast(
-        !currentEnabled ? 'Plugin enabled successfully' : 'Plugin disabled successfully'
-      )
+      if (answer?.pending) {
+        showInfoToast(answer.message || 'Your choice is saved. It takes effect when the plugins next load.')
+      } else {
+        showSuccessToast(
+          !currentEnabled ? 'Plugin enabled successfully' : 'Plugin disabled successfully'
+        )
+      }
     } catch (err) {
       showErrorToast(apiErrorMessage(err, 'Failed to update plugin'))
     } finally {

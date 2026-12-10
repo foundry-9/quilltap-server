@@ -25,7 +25,7 @@ import { createContextFreeHandler } from '@/lib/api/middleware';
 
 async function ensureInitialized() {
   if (!isPluginSystemInitialized()) {
-    logger.info('Plugin system not initialized, initializing now', {
+    logger.debug('Plugin system not initialized, initializing now', {
       context: 'theme-item-api',
     });
     await initializePlugins();

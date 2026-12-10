@@ -1009,7 +1009,7 @@ Routes: [`photos`](#photos). Service: `lib/photos/user-gallery-service.ts`.
 
 #### Install and upgrade
 
-`POST /api/v1/plugins?action=install` extracts the download into a staging folder and checks it there (package name, manifest, Quilltap compatibility, main file); only then does it replace the working copy by rename and reload the plugins. If the new version fails to load, the previous copy is put back and the answer is `400` with the error `Kept version X: <reason>`. A failed or refused install never removes the working copy. Success is `201`.
+`POST /api/v1/plugins?action=install` checks the downloaded tarball against the registry's integrity value for the version (`dist.integrity`'s entries of its strongest algorithm, sha512 / sha384 / sha256, of which the bytes must match one; or `dist.shasum` when `integrity` is absent or holds none of those) and refuses it with `400`, before extracting anything, on a mismatch or when no value can be checked. A reload after the swap that cannot load the plugins counts as a failed check: the previous copy is put back. It then extracts the download into a staging folder and checks it there (package name, manifest, Quilltap compatibility, main file); only then does it replace the working copy by rename and reload the plugins. If the new version fails to load, the previous copy is put back and the answer is `400` with the error `Kept version X: <reason>`. A failed or refused install never removes the working copy. Success is `201`.
 
 With a `version`, exactly that version is installed, an older one included. Without one, the version is the newest whose `package.json` stamp this Quilltap accepts, chosen as the update check chooses (stable versions up to the `latest` tag, `latest` itself, the installed version, and, when the installed version is a prerelease, any version above it; precedence by semver, a prerelease below its release). That choice is then held against the installed version: older is refused with `409` and `{ error, details: { code: 'WOULD_DOWNGRADE', installedVersion, newestVersion } }`; equal is `200` `{ success: true, unchanged: true, message, plugin: { name, version } }`. Neither downloads anything.
 
@@ -1021,7 +1021,7 @@ With a `version`, exactly that version is installed, an older one included. With
 
 #### Enable and disable
 
-`PUT /api/v1/plugins/[name]` saves the choice first (`persistPluginEnablement`), so it survives a restart, then reloads the plugins (`reloadPlugins`, `lib/plugins/loader.ts`): every capability registry (providers, tools, search, moderation, system prompts, plugin API routes) is rebuilt, the background-job child is sent `plugins-changed` and reloads its own, and the built-in prompt templates are re-seeded. The change applies to the next request. `[name]` matches a plugin name or package name; neither is `404`.
+`PUT /api/v1/plugins/[name]` saves the choice first (`persistPluginEnablement`), so it survives a restart, then reloads the plugins (`reloadPlugins`, `lib/plugins/loader.ts`): every capability registry (providers, tools, search, moderation, system prompts, plugin API routes) is rebuilt, the background-job child is sent `plugins-changed` and reloads its own, and the built-in prompt templates are re-seeded. The change applies to the next request, and the answer is `200`. When the reload cannot load the plugins (the saved choices could not be read), the choice is still saved and the answer is `202` `{ success: true, pending: true, message, name, enabled }`: it takes effect at the next full load, which also sends the job child `plugins-changed` and re-seeds the prompts then. `[name]` matches a plugin name or package name; neither is `404`.
 
 #### Reload
 
@@ -1268,7 +1268,7 @@ All pool, eligibility, layout and composition logic is in `lib/dynamic-backgroun
 
 #### Plugin start-up routes
 
-- `system/plugins` runs under `createContextFreeHandler`, so it answers on the unlock screen and during start-up. `GET ?action=state` reports the plugin system's initialization state without starting it; `POST ?action=initialize` scans and loads every plugin and is idempotent.
+- `system/plugins` runs under `createContextFreeHandler`, so it answers on the unlock screen and during start-up. `GET ?action=state` reports the plugin system's initialization state without starting it; `POST ?action=initialize` loads the plugins and is idempotent; until the instance is unlocked and this process's start-up has run its database migrations it loads the theme registry only and no plugin module (as it does when the saved on/off choices cannot be read), and the full load happens after that.
 - The start-up update check runs after plugins load, in the background, and only when an npm-installed plugin exists. It installs nothing; the user installs from **Settings > Plugins > Upgrades** (`POST /api/v1/plugins?action=install`). `GET /api/v1/system/plugins?action=upgrades` answers `ready` (start-up finished), `pending` (the check is still running), `notify` (`check.available` is not empty and the notice has not been shown) and `check` (`null` until the check finishes or when nothing was checked). `check.needsNewerQuilltap` lists updates whose newest version fails this Quilltap's compatibility check; they are shown, not offered. `POST ?action=mark-upgrades-notified` marks the notice shown so a refresh does not repeat it.
 
 #### The retired pepper vault
@@ -1483,7 +1483,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `9ef9d8f096a037094ed32a8095f54af12ec8cb8eece0f0ef24303f7705dcf9f4`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `76f13bac09af99919391fa32a3dcf6e9eeb8ee7e41764a2cbf082a2c87e0aa87`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -3643,7 +3643,7 @@ The server itself: start-up, unlock, backup and restore, background jobs, plugin
 |---|---|---|---|---|---|
 | GET | `state` | read | Get the plugin system's initialization state without starting it |  | json |
 | GET | `upgrades` | read | Get what the start-up plugin update check found |  | json |
-| POST | `initialize` | write | Scan and load every plugin; safe to repeat |  | json |
+| POST | `initialize` | write | Load the plugins (themes only until the instance is unlocked and migrated); safe to repeat |  | json |
 | POST | `mark-upgrades-notified` | write | Mark the plugin update notice as shown |  | json |
 
 #### `/api/v1/system/restore`

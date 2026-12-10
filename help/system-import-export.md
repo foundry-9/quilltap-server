@@ -79,6 +79,8 @@ If an earlier version of Quilltap left you with two default profiles of the same
 ## Document stores and settings on import
 
 - **Document stores from folders arrive disabled.** A store that points at a folder on the exporting computer (a filesystem or Obsidian store) is imported switched off. The preview shows the folder path. Check that the folder is one you recognize, then enable the store in the Scriptorium. Overwriting never changes an existing store's folder or type.
+- **Plugin settings never switch a plugin on.** Imported plugin settings are merged into what the plugin already has here. If the file has a plugin switched off, the import switches it off here too, but it never switches a plugin on.
+- **A tool plugin whose settings change is switched off.** A tool plugin gives models a tool they can call, such as the curl tool or the MCP connector. When an import changes the settings of a tool plugin, or of a plugin that is not installed here, Quilltap switches that plugin off. The **Warnings** on the **Import Complete** screen name it: its settings were imported and it is switched off. Open **Settings**, then the **Plugins** card, check the plugin's **Settings**, and switch it on when you are happy with them. If the import leaves a tool plugin's settings exactly as they were, the plugin is not switched off. See [Plugins](plugins.md).
 - **Instance settings overwrite on purpose.** That is the point of "move my setup". The settings in the file replace the same settings here, whatever conflict strategy you choose. See the next two sections for which settings are in the file and how their profile choices are matched.
 - **Files are re-filed.** File contents come across in full but receive new storage locations here. Attachments that refer to characters or chats not present on this instance are unhooked, and the warnings say how many.
 - **Pictures in older exports are re-pointed.** An export made before Quilltap 4.17 refers to pictures and attachments by an older kind of file id. When a file the export carries is imported, every portrait, chat attachment, story background and wardrobe picture in the same import that used it is updated to the imported copy. A character portrait that names a file the export does not carry, and that does not exist on this instance, is cleared, and the warnings name it.
@@ -179,6 +181,9 @@ This is expected for a short while. Each memory is re-indexed against your embed
 
 **I ended up with duplicates.**
 **Import as duplicates** always makes copies. Use **Skip existing entities** or **Overwrite existing entities** to avoid them, and delete the extras by hand.
+
+**A tool plugin is switched off after an import.**
+The import changed the plugin's settings, so Quilltap switched it off until you check them. The warning on the **Import Complete** screen names the plugin. Open the **Plugins** card in **Settings**, review the plugin's **Settings**, and switch it on.
 
 **An imported document store does nothing.**
 Stores that point at folders arrive disabled. Enable them in the Scriptorium after checking the path.

@@ -67,7 +67,9 @@ A plugin can also be refused because it was built for a *newer* Quilltap than yo
 1. Click the switch on the plugin's card.
 2. A message confirms "Plugin enabled successfully" or "Plugin disabled successfully".
 
-The change takes effect right away, with no restart. Turning off a tool plugin such as curl removes its tool from new requests at once; turning off a provider removes it from the provider lists; turning on a plugin that was off when Quilltap started loads it. Background work (such as memory and embedding jobs) picks up the change too. A page that is already open may need a refresh to show the new lists. Turning a plugin off does not delete it. Your choice is saved and survives a restart, including on an instance protected by a passphrase. It is also included in backups and exports.
+The change normally takes effect right away, with no restart. If Quilltap saved your choice but could not reload the plugins at that moment, the message says so instead: "Your choice is saved, but the plugins could not be reloaded just now." The plugin is then switched on or off the next time the plugins load successfully. Until then the card shows the plugin as it was. To try again, wait a moment and click the switch again, or restart Quilltap. Turning off a tool plugin such as curl removes its tool from new requests at once; turning off a provider removes it from the provider lists; turning on a plugin that was off when Quilltap started loads it. Background work (such as memory and embedding jobs) picks up the change too. A page that is already open may need a refresh to show the new lists. Turning a plugin off does not delete it. Your choice is saved and survives a restart, including on an instance protected by a passphrase. It is also included in backups and exports. Importing a `.qtap` file never switches a plugin on, and it switches a tool plugin off when it changes that plugin's settings (see [Import & Export](system-import-export.md)).
+
+Quilltap loads plugins only after the instance is unlocked and its database is up to date, because your on/off choices are stored in the database. On an instance protected by a passphrase, that means after you enter the passphrase and Quilltap finishes updating the database. Until then only themes are loaded, so the unlock and start-up screens look right. A plugin you turned off is never loaded at all. If Quilltap cannot read your on/off choices when it starts, it loads no plugins and the log says why. It tries again the next time the plugins are asked for, at most once every few seconds; restarting Quilltap also tries again. If it cannot read them later, when it reloads the plugins after a change, the plugins already loaded stay in use until a load succeeds.
 
 To keep a plugin off from startup, an administrator can set the `SITE_PLUGINS_DISABLED` environment variable to a comma-separated list of plugin names (`SITE_PLUGINS_ENABLED` can list the ones to allow).
 
@@ -120,7 +122,9 @@ When every plugin was checked and none has a newer version, the view reads "All 
 
 An install or upgrade never removes the version that was working. Quilltap downloads the new version into a separate folder and checks it there first. It is put in place only if it passes, and the old version is set aside until the new one has loaded.
 
-- If the download fails, or the new version is not a valid plugin or needs a newer Quilltap, you see an error and the old version stays installed and in use.
+Before it unpacks a download, Quilltap compares the file with the integrity value npm publishes for that version (a fingerprint of the exact file). If they differ, the error says the download "does not match the registry's integrity value". If npm gives no integrity value Quilltap can check, the error says so. In both cases nothing is unpacked.
+
+- If the download fails or does not match, or the new version is not a valid plugin or needs a newer Quilltap, you see an error and the old version stays installed and in use.
 - If the new version is put in place but fails to load, Quilltap puts the old version back and the error starts with "Kept version" and the old version number.
 - If Quilltap stops in the middle of an upgrade (for example, the computer loses power), it puts the old version back the next time it starts.
 
@@ -180,6 +184,14 @@ To write your own plugin, start with `quilltap plugins create`, which writes a w
 **I installed a plugin but nothing changed.** Restart Quilltap. Then check that the plugin is on and that you finished its setup, such as adding a key or opening its **Settings**.
 
 **Install fails.** Check your internet connection and that the name starts with `qtap-plugin-`. The error message says what went wrong. If it says the plugin was built for an older Quilltap plugin contract, no published version works with this Quilltap yet; ask the plugin's author for a rebuilt version. Try again, or restart and retry. A failed install or upgrade leaves the version you had installed and in use.
+
+**An install or upgrade says the download "does not match the registry's integrity value".** The file Quilltap received is not the one npm lists for that version. It may have been damaged on the way, or a proxy or mirror between you and npm served a different file. Nothing was installed, and any version you had stays in use. Try again later. If it keeps happening on the same network, check any proxy or package mirror you use.
+
+**An install or upgrade says the registry gave no integrity value.** npm, or the package mirror you use, did not list a fingerprint for that version that Quilltap can check, so Quilltap refused it. Ask the plugin's author to publish the version again, or install a different version.
+
+**A tool plugin I had switched on is off after an import.** The `.qtap` import changed that plugin's settings, so Quilltap switched it off for you to check them. Open its **Settings**, review them, and switch it on. See [Import & Export](system-import-export.md).
+
+**An install or upgrade says the plugins could not be loaded to check the new version.** Quilltap could not read your on/off choices at that moment, so it could not load the new version to check it. It put the previous version back (for a first install, it removed the new plugin). Wait a moment and try again; if it keeps happening, restart Quilltap and check the log.
 
 **An upgrade says "Kept version" and an error.** The new version was downloaded but failed to load, so Quilltap put the previous version back. The plugin keeps working as before. Check the plugin's changelog or repository for a fix, or try again after a later release.
 

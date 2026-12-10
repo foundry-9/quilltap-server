@@ -12,6 +12,13 @@
  *
  * - {@link initializePlugins} is the idempotent start-up entry: the first call
  *   loads, later calls join or return that load.
+ * - While the saved on/off choices cannot be read (the instance is locked, or
+ *   this process's start-up has not run its database migrations) a load fills
+ *   the theme registry only, which the unlock page needs, and evaluates no
+ *   plugin module. A full load whose read of the choices fails does the same.
+ *   The first {@link initializePlugins} once the choices can be read does the
+ *   full load with them in hand, so a plugin saved as off is never
+ *   evaluated.
  * - {@link reloadPlugins} loads again (after the plugins or their switches
  *   changed), re-seeds the built-in prompt templates and tells whoever listens
  *   ({@link setPluginReloadListener}; the job child, through
@@ -44,7 +51,7 @@ import {
 import type { PluginCapability } from '@/lib/schemas/plugin-manifest';
 import { scanPlugins, type LoadedPlugin, type PluginLoadError } from './manifest-loader';
 import { pluginRegistry } from './registry';
-import { applyStoredPluginEnablement, settleDeferredPluginEnablement } from './enablement';
+import { applyStoredPluginEnablement, canReadStoredPluginEnablement } from './enablement';
 import { registerPluginRoutes, getPluginRouteRegistry, pluginRouteRegistry } from './route-loader';
 import { initializeProviderRegistry, providerRegistry } from './provider-registry';
 import { initializeToolRegistry, toolRegistry } from './tool-registry';
@@ -55,6 +62,12 @@ import { provideHostServicesToPlugins, withdrawHostServicesFromPlugins } from '.
 
 const CONTEXT = 'plugin-loader';
 
+/**
+ * After a full load could not read the saved on/off choices, how long the next
+ * full attempt waits. Calls inside the interval get the theme-only state.
+ */
+export const PLUGIN_CHOICES_RETRY_MS = 5_000;
+
 /** How long a plugin's `dispose()` may take before the load goes on without it. */
 const DISPOSE_TIMEOUT_MS = 5_000;
 
@@ -64,6 +77,12 @@ const DISPOSE_TIMEOUT_MS = 5_000;
 
 export interface PluginInitializationResult {
   success: boolean;
+  /**
+   * Set when the load filled the theme registry only and loaded no plugin
+   * (the saved on/off choices could not be read). The plugins are not loaded
+   * as asked; they load at the next full load.
+   */
+  themesOnly?: true;
   stats: {
     total: number;
     enabled: number;
@@ -89,6 +108,13 @@ export interface PluginLoadFailure {
   plugin: string;
   error: string;
 }
+
+/**
+ * What a load does: `full` scans the plugins, reads the saved on/off choices
+ * and loads the enabled plugins' modules; `themes` (while the choices cannot
+ * be read) fills the theme registry and touches no plugin.
+ */
+type LoadKind = 'full' | 'themes';
 
 /** Called after every {@link reloadPlugins}. */
 export type PluginReloadListener = () => void | Promise<void>;
@@ -173,10 +199,12 @@ interface RouteHandlerEntry {
 }
 
 interface LoaderState {
-  /** The last load finished and every registry is filled. */
+  /** The last full load finished and every registry is filled. A theme-only load never sets it. */
   initialized: boolean;
   /** The last load started; later loads queue behind it. */
   loading: Promise<PluginInitializationResult> | null;
+  /** What the last load started does (or did); null before any load. */
+  loadingKind: LoadKind | null;
   /** Loaded modules by plugin path and version (development plugins are never kept). */
   modules: Map<string, unknown>;
   /**
@@ -193,11 +221,22 @@ interface LoaderState {
   loadFailures: Map<string, string[]>;
   /** Told after every reload, by key. */
   listeners: Map<string, PluginReloadListener>;
+  /** Counts queued loads; each load knows its number. */
+  loadSeq?: number;
+  /**
+   * The number of the earliest load a reload's tail (the prompt re-seed and
+   * the listeners) is owed to, or null. The first full load with that number
+   * or a later one runs it; a load queued before the reload does not.
+   */
+  reloadTailOwedFrom?: number | null;
+  /** When a full load last failed to read the saved choices (`Date.now()`), or null. */
+  choicesReadFailedAt?: number | null;
 }
 
 const state = processSingleton<LoaderState>('plugins.loader.state', () => ({
   initialized: false,
   loading: null,
+  loadingKind: null,
   modules: new Map(),
   routeHandlers: new Map(),
   active: new Map(),
@@ -496,15 +535,110 @@ async function disposeDeparted(nowActive: Map<object, string>): Promise<void> {
 // THE LOAD
 // ============================================================================
 
-/** Run a load after any load already under way. */
-function queueLoad(): Promise<PluginInitializationResult> {
+/**
+ * The kind of load the instance can have now: theme-only while the saved
+ * on/off choices cannot be read (the instance is locked, or this process's
+ * start-up has not run its database migrations).
+ */
+function loadKindNow(): LoadKind {
+  return canReadStoredPluginEnablement() ? 'full' : 'themes';
+}
+
+/** Run a load of this kind after any load already under way. */
+function queueLoad(kind: LoadKind): Promise<PluginInitializationResult> {
   const previous = state.loading;
-  const load = (previous ? previous.then(() => undefined, () => undefined) : Promise.resolve()).then(performLoad);
+  const seq = (state.loadSeq ?? 0) + 1;
+  state.loadSeq = seq;
+  const load: Promise<PluginInitializationResult> = (
+    previous ? previous.then(() => undefined, () => undefined) : Promise.resolve()
+  ).then(() => runLoad(load, kind, seq));
   state.loading = load;
+  state.loadingKind = kind;
+  logger.debug('Plugin load queued', { context: CONTEXT, kind, behindAnother: previous !== null });
   return load;
 }
 
-async function performLoad(): Promise<PluginInitializationResult> {
+/**
+ * Run one queued load. A full load queued just before the choices became
+ * unreadable (a lock) runs as a theme-only load, and is recorded as one, so
+ * the next caller once they can be read loads the plugins.
+ */
+function runLoad(
+  load: Promise<PluginInitializationResult>,
+  queuedAs: LoadKind,
+  seq: number,
+): Promise<PluginInitializationResult> {
+  const kind: LoadKind = queuedAs === 'full' ? loadKindNow() : queuedAs;
+  if (kind !== queuedAs) {
+    logger.debug('The saved choices became unreadable after a full load was queued; loading themes only', { context: CONTEXT });
+    if (state.loading === load) state.loadingKind = kind;
+  }
+  if (kind !== 'full') return performThemeOnlyLoad();
+  return performLoad(load).then(async (result) => {
+    if (state.initialized) await runOwedReloadTail(result, seq);
+    return result;
+  });
+}
+
+/**
+ * Run a reload's tail after a full load: outside the job child, re-seed the
+ * built-in prompt templates (a system-prompt plugin changes the shipped set),
+ * then tell every reload listener (the job child, which reloads its own).
+ * Runs only when a tail is owed to this load (a reload queued at or before
+ * it), and once: the debt is cleared before anything awaits. It runs inside the load, so every caller that awaits the
+ * load sees it done. A listener must not wait on a plugin reload itself.
+ */
+async function runOwedReloadTail(result: PluginInitializationResult, seq: number): Promise<void> {
+  const owedFrom = state.reloadTailOwedFrom ?? null;
+  if (owedFrom === null || seq < owedFrom) return;
+  state.reloadTailOwedFrom = null;
+
+  if (process.env.QUILLTAP_JOB_CHILD !== '1') {
+    await reseedBuiltInPrompts();
+  }
+
+  for (const [key, listener] of state.listeners) {
+    try {
+      await listener();
+    } catch (error) {
+      logger.warn('A plugin reload listener failed', { context: CONTEXT, listener: key, error: getErrorMessage(error) });
+    }
+  }
+
+  logger.debug('Plugins reloaded', {
+    context: CONTEXT,
+    success: result.success,
+    errors: result.errors.length,
+    listeners: state.listeners.size,
+  });
+}
+
+/**
+ * The load while the saved choices cannot be read: the theme registry (the
+ * default theme and every installed theme bundle, which are data), for the
+ * unlock page and the start-up screens. No plugin is scanned, no module is evaluated, no capability or route
+ * is registered, and the loader is not marked initialized.
+ */
+async function performThemeOnlyLoad(): Promise<PluginInitializationResult> {
+  const result: PluginInitializationResult = {
+    success: false,
+    stats: pluginRegistry.getStats(),
+    warnings: [],
+    errors: [],
+  };
+  try {
+    await initializeThemeRegistry();
+    result.success = true;
+    result.themesOnly = true;
+    logger.info('Themes loaded; plugins load once the saved on/off choices can be read', { context: CONTEXT });
+  } catch (error) {
+    logger.error('Failed to load themes in a theme-only load', { context: CONTEXT, error: getErrorMessage(error) });
+    result.errors.push({ plugin: 'system', error: getErrorMessage(error) });
+  }
+  return result;
+}
+
+async function performLoad(load: Promise<PluginInitializationResult>): Promise<PluginInitializationResult> {
   const startTime = Date.now();
   const result: PluginInitializationResult = {
     success: false,
@@ -547,7 +681,28 @@ async function performLoad(): Promise<PluginInitializationResult> {
     pruneModuleCache(validatedPlugins);
 
     // The operator's saved on/off choices win over each manifest's default.
-    await applyStoredPluginEnablement(validatedPlugins);
+    // A load that cannot read them loads no plugin module: it becomes a
+    // theme-only load, the registries stay as they were, and the next call
+    // tries again.
+    try {
+      await applyStoredPluginEnablement(validatedPlugins);
+      state.choicesReadFailedAt = null;
+    } catch (error) {
+      logger.warn('The saved plugin on/off choices could not be read; loading themes only', {
+        context: CONTEXT,
+        error: getErrorMessage(error),
+      });
+      if (state.loading === load) state.loadingKind = 'themes';
+      state.choicesReadFailedAt = Date.now();
+      const themesOnly = await performThemeOnlyLoad();
+      themesOnly.themesOnly = true;
+      themesOnly.success = false;
+      themesOnly.errors.push({
+        plugin: 'system',
+        error: `The saved plugin on/off choices could not be read, so no plugin was loaded: ${getErrorMessage(error)}`,
+      });
+      return themesOnly;
+    }
 
     await pluginRegistry.initialize({
       plugins: validatedPlugins,
@@ -611,85 +766,93 @@ async function performLoad(): Promise<PluginInitializationResult> {
   }
 }
 
-/**
- * Apply saved plugin choices deferred while locked, to the live registry. When
- * any plugin was switched, the plugins are reloaded and the reload's result
- * returned; otherwise null.
- */
-async function settleDeferredEnablement(): Promise<PluginInitializationResult | null> {
-  const switched = await settleDeferredPluginEnablement(
-    (name, enabled) => (enabled ? pluginRegistry.enable(name) : pluginRegistry.disable(name)),
-    (name) => pluginRegistry.get(name)?.enabled,
-  );
-  if (switched === 0) return null;
-  logger.debug('Deferred plugin on/off choices switched plugins; reloading', { context: CONTEXT, switched });
-  return reloadPlugins();
+/** The loaded state, for a caller after a full load. */
+function currentResult(): PluginInitializationResult {
+  return {
+    success: true,
+    stats: pluginRegistry.getStats(),
+    warnings: [],
+    errors: pluginRegistry.getErrors(),
+  };
 }
 
 /**
  * Initialize the plugin system. Idempotent: the first call loads; a call
- * during the load joins it; a call after it returns the current state, after
- * applying any saved on/off choices a load made while the instance was locked
- * could not read (the unlock page's theme requests can start the plugin
- * system early).
+ * during the load joins it; a call after it returns the current state.
+ *
+ * While the saved choices cannot be read (the instance is locked, or this
+ * process's start-up has not run its database migrations) the load is
+ * theme-only (see {@link performThemeOnlyLoad}) and later calls while that
+ * lasts return it. The first call once they can be read (start-up's own, or
+ * any route's that comes first) does the full load, behind the theme-only one
+ * if it is still running. A full load whose read fails is theme-only too, and
+ * the next call tries again.
  *
  * @param forceRescan - The same as {@link reloadPlugins}.
  */
 export async function initializePlugins(forceRescan: boolean = false): Promise<PluginInitializationResult> {
   if (forceRescan) return reloadPlugins();
 
-  if (state.initialized) {
-    const reloaded = await settleDeferredEnablement();
-    if (reloaded) return reloaded;
-    return {
-      success: true,
-      stats: pluginRegistry.getStats(),
-      warnings: [],
-      errors: pluginRegistry.getErrors(),
-    };
-  }
+  if (state.initialized) return currentResult();
+
+  // A load with no kind was started by an older copy of this module (a dev
+  // server's hot reload keeps the process singleton), which loaded in full.
+  if (state.loading && state.loadingKind !== 'themes') return state.loading;
 
   if (state.loading) {
-    const result = await state.loading;
-    return (await settleDeferredEnablement()) ?? result;
+    if (loadKindNow() === 'themes') return state.loading;
+    // The last full load could not read the choices: wait out the retry
+    // interval before scanning and reading again.
+    const failedAt = state.choicesReadFailedAt ?? null;
+    if (failedAt !== null && Date.now() - failedAt < PLUGIN_CHOICES_RETRY_MS) {
+      logger.debug('The saved choices could not be read recently; not retrying yet', {
+        context: CONTEXT,
+        retryInMs: PLUGIN_CHOICES_RETRY_MS - (Date.now() - failedAt),
+      });
+      return state.loading;
+    }
+    // Readable since the theme-only load: wait for it, then load in full
+    // unless another caller already queued (or finished) the full load.
+    await state.loading.catch(() => undefined);
+    if (state.initialized) return currentResult();
+    if (state.loadingKind === 'full') return state.loading;
+    logger.debug('Saved choices readable: loading plugins after the theme-only load', { context: CONTEXT });
+    return queueLoad('full');
   }
 
-  logger.debug('Loading plugins for the first time', { context: CONTEXT });
-  return queueLoad();
+  const kind = loadKindNow();
+  logger.debug('Loading plugins for the first time', { context: CONTEXT, kind });
+  return queueLoad(kind);
 }
 
 /**
  * Reload the plugins after they or their on/off switches changed (the
- * switch, install, upgrade, uninstall, a rollback, an unlock that switched a
- * plugin): rescan, re-read the saved choices, re-fill every capability
+ * switch, install, upgrade, uninstall, a rollback, an import that switched a
+ * plugin off): rescan, re-read the saved choices, re-fill every capability
  * registry (an empty one included), dispose what left. Runs after any load
  * already under way. Then, outside the job child, re-seeds the built-in
  * prompt templates (a system-prompt plugin changes the shipped set), and
  * tells every reload listener (the job child, which reloads its own).
+ *
+ * While the saved choices cannot be read, or when the read fails, the reload
+ * is theme-only: the capability registries are left as they are, the loader
+ * is no longer initialized, and the next {@link initializePlugins} that can
+ * read them loads the plugins.
  */
 export async function reloadPlugins(): Promise<PluginInitializationResult> {
-  logger.info('Reloading plugins', { context: CONTEXT });
+  const kind = loadKindNow();
+  logger.info('Reloading plugins', { context: CONTEXT, kind });
   state.initialized = false;
-  const result = await queueLoad();
+  const load = queueLoad(kind);
+  // The tail (re-seed, listeners) runs at the end of this load if it is full,
+  // else of the first full load after it, whichever call that comes through.
+  // Set before anything awaits, so the load cannot finish first.
+  state.reloadTailOwedFrom ??= state.loadSeq ?? 0;
+  const result = await load;
 
-  if (process.env.QUILLTAP_JOB_CHILD !== '1') {
-    await reseedBuiltInPrompts();
+  if (result.themesOnly) {
+    logger.debug('Theme-only reload; prompts and listeners wait for the next full load', { context: CONTEXT });
   }
-
-  for (const [key, listener] of state.listeners) {
-    try {
-      await listener();
-    } catch (error) {
-      logger.warn('A plugin reload listener failed', { context: CONTEXT, listener: key, error: getErrorMessage(error) });
-    }
-  }
-
-  logger.debug('Plugins reloaded', {
-    context: CONTEXT,
-    success: result.success,
-    errors: result.errors.length,
-    listeners: state.listeners.size,
-  });
   return result;
 }
 
@@ -720,7 +883,11 @@ export async function reseedBuiltInPrompts(): Promise<void> {
 // STATE ACCESS
 // ============================================================================
 
-/** Whether the last load finished. */
+/**
+ * Whether the last full load finished: the plugins are loaded with the saved
+ * on/off choices. A theme-only load does not count, so a caller that loads
+ * when this is false gets the full load once the choices can be read.
+ */
 export function isPluginSystemInitialized(): boolean {
   return state.initialized;
 }
@@ -774,6 +941,9 @@ export function getPluginLoadFailures(): Map<string, string[]> {
 export function resetPluginSystem(): void {
   state.initialized = false;
   state.loading = null;
+  state.loadingKind = null;
+  state.reloadTailOwedFrom = null;
+  state.choicesReadFailedAt = null;
   state.modules.clear();
   state.routeHandlers = new Map();
   state.active.clear();

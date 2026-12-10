@@ -157,6 +157,8 @@ export interface MockLLMLogsRepository {
 
 export interface MockPluginConfigsRepository {
   findByUserId: jest.Mock;
+  /** The plugin loader's strict read of the saved on/off choices. */
+  findEnablementChoicesOrThrow: jest.Mock;
   findById: jest.Mock;
   create: jest.Mock;
   update: jest.Mock;
@@ -424,6 +426,7 @@ export function createMockLLMLogsRepository(): MockLLMLogsRepository {
 export function createMockPluginConfigsRepository(): MockPluginConfigsRepository {
   return {
     findByUserId: jest.fn().mockResolvedValue([]),
+    findEnablementChoicesOrThrow: jest.fn().mockResolvedValue([]),
     findById: jest.fn().mockResolvedValue(null),
     create: jest.fn(),
     update: jest.fn().mockResolvedValue(null),

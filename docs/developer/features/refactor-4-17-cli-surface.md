@@ -423,6 +423,7 @@ Each phase is one PR, with the tree green and releasable after it, except that P
 6. **Read verbs.** Before: the instance-core spec's Phase 4 (the `lib/cli-core` pipeline). `chats`, `characters ls|show`, `settings get`, `jobs`, `profiles ls`, `logs --level/--since/--until` with rolled files; `chatMessageVisibilitySql` moves to a pure module, and the FTS plan is exported through `lib/cli-core/`. The follow-up entries are added hidden. Additive.
 7. **Generated completions.** `completion.js` and the slimmed templates; `completion-coverage.test.js` is replaced (§7). Behaviour-neutral apart from completing the new commands.
 8. **`quilltap mcp`.** `mcp-server.js`; the SDK as a root devDependency. Additive.
+9. **A passphrase from a file, an `https`-only download, a trimmed probe environment (added 2026-12-10, owner; stage 9b).** `--passphrase-file <path>` joins the global flags; `--passphrase <pass>` still works, with a warning on stderr, and leaves the help and the hints. The server tarball download refuses a redirect that leaves `https:` (it already downloads into the CLI's own versions folder). The process probe behind the lock check is given the environment without the passphrase and the pepper. Tests first. Additive apart from the warning. Private findings: see `.claude/plans/`.
 
 ## 7. Tests and gates
 
