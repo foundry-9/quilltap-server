@@ -44,24 +44,28 @@
  */
 
 import OpenAI from 'openai';
-import type {
-  AttachmentResults,
-  FileAttachment,
-  LLMMessage,
-  LLMParams,
-  LLMResponse,
-  PluginLogger,
-  StreamChunk,
-  TextProvider,
-  ToolCall,
+import {
+  PLUGIN_ERROR_CODES,
+  type AttachmentResults,
+  type FileAttachment,
+  type LLMMessage,
+  type LLMParams,
+  type LLMResponse,
+  type PluginErrorCode,
+  type PluginLogger,
+  type StreamChunk,
+  type TextProvider,
+  type ToolCall,
 } from '@quilltap/plugin-sdk';
 import {
   applyProfileParameters,
   buildSdkClientOptions,
   collapseLeadingSystemMessages,
   createPluginLogger,
+  errorCodeForStatus,
   getQuilltapUserAgent,
   normalizeCacheUsage,
+  retryAfterMsFrom,
   sdkCallOptions,
   type CallKind,
 } from '@quilltap/plugin-sdk/runtime';
@@ -110,6 +114,56 @@ export function openAIClient(options: OpenAIClientOptions): OpenAI {
     defaultHeaders: { 'User-Agent': getQuilltapUserAgent(), ...(options.headers ?? {}) },
     ...budget,
   });
+}
+
+// ============================================================================
+// Error codes
+// ============================================================================
+
+/**
+ * The contract's code for a failed OpenAI SDK call, or undefined when it has
+ * none: a connection failure or a timeout is `NETWORK`; an HTTP refusal takes
+ * the code its status means (`errorCodeForStatus`: 401 and 403 `AUTH`, 404
+ * `MODEL_NOT_FOUND`, 429 `RATE_LIMIT`). A call the caller aborted, and any
+ * other status, has none.
+ */
+function contractCodeFor(error: unknown): PluginErrorCode | undefined {
+  if (isA(error, OpenAI.APIUserAbortError)) return undefined;
+  if (isA(error, OpenAI.APIConnectionError)) return PLUGIN_ERROR_CODES.NETWORK;
+  if (isA(error, OpenAI.APIError)) {
+    const status = (error as { status?: unknown }).status;
+    return typeof status === 'number' ? errorCodeForStatus(status) : undefined;
+  }
+  return undefined;
+}
+
+/** `value instanceof ctor`, false (not a throw) when `ctor` is not a class, as under a stand-in `openai`. */
+function isA(value: unknown, ctor: unknown): boolean {
+  return typeof ctor === 'function' && value instanceof ctor;
+}
+
+/**
+ * Set the contract's code (and, for `RATE_LIMIT`, the server's
+ * `retryAfterMs`) on a failed OpenAI SDK call's error, so the host classifies
+ * it by code (`PLUGIN_ERROR_CODES`). The error is otherwise the OpenAI SDK's
+ * own: its message, status, class and the server's error body (`error.error`,
+ * whose `code` keeps the server's own) are unchanged. Returns the same error.
+ */
+function withContractCode(error: unknown): unknown {
+  const code = contractCodeFor(error);
+  if (code === undefined || typeof error !== 'object' || error === null) return error;
+  try {
+    Object.defineProperty(error, 'code', { value: code, writable: true, enumerable: true, configurable: true });
+    if (code === PLUGIN_ERROR_CODES.RATE_LIMIT) {
+      const retryAfterMs = retryAfterMsFrom((error as { headers?: Headers }).headers);
+      if (retryAfterMs !== undefined) {
+        Object.defineProperty(error, 'retryAfterMs', { value: retryAfterMs, writable: true, enumerable: true, configurable: true });
+      }
+    }
+  } catch {
+    // An error that cannot take the code (frozen) is thrown as it came.
+  }
+  return error;
 }
 
 // ============================================================================
@@ -189,6 +243,13 @@ type WireToolCall = { id: string; type: 'function'; function: { name: string; ar
  *
  * A streamed or answered tool call with no function name cannot be executed,
  * so it is dropped, with a debug log.
+ *
+ * A failed chat call (`sendMessage`, `streamMessage`) throws the OpenAI SDK's
+ * own error with the contract's code set on it, so the host classifies it by
+ * code: 401 and 403 `AUTH`, 404 `MODEL_NOT_FOUND`, 429 `RATE_LIMIT` (with the
+ * server's `retry-after` as `retryAfterMs`), a connection failure or timeout
+ * `NETWORK`. Its message, status and body are as the OpenAI SDK made them.
+ * From SDK 1.1.0.
  *
  * @remarks
  * File attachments are not supported by default, as support varies across
@@ -733,12 +794,13 @@ export class OpenAICompatibleProvider implements TextProvider {
         ...(reasoningContent ? { reasoningContent } : {}),
       };
     } catch (error) {
+      const coded = withContractCode(error);
       this.logger.error(
         `${this.providerName} API error in sendMessage`,
-        { context: `${this.providerName}Provider.sendMessage`, baseUrl: this.baseUrl },
+        { context: `${this.providerName}Provider.sendMessage`, baseUrl: this.baseUrl, code: contractCodeFor(error) },
         error instanceof Error ? error : undefined
       );
-      throw error;
+      throw coded;
     }
   }
 
@@ -839,12 +901,13 @@ export class OpenAICompatibleProvider implements TextProvider {
 
       yield this.finalStreamChunk({ usage, toolCalls, finishReason, reasoningContent, attachmentResults });
     } catch (error) {
+      const coded = withContractCode(error);
       this.logger.error(
         `${this.providerName} API error in streamMessage`,
-        { context: `${this.providerName}Provider.streamMessage`, baseUrl: this.baseUrl },
+        { context: `${this.providerName}Provider.streamMessage`, baseUrl: this.baseUrl, code: contractCodeFor(error) },
         error instanceof Error ? error : undefined
       );
-      throw error;
+      throw coded;
     }
   }
 

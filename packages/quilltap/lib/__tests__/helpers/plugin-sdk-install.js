@@ -71,4 +71,25 @@ function installPluginSdk(pluginDir, cacheDir) {
   }
 }
 
-module.exports = { installPluginSdk, REPO };
+/** The CommonJS and ESM builds of the published @quilltap/plugin-sdk 1.0.0, as npm installed them. */
+const PUBLISHED_100 = path.join(REPO, '__tests__', 'fixtures', 'plugins', 'sdk-1.0.0');
+
+/**
+ * Install the published SDK 1.0.0 (its three lent entries, from the fixture)
+ * into `pluginDir`'s node_modules, with zod, openai and esbuild linked from
+ * the repository: a plugin folder whose author built against 1.0.0.
+ */
+function installPublishedSdk100(pluginDir) {
+  const modules = path.join(pluginDir, 'node_modules');
+  const sdk = path.join(modules, '@quilltap', 'plugin-sdk');
+  fs.mkdirSync(path.join(sdk, 'dist'), { recursive: true });
+  for (const file of fs.readdirSync(PUBLISHED_100)) {
+    if (file === 'package.published.json') fs.copyFileSync(path.join(PUBLISHED_100, file), path.join(sdk, 'package.json'));
+    else fs.copyFileSync(path.join(PUBLISHED_100, file), path.join(sdk, 'dist', file));
+  }
+  for (const dep of ['zod', 'openai', 'esbuild']) {
+    fs.symlinkSync(path.join(REPO, 'node_modules', dep), path.join(modules, dep), 'dir');
+  }
+}
+
+module.exports = { installPluginSdk, installPublishedSdk100, REPO };

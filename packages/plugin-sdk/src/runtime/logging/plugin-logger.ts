@@ -15,6 +15,7 @@ import type {
   PluginLoggerWithChild,
 } from '@quilltap/plugin-sdk';
 import { readHostServices } from '@quilltap/plugin-sdk';
+import { carryRuntimeMarker } from '../marker';
 
 
 /**
@@ -145,6 +146,9 @@ export function createPluginLogger(
   pluginName: string,
   minLevel: LogLevel = 'debug'
 ): PluginLoggerWithChild {
+  // Keeps SDK_RUNTIME_MARKER in a bundle that inlines the runtime (#574).
+  carryRuntimeMarker();
+
   // Check for core logger factory from global namespace
   const coreFactory = getCoreLoggerFactory();
   if (coreFactory) {

@@ -516,9 +516,10 @@ schema, `assessContract` and `checkExportShape` from that copy, so a plugin is c
 SDK its author built with. The check provides no host services (only `lib/plugins/host-services.ts` does), so the
 plugin runs as it would standalone, and its console output, its logger's lines included, is
 captured into the report (`output`), so `--json` stdout stays one envelope. The inline-SDK warning
-looks for the logger factory's host-service key, read from the lent SDK's text
-(`inlineSdkSignature`), as well as the runtime's `SDK_RUNTIME_MARKER`, which a bundler drops as
-unused.
+(`findInlineSdk`) looks for the runtime's `SDK_RUNTIME_MARKER`, read from the lent SDK, which the
+runtime keeps in a bundle that inlines its logger or `pluginError` from SDK 1.1.0 on (#574); for a
+bundle that inlined SDK 1.0.0, whose marker a bundler dropped, it falls back to the logger
+factory's host-service key, read from the lent SDK's text (`inlineSdkSignature`).
 
 Classes: `create` is a write (it writes files), `validate` a read, `link` a write raised to
 destructive by `--force` (it replaces a link already there, so it needs `--write` and has a dry

@@ -9,6 +9,7 @@
  */
 
 import { PLUGIN_ERROR_CODES, type PluginErrorCode } from '@quilltap/plugin-sdk';
+import { carryRuntimeMarker } from './marker';
 
 /** An `Error` carrying one of the contract's error codes. */
 export interface PluginCodedError extends Error {
@@ -43,6 +44,8 @@ export function pluginError(
   message: string,
   options: PluginErrorOptions = {}
 ): PluginCodedError {
+  // Keeps SDK_RUNTIME_MARKER in a bundle that inlines the runtime (#574).
+  carryRuntimeMarker();
   const error = new Error(message, options.cause === undefined ? undefined : { cause: options.cause }) as Error & {
     code: PluginErrorCode;
     retryAfterMs?: number;
@@ -51,6 +54,65 @@ export function pluginError(
   error.code = code;
   if (options.retryAfterMs !== undefined) error.retryAfterMs = options.retryAfterMs;
   return error;
+}
+
+/**
+ * The contract's error code an HTTP status means, or undefined when it means
+ * none: 401 and 403 are `AUTH` (a key refused, or without permission), 404 is
+ * `MODEL_NOT_FOUND`, 429 is `RATE_LIMIT`. Any other status (a malformed
+ * request, a server error) has no code, and the host classifies it by its
+ * message, as before.
+ *
+ * A refusal on content-moderation grounds is not told by its status: throw
+ * `ModerationRejectionError` for one, whatever the status.
+ *
+ * @example
+ * ```typescript
+ * const code = errorCodeForStatus(response.status);
+ * const message = `My API answered ${response.status}`;
+ * throw code ? pluginError(code, message, { retryAfterMs: retryAfterMsFrom(response.headers) }) : new Error(message);
+ * ```
+ *
+ * @since 1.1.0
+ */
+export function errorCodeForStatus(status: number): PluginErrorCode | undefined {
+  switch (status) {
+    case 401:
+    case 403:
+      return PLUGIN_ERROR_CODES.AUTH;
+    case 404:
+      return PLUGIN_ERROR_CODES.MODEL_NOT_FOUND;
+    case 429:
+      return PLUGIN_ERROR_CODES.RATE_LIMIT;
+    default:
+      return undefined;
+  }
+}
+
+/** Headers to read a wait from: a fetch `Headers`, or anything with the same `get`. */
+export interface RetryAfterHeaders {
+  get(name: string): string | null | undefined;
+}
+
+/**
+ * How long a server asked the caller to wait, in milliseconds, from its
+ * `retry-after-ms` header or its `retry-after` header (seconds, or an HTTP
+ * date); undefined when it said nothing usable. For `pluginError`'s
+ * `retryAfterMs`.
+ *
+ * @param headers - The response's headers
+ * @param now - The current time, for an HTTP date (default `Date.now()`)
+ * @since 1.1.0
+ */
+export function retryAfterMsFrom(headers: RetryAfterHeaders | null | undefined, now: number = Date.now()): number | undefined {
+  if (!headers) return undefined;
+  const inMs = headers.get('retry-after-ms')?.trim();
+  if (inMs && Number.isFinite(Number(inMs)) && Number(inMs) >= 0) return Number(inMs);
+  const after = headers.get('retry-after')?.trim();
+  if (!after) return undefined;
+  if (/^\d+(\.\d+)?$/.test(after)) return Math.round(Number(after) * 1000);
+  const date = Date.parse(after);
+  return Number.isNaN(date) ? undefined : Math.max(0, date - now);
 }
 
 /**

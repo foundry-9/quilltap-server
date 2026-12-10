@@ -7,10 +7,15 @@
  * - validate, against the fixtures in __tests__/fixtures/plugins/kit/ (inside
  *   this checkout, so the SDK is lent from plugins/dist/_sdk/): one good
  *   plugin per kind, and the #479, #480, undeclared-effect, two-family,
- *   inline-SDK, stamp-mismatch, unstamped and reserved-name cases;
+ *   inline-SDK, stamp-mismatch, unstamped and reserved-name cases; and the
+ *   plugins built against SDK 1.0.0 in __tests__/fixtures/plugins/sdk-1.0.0-built/;
  * - create → build → the template's own tests → validate, for every kind, in
  *   a temp folder whose node_modules holds the in-tree SDK (outside the
- *   checkout, so the SDK is lent from the plugin's node_modules);
+ *   checkout, so the SDK is lent from the plugin's node_modules); the scaffold
+ *   built with the SDK inline, which validate warns of by the runtime marker
+ *   (#574);
+ * - validate outside the checkout for a plugin folder with the published SDK
+ *   1.0.0 installed;
  * - link and unlink against a temp instance: the link, its guards, and the
  *   reload request to a stand-in server named by the instance's lock.
  *
@@ -25,13 +30,15 @@ const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
-const { installPluginSdk, REPO } = require('./helpers/plugin-sdk-install');
+const { installPluginSdk, installPublishedSdk100, REPO } = require('./helpers/plugin-sdk-install');
 
 jest.setTimeout(60_000);
 
 const BIN = path.join(__dirname, '..', '..', 'bin', 'quilltap.js');
 const FIXTURES = path.join(REPO, '__tests__', 'fixtures', 'plugins', 'kit');
 const fixture = (name) => path.join(FIXTURES, name);
+const BUILT_ON_100 = path.join(REPO, '__tests__', 'fixtures', 'plugins', 'sdk-1.0.0-built');
+const SDK_VERSION = JSON.parse(fs.readFileSync(path.join(REPO, 'packages', 'plugin-sdk', 'package.json'), 'utf8')).version;
 
 let scratch;
 let home;
@@ -226,8 +233,8 @@ describe('plugins create → build → its own tests → validate, outside a che
     mustRun(process.execPath, ['build.mjs'], dir);
     const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
     const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
-    expect({ contract: manifest.contract, sdkVersion: manifest.sdkVersion }).toEqual({ contract: 1, sdkVersion: '1.0.0' });
-    expect(pkg.quilltap).toEqual({ contract: 1, sdkVersion: '1.0.0' });
+    expect({ contract: manifest.contract, sdkVersion: manifest.sdkVersion }).toEqual({ contract: 1, sdkVersion: SDK_VERSION });
+    expect(pkg.quilltap).toEqual({ contract: 1, sdkVersion: SDK_VERSION });
 
     const tests = mustRun(process.execPath, ['--test', 'test/plugin.test.mjs'], dir);
     expect(tests.stdout).toMatch(/# fail 0|ℹ fail 0/);
@@ -285,6 +292,67 @@ describe('plugins create → build → its own tests → validate, outside a che
     expect(r.code).toBe(2);
     expect(r.json.error.code).toBe('READ_ONLY');
     expect(fs.readdirSync(work)).toEqual([]);
+  });
+});
+
+// ============================================================================
+// plugins built against SDK 1.0.0 (S1.P15: the SDK is 1.1.0, the contract still 1)
+// ============================================================================
+
+describe('plugins built against SDK 1.0.0', () => {
+  const kinds = ['tool', 'provider', 'search'];
+
+  it.each(kinds)('a %s plugin stamped 1.0.0 is valid against the checkout\'s lent SDK', async (kind) => {
+    const r = await cli(['plugins', 'validate', path.join(BUILT_ON_100, kind), '--json']);
+    expect(r.code).toBe(0);
+    expect(r.json.data).toMatchObject({ valid: true, errors: [], warnings: [], contract: 1, sdkVersion: '1.0.0' });
+    expect(r.json.data.sdk).toMatchObject({ source: 'checkout', version: SDK_VERSION });
+  });
+
+  it.each(kinds)('a %s plugin folder with the published SDK 1.0.0 installed is valid, checked against that SDK', async (kind) => {
+    const dir = path.join(fs.mkdtempSync(path.join(scratch, `sdk100-${kind}-`)), `qtap-plugin-on-100-${kind}`);
+    fs.cpSync(path.join(BUILT_ON_100, kind), dir, { recursive: true });
+    installPublishedSdk100(dir);
+
+    const r = await cli(['plugins', 'validate', dir, '--json']);
+    expect(r.code).toBe(0);
+    expect(r.json.data).toMatchObject({ valid: true, errors: [], warnings: [], sdkVersion: '1.0.0' });
+    expect(r.json.data.sdk).toMatchObject({ source: 'node-modules', version: '1.0.0' });
+  });
+});
+
+// ============================================================================
+// the SDK inline (#574)
+// ============================================================================
+
+describe('a scaffold built with the SDK inline', () => {
+  /** A tool scaffold in a temp folder with the in-tree SDK installed, its build no longer leaving the SDK to the host. */
+  async function inlineScaffold(name) {
+    const work = fs.mkdtempSync(path.join(scratch, `inline-${name}-`));
+    const created = await cli(['plugins', 'create', 'tool', `./${name}`, '--json'], { cwd: work });
+    expect(created.code).toBe(0);
+    const dir = path.join(work, name);
+    installPluginSdk(dir, scratch);
+    const buildFile = path.join(dir, 'build.mjs');
+    const build = fs.readFileSync(buildFile, 'utf8');
+    expect(build).toContain('  ...HOST_PROVIDED_MODULES,\n');
+    fs.writeFileSync(buildFile, build.replace('  ...HOST_PROVIDED_MODULES,\n', "  'zod',\n"));
+    return dir;
+  }
+
+  const marker = () => {
+    const runtime = fs.readFileSync(path.join(REPO, 'plugins', 'dist', '_sdk', 'runtime.js'), 'utf8');
+    return /SDK_RUNTIME_MARKER = "([^"]+)"/.exec(runtime)[1];
+  };
+
+  it('carries the runtime marker, and validate warns', async () => {
+    const dir = await inlineScaffold('qtap-plugin-brass-inline');
+    mustRun(process.execPath, ['build.mjs'], dir);
+    expect(fs.readFileSync(path.join(dir, 'index.js'), 'utf8')).toContain(marker());
+
+    const r = await cli(['plugins', 'validate', dir, '--json']);
+    expect(r.code).toBe(0);
+    expect(codes(r.json.data.warnings)).toEqual(['RUNTIME_INLINE']);
   });
 });
 

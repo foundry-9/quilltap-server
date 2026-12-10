@@ -372,7 +372,7 @@ function safeValidateManifest(data) {
 }
 
 // packages/plugin-sdk/src/contract/version.generated.ts
-var SDK_VERSION = "1.0.0";
+var SDK_VERSION = "1.1.0";
 
 // packages/plugin-sdk/src/contract/version.ts
 var CONTRACT_VERSION = 1;

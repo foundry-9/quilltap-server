@@ -171,6 +171,9 @@ export { isVMEnvironment, resolveHostGateway, rewriteLocalhostUrl } from './host
 export {
   ModerationRejectionError,
   pluginError,
+  errorCodeForStatus,
+  retryAfterMsFrom,
   type PluginCodedError,
   type PluginErrorOptions,
+  type RetryAfterHeaders,
 } from './errors';

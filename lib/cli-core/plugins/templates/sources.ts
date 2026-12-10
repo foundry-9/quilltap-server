@@ -150,8 +150,20 @@ function providerSource(id: PluginIdentity): KindSource {
         capabilities: { chat: true },
       },
     },
-    source: `import type { LLMParams, LLMResponse, StreamChunk, TextProvider, TokenUsage } from '@quilltap/plugin-sdk';
-import { createPluginLogger, defineProvider, readServerSentEvents } from '@quilltap/plugin-sdk/runtime';
+    source: `import { PLUGIN_ERROR_CODES, type LLMParams, type LLMResponse, type StreamChunk, type TextProvider, type TokenUsage } from '@quilltap/plugin-sdk';
+import {
+  buildRequestAbortSignal,
+  callSignal,
+  createPluginLogger,
+  defineProvider,
+  errorCodeForStatus,
+  getQuilltapUserAgent,
+  openWithFirstByteTimeout,
+  pluginError,
+  readServerSentEvents,
+  resolveRequestTimeoutMs,
+  retryAfterMsFrom,
+} from '@quilltap/plugin-sdk/runtime';
 
 const PLUGIN_NAME = '${id.name}';
 const DEFAULT_BASE_URL = 'https://${EXAMPLE_HOST}/v1';
@@ -181,15 +193,28 @@ class ChatProvider implements TextProvider {
 
   constructor(private readonly baseUrl: string) {}
 
-  /** One request, within the call's time budget when the host gives one. */
-  private async request(path: string, apiKey: string, init: RequestInit, timeoutMs?: number): Promise<Response> {
-    const response = await fetch(this.baseUrl + path, {
-      ...init,
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey },
-      signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
-    });
+  /**
+   * One request, bounded by \`signal\`. A refusal throws an error carrying the
+   * code its status means (401 and 403 AUTH, 404 MODEL_NOT_FOUND, 429
+   * RATE_LIMIT with the server's wait), and an unreachable server or a
+   * timeout throws NETWORK, so Quilltap can tell what went wrong and whether
+   * another connection profile should take the turn.
+   */
+  private async request(path: string, apiKey: string, init: RequestInit, signal: AbortSignal): Promise<Response> {
+    let response: Response;
+    try {
+      response = await fetch(this.baseUrl + path, {
+        ...init,
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey, 'User-Agent': getQuilltapUserAgent() },
+        signal,
+      });
+    } catch (error) {
+      throw pluginError(PLUGIN_ERROR_CODES.NETWORK, '${id.title} could not be reached: ' + String(error), { cause: error });
+    }
     if (!response.ok) {
-      throw new Error('${id.title} answered ' + response.status + ': ' + (await response.text()).slice(0, 500));
+      const message = '${id.title} answered ' + response.status + ': ' + (await response.text()).slice(0, 500);
+      const code = errorCodeForStatus(response.status);
+      throw code ? pluginError(code, message, { retryAfterMs: retryAfterMsFrom(response.headers) }) : new Error(message);
     }
     return response;
   }
@@ -207,8 +232,11 @@ class ChatProvider implements TextProvider {
     });
   }
 
+  // A chat turn has the budget Quilltap gives it (requestTimeoutMs), or five
+  // minutes when it gives none: for the whole answer when it is not streamed,
+  // for the first byte when it is (a long answer is not cut off mid-stream).
   async sendMessage(params: LLMParams, apiKey: string): Promise<LLMResponse> {
-    const response = await this.request('/chat/completions', apiKey, { method: 'POST', body: this.body(params, false) }, params.requestTimeoutMs);
+    const response = await this.request('/chat/completions', apiKey, { method: 'POST', body: this.body(params, false) }, buildRequestAbortSignal(params));
     const answer = (await response.json()) as ChatAnswer;
     const choice = answer.choices?.[0];
     return {
@@ -220,7 +248,9 @@ class ChatProvider implements TextProvider {
   }
 
   async *streamMessage(params: LLMParams, apiKey: string): AsyncGenerator<StreamChunk> {
-    const response = await this.request('/chat/completions', apiKey, { method: 'POST', body: this.body(params, true) }, params.requestTimeoutMs);
+    const response = await openWithFirstByteTimeout(resolveRequestTimeoutMs(params), (signal) =>
+      this.request('/chat/completions', apiKey, { method: 'POST', body: this.body(params, true) }, signal),
+    );
     let usage: TokenUsage | undefined;
     for await (const event of readServerSentEvents(response.body)) {
       if (event.data === '[DONE]') break;
@@ -232,9 +262,10 @@ class ChatProvider implements TextProvider {
     yield { content: '', done: true, usage };
   }
 
+  // Every other call takes its budget from the SDK's call-budget table.
   async validateApiKey(apiKey: string): Promise<boolean> {
     try {
-      await this.getAvailableModels(apiKey);
+      await this.listModels(apiKey, callSignal('keyCheck'));
       return true;
     } catch (error) {
       logger.debug('API key refused', { error: String(error) });
@@ -243,7 +274,11 @@ class ChatProvider implements TextProvider {
   }
 
   async getAvailableModels(apiKey: string): Promise<string[]> {
-    const response = await this.request('/models', apiKey, { method: 'GET' }, 30_000);
+    return this.listModels(apiKey, callSignal('modelList'));
+  }
+
+  private async listModels(apiKey: string, signal: AbortSignal): Promise<string[]> {
+    const response = await this.request('/models', apiKey, { method: 'GET' }, signal);
     const listed = (await response.json()) as { data?: Array<{ id?: string }> };
     return (listed.data ?? []).map((m) => m.id).filter((m): m is string => typeof m === 'string');
   }
@@ -276,6 +311,26 @@ export const plugin = defineProvider({
   const provider = plugin.text.createProvider();
   assert.equal(typeof provider.sendMessage, 'function');
   assert.equal(typeof provider.streamMessage, 'function');
+});
+
+test('tells Quilltap what went wrong, by error code', async () => {
+  const provider = plugin.text.createProvider();
+  const params = { model: 'example-model', messages: [{ role: 'user', content: 'Hello' }] };
+  const realFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response('That key is not known here', { status: 401 });
+    await assert.rejects(provider.sendMessage(params, 'key'), { code: 'AUTH' });
+
+    globalThis.fetch = async () => new Response('Slow down', { status: 429, headers: { 'retry-after': '2' } });
+    await assert.rejects(provider.sendMessage(params, 'key'), { code: 'RATE_LIMIT', retryAfterMs: 2000 });
+
+    globalThis.fetch = async () => {
+      throw new TypeError('fetch failed');
+    };
+    await assert.rejects(provider.sendMessage(params, 'key'), { code: 'NETWORK' });
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
 `,
   };

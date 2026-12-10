@@ -99,6 +99,45 @@ describe('templates', () => {
     const source = pluginTemplateFiles({ kind: 'tool', name: 'qtap-plugin-brass-tally' }).find((f) => f.path === 'src/index.ts')!.text;
     expect(source).toMatch(/getToolEffects: \(\) => \(\{ \[TOOL_NAME\]: 'none' \}\)/);
   });
+
+  // #580: the provider template on the SDK's error codes and call budgets.
+  describe('the provider', () => {
+    const files = () => pluginTemplateFiles({ kind: 'provider', name: 'qtap-plugin-brass-tally' });
+    const source = () => files().find((f) => f.path === 'src/index.ts')!.text;
+    const tests = () => files().find((f) => f.path === 'test/plugin.test.mjs')!.text;
+
+    it('gives a refused request the error code its status means', () => {
+      expect(source()).toMatch(/errorCodeForStatus\(response\.status\)/);
+      expect(source()).toMatch(/pluginError\(/);
+      expect(source()).toMatch(/retryAfterMsFrom\(response\.headers\)/);
+    });
+
+    it('gives an unreachable server or a timeout NETWORK', () => {
+      expect(source()).toMatch(/PLUGIN_ERROR_CODES\.NETWORK/);
+    });
+
+    it('bounds a chat turn with its own budget, five minutes when the host sets none', () => {
+      expect(source()).toMatch(/buildRequestAbortSignal\(params\)/);
+      expect(source()).toMatch(/openWithFirstByteTimeout\(resolveRequestTimeoutMs\(params\)/);
+    });
+
+    it('takes the model list and the key check from the call-budget table, with no limit of its own', () => {
+      expect(source()).toMatch(/callSignal\('modelList'\)/);
+      expect(source()).toMatch(/callSignal\('keyCheck'\)/);
+      expect(source()).not.toMatch(/\b\d+_000\b/);
+      expect(source()).not.toMatch(/AbortSignal\.timeout/);
+    });
+
+    it('sends the Quilltap User-Agent', () => {
+      expect(source()).toMatch(/'User-Agent': getQuilltapUserAgent\(\)/);
+    });
+
+    it('its own tests check the codes it throws', () => {
+      expect(tests()).toMatch(/code: 'AUTH'/);
+      expect(tests()).toMatch(/code: 'RATE_LIMIT'/);
+      expect(tests()).toMatch(/code: 'NETWORK'/);
+    });
+  });
 });
 
 describe('the dependency ranges follow the packages they name', () => {

@@ -91,7 +91,7 @@ A plugin is its own bundle (its API route handler files included). Quilltap lend
 
 `loadPluginModuleFile(modulePath, { fresh })` is the one place that patches Node's `Module._resolveFilename`. While the plugin's main file and everything it requires load:
 
-- a request for one of the three SDK entries resolves to the host's copy of the SDK, `plugins/dist/_sdk/{index,runtime,openai-compatible}.js` (built by `scripts/build-plugin-sdk-host-copy.mjs`);
+- a request for one of the three SDK entries resolves to the host's copy of the SDK, `plugins/dist/_sdk/{index,runtime,openai-compatible}.js` (built by `scripts/build-plugin-sdk-host-copy.mjs`; 4.17 lends `@quilltap/plugin-sdk` 1.1.0). Every plugin gets this copy whatever SDK version it was built against, so a plugin built against 1.0.0 runs on 1.1.0's runtime: it gains 1.1.0's additions (an `OpenAICompatibleProvider` chat error carries its contract code, `defineSearchProvider` passes the base URL on) and loses nothing, since a minor version only adds;
 - a request for `zod` or `zod/...` resolves to the app's own `zod`;
 - every other request resolves as Node would resolve it for the plugin, so whatever the plugin bundled or ships in its own `node_modules` is used;
 - when the plugin's `main` names `index.js` and a sibling `index.ts` exists (bundled plugins keep their sources beside the bundle), the named JavaScript file is what runs, even under `tsx` in development.

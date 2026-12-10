@@ -220,7 +220,7 @@ var manifest_default = {
     database: false
   },
   contract: 1,
-  sdkVersion: "1.0.0"
+  sdkVersion: "1.1.0"
 };
 
 // plugins/dist/qtap-plugin-z-ai/provider.ts

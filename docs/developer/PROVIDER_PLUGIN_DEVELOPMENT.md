@@ -172,7 +172,7 @@ export const plugin = defineProvider({
 });
 ```
 
-The rest of this guide explains each piece and what to change. Before you ship, replace the scaffold's error handling and time limits with the ones in [Errors, budgets and the network](#errors-budgets-and-the-network): the scaffold throws plain `Error`s, sets no time limit on a chat call that has no `requestTimeoutMs`, and gives the model list a fixed 30 seconds.
+The rest of this guide explains each piece and what to change. The scaffold already does what [Errors, budgets and the network](#errors-budgets-and-the-network) asks: a refused request throws the error code its status means and an unreachable server throws `NETWORK`; a chat turn is bounded by its own budget (five minutes when Quilltap sets none, and only to the first byte when streamed); the key check and the model list take theirs from the SDK's call-budget table; and every request sends Quilltap's User-Agent. It uses `errorCodeForStatus` and `retryAfterMsFrom`, so it needs `@quilltap/plugin-sdk` 1.1.0 or later (Quilltap 4.17 lends 1.1.0).
 
 ---
 
@@ -320,6 +320,8 @@ Quilltap decides what to do with a failure (try the next profile in the fallback
 
 An error without a code is still classified, by its message, but less reliably. Map only what you can recognise; let anything else propagate with a message a person can read.
 
+For an HTTP refusal, `errorCodeForStatus(status)` (SDK 1.1.0) gives the code its status means: 401 and 403 `AUTH`, 404 `MODEL_NOT_FOUND`, 429 `RATE_LIMIT`, anything else none. `retryAfterMsFrom(response.headers)` reads the server's `retry-after-ms` or `retry-after` header (seconds or a date) as `retryAfterMs`. A refusal on content grounds is not told by its status; throw `ModerationRejectionError` for one whatever the status.
+
 ### Budgets
 
 Every provider call has a time limit. A chat turn carries its own in `params.requestTimeoutMs` (it may be absent); every other call takes its budget by kind from the SDK's table (`CALL_BUDGETS_MS`): `keyCheck` and `modelList` 15 s, `embedding` 120 s, `image` 300 s, `search` 30 s, `imageDownload` 60 s.
@@ -335,22 +337,17 @@ Every provider call has a time limit. A chat turn carries its own in `params.req
 ### The scaffold's `request`, with codes and budgets
 
 ```ts
-import { PLUGIN_ERROR_CODES, type PluginErrorCode } from '@quilltap/plugin-sdk';
+import { PLUGIN_ERROR_CODES } from '@quilltap/plugin-sdk';
 import {
   buildRequestAbortSignal,
   callSignal,
+  errorCodeForStatus,
   getQuilltapUserAgent,
   openWithFirstByteTimeout,
   pluginError,
   resolveRequestTimeoutMs,
+  retryAfterMsFrom,
 } from '@quilltap/plugin-sdk/runtime';
-
-function codeForStatus(status: number): PluginErrorCode | undefined {
-  if (status === 401 || status === 403) return PLUGIN_ERROR_CODES.AUTH;
-  if (status === 429) return PLUGIN_ERROR_CODES.RATE_LIMIT;
-  if (status === 404) return PLUGIN_ERROR_CODES.MODEL_NOT_FOUND;
-  return undefined;
-}
 
 // In ChatProvider:
 private async request(path: string, apiKey: string, init: RequestInit, signal: AbortSignal): Promise<Response> {
@@ -370,10 +367,8 @@ private async request(path: string, apiKey: string, init: RequestInit, signal: A
   }
   if (!response.ok) {
     const message = `Brass Models answered ${response.status}: ${(await response.text()).slice(0, 500)}`;
-    const code = codeForStatus(response.status);
-    if (!code) throw new Error(message);
-    const retryAfter = Number(response.headers.get('retry-after'));
-    throw pluginError(code, message, Number.isFinite(retryAfter) && retryAfter > 0 ? { retryAfterMs: retryAfter * 1000 } : {});
+    const code = errorCodeForStatus(response.status);
+    throw code ? pluginError(code, message, { retryAfterMs: retryAfterMsFrom(response.headers) }) : new Error(message);
   }
   return response;
 }
@@ -385,9 +380,11 @@ await this.request('/chat/completions', apiKey, { method: 'POST', body }, buildR
 await openWithFirstByteTimeout(resolveRequestTimeoutMs(params), (signal) =>
   this.request('/chat/completions', apiKey, { method: 'POST', body }, signal));
 
-// getAvailableModels:
+// getAvailableModels (validateApiKey: callSignal('keyCheck')):
 await this.request('/models', apiKey, { method: 'GET' }, callSignal('modelList'));
 ```
+
+The scaffold's own test (`test/plugin.test.mjs`) replaces `globalThis.fetch` to check that a 401 throws `AUTH`, a 429 `RATE_LIMIT` with its wait, and a failed connection `NETWORK`.
 
 ### Logging
 
@@ -447,6 +444,8 @@ export const plugin = defineProvider({
 ```
 
 Hooks a subclass may override (never `sendMessage` or `streamMessage`): `buildRequestBody` or `buildRequest`, `wireMessages`, `assistantWireMessage`, `userWireContent`, `applyResponseFormat`, `profileParamAllowlist` with `normalizeProfileParam`, `reasoningFields`, `dropsReasoningEcho`, `cacheReadsFrom`, `cacheWritesFrom`, `completeFinalChunk`, and `acceptsRepeatedSystemMessages` (set `false` for a local server whose chat template allows only one leading system message). `plugins/dist/qtap-plugin-deepseek/provider.ts` is a compact real subclass; `qtap-plugin-openai-compatible`, `qtap-plugin-nanogpt` and `qtap-plugin-z-ai` are others.
+
+A failed chat call throws the OpenAI SDK's own error with the contract's code set on it (SDK 1.1.0; a plugin built against 1.0.0 gets this too, since Quilltap lends the runtime): 401 and 403 `AUTH`, 404 `MODEL_NOT_FOUND`, 429 `RATE_LIMIT` with the server's `retry-after` as `retryAfterMs`, a connection failure or timeout `NETWORK`. Its message, status and the server's error body (`error.error`) are unchanged, so a refusal the server names there still reaches the Concierge. Other statuses carry no contract code.
 
 For any other OpenAI SDK call (images, a moderation endpoint), make the client with `openAIClient({ apiKey, baseURL, call })`, where `call` is a call kind (`'image'`, `'keyCheck'`, …) or `{ requestTimeoutMs }` for a chat turn. It applies the budget, the retries the budget allows and Quilltap's User-Agent.
 

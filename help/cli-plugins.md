@@ -72,7 +72,7 @@ Each upgrade works like the **Upgrade** button: Quilltap downloads the new versi
 ## What you need
 
 - Node.js 24 or later and npm, to install the plugin's packages and build it.
-- The `quilltap` command-line tool. Install it with `npm install -g quilltap`, or run each command as `npx quilltap …`.
+- The `quilltap` command-line tool, version 4.17 or later (earlier versions do not have the `plugins` commands). Install it with `npm install -g quilltap`, or run each command as `npx quilltap …`.
 - A Quilltap instance to try the plugin in (see [Managing Instances with quilltap instances](cli-instances.md)).
 
 A plugin is written in TypeScript against `@quilltap/plugin-sdk`, the package that defines what Quilltap and a plugin agree on. The template sets this up for you.
@@ -88,6 +88,8 @@ The first word after `create` is the kind of plugin: `tool`, `provider`, `search
 The plugin's name comes from `--name` if you give it, otherwise from the folder's name. A plugin name must start with `qtap-plugin-`, or be a scoped name such as `@yourname/qtap-plugin-word-count`, and use lower-case words joined by hyphens. A folder named `Word Count` gives the name `qtap-plugin-word-count`.
 
 The new folder holds a working example of that kind: a tool that counts words, a provider for an OpenAI-style chat API, and so on. It contains `package.json`, `manifest.json` (the plugin's description for Quilltap), `src/index.ts` (the code), `build.mjs`, `test/plugin.test.mjs`, `tsconfig.json` and a `README.md`.
+
+The provider example is set up the way Quilltap expects a provider to behave. When the service turns a request down, the error says why in a form Quilltap reads: a refused API key, a rate limit, or a model that does not exist. Quilltap uses that to decide whether to try another connection profile (a saved provider, model and key). A service that cannot be reached is reported the same way. A chat request has a time limit (the one Quilltap gives it, or five minutes), and every other request uses the SDK's standard time limit for its kind. Its tests check these errors without calling the real service.
 
 `create` stops with exit status 7 if the folder already exists and is not empty. It writes nothing in that case.
 
@@ -125,7 +127,7 @@ It checks that:
 
 It also warns, without failing, about a tool that does not say what it does (such a tool is treated as one that changes data and is held back from turns that may not change anything), and about a plugin that carries its own copy of the SDK. It prints the permissions the plugin declares; Quilltap shows these to users but does not enforce them.
 
-`validate` exits with status 0 when the plugin is valid, 8 when it finds an error, and 3 when the folder does not exist. It checks the plugin against the SDK installed in the plugin's own `node_modules`, so run `npm install` first.
+`validate` exits with status 0 when the plugin is valid, 8 when it finds an error, and 3 when the folder does not exist. It checks the plugin against the SDK installed in the plugin's own `node_modules`, so run `npm install` first. A plugin built with an earlier 1.x version of the SDK (for example 1.0.0) is still valid, and Quilltap still loads it.
 
 ## Try a plugin in an instance with link
 
@@ -166,6 +168,8 @@ For `ls`, `data` is a list of plugins, each with `name`, `version`, `source`, `s
 **validate says the main file does not exist.** Run `npm run build` first.
 
 **validate says the plugin was built for an older Quilltap plugin contract.** The plugin was built against the older plugin packages that came before `@quilltap/plugin-sdk`. Rebuild it against `@quilltap/plugin-sdk`.
+
+**validate warns that the plugin carries its own copy of the SDK.** The build put `@quilltap/plugin-sdk` inside `index.js` instead of leaving it to Quilltap. Check that `build.mjs` still lists `...HOST_PROVIDED_MODULES` in `external`, then run `npm run build` again.
 
 **validate says package.json and manifest.json disagree about the stamp.** One of the two files was edited or copied after the build. Run `npm run build` again.
 

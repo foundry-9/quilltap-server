@@ -39,6 +39,7 @@ __export(openai_compatible_exports, {
 });
 module.exports = __toCommonJS(openai_compatible_exports);
 var import_openai = __toESM(require("openai"));
+var import_plugin_sdk = require("@quilltap/plugin-sdk");
 var import_runtime = require("@quilltap/plugin-sdk/runtime");
 function openAIClient(options) {
   const budget = typeof options.call === "string" ? (0, import_runtime.sdkCallOptions)(options.call) : (0, import_runtime.buildSdkClientOptions)(options.call);
@@ -48,6 +49,33 @@ function openAIClient(options) {
     defaultHeaders: { "User-Agent": (0, import_runtime.getQuilltapUserAgent)(), ...options.headers ?? {} },
     ...budget
   });
+}
+function contractCodeFor(error) {
+  if (isA(error, import_openai.default.APIUserAbortError)) return void 0;
+  if (isA(error, import_openai.default.APIConnectionError)) return import_plugin_sdk.PLUGIN_ERROR_CODES.NETWORK;
+  if (isA(error, import_openai.default.APIError)) {
+    const status = error.status;
+    return typeof status === "number" ? (0, import_runtime.errorCodeForStatus)(status) : void 0;
+  }
+  return void 0;
+}
+function isA(value, ctor) {
+  return typeof ctor === "function" && value instanceof ctor;
+}
+function withContractCode(error) {
+  const code = contractCodeFor(error);
+  if (code === void 0 || typeof error !== "object" || error === null) return error;
+  try {
+    Object.defineProperty(error, "code", { value: code, writable: true, enumerable: true, configurable: true });
+    if (code === import_plugin_sdk.PLUGIN_ERROR_CODES.RATE_LIMIT) {
+      const retryAfterMs = (0, import_runtime.retryAfterMsFrom)(error.headers);
+      if (retryAfterMs !== void 0) {
+        Object.defineProperty(error, "retryAfterMs", { value: retryAfterMs, writable: true, enumerable: true, configurable: true });
+      }
+    }
+  } catch {
+  }
+  return error;
 }
 var DEFAULT_ATTACHMENT_ERROR = "OpenAI-compatible provider file attachment support varies by implementation (not yet implemented)";
 var OpenAICompatibleProvider = class {
@@ -511,12 +539,13 @@ var OpenAICompatibleProvider = class {
         ...reasoningContent ? { reasoningContent } : {}
       };
     } catch (error) {
+      const coded = withContractCode(error);
       this.logger.error(
         `${this.providerName} API error in sendMessage`,
-        { context: `${this.providerName}Provider.sendMessage`, baseUrl: this.baseUrl },
+        { context: `${this.providerName}Provider.sendMessage`, baseUrl: this.baseUrl, code: contractCodeFor(error) },
         error instanceof Error ? error : void 0
       );
-      throw error;
+      throw coded;
     }
   }
   /**
@@ -596,12 +625,13 @@ var OpenAICompatibleProvider = class {
       }
       yield this.finalStreamChunk({ usage, toolCalls, finishReason, reasoningContent, attachmentResults });
     } catch (error) {
+      const coded = withContractCode(error);
       this.logger.error(
         `${this.providerName} API error in streamMessage`,
-        { context: `${this.providerName}Provider.streamMessage`, baseUrl: this.baseUrl },
+        { context: `${this.providerName}Provider.streamMessage`, baseUrl: this.baseUrl, code: contractCodeFor(error) },
         error instanceof Error ? error : void 0
       );
-      throw error;
+      throw coded;
     }
   }
   /** The `done` chunk that ends a stream (see {@link completeFinalChunk}). */

@@ -22,18 +22,26 @@ This is contract 1. `CONTRACT_VERSION` is `1` and always equals this package's m
 
 A plugin's build stamps its `manifest.json` with `"contract"` and `"sdkVersion"` (`stampManifest`), and its `package.json` with the same under `"quilltap"` (`stampPackageJson`). Quilltap loads a plugin only when `assessContract` passes: the same contract, and an SDK no newer than the one that Quilltap provides. A plugin without the stamps is refused.
 
+A minor version only adds. Quilltap 4.17 provides 1.1.0, and a plugin built against 1.0.0 loads and runs on it unchanged; a plugin built against 1.1.0 is refused by a Quilltap that provides only 1.0.0. What 1.1.0 added:
+
+- `errorCodeForStatus(status)` and `retryAfterMsFrom(headers)` in `/runtime`, for a provider that makes its own HTTP calls (see [Errors](#errors-quilltap-reads)).
+- `OpenAICompatibleProvider` sets the contract's error code on a failed chat call.
+- `defineSearchProvider` passes the base URL Quilltap gives `executeSearch` and `validateApiKey` on to `request` as a fourth argument.
+- `createSystemPromptPlugin` keeps a `dispose` passed to it.
+- `SDK_RUNTIME_MARKER` stays in a bundle that carries the runtime inline, so `quilltap plugins validate` can warn about it.
+
 ## Entry points
 
 | Entry | What it holds | Who imports it |
 |---|---|---|
 | `@quilltap/plugin-sdk` | The contract: every plugin interface (`ProviderPlugin` with its `text`, `image` and `embedding` parts, `ToolPlugin`, `SearchProviderPlugin`, `ModerationProviderPlugin`, `SystemPromptPlugin`), the provider, message and tool types, the manifest schema (`PluginManifestSchema`, `PluginManifest`, `PluginManifestInput`, `validateManifest`, `safeValidateManifest`), `CONTRACT_VERSION`, `SDK_VERSION`, `stampManifest`, `stampPackageJson`, `assessContract`, `HOST_PROVIDED_MODULES`, `CAPABILITY_EXPORTS`, `checkExportShape`, `PLUGIN_ERROR_CODES` and the host services. No React, no Node built-ins. | Quilltap and plugins |
-| `@quilltap/plugin-sdk/runtime` | Logging into Quilltap's log, the application version, the reserved tool-name check (`isReservedToolName`), `hostFetch` (the host's guarded fetch for a URL the plugin did not choose: public addresses only, every redirect checked, the body capped), request budgets and transport helpers, the provider kit (`defineProvider`, `normalizeCacheUsage`, the OpenAI-style embedding client `createOpenAIStyleEmbeddingProvider`, `downloadImage`, `toModerationRejection`), `readServerSentEvents` (a `text/event-stream` body as events), tool-call parsers and converters, the system-prompt plugin builder, `rewriteLocalhostUrl`, `ModerationRejectionError` and `pluginError`. | Plugins |
+| `@quilltap/plugin-sdk/runtime` | Logging into Quilltap's log, the application version, the reserved tool-name check (`isReservedToolName`), `hostFetch` (the host's guarded fetch for a URL the plugin did not choose: public addresses only, every redirect checked, the body capped), request budgets and transport helpers, the provider kit (`defineProvider`, `normalizeCacheUsage`, the OpenAI-style embedding client `createOpenAIStyleEmbeddingProvider`, `downloadImage`, `toModerationRejection`), `readServerSentEvents` (a `text/event-stream` body as events), the web-search skeleton (`defineSearchProvider`, `formatSearchResults`), tool-call parsers and converters, the system-prompt plugin builder, `rewriteLocalhostUrl`, `ModerationRejectionError`, `pluginError`, `errorCodeForStatus` and `retryAfterMsFrom`. | Plugins |
 | `@quilltap/plugin-sdk/openai-compatible` | `OpenAICompatibleProvider`, the base class for an OpenAI-style Chat Completions API (one stream loop and one `sendMessage`, with hooks for the request, the reasoning fields and the cache counters), and `openAIClient`, the one way to make an OpenAI SDK client (the call's budget, its retries and the Quilltap User-Agent). The only entry that imports a third-party package (`openai`). | Plugins |
 | `@quilltap/plugin-sdk/testing` | `createTestHost()` (fake host services, captured log lines), `checkExportShape` and `loadManifest()` for a plugin's own tests. | Plugin tests |
 
 ## What Quilltap lends at load
 
-Quilltap provides `HOST_PROVIDED_MODULES` to every plugin it loads: `@quilltap/plugin-sdk`, `@quilltap/plugin-sdk/runtime`, `@quilltap/plugin-sdk/openai-compatible` and `zod` (with its subpaths). A request for one of them resolves to Quilltap's own copy before normal module resolution, so the runtime a plugin calls is always the host's. Mark them external when you bundle, and do not ship your own copy. `@quilltap/plugin-sdk/testing` is never lent: it is for tests only. React is not lent (Quilltap before 4.17 lent it to plugins); a plugin bundles everything else it imports.
+Quilltap provides `HOST_PROVIDED_MODULES` to every plugin it loads: `@quilltap/plugin-sdk`, `@quilltap/plugin-sdk/runtime`, `@quilltap/plugin-sdk/openai-compatible` and `zod` (with its subpaths). A request for one of them resolves to Quilltap's own copy before normal module resolution, so the runtime a plugin calls is always the host's. Mark them external when you bundle, and do not ship your own copy (`quilltap plugins validate` warns when a bundle carries the SDK inline: it finds the runtime's `SDK_RUNTIME_MARKER`, which the runtime keeps in such a bundle from 1.1.0 on). `@quilltap/plugin-sdk/testing` is never lent: it is for tests only. React is not lent (Quilltap before 4.17 lent it to plugins); a plugin bundles everything else it imports.
 
 ## A minimal tool plugin
 
@@ -101,9 +109,24 @@ for (const [file, stamp] of [['manifest.json', stampManifest], ['package.json', 
 
 The plugin also needs a `manifest.json` that `PluginManifestSchema` accepts. The `quilltap` CLI writes all of this for you, with tests.
 
+## Errors Quilltap reads
+
+Quilltap decides what to do with a provider's failure (try the next connection profile, hand a refusal to the Concierge) by the error's `code`, one of `PLUGIN_ERROR_CODES`: `AUTH`, `RATE_LIMIT`, `MODEL_NOT_FOUND`, `NETWORK` and `MODERATION_REJECTED`. It never compares classes, since a plugin is its own module graph. An error with no code is judged by its message.
+
+- `pluginError(code, message, { cause, retryAfterMs })` makes an error with a code. `ModerationRejectionError` carries `MODERATION_REJECTED`.
+- `errorCodeForStatus(status)` is the code an HTTP refusal means: 401 and 403 `AUTH`, 404 `MODEL_NOT_FOUND`, 429 `RATE_LIMIT`, any other status none. `retryAfterMsFrom(response.headers)` reads the server's `retry-after-ms` or `retry-after` header as `retryAfterMs`.
+- `OpenAICompatibleProvider` does this for you: a failed `sendMessage` or `streamMessage` throws the OpenAI SDK's error with the code set on it (a connection failure or timeout is `NETWORK`), its message, status and body unchanged.
+
+```ts
+const code = errorCodeForStatus(response.status);
+const message = `My API answered ${response.status}`;
+throw code ? pluginError(code, message, { retryAfterMs: retryAfterMsFrom(response.headers) }) : new Error(message);
+```
+
 ## Starting, checking and trying a plugin
 
-The `quilltap` CLI carries a kit for plugin authors (see `quilltap help plugins`):
+The `quilltap` CLI carries a kit for plugin authors (see `quilltap help plugins`). **The `quilltap plugins` commands need the `quilltap` CLI 4.17 or later** (they arrive with Quilltap 4.17.0); an earlier `quilltap` does not have them. Without them, write the files above by hand: `src/index.ts`, a `manifest.json` that `PluginManifestSchema` accepts, a `package.json` with `@quilltap/plugin-sdk`, `zod` and `esbuild` as devDependencies, and `build.mjs`.
+
 
 ```sh
 npx quilltap plugins create tool ./qtap-plugin-word-count   # or provider, search, moderation, system-prompt
@@ -114,9 +137,9 @@ npx quilltap plugins validate .                  # checks the plugin the way Qui
 npx quilltap plugins link . --instance <name>    # loads it from this folder in an instance
 ```
 
-`create` writes a contract-1 plugin of that kind: a `build.mjs` like the one above, and a `test/plugin.test.mjs` that runs under `node --test` against the built bundle with `createTestHost` and `checkExportShape` from `/testing`.
+`create` writes a contract-1 plugin of that kind: a `build.mjs` like the one above, and a `test/plugin.test.mjs` that runs under `node --test` against the built bundle with `createTestHost` and `checkExportShape` from `/testing`. Its `package.json` asks for `@quilltap/plugin-sdk` `^1.1.0`; the provider it writes throws coded errors (above) and takes its time limits from the SDK's call budgets.
 
-`validate` loads the plugin with this package lent from the plugin's own `node_modules`, so it checks the plugin against the SDK it was built with. It reports the manifest against `PluginManifestSchema`, `assessContract`, a `package.json` stamp that differs from the manifest's, `checkExportShape` for each declared capability, provider parts against their capabilities, one family per plugin, and a tool plugin's tool names and effects. `link` validates, then links the folder into the instance's `plugins/dev/` folder and reloads a running server's plugins. Both run the plugin's code, so run them only on a folder you trust.
+`validate` loads the plugin with this package lent from the plugin's own `node_modules`, so it checks the plugin against the SDK it was built with. It reports the manifest against `PluginManifestSchema`, `assessContract`, a `package.json` stamp that differs from the manifest's, `checkExportShape` for each declared capability, provider parts against their capabilities, one family per plugin, and a tool plugin's tool names and effects, and warns when the bundle carries the SDK inline. `link` validates, then links the folder into the instance's `plugins/dev/` folder and reloads a running server's plugins. Both run the plugin's code, so run them only on a folder you trust.
 
 ## Moving from @quilltap/plugin-types and @quilltap/plugin-utils
 

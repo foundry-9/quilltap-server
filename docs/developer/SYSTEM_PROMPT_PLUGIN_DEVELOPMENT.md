@@ -129,7 +129,7 @@ Write `{{char}}` (the character's name) and `{{user}}` (the user's persona name,
 
 ### `createSystemPromptPlugin`
 
-`createSystemPromptPlugin({ metadata, prompts, initialize? })` from `@quilltap/plugin-sdk/runtime` builds the plugin and checks the prompts as it does: at least one prompt, and every prompt has a name, content, `modelHint` and `category`, with no duplicate names. It throws on the first problem, so a mistake shows up when the module loads (and in `quilltap plugins validate`). `validateSystemPromptPlugin(plugin)` runs the same checks on an object, and also requires `pluginId` to match `^[a-z0-9-]+$`. The helper returns only `metadata`, `prompts` and `initialize`; it has no `dispose`, so a plugin that needs one assigns it afterwards (`plugin.dispose = …`).
+`createSystemPromptPlugin({ metadata, prompts, initialize?, dispose? })` from `@quilltap/plugin-sdk/runtime` builds the plugin and checks the prompts as it does: at least one prompt, and every prompt has a name, content, `modelHint` and `category`, with no duplicate names. It throws on the first problem, so a mistake shows up when the module loads (and in `quilltap plugins validate`). `validateSystemPromptPlugin(plugin)` runs the same checks on an object, and also requires `pluginId` to match `^[a-z0-9-]+$`. The helper returns `metadata`, `prompts`, and the `initialize` and `dispose` you pass it; Quilltap calls `dispose` when the plugin leaves its registries (switched off, uninstalled or replaced by an upgrade). SDK 1.0.0 dropped a `dispose` passed to it; with 1.0.0, assign it afterwards (`plugin.dispose = …`), which still works.
 
 ### Prompts kept as Markdown files
 

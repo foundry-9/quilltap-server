@@ -42,8 +42,16 @@ export interface SearchProviderSpec {
   metadata: SearchProviderMetadata;
   config: SearchProviderConfigRequirements;
   icon?: PluginIconData;
-  /** The request for a query. A key check asks for `('test', 1, apiKey)`. */
-  request(query: string, maxResults: number, apiKey: string): SearchRequest;
+  /**
+   * The request for a query. A key check asks for `('test', 1, apiKey, baseUrl)`.
+   *
+   * `baseUrl` is the one the host passed to `executeSearch` or
+   * `validateApiKey` (the manifest's `searchProviderConfig.baseUrlDefault`,
+   * else the plugin's `config.baseUrlDefault`), or undefined when it passed
+   * none. A request that ignores it, as one written for SDK 1.0.0 does, works
+   * as before. Passed from SDK 1.1.0.
+   */
+  request(query: string, maxResults: number, apiKey: string, baseUrl?: string): SearchRequest;
   /**
    * The results in a successful answer's JSON. `maxResults` is what the
    * caller asked for; the skeleton does not cut the list itself.
@@ -122,15 +130,17 @@ function toFetchInit(request: SearchRequest, signal: AbortSignal): RequestInit {
 /**
  * A complete search provider plugin from a {@link SearchProviderSpec}.
  *
- * - `executeSearch` sends `request(query, maxResults, apiKey)` with the
+ * - `executeSearch` sends `request(query, maxResults, apiKey, baseUrl)` with the
  *   `search` call budget. A refusal gives `{ success: false, error,
  *   totalFound: 0, query }` with the first of `errorMessage`, the status's
  *   entry in `statusMessages`, or `"<apiName> error: <status> <statusText> -
  *   <body>"`; a network failure or timeout gives the same envelope with the
  *   error's message. A success gives `parse`'s results.
- * - `validateApiKey` sends a one-result search (`request('test', 1, apiKey)`)
- *   with the `keyCheck` budget and answers whether it succeeded; it never
- *   throws.
+ * - `validateApiKey` sends a one-result search
+ *   (`request('test', 1, apiKey, baseUrl)`) with the `keyCheck` budget and
+ *   answers whether it succeeded; it never throws.
+ *
+ * The base URL is the one the host passes; SDK 1.0.0 passed none to `request`.
  * - `formatResults` is {@link formatSearchResults}.
  */
 export function defineSearchProvider(spec: SearchProviderSpec): SearchProviderPlugin {
@@ -147,10 +157,15 @@ export function defineSearchProvider(spec: SearchProviderSpec): SearchProviderPl
     metadata: spec.metadata,
     config: spec.config,
 
-    async executeSearch(query: string, maxResults: number, apiKey: string): Promise<SearchOutput> {
-      log().debug('Web search requested', { provider: spec.metadata.providerName, queryLength: query.length, maxResults });
+    async executeSearch(query: string, maxResults: number, apiKey: string, baseUrl?: string): Promise<SearchOutput> {
+      log().debug('Web search requested', {
+        provider: spec.metadata.providerName,
+        queryLength: query.length,
+        maxResults,
+        hasBaseUrl: baseUrl !== undefined,
+      });
       try {
-        const request = spec.request(query, maxResults, apiKey);
+        const request = spec.request(query, maxResults, apiKey, baseUrl);
         const response = await fetch(request.url, toFetchInit(request, callSignal('search')));
 
         if (!response.ok) {
@@ -175,9 +190,9 @@ export function defineSearchProvider(spec: SearchProviderSpec): SearchProviderPl
 
     formatResults: formatSearchResults,
 
-    async validateApiKey(apiKey: string): Promise<boolean> {
+    async validateApiKey(apiKey: string, baseUrl?: string): Promise<boolean> {
       try {
-        const request = spec.request('test', 1, apiKey);
+        const request = spec.request('test', 1, apiKey, baseUrl);
         const response = await fetch(request.url, toFetchInit(request, callSignal('keyCheck')));
         log().debug('Search API key checked', { provider: spec.metadata.providerName, status: response.status });
         return response.ok;

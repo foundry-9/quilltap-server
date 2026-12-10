@@ -34,6 +34,15 @@ export interface CreateSystemPromptPluginOptions {
    * Called when the plugin is loaded.
    */
   initialize?: () => void | Promise<void>;
+
+  /**
+   * Optional release of what the plugin holds, kept as the plugin's
+   * `dispose`: Quilltap calls it when the plugin leaves its registries
+   * (switched off, uninstalled or replaced by an upgrade).
+   *
+   * @since 1.1.0 (1.0.0 dropped it)
+   */
+  dispose?: () => Promise<void>;
 }
 
 // ============================================================================
@@ -70,7 +79,7 @@ export interface CreateSystemPromptPluginOptions {
 export function createSystemPromptPlugin(
   options: CreateSystemPromptPluginOptions
 ): SystemPromptPlugin {
-  const { metadata, prompts, initialize } = options;
+  const { metadata, prompts, initialize, dispose } = options;
 
   // Validate prompts
   if (prompts.length === 0) {
@@ -109,6 +118,10 @@ export function createSystemPromptPlugin(
     plugin.initialize = async () => {
       await initialize();
     };
+  }
+
+  if (dispose) {
+    plugin.dispose = dispose;
   }
 
   return plugin;

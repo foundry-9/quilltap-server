@@ -55,6 +55,7 @@ __export(runtime_exports, {
   defineSearchProvider: () => defineSearchProvider,
   detectToolCallFormat: () => detectToolCallFormat,
   downloadImage: () => downloadImage,
+  errorCodeForStatus: () => errorCodeForStatus,
   formatSearchResults: () => formatSearchResults,
   getLogLevelFromEnv: () => getLogLevelFromEnv,
   getQuilltapUserAgent: () => getQuilltapUserAgent,
@@ -89,6 +90,7 @@ __export(runtime_exports, {
   resolveHostGateway: () => resolveHostGateway,
   resolveProfileTimeoutMs: () => resolveProfileTimeoutMs,
   resolveRequestTimeoutMs: () => resolveRequestTimeoutMs,
+  retryAfterMsFrom: () => retryAfterMsFrom,
   rewriteLocalhostUrl: () => rewriteLocalhostUrl,
   sdkCallOptions: () => sdkCallOptions,
   stripAllXMLToolMarkers: () => stripAllXMLToolMarkers,
@@ -104,6 +106,10 @@ module.exports = __toCommonJS(runtime_exports);
 
 // packages/plugin-sdk/src/runtime/marker.ts
 var SDK_RUNTIME_MARKER = "quilltap-plugin-sdk-runtime:a7c3e1f9";
+var MARKER_GLOBAL = /* @__PURE__ */ Symbol.for("quilltap.plugin-sdk.runtime-marker");
+function carryRuntimeMarker() {
+  globalThis[MARKER_GLOBAL] = SDK_RUNTIME_MARKER;
+}
 
 // packages/plugin-sdk/src/runtime/logging/plugin-logger.ts
 var import_plugin_sdk = require("@quilltap/plugin-sdk");
@@ -156,6 +162,7 @@ ${error.stack || error.message}` : ""
   return logger;
 }
 function createPluginLogger(pluginName, minLevel = "debug") {
+  carryRuntimeMarker();
   const coreFactory = getCoreLoggerFactory();
   if (coreFactory) {
     return coreFactory(pluginName);
@@ -382,11 +389,35 @@ var import_plugin_sdk6 = require("@quilltap/plugin-sdk");
 // packages/plugin-sdk/src/runtime/errors.ts
 var import_plugin_sdk5 = require("@quilltap/plugin-sdk");
 function pluginError(code, message, options = {}) {
+  carryRuntimeMarker();
   const error = new Error(message, options.cause === void 0 ? void 0 : { cause: options.cause });
   error.name = "PluginError";
   error.code = code;
   if (options.retryAfterMs !== void 0) error.retryAfterMs = options.retryAfterMs;
   return error;
+}
+function errorCodeForStatus(status) {
+  switch (status) {
+    case 401:
+    case 403:
+      return import_plugin_sdk5.PLUGIN_ERROR_CODES.AUTH;
+    case 404:
+      return import_plugin_sdk5.PLUGIN_ERROR_CODES.MODEL_NOT_FOUND;
+    case 429:
+      return import_plugin_sdk5.PLUGIN_ERROR_CODES.RATE_LIMIT;
+    default:
+      return void 0;
+  }
+}
+function retryAfterMsFrom(headers, now = Date.now()) {
+  if (!headers) return void 0;
+  const inMs = headers.get("retry-after-ms")?.trim();
+  if (inMs && Number.isFinite(Number(inMs)) && Number(inMs) >= 0) return Number(inMs);
+  const after = headers.get("retry-after")?.trim();
+  if (!after) return void 0;
+  if (/^\d+(\.\d+)?$/.test(after)) return Math.round(Number(after) * 1e3);
+  const date = Date.parse(after);
+  return Number.isNaN(date) ? void 0 : Math.max(0, date - now);
 }
 var ModerationRejectionError = class extends Error {
   constructor(message, statusCode, providerReason, pluginName) {
@@ -1444,7 +1475,7 @@ function collapseLeadingSystemMessages(messages) {
 
 // packages/plugin-sdk/src/runtime/system-prompts/builder.ts
 function createSystemPromptPlugin(options) {
-  const { metadata, prompts, initialize } = options;
+  const { metadata, prompts, initialize, dispose } = options;
   if (prompts.length === 0) {
     throw new Error("At least one system prompt is required");
   }
@@ -1475,6 +1506,9 @@ function createSystemPromptPlugin(options) {
     plugin.initialize = async () => {
       await initialize();
     };
+  }
+  if (dispose) {
+    plugin.dispose = dispose;
   }
   return plugin;
 }
@@ -1567,10 +1601,15 @@ function defineSearchProvider(spec) {
   const plugin = {
     metadata: spec.metadata,
     config: spec.config,
-    async executeSearch(query, maxResults, apiKey) {
-      log().debug("Web search requested", { provider: spec.metadata.providerName, queryLength: query.length, maxResults });
+    async executeSearch(query, maxResults, apiKey, baseUrl) {
+      log().debug("Web search requested", {
+        provider: spec.metadata.providerName,
+        queryLength: query.length,
+        maxResults,
+        hasBaseUrl: baseUrl !== void 0
+      });
       try {
-        const request = spec.request(query, maxResults, apiKey);
+        const request = spec.request(query, maxResults, apiKey, baseUrl);
         const response = await fetch(request.url, toFetchInit(request, callSignal("search")));
         if (!response.ok) {
           const errorText = await response.text();
@@ -1588,9 +1627,9 @@ function defineSearchProvider(spec) {
       }
     },
     formatResults: formatSearchResults,
-    async validateApiKey(apiKey) {
+    async validateApiKey(apiKey, baseUrl) {
       try {
-        const request = spec.request("test", 1, apiKey);
+        const request = spec.request("test", 1, apiKey, baseUrl);
         const response = await fetch(request.url, toFetchInit(request, callSignal("keyCheck")));
         log().debug("Search API key checked", { provider: spec.metadata.providerName, status: response.status });
         return response.ok;
@@ -1714,6 +1753,7 @@ function rewriteLocalhostUrl(url) {
   defineSearchProvider,
   detectToolCallFormat,
   downloadImage,
+  errorCodeForStatus,
   formatSearchResults,
   getLogLevelFromEnv,
   getQuilltapUserAgent,
@@ -1748,6 +1788,7 @@ function rewriteLocalhostUrl(url) {
   resolveHostGateway,
   resolveProfileTimeoutMs,
   resolveRequestTimeoutMs,
+  retryAfterMsFrom,
   rewriteLocalhostUrl,
   sdkCallOptions,
   stripAllXMLToolMarkers,

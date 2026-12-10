@@ -304,6 +304,8 @@ Sometimes a provider starts a reply and then sends part of it garbled, for examp
 
 It does not fire for a prompt that is too long for the model (it has its own recovery, and another provider would refuse the same prompt) or for a model that does not support tools (Quilltap retries the same profile without tools instead).
 
+For DeepSeek, NanoGPT, Z.AI (GLM), OpenAI-Compatible and other providers built on the same OpenAI-style connection, Quilltap reads the kind of failure from the error the provider sends back, not only from its wording. A rejected key or a key without access (HTTP 401 or 403), a model the provider does not have (404), a rate limit (429) and a connection that fails or times out all fire a fallback.
+
 ## The Courier transport
 
 A profile with **Transport** set to **The Courier (manual / clipboard)** makes no API calls. Quilltap prepares each request as Markdown for you to copy to an outside chat program (a desktop app or web page) and paste the reply back. You need no API key. The form shows:

@@ -306,4 +306,47 @@ describe('defineSearchProvider', () => {
     await defineSearchProvider(spec()).executeSearch('q', 3, 'k')
     expect(host.log.map((line) => line.plugin)).toContain('qtap-plugin-search-sample')
   })
+
+  // refactor-4-17-plugin-contract.md §6 item 15 (from Phase 13): the host
+  // hands a search plugin its base URL; the skeleton passes it on.
+  describe('the base URL the host passes', () => {
+    const request = jest.fn((query: string, maxResults: number, apiKey: string, baseUrl?: string) => ({
+      url: `${baseUrl ?? 'https://search.example'}/?q=${encodeURIComponent(query)}&n=${maxResults}`,
+      method: 'GET' as const,
+      headers: { 'X-Key': apiKey },
+    }))
+
+    beforeEach(() => {
+      request.mockClear()
+    })
+
+    it('reaches request from executeSearch', async () => {
+      mockFetch.mockResolvedValueOnce(ok({ hits: [] }))
+      await defineSearchProvider(spec({ request })).executeSearch('lamps', 2, 'k', 'https://self-hosted.example')
+      expect(request).toHaveBeenCalledWith('lamps', 2, 'k', 'https://self-hosted.example')
+      expect(mockFetch.mock.calls[0][0]).toBe('https://self-hosted.example/?q=lamps&n=2')
+    })
+
+    it('reaches request from validateApiKey', async () => {
+      mockFetch.mockResolvedValueOnce(ok({ hits: [] }))
+      await expect(defineSearchProvider(spec({ request })).validateApiKey!('k', 'https://self-hosted.example')).resolves.toBe(true)
+      expect(request).toHaveBeenCalledWith('test', 1, 'k', 'https://self-hosted.example')
+      expect(mockFetch.mock.calls[0][0]).toBe('https://self-hosted.example/?q=test&n=1')
+    })
+
+    it('is undefined when the host gives none', async () => {
+      mockFetch.mockResolvedValue(ok({ hits: [] }))
+      const plugin = defineSearchProvider(spec({ request }))
+      await plugin.executeSearch('q', 1, 'k')
+      await plugin.validateApiKey!('k')
+      expect(request.mock.calls.map((call) => call[3])).toEqual([undefined, undefined])
+    })
+
+    it('leaves a request written for SDK 1.0.0, with three parameters, working as before', async () => {
+      mockFetch.mockResolvedValueOnce(ok({ hits: [result()] }))
+      const output = await defineSearchProvider(spec()).executeSearch('tall lamps', 2, 'secret', 'https://ignored.example')
+      expect(output.success).toBe(true)
+      expect(mockFetch.mock.calls[0][0]).toBe('https://search.example/?q=tall%20lamps&n=2')
+    })
+  })
 })

@@ -65,6 +65,8 @@ The `package.json` stamp matters as much as the manifest's: when Quilltap instal
 | `CONTRACT_MISMATCH` | A different contract number | "Update Quilltap." when the plugin is newer, "Rebuild it against @quilltap/plugin-sdk 1.x." when older |
 | `SDK_TOO_NEW` | Built against a newer SDK than the one Quilltap lends | "Update Quilltap." |
 
+A plugin built against an older SDK of the same major loads: Quilltap 4.17 lends `@quilltap/plugin-sdk` 1.1.0, and a plugin stamped `"sdkVersion": "1.0.0"` loads and runs on it, since a minor version only adds. A plugin stamped 1.1.0 is refused (`SDK_TOO_NEW`) by a Quilltap that lends 1.0.0.
+
 `compatibility.quilltapVersion` and `quilltapMaxVersion` no longer exist. The stamp replaces them, and the schema rejects `compatibility`.
 
 ## Capabilities
@@ -232,7 +234,7 @@ A tool plugin (bundled `qtap-plugin-curl`, trimmed):
   ],
   "permissions": { "network": ["*"] },
   "contract": 1,
-  "sdkVersion": "1.0.0"
+  "sdkVersion": "1.1.0"
 }
 ```
 
@@ -262,7 +264,7 @@ A local provider (bundled `qtap-plugin-ollama`, trimmed). It declares two capabi
   },
   "permissions": { "network": ["localhost:11434"] },
   "contract": 1,
-  "sdkVersion": "1.0.0"
+  "sdkVersion": "1.1.0"
 }
 ```
 
@@ -280,7 +282,7 @@ A system prompt plugin (bundled `qtap-plugin-default-system-prompts`, trimmed):
   "enabledByDefault": true,
   "systemPromptConfig": { "promptCount": 22, "tags": ["companion", "roleplay"] },
   "contract": 1,
-  "sdkVersion": "1.0.0"
+  "sdkVersion": "1.1.0"
 }
 ```
 

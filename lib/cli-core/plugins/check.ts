@@ -221,15 +221,36 @@ const PROVIDER_PARTS: ReadonlyArray<[part: string, capability: PluginCapability]
 /**
  * The host-service key the SDK's logger lookup reads, taken from the text of
  * the SDK the check lends (the contract's `HOST_SERVICE_GLOBALS`,
- * `packages/plugin-sdk/src/contract/host-services.ts`, which `/runtime`'s
- * logger reaches). A plugin bundle that contains it carries the SDK inline
- * instead of having it lent. The runtime's `SDK_RUNTIME_MARKER` is looked for
- * too, but a bundler drops that unused constant. Read from the SDK rather
- * than written here, so the key has one source.
+ * `packages/plugin-sdk/src/contract/host-services.ts`). A bundle that inlined
+ * SDK 1.0.0 carries it but not the runtime marker, which a bundler dropped
+ * there; see {@link findInlineSdk}. Read from the SDK rather than written
+ * here, so the key has one source.
  */
 export function inlineSdkSignature(sdkText: string): string | null {
   const match = /\bcreateLogger:\s*(['"])(__quilltap_[a-z0-9_]+)\1/.exec(sdkText);
   return match ? match[2] : null;
+}
+
+/** What shows that a bundle carries the SDK inline, read from the SDK the check lends. */
+export interface InlineSdkSigns {
+  /** The runtime's `SDK_RUNTIME_MARKER`. */
+  marker: string | null;
+  /** The logger factory's host-service key ({@link inlineSdkSignature}). */
+  legacyKey: string | null;
+}
+
+/**
+ * Whether a plugin bundle carries the SDK inline instead of having it lent,
+ * and how that shows: `marker` when it carries the runtime's
+ * `SDK_RUNTIME_MARKER`, which the runtime keeps in every bundle that inlines
+ * its logger or `pluginError` from SDK 1.1.0 on (#574); `legacy-key` when it
+ * carries only the logger factory's host-service key, as a bundle that
+ * inlined SDK 1.0.0 does; null when it carries neither.
+ */
+export function findInlineSdk(bundleText: string, signs: InlineSdkSigns): 'marker' | 'legacy-key' | null {
+  if (signs.marker && bundleText.includes(signs.marker)) return 'marker';
+  if (signs.legacyKey && bundleText.includes(signs.legacyKey)) return 'legacy-key';
+  return null;
 }
 
 const TOOL_EFFECTS = new Set(['none', 'read', 'write', 'destroy']);
@@ -425,18 +446,21 @@ export async function checkPlugin(dirArg: string, options: CheckPluginOptions = 
   }
 
   // ---- the SDK bundled inline ----
-  const bundleText = readFileSync(mainPath, 'utf8');
-  const signature = inlineSdkSignature(readFileSync(located.indexPath, 'utf8'));
-  let carriesSdk = signature !== null && bundleText.includes(signature);
-  if (!carriesSdk && located.runtimePath) {
+  let marker: string | null = null;
+  if (located.runtimePath) {
     try {
       const runtime = load(located.runtimePath, false) as { SDK_RUNTIME_MARKER?: unknown };
-      carriesSdk = typeof runtime.SDK_RUNTIME_MARKER === 'string' && bundleText.includes(runtime.SDK_RUNTIME_MARKER);
+      if (typeof runtime.SDK_RUNTIME_MARKER === 'string') marker = runtime.SDK_RUNTIME_MARKER;
     } catch (e) {
       options.log?.('SDK runtime not loaded; its marker is not looked for', { error: getErrorMessage(e) });
     }
   }
-  if (carriesSdk) {
+  const inline = findInlineSdk(readFileSync(mainPath, 'utf8'), {
+    marker,
+    legacyKey: inlineSdkSignature(readFileSync(located.indexPath, 'utf8')),
+  });
+  if (inline) {
+    options.log?.('Plugin bundle carries the SDK inline', { main: report.main, by: inline });
     warning(
       'RUNTIME_INLINE',
       report.main,

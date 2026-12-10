@@ -228,16 +228,24 @@ jobs:
             "
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # The public plugin contract, kept honest against what npm actually serves:
-  # scaffold a tool plugin with the CLI's kit, install the *published*
-  # @quilltap/plugin-sdk into it (the scaffold's devDependencies name it),
-  # build, run the template's own tests and type-check, then `plugins validate`.
-  # The scaffold lives outside the checkout, so validate lends the SDK from the
-  # plugin's own node_modules — the published package, not the in-tree source.
-  # The kit's verbs need nothing from npm in the CLI or the root, so there is
-  # no `npm ci` here.
+  # The public plugin contract, kept honest against the SDK a plugin author
+  # gets: scaffold a tool plugin with the CLI's kit, install
+  # @quilltap/plugin-sdk into it, build, run the template's own tests and
+  # type-check, then `plugins validate`. The scaffold lives outside the
+  # checkout, so validate lends the SDK from the plugin's own node_modules, not
+  # the in-tree source.
+  #
+  # Which SDK: the *published* one whenever the tree's SDK version is on npm
+  # (the scaffold's devDependencies name it), so a change that breaks the
+  # contract against what npm serves fails here. While the tree's version is
+  # not on npm yet (the SDK was bumped, and the stable release that publishes
+  # it has not been cut), the job packs the tree's SDK and installs that
+  # tarball instead: the template is proved against the SDK it will ship with,
+  # and CI is not red from the bump until the release. Packing needs the
+  # root's dependencies (the SDK builds with the root's tools); the published
+  # case needs nothing from npm in the CLI or the root.
   sample-plugin:
-    name: Sample plugin (published SDK)
+    name: Sample plugin
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -247,14 +255,41 @@ jobs:
         with:
           install: 'false'
 
+      - name: Is the tree's SDK version on npm?
+        id: sdk
+        run: |
+          VERSION=$(node -p "require('./packages/plugin-sdk/package.json').version")
+          PUBLISHED=$(npm view "@quilltap/plugin-sdk@${VERSION}" version 2>/dev/null || true)
+          if [ "$PUBLISHED" = "$VERSION" ]; then
+            echo "source=npm" >> "$GITHUB_OUTPUT"
+            echo "@quilltap/plugin-sdk ${VERSION} is on npm: the scaffold installs the published package."
+          else
+            echo "source=tree" >> "$GITHUB_OUTPUT"
+            echo "@quilltap/plugin-sdk ${VERSION} is not on npm yet: the scaffold installs the tree's SDK, packed."
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Install the root's dependencies (to pack the tree's SDK)
+        if: steps.sdk.outputs.source == 'tree'
+        run: npm ci
+
+      - name: Pack the tree's SDK
+        if: steps.sdk.outputs.source == 'tree'
+        working-directory: packages/plugin-sdk
+        run: npm pack --pack-destination "$RUNNER_TEMP"
+
       - name: Scaffold a tool plugin
         run: node packages/quilltap/bin/quilltap.js plugins create tool "$RUNNER_TEMP/qtap-plugin-ci-sample"
 
-      - name: Install the published SDK and the build tools
+      - name: Install the SDK and the build tools
         working-directory: ${{ runner.temp }}/qtap-plugin-ci-sample
         run: |
-          npm install --no-audit --no-fund
-          echo "@quilltap/plugin-sdk $(node -p "require('@quilltap/plugin-sdk/package.json').version") from npm"
+          if [ "${{ steps.sdk.outputs.source }}" = "tree" ]; then
+            npm install --no-audit --no-fund --save-dev "$RUNNER_TEMP/quilltap-plugin-sdk-${{ steps.sdk.outputs.version }}.tgz"
+          else
+            npm install --no-audit --no-fund
+          fi
+          echo "@quilltap/plugin-sdk $(node -p "require('@quilltap/plugin-sdk/package.json').version") from ${{ steps.sdk.outputs.source }}"
 
       - name: Build and run the template's tests
         working-directory: ${{ runner.temp }}/qtap-plugin-ci-sample

@@ -1,6 +1,6 @@
 {
   "name": "@quilltap/plugin-sdk",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "The Quilltap plugin SDK: the plugin contract, the runtime helpers, the OpenAI-compatible base class and the test host",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

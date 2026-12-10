@@ -35,7 +35,7 @@ export {
  * range; a unit test (`plugin-kit-templates.test.ts`) holds them to those.
  */
 export const TEMPLATE_DEV_DEPENDENCIES: Readonly<Record<string, string>> = {
-  '@quilltap/plugin-sdk': '^1.0.0',
+  '@quilltap/plugin-sdk': '^1.1.0',
   esbuild: '^0.28.0',
   typescript: '^6.0.0',
   zod: '^4.0.0',
