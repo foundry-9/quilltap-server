@@ -244,6 +244,7 @@ const PRETTY_LABELS: Record<string, string> = {
   'drop-chat-show-system-events-override-v1': 'Taking down a switch by every conversation that was never wired to anything',
   'drop-users-auth-columns-v1': 'Clearing the old lock and key from the front hall',
   'rehome-retired-user-rows-v1': 'Bringing stray belongings home to the household',
+  'drop-legacy-folders-table-v1': 'Clearing out the old card index nobody has consulted since the move…',
   'fold-chat-settings-into-instance-settings-v1': 'Gathering the household’s standing orders into one ledger…',
   'add-autonomous-run-spend-v1': 'Handing the Host a ledger, that the purse may be minded as well as the clock',
   'drop-chat-settings-sidebar-width-v1': 'Retiring a measuring tape that never measured anything',

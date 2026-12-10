@@ -12,7 +12,6 @@
  * - Added files without DB records are created as 'orphaned' status
  * - Changed files get their sha256/size/mtime updated
  * - Removed files have their DB records deleted (after checking sha256 match elsewhere)
- * - Directories are tracked via folder records
  *
  * The _thumbnails/ directory is ignored.
  *
@@ -389,51 +388,6 @@ async function handleFileUnlink(relativePath: string): Promise<boolean> {
 }
 
 /**
- * Handle directory addition — create folder record if needed
- */
-async function handleDirAdd(relativePath: string): Promise<void> {
-  if (shouldIgnore(relativePath)) return;
-
-  try {
-    const repos = await getRepos();
-    const userId = await getSingleUserId();
-
-    // Parse projectId and folderPath from the relative path
-    const parts = relativePath.split('/');
-    const projectOrGeneral = parts[0];
-    const projectId = UUID_REGEX.test(projectOrGeneral) ? projectOrGeneral : null;
-
-    if (parts.length < 2) {
-      // Top-level project directory — no folder record needed
-      return;
-    }
-
-    const folderName = parts[parts.length - 1];
-    const folderPath = '/' + parts.slice(1).join('/') + '/';
-
-    // Find-or-create through the repository chokepoint. The watcher can see
-    // the same directory arrive more than once, and a job may be creating
-    // the very same folder row concurrently (bug 114).
-    await repos.folders.ensureByPath({
-      path: folderPath,
-      name: folderName,
-      parentFolderId: null,
-      projectId,
-    });
-
-    logger.info('Ensured folder record for directory on disk', {
-      folderPath,
-      projectId,
-    });
-  } catch (error) {
-    logger.warn('Error handling directory add event', {
-      relativePath,
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
-}
-
-/**
  * A folder left the files directory (deleted, or moved out). The native watch
  * reports the folder alone, so every record beneath it goes through the
  * deferred unlink — which still lets a move within the directory match up.
@@ -465,21 +419,18 @@ async function handleDirUnlink(relativePath: string): Promise<void> {
 
 /**
  * A folder arrived by rename (created, or moved in). The native watch reports
- * the folder alone, so record it and everything beneath it.
+ * the folder alone, so record every file beneath it. Folders themselves have
+ * no record: a file's folder is its storage key's path.
  */
 async function handleDirArrival(filesDir: string, relativePath: string): Promise<void> {
-  await handleDirAdd(relativePath);
   const entries = await scanDirectory(filesDir, relativePath);
   logger.debug('Folder arrived in the files directory', {
     relativePath,
     entries: entries.length,
   });
   for (const entry of entries) {
-    if (entry.isDirectory) {
-      await handleDirAdd(entry.relativePath);
-    } else {
-      await handleFileAdd(filesDir, entry.relativePath);
-    }
+    if (entry.isDirectory) continue;
+    await handleFileAdd(filesDir, entry.relativePath);
   }
 }
 

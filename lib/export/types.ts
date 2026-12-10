@@ -122,7 +122,6 @@ export interface QuilltapExportCounts {
   /** Held-mail rows (`held_mail`) for the disguises the export carries. */
   heldMail?: number;
   files?: number;
-  folders?: number;
   promptTemplates?: number;
   providerModels?: number;
   pluginConfigs?: number;
@@ -491,15 +490,13 @@ export interface DocumentStoresExportData {
 }
 
 // ============================================================================
-// FILE LIBRARY (general files + folders)
+// FILE LIBRARY (general files)
 // ============================================================================
 
 /**
- * A general-library folder, portable form.
- *
- * `id` rides along so child folders and files can be matched to their parent
- * within the same archive; the importer re-mints IDs and resolves parents by
- * path, exactly as the document-store importer does.
+ * A row of the legacy folders table, as `files` exports before 4.17 carried
+ * it. Import-only: nothing writes it now, and the importer ignores it (the
+ * table was dropped by `drop-legacy-folders-table-v1`).
  */
 export interface ExportedFolder {
   id: string;
@@ -537,7 +534,7 @@ export interface ExportedFileWithBytes extends ExportedFile {
 
 export interface FilesExportData {
   files: ExportedFileWithBytes[];
-  /** Optional for the same back-compat reason as the doc-store folders field. */
+  /** Carried by `files` exports before 4.17; ignored on import. */
   folders?: ExportedFolder[];
 }
 
@@ -948,7 +945,10 @@ export interface QtapProjectDocMountLinkRecord {
   data: ExportedProjectDocMountLink;
 }
 
-/** General-library folder. Emitted before any `file` record. */
+/**
+ * A legacy-folders-table row. Written before 4.17 ahead of the `file`
+ * records; import-only now, and the importer ignores it.
+ */
 export interface QtapFolderRecord {
   kind: 'folder';
   data: ExportedFolder;

@@ -239,7 +239,7 @@ async function loadLocalIds(repos: RepositoryContainer): Promise<LocalIds> {
 /** Everything reconciliation remaps through the table: not messages, which follow at create. */
 const RECONCILE_TARGETS: ReadonlySet<IdTarget> = new Set<IdTarget>([
   'character', 'chat', 'participant', 'tag', 'connectionProfile', 'imageProfile', 'embeddingProfile',
-  'roleplayTemplate', 'project', 'group', 'memory', 'file', 'folder', 'mountPoint', 'terminalSession',
+  'roleplayTemplate', 'project', 'group', 'memory', 'file', 'mountPoint', 'terminalSession',
 ]);
 
 /**

@@ -218,7 +218,7 @@
             "required": ["files"],
             "properties": {
               "files": { "type": "array", "items": { "$ref": "#/$defs/ExportedFile" } },
-              "folders": { "type": "array", "items": { "$ref": "#/$defs/ExportedFolder" } }
+              "folders": { "type": "array", "items": { "$ref": "#/$defs/ExportedFolder" }, "description": "Written by files exports before 4.17 only (rows of the legacy folders table, since dropped). Import-only: the importer ignores it." }
             },
             "additionalProperties": false
           }
@@ -389,7 +389,7 @@
         "wardrobeWear": { "type": "integer", "minimum": 0 },
         "heldMail": { "type": "integer", "minimum": 0 },
         "files": { "type": "integer", "minimum": 0 },
-        "folders": { "type": "integer", "minimum": 0 },
+        "folders": { "type": "integer", "minimum": 0, "description": "Written before 4.17 only: the count of legacy file-library folder rows. No longer written." },
         "promptTemplates": { "type": "integer", "minimum": 0 },
         "providerModels": { "type": "integer", "minimum": 0 },
         "pluginConfigs": { "type": "integer", "minimum": 0 },
@@ -1997,7 +1997,7 @@
 
     "ExportedFolder": {
       "type": "object",
-      "description": "A folder in the general file library. `id` travels so children and files can be matched to their parent inside the archive; the importer re-mints IDs and resolves parents by path, reusing a folder that already exists at the same path rather than duplicating it.",
+      "description": "Pre-4.17, import-only: a row of the legacy file-library folders table, which files exports carried before the table was dropped in 4.17. Nothing writes it now, and the importer ignores it; a file's folder travels as its own folderPath.",
       "required": ["id", "path", "name"],
       "additionalProperties": false,
       "properties": {

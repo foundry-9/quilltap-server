@@ -50,7 +50,6 @@ const SCHEMAS: Record<IdEntity, z.ZodType> = {
   group: S.GroupSchema,
   memory: S.MemorySchema,
   file: S.FileEntrySchema,
-  folder: S.FolderSchema,
   instanceSetting: InstanceSettingRowSchema,
   llmLog: S.LLMLogSchema,
   logEntry: LogEntrySchema,

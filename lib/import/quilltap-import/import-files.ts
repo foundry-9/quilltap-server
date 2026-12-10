@@ -1,7 +1,9 @@
 /**
- * Importer for the general file library: folder tree first, then each file's
- * bytes written back through the same storage bridges the backup restore
- * uses, and finally the metadata row.
+ * Importer for the general file library: each file's bytes written back
+ * through the same storage bridges the backup restore uses, and then the
+ * metadata row. A file's folder is its own `folderPath`. The `folders` a
+ * `files` export carried before 4.17 (rows of the legacy folders table, since
+ * dropped) are ignored by the caller.
  *
  * Two rules drive everything here:
  *
@@ -22,9 +24,9 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
+import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
-import type { ExportedFolder, ExportedFileWithBytes } from '@/lib/export/types';
+import type { ExportedFileWithBytes } from '@/lib/export/types';
 import type { ImportOptions, IdMappingState } from './types';
 import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
 
@@ -32,75 +34,7 @@ const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
 
 export interface FileImportCounts {
   files: number;
-  folders: number;
   skipped: number;
-}
-
-/**
- * Recreate the folder tree. Parents come first (the writer sorts by path
- * length), so a child's `parentFolderId` always resolves against a folder we
- * have already created — or against one that already existed here, which we
- * reuse rather than duplicate: a folder is a location, not content, so
- * "duplicate" would just produce two identical paths.
- */
-async function importFolders(
-  folders: ExportedFolder[],
-  idMaps: IdMappingState,
-  warnings: string[]
-): Promise<{ imported: number; idByOldId: Map<string, string> }> {
-  const globalRepos = getRepositories();
-  const idByOldId = new Map<string, string>();
-  let imported = 0;
-
-  const sorted = [...folders].sort((a, b) => a.path.length - b.path.length);
-
-  for (const folder of sorted) {
-    try {
-      const projectId = folder.projectId
-        ? idMaps.projects.get(folder.projectId) ?? folder.projectId
-        : null;
-
-      const existing = await globalRepos.folders.findByPath(folder.path, projectId);
-      if (existing) {
-        idByOldId.set(folder.id, existing.id);
-        moduleLogger.debug('Reusing existing folder for import', {
-          path: folder.path,
-          folderId: existing.id,
-        });
-        continue;
-      }
-
-      const parentFolderId = folder.parentFolderId
-        ? idByOldId.get(folder.parentFolderId) ?? null
-        : null;
-
-      // Find-or-create at the chokepoint. The `findByPath` above is the
-      // reuse-reporting branch, not the uniqueness guarantee — that lives in
-      // `ensureByPath` and the unique index behind it (bug 114).
-      const created = await globalRepos.folders.ensureByPath({
-        path: folder.path,
-        name: folder.name,
-        parentFolderId,
-        projectId,
-      });
-      idByOldId.set(folder.id, created.id);
-      imported++;
-      moduleLogger.debug('Imported folder', { path: folder.path, folderId: created.id });
-    } catch (error) {
-      warnings.push(
-        `Failed to import folder "${folder.path}": ${
-          error instanceof Error ? error.message : String(error)
-        }`
-      );
-      moduleLogger.warn('Failed to import folder', {
-        folderId: folder.id,
-        path: folder.path,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }
-
-  return { imported, idByOldId };
 }
 
 /**
@@ -195,7 +129,6 @@ async function remapLinkedTo(
  */
 export async function importFiles(
   files: ExportedFileWithBytes[],
-  folders: ExportedFolder[],
   options: ImportOptions,
   repos: RepositoryContainer,
   idMaps: IdMappingState,
@@ -203,11 +136,8 @@ export async function importFiles(
 ): Promise<FileImportCounts> {
   moduleLogger.debug('Importing file library', {
     fileCount: files.length,
-    folderCount: folders.length,
     conflictStrategy: options.conflictStrategy,
   });
-
-  const { imported: foldersImported } = await importFolders(folders, idMaps, warnings);
 
   const tally = new OutcomeTally();
   let droppedLinks = 0;
@@ -330,9 +260,8 @@ export async function importFiles(
     imported: tally.written,
     skipped: tally.skipped,
     failed: tally.failed,
-    foldersImported,
     droppedLinks,
   });
 
-  return { files: tally.written, folders: foldersImported, skipped: tally.skipped + tally.failed };
+  return { files: tally.written, skipped: tally.skipped + tally.failed };
 }

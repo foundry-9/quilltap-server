@@ -127,9 +127,6 @@ const WRITERS: Record<string, () => Promise<string>> = {
     size: 512, width: 8, height: 8, linkedTo: [], source: 'UPLOADED', category: 'IMAGE', tags: [],
     projectId: null, folderPath: '/', storageKey: 'files/calling-card.png',
   } as never)).id,
-  folders: async () => (await getRepositories().folders.ensureByPath({
-    userId: RETIRED_USER_ID, path: '/cards/', name: 'cards', parentFolderId: null, projectId: null,
-  } as never)).id,
   image_profiles: async () => (await getRepositories().imageProfiles.create({
     userId: RETIRED_USER_ID, name: 'Magic Lantern', provider: 'OPENAI', apiKeyId: null, baseUrl: null,
     modelName: 'gpt-image-1', parameters: {}, isDefault: false, tags: [],

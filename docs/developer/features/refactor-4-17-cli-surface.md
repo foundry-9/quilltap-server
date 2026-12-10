@@ -463,6 +463,8 @@ All files are under `packages/quilltap/lib/__tests__/` unless named otherwise. T
 - **7. MCP: CLI first, thin MCP last.** `quilltap mcp --instance X` is the last phase. It serves the catalogue's read verbs over stdio, pinned to one instance, and is read-only unless started with `--allow-writes`.
 - **8. `--json` shapes change now.** One envelope (`ok`, `data`, `page`, `warnings`, or `error` with a code and a hint) and one exit-code table, in one release, noted in the CHANGELOG. No `--json=legacy`.
 
+**Decided by the owner (2026-12-09):** `--allow-writes` serves what Phase 8 landed: the twelve write tools that change only the pinned instance's own data (§9, Phase 8). It is not widened to `settings set`, `jobs retry` or the rest of §5.9's "every write-class command".
+
 **Settled in this spec:**
 
 0. The set's CLI defaults, adopted as given: `quilltap start` is added and a bare `quilltap` still starts the server without using the registered default instance; `-i` always means `--instance`, and `memories` keeps `--ignore-case` long-only with `-I`; the server is found by `--port`/`--server-url`/`QUILLTAP_URL`, else the lock's port plus an identity check; dev diagnostics move under `quilltap dev` with hidden aliases; commands are classified read/write/destructive in one catalogue; raw SQL writes and destructive maintenance need `--write`; `--read-only`/`QUILLTAP_READONLY=1` refuses every write; `stores` is the main name with `docs` as an alias; help examples use invented names. Item 7 below goes one step further than "no guess at 3000 when an instance was named".

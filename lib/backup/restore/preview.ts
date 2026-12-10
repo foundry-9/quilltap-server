@@ -47,7 +47,6 @@ export async function previewRestore(zipPath: string): Promise<RestoreSummary> {
       llmLogs: data.llmLogs.length,
       pluginConfigs: data.pluginConfigs?.length || 0,
       chatSettings: data.chatSettings?.length || 0,
-      folders: data.folders?.length || 0,
       wardrobeItems: data.wardrobeItems?.length || 0,
       npmPlugins: npmPluginNames.length,
       npmPluginNames,

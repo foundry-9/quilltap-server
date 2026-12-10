@@ -192,10 +192,10 @@ Three consequences worth knowing before adding a seventh:
 | embedding-reapply-profile | No | Yes (pure rewrite; a vector already at the target is left alone) | None in the child. The parent takes a `VACUUM INTO` backup of each database, rewrites the vectors a page per transaction and vacuums | None buffered: the handler reads the profile and asks the parent over host-RPC (`reapplyEmbeddingProfile` → `runEmbeddingProfileReapply`, `lib/embedding/reapply-profile.ts`). The parent drops its memory-index and mount-chunk caches; the child drops its own when the call returns (#430) |
 | title-update | No | Yes (deterministic) | LLM call (before-batch) | `chats.update`, enqueue story-background |
 | llm-log-cleanup | No | Yes (delete-by-date) | None | `llmLogs.cleanupOldLogs`, `logEntries.cleanupOldEntries` |
-| **story-background** | No | **Requires deferred-file-write** | LLM appearance + prompt + image generation; file upload (before-batch) | `folders.create`, `folders.findByPath`, `files.create`, `chats.update`, `projects.update`, `__finalizeFile` |
+| **story-background** | No | **Requires deferred-file-write** | LLM appearance + prompt + image generation; file upload (before-batch) | `files.create`, `chats.update`, `projects.update`, `__finalizeFile` |
 | chat-danger-classification | No | Yes (sticky classification) | LLM call (before-batch) | `createSystemEvent`, `chats.update`, enqueue concierge announcement |
 | scene-state-tracking | No | Yes (deterministic derivation) | LLM call (before-batch) | `createSystemEvent`, `chats.update` |
-| **character-avatar** | No | **Requires deferred-file-write** | Danger classification LLM, image generation, file upload (before-batch) | `folders.create`, `folders.findByPath`, `files.create`, `chats.update`, `characters.update`, `__finalizeFile` |
+| **character-avatar** | No | **Requires deferred-file-write** | Danger classification LLM, image generation, file upload (before-batch) | `files.create`, `chats.update`, `characters.update`, `__finalizeFile` |
 | character-headshoulders-backfill | No | Yes (idempotent overwrite; skips if already set) | Cheap-LLM `generateField` (before-batch) | `characters.update` (→ `linkDocumentContent` ×2 via `writeDatabaseDocument` — text docs only, no deferred file) |
 | conversation-render | No | Yes (deterministic upsert) | None | `chats.update`, `conversationChunks.upsert`, enqueue embedding-generate |
 | wardrobe-announcement | No | Yes (deterministic) | None | `postOutfitChangeWhisper` (notify) |
@@ -216,7 +216,6 @@ Three consequences worth knowing before adding a seventh:
 **Write overrides**:
 - Document Mode's open-document rows: `chatDocuments.openDocument`, `closeDocumentById`, `closeDocument`, `renameFilePath`. Each reads the chat's rows and then writes one, so it is buffered whole and replayed by the parent. `doc_open_document` discards the return; a later `findOpenForChat` / `findByChatId` in the same job answers through the open-document overlay (see [Batched writes and read-your-writes](#batched-writes-and-read-your-writes), #417).
 - `storytellerRounds.recordBid`, `connections.recordApiKeyUsage`: parent-only in practice, classified so neither can be taken for a read.
-- `folders.ensureByPath`: find-or-create, buffered whole so the parent's read-your-writes and unique index make it idempotent (bug 114); in-child callers discard the return.
 - `memories.appendReinforcementFootnotes` (a footnote delta applied against the live row at commit, bug 231).
 - `chats.announceTranscriptChange` (the transcript counter's bump and its realtime hint).
 - `wardrobeWear.commitEquippedOutfit` (the equip chokepoint, buffered whole so the parent diffs the new slots against the *true* prior state and credits wears there; a child-side diff would read a stale snapshot and double-count; callers discard the return) and `wardrobeWear.foldWearerIntoUnattributed` (character-delete cleanup).

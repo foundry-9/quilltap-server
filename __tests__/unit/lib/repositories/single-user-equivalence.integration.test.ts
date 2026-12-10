@@ -282,7 +282,6 @@ async function seed(): Promise<void> {
     folderPath: '/charts/',
     storageKey: `files/${fixedId(70)}.png`,
   } as never, opts(70))).id;
-  await repos.folders.ensureByPath({ userId: U, path: '/charts/', name: 'charts', parentFolderId: null, projectId: seeded.project } as never);
 
   // Templates the user made.
   await repos.roleplayTemplates.create({
@@ -406,8 +405,6 @@ async function readEverything(): Promise<Record<string, unknown>> {
     repos.files.findByFilenameInProject(seeded.project, 'chart-of-the-point.png'));
   await record('files.findByFilenameInScope', () =>
     repos.files.findByFilenameInScope(seeded.project, '/charts/', 'chart-of-the-point.png'));
-  await record('folders.findByUserId', () => repos.folders.findAll());
-  await record('folders.findByPath', () => repos.folders.findByPath('/charts/', seeded.project));
   await record('roleplayTemplates.findByUserId', () => repos.roleplayTemplates.findUserCreated());
   await record('roleplayTemplates.findAllForUser', () => repos.roleplayTemplates.findAll());
   await record('roleplayTemplates.findByName', () => repos.roleplayTemplates.findUserCreatedByName('Harbour Ballad'));

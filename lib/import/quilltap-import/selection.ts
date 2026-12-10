@@ -104,8 +104,8 @@ export function applyImportSelection(
     for (const field of STORE_CHILD_FIELDS) {
       const rows = data[field] as Array<{ mountPointId?: string }> | undefined;
       if (!rows) continue;
-      // A files export keeps its folders in the same field, and they carry no
-      // mountPointId — leave those alone.
+      // A files export written before 4.17 kept its (ignored) legacy folders
+      // in the same field, and they carry no mountPointId — leave those alone.
       (out as Record<string, unknown>)[field] = rows.filter(
         (row) => row.mountPointId === undefined || keptMounts.has(row.mountPointId)
       );

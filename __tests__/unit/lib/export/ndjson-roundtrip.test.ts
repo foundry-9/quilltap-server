@@ -518,13 +518,7 @@ describe('NDJSON export → import round-trip — new export types', () => {
 
     (getRepositories as jest.Mock).mockReturnValue(
       plainRepositoryMocks(
-        {
-      folders: {
-        findAll: jest.fn(async () => [
-          { id: 'folder-1', path: '/plates/', name: 'plates', parentFolderId: null, projectId: null },
-        ]),
-      },
-        },
+        {},
         {
       files: { findAll: jest.fn(async () => [file, backupFile, archiveFile]) },
         }
@@ -555,9 +549,10 @@ describe('NDJSON export → import round-trip — new export types', () => {
     // Neither backups nor character-archive bundles travel inside an export.
     expect(data.files).toHaveLength(1);
     expect(data.files[0].id).toBe('file-1');
-    expect(data.folders).toEqual([
-      { id: 'folder-1', path: '/plates/', name: 'plates', parentFolderId: null, projectId: null },
-    ]);
+    // The legacy folders table is gone (4.17): no `folder` records are
+    // written, and a file's folder travels as its own folderPath.
+    expect(text).not.toContain('"kind":"folder"');
+    expect(data).not.toHaveProperty('folders');
 
     // Bytes survive the chunk split byte-for-byte.
     const reassembled = Buffer.from(data.files[0].dataBase64!, 'base64');
@@ -568,6 +563,52 @@ describe('NDJSON export → import round-trip — new export types', () => {
     expect(data.files[0]).not.toHaveProperty('storageKey');
     expect(data.files[0]).not.toHaveProperty('userId');
     expect(data.files[0]._sourceStorageKey).toBe('mount-blob:mp-local:blob-local');
+  });
+
+  it('ignores the folder records a files export carried before 4.17', async () => {
+    const file = {
+      id: 'file-1',
+      sha256: 'd'.repeat(64),
+      originalFilename: 'chart.png',
+      mimeType: 'image/png',
+      size: 4,
+      linkedTo: [],
+      tags: [],
+      source: 'UPLOAD',
+      category: 'IMAGE',
+      projectId: null,
+      folderPath: '/charts/',
+      storageKey: 'mount-blob:mp-local:blob-chart',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    (getRepositories as jest.Mock).mockReturnValue(
+      plainRepositoryMocks({}, { files: { findAll: jest.fn(async () => [file]) } })
+    );
+    (fileStorageManager.downloadFile as jest.Mock).mockResolvedValue(Buffer.from([1, 2, 3, 4]));
+
+    const text = await readAllText(
+      createNdjsonStream({ type: 'files', scope: 'selected', selectedIds: ['file-1'] })
+    );
+    // An older bundle: the legacy folder record sits after the envelope,
+    // ahead of the file records, as the pre-4.17 writer put it.
+    const lines = text.split('\n').filter((l) => l.length > 0);
+    const legacyFolder = {
+      kind: 'folder',
+      data: { id: 'folder-1', path: '/charts/', name: 'charts', parentFolderId: null, projectId: null },
+    };
+    const older = [lines[0], JSON.stringify(legacyFolder), ...lines.slice(1)].join('\n') + '\n';
+
+    const result = await assembleExportFromStream(ndjsonToRecords(older));
+
+    const data = result.data as { files: Array<{ id: string; folderPath?: string | null }> };
+    expect(data.files.map((f) => f.id)).toEqual(['file-1']);
+    expect(data.files[0].folderPath).toBe('/charts/');
+    expect(data).not.toHaveProperty('folders');
+    // Accepted quietly: not counted as an unknown record kind.
+    const importLogger = (jest.requireMock('@/lib/logger') as { logger: { child: () => { warn: jest.Mock; info: jest.Mock } } }).logger.child();
+    expect(importLogger.warn).not.toHaveBeenCalledWith('Unknown NDJSON record kind — skipping', expect.anything());
+    expect(importLogger.info).not.toHaveBeenCalledWith('Some NDJSON records were skipped due to unknown kind', expect.anything());
   });
 
   it('round-trips prompt templates, excluding built-ins', async () => {

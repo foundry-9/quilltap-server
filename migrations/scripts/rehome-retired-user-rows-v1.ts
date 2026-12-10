@@ -13,7 +13,7 @@
  *
  * Every such row is given the single user's id. Covered: every owner table
  * but `chat_settings` (frozen; dropped in 4.18), `folders` (read by nothing;
- * the file-identity spec retires it) and `users`; in the template tables only
+ * dropped right after by `drop-legacy-folders-table-v1`) and `users`; in the template tables only
  * user-made rows (`isBuiltIn = 0`), including one with a NULL owner; and
  * `llm_logs` in the LLM-logs database. Collisions with what the single user
  * already has are settled by `lib/database/rehome-owner-rows.ts`: a profile or

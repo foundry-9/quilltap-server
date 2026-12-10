@@ -943,43 +943,17 @@ async function* streamHeldMail(
 }
 
 /**
- * General file library: folders first (so the importer can build the tree
- * before anything references it), then each file's metadata followed by its
- * bytes as a `file_blob` header plus ordered `file_blob_chunk` records —
- * the same shape as the document-store blob pair.
+ * General file library: each file's metadata followed by its bytes as a
+ * `file_blob` header plus ordered `file_blob_chunk` records — the same shape
+ * as the document-store blob pair. A file's folder travels as its own
+ * `folderPath`; `folder` records are no longer written (the legacy folders
+ * table was dropped in 4.17), and the importer ignores them in older bundles.
  */
 async function* streamFiles(
   ids: string[],
   counts: QuilltapExportCounts
 ): AsyncGenerator<QtapRecord> {
   const repos = getRepositories();
-  const globalRepos = getRepositories();
-
-  // Folders are cheap metadata and the whole tree is emitted regardless of
-  // which files were selected: a file whose folder is missing would import
-  // into a flat root, and re-creating the tree later is not possible.
-  try {
-    const folders = await globalRepos.folders.findAll();
-    // Parents before children — the importer resolves parentFolderId by path.
-    const sorted = [...folders].sort((a, b) => a.path.length - b.path.length);
-    for (const folder of sorted) {
-      yield {
-        kind: 'folder',
-        data: {
-          id: folder.id,
-          path: folder.path,
-          name: folder.name,
-          parentFolderId: folder.parentFolderId ?? null,
-          projectId: folder.projectId ?? null,
-        },
-      };
-      bump(counts, 'folders');
-    }
-  } catch (error) {
-    logger.warn('Failed to load folders for file export', {
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
 
   const idSet = new Set(ids);
   const allFiles = await repos.files.findAll();

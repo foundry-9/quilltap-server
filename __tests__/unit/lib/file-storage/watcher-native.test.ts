@@ -68,7 +68,6 @@ const dirStat = { isSymbolicLink: () => false, isFile: () => false, isDirectory:
 const enoent = Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
 
 let filesRepo: Record<string, jest.Mock>
-let foldersRepo: Record<string, jest.Mock>
 let charactersRepo: Record<string, jest.Mock>
 
 async function fire(eventType: 'rename' | 'change', relativePath: string): Promise<void> {
@@ -90,9 +89,8 @@ beforeEach(() => {
     update: jest.fn().mockResolvedValue(undefined),
     delete: jest.fn().mockResolvedValue(undefined),
   }
-  foldersRepo = { ensureByPath: jest.fn().mockResolvedValue(undefined) }
   charactersRepo = { findAllRaw: jest.fn().mockResolvedValue([]) }
-  mockGetRepositories.mockReturnValue({ files: filesRepo, folders: foldersRepo, characters: charactersRepo })
+  mockGetRepositories.mockReturnValue({ files: filesRepo, characters: charactersRepo })
   mockStat.mockResolvedValue({ size: 100 })
   mockSha.mockResolvedValue('digest')
   mockScan.mockResolvedValue([])
@@ -159,7 +157,7 @@ describe('files watcher domain', () => {
     expect(deleted).not.toContain('proj/Lore2/c.png')
   })
 
-  it('records a folder that arrived, and everything in it', async () => {
+  it('records every file in a folder that arrived, and no row for the folder', async () => {
     mockLstat.mockResolvedValue(dirStat)
     mockScan.mockResolvedValue([
       { relativePath: 'proj/Imported/sub', isDirectory: true },
@@ -169,10 +167,7 @@ describe('files watcher domain', () => {
     await fire('rename', 'proj/Imported')
 
     expect(mockScan).toHaveBeenCalledWith('/mock/files', 'proj/Imported')
-    expect(foldersRepo.ensureByPath.mock.calls.map(c => c[0].path)).toEqual([
-      '/Imported/',
-      '/Imported/sub/',
-    ])
+    expect(filesRepo.create).toHaveBeenCalledTimes(1)
     expect(filesRepo.create).toHaveBeenCalledWith(
       expect.objectContaining({ storageKey: 'proj/Imported/sub/a.png' })
     )

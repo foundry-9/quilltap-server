@@ -153,7 +153,6 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
     ownedGroups,
     llmLogs,
     pluginConfigs,
-    folders,
   ] = await Promise.all([
     // Raw rows laid under the hydrated ones: a character, project or group
     // whose store cannot be read is still backed up, as its bare row, with
@@ -178,8 +177,6 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
     readAllLlmLogs(),
     // Get plugin configurations
     globalRepos.pluginConfigs.findAll(),
-    // Get folders
-    globalRepos.folders.findAll(),
   ]);
   const characters = ownedCharacters.rows;
   const projects = ownedProjects.rows;
@@ -417,7 +414,6 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
     groups,
     llmLogs,
     pluginConfigs: sanitizedPluginConfigs,
-    folders,
     wardrobeItems,
     characterPluginData,
     conversationAnnotations,
@@ -523,7 +519,6 @@ function createManifest(
       groups: data.groups?.length || 0,
       llmLogs: data.llmLogs.length,
       pluginConfigs: data.pluginConfigs?.length || 0,
-      folders: data.folders?.length || 0,
       wardrobeItems: data.wardrobeItems?.length || 0,
       npmPlugins: countNpmPlugins(),
       characterPluginData: data.characterPluginData?.length || 0,
@@ -704,7 +699,8 @@ export async function createBackup(
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'groups.json'), data.groups || []);
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'llm-logs.json'), data.llmLogs);
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'plugin-configs.json'), data.pluginConfigs || []);
-    await writeJsonArrayFile(path.join(stagingDir, 'data', 'folders.json'), data.folders || []);
+    // folders.json is no longer written: the legacy folders table was dropped
+    // in 4.17. Restore ignores the file in older backups.
     await writeJsonArrayFile(path.join(stagingDir, 'data', 'wardrobe-items.json'), data.wardrobeItems || []);
     // outfit-presets.json is no longer written; pre-rework presets are folded into composite
     // wardrobe items at restore time for back-compat with older backups.

@@ -20,7 +20,6 @@ export { ChatSettingsRepository } from './chat-settings.repository';
 export { ConnectionProfilesRepository } from './connection-profiles.repository';
 export { EmbeddingProfilesRepository } from './embedding-profiles.repository';
 export { FilesRepository } from './files.repository';
-export { FoldersRepository } from './folders.repository';
 export { ImageProfilesRepository } from './image-profiles.repository';
 export { LLMLogsRepository } from './llm-logs.repository';
 export { LogEntriesRepository, type LogEntryFilter } from './log-entries.repository';
@@ -76,7 +75,6 @@ import { ChatSettingsRepository } from './chat-settings.repository';
 import { ConnectionProfilesRepository } from './connection-profiles.repository';
 import { EmbeddingProfilesRepository } from './embedding-profiles.repository';
 import { FilesRepository } from './files.repository';
-import { FoldersRepository } from './folders.repository';
 import { ImageProfilesRepository } from './image-profiles.repository';
 import { LLMLogsRepository } from './llm-logs.repository';
 import { LogEntriesRepository } from './log-entries.repository';
@@ -131,7 +129,6 @@ export interface RepositoryContainer {
   connections: ConnectionProfilesRepository;
   embeddingProfiles: EmbeddingProfilesRepository;
   files: FilesRepository;
-  folders: FoldersRepository;
   imageProfiles: ImageProfilesRepository;
   llmLogs: LLMLogsRepository;
   logEntries: LogEntriesRepository;
@@ -198,7 +195,6 @@ export function createRepositories(): RepositoryContainer {
       connections: new ConnectionProfilesRepository(),
       embeddingProfiles: new EmbeddingProfilesRepository(),
       files: new FilesRepository(),
-      folders: new FoldersRepository(),
       imageProfiles: new ImageProfilesRepository(),
       llmLogs: new LLMLogsRepository(),
       logEntries: new LogEntriesRepository(),

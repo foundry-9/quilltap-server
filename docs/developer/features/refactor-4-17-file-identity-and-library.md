@@ -1,6 +1,6 @@
 # Refactor 4.17 — One identity for a stored file; one Library browser
 
-**Status:** In progress (Phase 1 landed 2026-12-07). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Makes the document-store link the only identity a stored file has, in two steps that each ship on their own (every reference rewritten to a link id; then the `files` table's leftover metadata moved beside the link and the table retired), drops the write-only `folders` table, puts the six places a user meets stored files on one Library browser, and settles what "general" means among the three instance stores. Fixes #520.
+**Status:** In progress (Phase 1 landed 2026-12-07; Phase 2 landed 2026-12-09). Proposed 2026-12-07, written against `HEAD` = db061c67a (4.17.0-dev.0). Part of the [4.17 refactor set](refactor-4-17.md). Makes the document-store link the only identity a stored file has, in two steps that each ship on their own (every reference rewritten to a link id; then the `files` table's leftover metadata moved beside the link and the table retired), drops the write-only `folders` table, puts the six places a user meets stored files on one Library browser, and settles what "general" means among the three instance stores. Fixes #520.
 
 Line numbers are from the 2026-12-07 audit and will drift. Find each site by name before editing.
 
@@ -351,3 +351,15 @@ Step A is Phases 3–5; its window, in which readers accept a `files.id` in a st
 ### Phase 1 (S7.P1), 2026-12-07
 
 Copy only. "The general shelves" is now "Quilltap Uploads" on the Files page, in the attachment picker comment, in the Files help pages and in `document-stores.md`; `help/navigation.md` says Files holds files that belong to no project, in the Quilltap Uploads store. The three server comments and `PROMPT_ARCHITECTURE.md` say "Quilltap General". Fixes #520.
+
+### Phase 2 (S7.P2), 2026-12-09
+
+The legacy `folders` table is dropped by `drop-legacy-folders-table-v1` (label "Clearing out the old card index nobody has consulted since the move…"), registered after `rehome-retired-user-rows-v1` and depending on it, on `sqlite-initial-schema-v1` and on `collapse-duplicate-folders-v1`. Its two writers are gone: the `files/` watcher no longer records a folder that arrives on disk (it still records every file beneath it), and the story-background job no longer ensures a `/story-backgrounds/` row. `FoldersRepository`, `FolderSchema`, the `folders.ensureByPath` method classification, the `folder` id-field entries, the restore step, the import's folder tree and the delete-all pass are deleted. `files` exports no longer write `folder` records and backups no longer write `data/folders.json`; import (stream and the legacy single-JSON path) and restore accept both and ignore them with a debug log. `ExportedFolder`, `QtapFolderRecord` and the schema's `ExportedFolder` (and `counts.folders`) stay as import-only definitions. `folders` leaves `LEGACY_OWNER_COLUMN_TABLES`. `document-stores.md` loses its "Legacy `folders` rows" section, `data-and-jobs.md` its `folders.ensureByPath` mention, and DDL.md records the drop. No help page said anything that became false.
+
+Departures and notes:
+
+- The drop does not snapshot the rows (as `drop-outfit-presets-table-v1` did): they held only paths, which every `files` row and store link still carries.
+- `sqlite-initial-schema-v1` still lists the table, as it lists `file_permissions`: a new instance creates it and drops it at the same start-up. `OWNER_TABLES_NOT_REHOMED` in `lib/database/rehome-owner-rows.ts` keeps `folders` as documentation of the initial schema's owner tables (its test compares against that schema); neither the re-home migration nor `migrateUserId` queries it.
+- `docs/developer/BACKGROUND_JOBS_CHILD.md` also changed: its method-override list named `folders.ensureByPath`, and the story-background and character-avatar rows named `folders.create` / `folders.findByPath` (the avatar row was already stale).
+- The single-user equivalence snapshot changed: it seeded a folder and recorded two `folders` reads, and the files export and backup counts carried it. Every other change in the snapshot is an id placeholder renumbered after the dropped folder id.
+- The spec's import test is the export round trip's (an older `files` bundle's `folder` record is ignored and not counted as an unknown kind); there is no executor-level files-import test to extend.

@@ -126,6 +126,8 @@ describe('a backup whose rows carry a retired owner', () => {
         id: id(8), name: 'Jazz Age Patter', description: null, systemPrompt: 'Speak in slang.', isBuiltIn: false, tags: [],
         delimiters: [], renderingPatterns: [], dialogueDetection: null, narrationDelimiters: '*', ...owned,
       }],
+      // Rows of the legacy folders table, which backups before 4.17 carried:
+      // the table is gone and restore ignores them.
       folders: [{ id: id(9), path: '/clippings/', name: 'clippings', parentFolderId: null, projectId: null, ...owned }],
       llmLogs: [{
         id: id(10), type: 'TITLE_GENERATION', provider: 'OPENAI', modelName: 'gpt-4o-mini',
@@ -140,11 +142,11 @@ describe('a backup whose rows carry a retired owner', () => {
     });
     (parseBackupZip as jest.Mock).mockResolvedValue({ data, extractDir: instance.baseDir, rootFolder: '' });
 
-    await restore('/nonexistent/backup.zip', { mode: 'replace' });
+    const summary = await restore('/nonexistent/backup.zip', { mode: 'replace' });
 
     for (const [table, rowId] of [
       ['tags', id(1)], ['connection_profiles', id(2)], ['image_profiles', id(3)], ['embedding_profiles', id(4)],
-      ['characters', id(5)], ['chats', id(6)], ['folders', id(9)], ['llm_logs', id(10)],
+      ['characters', id(5)], ['chats', id(6)], ['llm_logs', id(10)],
       ['tfidf_vocabularies', id(12)], ['embedding_status', id(13)],
     ] as const) {
       expect([table, ownerOf(table, rowId)]).toEqual([table, SINGLE_USER_ID]);
@@ -156,6 +158,9 @@ describe('a backup whose rows carry a retired owner', () => {
     expect(ownerOf('roleplay_templates', id(8))).toBeNull();
     expect((await getRepositories().promptTemplates.findUserCreated()).map((t) => t.id)).toContain(id(7));
     expect(await getRepositories().tags.findById(id(1))).not.toHaveProperty('userId');
+    const main = requireMainDb('legacy-owner archives test');
+    expect(main.prepare(`SELECT name FROM sqlite_master WHERE name = 'folders'`).get()).toBeUndefined();
+    expect(summary.warnings.filter((w) => /folder/i.test(w))).toEqual([]);
   }, 60_000);
 });
 

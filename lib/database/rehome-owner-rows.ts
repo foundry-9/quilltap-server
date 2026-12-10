@@ -14,7 +14,11 @@
  * user). Refactor-4-17-data-model-leftovers §5.7 (U1).
  *
  * Covered: every owner table except `chat_settings` (frozen; dropped in 4.18),
- * `folders` (read by nothing; the file-identity spec retires it) and `users`.
+ * `folders` (read by nothing; `drop-legacy-folders-table-v1` drops it, so on
+ * most databases it is no longer there) and `users`. Neither the migration nor
+ * `migrateUserId` names a table outside {@link REHOMED_MAIN_OWNER_TABLES} and
+ * {@link REHOMED_LLM_LOGS_OWNER_TABLES}, and a listed table that is absent is
+ * skipped.
  * The template tables move only user-made rows (`isBuiltIn = 0`), including
  * one whose owner is NULL, which the owner-filtered template list could not see; a built-in
  * keeps its NULL owner.
@@ -68,7 +72,9 @@ export const REHOMED_LLM_LOGS_OWNER_TABLES = ['llm_logs'] as const;
 
 /**
  * Owner tables deliberately left alone: `chat_settings` (frozen until its drop
- * in 4.18), `folders` (retired by the file-identity spec) and `users`.
+ * in 4.18), `folders` (dropped by `drop-legacy-folders-table-v1`, which runs
+ * after the re-home) and `users`. Documentation of the initial schema's owner
+ * tables: nothing queries the tables named here.
  */
 export const OWNER_TABLES_NOT_REHOMED = ['chat_settings', 'folders', 'users'] as const;
 

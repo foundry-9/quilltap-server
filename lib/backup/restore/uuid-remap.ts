@@ -31,7 +31,6 @@ import type {
   ImageProfile,
   EmbeddingProfile,
   FileEntry,
-  Folder,
   ChatParticipantBase,
   PhysicalDescription,
   PromptTemplate,
@@ -371,7 +370,7 @@ function issueBackupRowIds(data: BackupData, remapper: UuidRemapper): void {
   const collections: Array<ReadonlyArray<{ id?: unknown }> | undefined> = [
     data.tags, data.files, data.characters, data.connectionProfiles, data.imageProfiles,
     data.embeddingProfiles, data.chats, data.memories, data.promptTemplates, data.roleplayTemplates,
-    data.projects, data.groups, data.llmLogs, data.pluginConfigs, data.folders,
+    data.projects, data.groups, data.llmLogs, data.pluginConfigs,
     data.wardrobeItems, data.characterPluginData, data.conversationAnnotations, data.chatDocuments,
     data.chatInforms, data.conversationChunks, data.tfidfVocabularies, data.embeddingStatus,
     data.docMountPoints, data.docMountFolders, data.docMountFiles, data.docMountFileLinks,
@@ -552,8 +551,6 @@ export function remapBackupData(
   const remappedLLMLogs = remapRows('llmLog', data.llmLogs);
   const remappedPluginConfigs = remapRows('pluginConfig', data.pluginConfigs as Array<PluginConfig & { id: string }>);
 
-  const remappedFolders = remapRows('folder', data.folders);
-
   // Legacy (pre-cutover) wardrobe rows are rows: remapped by id like any
   // other, with `componentItemIds` following through the same item remap.
   const remappedWardrobeItems = (data.wardrobeItems || []).map((item) => ({
@@ -655,7 +652,6 @@ export function remapBackupData(
     // The settings row (formats 1–4) and the instance-settings dump are
     // remapped as they are written: instanceSettingValueRemapper.
     chatSettings: data.chatSettings,
-    folders: remappedFolders as Folder[],
     wardrobeItems: remappedWardrobeItems,
     characterPluginData: remapRows('characterPluginData', data.characterPluginData) as CharacterPluginData[],
     conversationAnnotations: remapRows('conversationAnnotation', data.conversationAnnotations) as ConversationAnnotation[],

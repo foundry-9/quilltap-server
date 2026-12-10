@@ -1103,5 +1103,9 @@ module.exports = [
   {
     "id": "rehome-retired-user-rows-v1",
     "description": "Owner rows: give rows saved under a retired user id to the single user (4.17 data-model leftovers, Phase 7)"
+  },
+  {
+    "id": "drop-legacy-folders-table-v1",
+    "description": "Files: drop the legacy folders table nothing reads (4.17 file identity, Phase 2)"
   }
 ];

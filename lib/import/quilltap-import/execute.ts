@@ -1028,19 +1028,24 @@ async function executeImportStrict(
       importedMemoryRefs = counts.createdIds;
     }
 
-    // 9. General file library. Runs after projects (folders and files remap
-    //    projectId) and after characters/chats (linkedTo resolution).
+    // 9. General file library. Runs after projects (files remap projectId)
+    //    and after characters/chats (linkedTo resolution). A `files` bundle
+    //    written before 4.17 also carries `folders`, rows of the legacy
+    //    folders table (since dropped): ignored.
     if (data.files && data.files.length > 0) {
+      if (!data.mountPoints && data.folders && data.folders.length > 0) {
+        moduleLogger.debug('Ignoring legacy file-library folders in this bundle', {
+          count: data.folders.length,
+        });
+      }
       const counts = await importFiles(
         data.files,
-        (data.folders ?? []) as Parameters<typeof importFiles>[1],
         options,
         repos,
         idMaps,
         warnings
       );
       imported.files = counts.files;
-      imported.folders = counts.folders;
       skipped.files = counts.skipped;
     }
 

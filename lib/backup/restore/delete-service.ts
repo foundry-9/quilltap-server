@@ -157,7 +157,7 @@ export async function deleteUserData(
   const globalRepos = getRepositories();
 
   // Get all entities to delete
-  const [characters, chats, tags, files, connectionProfiles, imageProfiles, embeddingProfiles, promptTemplates, roleplayTemplates, projects, groups, folders] =
+  const [characters, chats, tags, files, connectionProfiles, imageProfiles, embeddingProfiles, promptTemplates, roleplayTemplates, projects, groups] =
     await Promise.all([
       readOwnedCharacters().then((owned) => owned.rows),
       repos.chats.findAll(),
@@ -170,7 +170,6 @@ export async function deleteUserData(
       globalRepos.roleplayTemplates.findUserCreated(),
       readOwnedProjects().then((owned) => owned.rows),
       readOwnedGroups().then((owned) => owned.rows),
-      globalRepos.folders.findAll(),
     ]);
 
   // Delete memories for each character first, through the deletion chokepoint.
@@ -207,7 +206,6 @@ export async function deleteUserData(
     // by clearFormat3Entities (group_character_members / group_doc_mount_links);
     // the official store mount points go with doc_mount_points there too.
     ...groups.map((g) => repos.groups.delete(g.id)),
-    ...folders.map((f) => globalRepos.folders.delete(f.id)),
   ]);
 
   // Delete files from storage. Archived-character bundles are spared when
@@ -259,7 +257,6 @@ export async function deleteUserData(
       groups: groups.length,
       llmLogs: llmLogsDeleted,
       instancePreferences: preferencesDeleted,
-      folders: folders.length,
     },
   });
 }

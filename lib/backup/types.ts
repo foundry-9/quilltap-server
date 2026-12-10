@@ -16,7 +16,6 @@ import type {
   EmbeddingProfile,
   Memory,
   FileEntry,
-  Folder,
   MessageEvent,
   PromptTemplate,
   RoleplayTemplate,
@@ -213,8 +212,6 @@ export interface BackupManifest {
     pluginConfigs?: number;
     /** Rows of `chat-settings.json` (formats 1–4 only; format 5 carries the preferences in instanceSettings) */
     chatSettings?: number;
-    /** Number of Folder entities (user-created file folders) */
-    folders?: number;
     /** Number of WardrobeItem entities (character wardrobe items) */
     wardrobeItems?: number;
     /** Number of npm-installed plugins backed up */
@@ -350,9 +347,6 @@ export interface BackupData {
    * (`backup/restore/archived-settings.ts`); format 5 writes none.
    */
   chatSettings?: LegacyChatSettingsRow[];
-
-  /** Array of Folder entities (user-created file/project folders) */
-  folders?: Folder[];
 
   /** Array of WardrobeItem entities (character wardrobe items) */
   wardrobeItems?: WardrobeItem[];
@@ -600,9 +594,6 @@ export interface RestoreSummary {
    * {@link instanceSettings}).
    */
   chatSettings?: number;
-
-  /** Number of Folder entities restored */
-  folders?: number;
 
   /** Number of WardrobeItem entities restored */
   wardrobeItems?: number;

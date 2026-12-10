@@ -31,7 +31,6 @@ import type {
   ImageProfile,
   EmbeddingProfile,
   FileEntry,
-  Folder,
   PromptTemplate,
   RoleplayTemplate,
   ProviderModel,
@@ -233,8 +232,11 @@ export async function parseBackupZip(zipPath: string): Promise<{ data: BackupDat
     const pluginConfigs = await readJsonArrayFileOptional<PluginConfig>(rootPath, 'data/plugin-configs.json', []);
     // Chat settings are optional for backwards compatibility with older backups
     const chatSettings = await readJsonArrayFileOptional<LegacyChatSettingsRow>(rootPath, 'data/chat-settings.json', []);
-    // Folders are optional for backwards compatibility with older backups
-    const folders = await readJsonArrayFileOptional<Folder>(rootPath, 'data/folders.json', []);
+    // Backups before 4.17 carry data/folders.json, the rows of the legacy
+    // folders table, which has since been dropped. Accepted and ignored.
+    if (fs.existsSync(path.join(rootPath, 'data', 'folders.json'))) {
+      moduleLogger.debug('Ignoring the legacy folders.json in this backup', { rootFolder });
+    }
     // Wardrobe items are optional for backwards compatibility
     let wardrobeItems = await readJsonArrayFileOptional<WardrobeItem>(rootPath, 'data/wardrobe-items.json', []);
     // Back-compat: pre-rework backups stored outfit presets as a separate entity in
@@ -334,7 +336,6 @@ export async function parseBackupZip(zipPath: string): Promise<{ data: BackupDat
       llmLogs,
       pluginConfigs,
       chatSettings,
-      folders,
       wardrobeItems,
       characterPluginData,
       conversationAnnotations,

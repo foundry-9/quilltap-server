@@ -51,7 +51,6 @@ import { updateMountWardrobeItem } from '@/lib/wardrobe/vault-writes';
 import { updateInventoryManyInMount } from '@/lib/inventory/vault-writes';
 import { updateAtlasManyInMount } from '@/lib/atlas/vault-writes';
 import { coerceDocMountPointRow, coerceDocMountFileLinkRow } from './mount-index-coercion';
-import { isUniqueConstraintError } from '@/lib/database/sqlite-errors';
 import { withoutLegacyOwner } from '@/lib/database/legacy-owner-columns';
 import { insertUnderPolicy, OutcomeTally, type InsertOutcome } from '../insert-policy';
 import { decodeIndexKeyedEmbedding } from './index-keyed-embedding';
@@ -553,29 +552,9 @@ export async function restore(
     // restored with the other keys at 22o (an archive of format 1–4 carries
     // them as a row, folded into keys there).
 
-    // 17. Folders
-    let foldersRestored = 0;
-    for (const folder of data.folders || []) {
-      try {
-        const { id, createdAt, updatedAt, ...folderData } = withoutLegacyOwner(folder);
-        await globalRepos.folders.create(folderData, { id: folder.id, ...archivedTimestamps(folder) });
-        foldersRestored++;
-      } catch (error) {
-        // A backup taken before bug 114 was collapsed can carry many rows for
-        // one (userId, projectId, path). The unique index rejects the extras;
-        // the first one restored is the survivor and the rest are noise, so
-        // they're dropped quietly rather than filling the report with warnings.
-        if (isUniqueConstraintError(error)) {
-          moduleLogger.debug('Skipped duplicate folder row during restore', {
-            folderId: folder.id,
-            path: folder.path,
-          });
-          continue;
-        }
-        warnings.push(`Failed to restore folder "${folder.name}": ${error instanceof Error ? error.message : String(error)}`);
-        moduleLogger.warn('Failed to restore folder', { folderId: folder.id, error });
-      }
-    }
+    // 17. Folders: the legacy folders table was dropped in 4.17. A backup
+    // that carries its rows has them ignored (parseBackupZip no longer reads
+    // data/folders.json).
 
     // 19. Wardrobe Items — DEFERRED to step 22g (after doc-store mounts exist).
     // Wardrobe is vault-only: `wardrobe.create` writes into the character's
@@ -1457,7 +1436,6 @@ export async function restore(
       groups: groupTally.written,
       llmLogs: llmLogTally.written,
       pluginConfigs: pluginConfigsRestored,
-      folders: foldersRestored,
       wardrobeItems: wardrobeItemTally.written,
       npmPlugins: 0,
       npmPluginNames: npmPluginsInBackup,

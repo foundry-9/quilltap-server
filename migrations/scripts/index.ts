@@ -433,6 +433,8 @@ import { dropUsersAuthColumnsMigration } from './drop-users-auth-columns-v1';
 import { foldChatSettingsIntoInstanceSettingsMigration } from './fold-chat-settings-into-instance-settings-v1';
 // Owner rows: give rows saved under a retired user id to the single user (4.17 data-model leftovers, Phase 7)
 import { rehomeRetiredUserRowsMigration } from './rehome-retired-user-rows-v1';
+// Files: drop the legacy folders table nothing reads (4.17 file identity, Phase 2)
+import { dropLegacyFoldersTableMigration } from './drop-legacy-folders-table-v1';
 // Message route trail: routeTrail column on chat_messages (every model tried, in order)
 import { addRouteTrailMessageColumnMigration } from './add-route-trail-message-column-v1';
 // Fixed rotation: cycleOrderParticipantIds column on chats (the cycle's drawn speaking order)
@@ -1087,6 +1089,8 @@ export const migrations: Migration[] = [
   foldChatSettingsIntoInstanceSettingsMigration,
   // Owner rows: rows saved under a retired user id go to the single user
   rehomeRetiredUserRowsMigration,
+  // Files: the legacy folders table goes
+  dropLegacyFoldersTableMigration,
 ];
 
 export {
@@ -1589,5 +1593,6 @@ export {
   dropUsersAuthColumnsMigration,
   foldChatSettingsIntoInstanceSettingsMigration,
   rehomeRetiredUserRowsMigration,
+  dropLegacyFoldersTableMigration,
 };
 
