@@ -50,7 +50,8 @@ function serve(handler) {
     server.on('connection', (s) => sockets.push(s));
     server.listen(0, '127.0.0.1', () => {
       mockTargetPort = server.address().port;
-      resolve(`http://127.0.0.1:${mockTargetPort}`);
+      // downloadFile asks for https only; the stand-in above carries it here.
+      resolve('https://release.test');
     });
   });
 }

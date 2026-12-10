@@ -71,7 +71,9 @@ Developer:
 Global options (anywhere on the line, under every command):
   -i, --instance <name>    Use a registered instance (see "quilltap instances")
   -d, --data-dir <path>    Use the instance at this directory
-      --passphrase <pass>  Passphrase for the instance's .dbkey, when it has one
+      --passphrase-file <path>
+                           Read the passphrase for the instance's .dbkey from
+                           this file (also: QUILLTAP_DB_PASSPHRASE)
   -p, --port <n>           start: the port to listen on (default 3000).
                            Other commands: the port of the running server
                            (default: the port in the instance's lock)
@@ -202,7 +204,7 @@ The previews: `db sql` runs the statement inside a transaction, reports `changes
 
 ### Questions and `--no-input`
 
-`--no-input`, which is on by itself whenever stdin is not a terminal, turns any question into exit 2 with `INPUT_REQUIRED` and a hint saying what to pass instead: a passphrase prompt (pass `--passphrase` or set `QUILLTAP_DB_PASSPHRASE`), the pepper prompt of `restore-key` (set `ENCRYPTION_MASTER_PEPPER`), `Apply? [y/N]` (pass `--write` or `--dry-run`), the archive passphrase of `characters export`, and the questions of `instances add` and `instances set-passphrase`. `instances add <name> <path>` then needs `--passphrase <pass>` (recorded) or `--no-passphrase` (none recorded), and `instances restore-key --write` needs one of the same two; neither ever falls back to no passphrase. `db repl` is refused under it.
+`--no-input`, which is on by itself whenever stdin is not a terminal, turns any question into exit 2 with `INPUT_REQUIRED` and a hint saying what to pass instead: a passphrase prompt (pass `--passphrase-file <path>` or set `QUILLTAP_DB_PASSPHRASE`), the pepper prompt of `restore-key` (set `ENCRYPTION_MASTER_PEPPER`), `Apply? [y/N]` (pass `--write` or `--dry-run`), the archive passphrase of `characters export`, and the questions of `instances add` and `instances set-passphrase`. `instances add <name> <path>` then needs `--passphrase-file <path>` (the passphrase in that file is recorded) or `--no-passphrase` (none recorded), and `instances restore-key --write` needs one of the same two; neither ever falls back to no passphrase. `db repl` is refused under it.
 
 ### Old spellings
 
@@ -224,6 +226,8 @@ The previews: `db sql` runs the statement inside a transaction, reports `changes
 | `memory-diff`, `recall-replay`, `anchor-probe` | `dev memory-diff`, `dev recall-replay`, `dev anchor-probe` |
 | `migrations run --dry-run` | `migrations pending` |
 | `docs docker-mounts --format json` | `stores docker-mounts --json` |
+
+`--passphrase <pass>` still works but is no longer shown in help or offered by completion, and it has no end date. Each use prints one line on stderr — `Warning: A passphrase given with --passphrase can be seen by other users of this computer and is kept in your shell history. Use --passphrase-file <path> or set QUILLTAP_DB_PASSPHRASE instead.` — which never contains the passphrase; under `--json` it is a `PASSPHRASE_ON_COMMAND_LINE` warning in the envelope, and `--quiet` silences it. `--passphrase-file <path>` reads the passphrase from a file: its content, with one trailing newline (`\n` or `\r\n`) removed and nothing else trimmed. A file that cannot be read, an empty one, or both flags on one line exits 2. Either flag wins over `QUILLTAP_DB_PASSPHRASE` and a passphrase stored in the instance registry.
 
 `docs` is a permanent second name for `stores`, as `docs ls`'s `dir` and the `instances` synonyms (`ls`, `where`, `create`, `rm`, `delete`, `passphrase`, `rebuild-key`) are; they print nothing. A word after `db` that is neither a command nor SQL (a word with a space, or one SQL keyword such as `VACUUM`) exits 2 and names the nearest command. `migrations run` without `--dry-run` exits 2 and points at `migrations pending`.
 
@@ -306,7 +310,7 @@ quilltap instances list --json                           # The registry as JSON,
 
 `instances set-passphrase` changes only the passphrase the *registry* remembers for an instance, not the one its `.dbkey` is wrapped with. It first offers to clear the stored passphrase; otherwise it prompts twice, hidden, and checks the new one against the instance's `.dbkey` before saving — a passphrase that does not unlock it, or a `.dbkey` that needs none, is refused. With no `.dbkey` on disk yet, it saves without the check. To change the passphrase the database itself is locked with, use the server's Change Passphrase card.
 
-If an instance's `quilltap.dbkey` goes missing — or its passphrase does — `instances restore-key` rebuilds it. The file only *wraps* the pepper; the pepper itself is the database key, so an operator who kept the one printed at first-run setup can get back in. The pepper is read from `ENCRYPTION_MASTER_PEPPER` or prompted for hidden, never passed as a flag, and it is proved against the encrypted databases on disk before anything is written. Run it with the server down — the command refuses while the instance lock is held. Name the instance as an argument or with `-i`, or give `-d, --data-dir <path>`. Rewriting the key file is destructive: without `--write` (`-y`, `--yes`) the command proves the pepper, prints what it would write and changes nothing — on a terminal it then asks `Apply? [y/N]` and, on `y`, for the new passphrase; elsewhere it exits 2 (`WRITE_REQUIRED`), or 0 with `--dry-run`. With `--write` it writes without the `Apply?` question; the new passphrase is `--passphrase <pass>`, or none with `--no-passphrase`, and with neither it asks on a terminal and exits 2 (`INPUT_REQUIRED`, before taking the lock) elsewhere. The `WRITE_REQUIRED` hint names both. This replaces 4.16's confirmation questions; `--force` (write with nothing to prove the pepper against) is still accepted and changes nothing, since the preview says so and the guard decides. A different pepper in the existing key file is a warning on stderr in every mode. An existing key file is backed up to `quilltap.dbkey.bak-<timestamp>` first, and a registered instance's stored passphrase is updated to match.
+If an instance's `quilltap.dbkey` goes missing — or its passphrase does — `instances restore-key` rebuilds it. The file only *wraps* the pepper; the pepper itself is the database key, so an operator who kept the one printed at first-run setup can get back in. The pepper is read from `ENCRYPTION_MASTER_PEPPER` or prompted for hidden, never passed as a flag, and it is proved against the encrypted databases on disk before anything is written. Run it with the server down — the command refuses while the instance lock is held. Name the instance as an argument or with `-i`, or give `-d, --data-dir <path>`. Rewriting the key file is destructive: without `--write` (`-y`, `--yes`) the command proves the pepper, prints what it would write and changes nothing — on a terminal it then asks `Apply? [y/N]` and, on `y`, for the new passphrase; elsewhere it exits 2 (`WRITE_REQUIRED`), or 0 with `--dry-run`. With `--write` it writes without the `Apply?` question; the new passphrase is the one in `--passphrase-file <path>`, or none with `--no-passphrase`, and with neither it asks on a terminal and exits 2 (`INPUT_REQUIRED`, before taking the lock) elsewhere. The `WRITE_REQUIRED` hint names both. This replaces 4.16's confirmation questions; `--force` (write with nothing to prove the pepper against) is still accepted and changes nothing, since the preview says so and the guard decides. A different pepper in the existing key file is a warning on stderr in every mode. An existing key file is backed up to `quilltap.dbkey.bak-<timestamp>` first, and a registered instance's stored passphrase is updated to match.
 
 **It does not re-encrypt character archive bundles.** Those are keyed on the *passphrase*, not the pepper; only the server's Change Passphrase card rewrites them. Bundles made under a passphrase you have just replaced still want the old one.
 
@@ -380,7 +384,7 @@ quilltap db integrity llm-logs              # one DB; exit 0 ok, 8 issues, 1 ope
 
 `backup` and `integrity` are safe to run while the server is up (`backup` writes files, so `--read-only` refuses it); `optimize` rewrites the files, so it needs `--write`, and refuses while a live lock is held (see [Locking](#locking)). Backups default to `<instance>/data/backups/<timestamp>/` and inherit the source's encryption key transparently. With `--json`, `optimize`, `backup` and `integrity` print one envelope and nothing else. `integrity` exits 8 when a database reports issues and 1 when one cannot be opened (the report is then `error.details`); `backup` exits 1 when any snapshot failed; `optimize` exits 5 while the lock is held.
 
-Every verb takes the global `--json` (the [envelope](#output-and-exit-codes)); `find`, `chats`, `logs`, `memories` and `characters [status]` are lists, with `--limit N` (default 50; `characters status` was unbounded), `--offset N` and `--all`. Each verb accepts only its own flags, after the verb: a misspelt one (`--limt`) is refused with "Unknown flag", a verb flag before the verb (`db --last 5 messages`) is refused too, both with exit status 2, and a flag that takes no value (`--json`, `--full`, `--rendered`, `--write`) never swallows the word after it. The global flags (`--port`/`-p`, `--instance`/`-i`, `--data-dir`/`-d`, `--passphrase`, `--json`, `--quiet`, `--full`, `--blobs`) may sit anywhere on a `db` line. Raw SQL's `--json` rows are the envelope's `data`; a BLOB column prints as `{ "blob": { "bytes": N } }` unless `--blobs base64|hex` asks for the bytes. A SQL error exits 1 (`SQL_ERROR`); a missing database file 3. `quilltap db` alone prints its help. Names are case-insensitive; aliases are searched alongside character names. A name that matches nothing exits 3; an ambiguous one prints all candidates and exits 4.
+Every verb takes the global `--json` (the [envelope](#output-and-exit-codes)); `find`, `chats`, `logs`, `memories` and `characters [status]` are lists, with `--limit N` (default 50; `characters status` was unbounded), `--offset N` and `--all`. Each verb accepts only its own flags, after the verb: a misspelt one (`--limt`) is refused with "Unknown flag", a verb flag before the verb (`db --last 5 messages`) is refused too, both with exit status 2, and a flag that takes no value (`--json`, `--full`, `--rendered`, `--write`) never swallows the word after it. The global flags (`--port`/`-p`, `--instance`/`-i`, `--data-dir`/`-d`, `--passphrase-file`, `--json`, `--quiet`, `--full`, `--blobs`) may sit anywhere on a `db` line. Raw SQL's `--json` rows are the envelope's `data`; a BLOB column prints as `{ "blob": { "bytes": N } }` unless `--blobs base64|hex` asks for the bytes. A SQL error exits 1 (`SQL_ERROR`); a missing database file 3. `quilltap db` alone prints its help. Names are case-insensitive; aliases are searched alongside character names. A name that matches nothing exits 3; an ambiguous one prints all candidates and exits 4.
 
 ### Raw SQL, tables, counts and the REPL
 
@@ -544,7 +548,8 @@ quilltap stores sync Lore ~/Documents/lore --prefer disk
 --json                The plan and results as the envelope's data
 -p, --port <n>        Server port (global; default: the instance lock's; never guessed)
 --server-url <url>    The server's address (global; also QUILLTAP_URL)
--i, -d, --passphrase  The global instance flags (they resolve <store>, and find
+-i, -d, --passphrase-file
+                      The global instance flags (they resolve <store>, and find
                       the server's port in the instance's lock)
 ```
 
@@ -668,7 +673,7 @@ Before its first request in a run the client asks `GET /api/v1/system/status` (f
 | something that is not Quilltap answers | exit 6, `WRONG_INSTANCE` |
 | nothing answers | exit 6, `SERVER_UNREACHABLE` (for a lock-found server: "held by a running server … but nothing answered") |
 
-Each request has a time limit (30 seconds by default; longer for work that takes minutes, such as `stores sync`, `reindex`, `embed`, `scan`, an archive or an export, and `memories maintain`; `dev memory-diff`'s stream is limited only until it starts). A request that gets no answer in time exits 6. HTTP failures map as the [exit-code table](#output-and-exit-codes) says. Giving both `--instance` and `--data-dir` is an error. `--passphrase` is a global flag, so every command takes it; `dev recall-replay` and `dev anchor-probe` ignore it. Locks written before the `port` field existed carry no port, so restart the server once to record it.
+Each request has a time limit (30 seconds by default; longer for work that takes minutes, such as `stores sync`, `reindex`, `embed`, `scan`, an archive or an export, and `memories maintain`; `dev memory-diff`'s stream is limited only until it starts). A request that gets no answer in time exits 6. HTTP failures map as the [exit-code table](#output-and-exit-codes) says. Giving both `--instance` and `--data-dir` is an error. `--passphrase-file` (and the older `--passphrase`) is a global flag, so every command takes it; `dev recall-replay` and `dev anchor-probe` ignore it. Locks written before the `port` field existed carry no port, so restart the server once to record it.
 
 ### Status and doctor
 
@@ -855,7 +860,7 @@ quilltap mcp --data-dir <path> [--allow-writes]
 ```
 
 - **An explicit instance.** `--instance` or `--data-dir` is required; without one it exits 2 (`MISSING_ARGUMENT`) before serving anything. `QUILLTAP_DATA_DIR`, the registered default and the platform default are never used. The instance is resolved and its key loaded once, at start.
-- **No questions.** It never prompts. An instance whose `.dbkey` has a passphrase needs `--passphrase` or `QUILLTAP_DB_PASSPHRASE`; without it, it exits 2 (`INPUT_REQUIRED`) at start. No command it runs may read stdin, which carries the protocol.
+- **No questions.** It never prompts. An instance whose `.dbkey` has a passphrase needs `--passphrase-file <path>` or `QUILLTAP_DB_PASSPHRASE`; without it, it exits 2 (`INPUT_REQUIRED`) at start. No command it runs may read stdin, which carries the protocol.
 - **Protocol.** `initialize` (answers the client's protocol version when it is `2025-11-25`, `2025-06-18`, `2025-03-26` or `2024-11-05`, else `2025-11-25`; capabilities `{ tools: {} }`; `serverInfo { name: "quilltap", version }`), `notifications/initialized`, `ping`, `tools/list` and `tools/call`. Any other request is `-32601`, bad params `-32602`, a line that is not JSON `-32700`, a message that is not a request `-32600` (as are `tools/list` and `tools/call` before `initialize`, and batches). Notifications are never answered.
 - **Tools.** One per command that reads, named by its path with `_` for spaces and hyphens: `chats_grep`, `characters_show`, `stores_docker_mounts`. Its input schema is the command's arguments and its own flags, by name without the dashes (`phrase`, `by-chat`, `limit`, `offset`, `all`); global flags are never inputs. Its output schema is the `--json` envelope, success or failure, around the command's own output schema (the one `quilltap commands --json` lists). Annotations: `readOnlyHint` (false when an input can raise the command to a write), `destructiveHint: false`, `openWorldHint: false`. Calls run one at a time; at most 64 may wait (one more is `-32000`, server busy). A line longer than 8 MiB is answered `-32700` and dropped.
 - **Results.** `content` is one text item holding the envelope as JSON; `structuredContent` is the envelope; `isError` is `!ok`. A command that fails, or throws, is an error result, and the server keeps serving.
@@ -877,7 +882,7 @@ A client configuration (the shape most MCP clients take; the server name is only
 }
 ```
 
-Without a global install, use `"command": "npx"` and `"args": ["-y", "quilltap", "mcp", "--instance", "Sandbox"]`. For an instance with a passphrase, add `"env": { "QUILLTAP_DB_PASSPHRASE": "<passphrase>" }`.
+Without a global install, use `"command": "npx"` and `"args": ["-y", "quilltap", "mcp", "--instance", "Sandbox"]`. For an instance with a passphrase, add `"--passphrase-file", "<path>"` to `args` (a file that holds the passphrase, readable only by you), or `"env": { "QUILLTAP_DB_PASSPHRASE": "<passphrase>" }`, which keeps the passphrase in the client's settings file.
 
 ## Shell Completion
 
@@ -953,7 +958,7 @@ Fish picks new completion files up automatically — no shell restart needed.
 - **Instance names**: `quilltap --instance <TAB>` → registered instances
 - **Mount names**: both `--mount` and the positional a verb takes — `quilltap stores ls Qu<TAB>`, and either end of `stores move`/`copy`/`link`
 
-Completions **parse the line rather than counting words**, so a global flag typed anywhere does not derail them: `quilltap stores --instance Sandbox <TAB>` still offers the `stores` verbs. bash and zsh also reuse the `-i` / `-d` / `--passphrase` already on the line when looking store names up, so the names offered come from the instance you are addressing rather than the default one. fish completes store names in both places too, but always reads the default instance.
+Completions **parse the line rather than counting words**, so a global flag typed anywhere does not derail them: `quilltap stores --instance Sandbox <TAB>` still offers the `stores` verbs. bash and zsh also reuse the `-i` / `-d` / `--passphrase-file` (or `--passphrase`) already on the line when looking store names up, so the names offered come from the instance you are addressing rather than the default one. fish completes store names in both places too, but always reads the default instance.
 
 The commands, flags and value lists in the scripts are generated from the CLI's command catalogue when `quilltap completion <shell>` runs, so a script printed by one version matches that version's commands. Dynamic completions shell out to `quilltap`'s own subcommands — `quilltap instances list --names-only` and `quilltap docs list --names-only` (`docs` being the permanent second name of `stores`, so an older CLI answers too), which print one name per line and are handy in scripts too. If the active instance is encrypted and no passphrase is reachable, the completion silently returns nothing rather than prompting in the middle of a tab.
 

@@ -130,12 +130,17 @@ function assessLockRecord(lock, { hostname, askerPid, pidAlive, looksLikeNode, n
  * The predicate applied to this machine, now: probes the PID and reads the
  * clock, then defers to assessLockRecord(). The PID is probed whatever
  * hostname the lock records — except this process's own, where the probe
- * would only find us. The probe runs with this process's environment.
+ * would only find us. The probe (`ps` / `tasklist`) runs with this
+ * process's environment less the variables no child inherits (the core's
+ * `withoutWithheldEnv`: the database pepper and passphrase), as the server's
+ * probe does.
  */
 function assessLock(lock, hostname = os.hostname()) {
   const askerPid = process.pid;
   const pidAlive = lock.pid !== askerPid && isPidAlive(lock.pid);
-  const looksLikeNode = pidAlive ? core().pidLooksLikeNode(lock.pid, { env: process.env }) : false;
+  const looksLikeNode = pidAlive
+    ? core().pidLooksLikeNode(lock.pid, { env: core().withoutWithheldEnv(process.env) })
+    : false;
   return assessLockRecord(lock, { hostname, askerPid, pidAlive, looksLikeNode, now: Date.now() });
 }
 

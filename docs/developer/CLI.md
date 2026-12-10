@@ -104,7 +104,7 @@ examples (invented names only) and its handler (`[module under lib/, export name
 handler only groups others; naming it alone prints its help.
 
 - **`lib/cli/args.js`** (`parseLine`) reads the whole line once against the catalogue. The global
-  flags (`GLOBAL_FLAGS`: `-i`, `-d`, `--passphrase`, `-p`, `--json`, `-q`/`--quiet`, `--full`,
+  flags (`GLOBAL_FLAGS`: `-i`, `-d`, `--passphrase-file`, the hidden `--passphrase`, `-p`, `--json`, `-q`/`--quiet`, `--full`,
   `--blobs`, `--no-color`, `--read-only`, `--no-input`, `-h`, `-v`) are taken anywhere. A flag may
   have long `aliases` (`--yes` for `--write`), reaching the command under its own name. Bare words are matched against the command tree greedily until one is not a child; that
   word and the rest are arguments. A command's own flags must come after its command words: one seen
@@ -122,7 +122,11 @@ handler only groups others; naming it alone prints its help.
   (`lib/cli/output.js`), builds the context and calls the handler as
   `handler({ args, flags, globals }, ctx)`. `ctx.instance()` is the only way a command gets its instance: it
   hands the global flags to `resolveDataDirAndPassphrase` with the entry's `instance` fallbacks, once
-  per run; `ctx.namedInstance()` is that instance only when `-i` or `-d` named one. `ctx.server()`
+  per run. Before that, `run` turns the passphrase flags into the one `globals.passphrase`
+  (`resolvePassphraseFlags`): `--passphrase-file <path>` is the file's content less one trailing
+  `\n` or `\r\n` (an unreadable or empty file, or both flags, is exit 2), and `--passphrase <pass>`
+  is used as given with a `PASSPHRASE_ON_COMMAND_LINE` warning that never holds the value; no
+  command reads the file itself, and the tool calls of `quilltap mcp` reuse the result; `ctx.namedInstance()` is that instance only when `-i` or `-d` named one. `ctx.server()`
   is the only way a command reaches the running server (see
   [The server client](#the-server-client-libcliserver-clientjs)). Under `--json` it prints the handler's result as the envelope, or the
   error envelope; in text mode the handler has printed its text and an error prints as `Error:` and
@@ -187,7 +191,7 @@ entry that can write, `--dry-run` on every entry that can need `--write` (an ent
 - **Questions** go through `lib/cli/input.js` (`requireInput`, `askLine`, `askYesNo`);
   `promptPassphrase` (`db-helpers.js`) calls `requireInput` too. Under `--no-input` a question is
   `INPUT_REQUIRED`. No question takes its default silently there: `instances add` needs the global
-  `--passphrase` or its `--no-passphrase`, and `instances restore-key --write` the same, checked before
+  `--passphrase-file` (or `--passphrase`) or its `--no-passphrase`, and `instances restore-key --write` the same, checked before
   the lock (its WRITE_REQUIRED hint names both).
 - **The tests:** `guards.test.js` holds the inventory (every command's class, raises and guard) against
   the catalogue and drives every guarded and every writing line through stand-in modules;
@@ -455,7 +459,14 @@ the exit handlers, `readLockRecord` and `getLockStatus` (whose `corrupt` covers 
 file and one that is not a JSON object). Finding the server from the lock is the server client's
 (`lib/cli/server-client.js`). `assessLockRecord` is the core's
 `decideLockClaim` behind the CLI's `active` / `suspect` / `stale` wording, with the reason strings
-`lock status` prints; `assessLock` probes with `process.env`, as the CLI always has.
+`lock status` prints; `assessLock` probes with `process.env` less the variables no child inherits.
+
+**Child environments.** The core also carries `lib/process/withheld-env.ts`:
+`CHILD_ENV_WITHHELD_KEYS` (`ENCRYPTION_MASTER_PEPPER`, `QUILLTAP_DB_PASSPHRASE`) and
+`withoutWithheldEnv(env)`, the list the server's `childProcessEnv` drops. Every process the CLI
+starts gets `withoutWithheldEnv(process.env)`: the lock probe's `ps` / `tasklist`, the browser
+opener of `start -o`, and `npm rebuild` in `native-modules.js`. The server forked by `quilltap start`
+is the one exception and gets the whole environment. `child-process-env.test.js` holds this.
 `lock clean` and `lock override` remove a lock through the core's `removeLockUnderClaimMutex`.
 
 And it carries the key file and the archive bundle. `lib/startup/dbkey-file.ts` is the server's own
@@ -601,11 +612,14 @@ writes or deletes it (#507).
   Leftover `.download-*`, `.extract-*` and `.stale-*` entries of dead PIDs go too.
 - `--update` refuses while the version is in use; otherwise it swaps a fresh extract in.
 - `linkNativeModules` runs on `<root>/<version>/` at every start, as before.
+- **https only** (`downloadFile`): the first URL and every redirect hop must be `https:`. Any other
+  scheme is refused before it is requested, with an error naming only the host
+  (`QUILLTAP_DOWNLOAD_NOT_HTTPS`); nothing is left on disk, and `ensureStandalone` does not retry it.
 
 The shell follows the same rules in its own root:
 [standalone-cache-shell-contract.md](features/standalone-cache-shell-contract.md). Tests:
 `packages/quilltap/lib/__tests__/download-manager-cache.test.js` (the cache) and
-`download-stall.test.js` (the download itself).
+`download-stall.test.js` and `download-https-only.test.js` (the download itself).
 
 ## `quilltap mcp` (`lib/cli/mcp-server.js`)
 
@@ -703,7 +717,7 @@ User-facing install instructions are in the package README. What follows is for 
 - **What is offered.** The words of every command that is not hidden, with its permanent aliases (`docs`, `dir`, the `instances` synonyms); hidden commands and old spellings are not offered, but a line already typed with one completes as its target does. At a command: its own flags that are not hidden (class flags included, as the catalogue adds them) plus the global flags; a command's flags are never offered before its command words, since the parser refuses them there. `start`'s flags are offered only under `start`, though bare `quilltap` takes them.
 - **Values.** A flag's value or an argument completes by its `complete` hint in the catalogue: `'file'`, `'dir'`, `'store'`, `'instance'`, `'command'` (`help`'s words), a list of words, or `{ values, comma: true }` for a comma-separated list; an enum flag offers its `values` without one; anything else completes to nothing. The hint is not checked by the parser, and `commands --json` leaves it out.
 - **Completions parse the line, they never count words.** A global flag may sit anywhere, so `quilltap stores --instance Sandbox <TAB>` still offers the `stores` verbs. zsh gets this from `_arguments` positional specs — `(-)` on the top-level `'(-): :->subcommand'` / `'(-)*::arg:->args'` pair, and on `'(-)1: :->cmd'` / `'(-)*::arg:->rest'` in every generated function with commands below it, stops an outer `_arguments` swallowing a flag typed after the command word. bash and fish use a scanner that asks, at the command reached so far, whether a token takes a value: global flags first (as the parser reads them), then the command's own flags and, before the command words are complete, the flags of every command below it, so `quilltap stores --limit 5 <TAB>` still offers the verbs. That per-command answer is what keeps `-o` right: `start`'s valueless `--open`, `themes export`'s valued `--output`. (`-i` is `--instance` everywhere, `memories` included; its ignore-case is `-I`.)
-- **Store names complete from the addressed instance.** Wherever an argument or flag is a store (`stores ls`, `read`, both ends of `move`/`copy`/`link`, `sync`, `--mount`), bash and zsh re-use the `-i`/`-d`/`--passphrase` already on the line, so the lookup reads the instance being addressed rather than the default one. fish completes the same places but always reads the default instance.
+- **Store names complete from the addressed instance.** Wherever an argument or flag is a store (`stores ls`, `read`, both ends of `move`/`copy`/`link`, `sync`, `--mount`), bash and zsh re-use the `-i`/`-d`/`--passphrase-file`/`--passphrase` already on the line, so the lookup reads the instance being addressed rather than the default one. fish completes the same places but always reads the default instance.
 - **Tests.** `lib/__tests__/completion-coverage.test.js`: every catalogue entry, alias and flag that is not hidden, and every global flag, appears in each generated script at its own command; hidden commands, old spellings and hidden flags do not; bash's `_quilltap_flag` is run for every command and flag token and must agree with the catalogue on which take a value and what they complete to; the scripts parse (`bash -n`, `zsh -n`, `fish --no-execute` where installed); and a few value lists match the code that checks them. `completion-behavior.test.js` sources the generated bash script and drives whole lines (reading `COMPREPLY` back), and checks the zsh script structurally. fish is not driven by any test.
 
 ## See also

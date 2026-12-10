@@ -35,7 +35,7 @@ _quilltap_fill() {
         <<< "$(command quilltap instances list --names-only 2>/dev/null)"
       ;;
     store)
-      # The store names of the instance the line addresses (-i/-d/--passphrase).
+      # The store names of the instance the line addresses (-i/-d/--passphrase-file/--passphrase).
       _quilltap_lines_compreply "$cur" \
         <<< "$(command quilltap docs list --names-only "${ctx_flags[@]}" 2>/dev/null)"
       ;;
@@ -98,7 +98,7 @@ _quilltap_complete() {
         # Remember how the line addresses an instance, so the store lookup
         # reads that one rather than the default.
         case "$word" in
-          -d|--data-dir|-i|--instance|--passphrase)
+          -d|--data-dir|-i|--instance|--passphrase-file|--passphrase)
             if (( i + 1 < cword )); then
               ctx_flags+=("$word" "${COMP_WORDS[i+1]}")
             fi

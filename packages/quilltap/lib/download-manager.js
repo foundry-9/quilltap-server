@@ -13,7 +13,6 @@
  */
 
 const https = require('https');
-const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -42,6 +41,8 @@ const TEMP_ENTRY_PATTERN = /^\.(?:download|extract|stale)-.+-(\d+)(?:\.tar\.gz(?
 const TARGET_EXISTS_CODES = new Set(['ENOTEMPTY', 'EEXIST', 'EPERM', 'EACCES']);
 const MAX_INSTALL_ATTEMPTS = 5;
 const VERSION_IN_USE = 'QUILLTAP_VERSION_IN_USE';
+// A download, or a redirect hop of one, to an address that is not https.
+const NOT_HTTPS = 'QUILLTAP_DOWNLOAD_NOT_HTTPS';
 
 /**
  * The root of the CLI's own server cache. The desktop shell keeps its copy in
@@ -336,7 +337,27 @@ function renderProgress(percent, received, total, speed) {
 }
 
 /**
+ * The error for an address that is not https: it names only the host (or the
+ * scheme, when there is no host), never the path or the query.
+ * @param {URL} target
+ * @param {boolean} redirected - whether a redirect pointed there
+ * @returns {Error}
+ */
+function notHttpsError(target, redirected) {
+  const where = target.host ? target.host : `a ${target.protocol.replace(/:$/, '')} address`;
+  const err = new Error(
+    `Refused to download from ${where}: ${redirected ? 'the release download was redirected to an address that is not https' : 'the address is not https'}.`,
+  );
+  err.code = NOT_HTTPS;
+  return err;
+}
+
+/**
  * Download a file from a URL, following redirects.
+ *
+ * Every hop is https: a first URL or a redirect target with any other scheme
+ * is refused (code `QUILLTAP_DOWNLOAD_NOT_HTTPS`) before anything is
+ * requested from it, and nothing is left at `destPath`.
  *
  * A download that goes quiet fails rather than hanging: when no data arrives
  * for `inactivityMs` (connecting, waiting for headers, or mid-body) the
@@ -349,14 +370,24 @@ function renderProgress(percent, received, total, speed) {
  * @param {number} [options.inactivityMs] - silence that counts as a stall
  *   (default 30 s)
  * @param {number} [options.redirectsLeft] - internal: redirects still allowed
+ * @param {boolean} [options.redirected] - internal: a redirect pointed here
  * @returns {Promise<void>}
  */
 function downloadFile(url, destPath, options = {}) {
   const inactivityMs = options.inactivityMs || DOWNLOAD_INACTIVITY_MS;
   const redirectsLeft = options.redirectsLeft === undefined ? MAX_REDIRECTS : options.redirectsLeft;
 
+  let target;
+  try {
+    target = new URL(url);
+  } catch {
+    return Promise.reject(new Error('The download address could not be read as a URL.'));
+  }
+  if (target.protocol !== 'https:') {
+    return Promise.reject(notHttpsError(target, Boolean(options.redirected)));
+  }
+
   return new Promise((resolve, reject) => {
-    const protocol = url.startsWith('https') ? https : http;
     const tempPath = destPath + '.tmp';
     let settled = false;
     let fileStream = null;
@@ -375,7 +406,7 @@ function downloadFile(url, destPath, options = {}) {
     };
     const stalled = () => fail(new Error(`No data received for ${Math.round(inactivityMs / 1000)} s; the download stalled.`));
 
-    const request = protocol.get(url, { headers: { 'User-Agent': 'quilltap-cli' } }, (response) => {
+    const request = https.get(target, { headers: { 'User-Agent': 'quilltap-cli' } }, (response) => {
       // Handle redirects (GitHub releases redirect to S3)
       if (
         response.statusCode &&
@@ -389,8 +420,15 @@ function downloadFile(url, destPath, options = {}) {
           reject(new Error(`Too many redirects (more than ${MAX_REDIRECTS}) downloading ${url}`));
           return;
         }
-        const next = new URL(response.headers.location, url).toString();
-        downloadFile(next, destPath, { inactivityMs, redirectsLeft: redirectsLeft - 1 }).then(resolve, reject);
+        let next;
+        try {
+          next = new URL(response.headers.location, target).toString();
+        } catch {
+          reject(new Error(`A redirect from ${target.host} pointed at an address that could not be read.`));
+          return;
+        }
+        // downloadFile refuses the next hop unless it is https.
+        downloadFile(next, destPath, { inactivityMs, redirectsLeft: redirectsLeft - 1, redirected: true }).then(resolve, reject);
         return;
       }
 
@@ -528,8 +566,9 @@ async function ensureStandalone(version, root, options = {}) {
       try { fs.unlinkSync(tarballPath); } catch { /* ignore */ }
       fs.rmSync(extractDir, { recursive: true, force: true });
 
-      // A server started from this version meanwhile: retrying cannot help.
-      if (lastError.code === VERSION_IN_USE) {
+      // A server started from this version meanwhile, or an address that is
+      // not https: retrying cannot help.
+      if (lastError.code === VERSION_IN_USE || lastError.code === NOT_HTTPS) {
         throw lastError;
       }
 

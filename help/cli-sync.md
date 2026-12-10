@@ -56,9 +56,9 @@ quilltap stores sync <store|qtap://store/> <path> [options]
 | `--no-manifest` | Ignore the record of the last run and treat this as a first run. |
 | `--json` | Print the plan and results as JSON (in `data`, or in `error.details` when the run failed or left a conflict). |
 | `-p, --port <n>` | Server port. The default is the port recorded in the instance's lock by its running server. A value that is not a port number (1 to 65535) stops the command with exit status 2. |
-| `-i, --instance <name>`, `-d, --data-dir <path>`, `--passphrase <pass>` | Choose the instance. These are used only to find the store by name. |
+| `-i, --instance <name>`, `-d, --data-dir <path>`, `--passphrase-file <path>` | Choose the instance. These are used only to find the store by name. |
 
-`-p`, `-i`, `-d` and `--passphrase` can go anywhere on the line. The other options go after `stores sync`. An option it does not take, or a third word after the store and the folder, stops the command with exit status 2 before anything is copied. `quilltap help stores sync` (or `quilltap stores sync --help`) prints the options. With `--read-only` (or the `QUILLTAP_READONLY` environment variable) the command is refused, even with `--dry-run`, because it is a command that writes.
+`-p`, `-i`, `-d` and `--passphrase-file` can go anywhere on the line. The other options go after `stores sync`. An option it does not take, or a third word after the store and the folder, stops the command with exit status 2 before anything is copied. `quilltap help stores sync` (or `quilltap stores sync --help`) prints the options. With `--read-only` (or the `QUILLTAP_READONLY` environment variable) the command is refused, even with `--dry-run`, because it is a command that writes.
 
 `--prefer store` and `--prefer disk` are absolute. They settle every difference in favor of the side you name, without looking at modification times.
 

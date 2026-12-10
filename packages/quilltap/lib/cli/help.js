@@ -98,7 +98,7 @@ function nodeFor(words) {
 }
 
 function globalOptionsBlock() {
-  return columns(GLOBAL_FLAGS.map((f) => [flagLabel(f), f.summary]));
+  return columns(GLOBAL_FLAGS.filter((f) => !f.hidden).map((f) => [flagLabel(f), f.summary]));
 }
 
 function topHelp() {
@@ -122,7 +122,7 @@ function topHelp() {
   out.push(globalOptionsBlock());
   out.push('');
   out.push(wrap(
-    'A command\'s own flags go after its command words; -i/--instance, -d/--data-dir, --passphrase, -p/--port ' +
+    'A command\'s own flags go after its command words; -i/--instance, -d/--data-dir, --passphrase-file, -p/--port ' +
     'and the other global options go anywhere. A mistake in the command line (an unknown command or flag, a flag ' +
     'before its command, a bad value) exits with status 2.',
   ));
@@ -207,7 +207,7 @@ function renderHelp(words) {
     out.push(columns(visible.map((f) => [flagLabel(f), f.summary])));
   }
   out.push('');
-  out.push(wrap('Global options: -i/--instance <name>, -d/--data-dir <path>, --passphrase <pass>, -p/--port <n>, --server-url <url>, --json, -q/--quiet, --full, --blobs base64|hex, --no-color, --read-only, --no-input, -h/--help (see "quilltap --help").'));
+  out.push(wrap('Global options: -i/--instance <name>, -d/--data-dir <path>, --passphrase-file <path>, -p/--port <n>, --server-url <url>, --json, -q/--quiet, --full, --blobs base64|hex, --no-color, --read-only, --no-input, -h/--help (see "quilltap --help").'));
   if (e.handler) {
     out.push('');
     out.push(`Effect: ${effectLine(e)} Server: ${SERVER_WORDS[e.needsServer] || e.needsServer}.`);
@@ -236,7 +236,7 @@ function describeCatalogue() {
   };
   return {
     version: version(),
-    globalFlags: GLOBAL_FLAGS.map(strip),
+    globalFlags: GLOBAL_FLAGS.filter((f) => !f.hidden).map(strip),
     exitCodes: EXIT_TABLE.map((row) => ({ exit: row.exit, meaning: row.meaning, codes: [...row.codes] })),
     commands: entries
       .filter((e) => !e.hidden)

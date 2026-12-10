@@ -146,12 +146,13 @@ async function cmdAdd(args, options = {}) {
     }
   }
 
-  // The passphrase: the global --passphrase records it, --no-passphrase
-  // records none, and otherwise the question is asked. A run that asks no
-  // questions never takes "none" by default (§5.5): it needs one of the two.
+  // The passphrase: the global --passphrase-file (or --passphrase) records
+  // it, --no-passphrase records none, and otherwise the question is asked. A
+  // run that asks no questions never takes "none" by default (§5.5): it
+  // needs one of the two.
   const given = typeof options.passphrase === 'string' && options.passphrase !== '';
   if (given && options.noPassphrase) {
-    throw new CliUsageError('FLAG_CONFLICT', 'Specify either --passphrase or --no-passphrase, not both.');
+    throw new CliUsageError('FLAG_CONFLICT', 'Specify either a passphrase (--passphrase-file) or --no-passphrase, not both.');
   }
   let wantPass = 'n';
   let passphrase = '';
@@ -162,7 +163,7 @@ async function cmdAdd(args, options = {}) {
   } else if (!options.noPassphrase) {
     wantPass = (await askLine('Record a passphrase for this instance? [y/N] ', {
       what: 'Whether to record a passphrase',
-      hint: 'Pass --passphrase <passphrase> to record one, or --no-passphrase to record none.',
+      hint: 'Pass --passphrase-file <path> to record one, or --no-passphrase to record none.',
     })).trim().toLowerCase();
   }
   if (wantPass === 'y' || wantPass === 'yes') {

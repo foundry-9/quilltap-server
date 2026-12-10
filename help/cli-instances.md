@@ -52,11 +52,11 @@ Registers an instance. If you leave out the name or the path, the tool asks for 
 1. If the folder does not exist, whether to save it anyway.
 2. "Record a passphrase for this instance?" Answer `y` if the instance's database is protected by a passphrase and you want the tool to remember it. You type it twice, and the characters are hidden.
 
-To skip the passphrase question, add `--passphrase <passphrase>` to record that passphrase, or `--no-passphrase` to record none.
+To skip the passphrase question, add `--passphrase-file <path>` to record the passphrase in that file, or `--no-passphrase` to record none. (The file holds only the passphrase; one line break at the end is dropped.)
 
 If the instance already has a key file, the tool checks your passphrase against it and refuses to save a passphrase that does not match, or one that is not needed because the instance has no passphrase. If there is no key file yet, the passphrase is saved without a check. Adding a name that already exists replaces its path.
 
-In a script (when standard input is not a terminal, or with `--no-input`), the tool cannot ask. Give the name, a path that exists, and either `--passphrase <passphrase>` or `--no-passphrase`. Without one of those two, or with a missing name or path, or a path that does not exist, the command stops with exit status 2 (`INPUT_REQUIRED`) and nothing is saved. The tool never decides on its own to record no passphrase.
+In a script (when standard input is not a terminal, or with `--no-input`), the tool cannot ask. Give the name, a path that exists, and either `--passphrase-file <path>` or `--no-passphrase`. Without one of those two, or with a missing name or path, or a path that does not exist, the command stops with exit status 2 (`INPUT_REQUIRED`) and nothing is saved. The tool never decides on its own to record no passphrase.
 
 ### Show one instance
 
@@ -128,7 +128,7 @@ Fix it with `quilltap instances default <name>` to choose another default, or `q
 
 You cannot give both `--data-dir` and `--instance` in one command. The tool stops with "Specify either --instance or --data-dir, not both."
 
-`--instance`, `--data-dir` and `--passphrase` are global flags: they can go anywhere on the line, so `quilltap --instance Sandbox logs` and `quilltap logs --instance Sandbox` mean the same. `-i` is the short form of `--instance` in every command, `quilltap memories` included. `--json` is global too. A command's own flags are different: they go after the command's words, as in `quilltap instances list --names-only`. Written before them (`quilltap instances --names-only list`), the command stops with an error that says where the flag belongs.
+`--instance`, `--data-dir` and `--passphrase-file` are global flags: they can go anywhere on the line, so `quilltap --instance Sandbox logs` and `quilltap logs --instance Sandbox` mean the same. `-i` is the short form of `--instance` in every command, `quilltap memories` included. `--json` is global too. A command's own flags are different: they go after the command's words, as in `quilltap instances list --names-only`. Written before them (`quilltap instances --names-only list`), the command stops with an error that says where the flag belongs.
 
 If a command falls back to the standard location while you have other instances registered, it prints a one-line hint on screen. Set the environment variable `QUILLTAP_QUIET_HINTS=1` to silence it.
 
@@ -152,7 +152,7 @@ How it works:
 - The tool reads the pepper from the `ENCRYPTION_MASTER_PEPPER` environment variable, or asks you for it at a hidden prompt. It never accepts the pepper as a flag, because command lines are saved in shell history and visible to other programs.
 - Before it writes anything, the tool tries the pepper on the instance's encrypted databases and prints which of them open. If they do not open, it stops. A key file that holds the wrong pepper is worse than none: Quilltap would use it and report a healthy database as corrupt.
 - It prints what it would write. Rewriting the key file cannot be undone from the command line, so it needs your confirmation. In a terminal it asks `Apply? [y/N]`; type `y` to go ahead. In a script (when standard input is not a terminal, or with `--json` or `--no-input`) it does not ask: without `--write` it changes nothing and exits with status 2 (`WRITE_REQUIRED`). `--dry-run` prints the same preview and exits with status 0.
-- The new file's passphrase comes from `--passphrase <pass>`, or `--no-passphrase` for none. With neither, in a terminal it asks for one, twice (leave it blank for none). In a script, `--write` without either of them stops with exit status 2 (`INPUT_REQUIRED`) before anything is touched, so a script never writes a key file with no passphrase by accident.
+- The new file's passphrase comes from the file named by `--passphrase-file <path>`, or `--no-passphrase` for none. With neither, in a terminal it asks for one, twice (leave it blank for none). In a script, `--write` without either of them stops with exit status 2 (`INPUT_REQUIRED`) before anything is touched, so a script never writes a key file with no passphrase by accident.
 - An existing key file is first copied to `quilltap.dbkey.bak-<timestamp>`. If the existing file holds a different pepper from the one you gave, a warning says so on the screen before anything is written.
 - If the instance is registered, its stored passphrase is updated to match the new one.
 
@@ -160,10 +160,10 @@ Run it with Quilltap stopped. The command refuses while the instance's lock is h
 
 | Flag | Meaning |
 | --- | --- |
-| `--passphrase <pass>` | Use this passphrase for the new file, without prompting. |
+| `--passphrase-file <path>` | Use the passphrase in this file for the new file, without prompting. |
 | `--no-passphrase` | Make the new file need no passphrase. |
 | `-d, --data-dir <path>` | Rebuild the key for an instance that is not registered. |
-| `-y, --write`, `--yes` | Write the key file without asking `Apply?`. In a script, also give `--passphrase` or `--no-passphrase`. |
+| `-y, --write`, `--yes` | Write the key file without asking `Apply?`. In a script, also give `--passphrase-file` or `--no-passphrase`. |
 | `--dry-run` | Print what would be written and change nothing. |
 
 When there is no encrypted database to check the pepper against (for example a new instance), the preview says so, and your answer to `Apply?` (or `--write`) decides. The old `--force` flag is still accepted and changes nothing.

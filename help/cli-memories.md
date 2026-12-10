@@ -217,7 +217,7 @@ These can go anywhere on the line, before or after the verb:
 | --- | --- |
 | `-i, --instance <name>` | Use an instance from your registry. |
 | `-d, --data-dir <path>` | Use a specific instance folder. |
-| `--passphrase <pass>` | The instance passphrase, if it has one. |
+| `--passphrase-file <path>` | A file that holds the instance passphrase, if it has one. You can set `QUILLTAP_DB_PASSPHRASE` instead. |
 | `-p, --port <n>` | Port of the running server, for verbs that call it. |
 | `-h, --help` | Show the help text. |
 

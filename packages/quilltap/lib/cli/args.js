@@ -39,7 +39,10 @@ const { resolveAliases } = require('./aliases');
 const GLOBAL_FLAGS = Object.freeze([
   { name: 'instance', short: 'i', key: 'instance', type: 'string', value: 'name', complete: 'instance', summary: 'Use a registered instance (see "quilltap instances")' },
   { name: 'data-dir', short: 'd', key: 'dataDir', type: 'string', value: 'path', complete: 'dir', summary: 'Use the instance at this directory (exclusive with --instance)' },
-  { name: 'passphrase', key: 'passphrase', type: 'string', value: 'pass', summary: "Passphrase for the instance's .dbkey, when it has one" },
+  { name: 'passphrase-file', key: 'passphraseFile', type: 'string', value: 'path', complete: 'file', summary: "Read the passphrase for the instance's .dbkey from this file (one trailing newline is dropped). Also: QUILLTAP_DB_PASSPHRASE" },
+  // Still accepted, with a warning (lib/cli/dispatch.js); not shown in help
+  // or offered by completion.
+  { name: 'passphrase', key: 'passphrase', type: 'string', value: 'pass', hidden: true, summary: "Passphrase for the instance's .dbkey (prefer --passphrase-file or QUILLTAP_DB_PASSPHRASE)" },
   { name: 'port', short: 'p', key: 'port', type: 'integer', min: 1, max: 65535, value: 'n', summary: 'start: the port to listen on. Other commands: the port of the running server to call (default: the port in the instance\'s lock)' },
   { name: 'server-url', key: 'serverUrl', type: 'string', value: 'url', summary: 'The URL of the running server to call (also: QUILLTAP_URL). Wins over --port and the lock' },
   { name: 'json', key: 'json', type: 'boolean', summary: 'Print one JSON envelope on stdout: { ok, command, instance, data, page, warnings } or { ok: false, error }' },

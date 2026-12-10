@@ -174,7 +174,7 @@ A connection profile is a saved choice of provider (the company or program that 
 
 **It reads the wrong instance.** Name it with `--instance` or `--data-dir`. With `--json`, a `DEFAULT_INSTANCE` warning says when no instance was named.
 
-**It asks for a passphrase.** The instance's databases are protected by a passphrase. Type it, pass `--passphrase`, or set `QUILLTAP_DB_PASSPHRASE`.
+**It asks for a passphrase.** The instance's databases are protected by a passphrase. Type it, pass `--passphrase-file <path>` (a file that holds it), or set `QUILLTAP_DB_PASSPHRASE`.
 
 ## In-Chat Navigation
 

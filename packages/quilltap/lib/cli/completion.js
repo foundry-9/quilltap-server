@@ -19,7 +19,9 @@
  *   still completes as its target does;
  * - at a command, its own flags that are not hidden (the class flags
  *   `--write`/`-y`/`--yes`, `--dry-run`, `--limit`/`--offset`/`--all`
- *   included, as the catalogue adds them), and the global flags anywhere;
+ *   included, as the catalogue adds them), and the global flags that are not
+ *   hidden anywhere (the hidden `--passphrase` is still read as taking a
+ *   value);
  *   a command's flags are never offered before its command words, since the
  *   parser refuses them there (`FLAG_POSITION`);
  * - a value after a flag, and an argument, by the item's `complete` hint (or
@@ -302,7 +304,7 @@ function renderBash(model) {
     '  esac',
     '}',
     '',
-    `_quilltap_global_opts=${dq(model.globals.flatMap((g) => g.spellings).join(' '))}`,
+    `_quilltap_global_opts=${dq(model.globals.filter((g) => !g.hidden).flatMap((g) => g.spellings).join(' '))}`,
     '',
     ...posixFlag(model),
     '',
@@ -342,6 +344,17 @@ function zshFlagSpecs(flag) {
   const excl = flag.spellings.length > 1 ? `(${flag.spellings.join(' ')})` : '';
   const tail = flag.value ? `:${zshMessage(flag.name)}:${zshAction(flag.value)}` : '';
   return flag.spellings.map((s) => sq(`${excl}${s}[${zshDesc(flag.summary)}]${tail}`));
+}
+
+/**
+ * A global flag's zsh specs. A hidden one (`--passphrase`) is written with a
+ * leading `!`: `_arguments` still knows it takes a value when it is on the
+ * line, and never offers it.
+ */
+function zshGlobalSpecs(flag) {
+  if (!flag.hidden) return zshFlagSpecs(flag);
+  const tail = flag.value ? `:${zshMessage(flag.name)}:${zshAction(flag.value)}` : '';
+  return flag.spellings.map((s) => sq(`!${s}${tail}`));
 }
 
 function zshDescribeItem(node) {
@@ -407,7 +420,7 @@ function renderZsh(model) {
   for (const n of model.nodes) if (n !== root) nodes.push('', ...zshNode(n));
   nodes.push('', ...posixChild(model), '', ...posixChildren(model));
   return {
-    '#@QUILLTAP:global-options@': model.globals.flatMap(zshFlagSpecs).map((s) => `    ${s}`).join('\n'),
+    '#@QUILLTAP:global-options@': model.globals.flatMap(zshGlobalSpecs).map((s) => `    ${s}`).join('\n'),
     '#@QUILLTAP:subcommands@': shownChildren(root).flatMap(zshDescribeItem).map((s) => `    ${s}`).join('\n'),
     '#@QUILLTAP:nodes@': nodes.join('\n'),
   };
@@ -489,7 +502,7 @@ function renderFish(model) {
   lines.push('  end', '  return 1', 'end', '');
 
   lines.push('# Global flags, anywhere on the line.');
-  for (const g of model.globals) lines.push(...fishFlagLines(g, null));
+  for (const g of model.globals.filter((x) => !x.hidden)) lines.push(...fishFlagLines(g, null));
 
   for (const n of model.nodes) {
     const at = `__quilltap_at ${dq(n.key)}`;

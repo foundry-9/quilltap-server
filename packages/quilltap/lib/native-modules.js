@@ -98,6 +98,9 @@ function rebuildModules(moduleNames) {
   try {
     execSync(`npm rebuild ${moduleNames.join(' ')}`, {
       cwd: PACKAGE_DIR,
+      // npm and the packages' build scripts need none of the variables no
+      // child inherits (the database pepper and passphrase).
+      env: require('./cli-core.generated').withoutWithheldEnv(process.env),
       stdio: 'inherit',
     });
     out().line('  Done.');

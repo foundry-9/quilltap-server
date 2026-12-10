@@ -163,7 +163,7 @@ function resolveTarget(name, dataDirFlag, resolve = resolveDataDirAndPassphrase)
  * @param {boolean} opts.noPassphrase   Write with no user passphrase, don't prompt
  * @param {boolean} opts.write          --write (-y, --yes): apply without the "Apply?"
  *                                      question; the new passphrase comes from
- *                                      --passphrase or --no-passphrase, or is asked
+ *                                      --passphrase-file or --no-passphrase, or is asked
  *                                      for on a terminal (INPUT_REQUIRED elsewhere)
  * @param {object} opts.guard           The dispatcher's context: `confirmWrite`,
  *                                      `dryRun` (spec §5.5)
@@ -180,7 +180,7 @@ function resolveTarget(name, dataDirFlag, resolve = resolveDataDirAndPassphrase)
  * has seen it.
  */
 /** What to pass so a run that writes the key file needs no passphrase question. */
-const PASSPHRASE_CHOICE_HINT = 'Pass --passphrase <passphrase> for the new key file, or --no-passphrase for none.';
+const PASSPHRASE_CHOICE_HINT = 'Pass --passphrase-file <path> for the new key file, or --no-passphrase for none.';
 
 /** Whether the new key file's passphrase was given on the command line. */
 function passphraseGiven(opts) {
@@ -323,7 +323,8 @@ async function restoreKey(opts) {
     }
 
     // ---- 5. The passphrase for the rebuilt file: --no-passphrase, the
-    // global --passphrase, else asked (on a terminal; checked above otherwise).
+    // global --passphrase-file (or --passphrase), else asked (on a terminal;
+    // checked above otherwise).
     let newPassphrase;
     if (opts.noPassphrase) {
       newPassphrase = '';

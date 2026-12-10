@@ -163,7 +163,7 @@ function printDefaultInstanceHint(resolved) {
 function promptPassphrase(prompt) {
   return new Promise((resolve, reject) => {
     const readline = require('readline');
-    const hint = 'Pass --passphrase <pass> or set QUILLTAP_DB_PASSPHRASE (for a pepper: ENCRYPTION_MASTER_PEPPER).';
+    const hint = 'Pass --passphrase-file <path> or set QUILLTAP_DB_PASSPHRASE (for a pepper: ENCRYPTION_MASTER_PEPPER).';
     if (!process.stdin.isTTY) {
       const { CliError } = require('./cli/errors');
       reject(new CliError('INPUT_REQUIRED', `${String(prompt || 'Passphrase').replace(/[:\s]+$/, '')} is needed, and stdin is not a terminal.`, { hint }));

@@ -53,7 +53,7 @@ quilltap doctor --json --instance Novel
 | `node` | The Node.js version. Older than Quilltap needs fails. |
 | `instance` | The instance can be found and its `data` folder exists. |
 | `native-driver` | The database driver loads on this computer. |
-| `key` | The `.dbkey` file opens. If it needs a passphrase you did not give, the check is skipped; add `--passphrase`. |
+| `key` | The `.dbkey` file opens. If it needs a passphrase you did not give, the check is skipped; add `--passphrase-file <path>` or set `QUILLTAP_DB_PASSPHRASE`. |
 | `databases` | Each of the three databases opens and answers a query. For a full check run `quilltap db integrity`. |
 | `lock` | A stale or suspect lock warns; a lock file that cannot be read fails. |
 | `server` | When a server runs for the instance: it answers and holds this instance. |

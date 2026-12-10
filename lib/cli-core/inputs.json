@@ -20,6 +20,7 @@
   "lib/mount-index/store-ref.ts",
   "lib/mount-index/unique-mount-point-name.ts",
   "lib/paths/instance-root.ts",
+  "lib/process/withheld-env.ts",
   "lib/startup/dbkey-file.ts",
   "lib/startup/pepper-crypto.ts",
   "lib/utils/cache.ts",

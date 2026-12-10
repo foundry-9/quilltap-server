@@ -14,7 +14,7 @@ Use it to run commands without leaving the conversation: tailing logs, running a
 
 A terminal opened here is a real shell, not a simulation.
 
-- Commands run as the same operating-system user that runs the Quilltap server, with the same permissions, environment variables and PATH, except that Quilltap's own database key and `QUILLTAP_DB_PASSPHRASE` are left out. A command can read, change or delete anything that user can. If your database has a passphrase, the `quilltap` command asks for it when it needs it, unless you pass `--passphrase`.
+- Commands run as the same operating-system user that runs the Quilltap server, with the same permissions, environment variables and PATH, except that Quilltap's own database key and `QUILLTAP_DB_PASSPHRASE` are left out. A command can read, change or delete anything that user can. If your database has a passphrase, the `quilltap` command asks for it when it needs it, unless you pass `--passphrase-file <path>` naming a file that holds it.
 - A new terminal starts in your instance's `files` folder (the `files` folder inside Quilltap's data directory), not in the server's own working directory.
 - The shell is the one named by your `SHELL` setting (bash or zsh on macOS and Linux), with `/bin/bash` as the fallback. On Windows it is the shell named by `COMSPEC` (normally Command Prompt), with PowerShell as the fallback.
 - Each chat has its own terminal sessions. A session belongs to the chat it was started in.

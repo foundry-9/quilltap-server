@@ -121,7 +121,7 @@ module.exports = [
       'the internet. No destructive command is served, and a write that needs --write on a command line needs ' +
       'write: true. Some tools ask the running server to do work that may call the instance\'s embedding or LLM ' +
       'provider (semantic search, stores embed and reindex). It never asks a ' +
-      'question: an instance with a passphrase needs --passphrase or QUILLTAP_DB_PASSPHRASE. Serves until stdin ' +
+      'question: an instance with a passphrase needs --passphrase-file or QUILLTAP_DB_PASSPHRASE. Serves until stdin ' +
       'closes. A client starts it; see "MCP" in the README.',
     flags: [
       { name: 'allow-writes', type: 'boolean', summary: 'Also serve the commands that write (never those that remove or overwrite data)' },

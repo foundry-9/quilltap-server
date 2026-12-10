@@ -848,6 +848,22 @@ describe('quilltap mcp', () => {
       }
     });
 
+    it('starts with --passphrase-file, and only --passphrase warns on stderr', () => {
+      const file = path.join(root, 'passphrase.txt');
+      fs.writeFileSync(file, 'brass key\n');
+      try {
+        const r = runMcp(['--data-dir', root, '--passphrase-file', file], [INIT]);
+        expect(r.status).toBe(0);
+        expect(JSON.parse(r.stdout.trim()).result.serverInfo.name).toBe('quilltap');
+        expect(r.stderr).not.toMatch(/--passphrase-file <path> or set/);
+        const flag = runMcp(['--data-dir', root, '--passphrase', 'brass key'], [INIT]);
+        expect(flag.stderr).toMatch(/^Warning: .*shell history/m);
+        expect(flag.stderr).not.toContain('brass key');
+      } finally {
+        fs.rmSync(file, { force: true });
+      }
+    });
+
     it('a wrong passphrase stops it at start', () => {
       const r = runMcp(['--data-dir', root, '--passphrase', 'tin key'], [INIT]);
       expect(r.status).not.toBe(0);

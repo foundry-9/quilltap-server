@@ -80,6 +80,10 @@ export {
   writeLockFile,
 } from '@/lib/database/backends/sqlite/instance-lock-core';
 
+// What a child process never inherits (the server's childProcessEnv drops the
+// same keys): the CLI's process probe and its other children use it.
+export { CHILD_ENV_WITHHELD_KEYS, withoutWithheldEnv } from '@/lib/process/withheld-env';
+
 // The key file: its path, read, write, wrap and unwrap. The CLI's
 // dbkey.js wraps these with its dataDir signatures.
 export {

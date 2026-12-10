@@ -200,7 +200,7 @@ These can go anywhere on the line, before or after the verb:
 | --- | --- |
 | `-i, --instance <name>` | Use an instance from your registry. |
 | `-d, --data-dir <path>` | Use a specific instance folder. |
-| `--passphrase <pass>` | The instance passphrase, if it has one. |
+| `--passphrase-file <path>` | A file that holds the instance passphrase, if it has one. You can set `QUILLTAP_DB_PASSPHRASE` instead. |
 | `-p, --port <number>` | Server port for verbs that need the server. The default is the port recorded in the instance's lock by its running server. |
 | `--server-url <url>` | The server's full address, for a server on another computer or behind a proxy. The `QUILLTAP_URL` environment variable does the same. |
 | `-h, --help` | Show the help text. |

@@ -9,7 +9,8 @@
  * The instance is resolved here and nowhere else: a handler asks
  * `ctx.instance()`, which hands the global flags to
  * `resolveDataDirAndPassphrase` (the CLI's one instance door) with the
- * fallbacks the command's entry names, once per run.
+ * fallbacks the command's entry names, once per run. The passphrase flags are
+ * turned into the one `globals.passphrase` first (`resolvePassphraseFlags`).
  *
  * A handler is `(input, ctx)`: `input` is `{ args, flags, globals }` as the
  * parser read them (flags keyed by their long name; values as typed, booleans
@@ -302,7 +303,61 @@ async function run(argv) {
     return 0;
   }
 
+  try {
+    resolvePassphraseFlags(g, out);
+  } catch (err) {
+    return fail(err, { out, command: parsed.entry ? parsed.entry.name : null, ctx: null });
+  }
   return execute(parsed, out);
+}
+
+/** The warning `--passphrase <pass>` adds; it never contains the value. */
+const PASSPHRASE_FLAG_WARNING =
+  'A passphrase given with --passphrase can be seen by other users of this computer and is kept in your shell history. ' +
+  'Use --passphrase-file <path> or set QUILLTAP_DB_PASSPHRASE instead.';
+
+/**
+ * Turn the line's passphrase flags into the one `globals.passphrase` every
+ * command reads (the instance resolver, `instances add` and `restore-key`,
+ * `quilltap mcp`); no command reads the file itself. Once per command line,
+ * in `run`: the tool calls of `quilltap mcp` reuse the result.
+ *
+ * - `--passphrase-file <path>`: the file's content with one trailing newline
+ *   (`\n` or `\r\n`) removed and nothing else trimmed. A file that cannot be
+ *   read, or one that holds nothing else, is BAD_VALUE (exit 2).
+ * - `--passphrase <pass>`: used as given, with a PASSPHRASE_ON_COMMAND_LINE
+ *   warning.
+ * - Both: FLAG_CONFLICT (exit 2).
+ */
+function resolvePassphraseFlags(globals, out) {
+  const fromLine = globals.passphrase !== undefined;
+  const file = globals.passphraseFile;
+  if (fromLine && file !== undefined) {
+    throw new CliUsageError('FLAG_CONFLICT', 'Give either --passphrase or --passphrase-file, not both.', {
+      hint: 'Keep --passphrase-file; a passphrase on the command line is visible to other users and kept in shell history.',
+    });
+  }
+  if (fromLine) {
+    out.warn('PASSPHRASE_ON_COMMAND_LINE', PASSPHRASE_FLAG_WARNING);
+    return;
+  }
+  if (file === undefined) return;
+  let text;
+  try {
+    text = require('fs').readFileSync(file, 'utf8');
+  } catch (err) {
+    throw new CliUsageError('BAD_VALUE', `--passphrase-file: cannot read ${file} (${err.code || err.message}).`, {
+      hint: 'Name a readable file that holds the passphrase.',
+    });
+  }
+  const passphrase = text.endsWith('\r\n') ? text.slice(0, -2) : text.endsWith('\n') ? text.slice(0, -1) : text;
+  if (passphrase === '') {
+    throw new CliUsageError('BAD_VALUE', `--passphrase-file: ${file} holds no passphrase.`, {
+      hint: 'Put the passphrase in the file, on one line.',
+    });
+  }
+  delete globals.passphraseFile;
+  globals.passphrase = passphrase;
 }
 
 /**
@@ -363,4 +418,4 @@ async function execute(parsed, out, { emit = output.writeEnvelope, instance = nu
   }
 }
 
-module.exports = { run, execute, makeContext, loadHandler, jsonRequested, checkGuards, isReadOnly };
+module.exports = { run, execute, makeContext, loadHandler, jsonRequested, checkGuards, isReadOnly, resolvePassphraseFlags };

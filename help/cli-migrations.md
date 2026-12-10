@@ -31,7 +31,7 @@ Both commands accept these options. `--json` and the instance flags can go anywh
 | --- | --- |
 | `-i, --instance <name>` | Use an instance from your registry. |
 | `-d, --data-dir <path>` | Use a specific instance folder. Do not combine with `--instance`. |
-| `--passphrase <pass>` | The instance passphrase, if it has one. If you leave it out and one is needed, the tool uses the passphrase stored for a registered instance, then `QUILLTAP_DB_PASSPHRASE`, and otherwise asks for it. |
+| `--passphrase-file <path>` | A file that holds the instance passphrase, if it has one. If you leave it out and one is needed, the tool uses the passphrase stored for a registered instance, then `QUILLTAP_DB_PASSPHRASE`, and otherwise asks for it. |
 | `--json` | Print JSON, for scripts. |
 | `-h, --help` | Show the help text. `quilltap help migrations status` prints the same. |
 

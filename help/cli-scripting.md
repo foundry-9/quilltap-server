@@ -128,7 +128,18 @@ Add `--read-only` anywhere on the line, or set the environment variable `QUILLTA
 
 ## Scripts and questions: --no-input
 
-Some commands ask questions: a passphrase, `Apply? [y/N]`, or the questions of `quilltap instances add`. With `--no-input`, and always when standard input is not a terminal (for example when the command runs in a script or is piped into), the tool asks nothing. A question that needs an answer stops the command with exit status 2 and the code `INPUT_REQUIRED`, and the message says what to pass instead (for a passphrase: `--passphrase` or the `QUILLTAP_DB_PASSPHRASE` variable). `quilltap instances add` and `quilltap instances restore-key --write` in a script need `--passphrase <passphrase>` or `--no-passphrase`; neither ever assumes no passphrase. `quilltap db repl`, the interactive SQL prompt, is refused in that case; use `quilltap db sql "<SQL>"` for one statement.
+Some commands ask questions: a passphrase, `Apply? [y/N]`, or the questions of `quilltap instances add`. With `--no-input`, and always when standard input is not a terminal (for example when the command runs in a script or is piped into), the tool asks nothing. A question that needs an answer stops the command with exit status 2 and the code `INPUT_REQUIRED`, and the message says what to pass instead (for a passphrase: `--passphrase-file <path>` or the `QUILLTAP_DB_PASSPHRASE` variable). `quilltap instances add` and `quilltap instances restore-key --write` in a script need `--passphrase-file <path>` or `--no-passphrase`; neither ever assumes no passphrase. `quilltap db repl`, the interactive SQL prompt, is refused in that case; use `quilltap db sql "<SQL>"` for one statement.
+
+## Giving a passphrase
+
+If an instance's database has a passphrase, give it to a script in one of two ways:
+
+- `--passphrase-file <path>`: the tool reads the passphrase from that file. Everything in the file is the passphrase, except one line break at the end, which is dropped. Spaces are kept. Make the file readable only by you (for example `chmod 600 <path>`). If the file cannot be read, or holds nothing, the command stops with exit status 2.
+- The `QUILLTAP_DB_PASSPHRASE` environment variable.
+
+If you give neither, the tool uses the passphrase saved for a registered instance, and otherwise asks for it (or stops with `INPUT_REQUIRED` in a script).
+
+`--passphrase <pass>`, which takes the passphrase itself on the command line, still works, but it is no longer listed in the help. Other people using the same computer can see a command line while it runs, and your shell keeps it in its history file. Each time you use it, the tool prints a warning on standard error (with `--json`, a `PASSPHRASE_ON_COMMAND_LINE` warning instead; with `--quiet`, nothing). The warning never shows the passphrase. Giving both `--passphrase` and `--passphrase-file` stops the command with exit status 2.
 
 ## Old command names
 
@@ -187,7 +198,7 @@ Most assistant apps take a JSON block like this one. The name `quilltap-sandbox`
 
 If `quilltap` is not installed globally, use `"command": "npx"` and `"args": ["-y", "quilltap", "mcp", "--instance", "Sandbox"]`. Check your assistant app's own documentation for where this block goes.
 
-`quilltap mcp` never asks a question. If the instance has a passphrase, add `"--passphrase", "<passphrase>"` to `args`, or set `QUILLTAP_DB_PASSPHRASE` in the block's `"env"`. Either way the passphrase is stored in the app's settings file as plain text. Without it, `quilltap mcp` stops at once with exit status 2 and the code `INPUT_REQUIRED`.
+`quilltap mcp` never asks a question. If the instance has a passphrase, add `"--passphrase-file", "<path>"` to `args`, naming a file that holds the passphrase and that only you can read. You can instead set `QUILLTAP_DB_PASSPHRASE` in the block's `"env"`, but then the passphrase is stored in the app's settings file as plain text. Without it, `quilltap mcp` stops at once with exit status 2 and the code `INPUT_REQUIRED`.
 
 ## What the assistant can do over MCP
 

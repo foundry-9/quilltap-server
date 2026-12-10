@@ -67,8 +67,8 @@ module.exports = [
     name: 'instances add',
     aliases: ['create'],
     summary: 'Register an instance (asks for what is missing)',
-    grammar: '[name] [path] [--passphrase <pass> | --no-passphrase]',
-    details: 'Asks for a missing name or path, whether to save a path that does not exist, and whether to record a passphrase. The global --passphrase records that passphrase and --no-passphrase records none, without asking; a run that asks no questions (--no-input, or stdin not a terminal) needs one of the two.',
+    grammar: '[name] [path] [--passphrase-file <path> | --no-passphrase]',
+    details: 'Asks for a missing name or path, whether to save a path that does not exist, and whether to record a passphrase. The global --passphrase-file records the passphrase in that file and --no-passphrase records none, without asking; a run that asks no questions (--no-input, or stdin not a terminal) needs one of the two.',
     args: [{ name: 'name', summary: 'A name for it' }, { name: 'path', complete: 'dir', summary: 'The instance folder (holding data/, files/, logs/)' }],
     flags: [{ name: 'no-passphrase', type: 'boolean', summary: 'Record no passphrase; do not ask' }],
     effect: 'write',
@@ -141,7 +141,7 @@ module.exports = [
     name: 'instances restore-key',
     aliases: ['rebuild-key'],
     summary: 'Rebuild a lost or locked .dbkey from the pepper',
-    grammar: '<name> | --data-dir <instance-root> [--passphrase <pass> | --no-passphrase] [--force] [--write | --dry-run]',
+    grammar: '<name> | --data-dir <instance-root> [--passphrase-file <path> | --no-passphrase] [--force] [--write | --dry-run]',
     details:
       'The .dbkey file only wraps the pepper, which is the database key, so an operator who still has the pepper ' +
       'can rebuild a lost file or one whose passphrase is forgotten. The pepper is read from ENCRYPTION_MASTER_PEPPER ' +
@@ -150,7 +150,7 @@ module.exports = [
       'Rewriting the key file is destructive: without --write (or -y/--yes) the command proves the pepper, says ' +
       'what it would write, changes nothing, and asks on a terminal ("Apply?"; then it asks for the new ' +
       'passphrase); elsewhere it exits 2 (WRITE_REQUIRED), or 0 with --dry-run. With --write the file is written ' +
-      'without a question: with --passphrase (global) as its passphrase, or none. Only an instance named on the ' +
+      'without a question: with the global --passphrase-file as its passphrase, or none. Only an instance named on the ' +
       'line is used: never QUILLTAP_DATA_DIR or the default.',
     args: [{ name: 'name', complete: 'instance', summary: 'A registered name' }],
     flags: [

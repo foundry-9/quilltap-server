@@ -188,8 +188,11 @@ describe('every flag is offered at its command, and only there', () => {
     expect(fishLines('__quilltap_at "stores"')).toEqual([]);
   });
 
-  it('offers every global flag everywhere', () => {
-    const spellings = GLOBAL_FLAGS.flatMap((f) => [`--${f.name}`, ...(f.short ? [`-${f.short}`] : [])]);
+  it('offers every global flag that is not hidden everywhere, and no hidden one', () => {
+    const spellingsOf = (f) => [`--${f.name}`, ...(f.short ? [`-${f.short}`] : [])];
+    const spellings = GLOBAL_FLAGS.filter((f) => !f.hidden).flatMap(spellingsOf);
+    const hidden = GLOBAL_FLAGS.filter((f) => f.hidden).flatMap(spellingsOf);
+    expect(hidden).toContain('--passphrase');
     const bashGlobals = SCRIPTS.bash.match(/^_quilltap_global_opts="([^"]*)"$/m)[1].split(' ');
     const zshGlobals = SCRIPTS.zsh.slice(SCRIPTS.zsh.indexOf('global_options=('), SCRIPTS.zsh.indexOf('subcommands=('));
     const fishGlobals = SCRIPTS.fish.split('\n').filter((l) => /^complete -c quilltap -l /.test(l));
@@ -197,6 +200,13 @@ describe('every flag is offered at its command, and only there', () => {
       expect(bashGlobals).toContain(s);
       expect(zshGlobals).toMatch(new RegExp(`['\\)]${s}\\[`));
       expect(fishGlobals.some((l) => (s.startsWith('--') ? l.includes(` -l ${s.slice(2)} `) : l.includes(` -s ${s.slice(1)} `)))).toBe(true);
+    }
+    for (const s of hidden) {
+      expect(bashGlobals).not.toContain(s);
+      expect(zshGlobals).not.toMatch(new RegExp(`['\\)]${s}\\[`));
+      // zsh still reads it as taking a value, without offering it.
+      expect(zshGlobals).toMatch(new RegExp(`'!${s}:`));
+      expect(fishGlobals.some((l) => l.includes(` -l ${s.slice(2)} `))).toBe(false);
     }
     // Every command's _arguments call takes them.
     for (const n of model.nodes) if (n.key) expect(zshFn(n.key)).toContain('"${global_options[@]}"');

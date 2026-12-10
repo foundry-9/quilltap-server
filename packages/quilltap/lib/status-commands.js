@@ -209,7 +209,7 @@ async function keyCheck(state) {
     return check('key', 'ok', 'The .dbkey file opens.');
   } catch (err) {
     if (err instanceof CliError && err.code === 'INPUT_REQUIRED') {
-      return check('key', 'skip', 'The .dbkey file needs a passphrase, and none was given.', 'Pass --passphrase, or set QUILLTAP_DB_PASSPHRASE.');
+      return check('key', 'skip', 'The .dbkey file needs a passphrase, and none was given.', 'Pass --passphrase-file <path>, or set QUILLTAP_DB_PASSPHRASE.');
     }
     return check('key', 'fail', `The .dbkey file does not open: ${err.message}`, 'Check the passphrase; "quilltap instances restore-key" rebuilds a lost key file.');
   }

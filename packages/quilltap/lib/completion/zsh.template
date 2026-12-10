@@ -92,7 +92,7 @@ _quilltap_ctx_flags() {
   local -i i=2
   while (( i <= $#_quilltap_line )); do
     case "$_quilltap_line[i]" in
-      -i|--instance|-d|--data-dir|--passphrase)
+      -i|--instance|-d|--data-dir|--passphrase-file|--passphrase)
         # The word under the cursor is a half-typed value, not an answer.
         if (( i + 1 <= $#_quilltap_line && i + 1 != _quilltap_cword )) \
           && [[ -n "$_quilltap_line[i+1]" ]]; then

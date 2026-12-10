@@ -51,7 +51,8 @@ function openBrowser(url) {
   } else {
     cmd = `xdg-open "${url}"`;
   }
-  exec(cmd, (err) => {
+  // The browser opener needs none of the variables no child inherits.
+  exec(cmd, { env: require('./db-helpers').cliCore().withoutWithheldEnv(process.env) }, (err) => {
     if (err) {
       out().line(`Could not open browser automatically. Visit: ${url}`);
     }
@@ -331,7 +332,8 @@ async function start(input, ctx) {
   out().line('  Starting server...');
   out().line('');
 
-  // Fork the Next.js standalone server
+  // Fork the Next.js standalone server. It is the one child given the whole
+  // environment: it reads ENCRYPTION_MASTER_PEPPER from it when that is set.
   const child = fork(serverJs, [], {
     cwd: standaloneDir,
     env,

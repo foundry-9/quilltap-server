@@ -30,7 +30,7 @@ With no options, it prints the last 100 lines of the combined log for your defau
 | `-d, --data-dir <path>` | Use a specific instance folder (the folder that contains `data/` and `logs/`). Do not combine with `--instance`. |
 | `-h, --help` | Show the help text. `quilltap help logs` prints the same. |
 
-Any other flag, including a misspelled one, stops the command with "Unknown flag" and exit status 2. The message suggests the flag you probably meant, for example "Did you mean --grep?". `--instance`, `--data-dir` and `--passphrase` can go anywhere on the line, before or after `logs`; the other flags go after it.
+Any other flag, including a misspelled one, stops the command with "Unknown flag" and exit status 2. The message suggests the flag you probably meant, for example "Did you mean --grep?". `--instance`, `--data-dir` and `--passphrase-file` can go anywhere on the line, before or after `logs`; the other flags go after it.
 
 Without `--instance` or `--data-dir`, the tool uses the `QUILLTAP_DATA_DIR` environment variable if it is set. Otherwise it uses your default registered instance, then your operating system's standard location. A hint on the screen tells you when it fell back to the standard location while you have other instances registered. If your default instance's folder no longer exists, the tool prints a warning and uses the standard location. [Managing Instances with quilltap instances](cli-instances.md) has the full rules.
 
@@ -141,7 +141,7 @@ You can delete or move the numbered backups at any time to free space. Quilltap 
 
 **`--level` or `--since` prints nothing.** Check the time: `today` starts at midnight in your computer's time zone, and log timestamps are in UTC. Lines that are not JSON log entries are never printed by these flags.
 
-**It asks for a passphrase.** It should not. The tool reads only log files. Any `--passphrase` you give is ignored. If you gave `--passphrase`, you can leave it out.
+**It asks for a passphrase.** It should not. The tool reads only log files. It needs no passphrase, so leave out `--passphrase-file` and `--passphrase`. (A `--passphrase-file` that cannot be read still stops the command, as it does for every command.)
 
 ## In-Chat Navigation
 

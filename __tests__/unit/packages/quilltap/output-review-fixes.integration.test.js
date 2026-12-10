@@ -115,7 +115,7 @@ describe('restore-key shows what it rests on, whatever the output mode, and writ
 
   it('restore-key without --write names the passphrase choice in its hint', () => {
     const r = run(['--json']);
-    expect(JSON.parse(r.stdout).error.hint).toMatch(/--passphrase <passphrase>.*--no-passphrase/);
+    expect(JSON.parse(r.stdout).error.hint).toMatch(/--passphrase-file <path>.*--no-passphrase/);
   });
 
   it.each([['--write'], ['--yes'], ['-y']])('restore-key %s --no-passphrase writes the key file, with no passphrase', (flag) => {
@@ -137,7 +137,7 @@ describe('restore-key shows what it rests on, whatever the output mode, and writ
     expect(r.status).toBe(2);
     const e = JSON.parse(r.stdout).error;
     expect(e.code).toBe('INPUT_REQUIRED');
-    expect(e.hint).toMatch(/--passphrase <passphrase>.*--no-passphrase/);
+    expect(e.hint).toMatch(/--passphrase-file <path>.*--no-passphrase/);
     expect(fs.existsSync(keyFile())).toBe(false);
     expect(fs.existsSync(path.join(root, 'data', 'quilltap.lock'))).toBe(false);
   });

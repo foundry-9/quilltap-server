@@ -348,7 +348,7 @@ describe('instances add off a terminal records no passphrase only when told to',
     const r = await run(['instances', 'add', 'Sandbox', fixture.root, '--json'], { env: homeEnv() });
     expect(r.status).toBe(2);
     expect(r.json.error.code).toBe('INPUT_REQUIRED');
-    expect(r.json.error.hint).toMatch(/--passphrase <passphrase>.*--no-passphrase/);
+    expect(r.json.error.hint).toMatch(/--passphrase-file <path>.*--no-passphrase/);
     expect(JSON.stringify(await registered())).not.toMatch(/Sandbox/);
   });
 
@@ -362,6 +362,15 @@ describe('instances add off a terminal records no passphrase only when told to',
     const r = await run(['instances', 'add', 'Sandbox', fixture.root, '--passphrase', 'brass-lantern', '--json'], { env: homeEnv() });
     expect(r.status).toBe(0);
     expect(r.json.data).toEqual(expect.objectContaining({ name: 'Sandbox', passphraseRecorded: true }));
+  });
+
+  it('with --passphrase-file: registered with the file\'s passphrase, and no command-line warning', async () => {
+    const file = path.join(home, 'passphrase.txt');
+    fs.writeFileSync(file, 'brass-lantern\n');
+    const r = await run(['instances', 'add', 'Sandbox', fixture.root, '--passphrase-file', file, '--json'], { env: homeEnv() });
+    expect(r.status).toBe(0);
+    expect(r.json.data).toEqual(expect.objectContaining({ name: 'Sandbox', passphraseRecorded: true }));
+    expect(r.json.warnings.map((w) => w.code)).not.toContain('PASSPHRASE_ON_COMMAND_LINE');
   });
 
   it('with both: FLAG_CONFLICT (2)', async () => {
